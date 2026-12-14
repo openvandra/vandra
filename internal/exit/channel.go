@@ -2,6 +2,7 @@ package exit
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -50,18 +51,12 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	if err := proto.Unmarshal(payload, open); err != nil {
 		return &state.Rejection{Code: "invalid", Message: "malformed bridge"}
 	}
-	if record != nil {
-		record.agent, record.provider = open.GetAgent(), open.GetProvider()
-	}
 	if err := h.Grants.Open(peer, open); err != nil {
 		return err
 	}
 	e, engine, err := h.Resolve(ctx, open.GetAgent(), open.GetProvider())
 	if err != nil {
 		return err
-	}
-	if record != nil && engine != nil {
-		record.providerKind = engine.Kind
 	}
 	b, err := bridge.ReadChunked(ctx, ch, 64<<20)
 	if err != nil {
@@ -71,9 +66,6 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	turn := &apppb.BridgeTurn{}
 	if err := proto.Unmarshal(b, turn); err != nil {
 		return &state.Rejection{Code: "invalid", Message: "malformed turn"}
-	}
-	if record != nil {
-		record.model = turn.GetModel()
 	}
 	// A grantee may name only an advertised model. An unknown or empty
 	// catalog grants no model authority, including for endpoint providers.
@@ -88,9 +80,7 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 			if record != nil {
 				record.event(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: failure}})
 			}
-			if h.hides() {
-				failure = bridge.GuestFailure(failure)
-			}
+			failure = bridge.GuestFailure(failure)
 			b, err := proto.Marshal(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: failure}})
 			if err != nil {
 				return err
@@ -107,6 +97,10 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 		return err
 	}
 	if peer.Role == keywire.RoleGuest {
+		if peer.Guest == nil {
+			return &state.Rejection{Code: "forbidden", Message: "missing grant"}
+		}
+		key = sha256.Sum256(append(key[:], peer.Guest.Share[:]...))
 		slog.Info("exit request received", "request", hex.EncodeToString(key[:12]), "read_ms", time.Since(began).Milliseconds(), "resume", resume)
 	}
 	from := int(open.GetResumeFrom())
@@ -153,6 +147,7 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
 		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine)}
 	if peer.Role == keywire.RoleGuest {
+		caller.GrantID = hex.EncodeToString(peer.Guest.Share[:])
 		caller.Node = peer.Key.String()
 		if caller.Session != "" {
 			caller.Session = "exit:" + peer.Key.String() + ":" + caller.Session
@@ -162,12 +157,12 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		if record != nil {
 			record.event(ev)
 		}
-		if n := reportedWindow(ev); n > 0 {
+		if n := reportedWindow(ev); n > 0 && h.Windows != nil && h.windowAllowed(ctx, open.GetAgent(), engine, turn.GetModel()) {
 			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), n)
 		}
 		terminal := ev.GetStop() != nil || ev.GetError() != nil || ev.GetNativeNeeded() != nil
 		if peer.Role == keywire.RoleGuest {
-			ev = guestEngineEvent(ev, h.hides())
+			ev = guestEngineEvent(ev, h.HideEngineErrors != nil && h.HideEngineErrors())
 			ev.ExitProcessingUs = 0
 			if terminal {
 				ev.ExitProcessingUs = time.Since(receivedAt).Microseconds()
@@ -201,11 +196,7 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 	}
 	told := err
 	if err != nil && peer.Role == keywire.RoleGuest {
-		message := "the Exit engine could not answer this turn"
-		if !h.hides() {
-			message = bridge.Bound(err.Error(), bridge.MaxFailureMessage)
-		}
-		told = &state.Rejection{Code: "failed", Message: message}
+		told = &state.Rejection{Code: "failed", Message: "the Exit engine could not answer this turn"}
 	}
 	if told != nil {
 		told = followedError{told}
@@ -318,9 +309,6 @@ func (Server) left(answers *Answers, a *answer, sent int, asked error) error {
 	return nil
 }
 
-// guestEngineEvent is event as a grantee sees it: only its declared
-// fields, and a failure as bridge.LentFailure passes it on or, when the
-// lender hides its engine's words, as bridge.GuestFailure words it.
 func guestEngineEvent(event *apppb.BridgeEvent, hide bool) *apppb.BridgeEvent {
 	event = proto.CloneOf(event)
 	event.ProtoReflect().SetUnknown(nil)
@@ -328,10 +316,10 @@ func guestEngineEvent(event *apppb.BridgeEvent, hide bool) *apppb.BridgeEvent {
 		usage.ProtoReflect().SetUnknown(nil)
 	}
 	if failure := event.GetError(); failure != nil {
-		if hide {
-			failure = bridge.GuestFailure(failure)
-		} else {
-			failure = bridge.LentFailure(failure)
+		auth := failure.Kind == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH
+		failure = bridge.GuestFailure(failure)
+		if auth && !hide {
+			failure.Message = bridge.SignInFailure
 		}
 		event.Kind = &apppb.BridgeEvent_Error{Error: failure}
 	}

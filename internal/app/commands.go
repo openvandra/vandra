@@ -27,6 +27,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
 		"session.send":             a.sendCmd,
+		"node.compactPolicy":       a.compactPolicyCmd,
+		"session.compactPolicy":    a.readCompactPolicy,
 		"session.compact":          a.compactCmd,
 		"turn.cancel":              handler(a.cancel),
 		"process.stop":             a.stopProcess,
@@ -43,9 +45,9 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"project.refreshHistory":   handler(a.refreshHistory),
 		"session.update":           peerHandler(a.updateSessionCmd),
 		"router.save":              peerHandler(a.saveRouter),
-		"queue.remove":             handler(a.unqueue),
+		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               handler(a.editQueued),
-		"queue.reorder":            handler(a.reorderQueue),
+		"queue.reorder":            a.reorderCmd,
 		"session.archive":          a.archiveCmd,
 		"session.unarchive":        handler(a.unarchive),
 		"file.prepare":             handler(a.prepareShown),
@@ -502,6 +504,12 @@ func unbindNative(tx state.Tx, s *apppb.Session) error {
 // queues as one. A guest's text stays a message: compacting is theirs only
 // with guest "session.compact".
 func (a *App) sendOwn(tx state.Tx, peer keywire.Peer, via *apppb.TokenSender, m *apppb.SendMessage) error {
+	a.mu.Lock()
+	paused := a.turnPause != nil
+	a.mu.Unlock()
+	if paused {
+		return &state.Rejection{Code: "busy", Message: "Node is restarting for an update; retry after reconnecting"}
+	}
 	if m.GetSentId() != "" && !validID(m.GetSentId()) {
 		return invalid("sent_id must be 26 lowercase base32 characters")
 	}
@@ -557,13 +565,19 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		if err != nil {
 			return err
 		}
-		if err := a.steer(q, s, queued); err != nil {
+		blocked, err := q.compactFirst(s)
+		if err != nil {
 			return err
 		}
-		if err := userMessage(tx, s, true); err != nil {
-			return err
+		if !blocked {
+			if err := a.steer(q, s, queued); err != nil {
+				return err
+			}
+			if err := userMessage(tx, s, true); err != nil {
+				return err
+			}
+			return saveIf(tx, s, dirty)
 		}
-		return saveIf(tx, s, dirty)
 	}
 	changed, err := a.submit(tx, s, queued, m.GetSteer())
 	if err != nil {
@@ -586,12 +600,15 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
+		if err := a.finishQueue(tx, s, true, false); err != nil {
+			return err
+		}
 		return saveSession(tx, s)
 	}
 	if s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING {
 		return &state.Rejection{Code: "not_running", Message: "no turn to cancel"}
 	}
-	if err := a.endTurn(tx, s); err != nil {
+	if err := a.endTurn(tx, s, true); err != nil {
 		return err
 	}
 	return saveSession(tx, s)
@@ -599,7 +616,7 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 
 // endTurn ends s's running turn: one not yet handed to the agent at once,
 // one it runs as the agent stops. The caller saves s.
-func (a *App) endTurn(tx state.Tx, s *apppb.Session) error {
+func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil {
 		return err
@@ -617,6 +634,12 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session) error {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
+		if userCancel {
+			if err := unsteerAll(tx, s.GetId()); err != nil {
+				return err
+			}
+			return a.finishQueue(tx, s, true, !starting.GetKeepQueuePaused())
+		}
 	default:
 		s.State = apppb.SessionState_SESSION_STATE_CANCELLING
 		a.touch(s.GetId())

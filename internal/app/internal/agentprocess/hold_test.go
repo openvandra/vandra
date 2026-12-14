@@ -456,3 +456,15 @@ func TestAtomicInputRejectsAnOversizedMessageBeforeWriting(t *testing.T) {
 		t.Fatal("oversized input sent a prefix")
 	}
 }
+
+func TestDiscardAgentStderr(t *testing.T) {
+	h, _ := holdEcho(t, nil, func(s *Spec) { s.DiscardStderr = true })
+	h.CloseInput()
+	_, _ = io.Copy(io.Discard, h.Output())
+	<-h.Done()
+	exit, err := h.Exit()
+	h.Forget()
+	if err != nil || exit.Stderr != "" {
+		t.Fatal("engine stderr retained")
+	}
+}

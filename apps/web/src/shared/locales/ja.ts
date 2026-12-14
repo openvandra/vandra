@@ -47,7 +47,11 @@ export const ja = {
   "exits.remove": "削除",
   "exits.entry": "{count} 件",
   "exits.entries": "{count} 件",
-  "exits.via": "{machine} 経由 · ホストはターンを平文で閲覧できます",
+  "exits.via":
+    "{machine} · {protection} · ホストと同一ユーザーのプロセスは実行中の会話を閲覧できます",
+  "exits.standard": "標準 · ディスク",
+  "exits.unverified": "未確認",
+  "exits.protected_ephemeral": "保護 · 一時ストレージ",
 
   "joining.inactive": "無効：もう一度保存してください",
   "joining.entry": "項目 {number}",
@@ -1355,6 +1359,7 @@ export const ja = {
   "queue.moveToTop": "先頭に移動",
   "queue.moveToBottom": "末尾に移動",
   "queue.justQueued": "キューイング中",
+  "queue.deferred": "圧縮の順序を守るため、この項目はキューの {position} 番目に残ります。",
   "queue.compact": "会話を圧縮",
   "queue.file": "1 つのファイル",
   "queue.files": "{n} つのファイル",

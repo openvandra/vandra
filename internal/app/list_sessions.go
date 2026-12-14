@@ -42,6 +42,18 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	if t, ok := tokenFrom(ctx, peer); ok {
 		reaches = func(s *apppb.Session) bool { return l.a.scopeReaches(t.GetScope(), s) }
 	}
+	enabled := true
+	row, ok, err := l.a.srv.Get(ctx, compactPolicies, "default")
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		var policy apppb.CompactPolicy
+		if err := proto.Unmarshal(row.Data, &policy); err != nil {
+			return nil, err
+		}
+		enabled = policy.GetEnabled()
+	}
 	var all []changed
 	var after uint64
 	for {
@@ -55,8 +67,14 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetUnlisted() || !reaches(&s) {
 				continue
 			}
+			mode := s.GetCompactPriority()
+			if mode == "" {
+				mode = "inherit"
+			}
+			effective := mode == "on" || mode == "inherit" && enabled
 			all = append(all, changed{e.Version, s.GetNative(), s.GetCompactedMs(), &apppb.ListedSession{
-				Id: s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(),
+				Compactions: &apppb.CompactStatus{Mode: mode, Enabled: proto.Bool(effective), CompactedBefore: proto.Bool(s.CompactedBefore), Count: proto.Uint32(0)},
+				Id:          s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(),
 				State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
 				Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
 				Uri: l.a.sessionURI(s.GetId()), ActiveMs: max(s.GetCreatedMs(), s.GetActiveMs(), s.GetStoppedMs()),
@@ -104,6 +122,13 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	out := &apppb.ListedSessions{}
 	size := 0
 	for _, c := range all {
+		if len(out.Sessions) == limit {
+			out.Partial = true
+			break
+		}
+		if err := l.addPending(ctx, c.s); err != nil {
+			return nil, err
+		}
 		// Each entry costs its size plus a tag and a length prefix.
 		n := proto.Size(c.s) + 4
 		if len(out.Sessions) == limit || size+n > state.DefaultLimits().MaxQueryResult-16 {

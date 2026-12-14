@@ -76,7 +76,7 @@ func (h Server) List(ctx context.Context) *apppb.Engines {
 		if !allowed {
 			continue
 		}
-		e := &apppb.Engine{Agent: o.ID, Name: o.Name, Own: own, Catalog: models[o.ID], BridgeGlobalInstructions: o.GlobalInstructions, Windows: h.Windows.of(o.ID)}
+		e := &apppb.Engine{Protection: o.Protection, Agent: o.ID, Name: o.Name, Own: own, Catalog: models[o.ID], BridgeGlobalInstructions: o.GlobalInstructions}
 		if own {
 			e.Models = models[o.ID]
 		}
@@ -85,6 +85,7 @@ func (h Server) List(ctx context.Context) *apppb.Engines {
 				e.Providers = append(e.Providers, &apppb.EngineProvider{Id: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Models: with.Models})
 			}
 		}
+		e.Windows = h.Windows.listed(e)
 		if own || len(e.Providers) > 0 {
 			out.Engines = append(out.Engines, e)
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -21,15 +22,16 @@ const listTimeout = 5 * time.Second
 
 // listed is a row of session_list.
 type listed struct {
-	URI     string `json:"uri"`
-	Title   string `json:"title"`
-	Project string `json:"project,omitempty"`
-	Cwd     string `json:"cwd,omitempty"`
-	Agent   string `json:"agent"`
-	Model   string `json:"model,omitempty"`
-	Node    string `json:"node"`
-	State   string `json:"state"`
-	Self    bool   `json:"self,omitempty"`
+	Compactions json.RawMessage `json:"compactions,omitempty"`
+	URI         string          `json:"uri"`
+	Title       string          `json:"title"`
+	Project     string          `json:"project,omitempty"`
+	Cwd         string          `json:"cwd,omitempty"`
+	Agent       string          `json:"agent"`
+	Model       string          `json:"model,omitempty"`
+	Node        string          `json:"node"`
+	State       string          `json:"state"`
+	Self        bool            `json:"self,omitempty"`
 	// Ref is how to refer to it in what an agent writes.
 	Ref string `json:"ref"`
 }
@@ -126,6 +128,12 @@ func (a *App) listOn(ctx context.Context, node keywire.NodeID, name string, quer
 		}
 		r := listed{URI: uri.URI{Kind: uri.KindSession, Network: uri.Network(network), Node: uri.ID(node), Session: id}.String(),
 			Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Node: name, State: "idle"}
+		if s.Compactions != nil {
+			r.Compactions, err = protojson.Marshal(s.Compactions)
+			if err != nil {
+				return nil, err
+			}
+		}
 		if s.GetCwd() != "" {
 			r.Project, r.Cwd = filepath.Base(s.GetCwd()), s.GetCwd()
 		}

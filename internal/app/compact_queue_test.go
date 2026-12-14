@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -68,6 +69,11 @@ func TestQueuedCompactionCanBeRemovedOrRunButNotEdited(t *testing.T) {
 	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[1].GetId(), Run: true})
 	f.started("compact")
 	g.release <- nil
+	f.waitIdle(sid)
+	if got := queueKinds(f.queue(sid)); got != "b" || !f.turn(2).GetKeepQueuePaused() {
+		t.Fatalf("queue %q after running compaction: %v", got, f.turn(2))
+	}
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].Id, Run: true})
 	f.started("b")
 	g.release <- nil
 	f.waitIdle(sid)
@@ -112,5 +118,34 @@ func TestQueuedEntriesSurviveARestartInOrder(t *testing.T) {
 	f.waitIdle(sid)
 	if g.calls.Load() != 2 || f.session(sid).GetTurns() != 3 {
 		t.Fatalf("compactions %d, session %v", g.calls.Load(), f.session(sid))
+	}
+}
+
+func TestFailedCompactionNeverSchedulesMessageRetry(t *testing.T) {
+	for _, path := range []string{"direct", "queue", "run"} {
+		t.Run(path, func(t *testing.T) {
+			f, g := newCompactFixture(t)
+			if path == "direct" {
+				f.must("session.compact", compactNow())
+			} else {
+				f.must("session.send", send("first"))
+				f.started("first")
+				f.must("session.compact", compactNow())
+				if path == "queue" {
+					g.release <- nil
+				} else {
+					g.release <- errors.New("failed")
+					f.waitIdle(sid)
+					f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].Id, Run: true})
+				}
+			}
+			f.started("compact")
+			f.must("session.send", send("waiting"))
+			g.release <- errors.New("503 service unavailable")
+			f.waitIdle(sid)
+			if s := f.session(sid); s.Retry != nil || s.LastTurn.Continued || queueKinds(f.queue(sid)) != "waiting" {
+				t.Fatalf("unexpected resume after compaction failure: %v", s)
+			}
+		})
 	}
 }

@@ -247,8 +247,7 @@ func (a *answering) fail(ctx context.Context, failure engineFailure) error {
 		kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID
 	}
 	e := bridgeError(kind, failure.Message)
-	if info == "contextWindowExceeded" {
-		tokens, window, _ := bridge.ParseTooLong(failure.Message)
+	if tokens, window, long := bridge.ParseTooLong(failure.Message); info == "contextWindowExceeded" || long {
 		e = &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(tokens, window)}}
 	}
 	if kind == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA {

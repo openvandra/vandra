@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"google.golang.org/protobuf/proto"
 	"slices"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -50,7 +52,15 @@ func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
 	return saveIf(tx, s, wroteIn(s))
 }
 
-func (a *App) reorderQueue(tx state.Tx, m *apppb.ReorderQueue) error {
+func (a *App) reorderCmd(_ context.Context, c state.Call) error {
+	var m apppb.ReorderQueue
+	if proto.Unmarshal(c.Payload, &m) != nil {
+		return invalid("malformed reorder")
+	}
+	return a.reorderQueue(c, &m)
+}
+func (a *App) reorderQueue(c state.Call, m *apppb.ReorderQueue) error {
+	tx := c.Tx
 	if len(m.GetIds()) > maxQueued {
 		return invalid("queue must have at most 16 messages")
 	}
@@ -74,6 +84,30 @@ func (a *App) reorderQueue(tx state.Tx, m *apppb.ReorderQueue) error {
 			return invalid("ids must name every queued message exactly once")
 		}
 		delete(left, id)
+	}
+	entries, err := q.entries()
+	if err != nil {
+		return err
+	}
+	for i, e := range entries {
+		to := slices.Index(m.Ids, e.Id)
+		for _, other := range entries[:i] {
+			if slices.Index(m.Ids, other.Id) < to || (e.GetCommand().GetCompact() == nil && other.GetCommand().GetCompact() == nil) {
+				continue
+			}
+			if !device(c.Peer) {
+				pos := uint32(i + 1)
+				return setCallResult(c, mustMarshal(&apppb.UnqueueResult{Deferred: true, Reason: "compaction_order", Position: pos, OriginalPosition: pos}))
+			}
+			if err := q.decision(s, e, "reorder", "owner_override"); err != nil {
+				return err
+			}
+			if err := q.put(e); err != nil {
+				return err
+			}
+
+			break
+		}
 	}
 	q.index.Order = slices.Clone(m.GetIds())
 	return q.save()

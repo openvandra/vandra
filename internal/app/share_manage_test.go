@@ -230,3 +230,17 @@ func TestAGuestArchivesOnlyTheSharedSession(t *testing.T) {
 		}
 	}
 }
+
+func TestManageGuestCannotPromoteCompaction(t *testing.T) {
+	f, p := managed(t)
+	refused(t, "forbidden", f.command(p, "session.compact", &apppb.CompactSession{SessionId: sessionID, Priority: "urgent"}))
+	must(t, f.Enqueue(f.ctx, sessionID, &apppb.QueuedMessage{Command: &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: &apppb.CompactSession{SessionId: sessionID}}}}))
+	must(t, f.command(p, "queue.reorder", &apppb.ReorderQueue{SessionId: sessionID, Ids: []int64{3, 1, 2}}))
+	if f.queue(t)[0].Id != 1 {
+		t.Fatal("guest promoted compaction")
+	}
+	must(t, f.command(p, "queue.remove", &apppb.Unqueue{SessionId: sessionID, Id: 3, Run: true}))
+	if f.starting(t).GetCommand().GetCompact() != nil {
+		t.Fatal("guest ran compaction early")
+	}
+}

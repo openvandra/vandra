@@ -490,6 +490,31 @@
                           "project": {
                             "type": "string"
                           },
+                          "queueDecision": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "decisionId": {
+                                "type": "string"
+                              },
+                              "entry": {
+                                "type": "string"
+                              },
+                              "originalPosition": {
+                                "type": "integer"
+                              },
+                              "queueId": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "triggerSource": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "requestClosed": {
                             "additionalProperties": false,
                             "properties": {
@@ -598,6 +623,47 @@
                                 },
                                 "type": "array"
                               },
+                              "compactions": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "compactedBefore": {
+                                    "description": "The turn immediately before the current or latest turn compacted successfully.",
+                                    "type": "boolean"
+                                  },
+                                  "count": {
+                                    "type": "integer"
+                                  },
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "mode": {
+                                    "type": "string"
+                                  },
+                                  "pending": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "position": {
+                                          "type": "integer"
+                                        },
+                                        "priority": {
+                                          "type": "string"
+                                        },
+                                        "queueId": {
+                                          "format": "int64",
+                                          "type": "string"
+                                        },
+                                        "triggerSource": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
+                              },
                               "elsewhere": {
                                 "type": "boolean"
                               },
@@ -645,6 +711,9 @@
                               "continues": {
                                 "type": "boolean"
                               },
+                              "decisionId": {
+                                "type": "string"
+                              },
                               "error": {
                                 "type": "string"
                               },
@@ -658,12 +727,29 @@
                                 ],
                                 "type": "string"
                               },
+                              "priority": {
+                                "type": "string"
+                              },
                               "resetsAtMs": {
                                 "format": "int64",
                                 "type": "string"
                               },
                               "retryAtMs": {
                                 "format": "int64",
+                                "type": "string"
+                              },
+                              "startReason": {
+                                "enum": [
+                                  "START_REASON_DIRECT",
+                                  "START_REASON_QUEUE",
+                                  "START_REASON_RUN",
+                                  "START_REASON_CANCEL_COMPACT",
+                                  "START_REASON_IDLE_COMPACT",
+                                  "START_REASON_WOKEN"
+                                ],
+                                "type": "string"
+                              },
+                              "triggerSource": {
                                 "type": "string"
                               },
                               "turn": {
@@ -714,11 +800,31 @@
                           "turnStarted": {
                             "additionalProperties": false,
                             "properties": {
+                              "decisionId": {
+                                "type": "string"
+                              },
                               "messages": {
                                 "items": {
                                   "type": "string"
                                 },
                                 "type": "array"
+                              },
+                              "priority": {
+                                "type": "string"
+                              },
+                              "startReason": {
+                                "enum": [
+                                  "START_REASON_DIRECT",
+                                  "START_REASON_QUEUE",
+                                  "START_REASON_RUN",
+                                  "START_REASON_CANCEL_COMPACT",
+                                  "START_REASON_IDLE_COMPACT",
+                                  "START_REASON_WOKEN"
+                                ],
+                                "type": "string"
+                              },
+                              "triggerSource": {
+                                "type": "string"
                               },
                               "turn": {
                                 "type": "string"
@@ -909,6 +1015,53 @@
         },
         "summary": "Lists observed plan windows by local provider id, name and isExit.",
         "x-vandra-level": "read"
+      }
+    },
+    "/api/node.compactPolicy": {
+      "post": {
+        "description": "Reads or sets urgent compaction promotion on this Node (default enabled). Requires whole-Node management. Omit enabled to read.",
+        "operationId": "node_compactPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "description": "Omit to read the Node default. Only a device or a whole-Node manager can change it.",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {
+                      "description": "Omit to read the Node default. Only a device or a whole-Node manager can change it.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads or sets urgent compaction promotion on this Node (default enabled).",
+        "x-vandra-level": "manage"
       }
     },
     "/api/process.list": {
@@ -1149,7 +1302,7 @@
     },
     "/api/queue.remove": {
       "post": {
-        "description": "Takes a message waiting in a session's queue back out, or with run sends it now, into the running turn or as a new one; answers nothing.",
+        "description": "Takes a message waiting in a session's queue back out, or with run requests immediate delivery. Only devices may override compaction order. For other callers, deferred=true means it did not run, position counts waiting entries from 1. Running the head compaction itself starts it when idle. alreadyStarted=true identifies a compaction already selected. Running a compaction keeps a cancelled queue paused on success or failure. Complete a message turn to resume the queue.",
         "operationId": "queue_remove",
         "requestBody": {
           "content": {
@@ -1185,7 +1338,26 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": false,
-                  "properties": {},
+                  "properties": {
+                    "alreadyStarted": {
+                      "description": "The requested compaction was already selected.",
+                      "type": "boolean"
+                    },
+                    "deferred": {
+                      "description": "A compaction takes precedence. The requested entry did not run.",
+                      "type": "boolean"
+                    },
+                    "originalPosition": {
+                      "type": "integer"
+                    },
+                    "position": {
+                      "description": "One-based position among waiting entries at commit, if deferred.",
+                      "type": "integer"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
                   "type": "object"
                 }
               }
@@ -1196,13 +1368,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Takes a message waiting in a session's queue back out, or with run sends it now, into the running turn or as a new one; answers nothing.",
+        "summary": "Takes a message waiting in a session's queue back out, or with run requests immediate delivery.",
         "x-vandra-level": "message"
       }
     },
     "/api/queue.reorder": {
       "post": {
-        "description": "Sets the order of the messages waiting in a session's queue; answers nothing.",
+        "description": "Sets the order of the messages waiting in a session's queue. Only devices may cross a compaction. Other callers receive deferred with the original position.",
         "operationId": "queue_reorder",
         "requestBody": {
           "content": {
@@ -1237,7 +1409,26 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": false,
-                  "properties": {},
+                  "properties": {
+                    "alreadyStarted": {
+                      "description": "The requested compaction was already selected.",
+                      "type": "boolean"
+                    },
+                    "deferred": {
+                      "description": "A compaction takes precedence. The requested entry did not run.",
+                      "type": "boolean"
+                    },
+                    "originalPosition": {
+                      "type": "integer"
+                    },
+                    "position": {
+                      "description": "One-based position among waiting entries at commit, if deferred.",
+                      "type": "integer"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
                   "type": "object"
                 }
               }
@@ -1248,7 +1439,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Sets the order of the messages waiting in a session's queue; answers nothing.",
+        "summary": "Sets the order of the messages waiting in a session's queue.",
         "x-vandra-level": "control"
       }
     },
@@ -1551,7 +1742,7 @@
     },
     "/api/session.compact": {
       "post": {
-        "description": "Compacts the session's context. Returns state started or queued, with a one-based position when queued. joined is true when the call joined an existing compaction. Follow session.compacted for success.",
+        "description": "Compacts context in queue order (priority normal). Only devices and control tokens may request urgent priority, which runs first when enabled. Matching urgent requests or adjacent matching normal requests can join. Returns started or queued with one-based position, joined for duplicates and reusedId for a selected match. Compaction preserves cancellation pauses even across restarts. Follow session.compacted for success.",
         "operationId": "session_compact",
         "requestBody": {
           "content": {
@@ -1561,6 +1752,10 @@
                 "properties": {
                   "instructions": {
                     "description": "Optional guidance for agents that accept it, at most 65536 bytes.",
+                    "type": "string"
+                  },
+                  "priority": {
+                    "description": "normal (default) keeps FIFO order. urgent requires control and may run first.",
                     "type": "string"
                   },
                   "session": {
@@ -1592,6 +1787,11 @@
                       "description": "One-based, only while queued.",
                       "type": "integer"
                     },
+                    "reusedId": {
+                      "description": "Original queue entry started by this idle request, if any.",
+                      "format": "int64",
+                      "type": "string"
+                    },
                     "state": {
                       "description": "\"started\" or \"queued\".",
                       "type": "string"
@@ -1607,8 +1807,88 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Compacts the session's context.",
+        "summary": "Compacts context in queue order (priority normal).",
         "x-vandra-level": "control"
+      }
+    },
+    "/api/session.compactPolicy": {
+      "post": {
+        "description": "Reads pending compactions and the effective urgent policy. Set compactPriority through session.update.",
+        "operationId": "session_compactPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "compactedBefore": {
+                      "description": "The turn immediately before the current or latest turn compacted successfully.",
+                      "type": "boolean"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "pending": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "position": {
+                            "type": "integer"
+                          },
+                          "priority": {
+                            "type": "string"
+                          },
+                          "queueId": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "triggerSource": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads pending compactions and the effective urgent policy.",
+        "x-vandra-level": "read"
       }
     },
     "/api/session.create": {
@@ -1833,7 +2113,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -1874,6 +2154,47 @@
                           },
                           "agent": {
                             "type": "string"
+                          },
+                          "compactions": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "compactedBefore": {
+                                "description": "The turn immediately before the current or latest turn compacted successfully.",
+                                "type": "boolean"
+                              },
+                              "count": {
+                                "type": "integer"
+                              },
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "mode": {
+                                "type": "string"
+                              },
+                              "pending": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "position": {
+                                      "type": "integer"
+                                    },
+                                    "priority": {
+                                      "type": "string"
+                                    },
+                                    "queueId": {
+                                      "format": "int64",
+                                      "type": "string"
+                                    },
+                                    "triggerSource": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
                           },
                           "contextPercent": {
                             "type": "number"
@@ -2163,7 +2484,7 @@
     },
     "/api/session.send": {
       "post": {
-        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. It answers nothing: what the session says is read with session.follow, until \"idle\" waiting for the turn to end.",
+        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. A queued or running compaction takes precedence even over steering. It answers nothing: what the session says is read with session.follow, until \"idle\" waiting for the turn to end.",
         "operationId": "session_send",
         "requestBody": {
           "content": {
@@ -2261,7 +2582,7 @@
     },
     "/api/session.update": {
       "post": {
-        "description": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
+        "description": "Changes compactPriority (inherit/on/off), title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
         "operationId": "session_update",
         "requestBody": {
           "content": {
@@ -2269,6 +2590,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "compactPriority": {
+                    "description": "inherit (default), on or off. Controls urgent promotion only.",
+                    "type": "string"
+                  },
                   "effort": {
                     "description": "effort is the model's id of how hard to think; \"\" for its default.",
                     "type": "string"
@@ -2321,13 +2646,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers.",
+        "summary": "Changes compactPriority (inherit/on/off), title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers.",
         "x-vandra-level": "control"
       }
     },
     "/api/turn.cancel": {
       "post": {
-        "description": "Cancels only the running turn. Use process_stop to end the agent process.",
+        "description": "Cancels only the running turn. Use process_stop to end the agent process. Only an enabled urgent compaction may start on cancellation. Waiting messages remain paused. turn.started and turn.ended report start_reason (JSON startReason): START_REASON_UNKNOWN (also when absent), START_REASON_DIRECT, START_REASON_QUEUE, START_REASON_RUN, START_REASON_CANCEL_COMPACT, START_REASON_IDLE_COMPACT or START_REASON_WOKEN. decisionId links a promotion or owner override to queue.decision.",
         "operationId": "turn_cancel",
         "requestBody": {
           "content": {

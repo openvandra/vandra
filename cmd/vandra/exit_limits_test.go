@@ -136,7 +136,7 @@ func TestHostedExitUsesLatestObservationPerWindow(t *testing.T) {
 }
 
 func TestExitAccountPlanTracksKeyAndRemoval(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateExitDir(t)
 	db, err := exit.OpenDatabase(filepath.Join(dir, "exit.db"))
 	if err != nil {
 		t.Fatal(err)

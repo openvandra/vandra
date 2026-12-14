@@ -29,3 +29,36 @@ func TestGuestCompactionQueuesOnlyForManage(t *testing.T) {
 	refused(t, "forbidden", f.command(message, "queue.remove", &apppb.Unqueue{Id: q[3].GetId()}))
 	must(t, f.command(manager, "queue.remove", &apppb.Unqueue{Id: q[3].GetId()}))
 }
+
+func TestManageGuestCanRepeatSelectedCompactionRun(t *testing.T) {
+	f, manager := managed(t)
+	_, message := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
+	must(t, f.command(manager, "session.send", &apppb.SendMessage{Text: "first"}))
+	// A device queued the urgent request. A guest can only observe its selection.
+	must(t, f.Enqueue(f.ctx, sessionID, &apppb.QueuedMessage{Priority: "urgent", Command: &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: &apppb.CompactSession{SessionId: sessionID, Priority: "urgent"}}}}))
+	id := f.queue(t)[2].Id
+	run := &apppb.Unqueue{Id: id, Run: true}
+	must(t, f.command(manager, "turn.cancel", &apppb.CancelTurn{}))
+	must(t, f.command(manager, "queue.remove", run))
+	refused(t, "forbidden", f.command(message, "queue.remove", run))
+	must(t, f.command(manager, "queue.remove", run))
+	if f.starting(t).GetId() != id || len(f.queue(t)) != 2 {
+		t.Fatalf("unexpected starting entry %v", f.starting(t))
+	}
+}
+
+func TestRestrictedManageGuestCannotReuseOwnerCompaction(t *testing.T) {
+	f, manager := managed(t)
+	owner := &apppb.QueuedMessage{Command: &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{
+		Compact: &apppb.CompactSession{SessionId: sessionID},
+	}}}
+	must(t, f.Enqueue(f.ctx, sessionID, owner))
+	agent := &apppb.Agent{}
+	must(t, f.Get(f.ctx, "agents", "fake", agent))
+	agent.Restrictions = &apppb.AgentRestrictions{Restricted: true, Allowed: []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON}}
+	must(t, f.Put(f.ctx, "agents", "fake", agent))
+	refused(t, "forbidden", f.command(manager, "session.compact", &apppb.CompactSession{}))
+	if q := f.queue(t); len(q) != 3 || q[2].Id != owner.Id || f.starting(t) != nil {
+		t.Fatalf("guest consumed owner's compaction: %v", q)
+	}
+}

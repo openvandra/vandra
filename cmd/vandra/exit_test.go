@@ -70,11 +70,20 @@ func TestExitSignInLeavesCredentialsToTheNativeCommand(t *testing.T) {
 	}
 }
 
+func privateExitDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestExitProviderRejectsUnboundedKeysWithoutChangingThem(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("standalone Exit hosting is not supported on Windows")
 	}
-	path := filepath.Join(t.TempDir(), "synthetic-key")
+	path := filepath.Join(privateExitDir(t), "synthetic-key")
 	e := &exitEngines{providers: []exitProvider{{Agent: "codex", Provider: bridge.Provider{ID: "synthetic", SecretFile: path}}}}
 	if err := os.WriteFile(path, []byte("synthetic-key"), 0o600); err != nil {
 		t.Fatal(err)
@@ -184,7 +193,7 @@ func TestExitProviderDeletionRefusesNextResolve(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix fixture permissions")
 	}
-	path := filepath.Join(t.TempDir(), "providers.json")
+	path := filepath.Join(privateExitDir(t), "providers.json")
 	e := &exitEngines{providers: []exitProvider{{Agent: "claude", Provider: bridge.Provider{ID: "deleted"}}}}
 	if err := os.WriteFile(path, []byte("[]"), 0600); err != nil {
 		t.Fatal(err)

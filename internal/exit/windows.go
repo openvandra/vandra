@@ -123,7 +123,7 @@ func (w *Windows) save() {
 		return
 	}
 	if err := w.database.saveWindows(w.m, w.accounts); err != nil {
-		slog.Error("Exit model windows not kept", "err", err)
+		slog.Error("Exit model windows not kept")
 	}
 }
 

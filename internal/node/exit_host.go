@@ -145,7 +145,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 			}
 			if err != nil {
 				h.mu.Lock()
-				h.failure = "exit host could not start: " + err.Error()
+				h.failure = "exit host could not start"
 				h.mu.Unlock()
 			}
 			stop()
@@ -229,7 +229,7 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	defer func() {
 		if err != nil {
 			if ctx.Err() == nil {
-				h.logger().Warn("restarting the Exit: its providers could not be refreshed", "err", err)
+				h.logger().Warn("restarting the Exit: its providers could not be refreshed")
 			}
 			select {
 			case h.restart <- struct{}{}:
@@ -404,7 +404,13 @@ const drainPoll = time.Second
 // Drain has the Exit refuse new runs, as busy, and waits, until ctx ends,
 // for those running to finish: as the Node is about to restart for an
 // update. resume takes runs again, should the Node not restart after all.
-func (h *hostedExit) Drain(ctx context.Context) (resume func()) {
+func (h *hostedExit) Drain(ctx context.Context) (resume func(), err error) {
+	h.mu.Lock()
+	enabled := h.cancel != nil
+	h.mu.Unlock()
+	if !enabled {
+		return func() {}, nil
+	}
 	resume = func() {
 		ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 		defer cancel()
@@ -413,11 +419,11 @@ func (h *hostedExit) Drain(ctx context.Context) (resume func()) {
 	for {
 		s, err := h.ask(ctx, ExitRequest{Command: "drain"})
 		if err != nil || s == "0" {
-			return resume
+			return resume, err
 		}
 		select {
 		case <-ctx.Done():
-			return resume
+			return resume, ctx.Err()
 		case <-time.After(drainPoll):
 		}
 	}

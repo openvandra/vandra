@@ -147,6 +147,9 @@ message Session {
   repeated WatchView watches = 51;
   // Context readings at or before this compaction are stale.
   int64 compacted_ms = 52;
+  string compact_priority = 53;
+  bool compacted_before = 54;
+  bool last_compacted = 55;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -279,12 +282,11 @@ message Attachment {
 // Collection "queue/<session id>" holds what a session was sent and has
 // not handed to its agent yet: the queued entries, by id as 16 lowercase
 // hex digits, and in the row "index" their order and the entry about to
-// start. Every message and command goes through it; in an idle session an
-// entry starts at once.
+// start. Every message and command goes through it.
 message QueueIndex {
-  // order is the queue, oldest first, by entry id. The first starts the
-  // next turn once the running one completes; after a turn that did not,
-  // the queue waits for "session.unqueue".
+  // order is the queue, oldest first, by entry id. The first enabled urgent
+  // compaction can run ahead of this order. Only such a compaction
+  // starts on cancellation, leaving waiting messages paused.
   repeated int64 order = 1;
   // starting is the entry taken from the queue for the turn about to
   // start, until the Node hands it to the agent and keeps it in the turn's
@@ -300,6 +302,10 @@ message QueueIndex {
   repeated QueuedMessage steering = 5;
   // Recent authoritative outcomes survive queue removal and steering.
   repeated SentMessage sent = 6;
+  // Cancellation pauses waiting entries until the queue empties or a
+  // non-compaction turn completes successfully.
+  bool paused = 7;
+  CompactStatus compactions = 8;
 }
 
 message SentMessage {
@@ -343,6 +349,14 @@ message QueuedMessage {
   WatchWake watch = 11;
   // via_token is the token it was sent with, if it was.
   TokenSender via_token = 12;
+  // Set when selected as Starting, until recorded on the turn.
+  StartReason start_reason = 13;
+  // Snapshot taken when selecting a compaction, before handover.
+  bool keep_queue_paused = 14;
+  string priority = 15;
+  TriggerSource trigger_source = 16;
+  string decision_id = 17;
+  repeated int64 steer_after = 18;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -947,6 +961,14 @@ message Turn {
   optional int64 before_tokens = 31;
   string native_turn = 32;
   string compact_instructions = 33;
+  StartReason start_reason = 34;
+  // Original queue id for a compaction, to recognize a concurrent run request.
+  int64 compact_queue_id = 35;
+  // This turn must leave queued messages waiting even on success.
+  bool keep_queue_paused = 36;
+  string decision_id = 37;
+  string priority = 38;
+  TriggerSource trigger_source = 39;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
@@ -1634,6 +1656,8 @@ message UpdateSession {
   // since is not overwritten, but refused as "stale".
   optional int64 permission_revision = 7;
   optional string router = 8 [(token_omit) = true];
+  // inherit (default), on or off. Controls urgent promotion only.
+  optional string compact_priority = 9;
 }
 
 // Command "session.archive" unlists a session, and those it started at
@@ -1836,7 +1860,8 @@ message SendMessage {
 
 // Command "queue.remove" takes a message or command out of the queue:
 // dropping it, or with run sending it now: starting a turn with it, or
-// while one runs steering it as "session.send" does.
+// while one runs steering it as "session.send" does. An active or head
+// compaction defers other entries. See UnqueueResult.
 message Unqueue {
   // session is the id of the session.
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
@@ -1871,8 +1896,8 @@ message ReorderQueue {
 
 // Command "session.compact" has the agent replace a session's context with
 // a summary of it, as a turn of its own, which "turn.cancel" stops.
-// While a turn runs it joins the queue, after the messages already there,
-// unless the queue's last entry is a compaction already; a full queue
+// Matching normal requests join only at the tail without independent
+// receipts. Matching urgent requests share a waiting entry. A full queue
 // rejects it as "busy". One whose agent cannot compact is rejected as
 // "unsupported"; one with no context yet, as "invalid".
 message CompactSession {
@@ -1880,6 +1905,8 @@ message CompactSession {
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
   // Optional guidance for agents that accept it, at most 65536 bytes.
   string instructions = 2;
+  // normal (default) keeps FIFO order. urgent requires control and may run first.
+  string priority = 3;
 }
 
 // Command "session.rewind" takes an idle session back to before one of
@@ -2288,6 +2315,7 @@ message ListedSession {
   optional int64 context_tokens = 14;
   optional int64 context_window = 15;
   optional double context_percent = 16;
+  CompactStatus compactions = 17;
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -4173,4 +4201,72 @@ message CompactResult {
   optional uint32 position = 2;
   // True when this call joined a matching queued or running compaction.
   bool joined = 3;
+  // Original queue entry started by this idle request, if any.
+  optional int64 reused_id = 4;
+}
+
+// StartReason records how a turn was selected, independent of its sender.
+enum StartReason {
+  // Older records have no known source.
+  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+  START_REASON_UNKNOWN = 0;
+  // A submission started immediately.
+  START_REASON_DIRECT = 1;
+  // Normal queue advancement.
+  START_REASON_QUEUE = 2;
+  // Explicit queue.remove with run started the entry immediately.
+  START_REASON_RUN = 3;
+  // Cancellation started an urgent compaction and left the rest paused.
+  START_REASON_CANCEL_COMPACT = 4;
+  // An idle request started a queued compaction.
+  START_REASON_IDLE_COMPACT = 5;
+  // The agent began a turn on its own.
+  START_REASON_WOKEN = 6;
+}
+
+// UnqueueResult is empty for an ordinary removal or immediate dispatch.
+message UnqueueResult {
+  // A compaction takes precedence. The requested entry did not run.
+  bool deferred = 1;
+  // One-based position among waiting entries at commit, if deferred.
+  uint32 position = 2;
+  // The requested compaction was already selected.
+  bool already_started = 3;
+  string reason = 4;
+  uint32 original_position = 5;
+}
+
+enum TriggerSource {
+  TRIGGER_SOURCE_UNSPECIFIED = 0;
+  TRIGGER_SOURCE_USER = 1;
+  TRIGGER_SOURCE_TOKEN = 2;
+  TRIGGER_SOURCE_CONTROLLER = 3;
+  TRIGGER_SOURCE_SENTINEL = 4;
+  TRIGGER_SOURCE_NODE_THRESHOLD = 5;
+  TRIGGER_SOURCE_AGENT_NATIVE = 6;
+}
+
+message PendingCompact {
+  int64 queue_id = 1;
+  uint32 position = 2;
+  string priority = 3;
+  string trigger_source = 4;
+}
+
+message CompactStatus {
+  optional uint32 count = 1;
+  repeated PendingCompact pending = 2;
+  // The turn immediately before the current or latest turn compacted successfully.
+  optional bool compacted_before = 3;
+  string mode = 4;
+  optional bool enabled = 5;
+}
+
+message CompactPolicy {
+  // Omit to read the Node default. Only a device or a whole-Node manager can change it.
+  optional bool enabled = 1;
+}
+
+message GetCompactPolicy {
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }

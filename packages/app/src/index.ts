@@ -99,7 +99,12 @@ export * from "./child-defaults.ts";
 export * from "./compat.ts";
 export * from "./events.ts";
 export * from "./gen/vandra/app/v1/app_pb.ts";
-export { type Engine, type EngineProvider, EngineSchema } from "./gen/vandra/app/v1/bridge_pb.ts";
+export {
+  type Engine,
+  EngineProtection,
+  type EngineProvider,
+  EngineSchema,
+} from "./gen/vandra/app/v1/bridge_pb.ts";
 export { type RelaySource, RelaySourceKind } from "./gen/vandra/app/v1/relay_sync_pb.ts";
 export * from "./links.ts";
 export * from "./live.ts";
@@ -156,6 +161,7 @@ export const MODEL_CALLS_SUM = "sum";
 // turnId names a session's n-th turn in its turns collection.
 export const turnId = (n: bigint) => n.toString(16).padStart(16, "0");
 
+export const decodeUnqueueResult = (data: Uint8Array) => fromBinary(API.queueRemove.output, data);
 export const decodeAgent = (data: Uint8Array): Agent => fromBinary(AgentSchema, data);
 export const decodeMissingAgent = (data: Uint8Array): MissingAgent =>
   fromBinary(MissingAgentSchema, data);
@@ -642,8 +648,7 @@ export class AppCommands {
     return this.#send(API.sessionUnwatch, { sessionId, id });
   }
 
-  // unqueue drops a message queued in a session, or with run sends it
-  // now, which needs the session idle.
+  // With run, a compaction may defer delivery. See decodeUnqueueResult.
   unqueue(sessionId: string, id: bigint, run = false): Promise<CommandOutcome> {
     return this.#send(API.queueRemove, { sessionId, id, run });
   }

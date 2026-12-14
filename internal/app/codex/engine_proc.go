@@ -72,13 +72,7 @@ func (a *Agent) startServerProcess() (*stdioWire, error) {
 // engine process of the plugin, so the backfill runs once. The rest is per
 // process and removed when it ends.
 func (a *Agent) startEngineProcess() (*stdioWire, error) {
-	if a.EngineState == "" {
-		return nil, errors.New("codex: no engine state directory")
-	}
-	if err := os.MkdirAll(a.EngineState, 0o700); err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp("", "vandra-codex-engine-")
+	dir, err := a.engineScratch(enginePrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +96,7 @@ func (a *Agent) startEngineProcess() (*stdioWire, error) {
 		"-c", "log_dir=" + strconv.Quote(dir), "-c", "sqlite_home=" + strconv.Quote(a.EngineState),
 		"-c", "history.persistence=\"none\"", "-c", "analytics.enabled=false",
 		"-c", "otel.exporter=\"none\"", "-c", "otel.trace_exporter=\"none\"", "-c", "otel.metrics_exporter=\"none\""}
-	w, err := a.startStdioServer(args, a.env(), dir, cleanup)
+	w, err := a.startStdioServer(args, append(a.env(), "TMPDIR="+dir, "TEMP="+dir, "TMP="+dir, "XDG_CACHE_HOME="+dir), dir, cleanup)
 	if err != nil {
 		cleanup()
 	}
@@ -122,8 +116,12 @@ func (a *Agent) startStdioServer(args, env []string, dir string, cleanup func())
 	}
 	cmd := hidden.Command(a.Command, append([]string{"app-server"}, args...)...)
 	cmd.Env, cmd.Dir = env, dir
-	stderr := tail.New(maxDaemonOutput)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = childStdin, childOut, stderr
+	cmd.Stdin, cmd.Stdout = childStdin, childOut
+	var stderr *tail.Buffer
+	if cleanup == nil {
+		stderr = tail.New(maxDaemonOutput)
+		cmd.Stderr = stderr
+	}
 	err = cmd.Start()
 	_ = childStdin.Close()
 	_ = childOut.Close()
@@ -156,6 +154,9 @@ func (w *stdioWire) read(context.Context) ([]byte, error) {
 		err = errors.New("app-server stdout ended or exceeded the frame limit")
 	}
 	_ = w.close()
+	if w.stderr == nil {
+		return nil, err
+	}
 	return nil, fmt.Errorf("%w: %s", err, truncate(w.stderr.LastLine(), 4096))
 }
 

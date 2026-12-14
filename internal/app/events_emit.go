@@ -72,32 +72,34 @@ var settingFields = func() []settingField {
 }()
 
 var sessionFieldNums = func() struct {
-	state, quietSinceMs, unlisted, elsewhere, background, retry protowire.Number
+	state, quietSinceMs, unlisted, elsewhere, background, retry, compactedBefore protowire.Number
 } {
 	fields := (&apppb.Session{}).ProtoReflect().Descriptor().Fields()
 	num := func(name protoreflect.Name) protowire.Number { return fields.ByName(name).Number() }
 	return struct {
-		state, quietSinceMs, unlisted, elsewhere, background, retry protowire.Number
+		state, quietSinceMs, unlisted, elsewhere, background, retry, compactedBefore protowire.Number
 	}{
-		state:        num("state"),
-		quietSinceMs: num("quiet_since_ms"),
-		unlisted:     num("unlisted"),
-		elsewhere:    num("elsewhere"),
-		background:   num("background"),
-		retry:        num("retry"),
+		state:           num("state"),
+		quietSinceMs:    num("quiet_since_ms"),
+		unlisted:        num("unlisted"),
+		elsewhere:       num("elsewhere"),
+		background:      num("background"),
+		retry:           num("retry"),
+		compactedBefore: num("compacted_before"),
 	}
 }()
 
 // sessionPrev holds the tracked fields of a stored session row read in one
 // wire scan without decoding the full protobuf.
 type sessionPrev struct {
-	settings   [6][]byte
-	running    bool
-	quiet      bool
-	unlisted   bool
-	elsewhere  bool
-	retry      bool
-	background uint32
+	settings        [6][]byte
+	compactedBefore bool
+	running         bool
+	quiet           bool
+	unlisted        bool
+	elsewhere       bool
+	retry           bool
+	background      uint32
 }
 
 func sessionRunning(st apppb.SessionState) bool {
@@ -135,6 +137,10 @@ func prevOf(b []byte) (sessionPrev, error) {
 			}
 		case protowire.VarintType:
 			switch num {
+			case sessionFieldNums.compactedBefore:
+				var v uint64
+				v, n = protowire.ConsumeVarint(b)
+				out.compactedBefore = v != 0
 			case sessionFieldNums.state:
 				var v uint64
 				v, n = protowire.ConsumeVarint(b)
@@ -194,6 +200,9 @@ func sessionChanged(tx state.Tx, old []byte, s *apppb.Session) error {
 	elsewhere := s.GetElsewhere() != nil
 	background := uint32(len(s.GetBackground()))
 	var changed []string
+	if was.compactedBefore != s.CompactedBefore {
+		changed = append(changed, "compactedBefore")
+	}
 	if was.running != running {
 		changed = append(changed, "running")
 	}
@@ -209,16 +218,11 @@ func sessionChanged(tx state.Tx, old []byte, s *apppb.Session) error {
 	if was.background != background {
 		changed = append(changed, "background")
 	}
-	if len(changed) > 0 {
-		e := sessionEvent(s)
-		e.Payload = &apppb.Event_SessionStatus{SessionStatus: &apppb.SessionStatus{
-			Running: running, Quiet: quiet, Retry: retry, Elsewhere: elsewhere, Background: background, Changed: changed,
-		}}
-		if _, err := emit(tx, e); err != nil {
-			return err
-		}
+	q, err := loadQueue(tx, s.Id)
+	if err != nil {
+		return err
 	}
-	return nil
+	return q.publishStatus(s, changed)
 }
 
 func sessionRewound(tx state.Tx, s *apppb.Session, turn string) error {
@@ -244,7 +248,9 @@ func (a *App) sessionCompacted(tx state.Tx, s *apppb.Session, t *turn) error {
 // is the first message it carries.
 func (a *App) turnStarted(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 	e := sessionEvent(s)
-	started := &apppb.TurnStarted{Turn: r.GetId(), Woken: r.GetWoken()}
+	s.CompactedBefore = s.LastCompacted
+	s.LastCompacted = false
+	started := &apppb.TurnStarted{Turn: r.GetId(), Woken: r.GetWoken(), StartReason: r.GetStartReason(), DecisionId: r.DecisionId, Priority: r.Priority, TriggerSource: sourceName(r.TriggerSource)}
 	for _, id := range r.GetMessages() {
 		in, ok, err := loadInbound(tx, id)
 		if err != nil {
@@ -268,7 +274,7 @@ func (a *App) turnStarted(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 // if its queue starts another.
 func (a *App) turnEnded(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
 	o := r.GetOutcome()
-	ended := &apppb.TurnEnded{Turn: r.GetId(), Outcome: turnEnd(o.GetStatus()), Error: truncate(o.GetError(), maxEventText),
+	ended := &apppb.TurnEnded{Turn: r.GetId(), StartReason: r.GetStartReason(), DecisionId: r.DecisionId, Priority: r.Priority, TriggerSource: sourceName(r.TriggerSource), Outcome: turnEnd(o.GetStatus()), Error: truncate(o.GetError(), maxEventText),
 		Code: o.GetCode(), Usage: r.GetUsage(), Continues: s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING}
 	if o.GetContinued() {
 		ended.RetryAtMs = s.GetRetry().GetAtMs()

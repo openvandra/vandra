@@ -168,8 +168,7 @@ const (
 	// CONTROL starts, changes and archives sessions, and answers what their
 	// agents ask, approving what they run.
 	TokenLevel_TOKEN_LEVEL_CONTROL TokenLevel = 3
-	// MANAGE is above CONTROL, for what changes the Node itself; no method
-	// needs it yet.
+	// MANAGE is above CONTROL, for what changes the Node itself.
 	TokenLevel_TOKEN_LEVEL_MANAGE TokenLevel = 4
 )
 

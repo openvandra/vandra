@@ -43,7 +43,7 @@ func (a *App) recordExitUsage(id string, usage *apppb.BridgeUsage) {
 		return putMessage(tx, sharePrivate, "exit-usage/"+id, row)
 	})
 	if err != nil {
-		slog.Error("recording Exit usage failed", "err", err)
+		slog.Error("recording Exit usage failed")
 	}
 }
 
@@ -75,7 +75,7 @@ func (a *App) recordExitGrantState(ctx context.Context, e *apppb.Exit, probeErr 
 		row.CheckedMs = time.Now().UnixMilli()
 		return putMessage(tx, sharePrivate, "exit-usage/"+e.Id, row)
 	}); err != nil {
-		slog.Error("recording Exit grant state failed", "err", err)
+		slog.Error("recording Exit grant state failed")
 	}
 }
 

@@ -19,11 +19,11 @@ import (
 var errNativeNeeded = errors.New("claude: native checkpoint needed")
 
 type keptRun struct {
-	ID, Group, Settings, Account, Provider, Model string
-	State                                         bridgeconv.State
-	Used                                          time.Time
-	Ready                                         bool
-	active                                        bool
+	ID, Group, GrantID, Settings, Account, Provider, Model string
+	State                                                  bridgeconv.State
+	Used                                                   time.Time
+	Ready                                                  bool
+	active                                                 bool
 	// data is the session's transcript to resume, where a run of this
 	// Exit's own was taken back to an earlier point; else the requester's
 	// checkpoint is.
@@ -44,7 +44,7 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 	chosen := branched
 	if chosen == nil {
 		var why string
-		chosen, why = a.openNative(turn.GetNative(), group, identity, settings, model, nativeProvider(p))
+		chosen, why = a.openNative(turn.GetNative(), group, identity, settings, model, nativeProvider(p), caller.GrantID)
 		if chosen != nil {
 			conv := bridgeconv.Restore(chosen.State)
 			if _, ok := conv.Follows(turn); !ok {
@@ -65,7 +65,7 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 		}
 	}
 	if chosen == nil {
-		chosen = &keptRun{ID: newID(), Group: group, Settings: settings, Account: identity, Provider: nativeProvider(p), Model: model, Used: time.Now()}
+		chosen = &keptRun{ID: newID(), GrantID: caller.GrantID, Group: group, Settings: settings, Account: identity, Provider: nativeProvider(p), Model: model, Used: time.Now()}
 	}
 	a.kept[chosen.ID] = chosen
 	chosen.active = true
@@ -77,7 +77,7 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 		a.mu.Unlock()
 		// A missing or damaged native session changes cache reuse, never authority.
 		if ctx.Err() == nil {
-			slog.Info("bridge checkpoint not launched", "group", shortID(group), "resumed", chosen.Ready, "error", err)
+			slog.Info("bridge checkpoint not launched", "group", shortID(group), "resumed", chosen.Ready)
 			return a.startRun(ctx, p, turn, model, key, settings)
 		}
 	}
@@ -123,7 +123,7 @@ func (a *Agent) branch(group, settings string, turn *apppb.BridgeTurn) *keptRun 
 			}
 			a.mu.Lock()
 			k := r.kept
-			chosen = &keptRun{ID: k.ID, Group: k.Group, Settings: k.Settings, Account: k.Account, Provider: k.Provider, Model: k.Model,
+			chosen = &keptRun{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Settings: k.Settings, Account: k.Account, Provider: k.Provider, Model: k.Model,
 				State: pt.state, Used: time.Now(), Ready: true, data: data}
 			a.mu.Unlock()
 			slog.Info("bridge run taken back", "run", id, "group", shortID(group), "points_back", back)
@@ -168,7 +168,7 @@ func (a *Agent) holdKept(r *run) error {
 		delete(a.engineSessions, r.claude)
 		delete(a.engineFolders, filepath.Base(r.project))
 		k.active = false
-		_ = os.Remove(filepath.Join(a.Engine, "retry-replay", r.retryKey+".json"))
+
 		a.removeKept(k)
 		a.sweepKept(time.Now())
 	}

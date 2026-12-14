@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/vandra/internal/app"
 )
 
 // NodeOwner is an owner and its current connection status.
@@ -24,9 +25,10 @@ type NodeOwner struct {
 }
 
 type nodeOwners struct {
-	roster  *keywire.Roster
-	signer  keywire.Signer
-	network *keywire.Network
+	application *app.App
+	roster      *keywire.Roster
+	signer      keywire.Signer
+	network     *keywire.Network
 }
 
 func (n *nodeOwners) list() []NodeOwner {

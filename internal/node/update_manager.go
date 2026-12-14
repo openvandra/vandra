@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/node/selfupdate"
 )
 
@@ -73,14 +74,13 @@ type updateManager struct {
 	reserve func(context.Context) (release func(), err error)
 	// drain, when set, refuses new runs for others and waits, until ctx
 	// ends, for those running to finish; resume takes them again.
-	drain func(ctx context.Context) (resume func())
+	drain      func(ctx context.Context) (resume func(), err error)
+	pauseTurns func() (func(), error)
 	// relaunching and detach are UpdateConfig's.
 	relaunching <-chan struct{}
 	detach      func()
 
-	mu sync.Mutex
-	// resume takes runs for others again after a drain; nil when none.
-	resume  func()
+	mu      sync.Mutex
 	info    app.UpdateInfo
 	working bool // a check or install is under way
 }
@@ -120,10 +120,6 @@ func newUpdateManager(ctx context.Context, dir string, built int64, cfg UpdateCo
 			OSVersion: osVersion(),
 		},
 	}
-	if m.info.Restarts {
-		// Only a restart for the update waits: a person's quit stops at once.
-		u.Ready = m.ready
-	}
 	return m
 }
 
@@ -135,10 +131,7 @@ func (m *updateManager) ready(ctx context.Context) (resume func()) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, updateDrainLimit)
 	defer cancel()
-	resume = sync.OnceFunc(m.drain(ctx))
-	m.mu.Lock()
-	m.resume = resume
-	m.mu.Unlock()
+	resume, _ = m.drain(ctx)
 	return resume
 }
 
@@ -232,7 +225,7 @@ func (m *updateManager) check() {
 				m.log.Error("auditing required release update failed", "err", err)
 			}
 		}
-		m.installRelease(true, release)
+		m.installRelease(true, release, nil)
 	}
 }
 
@@ -251,9 +244,13 @@ func (m *updateManager) reserved(wanted bool) (release func(), waits bool) {
 }
 
 func (m *updateManager) InstallUpdate(ctx context.Context) (app.UpdateInfo, error) {
+	return m.startInstall(ctx, nil)
+}
+
+func (m *updateManager) startInstall(ctx context.Context, target *apppb.PlannedUpdate) (app.UpdateInfo, error) {
 	m.mu.Lock()
 	switch {
-	case m.info.State == app.UpdateDownloading:
+	case m.info.State == app.UpdateDownloading && target == nil:
 		info := m.info
 		m.mu.Unlock()
 		return info, nil
@@ -263,9 +260,9 @@ func (m *updateManager) InstallUpdate(ctx context.Context) (app.UpdateInfo, erro
 	case m.info.State == app.UpdateReady:
 		m.mu.Unlock()
 		return app.UpdateInfo{}, fmt.Errorf("%w: the release is installed and runs once the Node restarts", app.ErrNoUpdate)
-	case m.working:
+	case m.working || m.info.State == app.UpdateDownloading:
 		m.mu.Unlock()
-		return app.UpdateInfo{}, fmt.Errorf("%w: a check for releases is under way", app.ErrNoUpdate)
+		return app.UpdateInfo{}, fmt.Errorf("%w: a release check or install is under way", app.ErrNoUpdate)
 	}
 	// With no newer release known, the install looks for one first: one
 	// checked long ago may have missed it.
@@ -286,17 +283,21 @@ func (m *updateManager) InstallUpdate(ctx context.Context) (app.UpdateInfo, erro
 	info := m.info
 	m.mu.Unlock()
 	m.changed()
-	m.wg.Go(func() { m.installRelease(false, release) })
+	m.wg.Go(func() { m.installRelease(false, release, target) })
 	return info, nil
 }
 
 // installRelease installs the release published now: the one a check found may
 // since have been withdrawn or replaced.
 // The reservation is released unless the Node restarts into the release.
-func (m *updateManager) installRelease(required bool, release func()) {
+func (m *updateManager) installRelease(required bool, release func(), target *apppb.PlannedUpdate) {
 	ctx, cancel := context.WithTimeout(m.ctx, updateInstallLimit)
 	defer cancel()
 	r, ok, err := m.updater.Check(ctx)
+	if target != nil && err == nil && (!ok || !matchesTarget(r, target)) {
+		ok = false
+		err = errTargetChanged
+	}
 	if err == nil && !ok && !required {
 		// Nothing newer: the Node is up to date, as a check would say.
 		m.mu.Lock()
@@ -313,8 +314,24 @@ func (m *updateManager) installRelease(required bool, release func()) {
 		ok = false
 		err = errors.New("no newer release is published")
 	}
+	// Keep the admission lease local to this install. The app can signal
+	// relaunch as soon as the bundle moves, before Install returns.
+	var resume func()
 	if ok {
-		err = m.updater.Install(ctx, r)
+		u := *m.updater
+		u.Ready = func(ctx context.Context) (func(), error) {
+			if target != nil {
+				var err error
+				resume, err = m.preparePlanned(ctx, target)
+				return resume, err
+			}
+			if m.info.Restarts {
+				resume = m.ready(ctx)
+				return resume, nil
+			}
+			return func() {}, nil
+		}
+		err = u.Install(ctx, r)
 	}
 	m.mu.Lock()
 	m.working = false
@@ -344,16 +361,19 @@ func (m *updateManager) installRelease(required bool, release func()) {
 			m.restart()
 		}
 	}
-	m.mu.Lock()
-	resume := m.resume
-	m.resume = nil
-	m.mu.Unlock()
+	if err == nil && !restarts && resume != nil {
+		resume()
+		return
+	}
 	if err == nil && m.restart == nil && resume != nil {
 		// The app relaunches the Node; should it not, runs are taken again.
 		select {
 		case <-m.ctx.Done():
 		case <-time.After(updateRelaunchLimit):
 			resume()
+			if target != nil {
+				release()
+			}
 		}
 	}
 }

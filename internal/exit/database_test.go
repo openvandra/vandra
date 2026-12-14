@@ -3,6 +3,7 @@ package exit
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -99,7 +100,7 @@ func TestRecordedTurnsSurviveWithoutBodies(t *testing.T) {
 		// when it ends: wait for it, to keep the records in order.
 		for deadline := time.Now().Add(5 * time.Second); ; {
 			var n int
-			if err := db.db.QueryRow(`SELECT count(*) FROM turns`).Scan(&n); err != nil {
+			if err := db.db.QueryRow(`SELECT coalesce(sum(requests),0) FROM hourly`).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 			if n > i || time.Now().After(deadline) {
@@ -115,28 +116,9 @@ func TestRecordedTurnsSurviveWithoutBodies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := db.db.Query(`SELECT outcome,input,output,grant_label,caller FROM turns ORDER BY id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"completed", "refused", "cancelled", "failed"} {
-		if !rows.Next() {
-			t.Fatal("missing recorded turn")
-		}
-		var outcome, label, key string
-		var input, output int
-		if err = rows.Scan(&outcome, &input, &output, &label, &key); err != nil {
-			t.Fatal(err)
-		}
-		if outcome != want || label != "synthetic" || key != peer.Key.String() {
-			t.Fatalf("record = %s %s %s", outcome, label, key)
-		}
-		if want == "completed" && (input != 12 || output != 7) {
-			t.Fatalf("usage = %d %d", input, output)
-		}
-	}
-	if err = rows.Close(); err != nil {
-		t.Fatal(err)
+	var sums [7]int
+	if err = db.db.QueryRow(`SELECT sum(completed),sum(refused),sum(cancelled),sum(failed),sum(model_rejected),sum(input),sum(output) FROM hourly WHERE grant_id=?`, hex.EncodeToString(g.Id)).Scan(&sums[0], &sums[1], &sums[2], &sums[3], &sums[4], &sums[5], &sums[6]); err != nil || sums != [7]int{1, 1, 1, 1, 1, 12, 7} {
+		t.Fatalf("totals %v: %v", sums, err)
 	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
@@ -167,21 +149,22 @@ func TestHistoryPrunesAgeAndCount(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	now := time.Now()
-	r := &turnRecord{started: now, outcome: "completed"}
-	for _, end := range []time.Time{now.Add(-91 * 24 * time.Hour), now, now, now} {
-		if err = db.insertTurn(r, end, 2); err != nil {
+	r := &turnRecord{outcome: "completed"}
+	for i := 26; i >= 0; i-- {
+		end := now.Add(-time.Duration(i) * time.Hour)
+		if err = db.insertTurn(r, end); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var n int
 	var oldest int64
-	if err = db.db.QueryRow(`SELECT count(*),min(ended_ms) FROM turns`).Scan(&n, &oldest); err != nil {
+	if err = db.db.QueryRow(`SELECT count(*),min(utc_hour) FROM hourly`).Scan(&n, &oldest); err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 || oldest != now.UnixMilli() {
+	if n != 25 || oldest != now.Unix()/3600-24 {
 		t.Fatalf("retention = %d %d", n, oldest)
 	}
-	if _, err = db.db.Exec(`PRAGMA user_version=2`); err != nil {
+	if _, err = db.db.Exec(`PRAGMA user_version=3`); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
@@ -197,11 +180,76 @@ func TestCheckpointNegotiationIsNotRecordedAsAnAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	r := &turnRecord{started: time.Now(), outcome: "failed"}
+	r := &turnRecord{outcome: "failed"}
 	r.event(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_NativeNeeded{NativeNeeded: &apppb.BridgeNativeNeeded{}}})
 	db.finish(r, nil)
 	var count int
-	if err := db.db.QueryRow("SELECT count(*) FROM turns").Scan(&count); err != nil || count != 0 {
+	if err := db.db.QueryRow("SELECT coalesce(sum(requests),0) FROM hourly").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("checkpoint-only answers: %d %v", count, err)
+	}
+}
+
+func TestHourlyUpgradeAndInterruptedCleanup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "exit.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hour := time.Now().Unix() / 3600
+	_, err = old.Exec(`CREATE TABLE turns(grant_id,ended_ms,input,output,cache_read,cache_write,reasoning,outcome,error_reason,model);
+ PRAGMA user_version=1;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, age := range []int64{1, 1, 26} {
+		if _, err = old.Exec(`INSERT INTO turns VALUES('g',?,1,2,3,4,NULL,'refused',?,?)`, (hour-age)*3600000, modelRejected, privateTurnText); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := OpenDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count, rejected, cache int
+	if err = db.db.QueryRow("SELECT sum(requests),sum(model_rejected),sum(cache_write) FROM hourly").Scan(&count, &rejected, &cache); err != nil || count != 2 || rejected != 2 || cache != 8 {
+		t.Fatalf("upgrade %d %d %d %v", count, rejected, cache, err)
+	}
+	if _, err = db.db.Exec("PRAGMA busy_timeout=1; INSERT INTO cleanup_pending VALUES(1)"); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := reader.Query("SELECT * FROM cleanup_pending")
+	if err != nil || !rows.Next() {
+		t.Fatal("reader did not pin WAL")
+	}
+	if _, err = db.db.Exec("UPDATE hourly SET input=3"); err != nil {
+		t.Fatal(err)
+	}
+	if finishCleanup(db.db) == nil {
+		t.Fatal("busy checkpoint accepted")
+	}
+	_ = rows.Close()
+	_ = reader.Close()
+	if err = db.db.QueryRow("SELECT count(*) FROM cleanup_pending").Scan(&count); err != nil || count != 1 {
+		t.Fatal("cleanup not pending")
+	}
+	_ = db.Close()
+	db, err = OpenDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.db.QueryRow("SELECT count(*) FROM cleanup_pending").Scan(&count); err != nil || count != 0 {
+		t.Fatal("cleanup not retried")
+	}
+	_ = db.Close()
+	data, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(data, []byte(privateTurnText)) {
+		t.Fatal("retained old turn")
 	}
 }

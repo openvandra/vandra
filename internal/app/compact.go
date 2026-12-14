@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -68,56 +69,115 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	}
 	dirty := wroteIn(s) || s.GetUnlisted()
 	s.Unlisted = false
-	result := &apppb.CompactResult{State: "started"}
-	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-		q, err := loadQueue(tx, s.GetId())
-		if err != nil {
-			return nil, err
-		}
-		order := q.index.GetOrder()
-		// A queued message between two requests gives the second one
-		// new context to summarize. Otherwise join the open compaction.
-		if len(order) == 0 && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
-			current, err := openCompaction(tx, s, q)
-			if err != nil {
-				return nil, err
-			}
-			if current != nil {
-				if entry.GetSentId() != "" || current.GetInstructions() != m.GetInstructions() {
-					return nil, &state.Rejection{Code: "busy", Message: "another compaction is running"}
-				}
-				result.Joined = true
-				return result, saveIf(tx, s, dirty)
-			}
-		}
-		result.State = "queued"
-		result.Position = proto.Uint32(uint32(len(order) + 1))
-		if len(order) > 0 {
-			last, err := q.entry(order[len(order)-1])
-			if err != nil {
-				return nil, err
-			}
-			if prev := last.GetCommand().GetCompact(); prev != nil {
-				if entry.GetSentId() != "" || prev.GetInstructions() != m.GetInstructions() {
-					return nil, &state.Rejection{Code: "busy", Message: "a compaction is already queued"}
-				}
-				result.Position = proto.Uint32(uint32(len(order)))
-				result.Joined = true
-				return result, saveIf(tx, s, dirty)
-			}
-		}
+	if m.Priority == "" {
+		m.Priority = "normal"
+	}
+	if m.Priority != "normal" && m.Priority != "urgent" {
+		return nil, invalid("priority must be normal or urgent")
+	}
+	if m.Priority == "urgent" && entry.Guest != nil {
+		return nil, forbidden()
+	}
+	if err := a.mayRun(tx, s, useOf(entry)); err != nil {
+		return nil, err
+	}
+	entry.Priority = m.Priority
+	entry.TriggerSource = apppb.TriggerSource_TRIGGER_SOURCE_USER
+	if entry.ViaToken != nil {
+		entry.TriggerSource = apppb.TriggerSource_TRIGGER_SOURCE_TOKEN
 	}
 	entry.Command = &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: m}}
-	changed, err := a.submit(tx, s, entry, false)
+	q, err := loadQueue(tx, s.Id)
 	if err != nil {
 		return nil, err
 	}
-	return result, saveIf(tx, s, dirty || changed)
+	result := &apppb.CompactResult{State: "started"}
+	if s.State == apppb.SessionState_SESSION_STATE_RUNNING && entry.SentId == "" {
+		active, err := openCompaction(tx, s, q)
+		if err != nil {
+			return nil, err
+		}
+		if active != nil && !active.hasReceipt && active.priority == m.Priority && active.instructions == m.Instructions {
+			same := len(q.index.Order) == 0
+			if !same && m.Priority == "urgent" {
+				enabled, err := promotion(tx, s)
+				if err != nil {
+					return nil, err
+				}
+				same = enabled || active.keepQueuePaused
+			}
+			if same {
+				result.Joined = true
+				return result, saveIf(tx, s, dirty)
+			}
+		}
+	}
+	match, err := q.matchingCompaction(entry)
+	if err != nil {
+		return nil, err
+	}
+	if match != nil {
+		result.Joined = true
+		entry = match
+		if s.State == apppb.SessionState_SESSION_STATE_IDLE {
+			if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+				return nil, err
+			}
+			dirty = dirty || q.starting() != nil
+		}
+	} else {
+		changed, err := a.submit(tx, s, entry, false)
+		if err != nil {
+			return nil, err
+		}
+		dirty = dirty || changed
+		q, err = loadQueue(tx, s.Id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if i := slices.Index(q.index.Order, entry.Id); i >= 0 {
+		result.State = "queued"
+		result.Position = proto.Uint32(uint32(i + 1))
+	} else if result.Joined {
+		result.ReusedId = proto.Int64(entry.Id)
+	}
+	return result, saveIf(tx, s, dirty)
 }
 
-func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*apppb.CompactSession, error) {
+func (q *sessionQueue) matchingCompaction(entry *apppb.QueuedMessage) (*apppb.QueuedMessage, error) {
+	if entry.SentId != "" {
+		return nil, nil
+	}
+	for i, id := range q.index.Order {
+		if entry.Priority == "normal" && i != len(q.index.Order)-1 {
+			continue
+		}
+		m, err := q.entry(id)
+		if err != nil {
+			return nil, err
+		}
+		if c := m.GetCommand().GetCompact(); c != nil && m.SentId == "" && priorityOf(m) == entry.Priority && c.Instructions == entry.Command.GetCompact().Instructions {
+			return m, nil
+		}
+	}
+	return nil, nil
+}
+
+type activeCompaction struct {
+	hasReceipt      bool
+	priority        string
+	instructions    string
+	keepQueuePaused bool
+}
+
+func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*activeCompaction, error) {
 	if starting := q.starting(); starting != nil {
-		return starting.GetCommand().GetCompact(), nil
+		cmd := starting.GetCommand().GetCompact()
+		if cmd == nil {
+			return nil, nil
+		}
+		return &activeCompaction{priority: priorityOf(starting), hasReceipt: starting.SentId != "", instructions: cmd.GetInstructions(), keepQueuePaused: starting.GetKeepQueuePaused()}, nil
 	}
 	if s.GetTurns() == 0 {
 		return nil, nil
@@ -126,5 +186,9 @@ func openCompaction(tx state.Tx, s *apppb.Session, q *sessionQueue) (*apppb.Comp
 	if err != nil || !ok || !r.GetCompaction() || r.GetOutcome() != nil {
 		return nil, err
 	}
-	return &apppb.CompactSession{SessionId: s.GetId(), Instructions: r.GetCompactInstructions()}, nil
+	priority := r.Priority
+	if priority == "" {
+		priority = "normal"
+	}
+	return &activeCompaction{priority: priority, hasReceipt: r.SentId != "", instructions: r.GetCompactInstructions(), keepQueuePaused: r.GetKeepQueuePaused()}, nil
 }

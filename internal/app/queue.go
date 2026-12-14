@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -14,11 +16,8 @@ const (
 	maxQueuedBytes = 256 << 10
 )
 
-// submit is the one way a message or command reaches a session: an idle
-// one starts it at once, ahead of a queue left waiting; otherwise it waits
-// in the queue, first with ahead. Its caller holds the session's
-// transaction, so the session cannot go idle in between. It reports
-// whether s changed, to be saved.
+// submit accepts a message or command under the session transaction.
+// A submission cannot pass any waiting compaction.
 func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahead bool) (bool, error) {
 	if err := a.mayRun(tx, s, useOf(m)); err != nil {
 		return false, err
@@ -28,12 +27,34 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 		return false, err
 	}
 	idle := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
-	// A message goes on in place of a failed turn's pending resume.
-	took := a.takeRetry(s, m)
-	if err := q.add(m, idle, ahead); err != nil {
+	if m.ViaToken != nil {
+		m.TriggerSource = apppb.TriggerSource_TRIGGER_SOURCE_TOKEN
+	} else if m.Sender != "" || m.Guest != nil {
+		m.TriggerSource = apppb.TriggerSource_TRIGGER_SOURCE_USER
+	}
+	choice, err := q.choose(s, m)
+	if err != nil {
 		return false, err
 	}
-	if idle {
+	ahead = ahead && !choice.barrier
+	start := idle
+	if idle && len(q.index.Order) > 0 && choice.barrier {
+		start = choice.urgent && choice.next.Id == 0
+		if start {
+			m.Id = q.index.Last + 1
+			if err := q.promote(s, m, apppb.StartReason_START_REASON_DIRECT); err != nil {
+				return false, err
+			}
+		} else if err := a.dispatchChoice(q, s, choice, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+			return false, err
+		}
+	}
+	// A message goes on in place of a failed turn's pending resume.
+	took := a.takeRetry(s, m)
+	if err := q.add(m, start, ahead); err != nil {
+		return false, err
+	}
+	if start {
 		a.started(s)
 	}
 	return idle || took, nil
@@ -49,25 +70,23 @@ func (a *App) started(s *apppb.Session) {
 	a.touch(s.GetId())
 }
 
-// next starts the queue's first entry, once per turn that ended letting
-// it.
-func (a *App) next(tx state.Tx, s *apppb.Session) error {
-	q, err := loadQueue(tx, s.GetId())
-	if err != nil || len(q.index.GetOrder()) == 0 {
-		return err
+func (a *App) unqueueCmd(_ context.Context, c state.Call) error {
+	var m apppb.Unqueue
+	if proto.Unmarshal(c.Payload, &m) != nil {
+		return invalid("malformed payload")
 	}
-	m, err := q.entry(q.index.GetOrder()[0])
-	if err != nil {
-		return err
-	}
-	if err := q.start(m); err != nil {
-		return err
-	}
-	a.started(s)
-	return nil
+	return a.unqueueCall(c, &m)
 }
 
-func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
+func (a *App) unqueueCall(c state.Call, m *apppb.Unqueue) error {
+	var result apppb.UnqueueResult
+	if err := a.unqueue(c.Tx, m, &result, device(c.Peer)); err != nil {
+		return err
+	}
+	return setCallResult(c, mustMarshal(&result))
+}
+
+func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult, owner bool) error {
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
@@ -81,6 +100,16 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
 		return err
 	}
 	if e == nil {
+		if m.GetRun() && m.GetId() > 0 {
+			started, err := q.startedCompact(s, m.GetId())
+			if err != nil {
+				return err
+			}
+			if started {
+				result.AlreadyStarted = true
+				return nil
+			}
+		}
 		return &state.Rejection{Code: "not_found", Message: "no such queued message"}
 	}
 	if !m.GetRun() {
@@ -90,16 +119,72 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
 		}
 		return q.remove(e)
 	}
-	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-		if a.steerable(s, e) {
+	idle := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
+	c, err := q.choose(s, e)
+	if err != nil {
+		return err
+	}
+	i := slices.Index(q.index.Order, e.Id)
+	if c.crosses && !owner {
+		result.Deferred = true
+		result.Reason = "compaction_order"
+		result.OriginalPosition = uint32(i + 1)
+		if idle && c.next.GetCommand().GetCompact() != nil {
+			if err := a.dispatchChoice(q, s, c, apppb.StartReason_START_REASON_IDLE_COMPACT); err != nil {
+				return err
+			}
+			if q.starting() != nil {
+				if err := saveSession(tx, s); err != nil {
+					return err
+				}
+			}
+		}
+		result.Position = uint32(slices.Index(q.index.Order, e.Id) + 1)
+		return nil
+	}
+	if !idle {
+		active, err := openCompaction(tx, s, q)
+		if err != nil {
+			return err
+		}
+		if active == nil && !c.crosses && e.DecisionId == "" && a.steerable(s, e) {
 			return a.steer(q, s, e)
 		}
-		// What cannot go into the turn goes next after it.
-		q.unlink(e)
-		q.index.Order = slices.Insert(q.index.Order, 0, e.GetId())
-		q.index.Bytes += queuedBytes(e)
-		return q.save()
+		if active != nil {
+			result.Deferred = true
+			result.Reason = "compaction_running"
+			result.OriginalPosition = uint32(i + 1)
+			result.Position = uint32(i + 1)
+			return nil
+		}
 	}
+	if c.crosses {
+		if err := q.decision(s, e, "run", "owner_override"); err != nil {
+			return err
+		}
+	} else if c.urgent && idle {
+		if err := q.promote(s, e, apppb.StartReason_START_REASON_RUN); err != nil {
+			return err
+		}
+	}
+	if idle {
+		return a.runQueuedEntry(q, s, e)
+	}
+	if i == 0 && c.crosses {
+		return q.put(e)
+	}
+	if i == 0 || c.urgent && !c.crosses {
+		return nil
+	}
+	if err := q.put(e); err != nil {
+		return err
+	}
+	copy(q.index.Order[1:i+1], q.index.Order[:i])
+	q.index.Order[0] = e.Id
+	return q.save()
+}
+
+func (a *App) runQueuedEntry(q *sessionQueue, s *apppb.Session, e *apppb.QueuedMessage) error {
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
 	}
@@ -108,9 +193,8 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue) error {
 			return err
 		}
 	}
-	if err := q.start(e); err != nil {
+	if err := a.startEntry(q, s, e, apppb.StartReason_START_REASON_RUN); err != nil {
 		return err
 	}
-	a.started(s)
-	return saveSession(tx, s)
+	return saveSession(q.tx, s)
 }

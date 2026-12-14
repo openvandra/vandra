@@ -22,11 +22,11 @@ const maxNative = 8 << 20
 const nativeChunk = 1 << 20
 
 type nativeBinding struct {
-	ID, Group, Account, Provider, Model, Settings, Work, Agent, KeyID string
-	Stop                                                              apppb.BridgeStopReason
-	State                                                             bridgeconv.State
-	Digest                                                            [32]byte
-	Used                                                              time.Time
+	ID, Group, GrantID, Account, Provider, Model, Settings, Work, Agent, KeyID string
+	Stop                                                                       apppb.BridgeStopReason
+	State                                                                      bridgeconv.State
+	Digest                                                                     [32]byte
+	Used                                                                       time.Time
 }
 
 func nativeProvider(p *app.Provider) string {
@@ -114,7 +114,7 @@ func (a *Agent) nativeMAC(binding []byte) []byte {
 
 // openNative is the run blob checkpoints, or why it is refused: a
 // content-free reason, "" for no checkpoint offered.
-func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, model, provider string) (*keptRun, string) {
+func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, model, provider, grantID string) (*keptRun, string) {
 	switch {
 	case blob == nil:
 		return nil, ""
@@ -133,6 +133,8 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 		return nil, "binding"
 	case !checkpointStop(b.Stop, b.State.Pending):
 		return nil, "stop"
+	case b.GrantID != grantID:
+		return nil, "grant"
 	case b.Group != group:
 		return nil, "group"
 	case b.Account != identity:
@@ -152,7 +154,7 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 	case a.engineSessions[b.ID] || a.kept[b.ID] != nil:
 		return nil, "live"
 	}
-	return &keptRun{ID: b.ID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}, "ok"
+	return &keptRun{ID: b.ID, GrantID: b.GrantID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}, "ok"
 }
 
 // checkpointStop tells whether a session stopped for stop, waiting on
@@ -245,7 +247,7 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 	}
 	a.mu.Lock()
 	sum := sha256.Sum256(a.nativeKey)
-	binding, err := json.Marshal(nativeBinding{ID: k.ID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
+	binding, err := json.Marshal(nativeBinding{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
 	mac := a.nativeMAC(binding)
 	a.mu.Unlock()
 	if err != nil || len(binding) > 1<<20 {
@@ -260,7 +262,7 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 		a.mu.Lock()
 		authentic := hmac.Equal(a.nativeMAC(previous.Binding), previous.Mac)
 		a.mu.Unlock()
-		if authentic && json.Unmarshal(previous.Binding, &b) == nil && sha256.Sum256(data[:previous.Size]) == b.Digest {
+		if authentic && json.Unmarshal(previous.Binding, &b) == nil && b.GrantID == k.GrantID && sha256.Sum256(data[:previous.Size]) == b.Digest {
 			offset = int(previous.Size)
 		}
 	}

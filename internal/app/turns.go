@@ -19,6 +19,10 @@ import (
 const endTimeout = 5 * time.Second
 
 type turn struct {
+	// Guarded by App.mu. Finish restoring rejected steering before dispatch.
+	steeringDone       chan struct{}
+	steeringCancel     context.CancelFunc
+	steeringClosed     bool
 	routeVia           atomic.Pointer[apppb.TurnVia]
 	routeMu            sync.Mutex
 	routed             bool
@@ -80,6 +84,24 @@ type turn struct {
 // turn to the agent, cancels a turn being cancelled, and ends turns no
 // agent is running.
 func (a *App) step(ctx context.Context, id string) error {
+	// The single step loop waits outside the store transaction. A failed
+	// installation releases it without losing any pending session.
+	for {
+		a.mu.Lock()
+		pause := a.turnPause
+		if pause == nil {
+			a.stepping = true
+			a.mu.Unlock()
+			break
+		}
+		a.mu.Unlock()
+		select {
+		case <-pause:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	defer func() { a.mu.Lock(); a.stepping = false; a.mu.Unlock() }()
 	var start, running *turn
 	var version string
 	var seen *apppb.Session
@@ -141,7 +163,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				t.cancel(nil)
 				return nil
 			}
-			return a.takeSteering(ctx, tx, id, t)
+			return a.takeSteering(tx, id, t)
 		case q != nil && held != nil && useOf(q) != apppb.AgentUse_AGENT_USE_PERSON && onOwnAccount(s) && a.gens.unreported(held.generation):
 			// A person's own turn is allowed on every account; any other
 			// may not be, so it starts once the account has first said
@@ -229,8 +251,10 @@ func (a *App) step(ctx context.Context, id string) error {
 			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
-				record: &apppb.Turn{Id: turnID(s.GetTurns()), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
+				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), DecisionId: q.GetDecisionId(), Priority: q.GetPriority(), TriggerSource: q.GetTriggerSource(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
 			if compact {
+				start.record.CompactQueueId = q.GetId()
+				start.record.KeepQueuePaused = q.GetKeepQueuePaused()
 				data, ok, err := tx.Get(usage, pastID(s.GetAgent(), s.GetNative()))
 				if err != nil {
 					return err
@@ -371,6 +395,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	if err == nil {
 		err = a.runRecovering(id, t)
 	}
+	a.finishSteering(t)
 	if detached(ctx, t, err) {
 		// The agent carries on; the next Node follows the turn.
 		a.mu.Lock()
@@ -419,6 +444,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			return err
 		}
 		agentID = s.GetAgent()
+		cancelling := s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING
+		paused := t.record.GetKeepQueuePaused()
 		stopped(s)
 		s.LastTurn = outcome(status, msg)
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
@@ -427,7 +454,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		s.QuietSinceMs, s.StopAtMs = 0, 0
 		ended(t.record, s.GetLastTurn(), epoch, head)
 		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded
-		if t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		s.LastCompacted = t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED
+		if s.LastCompacted {
 			if err := recordSent(tx, id, t.record.GetSender(), t.record.GetSentId(), apppb.SentMessage_STATE_COMPACTED, t.record.GetId()); err != nil {
 				return err
 			}
@@ -437,7 +465,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// its asks; it is the user's to stop. One stopped at a plan limit
 		// goes on once it resets only if the user asks.
 		carried := t.record.GetMessages()
-		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
+		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
 			carried = nil
 		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED {
@@ -460,11 +488,11 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if err := unsteerAll(tx, id); err != nil {
 			return err
 		}
-		// Only a turn that completed goes on with the queue: one cancelled
-		// or failed leaves the user to say what next. A Node shutting down
-		// starts nothing.
-		if status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
-			if err := a.next(tx, s); err != nil {
+		// Cancellation may commit after the agent returned success.
+		completed := status == apppb.TurnStatus_TURN_STATUS_COMPLETED
+		if cancelling || paused || completed {
+			advance := !paused && ctx.Err() == nil && (completed || status == apppb.TurnStatus_TURN_STATUS_CANCELLED)
+			if err := a.finishQueue(tx, s, cancelling || paused, advance); err != nil {
 				return err
 			}
 		}

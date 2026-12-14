@@ -46,7 +46,24 @@ func TestRealEngineExcludesHostConfiguration(t *testing.T) {
 	a := &Agent{Command: "claude", Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}
 	t.Cleanup(a.Close)
 	turn := &apppb.BridgeTurn{System: "BRIDGE_SYSTEM_SENTINEL", Model: "claude-fake", Items: []*apppb.BridgeItem{user("BRIDGE_PROMPT_SENTINEL")}}
+	stopScan := make(chan struct{})
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				scanShared(t, home, config, a.Engine)
+			case <-stopScan:
+				return
+			}
+		}
+	}()
+	defer func() { close(stopScan); <-scanned }()
 	got := serve(t, a, turn)
+	scanShared(t, home, config, a.Engine)
 	if got.text != "BRIDGE_RESPONSE_SENTINEL" {
 		t.Fatalf("answer: %+v", got)
 	}
@@ -77,24 +94,7 @@ func TestRealEngineExcludesHostConfiguration(t *testing.T) {
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if err := filepath.WalkDir(config, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !entry.Type().IsRegular() {
-			return nil
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if bytes.Contains(b, []byte("BRIDGE_")) {
-			t.Errorf("conversation retained in %s", path)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	scanShared(t, home, config, a.Engine)
 	if len(folders) != 0 {
 		t.Fatalf("engine projects retained: %v", folders)
 	}
@@ -180,12 +180,14 @@ func TestRealEngineGoesOnAndStartsAnewAlike(t *testing.T) {
 			t.Fatalf("restart %d: request %d read otherwise:\n%s\n%s", i, again, live[again].Body, got[len(got)-1].Body)
 		}
 	}
-	// Another engine, of the same caller, alike.
+	// Only the private engine root may change on a different host.
 	b := newRealEngine(t, model.URL())
 	turn(b, items)
 	got := requestsWith(model, "GOES_ON")
-	if !sameRequest(got[len(got)-1], live[3]) {
-		t.Fatalf("another engine read otherwise:\n%s\n%s", live[3].Body, got[len(got)-1].Body)
+	other := got[len(got)-1]
+	other.Body = bytes.ReplaceAll(other.Body, []byte(b.Engine), []byte(a.Engine))
+	if !sameRequest(other, live[3]) {
+		t.Fatal("another engine changed the request beyond its private root")
 	}
 }
 
@@ -376,5 +378,41 @@ func TestRealEngineSendsALongAnswerWhole(t *testing.T) {
 	second := ask(items)
 	if second.text != long || second.stop != apppb.BridgeStopReason_BRIDGE_STOP_REASON_END {
 		t.Fatalf("final answer: %d of %d bytes, stop %v", len(second.text), len(long), second.stop)
+	}
+}
+
+// Include both the default and redirected config. WalkDir skips live
+// project links: their private targets are checked after release.
+func scanShared(t *testing.T, home, config, engine string) {
+	t.Helper()
+	for root := range map[string]bool{filepath.Join(home, ".claude.json"): true, filepath.Join(home, ".claude"): true, config: true, config + ".json": true} {
+		err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if !e.Type().IsRegular() {
+				return nil
+			}
+			b, err := os.ReadFile(path)
+			if os.IsNotExist(err) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if bytes.Contains(b, []byte("BRIDGE_")) {
+				t.Errorf("conversation marker in %s", filepath.Base(path))
+			}
+			if bytes.Contains(b, []byte(engine)) || bytes.Contains(b, []byte("lastSessionId")) {
+				t.Logf("path or session metadata in %s", filepath.Base(path))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
 	}
 }
