@@ -8,7 +8,7 @@ import (
 )
 
 func TestAListOfAgentsAddsThoseAloneAndAutoAddsWhatIsFound(t *testing.T) {
-	m, err := agentManagement("claude,fake", []string{"mine=/opt/mine --serve"}, nil, t.TempDir())
+	m, err := agentManagement("claude,fake", []string{"mine=/opt/mine --serve"}, nil, t.TempDir(), app.NativeSignIn{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,17 +21,17 @@ func TestAListOfAgentsAddsThoseAloneAndAutoAddsWhatIsFound(t *testing.T) {
 	if g := m.Given[2]; g.ID != "mine" || len(g.Argv) != 2 || g.Argv[1] != "--serve" {
 		t.Fatalf("a plugin given as %+v", g)
 	}
-	m, err = agentManagement("auto", nil, nil, t.TempDir())
+	m, err = agentManagement("auto", nil, nil, t.TempDir(), app.NativeSignIn{})
 	if err != nil || !m.Automatic || len(m.Given) != 0 {
 		t.Fatalf("auto: %+v, %v", m, err)
 	}
-	if _, err := agentManagement("claude,nope", nil, nil, t.TempDir()); err == nil {
+	if _, err := agentManagement("claude,nope", nil, nil, t.TempDir(), app.NativeSignIn{}); err == nil {
 		t.Fatal("an unknown agent was accepted")
 	}
 }
 
 func TestACustomACPAgentsArgumentsArriveAsTheyAre(t *testing.T) {
-	m, err := agentManagement("auto", nil, []string{"mine=/opt/mine $(rm -rf ~) a;b|c * `id` >out"}, t.TempDir())
+	m, err := agentManagement("auto", nil, []string{"mine=/opt/mine $(rm -rf ~) a;b|c * `id` >out"}, t.TempDir(), app.NativeSignIn{})
 	if err != nil {
 		t.Fatal(err)
 	}

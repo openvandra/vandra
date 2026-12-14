@@ -234,7 +234,32 @@ func nodeFlags(fl *flag.FlagSet) nodeOptions {
 	}
 }
 
+// The hosted Exit starts in its own working directory. Resolve relative
+// homes once so both the Node's plugins and the Exit use the same paths.
+func nodeExitEnv(signIn app.NativeSignIn) ([]string, error) {
+	env := signIn.Env("claude")
+	for _, key := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+		home := os.Getenv(key)
+		if home == "" {
+			continue
+		}
+		if !filepath.IsAbs(home) {
+			abs, err := filepath.Abs(home)
+			if err != nil {
+				return nil, err
+			}
+			if err := os.Setenv(key, abs); err != nil {
+				return nil, err
+			}
+			home = abs
+		}
+		env = append(env, key+"="+home)
+	}
+	return env, nil
+}
+
 func runNode(args []string) error {
+	signIn := app.ClearAgentEnv()
 	fl := flag.NewFlagSet("node", flag.ExitOnError)
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
@@ -279,7 +304,11 @@ func runNode(args []string) error {
 	}
 	ctx, stop := stopContext()
 	defer stop(nil)
-	manage, err := agentManagement(*agentNames, *plugins, *acps, *dir)
+	exitEnv, err := nodeExitEnv(signIn)
+	if err != nil {
+		return err
+	}
+	manage, err := agentManagement(*agentNames, *plugins, *acps, *dir, signIn)
 	if err != nil {
 		return err
 	}
@@ -295,6 +324,7 @@ func runNode(args []string) error {
 		go func() { stop(tether(os.Stdin, relaunching)) }()
 	}
 	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANAPI: *opts.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	cfg.ExitEnv = exitEnv
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {
 		cfg.Out = os.Stdout

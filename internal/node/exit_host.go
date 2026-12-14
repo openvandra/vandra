@@ -34,6 +34,7 @@ type hostedExit struct {
 	policyTurn chan struct{}
 	failure    string
 	dir, exe   string
+	env        []string
 	relays     func() []string
 	cancel     context.CancelFunc
 	done       chan struct{}
@@ -104,7 +105,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 			cmd := exec.CommandContext(run, h.exe, args...)
 			diagnostics := &exitHostErrors{}
 			cmd.Stderr = diagnostics
-			cmd.Env = hostedExitEnv(os.Environ())
+			cmd.Env = hostedExitEnv(os.Environ(), h.env)
 			cmd.Dir = h.dir
 			cmd.Stdin = read
 			cmd.Cancel = func() error { return write.Close() }

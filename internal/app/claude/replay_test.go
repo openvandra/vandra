@@ -54,7 +54,7 @@ func serveStub(t *testing.T, h *harness, hello map[string]any) *stubHolder {
 	if err := sleep.Start(); err != nil {
 		t.Fatal(err)
 	}
-	tag, _ := json.Marshal(kept{Mode: "default", Session: sid, Resting: true, ToolsKey: toolsKey(nil), Installed: h.agent.Installed()})
+	tag, _ := json.Marshal(kept{Environment: environmentFor(h.ref.Provider).digest, Mode: "default", Session: sid, Resting: true, ToolsKey: toolsKey(nil), Installed: h.agent.Installed()})
 	hello["v"], hello["pid"], hello["in"], hello["tag"] = 1, sleep.Process.Pid, 0, json.RawMessage(tag)
 	greeting, _ := json.Marshal(hello)
 	s := &stubHolder{t: t, conn: make(chan net.Conn, 1), writes: make(chan []byte, 64), ended: make(chan byte, 8)}

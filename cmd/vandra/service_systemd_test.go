@@ -58,7 +58,6 @@ Type=simple
 ExecStart="/opt/vandra space/%%$$\"\\vandra" "node" "space %% $$HOME $${HOME} \" \\" ""
 Environment="PATH=/usr/bin:/home/test/.local/bin"
 Environment="HOME=/home/test"
-Environment="CLAUDE_CONFIG_DIR=/config/space %% $HOME ${HOME} \" \\"
 Environment="VANDRA_SERVICE=systemd"
 # An update ends the Node with a failing status for this to start the
 # new build.

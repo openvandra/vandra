@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/node"
 )
@@ -37,6 +38,8 @@ func runExit(args []string) error {
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
+	home := os.Getenv("CODEX_HOME")
+	signIn := app.ClearAgentEnv()
 	if *logPath != "" {
 		f, err := openLog(*logPath, maxLog)
 		if err != nil {
@@ -67,7 +70,7 @@ func runExit(args []string) error {
 		go func() { stop(tether(os.Stdin, nil)) }()
 	}
 	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Name: *name, HideEngineErrors: *hideErrors, Listen: *opts.listen, LAN: *opts.lan, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
-		engines, err := openExitEngines(ctx, *opts.dir, *providers, *personal)
+		engines, err := openExitEngines(ctx, *opts.dir, *providers, *personal, signIn, home)
 		if err != nil {
 			return node.ExitServices{}, err
 		}
@@ -144,6 +147,10 @@ func exitSignIn(agent string, in *os.File, out, errOut *os.File) error {
 		return err
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = app.CleanAgentEnv(os.Environ())
+	if agent == "codex" {
+		cmd.Env = append(cmd.Env, "CODEX_HOME="+os.Getenv("CODEX_HOME"))
+	}
 	cmd.Stdin = in
 	cmd.Stdout = out
 	cmd.Stderr = errOut

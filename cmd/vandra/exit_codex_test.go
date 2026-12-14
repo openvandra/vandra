@@ -65,7 +65,7 @@ func TestStandaloneCodexStartupReportsHomeRefusal(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("CODEX_HOME", "")
-	engines, err := openExitEngines(t.Context(), dir, "", false)
+	engines, err := openExitEngines(t.Context(), dir, "", false, app.NativeSignIn{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

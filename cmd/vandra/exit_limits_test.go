@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -19,12 +20,12 @@ func TestExitPlanSurvivesRestartAndAccountChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := &exitEngines{database: db}
+	before := &exitEngines{database: db, states: map[string]exitAgentStatus{}}
 	if err = before.windows.Keep(db); err != nil {
 		t.Fatal(err)
 	}
 	account := &apppb.AgentAccount{Label: "Synthetic Pro", Email: "a@example.invalid"}
-	before.windows.SignedIn("codex", account)
+	before.refreshAccount("codex", account, nil, nil)
 	observe := before.BridgeLimits("codex", nil)
 	if err = observe(t.Context(), []*apppb.LimitWindow{
 		{Id: "weekly", Label: "Weekly", Kind: apppb.LimitKind_LIMIT_KIND_OTHER, ResetsAtMs: time.Now().Add(time.Hour).UnixMilli()},
@@ -192,10 +193,12 @@ func TestHostedExitDropsBridgePlanOnHostAccountChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	e := &exitEngines{database: db, nodeHosted: true}
+	e := &exitEngines{database: db, nodeHosted: true, states: map[string]exitAgentStatus{}}
+	account := &apppb.AgentAccount{Email: "synthetic@example.invalid"}
+	e.refreshAccount("codex", account, nil, nil)
 	apply := func(version string) {
 		t.Helper()
-		if err := e.setPolicy([]exit.LendingPolicy{{Agent: "codex", Bridges: true, Own: true, HomeVersion: version}}); err != nil {
+		if err := e.setPolicy([]exit.LendingPolicy{{Agent: "codex", Bridges: true, Own: true, HomeAccount: exit.AccountDigest(account), HomeVersion: version}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -253,5 +256,62 @@ func TestHostedExitFutureObservationCannotWin(t *testing.T) {
 		if len(rows) != 1 || len(rows[0].Windows) != 1 || rows[0].Windows[0].ObservedAtMs != now.UnixMilli() {
 			t.Fatalf("future host=%v: %v", futureHost, rows)
 		}
+	}
+}
+
+func TestExitLateAccountLimits(t *testing.T) {
+	db, err := exit.OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	e := &exitEngines{database: db, states: map[string]exitAgentStatus{}}
+	if err = e.windows.Keep(db); err != nil {
+		t.Fatal(err)
+	}
+	e.refreshAccount("codex", &apppb.AgentAccount{Email: "first@example.invalid"}, nil, nil)
+	late := e.BridgeLimits("codex", nil)
+	e.refreshAccount("codex", &apppb.AgentAccount{Email: "second@example.invalid"}, nil, nil)
+	for _, item := range []struct {
+		id     string
+		report func(context.Context, []*apppb.LimitWindow) error
+	}{{"new", e.BridgeLimits("codex", nil)}, {"old", late}} {
+		if err = item.report(t.Context(), []*apppb.LimitWindow{{Id: item.id, Label: "Weekly", Kind: apppb.LimitKind_LIMIT_KIND_WEEK}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := e.Plans(t.Context(), []string{"home:codex"})
+	if len(rows) != 1 || len(rows[0].Windows) != 1 || rows[0].Windows[0].Id != "new" {
+		t.Fatal("merged limits across account change")
+	}
+}
+
+func TestHostedExitRejectsDifferentAccountWithSamePlan(t *testing.T) {
+	db, err := exit.OpenDatabase(filepath.Join(t.TempDir(), "exit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	e := &exitEngines{database: db, nodeHosted: true, states: map[string]exitAgentStatus{}}
+	host := &apppb.AgentAccount{Label: "Pro", Email: "host@example.invalid"}
+	e.refreshAccount("codex", &apppb.AgentAccount{Label: "Pro", Email: "other@example.invalid"}, nil, nil)
+	w := &apppb.LimitWindow{Id: "weekly", Agent: "codex", Label: "Weekly", Kind: apppb.LimitKind_LIMIT_KIND_WEEK}
+	id := "home:codex"
+	policy := exit.LendingPolicy{Agent: "codex", Own: true, Bridges: true, HomeAccount: exit.AccountDigest(host), Plans: []*apppb.ProviderLimits{{Provider: id, Windows: []*apppb.LimitWindow{w}}}}
+	if err = e.setPolicy([]exit.LendingPolicy{policy}); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.BridgeLimits("codex", nil)(t.Context(), []*apppb.LimitWindow{w}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := db.Plans([]string{id}); err != nil || len(rows) != 0 {
+		t.Fatal("recorded another account's limits")
+	}
+	if len(e.Plans(t.Context(), []string{id})) != 0 {
+		t.Fatal("reported mismatched host limits")
+	}
+	e.refreshAccount("codex", host, nil, nil)
+	if len(e.Plans(t.Context(), []string{id})) != 1 {
+		t.Fatal("missing verified host limits")
 	}
 }

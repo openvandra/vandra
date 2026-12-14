@@ -363,7 +363,7 @@ func quietSettings(vars map[string]string) {
 }
 
 func engineEnv(env []string, dir string) []string {
-	env = append(settingsEnv(env), engineVars...)
+	env = append(env, engineVars...)
 	for _, entry := range exitQuiet {
 		k, _, _ := strings.Cut(entry, "=")
 		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") })

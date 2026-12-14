@@ -115,7 +115,7 @@ func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTu
 	if err != nil {
 		return nil, err
 	}
-	env, err := providerEnv(os.Environ(), p)
+	env, err := providerEnv(settingsEnv(os.Environ()), p)
 	if err != nil {
 		return nil, err
 	}

@@ -547,7 +547,7 @@ func TestParentClaudeCodeIsNotInherited(t *testing.T) {
 			env = append(env, l)
 		}
 	}
-	if strings.Join(env, "|") != "env CLAUDE_CODE_USE_BEDROCK=1" {
+	if len(env) != 0 {
 		t.Fatalf("Claude Code got %q", env)
 	}
 }
@@ -563,4 +563,34 @@ func TestMissingCommandFailsTurn(t *testing.T) {
 func (r *recorder) Limits(w []*apppb.LimitWindow) error {
 	r.h.limits = append(r.h.limits, w)
 	return nil
+}
+
+func TestChildEnvReuse(t *testing.T) {
+	h := newHarness(t)
+	for _, value := range []string{"first", "first", "second"} {
+		t.Setenv("HTTPS_PROXY", "http://"+value+".invalid")
+		if _, err := h.turn(ctx(t), "hi"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.launches() != 2 {
+		t.Fatal("expected one restart after environment change")
+	}
+}
+
+func TestChildEnvReuseAfterTokenRotation(t *testing.T) {
+	h := newHarness(t)
+	h.ref.Provider = secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, "synthetic-first")
+	if _, err := h.turn(ctx(t), "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.ref.Provider.SecretFile, []byte("synthetic-second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.turn(ctx(t), "second"); err != nil {
+		t.Fatal(err)
+	}
+	if h.launches() != 2 {
+		t.Fatal("reused a process with the previous account token")
+	}
 }

@@ -13,10 +13,12 @@ import (
 // own and, where the Node chose one, the agent's program to run and
 // directories to put first on its search path.
 type Init struct {
-	Exit    bool
-	Dir     string
-	Program string
-	Path    []string
+	// ExtraEnv applies only to the local process, never the initialize message.
+	ExtraEnv []string
+	Exit     bool
+	Dir      string
+	Program  string
+	Path     []string
 	// Version is Program's version as the Node found it, empty if unknown.
 	Version string
 }

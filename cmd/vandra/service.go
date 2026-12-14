@@ -66,7 +66,7 @@ func newService() (*service, error) {
 // neither claude nor codex.
 func serviceEnv(getenv func(string) string) [][2]string {
 	var env [][2]string
-	for _, k := range []string{"PATH", "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+	for _, k := range []string{"PATH", "HOME"} {
 		if v := getenv(k); v != "" {
 			env = append(env, [2]string{k, v})
 		}

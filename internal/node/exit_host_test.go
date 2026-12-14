@@ -45,6 +45,9 @@ func init() {
 	e := standaloneEngine{Providers: fixtureExitProviders{dir: dir}, entered: make(chan struct{}), ended: make(chan struct{})}
 	err := RunExit(ctx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
 		return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) {
+			if os.Getenv("CLAUDE_CONFIG_DIR") != "/synthetic/claude" || os.Getenv("CODEX_HOME") != "/synthetic/codex" {
+				return "wrong native home", nil
+			}
 			return fmt.Sprintf(`{"nativeToken":%t}`, os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") == "synthetic-native-token"), nil
 		}, Policy: func([]exit.LendingPolicy) error { return nil }, Close: func() {}}, nil
 	}})
@@ -75,7 +78,10 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe, _ := os.Executable()
-	h := &hostedExit{dir: child, exe: exe, relays: func() []string { return nil }, name: func() string { return "Synthetic Node" }}
+	h := &hostedExit{
+		env: []string{"CLAUDE_CONFIG_DIR=/synthetic/claude", "CODEX_HOME=/synthetic/codex"},
+		dir: child, exe: exe, relays: func() []string { return nil }, name: func() string { return "Synthetic Node" },
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	defer func() { _ = h.SetEnabled(context.Background(), false) }()
@@ -94,6 +100,9 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, err := h.ask(ctx, ExitRequest{Command: "status"})
+	if status == "wrong native home" {
+		t.Fatal(status)
+	}
 	if err != nil || status != `{"nativeToken":true}` {
 		t.Fatalf("native token did not reach child: %v", err)
 	}

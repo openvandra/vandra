@@ -25,6 +25,7 @@ import (
 
 type exitAgentStatus struct {
 	Agent, State string
+	account      string
 	Allowed, Own bool
 	// NoModels says its own sign-in lists no models, so that no guest can
 	// name one.
@@ -51,7 +52,7 @@ type exitEngines struct {
 	answers exit.Answers
 }
 
-func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {
+func openExitEngines(ctx context.Context, dir, providers string, personal bool, signIn app.NativeSignIn, codexHome string) (*exitEngines, error) {
 	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
 	var err error
 	e.providers, err = loadExitProviders(providers)
@@ -69,18 +70,20 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 		if err != nil {
 			continue
 		}
+		extra := signIn.Env(id)
 		if id == "codex" && !personal {
-			if _, err := exitCodexHome(); err != nil {
+			if err := checkExitCodexHome(codexHome); err != nil {
 				e.states[id] = exitAgentStatus{Agent: id, State: "unavailable"}
 				slog.Warn("Standalone Codex unavailable")
 				continue
 			}
+			extra = []string{"CODEX_HOME=" + codexHome}
 		}
 		mode := "exit"
 		if personal {
 			mode = "exit-personal"
 		}
-		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program, Exit: true})
+		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program, Exit: true, ExtraEnv: extra})
 		if err != nil {
 			slog.Warn("Exit agent unavailable", "agent", id)
 			continue
@@ -180,7 +183,7 @@ func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
 	s := e.states[id]
 	if e.nodeHosted {
 		p := e.policy[id]
-		return s.Allowed && p.Bridges, s.Own && p.Bridges && p.Own
+		return s.Allowed && p.Bridges, s.Own && p.Bridges && e.sameHome(id)
 	}
 	return s.Allowed, s.Own
 }
@@ -275,11 +278,11 @@ func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
 		if _, ok := next[p.Agent]; ok {
 			return errors.New("duplicate lending agent")
 		}
-		if len(p.HomeVersion) > 16 || !validPolicyPlans(p) {
+		if len(p.HomeAccount) > 64 || len(p.HomeVersion) > 16 || !validPolicyPlans(p) {
 			return errors.New("invalid lending plans")
 		}
 		next[p.Agent] = p
-		homes["home:"+p.Agent] = p.HomeVersion
+		homes["home:"+p.Agent] = p.HomeVersion + "\x00" + p.HomeAccount
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()

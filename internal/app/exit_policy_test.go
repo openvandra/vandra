@@ -5,6 +5,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 )
 
 func TestExitPolicyReflectsNodeRestrictionsAndOwnConfiguration(t *testing.T) {
@@ -45,7 +46,11 @@ func TestExitPolicyRotatesHomeVersionOnlyOnAccountChange(t *testing.T) {
 		limitsMust(t, srv.Update(t.Context(), func(tx state.Tx) error {
 			return saveAccount(tx, "codex", &apppb.AgentAccount{Label: label}, nil)
 		}))
-		return a.ExitPolicy(t.Context())[1].HomeVersion
+		policy := a.ExitPolicy(t.Context())[1]
+		if policy.HomeAccount != exit.AccountDigest(&apppb.AgentAccount{Label: label}) {
+			t.Fatal("policy omitted account identity")
+		}
+		return policy.HomeVersion
 	}
 	first := save("first")
 	second := save("second")

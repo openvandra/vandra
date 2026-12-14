@@ -65,6 +65,8 @@ type Config struct {
 	Relays *[]string
 	// Exit, when given, fixes participation in Exits for this run.
 	Exit *bool
+	// ExitEnv carries the selected native homes and scoped Claude sign-in.
+	ExitEnv []string
 	// LAN, when true, turns on serving the local network and cannot be
 	// changed while the Node runs.
 	LAN bool
@@ -457,7 +459,7 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 	}
 	nodes := newAppNodes(id, network)
-	host := &hostedExit{dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
+	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
 	relays.changed = func(urls []string) {
 		endpoints.setRelays(urls)
 		network.NetworkChanged()

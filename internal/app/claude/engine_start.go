@@ -147,7 +147,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		return fail(err)
 	}
 	r.offers(turn)
-	env, err := providerEnv(os.Environ(), p)
+	env, err := providerEnv(settingsEnv(os.Environ()), p)
 	if err != nil {
 		return fail(err)
 	}

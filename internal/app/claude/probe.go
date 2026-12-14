@@ -69,7 +69,7 @@ func (a *Agent) probe(ctx context.Context) (*probeResult, error) {
 		quietSettings(vars)
 		settings, _ := json.Marshal(map[string]any{"disableAllHooks": true, "autoMemoryEnabled": false, "env": vars})
 		args = append(args, "--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "", "--disable-slash-commands", "--settings", string(settings))
-		env = engineEnv(env, dir)
+		env = engineEnv(settingsEnv(env), dir)
 		holder = nil
 	}
 	p, err := start(ctx, holder, filepath.Join(holds, "probe-"+newID()[:8]), a.Command, args, env, dir, nil, a.EngineOnly)

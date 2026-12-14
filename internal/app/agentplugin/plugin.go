@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -95,6 +96,9 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	}
 	p.started = time.Now()
 	cmd := hidden.Command(p.argv[0], p.argv[1:]...)
+	if len(p.init.ExtraEnv) > 0 {
+		cmd.Env = append(os.Environ(), p.init.ExtraEnv...)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
