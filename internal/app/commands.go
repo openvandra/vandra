@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -630,6 +631,7 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 		return err
 	}
 	starting := q.starting()
+	slog.Info("canceling turn", "agent", s.GetAgent(), "session", s.GetId(), "starting", starting != nil, "user_cancel", userCancel)
 	switch {
 	case starting != nil:
 		// Not yet handed to the agent, so it ends here.

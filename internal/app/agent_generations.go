@@ -111,9 +111,7 @@ func (g *generations) acquire(ctx context.Context, id string) (*lease, error) {
 		if !gated {
 			return nil, &state.Rejection{Code: "unavailable", Message: "no agent " + id + " on this Node"}
 		}
-		g.mu.Lock()
-		gate := g.gates[id]
-		g.mu.Unlock()
+		gate := g.gateOf(id)
 		if gate == nil {
 			continue
 		}
@@ -123,6 +121,12 @@ func (g *generations) acquire(ctx context.Context, id string) (*lease, error) {
 			return nil, context.Cause(ctx)
 		}
 	}
+}
+
+func (g *generations) gateOf(id string) <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.gates[id]
 }
 
 // tryAcquire leases agent id's current generation without waiting: nil if

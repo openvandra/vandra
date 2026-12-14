@@ -341,7 +341,7 @@ func (m *manager) move(ctx context.Context, op *apppb.AgentOperation, p apppb.Ag
 }
 
 // operate runs op: once its requester is still a member and its agent
-// unchanged, it holds the agent, waits for its turns to end, runs the
+// unchanged, it waits for background work, drains turns, runs the
 // installer, looks for the program it installed, and lets the agent go,
 // to run as a new generation if its program changed.
 func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
@@ -385,10 +385,16 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 	}
 	done := m.changing(agents, op.GetInstallation())
 	m.reconciling.Unlock()
-	curs, release, err := m.a.holdAgents(agents)
+	curs, release, err := m.drain(ctx, op, agents, uses)
 	if err != nil {
 		done()
-		fail("conflict", err.Error())
+		if ctx.Err() != nil {
+			slog.Info("agent operation canceled while waiting", "operation", op.GetId(), "agent", op.GetAgent())
+			fail("canceled", "canceled while it waited")
+			m.reconcile(context.WithoutCancel(ctx))
+		} else {
+			fail("conflict", err.Error())
+		}
 		return
 	}
 	// The new program runs before the turns that waited start, and
@@ -401,10 +407,6 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		}
 		release()
 	}()
-	if err := m.drain(ctx, op, agents, uses); err != nil {
-		fail("canceled", "canceled while it waited")
-		return
-	}
 	for _, cur := range curs {
 		m.rest(ctx, cur)
 	}
@@ -510,21 +512,51 @@ func (m *manager) subject(ctx context.Context, op *apppb.AgentOperation) (*apppb
 	return c, r, method, *o, nil
 }
 
-// drain waits, op showing how many it waits on, until no turn holds a
-// generation uses matches, current or retired, and no session of agents
-// has background tasks running.
-func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []string, uses func(*generation) bool) error {
+// drain returns the generations held for replacement and their release.
+// Background tasks can live indefinitely. Only gate new turns while draining
+// leases, and reopen the gate if a turn leaves background work behind.
+func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []string, uses func(*generation) bool) ([]*generation, func(), error) {
 	t := time.NewTicker(drainEvery)
 	defer t.Stop()
+	log := slog.With("operation", op.GetId(), "agent", op.GetAgent())
+	var curs []*generation
+	var release func()
 	for {
-		n := m.a.gens.leasedWhere(uses)
+		// Sample leases first so a finishing turn's tasks are checked last.
+		leases := m.a.gens.leasedWhere(uses)
+		tasks := 0
 		for _, id := range agents {
-			n += m.tasks(ctx, id)
+			tasks += m.tasks(ctx, id)
 		}
-		if n == 0 {
-			return nil
+		if ctx.Err() != nil {
+			if release != nil {
+				release()
+			}
+			return nil, nil, ctx.Err()
 		}
+		switch {
+		case tasks > 0 && release != nil:
+			log.Info("background tasks appeared during drain", "tasks", tasks)
+			release()
+			release = nil
+		case tasks == 0 && release == nil:
+			held, lift, err := m.a.holdAgents(agents)
+			if err != nil {
+				return nil, nil, err
+			}
+			curs = held
+			log.Info("agent gates acquired", "agents", agents)
+			release = func() {
+				lift()
+				log.Info("agent gates released", "agents", agents)
+			}
+			continue // Recheck both counts under the gates.
+		case tasks == 0 && leases == 0:
+			return curs, release, nil
+		}
+		n := leases + tasks
 		if op.GetWaitingFor() != uint32(n) {
+			log.Info("agent operation waiting", "waiting_for", n, "leases", leases, "tasks", tasks)
 			op.WaitingFor = uint32(n)
 			_ = m.a.srv.Update(ctx, func(tx state.Tx) error {
 				cur, err := loadOperation(tx, op.GetId())
@@ -537,7 +569,7 @@ func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			// The next iteration releases any gates before returning.
 		case <-t.C:
 		}
 	}

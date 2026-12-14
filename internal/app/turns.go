@@ -142,6 +142,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			if gated {
 				// An operation holds the agent: the session is looked at
 				// again once it lets go.
+				slog.Info("session waiting for agent gate", "agent", s.GetAgent(), "session", id)
 				a.waitGate(s.GetAgent(), id)
 				return nil
 			}
@@ -170,7 +171,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			// what it permits.
 			held.release()
 			held = nil
-			a.waitGate(s.GetAgent(), id)
+			a.waitForAgent(s.GetAgent(), id)
 			return nil
 		case q != nil:
 			if err := queue.clearStarting(); err != nil {
@@ -334,6 +335,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	start.stall = a.stall
 	a.mu.Unlock()
 	a.turns.Add(2)
+	slog.Info("dispatching turn", "agent", seen.GetAgent(), "session", id, "turn", start.record.GetId(), "woken", start.woken, "reattach", start.reattach)
 	go a.run(ctx, id, start)
 	go func() {
 		defer a.turns.Done()

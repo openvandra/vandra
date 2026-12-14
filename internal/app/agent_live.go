@@ -147,6 +147,14 @@ func (a *App) agentIDs() []string {
 
 // waitGate has session looked at again once agent's gate is lifted.
 func (a *App) waitGate(agent, session string) {
+	a.waitForAgent(agent, session)
+	// The gate may have lifted between tryAcquire and registration.
+	if a.gens.gateOf(agent) == nil {
+		a.lifted(agent)
+	}
+}
+
+func (a *App) waitForAgent(agent, session string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.gated[agent] == nil {
