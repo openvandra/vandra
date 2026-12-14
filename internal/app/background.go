@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -16,6 +17,8 @@ import (
 // to start and still be its: the start is listed to the second.
 const startSlack = time.Second
 
+var errBackgroundInit = errors.New("background initialization failed, retry later")
+
 // backgroundLoop keeps Session.background as the sessions' transcripts and
 // the processes running them have it, and Session.title as their agents
 // name them there, until ctx ends: a task runs from
@@ -24,14 +27,33 @@ const startSlack = time.Second
 func (a *App) backgroundLoop(ctx context.Context) {
 	shown := map[string]struct{}{}
 	seen := map[string]*[]*apppb.Subagent{}
-	err := a.eachEntity(ctx, sessions, func(b []byte) {
-		s := &apppb.Session{}
-		if proto.Unmarshal(b, s) == nil && (len(s.GetBackground()) > 0 || anyRunning(s.GetSubagents())) {
-			shown[s.GetId()] = struct{}{}
+	for {
+		clear(shown)
+		err := a.eachEntity(ctx, sessions, func(b []byte) {
+			s := &apppb.Session{}
+			if proto.Unmarshal(b, s) == nil && (len(s.GetBackground()) > 0 || anyRunning(s.GetSubagents())) {
+				shown[s.GetId()] = struct{}{}
+			}
+		})
+		if err == nil {
+			break
 		}
-	})
-	if err != nil {
-		return
+		if ctx.Err() != nil {
+			return
+		}
+		slog.Warn("background initialization failed, retrying")
+		retry := time.After(5 * time.Second)
+	waiting:
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case reply := <-a.backgroundCheck:
+				reply <- errBackgroundInit
+			case <-retry:
+				break waiting
+			}
+		}
 	}
 	t := time.NewTicker(elsewhereEvery)
 	defer t.Stop()
@@ -63,6 +85,8 @@ func (a *App) backgroundLoop(ctx context.Context) {
 // refreshBackground waits for a pass that starts after the last lease
 // ends, so it includes the transcript snapshot published by that turn.
 func (a *App) refreshBackground(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	done := make(chan error, 1)
 	select {
 	case a.backgroundCheck <- done:

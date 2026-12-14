@@ -392,6 +392,10 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 			slog.Info("agent operation canceled while waiting", "operation", op.GetId(), "agent", op.GetAgent())
 			fail("canceled", "canceled while it waited")
 			m.reconcile(context.WithoutCancel(ctx))
+		} else if errors.Is(err, errBackgroundInit) {
+			fail("background_init_failed", err.Error())
+		} else if errors.Is(err, errBackground) {
+			fail("background_check_failed", err.Error())
 		} else {
 			fail("conflict", err.Error())
 		}

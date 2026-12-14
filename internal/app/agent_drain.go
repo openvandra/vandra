@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -11,6 +12,18 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
+
+var errBackground = errors.New("background check failed, retry later")
+
+func backgroundFailure(err error) error {
+	if errors.Is(err, errBackgroundInit) {
+		return errBackgroundInit
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: timed out", errBackground)
+	}
+	return errBackground
+}
 
 // A long lease must not stop other sessions from starting turns.
 const maxLeaseDrain = 2 * time.Second
@@ -38,12 +51,13 @@ func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				log.Warn("agent update waiting for background refresh")
-			} else {
-				tasks = m.taskCount(ctx, agents)
-				if tasks == 0 {
-					log.checked = starts
-				}
+				log.Warn("agent update failed during background refresh")
+				return nil, backgroundFailure(err)
+			}
+
+			tasks = m.taskCount(ctx, agents)
+			if tasks == 0 {
+				log.checked = starts
 			}
 		}
 		if tasks == 0 && (log.checked != nil || leases > 0 && !yielded) {
@@ -101,8 +115,10 @@ func (m *manager) tryDrain(ctx context.Context, op *apppb.AgentOperation, agents
 			}
 		} else if leases == 0 {
 			if err := m.a.refreshBackground(window); err != nil {
-				log.Warn("agent update waiting for background refresh")
-				return nil, false, ctx.Err()
+				if window.Err() != nil {
+					return nil, false, ctx.Err()
+				}
+				return nil, false, backgroundFailure(err)
 			}
 		}
 		tasks := m.taskCount(window, agents)
