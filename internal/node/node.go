@@ -467,7 +467,9 @@ func Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 	}
+	nodes.mu.Lock()
 	nodes.net = network
+	nodes.mu.Unlock()
 	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), relaysMoved: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
 	relays.changed = func(urls []string) {
 		endpoints.setRelays(urls)

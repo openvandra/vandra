@@ -77,6 +77,9 @@ func (n *appNodes) Client(_ context.Context, node keywire.NodeID) (*state.Client
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.net == nil {
+		return nil, errors.New("node: network not ready")
+	}
 	cl := n.clients[key]
 	if cl == nil {
 		var err error
