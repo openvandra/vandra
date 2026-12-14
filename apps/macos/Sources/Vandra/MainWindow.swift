@@ -154,15 +154,19 @@ final class MainWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let titlebarHeight: CGFloat = 40
 
     private func placeWindowButtons() {
-        guard let close = window.standardWindowButton(.closeButton),
+        guard !window.styleMask.contains(.fullScreen),
+            let close = window.standardWindowButton(.closeButton),
             let bar = close.superview?.superview
         else { return }
         bar.frame = NSRect(
             x: bar.frame.minX, y: window.frame.height - titlebarHeight,
             width: bar.frame.width, height: titlebarHeight)
+        bar.layoutSubtreeIfNeeded()
+        // AppKit may offset the buttons' container within the titlebar.
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            guard let button = window.standardWindowButton(kind) else { continue }
-            button.setFrameOrigin(NSPoint(x: button.frame.minX, y: (titlebarHeight - button.frame.height) / 2))
+            guard let button = window.standardWindowButton(kind), let parent = button.superview else { continue }
+            let y = buttonOriginY(height: button.frame.height, parent: parent, bar: bar)
+            button.setFrameOrigin(NSPoint(x: button.frame.minX, y: y))
         }
     }
 
@@ -196,6 +200,7 @@ final class MainWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func show() {
         window.makeKeyAndOrderFront(nil)
+        placeWindowButtons()
         NSApp.activate()
     }
 
@@ -308,4 +313,10 @@ final class WindowWebView: WKWebView {
         lastPress = event
         super.mouseDown(with: event)
     }
+}
+
+@MainActor
+func buttonOriginY(height: CGFloat, parent: NSView, bar: NSView) -> CGFloat {
+    let center = NSPoint(x: bar.bounds.midX, y: bar.bounds.midY)
+    return parent.convert(center, from: bar).y - height / 2
 }
