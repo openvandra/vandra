@@ -34,6 +34,12 @@ func TestSessionTerminal(t *testing.T) {
 	dir := t.TempDir()
 	if runtime.GOOS != "windows" {
 		home := t.TempDir()
+		// Keep zsh's first-run wizard from reading the test's commands.
+		for _, name := range []string{".zshenv", ".zshrc"} {
+			if err := os.WriteFile(filepath.Join(home, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		t.Setenv("HOME", home)
 		t.Setenv("ZDOTDIR", home)
 		t.Setenv("ENV", "")
@@ -126,6 +132,15 @@ func TestSessionTerminal(t *testing.T) {
 	}
 	command := "echo first > marker\r"
 	if runtime.GOOS != "windows" {
+		// Only the shell's output, not the PTY echo, contains the joined word.
+		send(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte("echo shell-''ready\r")}})
+		var output string
+		for !strings.Contains(output, "shell-ready") {
+			output += string(next(ch).Data)
+			if len(output) > 64<<10 {
+				t.Fatal("shell did not answer the readiness probe")
+			}
+		}
 		command = "echo \"$SHELL\" > marker\r"
 	}
 	send(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte(command)}})

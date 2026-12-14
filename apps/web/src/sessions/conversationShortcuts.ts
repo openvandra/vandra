@@ -36,12 +36,12 @@ export function conversationShortcuts(
     event.preventDefault();
     native();
   };
-  target.addEventListener("keydown", keydown, true);
+  target.addEventListener("keydown", keydown, { capture: true });
   target.addEventListener("vandra:new-conversation", native);
   target.addEventListener("compositionstart", compositionStart);
   target.addEventListener("compositionend", compositionEnd);
   return () => {
-    target.removeEventListener("keydown", keydown, true);
+    target.removeEventListener("keydown", keydown, { capture: true });
     target.removeEventListener("vandra:new-conversation", native);
     target.removeEventListener("compositionstart", compositionStart);
     target.removeEventListener("compositionend", compositionEnd);
