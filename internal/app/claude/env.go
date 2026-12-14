@@ -38,7 +38,7 @@ func childEnv(env []string) []string {
 	for _, e := range env {
 		k, _, _ := strings.Cut(e, "=")
 		k = strings.ToUpper(k)
-		if !inherited[k] && !(bridged && bridgeSetting(k)) {
+		if !inherited[k] && (!bridged || !bridgeSetting(k)) {
 			out = append(out, e)
 		}
 	}

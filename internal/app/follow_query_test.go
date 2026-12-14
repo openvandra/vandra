@@ -83,7 +83,11 @@ func TestFollowSlotsReleaseOnCancellation(t *testing.T) {
 	cancel()
 	for range followSlots {
 		select {
-		case <-done:
+		case err := <-done:
+			// Keywire reports a canceled query as a timeout.
+			if !errors.As(err, &failure) || failure.Code != "timeout" {
+				t.Fatalf("canceled follow: %v", err)
+			}
 		case <-ctx.Done():
 			t.Fatal("follow did not stop")
 		}
