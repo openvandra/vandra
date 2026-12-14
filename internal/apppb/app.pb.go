@@ -12336,9 +12336,9 @@ type ListedPermission struct {
 	Detail  string    `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
 	Options []*Option `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
 	// Only on the Node receiving the token. Raw tool arguments may contain
-	// secrets and are visible to READ tokens in scope.
+	// secrets and are visible only to in-scope CONTROL or higher tokens.
 	Input *string `protobuf:"bytes,5,opt,name=input,proto3,oneof" json:"input,omitempty"`
-	// Present even when false for local requests. A truncated input may be empty.
+	// Present even when false whenever input is included. A truncated input may be empty.
 	InputTruncated *bool `protobuf:"varint,6,opt,name=input_truncated,json=inputTruncated,proto3,oneof" json:"input_truncated,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache

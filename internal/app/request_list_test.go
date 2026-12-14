@@ -48,7 +48,6 @@ func TestRequestListShowsWhatATokenMayAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	projectScope := &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: proj}}}
-	read, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, projectScope, time.Hour)
 	list := func(token string) []map[string]any {
 		t.Helper()
 		code, got := f.api(loopback, token, "request.list", "{}")
@@ -60,7 +59,24 @@ func TestRequestListShowsWhatATokenMayAnswer(t *testing.T) {
 		_ = json.Unmarshal(b, &rows)
 		return rows
 	}
-	rows := list(read)
+	for _, level := range []apppb.TokenLevel{apppb.TokenLevel_TOKEN_LEVEL_READ, apppb.TokenLevel_TOKEN_LEVEL_MESSAGE} {
+		token, _ := f.newToken(level, projectScope, time.Hour)
+		rows := list(token)
+		if len(rows) != 3 {
+			t.Fatalf("%v listed %d requests", level, len(rows))
+		}
+		for _, row := range rows {
+			if p, ok := row["permission"].(map[string]any); ok {
+				_, input := p["input"]
+				_, flag := p["inputTruncated"]
+				if input || flag {
+					t.Fatalf("%v exposed permission input fields", level)
+				}
+			}
+		}
+	}
+	control, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, projectScope, time.Hour)
+	rows := list(control)
 	var ids []string
 	for _, r := range rows {
 		ids = append(ids, r["id"].(string))
@@ -101,7 +117,7 @@ func TestRequestListShowsWhatATokenMayAnswer(t *testing.T) {
 			t.Errorf("%s: %d %v", label, code, got)
 		}
 	}
-	if code, got := f.api(loopback, read, "request.list", `{"session":"`+in+`"}`); code != http.StatusBadRequest {
+	if code, got := f.api(loopback, control, "request.list", `{"session":"`+in+`"}`); code != http.StatusBadRequest {
 		t.Errorf("a field it does not take: %d %v", code, got)
 	}
 }
@@ -110,7 +126,7 @@ func TestRequestListShowsWhatATokenMayAnswer(t *testing.T) {
 // arguments must never leave the Node holding the request.
 func TestRequestListKeepsInputOnTheReceivingNode(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t)
-	token, kept := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope())
+	token, kept := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope())
 	const input = `{ "command" : "pwd", "args": [] }`
 	r := &apppb.Request{Id: "pending", SessionId: sidB, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "Bash", Input: input}}}
 	if err := two.srv.Update(two.ctx, func(tx state.Tx) error { return putMessage(tx, requests, r.Id, r) }); err != nil {
@@ -129,7 +145,7 @@ func TestRequestListKeepsInputOnTheReceivingNode(t *testing.T) {
 				t.Fatalf("%s: unexpected snake case key: %s", transport, raw)
 			}
 			if f == two {
-				if p["input"] != input || !strings.Contains(raw, `"inputTruncated":false`) {
+				if p["input"] != input || p["inputTruncated"] != false {
 					t.Fatalf("%s local permission: %s", transport, raw)
 				}
 			} else {

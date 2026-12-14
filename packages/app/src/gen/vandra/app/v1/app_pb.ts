@@ -6153,14 +6153,14 @@ export type ListedPermission = Message$1<"vandra.app.v1.ListedPermission"> & {
 
   /**
    * Only on the Node receiving the token. Raw tool arguments may contain
-   * secrets and are visible to READ tokens in scope.
+   * secrets and are visible only to in-scope CONTROL or higher tokens.
    *
    * @generated from field: optional string input = 5;
    */
   input?: string | undefined;
 
   /**
-   * Present even when false for local requests. A truncated input may be empty.
+   * Present even when false whenever input is included. A truncated input may be empty.
    *
    * @generated from field: optional bool input_truncated = 6;
    */

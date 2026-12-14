@@ -30,6 +30,7 @@ func (l requestLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) (
 	}
 	node := l.a.nodeURI()
 	local, _ := ctx.Value(localRequestListKey{}).(bool)
+	includeInput := local && t.GetLevel() >= apppb.TokenLevel_TOKEN_LEVEL_CONTROL
 	var listed []*apppb.ListedRequest
 	reached := map[string]bool{}
 	err := l.a.eachEntity(ctx, requests, func(b []byte) {
@@ -48,7 +49,7 @@ func (l requestLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) (
 			reached[r.GetSessionId()] = in
 		}
 		if in {
-			if p := item.GetPermission(); local && p != nil {
+			if p := item.GetPermission(); includeInput && p != nil {
 				p.Input = proto.String(r.GetPermission().GetInput())
 				p.InputTruncated = proto.Bool(r.GetPermission().GetInputTruncated())
 			}
