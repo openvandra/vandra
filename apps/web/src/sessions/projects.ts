@@ -9,9 +9,11 @@ import {
   TurnStatus,
 } from "@vandra/app";
 import type { AppConversation, AppSidebarProject } from "@/components/agent-app/agent-app-sidebar";
+import { childSummary } from "@/components/agent-app/child-fold";
 import type { ConversationStatus } from "@/components/agent-app/conversation-status";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
+import { listedParents, mapTree } from "./conversationTree.ts";
 import { subagentOfRow } from "./subagents.ts";
 
 // A project is the directory sessions run in: Vandra's own notion, so
@@ -67,6 +69,7 @@ export function conversationOf(s: Session, waiting: Set<string>): AppConversatio
   return {
     id: s.id,
     title: sessionTitle(s),
+    running: sessionRunning(s),
     // Its agent's mark, in the column of the projects' folders.
     icon: agentIcon(s.agent),
     ...(status ? { status } : {}),
@@ -87,11 +90,12 @@ export function nestUnder(
   const byId = new Map(
     lists.flat().map((r) => [r.id, { ...r, children: [] as AppConversation[] }]),
   );
+  const parents = listedParents(new Set(byId.keys()), parentOf);
   const tops = lists.map((rows) =>
     rows.flatMap((r) => {
       const row = byId.get(r.id)!;
-      const id = parentOf(r.id);
-      const parent = id === undefined || id === r.id ? undefined : byId.get(id);
+      const id = parents.get(r.id);
+      const parent = id === undefined ? undefined : byId.get(id);
       if (!parent) return [row];
       parent.children.push(row);
       return [];
@@ -112,17 +116,19 @@ export const emptiedByNesting = (
   added: boolean,
 ) => !added && before.length > 0 && after.length === 0;
 
-// fewerChildren lets the subagents that ended go from under each row,
-// but the one open; the sidebar folds the other conversations a row
-// started that do not want the reader.
+// Keep active and selected native subagents separate from session counts.
 export function fewerChildren(rows: AppConversation[], current?: string): AppConversation[] {
-  const holds = (r: AppConversation): boolean => r.id === current || (r.children ?? []).some(holds);
-  return rows.map((r) => {
-    if (!r.children) return r;
-    const kept = fewerChildren(r.children, current).filter(
-      (c) => c.status !== undefined || holds(c) || subagentOfRow(c.id) === undefined,
-    );
-    return { ...r, children: kept };
+  return mapTree(rows, (row, children) => {
+    if (!children.length) return row;
+    const kept = children.flatMap((child) => {
+      if (!subagentOfRow(child.id)) return [child];
+      return child.status !== undefined || child.id === current ? [{ ...child, inline: true }] : [];
+    });
+    return {
+      ...row,
+      children: kept,
+      summary: childSummary(kept, current),
+    };
   });
 }
 

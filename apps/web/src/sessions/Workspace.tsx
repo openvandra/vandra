@@ -28,11 +28,7 @@ import {
   type AgentAppPanelTriggerState,
   agentAppTitlebarControls,
 } from "@/components/agent-app/agent-app";
-import {
-  AgentAppSidebar,
-  type AgentAppSidebarLabels,
-  type AppTarget,
-} from "@/components/agent-app/agent-app-sidebar";
+import type { AgentAppSidebarLabels, AppTarget } from "@/components/agent-app/agent-app-sidebar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -117,6 +113,7 @@ import { SearchDialog } from "./SearchDialog.tsx";
 import { SearchPage } from "./SearchPage.tsx";
 import { type SessionAction, SessionMenuItems } from "./SessionMenuItems.tsx";
 import { SessionProcessItem } from "./SessionProcessItem.tsx";
+import { SessionSidebar } from "./SessionSidebar.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { SharingPage } from "./SharingPage.tsx";
 import { ShellBar } from "./ShellBar.tsx";
@@ -273,8 +270,6 @@ export function Workspace({
       ),
     [network, nodes, views],
   );
-  // The sidebar lists the conversations each started that want the reader,
-  // and the latest few others.
   const shownId =
     route.kind === "conversation"
       ? route.subagent === undefined
@@ -944,7 +939,7 @@ export function Workspace({
         minTouchMainWidth={368}
         sidebar={
           area === "projects" ? (
-            <AgentAppSidebar
+            <SessionSidebar
               onSearch={() => setSearching(true)}
               header={sidebarHeader}
               projects={sidebarProjects}
@@ -1011,7 +1006,8 @@ export function Workspace({
                   newConversationIn: (project) => t("chats.newIn", { project }),
                   showAll: (n) => t("chats.showAll", { n }),
                   showLess: t("chats.showLess"),
-                  childCount: (n) => t("chats.children", { n }),
+                  childCount: (n, running) =>
+                    `${t("chats.children", { n })} · ${t("sidebar.running", { n: running })}`,
                   hideChildren: (conversation, n) => t("chats.hideChildren", { conversation, n }),
                   showChildren: (conversation, n) => t("chats.showChildren", { conversation, n }),
                   hideProject: (project) => t("chats.hideProject", { project }),

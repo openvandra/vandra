@@ -1,3 +1,14 @@
+export function someRow<T extends { children?: T[] }>(
+  rows: readonly T[], matches: (row: T) => boolean
+): boolean {
+  const pending = [...rows]
+  for (const row of pending) {
+    if (matches(row)) return true
+    if (row.children) for (const child of row.children) pending.push(child)
+  }
+  return false
+}
+
 /**
  * The rows a list of the sidebar shows: its first `shown`, and the one
  * the reader is at (or that holds it) where it is further down, so the
@@ -10,9 +21,9 @@ export function listed<T extends { id: string; children?: T[] }>(
 ): T[] {
   const first = rows.slice(0, shown)
   if (current === undefined) return first
-  const holds = (row: T): boolean =>
-    row.id === current || (row.children ?? []).some(holds)
-  const later = rows.slice(shown).find(holds)
+  const later = rows.slice(shown).find((root) =>
+    someRow([root], (row) => row.id === current)
+  )
   return later ? [...first, later] : first
 }
 

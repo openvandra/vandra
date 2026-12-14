@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
 import { nodeProjects } from "./nodeProjects.tsx";
+import { fewerChildren } from "./projects.ts";
 
 const key = "a".repeat(64);
 const nodes = [{ entry: { key, name: "box" } }] as unknown as NodeClient[];
@@ -65,4 +66,28 @@ it("lists conversations started from another by when each last stopped too", () 
   ];
   const [top] = nodeProjects(withNode, models(sessions)).projects[0]!.conversations;
   expect(ids(top!.children ?? [])).toEqual([older, newer]);
+});
+
+it("promotes the live subtree when its middle session is archived", () => {
+  const node = "0b".repeat(16);
+  const withNode = [{ entry: { key, node } }] as unknown as NodeClient[];
+  const id = (letter: string) => `${letter.repeat(25)}a`;
+  const uri = (letter: string) => sessionUri(new Uint8Array(32).fill(1), node, id(letter));
+  const sessions = [
+    session(id("a"), 1),
+    session(id("b"), 2, { parent: uri("a"), unlisted: true }),
+    session(id("c"), 3, { parent: uri("b") }),
+    session(id("d"), 4, { parent: uri("c"), state: SessionState.RUNNING }),
+  ];
+  const rows = nodeProjects(withNode, models(sessions)).projects[0]!.conversations;
+  expect(ids(rows)).toEqual([id("a")]);
+  expect(ids(rows[0]!.children!)).toEqual([id("c")]);
+  expect(ids(rows[0]!.children![0]!.children!)).toEqual([id("d")]);
+  expect(fewerChildren(rows)[0]!.summary).toMatchObject({ total: 2, running: 1 });
+
+  // The next mirror detaches the branch without changing the old tree.
+  sessions[2] = session(id("c"), 3, { parent: "" });
+  const updated = nodeProjects(withNode, models(sessions)).projects[0]!.conversations;
+  expect(ids(updated)).toEqual([id("c"), id("a")]);
+  expect(ids(updated[0]!.children!)).toEqual([id("d")]);
 });

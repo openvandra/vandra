@@ -358,6 +358,19 @@ describe("nestUnder", () => {
     expect(emptiedByNesting(before[1]!, after[1]!, true)).toBe(false);
   });
 
+  it("keeps every member of a cycle reachable exactly once, including its descendants", () => {
+    const parents: Record<string, string> = { a: "b", b: "c", c: "a", d: "a" };
+    const [rows] = nestUnder([["a", "b", "c", "d"].map(row)], (id) => parents[id]);
+    expect(tree(rows!)).toEqual([{ a: [{ c: ["b"] }, "d"] }]);
+  });
+
+  it("summarizes a deep chain without recursive traversal", () => {
+    const rows = Array.from({ length: 12000 }, (_, i) => row(String(i)));
+    const [nested] = nestUnder([rows], (id) => (id === "0" ? undefined : String(Number(id) - 1)));
+    const [root] = fewerChildren(nested!, "11999");
+    expect(root?.summary).toMatchObject({ total: 11999, current: true });
+  });
+
   it("keeps at the top one whose starter is elsewhere or itself", () => {
     const parents: Record<string, string> = { a: "gone", b: "b" };
     expect(tree(nestUnder([["a", "b"].map(row)], (id) => parents[id])[0]!)).toEqual(["a", "b"]);
