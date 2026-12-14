@@ -8,7 +8,7 @@ var cliCredentials = []string{"VANDRA_TOKEN"}
 // usesCredentials are the commands that call a Node with them. Every
 // other command, the Node and what it runs for agents and borrowers
 // among them, drops them so that nothing it starts inherits them.
-var usesCredentials = map[string]bool{"api": true, "mcp": true}
+var usesCredentials = map[string]bool{"api": true, "mcp": true, "compact": true, "compact-policy": true}
 
 func dropCredentials(command string) {
 	if usesCredentials[command] {
