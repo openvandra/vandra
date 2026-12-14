@@ -67,7 +67,7 @@ func waitFixture(t *testing.T, finish string, setup ...func(*App)) (*fixture, st
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		defer os.RemoveAll(holds)
+		defer func() { _ = os.RemoveAll(holds) }()
 		a := &App{TerminalHolds: holds}
 		a.sweepWatchHolders(context.Background(), nil, nil, time.Now().Add(time.Second))
 	})

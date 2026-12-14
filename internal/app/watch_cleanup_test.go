@@ -37,14 +37,16 @@ func TestWaitSlotsOnFailure(t *testing.T) {
 		}
 		t.Fatal("intentional failure with full wait slots")
 	}
+	// Exercise the nested socket path even on runners with a short TMPDIR.
+	t.Setenv("TMPDIR", t.TempDir())
 	for _, mode := range []string{"fatal", "kill"} {
 		t.Run(mode, func(t *testing.T) {
 			// Keep socket paths short and own even the files left by SIGKILL.
-			dir, err := os.MkdirTemp("", "wf")
+			dir, err := os.MkdirTemp("/tmp", "wf")
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer os.RemoveAll(dir)
+			defer func() { _ = os.RemoveAll(dir) }()
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWaitSlotsOnFailure$")
