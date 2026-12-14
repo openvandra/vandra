@@ -25,6 +25,7 @@ import (
 
 type exitAgentStatus struct {
 	Agent, State string
+	account      string
 	Allowed, Own bool
 	// NoModels says its own sign-in lists no models, so that no guest can
 	// name one.
@@ -277,11 +278,11 @@ func (e *exitEngines) setPolicy(rows []exit.LendingPolicy) error {
 		if _, ok := next[p.Agent]; ok {
 			return errors.New("duplicate lending agent")
 		}
-		if len(p.HomeVersion) > 16 || !validPolicyPlans(p) {
+		if len(p.HomeAccount) > 64 || len(p.HomeVersion) > 16 || !validPolicyPlans(p) {
 			return errors.New("invalid lending plans")
 		}
 		next[p.Agent] = p
-		homes["home:"+p.Agent] = p.HomeVersion
+		homes["home:"+p.Agent] = p.HomeVersion + "\x00" + p.HomeAccount
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()

@@ -182,6 +182,7 @@ func (a *App) ExitPolicy(ctx context.Context) []exit.LendingPolicy {
 			if a.agent(id) != nil {
 				p.Bridges = mayUse(tx, id, apppb.AgentUse_AGENT_USE_BRIDGE) == nil
 				agent, err := loadAgent(tx, id)
+				p.HomeAccount = exit.AccountDigest(agent.GetAccount())
 				p.Own = p.Bridges && err == nil && agent.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT && mayRunOwn(tx, id, "") == nil
 			}
 			if p.Own {

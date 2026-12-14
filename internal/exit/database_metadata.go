@@ -21,7 +21,7 @@ func (d *Database) saveWindows(windows map[windowKey]int64, accounts map[string]
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err == nil && old != digest {
+		if old != digest {
 			if _, err = tx.Exec(`DELETE FROM plan_limits WHERE provider=?`, "home:"+agent); err != nil {
 				return err
 			}

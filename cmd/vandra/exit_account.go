@@ -6,9 +6,13 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 )
 
 func (e *exitEngines) refreshAccount(id string, account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions, err error) {
+	// Serialize account invalidation with bridge reports and plan reads.
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	row := exitAgentStatus{Agent: id, State: "sign-in unknown"}
 	switch {
 	case errors.Is(err, app.ErrSignedOut):
@@ -22,11 +26,10 @@ func (e *exitEngines) refreshAccount(id string, account *apppb.AgentAccount, res
 		}
 		row.Allowed = restrictions == nil || !restrictions.Restricted || slices.Contains(restrictions.Allowed, apppb.AgentUse_AGENT_USE_BRIDGE)
 		row.Own = true
+		row.account = exit.AccountDigest(account)
 		// Another account or plan: its windows are learned again.
 		e.windows.SignedIn(id, account)
 	}
-	e.mu.Lock()
 	row.NoModels = row.Own && len(e.models[id]) == 0
 	e.states[id] = row
-	e.mu.Unlock()
 }

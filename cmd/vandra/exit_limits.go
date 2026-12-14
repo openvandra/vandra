@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -29,6 +30,7 @@ func (e *exitEngines) BridgeLimits(agent string, p *bridge.Provider) func(contex
 		id = p.ID
 	}
 	e.mu.Lock()
+	account := e.states[agent].account
 	source := e.providerSources[id]
 	if p == nil {
 		source = e.homeSources[id]
@@ -55,7 +57,10 @@ func (e *exitEngines) BridgeLimits(agent string, p *bridge.Provider) func(contex
 		if p != nil && (source == "" || e.providerSources[id] != source) {
 			return nil
 		}
-		if p == nil && e.nodeHosted && (!e.policy[agent].Own || e.homeSources[id] != source) {
+		if p == nil && (account == "" || e.states[agent].account != account) {
+			return nil
+		}
+		if p == nil && e.nodeHosted && (!e.policy[agent].Own || e.homeSources[id] != source || e.policy[agent].HomeAccount != account) {
 			return nil
 		}
 		var previous *apppb.ProviderLimits
@@ -87,6 +92,14 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 	if err != nil {
 		slog.Error("Exit plan limits not read", "err", err)
 	}
+	// While the two account probes disagree neither snapshot describes a
+	// verified home plan. Never combine their windows.
+	if e.nodeHosted {
+		rows = slices.DeleteFunc(rows, func(row *apppb.ProviderLimits) bool {
+			agent, home := strings.CutPrefix(row.Provider, "home:")
+			return home && !e.sameHome(agent)
+		})
+	}
 	// A clock far ahead must not win a duplicate or crowd valid windows
 	// out of the bounded result. A lone future window is still listed as stale.
 	latest := time.Now().Add(app.MaxLimitClockSkew).UnixMilli()
@@ -100,7 +113,7 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 	// of lending policy replaces it, including when a plan disappears.
 	for _, policy := range e.policy {
 		for _, plan := range policy.Plans {
-			if !slices.Contains(ids, plan.Provider) {
+			if !slices.Contains(ids, plan.Provider) || e.nodeHosted && plan.Provider == "home:"+policy.Agent && !e.sameHome(policy.Agent) {
 				continue
 			}
 			i := slices.IndexFunc(rows, func(r *apppb.ProviderLimits) bool { return r.Provider == plan.Provider })
@@ -125,6 +138,11 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 		}
 	}
 	return rows
+}
+
+func (e *exitEngines) sameHome(agent string) bool {
+	p := e.policy[agent]
+	return p.Own && p.HomeAccount != "" && p.HomeAccount == e.states[agent].account
 }
 
 func validPolicyPlans(p exit.LendingPolicy) bool {

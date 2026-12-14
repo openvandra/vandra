@@ -7,6 +7,7 @@ type LendingPolicy struct {
 	Agent       string
 	Bridges     bool
 	Own         bool
+	HomeAccount string                  `json:",omitempty"`
 	HomeVersion string                  `json:",omitempty"`
 	Plans       []*apppb.ProviderLimits `json:",omitempty"`
 }
