@@ -547,7 +547,7 @@ func TestParentClaudeCodeIsNotInherited(t *testing.T) {
 			env = append(env, l)
 		}
 	}
-	if strings.Join(env, "|") != "env CLAUDE_CODE_USE_BEDROCK=1" {
+	if len(env) != 0 {
 		t.Fatalf("Claude Code got %q", env)
 	}
 }

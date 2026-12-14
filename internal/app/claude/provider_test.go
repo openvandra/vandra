@@ -12,7 +12,7 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-var nodeEnv = []string{"PATH=/bin", "ANTHROPIC_API_KEY=node-key", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDECODE=1", "ANTHROPIC_MODEL=m"}
+var nodeEnv = []string{"PATH=/bin", "ANTHROPIC_API_KEY=node-key", "CLAUDE_CODE_USE_BEDROCK=1", "ANTHROPIC_MODEL=m"}
 
 func secretProvider(t *testing.T, kind apppb.ProviderKind, secret string) *app.Provider {
 	// A directory with a space and a quote, as a path may have.

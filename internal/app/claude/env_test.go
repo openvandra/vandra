@@ -9,7 +9,8 @@ import (
 
 func TestParentBridgeDoesNotChooseDirectModels(t *testing.T) {
 	env := []string{
-		"PATH=/bin", "CLAUDE_CODE_SESSION_ID=parent",
+		"PATH=/bin", "CLAUDE_CODE_CHILD_NOTES_DIR=/parent",
+		"ANTHROPIC_MODEL=wrong", "ANTHROPIC_SMALL_FAST_MODEL=wrong", "CLAUDE_CODE_SUBAGENT_MODEL=wrong", "DISABLE_TELEMETRY=1",
 		"ANTHROPIC_BASE_URL=http://127.0.0.1:4321/bridges/parent",
 		"ANTHROPIC_AUTH_TOKEN=synthetic",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL=opus", "anthropic_default_fable_model=fable",

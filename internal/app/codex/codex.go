@@ -86,7 +86,7 @@ func New(command string) (*Agent, error) {
 }
 
 func (a *Agent) env() []string {
-	return append(os.Environ(), "CODEX_HOME="+a.Home)
+	return append(app.CleanAgentEnv(os.Environ()), "CODEX_HOME="+a.Home)
 }
 
 // Close ends bridged runs and drops the adapter's connection; its daemon

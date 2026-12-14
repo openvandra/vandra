@@ -51,7 +51,7 @@ type exitEngines struct {
 	answers exit.Answers
 }
 
-func openExitEngines(ctx context.Context, dir, providers string, personal bool) (*exitEngines, error) {
+func openExitEngines(ctx context.Context, dir, providers string, personal bool, signIn app.NativeSignIn, codexHome string) (*exitEngines, error) {
 	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
 	var err error
 	e.providers, err = loadExitProviders(providers)
@@ -69,18 +69,20 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool) 
 		if err != nil {
 			continue
 		}
+		extra := signIn.Env(id)
 		if id == "codex" && !personal {
-			if _, err := exitCodexHome(); err != nil {
+			if err := checkExitCodexHome(codexHome); err != nil {
 				e.states[id] = exitAgentStatus{Agent: id, State: err.Error()}
 				slog.Warn("Standalone Codex unavailable", "err", err)
 				continue
 			}
+			extra = []string{"CODEX_HOME=" + codexHome}
 		}
 		mode := "exit"
 		if personal {
 			mode = "exit-personal"
 		}
-		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program})
+		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program, ExtraEnv: extra})
 		if err != nil {
 			slog.Warn("Exit agent unavailable", "agent", id)
 			continue

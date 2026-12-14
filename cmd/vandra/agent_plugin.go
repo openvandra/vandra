@@ -255,12 +255,12 @@ func parsePlugin(spec string) (externalPlugin, error) {
 // --plugin flags say: "auto" adds the catalog's agents found installed;
 // a list adds those named alone. Each is added once: one removed since
 // stays removed.
-func agentManagement(names string, plugins, acps []string, dir string) (*app.AgentManagement, error) {
+func agentManagement(names string, plugins, acps []string, dir string, signIn app.NativeSignIn) (*app.AgentManagement, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	m := &app.AgentManagement{Automatic: names == "auto", Launch: launcher(exe, dir)}
+	m := &app.AgentManagement{Automatic: names == "auto", Launch: launcher(exe, dir, signIn)}
 	if names != "auto" {
 		for _, name := range strings.Split(names, ",") {
 			switch name {
@@ -292,13 +292,13 @@ func agentManagement(names string, plugins, acps []string, dir string) (*app.Age
 
 // launcher starts the plugins of the agents the Node manages, exe being
 // this program, their files under the Node's dir.
-func launcher(exe, dir string) func(context.Context, app.AgentLaunch) (app.Agent, error) {
+func launcher(exe, dir string, signIn app.NativeSignIn) func(context.Context, app.AgentLaunch) (app.Agent, error) {
 	return func(ctx context.Context, l app.AgentLaunch) (app.Agent, error) {
 		argv, program, err := pluginArgv(exe, l)
 		if err != nil {
 			return nil, err
 		}
-		p, err := startPlugin(ctx, l.ID, argv, dir, agentplugin.Init{Program: program, Path: l.Path, Version: l.Version})
+		p, err := startPlugin(ctx, l.ID, argv, dir, agentplugin.Init{Program: program, Path: l.Path, Version: l.Version, ExtraEnv: signIn.Env(l.Plugin)})
 		if err != nil {
 			return nil, err
 		}
