@@ -132,7 +132,7 @@ func (c *Client) do(req *http.Request) (json.RawMessage, error) {
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, LocalNetworkError(err, LocalNetworkHost(c.base.Hostname()))
 	}
 	defer func() { _ = res.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
