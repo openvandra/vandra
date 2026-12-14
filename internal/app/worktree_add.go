@@ -142,7 +142,7 @@ func (a *App) addWorktreeFor(ctx context.Context, dirID string, q *apppb.AddWork
 		}
 	}
 	// Worktrees survive failed requests and sessions.
-	_, partial, err := worktreeGit(ctx, path, "worktree", "add", "-b", name, "--", dir, start)
+	_, partial, err := worktreeGitWrite(ctx, path, "worktree", "add", "-b", name, "--", dir, start)
 	if err != nil {
 		return nil, err
 	}

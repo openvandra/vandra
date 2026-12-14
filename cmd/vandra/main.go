@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/node"
 	"github.com/Bowl42/vandra/internal/webui"
@@ -100,6 +101,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
+	dropCredentials(os.Args[1])
 	var err error
 	switch os.Args[1] {
 	case "compact", "compact-policy":
@@ -269,6 +271,12 @@ func runNode(args []string) error {
 	log := slog.New(slog.NewTextHandler(logOut, nil))
 	// The layers log through the default logger: it goes to the same place.
 	slog.SetDefault(log)
+	// Pin git before any agent can put another on PATH.
+	if git, err := app.GitPath(); err != nil {
+		log.Warn("git unavailable to the Node", "err", err)
+	} else {
+		log.Info("git", "path", git)
+	}
 	ctx, stop := stopContext()
 	defer stop(nil)
 	manage, err := agentManagement(*agentNames, *plugins, *acps, *dir)
