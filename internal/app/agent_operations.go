@@ -385,7 +385,7 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 	}
 	done := m.changing(agents, op.GetInstallation())
 	m.reconciling.Unlock()
-	curs, release, err := m.drain(ctx, op, agents, uses)
+	curs, err := m.drain(ctx, op, agents, uses)
 	if err != nil {
 		done()
 		if ctx.Err() != nil {
@@ -405,7 +405,15 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		if !reconciled {
 			m.reconcile(context.WithoutCancel(ctx))
 		}
-		release()
+		for _, cur := range curs {
+			if !cur.owned {
+				continue
+			}
+			m.a.mu.Lock()
+			delete(m.a.replacing, cur.ID)
+			m.a.mu.Unlock()
+			m.a.lifted(cur.ID)
+		}
 	}()
 	for _, cur := range curs {
 		m.rest(ctx, cur)
@@ -512,69 +520,6 @@ func (m *manager) subject(ctx context.Context, op *apppb.AgentOperation) (*apppb
 	return c, r, method, *o, nil
 }
 
-// drain returns the generations held for replacement and their release.
-// Background tasks can live indefinitely. Only gate new turns while draining
-// leases, and reopen the gate if a turn leaves background work behind.
-func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []string, uses func(*generation) bool) ([]*generation, func(), error) {
-	t := time.NewTicker(drainEvery)
-	defer t.Stop()
-	log := slog.With("operation", op.GetId(), "agent", op.GetAgent())
-	var curs []*generation
-	var release func()
-	for {
-		// Sample leases first so a finishing turn's tasks are checked last.
-		leases := m.a.gens.leasedWhere(uses)
-		tasks := 0
-		for _, id := range agents {
-			tasks += m.tasks(ctx, id)
-		}
-		if ctx.Err() != nil {
-			if release != nil {
-				release()
-			}
-			return nil, nil, ctx.Err()
-		}
-		switch {
-		case tasks > 0 && release != nil:
-			log.Info("background tasks appeared during drain", "tasks", tasks)
-			release()
-			release = nil
-		case tasks == 0 && release == nil:
-			held, lift, err := m.a.holdAgents(agents)
-			if err != nil {
-				return nil, nil, err
-			}
-			curs = held
-			log.Info("agent gates acquired", "agents", agents)
-			release = func() {
-				lift()
-				log.Info("agent gates released", "agents", agents)
-			}
-			continue // Recheck both counts under the gates.
-		case tasks == 0 && leases == 0:
-			return curs, release, nil
-		}
-		n := leases + tasks
-		if op.GetWaitingFor() != uint32(n) {
-			log.Info("agent operation waiting", "waiting_for", n, "leases", leases, "tasks", tasks)
-			op.WaitingFor = uint32(n)
-			_ = m.a.srv.Update(ctx, func(tx state.Tx) error {
-				cur, err := loadOperation(tx, op.GetId())
-				if err != nil || cur == nil || cur.GetPhase() != apppb.AgentPhase_AGENT_PHASE_WAITING {
-					return err
-				}
-				cur.WaitingFor = op.GetWaitingFor()
-				return saveOperation(tx, cur)
-			})
-		}
-		select {
-		case <-ctx.Done():
-			// The next iteration releases any gates before returning.
-		case <-t.C:
-		}
-	}
-}
-
 // rest ends gen, drained, before its program is replaced: its plugin
 // stops the processes it keeps between turns, none running one, as a
 // program running may not be replaced (Windows refuses to). The next turn
@@ -594,7 +539,9 @@ func (m *manager) rest(ctx context.Context, gen *generation) {
 	m.mu.Lock()
 	delete(m.launched, gen.ID)
 	m.mu.Unlock()
-	m.a.withdrawAgent(ctx, gen.ID)
+	m.a.gens.stopped(gen)
+	m.a.transcripts.forgetAgent(gen.Agent)
+	m.a.removeGeneration(ctx, gen)
 	if c, ok := gen.Agent.(interface{ Close() }); ok {
 		c.Close()
 	}

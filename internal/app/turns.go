@@ -146,6 +146,9 @@ func (a *App) step(ctx context.Context, id string) error {
 				a.waitGate(s.GetAgent(), id)
 				return nil
 			}
+			if l == nil && a.waitReplacement(s.GetAgent(), id) {
+				return nil
+			}
 			if held = l; l != nil {
 				agent = l.Agent
 			}

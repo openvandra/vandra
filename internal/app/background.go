@@ -35,21 +35,45 @@ func (a *App) backgroundLoop(ctx context.Context) {
 	}
 	t := time.NewTicker(elsewhereEvery)
 	defer t.Stop()
+	var check chan error
 	for {
 		if err := a.publishTitles(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("agents' titles not given", "error", err)
 		}
-		if err := a.publishBackground(ctx, shown, seen); err != nil && ctx.Err() == nil {
+		err := a.publishBackground(ctx, shown, seen)
+		if err != nil && ctx.Err() == nil {
 			slog.Warn("background tasks not shown", "error", err)
 		}
 		tasked := maps.Clone(shown)
 		a.tasked.Store(&tasked)
+		if check != nil {
+			check <- err
+			check = nil
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		case <-a.backgroundPoke:
+		case check = <-a.backgroundCheck:
 		}
+	}
+}
+
+// refreshBackground waits for a pass that starts after the last lease
+// ends, so it includes the transcript snapshot published by that turn.
+func (a *App) refreshBackground(ctx context.Context) error {
+	done := make(chan error, 1)
+	select {
+	case a.backgroundCheck <- done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

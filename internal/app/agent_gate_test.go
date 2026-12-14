@@ -11,9 +11,10 @@ import (
 
 func TestUpdateAllowsTurnsDuringBackgroundWork(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		late bool
-	}{{"resident", false}, {"during drain", true}} {
+		name  string
+		late  bool
+		stale bool
+	}{{"resident", false, false}, {"during drain", true, false}, {"last lease released before background refresh", true, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, machine, in := newInstalling(t, "true")
 			var tasks atomic.Int32
@@ -26,12 +27,17 @@ func TestUpdateAllowsTurnsDuringBackgroundWork(t *testing.T) {
 			f.app.mgr.reconcile(f.ctx)
 			old := machine.gate(0)
 			f.must("session.create", &apppb.CreateSession{Agent: "alpha", Id: sid, Title: "t", Cwd: t.TempDir()})
+			var last *lease
+			if tc.stale {
+				f.app.mgr.tasks = f.app.taskedOf
+			}
 			if tc.late {
 				l, err := f.app.gens.acquire(f.ctx, "alpha")
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer l.release()
+				last = l
 			} else {
 				tasks.Store(1)
 			}
@@ -45,7 +51,16 @@ func TestUpdateAllowsTurnsDuringBackgroundWork(t *testing.T) {
 				case <-time.After(5 * time.Millisecond):
 				}
 			}
-			if tc.late {
+			if tc.stale {
+				// The last turn published its transcript, but backgroundLoop
+				// has not yet included its Monitor in the session snapshot.
+				x, err := f.app.transcripts.index(f.ctx, sid)
+				if err != nil || x == nil {
+					t.Fatalf("missing transcript index: %v", err)
+				}
+				x.background.Store(&[]*apppb.BackgroundTask{{Task: "monitor"}})
+				last.release()
+			} else if tc.late {
 				tasks.Store(1)
 			}
 			f.must("session.send", send("continue"))
