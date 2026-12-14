@@ -187,7 +187,7 @@ function GuestContent({
   const namespace = `share/${shareId(shared.id)}`;
   const requestsRows = useCollection(client, `${namespace}/requests`) ?? noRows;
   const turnRows = useCollection(client, `${namespace}/turns`) ?? noRows;
-  const records = useMemo(() => turnRecords(turnRows), [turnRows]);
+  const { records } = useMemo(() => turnRecords(turnRows), [turnRows]);
   const frozen = shared.grant!.scope?.kind.case === "snapshot";
   const { entries, base, epoch, loading, loadEarlier } = useGuestTranscript(
     client,

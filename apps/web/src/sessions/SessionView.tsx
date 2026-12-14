@@ -317,11 +317,12 @@ export function SessionView({
   const queue = useSessionQueue(client, session.id, nodeKey);
   const turnRows = useCollection(client, turnsCollection(session.id), nodeKey) ?? noRows;
   const nameVia = useNameVia(nodeKey, session.agent);
-  const records = useMemo(() => turnRecords(turnRows), [turnRows]);
-  // Decoded once per transcript change, not on every live update.
+  const { records, rewoundLog } = useMemo(() => turnRecords(turnRows, epoch), [turnRows, epoch]);
+  const decoded = useMemo(() => logEntries.map(decodeItem), [logEntries]);
+  const { native, forkFrom, forkAt, rewinds } = session;
   const items = useMemo(
-    () => keptByFork(logEntries.map(decodeItem), session),
-    [logEntries, session],
+    () => keptByFork(decoded, { native, forkFrom, forkAt, rewinds }, rewoundLog),
+    [decoded, native, forkFrom, forkAt, rewinds, rewoundLog],
   );
   const shownBefore = useRef<Row[]>([]);
   const shown = useMemo(() => {
