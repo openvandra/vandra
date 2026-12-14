@@ -52,6 +52,17 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 	if err := tokenSets(m, req); err != nil {
 		return nil, err
 	}
+	switch m.Name {
+	case updateCheckQuery, updateInstallQuery, updateAllCommand:
+		if t.GetLevel() < m.TokenLevel {
+			return nil, errTokenLevel
+		}
+		operation := req.Get(m.Input.Fields().ByName("operation_id")).String()
+		if !validUpdateID(operation) {
+			return nil, invalid("operationId must be 1 to 128 printable bytes")
+		}
+		id = updateCommandID(t.GetId(), m.Name, operation)
+	}
 	var answer []byte
 	if fanned[m.Name] {
 		var err error

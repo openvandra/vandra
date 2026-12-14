@@ -8,6 +8,61 @@ drive them from any device, anywhere. No required server, no third-party account
 
 Status: early development.
 
+## Updating Nodes
+
+Use the desktop client once to upgrade older Nodes to a build supporting
+CLI and API updates. The CLI talks to the running Node in your account's
+directory. Use `--dir DIR` to select another local Node.
+
+```sh
+vandra update --all --dry-run --json
+vandra update
+vandra update --node studio --wait 5m
+vandra update --all
+```
+
+Only owner Nodes in the same Network participate. A borrowed Exit belongs
+to its lender's Network. It cannot be updated through the borrower's token,
+App or CLI. Each target verifies the signed release and its own platform
+package. The CLI installs serially, local last, and verifies the running
+build after reconnecting. A manually started Node may need a manual restart.
+
+The CLI preflights the entire batch. Without a wait, a busy Node needing
+an update blocks `--all` before any installation. A current Node with active
+turns does not block it. A dry run reports busy sessions without installing.
+Use `--wait 5m` to wait up to five minutes per Node. Only choose
+`--update-anyway` if you accept interrupting active turns on the selected
+Nodes, as with **Update anyway** in the App. A borrowed run that cannot
+drain in time still stops the update.
+
+### HTTP and MCP
+
+Create a **Manage** token scoped to one Node or the Network. A Node token
+can check or install only on its Node. Updating all requires Network scope.
+Read, Message, Control, project and session tokens cannot update Nodes.
+
+Send a bearer-authenticated POST to `/mcp`. For example, to check one
+Node without installing, use the following JSON-RPC message.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"node_checkUpdate","arguments":{"node":"studio","operationId":"check-001"}}}
+```
+
+| MCP tool | HTTP POST | Example arguments |
+| --- | --- | --- |
+| `node_checkUpdate` | `/api/node.checkUpdate` | `{"operationId":"check-001","node":"studio"}` |
+| `node_installUpdate` | `/api/node.installUpdate` | `{"operationId":"install-001","node":"studio"}` |
+| `node_updateAll` | `/api/node.updateAll` | `{"operationId":"fleet-001"}` |
+
+Omit `node` to use the token's Node or the receiving Node. Use a fresh
+`operationId` for each operation. Retry at the same endpoint with the same
+token, ID and arguments to retrieve the recorded outcome. A new check
+needs a new ID. Installation replies report acceptance. Check the running
+version after reconnecting. The App and API submit updates for eligible
+Nodes, entry last, and report individual refusals. Inspect each batch
+result. To confirm interruption after a refusal, retry the affected Node
+with a new ID and `"force":true`. Batch force covers every selected Node.
+
 ## Running a relay
 
 When a Node and a device cannot reach each other directly, they can meet at

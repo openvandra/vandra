@@ -1676,7 +1676,7 @@ service Vandra {
       name: "node.applyUpdate"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_NODE
-      description: "Installs the selected release only if the Node can restart without interrupting turns."
+      description: "Installs the selected release, refusing active turns unless explicitly confirmed."
     };
   }
 
@@ -1685,6 +1685,9 @@ service Vandra {
       name: "node.checkUpdate"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Check the signed release for one Node without installing. Requires a Node or Network MANAGE token and operationId."
       description:
         "Checks for a newer Vandra release now."
     };
@@ -1695,8 +1698,22 @@ service Vandra {
       name: "node.installUpdate"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Start a signed update on one Node. Requires a Node or Network MANAGE token and operationId. Active turns block installation unless force is true."
       description:
         "Installs the available release and restarts this Node."
+    };
+  }
+
+  rpc NodeUpdateAll(.vandra.app.v1.UpdateAll) returns (.vandra.app.v1.UpdateAllResult) {
+    option (method) = {
+      name: "node.updateAll"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      description: "Start signed Vandra updates on the Network's owner Nodes, entry last. Borrowed Exits are excluded. Tokens require Network MANAGE scope and operationId. Inspect each result for refusals. Force may interrupt running turns."
     };
   }
 

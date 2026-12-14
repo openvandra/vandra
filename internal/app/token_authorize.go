@@ -204,21 +204,34 @@ func inProject(s *apppb.Session, dir string) bool {
 // lists only what the token's scope reaches); agent.list says only what
 // any session of the Node may run with.
 var tokenScoped = map[string]bool{
-	"api.catalogue":  true,
-	"session.list":   true,
-	"agent.list":     true,
-	processListQuery: true,
-	limitsListQuery:  true,
-	"request.list":   true,
-	"session.search": true,
-	"session.create": true,
-	"request.answer": true,
+	updateCheckQuery:   true,
+	updateInstallQuery: true,
+	updateAllCommand:   true,
+	"api.catalogue":    true,
+	"session.list":     true,
+	"agent.list":       true,
+	processListQuery:   true,
+	limitsListQuery:    true,
+	"request.list":     true,
+	"session.search":   true,
+	"session.create":   true,
+	"request.answer":   true,
 }
 
 // authorizeUnnamed scopes the request of a method in tokenScoped.
 func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Method, req *dynamicpb.Message) error {
 	scope := t.GetScope()
 	switch m.Name {
+	case updateAllCommand:
+		if scope.GetNetwork() == nil {
+			return errTokenScope
+		}
+		return nil
+	case updateCheckQuery, updateInstallQuery:
+		if scope.GetNetwork() == nil && scope.GetNode() == nil {
+			return errTokenScope
+		}
+		return a.scopeHere(scope)
 	case limitsListQuery, agentListQuery:
 		return a.scopeHere(scope)
 	case "session.create":

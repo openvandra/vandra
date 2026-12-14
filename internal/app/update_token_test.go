@@ -1,0 +1,149 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+type countedUpdates struct {
+	fakeUpdates
+	checks, applied, forced atomic.Int32
+}
+
+func (u *countedUpdates) InspectUpdate(ctx context.Context, check bool) (UpdateInfo, string, *apppb.PlannedUpdate, error) {
+	u.checks.Add(1)
+	return u.fakeUpdates.InspectUpdate(ctx, check)
+}
+func (u *countedUpdates) ApplyUpdate(_ context.Context, p *apppb.PlannedUpdate) (UpdateInfo, error) {
+	u.applied.Add(1)
+	if p.Force {
+		u.forced.Add(1)
+	}
+	return UpdateInfo{Version: "1", State: UpdateDownloading}, nil
+}
+
+func TestUpdateTokenScopes(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t, func(a *App) { a.Updates = &countedUpdates{} })
+	const manage = apppb.TokenLevel_TOKEN_LEVEL_MANAGE
+	for _, level := range []apppb.TokenLevel{apppb.TokenLevel_TOKEN_LEVEL_READ, apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, apppb.TokenLevel_TOKEN_LEVEL_CONTROL} {
+		token, _ := one.newToken(level, networkScope(), time.Hour)
+		for _, method := range []string{updateCheckQuery, updateInstallQuery, updateAllCommand} {
+			if code, out := one.api(loopback, token, method, `{"operationId":"deny"}`); code != http.StatusForbidden {
+				t.Fatalf("%v %s: %d %v", level, method, code, out)
+			}
+		}
+		if strings.Contains(one.mcp(loopback, token, listTools).Body.String(), "node_installUpdate") {
+			t.Fatal("lower level offered installation")
+		}
+	}
+	scoped, _ := sharedToken(one, two, manage, &apppb.TokenScope{Kind: &apppb.TokenScope_Node{Node: &apppb.TokenNode{}}})
+	project, _ := one.newToken(manage, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: realDir(t.TempDir())}}}, time.Hour)
+	session, _ := one.newToken(manage, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: sidB}}, time.Hour)
+	for _, token := range []string{project, session, scoped} {
+		if code, out := one.api(loopback, token, updateAllCommand, `{"operationId":"all"}`); code != 403 {
+			t.Fatalf("scoped updateAll: %d %v", code, out)
+		}
+		for _, method := range []string{updateCheckQuery, updateInstallQuery} {
+			body := `{"operationId":"blocked"}`
+			if token == scoped {
+				body = `{"operationId":"blocked","node":"two"}`
+			}
+			if code, out := one.api(loopback, token, method, body); code != 403 {
+				t.Fatalf("scope escape %s: %d %v", method, code, out)
+			}
+		}
+	}
+	if code, out := two.api(loopback, scoped, updateCheckQuery, `{"operationId":"inspect"}`); code != 200 || out["available"] != "2" {
+		t.Fatalf("forwarded inspection: %d %v", code, out)
+	}
+	if one.app.Updates.(*countedUpdates).checks.Load() != 1 || two.app.Updates.(*countedUpdates).checks.Load() != 0 {
+		t.Fatal("checked wrong Node")
+	}
+}
+
+func TestUpdateManageMCPAndRetries(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t, func(a *App) { a.Updates = &countedUpdates{} })
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())
+	local, remote := one.app.Updates.(*countedUpdates), two.app.Updates.(*countedUpdates)
+	call := func(tool, args string) string {
+		t.Helper()
+		w := one.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":`+args+`}}`)
+		var res struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Result.IsError || len(res.Result.Content) != 1 {
+			t.Fatalf("%s: %s", tool, w.Body.String())
+		}
+		return res.Result.Content[0].Text
+	}
+	for range 2 {
+		if out := call("node_checkUpdate", `{"operationId":"check"}`); !strings.Contains(out, "available") {
+			t.Fatal(out)
+		}
+	}
+	if local.checks.Load() != 1 || local.applied.Load() != 0 {
+		t.Fatal("check repeated or installed")
+	}
+	for range 2 {
+		call("node_installUpdate", `{"operationId":"single","node":"two"}`)
+	}
+	if remote.applied.Load() != 1 || local.applied.Load() != 0 {
+		t.Fatal("remote install repeated or misrouted")
+	}
+	for range 2 {
+		out := call("node_updateAll", `{"operationId":"all"}`)
+		var result struct {
+			Results []struct {
+				Node, Code string
+				Update     *struct{ Version string }
+			}
+		}
+		if json.Unmarshal([]byte(out), &result) != nil || len(result.Results) != 2 || result.Results[0].Node != two.app.selfID() || result.Results[1].Node != one.app.selfID() || result.Results[0].Update == nil || result.Results[1].Update == nil {
+			t.Fatal(out)
+		}
+	}
+	if local.applied.Load() != 1 || remote.applied.Load() != 2 {
+		t.Fatal("batch duplicated or skipped installs")
+	}
+	if code, out := one.api(loopback, token, updateAllCommand, `{"operationId":"all","force":true}`); code != 409 {
+		t.Fatalf("operation reused with changed arguments: %d %v", code, out)
+	}
+	for _, body := range []string{`{}`, `{"operationId":"x","nodes":["other"]}`} {
+		if code, out := one.api(loopback, token, updateAllCommand, body); code != 400 {
+			t.Fatalf("bad arguments: %d %v", code, out)
+		}
+	}
+}
+
+func TestUpdateBatchRequiresExplicitConfirmation(t *testing.T) {
+	u := &countedUpdates{}
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Updates = u })
+	create(f)
+	f.must("session.send", send("working"))
+	f.started("working")
+	for _, force := range []bool{false, true} {
+		b, err := f.app.updateBatch(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.UpdateAll{OperationId: "wave", Force: force, Nodes: []string{f.app.selfID()}}))
+		var result apppb.UpdateAllResult
+		if err != nil || proto.Unmarshal(b, &result) != nil || len(result.Results) != 1 {
+			t.Fatal(err)
+		}
+		row := result.Results[0]
+		if !force && (row.Code != "running" || u.applied.Load() != 0) || force && (row.Update == nil || u.forced.Load() != 1) {
+			t.Fatalf("force=%t: %v", force, row)
+		}
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}

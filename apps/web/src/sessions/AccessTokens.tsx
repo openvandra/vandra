@@ -47,7 +47,12 @@ import {
 } from "./accessTokens.ts";
 import { relative } from "./PastSessions.tsx";
 
-const levels = [TokenLevel.READ, TokenLevel.MESSAGE, TokenLevel.CONTROL] as const;
+const levels = [
+  TokenLevel.READ,
+  TokenLevel.MESSAGE,
+  TokenLevel.CONTROL,
+  TokenLevel.MANAGE,
+] as const;
 const levelKeys: Record<number, MessageKey> = {
   [TokenLevel.READ]: "tokens.level.read",
   [TokenLevel.MESSAGE]: "tokens.level.message",

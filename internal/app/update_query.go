@@ -21,12 +21,20 @@ var noUpdates = &state.Rejection{Code: "unavailable", Message: "this Node manage
 // updateChecker answers the "update.check" query.
 type updateChecker struct{ a *App }
 
-func (h updateChecker) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h updateChecker) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	if err := proto.Unmarshal(args, &apppb.CheckUpdate{}); err != nil {
 		return nil, invalid("malformed update.check query")
 	}
 	if h.a.Updates == nil {
 		return nil, noUpdates
+	}
+	if _, token := tokenFrom(ctx, peer); token {
+		_, self := h.a.self()
+		u, err := h.a.inspectAndApply(ctx, self, false, false)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(u)
 	}
 	info := h.a.Updates.CheckUpdate()
 	if h.a.srv != nil {
@@ -40,13 +48,21 @@ func (h updateChecker) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 // updateInstaller answers the "update.install" command.
 type updateInstaller struct{ a *App }
 
-func (h updateInstaller) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h updateInstaller) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.InstallUpdate
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed update.install query")
 	}
 	if h.a.Updates == nil {
 		return nil, noUpdates
+	}
+	if _, token := tokenFrom(ctx, peer); token {
+		_, self := h.a.self()
+		u, err := h.a.inspectAndApply(ctx, self, true, q.Force)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(u)
 	}
 	// Turns running are cut off by the restart that finishes an update;
 	// those of agents that carry on are taken up again after it.

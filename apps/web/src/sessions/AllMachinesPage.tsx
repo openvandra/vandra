@@ -10,11 +10,12 @@ import {
   decodeAgentOperation,
   decodeAgentRecipe,
   decodeUpdate,
-  installUpdate,
   newOperationId,
   UPDATE,
   type Update,
   updateAgent,
+  updateAllNodes,
+  uriNodeId,
 } from "@vandra/app";
 import { useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
@@ -51,7 +52,7 @@ import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { type AgentLine, machineAgents } from "./machineAgents.ts";
 import { relative } from "./PastSessions.tsx";
 import { routeHref } from "./route.ts";
-import { forceable, updateError, updateOffered, updateStatus } from "./update.ts";
+import { updateError, updateOffered, updateStatus } from "./update.ts";
 
 // AllMachinesPage is every machine's Vandra and agents: a section each
 // machine, a row each agent, and updating every one that has a newer
@@ -123,25 +124,42 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
       return;
     }
     setPlan(next);
-    for (const { key, force } of ask) {
-      const node = nodes.find((n) => n.entry.key === key);
-      if (!node) {
-        setPlan((p) => answered(p, key, { kind: "failed", error: t("devices.offline") }));
-        continue;
+    const entry =
+      nodes.find((n) => n.entry.key === entryKey && n.entry.state === "connected") ??
+      nodes.find((n) => n.entry.state === "connected");
+    for (const force of [false, true]) {
+      const targets = new Map<string, string>();
+      for (const item of ask) {
+        if (item.force !== force) continue;
+        const id = nodes.find((n) => n.entry.key === item.key)?.entry.node;
+        if (entry && id) targets.set(uriNodeId(id), item.key);
+        else setPlan((p) => answered(p, item.key, { kind: "failed", error: t("devices.offline") }));
       }
-      installUpdate(node.client, force).then(
-        () => setPlan((p) => answered(p, key, { kind: "taken" })),
-        (e) =>
-          setPlan((p) =>
-            answered(
-              p,
-              key,
-              forceable(e) ? { kind: "running" } : { kind: "failed", error: updateError(e) },
-            ),
-          ),
+      if (!entry || !targets.size) continue;
+      void updateAllNodes(entry.client, newOperationId(), [...targets.keys()], force).then(
+        (rows) => {
+          for (const [id, key] of targets) {
+            const row = rows.find((r) => r.node === id);
+            setPlan((p) =>
+              answered(
+                p,
+                key,
+                row?.update
+                  ? { kind: "taken" }
+                  : !force && (row?.code === "running" || row?.code === "installing")
+                    ? { kind: "running" }
+                    : { kind: "failed", error: row?.error || t("devices.offline") },
+              ),
+            );
+          }
+        },
+        (e) => {
+          for (const key of targets.values())
+            setPlan((p) => answered(p, key, { kind: "failed", error: updateError(e) }));
+        },
       );
     }
-  }, [plan, machines, nodes]);
+  }, [plan, machines, nodes, entryKey]);
   const vandra = machines.filter(
     (m) =>
       m.node.entry.state === "connected" &&
