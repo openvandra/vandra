@@ -1756,6 +1756,7 @@ export const en = {
   "secret.long": "Too long",
   "notice.secret": "Asks you for {label}",
   "command.rejected": "Not done: {message}",
+  "draft.uncertain": "It may have started: check the conversations before sending again",
   "copy.failed": "Could not copy",
   "code.lineNumber": "Line {n}",
   "code.copy": "Copy code",

@@ -455,7 +455,8 @@ export class AppCommands {
 
   // createSession starts a session in cwd, or in no project if cwd is
   // empty, at the agent's permission level and with its provider, model
-  // and effort; empty ones are the agent's own.
+  // and effort; empty ones are the agent's own. Its prompt, if any, goes
+  // as its first message with files, made with it or not at all.
   createSession(
     id: string,
     title: string,
@@ -472,14 +473,11 @@ export class AppCommands {
       parent?: string;
       prompt?: string;
     } = {},
+    files: SentFile[] = [],
   ): Promise<CommandOutcome> {
-    return this.#send(API.sessionCreate, {
-      id,
-      title,
-      cwd,
-      agent,
-      ...settings,
-    });
+    const session = { id, title, cwd, agent, ...settings };
+    if (files.length === 0) return this.#send(API.sessionCreate, session);
+    return this.#send(API.sessionCreateWithFiles, { session, attachments: files });
   }
 
   // continuePast starts session id from an agent's past session, which it

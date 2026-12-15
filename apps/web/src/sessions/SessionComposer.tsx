@@ -54,6 +54,7 @@ import { MentionLook } from "./MentionLook.tsx";
 import { markdownProps } from "./markdownProps.ts";
 import { StartOpener, StartPicker } from "./StartPicker.tsx";
 import { said } from "./said.ts";
+import { uncertainCode } from "./startConversation.ts";
 import { type Failed, uploadFailure } from "./uploadFailure.ts";
 import { useEnterSends } from "./useEnterSends.ts";
 
@@ -246,7 +247,9 @@ function SessionComposerBox({
   const { setDraft, failure, setFailure, files, sending, machine } = state;
   const error =
     failure &&
-    (uploadFailure(failure, machine) ?? t("command.rejected", { message: failure.message }));
+    (failure.code === uncertainCode
+      ? t("draft.uncertain")
+      : (uploadFailure(failure, machine) ?? t("command.rejected", { message: failure.message })));
   const draft = useDraft(state.draft);
   const historyValues = useMemo(() => history?.map((text): ComposerValue => [text]), [history]);
   const enterSends = useEnterSends();

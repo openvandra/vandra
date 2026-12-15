@@ -1756,6 +1756,7 @@ export const ko = {
   "secret.long": "너무 깁니다",
   "notice.secret": "{label}을(를) 요청합니다",
   "command.rejected": "처리하지 못했습니다: {message}",
+  "draft.uncertain": "이미 시작되었을 수 있습니다. 다시 보내기 전에 대화 목록을 확인하세요",
   "copy.failed": "복사할 수 없음",
   "code.lineNumber": "{n}번째 줄",
   "code.copy": "코드 복사",

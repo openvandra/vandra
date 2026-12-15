@@ -1727,6 +1727,7 @@ export const zhHans = {
   "secret.long": "太长了",
   "notice.secret": "需要你提供 {label}",
   "command.rejected": "未完成：{message}",
+  "draft.uncertain": "可能已经开始了：再发之前先看一下对话列表",
   "copy.failed": "无法复制",
   "code.lineNumber": "第 {n} 行",
   "code.copy": "复制代码",

@@ -461,6 +461,9 @@ export function Workspace({
   const draftProject = route.kind === "new" ? (route.project ?? null) : null;
   // What a new conversation needs but its project, here or on a project's page.
   const temporary = useOwnTemporary(client, ownKey, useMinute());
+  // started is the conversation just started here, until its row arrives:
+  // the Node's answer can come before its mirror shows it.
+  const [started, setStarted] = useState<string>();
   const draft = {
     terminals: temporary ? [] : agents.filter((a) => a.terminal && !a.ownOff),
     ...routeNode,
@@ -475,7 +478,8 @@ export function Workspace({
       // A project is started in from its page; none, from its machine's.
       navigate(path ? { kind: "project", path, ...there } : { kind: "new", ...there });
     },
-    onStarted: (path: string | null) => {
+    onStarted: (path: string | null, id: string) => {
+      setStarted(scopedId(selected.entry.key, id));
       rememberNode(selected.entry.key);
       if (!path) return;
       rememberProject(selected.entry.key, path);
@@ -486,7 +490,6 @@ export function Workspace({
     onOpenPath: (path: string) => addAndOpen(path, selected.entry.key, "new"),
     client,
     commands,
-    ...(model.kept ? { kept: model.kept } : {}),
     agents: agents.filter((a) => !a.terminal),
     providers,
     limits,
@@ -501,6 +504,9 @@ export function Workspace({
 
   const session =
     route.kind === "conversation" ? sessions.find((s) => s.id === route.id) : undefined;
+  useEffect(() => {
+    if (session && shownId === started) setStarted(undefined);
+  }, [session, shownId, started]);
   // A device let in for a while does not hand a conversation on.
   const project =
     route.kind === "project"
@@ -863,10 +869,11 @@ export function Workspace({
     );
   } else if (
     !model.synced ||
-    (route.kind === "conversation" && model.unsent.some((u) => u.session === route.id))
+    (route.kind === "conversation" &&
+      (shownId === started || model.unsent.some((u) => u.session === route.id)))
   ) {
-    // Not known yet, rather than missing: as when just started here, its
-    // first message on its way.
+    // Not known yet, rather than missing: as when just started here, or
+    // its first message on its way.
     main = <AgentAppHeader />;
   } else {
     main = (

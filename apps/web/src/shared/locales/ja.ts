@@ -1776,6 +1776,7 @@ export const ja = {
   "secret.long": "長すぎます",
   "notice.secret": "{label} を求めています",
   "command.rejected": "完了できません：{message}",
+  "draft.uncertain": "開始済みの可能性があります。もう一度送る前に会話一覧を確認してください",
   "copy.failed": "コピーできませんでした",
   "code.lineNumber": "{n} 行目",
   "code.copy": "コードをコピー",

@@ -701,6 +701,17 @@ service Vandra {
     };
   }
 
+  rpc SessionCreateWithFiles(.vandra.app.v1.CreateSessionWithFiles) returns (.vandra.app.v1.CreatedSession) {
+    option (method) = {
+      name: "session.createWithFiles"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Starts a session as session.create does, its first message the "
+        "session's prompt with files: both are made, or neither."
+    };
+  }
+
   rpc SessionList(.vandra.app.v1.ListSessions) returns (.vandra.app.v1.ListedSessions) {
     option (method) = {
       name: "session.list"

@@ -1636,6 +1636,15 @@ message CreateSession {
   optional string claude_auto_memory = 22 [json_name = "claude_auto_memory"];
 }
 
+// Command "session.createWithFiles" is "session.create" whose prompt goes
+// with files, as "session.send" takes them; the prompt may be empty. A
+// command of its own, so that a Node that cannot take them refuses it
+// rather than starting the prompt without them.
+message CreateSessionWithFiles {
+  CreateSession session = 1;
+  repeated Attachment attachments = 2;
+}
+
 // Result of command "session.create".
 message CreatedSession {
   string id = 1;

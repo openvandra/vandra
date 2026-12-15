@@ -213,3 +213,23 @@ func TestPiecesPutGivenFilesWhereTheySit(t *testing.T) {
 		t.Fatalf("pieces %q, want %q", strings.Join(out, "|"), want)
 	}
 }
+
+// A conversation started with files commits them with it: a refused file
+// leaves no session behind, so the same one can be started again.
+func TestFirstMessageFilesCommitWithTheSession(t *testing.T) {
+	f := newUploadFixture(t)
+	notes := f.upload([]byte("plant pears"))
+	m := &apppb.CreateSessionWithFiles{
+		Session:     &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: t.TempDir(), Prompt: "read"},
+		Attachments: []*apppb.Attachment{{Blob: notes, Name: "../notes.txt"}},
+	}
+	f.reject("invalid", "session.createWithFiles", m)
+	if rows := f.rows(sessions); len(rows) != 0 {
+		t.Fatalf("a refused first message left sessions %v", rows)
+	}
+	m.Attachments[0].Name = "notes.txt"
+	f.must("session.createWithFiles", m)
+	f.started("read\n\n[Attached: " + filepath.Join(f.app.Uploads, "named", strings.TrimPrefix(notes, uploadPrefix), "notes.txt") + "]")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}

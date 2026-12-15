@@ -27,6 +27,7 @@ const (
 func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
+		"session.createWithFiles":  a.createSessionWithFilesCmd,
 		"session.send":             a.sendCmd,
 		"node.compactPolicy":       a.compactPolicyCmd,
 		"session.compactPolicy":    a.readCompactPolicy,
@@ -139,6 +140,24 @@ func (a *App) createSessionCmd(ctx context.Context, c state.Call) error {
 	if err := proto.Unmarshal(c.Payload, m); err != nil {
 		return invalid("malformed payload")
 	}
+	return a.createAndSend(ctx, c, m, nil)
+}
+
+func (a *App) createSessionWithFilesCmd(ctx context.Context, c state.Call) error {
+	m := &apppb.CreateSessionWithFiles{}
+	if err := proto.Unmarshal(c.Payload, m); err != nil {
+		return invalid("malformed payload")
+	}
+	if m.GetSession() == nil || len(m.GetAttachments()) == 0 {
+		return invalid("session and attachments are required")
+	}
+	return a.createAndSend(ctx, c, m.GetSession(), m.GetAttachments())
+}
+
+// createAndSend creates the session m asks for and, in the same
+// transaction, sends it its prompt with files as its first message, so
+// that a caller gone before the answer leaves both or neither.
+func (a *App) createAndSend(ctx context.Context, c state.Call, m *apppb.CreateSession, files []*apppb.Attachment) error {
 	if m.GetNode() != "" || m.Child != nil || m.GetVia() != nil || m.WaitSeconds != nil {
 		return invalid("node, child, via and wait_seconds are for sessions' agents")
 	}
@@ -189,7 +208,7 @@ func (a *App) createSessionCmd(ctx context.Context, c state.Call) error {
 			}
 		}
 	}
-	if m.GetPrompt() != "" && m.GetNativeTerminal() {
+	if (m.GetPrompt() != "" || len(files) > 0) && m.GetNativeTerminal() {
 		return invalid("use terminal_prompt for native terminal sessions")
 	}
 	if err := a.createChild(c.Tx, m, parent); err != nil {
@@ -208,8 +227,8 @@ func (a *App) createSessionCmd(ctx context.Context, c state.Call) error {
 			return err
 		}
 	}
-	if m.GetPrompt() != "" {
-		if err := a.sendOwn(c.Tx, c.Peer, viaToken(ctx, c.Peer), &apppb.SendMessage{SessionId: m.GetId(), Text: m.GetPrompt()}); err != nil {
+	if m.GetPrompt() != "" || len(files) > 0 {
+		if err := a.sendOwn(c.Tx, c.Peer, viaToken(ctx, c.Peer), &apppb.SendMessage{SessionId: m.GetId(), Text: m.GetPrompt(), Attachments: files}); err != nil {
 			return err
 		}
 	}
