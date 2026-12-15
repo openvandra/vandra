@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -223,6 +225,93 @@ func TestConversationResendsDistinguishesDroppedToolUseFromSideQuery(t *testing.
 	}}
 	if c.Resends(wrongCall) {
 		t.Fatal("turn with different prior call ID misclassified as resend")
+	}
+}
+
+func TestRestoreClonesStateSlicesAcrossForks(t *testing.T) {
+	u := func(s string) *apppb.BridgeItem { return &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: s}} }
+	said := &apppb.BridgeItem{Kind: &apppb.BridgeItem_Assistant{Assistant: "ok"}}
+	call := func(id string) *apppb.BridgeItem {
+		return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Call{Call: &apppb.BridgeToolCall{Id: id, Name: "echo", Arguments: `{}`}}}
+	}
+	res := func(id, text string) *apppb.BridgeItem {
+		return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: id, Text: text}}}
+	}
+
+	base := []*apppb.BridgeItem{u("first"), call("call_0"), res("call_0", "r0"), said}
+	calls := make([]string, 1, 2)
+	calls[0] = "call_0"
+	shared := State{Digest: Digest(base), Calls: calls}
+
+	// Sequential: restoring the same state twice with spare Calls capacity must
+	// not let fork B overwrite fork A's appended tool-call ID.
+	forkA := Restore(shared)
+	forkB := Restore(shared)
+
+	turnA := &apppb.BridgeTurn{Items: append(slices.Clone(base), u("fork a"))}
+	turnB := &apppb.BridgeTurn{Items: append(slices.Clone(base), u("fork b"))}
+	if _, reason := forkA.FollowReason(turnA); reason != "" {
+		t.Fatalf("forkA FollowReason = %q, want empty", reason)
+	}
+	emittedA := []string{"call_a"}
+	forkA.Served(turnA, emittedA, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+	emittedA[0] = "mutated_a"
+
+	if _, reason := forkB.FollowReason(turnB); reason != "" {
+		t.Fatalf("forkB FollowReason = %q, want empty", reason)
+	}
+	forkB.Served(turnB, []string{"call_b"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+
+	contA := &apppb.BridgeTurn{Items: append(slices.Clone(turnA.Items), call("call_a"), res("call_a", "ans_a"))}
+	if inA, reason := forkA.FollowReason(contA); reason != "" || inA.Answers["call_a"].Text != "ans_a" {
+		t.Fatalf("forkA continuation failed: reason=%q answers=%+v", reason, inA.Answers)
+	}
+	contB := &apppb.BridgeTurn{Items: append(slices.Clone(turnB.Items), call("call_b"), res("call_b", "ans_b"))}
+	if inB, reason := forkB.FollowReason(contB); reason != "" || inB.Answers["call_b"].Text != "ans_b" {
+		t.Fatalf("forkB continuation failed: reason=%q answers=%+v", reason, inB.Answers)
+	}
+	if calls[:2][1] != "" {
+		t.Fatalf("shared Calls spare slot overwritten with %q", calls[:2][1])
+	}
+
+	// Restored Pending must also be isolated from subsequent mutations to State.
+	pending := make([]string, 1, 2)
+	pending[0] = "call_0"
+	withPending := Restore(State{Digest: Digest(base), Calls: calls, Pending: pending})
+	pending[0] = "mutated_pending"
+	if got := withPending.Pending(); len(got) != 1 || got[0] != "call_0" {
+		t.Fatalf("restored Pending aliased input slice: %v", got)
+	}
+
+	// Concurrent: two goroutines restoring and serving from the same State with
+	// spare Calls capacity must be race-free.
+	for range 20 {
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		errs := make(chan string, 2)
+		runFork := func(turn *apppb.BridgeTurn, id, ans string) {
+			defer wg.Done()
+			<-start
+			c := Restore(shared)
+			if _, reason := c.FollowReason(turn); reason != "" {
+				errs <- "initial: " + reason
+				return
+			}
+			c.Served(turn, []string{id}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+			cont := &apppb.BridgeTurn{Items: append(slices.Clone(turn.Items), call(id), res(id, ans))}
+			if in, reason := c.FollowReason(cont); reason != "" || in.Answers[id].Text != ans {
+				errs <- "cont " + id + ": " + reason
+			}
+		}
+		wg.Add(2)
+		go runFork(turnA, "call_a", "ans_a")
+		go runFork(turnB, "call_b", "ans_b")
+		close(start)
+		wg.Wait()
+		close(errs)
+		for msg := range errs {
+			t.Fatal(msg)
+		}
 	}
 }
 

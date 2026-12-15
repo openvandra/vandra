@@ -109,12 +109,12 @@ type State struct {
 
 // State is c as it is stored.
 func (c *Conversation) State() State {
-	return State{Digest: c.digest, Calls: slices.Clone(c.calls), Pending: slices.Clone(c.pending)}
+	return State{Digest: c.digest, Calls: slices.Clip(slices.Clone(c.calls)), Pending: slices.Clip(slices.Clone(c.pending))}
 }
 
 // Restore is the conversation s was stored of.
 func Restore(s State) Conversation {
-	return Conversation{digest: s.Digest, calls: s.Calls, pending: s.Pending}
+	return Conversation{digest: s.Digest, calls: slices.Clip(slices.Clone(s.Calls)), pending: slices.Clip(slices.Clone(s.Pending))}
 }
 
 // Pending are the calls of the last answer still to be answered.
@@ -482,7 +482,7 @@ func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop app
 	c.calls = append(c.calls, emitted...)
 	c.pending = nil
 	if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
-		c.pending = emitted
+		c.pending = slices.Clone(emitted)
 	}
 }
 
