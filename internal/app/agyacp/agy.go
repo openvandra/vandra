@@ -60,7 +60,6 @@ type Agent struct {
 	plan     *agyplan.Reader
 
 	discoverMu sync.Mutex
-	discovered bool
 	mu         sync.Mutex
 	// tier is what the last session of this run said of agy's tier;
 	// zero before one has, or when it said none.
@@ -96,7 +95,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	}
 	a := &Agent{
 		dir:        cfg.Dir,
-		KeptModels: acpagent.NewKeptModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption),
+		KeptModels: acpagent.NewProbedModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption, cfg.AgyVersion),
 		settings:   filepath.Join(cfg.Home, "settings.json"),
 		keySet:     hasKey(env),
 	}
@@ -147,7 +146,7 @@ func hasKey(env []string) bool {
 }
 
 // setup keeps what a session says of agy's tier and models.
-func (a *Agent) setup(s acp.SessionSetup) {
+func (a *Agent) setup(s acp.SessionSetup, fresh bool) {
 	var meta struct {
 		Antigravity struct {
 			Tier json.RawMessage `json:"tier"`
@@ -164,7 +163,7 @@ func (a *Agent) setup(s acp.SessionSetup) {
 		}
 	}
 	a.mu.Unlock()
-	a.Keep(s)
+	a.Keep(s, fresh)
 }
 
 // Kind is how agy signs in now, as far as Vandra can tell.

@@ -46,6 +46,8 @@ type Options struct {
 	// ModelEffortIDs, if set, overrides EffortID for a model, as an agent
 	// that offers a model's levels under an option of its own.
 	ModelEffortIDs map[string]string
+	// FailModelOnce refuses the first choice of this model.
+	FailModelOnce string
 	// Dir, if set, keeps the sessions it ran for the next program.
 	Dir string
 	// NoResume declares session/load but not session/resume.
@@ -282,6 +284,12 @@ func (a *agent) handle(m message) {
 		if s != nil {
 			switch p.ConfigID {
 			case "model":
+				if p.Value != "" && p.Value == a.o.FailModelOnce {
+					a.o.FailModelOnce = ""
+					a.mu.Unlock()
+					a.fail(m.ID, "model unavailable for now")
+					return
+				}
 				s.model = p.Value
 			case a.effortID(s.model):
 				s.effort = p.Value

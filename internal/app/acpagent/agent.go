@@ -72,8 +72,8 @@ type Agent struct {
 	// chosen.
 	ModelOption, EffortOption string
 	// Setup, if set, is told what each session the agent opens says of
-	// itself.
-	Setup func(acp.SessionSetup)
+	// itself; fresh says it is new, so its model is the agent's default.
+	Setup func(setup acp.SessionSetup, fresh bool)
 	// Config, if set, is told when a session's config options change.
 	Config func([]acp.ConfigOption)
 	// Started, if set, is called as each turn starts, its session open,

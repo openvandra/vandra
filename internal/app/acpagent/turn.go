@@ -211,7 +211,7 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 		if err := out.Bind(setup.SessionID); err != nil {
 			return "", err
 		}
-		a.opened(p, setup.SessionID, setup)
+		a.opened(p, setup.SessionID, setup, true)
 		p.open.setMCP(setup.SessionID, m)
 		keep = true
 		return setup.SessionID, nil
@@ -223,7 +223,7 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 	if err != nil {
 		return "", err
 	}
-	a.opened(p, s.Native, setup)
+	a.opened(p, s.Native, setup, false)
 	return s.Native, nil
 }
 
@@ -257,9 +257,9 @@ func (a *Agent) reopen(ctx context.Context, p *proc, s app.SessionRef, held sink
 	return acp.SessionSetup{}, ErrCannotContinue
 }
 
-func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup) {
+func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup, fresh bool) {
 	if a.Setup != nil {
-		a.Setup(setup)
+		a.Setup(setup, fresh)
 	}
 	_, pushed := p.open.add(id, setup)
 	p.closeLater(pushed)

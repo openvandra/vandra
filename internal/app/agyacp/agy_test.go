@@ -64,6 +64,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// agyVersion is the agy the tests' plugins say they run.
+const agyVersion = "1.0.0"
+
 var googleTier = json.RawMessage(`{"name":"Google AI Pro","id":"g1-pro-tier","upgradeUri":"https://example.invalid/upgrade"}`)
 
 func fakeOptions(t *testing.T, tier json.RawMessage) fakeacp.Options {
@@ -90,7 +93,7 @@ func startIn(t *testing.T, dir string, o fakeacp.Options, settings string, env .
 		}
 	}
 	b, _ := json.Marshal(o)
-	a, err := New(ctx(t), Config{Path: os.Args[0], Dir: dir, Version: "1.2.3", Home: home,
+	a, err := New(ctx(t), Config{Path: os.Args[0], Dir: dir, Version: "1.2.3", AgyVersion: agyVersion, Home: home,
 		Env: append(append(os.Environ(), fakeEnv+"="+string(b)), env...)})
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +361,7 @@ func TestPickerLearnsModelsAndKeepsThemWithoutStartingAtDiscovery(t *testing.T) 
 	}
 	a.Close()
 	// A new plugin has the catalog; even a picker needs no process.
-	b, err := New(ctx(t), Config{Path: "/missing/agy", Dir: dir, Home: t.TempDir()})
+	b, err := New(ctx(t), Config{Path: "/missing/agy", Dir: dir, AgyVersion: agyVersion, Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,9 +376,9 @@ func TestPickerLearnsModelsAndKeepsThemWithoutStartingAtDiscovery(t *testing.T) 
 
 func TestDiscoverModelsLearnsEffortsPerModel(t *testing.T) {
 	dir := t.TempDir()
-	// Pre-populate an older flat catalog without per-model efforts so
-	// DiscoverModels must re-probe rather than trusting the stale file.
-	old := `{"models":[{"id":"gemini-a","name":"GEMINI-A"},{"id":"orchestrator","name":"ORCHESTRATOR"}],"effort":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}`
+	// Pre-populate a catalog that lent the default's levels to every
+	// model, so DiscoverModels must re-probe rather than trust it.
+	old := `{"version":"` + agyVersion + `","models":[{"id":"gemini-a","name":"GEMINI-A"},{"id":"orchestrator","name":"ORCHESTRATOR"}],"effort":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}`
 	if err := os.WriteFile(filepath.Join(dir, keptFile), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -439,4 +442,70 @@ func TestOnlyAnAPIKeySignInIsSaidToUseAKey(t *testing.T) {
 			t.Errorf("%s with %v: %v", c.settings, c.env, got)
 		}
 	}
+}
+
+// A model whose probe fails offers no levels rather than the default's,
+// and is probed again when the picker opens next.
+func TestAModelNotProbedOffersNoLevelsUntilProbed(t *testing.T) {
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "orchestrator"}
+	o.ModelEfforts = map[string][]string{
+		"gemini-a":     {"low", "medium", "high"},
+		"orchestrator": {"low", "high"},
+	}
+	o.FailModelOnce = "orchestrator"
+	a := start(t, o, "")
+	if got := effortsAfterPicker(t, a, "orchestrator"); len(got) != 0 {
+		t.Errorf("levels after a failed probe: %v", got)
+	}
+	if got := effortsAfterPicker(t, a, "orchestrator"); !slices.Equal(got, []string{"low", "high"}) {
+		t.Errorf("levels when the picker opens again: %v", got)
+	}
+}
+
+// Levels learned from one agy are not trusted for another, which may
+// offer others.
+func TestAnotherAgyVersionIsProbedAgain(t *testing.T) {
+	dir := t.TempDir()
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "orchestrator"}
+	o.ModelEfforts = map[string][]string{"gemini-a": {"low", "high"}, "orchestrator": {"low", "high"}}
+	old := startIn(t, dir, o, "")
+	if got := effortsAfterPicker(t, old, "orchestrator"); !slices.Equal(got, []string{"low", "high"}) {
+		t.Fatalf("levels: %v", got)
+	}
+	old.Close()
+	o.ModelEfforts["orchestrator"] = []string{"low", "medium", "high"}
+	b, _ := json.Marshal(o)
+	upgraded, err := New(ctx(t), Config{Path: os.Args[0], Dir: dir, AgyVersion: "1.1.0", Home: t.TempDir(),
+		Env: append(os.Environ(), fakeEnv+"="+string(b))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	if got := effortsAfterPicker(t, upgraded, "orchestrator"); !slices.Equal(got, []string{"low", "medium", "high"}) {
+		t.Fatalf("levels after upgrade: %v", got)
+	}
+}
+
+func effortsAfterPicker(t *testing.T, a *Agent, model string) []string {
+	t.Helper()
+	if err := a.DiscoverModels(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	models, err := a.Models(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range models {
+		if m.GetId() == model {
+			var ids []string
+			for _, e := range m.GetEfforts() {
+				ids = append(ids, e.GetId())
+			}
+			return ids
+		}
+	}
+	t.Fatalf("no model %q in %v", model, models)
+	return nil
 }

@@ -7,15 +7,15 @@ import (
 )
 
 // DiscoverModels opens one empty session to learn the account's catalog
-// and each model's thinking levels, only when a person opens the picker.
-// It sends no prompt.
+// and the thinking levels of each model not yet known, only when a person
+// opens the picker. It sends no prompt. A model that could not be probed
+// stays unknown, offering no levels, and is probed again the next time.
 func (a *Agent) DiscoverModels(ctx context.Context) error {
 	a.discoverMu.Lock()
 	defer a.discoverMu.Unlock()
-	if a.discovered || a.Complete() {
+	if a.Complete() {
 		return nil
 	}
-	a.discovered = true
 	p, err := a.Process(ctx)
 	if err != nil {
 		return err
@@ -24,11 +24,11 @@ func (a *Agent) DiscoverModels(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a.setup(setup)
+	a.setup(setup, true)
 	if modelOpt := findOption(setup.ConfigOptions, modelOption); modelOpt != nil {
 		cur := modelOpt.Current()
 		for _, v := range modelOpt.Options {
-			if v.Value == "" || v.Value == cur {
+			if v.Value == "" || v.Value == cur || a.Known(v.Value) {
 				continue
 			}
 			opts, err := p.SetConfigOption(ctx, setup.SessionID, modelOpt.ID, v.Value)
