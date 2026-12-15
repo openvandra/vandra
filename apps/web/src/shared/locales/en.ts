@@ -444,6 +444,12 @@ export const en = {
   "pair.expired": "Access expired. Pair again to reconnect.",
   "pair.saveFailed": "Paired, but the key could not be saved: {error}.",
   "pair.retry": "Try again",
+  "pair.title": "Pairing",
+  "pair.again": "Pair again",
+  "pair.againTitle": "Pair this browser again?",
+  "pair.againHint":
+    "Pairing clears its drafts and unsent messages. Until then, reloading opens this Network again.",
+  "pair.noMachines": "No machines in this Network",
   "pair.waiting": "Waiting for approval",
   "pair.code": "Pairing code",
   "pair.approve": "Approve this code on a paired device.",

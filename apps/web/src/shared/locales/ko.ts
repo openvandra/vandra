@@ -444,6 +444,12 @@ export const ko = {
   "pair.expired": "접근 권한 만료. 재연결하려면 다시 페어링하세요.",
   "pair.saveFailed": "페어링은 완료되었으나 키를 저장할 수 없습니다: {error}.",
   "pair.retry": "다시 시도",
+  "pair.title": "페어링",
+  "pair.again": "다시 페어링",
+  "pair.againTitle": "이 브라우저를 다시 페어링할까요?",
+  "pair.againHint":
+    "페어링하면 초안과 보내지 않은 메시지가 지워집니다. 그 전에는 새로고침하면 이 네트워크로 돌아옵니다.",
+  "pair.noMachines": "이 네트워크에 머신이 없습니다",
   "pair.waiting": "승인을 기다리는 중",
   "pair.code": "페어링 코드",
   "pair.approve": "이 코드를 페어링된 기기에서 승인하세요.",

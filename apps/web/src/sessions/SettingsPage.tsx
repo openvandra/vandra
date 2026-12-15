@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { use, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { AgentAppHeader, useAgentAppLayout } from "@/components/agent-app/agent-app";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Field, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
@@ -17,6 +17,7 @@ import type { Scheme } from "../shared/colorScheme.ts";
 import { enterSends } from "../shared/enterKey.ts";
 import { isLanguagePreference, languageOptions, languagePreference } from "../shared/language.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
+import { PairAgain, PairAgainContext } from "../shared/PairAgain.tsx";
 import { pictureQuality, type Quality, qualities } from "../shared/pictureQuality.ts";
 import { colorScheme } from "../shared/theme.ts";
 import { useMessages } from "../shared/useMessages.ts";
@@ -123,6 +124,7 @@ function DevicePreferences() {
   const t = useMessages();
   const scheme = useSyncExternalStore(colorScheme.subscribe, () => colorScheme.scheme);
   const sends = useEnterSends();
+  const pairs = use(PairAgainContext) !== undefined;
   return (
     <FieldGroup>
       <Field orientation="responsive">
@@ -156,6 +158,12 @@ function DevicePreferences() {
           />
         </div>
       </Field>
+      {pairs && (
+        <Field orientation="responsive">
+          <FieldTitle>{t("pair.title")}</FieldTitle>
+          <PairAgain />
+        </Field>
+      )}
     </FieldGroup>
   );
 }

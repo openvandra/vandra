@@ -31,9 +31,11 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { outOfReach } from "../node/outOfReach.ts";
 import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
+import { PairAgain } from "../shared/PairAgain.tsx";
 import { heaviestFirst, memoryText } from "./agentProcess.ts";
 import { NodeConnectionMark, NodePathLabel } from "./ConnectionMark.tsx";
 import {
@@ -416,7 +418,12 @@ export function MachinePage({
       {...(online
         ? {}
         : {
-            description: <span className="inline-block ps-8">{t("draft.machineOffline")}</span>,
+            description: (
+              <span className="inline-flex flex-wrap items-center gap-2 ps-8">
+                {t("draft.machineOffline")}
+                {outOfReach(nodes.map((n) => n.entry)) && <PairAgain />}
+              </span>
+            ),
           })}
     >
       {model ? (

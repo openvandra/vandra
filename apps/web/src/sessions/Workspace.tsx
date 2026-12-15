@@ -42,11 +42,13 @@ import { Toaster, toast } from "@/components/ui/toast";
 import { FoldProvider } from "@/hooks/use-fold";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { NodeClient } from "../node/nodes.ts";
+import { outOfReach } from "../node/outOfReach.ts";
 import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { useBackForward } from "../shared/backForward.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { t } from "../shared/messages.ts";
+import { PairAgain } from "../shared/PairAgain.tsx";
 import { SidebarEdge } from "../shared/SidebarEdge.tsx";
 import { desktopWindow, firstLaunch, moveWindowByTitlebar } from "../shared/shell.ts";
 import { useBarEdge } from "../shared/shellBar.ts";
@@ -1120,7 +1122,9 @@ export function Workspace({
                       unreachable && (
                         <EmptyNote
                           label={t("machine.offlineNamed", { name: selected.entry.name })}
-                        />
+                        >
+                          {outOfReach(nodes.map((n) => n.entry)) && <PairAgain />}
+                        </EmptyNote>
                       )
                     }
                   >

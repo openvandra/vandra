@@ -448,6 +448,12 @@ export const ja = {
   "pair.expired": "アクセス期限切れです。再ペアリングして再接続してください。",
   "pair.saveFailed": "ペアリングは完了しましたが、キーを保存できませんでした：{error}。",
   "pair.retry": "もう一度お試しください",
+  "pair.title": "ペアリング",
+  "pair.again": "再ペアリング",
+  "pair.againTitle": "このブラウザーを再ペアリングしますか？",
+  "pair.againHint":
+    "ペアリングすると下書きと未送信のメッセージは消えます。それまでは再読み込みでこのネットワークに戻れます。",
+  "pair.noMachines": "このネットワークにマシンがありません",
   "pair.waiting": "承認を待っています",
   "pair.code": "ペアリングコード",
   "pair.approve": "このコードをペアリング済みデバイスで承認してください。",

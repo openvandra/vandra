@@ -440,6 +440,12 @@ export const zhHans = {
   "pair.expired": "访问已过期。请再次配对以重新连接。",
   "pair.saveFailed": "已配对，但无法保存密钥：{error}。",
   "pair.retry": "重试",
+  "pair.title": "配对",
+  "pair.again": "重新配对",
+  "pair.againTitle": "让这个浏览器重新配对？",
+  "pair.againHint":
+    "配对后，这里的草稿和未发送的消息会被清除。在此之前，刷新页面即可回到这个网络。",
+  "pair.noMachines": "这个网络里没有机器",
   "pair.waiting": "等待批准",
   "pair.code": "配对代码",
   "pair.approve": "在已配对的设备上批准此代码。",

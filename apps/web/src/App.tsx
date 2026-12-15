@@ -24,7 +24,7 @@ import { HomeScreenFirst } from "./sessions/HomeScreenFirst.tsx";
 import { welcomeHandoff } from "./sessions/handoffWelcome.ts";
 import { JoinScene } from "./sessions/JoinScene.tsx";
 import { OpenShare } from "./sessions/OpenShare.tsx";
-import { linkOfHash, useRoute } from "./sessions/route.ts";
+import { linkOfHash, navigate, useRoute } from "./sessions/route.ts";
 import { useShareEntry } from "./sessions/useShareEntry.ts";
 import { OutInTheRain } from "./sessions/Weather.tsx";
 import styles from "./shared/BrandMark.module.css";
@@ -32,7 +32,8 @@ import { BrandWait } from "./shared/BrandWait.tsx";
 import doodle from "./shared/Doodle.module.css";
 import { brandPalette } from "./shared/Doodle.tsx";
 import { t } from "./shared/messages.ts";
-import { reportView } from "./shared/shell.ts";
+import { PairAgain, PairAgainContext } from "./shared/PairAgain.tsx";
+import { firstLaunch, reportView } from "./shared/shell.ts";
 import { useLetIn } from "./shared/useLetIn.ts";
 import { useMessages } from "./shared/useMessages.ts";
 import { useOwnIcon } from "./shared/useOwnIcon.ts";
@@ -74,6 +75,13 @@ export function App() {
     setPhase(phase);
     return phase;
   }, []);
+  // Pairing again keeps the saved device: only another pairing takes its
+  // place, and a reload before then opens it again. The apps' device is
+  // their Node's, which pairs it.
+  const pairAgain = useCallback(() => {
+    navigate({ kind: "home" }, true);
+    setPhase({ kind: "unpaired" });
+  }, []);
   useEffect(() => {
     reportView(phase.kind === "ready" ? "workspace" : "setup");
   }, [phase.kind]);
@@ -114,13 +122,33 @@ export function App() {
         onKnock={onKnock}
       />
     );
+  return (
+    <PairAgainContext value={firstLaunch.available() ? undefined : pairAgain}>
+      <Paired phase={phase} onPhase={setPhase} onStanding={lost} shareEntry={shareEntry} />
+    </PairAgainContext>
+  );
+}
+
+function Paired({
+  phase,
+  onPhase,
+  onStanding,
+  shareEntry,
+}: {
+  phase: Phase;
+  onPhase: (phase: Phase) => void;
+  onStanding: (status: LostStanding) => void;
+  shareEntry: string | undefined;
+}) {
   switch (phase.kind) {
     case "not-approved":
-      return <Notice text={t("pair.notApproved")} />;
     case "revoked":
-      return <Notice text={t("pair.removed")} />;
     case "expired":
-      return <Notice text={t("pair.expired")} />;
+      return (
+        <Notice text={t(noticeText[phase.kind])}>
+          <PairAgain />
+        </Notice>
+      );
     case "load-failed":
       // Reading the device again on reload, as WebKit's storage needs.
       return (
@@ -129,13 +157,19 @@ export function App() {
         </Notice>
       );
     case "save-failed":
-      return <SaveFailed phase={phase} onPhase={setPhase} />;
+      return <SaveFailed phase={phase} onPhase={onPhase} />;
     case "home-screen":
-      return <HomeScreenFirst phase={phase} onPhase={setPhase} />;
+      return <HomeScreenFirst phase={phase} onPhase={onPhase} />;
     case "ready":
-      return <Connected device={phase.device} onStanding={lost} shareEntry={shareEntry} />;
+      return <Connected device={phase.device} onStanding={onStanding} shareEntry={shareEntry} />;
   }
 }
+
+const noticeText = {
+  "not-approved": "pair.notApproved",
+  revoked: "pair.removed",
+  expired: "pair.expired",
+} as const;
 
 function StartupWait({ phase }: { phase: WaitPhase }) {
   return (
@@ -248,26 +282,37 @@ function Connected({
   onStanding: (status: LostStanding) => void;
 }) {
   const [nodes, setNodes] = useState<Nodes>();
+  const [opened, setOpened] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const runtime = new Nodes(device, onStanding);
     setNodes(runtime);
+    setOpened(false);
     setFailed(false);
     // A Network that does not open, as when the browser's storage fails,
     // says so rather than leaving no machines.
-    void runtime.ready.catch((error: unknown) => {
-      console.error(error);
-      setFailed(true);
-    });
+    void runtime.ready.then(
+      () => setOpened(true),
+      (error: unknown) => {
+        console.error(error);
+        setFailed(true);
+      },
+    );
     return () => {
       runtime.close();
     };
   }, [device, onStanding]);
-  if (failed) return <Notice text={t("app.openFailed")} />;
+  if (failed)
+    return (
+      <Notice text={t("app.openFailed")}>
+        <PairAgain />
+      </Notice>
+    );
   return (
     nodes && (
       <ConnectedWorkspace
         nodes={nodes}
+        opened={opened}
         device={device}
         ownKey={publicKeyHex(device)}
         shareEntry={shareEntry}
@@ -278,11 +323,14 @@ function Connected({
 
 function ConnectedWorkspace({
   nodes,
+  opened,
   device,
   ownKey,
   shareEntry,
 }: {
   nodes: Nodes;
+  // opened says the Network has opened: no machines then are none at all.
+  opened: boolean;
   device: Device;
   ownKey: string;
   shareEntry: string | undefined;
@@ -290,7 +338,14 @@ function ConnectedWorkspace({
   const [guests] = useState(() => new GuestConnections(device));
   useEffect(() => () => guests.close(), [guests]);
   const clients = useSyncExternalStore(nodes.subscribe, nodes.snapshot);
-  if (clients.length === 0) return null;
+  if (clients.length === 0)
+    return (
+      opened && (
+        <Notice text={t("pair.noMachines")}>
+          <PairAgain />
+        </Notice>
+      )
+    );
   if (shareEntry !== undefined)
     return (
       <OpenShare
