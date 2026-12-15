@@ -208,6 +208,9 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		if selected != nil {
 			p = selected.provider
 			turn.Model = selected.model
+			if err := a.srv.Update(ctx, func(tx state.Tx) error { return fitBridgeEffort(tx, p, turn) }); err != nil {
+				return err
+			}
 		}
 	}
 	return a.answerNative(p, session, turn, send, func(turn *apppb.BridgeTurn, next func(*apppb.BridgeEvent) error) error {
