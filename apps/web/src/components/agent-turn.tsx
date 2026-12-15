@@ -264,6 +264,12 @@ type AgentSteer = {
   id: string
   /** Their words, as the app renders them. */
   content: React.ReactNode
+  /**
+   * Under it, as a UserMessageFooter is under a message: what can be done
+   * with it (copy), shown while it is pointed at or focused in, and always
+   * on touch screens.
+   */
+  footer?: React.ReactNode
   /** When it was sent (ms since the epoch): the work after it counts from it. */
   startedAt?: number | undefined
   /**
@@ -3306,12 +3312,16 @@ function Steer({
   const { labels } = React.useContext(TurnContext)
   const you = overrides?.steer ?? labels.steer
   const clampLabels = { ...labels.steerClamp, ...overrides?.steerClamp }
-  return (
+  const bubble = (
     <Bubble
       variant="muted"
       data-slot="agent-turn-steer"
       data-part-id={part.id}
-      className="my-3 ms-auto max-w-span-9 has-[[data-slot=clamp]:is([data-clamped],[data-open])]:max-w-span-10"
+      className={
+        part.footer
+          ? "max-w-full"
+          : "my-3 ms-auto max-w-span-9 has-[[data-slot=clamp]:is([data-clamped],[data-open])]:max-w-span-10"
+      }
     >
       {/* As UserMessageText's: not clipped, for the bar to stick. */}
       <BubbleContent className="overflow-visible px-3 py-2 text-base leading-7 [--clamp-muted:var(--muted-foreground)] max-sm:rounded-2xl">
@@ -3326,6 +3336,23 @@ function Steer({
         </Clamp>
       </BubbleContent>
     </Bubble>
+  )
+  if (!part.footer) return bubble
+  // The bubble and its footer at the end, as a UserMessage's. Its own
+  // group: the turn is in a message, which is pointed at all the while.
+  return (
+    <div
+      data-slot="agent-turn-steer-group"
+      className="group/agent-turn-steer my-3 ms-auto flex max-w-span-9 flex-col items-end gap-1 has-[[data-slot=clamp]:is([data-clamped],[data-open])]:max-w-span-10"
+    >
+      {bubble}
+      <div
+        data-slot="agent-turn-steer-footer"
+        className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/agent-turn-steer:opacity-100 group-hover/agent-turn-steer:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100"
+      >
+        {part.footer}
+      </div>
+    </div>
   )
 }
 

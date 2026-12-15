@@ -55,7 +55,7 @@ import { toolMedia } from "./toolMedia.ts";
 import { turnLabels } from "./turnLabels.ts";
 import { callName, clock, duration, forkPoint, type Row, tokens } from "./turns.ts";
 import type { ViaName } from "./turnVia.ts";
-import { keyedFiles, ShareMessageMenu } from "./UserMessage.tsx";
+import { keyedFiles, SentActions, ShareMessageMenu } from "./UserMessage.tsx";
 import { money } from "./usage.ts";
 import { outputPage } from "./viewers.tsx";
 
@@ -297,40 +297,48 @@ export function parts(
           e.role === "user" && !e.images?.length && !e.files?.length
             ? messageEnvelope(e.text)
             : undefined;
-        out.push({
-          type: e.steer && !envelope ? "steer" : "content",
-          id: e.id,
-          content: (
-            <SelectionMessage id={e.id} user={e.role === "user"}>
-              {envelope ? (
-                <ReceivedMessage
-                  envelope={envelope}
-                  {...(e.timeMs !== undefined ? { timeMs: e.timeMs } : {})}
-                />
-              ) : e.steer ? (
-                <>
-                  {e.images && <ToolImages images={e.images} />}
-                  {(e.files ? keyedFiles(e.files) : []).map(({ name, key }) => (
-                    <Attachment key={key} size="sm">
-                      <AttachmentContent>
-                        <AttachmentTitle>{name}</AttachmentTitle>
-                      </AttachmentContent>
-                    </Attachment>
-                  ))}
-                  <span className="whitespace-pre-wrap">{e.text}</span>
-                  {e.viaToken !== undefined && (
-                    <span className="block text-muted-foreground text-xs">
-                      {t("message.viaToken", { name: e.viaToken })}
-                    </span>
-                  )}
-                </>
-              ) : (
-                <Answer text={e.text} live={e.live} />
-              )}
-              {e.role === "user" && <ShareMessageMenu id={e.id} live={e.live} />}
-            </SelectionMessage>
-          ),
-        });
+        const steer = e.steer && !envelope;
+        const content = (
+          <SelectionMessage id={e.id} user={e.role === "user"}>
+            {envelope ? (
+              <ReceivedMessage
+                envelope={envelope}
+                {...(e.timeMs !== undefined ? { timeMs: e.timeMs } : {})}
+              />
+            ) : e.steer ? (
+              <>
+                {e.images && <ToolImages images={e.images} />}
+                {(e.files ? keyedFiles(e.files) : []).map(({ name, key }) => (
+                  <Attachment key={key} size="sm">
+                    <AttachmentContent>
+                      <AttachmentTitle>{name}</AttachmentTitle>
+                    </AttachmentContent>
+                  </Attachment>
+                ))}
+                <span className="whitespace-pre-wrap">{e.text}</span>
+                {e.viaToken !== undefined && (
+                  <span className="block text-muted-foreground text-xs">
+                    {t("message.viaToken", { name: e.viaToken })}
+                  </span>
+                )}
+              </>
+            ) : (
+              <Answer text={e.text} live={e.live} />
+            )}
+            {e.role === "user" && !steer && <ShareMessageMenu id={e.id} live={e.live} />}
+          </SelectionMessage>
+        );
+        out.push(
+          steer
+            ? {
+                type: "steer",
+                id: e.id,
+                content,
+                // Its actions under it, as a sent message's.
+                footer: <SentActions id={e.id} text={e.text} live={e.live} />,
+              }
+            : { type: "content", id: e.id, content },
+        );
         break;
       }
       case "reasoning":
