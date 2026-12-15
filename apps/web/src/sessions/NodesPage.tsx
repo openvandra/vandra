@@ -12,6 +12,7 @@ import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { NodeConnectionMark, NodePathLabel } from "./ConnectionMark.tsx";
 import { networkBack } from "./devicesBack.ts";
 import { Facts } from "./Facts.tsx";
+import { releaseVersion } from "./fetchNotes.ts";
 import { HttpsServing } from "./HttpsServing.tsx";
 import { InviteRow } from "./InviteRow.tsx";
 import { JoiningSettings } from "./JoiningSettings.tsx";
@@ -22,6 +23,7 @@ import { MachineSettings } from "./MachineSettings.tsx";
 import { machineOS } from "./machineOS.ts";
 import { relative } from "./PastSessions.tsx";
 import { RelayServing } from "./RelayServing.tsx";
+import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import { updateOffered, updateStatus } from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
@@ -146,17 +148,13 @@ function MachineFacts({
                     </span>,
                   ]
                 : []),
-          ...(update?.available && update.notes
+          ...(update && releaseVersion.test(update.available || update.version)
             ? [
-                <a
+                <ReleaseNotes
                   key="notes"
-                  href={update.notes}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline underline-offset-4"
-                >
-                  {t("update.notes")}
-                </a>,
+                  client={node.client}
+                  version={update.available || update.version}
+                />,
               ]
             : []),
           ...(error

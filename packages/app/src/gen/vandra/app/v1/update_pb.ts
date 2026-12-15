@@ -11,7 +11,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/update.proto.
  */
 export const file_vandra_app_v1_update: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3VwZGF0ZS5wcm90bxINdmFuZHJhLmFwcC52MSLnAQoGVXBkYXRlEg8KB3ZlcnNpb24YASABKAkSDQoFYnVpbHQYAiABKAMSEQoJYXZhaWxhYmxlGAMgASgJEg0KBW5vdGVzGAQgASgJEikKBXN0YXRlGAUgASgOMhoudmFuZHJhLmFwcC52MS5VcGRhdGVTdGF0ZRINCgVlcnJvchgGIAEoCRISCgphdXRvX2NoZWNrGAcgASgIEhIKCmNoZWNrZWRfbXMYCCABKAMSEwoLdW5zdXBwb3J0ZWQYCSABKAkSEAoIcmVzdGFydHMYCiABKAgSEgoKb3NfdmVyc2lvbhgLIAEoCSI3CgtDaGVja1VwZGF0ZRIaCgxvcGVyYXRpb25faWQYAiABKAlCBMjzGAESDAoEbm9kZRgDIAEoCSJICg1JbnN0YWxsVXBkYXRlEg0KBWZvcmNlGAEgASgIEhoKDG9wZXJhdGlvbl9pZBgCIAEoCUIEyPMYARIMCgRub2RlGAMgASgJIh8KCVNldFVwZGF0ZRISCgphdXRvX2NoZWNrGAEgASgIIh4KDUluc3BlY3RVcGRhdGUSDQoFY2hlY2sYASABKAgiTgoNUGxhbm5lZFVwZGF0ZRIPCgd2ZXJzaW9uGAEgASgJEg0KBWJ1aWx0GAIgASgDEg4KBnNoYTI1NhgDIAEoCRINCgVmb3JjZRgEIAEoCCKLAQoQVXBkYXRlSW5zcGVjdGlvbhImCgdjdXJyZW50GAEgASgLMhUudmFuZHJhLmFwcC52MS5VcGRhdGUSEAoIcGxhdGZvcm0YAiABKAkSLAoGdGFyZ2V0GAMgASgLMhwudmFuZHJhLmFwcC52MS5QbGFubmVkVXBkYXRlEg8KB3J1bm5pbmcYBCADKAkiSwoJVXBkYXRlQWxsEhoKDG9wZXJhdGlvbl9pZBgBIAEoCUIEyPMYARINCgVmb3JjZRgCIAEoCBITCgVub2RlcxgDIAMoCUIE0PMYASJyChBOb2RlVXBkYXRlUmVzdWx0EgwKBG5vZGUYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRjb2RlGAMgASgJEg0KBWVycm9yGAQgASgJEiUKBnVwZGF0ZRgFIAEoCzIVLnZhbmRyYS5hcHAudjEuVXBkYXRlIkMKD1VwZGF0ZUFsbFJlc3VsdBIwCgdyZXN1bHRzGAEgAygLMh8udmFuZHJhLmFwcC52MS5Ob2RlVXBkYXRlUmVzdWx0KqsBCgtVcGRhdGVTdGF0ZRIcChhVUERBVEVfU1RBVEVfVU5TUEVDSUZJRUQQABIVChFVUERBVEVfU1RBVEVfSURMRRABEhkKFVVQREFURV9TVEFURV9DSEVDS0lORxACEhwKGFVQREFURV9TVEFURV9ET1dOTE9BRElORxADEhYKElVQREFURV9TVEFURV9SRUFEWRAEEhYKElVQREFURV9TVEFURV9FUlJPUhAFQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_api_fields]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3VwZGF0ZS5wcm90bxINdmFuZHJhLmFwcC52MSLnAQoGVXBkYXRlEg8KB3ZlcnNpb24YASABKAkSDQoFYnVpbHQYAiABKAMSEQoJYXZhaWxhYmxlGAMgASgJEg0KBW5vdGVzGAQgASgJEikKBXN0YXRlGAUgASgOMhoudmFuZHJhLmFwcC52MS5VcGRhdGVTdGF0ZRINCgVlcnJvchgGIAEoCRISCgphdXRvX2NoZWNrGAcgASgIEhIKCmNoZWNrZWRfbXMYCCABKAMSEwoLdW5zdXBwb3J0ZWQYCSABKAkSEAoIcmVzdGFydHMYCiABKAgSEgoKb3NfdmVyc2lvbhgLIAEoCSI3CgtDaGVja1VwZGF0ZRIaCgxvcGVyYXRpb25faWQYAiABKAlCBMjzGAESDAoEbm9kZRgDIAEoCSJICg1JbnN0YWxsVXBkYXRlEg0KBWZvcmNlGAEgASgIEhoKDG9wZXJhdGlvbl9pZBgCIAEoCUIEyPMYARIMCgRub2RlGAMgASgJIh8KCVNldFVwZGF0ZRISCgphdXRvX2NoZWNrGAEgASgIIh4KDUluc3BlY3RVcGRhdGUSDQoFY2hlY2sYASABKAgiTgoNUGxhbm5lZFVwZGF0ZRIPCgd2ZXJzaW9uGAEgASgJEg0KBWJ1aWx0GAIgASgDEg4KBnNoYTI1NhgDIAEoCRINCgVmb3JjZRgEIAEoCCKLAQoQVXBkYXRlSW5zcGVjdGlvbhImCgdjdXJyZW50GAEgASgLMhUudmFuZHJhLmFwcC52MS5VcGRhdGUSEAoIcGxhdGZvcm0YAiABKAkSLAoGdGFyZ2V0GAMgASgLMhwudmFuZHJhLmFwcC52MS5QbGFubmVkVXBkYXRlEg8KB3J1bm5pbmcYBCADKAkiSwoJVXBkYXRlQWxsEhoKDG9wZXJhdGlvbl9pZBgBIAEoCUIEyPMYARINCgVmb3JjZRgCIAEoCBITCgVub2RlcxgDIAMoCUIE0PMYASJyChBOb2RlVXBkYXRlUmVzdWx0EgwKBG5vZGUYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRjb2RlGAMgASgJEg0KBWVycm9yGAQgASgJEiUKBnVwZGF0ZRgFIAEoCzIVLnZhbmRyYS5hcHAudjEuVXBkYXRlIkMKD1VwZGF0ZUFsbFJlc3VsdBIwCgdyZXN1bHRzGAEgAygLMh8udmFuZHJhLmFwcC52MS5Ob2RlVXBkYXRlUmVzdWx0Ih8KEFJlYWRSZWxlYXNlTm90ZXMSCwoDdGFnGAEgASgJIhwKDFJlbGVhc2VOb3RlcxIMCgRib2R5GAEgASgJKqsBCgtVcGRhdGVTdGF0ZRIcChhVUERBVEVfU1RBVEVfVU5TUEVDSUZJRUQQABIVChFVUERBVEVfU1RBVEVfSURMRRABEhkKFVVQREFURV9TVEFURV9DSEVDS0lORxACEhwKGFVQREFURV9TVEFURV9ET1dOTE9BRElORxADEhYKElVQREFURV9TVEFURV9SRUFEWRAEEhYKElVQREFURV9TVEFURV9FUlJPUhAFQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_api_fields]);
 
 /**
  * Collection "update" holds one row, "update": the build this Node runs
@@ -373,6 +373,40 @@ export type UpdateAllResult = Message<"vandra.app.v1.UpdateAllResult"> & {
  */
 export const UpdateAllResultSchema: GenMessage<UpdateAllResult> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_update, 9);
+
+/**
+ * @generated from message vandra.app.v1.ReadReleaseNotes
+ */
+export type ReadReleaseNotes = Message<"vandra.app.v1.ReadReleaseNotes"> & {
+  /**
+   * @generated from field: string tag = 1;
+   */
+  tag: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.ReadReleaseNotes.
+ * Use `create(ReadReleaseNotesSchema)` to create a new message.
+ */
+export const ReadReleaseNotesSchema: GenMessage<ReadReleaseNotes> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_update, 10);
+
+/**
+ * @generated from message vandra.app.v1.ReleaseNotes
+ */
+export type ReleaseNotes = Message<"vandra.app.v1.ReleaseNotes"> & {
+  /**
+   * @generated from field: string body = 1;
+   */
+  body: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.ReleaseNotes.
+ * Use `create(ReleaseNotesSchema)` to create a new message.
+ */
+export const ReleaseNotesSchema: GenMessage<ReleaseNotes> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_update, 11);
 
 /**
  * @generated from enum vandra.app.v1.UpdateState

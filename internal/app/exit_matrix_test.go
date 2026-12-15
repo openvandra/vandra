@@ -54,7 +54,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		voiceReachQuery,
 		sharedCloudflareQuery,
 		cloudflareChangedQuery,
-		buildQuery,
+		buildQuery, releaseNotesQuery,
 		"exit.status",
 		"exit.hostEngines",
 		"exit.shared",

@@ -18,7 +18,7 @@ export function UpdatesSettings({ nodes, entryKey }: { nodes: NodeClient[]; entr
       {app && (
         <AgentAppProjectSection title={t("settings.device")}>
           <ItemGroup>
-            <AppUpdateItem app={app} update={update} />
+            <AppUpdateItem client={state.client} app={app} update={update} />
           </ItemGroup>
         </AgentAppProjectSection>
       )}

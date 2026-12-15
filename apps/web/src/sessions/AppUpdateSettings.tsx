@@ -1,16 +1,11 @@
 import { useEffect, useState } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemLink,
-  ItemTitle,
-} from "@/components/ui/item";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { t } from "../shared/messages.ts";
 import { type ShellAppUpdate, shellApp } from "../shared/shell.ts";
+import type { NotesClient } from "./fetchNotes.ts";
+import { ReleaseNotes } from "./ReleaseNotes.tsx";
 
 // status words the shell's state and the tone of its mark.
 function status(update: ShellAppUpdate | null) {
@@ -41,7 +36,9 @@ export function useAppUpdate() {
   const [update, setUpdate] = useState<ShellAppUpdate | null>(null);
   useEffect(() => {
     if (!app) return;
-    const stop = app.watch(setUpdate);
+    const stop = app.watch((next) => {
+      setUpdate(next);
+    });
     app.check();
     return stop;
   }, [app]);
@@ -56,7 +53,11 @@ export function AppUpdate() {
 }
 
 // AppUpdateItem is AppUpdate of a state its caller holds.
-export function AppUpdateItem({ app, update }: ReturnType<typeof useAppUpdate>) {
+export function AppUpdateItem({
+  app,
+  update,
+  client,
+}: ReturnType<typeof useAppUpdate> & { client?: NotesClient | undefined }) {
   if (!app) return null;
   const s = status(update);
   const offered = update?.state === "available";
@@ -75,18 +76,7 @@ export function AppUpdateItem({ app, update }: ReturnType<typeof useAppUpdate>) 
             {s.text}
           </span>
         </ItemDescription>
-        {offered && update?.notes && (
-          <ItemDescription>
-            <ItemLink
-              className="cursor-pointer"
-              href={update.notes}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t("appUpdate.notes")}
-            </ItemLink>
-          </ItemDescription>
-        )}
+        <ReleaseNotes client={client} version={update?.available || installed} />
       </ItemContent>
       <ItemActions>
         {offered ? (

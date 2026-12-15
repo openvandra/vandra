@@ -510,7 +510,8 @@ type App struct {
 	// Build is when this Node's build was committed, in unix seconds; 0 if
 	// the build does not say. The newest build does the Network's chores.
 	// Set it before Run.
-	Build int64
+	Build   int64
+	Version string
 	// pendingAsks are, by session, the asks not yet settled, and sends
 	// when each session sent lately; guarded by mu.
 	pendingAsks map[string]map[string]struct{}
@@ -915,6 +916,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(voiceReachQuery, voiceReachTeller{a})
 	r.HandleQuery(sharedCloudflareQuery, cloudflareSharer{a})
 	r.HandleQuery(cloudflareChangedQuery, cloudflareTold{a})
+	r.HandleQuery(releaseNotesQuery, newReleaseNotesReader(a.Version))
 	r.HandleQuery(buildQuery, buildTeller{a})
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {

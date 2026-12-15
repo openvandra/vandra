@@ -123,3 +123,11 @@ message NodeUpdateResult {
 message UpdateAllResult {
   repeated NodeUpdateResult results = 1;
 }
+
+message ReadReleaseNotes {
+  string tag = 1;
+}
+
+message ReleaseNotes {
+  string body = 1;
+}

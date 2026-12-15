@@ -171,6 +171,9 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer func() { _ = durable.Close() }()
 	application := app.New(cfg.Agents...)
+	if cfg.Updates != nil {
+		application.Version = cfg.Updates.Version
+	}
 	application.ManageAgents = cfg.ManageAgents
 	srv, err := state.Open(ctx, state.Options{
 		Store:        durable,

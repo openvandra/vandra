@@ -18,6 +18,7 @@ import { useAppUpdate } from "./AppUpdateSettings.tsx";
 import { bulkCheck } from "./bulkCheck.ts";
 import { installing, useNodeUpdates } from "./nodeUpdates.tsx";
 import { relative } from "./PastSessions.tsx";
+import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import { updateOffered, updateStatus } from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
@@ -62,6 +63,7 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
   return {
     ...installer,
     ...appState,
+    client: nodes.find((n) => n.entry.state === "connected")?.client,
     updates,
     connected,
     offered,
@@ -97,6 +99,7 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                 to: appUpdate?.available ?? "",
               })}
             </ItemDescription>
+            <ReleaseNotes client={state.client} version={appUpdate?.available || app.installed} />
           </ItemContent>
           <ItemActions>
             <Button size="sm" disabled={!state.appOffered} onClick={() => app.install()}>
@@ -136,6 +139,7 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                   {error ?? status?.text ?? t("updates.from", { from: u.version, to: u.available })}
                 </span>
               </ItemDescription>
+              <ReleaseNotes client={n.client} version={u.available || u.version} />
             </ItemContent>
             <ItemActions>
               {!pending && !offered && (

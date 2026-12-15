@@ -763,6 +763,94 @@ func (x *UpdateAllResult) GetResults() []*NodeUpdateResult {
 	return nil
 }
 
+type ReadReleaseNotes struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tag           string                 `protobuf:"bytes,1,opt,name=tag,proto3" json:"tag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadReleaseNotes) Reset() {
+	*x = ReadReleaseNotes{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadReleaseNotes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadReleaseNotes) ProtoMessage() {}
+
+func (x *ReadReleaseNotes) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadReleaseNotes.ProtoReflect.Descriptor instead.
+func (*ReadReleaseNotes) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ReadReleaseNotes) GetTag() string {
+	if x != nil {
+		return x.Tag
+	}
+	return ""
+}
+
+type ReleaseNotes struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Body          string                 `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseNotes) Reset() {
+	*x = ReleaseNotes{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseNotes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseNotes) ProtoMessage() {}
+
+func (x *ReleaseNotes) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseNotes.ProtoReflect.Descriptor instead.
+func (*ReleaseNotes) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ReleaseNotes) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
 var File_vandra_app_v1_update_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_update_proto_rawDesc = "" +
@@ -817,7 +905,11 @@ const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\x05error\x18\x04 \x01(\tR\x05error\x12-\n" +
 	"\x06update\x18\x05 \x01(\v2\x15.vandra.app.v1.UpdateR\x06update\"L\n" +
 	"\x0fUpdateAllResult\x129\n" +
-	"\aresults\x18\x01 \x03(\v2\x1f.vandra.app.v1.NodeUpdateResultR\aresults*\xab\x01\n" +
+	"\aresults\x18\x01 \x03(\v2\x1f.vandra.app.v1.NodeUpdateResultR\aresults\"$\n" +
+	"\x10ReadReleaseNotes\x12\x10\n" +
+	"\x03tag\x18\x01 \x01(\tR\x03tag\"\"\n" +
+	"\fReleaseNotes\x12\x12\n" +
+	"\x04body\x18\x01 \x01(\tR\x04body*\xab\x01\n" +
 	"\vUpdateState\x12\x1c\n" +
 	"\x18UPDATE_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11UPDATE_STATE_IDLE\x10\x01\x12\x19\n" +
@@ -839,7 +931,7 @@ func file_vandra_app_v1_update_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_update_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_vandra_app_v1_update_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_vandra_app_v1_update_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_vandra_app_v1_update_proto_goTypes = []any{
 	(UpdateState)(0),         // 0: vandra.app.v1.UpdateState
 	(*Update)(nil),           // 1: vandra.app.v1.Update
@@ -852,6 +944,8 @@ var file_vandra_app_v1_update_proto_goTypes = []any{
 	(*UpdateAll)(nil),        // 8: vandra.app.v1.UpdateAll
 	(*NodeUpdateResult)(nil), // 9: vandra.app.v1.NodeUpdateResult
 	(*UpdateAllResult)(nil),  // 10: vandra.app.v1.UpdateAllResult
+	(*ReadReleaseNotes)(nil), // 11: vandra.app.v1.ReadReleaseNotes
+	(*ReleaseNotes)(nil),     // 12: vandra.app.v1.ReleaseNotes
 }
 var file_vandra_app_v1_update_proto_depIdxs = []int32{
 	0, // 0: vandra.app.v1.Update.state:type_name -> vandra.app.v1.UpdateState
@@ -878,7 +972,7 @@ func file_vandra_app_v1_update_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_update_proto_rawDesc), len(file_vandra_app_v1_update_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

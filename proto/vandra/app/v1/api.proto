@@ -2714,4 +2714,14 @@ service Vandra {
         "Requires Node or Network scope."
     };
   }
+
+  rpc NodeReleaseNotes(.vandra.app.v1.ReadReleaseNotes) returns (.vandra.app.v1.ReleaseNotes) {
+    option (method) = {
+      name: "node.releaseNotes"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Reads the Markdown for a Vandra release tag."
+    };
+  }
 }

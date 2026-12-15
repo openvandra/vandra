@@ -41,7 +41,8 @@ function UpdateWatch({ node }: { node: NodeClient }) {
   const data = rows?.find((r) => r.id === UPDATE)?.data;
   const key = node.entry.key;
   useEffect(() => {
-    if (data) known.set(key, decodeUpdate(data));
+    if (!data) return;
+    known.set(key, decodeUpdate(data));
   }, [key, data]);
   return null;
 }
