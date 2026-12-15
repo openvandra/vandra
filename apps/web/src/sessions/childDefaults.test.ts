@@ -57,12 +57,15 @@ describe("child defaults", () => {
     });
   });
 
-  it("offers a model's efforts, else every one its agent has, else none", () => {
+  it("offers a chosen model's own efforts only, and with none chosen every one its agent has", () => {
     expect(levelsOf(codex, [], { provider: "", model: "astra" }).map((l) => l.value)).toEqual([
       "low",
       "high",
     ]);
     expect(levelsOf(codex, []).map((l) => l.value)).toEqual(["low", "high", "minimal"]);
+    // A chosen model offers its own levels only, none if it has none.
+    expect(levelsOf(codex, [], { provider: "", model: "" })).toEqual([]);
+    expect(levelsOf(codex, [], { provider: "", model: "unlisted" })).toEqual([]);
     expect(levelsOf(agy, [])).toEqual([]);
   });
 });
