@@ -225,6 +225,14 @@ func isControlUnavailable(err error) bool {
 }
 
 func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProvider) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// The sync is for every borrower, not just the caller: a device that
+	// disconnects midway must not leave the child half synced, or have it
+	// restarted as if the sync had failed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askWait)
+	defer cancel()
 	// A failed refresh must not leave the running child lending stale material.
 	// Its next start must obtain a fresh snapshot before opening a listener.
 	defer func() {

@@ -1,7 +1,10 @@
 package node
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -54,5 +57,52 @@ func TestHostedExitStopsWhenSnapshotCannotRefresh(t *testing.T) {
 			t.Fatal("child kept serving stale lending material")
 		case <-time.After(10 * time.Millisecond):
 		}
+	}
+}
+
+// A device disconnecting during its request's provider sync must neither
+// clear the lending material nor have the child restarted.
+func TestHostedExitSyncOutlivesADisconnectedCaller(t *testing.T) {
+	dir, err := os.MkdirTemp("", "exit-sync-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Mkdir(filepath.Join(dir, "keys"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := listenControl(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = bufio.NewReader(io.LimitReader(c, maxControlLine)).ReadString('\n')
+			_, _ = c.Write([]byte("ok\n"))
+			_ = c.Close()
+		}
+	}()
+	request, disconnect := context.WithCancel(context.Background())
+	defer disconnect()
+	h := &hostedExit{dir: dir, cancel: func() {}, restart: make(chan struct{}, 1), providers: func(ctx context.Context) ([]app.ExitProvider, error) {
+		disconnect()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return []app.ExitProvider{{Agent: "synthetic", Provider: app.Provider{ID: "synthetic"}}}, nil
+	}}
+	if err := h.SyncProviders(request, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "providers.json")); err != nil || !bytes.Contains(b, []byte("synthetic")) {
+		t.Fatalf("the disconnect cleared the lent providers: %s, %v", b, err)
+	}
+	if len(h.restart) != 0 {
+		t.Fatal("the disconnect restarted the Exit")
 	}
 }
