@@ -34,6 +34,7 @@ import { ExitSettings } from "./ExitSettings.tsx";
 import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
+import { TerminalFontFields } from "./TerminalFontFields.tsx";
 import { UpdatesSettings } from "./UpdatesSettings.tsx";
 import { useEnterSends } from "./useEnterSends.ts";
 import { VoiceSettings } from "./VoiceSettings.tsx";
@@ -148,6 +149,7 @@ function DevicePreferences() {
       </Field>
       <LanguageField />
       <QualityField />
+      <TerminalFontFields />
       <Field orientation="responsive" className="pointer-fine:hidden">
         <FieldLabel htmlFor="settings-enter">{t("enter.sends")}</FieldLabel>
         <div className="flex">

@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TerminalKeyBar } from "./TerminalKeyBar.tsx";
+import { fontFamily, symbolsFamily, terminalFont } from "./terminalFont.ts";
 import { modifiedText, terminalKey } from "./terminalKeys.ts";
 import { terminalTheme } from "./terminalTheme.ts";
 
@@ -32,12 +33,13 @@ export function TerminalSurface({
     const element = host.current;
     const style = getComputedStyle(element);
     const fontSize = parseFloat(style.fontSize);
+    const chosen = terminalFont.get();
     const terminal = new Terminal({
       scrollback,
       disableStdin: true,
       theme: terminalTheme(element),
       fontFamily: style.fontFamily,
-      fontSize,
+      fontSize: chosen.size ?? fontSize,
       lineHeight: parseFloat(style.lineHeight) / fontSize,
       minimumContrastRatio: 4.5,
       cursorStyle: "bar",
@@ -69,6 +71,26 @@ export function TerminalSurface({
       if (size) terminal.resize(Math.min(maxCols, size.cols), Math.min(maxRows, size.rows));
     };
     resize();
+    // A font is used once it has loaded, so that xterm measures its cells
+    // in it, and in place, the shell staying attached; the icons' font as
+    // well, once (it downloads only for a terminal). The newest choice wins.
+    let fonts = 0;
+    const applyFont = async () => {
+      const turn = ++fonts;
+      const choice = terminalFont.get();
+      const family = fontFamily(choice, style.fontFamily);
+      const load = async (font: string, text?: string) => document.fonts.load(font, text);
+      await Promise.allSettled([
+        load(`1em "${symbolsFamily}"`, "\ue0a0"),
+        choice.family && load(`1em "${choice.family}"`),
+      ]);
+      if (turn !== fonts || current.current !== terminal) return;
+      terminal.options.fontFamily = family;
+      terminal.options.fontSize = choice.size ?? fontSize;
+      resize();
+    };
+    void applyFont();
+    const unwatchFont = terminalFont.subscribe(() => void applyFont());
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     viewport?.addEventListener("resize", resize);
@@ -91,6 +113,7 @@ export function TerminalSurface({
     );
     return () => {
       current.current = null;
+      unwatchFont();
       viewport?.removeEventListener("resize", resize);
       viewport?.removeEventListener("scroll", resize);
       observer.disconnect();
