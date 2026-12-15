@@ -286,6 +286,8 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	s.Depth = childDepth(c.depth)
 	if parent != "" {
 		a.children.note(c.uri, id)
+	} else if err := a.writeStarter(tx, id, c); err != nil {
+		return err
 	}
 	return saveSession(tx, s)
 }
@@ -471,8 +473,20 @@ func (a *App) archiveSession(ctx context.Context, c starter, id string) error {
 		if err != nil {
 			return err
 		}
-		if !a.mayActOn(tx, c, s) {
+		if a.mayActOn(tx, c, s) {
+			return a.archive(tx, &apppb.ArchiveSession{SessionId: id})
+		}
+		if !a.startedRemotely(tx, c, s) {
 			return notStartedRefusal("archives only those it started")
+		}
+		// Archiving takes the sessions s started too: those its
+		// starter has no say over.
+		started, err := a.restingDescendants(tx, s)
+		if err != nil {
+			return err
+		}
+		if len(started) > 0 {
+			return notStartedRefusal("archives others' sessions only with nothing under them")
 		}
 		return a.archive(tx, &apppb.ArchiveSession{SessionId: id})
 	})
@@ -487,7 +501,7 @@ func (a *App) stopSession(ctx context.Context, c starter, id string) (string, er
 		if err != nil {
 			return err
 		}
-		if !a.mayActOn(tx, c, s) {
+		if !a.mayActOn(tx, c, s) && !a.startedRemotely(tx, c, s) {
 			return notStartedRefusal("stops only those it started")
 		}
 		was = "idle"

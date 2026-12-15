@@ -6,13 +6,17 @@ import "vandra/app/v1/events.proto";
 
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
-// Store only the forward direction. Only PARENT is writable today.
+// Store only the forward direction. Only PARENT and STARTED_BY are written today.
 enum SessionEdgeType {
   SESSION_EDGE_TYPE_UNSPECIFIED = 0;
   SESSION_EDGE_TYPE_PARENT = 1;
   SESSION_EDGE_TYPE_DEPENDS_ON = 2;
   SESSION_EDGE_TYPE_REVIEWS = 3;
   SESSION_EDGE_TYPE_SUPERSEDES = 4;
+  // STARTED_BY names the session of another Node that started this one.
+  // It is never a parent: the starter may rename, stop and archive this
+  // session only, and gains nothing over those this session starts.
+  SESSION_EDGE_TYPE_STARTED_BY = 5;
 }
 
 // A directed relation owned by the Node hosting the source session.

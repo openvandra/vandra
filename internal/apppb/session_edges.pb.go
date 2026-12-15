@@ -21,7 +21,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Store only the forward direction. Only PARENT is writable today.
+// Store only the forward direction. Only PARENT and STARTED_BY are written today.
 type SessionEdgeType int32
 
 const (
@@ -30,6 +30,10 @@ const (
 	SessionEdgeType_SESSION_EDGE_TYPE_DEPENDS_ON  SessionEdgeType = 2
 	SessionEdgeType_SESSION_EDGE_TYPE_REVIEWS     SessionEdgeType = 3
 	SessionEdgeType_SESSION_EDGE_TYPE_SUPERSEDES  SessionEdgeType = 4
+	// STARTED_BY names the session of another Node that started this one.
+	// It is never a parent: the starter may rename, stop and archive this
+	// session only, and gains nothing over those this session starts.
+	SessionEdgeType_SESSION_EDGE_TYPE_STARTED_BY SessionEdgeType = 5
 )
 
 // Enum value maps for SessionEdgeType.
@@ -40,6 +44,7 @@ var (
 		2: "SESSION_EDGE_TYPE_DEPENDS_ON",
 		3: "SESSION_EDGE_TYPE_REVIEWS",
 		4: "SESSION_EDGE_TYPE_SUPERSEDES",
+		5: "SESSION_EDGE_TYPE_STARTED_BY",
 	}
 	SessionEdgeType_value = map[string]int32{
 		"SESSION_EDGE_TYPE_UNSPECIFIED": 0,
@@ -47,6 +52,7 @@ var (
 		"SESSION_EDGE_TYPE_DEPENDS_ON":  2,
 		"SESSION_EDGE_TYPE_REVIEWS":     3,
 		"SESSION_EDGE_TYPE_SUPERSEDES":  4,
+		"SESSION_EDGE_TYPE_STARTED_BY":  5,
 	}
 )
 
@@ -168,13 +174,14 @@ const file_vandra_app_v1_session_edges_proto_rawDesc = "" +
 	"\n" +
 	"created_ms\x18\x04 \x01(\x03R\tcreatedMs\x128\n" +
 	"\n" +
-	"created_by\x18\x05 \x01(\v2\x19.vandra.app.v1.EventActorR\tcreatedBy*\xb5\x01\n" +
+	"created_by\x18\x05 \x01(\v2\x19.vandra.app.v1.EventActorR\tcreatedBy*\xd7\x01\n" +
 	"\x0fSessionEdgeType\x12!\n" +
 	"\x1dSESSION_EDGE_TYPE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18SESSION_EDGE_TYPE_PARENT\x10\x01\x12 \n" +
 	"\x1cSESSION_EDGE_TYPE_DEPENDS_ON\x10\x02\x12\x1d\n" +
 	"\x19SESSION_EDGE_TYPE_REVIEWS\x10\x03\x12 \n" +
-	"\x1cSESSION_EDGE_TYPE_SUPERSEDES\x10\x04B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x1cSESSION_EDGE_TYPE_SUPERSEDES\x10\x04\x12 \n" +
+	"\x1cSESSION_EDGE_TYPE_STARTED_BY\x10\x05B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_session_edges_proto_rawDescOnce sync.Once

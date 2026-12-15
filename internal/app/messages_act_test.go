@@ -40,7 +40,6 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 	}{
 		// No riskier there than the starter is here.
 		{sidA, `call session_create {"prompt":"go","node":"two","cwd":` + strconv.Quote(dir) + `,"permission":"full"}`, "refused (forbidden)"},
-		{sidA, fmt.Sprintf(`call session_update {"session":%q,"permission":"full"}`, child), "refused (forbidden)"},
 		{sidA, `call session_create {"prompt":"go","node":"two","child":true}`, "refused (unsupported)"},
 		{sidA, `call session_create {"prompt":"go","node":"three"}`, "there are this Node, two"},
 	} {
@@ -48,6 +47,16 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 		one.waitIdle(tc.from)
 		if said := one.said(tc.from); !strings.Contains(said, tc.want) {
 			t.Fatalf("%s said %q, want %q", tc.call, said, tc.want)
+		}
+	}
+	// Its starter renames, stops and archives it, nothing more, unless
+	// the user lets it.
+	for _, call := range []string{
+		fmt.Sprintf(`call session_update {"session":%q,"permission":"full"}`, child),
+		fmt.Sprintf(`call session_update {"session":%q,"title":"Again","model":"other"}`, child),
+	} {
+		if _, said := one.consent(sidA, call, consentDeny); !strings.Contains(said, "refused (declined)") {
+			t.Fatalf("%s: A said %q", call, said)
 		}
 	}
 	// Not another session's child, though on the same Node as its
@@ -71,10 +80,25 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 	if !strings.Contains(said, `"title":"Mine"`) || two.session(sidB).GetTitle() != "Mine" {
 		t.Fatalf("A said %q", said)
 	}
+	// What it starts there is its own: its starter gains nothing over it,
+	// nor archives it along with the session it started.
+	grandchild := two.call(cid, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})["session"].(string)
+	for _, call := range []string{
+		fmt.Sprintf(`call session_update {"session":%q,"title":"Mine"}`, grandchild),
+		fmt.Sprintf(`call turn_cancel {"session":%q}`, grandchild),
+		fmt.Sprintf(`call session_archive {"session":%q}`, grandchild),
+		fmt.Sprintf(`call session_archive {"session":%q}`, child),
+	} {
+		if _, said := one.consent(sidA, call, consentDeny); !strings.Contains(said, "refused (declined)") {
+			t.Fatalf("%s: A said %q", call, said)
+		}
+	}
+	if got := two.call(cid, "session_archive", map[string]any{"session": grandchild}); got["status"] != "archived" {
+		t.Fatalf("child archive: %v", got)
+	}
 	if got := one.call(sidA, "session_archive", map[string]any{"session": child}); got["status"] != "archived" || !two.session(cid).Unlisted {
 		t.Fatalf("archive: %v", got)
 	}
-
 }
 
 func TestANodeActsOnlyForItsOwnSessions(t *testing.T) {

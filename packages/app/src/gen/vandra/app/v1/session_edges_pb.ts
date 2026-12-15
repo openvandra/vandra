@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/session_edges.proto.
  */
 export const file_vandra_app_v1_session_edges: GenFile = /*@__PURE__*/
-  fileDesc("CiF2YW5kcmEvYXBwL3YxL3Nlc3Npb25fZWRnZXMucHJvdG8SDXZhbmRyYS5hcHAudjEimAEKC1Nlc3Npb25FZGdlEgwKBGZyb20YASABKAkSCgoCdG8YAiABKAkSLAoEdHlwZRgDIAEoDjIeLnZhbmRyYS5hcHAudjEuU2Vzc2lvbkVkZ2VUeXBlEhIKCmNyZWF0ZWRfbXMYBCABKAMSLQoKY3JlYXRlZF9ieRgFIAEoCzIZLnZhbmRyYS5hcHAudjEuRXZlbnRBY3Rvciq1AQoPU2Vzc2lvbkVkZ2VUeXBlEiEKHVNFU1NJT05fRURHRV9UWVBFX1VOU1BFQ0lGSUVEEAASHAoYU0VTU0lPTl9FREdFX1RZUEVfUEFSRU5UEAESIAocU0VTU0lPTl9FREdFX1RZUEVfREVQRU5EU19PThACEh0KGVNFU1NJT05fRURHRV9UWVBFX1JFVklFV1MQAxIgChxTRVNTSU9OX0VER0VfVFlQRV9TVVBFUlNFREVTEARCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_vandra_app_v1_events]);
+  fileDesc("CiF2YW5kcmEvYXBwL3YxL3Nlc3Npb25fZWRnZXMucHJvdG8SDXZhbmRyYS5hcHAudjEimAEKC1Nlc3Npb25FZGdlEgwKBGZyb20YASABKAkSCgoCdG8YAiABKAkSLAoEdHlwZRgDIAEoDjIeLnZhbmRyYS5hcHAudjEuU2Vzc2lvbkVkZ2VUeXBlEhIKCmNyZWF0ZWRfbXMYBCABKAMSLQoKY3JlYXRlZF9ieRgFIAEoCzIZLnZhbmRyYS5hcHAudjEuRXZlbnRBY3RvcirXAQoPU2Vzc2lvbkVkZ2VUeXBlEiEKHVNFU1NJT05fRURHRV9UWVBFX1VOU1BFQ0lGSUVEEAASHAoYU0VTU0lPTl9FREdFX1RZUEVfUEFSRU5UEAESIAocU0VTU0lPTl9FREdFX1RZUEVfREVQRU5EU19PThACEh0KGVNFU1NJT05fRURHRV9UWVBFX1JFVklFV1MQAxIgChxTRVNTSU9OX0VER0VfVFlQRV9TVVBFUlNFREVTEAQSIAocU0VTU0lPTl9FREdFX1RZUEVfU1RBUlRFRF9CWRAFQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_events]);
 
 /**
  * A directed relation owned by the Node hosting the source session.
@@ -57,7 +57,7 @@ export const SessionEdgeSchema: GenMessage<SessionEdge> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_session_edges, 0);
 
 /**
- * Store only the forward direction. Only PARENT is writable today.
+ * Store only the forward direction. Only PARENT and STARTED_BY are written today.
  *
  * @generated from enum vandra.app.v1.SessionEdgeType
  */
@@ -86,6 +86,15 @@ export enum SessionEdgeType {
    * @generated from enum value: SESSION_EDGE_TYPE_SUPERSEDES = 4;
    */
   SUPERSEDES = 4,
+
+  /**
+   * STARTED_BY names the session of another Node that started this one.
+   * It is never a parent: the starter may rename, stop and archive this
+   * session only, and gains nothing over those this session starts.
+   *
+   * @generated from enum value: SESSION_EDGE_TYPE_STARTED_BY = 5;
+   */
+  STARTED_BY = 5,
 }
 
 /**
