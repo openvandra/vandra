@@ -214,22 +214,36 @@ func TestPiecesPutGivenFilesWhereTheySit(t *testing.T) {
 	}
 }
 
-// A conversation started with files commits them with it: a refused file
-// leaves no session behind, so the same one can be started again.
+// A conversation started with files commits them with it: a refused file,
+// even after one that is fine, leaves no session or queued message behind,
+// so the same one can be started again, and once only.
 func TestFirstMessageFilesCommitWithTheSession(t *testing.T) {
 	f := newUploadFixture(t)
-	notes := f.upload([]byte("plant pears"))
+	shot, notes := f.upload(pngHead), f.upload([]byte("plant pears"))
 	m := &apppb.CreateSessionWithFiles{
-		Session:     &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: t.TempDir(), Prompt: "read"},
-		Attachments: []*apppb.Attachment{{Blob: notes, Name: "../notes.txt"}},
+		Session: &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: t.TempDir(), Prompt: "read"},
+		Attachments: []*apppb.Attachment{
+			{Blob: shot, Name: "shot.png"}, {Blob: notes, Name: "../notes.txt"},
+		},
 	}
 	f.reject("invalid", "session.createWithFiles", m)
 	if rows := f.rows(sessions); len(rows) != 0 {
 		t.Fatalf("a refused first message left sessions %v", rows)
 	}
-	m.Attachments[0].Name = "notes.txt"
+	if q := f.queue(sid); len(q) != 0 {
+		t.Fatalf("a refused first message left queued %v", q)
+	}
+	m.Attachments[1].Name = "notes.txt"
 	f.must("session.createWithFiles", m)
-	f.started("read\n\n[Attached: " + filepath.Join(f.app.Uploads, "named", strings.TrimPrefix(notes, uploadPrefix), "notes.txt") + "]")
+	named := func(blob, name string) string {
+		return "[Attached: " + filepath.Join(f.app.Uploads, "named", strings.TrimPrefix(blob, uploadPrefix), name) + "]"
+	}
+	f.started("read\n\n" + named(shot, "shot.png") + "\n" + named(notes, "notes.txt"))
+	// Sent again as a new command, it is refused before anything is queued.
+	f.reject("exists", "session.createWithFiles", m)
+	if q := f.queue(sid); len(q) != 0 {
+		t.Fatalf("starting again queued %v", q)
+	}
 	f.agent.release <- nil
 	f.waitIdle(sid)
 }
