@@ -123,16 +123,32 @@ func (a *App) canRun(tx state.Tx, agent, provider, model string) bool {
 	if !ok {
 		return false
 	}
-	if model == "" {
-		return true
-	}
-	// A bridge runs only what its answering Node offers, once that has said.
+	// A bridge runs only what its answering Node offers, once that has said;
+	// a listing without its agent or provider offers it nothing.
 	if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
 		list, known, err := a.providerModels(tx, agent, p, d)
-		return err == nil && (!known || slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model }))
+		if err != nil {
+			return false
+		}
+		if !known {
+			listed, err := bridgeListed(tx, p)
+			return err == nil && !listed
+		}
+		return model == "" || slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
 	}
 	listed := modelsFor(p, d)
-	return len(listed) == 0 || slices.Contains(listed, model)
+	return model == "" || len(listed) == 0 || slices.Contains(listed, model)
+}
+
+// bridgeListed says whether bridge p's answering Node has listed what it
+// offers at all, whether or not p's route is among it.
+func bridgeListed(tx state.Tx, p *apppb.Provider) (bool, error) {
+	if p.GetExitId() != "" {
+		rec, err := loadExitOffer(tx, p.GetExitId())
+		return rec != nil, err
+	}
+	_, ok, err := tx.Get(bridgeOffers, p.GetNode())
+	return ok, err
 }
 
 // hasEffort says whether agent's model, through provider, offers effort,
@@ -155,6 +171,10 @@ func (a *App) hasEffort(tx state.Tx, agent, provider, model, effort string) bool
 		}
 		if list, ok, err = a.providerModels(tx, agent, p, d); err != nil || !ok {
 			return false
+		}
+		// An Exit's default runs as the model it names, as chooseModel has it.
+		if model == "" && p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE && p.GetExitId() != "" {
+			model = namedDefault(list)
 		}
 	}
 	i := slices.IndexFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
