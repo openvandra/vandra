@@ -3,6 +3,7 @@ package agyacp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -521,4 +522,79 @@ func effortsAfterPicker(t *testing.T, a *Agent, model string) []string {
 	}
 	t.Fatalf("no model %q in %v", model, models)
 	return nil
+}
+
+// A probe that fails slowly waits from when it failed, not from when
+// discovery began.
+func TestAFailedProbeWaitsFromWhenItFailed(t *testing.T) {
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "orchestrator"}
+	o.ModelEfforts = map[string][]string{"gemini-a": {"low"}, "orchestrator": {"low", "high"}}
+	o.FailModel = map[string]int{"orchestrator": 1}
+	a := start(t, o, "")
+	first := time.Now()
+	// Discovery begins at first; the probe fails seventy seconds on.
+	times := []time.Time{first, first.Add(70 * time.Second)}
+	a.now = func() time.Time {
+		next := times[0]
+		if len(times) > 1 {
+			times = times[1:]
+		}
+		return next
+	}
+	for _, step := range []struct {
+		after time.Duration
+		want  []string
+	}{
+		{0, nil},
+		{90 * time.Second, nil},
+		{130 * time.Second, []string{"low", "high"}},
+	} {
+		if step.after > 0 {
+			times = []time.Time{first.Add(step.after)}
+		}
+		if got := effortsAfterPicker(t, a, "orchestrator"); !slices.Equal(got, step.want) {
+			t.Fatalf("%v on: levels %v, want %v", step.after, got, step.want)
+		}
+	}
+}
+
+// Discovery cut short stops at once and says so: the models it did not
+// probe are not taken to have failed.
+func TestDiscoveryCutShortBlamesNoModel(t *testing.T) {
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "slow", "later"}
+	o.HangModel = "slow"
+	a := start(t, o, "")
+	if _, err := a.Process(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(ctx(t), time.Second)
+	defer cancel()
+	if err := a.DiscoverModels(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("discovery cut short: %v", err)
+	}
+	if len(a.waits) != 0 {
+		t.Fatalf("waits after discovery was cut short: %v", a.waits)
+	}
+}
+
+// Each model is chosen by the model option as the agent last offered it,
+// and counts as probed only once agy runs it.
+func TestAProbeFollowsTheModelOptionAndChecksTheModelRuns(t *testing.T) {
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "b", "c", "d"}
+	o.ModelEfforts = map[string][]string{"gemini-a": {"low"}, "b": {"low"}, "c": {"high"}, "d": {"medium"}}
+	o.SwitchedModelID = "selector"
+	o.IgnoreModel = "c"
+	a := start(t, o, "")
+	if got := effortsAfterPicker(t, a, "d"); !slices.Equal(got, []string{"medium"}) {
+		t.Errorf("d, chosen after the option moved: levels %v", got)
+	}
+	if got := effortsAfterPicker(t, a, "c"); len(got) != 0 {
+		t.Errorf("c, never run: levels %v", got)
+	}
+	if !a.waits.waiting(probeKey{agyVersion, "c"}, a.now()) {
+		t.Error("c, never run, is probed again at once")
+	}
 }
