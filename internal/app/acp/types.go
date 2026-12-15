@@ -133,7 +133,7 @@ type ConfigOption struct {
 	Category     string          `json:"category,omitempty"`
 	Type         string          `json:"type"`
 	CurrentValue json.RawMessage `json:"currentValue,omitempty"`
-	Options      []ConfigValue   `json:"options,omitempty"`
+	Options      ConfigValues    `json:"options,omitempty"`
 }
 
 // Current is a select option's value now; empty for other types.
@@ -147,6 +147,32 @@ type ConfigValue struct {
 	Value       string `json:"value"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+}
+
+// ConfigValues are a select option's values. ACP may send them in
+// groups; a group is a heading, not a value, so its values are listed in
+// its place.
+type ConfigValues []ConfigValue
+
+func (v *ConfigValues) UnmarshalJSON(b []byte) error {
+	var entries []struct {
+		ConfigValue
+		Group   *string       `json:"group"`
+		Options []ConfigValue `json:"options"`
+	}
+	if err := json.Unmarshal(b, &entries); err != nil {
+		return err
+	}
+	out := ConfigValues{}
+	for _, e := range entries {
+		if e.Group != nil {
+			out = append(out, e.Options...)
+		} else {
+			out = append(out, e.ConfigValue)
+		}
+	}
+	*v = out
+	return nil
 }
 
 type ListSessionsRequest struct {
