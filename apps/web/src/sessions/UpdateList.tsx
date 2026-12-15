@@ -1,7 +1,7 @@
 import { RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { UpdateState } from "@vandra/app";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,10 +16,10 @@ import type { NodeClient } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { useAppUpdate } from "./AppUpdateSettings.tsx";
 import { bulkCheck } from "./bulkCheck.ts";
-import { installing, useNodeUpdates } from "./nodeUpdates.tsx";
+import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { relative } from "./PastSessions.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
-import { updateOffered, updateStatus } from "./update.ts";
+import { installing, statusShown, updateOffered, updateStatus } from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
 // useUpdates is where the Nodes this client reaches, and the app it runs
@@ -31,11 +31,14 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
   const installer = useUpdateInstall(entryKey);
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
   const [checking, setChecking] = useState(false);
+  // checked are the Nodes asked to check here last, listed with the rest
+  // pending until settle, whatever they found.
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const connected = nodes.filter((n) => n.entry.state === "connected" && updates[n.entry.key]);
   const offered = connected.filter((n) => updateOffered(updates[n.entry.key]));
   const pending = connected.filter((n) => {
     const u = updates[n.entry.key]!;
-    return updateOffered(u) || installing(u);
+    return updateOffered(u) || installing(u) || checked.has(n.entry.key);
   });
   const appUpdate = appState.update;
   const appOffered = appUpdate?.state === "available";
@@ -47,6 +50,8 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
   // check has targets look for a release now, keeping why each failed.
   const check = async (targets: NodeClient[]) => {
     setChecking(true);
+    setChecked(new Set(targets.map((n) => n.entry.key)));
+    installer.forget(targets);
     setCheckErrors((all) => {
       const next = { ...all };
       for (const n of targets) delete next[n.entry.key];
@@ -60,6 +65,11 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
       setChecking(false);
     }
   };
+  // settle stops listing what the last check found, once it is seen.
+  const settle = useCallback(() => {
+    setChecked((keys) => (keys.size ? new Set() : keys));
+    setCheckErrors((all) => (Object.keys(all).length ? {} : all));
+  }, []);
   return {
     ...installer,
     ...appState,
@@ -68,6 +78,8 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
     connected,
     offered,
     pending,
+    checked,
+    settle,
     appOffered,
     appListed: appOffered || appUpdate?.state === "downloading" || appUpdate?.state === "ready",
     waiting: offered.length + (appOffered ? 1 : 0),
@@ -110,8 +122,9 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
       )}
       {listed.map((n) => {
         const u = updates[n.entry.key]!;
-        const status =
-          !pending || installing(u) ? updateStatus(u, (ms) => relative(ms)) : undefined;
+        const status = statusShown(u, !!pending, state.checked.has(n.entry.key))
+          ? updateStatus(u, (ms) => relative(ms))
+          : undefined;
         const error = errors[n.entry.key];
         const offered = updateOffered(u);
         const working = u.state === UpdateState.CHECKING || installing(u);
@@ -155,7 +168,7 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                   <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} />
                 </Button>
               )}
-              {(pending || offered) && (
+              {(offered || (pending && installing(u))) && (
                 <Button
                   size="sm"
                   variant="outline"

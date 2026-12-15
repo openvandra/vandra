@@ -14,6 +14,20 @@ export function updateOffered(update: Update | undefined): boolean {
   );
 }
 
+// statusShown says whether a Node's list row says where it is, rather
+// than the release it offers: always in the full list; in the pending
+// one while it installs, and when this client just asked it to check,
+// unless that found a release, as a check that failed may leave the
+// one found before offered.
+export function statusShown(update: Update, pending: boolean, checked: boolean): boolean {
+  if (!pending || installing(update)) return true;
+  return checked && (update.state === UpdateState.ERROR || !updateOffered(update));
+}
+
+// installing says a Node is on its way to a release it was asked for.
+export const installing = (u: Update) =>
+  u.state === UpdateState.DOWNLOADING || u.state === UpdateState.READY;
+
 // updateStatus words where the Node is in finding and installing a
 // release, and the tone of its mark.
 export function updateStatus(

@@ -77,7 +77,9 @@ func (u *Updater) Check(ctx context.Context) (r Release, ok bool, err error) {
 	if u.Built == 0 {
 		return Release{}, false, nil
 	}
-	resp, err := u.get(ctx, u.Manifest)
+	// A cache between may hold a manifest since replaced or withdrawn,
+	// its signature as good as the current one's.
+	resp, err := u.get(ctx, u.Manifest, http.Header{"Cache-Control": {"no-cache"}})
 	if err != nil {
 		return Release{}, false, err
 	}
@@ -120,10 +122,13 @@ func (u *Updater) Install(ctx context.Context, r Release) error {
 	return u.installBinary(ctx, r.File)
 }
 
-func (u *Updater) get(ctx context.Context, url string) (*http.Response, error) {
+func (u *Updater) get(ctx context.Context, url string, header http.Header) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
+	}
+	if header != nil {
+		req.Header = header.Clone()
 	}
 	req.Header.Set("User-Agent", "vandra/"+u.Version)
 	client := u.Client

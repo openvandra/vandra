@@ -1,11 +1,7 @@
-import { decodeUpdate, UPDATE, type Update, UpdateState } from "@vandra/app";
+import { decodeUpdate, UPDATE, type Update } from "@vandra/app";
 import { useEffect, useSyncExternalStore } from "react";
 import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
-
-// installing says a Node is on its way to a release it was asked for.
-export const installing = (u: Update) =>
-  u.state === UpdateState.DOWNLOADING || u.state === UpdateState.READY;
 
 // known is what each Node last told of its update, by key, outside any
 // component: the rail may be built again, and starting from nothing would

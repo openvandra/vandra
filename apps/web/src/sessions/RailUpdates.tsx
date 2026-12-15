@@ -1,6 +1,6 @@
 import { Download04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { AgentAppRailItem, railItem } from "@/components/agent-app/agent-app-rail";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -36,13 +36,20 @@ export function RailUpdates({
   onWaiting?: (count: number) => void;
 }) {
   const state = useUpdates(nodes, entryKey);
-  const { waiting, dialog } = state;
+  const { waiting, dialog, settle } = state;
   useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
+  // Open, the list stays while what it lists goes, as a Node checking
+  // stops offering its release: closed, it is gone.
+  const [popover, setPopover] = useState(false);
+  const open = shown ? shown.open : popover;
+  useEffect(() => {
+    if (!open) settle();
+  }, [open, settle]);
 
   const watch = <UpdateWatches nodes={nodes.filter((n) => n.entry.state === "connected")} />;
   // The watches keep their place, first of the same three, whether or not
   // anything is listed, so showing the list does not subscribe them again.
-  if (state.pending.length === 0 && !state.appListed)
+  if (state.pending.length === 0 && !state.appListed && !open)
     return (
       <>
         {watch}
@@ -90,7 +97,7 @@ export function RailUpdates({
   return (
     <>
       {watch}
-      <Popover>
+      <Popover open={popover} onOpenChange={setPopover}>
         <PopoverTrigger
           render={
             bar ? (

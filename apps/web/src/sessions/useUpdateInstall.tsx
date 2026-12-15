@@ -36,5 +36,12 @@ export function useUpdateInstall(entryKey: string) {
       onConfirm={() => void install(running, true)}
     />
   );
-  return { install, errors, busy, dialog };
+  // forget drops why targets last failed, as they are asked again.
+  const forget = (targets: NodeClient[]) =>
+    setErrors((all) => {
+      const next = { ...all };
+      for (const n of targets) delete next[n.entry.key];
+      return next;
+    });
+  return { install, forget, errors, busy, dialog };
 }

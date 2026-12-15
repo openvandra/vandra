@@ -187,10 +187,18 @@ func (m *updateManager) CheckUpdate() app.UpdateInfo {
 	return info
 }
 
-func (m *updateManager) check() {
-	ctx, cancel := context.WithTimeout(m.ctx, updateCheckTimeout)
+// checkRelease fetches the release published now, within
+// updateCheckTimeout of parent: an install's own recheck too, as the
+// reservation it holds must not wait out the install's limit on a
+// manifest that never comes.
+func (m *updateManager) checkRelease(parent context.Context) (selfupdate.Release, bool, error) {
+	ctx, cancel := context.WithTimeout(parent, updateCheckTimeout)
 	defer cancel()
-	r, ok, err := m.updater.Check(ctx)
+	return m.updater.Check(ctx)
+}
+
+func (m *updateManager) check() {
+	r, ok, err := m.checkRelease(m.ctx)
 	m.mu.Lock()
 	wanted := err == nil && ok && r.Required && m.info.AutoCheck && m.info.Unsupported == ""
 	m.mu.Unlock()
@@ -293,7 +301,7 @@ func (m *updateManager) startInstall(ctx context.Context, target *apppb.PlannedU
 func (m *updateManager) installRelease(required bool, release func(), target *apppb.PlannedUpdate) {
 	ctx, cancel := context.WithTimeout(m.ctx, updateInstallLimit)
 	defer cancel()
-	r, ok, err := m.updater.Check(ctx)
+	r, ok, err := m.checkRelease(ctx)
 	if target != nil && err == nil && (!ok || !matchesTarget(r, target)) {
 		ok = false
 		err = errTargetChanged

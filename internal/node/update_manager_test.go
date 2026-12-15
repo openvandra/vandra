@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -344,4 +345,37 @@ func tarred(t *testing.T, content string) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// stalledManifest answers no request until it is given up.
+type stalledManifest struct{}
+
+func (stalledManifest) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// An install looks again for the release published before it takes it:
+// a manifest that never comes holds the Node's update reservation only
+// as long as a check would wait, not the install's limit.
+func TestAnInstallsStalledRecheckLetsTheReservationGo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newUpdateManager(t.Context(), t.TempDir(), 100, UpdateConfig{Version: "1.0.0"}, slog.New(slog.DiscardHandler), func(app.UpdateInfo) {})
+		m.updater.Client = &http.Client{Transport: stalledManifest{}}
+		m.info.Unsupported, m.info.Available = "", "2.0.0"
+		var released atomic.Bool
+		m.reserve = func(context.Context) (func(), error) { return func() { released.Store(true) }, nil }
+		if _, err := m.InstallUpdate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(updateCheckTimeout)
+		synctest.Wait()
+		if !released.Load() {
+			t.Fatal("a stalled recheck still holds the reservation")
+		}
+		m.Close()
+		if m.info.State != app.UpdateError {
+			t.Fatalf("after a stalled recheck: %+v", m.info)
+		}
+	})
 }

@@ -1,8 +1,11 @@
 package selfupdate
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"io"
+	"net/http"
 	"testing"
 )
 
@@ -53,5 +56,32 @@ func TestDevelopmentBuildNeverChecks(t *testing.T) {
 	}
 	if u.Unsupported() == "" {
 		t.Fatal("a development build may install releases")
+	}
+}
+
+// staleCache answers a request for the manifest with the one it kept,
+// unless asked to look again.
+type staleCache struct {
+	next http.RoundTripper
+	kept []byte
+}
+
+func (c staleCache) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == "/assets/stable.json" && r.Header.Get("Cache-Control") != "no-cache" {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(c.kept)), Request: r}, nil
+	}
+	return c.next.RoundTrip(r)
+}
+
+func TestCheckLooksPastACachedManifest(t *testing.T) {
+	s := newReleaseServer(t, []byte("release"))
+	s.publish(50, s.key)
+	kept := *s.envelope.Load()
+	s.publish(100, s.key)
+	u := s.updater("linux-amd64", "")
+	u.Client = &http.Client{Transport: staleCache{next: s.srv.Client().Transport, kept: kept}}
+	r, ok, err := u.Check(t.Context())
+	if err != nil || !ok || r.Built != 100 {
+		t.Fatalf("a cached manifest hid the release: %+v, %v, %v", r, ok, err)
 	}
 }

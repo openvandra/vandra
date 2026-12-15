@@ -22,13 +22,21 @@ import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
-import { Item, ItemContent, ItemGroup, ItemMedia, ItemMeta, ItemTitle } from "@/components/ui/item";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemMeta,
+  ItemTitle,
+} from "@/components/ui/item";
 import { useCollections } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
-import { bulkCheck } from "./bulkCheck.ts";
+import { bulkCheck, bulkRefreshAgents } from "./bulkCheck.ts";
 import {
   advance,
   answered,
@@ -61,13 +69,22 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
+  const [agentErrors, setAgentErrors] = useState<Record<string, string>>({});
+  // checkAll has every machine look for its Vandra's and its agents'
+  // releases now.
   const checkAll = async () => {
     setChecking(true);
     setCheckErrors({});
+    setAgentErrors({});
     try {
-      await bulkCheck(nodes, (key, answer) => {
-        if ("error" in answer) setCheckErrors((errors) => ({ ...errors, [key]: answer.error }));
-      });
+      await Promise.all([
+        bulkCheck(nodes, (key, answer) => {
+          if ("error" in answer) setCheckErrors((errors) => ({ ...errors, [key]: answer.error }));
+        }),
+        bulkRefreshAgents(nodes, (key, why) =>
+          setAgentErrors((errors) => ({ ...errors, [key]: why })),
+        ),
+      ]);
     } finally {
       setChecking(false);
     }
@@ -218,17 +235,23 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
             <h2 className="font-medium text-muted-foreground text-xs">{t("machine.versions")}</h2>
             <Button
               size="xs"
-              variant="outline"
+              variant="ghost"
               className="ms-auto"
               disabled={underway(plan) || sending || checking}
-              onClick={() => void (count > 0 ? updateAll() : checkAll())}
+              onClick={() => void checkAll()}
             >
-              {checking
-                ? t("update.checking")
-                : count > 0
-                  ? t(scope, { n: count })
-                  : t("machine.checkAll")}
+              {checking ? t("update.checking") : t("machine.checkAll")}
             </Button>
+            {count > 0 && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={underway(plan) || sending || checking}
+                onClick={() => void updateAll()}
+              >
+                {t(scope, { n: count })}
+              </Button>
+            )}
           </div>
           {/* A section each machine, its agents under it: a table of a
               column each agent scrolled sideways, on a phone and wider. */}
@@ -247,6 +270,11 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
                       <span className="min-w-0 truncate">{node.entry.name}</span>
                       <NodeConnectionMark node={node} />
                     </ItemTitle>
+                    {agentErrors[node.entry.key] && (
+                      <ItemDescription role="alert" className="text-destructive">
+                        {agentErrors[node.entry.key]}
+                      </ItemDescription>
+                    )}
                   </ItemContent>
                   <ItemMeta>
                     <VandraCell
