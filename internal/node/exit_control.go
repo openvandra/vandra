@@ -20,7 +20,7 @@ import (
 // Up to 34 plans with eight windows and JSON-escaped 128-byte keys.
 const maxExitControlLine = 320 << 10
 
-func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, policy func([]exit.LendingPolicy) error, endpointsChanged func()) {
+func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, policy func([]exit.LendingPolicy) error, endpointsChanged func(), relays func([]string) error) {
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -100,6 +100,13 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 					err = errors.New("lending policy unavailable")
 				} else {
 					err = policy(q.Policy)
+				}
+				answer = "ok"
+			case "relays":
+				if relays == nil {
+					err = errors.New("only a Node's Exit follows its relays")
+				} else {
+					err = relays(q.Relays)
 				}
 				answer = "ok"
 			case "name":

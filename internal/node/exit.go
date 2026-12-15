@@ -31,7 +31,8 @@ type ExitConfig struct {
 	HideEngineErrors bool
 	LAN              bool
 	// NodeHosted is an Exit a Node supervises and lends from. It serves
-	// without a LAN address until one appears.
+	// without a LAN address until one appears, and its relays are the
+	// Node's, which change over the control socket.
 	NodeHosted bool
 	HTTPS      *HTTPSConfig
 	Relays     *[]string
@@ -60,6 +61,8 @@ type ExitRequest struct {
 	Name     string
 	// HideEngineErrors is the "errors" command's choice.
 	HideEngineErrors bool
+	// Relays is the "relays" command's list.
+	Relays []string `json:",omitempty"`
 }
 
 // RunExit reuses the Node's identity and reachability managers, with only
@@ -122,6 +125,10 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	}
 	if err = srv.HandleQuery("exit.renew", exit.ShareQuery{Host: host}, state.Guests); err != nil {
 		return err
+	}
+	if cfg.NodeHosted && cfg.Relays == nil {
+		// None from the Node is none, not a standalone Exit's saved list.
+		cfg.Relays = &[]string{}
 	}
 	relays, err := newRelaysManager(cfg.Dir, cfg.Relays)
 	if err != nil {
@@ -195,7 +202,15 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 			}
 		}
 	}()
-	go serveExitControl(ctx, control, host, exitReachStatus(cfg.Dir, host, relays.URLs, services.Status), services.Reload, services.Policy, endpoints.notify)
+	var followRelays func([]string) error
+	if cfg.NodeHosted {
+		relays.changed = func(urls []string) {
+			endpoints.setRelays(urls)
+			network.NetworkChanged()
+		}
+		followRelays = relays.follow
+	}
+	go serveExitControl(ctx, control, host, exitReachStatus(cfg.Dir, host, relays.URLs, services.Status), services.Reload, services.Policy, endpoints.notify, followRelays)
 	go endpoints.run(ctx)
 	cfg.Log.Info("Exit is serving", "address", ln.Addr().String())
 	select {

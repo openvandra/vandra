@@ -39,8 +39,12 @@ type hostedExit struct {
 	cancel     context.CancelFunc
 	done       chan struct{}
 	restart    chan struct{}
-	providers  func(context.Context) ([]app.ExitProvider, error)
-	policy     func(context.Context) []exit.LendingPolicy
+	// relaysMoved says the Node's relays changed since the running child
+	// last heard them; it holds one change, as the child takes the list
+	// then current.
+	relaysMoved chan struct{}
+	providers   func(context.Context) ([]app.ExitProvider, error)
+	policy      func(context.Context) []exit.LendingPolicy
 	// name is the Node's current name, which the Exit lends under.
 	name func() string
 	// log tells why a child was restarted; nil is slog's default.
@@ -116,8 +120,9 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 			err = cmd.Start()
 			_ = read.Close()
 			if err == nil {
-				policyDone := make(chan struct{})
-				go func() { _ = h.syncPolicy(run); close(policyDone) }()
+				var workers sync.WaitGroup
+				workers.Go(func() { _ = h.syncPolicy(run) })
+				workers.Go(func() { h.followRelays(run, stop) })
 				wait := make(chan struct{})
 				go func() {
 					_ = cmd.Wait()
@@ -142,7 +147,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 					<-wait
 				}
 				stop()
-				<-policyDone
+				workers.Wait()
 			}
 			if err != nil {
 				h.mu.Lock()
@@ -156,6 +161,36 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Second):
+		}
+	}
+}
+
+// relaysChanged has the running child follow the Node's relays. The
+// Node calls it holding its relay settings, so the list is sent later,
+// by followRelays.
+func (h *hostedExit) relaysChanged() {
+	select {
+	case h.relaysMoved <- struct{}{}:
+	default:
+	}
+}
+
+// followRelays tells the child each relay change, rather than restarting
+// it: a restart ends every borrower's turn and the prompt cache with it.
+// A child that cannot follow is restarted, to start with the new list.
+func (h *hostedExit) followRelays(ctx context.Context, restart context.CancelFunc) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.relaysMoved:
+		}
+		if _, err := h.ask(ctx, ExitRequest{Command: "relays", Relays: h.relays()}); err != nil {
+			if ctx.Err() == nil {
+				h.logger().Warn("restarting the Exit: it could not follow the Node's relays", "err", err)
+				restart()
+			}
+			return
 		}
 	}
 }

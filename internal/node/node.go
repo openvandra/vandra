@@ -462,15 +462,11 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 	}
 	nodes := newAppNodes(id, network)
-	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
+	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), relaysMoved: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
 	relays.changed = func(urls []string) {
 		endpoints.setRelays(urls)
 		network.NetworkChanged()
-		cfg.Log.Warn("restarting the Exit: the Node's relays changed", "relays", len(urls))
-		select {
-		case host.restart <- struct{}{}:
-		default:
-		}
+		host.relaysChanged()
 	}
 	application.ExitHost = host
 	if err := application.StartExitHost(ctx); err != nil {
