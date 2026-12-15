@@ -261,13 +261,22 @@ func nodeExitEnv(signIn app.NativeSignIn) ([]string, error) {
 	return env, nil
 }
 
+// sessionLimitFlags leaves a limit at 0 for the Node to size by the
+// host's CPU and memory.
+func sessionLimitFlags(fl *flag.FlagSet) func() app.SessionLimits {
+	maxChildren := fl.Uint("max-session-children", 0, "listed direct children per session (0 sizes by CPU and memory)")
+	maxActive := fl.Uint("max-active-sessions", 0, "active sessions on this Node (0 sizes by CPU and memory)")
+	return func() app.SessionLimits {
+		return app.SessionLimits{MaxChildren: *maxChildren, MaxActive: *maxActive}
+	}
+}
+
 func runNode(args []string) error {
 	signIn := app.ClearAgentEnv()
 	fl := flag.NewFlagSet("node", flag.ExitOnError)
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
-	maxChildren := fl.Uint("max-session-children", 0, "listed direct children per session (0 sizes by CPU and memory)")
-	maxActive := fl.Uint("max-active-sessions", 0, "active sessions on this Node (0 sizes by CPU and memory)")
+	sessionLimits := sessionLimitFlags(fl)
 	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
 	routers := new(stringFlags)
 	fl.Var(routers, "router-plugin", "a router command, as id=command (repeatable)")
@@ -281,9 +290,6 @@ func runNode(args []string) error {
 	logPath := fl.String("log", "", "write the log to this file, kept to a bounded size, instead of stderr")
 	tethered := fl.Bool("stdin-tether", false, "stop when standard input closes, as when the app that started the Node exits, or says \"stop\"")
 	_ = fl.Parse(args)
-	if *maxChildren == 0 || *maxActive == 0 {
-		return fmt.Errorf("session limits must be positive")
-	}
 
 	https, err := opts.httpsConfig()
 	if err != nil {
@@ -333,7 +339,7 @@ func runNode(args []string) error {
 	}
 	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANAPI: *opts.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
 	cfg.ExitEnv = exitEnv
-	cfg.SessionLimits = app.SessionLimits{MaxChildren: *maxChildren, MaxActive: *maxActive}
+	cfg.SessionLimits = sessionLimits()
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {
 		cfg.Out = os.Stdout
