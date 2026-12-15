@@ -47,7 +47,7 @@ export function nodeProjects(
   // stopped, or started if it never has, latest first: one moves up as a
   // turn ends, not while it runs.
   const latest = (row: (typeof sessions)[number]["row"]) =>
-    row.stoppedMs > row.createdMs ? row.stoppedMs : row.createdMs;
+    Math.max(Number(row.stoppedMs), Number(row.createdMs));
   const started = sessions.toSorted(
     (a, b) =>
       (latest(a.row) > latest(b.row) ? -1 : latest(a.row) < latest(b.row) ? 1 : 0) ||

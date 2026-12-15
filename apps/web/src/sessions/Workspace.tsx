@@ -1120,9 +1120,7 @@ export function Workspace({
                     state={open ? "connected" : selected.entry.state}
                     offline={
                       unreachable && (
-                        <EmptyNote
-                          label={t("machine.offlineNamed", { name: selected.entry.name })}
-                        >
+                        <EmptyNote label={t("machine.offlineNamed", { name: selected.entry.name })}>
                           {outOfReach(nodes.map((n) => n.entry)) && <PairAgain />}
                         </EmptyNote>
                       )

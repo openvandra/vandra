@@ -195,8 +195,13 @@ export function projectsOf(
   const offSidebar = (s: Session) => {
     const at = past ? undefined : removedAt.get(projectDir(s));
     const busy = sessionStatus(s, waiting);
-    const active = s.activeMs > s.createdMs ? s.activeMs : s.createdMs;
-    return at !== undefined && active <= at && busy !== "running" && busy !== "waiting";
+    return (
+      at !== undefined &&
+      s.activeMs <= at &&
+      s.createdMs <= at &&
+      busy !== "running" &&
+      busy !== "waiting"
+    );
   };
   for (const s of newestFirst(
     sessions.filter((s) => !inNoProject(s) && inLists(s) && !offSidebar(s)),
