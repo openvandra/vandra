@@ -786,6 +786,7 @@ export const zhHans = {
   "agents.copyPath": "复制路径",
   "agents.remove": "移除",
   "agents.on": "开启",
+  "agents.antigravityMode": "整个网络的模式",
   "agents.program": "程序",
   "agents.automatic": "自动",
   "agents.anotherPath": "其他路径…",

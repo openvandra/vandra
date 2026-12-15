@@ -809,6 +809,7 @@ export const ja = {
   "agents.copyPath": "パスをコピー",
   "agents.remove": "削除",
   "agents.on": "オン",
+  "agents.antigravityMode": "ネットワーク全体のモード",
   "agents.program": "プログラム",
   "agents.automatic": "自動",
   "agents.anotherPath": "別のパス…",

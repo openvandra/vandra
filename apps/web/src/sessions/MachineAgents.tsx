@@ -22,7 +22,7 @@ import {
   removeAgent,
   updateAgent,
 } from "@vandra/app";
-import { useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { CodeReadout } from "@/components/code-readout";
 import { CopyButton } from "@/components/copy-button";
 import { StatusMark } from "@/components/status-mark";
@@ -54,6 +54,7 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "../shared/messages.ts";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { CustomAgentDialog, ProgramPathDialog } from "./AgentDialogs.tsx";
+import { AntigravityMode } from "./AntigravitySettings.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { Facts } from "./Facts.tsx";
 import {
@@ -65,7 +66,9 @@ import {
   foundName,
   phaseProgress,
 } from "./machineAgents.ts";
+import { networkAntigravity } from "./nodeModels.ts";
 import { type SignInState, useAgentSignIn } from "./useAgentSignIn.ts";
+import { BridgeNodes } from "./useBridging.ts";
 import { useMachineAgents } from "./useMachineAgents.ts";
 
 type Dialog = { kind: "path"; line: AgentLine } | { kind: "custom"; acp: boolean } | undefined;
@@ -78,6 +81,7 @@ export function MachineAgents({ client }: { client: Remote }) {
   const [open, setOpen] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>();
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { models } = useContext(BridgeNodes);
   // run sends an intent; what comes of it shows in the Node's rows, and
   // a refusal under the row it was for.
   const run = async (id: string, intent: Promise<CommandOutcome>) => {
@@ -156,6 +160,15 @@ export function MachineAgents({ client }: { client: Remote }) {
               )
             }
             onAnotherPath={() => setDialog({ kind: "path", line })}
+            antigravity={
+              antigravityAgent(line) && (
+                <AntigravityMode
+                  client={client}
+                  held={networkAntigravity(models.values())}
+                  id={`antigravity-mode-${line.id}`}
+                />
+              )
+            }
             signIn={signIn.state?.agent === line.id ? signIn.state : undefined}
             onSignInCancel={signIn.cancel}
             error={errors[line.id]}
@@ -235,6 +248,11 @@ function Version({ line }: { line: AgentLine }) {
   );
 }
 
+// The Network's Antigravity mode belongs to both of its agents: the one
+// that runs in a terminal and the one over ACP.
+const antigravityAgent = (line: AgentLine) =>
+  line.recipe?.id === "agy" || line.recipe?.id === "agy-acp";
+
 function AgentRow({
   line,
   open,
@@ -244,6 +262,7 @@ function AgentRow({
   onRefresh,
   onRemove,
   onAnotherPath,
+  antigravity,
   signIn,
   onSignInCancel,
   error,
@@ -256,6 +275,7 @@ function AgentRow({
   onRefresh: () => void;
   onRemove: () => void;
   onAnotherPath: () => void;
+  antigravity: ReactNode;
   signIn: SignInState;
   onSignInCancel: () => void;
   error: string | undefined;
@@ -344,7 +364,14 @@ function AgentRow({
         </ItemActions>
       </Item>
       {signIn && <SignInPanel state={signIn} onCancel={onSignInCancel} />}
-      {open && <AgentDetail line={line} onConfigure={onConfigure} onAnotherPath={onAnotherPath} />}
+      {open && (
+        <AgentDetail
+          line={line}
+          onConfigure={onConfigure}
+          onAnotherPath={onAnotherPath}
+          antigravity={antigravity}
+        />
+      )}
       {error && <FieldError className="col-span-full ps-8">{error}</FieldError>}
     </>
   );
@@ -498,10 +525,12 @@ function AgentDetail({
   line,
   onConfigure,
   onAnotherPath,
+  antigravity,
 }: {
   line: AgentLine;
   onConfigure: (change: { enabled?: boolean; installation?: string }) => void;
   onAnotherPath: () => void;
+  antigravity: ReactNode;
 }) {
   const c = line.current;
   const program = line.custom
@@ -549,6 +578,7 @@ function AgentDetail({
         )}
       />
       {line.note && <p className="order-last basis-full px-2 break-words">{line.note}</p>}
+      {antigravity}
       <span className="ms-auto flex items-center gap-2">
         <label htmlFor={`agent-on-${line.id}`}>{t("agents.on")}</label>
         <Switch

@@ -796,6 +796,7 @@ export const en = {
   "agents.copyPath": "Copy path",
   "agents.remove": "Remove",
   "agents.on": "On",
+  "agents.antigravityMode": "Mode for the whole Network",
   "agents.program": "Program",
   "agents.automatic": "Automatic",
   "agents.anotherPath": "Another path…",

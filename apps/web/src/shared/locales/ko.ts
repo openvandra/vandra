@@ -797,6 +797,7 @@ export const ko = {
   "agents.copyPath": "경로 복사",
   "agents.remove": "삭제",
   "agents.on": "켜짐",
+  "agents.antigravityMode": "네트워크 전체 모드",
   "agents.program": "프로그램",
   "agents.automatic": "자동",
   "agents.anotherPath": "다른 경로…",
