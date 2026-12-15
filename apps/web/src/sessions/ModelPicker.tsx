@@ -25,12 +25,14 @@ import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { useNow } from "./BackgroundWorkButton.tsx";
 import {
+  accountName,
   type Bridge,
   bridgeLimits,
   bridgeModel,
   bridgeName,
   bridgeOf,
   bridgePick,
+  bridgeSource,
   engineSources,
   fromBridgePick,
 } from "./bridge.ts";
@@ -182,15 +184,6 @@ export function pickerGroups(
   });
 }
 
-// accountName is a label that reads as the agent's name, such as
-// "Claude Max". A provider's sign-in, alone or in a list, is the
-// account's detail, not a name: using it would hide the agent behind it.
-function accountName(agent: Agent): string | undefined {
-  const label = agent.account?.label;
-  if (!label || label.includes(", ") || /\s+\((API key|sign-in)\)$/.test(label)) return undefined;
-  return label;
-}
-
 // agentGroups are an agent's groups in the picker, its ids in their
 // models'. Among other agents' (marked), its groups are under its name,
 // its own models are too, and each group shows its mark. Its sources are the providers it can use
@@ -235,18 +228,25 @@ export function agentGroups(
 // to, each under its machine (`place`) and its agent (`section`): as an
 // agent's own, its own sign-in, then each provider it can use; first is
 // the agent first given. Current is the bridge the session is on, with
-// its model and the answering model's efforts.
+// its model and the answering model's efforts. First on this machine
+// (here) is no bridge but where the session is on it: then only its
+// route is, beside the direct ones.
 export function bridgeGroups(
   machines: BridgeMachine[],
   current?: { bridge: Bridge; model: string },
   known: Agent[] = [],
   first = "",
+  here = "",
   now = Date.now(),
 ): ModelGroup[] {
   return machines.flatMap((m) =>
     m.engines
       .toSorted((a, b) => Number(b.agent === first) - Number(a.agent === first))
       .flatMap((engine) => {
+        const on =
+          current && current.bridge.node === m.node && current.bridge.engine === engine.agent;
+        const local = m.node === here && engine.agent === first;
+        if (local && !on) return [];
         const { agent, providers } = engineSources(
           engine,
           known.find((a) => a.id === engine.agent),
@@ -267,11 +267,22 @@ export function bridgeGroups(
         agent.models = agent.models.map((model) =>
           model.id === "" ? { ...model, standsFor: "" } : model,
         );
-        const on = current && current.bridge.node === m.node && current.bridge.engine === agent.id;
         const value = on
           ? { provider: current.bridge.engineProvider, model: current.model, effort: "" }
           : noChoice;
-        return agentGroups(agent, providers, value, true, m.limits, providers).map((g) => ({
+        // A bridge runs only what its machine offers: a model it no longer
+        // does stays to be seen, not to be picked again.
+        const stale =
+          on &&
+          current.model !== "" &&
+          !modelsWith(
+            agent,
+            providers.find((p) => p.id === value.provider),
+          ).some((model) => model.id === current.model) &&
+          `${agent.id}${AGENT}${pickId(value.provider, current.model)}`;
+        const route = `${agent.id}${AGENT}${value.provider || "own"}`;
+        const groups = agentGroups(agent, providers, value, true, m.limits, providers);
+        return (local ? groups.filter((g) => g.id === route) : groups).map((g) => ({
           ...g,
           id: bridgePick(m.node, g.id),
           place: m.node,
@@ -286,6 +297,7 @@ export function bridgeGroups(
             return {
               ...(g.id.endsWith(`${AGENT}own`) ? model : rest),
               id: bridgePick(m.node, model.id),
+              ...(model.id === stale ? { disabled: true } : {}),
             };
           }),
         }));
@@ -294,28 +306,36 @@ export function bridgeGroups(
 }
 
 // chosenBridgeGroup is the bridge a session is on, as the picker shows it
-// when its machine does not list it: named, as bridgeGroups names an
-// older Node's models, by this machine's same agent. While the machine
-// has not said what it offers (said) the choice stands; once it has, it
-// is not offered, and the picker warns.
+// when its machine does not list it: named as that machine's own mirror
+// names its agent, provider and model, else by this machine's same agent
+// and the name the bridge was kept under. Until the machine has said what
+// it offers the choice stands; once it has, it is not offered, and the
+// picker warns.
 export function chosenBridgeGroup(
   bridge: Bridge,
   model: string,
   name: string | undefined,
   known: Agent[],
-  said: boolean,
+  machine?: Pick<BridgeMachine, "agents" | "providers" | "known">,
 ): ModelGroup {
   const id = bridgeValue(bridge, model);
+  const source = bridgeSource(bridge, model, machine);
   const agent = known.find((a) => a.id === bridge.engine);
   const named = model ? agent?.models.find((m) => m.id === model) : undefined;
   return {
     id,
-    label: name || t("model.unknownProvider"),
+    label: source.provider || name || t("model.unknownProvider"),
     icon: agentIcon(bridge.engine),
-    section: agent?.name || bridge.engine,
+    section: source.agent || agent?.name || bridge.engine,
     sectionIcon: agentIcon(bridge.engine),
     place: bridge.node,
-    models: [{ id, label: named?.name || model || t("model.default"), disabled: said }],
+    models: [
+      {
+        id,
+        label: source.model || named?.name || model || t("model.default"),
+        disabled: machine?.known ?? false,
+      },
+    ],
   };
 }
 
@@ -596,11 +616,8 @@ export function ModelPicker({
       ...(machineOf(here) ? { subtitle: t("model.on", { machine: machineOf(here)!.name }) } : {}),
     }));
     const on = mine && current ? { bridge: current, model: value.model } : undefined;
-    // Its own agent on its own machine is no bridge.
-    const machines = (bridging?.machines ?? []).map((m) =>
-      m.node === here ? { ...m, engines: m.engines.filter((e) => e.agent !== runner.id) } : m,
-    );
-    const bridged = bridgeGroups(machines, on, known, runner.id, protectionNow);
+    const machines = bridging?.machines ?? [];
+    const bridged = bridgeGroups(machines, on, known, runner.id, here, protectionNow);
     const shown =
       on && bridged.some((g) => g.models.some((m) => m.id === bridgeValue(on.bridge, on.model)));
     // The bridge chosen, while its machine has not said yet or no longer
@@ -613,7 +630,7 @@ export function ModelPicker({
               on.model,
               providers.find((p) => p.id === value.provider)?.name,
               known,
-              machineOf(on.bridge.node)?.known ?? false,
+              machineOf(on.bridge.node),
             ),
           ]
         : [];

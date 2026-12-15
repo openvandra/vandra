@@ -30,6 +30,8 @@ export interface BridgeMachine {
   // agents are its agents as its own Node lists them, where this device
   // mirrors it: how each is signed in.
   agents?: Agent[];
+  // providers are its providers, where this device mirrors it.
+  providers?: Provider[];
   limits: PlanLimits;
   // known is whether it has said what it offers: an Exit once the
   // Network has listed it, a machine once it has answered.
@@ -139,6 +141,7 @@ export function useBridging(key: string | undefined): Bridging | undefined {
       engines: engines.get(entry.key) ?? [],
       known: engines.has(entry.key),
       agents: models.get(entry.key)?.agents ?? [],
+      providers: models.get(entry.key)?.providers ?? [],
       // An account is one plan wherever it ran; the sign-in stays this machine's.
       limits: networkLimits(
         models.get(entry.key)?.limits ?? new Map(),

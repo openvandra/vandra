@@ -10,7 +10,7 @@ import {
   ProviderSchema,
 } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { bridgeLimits, bridgeModel, bridgeOf, engineSources } from "./bridge.ts";
+import { bridgeLimits, bridgeModel, bridgeOf, bridgeSource, engineSources } from "./bridge.ts";
 import {
   agentGroups,
   bridgeGroups,
@@ -188,6 +188,8 @@ describe("bridges", () => {
       "GPT Mini",
       "Other",
     ]);
+    // The model the session is on, no longer offered, is seen but not picked.
+    expect(groups[1]!.models.filter((m) => m.disabled).map((m) => m.label)).toEqual(["x/typed"]);
     expect(groups[1]!.models.some((m) => m.section)).toBe(false);
     const gpt = groups[0]!.models.find((m) => m.label === "gpt");
     expect(gpt?.defaultEffort).toBe("");
@@ -202,6 +204,61 @@ describe("bridges", () => {
       fromBridgeValue(bridgeValue({ node: "n2", engine: "codex", engineProvider: "" }, "gpt")),
     ).toEqual({ bridge: { node: "n2", engine: "codex", engineProvider: "" }, model: "gpt" });
     expect(fromBridgeValue("claude\u0002\u0000opus")).toBeUndefined();
+  });
+
+  it("shows only the route a session takes to its own agent on its own machine", () => {
+    const agent = create(AgentSchema, {
+      id: "codex",
+      ownProvidersSupported: true,
+      ownProviders: [{ id: "route", name: "Studio plan", models: ["gpt"] }],
+    });
+    const machines = [
+      {
+        node: "n2",
+        name: "Tower",
+        engines: [codex],
+        agents: [agent],
+        limits: new Map(),
+        known: true,
+      },
+    ];
+    const own = { node: "n2", engine: "codex", engineProvider: "" };
+    const groups = bridgeGroups(machines, { bridge: own, model: "gpt" }, [agent], "codex", "n2");
+    expect(groups.map((g) => g.label)).toEqual(["Codex"]);
+    const gpt = groups[0]!.models.find((m) => m.id === bridgeValue(own, "gpt"));
+    expect([gpt?.badge, gpt?.disabled, gpt?.efforts?.map((e) => e.value)]).toEqual([
+      "Studio plan",
+      undefined,
+      ["", "high"],
+    ]);
+    expect(groups[0]!.models.some((m) => m.id === bridgeValue(own, "mini"))).toBe(true);
+    const or = { ...own, engineProvider: "or" };
+    const viaOr = bridgeGroups(machines, { bridge: or, model: "a/c" }, [agent], "codex", "n2");
+    expect(viaOr.map((g) => g.label)).toEqual(["OpenRouter"]);
+    // Not on it, its own agent here is the direct choices only.
+    expect(bridgeGroups(machines, undefined, [agent], "codex", "n2")).toEqual([]);
+  });
+
+  it("names a bridge not yet listed as its machine's mirror does", () => {
+    const remote = create(AgentSchema, {
+      id: "codex",
+      name: "Codex",
+      account: { label: "ChatGPT Plus" },
+      models: [create(ModelSchema, { name: "Default", standsFor: "Mini" })],
+    });
+    const machine = { agents: [remote], providers: [relay], known: false };
+    const own = { node: "n2", engine: "codex", engineProvider: "" };
+    const group = chosenBridgeGroup(own, "", "Tower · codex", [], machine);
+    expect([group.section, group.label, group.models[0]?.label]).toEqual([
+      "Codex",
+      "ChatGPT Plus",
+      "Mini",
+    ]);
+    // A provider's default is no model of its own.
+    const viaRelay = bridgeSource({ ...own, engineProvider: relay.id }, "", machine);
+    expect([viaRelay.provider, viaRelay.model]).toEqual(["Relay", undefined]);
+    // Not mirrored: the name it was kept under.
+    expect(chosenBridgeGroup(own, "", "Tower · codex", []).label).toBe("Tower · codex");
   });
 
   it("names an agent's own sign-in as its machine does, else by the agent", () => {
@@ -229,17 +286,21 @@ describe("bridges", () => {
       models: [create(ModelSchema, { id: "opus", name: "Opus 5.5" })],
     });
     const on = { node: "n2", engine: "claude", engineProvider: "acct" };
-    const group = chosenBridgeGroup(on, "opus", "Tower · Claude Code", [claude], true);
+    const group = chosenBridgeGroup(on, "opus", "Tower · Claude Code", [claude], {
+      known: true,
+    });
     expect(group.label).toBe("Tower · Claude Code");
     expect(group.models).toEqual([
       { id: bridgeValue(on, "opus"), label: "Opus 5.5", disabled: true },
     ]);
     // Not yet listed: the choice stands, unwarned.
-    expect(chosenBridgeGroup(on, "opus", "Tower", [claude], false).models[0]?.disabled).toBe(false);
+    expect(
+      chosenBridgeGroup(on, "opus", "Tower", [claude], { known: false }).models[0]?.disabled,
+    ).toBe(false);
     // A model this machine does not know keeps its id.
-    expect(chosenBridgeGroup(on, "opus-x", "Tower", [claude], true).models[0]?.label).toBe(
-      "opus-x",
-    );
+    expect(
+      chosenBridgeGroup(on, "opus-x", "Tower", [claude], { known: true }).models[0]?.label,
+    ).toBe("opus-x");
   });
 
   it("shows an Exit's plan as the Network listed it, and nothing known before", () => {
