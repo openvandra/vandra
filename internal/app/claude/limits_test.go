@@ -3,7 +3,6 @@ package claude
 import (
 	"encoding/json"
 	"log/slog"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -42,16 +41,30 @@ func TestLimitsIgnoreMalformedAndOversized(t *testing.T) {
 	}
 }
 
-func TestLimitParseFailureLogsOnlyCount(t *testing.T) {
+func TestLimitsKeepCompleteWindowsAndLogOnlyShape(t *testing.T) {
 	var logged strings.Builder
 	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	before := limitParseFailures.Load()
-	parseLimits(json.RawMessage(limitEvent))
-	parseLimits(json.RawMessage(`{"status":"allowed"}`))
+	if w := parseLimits(json.RawMessage(limitEvent)); len(w) != 3 || logged.Len() != 0 {
+		t.Fatalf("complete event: %v %q", w, logged.String())
+	}
+	// One window without its reset must not hide the others.
+	w := parseLimits(json.RawMessage(`{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.4321,"resetsAt":1800000000},"seven_day":{"utilization":0.9876},"private marker":{"resetsAt":1900000000}}}`))
+	if len(w) != 1 || w[0].GetId() != "five_hour" || w[0].GetUsedFraction() != .4321 {
+		t.Fatalf("partial event: %v", w)
+	}
 	parseLimits(json.RawMessage(`{"status":"private marker"}`))
 	line := logged.String()
-	if limitParseFailures.Load() != before+1 || strings.Count(line, "\n") != 1 || !strings.Contains(line, "level=DEBUG") || !strings.Contains(line, "count="+strconv.FormatUint(before+1, 10)) || strings.Contains(line, "private") {
-		t.Fatal("expected one content-free debug record for the malformed event")
+	if limitParseFailures.Load() != before+2 || strings.Count(line, "\n") != 2 || strings.Count(line, "level=WARN") != 2 {
+		t.Fatalf("want two warnings, got %q", line)
+	}
+	if !strings.Contains(line, "seven_day{utilization}") || !strings.Contains(line, "other{resetsAt}") {
+		t.Fatalf("shape missing: %q", line)
+	}
+	for _, value := range []string{"private", "0.4321", "0.9876", "1800000000", "1900000000"} {
+		if strings.Contains(line, value) {
+			t.Fatalf("log holds a value %q: %q", value, line)
+		}
 	}
 }

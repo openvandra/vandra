@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"math"
 	"path/filepath"
 	"slices"
@@ -28,18 +29,37 @@ func ValidLimitWindow(w *apppb.LimitWindow) bool {
 		w.GetResetsAtMs() >= 0 && (w.UsedFraction == nil || !math.IsNaN(w.GetUsedFraction()) && !math.IsInf(w.GetUsedFraction(), 0) && w.GetUsedFraction() >= 0)
 }
 
+// Limits keeps the usable windows of a limits event and notes that the
+// event arrived, so a plan whose windows stop changing shows whether its
+// agent stopped reporting or reported windows that could not be kept.
 func (o *output) Limits(windows []*apppb.LimitWindow) error {
-	if !validLimits(windows) {
-		return nil
+	kept, dropped := usableLimits(windows)
+	if dropped > 0 {
+		slog.Warn("limit windows dropped", "session", o.id, "received", len(windows), "kept", len(kept), "dropped", dropped)
 	}
-	o.t.noteLimits(windows)
+	o.t.noteLimits(kept)
 	return o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, o.id)
 		if err != nil {
 			return err
 		}
-		return observeLimits(tx, s.GetAgent(), o.t.ref.Provider, o.t.homeVersion, windows)
+		return observeLimits(tx, s.GetAgent(), o.t.ref.Provider, o.t.homeVersion, kept)
 	})
+}
+
+// usableLimits keeps, of an observation, each valid window the first time
+// it is named, up to MaxLimitWindows, and counts the rest.
+func usableLimits(windows []*apppb.LimitWindow) ([]*apppb.LimitWindow, int) {
+	kept := make([]*apppb.LimitWindow, 0, min(len(windows), MaxLimitWindows))
+	seen := map[string]bool{}
+	for _, w := range windows {
+		if len(kept) == MaxLimitWindows || !ValidLimitWindow(w) || seen[w.GetId()] {
+			continue
+		}
+		seen[w.GetId()] = true
+		kept = append(kept, w)
+	}
+	return kept, len(windows) - len(kept)
 }
 
 // validLimits checks an observation as a whole: a few windows, each valid
@@ -137,7 +157,10 @@ func observeLimits(tx state.Tx, agent string, p *Provider, version string, windo
 		}
 		return 0
 	})
-	row.RefreshFailedAtMs = 0
+	row.EventAtMs = now
+	if len(windows) > 0 {
+		row.RefreshFailedAtMs = 0
+	}
 	row.Windows = fresh[:min(len(fresh), MaxLimitWindows)]
 	b, err = proto.Marshal(row)
 	if err != nil {
@@ -158,10 +181,11 @@ func (a *App) bridgeLimits(agent string, p *Provider) func(context.Context, []*a
 		version = string(b.Data)
 	}
 	return func(ctx context.Context, windows []*apppb.LimitWindow) error {
-		if !validLimits(windows) {
-			return nil
+		kept, dropped := usableLimits(windows)
+		if dropped > 0 {
+			slog.Warn("bridge limit windows dropped", "agent", agent, "received", len(windows), "kept", len(kept), "dropped", dropped)
 		}
-		return a.srv.Update(ctx, func(tx state.Tx) error { return observeLimits(tx, agent, p, version, windows) })
+		return a.srv.Update(ctx, func(tx state.Tx) error { return observeLimits(tx, agent, p, version, kept) })
 	}
 }
 

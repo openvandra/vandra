@@ -95,10 +95,9 @@ func (a *answering) message(ctx context.Context, m message) (bool, apppb.BridgeS
 	// Account notifications have no thread ID. The RPC router attributes them.
 	if m.ID == nil && m.Method == "account/rateLimits/updated" {
 		if a.limits != nil {
-			if windows := parseLimits(m.Params); len(windows) > 0 {
-				// A failed observation must not fail the answer.
-				_ = a.limits(ctx, windows)
-			}
+			// A failed observation must not fail the answer. An event whose
+			// windows were all dropped still says one arrived.
+			_ = a.limits(ctx, parseLimits(m.Params))
 		}
 		return false, 0, nil
 	}

@@ -370,10 +370,9 @@ func (a *answering) observe(raw json.RawMessage) {
 	if a.limits == nil {
 		return
 	}
-	if windows := parseLimits(raw); len(windows) > 0 {
-		if err := a.limits(a.ctx, windows); err != nil {
-			slog.Warn("bridge plan limits not kept", "agent", "claude")
-		}
+	// An event whose windows were all dropped still says one arrived.
+	if err := a.limits(a.ctx, parseLimits(raw)); err != nil {
+		slog.Warn("bridge plan limits not kept", "agent", "claude")
 	}
 }
 

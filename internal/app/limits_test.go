@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,15 +34,31 @@ func TestLimitsMergeBoundAndRejectMalformed(t *testing.T) {
 	if row.Windows[0].GetAgent() != "gate" || row.Windows[0].GetObservedAtMs() == 0 {
 		t.Fatalf("missing provenance: %v", row)
 	}
-	before := string(f.rows(limits)["home:gate"])
+	windows := func() []*apppb.LimitWindow {
+		row := &apppb.ProviderLimits{}
+		limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], row))
+		return row.GetWindows()
+	}
 	nan := testWindow("nan")
 	nan.UsedFraction = proto.Float64(math.NaN())
 	long := testWindow(strings.Repeat("x", 129))
-	for _, bad := range [][]*apppb.LimitWindow{{nil}, {nan}, {long}, {testWindow("duplicate"), testWindow("duplicate")}, make([]*apppb.LimitWindow, 9)} {
+	for _, bad := range [][]*apppb.LimitWindow{nil, {nil}, {nan}, {long}, make([]*apppb.LimitWindow, 9)} {
+		before := windows()
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error {
+			return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: before})
+		}))
 		limitsMust(t, o.Limits(bad))
-		if string(f.rows(limits)["home:gate"]) != before {
-			t.Fatal("invalid observation changed the store")
+		after := &apppb.ProviderLimits{}
+		limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], after))
+		// A dropped event still says the agent reported one.
+		if !slices.EqualFunc(after.GetWindows(), before, func(a, b *apppb.LimitWindow) bool { return proto.Equal(a, b) }) || after.GetEventAtMs() == 0 {
+			t.Fatalf("unusable observation: %v", after)
 		}
+	}
+	// Invalid windows are dropped alone; the valid ones in the same event are kept.
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{nan, testWindow("kept"), testWindow("kept"), long}))
+	if w := windows(); w[0].GetId() != "kept" || w[1].GetId() == "kept" || len(w) != MaxLimitWindows {
+		t.Fatalf("mixed observation: %v", w)
 	}
 	sparse := testWindow("11")
 	sparse.UsedFraction = nil

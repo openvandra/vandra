@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +133,27 @@ func TestLimitsExplicitReachedReason(t *testing.T) {
 		w := parseLimits(raw)
 		if len(w) != 2 || w[0].GetStatus() != tc.wantPrimary || w[1].GetStatus() != tc.wantSecondary {
 			t.Fatalf("%s (%d/%d): %v", tc.reason, tc.primary, tc.secondary, w)
+		}
+	}
+}
+
+func TestLimitsKeepReadableWindowAndLogOnlyShape(t *testing.T) {
+	var logged strings.Builder
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	before := limitParseFailures.Load()
+	// A secondary window without its usage must not hide the primary.
+	w := parseLimits(json.RawMessage(`{"rateLimits":{"limitId":"private-marker","primary":{"usedPercent":43.21,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"windowDurationMins":10080,"resetsAt":1900000000}}}`))
+	if len(w) != 1 || w[0].GetId() != "private-marker:primary" || w[0].GetUsedFraction() != .4321 {
+		t.Fatalf("partial notification: %v", w)
+	}
+	line := logged.String()
+	if limitParseFailures.Load() != before+1 || strings.Count(line, "level=WARN") != 1 || !strings.Contains(line, "secondary{windowDurationMins,resetsAt}") {
+		t.Fatalf("want one shaped warning, got %q", line)
+	}
+	for _, value := range []string{"private", "43.21", "1800000000", "1900000000", "10080"} {
+		if strings.Contains(line, value) {
+			t.Fatalf("log holds a value %q: %q", value, line)
 		}
 	}
 }
