@@ -43,6 +43,9 @@ type Options struct {
 	// EffortID overrides the config option ID for the "thought_level"
 	// category (defaulting to "thought_level").
 	EffortID string
+	// ModelEffortIDs, if set, overrides EffortID for a model, as an agent
+	// that offers a model's levels under an option of its own.
+	ModelEffortIDs map[string]string
 	// Dir, if set, keeps the sessions it ran for the next program.
 	Dir string
 	// NoResume declares session/load but not session/resume.
@@ -274,14 +277,13 @@ func (a *agent) handle(m message) {
 		a.mu.Unlock()
 		a.reply(m.ID, map[string]any{})
 	case "session/set_config_option":
-		effortID := a.effortID()
 		a.mu.Lock()
 		s := a.sessions[p.SessionID]
 		if s != nil {
 			switch p.ConfigID {
 			case "model":
 				s.model = p.Value
-			case effortID:
+			case a.effortID(s.model):
 				s.effort = p.Value
 			default:
 				a.mu.Unlock()
@@ -311,7 +313,10 @@ func (a *agent) handle(m message) {
 	}
 }
 
-func (a *agent) effortID() string {
+func (a *agent) effortID(model string) string {
+	if id := a.o.ModelEffortIDs[model]; id != "" {
+		return id
+	}
 	if a.o.EffortID != "" {
 		return a.o.EffortID
 	}
@@ -342,14 +347,14 @@ func (a *agent) setup(s *session) map[string]any {
 					for _, e := range list {
 						eopts = append(eopts, map[string]any{"value": e, "name": strings.ToUpper(e[:1]) + e[1:]})
 					}
-					config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort, "options": eopts})
+					config = append(config, map[string]any{"id": a.effortID(s.model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort, "options": eopts})
 				}
 			} else {
-				config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
+				config = append(config, map[string]any{"id": a.effortID(s.model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
 					"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}})
 			}
 		} else {
-			config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
+			config = append(config, map[string]any{"id": a.effortID(s.model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
 				"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}})
 		}
 		res["configOptions"] = config

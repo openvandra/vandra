@@ -129,3 +129,22 @@ func TestALevelChosenMidTurnAllowsWhatItAllows(t *testing.T) {
 		t.Fatalf("an edit after ask was chosen again: %q, asked %d", got, len(out.asked))
 	}
 }
+
+// A model that offers its levels under an option ID of its own is set to
+// a level by that ID, not the one the session's first model used.
+func TestALevelIsSetByTheChosenModelsOwnOption(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:         []string{"fast", "planner"},
+		ModelEffortIDs: map[string]string{"planner": "planner_reasoning"},
+		ModelEfforts:   map[string][]string{"planner": {"low", "medium", "high"}},
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner", Effort: "medium"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if id, cur := a.cur.Load().open.optionID(out.bound, "thought_level"); id != "planner_reasoning" || cur != "medium" {
+		t.Fatalf("effort option %q at %q", id, cur)
+	}
+}

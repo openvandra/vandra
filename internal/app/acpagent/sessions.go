@@ -58,12 +58,7 @@ func (o *openSessions) add(id string, setup acp.SessionSetup) (*openSession, str
 	if setup.Modes != nil {
 		s.mode = setup.Modes.CurrentModeID
 	}
-	for _, c := range setup.ConfigOptions {
-		s.config[c.ID] = c.Current()
-		if c.Category != "" {
-			s.categories[c.Category] = c.ID
-		}
-	}
+	s.replaceConfig(setup.ConfigOptions)
 	o.m[id] = s
 	return s, o.evict(id)
 }
@@ -138,11 +133,20 @@ func (o *openSessions) setConfig(id string, opts []acp.ConfigOption) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
-		for _, c := range opts {
-			s.config[c.ID] = c.Current()
-			if c.Category != "" {
-				s.categories[c.Category] = c.ID
-			}
+		s.replaceConfig(opts)
+	}
+}
+
+// replaceConfig takes opts as the session's whole configuration, as ACP
+// always sends it: a new model can offer its effort under another ID in
+// the same category, and the old ID must not linger.
+func (s *openSession) replaceConfig(opts []acp.ConfigOption) {
+	clear(s.config)
+	clear(s.categories)
+	for _, c := range opts {
+		s.config[c.ID] = c.Current()
+		if c.Category != "" {
+			s.categories[c.Category] = c.ID
 		}
 	}
 }
