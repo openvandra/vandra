@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentSchema, ChildDefaultsSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { factOf, formOf, initOf, levelsOf, withRow } from "./childDefaults.ts";
+import { factOf, formOf, initOf, levelsOf, withModel, withRow } from "./childDefaults.ts";
 
 const codex = create(AgentSchema, {
   id: "codex",
@@ -67,5 +67,16 @@ describe("child defaults", () => {
     expect(levelsOf(codex, [], { provider: "", model: "" })).toEqual([]);
     expect(levelsOf(codex, [], { provider: "", model: "unlisted" })).toEqual([]);
     expect(levelsOf(agy, [])).toEqual([]);
+  });
+
+  it("drops an effort the newly chosen model does not offer", () => {
+    const row = { model: { provider: "", model: "astra" }, effort: "high" };
+    expect(withModel(codex, [], row, { provider: "", model: "mini" })).toEqual({
+      model: { provider: "", model: "mini" },
+      effort: "",
+    });
+    expect(withModel(codex, [], { effort: "low" }, { provider: "", model: "astra" }).effort).toBe(
+      "low",
+    );
   });
 });

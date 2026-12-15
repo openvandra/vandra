@@ -105,6 +105,18 @@ export function levelsOf(agent: Agent, providers: Provider[], model?: DefaultMod
   return [...all.values()];
 }
 
+// withModel is row with model chosen, its effort kept only if that model
+// offers it: a level hidden from the row is not to be kept in it.
+export function withModel(
+  agent: Agent,
+  providers: Provider[],
+  row: DefaultRow,
+  model: DefaultModel,
+): DefaultRow {
+  const kept = levelsOf(agent, providers, model).some((l) => l.value === row.effort);
+  return { model, effort: kept ? row.effort : "" };
+}
+
 function modelName(agent: Agent, providers: Provider[], model: DefaultModel): string {
   return choiceLabel(agent, providers, { ...model, effort: "" });
 }
