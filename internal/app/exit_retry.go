@@ -158,6 +158,10 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 	last = lease
 	redial := func(ctx context.Context) (*state.Client, func(), error) {
 		last.evict()
+		// Give back the dropped link's call slot first: with the others
+		// taken, it is the one the resumed answer needs. Releasing is
+		// idempotent, so the deferred release and closers stay as they are.
+		last.release()
 		next, err := a.acquireExit(ctx, exit)
 		if err != nil {
 			return nil, nil, err
