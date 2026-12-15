@@ -25,6 +25,7 @@ func (a *App) outboxLoop(ctx context.Context) {
 	if err := a.loadOutbox(ctx); err != nil {
 		return
 	}
+	a.failRemovedOnStartup(ctx)
 	tick := time.NewTicker(retryAfter)
 	defer tick.Stop()
 	pruned := time.Time{}

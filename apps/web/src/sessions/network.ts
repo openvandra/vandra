@@ -147,8 +147,10 @@ export function networkGraph(input: NetworkInput): NetworkGraph {
   const appKeys = new Set<string>();
   for (const d of input.devices) {
     if (!d.app) continue;
-    appKeys.add(d.key);
-    if (d.nodeKey && machineKeys.has(d.nodeKey)) apps.set(d.nodeKey, d);
+    if (d.nodeKey && machineKeys.has(d.nodeKey)) {
+      apps.set(d.nodeKey, d);
+      appKeys.add(d.key);
+    }
   }
   const ownApp = input.devices.find((d) => d.app && d.key === input.own);
   const here = ownApp?.nodeKey || input.own;
@@ -200,7 +202,7 @@ export function networkGraph(input: NetworkInput): NetworkGraph {
     }
   }
 
-  const people = input.devices.filter((d) => !d.app);
+  const people = input.devices.filter((d) => !appKeys.has(d.key));
   const tells = twinTells(people);
   const deviceNode = (d: Device): DeviceNode => ({
     device: d,

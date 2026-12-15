@@ -474,6 +474,18 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer func() { _ = host.SetEnabled(context.Background(), false) }()
 	application.Nodes = nodes
+	syncOwners := func() {
+		if !selfStillOwner(id.Roster, id.Signer.Public()) {
+			cfg.Log.Warn("this Node was removed from the Network; stopping")
+			cancel()
+			return
+		}
+		nodes.pruneClients()
+		if err := application.PruneRemovedNodes(ctx, ownerPresent(id.Roster)); err != nil && ctx.Err() == nil {
+			cfg.Log.Error("pruning removed nodes failed", "err", err)
+		}
+	}
+	syncOwners()
 	if cfg.hooks != nil && cfg.hooks.nodesReady != nil {
 		cfg.hooks.nodesReady(nodes)
 	}
@@ -638,7 +650,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	var wg sync.WaitGroup
 	wg.Go(func() { endpoints.run(ctx) })
-	wg.Go(func() { devs.watchRoster(ctx, endpoints.notify) })
+	wg.Go(func() { devs.watchRoster(ctx, endpoints.notify, syncOwners) })
 	wg.Go(func() {
 		devs.renewal.Run(ctx, devs.memberConnected, func(err error) {
 			cfg.Log.Error("renewing connected members failed", "err", err)
@@ -659,7 +671,7 @@ func Run(ctx context.Context, cfg Config) error {
 			return strings.Join(links, " ")
 		}, func() (string, error) {
 			return devs.appKey(id, bases()[0], cfg.Log)
-		}, devs, waiting, &nodeOwners{application: application, roster: id.Roster, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control,
+		}, devs, waiting, &nodeOwners{application: application, roster: id.Roster, networkID: id.Network, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control,
 			func(ctx context.Context, name string, request []byte) ([]byte, error) {
 				key, err := cli.key()
 				if err != nil {

@@ -31,6 +31,8 @@ func sessionMAC(secret []byte, session string) string {
 // sessionBridgeKey is the file holding session's key to bridge p, written
 // if it is not yet.
 func (a *App) sessionBridgeKey(p *apppb.Provider, session string) (string, error) {
+	a.sessionKeysMu.Lock()
+	defer a.sessionKeysMu.Unlock()
 	id := p.GetId()
 	secret, err := os.ReadFile(a.keyFile(p))
 	if err != nil {

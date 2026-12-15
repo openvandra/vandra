@@ -27,6 +27,7 @@ type NodeOwner struct {
 type nodeOwners struct {
 	application *app.App
 	roster      *keywire.Roster
+	networkID   keywire.NetworkID
 	signer      keywire.Signer
 	network     *keywire.Network
 }
@@ -64,11 +65,11 @@ func (n *nodeOwners) remove(prefix string) (string, error) {
 			return "", errors.New("key prefix must contain only hex characters")
 		}
 	}
-	var key [32]byte
+	var target keywire.Owner
 	matches := 0
 	for _, owner := range n.roster.Owners() {
 		if strings.HasPrefix(hex.EncodeToString(owner.SigningKey[:]), prefix) {
-			key = owner.SigningKey
+			target = owner
 			matches++
 		}
 	}
@@ -78,10 +79,10 @@ func (n *nodeOwners) remove(prefix string) (string, error) {
 	if matches > 1 {
 		return "", fmt.Errorf("prefix %s matches %d owners", prefix, matches)
 	}
-	if err := n.roster.RemoveOwner(n.signer, key); err != nil {
+	if err := removeOwnerWithApp(n.roster, n.networkID, n.signer, target, nil); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("removed %.12s", hex.EncodeToString(key[:])), nil
+	return fmt.Sprintf("removed %.12s", hex.EncodeToString(target.SigningKey[:])), nil
 }
 
 func answerNodes(owners *nodeOwners, request string) (string, error) {

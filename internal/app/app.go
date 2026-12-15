@@ -601,6 +601,16 @@ type App struct {
 	deviceListsMu  sync.Mutex
 	devicesListed  map[string]struct{}
 	pairingsListed map[string]struct{}
+	// presentNodes is the latest owner NodeID set passed to PruneRemovedNodes
+	// (under mu), used by outboxLoop to fail persisted messages on startup.
+	presentNodes map[keywire.NodeID]struct{}
+	// sessionKeysMu serializes bridge session-key creation with post-prune
+	// session-key cleanup so a recreated bridge never loses its new key.
+	sessionKeysMu sync.Mutex
+	// Test hooks for PruneRemovedNodes race and rollback coverage.
+	beforePruneDelete       func()
+	afterFirstPruneDelete   func() error
+	beforeSessionKeyCleanup func()
 	// connectionsMu serializes replacement of the published connections.
 	connectionsMu     sync.Mutex
 	connectionsListed map[string]struct{}

@@ -88,3 +88,19 @@ func (n *appNodes) Client(_ context.Context, node keywire.NodeID) (*state.Client
 	}
 	return cl, nil
 }
+
+func (n *appNodes) pruneClients() {
+	alive := make(map[keywire.Key]struct{})
+	for _, owner := range n.roster.Owners() {
+		if !owner.Conflict {
+			alive[owner.NoiseKey] = struct{}{}
+		}
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for k := range n.clients {
+		if _, ok := alive[k]; !ok {
+			delete(n.clients, k)
+		}
+	}
+}
