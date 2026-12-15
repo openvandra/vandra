@@ -125,3 +125,21 @@ func TestSessionParentCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestAPISessionListFlags(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var args struct {
+			Cursor string
+			Limit  int
+		}
+		if r.URL.Path != "/api/session.list" || json.NewDecoder(r.Body).Decode(&args) != nil || args.Cursor != "next" || args.Limit != 2 {
+			t.Errorf("unexpected request %s %v", r.URL.Path, args)
+		}
+		_, _ = w.Write([]byte(`{"sessions":[]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("VANDRA_TOKEN", "vandra_synthetic")
+	if err := runAPI([]string{"session.list", "--node", srv.URL, "--cursor", "next", "--limit", "2"}, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -233,3 +233,62 @@ func TestATokenWhoseScopeNamesNoNodeEnds(t *testing.T) {
 		t.Fatal("a Node's token naming no Node still works")
 	}
 }
+
+func TestTokenSessionListResumesEachNode(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope())
+	want := map[string]bool{}
+	for _, f := range []*fixture{one, two} {
+		for _, id := range []string{sidA, sidB} {
+			want[f.app.sessionURI(id)] = true
+		}
+	}
+	cursor := ""
+	for len(want) > 0 {
+		code, out := one.api(loopback, token, "session.list", `{"limit":1,"cursor":"`+cursor+`"}`)
+		rows, _ := out["sessions"].([]any)
+		if code != 200 || len(rows) != 1 {
+			t.Fatalf("page: %d %v", code, out)
+		}
+		u := rows[0].(map[string]any)["uri"].(string)
+		if !want[u] {
+			t.Fatalf("unexpected or duplicate %s", u)
+		}
+		delete(want, u)
+		cursor, _ = out["nextCursor"].(string)
+		if (cursor == "") != (len(want) == 0) {
+			t.Fatalf("cursor %q with %d left", cursor, len(want))
+		}
+	}
+}
+
+func TestTokenSessionListBeyondDefaultLimit(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	oldest := uri.NewID().String()
+	if err := f.srv.Update(t.Context(), func(tx state.Tx) error {
+		for i := range maxListed + 1 {
+			id := uri.NewID().String()
+			if i == 0 {
+				id = oldest
+			}
+			if err := tx.Put(sessions, id, mustMarshal(&apppb.Session{Id: id, CreatedMs: int64(i + 1)})); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, first := f.api(loopback, token, "session.list", `{"limit":0}`)
+	rows, _ := first["sessions"].([]any)
+	cursor, _ := first["nextCursor"].(string)
+	if code != 200 || len(rows) != maxListed || cursor == "" {
+		t.Fatalf("first: status %d, %d sessions, cursor %q", code, len(rows), cursor)
+	}
+	code, last := f.api(loopback, token, "session.list", `{"cursor":"`+cursor+`"}`)
+	rows, _ = last["sessions"].([]any)
+	if code != 200 || len(rows) != 1 || rows[0].(map[string]any)["id"] != oldest || last["nextCursor"] != nil {
+		t.Fatalf("last: %d %v", code, last)
+	}
+}
