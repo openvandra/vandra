@@ -36,6 +36,10 @@ message ListedPlan {
   // Only present when the last attempt failed. Never includes error text.
   optional string last_refresh_error = 6;
   optional int64 last_attempt_at_ms = 7;
+  // When the plan's agent last reported a limits event, and when one last
+  // had a window that could not be kept. Absent if never.
+  optional int64 event_at_ms = 8;
+  optional int64 dropped_at_ms = 9;
 }
 
 message ListedWindow {

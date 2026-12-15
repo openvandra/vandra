@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 const limitUpdate = `{"rateLimits":{"limitId":"codex","primary":{"usedPercent":40,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"usedPercent":93,"windowDurationMins":10080,"resetsAt":1900000000},"credits":{"hasCredits":true,"unlimited":false,"balance":"10"},"planType":"plus"}}`
@@ -43,7 +46,7 @@ func TestLimitsNotificationRoutesWithoutThread(t *testing.T) {
 
 func TestLimitsIgnoreMalformedAndOversized(t *testing.T) {
 	for _, raw := range []string{`null`, `{}`, `{"rateLimits":{"primary":{}}}`, `{"rateLimits":{"primary":{"usedPercent":-1}}}`, `{"rateLimits":{"primary":{"usedPercent":1,"resetsAt":9223372036854775807}}}`, `{"rateLimits":{"primary":{"usedPercent":"40"}}}`, `{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":0}}}`, strings.Repeat(" ", 16<<10) + limitUpdate, `{"rateLimits":{"limitId":"` + strings.Repeat("x", 129) + `","primary":{"usedPercent":40}}}`} {
-		if got := parseLimits(json.RawMessage(raw)); len(got) != 0 {
+		if got := parseLimits(json.RawMessage(raw)); slices.ContainsFunc(got, app.ValidLimitWindow) {
 			t.Fatalf("malformed %q: %v", raw, got)
 		}
 	}
@@ -144,7 +147,7 @@ func TestLimitsKeepReadableWindowAndLogOnlyShape(t *testing.T) {
 	before := limitParseFailures.Load()
 	// A secondary window without its usage must not hide the primary.
 	w := parseLimits(json.RawMessage(`{"rateLimits":{"limitId":"private-marker","primary":{"usedPercent":43.21,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"windowDurationMins":10080,"resetsAt":1900000000}}}`))
-	if len(w) != 1 || w[0].GetId() != "private-marker:primary" || w[0].GetUsedFraction() != .4321 {
+	if len(w) != 2 || w[0].GetId() != "private-marker:primary" || w[0].GetUsedFraction() != .4321 || !proto.Equal(w[1], app.UnreadLimitWindow("secondary")) {
 		t.Fatalf("partial notification: %v", w)
 	}
 	line := logged.String()

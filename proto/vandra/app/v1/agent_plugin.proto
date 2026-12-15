@@ -526,6 +526,8 @@ message PluginPlanRead {
   bool after_turn = 1;
 }
 
+// PluginLimits is one limits event. A window the agent saw but could not
+// read is sent with only its id; the Node counts it as dropped.
 message PluginLimits {
   string out = 1;
   repeated LimitWindow windows = 2;

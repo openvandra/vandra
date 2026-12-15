@@ -348,3 +348,20 @@ func TestLimitsListFailedReadPreservesObservation(t *testing.T) {
 		t.Fatal(recovered)
 	}
 }
+
+func TestLimitsListShowsEventAndDropTimes(t *testing.T) {
+	f := newProvidedFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	bridge := f.app.bridgeLimits("gate", nil)
+	// An event of status alone shows that the agent reports, and no drop.
+	limitsMust(t, bridge(f.ctx, nil))
+	home := readPlans(t, f, token)["home:gate"]
+	if home == nil || home["eventAtMs"] == nil || home["droppedAtMs"] != nil {
+		t.Fatalf("status-only event: %v", home)
+	}
+	limitsMust(t, bridge(f.ctx, []*apppb.LimitWindow{UnreadLimitWindow("five_hour")}))
+	home = readPlans(t, f, token)["home:gate"]
+	if windows, _ := home["windows"].([]any); home["droppedAtMs"] == nil || len(windows) != 0 {
+		t.Fatalf("dropped window: %v", home)
+	}
+}

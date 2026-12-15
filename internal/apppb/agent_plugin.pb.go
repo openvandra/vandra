@@ -2805,6 +2805,8 @@ func (x *PluginPlanRead) GetAfterTurn() bool {
 	return false
 }
 
+// PluginLimits is one limits event. A window the agent saw but could not
+// read is sent with only its id; the Node counts it as dropped.
 type PluginLimits struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Out           string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`

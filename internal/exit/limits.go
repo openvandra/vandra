@@ -38,7 +38,7 @@ func (h Server) lentLimits(ctx context.Context, out *apppb.Engines) []*apppb.Pro
 	now := time.Now().UnixMilli()
 	var lent []*apppb.ProviderLimits
 	for _, row := range h.Limits.Plans(ctx, ids) {
-		kept := &apppb.ProviderLimits{Provider: row.GetProvider()}
+		kept := &apppb.ProviderLimits{Provider: row.GetProvider(), EventAtMs: row.GetEventAtMs(), DroppedAtMs: row.GetDroppedAtMs()}
 		for _, w := range row.GetWindows() {
 			if slices.Contains(agents[row.GetProvider()], w.GetAgent()) && (w.GetResetsAtMs() == 0 || w.GetResetsAtMs() > now) {
 				kept.Windows = append(kept.Windows, PlanWindow(w))

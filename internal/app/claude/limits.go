@@ -69,11 +69,19 @@ var limitParseFailures atomic.Uint64
 
 // parseLimits keeps the usable windows of a rate_limit_event. A window
 // missing its usage or reset is dropped alone; the others still count.
-// Failures are logged by the shape of the event, never by its values.
+// What was dropped is reported as unread windows, so the Node can tell it
+// from an event of status alone. Failures are logged by the shape of the
+// event, never by its values.
 func parseLimits(raw json.RawMessage) []*apppb.LimitWindow {
 	windows, dropped, ok := decodeLimits(raw)
 	if !ok || len(dropped) > 0 {
 		slog.Warn("Claude rate_limit_event incomplete", "count", limitParseFailures.Add(1), "kept", len(windows), "dropped", dropped, "shape", limitShape(raw))
+	}
+	if !ok {
+		return []*apppb.LimitWindow{app.UnreadLimitWindow("event")}
+	}
+	for _, name := range dropped {
+		windows = append(windows, app.UnreadLimitWindow(name))
 	}
 	return windows
 }

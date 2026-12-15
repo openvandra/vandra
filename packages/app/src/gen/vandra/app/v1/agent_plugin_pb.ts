@@ -1396,6 +1396,9 @@ export const PluginPlanReadSchema: GenMessage<PluginPlanRead> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_agent_plugin, 41);
 
 /**
+ * PluginLimits is one limits event. A window the agent saw but could not
+ * read is sent with only its id; the Node counts it as dropped.
+ *
  * @generated from message vandra.app.v1.PluginLimits
  */
 export type PluginLimits = Message<"vandra.app.v1.PluginLimits"> & {

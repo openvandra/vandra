@@ -167,7 +167,9 @@ type Output interface {
 	// fails when those uses do not include how the turn was asked for:
 	// the agent then ends the turn before sending its prompt.
 	Account(account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) error
-	// Limits merges observed plan windows; absent windows retain their last observation.
+	// Limits merges observed plan windows; absent windows retain their last
+	// observation. A window the agent saw but could not read is sent as
+	// UnreadLimitWindow; an event without windows is sent with none.
 	Limits(windows []*apppb.LimitWindow) error
 	// Call runs one of the turn's Tools with args, a JSON object, and
 	// returns what the model is to read; an error's text is for the model

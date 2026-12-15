@@ -103,11 +103,16 @@ func parseLimits(raw json.RawMessage) []*apppb.LimitWindow {
 	}
 	if len(raw) > 16<<10 || json.Unmarshal(raw, &p) != nil {
 		slog.Warn("Codex rateLimits notification unreadable", "count", limitParseFailures.Add(1), "shape", limitShape(raw))
-		return nil
+		return []*apppb.LimitWindow{app.UnreadLimitWindow("event")}
 	}
 	windows, dropped := codexWindows(p.Limits)
 	if len(dropped) > 0 {
 		slog.Warn("Codex rateLimits notification incomplete", "count", limitParseFailures.Add(1), "kept", len(windows), "dropped", dropped, "shape", limitShape(raw))
+	}
+	// What was dropped is reported as unread windows, so the Node can tell
+	// it from a notification without windows.
+	for _, name := range dropped {
+		windows = append(windows, app.UnreadLimitWindow(name))
 	}
 	return windows
 }

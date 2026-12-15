@@ -20202,10 +20202,12 @@ type ProviderLimits struct {
 	Windows []*LimitWindow `protobuf:"bytes,2,rep,name=windows,proto3" json:"windows,omitempty"`
 	// Failed collection of this home plan, cleared by the next observation.
 	RefreshFailedAtMs int64 `protobuf:"varint,3,opt,name=refresh_failed_at_ms,json=refreshFailedAtMs,proto3" json:"refresh_failed_at_ms,omitempty"`
-	// When an agent last reported a limits event for this plan, whether or
-	// not any of its windows could be kept: windows older than this were
-	// reported but dropped; no recent event means the agent sent none.
-	EventAtMs     int64 `protobuf:"varint,4,opt,name=event_at_ms,json=eventAtMs,proto3" json:"event_at_ms,omitempty"`
+	// When an agent last reported a limits event for this plan, with or
+	// without windows. No recent event means the agent sent none.
+	EventAtMs int64 `protobuf:"varint,4,opt,name=event_at_ms,json=eventAtMs,proto3" json:"event_at_ms,omitempty"`
+	// When an event last had a window that could not be read or kept. An
+	// event of status alone, without windows, does not set it.
+	DroppedAtMs   int64 `protobuf:"varint,5,opt,name=dropped_at_ms,json=droppedAtMs,proto3" json:"dropped_at_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20264,6 +20266,13 @@ func (x *ProviderLimits) GetRefreshFailedAtMs() int64 {
 func (x *ProviderLimits) GetEventAtMs() int64 {
 	if x != nil {
 		return x.EventAtMs
+	}
+	return 0
+}
+
+func (x *ProviderLimits) GetDroppedAtMs() int64 {
+	if x != nil {
+		return x.DroppedAtMs
 	}
 	return 0
 }
@@ -26473,12 +26482,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\tproviders\x18\v \x03(\v2\x17.vandra.app.v1.ProviderR\tproviders\x12\x19\n" +
 	"\bown_turn\x18\f \x01(\bR\aownTurn\x128\n" +
 	"\bstarting\x18\r \x01(\v2\x1c.vandra.app.v1.QueuedMessageR\bstarting\x12)\n" +
-	"\x10background_calls\x18\x0e \x03(\tR\x0fbackgroundCalls\"\xb3\x01\n" +
+	"\x10background_calls\x18\x0e \x03(\tR\x0fbackgroundCalls\"\xd7\x01\n" +
 	"\x0eProviderLimits\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x124\n" +
 	"\awindows\x18\x02 \x03(\v2\x1a.vandra.app.v1.LimitWindowR\awindows\x12/\n" +
 	"\x14refresh_failed_at_ms\x18\x03 \x01(\x03R\x11refreshFailedAtMs\x12\x1e\n" +
-	"\vevent_at_ms\x18\x04 \x01(\x03R\teventAtMs\"\xc5\x02\n" +
+	"\vevent_at_ms\x18\x04 \x01(\x03R\teventAtMs\x12\"\n" +
+	"\rdropped_at_ms\x18\x05 \x01(\x03R\vdroppedAtMs\"\xc5\x02\n" +
 	"\vLimitWindow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.vandra.app.v1.LimitKindR\x04kind\x12\x14\n" +

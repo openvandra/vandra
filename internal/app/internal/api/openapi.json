@@ -989,7 +989,7 @@
     },
     "/api/limits.list": {
       "post": {
-        "description": "Lists observed plan windows by local provider id, name and isExit. Availability is available, offline (Exit unreachable), unsupported (older Exit without limit reporting) or unknown (no observation). Window freshness is fresh or stale. Observations over one hour old, missing a valid time or past reset are stale. Times are Unix millisecond strings. usedFraction can exceed 1 and is absent when unknown. lastRefreshError and lastAttemptAtMs appear together only after a failed collection (collection_failed, cached windows) or Exit listing (exit_unreachable), until success. Skipped reads are not attempts. observedAtMs is the source Node observation time. group is display text (a stable key on Exits). groupId identifies agy families gemini and 3p (Claude/GPT). Both are empty if ungrouped. Use kind for the period. Window status describes observed usage, not request admission: LIMIT_STATUS_OK (normal), LIMIT_STATUS_WARNING (near limit), LIMIT_STATUS_REACHED (limit reached or exceeded), LIMIT_STATUS_UNSPECIFIED (usage state unknown).",
+        "description": "Lists observed plan windows by local provider id, name and isExit. Availability is available, offline (Exit unreachable), unsupported (older Exit without limit reporting) or unknown (no observation). Window freshness is fresh or stale. Observations over one hour old, missing a valid time or past reset are stale. Times are Unix millisecond strings. usedFraction can exceed 1 and is absent when unknown. lastRefreshError and lastAttemptAtMs appear together only after a failed collection (collection_failed, cached windows) or Exit listing (exit_unreachable), until success. Skipped reads are not attempts. eventAtMs is when the plan's agent last reported a limits event, with or without windows; droppedAtMs is when one last had a window that could not be read or kept. Windows older than droppedAtMs were reported but dropped; no recent eventAtMs means the agent reported none. observedAtMs is the source Node observation time. group is display text (a stable key on Exits). groupId identifies agy families gemini and 3p (Claude/GPT). Both are empty if ungrouped. Use kind for the period. Window status describes observed usage, not request admission: LIMIT_STATUS_OK (normal), LIMIT_STATUS_WARNING (near limit), LIMIT_STATUS_REACHED (limit reached or exceeded), LIMIT_STATUS_UNSPECIFIED (usage state unknown).",
         "operationId": "limits_list",
         "requestBody": {
           "content": {
@@ -1026,6 +1026,15 @@
                               "unsupported",
                               "unknown"
                             ],
+                            "type": "string"
+                          },
+                          "droppedAtMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "eventAtMs": {
+                            "description": "When the plan's agent last reported a limits event, and when one last had a window that could not be kept. Absent if never.",
+                            "format": "int64",
                             "type": "string"
                           },
                           "id": {

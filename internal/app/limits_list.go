@@ -48,7 +48,9 @@ func (q limitsLister) Query(ctx context.Context, _ keywire.Peer, _ []byte) ([]by
 			if err != nil {
 				return err
 			}
-			if len(plan.Windows) > 0 {
+			// An agent that reported events whose windows were all dropped
+			// is listed, so that it shows.
+			if len(plan.Windows) > 0 || plan.EventAtMs != nil {
 				out.Providers = append(out.Providers, plan)
 			}
 		}
@@ -99,6 +101,7 @@ func localPlan(tx state.Tx, id, name string, now time.Time) (*apppb.ListedPlan, 
 		return nil, err
 	}
 	noteCollectionFailure(plan, row, now)
+	noteEvents(plan, row, now)
 	for _, w := range row.Windows {
 		addListedWindow(plan, w, now)
 	}
@@ -154,6 +157,7 @@ func (a *App) exitPlan(tx state.Tx, p *apppb.Provider, now time.Time) (*apppb.Li
 			if p.EngineProvider == "" {
 				noteCollectionFailure(plan, row, now)
 			}
+			noteEvents(plan, row, now)
 			for _, w := range row.Windows {
 				if w.Agent == p.Engine {
 					addListedWindow(plan, exit.PlanWindow(w), now)
@@ -177,5 +181,18 @@ func noteCollectionFailure(plan *apppb.ListedPlan, row *apppb.ProviderLimits, no
 	if ms := row.RefreshFailedAtMs; ms > 0 && ms <= now.Add(MaxLimitClockSkew).UnixMilli() {
 		plan.LastRefreshError = proto.String("collection_failed")
 		plan.LastAttemptAtMs = proto.Int64(ms)
+	}
+}
+
+// noteEvents says when the plan's agent last reported an event, and last
+// reported one with windows that could not be kept. An Exit's clock may
+// run ahead; a time past the allowed skew is left out.
+func noteEvents(plan *apppb.ListedPlan, row *apppb.ProviderLimits, now time.Time) {
+	latest := now.Add(MaxLimitClockSkew).UnixMilli()
+	if ms := row.EventAtMs; ms > 0 && ms <= latest {
+		plan.EventAtMs = proto.Int64(ms)
+	}
+	if ms := row.DroppedAtMs; ms > 0 && ms <= latest {
+		plan.DroppedAtMs = proto.Int64(ms)
 	}
 }

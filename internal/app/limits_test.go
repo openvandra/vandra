@@ -42,22 +42,38 @@ func TestLimitsMergeBoundAndRejectMalformed(t *testing.T) {
 	nan := testWindow("nan")
 	nan.UsedFraction = proto.Float64(math.NaN())
 	long := testWindow(strings.Repeat("x", 129))
-	for _, bad := range [][]*apppb.LimitWindow{nil, {nil}, {nan}, {long}, make([]*apppb.LimitWindow, 9)} {
+	for _, tc := range []struct {
+		windows []*apppb.LimitWindow
+		dropped bool
+	}{
+		{nil, false}, // an event of status alone
+		{[]*apppb.LimitWindow{UnreadLimitWindow("five_hour")}, true},
+		{[]*apppb.LimitWindow{nil}, true},
+		{[]*apppb.LimitWindow{nan}, true},
+		{[]*apppb.LimitWindow{long}, true},
+		{make([]*apppb.LimitWindow, 9), true},
+	} {
 		before := windows()
 		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error {
-			return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: before})
+			return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: before, RefreshFailedAtMs: 1})
 		}))
-		limitsMust(t, o.Limits(bad))
+		limitsMust(t, o.Limits(tc.windows))
 		after := &apppb.ProviderLimits{}
 		limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], after))
-		// A dropped event still says the agent reported one.
-		if !slices.EqualFunc(after.GetWindows(), before, func(a, b *apppb.LimitWindow) bool { return proto.Equal(a, b) }) || after.GetEventAtMs() == 0 {
-			t.Fatalf("unusable observation: %v", after)
+		// The event is noted, a drop only when a window was left out, and
+		// a failed collection stays until windows arrive.
+		if !slices.EqualFunc(after.GetWindows(), before, func(a, b *apppb.LimitWindow) bool { return proto.Equal(a, b) }) ||
+			after.GetEventAtMs() == 0 || (after.GetDroppedAtMs() != 0) != tc.dropped || after.GetRefreshFailedAtMs() != 1 {
+			t.Fatalf("observation %v: %v", tc.windows, after)
 		}
 	}
 	// Invalid windows are dropped alone; the valid ones in the same event are kept.
-	limitsMust(t, o.Limits([]*apppb.LimitWindow{nan, testWindow("kept"), testWindow("kept"), long}))
-	if w := windows(); w[0].GetId() != "kept" || w[1].GetId() == "kept" || len(w) != MaxLimitWindows {
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{nan, testWindow("kept"), testWindow("kept"), long, UnreadLimitWindow("seven_day")}))
+	w := windows()
+	kept := slices.IndexFunc(w, func(w *apppb.LimitWindow) bool { return w.GetId() == "kept" })
+	if kept != 0 || slices.ContainsFunc(w[1:], func(w *apppb.LimitWindow) bool {
+		return w.GetId() == "kept" || w.GetId() == "nan" || w.GetId() == long.GetId() || w.GetId() == "seven_day"
+	}) {
 		t.Fatalf("mixed observation: %v", w)
 	}
 	sparse := testWindow("11")

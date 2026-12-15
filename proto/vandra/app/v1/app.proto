@@ -3591,10 +3591,12 @@ message ProviderLimits {
   repeated LimitWindow windows = 2;
   // Failed collection of this home plan, cleared by the next observation.
   int64 refresh_failed_at_ms = 3;
-  // When an agent last reported a limits event for this plan, whether or
-  // not any of its windows could be kept: windows older than this were
-  // reported but dropped; no recent event means the agent sent none.
+  // When an agent last reported a limits event for this plan, with or
+  // without windows. No recent event means the agent sent none.
   int64 event_at_ms = 4;
+  // When an event last had a window that could not be read or kept. An
+  // event of status alone, without windows, does not set it.
+  int64 dropped_at_ms = 5;
 }
 
 // LimitKind describes the period a plan window meters.

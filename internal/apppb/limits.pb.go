@@ -193,8 +193,12 @@ type ListedPlan struct {
 	// Only present when the last attempt failed. Never includes error text.
 	LastRefreshError *string `protobuf:"bytes,6,opt,name=last_refresh_error,json=lastRefreshError,proto3,oneof" json:"last_refresh_error,omitempty"`
 	LastAttemptAtMs  *int64  `protobuf:"varint,7,opt,name=last_attempt_at_ms,json=lastAttemptAtMs,proto3,oneof" json:"last_attempt_at_ms,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// When the plan's agent last reported a limits event, and when one last
+	// had a window that could not be kept. Absent if never.
+	EventAtMs     *int64 `protobuf:"varint,8,opt,name=event_at_ms,json=eventAtMs,proto3,oneof" json:"event_at_ms,omitempty"`
+	DroppedAtMs   *int64 `protobuf:"varint,9,opt,name=dropped_at_ms,json=droppedAtMs,proto3,oneof" json:"dropped_at_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListedPlan) Reset() {
@@ -272,6 +276,20 @@ func (x *ListedPlan) GetLastRefreshError() string {
 func (x *ListedPlan) GetLastAttemptAtMs() int64 {
 	if x != nil && x.LastAttemptAtMs != nil {
 		return *x.LastAttemptAtMs
+	}
+	return 0
+}
+
+func (x *ListedPlan) GetEventAtMs() int64 {
+	if x != nil && x.EventAtMs != nil {
+		return *x.EventAtMs
+	}
+	return 0
+}
+
+func (x *ListedPlan) GetDroppedAtMs() int64 {
+	if x != nil && x.DroppedAtMs != nil {
+		return *x.DroppedAtMs
 	}
 	return 0
 }
@@ -400,7 +418,7 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\n" +
 	"\x1avandra/app/v1/limits.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"G\n" +
 	"\fListedLimits\x127\n" +
-	"\tproviders\x18\x01 \x03(\v2\x19.vandra.app.v1.ListedPlanR\tproviders\"\xc7\x03\n" +
+	"\tproviders\x18\x01 \x03(\v2\x19.vandra.app.v1.ListedPlanR\tproviders\"\xb7\x04\n" +
 	"\n" +
 	"ListedPlan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -409,7 +427,9 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\favailability\x18\x04 \x01(\x0e2&.vandra.app.v1.ListedPlan.AvailabilityR\favailability\x125\n" +
 	"\awindows\x18\x05 \x03(\v2\x1b.vandra.app.v1.ListedWindowR\awindows\x121\n" +
 	"\x12last_refresh_error\x18\x06 \x01(\tH\x00R\x10lastRefreshError\x88\x01\x01\x120\n" +
-	"\x12last_attempt_at_ms\x18\a \x01(\x03H\x01R\x0flastAttemptAtMs\x88\x01\x01\"f\n" +
+	"\x12last_attempt_at_ms\x18\a \x01(\x03H\x01R\x0flastAttemptAtMs\x88\x01\x01\x12#\n" +
+	"\vevent_at_ms\x18\b \x01(\x03H\x02R\teventAtMs\x88\x01\x01\x12'\n" +
+	"\rdropped_at_ms\x18\t \x01(\x03H\x03R\vdroppedAtMs\x88\x01\x01\"f\n" +
 	"\fAvailability\x12\x1c\n" +
 	"\x18AVAILABILITY_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tavailable\x10\x01\x12\v\n" +
@@ -417,7 +437,9 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\vunsupported\x10\x03\x12\v\n" +
 	"\aunknown\x10\x04B\x15\n" +
 	"\x13_last_refresh_errorB\x15\n" +
-	"\x13_last_attempt_at_ms\"\xce\x03\n" +
+	"\x13_last_attempt_at_msB\x0e\n" +
+	"\f_event_at_msB\x10\n" +
+	"\x0e_dropped_at_ms\"\xce\x03\n" +
 	"\fListedWindow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.vandra.app.v1.LimitKindR\x04kind\x12\x14\n" +
