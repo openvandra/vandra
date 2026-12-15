@@ -904,6 +904,7 @@ export const ko = {
   "media.allow": "허용",
   "media.block": "차단",
   "browser.notFramed": "이 사이트는 여기에서 표시를 허용하지 않습니다",
+  "browser.thisDevice": "{host}은(는) 그 머신이 아니라 이 기기에서 열립니다",
   "changes.title": "변경 사항",
   "changes.uncommitted": "커밋되지 않음",
   "changes.branch": "브랜치",

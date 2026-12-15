@@ -892,6 +892,7 @@ export const zhHans = {
   "media.allow": "允许",
   "media.block": "阻止",
   "browser.notFramed": "此站点不允许在此处显示",
+  "browser.thisDevice": "{host} 会在这台设备上打开，而不是在那台机器上",
   "changes.title": "变更",
   "changes.uncommitted": "未提交",
   "changes.branch": "分支",

@@ -1099,7 +1099,12 @@ export function Workspace({
           <ImagesContext value={images}>
             <FilesContext value={files}>
               <FaviconsContext value={favicons}>
-                <PreviewPanels client={client} session={session?.id} allowTerminal={!temporary}>
+                <PreviewPanels
+                  client={client}
+                  session={session?.id}
+                  allowTerminal={!temporary}
+                  onNodeMachine={desktopWindow() && selected.entry.key === entryKey}
+                >
                   {error && (
                     <Alert variant="destructive">
                       <AlertDescription>{error}</AlertDescription>

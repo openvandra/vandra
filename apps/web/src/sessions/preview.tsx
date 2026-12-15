@@ -126,12 +126,15 @@ export function PreviewPanels({
   client,
   session,
   allowTerminal,
+  onNodeMachine,
   children,
 }: {
   client: Remote;
   // session is the conversation shown, whose agent's pages open here.
   session?: string | undefined;
   allowTerminal: boolean;
+  // onNodeMachine says this device is client's Node's own machine.
+  onNodeMachine: boolean;
   children: ReactNode;
 }) {
   // Each conversation has its own pages, as it left them: kept for those
@@ -197,7 +200,15 @@ export function PreviewPanels({
       ),
     [panels],
   );
-  const remote = useRemotePages(client, browser, session, () => setOpen(true), open, everywhere);
+  const remote = useRemotePages(
+    client,
+    browser,
+    session,
+    () => setOpen(true),
+    open,
+    everywhere,
+    onNodeMachine,
+  );
   // On a touch-first screen, the agent's pages are a count on the panel's
   // button, and it opens at the one the agent acted in last, as the small
   // window's expand does.

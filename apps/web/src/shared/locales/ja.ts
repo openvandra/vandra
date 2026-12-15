@@ -916,6 +916,7 @@ export const ja = {
   "media.allow": "許可",
   "media.block": "ブロック",
   "browser.notFramed": "このサイトはここで表示することを許可していません",
+  "browser.thisDevice": "{host} はマシンではなく、このデバイスで開きます",
   "changes.title": "変更点",
   "changes.uncommitted": "未コミット",
   "changes.branch": "ブランチ",

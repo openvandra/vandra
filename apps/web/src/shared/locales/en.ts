@@ -903,6 +903,7 @@ export const en = {
   "media.allow": "Allow",
   "media.block": "Block",
   "browser.notFramed": "This site does not let itself be shown here",
+  "browser.thisDevice": "{host} opens on this device, not on the machine",
   "changes.title": "Changes",
   "changes.uncommitted": "Uncommitted",
   "changes.branch": "Branch",

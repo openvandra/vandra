@@ -25,11 +25,13 @@ import { useMessages } from "../shared/useMessages.ts";
 export function GetBrowser({
   client,
   url,
+  newTab,
   ready,
   frame,
 }: {
   client: Remote;
   url: string;
+  newTab: boolean;
   ready: () => void;
   frame: () => void;
 }) {
@@ -79,13 +81,15 @@ export function GetBrowser({
         <Button variant="outline" onClick={frame}>
           {t("browser.showHere")}
         </Button>
-        <Button
-          variant="outline"
-          nativeButton={false}
-          render={<a href={url} target="_blank" rel="noreferrer" />}
-        >
-          {t("browser.newTab")}
-        </Button>
+        {newTab && (
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<a href={url} target="_blank" rel="noreferrer" />}
+          >
+            {t("browser.newTab")}
+          </Button>
+        )}
       </EmptyContent>
     </Empty>
   );
