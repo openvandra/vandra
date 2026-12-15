@@ -122,16 +122,23 @@ func (a *App) replaceSessions(ctx context.Context) error {
 			break
 		}
 		var dirs []string
+		// An unreadable row stays as it is; it must not stop the Node.
+		unreadable := map[string]bool{}
 		for _, row := range page.Rows {
 			s := &apppb.Session{}
-			if !row.Deleted && proto.Unmarshal(row.Data, s) == nil && !s.GetScratch() && s.GetCwd() != "" {
+			if row.Deleted {
+				continue
+			}
+			if proto.Unmarshal(row.Data, s) != nil {
+				unreadable[row.ID] = true
+			} else if !s.GetScratch() && s.GetCwd() != "" {
 				dirs = append(dirs, s.GetCwd())
 			}
 		}
 		spots := a.looking.look(ctx, dirs)
 		err = a.srv.Update(ctx, func(tx state.Tx) error {
 			for _, row := range page.Rows {
-				if row.Deleted {
+				if row.Deleted || unreadable[row.ID] {
 					continue
 				}
 				s, err := loadSession(tx, row.ID)
