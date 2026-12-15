@@ -151,7 +151,7 @@ func (a *App) authorizeParent(ctx context.Context, scope *apppb.TokenScope, pare
 		return err
 	}
 	if !here {
-		return errNotHere
+		return tokenRefusal("unsupported", "a parent must be a session of this Node")
 	}
 	return a.sessionInScope(ctx, scope, p.Session.String())
 }
