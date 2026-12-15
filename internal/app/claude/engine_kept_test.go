@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -406,5 +407,184 @@ func TestKeptRefRetentionAccountingAndTrim(t *testing.T) {
 	}
 	if _, err := os.Stat(a.keptStore().dir(parentID)); !os.IsNotExist(err) {
 		t.Fatalf("reclaimed kept dir still on disk: %v", err)
+	}
+}
+
+// When a side fork returns tool_use and the requester loses that response and
+// resends the identical query while the parent kept run is still parked, the
+// stranded pending side fork must be discarded before re-forking so only one
+// pending fork and one parent directory reference remain.
+func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
+	a := newEngine(t)
+	a.probed = &probeResult{account: &apppb.AgentAccount{Email: "synthetic@example.test"}}
+
+	turn1 := &apppb.BridgeTurn{
+		Conversation: "side-fork-resend",
+		System:       "SYS",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        []*apppb.BridgeItem{user("first")},
+	}
+	ans1 := serve(t, a, turn1)
+	if ans1.err != nil || ans1.text != "message 1" {
+		t.Fatalf("turn1 failed: %+v", ans1)
+	}
+
+	group := bridgeconv.Group(callerA.Node, callerA.Session, providerKey(nil)+"\x00"+a.nativeIdentity(), turn1)
+	settings := bridgeconv.Settings(turn1)
+
+	var parent *run
+	a.bridgeRuns().Peek(group, func(r *run, _ string, _ bool) bool {
+		if r.kept != nil {
+			parent = r
+			return true
+		}
+		return false
+	})
+	if parent == nil {
+		t.Fatal("parent kept run not found in pool")
+	}
+	parentID := parent.kept.ID
+
+	// Record Turn 1 as a forkable point from the fake engine's transcript file.
+	prefix1, err := os.ReadFile(filepath.Join(parent.project, parent.claude+".jsonl"))
+	if err != nil || len(prefix1) == 0 {
+		t.Fatalf("parent transcript missing: len=%d err=%v", len(prefix1), err)
+	}
+	a.mu.Lock()
+	parent.points = []point{{
+		state:    parent.conv.State(),
+		settings: settings,
+		size:     len(prefix1),
+		digest:   sha256.Sum256(prefix1),
+	}}
+	a.mu.Unlock()
+
+	// Turn 2 parks the parent waiting on a tool call.
+	turn2 := &apppb.BridgeTurn{
+		Conversation: "side-fork-resend",
+		System:       "SYS",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        []*apppb.BridgeItem{user("first"), assistant(ans1.text), user("use the tool")},
+	}
+	ans2 := serve(t, a, turn2)
+	if ans2.err != nil || len(ans2.calls) != 1 {
+		t.Fatalf("turn2 did not park parent on tool call: %+v", ans2)
+	}
+
+	inspectPool := func() (keptCount int, pendingForks []*run, refs int) {
+		a.bridgeRuns().Peek(group, func(r *run, _ string, _ bool) bool {
+			if r.kept != nil {
+				keptCount++
+			} else if r.forkKeptID == parentID && len(r.conv.Pending()) != 0 {
+				pendingForks = append(pendingForks, r)
+			}
+			return false
+		})
+		a.mu.Lock()
+		refs = a.keptRefs[parentID]
+		a.mu.Unlock()
+		return
+	}
+
+	// Side query forks off the parked parent and itself returns tool_use.
+	sideTurn := &apppb.BridgeTurn{
+		Conversation: "side-fork-resend",
+		System:       "SYS",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        []*apppb.BridgeItem{user("first"), assistant(ans1.text), user("side: use the tool")},
+	}
+	sideAns1 := serve(t, a, sideTurn)
+	if sideAns1.err != nil || len(sideAns1.calls) != 1 {
+		t.Fatalf("first side fork did not return tool call: %+v", sideAns1)
+	}
+	keptCount, pendingForks, refs := inspectPool()
+	if keptCount != 1 || len(pendingForks) != 1 || refs != 1 {
+		t.Fatalf("after first side fork: kept=%d pendingForks=%d refs=%d, want 1/1/1", keptCount, len(pendingForks), refs)
+	}
+	fork1 := pendingForks[0]
+
+	// Non-resend queries (different prompt or different settings) must leave the
+	// pending side fork alive.
+	otherSide := &apppb.BridgeTurn{
+		Conversation: "side-fork-resend",
+		System:       "SYS",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        []*apppb.BridgeItem{user("first"), assistant(ans1.text), user("different side query")},
+	}
+	diffSettingsSide := &apppb.BridgeTurn{
+		Conversation: "side-fork-resend",
+		System:       "SYS",
+		Model:        "claude-fake",
+		Items:        sideTurn.Items,
+	}
+	if b := a.branch(group, settings, otherSide); b != nil {
+		a.releaseKeptRef(b.ID)
+		t.Fatal("branch took back a run for a non-resend side query")
+	}
+	if b := a.branch(group, bridgeconv.Settings(diffSettingsSide), diffSettingsSide); b != nil {
+		a.releaseKeptRef(b.ID)
+		t.Fatal("branch took back a run for a different-settings query")
+	}
+	if _, pf, r := inspectPool(); len(pf) != 1 || pf[0] != fork1 || r != 1 {
+		t.Fatalf("non-resend branch disturbed pending side fork: forks=%d refs=%d", len(pf), r)
+	}
+
+	// Resend the identical side query twice while the parent remains parked:
+	// each resend must discard the previous stranded side fork before re-forking,
+	// leaving only one pending fork and one parent directory reference.
+	prevFork := fork1
+	var latestSideAns answer
+	for attempt := 2; attempt <= 3; attempt++ {
+		latestSideAns = serve(t, a, sideTurn)
+		if latestSideAns.err != nil || len(latestSideAns.calls) != 1 {
+			t.Fatalf("resend attempt %d did not return tool call: %+v", attempt, latestSideAns)
+		}
+		keptCount, pendingForks, refs = inspectPool()
+		if keptCount != 1 || len(pendingForks) != 1 || refs != 1 {
+			t.Fatalf("after resend attempt %d: kept=%d pendingForks=%d refs=%d, want 1/1/1", attempt, keptCount, len(pendingForks), refs)
+		}
+		if pendingForks[0] == prevFork {
+			t.Fatalf("resend attempt %d did not replace stranded fork", attempt)
+		}
+		if prevFork.Alive() {
+			t.Fatalf("resend attempt %d left previous side fork process alive", attempt)
+		}
+		prevFork = pendingForks[0]
+	}
+
+	// Both the latest pending side fork and the parked parent must still answer
+	// their tool results on their live processes.
+	sideCont := &apppb.BridgeTurn{
+		Conversation: "side-fork-resend",
+		System:       "SYS",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        append(slices.Clone(sideTurn.Items), call(latestSideAns.calls[0]), result(latestSideAns.calls[0].Id, "side-ok")),
+	}
+	if got := serve(t, a, sideCont); got.err != nil || got.text != "got side-ok" {
+		t.Fatalf("latest side fork continuation failed: %+v", got)
+	}
+	mainCont := &apppb.BridgeTurn{
+		Conversation: "side-fork-resend",
+		System:       "SYS",
+		Model:        "claude-fake",
+		Tools:        echoTool,
+		Items:        append(slices.Clone(turn2.Items), call(ans2.calls[0]), result(ans2.calls[0].Id, "main-ok")),
+	}
+	if got := serve(t, a, mainCont); got.err != nil || got.text != "got main-ok" {
+		t.Fatalf("parked parent continuation failed: %+v", got)
+	}
+
+	a.Close()
+	a.mu.Lock()
+	leakedRefs := len(a.keptRefs)
+	leakedKept := len(a.kept)
+	a.mu.Unlock()
+	if leakedRefs != 0 || leakedKept != 0 {
+		t.Fatalf("leaked kept state after close: keptRefs=%d kept=%d", leakedRefs, leakedKept)
 	}
 }

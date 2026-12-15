@@ -154,11 +154,27 @@ type sideFork struct {
 // it is: a request sent again after an answer its requester did not keep.
 // Runs waiting on tool calls are left alive for fork unless turn resends that
 // exact pending request (after a lost tool_use response), in which case the
-// dead pending run is taken back (or discarded if it had no earlier stop).
+// dead pending run is taken back (or discarded if it has no earlier kept stop,
+// including stranded pending side forks).
 // The run ends; the kept run returned resumes its own session, at that stop,
 // its model's cache still warm, holding a handover reference in a.keptRefs
 // until the caller installs it in a.kept. nil where none can be resumed.
 func (a *Agent) branch(group, settings string, turn *apppb.BridgeTurn) *keptRun {
+	// Discard any stranded pending non-kept run (such as a side fork whose
+	// tool_use response was lost) before taking back or re-forking.
+	var discardedFork bool
+	for a.bridgeRuns().Take(group, "branched", func(r *run, id string) bool {
+		if r.kept != nil || len(r.conv.Pending()) == 0 || r.settings != settings || !r.conv.Resends(turn) {
+			return false
+		}
+		discardedFork = discardedFork || r.forkKeptID != ""
+		slog.Info("bridge pending run discarded on resend", "run", id, "group", shortID(group))
+		return true
+	}) {
+	}
+	if discardedFork {
+		return nil
+	}
 	var chosen *keptRun
 	a.bridgeRuns().Take(group, "branched", func(r *run, id string) bool {
 		if r.kept == nil {
