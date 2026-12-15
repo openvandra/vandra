@@ -288,30 +288,79 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
-	for _, set := range []struct{ option, value, what string }{
-		{a.ModelOption, s.Model, "model"},
-		{a.EffortOption, s.Effort, "effort"},
-	} {
-		if set.value == "" {
-			continue
+	if err := a.applyModel(ctx, p, id, s.Model); err != nil {
+		return err
+	}
+	if s.Effort == "" {
+		return nil
+	}
+	if a.EffortOption == "" {
+		return fmt.Errorf("%s offers no choice of effort", a.cfg.Name)
+	}
+	// Resolved after the model is: a model can offer its levels under an
+	// option of its own.
+	configID, cur := p.open.optionID(id, a.EffortOption)
+	if cur == s.Effort {
+		return nil
+	}
+	_, err := a.setConfig(ctx, p, id, "effort", configID, s.Effort)
+	return err
+}
+
+// applyModel puts model in force in the session, or for none the model
+// a new session starts on, and checks the agent then runs it: a level
+// is not to be set for a model other than the one chosen.
+func (a *Agent) applyModel(ctx context.Context, p *proc, id, model string) error {
+	if a.ModelOption == "" {
+		if model != "" {
+			return fmt.Errorf("%s offers no choice of model", a.cfg.Name)
 		}
-		if set.option == "" {
-			return fmt.Errorf("%s offers no choice of %s", a.cfg.Name, set.what)
+		return nil
+	}
+	if model == "" {
+		if a.DefaultModel != nil {
+			model = a.DefaultModel()
 		}
-		configID, cur := p.open.optionID(id, set.option)
-		if cur == set.value {
-			continue
-		}
-		opts, err := p.p.SetConfigOption(ctx, id, configID, set.value)
-		if err != nil {
-			return fmt.Errorf("%s could not select %s %q: %w", a.cfg.Name, set.what, set.value, err)
-		}
-		p.open.setConfig(id, opts)
-		if a.Config != nil {
-			a.Config(opts)
+		if model == "" {
+			if p.open.wasMoved(id) {
+				return fmt.Errorf("%s cannot return the session to its default model, as which model that is is not known; choose one", a.cfg.Name)
+			}
+			return nil
 		}
 	}
+	configID, cur := p.open.optionID(id, a.ModelOption)
+	if cur == model {
+		return nil
+	}
+	opts, err := a.setConfig(ctx, p, id, "model", configID, model)
+	if err != nil {
+		return err
+	}
+	p.open.setMoved(id)
+	var now string
+	for _, o := range opts {
+		if o.Category == a.ModelOption || o.ID == a.ModelOption {
+			now = o.Current()
+		}
+	}
+	if now != model {
+		return fmt.Errorf("%s did not switch to model %q: it runs %q", a.cfg.Name, model, now)
+	}
 	return nil
+}
+
+// setConfig sets a config option of the session, keeping the options the
+// agent says it has then.
+func (a *Agent) setConfig(ctx context.Context, p *proc, id, what, configID, value string) ([]acp.ConfigOption, error) {
+	opts, err := p.p.SetConfigOption(ctx, id, configID, value)
+	if err != nil {
+		return nil, fmt.Errorf("%s could not select %s %q: %w", a.cfg.Name, what, value, err)
+	}
+	p.open.setConfig(id, opts)
+	if a.Config != nil {
+		a.Config(opts)
+	}
+	return opts, nil
 }
 
 // blocks are the prompt as the agent takes it, and as its transcript

@@ -48,6 +48,14 @@ type Options struct {
 	ModelEffortIDs map[string]string
 	// FailModel refuses the first choices of a model, as many as it says.
 	FailModel map[string]int
+	// IgnoreModel takes the choice of this model but runs the one before.
+	IgnoreModel string
+	// HangModel never answers the choice of this model.
+	HangModel string
+	// SwitchedModelID, if set, is the model option's ID once a model has
+	// been chosen, as an agent whose models each offer a selector of their
+	// own.
+	SwitchedModelID string
 	// Dir, if set, keeps the sessions it ran for the next program.
 	Dir string
 	// NoResume declares session/load but not session/resume.
@@ -74,7 +82,9 @@ type session struct {
 	mode   string
 	model  string
 	effort string
-	Turns  [][2]string // prompt, reply
+	// modelID is the model option's ID; empty, "model".
+	modelID string
+	Turns   [][2]string // prompt, reply
 	// Stopped says its last turn was cancelled.
 	Stopped bool
 	mcp     json.RawMessage
@@ -283,14 +293,23 @@ func (a *agent) handle(m message) {
 		s := a.sessions[p.SessionID]
 		if s != nil {
 			switch p.ConfigID {
-			case "model":
+			case modelID(s):
 				if a.o.FailModel[p.Value] > 0 {
 					a.o.FailModel[p.Value]--
 					a.mu.Unlock()
 					a.fail(m.ID, "model unavailable for now")
 					return
 				}
-				s.model = p.Value
+				if p.Value != "" && p.Value == a.o.HangModel {
+					a.mu.Unlock()
+					return
+				}
+				if p.Value == "" || p.Value != a.o.IgnoreModel {
+					s.model = p.Value
+				}
+				if a.o.SwitchedModelID != "" {
+					s.modelID = a.o.SwitchedModelID
+				}
 			case a.effortID(s.model):
 				s.effort = p.Value
 			default:
@@ -321,6 +340,13 @@ func (a *agent) handle(m message) {
 	}
 }
 
+func modelID(s *session) string {
+	if s.modelID != "" {
+		return s.modelID
+	}
+	return "model"
+}
+
 func (a *agent) effortID(model string) string {
 	if id := a.o.ModelEffortIDs[model]; id != "" {
 		return id
@@ -346,7 +372,7 @@ func (a *agent) setup(s *session) map[string]any {
 			opts = append(opts, map[string]any{"value": id, "name": strings.ToUpper(id)})
 		}
 		config := []any{
-			map[string]any{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": s.model, "options": opts},
+			map[string]any{"id": modelID(s), "name": "Model", "category": "model", "type": "select", "currentValue": s.model, "options": opts},
 		}
 		if a.o.ModelEfforts != nil {
 			if list, ok := a.o.ModelEfforts[s.model]; ok {

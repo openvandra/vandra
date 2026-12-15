@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -146,5 +147,56 @@ func TestALevelIsSetByTheChosenModelsOwnOption(t *testing.T) {
 	}
 	if id, cur := a.cur.Load().open.optionID(out.bound, "thought_level"); id != "planner_reasoning" || cur != "medium" {
 		t.Fatalf("effort option %q at %q", id, cur)
+	}
+}
+
+// A session choosing no model after another is returned to the model a
+// new session starts on, and a level is set for that one; where which it
+// is is not known, the turn says so rather than run another.
+func TestChoosingNoModelReturnsToTheDefault(t *testing.T) {
+	for _, known := range []bool{true, false} {
+		a := fake(t, fakeacp.Options{
+			Models:       []string{"fast", "planner"},
+			ModelEfforts: map[string][]string{"fast": {"low", "medium"}, "planner": {}},
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		if known {
+			kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+			a.Setup, a.DefaultModel = kept.Keep, kept.DefaultModel
+		}
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner"}
+		out := &output{}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+			t.Fatal(err)
+		}
+		s.Native, s.Model, s.Effort = out.bound, "", "medium"
+		err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{})
+		if !known {
+			if err == nil {
+				t.Error("a session left on planner ran on with no default known")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		open := a.cur.Load().open
+		if _, model := open.optionID(s.Native, "model"); model != "fast" {
+			t.Errorf("model after choosing the default: %q", model)
+		}
+		if _, effort := open.optionID(s.Native, "thought_level"); effort != "medium" {
+			t.Errorf("effort after choosing the default: %q", effort)
+		}
+	}
+}
+
+// A model the agent takes but does not run ends the turn: no level is
+// set, nor prompt sent, for another model.
+func TestATurnStopsWhenTheAgentRunsAnotherModel(t *testing.T) {
+	a := fake(t, fakeacp.Options{Models: []string{"fast", "planner"}, IgnoreModel: "planner"})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner", Effort: "low"}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, &output{}); err == nil || !strings.Contains(err.Error(), "planner") {
+		t.Fatalf("turn on the wrong model: %v", err)
 	}
 }

@@ -30,6 +30,8 @@ type keptModels struct {
 	// for an agent whose models are probed.
 	Version string       `json:"version,omitempty"`
 	Models  []*keptModel `json:"models,omitempty"`
+	// Default is the model a new session starts on; empty, not yet known.
+	Default string `json:"default,omitempty"`
 	// Effort are the default model's levels; nil, not yet known.
 	Effort *[]acp.ConfigValue `json:"effort,omitempty"`
 }
@@ -100,6 +102,9 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 	if effortOpt != nil {
 		efforts = append(efforts, effortOpt.Options...)
 	}
+	if setDefault && modelOpt != nil {
+		k.kept.Default = modelOpt.Current()
+	}
 	if setDefault && k.effort != "" {
 		cp := append([]acp.ConfigValue{}, efforts...)
 		k.kept.Effort = &cp
@@ -126,6 +131,14 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 	if b, err := json.Marshal(k.kept); err == nil {
 		_ = os.WriteFile(k.path, b, 0o600)
 	}
+}
+
+// DefaultModel is the model a new session starts on, as the last one
+// said; empty if none has.
+func (k *KeptModels) DefaultModel() string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.kept.Default
 }
 
 // Complete says the default and every remembered model have their own
