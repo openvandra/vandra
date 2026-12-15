@@ -123,26 +123,40 @@ func (a *App) canRun(tx state.Tx, agent, provider, model string) bool {
 	if !ok {
 		return false
 	}
+	if model == "" {
+		return true
+	}
+	// A bridge runs only what its answering Node offers, once that has said.
+	if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		list, known, err := a.providerModels(tx, agent, p, d)
+		return err == nil && (!known || slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model }))
+	}
 	listed := modelsFor(p, d)
-	return model == "" || len(listed) == 0 || slices.Contains(listed, model)
+	return len(listed) == 0 || slices.Contains(listed, model)
 }
 
 // hasEffort says whether agent's model, through provider, offers effort,
-// as chooseModel lists them: a provider's own models offer none.
+// as chooseModel lists them: a provider's own models offer none, and a
+// bridge's are its answering Node's.
 func (a *App) hasEffort(tx state.Tx, agent, provider, model, effort string) bool {
-	if provider != "" {
+	var list []*apppb.Model
+	if provider == "" {
+		a.mu.Lock()
+		list = a.models[agent]
+		a.mu.Unlock()
+	} else {
 		p, err := loadProvider(tx, provider)
 		if err != nil {
 			return false
 		}
 		d, ok := a.dialectFor(agent, p)
-		if !ok || len(modelsFor(p, d)) > 0 {
+		if !ok {
+			return false
+		}
+		if list, ok, err = a.providerModels(tx, agent, p, d); err != nil || !ok {
 			return false
 		}
 	}
-	a.mu.Lock()
-	list := a.models[agent]
-	a.mu.Unlock()
 	i := slices.IndexFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
 	return i >= 0 && slices.ContainsFunc(list[i].GetEfforts(), func(e *apppb.Effort) bool { return e.GetId() == effort })
 }

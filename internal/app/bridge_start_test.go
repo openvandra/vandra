@@ -126,3 +126,56 @@ func TestBridgedStartsRespectViaAndRejectUnavailableRoutes(t *testing.T) {
 		}
 	}
 }
+
+// A started session's default effort is fitted to what the answering
+// Node offers for its model, not to this Node's catalog.
+func TestStartedSessionsFitEffortToTheAnsweringNode(t *testing.T) {
+	one, _, _, remote := newNodeFixtures(t, withBridges(t))
+	bridge, _ := bridgeTo(t, one, remote.self, "gate", "")
+	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
+		return putMessage(tx, bridgeOffers, remote.self.String(), &apppb.Engines{Engines: []*apppb.Engine{{
+			Agent:  "gate",
+			Models: []*apppb.Model{{Id: "shared", Efforts: []*apppb.Effort{{Id: "remote"}}}},
+		}}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ effort, want string }{{"remote", "remote"}, {"elsewhere", ""}} {
+		one.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+			{Agent: "gate", Effort: tc.effort},
+		}}})
+		got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "provider": bridge, "model": "shared", "wait_seconds": 4})
+		p, err := uri.Parse(fmt.Sprint(got["session"]))
+		if err != nil {
+			t.Fatalf("default effort %q: %v", tc.effort, got)
+		}
+		if s := one.session(p.Session.String()); s.GetProvider() != bridge || s.GetEffort() != tc.want {
+			t.Errorf("default effort %q: %q through %q, want %q", tc.effort, s.GetEffort(), s.GetProvider(), tc.want)
+		}
+	}
+}
+
+// A saved default naming a model its bridge no longer offers is passed
+// over for the next default, rather than failing the start.
+func TestStartedSessionsPassOverADelistedBridgeDefault(t *testing.T) {
+	one, _, _, remote := bridgeNodes(t)
+	bridge, _ := bridgeTo(t, one, remote.self, "gate", relay)
+	defaults := func(model string) *apppb.ChildDefaults {
+		return &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+			{Agent: "gate", Model: &apppb.DefaultModel{Provider: bridge, Model: model}},
+		}}
+	}
+	one.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: defaults("m-2")})
+	cwd := one.session(sidA).GetCwd()
+	for _, tc := range []struct{ project, want string }{{"m-1", "m-1"}, {"retired", "m-2"}} {
+		one.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: defaults(tc.project)})
+		got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})
+		p, err := uri.Parse(fmt.Sprint(got["session"]))
+		if err != nil {
+			t.Fatalf("project model %q: %v", tc.project, got)
+		}
+		if s := one.session(p.Session.String()); s.GetProvider() != bridge || s.GetModel() != tc.want {
+			t.Errorf("project model %q: %q through %q, want %q", tc.project, s.GetModel(), s.GetProvider(), tc.want)
+		}
+	}
+}
