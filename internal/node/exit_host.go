@@ -242,8 +242,9 @@ func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
 		}
 		// A starting child listens on its socket before it answers there:
 		// a request it lets time out is asked again, but for an offer,
-		// which it may have made.
-		retry := errors.Is(err, os.ErrNotExist) || isControlUnavailable(err) || errors.Is(err, os.ErrDeadlineExceeded) && q.Command != "offer"
+		// which it may have made, and for relays, which it may yet take
+		// after a newer list: the child is restarted with the latest.
+		retry := errors.Is(err, os.ErrNotExist) || isControlUnavailable(err) || errors.Is(err, os.ErrDeadlineExceeded) && q.Command != "offer" && q.Command != "relays"
 		if !retry {
 			return "", err
 		}
