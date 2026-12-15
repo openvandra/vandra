@@ -30,10 +30,13 @@ type ExitConfig struct {
 	// its own words; a supervising Node may change it over the socket.
 	HideEngineErrors bool
 	LAN              bool
-	HTTPS            *HTTPSConfig
-	Relays           *[]string
-	Start            func(context.Context) (ExitServices, error)
-	Log              *slog.Logger
+	// NodeHosted is an Exit a Node supervises and lends from. It serves
+	// without a LAN address until one appears.
+	NodeHosted bool
+	HTTPS      *HTTPSConfig
+	Relays     *[]string
+	Start      func(context.Context) (ExitServices, error)
+	Log        *slog.Logger
 }
 
 // ExitServices are started only once the process owns its state directory.
@@ -137,6 +140,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	lan := newLANManager(ctx, cfg.Dir, port, mux, cfg.Log, endpoints.setLAN)
 	defer lan.Close()
+	lan.waitForAddress = cfg.NodeHosted
 	host.Reach = func() (*apppb.ExitOffer, error) {
 		if err := endpoints.flush(); err != nil {
 			return nil, err

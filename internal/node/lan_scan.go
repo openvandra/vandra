@@ -9,6 +9,8 @@ import (
 	"github.com/Bowl42/keywire/go/nodekit/lan"
 )
 
+var errNoLANAddresses = errors.New("no eligible LAN addresses")
+
 // maxLANAddresses leaves one endpoint slot for the machine host name.
 const maxLANAddresses = lan.MaxEndpointAddrs - 1
 
@@ -46,7 +48,7 @@ func (m *lanManager) reconcile(requireListener bool) (bool, error) {
 	if len(next) == 0 {
 		err = errors.New("no LAN address could be bound")
 		if len(addresses) == 0 {
-			err = errors.New("no eligible LAN addresses")
+			err = errNoLANAddresses
 		}
 		if requireListener {
 			m.mu.Unlock()

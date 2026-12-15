@@ -190,3 +190,26 @@ func TestLANAPISettingKeptApartFromServing(t *testing.T) {
 		t.Fatalf("a fixed setting changed: %v", err)
 	}
 }
+
+// A Node's Exit started offline serves once an address appears; an
+// address it cannot bind still fails it, as with an explicit --lan.
+func TestNodeExitWaitsOfflineForALANAddress(t *testing.T) {
+	m, n := testLANManager(t, t.TempDir(), nil)
+	m.waitForAddress = true
+	n.set("127.0.0.1")
+	if err := m.start(true); err != nil {
+		t.Fatal(err)
+	}
+	n.set("fd00::1")
+	m.rescan()
+	if info := m.Info(); len(info.URLs) != 1 || info.Error != "" {
+		t.Fatalf("LAN did not follow the new address: %+v", info)
+	}
+
+	bound, n := testLANManager(t, t.TempDir(), nil)
+	bound.waitForAddress = true
+	n.fail = true
+	if err := bound.start(true); err == nil {
+		t.Fatal("a LAN address that cannot be bound was accepted")
+	}
+}

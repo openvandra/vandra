@@ -26,6 +26,10 @@ func (m *lanManager) start(fixed bool) error {
 	m.api.Store(api)
 	if err == nil && enabled {
 		_, err = m.reconcile(true)
+		if m.waitForAddress && errors.Is(err, errNoLANAddresses) {
+			m.log.Info("waiting for a LAN address")
+			err = nil
+		}
 	}
 	if err != nil {
 		m.mu.Lock()
