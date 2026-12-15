@@ -39,6 +39,8 @@ type hostedExit struct {
 	cancel     context.CancelFunc
 	done       chan struct{}
 	restart    chan struct{}
+	// child stops the running child, and only it; nil between children.
+	child *context.CancelFunc
 	// relaysMoved says the Node's relays changed since the running child
 	// last heard them; it holds one change, as the child takes the list
 	// then current.
@@ -114,8 +116,9 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 			cmd.Stdin = read
 			cmd.Cancel = func() error { return write.Close() }
 			cmd.WaitDelay = 5 * time.Second
+			child := &stop
 			h.mu.Lock()
-			h.failure = ""
+			h.failure, h.child = "", child
 			h.mu.Unlock()
 			err = cmd.Start()
 			_ = read.Close()
@@ -156,6 +159,11 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 			}
 			stop()
 			_ = write.Close()
+			h.mu.Lock()
+			if h.child == child {
+				h.child = nil
+			}
+			h.mu.Unlock()
 		}
 		select {
 		case <-ctx.Done():
@@ -270,15 +278,17 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	defer cancel()
 	// A failed refresh must not leave the running child lending stale material.
 	// Its next start must obtain a fresh snapshot before opening a listener.
+	// Only the child the refresh began with is stopped: one started since
+	// began with a fresh snapshot, and a late failure must not stop it.
+	h.mu.Lock()
+	child := h.child
+	h.mu.Unlock()
 	defer func() {
-		if err != nil {
+		if err != nil && child != nil {
 			if ctx.Err() == nil {
 				h.logger().Warn("restarting the Exit: its providers could not be refreshed")
 			}
-			select {
-			case h.restart <- struct{}{}:
-			default:
-			}
+			(*child)()
 		}
 	}()
 	if h.providers != nil {
