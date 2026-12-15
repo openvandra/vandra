@@ -23,6 +23,10 @@ type KeptModels struct {
 
 	mu   sync.Mutex
 	kept keptModels
+	// def is the model the last new session of this run started on;
+	// empty, not known. It is not saved, as the agent's settings may
+	// choose another by the next run.
+	def string
 }
 
 type keptModels struct {
@@ -30,8 +34,6 @@ type keptModels struct {
 	// for an agent whose models are probed.
 	Version string       `json:"version,omitempty"`
 	Models  []*keptModel `json:"models,omitempty"`
-	// Default is the model a new session starts on; empty, not yet known.
-	Default string `json:"default,omitempty"`
 	// Effort are the default model's levels; nil, not yet known.
 	Effort *[]acp.ConfigValue `json:"effort,omitempty"`
 }
@@ -94,7 +96,9 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 			effortOpt = o
 		}
 	}
-	if modelOpt == nil && effortOpt == nil {
+	// A new session says the default's model and levels together, even
+	// in saying none: neither is kept from a session before.
+	if modelOpt == nil && effortOpt == nil && !setDefault {
 		return
 	}
 	// A session offering no levels says its model has none.
@@ -102,8 +106,11 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 	if effortOpt != nil {
 		efforts = append(efforts, effortOpt.Options...)
 	}
-	if setDefault && modelOpt != nil {
-		k.kept.Default = modelOpt.Current()
+	if setDefault {
+		k.def = ""
+		if modelOpt != nil {
+			k.def = modelOpt.Current()
+		}
 	}
 	if setDefault && k.effort != "" {
 		cp := append([]acp.ConfigValue{}, efforts...)
@@ -133,12 +140,12 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 	}
 }
 
-// DefaultModel is the model a new session starts on, as the last one
-// said; empty if none has.
+// DefaultModel is the model a new session starts on, as the last one of
+// this run said; empty if none has.
 func (k *KeptModels) DefaultModel() string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.kept.Default
+	return k.def
 }
 
 // Complete says the default and every remembered model have their own

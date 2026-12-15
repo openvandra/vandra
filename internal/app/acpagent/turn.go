@@ -288,7 +288,7 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
-	if err := a.applyModel(ctx, p, id, s.Model); err != nil {
+	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
 		return err
 	}
 	if s.Effort == "" {
@@ -309,8 +309,9 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 
 // applyModel puts model in force in the session, or for none the model
 // a new session starts on, and checks the agent then runs it: a level
-// is not to be set for a model other than the one chosen.
-func (a *Agent) applyModel(ctx context.Context, p *proc, id, model string) error {
+// is not to be set, nor a prompt sent, for a model other than the one
+// chosen.
+func (a *Agent) applyModel(ctx context.Context, p *proc, id, cwd, model string) error {
 	if a.ModelOption == "" {
 		if model != "" {
 			return fmt.Errorf("%s offers no choice of model", a.cfg.Name)
@@ -318,14 +319,21 @@ func (a *Agent) applyModel(ctx context.Context, p *proc, id, model string) error
 		return nil
 	}
 	if model == "" {
-		if a.DefaultModel != nil {
+		// A session offering no choice of model runs the one it has.
+		if a.DefaultModel == nil || !p.open.offers(id, a.ModelOption) {
+			return nil
+		}
+		model = a.DefaultModel()
+		if model == "" {
+			// A session resumed may be on any model; which is the
+			// default only a new one says.
+			if err := a.learnDefault(ctx, p, cwd); err != nil {
+				return fmt.Errorf("%s: learning its default model: %w", a.cfg.Name, err)
+			}
 			model = a.DefaultModel()
 		}
 		if model == "" {
-			if p.open.wasMoved(id) {
-				return fmt.Errorf("%s cannot return the session to its default model, as which model that is is not known; choose one", a.cfg.Name)
-			}
-			return nil
+			return fmt.Errorf("%s does not say which model is its default, so the session cannot be returned to it; choose a model", a.cfg.Name)
 		}
 	}
 	configID, cur := p.open.optionID(id, a.ModelOption)
@@ -336,7 +344,6 @@ func (a *Agent) applyModel(ctx context.Context, p *proc, id, model string) error
 	if err != nil {
 		return err
 	}
-	p.open.setMoved(id)
 	var now string
 	for _, o := range opts {
 		if o.Category == a.ModelOption || o.ID == a.ModelOption {
@@ -345,6 +352,22 @@ func (a *Agent) applyModel(ctx context.Context, p *proc, id, model string) error
 	}
 	if now != model {
 		return fmt.Errorf("%s did not switch to model %q: it runs %q", a.cfg.Name, model, now)
+	}
+	return nil
+}
+
+// learnDefault opens an empty session, sending it no prompt, for Setup
+// to learn from it the model a new session starts on, and closes it.
+func (a *Agent) learnDefault(ctx context.Context, p *proc, cwd string) error {
+	setup, err := p.p.NewSession(ctx, cwd)
+	if err != nil {
+		return err
+	}
+	if a.Setup != nil {
+		a.Setup(setup, true)
+	}
+	if p.init.AgentCapabilities.CanClose() {
+		_ = p.p.CloseSession(ctx, setup.SessionID)
 	}
 	return nil
 }

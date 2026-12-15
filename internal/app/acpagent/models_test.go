@@ -60,3 +60,29 @@ func TestAResumedSessionsLevelsAreNotTheDefaults(t *testing.T) {
 		t.Fatal("the default's levels were taken as known")
 	}
 }
+
+// A new session says the default's model and levels together: neither is
+// kept from a session before, even where it offers no choice of either.
+func TestANewSessionSaysTheDefaultsModelAndLevelsTogether(t *testing.T) {
+	k := NewProbedModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level", "1")
+	k.Keep(setupOf(t, `{"configOptions":[
+		{"id":"model","type":"select","currentValue":"a","options":[{"value":"a"},{"value":"b"}]},
+		{"id":"thought_level","type":"select","currentValue":"low","options":[{"value":"low"}]}]}`), true)
+	k.Keep(setupOf(t, `{"configOptions":[
+		{"id":"thought_level","type":"select","currentValue":"high","options":[{"value":"high"}]}]}`), true)
+	if got := k.DefaultModel(); got != "" {
+		t.Errorf("default model kept from a session before: %q", got)
+	}
+	if models, _ := k.Models(t.Context()); len(models[0].GetEfforts()) != 1 || models[0].GetEfforts()[0].GetId() != "high" {
+		t.Errorf("default levels %v", models[0].GetEfforts())
+	}
+	k.Keep(setupOf(t, `{"configOptions":[
+		{"id":"model","type":"select","currentValue":"b","options":[{"value":"a"},{"value":"b"}]}]}`), true)
+	k.Keep(setupOf(t, `{}`), true)
+	if got := k.DefaultModel(); got != "" {
+		t.Errorf("default model kept from a session before: %q", got)
+	}
+	if models, _ := k.Models(t.Context()); len(models[0].GetEfforts()) != 0 {
+		t.Errorf("default levels kept from a session before: %v", models[0].GetEfforts())
+	}
+}

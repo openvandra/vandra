@@ -18,11 +18,8 @@ type openSession struct {
 	mode       string
 	config     map[string]string
 	categories map[string]string
-	// moved says a model was chosen for it here, so it may not be on the
-	// one it opened on.
-	moved   bool
-	used    uint64
-	stopped time.Time
+	used       uint64
+	stopped    time.Time
 }
 
 // openSessions are those open on one program, the least recently used
@@ -154,19 +151,18 @@ func (s *openSession) replaceConfig(opts []acp.ConfigOption) {
 	}
 }
 
-func (o *openSessions) setMoved(id string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if s := o.m[id]; s != nil {
-		s.moved = true
-	}
-}
-
-func (o *openSessions) wasMoved(id string) bool {
+// offers says the session has the config option name (an option ID or
+// category), as the agent last said.
+func (o *openSessions) offers(id, name string) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	s := o.m[id]
-	return s != nil && s.moved
+	if s == nil {
+		return false
+	}
+	_, byID := s.config[name]
+	_, byCategory := s.categories[name]
+	return byID || byCategory
 }
 
 // optionID resolves name (an option ID or category) to the session's
