@@ -84,93 +84,103 @@ func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
 func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	for ctx.Err() == nil {
-		if h.providers != nil {
-			current, err := h.providers(ctx)
-			if err != nil {
-				current = nil
-			}
-			if err := h.writeProviders(current); err != nil {
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(time.Second):
-				}
-				continue
-			}
+		// Each start is a child from before it reads its snapshot, so a
+		// refresh failing meanwhile stops it before it can lend that.
+		run, stop := context.WithCancel(ctx)
+		child := &stop
+		h.mu.Lock()
+		h.child = child
+		h.mu.Unlock()
+		h.start(run, stop)
+		stop()
+		h.mu.Lock()
+		if h.child == child {
+			h.child = nil
 		}
-		args := []string{"exit", "--node-hosted", "--stdin-tether", "--dir", h.dir, "--listen", "127.0.0.1:0", "--lan", "--providers", filepath.Join(h.dir, "providers.json"), "--log", filepath.Join(h.dir, "exit.log")}
-		for _, relay := range h.relays() {
-			args = append(args, "--relay", relay)
-		}
-		if h.hideErrors != nil && h.hideErrors() {
-			args = append(args, "--hide-engine-errors")
-		}
-		read, write, err := os.Pipe()
-		if err == nil {
-			run, stop := context.WithCancel(ctx)
-			cmd := exec.CommandContext(run, h.exe, args...)
-			diagnostics := &exitHostErrors{}
-			cmd.Stderr = diagnostics
-			cmd.Env = hostedExitEnv(os.Environ(), h.env)
-			cmd.Dir = h.dir
-			cmd.Stdin = read
-			cmd.Cancel = func() error { return write.Close() }
-			cmd.WaitDelay = 5 * time.Second
-			child := &stop
-			h.mu.Lock()
-			h.failure, h.child = "", child
-			h.mu.Unlock()
-			err = cmd.Start()
-			_ = read.Close()
-			if err == nil {
-				var workers sync.WaitGroup
-				workers.Go(func() { _ = h.syncPolicy(run) })
-				workers.Go(func() { h.followRelays(run, stop) })
-				wait := make(chan struct{})
-				go func() {
-					_ = cmd.Wait()
-					if run.Err() == nil {
-						message := diagnostics.listenerFailure()
-						if message == "" {
-							message = "exit host stopped before it could answer"
-						}
-						h.mu.Lock()
-						h.failure = message
-						h.mu.Unlock()
-					}
-					close(wait)
-				}()
-				select {
-				case <-wait:
-				case <-h.restart:
-					stop()
-					<-wait
-				case <-ctx.Done():
-					stop()
-					<-wait
-				}
-				stop()
-				workers.Wait()
-			}
-			if err != nil {
-				h.mu.Lock()
-				h.failure = "exit host could not start"
-				h.mu.Unlock()
-			}
-			stop()
-			_ = write.Close()
-			h.mu.Lock()
-			if h.child == child {
-				h.child = nil
-			}
-			h.mu.Unlock()
-		}
+		h.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// start runs one child until it exits or run ends.
+func (h *hostedExit) start(run context.Context, stop context.CancelFunc) {
+	if h.providers != nil {
+		current, err := h.providers(run)
+		if run.Err() != nil {
+			return
+		}
+		if err != nil {
+			current = nil
+		}
+		if err := h.writeProviders(current); err != nil {
+			return
+		}
+	}
+	args := []string{"exit", "--node-hosted", "--stdin-tether", "--dir", h.dir, "--listen", "127.0.0.1:0", "--lan", "--providers", filepath.Join(h.dir, "providers.json"), "--log", filepath.Join(h.dir, "exit.log")}
+	for _, relay := range h.relays() {
+		args = append(args, "--relay", relay)
+	}
+	if h.hideErrors != nil && h.hideErrors() {
+		args = append(args, "--hide-engine-errors")
+	}
+	read, write, err := os.Pipe()
+	if err != nil {
+		return
+	}
+	defer func() { _ = write.Close() }()
+	// A run already ended fails Start, and one ending after kills the child.
+	cmd := exec.CommandContext(run, h.exe, args...)
+	diagnostics := &exitHostErrors{}
+	cmd.Stderr = diagnostics
+	cmd.Env = hostedExitEnv(os.Environ(), h.env)
+	cmd.Dir = h.dir
+	cmd.Stdin = read
+	cmd.Cancel = func() error { return write.Close() }
+	cmd.WaitDelay = 5 * time.Second
+	h.mu.Lock()
+	h.failure = ""
+	h.mu.Unlock()
+	err = cmd.Start()
+	_ = read.Close()
+	if err != nil {
+		if run.Err() == nil {
+			h.mu.Lock()
+			h.failure = "exit host could not start"
+			h.mu.Unlock()
+		}
+		return
+	}
+	var workers sync.WaitGroup
+	workers.Go(func() { _ = h.syncPolicy(run) })
+	workers.Go(func() { h.followRelays(run, stop) })
+	wait := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		if run.Err() == nil {
+			message := diagnostics.listenerFailure()
+			if message == "" {
+				message = "exit host stopped before it could answer"
+			}
+			h.mu.Lock()
+			h.failure = message
+			h.mu.Unlock()
+		}
+		close(wait)
+	}()
+	select {
+	case <-wait:
+	case <-h.restart:
+		stop()
+		<-wait
+	case <-run.Done():
+		<-wait
+	}
+	stop()
+	workers.Wait()
 }
 
 // relaysChanged has the running child follow the Node's relays. The
@@ -277,19 +287,20 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	// restarted as if the sync had failed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askWait)
 	defer cancel()
-	// A failed refresh must not leave the running child lending stale material.
-	// Its next start must obtain a fresh snapshot before opening a listener.
-	// Only the child the refresh began with is stopped: one started since
-	// began with a fresh snapshot, and a late failure must not stop it.
+	// A failed refresh must not leave a child lending stale material; the
+	// next start reads a fresh snapshot. Material that cannot be read
+	// makes any child's snapshot stale, the one starting included. A child
+	// failing to take the refresh is the one it began with: one started
+	// since has a fresher snapshot, and must not be stopped for that.
 	h.mu.Lock()
-	child := h.child
+	stale := h.child
 	h.mu.Unlock()
 	defer func() {
-		if err != nil && child != nil {
+		if err != nil && stale != nil {
 			if ctx.Err() == nil {
 				h.logger().Warn("restarting the Exit: its providers could not be refreshed")
 			}
-			(*child)()
+			(*stale)()
 		}
 	}()
 	if h.providers != nil {
@@ -300,6 +311,9 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 		providers = current
 	}
 	if err = h.writeProviders(providers); err != nil {
+		h.mu.Lock()
+		stale = h.child
+		h.mu.Unlock()
 		return err
 	}
 	h.mu.Lock()
