@@ -109,8 +109,14 @@ func (a *App) restoreParents(ctx context.Context, rows map[string]*parentRow, im
 							return err
 						}
 					}
-				} else if !r.stored && r.target != "" {
+				} else if !r.stored {
 					if err := a.writeParent(tx, id, r.parent); err != nil {
+						return err
+					}
+				} else if s.Parent != "" && s.Parent != r.parent {
+					// An older binary pointed the projection elsewhere. The
+					// edge wins; keep the projection for audit.
+					if err := tx.Put(edgeState, "rejected/"+id, []byte(s.Parent)); err != nil {
 						return err
 					}
 				}
@@ -122,7 +128,7 @@ func (a *App) restoreParents(ctx context.Context, rows map[string]*parentRow, im
 					return nil
 				}
 				s.Parent, s.Depth = parent, r.depth
-				return putMessage(tx, sessions, id, s)
+				return saveSession(tx, s)
 			}); err != nil {
 				return err
 			}
