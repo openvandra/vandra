@@ -14,7 +14,7 @@
     "@bowl42/keywire-relay-cloudflare": "0.7.11"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "wrangler": "^4.164.0"
   }
 }
