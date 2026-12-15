@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/vt"
 )
 
 // TerminalSize decodes the dimensions common to the holder and the device.
@@ -31,7 +31,7 @@ func (h *Held) Resize(cols, rows int) error {
 }
 
 type terminalScreen struct {
-	*vt.Emulator
+	*cvt.Emulator
 	lines []string
 	modes map[ansi.Mode]bool
 	dirty bool
@@ -39,9 +39,9 @@ type terminalScreen struct {
 }
 
 func newTerminalScreen() *terminalScreen {
-	t := &terminalScreen{Emulator: vt.NewEmulator(80, 24), modes: make(map[ansi.Mode]bool)}
+	t := &terminalScreen{Emulator: cvt.NewEmulator(80, 24), modes: make(map[ansi.Mode]bool)}
 	t.SetScrollbackSize(0)
-	t.SetCallbacks(vt.Callbacks{EnableMode: func(m ansi.Mode) { t.mode(m, true) }, DisableMode: func(m ansi.Mode) { t.mode(m, false) }})
+	t.SetCallbacks(cvt.Callbacks{EnableMode: func(m ansi.Mode) { t.mode(m, true) }, DisableMode: func(m ansi.Mode) { t.mode(m, false) }})
 	return t
 }
 
