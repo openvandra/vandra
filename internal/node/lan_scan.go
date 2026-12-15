@@ -16,16 +16,10 @@ const maxLANAddresses = lan.MaxEndpointAddrs - 1
 
 // reconcile is serialized by opMu; mu protects listeners while binding their replacements.
 func (m *lanManager) reconcile(requireListener bool) (bool, error) {
-	addresses, err := m.addresses()
+	addresses, err := m.eligible()
 	if err != nil {
-		return false, fmt.Errorf("list LAN addresses: %w", err)
+		return false, err
 	}
-	addresses = slices.DeleteFunc(addresses, func(addr netip.Addr) bool { return !lan.Local(addr) })
-	for i := range addresses {
-		addresses[i] = addresses[i].Unmap()
-	}
-	slices.SortFunc(addresses, netip.Addr.Compare)
-	addresses = slices.Compact(addresses)
 	if len(addresses) > maxLANAddresses {
 		m.log.Warn("too many LAN addresses; serving the first ones", "served", maxLANAddresses, "dropped", addresses[maxLANAddresses:])
 		addresses = addresses[:maxLANAddresses]
@@ -111,4 +105,18 @@ func (m *lanManager) rescan() {
 	if changed {
 		m.changed()
 	}
+}
+
+// eligible lists this machine's local network addresses, sorted.
+func (m *lanManager) eligible() ([]netip.Addr, error) {
+	addresses, err := m.addresses()
+	if err != nil {
+		return nil, fmt.Errorf("list LAN addresses: %w", err)
+	}
+	addresses = slices.DeleteFunc(addresses, func(addr netip.Addr) bool { return !lan.Local(addr) })
+	for i := range addresses {
+		addresses[i] = addresses[i].Unmap()
+	}
+	slices.SortFunc(addresses, netip.Addr.Compare)
+	return slices.Compact(addresses), nil
 }

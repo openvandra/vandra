@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,6 +205,26 @@ func TestNodeExitWaitsOfflineForALANAddress(t *testing.T) {
 	m.rescan()
 	if info := m.Info(); len(info.URLs) != 1 || info.Error != "" {
 		t.Fatalf("LAN did not follow the new address: %+v", info)
+	}
+
+	// The only address goes while it is being bound, as when a link
+	// drops just as the Exit starts: still offline, not a failure.
+	gone, n := testLANManager(t, t.TempDir(), nil)
+	gone.waitForAddress = true
+	n.set("fd00::1")
+	listen := gone.listen
+	gone.listen = func(network, addr string) (net.Listener, error) {
+		n.set()
+		return nil, errors.New("synthetic: address not available")
+	}
+	if err := gone.start(true); err != nil {
+		t.Fatalf("an address gone while binding failed the start: %v", err)
+	}
+	gone.listen = listen
+	n.set("fd00::1")
+	gone.rescan()
+	if info := gone.Info(); len(info.URLs) != 1 || info.Error != "" {
+		t.Fatalf("LAN did not take the address back: %+v", info)
 	}
 
 	bound, n := testLANManager(t, t.TempDir(), nil)
