@@ -9,12 +9,21 @@ import (
 // DiscoverModels opens one empty session to learn the account's catalog
 // and the thinking levels of each model not yet known, only when a person
 // opens the picker. It sends no prompt. A model that could not be probed
-// stays unknown, offering no levels, and is probed again the next time.
+// stays unknown, offering no levels, and is probed again once its wait
+// is over.
 func (a *Agent) DiscoverModels(ctx context.Context) error {
 	a.discoverMu.Lock()
 	defer a.discoverMu.Unlock()
-	if a.Complete() {
-		return nil
+	now := a.now()
+	unprobed, known := a.Unprobed()
+	if known {
+		due := false
+		for _, m := range unprobed {
+			due = due || !a.waits.waiting(probeKey{a.agyVersion, m}, now)
+		}
+		if !due {
+			return nil
+		}
 	}
 	p, err := a.Process(ctx)
 	if err != nil {
@@ -26,17 +35,34 @@ func (a *Agent) DiscoverModels(ctx context.Context) error {
 	}
 	a.setup(setup, true)
 	if modelOpt := findOption(setup.ConfigOptions, modelOption); modelOpt != nil {
-		cur := modelOpt.Current()
+		unprobed, _ = a.Unprobed()
+		unknown := make(map[string]bool, len(unprobed))
+		for _, m := range unprobed {
+			unknown[m] = true
+		}
+		// Only the catalog's models are kept waiting, so waits are as many
+		// as models at most.
+		waits := probeWaits{}
 		for _, v := range modelOpt.Options {
-			if v.Value == "" || v.Value == cur || a.Known(v.Value) {
+			k := probeKey{a.agyVersion, v.Value}
+			if !unknown[v.Value] {
+				continue
+			}
+			if pw, ok := a.waits[k]; ok {
+				waits[k] = pw
+			}
+			if waits.waiting(k, now) {
 				continue
 			}
 			opts, err := p.SetConfigOption(ctx, setup.SessionID, modelOpt.ID, v.Value)
 			if err != nil {
+				waits.failed(k, now)
 				continue
 			}
+			delete(waits, k)
 			a.KeepConfig(opts)
 		}
+		a.waits = waits
 	}
 	if a.Initialized().AgentCapabilities.SessionCapabilities.Close != nil {
 		_ = p.CloseSession(ctx, setup.SessionID)

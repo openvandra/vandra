@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acp"
@@ -60,6 +61,10 @@ type Agent struct {
 	plan     *agyplan.Reader
 
 	discoverMu sync.Mutex
+	// waits and now are held by discoverMu.
+	waits      probeWaits
+	now        func() time.Time
+	agyVersion string
 	mu         sync.Mutex
 	// tier is what the last session of this run said of agy's tier;
 	// zero before one has, or when it said none.
@@ -98,6 +103,8 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		KeptModels: acpagent.NewProbedModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption, cfg.AgyVersion),
 		settings:   filepath.Join(cfg.Home, "settings.json"),
 		keySet:     hasKey(env),
+		now:        time.Now,
+		agyVersion: cfg.AgyVersion,
 	}
 	a.plan = &agyplan.Reader{Path: cfg.Path, Version: cfg.AgyVersion, Dir: cfg.Dir, Env: cfg.Env,
 		Skip: func() bool { return a.Kind() == KindAPIKey }}

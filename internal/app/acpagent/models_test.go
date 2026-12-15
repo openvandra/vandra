@@ -3,6 +3,7 @@ package acpagent
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/acp"
@@ -15,6 +16,11 @@ func setupOf(t *testing.T, raw string) acp.SessionSetup {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func unprobed(k *KeptModels) []string {
+	models, _ := k.Unprobed()
+	return models
 }
 
 // A probed agent's models lend each other no levels: one not yet probed
@@ -31,7 +37,7 @@ func TestAModelNotYetProbedOffersNoLevels(t *testing.T) {
 	if len(models) != 3 || len(models[0].GetEfforts()) != 2 || len(models[2].GetEfforts()) != 2 {
 		t.Fatalf("default or planner levels: %v", models)
 	}
-	if len(models[1].GetEfforts()) != 0 || k.Known("fast") || k.Complete() {
+	if len(models[1].GetEfforts()) != 0 || !slices.Equal(unprobed(k), []string{"fast"}) || k.Complete() {
 		t.Fatalf("fast, not probed, has levels %v", models[1].GetEfforts())
 	}
 }

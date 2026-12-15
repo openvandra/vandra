@@ -445,21 +445,34 @@ func TestOnlyAnAPIKeySignInIsSaidToUseAKey(t *testing.T) {
 }
 
 // A model whose probe fails offers no levels rather than the default's,
-// and is probed again when the picker opens next.
-func TestAModelNotProbedOffersNoLevelsUntilProbed(t *testing.T) {
+// and is not probed again, however often the picker opens, until a wait
+// doubling with each failure is over.
+func TestAModelWhoseProbeFailsWaitsLongerEachTime(t *testing.T) {
 	o := fakeOptions(t, googleTier)
 	o.Models = []string{"gemini-a", "orchestrator"}
 	o.ModelEfforts = map[string][]string{
 		"gemini-a":     {"low", "medium", "high"},
 		"orchestrator": {"low", "high"},
 	}
-	o.FailModelOnce = "orchestrator"
+	o.FailModel = map[string]int{"orchestrator": 2}
 	a := start(t, o, "")
-	if got := effortsAfterPicker(t, a, "orchestrator"); len(got) != 0 {
-		t.Errorf("levels after a failed probe: %v", got)
-	}
-	if got := effortsAfterPicker(t, a, "orchestrator"); !slices.Equal(got, []string{"low", "high"}) {
-		t.Errorf("levels when the picker opens again: %v", got)
+	first := time.Now()
+	at := first
+	a.now = func() time.Time { return at }
+	for _, step := range []struct {
+		after time.Duration
+		want  []string
+	}{
+		{0, nil}, // fails: a minute's wait
+		{30 * time.Second, nil},
+		{time.Minute, nil}, // fails again: two minutes' wait
+		{2*time.Minute + 59*time.Second, nil},
+		{3 * time.Minute, []string{"low", "high"}},
+	} {
+		at = first.Add(step.after)
+		if got := effortsAfterPicker(t, a, "orchestrator"); !slices.Equal(got, step.want) {
+			t.Fatalf("%v after the first probe: levels %v, want %v", step.after, got, step.want)
+		}
 	}
 }
 

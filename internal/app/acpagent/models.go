@@ -131,39 +131,24 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 // Complete says the default and every remembered model have their own
 // thinking levels recorded, so discovery need not probe them again.
 func (k *KeptModels) Complete() bool {
+	unprobed, known := k.Unprobed()
+	return known && len(unprobed) == 0
+}
+
+// Unprobed are the remembered models whose own thinking levels are not
+// recorded; known says the catalog and the default's levels are.
+func (k *KeptModels) Unprobed() (models []string, known bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if len(k.kept.Models) == 0 {
-		return false
-	}
 	if k.effort == "" {
-		return true
-	}
-	if k.kept.Effort == nil {
-		return false
+		return nil, len(k.kept.Models) > 0
 	}
 	for _, m := range k.kept.Models {
 		if m.Efforts == nil {
-			return false
+			models = append(models, m.ID)
 		}
 	}
-	return true
-}
-
-// Known says model's own thinking levels are recorded, or that there are
-// none to choose from.
-func (k *KeptModels) Known(model string) bool {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.effort == "" {
-		return true
-	}
-	for _, m := range k.kept.Models {
-		if m.ID == model {
-			return m.Efforts != nil
-		}
-	}
-	return false
+	return models, len(k.kept.Models) > 0 && k.kept.Effort != nil
 }
 
 // Models are the agent's own default and the models its sessions last
