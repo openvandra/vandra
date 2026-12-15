@@ -369,6 +369,13 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		return
 	}
 	c, r, method, before, err := m.subject(ctx, op)
+	if errors.Is(err, errOperationEnded) {
+		return
+	}
+	if err != nil && ctx.Err() != nil {
+		fail("canceled", "canceled before it started")
+		return
+	}
 	if err != nil {
 		fail("conflict", err.Error())
 		return
@@ -497,14 +504,26 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 	slog.Info("agent operation succeeded", "agent", op.GetAgent(), "action", op.GetAction().String())
 }
 
+// errOperationEnded is an operation that ended before its runner took it.
+var errOperationEnded = errors.New("the operation has ended")
+
 // subject is what op acts on, as it is now: its agent's row, recipe and
 // method, and the program an update replaces, none for an install. It
-// fails if the agent changed since op was asked.
+// fails if the agent changed since op was asked, and with
+// errOperationEnded if op ended since the runner read it.
 func (m *manager) subject(ctx context.Context, op *apppb.AgentOperation) (*apppb.AgentConfig, agentcatalog.Recipe, agentcatalog.Method, agentfind.Observation, error) {
 	var c *apppb.AgentConfig
 	var none agentfind.Observation
 	err := m.a.srv.Update(ctx, func(tx state.Tx) error {
-		var err error
+		// A cancel between reading the queue and registering op's stop
+		// function ended it with no runner to stop; one after finds it.
+		cur, err := loadOperation(tx, op.GetId())
+		if err != nil {
+			return err
+		}
+		if cur == nil || cur.GetPhase() != apppb.AgentPhase_AGENT_PHASE_WAITING {
+			return errOperationEnded
+		}
 		c, err = changeable(tx, op.GetAgent(), op.GetRevision())
 		return err
 	})
@@ -658,34 +677,6 @@ func (a *App) ReserveUpdate(ctx context.Context) (release func(), err error) {
 // it is waited for.
 func (a *App) cancelOperations(ctx context.Context) error {
 	if a.mgr == nil {
-		return nil
-	}
-	if tx, ok := txFrom(ctx); ok {
-		ops, err := loadOperations(tx)
-		if err != nil {
-			return err
-		}
-		for _, o := range ops {
-			if agentops.Final(o.GetPhase()) || o.GetPhase() == apppb.AgentPhase_AGENT_PHASE_VERIFYING {
-				continue
-			}
-			if err := a.mgr.Cancel(tx, Origin{}, &apppb.CancelAgentOperation{Id: o.GetId()}); err != nil {
-				return err
-			}
-			cur, err := loadOperation(tx, o.GetId())
-			if err != nil {
-				return err
-			}
-			if cur != nil && !agentops.Final(cur.GetPhase()) {
-				endOperation(cur, apppb.AgentPhase_AGENT_PHASE_CANCELED, "canceled", "canceled for Node update")
-				if err := saveOperation(tx, cur); err != nil {
-					return err
-				}
-				if err := a.agentOperationFinished(tx, cur); err != nil {
-					return err
-				}
-			}
-		}
 		return nil
 	}
 	t := time.NewTicker(drainEvery)

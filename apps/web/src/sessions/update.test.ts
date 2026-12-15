@@ -41,3 +41,15 @@ it("updates the Node it goes through last, and the others past one that refuses"
   expect(running).toEqual(["a"]);
   expect([...failed.keys()]).toEqual(["b"]);
 });
+
+it("fails a forced update the Node still refuses, rather than asking again", async () => {
+  const { running, failed } = await updateEach(
+    ["a"],
+    async () => {
+      throw new Failure("installing", "agents");
+    },
+    true,
+  );
+  expect(running).toEqual([]);
+  expect([...failed.keys()]).toEqual(["a"]);
+});

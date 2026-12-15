@@ -306,6 +306,7 @@ export const ja = {
   "update.runningHint":
     "{name} でエージェントが動作中、またはインストール中です。Vandra はそこで再起動してアップデートを完了させます。完了していないエージェントのインストールは取り消され、再起動後に続行できない処理は停止します。",
   "update.anyway": "とにかくアップデートを実行",
+  "update.stopInstall": "停止",
   "updates.title": "アップデート",
   "language.title": "言語",
   "language.system": "システム設定に従う",

@@ -70,10 +70,12 @@ export function updateOrder<T>(nodes: T[], isEntry: (node: T) => boolean): T[] {
 
 // updateEach asks each target in turn to install, going on past one that
 // refuses or fails. It answers with those that refused for agents at
-// work, to ask again with force, and why the others failed.
+// work, to ask again with force, and why the others failed: asked with
+// force already, a refusal is a failure, not a question to ask again.
 export async function updateEach<T>(
   targets: T[],
   install: (target: T) => Promise<unknown>,
+  force = false,
 ): Promise<{ running: T[]; failed: Map<T, string> }> {
   const running: T[] = [];
   const failed = new Map<T, string>();
@@ -81,7 +83,7 @@ export async function updateEach<T>(
     try {
       await install(target);
     } catch (e) {
-      if (forceable(e)) running.push(target);
+      if (!force && forceable(e)) running.push(target);
       else failed.set(target, updateError(e));
     }
   }

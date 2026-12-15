@@ -73,6 +73,26 @@ export function advance(
   return { plan: next, ask };
 }
 
+// dropGone fails, with error, the machines not settled that are no longer
+// listed: no confirmation can come for one, and the entry Node would wait
+// on it for good. One asked is left until its answer comes, through the
+// entry Node, which may still give it: settled before, the answer would
+// land on a later plan's same machine. It returns plan itself when none
+// is dropped.
+export function dropGone(
+  plan: BulkUpdate,
+  listed: (key: string) => boolean,
+  error: string,
+): BulkUpdate {
+  let next = plan;
+  for (const [key, m] of Object.entries(plan)) {
+    if (!unsettled(m) || m.step === "asking" || listed(key)) continue;
+    if (next === plan) next = { ...plan };
+    next[key] = { ...m, step: "failed", error };
+  }
+  return next;
+}
+
 // answered records how a machine's Node answered: taken, refused for
 // running turns, or refused otherwise.
 export function answered(

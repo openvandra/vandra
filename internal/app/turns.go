@@ -172,9 +172,10 @@ func (a *App) step(ctx context.Context, id string) error {
 			// A person's own turn is allowed on every account; any other
 			// may not be, so it starts once the account has first said
 			// what it permits.
+			gen := held.generation
 			held.release()
 			held = nil
-			a.waitForAgent(s.GetAgent(), id)
+			a.waitAccount(gen, id)
 			return nil
 		case q != nil:
 			if err := queue.clearStarting(); err != nil {

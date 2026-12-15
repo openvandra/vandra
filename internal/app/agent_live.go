@@ -159,6 +159,16 @@ func (a *App) waitGate(agent, session string) {
 	}
 }
 
+// waitAccount has session looked at again once gen's account says what
+// it permits, or gen is no longer its agent's current generation.
+func (a *App) waitAccount(gen *generation, session string) {
+	a.waitForAgent(gen.ID, session)
+	// The account may have said so between the check and registration.
+	if a.gens.currentOf(gen.ID) != gen || !a.gens.unreported(gen) {
+		a.lifted(gen.ID)
+	}
+}
+
 func (a *App) waitForAgent(agent, session string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

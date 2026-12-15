@@ -303,6 +303,7 @@ export const ko = {
   "update.runningHint":
     "{name} 에서 에이전트가 작업 중이거나 설치 중입니다. 업데이트를 마치기 위해 Vandra 가 그곳에서 재시작하며, 끝나지 않은 에이전트 설치는 취소되고 재시작 후 이어갈 수 없는 턴은 중지됩니다.",
   "update.anyway": "어쨌든 업데이트",
+  "update.stopInstall": "중지",
   "updates.title": "업데이트",
   "language.title": "언어",
   "language.system": "시스템 설정 따르기",

@@ -53,7 +53,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	}
 	if gen := a.gens.currentOf(s.GetAgent()); gen != nil && onOwnAccount(s) && a.gens.unreported(gen) {
 		// Followed once the account has said whether it allows it.
-		a.waitForAgent(s.GetAgent(), s.GetId())
+		a.waitAccount(gen, s.GetId())
 		return nil, nil
 	}
 	if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_SCHEDULED); err != nil {

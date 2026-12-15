@@ -21,16 +21,6 @@ import { useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { StatusMark } from "@/components/status-mark";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Item, ItemContent, ItemGroup, ItemMedia, ItemMeta, ItemTitle } from "@/components/ui/item";
 import { useCollections } from "../node/hooks.ts";
@@ -46,6 +36,7 @@ import {
   bulkUpdate,
   confirm,
   confirming,
+  dropGone,
   underway,
   updateScope,
 } from "./bulkUpdate.ts";
@@ -53,6 +44,7 @@ import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { type AgentLine, machineAgents } from "./machineAgents.ts";
 import { relative } from "./PastSessions.tsx";
 import { routeHref } from "./route.ts";
+import { UpdateConfirm } from "./UpdateConfirm.tsx";
 import { updateError, updateOffered, updateStatus } from "./update.ts";
 
 // AllMachinesPage is every machine's Vandra and agents: a section each
@@ -117,7 +109,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
   // once its agents' updates ended, the entry Node last.
   useEffect(() => {
     const { plan: next, ask } = advance(
-      plan,
+      dropGone(plan, (key) => nodes.some((n) => n.entry.key === key), t("devices.offline")),
       (key) => machines.find((m) => m.node.entry.key === key && m.lines)?.ops,
     );
     if (ask.length === 0) {
@@ -217,35 +209,6 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
     }));
   };
   const asking = confirming(plan);
-  const dialog = (
-    <AlertDialog
-      open={asking.length > 0}
-      onOpenChange={(open) => !open && setPlan((p) => confirm(p, asking, false))}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("update.runningTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("update.runningHint", {
-              name: nodes
-                .filter((n) => asking.includes(n.entry.key))
-                .map((n) => n.entry.name)
-                .join(", "),
-            })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("dialog.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={() => setPlan((p) => confirm(p, asking, true))}
-          >
-            {t("update.anyway")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
   return (
     <>
       <AgentAppHeader />
@@ -311,7 +274,11 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
           </div>
         </section>
       </AgentAppPage>
-      {dialog}
+      <UpdateConfirm
+        nodes={nodes.filter((n) => asking.includes(n.entry.key))}
+        onCancel={() => setPlan((p) => confirm(p, asking, false))}
+        onConfirm={() => setPlan((p) => confirm(p, asking, true))}
+      />
     </>
   );
 }

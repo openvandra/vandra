@@ -303,6 +303,7 @@ export const en = {
   "update.runningHint":
     "Agents are working or being installed on {name}. Vandra restarts there to finish the update: agent installs not finished are canceled, and turns that cannot carry on through a restart stop.",
   "update.anyway": "Update anyway",
+  "update.stopInstall": "Stop",
   "updates.title": "Update",
   "language.title": "Language",
   "language.system": "Follow system",

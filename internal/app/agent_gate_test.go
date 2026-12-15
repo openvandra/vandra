@@ -109,6 +109,37 @@ func TestGateLiftBeforeWaitRegistration(t *testing.T) {
 	}
 }
 
+// The account may say what it permits between a session finding it has
+// not and registering to wait: that session is still looked at again,
+// and one registered while it has not said is left waiting.
+func TestAccountReportBeforeWaitRegistration(t *testing.T) {
+	a := &App{gens: newGenerations(), gated: map[string]map[string]struct{}{}, dirty: map[string]struct{}{}, wake: make(chan struct{}, 1)}
+	gen, _ := a.gens.register(Offered{ID: "alpha", Agent: accountGate{gate: newGate(t)}}, "")
+	if !a.gens.unreported(gen) {
+		t.Fatal("expected an account not yet reported")
+	}
+	a.waitAccount(gen, sid)
+	select {
+	case <-a.wake:
+		t.Fatal("scheduled before the account said what it permits")
+	default:
+	}
+	a.gens.report(gen)
+	a.lifted("alpha")
+	<-a.wake
+	delete(a.dirty, sid)
+	// Reported between the check and registration: no lift comes after.
+	a.waitAccount(gen, sid)
+	select {
+	case <-a.wake:
+		if _, ok := a.dirty[sid]; !ok {
+			t.Fatal("waiting session was not scheduled")
+		}
+	default:
+		t.Fatal("missed the account's report before registration")
+	}
+}
+
 // A refresh can outlast the entire lease gate budget. Work begun and
 // finished during it still invalidates the refresh.
 func TestUpdateSlowBackgroundRefresh(t *testing.T) {
