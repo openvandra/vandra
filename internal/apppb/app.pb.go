@@ -15862,7 +15862,9 @@ type CloudflareRelay struct {
 	Stage CloudflareStage `protobuf:"varint,9,opt,name=stage,proto3,enum=vandra.app.v1.CloudflareStage" json:"stage,omitempty"`
 	// host is where the Worker answers besides workers.dev, deployed or
 	// being deployed; empty for workers.dev alone.
-	Host          string `protobuf:"bytes,10,opt,name=host,proto3" json:"host,omitempty"`
+	Host string `protobuf:"bytes,10,opt,name=host,proto3" json:"host,omitempty"`
+	// Failed probe endpoints and safe error categories, never raw errors.
+	HealthDetail  string `protobuf:"bytes,11,opt,name=health_detail,json=healthDetail,proto3" json:"health_detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15956,6 +15958,13 @@ func (x *CloudflareRelay) GetStage() CloudflareStage {
 func (x *CloudflareRelay) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *CloudflareRelay) GetHealthDetail() string {
+	if x != nil {
+		return x.HealthDetail
 	}
 	return ""
 }
@@ -27387,7 +27396,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"cloudflare\x18\x05 \x01(\v2\x1e.vandra.app.v1.CloudflareRelayR\n" +
 	"cloudflare\x126\n" +
-	"\x17workers_dev_misdirected\x18\a \x01(\bR\x15workersDevMisdirectedJ\x04\b\x06\x10\a\"\xde\x02\n" +
+	"\x17workers_dev_misdirected\x18\a \x01(\bR\x15workersDevMisdirectedJ\x04\b\x06\x10\a\"\x83\x03\n" +
 	"\x0fCloudflareRelay\x12\x1c\n" +
 	"\tavailable\x18\x01 \x01(\bR\tavailable\x12\x1b\n" +
 	"\ttoken_url\x18\x02 \x01(\tR\btokenUrl\x12\x1c\n" +
@@ -27398,7 +27407,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06script\x18\b \x01(\tR\x06script\x124\n" +
 	"\x05stage\x18\t \x01(\x0e2\x1e.vandra.app.v1.CloudflareStageR\x05stage\x12\x12\n" +
 	"\x04host\x18\n" +
-	" \x01(\tR\x04hostJ\x04\b\x06\x10\a\"\x83\x01\n" +
+	" \x01(\tR\x04host\x12#\n" +
+	"\rhealth_detail\x18\v \x01(\tR\fhealthDetailJ\x04\b\x06\x10\a\"\x83\x01\n" +
 	"\x11ConnectCloudflare\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x18\n" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x16\n" +
