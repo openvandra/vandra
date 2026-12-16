@@ -138,7 +138,9 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 			attrs = append(attrs, why...)
 		}
 		slog.Info("bridge turn answered", attrs...)
-		if retry {
+		if ok && a.DiscardAfterTurn {
+			a.bridgeRuns().Finish(r)
+		} else if retry {
 			a.bridgeRuns().Retry(r, why...)
 		} else {
 			a.bridgeRuns().Release(r, ok, why...)
@@ -176,7 +178,7 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		}
 		return nil
 	})
-	if err == nil && stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED && settled && ctx.Err() == nil && r.Alive() {
+	if err == nil && stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED && settled && !a.DiscardAfterTurn && ctx.Err() == nil && r.Alive() {
 		// The model's request failed, Claude Code's session intact: its
 		// retry goes on in this run, its cache warm.
 		r.conv.Failed(turn)
@@ -189,6 +191,10 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 	r.conv.Served(turn, emitted, stop)
 	if err := a.exportNative(r, turn.GetNative(), stop, send); err != nil {
 		return err
+	}
+	if a.DiscardAfterTurn {
+		// The next request can arrive as soon as the stop is sent.
+		r.Close()
 	}
 	if terminal != nil {
 		if err := send(terminal); err != nil {

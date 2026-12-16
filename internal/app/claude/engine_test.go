@@ -104,6 +104,7 @@ func fakeEngine() {
 	type text struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
+		ID   string `json:"id,omitempty"`
 	}
 	type message struct {
 		ID      string `json:"id,omitempty"`
@@ -140,13 +141,17 @@ func fakeEngine() {
 			parent = &m.UUID
 		}
 	}
+	var toolID string
 	record := func(m string) {
 		history = append(history, m)
-		l := line{Type: "user", UUID: newID(), Parent: parent, SessionID: session, Cwd: cwd, Message: message{Role: "user", Content: []text{{"text", m}}}}
+		l := line{Type: "user", UUID: newID(), Parent: parent, SessionID: session, Cwd: cwd, Message: message{Role: "user", Content: []text{{Type: "text", Text: m}}}}
 		if strings.HasPrefix(m, "assistant: ") {
 			// As Claude Code writes a message's block, the last here.
 			block := 1
 			l.Type, l.Message, l.Block = "assistant", message{ID: said, Role: "assistant", Type: "message", Content: l.Message.Content}, &block
+		}
+		if toolID != "" {
+			l.Message.Content = append(l.Message.Content, text{Type: "tool_use", ID: toolID})
 		}
 		parent = &l.UUID
 		if t, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
@@ -167,7 +172,10 @@ func fakeEngine() {
 	answer := func(text, stop, tool string) {
 		ask()
 		say(text, stop, tool)
+		toolID = tool
 		record("assistant: " + text + " " + tool)
+		toolID = ""
+		emit(map[string]any{"type": "assistant", "uuid": *parent})
 	}
 	for in.Scan() {
 		var f struct {

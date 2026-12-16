@@ -44,6 +44,7 @@ type exitEngines struct {
 	models          map[string][]*apppb.Model
 	states          map[string]exitAgentStatus
 	nodeHosted      bool
+	ram             *ramDisk
 	policy          map[string]exit.LendingPolicy
 	database        *exit.Database
 	// windows are the context windows of the models its agents answered.
@@ -64,6 +65,21 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool, 
 	if err != nil {
 		return nil, err
 	}
+	pluginDir := dir
+	if !personal {
+		slog.Warn("Standalone Exit may store borrowers' plaintext conversations on disk. Use Node-hosted lending for memory-only engine storage.")
+	} else {
+		if err := sweepLegacyKept(dir); err != nil {
+			return nil, fmt.Errorf("clean legacy Exit sessions: %w", err)
+		}
+		// Both plugins derive their engine state and scratch paths from
+		// the plugin directory. Never retry on persistent storage.
+		e.ram, err = openRAMDisk(dir)
+		if err != nil {
+			return nil, fmt.Errorf("open Exit session storage: %w", err)
+		}
+		pluginDir = e.ram.Path
+	}
 	for _, id := range []string{"claude", "codex"} {
 		e.states[id] = exitAgentStatus{Agent: id, State: "not installed"}
 		program, err := exec.LookPath(id)
@@ -83,7 +99,7 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool, 
 		if personal {
 			mode = "exit-personal"
 		}
-		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program, Exit: true, ExtraEnv: extra})
+		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, pluginDir, agentplugin.Init{Program: program, Exit: true, ExtraEnv: extra})
 		if err != nil {
 			slog.Warn("Exit agent unavailable", "agent", id)
 			continue
@@ -124,6 +140,7 @@ func (e *exitEngines) close() {
 	for _, p := range e.plugins {
 		p.Close()
 	}
+	e.ram.Close()
 }
 
 // probeModels lists id's models, unless already listed: a probe that failed or found none is tried again.
