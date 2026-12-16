@@ -58,7 +58,9 @@ func (a *App) reparent(tx state.Tx, s *apppb.Session, parent string, reaches fun
 			return &state.Rejection{Code: "unavailable", Message: "parent agent is unavailable"}
 		}
 		if len(pa.Permissions()) > 0 {
-			limit = capLimit(risk(pa, owner.Permission))
+			// Moving existing sessions grants no new permission level.
+			// Compare the owner directly, without the cap on new starts.
+			limit = risk(pa, owner.Permission)
 			if err := a.checkTransferRisk(s, limit); err != nil {
 				return err
 			}

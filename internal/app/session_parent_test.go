@@ -61,15 +61,55 @@ func TestAgentMovesOnlyWithinItsTree(t *testing.T) {
 	}
 }
 
-func TestMoveRefusesRiskierDescendant(t *testing.T) {
+func TestMovePermissionLevels(t *testing.T) {
+	levels := []string{"read", "ask", "edit", "full", dangerous}
+	for i, ownerLevel := range levels {
+		for j, movedLevel := range levels {
+			t.Run(ownerLevel+"/"+movedLevel, func(t *testing.T) {
+				f := newFixtureWith(t, func(g *gate) Agent {
+					return levelled{Agent: g, levels: []*apppb.PermissionLevel{
+						{Id: "read", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
+						{Id: "ask", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK},
+						{Id: "edit", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
+						{Id: "full", Risk: apppb.PermissionRisk_PERMISSION_RISK_FULL},
+					}}
+				})
+				_, root := f.tempProject()
+				_, owner := f.tempProject()
+				f.edit(owner, func(s *apppb.Session) { s.Permission = ownerLevel })
+				f.edit(root, func(s *apppb.Session) { s.Permission = movedLevel })
+				parent := f.app.sessionURI(owner)
+				move := &apppb.UpdateSession{SessionId: root, Parent: &parent}
+				if j > i {
+					f.reject("forbidden", "session.update", move)
+					return
+				}
+				f.must("session.update", move)
+				if s := f.session(root); s.Parent != parent || s.Permission != movedLevel {
+					t.Fatalf("moved session: %v", s)
+				}
+			})
+		}
+	}
+}
+
+func TestMoveChecksDeepDescendant(t *testing.T) {
 	f := newFixture(t)
 	dir, root := f.tempProject()
 	_, owner := f.tempProject()
-	leaf := f.childAtRest(root, dir)
-	f.edit(leaf, func(s *apppb.Session) { s.Permission = "full" })
+	child := f.childAtRest(root, dir)
+	leaf := f.childAtRest(child, dir)
+	f.edit(leaf, func(s *apppb.Session) { s.Permission = dangerous })
+	f.edit(owner, func(s *apppb.Session) { s.Permission = "full" })
 	parent := f.app.sessionURI(owner)
-	f.reject("forbidden", "session.update", &apppb.UpdateSession{SessionId: root, Parent: &parent})
-	if f.session(root).Parent != "" || f.session(leaf).Depth != 1 {
-		t.Fatal("rejected move transferred control")
+	move := &apppb.UpdateSession{SessionId: root, Parent: &parent}
+	f.reject("forbidden", "session.update", move)
+	if f.session(root).Parent != "" || f.session(child).Depth != 1 || f.session(leaf).Depth != 2 {
+		t.Fatal("rejected move changed ownership or depth")
+	}
+	f.edit(owner, func(s *apppb.Session) { s.Permission = dangerous })
+	f.must("session.update", move)
+	if f.session(root).Parent != parent || f.session(child).Depth != 2 || f.session(leaf).Depth != 3 {
+		t.Fatal("move did not transfer the whole subtree")
 	}
 }
