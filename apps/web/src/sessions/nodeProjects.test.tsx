@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
-import { ProjectSchema, SessionSchema, SessionState, sessionUri } from "@vandra/app";
+import { ProjectSchema, SessionSchema, SessionState, scopedId, sessionUri } from "@vandra/app";
 import { expect, it } from "vitest";
+import { childFold } from "@/components/agent-app/child-fold.ts";
 import type { NodeClient } from "../node/nodes.ts";
 import type { NodeModel } from "./nodeModels.ts";
 import { nodeProjects } from "./nodeProjects.tsx";
@@ -132,4 +133,43 @@ it("leaves a remote ownership link at the root even when both Nodes are visible"
   );
   const rows = nodeProjects(both, state, { network }).projects.flatMap((p) => p.conversations);
   expect(ids(rows)).toEqual([owner, child]);
+});
+
+it("keeps moved siblings visible under the selected owner as turns start and stop", () => {
+  const node = "0b".repeat(16);
+  const withNode = [{ entry: { key, node } }] as unknown as NodeClient[];
+  const id = (letter: string) => `${letter.repeat(25)}a`;
+  const uri = (letter: string) => sessionUri(network, node, id(letter));
+  const current = scopedId(key, id("p"));
+  const sessions = [
+    session(id("p"), 1),
+    session(id("o"), 2),
+    session(id("a"), 3, { parent: uri("p") }),
+    session(id("b"), 4, { parent: uri("a"), background: [{ task: "work" }] }),
+    session(id("h"), 5, { parent: uri("o"), unlisted: true }),
+    session(id("i"), 6, { parent: uri("h") }),
+    session(id("s"), 7, { parent: uri("o"), state: SessionState.RUNNING }),
+  ];
+  const snapshot = () => {
+    const rows = nodeProjects(withNode, models(sessions), { network }).projects[0]!.conversations;
+    const tree = fewerChildren(rows, current);
+    const owner = tree.find((row) => row.id === current)!;
+    const old = tree.find((row) => row.id === scopedId(key, id("o")))!;
+    const shown = childFold(owner.children!, owner.summary!.current, current);
+    const branch = owner.children!.find((row) => row.id === scopedId(key, id("a")))!;
+    return {
+      old: ids(old.children ?? []),
+      shown: ids(shown),
+      nested: ids(childFold(branch.children!, branch.summary!.current, current)),
+      running: owner.summary!.running,
+    };
+  };
+  expect(snapshot().old).toEqual([id("s"), id("i")]);
+
+  sessions[4] = session(id("h"), 5, { parent: uri("p"), unlisted: true });
+  const moved = { old: [], shown: [id("s"), id("i"), id("a")], nested: [] };
+  for (const state of [SessionState.RUNNING, SessionState.IDLE, SessionState.RUNNING]) {
+    sessions[6] = session(id("s"), 7, { parent: uri("p"), state });
+    expect(snapshot()).toEqual({ ...moved, running: state === SessionState.RUNNING ? 1 : 0 });
+  }
 });

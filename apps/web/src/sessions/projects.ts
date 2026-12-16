@@ -124,11 +124,10 @@ export function fewerChildren(rows: AppConversation[], current?: string): AppCon
       if (!subagentOfRow(child.id)) return [child];
       return child.status !== undefined || child.id === current ? [{ ...child, inline: true }] : [];
     });
-    return {
-      ...row,
-      children: kept,
-      summary: childSummary(kept, current),
-    };
+    // Open the selected conversation itself by default, as well as its ancestors.
+    const summary = childSummary(kept, current);
+    summary.current ||= row.id === current;
+    return { ...row, children: kept, summary };
   });
 }
 
