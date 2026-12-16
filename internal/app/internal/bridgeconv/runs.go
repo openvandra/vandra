@@ -331,33 +331,20 @@ func (t *Runs[R]) end(drop []*held[R], wait bool) {
 // Release lets r go after a request; a request that did not end well ends
 // it, logged with why it failed.
 func (t *Runs[R]) Release(r R, ok bool, why ...any) {
-	reason := ""
-	if !ok {
-		reason = "request_failed"
-	}
-	t.release(r, reason, why...)
-}
-
-// Finish releases a successful run that must not stay in the pool.
-func (t *Runs[R]) Finish(r R) {
-	t.release(r, "request_finished")
-}
-
-func (t *Runs[R]) release(r R, reason string, why ...any) {
 	t.mu.Lock()
 	for _, h := range t.runs {
 		if h.started && any(h.run) == any(r) {
 			// Its holder is done with its conversation.
 			h.busy, h.used, h.answering, h.thread = false, time.Now(), "", r.Conv().digest
-			if reason != "" {
-				t.ended(h, reason, why...)
+			if !ok {
+				t.ended(h, "request_failed", why...)
 				t.remove(h)
 			}
 			break
 		}
 	}
 	t.mu.Unlock()
-	if reason != "" {
+	if !ok {
 		r.Close()
 	}
 }

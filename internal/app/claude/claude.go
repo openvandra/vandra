@@ -61,12 +61,9 @@ var finishing func(id string)
 type Agent struct {
 	retries map[string]*retryEntry
 	// EngineOnly confines discovery probes as well as turns to the bridge sandbox.
-	EngineOnly bool
-	// DiscardAfterTurn ends each run after returning its checkpoint. A
-	// hosted Exit never learns when the requester archives its session.
-	DiscardAfterTurn bool
-	subagentMu       sync.Mutex
-	subagentEnds     map[string]subagentEnd
+	EngineOnly   bool
+	subagentMu   sync.Mutex
+	subagentEnds map[string]subagentEnd
 	// Command runs Claude Code.
 	Command string
 	// Projects is the directory holding Claude Code's transcripts, one

@@ -19,12 +19,7 @@ func openExitPlugin(id string, personal bool) (agentplugin.Open, error) {
 			if err != nil {
 				return nil, err
 			}
-			c := agent.(*claude.Agent)
-			c.EngineOnly = true
-			c.DiscardAfterTurn = personal
-			if personal {
-				sweepRAMLinks(c.Projects, c.Engine)
-			}
+			agent.(*claude.Agent).EngineOnly = true
 			return agent, nil
 		}, nil
 	case "codex":
