@@ -13,6 +13,7 @@ func TestSessionEdgeLifecycle(t *testing.T) {
 	f := newFixture(t)
 	dir, owner := f.tempProject()
 	_, next := f.tempProject()
+	_, other := f.tempProject()
 	child := f.childAtRest(owner, dir)
 	edge := func() []byte {
 		t.Helper()
@@ -66,13 +67,14 @@ func TestSessionEdgeLifecycle(t *testing.T) {
 	if edge() != nil {
 		t.Fatal("detached edge persisted")
 	}
-	f.edit(child, func(s *apppb.Session) { s.Parent = f.app.sessionURI(owner) })
+	// A different stale value, so the audit row proves a new write.
+	f.edit(child, func(s *apppb.Session) { s.Parent = f.app.sessionURI(other) })
 	f.stop()
 	f.restart()
 	if f.session(child).Parent != "" || edge() != nil {
 		t.Fatal("detached edge returned")
 	}
-	if row, ok, err := f.srv.Get(f.ctx, edgeState, "rejected/"+child); err != nil || !ok || string(row.Data) != f.app.sessionURI(owner) {
+	if row, ok, err := f.srv.Get(f.ctx, edgeState, "rejected/"+child); err != nil || !ok || string(row.Data) != f.app.sessionURI(other) {
 		t.Fatal("missing stale projection audit record")
 	}
 }
