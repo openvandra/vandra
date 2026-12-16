@@ -80,20 +80,7 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 		if _, terminal := as[TerminalAgent](agent); terminal || s.GetNativeTerminal() {
 			return invalid("choose the model in the native terminal")
 		}
-		provider, model, effort := s.GetProvider(), s.GetModel(), s.GetEffort()
-		if m.Provider != nil {
-			provider = m.GetProvider()
-		}
-		if m.Model != nil {
-			model = m.GetModel()
-		}
-		if m.Effort != nil {
-			effort = m.GetEffort()
-		}
-		if err := mayRunOwn(tx, s.GetAgent(), provider); err != nil {
-			return err
-		}
-		if err := a.chooseModel(tx, s, provider, model, effort); err != nil {
+		if err := a.updateModel(tx, s, m.Provider, m.Model, m.Effort); err != nil {
 			return err
 		}
 		if s.GetLastTurn().GetCode() == "provider_unavailable" || s.GetLastTurn().GetCode() == "model_unavailable" || s.GetLastTurn().GetCode() == "bridge_unavailable" {

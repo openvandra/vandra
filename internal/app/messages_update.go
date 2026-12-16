@@ -112,20 +112,7 @@ func (a *App) updateFor(tx state.Tx, c starter, id string, in updateArgs) (*appp
 		return nil, err
 	}
 	if in.Provider != nil || in.Model != nil || in.Effort != nil {
-		provider, model, effort := s.GetProvider(), s.GetModel(), s.GetEffort()
-		if in.Provider != nil {
-			provider = *in.Provider
-		}
-		if in.Model != nil {
-			model = *in.Model
-		}
-		if in.Effort != nil {
-			effort = *in.Effort
-		}
-		if err := mayRunOwn(tx, s.GetAgent(), provider); err != nil {
-			return nil, err
-		}
-		if err := a.chooseModel(tx, s, provider, model, effort); err != nil {
+		if err := a.updateModel(tx, s, in.Provider, in.Model, in.Effort); err != nil {
 			return nil, err
 		}
 	}
