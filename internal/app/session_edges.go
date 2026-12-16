@@ -36,6 +36,12 @@ func (a *App) writeParent(tx state.Tx, id, parent string) error {
 	if parent == "" {
 		return tx.Delete(sessionEdges, parentKey(id))
 	}
+	// A session with a local parent is under that tree, and its starter's right
+	// does not come back when it leaves it. The same transaction keeps the right
+	// if the move fails.
+	if err := tx.Delete(sessionEdges, starterKey(id)); err != nil {
+		return err
+	}
 	return putMessage(tx, sessionEdges, parentKey(id), &apppb.SessionEdge{
 		From: a.sessionURI(id), To: parent, Type: parentType, CreatedMs: time.Now().UnixMilli(), CreatedBy: actorOf(tx),
 	})

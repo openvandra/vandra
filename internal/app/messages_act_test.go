@@ -182,3 +182,67 @@ type levelled struct {
 }
 
 func (l levelled) Permissions() []*apppb.PermissionLevel { return l.levels }
+
+func TestAStartersRightEndsWithALocalParent(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	dir := realDir(t.TempDir())
+	child := one.call(sidA, "session_create", map[string]any{"prompt": "over there", "node": "two", "cwd": dir, "wait_seconds": 4})["session"].(string)
+	p, err := uri.Parse(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid := p.Session.String()
+	starter := func() bool {
+		t.Helper()
+		_, ok, err := two.srv.Get(two.ctx, sessionEdges, starterKey(cid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	renames := func() bool {
+		t.Helper()
+		return one.call(sidA, "session_update", map[string]any{"session": child, "title": "Same"})["title"] == "Same"
+	}
+	if !starter() || !renames() {
+		t.Fatal("the starter cannot rename what it started")
+	}
+	// A move that fails leaves the right where it was.
+	grandchild := two.call(cid, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})["session"].(string)
+	if err := two.do("session.update", &apppb.UpdateSession{SessionId: cid, Parent: proto.String(grandchild)}); err == nil {
+		t.Fatal("a session moved under its own child")
+	}
+	if !starter() || !renames() {
+		t.Fatal("a failed move took the right away")
+	}
+	if got := two.call(cid, "session_archive", map[string]any{"session": grandchild}); got["status"] != "archived" {
+		t.Fatalf("grandchild archive: %v", got)
+	}
+	// Under a parent here, and again free of it, the starter must ask.
+	denied := func(when string) {
+		t.Helper()
+		title := two.session(cid).GetTitle()
+		for _, call := range []string{
+			fmt.Sprintf(`call session_update {"session":%q,"title":"Taken"}`, child),
+			fmt.Sprintf(`call turn_cancel {"session":%q}`, child),
+			fmt.Sprintf(`call session_archive {"session":%q}`, child),
+		} {
+			if _, said := one.consent(sidA, call, consentDeny); !strings.Contains(said, "refused (declined)") {
+				t.Fatalf("%s: %s: A said %q", when, call, said)
+			}
+		}
+		if s := two.session(cid); s.GetTitle() != title || s.Unlisted {
+			t.Fatalf("%s: changed: %v", when, s)
+		}
+	}
+	two.must("session.update", &apppb.UpdateSession{SessionId: cid, Parent: proto.String(two.app.sessionURI(sidB))})
+	if starter() {
+		t.Fatal("the right outlived the move under a parent")
+	}
+	denied("attached")
+	two.must("session.update", &apppb.UpdateSession{SessionId: cid, Parent: proto.String("")})
+	if two.session(cid).GetParent() != "" || starter() {
+		t.Fatal("the right came back")
+	}
+	denied("detached")
+}
