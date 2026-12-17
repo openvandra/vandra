@@ -37,6 +37,10 @@ export function noticeOf(e: Event, sessions: Session[]): Notice | undefined {
             : t("notice.question"),
       );
     }
+    // A link the agent offers without waiting; what it says stays out of
+    // the event.
+    case "promptOpened":
+      return e.payload.value.kind === "link" ? notice(t("notice.link")) : undefined;
     case "watchAttention":
       return notice(t("watch.attention", { attention: short(e.payload.value.attention) }));
     case "sessionStatus": {

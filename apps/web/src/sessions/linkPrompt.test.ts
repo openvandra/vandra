@@ -1,0 +1,43 @@
+import { create } from "@bufbuild/protobuf";
+import { LinkPromptSchema, PromptClosingSchema, PromptOutcome, PromptSchema } from "@vandra/app";
+import { expect, it } from "vitest";
+import { openable, shownLink, timeLeft } from "./linkPrompt.ts";
+
+const me = "0a0b";
+const link = (id: string, session: string, expiresMs: number, by?: number[]) =>
+  create(PromptSchema, {
+    id,
+    sessionId: session,
+    expiresMs: BigInt(expiresMs),
+    kind: { case: "link", value: create(LinkPromptSchema, { url: "https://example.com" }) },
+    ...(by
+      ? {
+          closed: create(PromptClosingSchema, {
+            outcome: PromptOutcome.ANSWERED,
+            action: "open",
+            by: Uint8Array.from(by),
+          }),
+        }
+      : {}),
+  });
+
+it("shows a session's pending link, and one only the device that won opening it", () => {
+  const none = new Set<string>();
+  const others = [link("a", "s1", 5000, [1]), link("b", "s2", 2000), link("c", "s1", 2000)];
+  expect(shownLink(others, "s1", me, none)?.id).toBe("c");
+  expect(shownLink(others.slice(0, 2), "s1", me, none)).toBeUndefined();
+  const mine = [link("d", "s1", 500, [10, 11])];
+  expect(shownLink(mine, "s1", me, none)?.id).toBe("d");
+  expect(shownLink(mine, "s1", me, new Set(["d"]))).toBeUndefined();
+});
+
+it("counts down and stops at zero", () => {
+  expect(timeLeft(65_500n, 0)).toBe("1:06");
+  expect(timeLeft(1n, 10)).toBe("0:00");
+});
+
+it("opens only web addresses", () => {
+  expect(openable("https://example.com/a")).toBe("https://example.com/a");
+  expect(openable("javascript:alert(1)")).toBeUndefined();
+  expect(openable("not a url")).toBeUndefined();
+});
