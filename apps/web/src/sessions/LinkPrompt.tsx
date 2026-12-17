@@ -38,7 +38,7 @@ export function LinkPrompt({
   const [error, setError] = useState("");
   if (prompt.kind.case !== "link") return null;
   const link = prompt.kind.value;
-  const won = opened ? openable(link.url) : undefined;
+  const won = opened ? openable(link.url, link.host) : undefined;
   const answer = async (action: "open" | "dismiss") => {
     setSending(true);
     setError("");

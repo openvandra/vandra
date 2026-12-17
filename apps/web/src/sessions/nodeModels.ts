@@ -203,6 +203,10 @@ function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: str
   ];
 }
 
+// unkept are the collections never kept on the device: a link an agent
+// offers may carry a sign-in, and lives only as long as the Node shows it.
+const unkept = new Set([PROMPTS]);
+
 // keepAfterMs is how long a mirror stays unchanged before it is kept, so
 // that a burst of changes is kept once.
 const keepAfterMs = 3000;
@@ -241,7 +245,7 @@ export function useNodeModels(nodes: NodeClient[], sender: string): Map<string, 
       const collections = collectionsOf(model);
       void loadMirrors(
         entry.key,
-        collections.map(([c]) => c),
+        collections.map(([c]) => c).filter((c) => !unkept.has(c)),
       ).then((copies) => {
         if (held.current.get(entry.key) !== h) return;
         for (const [collection, update] of collections) {
@@ -308,6 +312,7 @@ function keepNow(node: string, h: Held) {
 }
 
 function keep(node: string, mirror: Mirror) {
+  if (unkept.has(mirror.collection)) return;
   const copy = mirror.copy();
   if (copy) void saveMirror(node, mirror.collection, copy);
 }

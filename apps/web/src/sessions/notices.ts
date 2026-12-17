@@ -12,8 +12,10 @@ const short = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
 // noticeOf is what the reader should hear of e, if anything: a turn that
 // ended, unless the reader stopped it or another follows at once, and a
-// request for an answer. sessions name the session it is of.
-export function noticeOf(e: Event, sessions: Session[]): Notice | undefined {
+// request for an answer. sessions name the session it is of. links says
+// whether the reader may answer a link an agent offers: a device paired
+// for a while may not, and hears nothing of one.
+export function noticeOf(e: Event, sessions: Session[], links = true): Notice | undefined {
   const s = sessions.find((x) => x.id === e.session);
   if (!s) return undefined;
   const notice = (body: string) => ({ session: s.id, title: sessionTitle(s), body });
@@ -40,7 +42,7 @@ export function noticeOf(e: Event, sessions: Session[]): Notice | undefined {
     // A link the agent offers without waiting; what it says stays out of
     // the event.
     case "promptOpened":
-      return e.payload.value.kind === "link" ? notice(t("notice.link")) : undefined;
+      return links && e.payload.value.kind === "link" ? notice(t("notice.link")) : undefined;
     case "watchAttention":
       return notice(t("watch.attention", { attention: short(e.payload.value.attention) }));
     case "sessionStatus": {
@@ -60,6 +62,7 @@ export function useNotices(
   sessions: Session[],
   viewing: string | undefined,
   node?: string,
+  links = true,
 ) {
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
@@ -74,12 +77,14 @@ export function useNotices(
       routeHref({ kind: "conversation", id: n.session, ...(node ? { node } : {}) }),
     );
   };
+  const linksRef = useRef(links);
+  linksRef.current = links;
   const tellRef = useRef(tell);
   tellRef.current = tell;
   useEffect(
     () =>
       followEvents(client, (e) => {
-        const n = noticeOf(e, sessionsRef.current);
+        const n = noticeOf(e, sessionsRef.current, linksRef.current);
         if (n) tellRef.current(n);
       }),
     [client],

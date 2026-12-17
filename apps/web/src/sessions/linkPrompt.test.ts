@@ -29,6 +29,8 @@ it("shows a session's pending link, and one only the device that won opening it"
   const mine = [link("d", "s1", 500, [10, 11])];
   expect(shownLink(mine, "s1", me, none)?.id).toBe("d");
   expect(shownLink(mine, "s1", me, new Set(["d"]))).toBeUndefined();
+  // A link offered now comes before one opened earlier, whatever the order.
+  expect(shownLink([...mine, link("e", "s1", 9000)], "s1", me, none)?.id).toBe("e");
 });
 
 it("counts down and stops at zero", () => {
@@ -36,8 +38,11 @@ it("counts down and stops at zero", () => {
   expect(timeLeft(1n, 10)).toBe("0:00");
 });
 
-it("opens only web addresses", () => {
-  expect(openable("https://example.com/a")).toBe("https://example.com/a");
-  expect(openable("javascript:alert(1)")).toBeUndefined();
-  expect(openable("not a url")).toBeUndefined();
+it("opens only web addresses on the host shown", () => {
+  expect(openable("https://example.com/a", "example.com")).toBe("https://example.com/a");
+  expect(openable("https://example.com:443/a", "example.com:443")).toBe("https://example.com/a");
+  expect(openable("http://[::1]:8080/", "[::1]:8080")).toBe("http://[::1]:8080/");
+  expect(openable("https://evil.example/a", "example.com")).toBeUndefined();
+  expect(openable("javascript:alert(1)", "")).toBeUndefined();
+  expect(openable("not a url", "")).toBeUndefined();
 });

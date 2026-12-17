@@ -732,6 +732,7 @@ export function Workspace({
         )}
         project={project}
         requests={requests}
+        prompts={model.prompts}
         usage={session.native ? usage.get(usageId(session.agent, session.native)) : undefined}
         menu={renameArchive(scopedId(selected.entry.key, session.id))}
         {...(opening?.id === scopedId(selected.entry.key, session.id) && {
@@ -1172,6 +1173,7 @@ export function Workspace({
             <NodeNotices
               key={entry.key}
               model={model}
+              links={!temporary}
               node={entry.key === entryKey ? undefined : entry.key}
               viewing={
                 selected.entry.key === entry.key && route.kind === "conversation"
