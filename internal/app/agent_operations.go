@@ -310,13 +310,32 @@ func (m *manager) nextOperation(ctx context.Context) (*apppb.AgentOperation, err
 // move saves op in phase p, unless it may not go there from where it is
 // now, as when it was canceled meanwhile; it says whether it moved.
 func (m *manager) move(ctx context.Context, op *apppb.AgentOperation, p apppb.AgentPhase, code, msg string) bool {
-	moved := false
+	// Only waiting rows are picked up by the runner. Once the installer
+	// has run, retry the write here or the row can stay busy until restart.
+	for delay := 250 * time.Millisecond; ; delay = min(2*delay, 5*time.Second) {
+		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+		moved, err := m.writePhase(write, op, p, code, msg)
+		cancel()
+		if err == nil {
+			return moved
+		}
+		slog.Error("recording agent operation failed", "operation", op.GetId(), "phase", p, "error", err)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(delay):
+		}
+	}
+}
+
+func (m *manager) writePhase(ctx context.Context, op *apppb.AgentOperation, p apppb.AgentPhase, code, msg string) (bool, error) {
+	var next *apppb.AgentOperation
 	err := m.a.srv.Update(ctx, func(tx state.Tx) error {
 		cur, err := loadOperation(tx, op.GetId())
 		if err != nil || cur == nil || !agentops.CanMove(cur.GetPhase(), p) {
 			return err
 		}
-		next := proto.Clone(op).(*apppb.AgentOperation)
+		next = proto.Clone(op).(*apppb.AgentOperation)
 		if agentops.Final(p) {
 			endOperation(next, p, code, msg)
 		} else {
@@ -334,20 +353,22 @@ func (m *manager) move(ctx context.Context, op *apppb.AgentOperation, p apppb.Ag
 				return err
 			}
 		}
-		proto.Reset(op)
-		proto.Merge(op, next)
-		moved = true
 		return nil
 	})
-	return err == nil && moved
+	if err != nil || next == nil {
+		return false, err
+	}
+	proto.Reset(op)
+	proto.Merge(op, next)
+	return true, nil
 }
 
 // operate runs op: once its requester is still a member and its agent
 // unchanged, it waits for background work, drains turns, runs the
 // installer, looks for the program it installed, and lets the agent go,
 // to run as a new generation if its program changed.
-func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
-	ctx, stop := context.WithCancel(ctx)
+func (m *manager) operate(node context.Context, op *apppb.AgentOperation) {
+	ctx, stop := context.WithCancel(node)
 	defer stop()
 	m.mu.Lock()
 	m.stops[op.GetId()] = stop
@@ -362,7 +383,7 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		if code == "canceled" {
 			phase = apppb.AgentPhase_AGENT_PHASE_CANCELED
 		}
-		m.move(context.WithoutCancel(ctx), op, phase, code, msg)
+		m.move(node, op, phase, code, msg)
 	}
 	if !m.a.stillMember(op.GetRequester()) {
 		fail("forbidden", "the device that asked is no longer one of the Network's")
@@ -461,7 +482,10 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		fail("canceled", "canceled before its installer ran")
 		return
 	}
-	if !m.move(context.WithoutCancel(ctx), op, apppb.AgentPhase_AGENT_PHASE_RUNNING, "", "") {
+	if !m.move(ctx, op, apppb.AgentPhase_AGENT_PHASE_RUNNING, "", "") {
+		if ctx.Err() != nil {
+			fail("canceled", "canceled before its installer ran")
+		}
 		return
 	}
 	out := m.logs.open(op.GetId(), netroute.Logins(plan.Spec.Env))
@@ -488,20 +512,21 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		return
 	}
 	// It installed: a cancel now comes too late.
-	if !m.move(context.WithoutCancel(ctx), op, apppb.AgentPhase_AGENT_PHASE_VERIFYING, "", "") {
+	if !m.move(node, op, apppb.AgentPhase_AGENT_PHASE_VERIFYING, "", "") {
 		return
 	}
 	verify := context.WithoutCancel(ctx)
 	obs, err := m.find(verify, m.query(c))
 	if err != nil || !installed(op, before, obs) {
-		m.move(verify, op, apppb.AgentPhase_AGENT_PHASE_FAILED, "not_found", notInstalled(op, before.Installation, obs, out.tail()))
+		m.move(node, op, apppb.AgentPhase_AGENT_PHASE_FAILED, "not_found", notInstalled(op, before.Installation, obs, out.tail()))
 		return
 	}
 	done()
 	m.reconcile(verify)
 	reconciled = true
-	m.move(verify, op, apppb.AgentPhase_AGENT_PHASE_SUCCEEDED, "", "")
-	slog.Info("agent operation succeeded", "agent", op.GetAgent(), "action", op.GetAction().String())
+	if m.move(node, op, apppb.AgentPhase_AGENT_PHASE_SUCCEEDED, "", "") {
+		slog.Info("agent operation succeeded", "agent", op.GetAgent(), "action", op.GetAction().String())
+	}
 }
 
 // errOperationEnded is an operation that ended before its runner took it.
