@@ -25,7 +25,7 @@ func Limits() state.Limits {
 	return state.Limits{
 		MaxBlob:            uint64(maxKept),
 		UnlockedCommanding: maxUnlockedCommands,
-		Querying:           state.DefaultLimits().Querying + 2*followSlots,
+		Querying:           querySlots() + 2*followSlots(),
 		MaxOutcomes:        200_000,
 		MaxOutcomeBytes:    128 << 20,
 	}

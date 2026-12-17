@@ -56,10 +56,11 @@ func TestFollowSlotsReleaseOnCancellation(t *testing.T) {
 		_, err := f.srv.Call(ctx, peer, state.KindQuery, [16]byte{}, followSessionQuery, args)
 		return err
 	}
+	slots := followSlots()
 	waiting, cancel := context.WithCancel(ctx)
 	defer cancel()
-	done := make(chan error, followSlots)
-	for range followSlots {
+	done := make(chan error, slots)
+	for range slots {
 		go func() { done <- follow(waiting) }()
 	}
 	f.eventually("all follow slots occupied", func() bool {
@@ -70,18 +71,38 @@ func TestFollowSlotsReleaseOnCancellation(t *testing.T) {
 		}
 		f.app.followWaits.mu.Lock()
 		defer f.app.followWaits.mu.Unlock()
-		return f.app.followWaits.n == followSlots
+		return f.app.followWaits.n == slots
 	})
+	// Past its slots a follow waits its turn; only one that waits longer
+	// than queryWait is told busy.
+	defer func(d time.Duration) { queryWait = d }(queryWait)
+	queryWait = 200 * time.Millisecond
 	var failure *state.Failure
-	if err := follow(ctx); !errors.As(err, &failure) || failure.Code != "busy" {
-		t.Fatalf("overload: %v", err)
+	start := time.Now()
+	if err := follow(ctx); !errors.As(err, &failure) || failure.Code != "busy" || time.Since(start) < queryWait {
+		t.Fatalf("overload: %v after %s", err, time.Since(start))
 	}
+	queryWait = time.Minute
+	now, _ := proto.Marshal(&apppb.FollowSession{Id: sidA})
+	queued := make(chan error, 1)
+	go func() {
+		_, err := f.srv.Call(ctx, peer, state.KindQuery, [16]byte{}, followSessionQuery, now)
+		queued <- err
+	}()
 	read, _ := proto.Marshal(&apppb.ReadSession{Id: sidA})
 	if _, err := f.srv.Call(ctx, peer, state.KindQuery, [16]byte{}, readSessionQuery, read); err != nil {
 		t.Fatalf("ordinary query: %v", err)
 	}
+	select {
+	case err := <-queued:
+		t.Fatalf("a follow past the slots went ahead: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
 	cancel()
-	for range followSlots {
+	if err := <-queued; err != nil {
+		t.Fatalf("queued follow: %v", err)
+	}
+	for range slots {
 		select {
 		case err := <-done:
 			// Keywire reports a canceled query as a timeout.

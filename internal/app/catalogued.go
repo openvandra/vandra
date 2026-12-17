@@ -24,7 +24,7 @@ type catalogued struct {
 func newCatalogued(srv *state.State) *catalogued {
 	return &catalogued{
 		srv: srv, served: map[string]bool{},
-		ordinary: queryAdmission(state.DefaultLimits().Querying, "too many concurrent queries"),
+		ordinary: queryAdmission(querySlots(), "too many concurrent queries"),
 	}
 }
 
@@ -87,7 +87,7 @@ func (r *catalogued) HandleQuery(name string, src state.QuerySource, opts ...sta
 	if a, ok := r.method(name, apppb.MethodKind_METHOD_KIND_QUERY); ok {
 		switch name {
 		case followSessionQuery, tokenFollowQuery:
-			opts = append(opts, state.WithAdmit(queryAdmission(followSlots, "too many concurrent follows")), state.WithDeadline(QueryTimeout))
+			opts = append(opts, state.WithAdmit(queryAdmission(followSlots(), "too many concurrent follows")), state.WithDeadline(QueryTimeout))
 		default:
 			opts = append(opts, state.WithAdmit(r.ordinary), state.WithDeadline(10*time.Second))
 		}
