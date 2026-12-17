@@ -359,6 +359,12 @@ func (f *fake) result(subtype string, isError bool, text string) {
 
 func (f *fake) turn(userUUID, prompt string) {
 	fakeTelemetry()
+	if prompt == "after-background" {
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": userUUID, "state": "queued"})
+		f.write(map[string]any{"type": "system", "subtype": "init", "permissionMode": f.currentMode()})
+		f.write(map[string]any{"type": "result", "subtype": "success", "num_turns": 0})
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": userUUID, "state": "started"})
+	}
 	f.record(map[string]any{"type": "user", "uuid": userUUID, "sessionId": f.session, "message": map[string]any{"role": "user", "content": prompt}})
 	f.mu.Lock()
 	m := f.mode
