@@ -19,8 +19,8 @@ import (
 
 const promptsUsage = "usage: vandra prompts [--dir DIR] or vandra prompts answer [--dir DIR] [--op OP] <id> open|dismiss"
 
-// runPrompts is vandra prompts: the prompts of this machine's Node, listed
-// once, or one answered. An answer goes under an op, drawn and printed
+// runPrompts is vandra prompts: the prompts of this machine's Node alone,
+// not the Network's other Nodes, listed once, or one answered. An answer goes under an op, drawn and printed
 // before it is sent when not given, so that one whose answer was lost is
 // sent again with the same op and runs once; open prints the link, which
 // it never opens itself.
@@ -46,6 +46,9 @@ func runPrompts(args []string, stdout, stderr io.Writer) error {
 			return errors.New("the Node's answer is not a list of prompts")
 		}
 		writePrompts(stdout, l.GetPrompts(), time.Now())
+		if l.GetPartial() {
+			_, _ = fmt.Fprintln(stderr, "some prompts are not listed: there are more than one answer holds")
+		}
 		return nil
 	case sub == "answer" && fl.NArg() == 2:
 		if *op == "" {

@@ -87,7 +87,7 @@ const usage = `usage:
                                      call a device query or command on this machine's Node
                                      or read a collection. Use api.catalogue to list methods.
                                      A command sent again with the same --op runs once.
-  vandra prompts [--dir DIR]          list what agents offer you on this machine's Node
+  vandra prompts [--dir DIR]          list what agents offer you, on this machine's Node only
   vandra prompts answer [--dir DIR] [--op OP] <id> open|dismiss
                                      answer a prompt; open prints the link. Without --op one
                                      is drawn and printed first, to send it again with.
