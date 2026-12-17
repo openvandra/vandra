@@ -47,8 +47,7 @@ async function waitFor(name, seconds = 60) {
   throw new Error(`timed out waiting for the shell's ${name}`);
 }
 
-// The mark beside the app's title is the Node the page came from; once
-// measured, it ends with the round trip.
+// On the new conversation page, the machine's mark ends with its round trip.
 const status = (text) =>
   page
     .getByRole("status")
@@ -112,23 +111,35 @@ try {
   });
   await status("Connected · relayed").waitFor();
 
-  // From here on, any reconnect shown is a failure.
-  await page.evaluate(() => {
-    const seen = [];
-    window.__statuses = seen;
-    new MutationObserver(() => {
-      for (const el of document.querySelectorAll("[role=status]")) seen.push(el.textContent);
-    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  // Keep only the first interruption. The mark can move when the page
+  // disconnects, so watch the document across remounts.
+  const handoff = await page.evaluateHandle(() => {
+    let failure;
+    const observer = new MutationObserver(() => {
+      for (const el of document.querySelectorAll("[role=status]")) {
+        if (/^(Reconnecting|Connecting|Closed)/.test(el.textContent)) {
+          failure = el.textContent;
+          observer.disconnect();
+          break;
+        }
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      return failure;
+    };
   });
   await report("away", "1");
   assert.equal(await waitFor("back"), "1\n");
-  // Probes run every 30 s (±10 %) while relayed.
-  await status("Connected(?: · peer to peer)?").waitFor({ timeout: 60_000 });
-  const seen = await page.evaluate(() => window.__statuses);
-  assert.ok(
-    !seen.some((text) => /Reconnecting|Connecting/.test(text)),
-    `showed a reconnect while moving back: ${seen.join(", ")}`,
-  );
+  // Let the automatic path probe run even if the browser gets no
+  // network event. Surface an interruption even when no probe succeeds.
+  try {
+    await status("Connected(?: · peer to peer)?").waitFor({ timeout: 60_000 });
+  } finally {
+    const failure = await handoff.evaluate((finish) => finish());
+    assert.equal(failure, undefined, `lost the connection while moving back: ${failure}`);
+  }
   await page.getByRole("textbox", { name: "Message the agent", exact: true }).fill("Back home");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByText("You said: Back home", { exact: true }).waitFor({ timeout: 30_000 });
