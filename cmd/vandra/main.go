@@ -83,9 +83,14 @@ const usage = `usage:
   vandra session-parent [--node URL] SESSION PARENT_URI|root
   vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
   vandra compact-policy [--session SESSION] [on|off|inherit]
-  vandra call [--dir DIR] <method or collection> ['<json>' | -]
+  vandra call [--dir DIR] [--op OP] <method or collection> ['<json>' | -]
                                      call a device query or command on this machine's Node
                                      or read a collection. Use api.catalogue to list methods.
+                                     A command sent again with the same --op runs once.
+  vandra prompts [--dir DIR]          list what agents offer you on this machine's Node
+  vandra prompts answer [--dir DIR] [--op OP] <id> open|dismiss
+                                     answer a prompt; open prints the link. Without --op one
+                                     is drawn and printed first, to send it again with.
   vandra tokens list [--dir DIR]      list token metadata on this machine's Node
   vandra tokens create [--dir DIR] --name N [--level read|message|control]
                      [--scope network|node|project=DIR|session=ID] [--expires 720h]
@@ -131,6 +136,8 @@ func main() {
 		err = runCompact(os.Args[1], os.Args[2:], os.Stdout)
 	case "call":
 		err = runCall(os.Args[2:], os.Stdin, os.Stdout)
+	case "prompts":
+		err = runPrompts(os.Args[2:], os.Stdout, os.Stderr)
 	case "tokens":
 		err = runTokens(os.Args[2:], os.Stdout)
 	case "api":
