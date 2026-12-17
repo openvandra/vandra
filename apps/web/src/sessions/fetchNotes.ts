@@ -39,3 +39,12 @@ export function releaseNotes(version: string, client?: NotesClient): Promise<str
   pending.set(tag, request);
   return request;
 }
+
+export function changelog(body: string): string {
+  const assets =
+    /^\| \| \|\r?\n\|---\|---\|(?:\r?\n\| [^|\r\n]+ \| `[Vv]andra[^`|\r\n]+` \|)+\r?\n?$/;
+  return body
+    .split(/\r?\n\r?\n/)
+    .filter((section) => !assets.test(section))
+    .join("\n\n");
+}

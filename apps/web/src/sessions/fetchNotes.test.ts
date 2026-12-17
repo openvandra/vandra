@@ -1,7 +1,7 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { ReadReleaseNotesSchema, ReleaseNotesSchema } from "@vandra/app";
 import { afterEach, expect, it, vi } from "vitest";
-import { releaseNotes } from "./fetchNotes.ts";
+import { changelog, releaseNotes } from "./fetchNotes.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,4 +42,15 @@ it("retries missing notes and failed queries without requiring storage", async (
   expect(await releaseNotes("1.0.0", client)).toBe("");
   await expect(releaseNotes("1.0.0", client)).rejects.toThrow();
   expect(await releaseNotes("1.0.0", client)).toBe("Published");
+});
+
+it("omits the release download table but keeps changes and other tables", () => {
+  const changes = "## Changes\n\n- [Details](https://example.test)";
+  const table = "| | |\n|---|---|\n| Before | After |";
+  const assets =
+    "| | |\n|---|---|\n| Mac | `Vandra.dmg` |\n| Linux | `vandra-linux-amd64.tar.gz` |";
+  const body = [changes, assets, table].join("\n\n");
+  expect(changelog(body)).toBe([changes, table].join("\n\n"));
+  expect(changelog(body.replaceAll("\n", "\r\n"))).not.toContain("Vandra.dmg");
+  expect(changelog([changes, assets].join("\n\n"))).toBe(changes);
 });

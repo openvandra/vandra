@@ -10,7 +10,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { t } from "../shared/messages.ts";
-import { type NotesClient, releaseNotes, releaseVersion } from "./fetchNotes.ts";
+import { changelog, type NotesClient, releaseNotes, releaseVersion } from "./fetchNotes.ts";
 import { markdownProps } from "./markdownProps.ts";
 
 type NotesProps = { version: string; client: NotesClient | undefined };
@@ -24,7 +24,7 @@ export function ReleaseNotes({ version, client }: NotesProps) {
       >
         {t("update.notes")}
       </DialogTrigger>
-      <DialogContent closeLabel={t("markdown.close")}>
+      <DialogContent size="wide" closeLabel={t("markdown.close")}>
         <DialogHeader>
           <DialogTitle>
             {t("update.notes")} · {version}
@@ -67,7 +67,7 @@ function NotesBody({ version, client }: NotesProps) {
       linkSafety={{ enabled: true }}
       components={{ img: () => null }}
     >
-      {body}
+      {changelog(body)}
     </Markdown>
   );
 }
