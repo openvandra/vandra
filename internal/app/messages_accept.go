@@ -86,7 +86,7 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	m := &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}
 	changed, err := a.submit(tx, s, m, false)
 	if admissionFull(err) && (in.Kind == apppb.MessageKind_MESSAGE_KIND_REPLY || in.Kind == apppb.MessageKind_MESSAGE_KIND_NOTICE) {
-		changed, err = a.deferReply(tx, s, m)
+		changed, err = a.waitForSlot(tx, s, m, false)
 	}
 	if err != nil {
 		return err

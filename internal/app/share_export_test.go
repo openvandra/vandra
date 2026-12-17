@@ -205,7 +205,7 @@ func (h ShareTest) Enqueue(ctx context.Context, session string, entries ...*appp
 		q, err := loadQueue(tx, session)
 		for _, m := range entries {
 			if err == nil {
-				err = q.add(m, false, false)
+				err = q.add(m, false, false, testQueueRoom)
 			}
 		}
 		return err

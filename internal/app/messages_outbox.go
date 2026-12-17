@@ -61,7 +61,7 @@ func (a *App) loadOutbox(ctx context.Context) error {
 			}
 			switch m.GetStatus() {
 			case apppb.MessageStatus_MESSAGE_STATUS_QUEUED:
-				a.outbox[m.GetId()] = struct{}{}
+				a.outbox[m.GetId()] = m.GetCreatedMs()
 				fallthrough
 			case apppb.MessageStatus_MESSAGE_STATUS_DELIVERED:
 				if m.GetKind() == apppb.MessageKind_MESSAGE_KIND_ASK {
@@ -90,7 +90,10 @@ func (a *App) retryOutbox(ctx context.Context) {
 	a.mu.Lock()
 	ids := make([]string, 0, len(a.outbox))
 	for id := range a.outbox {
-		ids = append(ids, id)
+		// One being tried, or not yet recorded, is its sender's to settle.
+		if _, busy := a.delivering[id]; !busy {
+			ids = append(ids, id)
+		}
 	}
 	a.mu.Unlock()
 	now := time.Now()
