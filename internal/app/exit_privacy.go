@@ -147,7 +147,7 @@ func writeBridgeTurn(ctx context.Context, ch state.Channel, open *apppb.EngineOp
 		var warn bool
 		switch a.Swap {
 		case apppb.SwapStatus_SWAP_STATUS_DISABLED, apppb.SwapStatus_SWAP_STATUS_ENCRYPTED:
-		case apppb.SwapStatus_SWAP_STATUS_UNKNOWN, apppb.SwapStatus_SWAP_STATUS_UNENCRYPTED:
+		case apppb.SwapStatus_SWAP_STATUS_UNSPECIFIED, apppb.SwapStatus_SWAP_STATUS_UNENCRYPTED:
 			warn = true
 		default:
 			return unprotectedExit

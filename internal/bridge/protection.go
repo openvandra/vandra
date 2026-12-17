@@ -10,7 +10,7 @@ import (
 
 func AllowsProtection(want apppb.ProtectionRequirement, level apppb.EngineProtection) bool {
 	switch want {
-	case apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_NONE:
+	case apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_UNSPECIFIED:
 		return true
 	case apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_EPHEMERAL_OK:
 		return level == apppb.EngineProtection_ENGINE_PROTECTION_PROTECTED_EPHEMERAL || level == apppb.EngineProtection_ENGINE_PROTECTION_AT_REST_SEALED
