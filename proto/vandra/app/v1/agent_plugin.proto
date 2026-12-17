@@ -167,6 +167,7 @@ message PluginInitialize {
   // version is the program's version as the Node found it, empty if it
   // found none.
   string version = 5;
+  repeated string legacy_ids = 6;
 }
 
 // PluginInfo is what the plugin is and can do.
@@ -198,6 +199,8 @@ message PluginInfo {
   string terminal_prompt_flag = 11;
   // Optional CLI flag accepting a conversation id as --flag=id.
   string terminal_resume_flag = 12;
+  bytes plugin_gen = 13;
+  string engine_root = 14;
 }
 
 message PluginEmpty {}
@@ -596,6 +599,7 @@ message PluginServe {
   BridgeTurn turn = 4;
   string session = 5;
   string grant_id = 6;
+  ExitAttestation attest = 7;
 }
 
 // PluginRelease ends the runs answering session's conversations: all of

@@ -161,6 +161,9 @@ func (a *App) createAndSend(ctx context.Context, c state.Call, m *apppb.CreateSe
 	if m.GetNode() != "" || m.Child != nil || m.GetVia() != nil || m.WaitSeconds != nil {
 		return invalid("node, child, via and wait_seconds are for sessions' agents")
 	}
+	if m.ExitPrivacy != nil && !device(c.Peer) {
+		return forbidden()
+	}
 	if m.GetNativeTerminal() && !a.terminalDevice(c.Peer) {
 		return terminalForbidden()
 	}
@@ -355,6 +358,14 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 		s.NativeTerminal = true
 	}
+	if err := chooseExitPrivacy(s, m.ExitPrivacy); err != nil {
+		return err
+	}
+	if parent != "" {
+		if err := a.inheritExitPrivacy(tx, s, parent, m.ExitPrivacy != nil); err != nil {
+			return err
+		}
+	}
 	memory := m.ClaudeAutoMemory
 	if memory == nil && s.GetClaudeAutoMemory() != "" {
 		memory = &s.ClaudeAutoMemory
@@ -479,6 +490,7 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 		return &state.Rejection{Code: "invalid", Message: "the session has no transcript to copy yet"}
 	}
 	s.Agent, s.Cwd, s.ForkFrom = o.GetAgent(), o.GetCwd(), o.GetNative()
+	s.ExitPrivacy = o.ExitPrivacy
 	s.ClaudeAutoMemory = o.GetClaudeAutoMemory()
 	// The copied transcript carries the original's titles, which a person's
 	// name for it outranks, even when the copy is given a new title.

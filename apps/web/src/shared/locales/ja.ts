@@ -51,6 +51,9 @@ export const ja = {
     "{machine} · {protection} · ホストと同一ユーザーのプロセスは実行中の会話を閲覧できます",
   "exits.standard": "標準 · ディスク",
   "exits.unverified": "未確認",
+  "exits.plaintext_fallback": "ストレージ代替 · 平文がディスクに残る可能性",
+  "exits.plaintextFallback":
+    "このExitの保護ストレージは使えません。会話が平文でディスクに残る可能性があります",
   "exits.protected_ephemeral": "保護 · 一時ストレージ",
 
   "joining.inactive": "無効：もう一度保存してください",
@@ -750,6 +753,13 @@ export const ja = {
   "session.resumeCopied": "コピー済み：ターミナルに貼り付けてください",
   "session.advanced": "詳細設定",
   "session.autoMemory": "自動メモリ（次のターンから）",
+  "session.exitPrivacy": "Exit のプライバシー",
+  "session.exitPrivacy.off": "標準",
+  "session.exitPrivacy.private": "非公開 · 一時保存または暗号化",
+  "session.exitPrivacy.sealed": "非公開 · 暗号化のみ",
+  "session.exitPrivacy.private-strict": "非公開 · 安全なスワップ必須",
+  "session.exitPrivacy.sealed-strict": "暗号化のみ · 安全なスワップ必須",
+  "session.exitSwapWarning": "Exit のスワップが暗号化されていない可能性があります。",
   "session.autoMemory.default": "Claude Code の設定を使用",
   "session.autoMemory.on": "オン",
   "session.autoMemory.off": "オフ",

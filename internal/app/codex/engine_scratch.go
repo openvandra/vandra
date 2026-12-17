@@ -1,10 +1,13 @@
 package codex
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 const (
@@ -18,7 +21,11 @@ func (a *Agent) engineScratch(prefix string) (string, error) {
 	if a.EngineState == "" {
 		return "", errors.New("codex: no engine state directory")
 	}
-	if err := os.MkdirAll(a.EngineState, 0o700); err != nil {
+	if len(a.engineRootID) > 0 {
+		if !bytes.Equal(a.engineRootID, bridge.RootID(a.EngineState)) {
+			return "", errors.New("codex: Exit storage changed")
+		}
+	} else if err := os.MkdirAll(a.EngineState, 0o700); err != nil {
 		return "", err
 	}
 	a.scratchOnce.Do(func() { a.scratchErr = sweepScratch(a.EngineState) })
@@ -39,6 +46,16 @@ func sweepScratch(root string) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// PinExitStorage binds sqlite_home and scratch to this RAM generation. Never
+// recreate the engine root on a backing filesystem if the mount disappears.
+func (a *Agent) PinExitStorage() error {
+	a.engineRootID = bridge.RootID(a.EngineState)
+	if len(a.engineRootID) == 0 {
+		return errors.New("codex: unavailable Exit storage")
 	}
 	return nil
 }

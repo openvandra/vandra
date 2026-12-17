@@ -59,6 +59,9 @@ func OpenCache(path, schema string, version int) (*DB, error) {
 }
 
 func open(path, synchronous string) (*DB, error) {
+	if err := PrivateFile(path); err != nil {
+		return nil, err
+	}
 	dsn := func(extra string) string {
 		return "file:" + url.PathEscape(path) +
 			"?_pragma=journal_mode(WAL)&_pragma=synchronous(" + synchronous + ")&_pragma=busy_timeout(10000)" + extra

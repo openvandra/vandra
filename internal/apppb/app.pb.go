@@ -1954,6 +1954,8 @@ type Session struct {
 	// claude_auto_memory controls automatic reading and writing of Claude Code
 	// memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
 	ClaudeAutoMemory string `protobuf:"bytes,56,opt,name=claude_auto_memory,json=claudeAutoMemory,proto3" json:"claude_auto_memory,omitempty"`
+	ExitPrivacy      string `protobuf:"bytes,57,opt,name=exit_privacy,json=exitPrivacy,proto3" json:"exit_privacy,omitempty"`
+	ExitSwapWarning  bool   `protobuf:"varint,58,opt,name=exit_swap_warning,json=exitSwapWarning,proto3" json:"exit_swap_warning,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -2308,6 +2310,20 @@ func (x *Session) GetClaudeAutoMemory() string {
 		return x.ClaudeAutoMemory
 	}
 	return ""
+}
+
+func (x *Session) GetExitPrivacy() string {
+	if x != nil {
+		return x.ExitPrivacy
+	}
+	return ""
+}
+
+func (x *Session) GetExitSwapWarning() bool {
+	if x != nil {
+		return x.ExitSwapWarning
+	}
+	return false
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -9640,6 +9656,7 @@ type CreateSession struct {
 	// claude_auto_memory controls automatic reading and writing of Claude Code
 	// memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
 	ClaudeAutoMemory *string `protobuf:"bytes,22,opt,name=claude_auto_memory,proto3,oneof" json:"claude_auto_memory,omitempty"`
+	ExitPrivacy      *string `protobuf:"bytes,23,opt,name=exit_privacy,json=exitPrivacy,proto3,oneof" json:"exit_privacy,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -9828,6 +9845,13 @@ func (x *CreateSession) GetClaudeAutoMemory() string {
 	return ""
 }
 
+func (x *CreateSession) GetExitPrivacy() string {
+	if x != nil && x.ExitPrivacy != nil {
+		return *x.ExitPrivacy
+	}
+	return ""
+}
+
 // Command "session.createWithFiles" is "session.create" whose prompt goes
 // with files, as "session.send" takes them; the prompt may be empty. A
 // command of its own, so that a Node that cannot take them refuses it
@@ -9967,6 +9991,7 @@ type UpdateSession struct {
 	ClaudeAutoMemory *string `protobuf:"bytes,10,opt,name=claude_auto_memory,proto3,oneof" json:"claude_auto_memory,omitempty"`
 	// parent is a session URI on the same Node. An empty string detaches the subtree.
 	Parent        *string `protobuf:"bytes,11,opt,name=parent,proto3,oneof" json:"parent,omitempty"`
+	ExitPrivacy   *string `protobuf:"bytes,12,opt,name=exit_privacy,json=exitPrivacy,proto3,oneof" json:"exit_privacy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10074,6 +10099,13 @@ func (x *UpdateSession) GetClaudeAutoMemory() string {
 func (x *UpdateSession) GetParent() string {
 	if x != nil && x.Parent != nil {
 		return *x.Parent
+	}
+	return ""
+}
+
+func (x *UpdateSession) GetExitPrivacy() string {
+	if x != nil && x.ExitPrivacy != nil {
+		return *x.ExitPrivacy
 	}
 	return ""
 }
@@ -25050,7 +25082,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\xbd\f\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\x8c\r\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -25105,7 +25137,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x10compact_priority\x185 \x01(\tR\x0fcompactPriority\x12)\n" +
 	"\x10compacted_before\x186 \x01(\bR\x0fcompactedBefore\x12%\n" +
 	"\x0elast_compacted\x187 \x01(\bR\rlastCompacted\x12,\n" +
-	"\x12claude_auto_memory\x188 \x01(\tR\x10claudeAutoMemoryB\f\n" +
+	"\x12claude_auto_memory\x188 \x01(\tR\x10claudeAutoMemory\x12!\n" +
+	"\fexit_privacy\x189 \x01(\tR\vexitPrivacy\x12*\n" +
+	"\x11exit_swap_warning\x18: \x01(\bR\x0fexitSwapWarningB\f\n" +
 	"\n" +
 	"_user_sentJ\x04\b\x1b\x10\x1cJ\x04\b,\x10-J\x04\b-\x10.\"\x99\x01\n" +
 	"\bSubagent\x12\x12\n" +
@@ -25736,7 +25770,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x03Via\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1a\n" +
 	"\x05agent\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\x05agent\x12\x1a\n" +
-	"\bprovider\x18\x03 \x01(\tR\bprovider\"\xd2\x05\n" +
+	"\bprovider\x18\x03 \x01(\tR\bprovider\"\x91\x06\n" +
 	"\rCreateSession\x12\x14\n" +
 	"\x02id\x18\x01 \x01(\tB\x04\xd0\xf3\x18\x01R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -25762,16 +25796,18 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05child\x18\x13 \x01(\bB\x04\xd0\xf3\x18\x01H\x00R\x05child\x88\x01\x01\x12*\n" +
 	"\x03via\x18\x14 \x01(\v2\x12.vandra.app.v1.ViaB\x04\xd0\xf3\x18\x01R\x03via\x12,\n" +
 	"\fwait_seconds\x18\x15 \x01(\x01B\x04\xd0\xf3\x18\x01H\x01R\vwaitSeconds\x88\x01\x01\x123\n" +
-	"\x12claude_auto_memory\x18\x16 \x01(\tH\x02R\x12claude_auto_memory\x88\x01\x01B\b\n" +
+	"\x12claude_auto_memory\x18\x16 \x01(\tH\x02R\x12claude_auto_memory\x88\x01\x01\x12,\n" +
+	"\fexit_privacy\x18\x17 \x01(\tB\x04\xd0\xf3\x18\x01H\x03R\vexitPrivacy\x88\x01\x01B\b\n" +
 	"\x06_childB\x0f\n" +
 	"\r_wait_secondsB\x15\n" +
-	"\x13_claude_auto_memory\"\x8d\x01\n" +
+	"\x13_claude_auto_memoryB\x0f\n" +
+	"\r_exit_privacy\"\x8d\x01\n" +
 	"\x16CreateSessionWithFiles\x126\n" +
 	"\asession\x18\x01 \x01(\v2\x1c.vandra.app.v1.CreateSessionR\asession\x12;\n" +
 	"\vattachments\x18\x02 \x03(\v2\x19.vandra.app.v1.AttachmentR\vattachments\"2\n" +
 	"\x0eCreatedSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xbb\x04\n" +
+	"\x03uri\x18\x02 \x01(\tR\x03uri\"\xfa\x04\n" +
 	"\rUpdateSession\x12!\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\x12\x19\n" +
@@ -25787,7 +25823,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x10compact_priority\x18\t \x01(\tH\aR\x0fcompactPriority\x88\x01\x01\x123\n" +
 	"\x12claude_auto_memory\x18\n" +
 	" \x01(\tH\bR\x12claude_auto_memory\x88\x01\x01\x12\x1b\n" +
-	"\x06parent\x18\v \x01(\tH\tR\x06parent\x88\x01\x01B\b\n" +
+	"\x06parent\x18\v \x01(\tH\tR\x06parent\x88\x01\x01\x12,\n" +
+	"\fexit_privacy\x18\f \x01(\tB\x04\xd0\xf3\x18\x01H\n" +
+	"R\vexitPrivacy\x88\x01\x01B\b\n" +
 	"\x06_titleB\v\n" +
 	"\t_providerB\b\n" +
 	"\x06_modelB\t\n" +
@@ -25797,7 +25835,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\a_routerB\x13\n" +
 	"\x11_compact_priorityB\x15\n" +
 	"\x13_claude_auto_memoryB\t\n" +
-	"\a_parent\"7\n" +
+	"\a_parentB\x0f\n" +
+	"\r_exit_privacy\"7\n" +
 	"\x0eArchiveSession\x12%\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\"9\n" +

@@ -387,6 +387,7 @@ type App struct {
 	// exitAnswers are the answers this Node's agents give through bridges,
 	// kept as a requester's link drops.
 	exitAnswers  exit.Answers
+	sealMu       sync.Mutex
 	exitMu       sync.Mutex
 	exitToggleMu sync.Mutex
 	exitOff      atomic.Bool

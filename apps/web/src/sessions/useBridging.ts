@@ -166,9 +166,18 @@ export function useBridging(key: string | undefined): Bridging | undefined {
 const exitDiscoveryTTL = 300_000;
 const maxRelaySkew = 24 * 60 * 60 * 1000;
 
-export function exitProtection(level: EngineProtection, fetched: number | undefined, now: number) {
+export function exitProtection(
+  level: EngineProtection,
+  fetched: number | undefined,
+  now: number,
+  plaintextFallback = false,
+) {
   if (!fetched || fetched > now + maxRelaySkew || now - fetched >= exitDiscoveryTTL) {
     return "unverified";
+  }
+  // The Exit runs the agent without its protected storage.
+  if (plaintextFallback) {
+    return "plaintext_fallback";
   }
   switch (level) {
     case EngineProtection.STANDARD:

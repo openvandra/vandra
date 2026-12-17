@@ -246,3 +246,44 @@ func TestAStartersRightEndsWithALocalParent(t *testing.T) {
 	}
 	denied("detached")
 }
+
+// A private session's starts keep its Exit privacy: on this Node, child or
+// not; on another Node, which would not know to keep it, they are refused.
+func TestStartKeepsTheStartersExitPrivacy(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	dir := realDir(t.TempDir())
+	plain := one.call(sidA, "session_create", map[string]any{"prompt": "open", "child": false, "wait_seconds": 4})
+	p, err := uri.Parse(plain["session"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := one.session(p.Session.String()).GetExitPrivacy(); got != "" {
+		t.Fatalf("plain start private: %q", got)
+	}
+	if err := one.app.srv.Update(one.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sidA)
+		if err != nil {
+			return err
+		}
+		s.ExitPrivacy = "sealed"
+		return saveSession(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, child := range []bool{false, true} {
+		got := one.call(sidA, "session_create", map[string]any{"prompt": "private", "child": child, "wait_seconds": 4})
+		p, err := uri.Parse(got["session"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if privacy := one.session(p.Session.String()).GetExitPrivacy(); privacy != "sealed" {
+			t.Fatalf("child %t: privacy %q", child, privacy)
+		}
+	}
+	before := len(two.rows(sessions))
+	one.send(sidA, `call session_create {"prompt":"over there","node":"two","cwd":"`+dir+`","wait_seconds":4}`)
+	one.waitIdle(sidA)
+	if said := one.said(sidA); !strings.Contains(said, "refused (unsupported)") || len(two.rows(sessions)) != before {
+		t.Fatalf("remote start of a private session: %q", said)
+	}
+}

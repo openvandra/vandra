@@ -14,6 +14,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/node"
 	"github.com/Bowl42/vandra/internal/webui"
 )
@@ -97,10 +98,29 @@ const usage = `usage:
   vandra service install [flags]      run the Node at login, with the node flags
   vandra service uninstall|status`
 
+var diagnostics = os.Stderr
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
+	}
+	// Only an Exit and the plugins it runs handle others' turns; a Node's
+	// own plugins log as before.
+	exitPlugin := os.Args[1] == pluginCommand && len(os.Args) > 2 && (os.Args[2] == "exit" || os.Args[2] == "exit-personal")
+	private := exitPlugin || (os.Args[1] == "exit" && (len(os.Args) == 2 || strings.HasPrefix(os.Args[2], "-")))
+	if private {
+		if privateProcess(os.Args[1] == "exit") != nil {
+			fmt.Fprintln(os.Stderr, "private process setup failed")
+			os.Exit(1)
+		}
+		diagnostics = diagnosticSink()
+		defer func() {
+			if recover() != nil {
+				fmt.Fprintln(diagnostics, "panic: internal failure")
+				os.Exit(1)
+			}
+		}()
 	}
 	dropCredentials(os.Args[1])
 	var err error
@@ -168,7 +188,15 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "vandra:", err)
+		if private {
+			msg := err.Error()
+			if !node.IsListenerFailure(msg) {
+				msg = bridge.ParseCause(msg).Class
+			}
+			fmt.Fprintln(diagnostics, "vandra:", msg)
+		} else {
+			fmt.Fprintln(os.Stderr, "vandra:", err)
+		}
 		if e, ok := errors.AsType[*exitError](err); ok {
 			os.Exit(e.status)
 		}
@@ -272,6 +300,9 @@ func sessionLimitFlags(fl *flag.FlagSet) func() app.SessionLimits {
 }
 
 func runNode(args []string) error {
+	if err := privateServiceLogs(); err != nil {
+		return err
+	}
 	signIn := app.ClearAgentEnv()
 	fl := flag.NewFlagSet("node", flag.ExitOnError)
 	opts := nodeFlags(fl)

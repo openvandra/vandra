@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -251,5 +252,30 @@ func TestHourlyUpgradeAndInterruptedCleanup(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || bytes.Contains(data, []byte(privateTurnText)) {
 		t.Fatal("retained old turn")
+	}
+}
+
+func TestDatabaseFilesTightenedOnOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes are POSIX")
+	}
+	path := filepath.Join(t.TempDir(), "exit.db")
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.WriteFile(name, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(name, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := OpenDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if st, err := os.Stat(name); err == nil && st.Mode().Perm() != 0o600 {
+			t.Fatalf("%s left %v", filepath.Base(name), st.Mode().Perm())
+		}
 	}
 }

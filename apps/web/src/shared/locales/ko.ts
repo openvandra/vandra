@@ -51,6 +51,9 @@ export const ko = {
     "{machine} · {protection} · 호스트와 동일 사용자 프로세스가 진행 중인 대화를 볼 수 있음",
   "exits.standard": "표준 · 디스크",
   "exits.unverified": "미확인",
+  "exits.plaintext_fallback": "저장소 대체됨 · 평문이 디스크에 남을 수 있음",
+  "exits.plaintextFallback":
+    "이 Exit의 보호 저장소를 쓸 수 없습니다. 대화가 평문으로 디스크에 남을 수 있습니다",
   "exits.protected_ephemeral": "보호됨 · 임시 저장소",
 
   "joining.inactive": "활성화되지 않음 — 다시 저장하세요",
@@ -740,6 +743,13 @@ export const ko = {
   "session.resumeCopied": "복사됨: 터미널에 붙여넣으세요.",
   "session.advanced": "고급",
   "session.autoMemory": "자동 메모리 (다음 턴부터)",
+  "session.exitPrivacy": "Exit 개인정보 보호",
+  "session.exitPrivacy.off": "표준",
+  "session.exitPrivacy.private": "비공개 · 임시 또는 암호화 저장",
+  "session.exitPrivacy.sealed": "비공개 · 암호화 저장만",
+  "session.exitPrivacy.private-strict": "비공개 · 안전한 스왑 필수",
+  "session.exitPrivacy.sealed-strict": "암호화 저장만 · 안전한 스왑 필수",
+  "session.exitSwapWarning": "Exit의 스왑이 암호화되지 않았을 수 있습니다.",
   "session.autoMemory.default": "Claude Code 설정 사용",
   "session.autoMemory.on": "켜기",
   "session.autoMemory.off": "끄기",

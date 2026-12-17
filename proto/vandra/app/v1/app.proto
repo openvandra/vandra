@@ -154,6 +154,8 @@ message Session {
   // claude_auto_memory controls automatic reading and writing of Claude Code
   // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
   string claude_auto_memory = 56;
+  string exit_privacy = 57;
+  bool exit_swap_warning = 58;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -1637,6 +1639,7 @@ message CreateSession {
   // claude_auto_memory controls automatic reading and writing of Claude Code
   // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
   optional string claude_auto_memory = 22 [json_name = "claude_auto_memory"];
+  optional string exit_privacy = 23 [(token_omit) = true];
 }
 
 // Command "session.createWithFiles" is "session.create" whose prompt goes
@@ -1683,6 +1686,7 @@ message UpdateSession {
   optional string claude_auto_memory = 10 [json_name = "claude_auto_memory"];
   // parent is a session URI on the same Node. An empty string detaches the subtree.
   optional string parent = 11;
+  optional string exit_privacy = 12 [(token_omit) = true];
 }
 
 // Command "session.archive" unlists a session, and those it started at

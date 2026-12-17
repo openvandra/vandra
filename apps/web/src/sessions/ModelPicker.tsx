@@ -289,7 +289,9 @@ export function bridgeGroups(
           subtitle: m.node.startsWith("exit:")
             ? t("exits.via", {
                 machine: m.name,
-                protection: t(`exits.${exitProtection(engine.protection, m.fetchedMs, now)}`),
+                protection: t(
+                  `exits.${exitProtection(engine.protection, m.fetchedMs, now, engine.plaintextFallback)}`,
+                ),
               })
             : t("model.on", { machine: m.name }),
           models: g.models.map((model) => {

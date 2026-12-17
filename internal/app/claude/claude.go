@@ -59,7 +59,15 @@ var replayWait = 5 * time.Second
 var finishing func(id string)
 
 type Agent struct {
-	retries map[string]*retryEntry
+	LegacyIDs    []string
+	sealing      map[string]bool
+	unknownSeals map[string]bool
+	// idLocks serialize vault reads by run ID, outside mu.
+	idLocks map[string]*idLock
+	// Per-agent fault injection for snapshot publication tests.
+	sealStep func(string)
+	sealSync func(*os.Root) error
+	retries  map[string]*retryEntry
 	// EngineOnly confines discovery probes as well as turns to the bridge sandbox.
 	EngineOnly   bool
 	subagentMu   sync.Mutex
@@ -83,6 +91,7 @@ type Agent struct {
 	Holder []string
 	// Engine holds bridge runs, and bounded native transcripts.
 	Engine string
+	Vault  string
 	// engineFolders are the project folders of the folders runs work in,
 	// by how many runs work there: excluded from history before a CLI can
 	// write there. engineSessions are the runs' sessions.
@@ -583,3 +592,5 @@ func forkEntry(at string) (string, bool) {
 // entryID is how a transcript entry is named: a usage item's id, which
 // names a request, is not one.
 var entryID = regexp.MustCompile(`^[0-9A-Za-z_-]+$`)
+
+func (a *Agent) ExitStorage() (string, string) { return a.Engine, a.Vault }

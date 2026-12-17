@@ -379,6 +379,10 @@ it("expires per-engine reports without removing older offers", () => {
     "protected_ephemeral",
   );
   expect(exitProtection(EngineProtection.UNSPECIFIED, now, now)).toBe("unverified");
+  expect(exitProtection(EngineProtection.AT_REST_SEALED, now, now, true)).toBe(
+    "plaintext_fallback",
+  );
+  expect(exitProtection(EngineProtection.STANDARD, undefined, now, true)).toBe("unverified");
   const standard = (fetched?: number) => exitProtection(EngineProtection.STANDARD, fetched, now);
   expect(standard()).toBe("unverified");
   expect(standard(now - 120_000)).toBe("standard");

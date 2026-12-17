@@ -28,14 +28,19 @@ for arg in "$@"; do
   esac
 done
 repo="${VANDRA_RELEASES:-Bowl42/vandra-releases}"
-case "$version" in
-[0-9]*.[0-9]*.[0-9]*) ;;
-*) echo "usage: $0 MAJOR.MINOR.PATCH [--required] [publish]" >&2; exit 2 ;;
-esac
+if ! printf '%s' "$version" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+(-test)?$' || [ "$(printf '%s' "$version" | wc -l)" -ne 0 ]; then
+  echo "usage: $0 MAJOR.MINOR.PATCH [--required] [publish]" >&2
+  exit 2
+fi
+git fetch origin main:refs/remotes/origin/main
 tag="v$version"
 out="bin/release/$tag"
 
 if [ "$action" = publish ]; then
+  # Nodes would take a test build as the latest release.
+  case "$version" in *-test) echo "release: test builds are never published" >&2; exit 1 ;; esac
+  # The checker below runs from this tree: it must be the committed one.
+  [ -z "$(git status --porcelain)" ] || { echo "release: the tree has uncommitted changes" >&2; exit 1; }
   [ -f "$out/stable.json" ] || { echo "release: nothing built in $out" >&2; exit 1; }
   # The notes are public: nothing of this machine or of a person in them.
   if grep -nE -e "$HOME|/Users/|/home/" -e '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' \
@@ -43,20 +48,22 @@ if [ "$action" = publish ]; then
     echo "release: NOTES.md holds what may not be published (see RELEASING.md, Release notes)" >&2
     exit 1
   fi
-  gh release create "$tag" --repo "$repo" --title "Vandra $version" \
-    --notes-file "$out/NOTES.md" \
-    "$out/Vandra.dmg" "$out/Vandra.app.zip" \
-    "$out/vandra-linux-amd64.tar.gz" "$out/vandra-linux-arm64.tar.gz" \
-    "$out/vandra-windows-amd64.zip" "$out/vandra-windows-arm64.zip" \
-    "$out/Vandra-Setup-amd64.exe" "$out/Vandra-Setup-arm64.exe" \
-    "$out/vandra-app-windows-amd64.zip" "$out/vandra-app-windows-arm64.zip" \
-    "$out/Vandra.apk" "$out/SHA256SUMS" "$out/stable.json"
+  uploads=$(go run ./scripts/releasecheck -version "$version" -repo "$repo")
+  set --
+  while IFS= read -r asset; do
+    set -- "$@" "$asset"
+  done <<UPLOADS
+$uploads
+UPLOADS
+  gh release create "$tag" --repo "$repo" --title "Vandra $version" --notes-file "$out/NOTES.md" "$@"
   echo "published $tag at https://github.com/$repo/releases/tag/$tag"
   exit 0
 fi
 [ "$action" = build ] || { echo "release: unknown action $action" >&2; exit 2; }
 
 [ -z "$(git status --porcelain)" ] || { echo "release: the tree has uncommitted changes" >&2; exit 1; }
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "release requires current main" >&2; exit 1; }
+source_record=$(go run ./scripts/checkgates -commit HEAD -version "$version")
 [ -n "${VANDRA_NOTARY_PROFILE:-}" ] || {
   echo "release: set VANDRA_NOTARY_PROFILE to a notarytool keychain profile" >&2
   echo "  (xcrun notarytool store-credentials NAME --key KEY.p8 --key-id ID --issuer ISSUER)" >&2
@@ -64,6 +71,7 @@ fi
 }
 security find-generic-password -s vandra-release-key >/dev/null 2>&1 ||
   { echo "release: no vandra-release-key in the login keychain" >&2; exit 1; }
+command -v 7zz >/dev/null || { echo "release requires 7zz" >&2; exit 1; }
 command -v makensis >/dev/null || { echo "release: the Windows installer needs makensis (brew install makensis)" >&2; exit 1; }
 # Every Android release shares one key: a debug build could not update it.
 [ -f "${VANDRA_ANDROID_KEYSTORE:-$HOME/.config/vandra-signing/android-release.p12}" ] &&
@@ -117,9 +125,8 @@ for f in "$check/mac/Vandra.app/Contents/MacOS/Vandra" "$check/mac/Vandra.app/Co
   fi
 done
 
-(cd "$out" && shasum -a 256 Vandra.dmg Vandra.app.zip vandra-linux-amd64.tar.gz vandra-linux-arm64.tar.gz \
-  vandra-windows-amd64.zip vandra-windows-arm64.zip Vandra-Setup-amd64.exe Vandra-Setup-arm64.exe \
-  vandra-app-windows-amd64.zip vandra-app-windows-arm64.zip Vandra.apk > SHA256SUMS)
+printf '%s\n' "$source_record" >"$out/SOURCE"
+go run ./scripts/releasecheck -prepare -version "$version" -repo "$repo"
 security find-generic-password -s vandra-release-key -w |
   go run ./scripts/releasesign -version "$version" -built "$BUILT" -required="$required" \
     -notes "https://github.com/$repo/releases/tag/$tag" \
@@ -147,4 +154,7 @@ Vandra $version.
 
 \`Vandra.app.zip\`, \`vandra-app-windows-*.zip\` and \`stable.json\` are for updates in place; \`SHA256SUMS\` lists every file's digest.
 NOTES
+(cd "$out" && LC_ALL=C && export LC_ALL && shasum -a 256 SOURCE Vandra* stable.json vandra-* > SHA256SUMS)
+security find-generic-password -s vandra-release-key -w |
+  go run ./scripts/releasesign -version "$version" -attest "$repo"
 echo "built $out; check it, then: $0 $version publish"

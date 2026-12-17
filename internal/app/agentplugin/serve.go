@@ -95,8 +95,9 @@ func (s *server) closeAgent() {
 }
 
 type server struct {
-	open Open
-	c    *conn
+	generation []byte
+	open       Open
+	c          *conn
 
 	mu     sync.Mutex
 	agent  app.Agent
@@ -319,11 +320,17 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 	case "serve":
 		if e, ok := a.(app.Engine); ok {
 			var in apppb.PluginServe
-			if err := decode(params, &in); err != nil {
+			err := decode(params, &in)
+			clear(params)
+			defer clear(in.GetTurn().GetSealKey())
+			if err != nil {
 				return nil, err
 			}
 			send := func(ev *apppb.BridgeEvent) error {
 				return s.c.call(ctx, "output/bridge", &apppb.PluginBridgeEvent{Out: in.GetOut(), Event: ev}, nil)
+			}
+			if !s.accepts(in.Attest) {
+				return nil, send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, Message: "protection changed"}}})
 			}
 			caller := app.BridgeCaller{Node: in.GetCaller(), GrantID: in.GetGrantId(), Session: in.GetSession(),
 				Limits: func(ctx context.Context, windows []*apppb.LimitWindow) error {
@@ -452,12 +459,14 @@ func (s *server) initialize(ctx context.Context, params json.RawMessage) (proto.
 		return nil, errors.New("agentplugin: already initialized")
 	}
 	searchPath(in.GetPath())
-	a, err := s.open(ctx, Init{Dir: in.GetDir(), Program: in.GetProgram(), Path: in.GetPath(), Version: in.GetVersion()})
+	a, err := s.open(ctx, Init{LegacyIDs: in.LegacyIds, Dir: in.GetDir(), Program: in.GetProgram(), Path: in.GetPath(), Version: in.GetVersion()})
 	if err != nil {
 		return nil, err
 	}
 	s.agent = a
-	return info(a), nil
+	out := info(a)
+	s.identify(out)
+	return out, nil
 }
 
 // info is what a says of itself.

@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -27,7 +29,9 @@ type keptRun struct {
 	// data is the session's transcript to resume, where a run of this
 	// Exit's own was taken back to an earlier point; else the requester's
 	// checkpoint is.
-	data []byte
+	data   []byte
+	origin string
+	digest [32]byte
 }
 
 func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings, group, identity string) (*run, bridgeconv.Input, error) {
@@ -45,13 +49,26 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 	if chosen == nil {
 		var why string
 		chosen, why = a.openNative(turn.GetNative(), group, identity, settings, model, nativeProvider(p), caller.GrantID)
+		if chosen == nil && why == "mac" && len(turn.SealKey) == 32 && caller.Session != "" && turn.Conversation != "" && slices.Contains(a.LegacyIDs, bindingID(turn.GetNative())) {
+			chosen = a.claimLegacy(turn.Native, legacyRequest{caller.GrantID, group, identity, settings, model, nativeProvider(p), time.Now()})
+			if chosen == nil {
+				slog.Info("legacy claim refused")
+			} else {
+				why = "legacy"
+			}
+		}
 		if chosen != nil {
 			conv := bridgeconv.Restore(chosen.State)
 			if _, ok := conv.Follows(turn); !ok {
 				chosen, why = nil, "follows"
 			}
 		}
-		if chosen != nil && len(turn.GetNative().GetData()) == 0 {
+		if chosen != nil && chosen.data == nil && len(turn.GetNative().GetData()) == 0 {
+			if chosen = a.openSealed(chosen, turn); chosen == nil {
+				why = "live"
+			}
+		}
+		if chosen != nil && !a.checkpointReady(chosen, turn) {
 			a.mu.Unlock()
 			slog.Info("bridge checkpoint needed", "group", shortID(group))
 			return nil, bridgeconv.Input{}, errNativeNeeded
@@ -82,6 +99,81 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 		}
 	}
 	return r, in, err
+}
+
+// A legacy claim or the vault already supplied the prefix; otherwise the
+// requester sent it, or must.
+func (a *Agent) checkpointReady(k *keptRun, turn *apppb.BridgeTurn) bool {
+	return k.data != nil || len(turn.GetNative().GetData()) != 0
+}
+
+// openSealed reads k's sealed snapshot for a bare reference. Called under
+// mu, it releases mu for the read, holding k's ID instead, and returns
+// nil if the ID went live meanwhile.
+func (a *Agent) openSealed(k *keptRun, turn *apppb.BridgeTurn) *keptRun {
+	switch {
+	case a.Vault == "":
+		return k
+	case len(turn.SealKey) != 32:
+		slog.Info("seal", "outcome", "miss", "reason", "no_key")
+		return k
+	case !a.sealAvailable(k.ID):
+		slog.Info("seal", "outcome", "miss", "reason", "uncertain")
+		return k
+	}
+	release := a.holdID(k.ID)
+	a.mu.Unlock()
+	data := a.readSealFile(snapshot(k, turn.Native.Binding, turn.Native.Size), turn.SealKey, k.digest)
+	a.mu.Lock()
+	release()
+	if a.engineSessions[k.ID] || a.kept[k.ID] != nil || !a.sealAvailable(k.ID) {
+		clear(data)
+		return nil
+	}
+	if data == nil {
+		slog.Info("seal", "outcome", "failed", "reason", "open_failed")
+		return k
+	}
+	slog.Info("seal", "outcome", "hit")
+	k.data, k.origin = data, "sealed"
+	return k
+}
+
+// holdID serializes vault reads of one ID, with no lock held for others.
+// Called under mu; the returned func too.
+func (a *Agent) holdID(id string) func() {
+	if a.idLocks == nil {
+		a.idLocks = map[string]*idLock{}
+	}
+	l := a.idLocks[id]
+	if l == nil {
+		l = &idLock{}
+		a.idLocks[id] = l
+	}
+	l.users++
+	a.mu.Unlock()
+	l.mu.Lock()
+	a.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		if l.users--; l.users == 0 {
+			delete(a.idLocks, id)
+		}
+	}
+}
+
+type idLock struct {
+	mu    sync.Mutex
+	users int
+}
+
+// bindingID is the run a checkpoint reference names, "" if none.
+func bindingID(n *apppb.BridgeNative) string {
+	var b struct{ ID string }
+	if n == nil || json.Unmarshal(n.GetBinding(), &b) != nil {
+		return ""
+	}
+	return b.ID
 }
 
 // maxPoints bounds the stops a run keeps to be taken back to.
@@ -124,7 +216,7 @@ func (a *Agent) branch(group, settings string, turn *apppb.BridgeTurn) *keptRun 
 			a.mu.Lock()
 			k := r.kept
 			chosen = &keptRun{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Settings: k.Settings, Account: k.Account, Provider: k.Provider, Model: k.Model,
-				State: pt.state, Used: time.Now(), Ready: true, data: data}
+				State: pt.state, Used: time.Now(), Ready: true, origin: "taken_back", data: data}
 			a.mu.Unlock()
 			slog.Info("bridge run taken back", "run", id, "group", shortID(group), "points_back", back)
 			return true

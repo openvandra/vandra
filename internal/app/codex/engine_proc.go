@@ -68,9 +68,8 @@ func (a *Agent) startServerProcess() (*stdioWire, error) {
 //
 // Codex backfills an empty state DB from every rollout in the home before it
 // answers initialize, which on a long history outlasts a probe; EngineState
-// keeps that DB, and the logs DB Codex always writes beside it, for every
-// engine process of the plugin, so the backfill runs once. The rest is per
-// process and removed when it ends.
+// shares that DB and the logs DB across processes of one RAM generation.
+// A fresh generation backfills again. Each process has separate scratch.
 func (a *Agent) startEngineProcess() (*stdioWire, error) {
 	dir, err := a.engineScratch(enginePrefix)
 	if err != nil {

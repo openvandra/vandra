@@ -143,6 +143,9 @@ export function ExitSettings({
                                 : "exits.unknown",
                       )}
                     </ItemDescription>
+                    {reachability === "reachable" && status?.plaintextFallback && (
+                      <ItemDescription>{t("exits.plaintextFallback")}</ItemDescription>
+                    )}
                     {end && (
                       <ItemDescription>
                         {end === "none"

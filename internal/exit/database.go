@@ -45,6 +45,13 @@ func OpenDatabase(path string) (*Database, error) {
 	if err = f.Close(); err != nil {
 		return nil, err
 	}
+	// An earlier version may have left them readable by others; SQLite
+	// gives a new journal the database's mode.
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if err = os.Chmod(name, 0o600); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
 	db, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(10000)&_txlock=immediate")
 	if err != nil {
 		return nil, err

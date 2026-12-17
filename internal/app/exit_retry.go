@@ -57,7 +57,12 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 	if err != nil {
 		return false, err
 	}
+	if err := a.sealTurn(exit, open, turn); err != nil {
+		return false, err
+	}
+	defer func() { clear(turn.SealKey); turn.SealKey = nil }()
 	body, err := proto.Marshal(turn)
+	defer clear(body)
 	if err != nil {
 		return false, err
 	}
@@ -80,6 +85,9 @@ func (a *App) tryExit(ctx context.Context, exit string, open *apppb.EngineOpen, 
 		return send(event)
 	}
 	onFail := func(err error) error {
+		if err == unprotectedExit {
+			return counted(bridgeEvent(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, unprotectedExit.Message))
+		}
 		var failure *state.Failure
 		refused := errors.As(err, &failure) && (failure.Code == "forbidden" || failure.Code == "refused")
 		if last != nil && (failure == nil && ctx.Err() == nil || failure != nil && failure.Code == "forbidden") {

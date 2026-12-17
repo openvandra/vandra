@@ -27,6 +27,8 @@ import (
 	"github.com/Bowl42/keywire/go/state/sqlitestore"
 	"github.com/Bowl42/vandra/internal/admission"
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/Bowl42/vandra/internal/node/sqlitedb"
 	"github.com/Bowl42/vandra/internal/node/transcriptcache"
 	"github.com/Bowl42/vandra/internal/webui"
 	_ "modernc.org/sqlite"
@@ -155,6 +157,9 @@ func Run(ctx context.Context, cfg Config) error {
 	endpoints.setRelays(relays.URLs())
 	devs, err := loadDevices(cfg.Dir, id, endpoints)
 	if err != nil {
+		return err
+	}
+	if err := sqlitedb.PrivateFile(filepath.Join(cfg.Dir, "node.db")); err != nil {
 		return err
 	}
 	// sqlitestore needs WAL mode and synchronous=FULL on every connection.
@@ -533,7 +538,7 @@ func Run(ctx context.Context, cfg Config) error {
 	mux.Handle("/", web)
 	// Waiting pairings end with the Node rather than with Shutdown's timeout.
 	base := func(net.Listener) context.Context { return ctx }
-	httpSrv := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: base}
+	httpSrv := &http.Server{ErrorLog: bridge.PrivateHTTPLog, Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: base}
 	publishHTTPS := publishAsync(ctx, func(info app.HTTPSInfo) {
 		if err := application.SetHTTPSInfo(ctx, info); err != nil && ctx.Err() == nil {
 			cfg.Log.Error("publishing HTTPS failed", "err", err)

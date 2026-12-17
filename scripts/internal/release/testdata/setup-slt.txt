@@ -1,0 +1,68 @@
+
+7-Zip (z) 26.02 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-06-25
+ 64-bit locale=C.UTF-8 Threads:10 OPEN_MAX:20480
+
+Scanning the drive for archives:
+1 file, 19736247 bytes (19 MiB)
+
+Listing archive: SETUP
+
+--
+Path = SETUP
+Type = Nsis
+Physical Size = 19736247
+Method = LZMA:23
+Solid = +
+Headers Size = 26942
+Embedded Stub Size = 54272
+SubType = NSIS-3 Unicode
+
+----------
+Path = $PLUGINSDIR/modern-wizard.bmp
+Size = 26494
+Packed Size = 19681971
+Modified = 2026-09-27 15:31:50.0000000
+Attributes = 
+Method = LZMA:23
+Solid = +
+Offset = 0
+Path = $PLUGINSDIR/nsDialogs.dll
+Size = 9728
+Packed Size = 
+Modified = 
+Attributes = 
+Method = LZMA:23
+Solid = +
+Offset = 26498
+Path = $PLUGINSDIR/System.dll
+Size = 12288
+Packed Size = 
+Modified = 
+Attributes = 
+Method = LZMA:23
+Solid = +
+Offset = 36230
+Path = Vandra.exe
+Size = 5612544
+Packed Size = 
+Modified = 2026-12-16 15:59:06.0000000
+Attributes = 
+Method = LZMA:23
+Solid = +
+Offset = 48522
+Path = bin/vandra.exe
+Size = 61159936
+Packed Size = 
+Modified = 2026-12-16 15:59:06.0000000
+Attributes = 
+Method = LZMA:23
+Solid = +
+Offset = 5661070
+Path = Uninstall.exe
+Size = 
+Packed Size = 
+Modified = 
+Attributes = 
+Method = LZMA:23
+Solid = +
+Offset = 77438288

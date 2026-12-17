@@ -30,7 +30,8 @@ type Agent struct {
 	Home string
 	// EngineState is Vandra's directory for the state DB of engine
 	// processes, never Home.
-	EngineState string
+	EngineState  string
+	engineRootID []byte
 	// Private runs app-server as the Node's own process rather than the
 	// shared daemon, which Codex will not start with administrator rights.
 	Private bool
@@ -220,3 +221,5 @@ func (a *Agent) remember(thread, path string) {
 }
 
 var errPolicy = errors.New("codex: thread does not have the policy Vandra asked for")
+
+func (a *Agent) ExitStorage() (string, string) { return a.EngineState, "" }

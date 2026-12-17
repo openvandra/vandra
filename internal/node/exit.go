@@ -17,6 +17,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/exit"
 )
 
@@ -184,10 +185,10 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		}
 	}()
 	mux.Handle("/ws", network)
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
+	server := &http.Server{ErrorLog: bridge.PrivateHTTPLog, Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
 	lan.networkChanged = network.NetworkChanged
 	if err = https.start(cfg.HTTPS); err != nil {
-		return err
+		return ExitTLSFailure
 	}
 	if err = lan.start(cfg.LAN); err != nil {
 		return err

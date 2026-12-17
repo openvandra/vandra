@@ -147,6 +147,9 @@ func (c *conn) run() error {
 			err = fmt.Errorf("agentplugin: not a JSON-RPC message: %.80q", line)
 			break
 		}
+		if m.Method == "serve" {
+			clear(line)
+		}
 		c.dispatch(&m)
 	}
 	if errors.Is(err, io.EOF) {
@@ -273,6 +276,9 @@ func (c *conn) reply(id int64, res proto.Message, err error) {
 
 func (c *conn) write(m *message) error {
 	b, err := m.encode()
+	if m.Method == "serve" {
+		defer clear(b)
+	}
 	if err != nil {
 		return err
 	}
@@ -288,17 +294,42 @@ func (c *conn) write(m *message) error {
 // encode is m as a line of JSON. Its params and result go in as they are:
 // protojson made them, compact, and encoding/json would read through
 // them, megabytes for a read, only to check them again.
+//
+// The line is sized up front and never grows: a serve's params hold a seal
+// key, and a grown line would leave a copy behind that write cannot clear.
 func (m *message) encode() ([]byte, error) {
-	b := make([]byte, 0, len(m.Params)+len(m.Result)+128)
-	b = append(b, `{"jsonrpc":"2.0"`...)
-	if m.ID != nil {
-		b = strconv.AppendInt(append(b, `,"id":`...), *m.ID, 10)
-	}
+	var name, e []byte
+	var err error
 	if m.Method != "" {
-		name, err := json.Marshal(m.Method)
-		if err != nil {
+		if name, err = json.Marshal(m.Method); err != nil {
 			return nil, err
 		}
+	}
+	if m.Error != nil {
+		if e, err = json.Marshal(m.Error); err != nil {
+			return nil, err
+		}
+	}
+	var id []byte
+	if m.ID != nil {
+		id = strconv.AppendInt(nil, *m.ID, 10)
+	}
+	size := len(`{"jsonrpc":"2.0"}`+"\n") + len(m.Params) + len(m.Result)
+	for _, part := range []struct {
+		key   string
+		value []byte
+	}{{`,"id":`, id}, {`,"method":`, name}, {`,"params":`, m.Params}, {`,"result":`, m.Result}, {`,"error":`, e}} {
+		if len(part.value) > 0 {
+			size += len(part.key)
+		}
+	}
+	size += len(id) + len(name) + len(e)
+	b := make([]byte, 0, size)
+	b = append(b, `{"jsonrpc":"2.0"`...)
+	if id != nil {
+		b = append(append(b, `,"id":`...), id...)
+	}
+	if name != nil {
 		b = append(append(b, `,"method":`...), name...)
 	}
 	if len(m.Params) > 0 {
@@ -307,11 +338,7 @@ func (m *message) encode() ([]byte, error) {
 	if len(m.Result) > 0 {
 		b = append(append(b, `,"result":`...), m.Result...)
 	}
-	if m.Error != nil {
-		e, err := json.Marshal(m.Error)
-		if err != nil {
-			return nil, err
-		}
+	if e != nil {
 		b = append(append(b, `,"error":`...), e...)
 	}
 	return append(b, "}\n"...), nil
@@ -323,6 +350,10 @@ func (m *message) encode() ([]byte, error) {
 // bind its native turn id on the way out, before its reply releases out.
 func (c *conn) call(ctx context.Context, method string, in, out proto.Message) error {
 	params, err := protojson.Marshal(in)
+	if req, ok := in.(*apppb.PluginServe); ok {
+		clear(req.GetTurn().GetSealKey())
+		defer clear(params)
+	}
 	if err != nil {
 		return err
 	}

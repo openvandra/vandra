@@ -591,6 +591,10 @@ func TestExitConfigSyncAndRemovalStayWithinCallerNetwork(t *testing.T) {
 	if err := two.app.mergeExit(two.ctx, saved); err != nil {
 		t.Fatal(err)
 	}
+	root, err := two.app.readSealRoot(saved.Exit.Id)
+	if err != nil || len(saved.SealRoot) != 32 || !bytes.Equal(root, saved.SealRoot) || bytes.Equal(root, saved.PrivateKey) {
+		t.Fatal("independent seal root not shared")
+	}
 	kp1, err := one.app.exitKey(saved.Exit.Id)
 	if err != nil {
 		t.Fatal(err)
@@ -622,7 +626,7 @@ func TestExitConfigSyncAndRemovalStayWithinCallerNetwork(t *testing.T) {
 	if err := proto.Unmarshal(b, all); err != nil {
 		t.Fatal(err)
 	}
-	if !all.Exits[0].Exit.Removed || len(all.Exits[0].PrivateKey) != 0 {
+	if !all.Exits[0].Exit.Removed || len(all.Exits[0].PrivateKey) != 0 || len(all.Exits[0].SealRoot) != 0 {
 		t.Fatal("removal retained an identity")
 	}
 	if err := two.app.mergeExit(two.ctx, all.Exits[0]); err != nil {

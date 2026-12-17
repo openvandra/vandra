@@ -80,6 +80,12 @@ func runExitReport(command string, args []string, out io.Writer) error {
 			if r.NoModels {
 				state += " · lists no models, so guests cannot name one"
 			}
+			if r.StoragePending {
+				state += " · protected storage not checked yet"
+			}
+			if r.PlaintextFallback {
+				state += " · protected storage unavailable: borrowed turns may persist in plaintext"
+			}
 			_, _ = fmt.Fprintf(w, "%s\t%s\n", r.Agent, state)
 		}
 		_, _ = fmt.Fprintln(w, cacheRewriteLine(grants))

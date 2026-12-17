@@ -171,6 +171,21 @@ on. `vandra node --exit=false` fixes Exits off for that run; `--exit=true`
 fixes them on. Without the flag, Exits start on until changed in settings.
 The same flag is accepted by `vandra service install`.
 
+What a borrowed turn leaves on the lending machine is protected against
+reading the disk later: backups, Time Machine, a lost disk, or another user
+of the same machine. Live sessions stay in memory, and what is kept between
+turns is encrypted with a key only the borrower holds. It does not protect
+against the lender: whoever controls the lending machine can read a running
+turn's memory, including that turn's key, and with it the conversation's
+kept sessions. Lend only to, and borrow only from, people you trust.
+Unless its configuration is declared its own, as in the Exit image, an
+Exit's Claude Code shares the person's: a borrowed run's process records
+there, which hold its session id and working folder but nothing of the
+conversation, are removed as the run ends, and may remain if the Exit
+crashes. A private session can still send what it holds to a session that
+is not private, with `message_send`: privacy is per session, and that
+message is the sender's choice.
+
 ## Pairing through a trusted address
 
 A Node can allow browsers to request pairing at additional addresses.

@@ -50,6 +50,9 @@ export const en = {
   "exits.via": "{machine} · {protection} · Host and same-user processes can read live turns",
   "exits.standard": "Standard · disk",
   "exits.unverified": "Unverified",
+  "exits.plaintext_fallback": "Storage fell back · may write plaintext to disk",
+  "exits.plaintextFallback":
+    "This Exit’s storage fell back: borrowed turns may be written to its disk in plaintext",
   "exits.protected_ephemeral": "Protected · temporary storage",
 
   "joining.inactive": "Not active — save again",
@@ -738,6 +741,13 @@ export const en = {
   "session.resumeCopied": "Copied: paste it in a terminal",
   "session.advanced": "Advanced",
   "session.autoMemory": "Auto memory from next turn",
+  "session.exitPrivacy": "Exit privacy",
+  "session.exitPrivacy.off": "Standard",
+  "session.exitPrivacy.private": "Private · temporary or sealed",
+  "session.exitPrivacy.sealed": "Private · sealed only",
+  "session.exitPrivacy.private-strict": "Private · secure swap required",
+  "session.exitPrivacy.sealed-strict": "Sealed only · secure swap required",
+  "session.exitSwapWarning": "Exit swap may be unencrypted.",
   "session.autoMemory.default": "Use Claude Code settings",
   "session.autoMemory.on": "On",
   "session.autoMemory.off": "Off",

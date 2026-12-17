@@ -21,8 +21,8 @@ func (e *exitHostErrors) Write(p []byte) (int, error) {
 }
 func (e *exitHostErrors) listenerFailure() string {
 	for _, line := range strings.Split(string(e.tail), "\n") {
-		if i := strings.Index(line, "exit listener:"); i >= 0 {
-			return line[i:]
+		if msg := strings.TrimPrefix(line, "vandra: "); IsListenerFailure(msg) {
+			return msg
 		}
 	}
 	return ""

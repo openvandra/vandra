@@ -21,6 +21,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/fakeagent"
 	"github.com/Bowl42/vandra/internal/app/omp"
 	"github.com/Bowl42/vandra/internal/app/pi"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/node"
 )
 
@@ -104,6 +105,10 @@ var shipped = map[string]agentplugin.Open{
 		nodeDir := filepath.Dir(filepath.Dir(dir))
 		c.Files = node.UploadsDir(nodeDir)
 		c.Engine = filepath.Join(dir, "engine")
+		c.Vault = init.Vault
+		if c.Vault != "" {
+			sweepRAMLinks(c.Projects, c.Engine)
+		}
 		if err := c.PrepareEngine(); err != nil {
 			return nil, err
 		}
@@ -126,9 +131,21 @@ var shipped = map[string]agentplugin.Open{
 // runAgentPlugin serves a shipped agent on standard input and output.
 func runAgentPlugin(args []string) error {
 	var open agentplugin.Open
-	if len(args) == 2 && (args[0] == "exit" || args[0] == "exit-personal") {
+	// Standard output is the protocol's: what is logged goes to standard
+	// error, which the Node logs. An Exit's plugins answer others' turns:
+	// only registered events, as JSON, which the Exit relays.
+	exit := len(args) > 0 && (args[0] == "exit" || args[0] == "exit-personal")
+	if exit {
+		// Before anything of the plugin runs, so nothing it starts inherits
+		// tracing, and before it logs.
+		bridge.QuietProcess()
+		slog.SetDefault(slog.New(bridge.FilterDiagnostics(slog.NewJSONHandler(diagnostics, nil))))
+	} else {
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	}
+	if len(args) == 3 && exit {
 		var err error
-		if open, err = openExitPlugin(args[1], args[0] == "exit-personal"); err != nil {
+		if open, err = openExitPlugin(args[1], args[0] == "exit-personal", args[2]); err != nil {
 			return err
 		}
 	} else if len(args) > 0 && args[0] == acpPlugin {
@@ -146,9 +163,6 @@ func runAgentPlugin(args []string) error {
 			return fmt.Errorf("unknown agent %q", args[0])
 		}
 	}
-	// Standard output is the protocol's: what is logged goes to standard
-	// error, which the Node logs.
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	return agentplugin.Serve(open, os.Stdin, os.Stdout)
 }
 

@@ -29,6 +29,10 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 
 func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun) (*run, bridgeconv.Input, error) {
 	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept}
+	if a.EngineOnly {
+		// An Exit's runs leave no process records: removed as each ends.
+		r.sessions = a.Sessions
+	}
 	r.retryOwner = a
 	r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
 	fail := func(err error) (*run, bridgeconv.Input, error) {
@@ -78,7 +82,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	if native {
 		r.origin = "checkpoint"
 		if kept.data != nil {
-			r.origin = "taken_back"
+			r.origin = kept.origin
 		}
 		r.conv = bridgeconv.Restore(kept.State)
 		input, ok = r.conv.Follows(turn)
@@ -88,6 +92,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		data := turn.GetNative().GetData()
 		if kept.data != nil {
 			data = kept.data
+			kept.data = nil
 		}
 		if input.Answers != nil {
 			// Waiting on calls a process now ended made: their results

@@ -4,7 +4,7 @@ package exit
 import (
 	"context"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
 )
@@ -24,6 +24,7 @@ type Offered struct {
 	ID, Name           string
 	GlobalInstructions bool
 	Protection         apppb.EngineProtection
+	PlaintextFallback  bool
 }
 type Providers interface {
 	Resolve(context.Context, string, string) (*bridge.Provider, error)
@@ -39,6 +40,7 @@ type Catalog interface {
 	Models(context.Context) map[string][]*apppb.Model
 }
 type Server struct {
+	Attest    func(bridge.Engine, *apppb.ExitAttestation)
 	Grants    Grants
 	Engines   Engines
 	Providers Providers

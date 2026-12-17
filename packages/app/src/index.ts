@@ -466,6 +466,7 @@ export class AppCommands {
       nativeTerminal?: boolean;
       terminalPrompt?: string;
       claudeAutoMemory?: string;
+      exitPrivacy?: string;
       permission?: string;
       provider?: string;
       model?: string;
@@ -504,6 +505,7 @@ export class AppCommands {
       model?: string;
       effort?: string;
       claudeAutoMemory?: string;
+      exitPrivacy?: string;
     } = {},
   ): Promise<CommandOutcome> {
     return this.#send(API.sessionCreate, {
@@ -529,6 +531,7 @@ export class AppCommands {
       effort?: string;
       permission?: string;
       claudeAutoMemory?: string;
+      exitPrivacy?: string;
       permissionRevision?: bigint;
       router?: string;
     },

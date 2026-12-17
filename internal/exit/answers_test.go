@@ -14,7 +14,7 @@ func TestAnAnswerNoOneFollowsIsStoppedAndForgotten(t *testing.T) {
 	defer func(keep time.Duration) { KeepAnswersFor = keep }(KeepAnswersFor)
 	KeepAnswersFor = 20 * time.Millisecond
 	var s Answers
-	a, start, err := s.join([32]byte{1}, 0, false)
+	a, start, err := s.join([32]byte{1}, 0, false, nil, 0)
 	if err != nil || !start {
 		t.Fatalf("start %v, err %v", start, err)
 	}
@@ -32,7 +32,7 @@ func TestAnAnswerNoOneFollowsIsStoppedAndForgotten(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("an answer no one followed ran on")
 	}
-	if _, _, err := s.join([32]byte{1}, 1, true); !errors.Is(err, errAnswerGone) {
+	if _, _, err := s.join([32]byte{1}, 1, true, nil, 0); !errors.Is(err, errAnswerGone) {
 		t.Fatalf("resuming a forgotten answer: %v", err)
 	}
 	s.mu.Lock()
@@ -47,7 +47,7 @@ func TestExitEarlyHalfClose(t *testing.T) {
 	for _, sent := range []int{1, 2} {
 		var s Answers
 		key := [32]byte{1}
-		a, _, err := s.join(key, 0, false)
+		a, _, err := s.join(key, 0, false, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func TestExitEarlyHalfClose(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.end(a, nil, true)
-		next, start, err := s.join(key, 0, false)
+		next, start, err := s.join(key, 0, false, nil, 0)
 		if err != nil || start != (sent == 2) {
 			t.Fatalf("sent %d events, restarted %v: %v", sent, start, err)
 		}

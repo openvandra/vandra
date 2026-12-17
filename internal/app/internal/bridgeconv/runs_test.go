@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,5 +164,64 @@ func TestFollowReasonKeepsUserSteeringSeparateFromToolAnswers(t *testing.T) {
 	}
 	if len(in.Answers["call_1"].Images) != 1 {
 		t.Fatalf("folded images = %d, want 1", len(in.Answers["call_1"].Images))
+	}
+}
+
+// A turn an Exit can never continue, each run it starts waiting on calls
+// the next request does not continue, fails after a few runs rather than
+// starting one for every call of an agent's loop.
+func TestExitBoundsRunsStartedWithinATurn(t *testing.T) {
+	ctx := context.Background()
+	for _, exit := range []bool{true, false} {
+		runs := &Runs[*diskRun]{Max: 8, Exit: exit}
+		turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "synthetic"}}}}
+		refusedAt := 0
+		for i := 1; i <= maxRebuilds+2 && refusedAt == 0; i++ {
+			// Never fits: as a run the next request cannot continue.
+			r, _, err := runs.Claim(ctx, "group", "session", turn, func(*diskRun) bool { return false },
+				func(context.Context) (*diskRun, Input, error) {
+					return &diskRun{path: filepath.Join(t.TempDir(), "run")}, Input{}, nil
+				})
+			var refused *Refusal
+			if errors.As(err, &refused) {
+				refusedAt = i
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Served(turn, []string{"call"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+			runs.Release(r, true)
+		}
+		if exit && refusedAt != maxRebuilds+2 || !exit && refusedAt != 0 {
+			t.Fatalf("exit %t: refused at request %d", exit, refusedAt)
+		}
+	}
+}
+
+// A session's second turn with a tool call, resumed from a kept snapshot,
+// continues the run waiting on that call: no new run for each result.
+func TestResumedTurnFollowsItsOwnToolCalls(t *testing.T) {
+	u := func(s string) *apppb.BridgeItem { return &apppb.BridgeItem{Kind: &apppb.BridgeItem_User{User: s}} }
+	call := func(id string) *apppb.BridgeItem {
+		return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Call{Call: &apppb.BridgeToolCall{Id: id, Name: "Bash"}}}
+	}
+	result := func(id string) *apppb.BridgeItem {
+		return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Result{Result: &apppb.BridgeToolResult{CallId: id, Text: "host=synthetic"}}}
+	}
+	said := func(s string) *apppb.BridgeItem {
+		return &apppb.BridgeItem{Kind: &apppb.BridgeItem_Assistant{Assistant: s}}
+	}
+	first := []*apppb.BridgeItem{u("print"), call("toolu_1"), result("toolu_1"), said("done")}
+	// After a restart, the second turn starts its run from what was kept.
+	var c Conversation
+	turn := &apppb.BridgeTurn{Items: append(slices.Clone(first), u("again"))}
+	if _, _, ok := c.Resume(turn); !ok {
+		t.Fatal("resume")
+	}
+	c.Served(turn, []string{"toolu_2"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL)
+	next := &apppb.BridgeTurn{Items: append(slices.Clone(turn.Items), call("toolu_2"), result("toolu_2"))}
+	if _, why := c.FollowReason(next); why != "" {
+		t.Fatalf("the tool's result did not continue the run: %s", why)
 	}
 }

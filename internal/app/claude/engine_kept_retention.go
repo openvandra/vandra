@@ -52,6 +52,7 @@ func (a *Agent) loadKept() error {
 		return err
 	}
 	a.sweepKept(time.Now())
+	a.sweepSeals(time.Now())
 	a.scheduleKept()
 	return nil
 }
@@ -72,6 +73,7 @@ func (a *Agent) scheduleKept() {
 		defer a.mu.Unlock()
 		a.keptTimer = nil
 		a.sweepKept(time.Now())
+		a.sweepSeals(time.Now())
 		a.scheduleKept()
 	})
 }
@@ -109,6 +111,7 @@ func (a *Agent) sweepKept(now time.Time) {
 func (a *Agent) trimKept() {
 	a.mu.Lock()
 	a.sweepKept(time.Now())
+
 	var runs []*keptRun
 	for _, k := range a.kept {
 		runs = append(runs, k)
@@ -130,6 +133,7 @@ func (a *Agent) trimKept() {
 		a.bridgeRuns().Drop("kept_trimmed", func(r *run) bool { return r.kept != nil && r.kept.ID == k.ID })
 		a.mu.Lock()
 		a.sweepKept(time.Now())
+
 		a.mu.Unlock()
 	}
 }

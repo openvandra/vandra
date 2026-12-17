@@ -128,6 +128,10 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 		if q.Parent != "" || q.GetChild() {
 			return "", refused("unsupported", "parent must be on this Node")
 		}
+		// Another Node would not know to protect its Exit turns.
+		if private, err := a.exitPrivacyOf(ctx, session); err != nil || private != "" {
+			return "", cmp.Or(err, error(refused("unsupported", "a session with Exit privacy starts sessions on this Node only")))
+		}
 		in.Node = ""
 		got, err := a.actOn(ctx, node, c, "session_create", in)
 		if err != nil {
@@ -259,6 +263,17 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 		// The starter's directory, if on this Node; else the Node's own
 		// for sessions outside projects.
 		m.Cwd = c.cwd
+	}
+	// Whatever starts it, child or not, it protects its Exit turns as
+	// much as the session that started it.
+	if from, here, err := a.sessionOn(c.uri); err == nil && here {
+		starter, err := loadSession(tx, from.Session.String())
+		if err != nil {
+			return err
+		}
+		if starter.ExitPrivacy != "" {
+			m.ExitPrivacy = &starter.ExitPrivacy
+		}
 	}
 	parent := ""
 	if in.Child == nil || *in.Child {

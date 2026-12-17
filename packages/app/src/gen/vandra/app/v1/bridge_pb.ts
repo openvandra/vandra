@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/bridge.proto.
  */
 export const file_vandra_app_v1_bridge: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL2JyaWRnZS5wcm90bxINdmFuZHJhLmFwcC52MSLmAQoKQnJpZGdlVHVybhIUCgxjb252ZXJzYXRpb24YASABKAkSDgoGc3lzdGVtGAIgASgJEigKBWl0ZW1zGAMgAygLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VJdGVtEigKBXRvb2xzGAQgAygLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VUb29sEg0KBW1vZGVsGAUgASgJEg4KBmVmZm9ydBgGIAEoCRISCgptYXhfdG9rZW5zGAcgASgFEisKBm5hdGl2ZRgIIAEoCzIbLnZhbmRyYS5hcHAudjEuQnJpZGdlTmF0aXZlIvsBCgpCcmlkZ2VJdGVtEg4KBHVzZXIYASABKAlIABITCglhc3Npc3RhbnQYAiABKAlIABIxCgh0aGlua2luZxgDIAEoCzIdLnZhbmRyYS5hcHAudjEuQnJpZGdlVGhpbmtpbmdIABItCgRjYWxsGAQgASgLMh0udmFuZHJhLmFwcC52MS5CcmlkZ2VUb29sQ2FsbEgAEjEKBnJlc3VsdBgFIAEoCzIfLnZhbmRyYS5hcHAudjEuQnJpZGdlVG9vbFJlc3VsdEgAEisKBWltYWdlGAYgASgLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VJbWFnZUgAQgYKBGtpbmQiMQoOQnJpZGdlVGhpbmtpbmcSDAoEdGV4dBgBIAEoCRIRCglzaWduYXR1cmUYAiABKAkiPQoOQnJpZGdlVG9vbENhbGwSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglhcmd1bWVudHMYAyABKAkibAoQQnJpZGdlVG9vbFJlc3VsdBIPCgdjYWxsX2lkGAEgASgJEgwKBHRleHQYAiABKAkSKgoGaW1hZ2VzGAMgAygLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VJbWFnZRINCgVlcnJvchgEIAEoCCIvCgtCcmlkZ2VJbWFnZRISCgptZWRpYV90eXBlGAEgASgJEgwKBGRhdGEYAiABKAwiPwoKQnJpZGdlVG9vbBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg4KBnNjaGVtYRgDIAEoCSKpAwoLQnJpZGdlRXZlbnQSDgoEdGV4dBgBIAEoCUgAEjEKCHRoaW5raW5nGAIgASgLMh0udmFuZHJhLmFwcC52MS5CcmlkZ2VUaGlua2luZ0gAEi0KBGNhbGwYAyABKAsyHS52YW5kcmEuYXBwLnYxLkJyaWRnZVRvb2xDYWxsSAASKwoFdXNhZ2UYBCABKAsyGi52YW5kcmEuYXBwLnYxLkJyaWRnZVVzYWdlSAASKQoEc3RvcBgFIAEoCzIZLnZhbmRyYS5hcHAudjEuQnJpZGdlU3RvcEgAEisKBWVycm9yGAYgASgLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VFcnJvckgAEg8KBW1vZGVsGAcgASgJSAASMgoGbmF0aXZlGAggASgLMiAudmFuZHJhLmFwcC52MS5CcmlkZ2VOYXRpdmVEZWx0YUgAEjoKDW5hdGl2ZV9uZWVkZWQYCSABKAsyIS52YW5kcmEuYXBwLnYxLkJyaWRnZU5hdGl2ZU5lZWRlZEgAEhoKEmV4aXRfcHJvY2Vzc2luZ191cxgKIAEoA0IGCgRraW5kIpMBCgtCcmlkZ2VVc2FnZRINCgVpbnB1dBgBIAEoAxIOCgZvdXRwdXQYAiABKAMSEgoKY2FjaGVfcmVhZBgDIAEoAxITCgtjYWNoZV93cml0ZRgEIAEoAxIWCglyZWFzb25pbmcYBSABKANIAIgBARIWCg5jb250ZXh0X3dpbmRvdxgGIAEoA0IMCgpfcmVhc29uaW5nIj0KCkJyaWRnZVN0b3ASLwoGcmVhc29uGAEgASgOMh8udmFuZHJhLmFwcC52MS5CcmlkZ2VTdG9wUmVhc29uIrABCgtCcmlkZ2VFcnJvchIsCgRraW5kGAEgASgOMh4udmFuZHJhLmFwcC52MS5CcmlkZ2VFcnJvcktpbmQSDwoHbWVzc2FnZRgCIAEoCRIQCghyZXNldF9tcxgDIAEoAxIwCgZyZWFzb24YBCABKA4yIC52YW5kcmEuYXBwLnYxLkJyaWRnZUVycm9yUmVhc29uEg4KBnRva2VucxgFIAEoAxIOCgZ3aW5kb3cYBiABKAMiUwoKRW5naW5lT3BlbhINCgVhZ2VudBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIPCgdzZXNzaW9uGAMgASgJEhMKC3Jlc3VtZV9mcm9tGAQgASgNIj4KDVJlbGVhc2VCcmlkZ2USDQoFYWdlbnQYASABKAkSDwoHc2Vzc2lvbhgCIAEoCRINCgVlbmRlZBgDIAEoCCINCgtMaXN0RW5naW5lcyJ4CgdFbmdpbmVzEiYKB2VuZ2luZXMYASADKAsyFS52YW5kcmEuYXBwLnYxLkVuZ2luZRItCgZsaW1pdHMYAiADKAsyHS52YW5kcmEuYXBwLnYxLlByb3ZpZGVyTGltaXRzEhYKDnJlcG9ydHNfbGltaXRzGAMgASgIIrgCCgZFbmdpbmUSDQoFYWdlbnQYASABKAkSDAoEbmFtZRgCIAEoCRIkCgZtb2RlbHMYAyADKAsyFC52YW5kcmEuYXBwLnYxLk1vZGVsEjAKCXByb3ZpZGVycxgEIAMoCzIdLnZhbmRyYS5hcHAudjEuRW5naW5lUHJvdmlkZXISJQoHY2F0YWxvZxgFIAMoCzIULnZhbmRyYS5hcHAudjEuTW9kZWwSCwoDb3duGAYgASgIEiIKGmJyaWRnZV9nbG9iYWxfaW5zdHJ1Y3Rpb25zGAcgASgIEiwKB3dpbmRvd3MYCCADKAsyGy52YW5kcmEuYXBwLnYxLkVuZ2luZVdpbmRvdxIzCgpwcm90ZWN0aW9uGAkgASgOMh8udmFuZHJhLmFwcC52MS5FbmdpbmVQcm90ZWN0aW9uIj8KDEVuZ2luZVdpbmRvdxIQCghwcm92aWRlchgBIAEoCRINCgVtb2RlbBgCIAEoCRIOCgZ3aW5kb3cYAyABKAMiZQoORW5naW5lUHJvdmlkZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIpCgRraW5kGAMgASgOMhsudmFuZHJhLmFwcC52MS5Qcm92aWRlcktpbmQSDgoGbW9kZWxzGAQgAygJIlEKCk9wZW5CcmlkZ2USDAoEbm9kZRgBIAEoCRIOCgZlbmdpbmUYAiABKAkSFwoPZW5naW5lX3Byb3ZpZGVyGAMgASgJEgwKBG5hbWUYBCABKAkiIAoMQnJpZGdlT3BlbmVkEhAKCHByb3ZpZGVyGAEgASgJIkgKDEJyaWRnZU5hdGl2ZRIMCgRkYXRhGAEgASgMEg8KB2JpbmRpbmcYAiABKAwSCwoDbWFjGAMgASgMEgwKBHNpemUYBCABKAQiTwoRQnJpZGdlTmF0aXZlRGVsdGESDgoGb2Zmc2V0GAEgASgEEgwKBGRhdGEYAiABKAwSDwoHYmluZGluZxgDIAEoDBILCgNtYWMYBCABKAwiFAoSQnJpZGdlTmF0aXZlTmVlZGVkKq4BChBCcmlkZ2VTdG9wUmVhc29uEiIKHkJSSURHRV9TVE9QX1JFQVNPTl9VTlNQRUNJRklFRBAAEhoKFkJSSURHRV9TVE9QX1JFQVNPTl9FTkQQARIbChdCUklER0VfU1RPUF9SRUFTT05fVE9PTBACEh0KGUJSSURHRV9TVE9QX1JFQVNPTl9MRU5HVEgQAxIeChpCUklER0VfU1RPUF9SRUFTT05fUkVGVVNFRBAEKuUBCg9CcmlkZ2VFcnJvcktpbmQSIQodQlJJREdFX0VSUk9SX0tJTkRfVU5TUEVDSUZJRUQQABIdChlCUklER0VfRVJST1JfS0lORF9JTlZBTElEEAESGwoXQlJJREdFX0VSUk9SX0tJTkRfUVVPVEEQAhIaChZCUklER0VfRVJST1JfS0lORF9BVVRIEAMSGgoWQlJJREdFX0VSUk9SX0tJTkRfQlVTWRAEEh0KGUJSSURHRV9FUlJPUl9LSU5EX1JFRlVTRUQQBRIcChhCUklER0VfRVJST1JfS0lORF9GQUlMRUQQBiqLAQoRQnJpZGdlRXJyb3JSZWFzb24SIwofQlJJREdFX0VSUk9SX1JFQVNPTl9VTlNQRUNJRklFRBAAEiYKIkJSSURHRV9FUlJPUl9SRUFTT05fQ09OVEVYVF9MRU5HVEgQARIpCiVCUklER0VfRVJST1JfUkVBU09OX01PREVMX05PVF9PRkZFUkVEEAIqgAEKEEVuZ2luZVByb3RlY3Rpb24SIQodRU5HSU5FX1BST1RFQ1RJT05fVU5TUEVDSUZJRUQQABIeChpFTkdJTkVfUFJPVEVDVElPTl9TVEFOREFSRBABEikKJUVOR0lORV9QUk9URUNUSU9OX1BST1RFQ1RFRF9FUEhFTUVSQUwQAkIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_app]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL2JyaWRnZS5wcm90bxINdmFuZHJhLmFwcC52MSL4AQoKQnJpZGdlVHVybhIUCgxjb252ZXJzYXRpb24YASABKAkSDgoGc3lzdGVtGAIgASgJEigKBWl0ZW1zGAMgAygLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VJdGVtEigKBXRvb2xzGAQgAygLMhkudmFuZHJhLmFwcC52MS5CcmlkZ2VUb29sEg0KBW1vZGVsGAUgASgJEg4KBmVmZm9ydBgGIAEoCRISCgptYXhfdG9rZW5zGAcgASgFEisKBm5hdGl2ZRgIIAEoCzIbLnZhbmRyYS5hcHAudjEuQnJpZGdlTmF0aXZlEhAKCHNlYWxfa2V5GAkgASgMIvsBCgpCcmlkZ2VJdGVtEg4KBHVzZXIYASABKAlIABITCglhc3Npc3RhbnQYAiABKAlIABIxCgh0aGlua2luZxgDIAEoCzIdLnZhbmRyYS5hcHAudjEuQnJpZGdlVGhpbmtpbmdIABItCgRjYWxsGAQgASgLMh0udmFuZHJhLmFwcC52MS5CcmlkZ2VUb29sQ2FsbEgAEjEKBnJlc3VsdBgFIAEoCzIfLnZhbmRyYS5hcHAudjEuQnJpZGdlVG9vbFJlc3VsdEgAEisKBWltYWdlGAYgASgLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VJbWFnZUgAQgYKBGtpbmQiMQoOQnJpZGdlVGhpbmtpbmcSDAoEdGV4dBgBIAEoCRIRCglzaWduYXR1cmUYAiABKAkiPQoOQnJpZGdlVG9vbENhbGwSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglhcmd1bWVudHMYAyABKAkibAoQQnJpZGdlVG9vbFJlc3VsdBIPCgdjYWxsX2lkGAEgASgJEgwKBHRleHQYAiABKAkSKgoGaW1hZ2VzGAMgAygLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VJbWFnZRINCgVlcnJvchgEIAEoCCIvCgtCcmlkZ2VJbWFnZRISCgptZWRpYV90eXBlGAEgASgJEgwKBGRhdGEYAiABKAwiPwoKQnJpZGdlVG9vbBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg4KBnNjaGVtYRgDIAEoCSKpAwoLQnJpZGdlRXZlbnQSDgoEdGV4dBgBIAEoCUgAEjEKCHRoaW5raW5nGAIgASgLMh0udmFuZHJhLmFwcC52MS5CcmlkZ2VUaGlua2luZ0gAEi0KBGNhbGwYAyABKAsyHS52YW5kcmEuYXBwLnYxLkJyaWRnZVRvb2xDYWxsSAASKwoFdXNhZ2UYBCABKAsyGi52YW5kcmEuYXBwLnYxLkJyaWRnZVVzYWdlSAASKQoEc3RvcBgFIAEoCzIZLnZhbmRyYS5hcHAudjEuQnJpZGdlU3RvcEgAEisKBWVycm9yGAYgASgLMhoudmFuZHJhLmFwcC52MS5CcmlkZ2VFcnJvckgAEg8KBW1vZGVsGAcgASgJSAASMgoGbmF0aXZlGAggASgLMiAudmFuZHJhLmFwcC52MS5CcmlkZ2VOYXRpdmVEZWx0YUgAEjoKDW5hdGl2ZV9uZWVkZWQYCSABKAsyIS52YW5kcmEuYXBwLnYxLkJyaWRnZU5hdGl2ZU5lZWRlZEgAEhoKEmV4aXRfcHJvY2Vzc2luZ191cxgKIAEoA0IGCgRraW5kIpMBCgtCcmlkZ2VVc2FnZRINCgVpbnB1dBgBIAEoAxIOCgZvdXRwdXQYAiABKAMSEgoKY2FjaGVfcmVhZBgDIAEoAxITCgtjYWNoZV93cml0ZRgEIAEoAxIWCglyZWFzb25pbmcYBSABKANIAIgBARIWCg5jb250ZXh0X3dpbmRvdxgGIAEoA0IMCgpfcmVhc29uaW5nIj0KCkJyaWRnZVN0b3ASLwoGcmVhc29uGAEgASgOMh8udmFuZHJhLmFwcC52MS5CcmlkZ2VTdG9wUmVhc29uIrABCgtCcmlkZ2VFcnJvchIsCgRraW5kGAEgASgOMh4udmFuZHJhLmFwcC52MS5CcmlkZ2VFcnJvcktpbmQSDwoHbWVzc2FnZRgCIAEoCRIQCghyZXNldF9tcxgDIAEoAxIwCgZyZWFzb24YBCABKA4yIC52YW5kcmEuYXBwLnYxLkJyaWRnZUVycm9yUmVhc29uEg4KBnRva2VucxgFIAEoAxIOCgZ3aW5kb3cYBiABKAMirQEKCkVuZ2luZU9wZW4SDQoFYWdlbnQYASABKAkSEAoIcHJvdmlkZXIYAiABKAkSDwoHc2Vzc2lvbhgDIAEoCRITCgtyZXN1bWVfZnJvbRgEIAEoDRJAChJyZXF1aXJlX3Byb3RlY3Rpb24YBSABKA4yJC52YW5kcmEuYXBwLnYxLlByb3RlY3Rpb25SZXF1aXJlbWVudBIWCg5hdHRlc3RfdmVyc2lvbhgGIAEoDSI+Cg1SZWxlYXNlQnJpZGdlEg0KBWFnZW50GAEgASgJEg8KB3Nlc3Npb24YAiABKAkSDQoFZW5kZWQYAyABKAgiDQoLTGlzdEVuZ2luZXMieAoHRW5naW5lcxImCgdlbmdpbmVzGAEgAygLMhUudmFuZHJhLmFwcC52MS5FbmdpbmUSLQoGbGltaXRzGAIgAygLMh0udmFuZHJhLmFwcC52MS5Qcm92aWRlckxpbWl0cxIWCg5yZXBvcnRzX2xpbWl0cxgDIAEoCCLUAgoGRW5naW5lEg0KBWFnZW50GAEgASgJEgwKBG5hbWUYAiABKAkSJAoGbW9kZWxzGAMgAygLMhQudmFuZHJhLmFwcC52MS5Nb2RlbBIwCglwcm92aWRlcnMYBCADKAsyHS52YW5kcmEuYXBwLnYxLkVuZ2luZVByb3ZpZGVyEiUKB2NhdGFsb2cYBSADKAsyFC52YW5kcmEuYXBwLnYxLk1vZGVsEgsKA293bhgGIAEoCBIiChpicmlkZ2VfZ2xvYmFsX2luc3RydWN0aW9ucxgHIAEoCBIsCgd3aW5kb3dzGAggAygLMhsudmFuZHJhLmFwcC52MS5FbmdpbmVXaW5kb3cSMwoKcHJvdGVjdGlvbhgJIAEoDjIfLnZhbmRyYS5hcHAudjEuRW5naW5lUHJvdGVjdGlvbhIaChJwbGFpbnRleHRfZmFsbGJhY2sYCiABKAgiqQIKD0V4aXRBdHRlc3RhdGlvbhIPCgd2ZXJzaW9uGAEgASgNEi4KBWxldmVsGAIgASgOMh8udmFuZHJhLmFwcC52MS5FbmdpbmVQcm90ZWN0aW9uEg0KBWFnZW50GAMgASgJEhAKCHByb3ZpZGVyGAQgASgJEhIKCnBsdWdpbl9nZW4YBSABKAwSDwoHcm9vdF9pZBgGIAEoDBIQCgh2YXVsdF9pZBgHIAEoDBInCgRzd2FwGAggASgOMhkudmFuZHJhLmFwcC52MS5Td2FwU3RhdHVzEhMKC2NsaV92ZXJzaW9uGAkgASgJEhQKDGNsaV92ZXJpZmllZBgKIAEoCBINCgVidWlsZBgLIAEoCRIaChJwbGFpbnRleHRfZmFsbGJhY2sYDCABKAgiPwoMRW5naW5lV2luZG93EhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEg4KBndpbmRvdxgDIAEoAyJlCg5FbmdpbmVQcm92aWRlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEikKBGtpbmQYAyABKA4yGy52YW5kcmEuYXBwLnYxLlByb3ZpZGVyS2luZBIOCgZtb2RlbHMYBCADKAkiUQoKT3BlbkJyaWRnZRIMCgRub2RlGAEgASgJEg4KBmVuZ2luZRgCIAEoCRIXCg9lbmdpbmVfcHJvdmlkZXIYAyABKAkSDAoEbmFtZRgEIAEoCSIgCgxCcmlkZ2VPcGVuZWQSEAoIcHJvdmlkZXIYASABKAkiSAoMQnJpZGdlTmF0aXZlEgwKBGRhdGEYASABKAwSDwoHYmluZGluZxgCIAEoDBILCgNtYWMYAyABKAwSDAoEc2l6ZRgEIAEoBCJPChFCcmlkZ2VOYXRpdmVEZWx0YRIOCgZvZmZzZXQYASABKAQSDAoEZGF0YRgCIAEoDBIPCgdiaW5kaW5nGAMgASgMEgsKA21hYxgEIAEoDCIUChJCcmlkZ2VOYXRpdmVOZWVkZWQqrgEKEEJyaWRnZVN0b3BSZWFzb24SIgoeQlJJREdFX1NUT1BfUkVBU09OX1VOU1BFQ0lGSUVEEAASGgoWQlJJREdFX1NUT1BfUkVBU09OX0VORBABEhsKF0JSSURHRV9TVE9QX1JFQVNPTl9UT09MEAISHQoZQlJJREdFX1NUT1BfUkVBU09OX0xFTkdUSBADEh4KGkJSSURHRV9TVE9QX1JFQVNPTl9SRUZVU0VEEAQq5QEKD0JyaWRnZUVycm9yS2luZBIhCh1CUklER0VfRVJST1JfS0lORF9VTlNQRUNJRklFRBAAEh0KGUJSSURHRV9FUlJPUl9LSU5EX0lOVkFMSUQQARIbChdCUklER0VfRVJST1JfS0lORF9RVU9UQRACEhoKFkJSSURHRV9FUlJPUl9LSU5EX0FVVEgQAxIaChZCUklER0VfRVJST1JfS0lORF9CVVNZEAQSHQoZQlJJREdFX0VSUk9SX0tJTkRfUkVGVVNFRBAFEhwKGEJSSURHRV9FUlJPUl9LSU5EX0ZBSUxFRBAGKosBChFCcmlkZ2VFcnJvclJlYXNvbhIjCh9CUklER0VfRVJST1JfUkVBU09OX1VOU1BFQ0lGSUVEEAASJgoiQlJJREdFX0VSUk9SX1JFQVNPTl9DT05URVhUX0xFTkdUSBABEikKJUJSSURHRV9FUlJPUl9SRUFTT05fTU9ERUxfTk9UX09GRkVSRUQQAiqmAQoQRW5naW5lUHJvdGVjdGlvbhIhCh1FTkdJTkVfUFJPVEVDVElPTl9VTlNQRUNJRklFRBAAEh4KGkVOR0lORV9QUk9URUNUSU9OX1NUQU5EQVJEEAESKQolRU5HSU5FX1BST1RFQ1RJT05fUFJPVEVDVEVEX0VQSEVNRVJBTBACEiQKIEVOR0lORV9QUk9URUNUSU9OX0FUX1JFU1RfU0VBTEVEEAMqjAEKFVByb3RlY3Rpb25SZXF1aXJlbWVudBIfChtQUk9URUNUSU9OX1JFUVVJUkVNRU5UX05PTkUQABInCiNQUk9URUNUSU9OX1JFUVVJUkVNRU5UX0VQSEVNRVJBTF9PSxABEikKJVBST1RFQ1RJT05fUkVRVUlSRU1FTlRfQVRfUkVTVF9TRUFMRUQQAip3CgpTd2FwU3RhdHVzEhcKE1NXQVBfU1RBVFVTX1VOS05PV04QABIYChRTV0FQX1NUQVRVU19ESVNBQkxFRBABEhkKFVNXQVBfU1RBVFVTX0VOQ1JZUFRFRBACEhsKF1NXQVBfU1RBVFVTX1VORU5DUllQVEVEEANCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_vandra_app_v1_app]);
 
 /**
  * BridgeTurn is one model request: the whole conversation so far, the
@@ -72,6 +72,11 @@ export type BridgeTurn = Message<"vandra.app.v1.BridgeTurn"> & {
    * @generated from field: vandra.app.v1.BridgeNative native = 8;
    */
   native?: BridgeNative | undefined;
+
+  /**
+   * @generated from field: bytes seal_key = 9;
+   */
+  sealKey: Uint8Array;
 };
 
 /**
@@ -518,6 +523,16 @@ export type EngineOpen = Message<"vandra.app.v1.EngineOpen"> & {
    * @generated from field: uint32 resume_from = 4;
    */
   resumeFrom: number;
+
+  /**
+   * @generated from field: vandra.app.v1.ProtectionRequirement require_protection = 5;
+   */
+  requireProtection: ProtectionRequirement;
+
+  /**
+   * @generated from field: uint32 attest_version = 6;
+   */
+  attestVersion: number;
 };
 
 /**
@@ -679,6 +694,14 @@ export type Engine = Message<"vandra.app.v1.Engine"> & {
    * @generated from field: vandra.app.v1.EngineProtection protection = 9;
    */
   protection: EngineProtection;
+
+  /**
+   * plaintext_fallback says the Exit runs the agent without its protected
+   * storage, so a borrowed turn may persist in plaintext on its disk.
+   *
+   * @generated from field: bool plaintext_fallback = 10;
+   */
+  plaintextFallback: boolean;
 };
 
 /**
@@ -687,6 +710,81 @@ export type Engine = Message<"vandra.app.v1.Engine"> & {
  */
 export const EngineSchema: GenMessage<Engine> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_bridge, 15);
+
+/**
+ * @generated from message vandra.app.v1.ExitAttestation
+ */
+export type ExitAttestation = Message<"vandra.app.v1.ExitAttestation"> & {
+  /**
+   * @generated from field: uint32 version = 1;
+   */
+  version: number;
+
+  /**
+   * @generated from field: vandra.app.v1.EngineProtection level = 2;
+   */
+  level: EngineProtection;
+
+  /**
+   * @generated from field: string agent = 3;
+   */
+  agent: string;
+
+  /**
+   * @generated from field: string provider = 4;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: bytes plugin_gen = 5;
+   */
+  pluginGen: Uint8Array;
+
+  /**
+   * @generated from field: bytes root_id = 6;
+   */
+  rootId: Uint8Array;
+
+  /**
+   * @generated from field: bytes vault_id = 7;
+   */
+  vaultId: Uint8Array;
+
+  /**
+   * @generated from field: vandra.app.v1.SwapStatus swap = 8;
+   */
+  swap: SwapStatus;
+
+  /**
+   * @generated from field: string cli_version = 9;
+   */
+  cliVersion: string;
+
+  /**
+   * @generated from field: bool cli_verified = 10;
+   */
+  cliVerified: boolean;
+
+  /**
+   * @generated from field: string build = 11;
+   */
+  build: string;
+
+  /**
+   * plaintext_fallback says the Exit's protected storage is unavailable to
+   * this engine: a turn it answered may persist in plaintext.
+   *
+   * @generated from field: bool plaintext_fallback = 12;
+   */
+  plaintextFallback: boolean;
+};
+
+/**
+ * Describes the message vandra.app.v1.ExitAttestation.
+ * Use `create(ExitAttestationSchema)` to create a new message.
+ */
+export const ExitAttestationSchema: GenMessage<ExitAttestation> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_bridge, 16);
 
 /**
  * EngineWindow is the context window, in tokens, of model (as asked, ""
@@ -716,7 +814,7 @@ export type EngineWindow = Message<"vandra.app.v1.EngineWindow"> & {
  * Use `create(EngineWindowSchema)` to create a new message.
  */
 export const EngineWindowSchema: GenMessage<EngineWindow> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 16);
+  messageDesc(file_vandra_app_v1_bridge, 17);
 
 /**
  * @generated from message vandra.app.v1.EngineProvider
@@ -750,7 +848,7 @@ export type EngineProvider = Message<"vandra.app.v1.EngineProvider"> & {
  * Use `create(EngineProviderSchema)` to create a new message.
  */
 export const EngineProviderSchema: GenMessage<EngineProvider> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 17);
+  messageDesc(file_vandra_app_v1_bridge, 18);
 
 /**
  * Query "bridge.open" gives a Node's agents a bridge to agent engine on
@@ -787,7 +885,7 @@ export type OpenBridge = Message<"vandra.app.v1.OpenBridge"> & {
  * Use `create(OpenBridgeSchema)` to create a new message.
  */
 export const OpenBridgeSchema: GenMessage<OpenBridge> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 18);
+  messageDesc(file_vandra_app_v1_bridge, 19);
 
 /**
  * @generated from message vandra.app.v1.BridgeOpened
@@ -806,7 +904,7 @@ export type BridgeOpened = Message<"vandra.app.v1.BridgeOpened"> & {
  * Use `create(BridgeOpenedSchema)` to create a new message.
  */
 export const BridgeOpenedSchema: GenMessage<BridgeOpened> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 19);
+  messageDesc(file_vandra_app_v1_bridge, 20);
 
 /**
  * BridgeNative is an opaque transcript authenticated by its answering engine.
@@ -848,7 +946,7 @@ export type BridgeNative = Message<"vandra.app.v1.BridgeNative"> & {
  * Use `create(BridgeNativeSchema)` to create a new message.
  */
 export const BridgeNativeSchema: GenMessage<BridgeNative> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 20);
+  messageDesc(file_vandra_app_v1_bridge, 21);
 
 /**
  * BridgeNativeDelta appends bytes to a checkpoint. Offset zero replaces it.
@@ -891,7 +989,7 @@ export type BridgeNativeDelta = Message<"vandra.app.v1.BridgeNativeDelta"> & {
  * Use `create(BridgeNativeDeltaSchema)` to create a new message.
  */
 export const BridgeNativeDeltaSchema: GenMessage<BridgeNativeDelta> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 21);
+  messageDesc(file_vandra_app_v1_bridge, 22);
 
 /**
  * BridgeNativeNeeded requests the referenced checkpoint before any answer.
@@ -907,7 +1005,7 @@ export type BridgeNativeNeeded = Message<"vandra.app.v1.BridgeNativeNeeded"> & {
  * Use `create(BridgeNativeNeededSchema)` to create a new message.
  */
 export const BridgeNativeNeededSchema: GenMessage<BridgeNativeNeeded> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_bridge, 22);
+  messageDesc(file_vandra_app_v1_bridge, 23);
 
 /**
  * @generated from enum vandra.app.v1.BridgeStopReason
@@ -1065,6 +1163,11 @@ export enum EngineProtection {
    * @generated from enum value: ENGINE_PROTECTION_PROTECTED_EPHEMERAL = 2;
    */
   PROTECTED_EPHEMERAL = 2,
+
+  /**
+   * @generated from enum value: ENGINE_PROTECTION_AT_REST_SEALED = 3;
+   */
+  AT_REST_SEALED = 3,
 }
 
 /**
@@ -1072,4 +1175,61 @@ export enum EngineProtection {
  */
 export const EngineProtectionSchema: GenEnum<EngineProtection> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_bridge, 3);
+
+/**
+ * @generated from enum vandra.app.v1.ProtectionRequirement
+ */
+export enum ProtectionRequirement {
+  /**
+   * @generated from enum value: PROTECTION_REQUIREMENT_NONE = 0;
+   */
+  NONE = 0,
+
+  /**
+   * @generated from enum value: PROTECTION_REQUIREMENT_EPHEMERAL_OK = 1;
+   */
+  EPHEMERAL_OK = 1,
+
+  /**
+   * @generated from enum value: PROTECTION_REQUIREMENT_AT_REST_SEALED = 2;
+   */
+  AT_REST_SEALED = 2,
+}
+
+/**
+ * Describes the enum vandra.app.v1.ProtectionRequirement.
+ */
+export const ProtectionRequirementSchema: GenEnum<ProtectionRequirement> = /*@__PURE__*/
+  enumDesc(file_vandra_app_v1_bridge, 4);
+
+/**
+ * @generated from enum vandra.app.v1.SwapStatus
+ */
+export enum SwapStatus {
+  /**
+   * @generated from enum value: SWAP_STATUS_UNKNOWN = 0;
+   */
+  UNKNOWN = 0,
+
+  /**
+   * @generated from enum value: SWAP_STATUS_DISABLED = 1;
+   */
+  DISABLED = 1,
+
+  /**
+   * @generated from enum value: SWAP_STATUS_ENCRYPTED = 2;
+   */
+  ENCRYPTED = 2,
+
+  /**
+   * @generated from enum value: SWAP_STATUS_UNENCRYPTED = 3;
+   */
+  UNENCRYPTED = 3,
+}
+
+/**
+ * Describes the enum vandra.app.v1.SwapStatus.
+ */
+export const SwapStatusSchema: GenEnum<SwapStatus> = /*@__PURE__*/
+  enumDesc(file_vandra_app_v1_bridge, 5);
 

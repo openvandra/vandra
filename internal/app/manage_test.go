@@ -211,3 +211,21 @@ func TestSessionCreateWithUnleveledParentHasNoPermissionCap(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(otherSid)
 }
+
+func TestChildSessionKeepsExitPrivacy(t *testing.T) {
+	f := newFixture(t)
+	dir := f.t.TempDir()
+	sealed := "sealed"
+	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Cwd: dir, ExitPrivacy: &sealed})
+	parent := f.app.sessionURI(sid)
+	const inherits = "inheritsaaaaaaaaaaaaaaaaaa"
+	f.must("session.create", &apppb.CreateSession{Id: inherits, Agent: "gate", Cwd: dir, Parent: parent, Prompt: "hi"})
+	if got := f.session(inherits).GetExitPrivacy(); got != sealed {
+		t.Fatalf("child privacy %q", got)
+	}
+	for _, weaker := range []string{"", "private", "private-strict"} {
+		f.reject("invalid", "session.create", &apppb.CreateSession{Agent: "gate", Cwd: dir, Parent: parent, Prompt: "hi", ExitPrivacy: &weaker})
+	}
+	stricter := "sealed-strict"
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Cwd: dir, Parent: parent, Prompt: "hi", ExitPrivacy: &stricter})
+}

@@ -47,6 +47,11 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Marker, MarkerContent } from "@/components/ui/marker";
@@ -250,6 +255,10 @@ export function SessionView({
       commandsWaitForNextMessage(session.agent, level, session.state === SessionState.RUNNING)
     )
       toast.add({ title: t("permission.nextMessage") });
+  };
+  const setExitPrivacy = async (exitPrivacy: string) => {
+    const out = await commands.updateSession(session.id, { exitPrivacy });
+    if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
   };
   const setMemory = async (claudeAutoMemory: string) => {
     const out = await commands.updateSession(session.id, { claudeAutoMemory });
@@ -722,6 +731,25 @@ export function SessionView({
                     !session.nativeTerminal && (
                       <ClaudeMemoryMenu value={session.claudeAutoMemory} onChange={setMemory} />
                     )}
+                  {!session.nativeTerminal && (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>{t("session.exitPrivacy")}</DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent sheetTitle={t("session.exitPrivacy")}>
+                        <DropdownMenuRadioGroup
+                          value={session.exitPrivacy || "off"}
+                          onValueChange={(value) => setExitPrivacy(value === "off" ? "" : value)}
+                        >
+                          {(
+                            ["off", "private", "sealed", "private-strict", "sealed-strict"] as const
+                          ).map((value) => (
+                            <DropdownMenuRadioItem key={value} value={value}>
+                              {t(`session.exitPrivacy.${value}`)}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  )}
                   <SessionMenuItems
                     session={session}
                     agent={agent}
@@ -857,6 +885,13 @@ export function SessionView({
                               ) : (
                                 <PendingTurn since={since} />
                               )}
+                            </MessageScrollerItem>
+                          )}
+                          {session.exitSwapWarning && (
+                            <MessageScrollerItem>
+                              <Marker role="status">
+                                <MarkerContent>{t("session.exitSwapWarning")}</MarkerContent>
+                              </Marker>
                             </MessageScrollerItem>
                           )}
                           {session.retry?.limit && (

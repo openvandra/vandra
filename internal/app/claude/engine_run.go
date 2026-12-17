@@ -18,6 +18,8 @@ import (
 // run is a Claude Code answering one bridged conversation; conv is
 // touched only by the request that holds it busy.
 type run struct {
+	sealMu  sync.Mutex
+	sealKey []byte
 	// claude is the Claude Code session answering, in work, the folder of
 	// its conversation's key, with its transcript in project; dir is the
 	// run's own.
@@ -25,6 +27,9 @@ type run struct {
 	assistantUUID string
 	claude        string
 	p             *process
+	// sessions is where Claude Code records its processes, for an Exit
+	// to remove its run's records as it ends.
+	sessions      string
 	dir           string
 	work          string
 	project       string
@@ -157,6 +162,7 @@ func (r *run) Close()                         { r.close() }
 
 func (r *run) close() {
 	r.closeOnce.Do(func() {
+		r.clearSealKey()
 		// Native runs between turns finish writing before their process ends.
 		if r.p != nil {
 			r.stopListening()
@@ -170,6 +176,7 @@ func (r *run) close() {
 			}
 			r.cancel()
 			r.stopServing()
+			removeSessionRecords(r.sessions, r.p.h.Pid)
 		}
 		if r.dir != "" && r.kept == nil {
 			_ = os.RemoveAll(r.dir)
@@ -217,3 +224,10 @@ func (*engineOutput) Moved(string) error                                        
 func (*engineOutput) Commands([]*apppb.Command) error                             { return nil }
 func (*engineOutput) Account(*apppb.AgentAccount, *apppb.AgentRestrictions) error { return nil }
 func (*engineOutput) Limits([]*apppb.LimitWindow) error                           { return nil }
+
+func (r *run) clearSealKey() {
+	r.sealMu.Lock()
+	defer r.sealMu.Unlock()
+	clear(r.sealKey)
+	r.sealKey = nil
+}

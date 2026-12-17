@@ -988,6 +988,7 @@ type SharedExit struct {
 	// engines is what the Network last learned the Exit lends; absent
 	// until a Node has asked it.
 	Engines       *ExitEngines `protobuf:"bytes,3,opt,name=engines,proto3" json:"engines,omitempty"`
+	SealRoot      []byte       `protobuf:"bytes,4,opt,name=seal_root,json=sealRoot,proto3" json:"seal_root,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1039,6 +1040,13 @@ func (x *SharedExit) GetPrivateKey() []byte {
 func (x *SharedExit) GetEngines() *ExitEngines {
 	if x != nil {
 		return x.Engines
+	}
+	return nil
+}
+
+func (x *SharedExit) GetSealRoot() []byte {
+	if x != nil {
+		return x.SealRoot
 	}
 	return nil
 }
@@ -1138,9 +1146,13 @@ type ExitStatus struct {
 	ExpiresMs int64 `protobuf:"varint,8,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
 	// cache is this Node's requests to the Exit over the last 24 hours, by
 	// ten minutes, oldest first; at most 145 slots.
-	Cache         []*CacheSlot `protobuf:"bytes,9,rep,name=cache,proto3" json:"cache,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Cache []*CacheSlot `protobuf:"bytes,9,rep,name=cache,proto3" json:"cache,omitempty"`
+	// plaintext_fallback says, while reachable, that the Exit runs one of
+	// its agents without its protected storage: turns may persist in
+	// plaintext on its disk.
+	PlaintextFallback bool `protobuf:"varint,10,opt,name=plaintext_fallback,json=plaintextFallback,proto3" json:"plaintext_fallback,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ExitStatus) Reset() {
@@ -1234,6 +1246,13 @@ func (x *ExitStatus) GetCache() []*CacheSlot {
 		return x.Cache
 	}
 	return nil
+}
+
+func (x *ExitStatus) GetPlaintextFallback() bool {
+	if x != nil {
+		return x.PlaintextFallback
+	}
+	return false
 }
 
 type ExitStatuses struct {
@@ -1515,19 +1534,20 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"RemoveExit\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\">\n" +
 	"\vSharedExits\x12/\n" +
-	"\x05exits\x18\x01 \x03(\v2\x19.vandra.app.v1.SharedExitR\x05exits\"\x8c\x01\n" +
+	"\x05exits\x18\x01 \x03(\v2\x19.vandra.app.v1.SharedExitR\x05exits\"\xa9\x01\n" +
 	"\n" +
 	"SharedExit\x12'\n" +
 	"\x04exit\x18\x01 \x01(\v2\x13.vandra.app.v1.ExitR\x04exit\x12\x1f\n" +
 	"\vprivate_key\x18\x02 \x01(\fR\n" +
 	"privateKey\x124\n" +
-	"\aengines\x18\x03 \x01(\v2\x1a.vandra.app.v1.ExitEnginesR\aengines\"\x92\x01\n" +
+	"\aengines\x18\x03 \x01(\v2\x1a.vandra.app.v1.ExitEnginesR\aengines\x12\x1b\n" +
+	"\tseal_root\x18\x04 \x01(\fR\bsealRoot\"\x92\x01\n" +
 	"\vExitEngines\x12\x17\n" +
 	"\aexit_id\x18\x01 \x01(\tR\x06exitId\x120\n" +
 	"\aengines\x18\x02 \x01(\v2\x16.vandra.app.v1.EnginesR\aengines\x12\x1d\n" +
 	"\n" +
 	"fetched_ms\x18\x03 \x01(\x03R\tfetchedMs\x12\x19\n" +
-	"\btried_ms\x18\x04 \x01(\x03R\atriedMs\"\x9e\x02\n" +
+	"\btried_ms\x18\x04 \x01(\x03R\atriedMs\"\xcd\x02\n" +
 	"\n" +
 	"ExitStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -1540,7 +1560,9 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\x03via\x18\a \x01(\tR\x03via\x12\x1d\n" +
 	"\n" +
 	"expires_ms\x18\b \x01(\x03R\texpiresMs\x12.\n" +
-	"\x05cache\x18\t \x03(\v2\x18.vandra.app.v1.CacheSlotR\x05cache\"?\n" +
+	"\x05cache\x18\t \x03(\v2\x18.vandra.app.v1.CacheSlotR\x05cache\x12-\n" +
+	"\x12plaintext_fallback\x18\n" +
+	" \x01(\bR\x11plaintextFallback\"?\n" +
 	"\fExitStatuses\x12/\n" +
 	"\x05exits\x18\x01 \x03(\v2\x19.vandra.app.v1.ExitStatusR\x05exits\"i\n" +
 	"\x11ExitParticipation\x12\x10\n" +

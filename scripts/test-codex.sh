@@ -14,4 +14,4 @@ go mod download
 exec docker run --rm \
 	-v "$PWD:/src:ro" \
 	-v "$modcache:/go/pkg/mod:ro" -e GOMODCACHE=/go/pkg/mod $local_mods \
-	"$image" go test -tags codexreal -run Real -count=1 "$@" ./internal/app/codex/
+	"$image" go test -tags codexreal,bridgereal -run Real -count=1 "$@" ./internal/app/codex/

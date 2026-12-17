@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
@@ -58,15 +58,34 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	if err != nil {
 		return err
 	}
+	attest, err := h.announce(ctx, ch, open, e, engine)
+	if err != nil {
+		return err
+	}
 	b, err := bridge.ReadChunked(ctx, ch, 64<<20)
 	if err != nil {
 		return err
 	}
 	receivedAt := time.Now()
-	turn := &apppb.BridgeTurn{}
-	if err := proto.Unmarshal(b, turn); err != nil {
-		return &state.Rejection{Code: "invalid", Message: "malformed turn"}
+	key, err := AnswerKey(peer.Key, open, b)
+	if err != nil {
+		clear(b)
+		return err
 	}
+	turn, err := decodeTurn(b, attest.Agent)
+	if err != nil {
+		return err
+	}
+	if open.Session == "" || turn.Conversation == "" {
+		clear(turn.SealKey)
+		turn.SealKey = nil
+	}
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			clear(turn.SealKey)
+		}
+	}()
 	// A grantee may name only an advertised model. An unknown or empty
 	// catalog grants no model authority, including for endpoint providers.
 	if peer.Role == keywire.RoleGuest && turn.Model != "" {
@@ -92,22 +111,21 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	if answers == nil {
 		answers = &Answers{}
 	}
-	key, err := AnswerKey(peer.Key, open, b)
-	if err != nil {
-		return err
+	if open.RequireProtection != 0 && !proto.Equal(attest, h.attestation(e, engine)) {
+		return protectionChanged
 	}
 	if peer.Role == keywire.RoleGuest {
 		if peer.Guest == nil {
 			return &state.Rejection{Code: "forbidden", Message: "missing grant"}
 		}
 		key = sha256.Sum256(append(key[:], peer.Guest.Share[:]...))
-		slog.Info("exit request received", "request", hex.EncodeToString(key[:12]), "read_ms", time.Since(began).Milliseconds(), "resume", resume)
+		slog.Info("exit request received", "request", hex.EncodeToString(key[:12]), "read_ms", time.Since(began).Milliseconds(), "resume", resume, "seal_key", len(turn.GetSealKey()) == 32)
 	}
 	from := int(open.GetResumeFrom())
 	if !resume {
 		from = 0
 	}
-	a, start, err := answers.join(key, from, resume)
+	a, start, err := answers.join(key, from, resume, attest, open.RequireProtection)
 	if err != nil {
 		return err
 	}
@@ -118,6 +136,7 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 			answers.leave(a, false, true)
 			return err
 		}
+		handedOff = true
 		go h.run(runCtx, finish, answers, a, peer, open, e, engine, turn, record, began, receivedAt)
 	} else {
 		slog.Info("exit answer followed again", "from", from, "resume", resume)
@@ -134,6 +153,7 @@ var errFollowed = errors.New("exit: followed")
 // does not end: its asking to stop, a grant's end or KeepAnswersFor do.
 func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answers *Answers, a *answer, peer keywire.Peer,
 	open *apppb.EngineOpen, e bridge.Engine, engine *bridge.Provider, turn *apppb.BridgeTurn, record *turnRecord, began, receivedAt time.Time) {
+	defer clear(turn.SealKey)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	answers.mu.Lock()
@@ -152,6 +172,9 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		if caller.Session != "" {
 			caller.Session = "exit:" + peer.Key.String() + ":" + caller.Session
 		}
+	}
+	if open.RequireProtection != 0 {
+		caller.Attest = a.attest
 	}
 	err := e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
 		if record != nil {

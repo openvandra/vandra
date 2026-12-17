@@ -72,6 +72,7 @@ var engineVars = []string{
 // MCP server, each call parked until the conversation's next request
 // carries its result.
 func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) (result error) {
+	defer clear(turn.SealKey)
 	if a.EngineOnly {
 		send = bridge.ExitEvents(send)
 		defer bridge.ExitResult(ctx, &result)
@@ -145,6 +146,11 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		}
 		a.trimKept()
 	}()
+	r.sealMu.Lock()
+	r.sealKey = turn.SealKey
+	r.sealMu.Unlock()
+	turn.SealKey = nil
+	defer r.clearSealKey()
 	r.retryAnchor = retryDigest(turn.GetItems())
 	if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
 		slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude")
@@ -187,7 +193,7 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		return err
 	}
 	r.conv.Served(turn, emitted, stop)
-	if err := a.exportNative(r, turn.GetNative(), stop, send); err != nil {
+	if err := a.exportNative(ctx, r, turn.GetNative(), stop, send); err != nil {
 		return err
 	}
 	if terminal != nil {
@@ -229,7 +235,7 @@ func (a *Agent) Release(_ context.Context, session string, ended bool) error {
 }
 
 func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
-	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns} })
+	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns, Exit: a.EngineOnly} })
 	return a.runs
 }
 
@@ -368,5 +374,9 @@ func engineEnv(env []string, dir string) []string {
 		k, _, _ := strings.Cut(entry, "=")
 		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") })
 	}
-	return append(append(env, exitQuiet...), "CLAUDE_CODE_TMPDIR="+dir, "TMPDIR="+dir)
+	// Claude Code's caches, MCP logs among them, go where its temporary
+	// files do: the run's own folder, on an Exit in RAM. (macOS keeps them
+	// in ~/Library/Caches regardless.)
+	env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, "XDG_CACHE_HOME=") })
+	return append(append(env, exitQuiet...), "CLAUDE_CODE_TMPDIR="+dir, "TMPDIR="+dir, "XDG_CACHE_HOME="+dir)
 }

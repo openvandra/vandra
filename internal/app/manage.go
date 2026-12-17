@@ -55,6 +55,17 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 	if err != nil {
 		return err
 	}
+	if m.ExitPrivacy != nil {
+		if !device(peer) {
+			return forbidden()
+		}
+		if s.State == apppb.SessionState_SESSION_STATE_RUNNING {
+			return invalid("change Exit privacy between turns")
+		}
+		if err := chooseExitPrivacy(s, m.ExitPrivacy); err != nil {
+			return err
+		}
+	}
 	if m.CompactPriority != nil {
 		switch m.GetCompactPriority() {
 		case "inherit", "on", "off":
