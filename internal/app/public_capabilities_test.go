@@ -317,13 +317,13 @@ func TestMessageSendAndWaitPublicCommands(t *testing.T) {
 // timeout or crash before the outcome was recorded) must return the existing
 // message instead of posting a second one.
 func TestDeviceMessageSendIdempotentByCommandKey(t *testing.T) {
-	f, _ := newMessagingFixture(t)
+	f, c := newMessagingFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	payload, _ := proto.Marshal(&apppb.SendSessionMessage{
 		To:   f.app.sessionURI(sidB),
-		Text: "deliver once",
+		Text: "deliver once\nhold", // Settlement removes the inbox row.
 	})
 	peer := keywire.Peer{Role: keywire.RoleMember, Key: keywire.Key{42}}
 	cmdID := [16]byte{21, 22, 23}
@@ -351,6 +351,11 @@ func TestDeviceMessageSendIdempotentByCommandKey(t *testing.T) {
 	}
 	if got := len(f.rows(inbox)); got != 1 {
 		t.Fatalf("delivered inbox rows = %d, want 1", got)
+	}
+	close(c.hold)
+	f.waitIdle(sidB)
+	if items := f.items(sidB); len(items) != 2 || strings.Count(items[0], "deliver once") != 1 {
+		t.Fatalf("expected one delivery to B, got %v", items)
 	}
 }
 
