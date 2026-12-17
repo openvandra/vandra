@@ -64,7 +64,7 @@ into `gates/exit-protection.sig`, and commits that file. checkgates
 refuses an enabled tree whose record is unsigned or signed with another key.
 
 Any change to tracked inputs other than the record, its signature,
-Markdown at the root or under `docs/` or the root LICENSE requires fresh
+Markdown at the root or the root LICENSE requires fresh
 acceptance. checkgates refuses code that embeds one of those files.
 
 The release script checks binary stamps before signing and at publish.
