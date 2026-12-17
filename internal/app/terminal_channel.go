@@ -125,7 +125,10 @@ func (s *shell) receive(ctx context.Context, ch state.Channel) error {
 		case *apppb.TerminalInput_Size:
 			cols, rows := act.Size.GetCols(), act.Size.GetRows()
 
-			if err := s.pty.Resize(int(cols), int(rows)); err != nil {
+			s.mu.Lock()
+			err := s.pty.Resize(int(cols), int(rows))
+			s.mu.Unlock()
+			if err != nil {
 				return err
 			}
 		case *apppb.TerminalInput_Stop:
