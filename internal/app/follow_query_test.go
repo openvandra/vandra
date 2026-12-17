@@ -240,7 +240,8 @@ func TestFollowUpgradeKeepsWriteReplay(t *testing.T) {
 func TestQueryAdmissionBoundsTheCallsWaiting(t *testing.T) {
 	defer func(d time.Duration) { queryWait = d }(queryWait)
 	queryWait = time.Minute
-	admit := queryAdmission(1, "full")
+	pool := newQueryPool(1, "full")
+	admit := pool.admit
 	release, err := admit(t.Context(), keywire.Peer{}, "q", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -257,20 +258,17 @@ func TestQueryAdmissionBoundsTheCallsWaiting(t *testing.T) {
 			done <- err
 		}()
 	}
-	var rej *state.Rejection
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		// Until all those waiting are in, a probe waits too, and gives up.
-		probe, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		_, err := admit(probe, keywire.Peer{}, "q", 0)
-		stop()
-		if errors.As(err, &rej) && rej.Code == "busy" {
-			break
-		}
+	for len(pool.queued) < queuedPerSlot {
 		if time.Now().After(deadline) {
-			t.Fatalf("a call past those waiting was not refused at once: %v", err)
+			t.Fatalf("%d calls waiting, want %d", len(pool.queued), queuedPerSlot)
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	var rej *state.Rejection
+	start := time.Now()
+	if _, err := admit(t.Context(), keywire.Peer{}, "q", 0); !errors.As(err, &rej) || rej.Code != "busy" || time.Since(start) > time.Second {
+		t.Fatalf("a call past those waiting: %v after %s", err, time.Since(start))
 	}
 	cancel()
 	for range queuedPerSlot {

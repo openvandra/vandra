@@ -36,32 +36,45 @@ const queuedPerSlot = 4
 // outer token.follow and an inner session.follow: each route has its own
 // pool so an outer call cannot starve the inner one.
 func queryAdmission(limit int, message string) state.Admit {
-	slots := make(chan struct{}, limit)
-	queued := make(chan struct{}, limit*queuedPerSlot)
-	release := func() { <-slots }
-	busy := &state.Rejection{Code: "busy", Message: message}
-	return func(ctx context.Context, _ keywire.Peer, _ string, _ int) (func(), error) {
-		select {
-		case slots <- struct{}{}:
-			return release, nil
-		default:
-		}
-		select {
-		case queued <- struct{}{}:
-			defer func() { <-queued }()
-		default:
-			return nil, busy
-		}
-		wait := time.NewTimer(queryWait)
-		defer wait.Stop()
-		select {
-		case slots <- struct{}{}:
-			return release, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-wait.C:
-			return nil, busy
-		}
+	return newQueryPool(limit, message).admit
+}
+
+type queryPool struct {
+	slots, queued chan struct{}
+	busy          *state.Rejection
+}
+
+func newQueryPool(limit int, message string) *queryPool {
+	return &queryPool{
+		slots:  make(chan struct{}, limit),
+		queued: make(chan struct{}, limit*queuedPerSlot),
+		busy:   &state.Rejection{Code: "busy", Message: message},
+	}
+}
+
+func (p *queryPool) release() { <-p.slots }
+
+func (p *queryPool) admit(ctx context.Context, _ keywire.Peer, _ string, _ int) (func(), error) {
+	select {
+	case p.slots <- struct{}{}:
+		return p.release, nil
+	default:
+	}
+	select {
+	case p.queued <- struct{}{}:
+		defer func() { <-p.queued }()
+	default:
+		return nil, p.busy
+	}
+	wait := time.NewTimer(queryWait)
+	defer wait.Stop()
+	select {
+	case p.slots <- struct{}{}:
+		return p.release, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-wait.C:
+		return nil, p.busy
 	}
 }
 
