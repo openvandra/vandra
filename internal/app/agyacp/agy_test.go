@@ -598,3 +598,24 @@ func TestAProbeFollowsTheModelOptionAndChecksTheModelRuns(t *testing.T) {
 		t.Error("c, never run, is probed again at once")
 	}
 }
+
+func TestAutoUsesOnlyAnOfferedFallback(t *testing.T) {
+	for _, available := range []bool{false, true} {
+		opts := fakeOptions(t, googleTier)
+		want := "auto"
+		if !available {
+			opts.Modes = []string{"default", "accept-edits", "plan"}
+			want = "accept-edits"
+		}
+		a := start(t, opts, "")
+		ref := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Permission: "auto"}
+		out := &output{}
+		if err := a.Turn(ctx(t), ref, app.Prompt{Text: "hi"}, out); err != nil {
+			t.Fatal(err)
+		}
+		ref.Native = out.bound
+		if got := lastReply(t, a, ref); got != "Heard: hi ["+want+" gemini-a]" {
+			t.Fatalf("with Auto available %v, replied %q", available, got)
+		}
+	}
+}

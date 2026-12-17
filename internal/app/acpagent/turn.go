@@ -261,7 +261,7 @@ func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup, fresh bool) {
 	if a.Setup != nil {
 		a.Setup(setup, fresh)
 	}
-	_, pushed := p.open.add(id, setup)
+	_, pushed := p.open.add(id, setup, a.ModeFallback)
 	p.closeLater(pushed)
 }
 
@@ -276,11 +276,8 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		if !ok {
 			return fmt.Errorf("%s has no level %q", a.cfg.Name, level)
 		}
-		if p.open.mode(id) != mode {
-			if err := p.p.SetMode(ctx, id, mode); err != nil {
-				return err
-			}
-			p.open.setMode(id, mode)
+		if err := p.applyMode(ctx, id, mode); err != nil {
+			return err
 		}
 	} else if s.Permission != "" && s.Permission != defaultLevel {
 		return fmt.Errorf("%s has no level %q", a.cfg.Name, s.Permission)

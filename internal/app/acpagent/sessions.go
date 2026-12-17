@@ -2,6 +2,7 @@ package acpagent
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,8 @@ const maxCommands = 256
 type openSession struct {
 	mcp        *mcpServer
 	mode       string
+	fallback   map[string]string
+	requested  string
 	config     map[string]string
 	categories map[string]string
 	used       uint64
@@ -46,7 +49,7 @@ func (o *openSessions) get(id string) *openSession {
 
 // add opens id as setup says, returning a session to close to stay within
 // maxOpen, if any.
-func (o *openSessions) add(id string, setup acp.SessionSetup) (*openSession, string) {
+func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[string]string) (*openSession, string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.clock++
@@ -57,6 +60,17 @@ func (o *openSessions) add(id string, setup acp.SessionSetup) (*openSession, str
 	}
 	if setup.Modes != nil {
 		s.mode = setup.Modes.CurrentModeID
+		offers := func(id string) bool {
+			return slices.ContainsFunc(setup.Modes.AvailableModes, func(m acp.SessionMode) bool { return m.ID == id })
+		}
+		for requested, alternate := range fallback {
+			if !offers(requested) && offers(alternate) {
+				if s.fallback == nil {
+					s.fallback = make(map[string]string)
+				}
+				s.fallback[requested] = alternate
+			}
+		}
 	}
 	s.replaceConfig(setup.ConfigOptions)
 	o.m[id] = s
@@ -121,12 +135,31 @@ func (o *openSessions) mode(id string) string {
 	return ""
 }
 
-func (o *openSessions) setMode(id, mode string) {
+// targetMode remembers which level a fallback is standing in for before
+// set_mode can trigger a current_mode_update.
+func (o *openSessions) targetMode(id, mode string) string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		s.requested = mode
+		if alt := s.fallback[mode]; alt != "" {
+			return alt
+		}
+	}
+	return mode
+}
+
+func (o *openSessions) reportedMode(id, mode string) string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
 		s.mode = mode
+		if mode != "" && s.fallback[s.requested] == mode {
+			return s.requested
+		}
+		s.requested = ""
 	}
+	return mode
 }
 
 func (o *openSessions) setConfig(id string, opts []acp.ConfigOption) {

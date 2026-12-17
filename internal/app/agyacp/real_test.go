@@ -241,7 +241,8 @@ func TestRealAgy(t *testing.T) {
 	}
 
 	out := &realOutput{}
-	s := app.SessionRef{ID: "v1", Cwd: cwd}
+	// Dangerous starts at Auto, which a sandboxless agy may omit.
+	s := app.SessionRef{ID: "v1", Cwd: cwd, Permission: "auto"}
 	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "hello"}, out); err != nil {
 		t.Fatal(err)
 	}
@@ -286,6 +287,7 @@ func TestRealAgy(t *testing.T) {
 	}
 
 	// A command asks first, and runs once allowed.
+	s.Permission = "default"
 	target := filepath.Join(cwd, "out.txt")
 	out = &realOutput{asked: make(chan *apppb.Request, 4), option: "allow"}
 	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "VANDRA-RUN echo hi > " + target}, out); err != nil {

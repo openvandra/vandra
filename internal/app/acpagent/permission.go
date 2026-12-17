@@ -39,14 +39,24 @@ func (a *Agent) SetPermission(ctx context.Context, s app.SessionRef) error {
 	if p == nil || s.Native == "" || !running {
 		return errNoTurn
 	}
-	if p.open.mode(s.Native) != mode {
-		if err := p.p.SetMode(ctx, s.Native, mode); err != nil {
-			return err
-		}
-		p.open.setMode(s.Native, mode)
+	if err := p.applyMode(ctx, s.Native, mode); err != nil {
+		return err
 	}
 	rec.setLevel(s.Permission)
 	a.updateTurnLevel(p, s.Native, s.Permission)
+	return nil
+}
+
+func (p *proc) applyMode(ctx context.Context, id, mode string) error {
+	target := p.open.targetMode(id, mode)
+	if p.open.mode(id) == target {
+		return nil
+	}
+	if err := p.p.SetMode(ctx, id, target); err != nil {
+		p.open.targetMode(id, "")
+		return err
+	}
+	p.open.reportedMode(id, target)
 	return nil
 }
 
