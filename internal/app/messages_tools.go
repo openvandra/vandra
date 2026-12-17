@@ -330,8 +330,47 @@ func (a *App) postSession(ctx context.Context, session string, o outgoing) (*app
 	return a.post(ctx, o)
 }
 
-// postFrom posts o for session, within the bounds its sending keeps to.
+// postWait bounds posting a message from a tool: a Node whose writes are
+// held, or one that takes a message and never answers, must not hold the
+// call. errPostWait ends a post that took longer.
+var (
+	postWait    = 30 * time.Second
+	errPostWait = errors.New("message not posted in time")
+)
+
+// postFrom posts o for session, within the bounds its sending keeps to,
+// giving up after postWait: the post then goes on, and may still send it.
 func (a *App) postFrom(ctx context.Context, session string, o outgoing) (*apppb.Message, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, postWait, errPostWait)
+	defer cancel()
+	type posted struct {
+		m   *apppb.Message
+		err error
+	}
+	done := make(chan posted, 1)
+	go func() {
+		m, err := a.postWithin(ctx, session, o)
+		done <- posted{m, err}
+	}()
+	select {
+	case p := <-done:
+		return p.m, p.err
+	case <-ctx.Done():
+	}
+	select {
+	case p := <-done:
+		return p.m, p.err
+	default:
+	}
+	if errors.Is(context.Cause(ctx), errPostWait) {
+		return nil, fmt.Errorf("the message was not posted within %s, as the Node is busy; it may still be sent", postWait)
+	}
+	return nil, ctx.Err()
+}
+
+// postWithin posts o for session as postFrom does, refusals told to the
+// tool.
+func (a *App) postWithin(ctx context.Context, session string, o outgoing) (*apppb.Message, error) {
 	m, err := a.postSession(ctx, session, o)
 	var rej *state.Rejection
 	if errors.As(err, &rej) {
