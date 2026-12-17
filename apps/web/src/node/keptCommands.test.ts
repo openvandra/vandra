@@ -45,7 +45,8 @@ const message = (
 const texts = (sent: { payload?: Uint8Array }[]) =>
   sent.map((s) => fromBinary(SendMessageSchema, s.payload!).text);
 
-const fakeTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+const fakeTimers = () =>
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
 
 // A client whose commands wait until answered by hand.
 function client(onSend: () => void = () => {}) {
@@ -638,6 +639,26 @@ it("shows failed a message the linked Node does not answer in time, waiting for 
   expect(await out).toMatchObject({ code: failedCode });
   expect(kept.unsent()).toMatchObject([{ text: "hi", code: "unanswered", unanswered: true }]);
   expect(pendingUnsent(kept.unsent(), "s1")).toEqual([]);
+  expect(c.sent).toHaveLength(1);
+});
+
+it("counts the time linked across reconnects, so a link that keeps dropping still fails a message", async () => {
+  fakeTimers();
+  storage();
+  const c = client();
+  const kept = new KeptCommands("n", "device", c);
+  await kept.start(() => {});
+  c.link();
+  const out = kept.command("session.send", message("hi"));
+  let settled = false;
+  void out.then(() => (settled = true));
+  for (let linked = 0; linked < answerWaitMs; linked += answerWaitMs / 3) {
+    await vi.advanceTimersByTimeAsync(answerWaitMs / 3 - 1);
+    c.link();
+  }
+  await vi.advanceTimersByTimeAsync(10);
+  expect(settled).toBe(true);
+  expect(await out).toMatchObject({ code: failedCode });
   expect(c.sent).toHaveLength(1);
 });
 

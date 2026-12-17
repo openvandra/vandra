@@ -95,6 +95,8 @@ export class Streams {
         },
         (e) => {
           h.error = e;
+          // A later hold opens it afresh rather than sharing the failure.
+          if (this.#mirrors.get(collection) === h) this.#mirrors.delete(collection);
         },
       );
     } else if (held.mirror?.synced || held.copy) {
@@ -129,7 +131,7 @@ export class Streams {
         closed = true;
         h.listeners.delete(listener);
         if (h.listeners.size > 0) return;
-        this.#mirrors.delete(collection);
+        if (this.#mirrors.get(collection) === h) this.#mirrors.delete(collection);
         h.stop();
       },
     };
@@ -158,9 +160,11 @@ export class Streams {
       try {
         start();
       } catch (e) {
-        this.#release();
+        // A start that fails holds no stream, and is told so, not thrown
+        // into whichever close let it start.
         state = "done";
-        throw e;
+        this.#release();
+        fail(e instanceof Error ? e : new Error(String(e)));
       }
     };
     if (this.#open < streamBudget) go();

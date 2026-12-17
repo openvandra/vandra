@@ -12,8 +12,10 @@ function fakeClient() {
   }[] = [];
   let logs = 0;
   const open = () => mirrors.filter((m) => !m.closed).length + logs;
+  const failing = new Set<string>();
   const client: Pick<Remote, "mirror" | "log"> = {
     mirror(collection, onChange) {
+      if (failing.has(collection)) throw new Error(`no ${collection}`);
       const m = { collection, tell: onChange ?? (() => {}), rows: [] as Row[], closed: false };
       mirrors.push(m);
       return {
@@ -37,7 +39,7 @@ function fakeClient() {
       } as unknown as ReturnType<Remote["log"]>;
     },
   };
-  return { client, mirrors, open };
+  return { client, mirrors, open, failing };
 }
 
 const row = (id: string) => ({ id, data: new Uint8Array([1]) }) as unknown as Row;
@@ -88,6 +90,32 @@ it("keeps streams within the budget, a subscription past it waiting for one to c
   expect(fulls).toEqual([true, false]);
   log.close();
   expect(open()).toBe(streamBudget - 1);
+});
+
+it("tells a mirror that fails to open so, holding no stream, at once or after waiting", () => {
+  const { client, open, failing } = fakeClient();
+  const s = new Streams(client);
+  failing.add("bad");
+  const now = s.mirror("bad");
+  expect(now.error).toBeInstanceOf(Error);
+  expect(s.open).toBe(0);
+  // A later hold opens it afresh.
+  failing.delete("bad");
+  const again = s.mirror("bad");
+  expect(again.error).toBeUndefined();
+  expect(open()).toBe(1);
+  // One that fails once a stream frees is told so; the close that freed
+  // it does not throw, and the stream goes to the next waiting.
+  const held = Array.from({ length: streamBudget - 1 }, (_, i) => s.mirror(`c${i}`));
+  failing.add("late");
+  const late = s.mirror("late");
+  const next = s.mirror("next");
+  expect(s.full).toBe(true);
+  expect(() => held[0]!.close()).not.toThrow();
+  expect(late.error).toBeInstanceOf(Error);
+  expect(next.synced).toBe(true);
+  expect(s.full).toBe(false);
+  expect(s.open).toBe(streamBudget);
 });
 
 it("fails a subscription past those that may wait", () => {

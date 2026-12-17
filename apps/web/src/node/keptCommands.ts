@@ -536,14 +536,20 @@ export class KeptCommands {
   }
 
   // #answered sends s once, failing Unanswered if the Node, linked, does
-  // not answer within answerWaitMs; one out of reach is waited for.
+  // not answer within answerWaitMs of time linked, summed over links; one
+  // out of reach is waited for.
   async #answered(s: Stored): Promise<CommandOutcome> {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let left = answerWaitMs;
+    let since: number | undefined;
     const unwatch = this.#client.watch((state) => {
       clearTimeout(timer);
-      if (state === "connected")
-        timer = setTimeout(() => abort.abort(new Unanswered()), answerWaitMs);
+      if (since !== undefined) left -= performance.now() - since;
+      since = undefined;
+      if (state !== "connected") return;
+      since = performance.now();
+      timer = setTimeout(() => abort.abort(new Unanswered()), Math.max(0, left));
     });
     try {
       return await this.#client.resume(s, { signal: abort.signal });
