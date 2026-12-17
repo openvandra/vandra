@@ -1,6 +1,6 @@
 import type { SentFile } from "@vandra/app";
 import { ComposerQueue } from "@/components/composer-queue";
-import type { Unsent } from "../node/keptCommands.ts";
+import { fullCode, type Unsent } from "../node/keptCommands.ts";
 import { t } from "../shared/messages.ts";
 import { useImageSources } from "./images.tsx";
 import { queueLabels } from "./QueuedMessages.tsx";
@@ -36,7 +36,15 @@ export function UnsentMessages({
         id: u.id,
         text: u.text,
         ...(u.rejected
-          ? { time: uploadFailure({ code: u.code, message: u.rejected }, machine) ?? u.rejected }
+          ? {
+              time:
+                uploadFailure({ code: u.code, message: u.rejected }, machine) ??
+                (u.code === fullCode
+                  ? t("unsent.fullFailed", { name: machine })
+                  : u.unanswered
+                    ? t("unsent.failed", { name: machine })
+                    : u.rejected),
+            }
           : {}),
         attachments: queueThumbs(u.attachments, srcs),
       }))}

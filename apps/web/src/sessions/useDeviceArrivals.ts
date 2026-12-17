@@ -1,6 +1,7 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { DEVICES, type Device, decodeDevice } from "@vandra/app";
 import { useEffect, useState } from "react";
+import { streamsOf } from "../node/streams.ts";
 
 // maxShown bounds the arrivals kept.
 const maxShown = 8;
@@ -18,7 +19,7 @@ export function useDeviceArrivals(client: Remote, active = true, stay = false): 
     }
     let known: Set<string> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const mirror = client.mirror(DEVICES, () => {
+    const mirror = streamsOf(client).mirror(DEVICES, () => {
       if (!mirror.synced) return;
       const devices = [...mirror.rows()].map((r) => decodeDevice(r.data));
       const added = known ? devices.filter((d) => !known!.has(d.key)) : [];

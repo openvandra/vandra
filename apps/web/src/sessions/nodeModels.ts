@@ -1,4 +1,4 @@
-import type { Mirror, Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
 import {
   AGENTS,
@@ -54,6 +54,7 @@ import { wholeBlobs } from "../node/blobs.ts";
 import { KeptCommands, type Unsent } from "../node/keptCommands.ts";
 import { loadMirrors, saveMirror } from "../node/mirrorCache.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { type SharedMirror as Mirror, streamsOf } from "../node/streams.ts";
 import { FaviconCache } from "./faviconCache.ts";
 import { FileDownloads } from "./fileDownloads.ts";
 import { ImageCache } from "./imageCache.ts";
@@ -71,8 +72,13 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
   const kept =
     keptBy === undefined
       ? undefined
-      : new KeptCommands(keptBy.node, keptBy.sender, client, Date.now, (data) =>
-          direct.upload(data),
+      : new KeptCommands(
+          keptBy.node,
+          keptBy.sender,
+          client,
+          Date.now,
+          (data) => direct.upload(data),
+          streamsOf(client),
         );
   return {
     client,
@@ -238,7 +244,7 @@ export function useNodeModels(nodes: NodeClient[], sender: string): Map<string, 
       ).then((copies) => {
         if (held.current.get(entry.key) !== h) return;
         for (const [collection, update] of collections) {
-          const mirror: Mirror = client.mirror(
+          const mirror: Mirror = streamsOf(client).mirror(
             collection,
             () => {
               const rows = [...mirror.rows()];
