@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
@@ -105,6 +106,50 @@ func TestASessionChangesWhatItDidNotStartOnlyAsTheUserLets(t *testing.T) {
 	}
 	remote := strings.Replace(child, "/nodes/", "/nodes/c", 1)[:len(child)-len(cid)-len("/sessions/")] + "/sessions/" + cid
 	f.refusedTo(sidA, fmt.Sprintf(`call session_update {"session":%q,"title":"Mine"}`, remote), "unsupported", cid)
+}
+
+// A consent nobody answers ends the call, withdrawn, instead of holding
+// the calling turn until it is cancelled.
+func TestAConsentNobodyAnswersEndsTheCall(t *testing.T) {
+	was := consentTimeout
+	consentTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { consentTimeout = was })
+	f, _ := newMessagingFixture(t)
+	start := time.Now()
+	f.send(sidA, fmt.Sprintf(`call session_update {"session":%q,"parent":%q}`, f.app.sessionURI(sidB), f.app.sessionURI(sidA)))
+	f.waitIdle(sidA)
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("took %s", took)
+	}
+	if said := f.said(sidA); !strings.Contains(said, "refused (consent_timeout)") {
+		t.Fatalf("A said %q", said)
+	}
+	if n := len(f.rows(requests)); n != 0 || f.session(sidB).GetParent() != "" {
+		t.Fatalf("%d requests left, B's parent %q", n, f.session(sidB).GetParent())
+	}
+}
+
+// Moving a session at work under another at work answers at once: a
+// turn under way holds neither.
+func TestReparentingSessionsAtWorkDoesNotWait(t *testing.T) {
+	f, c := newMessagingFixture(t)
+	moved, parent := f.startedChild("hold", 0), f.startedChild("hold", 0)
+	for _, id := range []string{moved, parent} {
+		for f.session(id).GetState() == apppb.SessionState_SESSION_STATE_IDLE {
+			if f.ctx.Err() != nil {
+				t.Fatal("never started")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	start := time.Now()
+	got := f.call(sidA, "session_update", map[string]any{"session": f.app.sessionURI(moved), "parent": f.app.sessionURI(parent)})
+	if took := time.Since(start); took > 10*time.Second || got["parent"] != f.app.sessionURI(parent) {
+		t.Fatalf("after %s: %v", took, got)
+	}
+	close(c.hold)
+	f.waitIdle(moved)
+	f.waitIdle(parent)
 }
 
 func TestTheNodesOwnRequestsAreNotAGuestsToAnswer(t *testing.T) {
