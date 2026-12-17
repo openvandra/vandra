@@ -25,19 +25,32 @@ func followSlots() int { return min(384, max(64, 16*runtime.GOMAXPROCS(0))) }
 // queryWait is how long a query waits for a slot before it is told busy.
 var queryWait = 10 * time.Second
 
+// queuedPerSlot bounds the queries waiting for a slot, per slot: past
+// them a burst is told busy at once rather than held, against filling the
+// Node with waiting calls.
+const queuedPerSlot = 4
+
 // queryAdmission admits limit queries at once; one past them waits its
-// turn for queryWait, told busy only then, or as its caller goes. A
-// forwarded follow holds an outer token.follow and an inner
-// session.follow: each route has its own pool so an outer call cannot
-// starve the inner one.
+// turn for queryWait, told busy only then, or as its caller goes, or at
+// once past limit*queuedPerSlot waiting. A forwarded follow holds an
+// outer token.follow and an inner session.follow: each route has its own
+// pool so an outer call cannot starve the inner one.
 func queryAdmission(limit int, message string) state.Admit {
 	slots := make(chan struct{}, limit)
+	queued := make(chan struct{}, limit*queuedPerSlot)
 	release := func() { <-slots }
+	busy := &state.Rejection{Code: "busy", Message: message}
 	return func(ctx context.Context, _ keywire.Peer, _ string, _ int) (func(), error) {
 		select {
 		case slots <- struct{}{}:
 			return release, nil
 		default:
+		}
+		select {
+		case queued <- struct{}{}:
+			defer func() { <-queued }()
+		default:
+			return nil, busy
 		}
 		wait := time.NewTimer(queryWait)
 		defer wait.Stop()
@@ -47,7 +60,7 @@ func queryAdmission(limit int, message string) state.Admit {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-wait.C:
-			return nil, &state.Rejection{Code: "busy", Message: message}
+			return nil, busy
 		}
 	}
 }

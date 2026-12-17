@@ -234,3 +234,54 @@ func TestFollowUpgradeKeepsWriteReplay(t *testing.T) {
 		t.Fatalf("write calls %d, epoch changed %t, age %d to %d", calls, before.Epoch != after.Epoch, before.AgeMs, after.AgeMs)
 	}
 }
+
+// Past its slots and the calls that may wait for them, a query is told
+// busy at once; one waiting that its caller gives up on frees its place.
+func TestQueryAdmissionBoundsTheCallsWaiting(t *testing.T) {
+	defer func(d time.Duration) { queryWait = d }(queryWait)
+	queryWait = time.Minute
+	admit := queryAdmission(1, "full")
+	release, err := admit(t.Context(), keywire.Peer{}, "q", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, queuedPerSlot)
+	for range queuedPerSlot {
+		go func() {
+			rel, err := admit(waiting, keywire.Peer{}, "q", 0)
+			if rel != nil {
+				rel()
+			}
+			done <- err
+		}()
+	}
+	var rej *state.Rejection
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		// Until all those waiting are in, a probe waits too, and gives up.
+		probe, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		_, err := admit(probe, keywire.Peer{}, "q", 0)
+		stop()
+		if errors.As(err, &rej) && rej.Code == "busy" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a call past those waiting was not refused at once: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	for range queuedPerSlot {
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("a waiting call given up on: %v", err)
+		}
+	}
+	release()
+	rel, err := admit(t.Context(), keywire.Peer{}, "q", 0)
+	if err != nil {
+		t.Fatalf("after the waiting gave up: %v", err)
+	}
+	rel()
+}
