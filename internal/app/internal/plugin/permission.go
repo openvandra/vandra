@@ -9,8 +9,8 @@ const (
 	// Elevated: the person also types the instance id, having been shown
 	// the risk.
 	Elevated
-	// Critical: as elevated, confirmed only on a confirmed permanent
-	// device, with an expiry and an audit of every use.
+	// Critical: as elevated, proposed then confirmed once, with an expiry
+	// unless permanence is typed, and an audit of every use.
 	Critical
 )
 
