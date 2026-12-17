@@ -13,16 +13,18 @@ import (
 // runCall is vandra call: one call of the API of the Node running on this
 // machine, through its control socket, as the device of the person at the
 // machine; its answer printed as JSON. A collection's name reads its rows.
+// With --op, a command sent again under the same op runs once.
 //
-//	vandra call [--dir DIR] <method or collection> ['<json>' | -]
+//	vandra call [--dir DIR] [--op OP] <method or collection> ['<json>' | -]
 func runCall(args []string, stdin io.Reader, stdout io.Writer) error {
 	fl := flag.NewFlagSet("call", flag.ContinueOnError)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
+	op := fl.String("op", "", "the command's id, the same when it is sent again")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
 	if fl.NArg() < 1 || fl.NArg() > 2 {
-		return errors.New("usage: vandra call [--dir DIR] <method or collection> ['<json>' | -]")
+		return errors.New("usage: vandra call [--dir DIR] [--op OP] <method or collection> ['<json>' | -]")
 	}
 	var request []byte
 	if fl.NArg() == 2 {
@@ -35,7 +37,7 @@ func runCall(args []string, stdin io.Reader, stdout io.Writer) error {
 			request = b
 		}
 	}
-	answer, err := node.Call(*dir, fl.Arg(0), request)
+	answer, err := node.CallOp(*dir, fl.Arg(0), *op, request)
 	if err != nil {
 		return err
 	}
