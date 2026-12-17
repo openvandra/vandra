@@ -656,7 +656,8 @@ func (x *PromptStatus) GetClosedMs() int64 {
 
 type ListPrompts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// session_id lists only that session's prompts.
+	// session_id, if set, lists only that session's prompts. A token's
+	// caller lists what its scope reaches.
 	SessionId     string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -701,8 +702,8 @@ func (x *ListPrompts) GetSessionId() string {
 
 type ListedPrompts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// prompts are oldest first. A token's caller gets them without their
-	// links' title, reason and url.
+	// prompts are the pending first, then the closed, each oldest first. A
+	// token's caller gets them without their links' title, reason and url.
 	Prompts []*ListedPrompt `protobuf:"bytes,1,rep,name=prompts,proto3" json:"prompts,omitempty"`
 	// partial says the size of an answer left some out.
 	Partial bool `protobuf:"varint,2,opt,name=partial,proto3" json:"partial,omitempty"`
@@ -971,10 +972,10 @@ const file_vandra_app_v1_prompts_proto_rawDesc = "" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1c.vandra.app.v1.PromptOutcomeR\aoutcome\x12\x16\n" +
 	"\x06action\x18\x03 \x01(\tR\x06action\x127\n" +
 	"\x06reason\x18\x04 \x01(\x0e2\x1f.vandra.app.v1.PromptWithdrawalR\x06reason\x12\x1b\n" +
-	"\tclosed_ms\x18\x05 \x01(\x03R\bclosedMs\"0\n" +
-	"\vListPrompts\x12!\n" +
+	"\tclosed_ms\x18\x05 \x01(\x03R\bclosedMs\"*\n" +
+	"\vListPrompts\x12\x1b\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\"\x82\x01\n" +
+	"session_id\x18\x01 \x01(\tR\asession\"\x82\x01\n" +
 	"\rListedPrompts\x125\n" +
 	"\aprompts\x18\x01 \x03(\v2\x1b.vandra.app.v1.ListedPromptR\aprompts\x12\x18\n" +
 	"\apartial\x18\x02 \x01(\bR\apartial\x12 \n" +

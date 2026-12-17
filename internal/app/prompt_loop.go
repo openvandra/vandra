@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // promptClock wakes the prompt loop; now, when set, stands in for the
@@ -17,8 +19,8 @@ type promptClock struct {
 }
 
 // promptLoop expires prompts, drops closed ones' rows after
-// closedPromptAge and their keys after promptKeyAge, from what is stored,
-// so an expiry holds across restarts.
+// closedPromptAge and keys after promptKeyAge, from what is stored, so an
+// expiry holds across restarts.
 func (a *App) promptLoop(ctx context.Context) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -35,7 +37,7 @@ func (a *App) promptLoop(ctx context.Context) {
 				return
 			}
 			slog.Warn("sweeping prompts", "error", err)
-			next = time.Second
+			next = time.Minute
 		}
 		if !timer.Stop() {
 			select {
@@ -47,60 +49,107 @@ func (a *App) promptLoop(ctx context.Context) {
 	}
 }
 
-// sweepPrompts does what is due at now, and says how long until more is.
+// sweepPrompts does what is due at now, each prompt and key in a write of
+// its own, so that one that cannot be done is logged and left, and the
+// rest are still done. It says how long until more is due.
 func (a *App) sweepPrompts(ctx context.Context) (time.Duration, error) {
 	now := a.promptNow()
+	ms := now.UnixMilli()
 	next := now.Add(promptKeyAge)
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
-		keys, err := loadPromptKeys(tx)
-		if err != nil || len(keys) == 0 {
+	soon := func(t time.Time) {
+		if t.Before(next) {
+			next = t
+		}
+	}
+	var expire, drop []string
+	err := a.eachEntity(ctx, promptRows, func(b []byte) {
+		p := &apppb.Prompt{}
+		if proto.Unmarshal(b, p) != nil {
+			return
+		}
+		switch c := p.GetClosed(); {
+		case c == nil && p.GetExpiresMs() <= ms:
+			expire = append(expire, p.GetId())
+			soon(now.Add(closedPromptAge))
+		case c == nil:
+			soon(time.UnixMilli(p.GetExpiresMs()))
+		case c.GetAtMs()+closedPromptAge.Milliseconds() <= ms:
+			drop = append(drop, p.GetId())
+		default:
+			soon(time.UnixMilli(c.GetAtMs()).Add(closedPromptAge))
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	var aged []promptKey
+	err = a.eachEntity(ctx, promptKeyRows, func(b []byte) {
+		var k promptKey
+		switch {
+		case json.Unmarshal(b, &k) != nil:
+		case !k.young(now):
+			aged = append(aged, k)
+		default:
+			soon(time.UnixMilli(k.Created).Add(promptKeyAge))
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range expire {
+		a.sweepOne(ctx, "expiring a prompt", id, func(tx state.Tx) error {
+			_, err := a.closePrompt(tx, nil, id, &apppb.PromptClosing{Outcome: apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED, AtMs: ms})
 			return err
-		}
-		ms := now.UnixMilli()
-		var expired []string
-		for _, k := range keys {
-			if k.pending() && k.Expires <= ms {
-				expired = append(expired, k.Prompt)
-			}
-		}
-		for _, id := range expired {
-			if _, err := a.closePrompt(tx, nil, id, &apppb.PromptClosing{Outcome: apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED, AtMs: ms}); err != nil {
+		})
+	}
+	for _, id := range drop {
+		a.sweepOne(ctx, "dropping a closed prompt", id, func(tx state.Tx) error {
+			return tx.Delete(promptRows, id)
+		})
+	}
+	for _, k := range aged {
+		a.sweepOne(ctx, "dropping a prompt key", k.Prompt, func(tx state.Tx) error {
+			return dropPromptKey(tx, k, now)
+		})
+	}
+	return max(next.Sub(now), 0), ctx.Err()
+}
+
+// sweepOne does one thing the sweep found due, logging it if it fails.
+func (a *App) sweepOne(ctx context.Context, what, prompt string, f func(state.Tx) error) {
+	if err := a.srv.Update(ctx, f); err != nil && ctx.Err() == nil {
+		slog.Warn(what, "prompt", prompt, "error", err)
+	}
+}
+
+// dropPromptKey removes key k, past its day at now, and what its session
+// and the Node count of keys of the day.
+func dropPromptKey(tx state.Tx, k promptKey, now time.Time) error {
+	// The key may have been asked under again since it was read.
+	var kept promptKey
+	if ok, err := loadLedgerRow(tx, promptKeyRows, k.Op, &kept); err != nil || ok && kept.young(now) {
+		return err
+	}
+	if err := tx.Delete(promptKeyRows, k.Op); err != nil {
+		return err
+	}
+	var sp sessionPrompts
+	if ok, err := loadLedgerRow(tx, promptSessionRows, k.Session, &sp); err != nil {
+		return err
+	} else if ok {
+		sp.prune(now)
+		if len(sp.Keys) == 0 {
+			if err := tx.Delete(promptSessionRows, k.Session); err != nil {
 				return err
 			}
-		}
-		if keys, err = loadPromptKeys(tx); err != nil {
+		} else if err := saveLedgerRow(tx, promptSessionRows, k.Session, &sp); err != nil {
 			return err
 		}
-		kept := keys[:0]
-		changed := false
-		for _, k := range keys {
-			due := time.UnixMilli(k.Expires)
-			switch {
-			case k.pending():
-			case !k.Dropped && k.Closed+closedPromptAge.Milliseconds() <= ms:
-				if err := tx.Delete(promptRows, k.Prompt); err != nil {
-					return err
-				}
-				k.Dropped, changed = true, true
-			case !k.Dropped:
-				due = time.UnixMilli(k.Closed).Add(closedPromptAge)
-			}
-			if k.Dropped {
-				due = time.UnixMilli(k.Created).Add(promptKeyAge)
-				if !due.After(now) {
-					changed = true
-					continue
-				}
-			}
-			if due.Before(next) {
-				next = due
-			}
-			kept = append(kept, k)
-		}
-		if !changed {
-			return nil
-		}
-		return kept.save(tx)
-	})
-	return max(next.Sub(now), 0), err
+	}
+	var np nodePrompts
+	if _, err := loadLedgerRow(tx, promptLedger, promptIndex, &np); err != nil {
+		return err
+	}
+	np.prune(now)
+	return saveLedgerRow(tx, promptLedger, promptIndex, &np)
 }

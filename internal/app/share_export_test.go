@@ -91,6 +91,15 @@ func (h ShareTest) Get(ctx context.Context, collection, id string, m proto.Messa
 		return proto.Unmarshal(b, m)
 	})
 }
+
+// OpenLink has session's agent offer a link, answering its prompt's id.
+func (h ShareTest) OpenLink(ctx context.Context, session string) (string, error) {
+	op, err := linkOp(session, "t1", "c1", "")
+	if err != nil {
+		return "", err
+	}
+	return h.App.openLink(ctx, session, op, &apppb.OpenLinkPrompt{Title: "Sign in", Url: "https://ci.example.com/login"})
+}
 func (h ShareTest) Step(ctx context.Context, id string) error { return h.App.step(ctx, id) }
 func (h ShareTest) Wait()                                     { h.App.turns.Wait() }
 func (h ShareTest) Expire(ctx context.Context, at int64) error {

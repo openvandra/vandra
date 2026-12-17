@@ -608,10 +608,14 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		return invalid("a message needs text or files")
 	}
 	wrote := wroteIn(s)
-	// The user's next message withdraws what the agent offered before it.
-	withdrew, err := a.withdrawPrompts(tx, s, apppb.PromptWithdrawal_PROMPT_WITHDRAWAL_SUPERSEDED)
-	if err != nil {
-		return err
+	// The person's next message, from a device of the Network or its
+	// command line, withdraws what the agent offered before it; a guest's
+	// or a token's does not.
+	withdrew := false
+	if guest == nil && via == nil {
+		if withdrew, err = a.withdrawPrompts(tx, s, apppb.PromptWithdrawal_PROMPT_WITHDRAWAL_SUPERSEDED); err != nil {
+			return err
+		}
 	}
 	dirty := s.GetUnlisted() || wrote || withdrew
 	if err := a.relist(tx, s); err != nil {

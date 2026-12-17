@@ -13,10 +13,14 @@ import (
 const (
 	// promptRows is the collection devices read prompts from.
 	promptRows = "prompts"
-	// promptLedger is the Node's own record of the prompts it opened, by
-	// the key each was asked under, in one row: never sent to clients.
-	promptLedger = "promptKeys"
-	promptIndex  = "index"
+	// The Node's own record of the prompts it opened, never sent to
+	// clients: promptKeyRows has a row for each key a prompt was asked
+	// under; promptSessionRows, for each session, its keys of the day;
+	// promptLedger's one row, what the Node's bounds count.
+	promptKeyRows     = "promptKeys"
+	promptSessionRows = "promptSessions"
+	promptLedger      = "promptLedger"
+	promptIndex       = "index"
 	// maxPendingPrompts bounds the prompts pending on a Node at once.
 	maxPendingPrompts = 64
 	// promptKeysPerNode and promptKeysPerSession bound the creation keys
@@ -30,52 +34,81 @@ const (
 	closedPromptAge = time.Hour
 )
 
-// promptKey is a prompt opened under key; closed and dropped say its row
-// was closed and then removed, the key kept until promptKeyAge.
+// promptKey is the prompt opened under key Op; it answers a request sent
+// again under Op until promptKeyAge after Created, however long the
+// prompt's row is kept.
 type promptKey struct {
-	Key     string `json:"k"`
+	Op      string `json:"o"`
 	Session string `json:"s"`
 	Prompt  string `json:"p"`
 	Digest  []byte `json:"d"`
 	Created int64  `json:"c"`
+}
+
+func (k *promptKey) young(now time.Time) bool { return k.Created > dayAgo(now) }
+
+func dayAgo(now time.Time) int64 { return now.Add(-promptKeyAge).UnixMilli() }
+
+// sessionPrompts are a session's keys of the day, by the prompt each
+// opened and when.
+type sessionPrompts struct {
+	Keys []sessionKey `json:"k"`
+}
+
+type sessionKey struct {
+	Prompt  string `json:"p"`
+	Created int64  `json:"c"`
+}
+
+func (sp *sessionPrompts) prune(now time.Time) {
+	old := dayAgo(now)
+	sp.Keys = slices.DeleteFunc(sp.Keys, func(k sessionKey) bool { return k.Created <= old })
+}
+
+// nodePrompts is what the Node's bounds count: when each key of the day
+// was made, and the prompts pending with their expiry.
+type nodePrompts struct {
+	Keys    []int64         `json:"k"`
+	Pending []pendingPrompt `json:"p"`
+}
+
+type pendingPrompt struct {
+	Prompt  string `json:"p"`
 	Expires int64  `json:"e"`
-	Closed  int64  `json:"x,omitempty"`
-	Dropped bool   `json:"r,omitempty"`
 }
 
-func (k *promptKey) pending() bool { return k.Closed == 0 }
+func (np *nodePrompts) prune(now time.Time) {
+	old := dayAgo(now)
+	np.Keys = slices.DeleteFunc(np.Keys, func(c int64) bool { return c <= old })
+	np.Pending = slices.DeleteFunc(np.Pending, func(p pendingPrompt) bool { return p.Expires <= now.UnixMilli() })
+}
 
-type promptKeys []promptKey
-
-func loadPromptKeys(tx state.Tx) (promptKeys, error) {
-	b, ok, err := tx.Get(promptLedger, promptIndex)
-	if err != nil || !ok {
-		return nil, err
+// pending counts the prompts still offered at now: one past its expiry
+// is not, whether or not the sweep has closed it yet.
+func (np *nodePrompts) pending(now time.Time) int {
+	n := 0
+	for _, p := range np.Pending {
+		if p.Expires > now.UnixMilli() {
+			n++
+		}
 	}
-	var keys promptKeys
-	return keys, json.Unmarshal(b, &keys)
+	return n
 }
 
-func (ks promptKeys) save(tx state.Tx) error {
-	b, err := json.Marshal(ks)
+func loadLedgerRow(tx state.Tx, collection, id string, v any) (bool, error) {
+	b, ok, err := tx.Get(collection, id)
+	if err != nil || !ok {
+		return false, err
+	}
+	return true, json.Unmarshal(b, v)
+}
+
+func saveLedgerRow(tx state.Tx, collection, id string, v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return tx.Put(promptLedger, promptIndex, b)
-}
-
-func (ks promptKeys) byKey(key string) *promptKey {
-	if i := slices.IndexFunc(ks, func(k promptKey) bool { return k.Key == key }); i >= 0 {
-		return &ks[i]
-	}
-	return nil
-}
-
-func (ks promptKeys) byPrompt(id string) *promptKey {
-	if i := slices.IndexFunc(ks, func(k promptKey) bool { return k.Prompt == id }); i >= 0 {
-		return &ks[i]
-	}
-	return nil
+	return tx.Put(collection, id, b)
 }
 
 func loadPrompt(tx state.Tx, id string) (*apppb.Prompt, bool, error) {
@@ -108,16 +141,11 @@ func promptKind(p *apppb.Prompt) string {
 // and saved here. It answers the closed prompt, or a rejection saying why
 // it could not close it.
 func (a *App) closePrompt(tx state.Tx, s *apppb.Session, id string, c *apppb.PromptClosing) (*apppb.Prompt, error) {
-	keys, err := loadPromptKeys(tx)
-	if err != nil {
-		return nil, err
-	}
 	p, ok, err := loadPrompt(tx, id)
 	if err != nil {
 		return nil, err
 	}
-	k := keys.byPrompt(id)
-	if !ok || k == nil {
+	if !ok {
 		return nil, &state.Rejection{Code: "not_found", Message: "no prompt " + id + " on this Node"}
 	}
 	if p.GetClosed() != nil {
@@ -134,8 +162,12 @@ func (a *App) closePrompt(tx state.Tx, s *apppb.Session, id string, c *apppb.Pro
 	if err := putPrompt(tx, p); err != nil {
 		return nil, err
 	}
-	k.Closed = c.GetAtMs()
-	if err := keys.save(tx); err != nil {
+	var np nodePrompts
+	if _, err := loadLedgerRow(tx, promptLedger, promptIndex, &np); err != nil {
+		return nil, err
+	}
+	np.Pending = slices.DeleteFunc(np.Pending, func(q pendingPrompt) bool { return q.Prompt == id })
+	if err := saveLedgerRow(tx, promptLedger, promptIndex, &np); err != nil {
 		return nil, err
 	}
 	own := s == nil
@@ -166,23 +198,25 @@ func closedWord(c *apppb.PromptClosing) string {
 }
 
 // withdrawPrompts withdraws s's pending prompts for reason, changing s,
-// which the caller saves; it says whether it closed any.
+// which the caller saves; it says whether it closed any. One already past
+// its expiry closes as expired.
 func (a *App) withdrawPrompts(tx state.Tx, s *apppb.Session, reason apppb.PromptWithdrawal) (bool, error) {
-	if s.GetPromptCount() == 0 {
-		return false, nil
-	}
-	keys, err := loadPromptKeys(tx)
-	if err != nil {
+	var sp sessionPrompts
+	if ok, err := loadLedgerRow(tx, promptSessionRows, s.GetId(), &sp); err != nil || !ok {
 		return false, err
 	}
 	now := a.promptNow().UnixMilli()
 	closed := false
-	for _, k := range keys {
-		if k.Session != s.GetId() || !k.pending() {
+	for _, k := range sp.Keys {
+		p, ok, err := loadPrompt(tx, k.Prompt)
+		if err != nil {
+			return closed, err
+		}
+		if !ok || p.GetClosed() != nil {
 			continue
 		}
 		c := &apppb.PromptClosing{Outcome: apppb.PromptOutcome_PROMPT_OUTCOME_WITHDRAWN, Reason: reason, AtMs: now}
-		if now >= k.Expires {
+		if now >= p.GetExpiresMs() {
 			c = &apppb.PromptClosing{Outcome: apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED, AtMs: now}
 		}
 		if _, err := a.closePrompt(tx, s, k.Prompt, c); err != nil {

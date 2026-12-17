@@ -122,10 +122,9 @@ func TestALinkSentAgainFindsItsPrompt(t *testing.T) {
 	if _, err := linkOp(sidA, "t3", "", ""); err == nil || !strings.Contains(err.Error(), "key required") {
 		t.Fatalf("no call id and no key: %v", err)
 	}
+	// A day on, the key is past its age whether or not the sweep has
+	// removed it.
 	clock.pass(promptKeyAge)
-	if _, err := f.app.sweepPrompts(f.ctx); err != nil {
-		t.Fatal(err)
-	}
 	if again, err = f.link(sidA, "t1", "c1", signIn); err != nil || again == id {
 		t.Fatalf("a day later: %s %v, want a new prompt", again, err)
 	}
@@ -136,12 +135,12 @@ func TestALinkSentAgainFindsItsPrompt(t *testing.T) {
 func TestASessionsLinkKeysRunOutAlone(t *testing.T) {
 	f, clock := newPromptFixture(t)
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		var keys promptKeys
+		var sp sessionPrompts
 		at := clock.now().Add(-time.Hour).UnixMilli()
-		for i := range promptKeysPerSession {
-			keys = append(keys, promptKey{Key: string(rune('a' + i)), Session: sidA, Prompt: "p", Created: at, Expires: at, Closed: at, Dropped: true})
+		for range promptKeysPerSession {
+			sp.Keys = append(sp.Keys, sessionKey{Prompt: "gone", Created: at})
 		}
-		return keys.save(tx)
+		return saveLedgerRow(tx, promptSessionRows, sidA, &sp)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,13 +193,17 @@ func TestTheFirstAnswerBeforeTheExpiryWins(t *testing.T) {
 	}
 	clock.pass(time.Minute)
 	rejectedAs(t, "expired", f.answerPrompt(phone, late, "open"))
+	// Expired, if not yet swept, it is no longer offered.
+	if _, err := f.link(sidA, "t3", "c1", signIn); err != nil {
+		t.Fatalf("a link after one expired: %v", err)
+	}
 	if _, err := f.app.sweepPrompts(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if c := f.prompt(late).GetClosed(); c.GetOutcome() != apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED {
 		t.Fatalf("closed %v", c)
 	}
-	if n := f.session(sidA).GetPromptCount(); n != 0 {
+	if n := f.session(sidA).GetPromptCount(); n != 1 {
 		t.Fatalf("prompt_count %d", n)
 	}
 }
@@ -221,12 +224,13 @@ func TestALinkEndsWithTheNextMessageOrItsTimeAcrossARestart(t *testing.T) {
 		t.Fatalf("closed %v, prompt_count %d", c, f.session(sidA).GetPromptCount())
 	}
 
-	id, err = f.link(sidB, "t1", "c1", &apppb.OpenLinkPrompt{Title: "Soon", Url: "http://localhost:8080/x", TimeoutS: 1})
+	soon := &apppb.OpenLinkPrompt{Title: "Soon", Url: "http://localhost:8080/x", TimeoutS: 1}
+	id, err = f.link(sidB, "t1", "c1", soon)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.stop()
-	clock.pass(2 * time.Second)
+	clock.pass(promptKeyAge + time.Minute)
 	f.app = New(f.offered)
 	f.app.prompts.now = clock.now
 	f.srv = openState(f.app, f.store)
@@ -234,6 +238,11 @@ func TestALinkEndsWithTheNextMessageOrItsTimeAcrossARestart(t *testing.T) {
 	f.eventually("the prompt expired", func() bool {
 		return f.prompt(id).GetClosed().GetOutcome() == apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED
 	})
+	// Its row is kept another hour, but its key is a day old: the request
+	// sent again is a new one.
+	if again, err := f.link(sidB, "t1", "c1", soon); err != nil || again == id {
+		t.Fatalf("sent again a day later: %s %v", again, err)
+	}
 }
 
 func TestALinkShowsItsHostInASCII(t *testing.T) {

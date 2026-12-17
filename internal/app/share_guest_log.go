@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -82,7 +83,7 @@ func (a *App) guestLive(ctx context.Context, peer keywire.Peer, g *apppb.Grant, 
 		if proto.Unmarshal(b, e) != nil || e.GetWhole() == nil {
 			continue
 		}
-		rewriteItemBlobs(e.GetWhole(), prefix)
+		guestItem(e.GetWhole(), prefix)
 		p.Entries[i], _ = proto.Marshal(e)
 	}
 	return p, nil
@@ -95,9 +96,25 @@ func rewriteLogBlobs(entries [][]byte, prefix string) {
 		if proto.Unmarshal(b, it) != nil {
 			continue
 		}
-		rewriteItemBlobs(it, prefix)
+		guestItem(it, prefix)
 		entries[i], _ = proto.Marshal(it)
 	}
+}
+
+// guestItem is it as a guest reads it: its blobs named under the share
+// (prefix), and a link the agent offered left out of its call, as it may
+// carry a sign-in that is the Network's own devices' alone.
+func guestItem(it *apppb.Item, prefix string) {
+	if c := it.GetToolCall(); c != nil && offersLink(c) {
+		c.Input, c.InputTruncated, c.Title = "", false, "request_link"
+	}
+	rewriteItemBlobs(it, prefix)
+}
+
+// offersLink says whether c is a call of the Node's request_link, however
+// its agent names it.
+func offersLink(c *apppb.ToolCall) bool {
+	return c.GetNodeTool() == "request_link" || strings.Contains(c.GetTool(), "request_link")
 }
 func rewriteItemBlobs(it *apppb.Item, prefix string) {
 	for _, im := range images(it) {

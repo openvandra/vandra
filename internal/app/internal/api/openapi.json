@@ -1759,7 +1759,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "session": {
-                    "description": "session_id lists only that session's prompts.",
+                    "description": "session_id, if set, lists only that session's prompts. A token's caller lists what its scope reaches.",
                     "type": "string"
                   }
                 },
@@ -1781,7 +1781,7 @@
                       "type": "boolean"
                     },
                     "prompts": {
-                      "description": "prompts are oldest first. A token's caller gets them without their links' title, reason and url.",
+                      "description": "prompts are the pending first, then the closed, each oldest first. A token's caller gets them without their links' title, reason and url.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {

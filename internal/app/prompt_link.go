@@ -133,12 +133,16 @@ func linkHost(u string) (string, error) {
 func (a *App) openLink(ctx context.Context, session, op string, q *apppb.OpenLinkPrompt) (string, error) {
 	var id string
 	err := a.updateFrom(ctx, a.sessionURI(session), func(tx state.Tx) error {
-		keys, err := loadPromptKeys(tx)
+		now := a.promptNow()
+		digest := linkDigest(q)
+		var k promptKey
+		found, err := loadLedgerRow(tx, promptKeyRows, op, &k)
 		if err != nil {
 			return err
 		}
-		digest := linkDigest(q)
-		if k := keys.byKey(op); k != nil {
+		// A key past its day is gone, whether or not the sweep has
+		// removed it yet: the request is a new one.
+		if found && k.young(now) {
 			if string(k.Digest) != string(digest) {
 				return &state.Rejection{Code: "op_conflict", Message: "this request was sent before with other arguments"}
 			}
@@ -156,8 +160,17 @@ func (a *App) openLink(ctx context.Context, session, op string, q *apppb.OpenLin
 		if s.GetUnlisted() {
 			return &state.Rejection{Code: "archived", Message: "the session is archived"}
 		}
-		now := a.promptNow()
-		if err := linkRoom(keys, session, now); err != nil {
+		var sp sessionPrompts
+		var np nodePrompts
+		if _, err := loadLedgerRow(tx, promptSessionRows, session, &sp); err != nil {
+			return err
+		}
+		if _, err := loadLedgerRow(tx, promptLedger, promptIndex, &np); err != nil {
+			return err
+		}
+		sp.prune(now)
+		np.prune(now)
+		if err := linkRoom(tx, &sp, &np, now); err != nil {
 			return err
 		}
 		id = uri.NewID().String()
@@ -168,8 +181,17 @@ func (a *App) openLink(ctx context.Context, session, op string, q *apppb.OpenLin
 		if err := putPrompt(tx, p); err != nil {
 			return err
 		}
-		keys = append(keys, promptKey{Key: op, Session: session, Prompt: id, Digest: digest, Created: p.GetCreatedMs(), Expires: p.GetExpiresMs()})
-		if err := keys.save(tx); err != nil {
+		k = promptKey{Op: op, Session: session, Prompt: id, Digest: digest, Created: p.GetCreatedMs()}
+		sp.Keys = append(sp.Keys, sessionKey{Prompt: id, Created: p.GetCreatedMs()})
+		np.Keys = append(np.Keys, p.GetCreatedMs())
+		np.Pending = append(np.Pending, pendingPrompt{Prompt: id, Expires: p.GetExpiresMs()})
+		if err := saveLedgerRow(tx, promptKeyRows, op, &k); err != nil {
+			return err
+		}
+		if err := saveLedgerRow(tx, promptSessionRows, session, &sp); err != nil {
+			return err
+		}
+		if err := saveLedgerRow(tx, promptLedger, promptIndex, &np); err != nil {
 			return err
 		}
 		s.PromptCount++
@@ -184,38 +206,31 @@ func (a *App) openLink(ctx context.Context, session, op string, q *apppb.OpenLin
 	return id, err
 }
 
-// linkRoom refuses a new link in session at now that a rule forbids: one
-// pending link per session, linkGap between two, maxPendingPrompts on the
-// Node, and the keys either it or the Node may keep.
-func linkRoom(keys promptKeys, session string, now time.Time) error {
-	young := now.Add(-promptKeyAge).UnixMilli()
-	var pending, nodeKeys, sessionKeys int
+// linkRoom refuses a new link at now that a rule forbids, for a session
+// whose keys of the day are sp: one link of a session offered at once,
+// linkGap between two, maxPendingPrompts on the Node, and the keys either
+// the session or the Node may keep. A prompt past its expiry is no longer
+// offered, whether or not the sweep has closed it yet.
+func linkRoom(tx state.Tx, sp *sessionPrompts, np *nodePrompts, now time.Time) error {
 	var last int64
-	for _, k := range keys {
-		if k.pending() {
-			pending++
-			if k.Session == session {
-				return &state.Rejection{Code: "link_pending", Message: "a link of this session is still offered; ask request_status about it"}
-			}
+	for _, k := range sp.Keys {
+		last = max(last, k.Created)
+		p, ok, err := loadPrompt(tx, k.Prompt)
+		if err != nil {
+			return err
 		}
-		if k.Created > young {
-			nodeKeys++
-			if k.Session == session {
-				sessionKeys++
-			}
-		}
-		if k.Session == session {
-			last = max(last, k.Created)
+		if ok && p.GetClosed() == nil && p.GetExpiresMs() > now.UnixMilli() {
+			return &state.Rejection{Code: "link_pending", Message: "a link of this session is still offered; ask request_status about it"}
 		}
 	}
 	switch {
 	case now.UnixMilli()-last < linkGap.Milliseconds():
 		return &state.Rejection{Code: "too_soon", Message: "links of one session are at least 15 seconds apart"}
-	case pending >= maxPendingPrompts:
+	case np.pending(now) >= maxPendingPrompts:
 		return &state.Rejection{Code: "too_many", Message: "this Node has too many prompts pending"}
-	case sessionKeys >= promptKeysPerSession:
+	case len(sp.Keys) >= promptKeysPerSession:
 		return &state.Rejection{Code: "ledger_full", Message: "this session opened its most links for a day"}
-	case nodeKeys >= promptKeysPerNode:
+	case len(np.Keys) >= promptKeysPerNode:
 		return &state.Rejection{Code: "ledger_full", Message: "this Node opened its most links for a day"}
 	}
 	return nil

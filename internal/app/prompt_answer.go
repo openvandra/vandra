@@ -59,7 +59,7 @@ func (a *App) answerPrompt(ctx context.Context, c state.Call) error {
 	return setCallResult(c, b)
 }
 
-// promptLister answers "prompt.list": this Node's prompts, oldest first;
+// promptLister answers "prompt.list": this Node's prompts, pending first;
 // for a token, only of sessions its scope reaches, and without what they
 // say or link to.
 type promptLister struct{ a *App }
@@ -105,10 +105,17 @@ func withoutContent(p *apppb.Prompt) {
 	}
 }
 
-// fitPrompts is listed, oldest first, within the size of an answer.
+// fitPrompts is listed within the size of an answer: the pending first,
+// so that closed ones never crowd them out, each oldest first.
 func fitPrompts(listed []*apppb.ListedPrompt, unreachable []string) *apppb.ListedPrompts {
+	closed := func(p *apppb.ListedPrompt) int {
+		if p.GetPrompt().GetClosed() != nil {
+			return 1
+		}
+		return 0
+	}
 	slices.SortStableFunc(listed, func(x, y *apppb.ListedPrompt) int {
-		return cmp.Or(cmp.Compare(x.GetPrompt().GetCreatedMs(), y.GetPrompt().GetCreatedMs()), cmp.Compare(x.GetPrompt().GetId(), y.GetPrompt().GetId()))
+		return cmp.Or(cmp.Compare(closed(x), closed(y)), cmp.Compare(x.GetPrompt().GetCreatedMs(), y.GetPrompt().GetCreatedMs()), cmp.Compare(x.GetPrompt().GetId(), y.GetPrompt().GetId()))
 	})
 	out := &apppb.ListedPrompts{Prompts: []*apppb.ListedPrompt{}, Unreachable: unreachable}
 	size := 0

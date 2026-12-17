@@ -98,13 +98,14 @@ message PromptStatus {
 }
 
 message ListPrompts {
-  // session_id lists only that session's prompts.
-  string session_id = 1 [json_name = "session", (session) = true];
+  // session_id, if set, lists only that session's prompts. A token's
+  // caller lists what its scope reaches.
+  string session_id = 1 [json_name = "session"];
 }
 
 message ListedPrompts {
-  // prompts are oldest first. A token's caller gets them without their
-  // links' title, reason and url.
+  // prompts are the pending first, then the closed, each oldest first. A
+  // token's caller gets them without their links' title, reason and url.
   repeated ListedPrompt prompts = 1;
   // partial says the size of an answer left some out.
   bool partial = 2;

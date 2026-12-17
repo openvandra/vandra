@@ -46,7 +46,7 @@ func (s guestBlobs) ReadBlob(ctx context.Context, peer keywire.Peer, name string
 	}
 	if !found && g.GetScope().GetSnapshot() == "" {
 		for _, it := range a.liveLogs.held(g.GetSession()) {
-			rewriteItemBlobs(it, sharePrefix(peer))
+			guestItem(it, sharePrefix(peer))
 			if itemNamesBlob(it, name, g.GetSession(), sharePrefix(peer)) {
 				found = true
 				break
