@@ -12,6 +12,8 @@ import (
 const (
 	watchRows         = "watches"
 	watchIndex        = "index"
+	watchLimit        = 64
+	sessionWatchLimit = 8
 	watchChecks       = 4
 	watchWaits        = 4
 	watchAttentionKey = "last-attention"

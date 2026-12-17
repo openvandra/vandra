@@ -1842,7 +1842,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "ids": {
-                    "description": "ids is the full new order of every queued message.",
+                    "description": "ids is the full new order, at most 16 messages.",
                     "items": {
                       "type": "integer"
                     },

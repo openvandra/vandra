@@ -11433,7 +11433,7 @@ type ReorderQueue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// session is the id of the session.
 	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
-	// ids is the full new order of every queued message.
+	// ids is the full new order, at most 16 messages.
 	Ids           []int64 `protobuf:"varint,2,rep,packed,name=ids,proto3" json:"ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -11,7 +11,7 @@ import (
 )
 
 // Waiting uses the session's existing bounded queue: one pending turn and
-// what its queueRoom holds behind it. No prompt is submitted twice to the queue.
+// at most maxQueued behind it. No prompt is submitted twice to the queue.
 func (a *App) runRecovering(id string, t *turn) error {
 	out := &output{a: a, id: id, t: t}
 	if t.reattach {

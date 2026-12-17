@@ -37,11 +37,11 @@ func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
 	if m.GetText() == "" && len(q.GetAttachments()) == 0 {
 		return invalid("a message needs text or files")
 	}
-	grow := int64(len(m.GetText()) - len(q.GetText()))
-	if queue.held()+grow > a.queueRoom().bytes {
+	size := queue.index.GetBytes() + int64(len(m.GetText())-len(q.GetText()))
+	if size > maxQueuedBytes {
 		return &state.Rejection{Code: "busy", Message: "the queue is full"}
 	}
-	queue.index.Bytes += grow
+	queue.index.Bytes = size
 	q.Text = m.GetText()
 	if err := queue.put(q); err != nil {
 		return err
@@ -61,8 +61,8 @@ func (a *App) reorderCmd(_ context.Context, c state.Call) error {
 }
 func (a *App) reorderQueue(c state.Call, m *apppb.ReorderQueue) error {
 	tx := c.Tx
-	if len(m.GetIds()) > a.queueRoom().entries {
-		return invalid("the queue has fewer messages than that")
+	if len(m.GetIds()) > maxQueued {
+		return invalid("queue must have at most 16 messages")
 	}
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {

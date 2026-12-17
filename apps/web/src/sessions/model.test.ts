@@ -20,6 +20,7 @@ import {
   composerStatus,
   conversation,
   defaultAgent,
+  maxQueued,
   runningTurnStart,
   turnNotice,
   turnPrompts,
@@ -271,9 +272,10 @@ test("compact turns have no prompt to show", () => {
 test("send and stop follow the session state", () => {
   const idle = create(SessionSchema, { state: SessionState.IDLE });
   const running = create(SessionSchema, { state: SessionState.RUNNING });
-  expect(canSend(idle, "x")).toBe(true);
-  expect(canSend(idle, "  ")).toBe(false);
-  expect(canSend(running, "x")).toBe(true);
+  expect(canSend(idle, 0, "x")).toBe(true);
+  expect(canSend(idle, 0, "  ")).toBe(false);
+  expect(canSend(running, 0, "x")).toBe(true);
+  expect(canSend(running, maxQueued, "x")).toBe(false);
   expect(canCancel(running)).toBe(true);
   expect(canCancel(idle)).toBe(false);
 });
@@ -390,8 +392,8 @@ test("files the Node told the agent of show by name, apart from the text", () =>
 
 test("files alone can be sent, and wait with their message", () => {
   const idle = create(SessionSchema, { state: SessionState.IDLE });
-  expect(canSend(idle, "", 1)).toBe(true);
-  expect(canSend(idle, " ", 0)).toBe(false);
+  expect(canSend(idle, 0, "", 1)).toBe(true);
+  expect(canSend(idle, 0, " ", 0)).toBe(false);
   expect(conversation([], [], "", undefined, ["n.txt"]).at(-1)).toMatchObject({
     id: "pending",
     text: "",
