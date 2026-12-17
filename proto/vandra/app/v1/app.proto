@@ -1919,7 +1919,7 @@ message EditQueued {
 message ReorderQueue {
   // session is the id of the session.
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
-  // ids is the full new order, at most 16 messages.
+  // ids is the full new order of every queued message.
   repeated int64 ids = 2;
 }
 

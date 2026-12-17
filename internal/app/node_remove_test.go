@@ -93,7 +93,7 @@ func TestPruneRemovedNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.app.mu.Lock()
-	f.app.outbox[msgID] = struct{}{}
+	f.app.outbox[msgID] = time.Now().UnixMilli()
 	f.app.mu.Unlock()
 
 	present := map[keywire.NodeID]struct{}{

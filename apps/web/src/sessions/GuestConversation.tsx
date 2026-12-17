@@ -300,7 +300,7 @@ function GuestContent({
       state={composerState}
       history={composerHistory}
       status={view.running && stoppable ? "running" : "ready"}
-      canSend={(text, files) => ready && canSend(session, view.queued.length, text, files)}
+      canSend={(text, files) => ready && canSend(session, text, files)}
       onSend={(text, attachments, steer) =>
         commands.send(session.id, text, attachments, steer && stoppable)
       }

@@ -10,12 +10,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	// maxQueued and maxQueuedBytes bound a session's queue.
-	maxQueued      = 16
-	maxQueuedBytes = 256 << 10
-)
-
 // submit accepts a message or command under the session transaction.
 // A submission cannot pass any waiting compaction.
 func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahead bool) (bool, error) {
@@ -23,6 +17,10 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 		return false, err
 	}
 	if err := a.admitSession(tx, s); err != nil {
+		// A full Node keeps the message until a session ends.
+		if nodeFull(err) {
+			return a.waitForSlot(tx, s, m, ahead)
+		}
 		return false, err
 	}
 	q, err := loadQueue(tx, s.GetId())
@@ -40,6 +38,17 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 		return false, err
 	}
 	ahead = ahead && !choice.barrier
+	if idle && q.index.WaitingForSlot && !q.index.Paused && !choice.barrier {
+		// A slot freed before the retry: what waited for it starts first.
+		a.takeRetry(s, m)
+		if err := q.add(m, false, ahead, a.queueRoom()); err != nil {
+			return false, err
+		}
+		if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_QUEUE); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
 	start := idle
 	if idle && len(q.index.Order) > 0 && choice.barrier {
 		start = choice.urgent && choice.next.Id == 0
@@ -54,7 +63,7 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 	}
 	// A message goes on in place of a failed turn's pending resume.
 	took := a.takeRetry(s, m)
-	if err := q.add(m, start, ahead); err != nil {
+	if err := q.add(m, start, ahead, a.queueRoom()); err != nil {
 		return false, err
 	}
 	if start {
@@ -195,7 +204,23 @@ func (a *App) runQueuedEntry(q *sessionQueue, s *apppb.Session, e *apppb.QueuedM
 		}
 	}
 	if err := a.startEntry(q, s, e, apppb.StartReason_START_REASON_RUN); err != nil {
+		if nodeFull(err) {
+			return a.runWhenAdmitted(q, s, e)
+		}
 		return err
 	}
 	return saveSession(q.tx, s)
+}
+
+// runWhenAdmitted puts e first in q, to start once the Node has room.
+func (a *App) runWhenAdmitted(q *sessionQueue, s *apppb.Session, e *apppb.QueuedMessage) error {
+	// e may carry the owner's decision to pass a compaction.
+	if err := q.put(e); err != nil {
+		return err
+	}
+	q.index.Order = slices.DeleteFunc(q.index.Order, func(id int64) bool { return id == e.GetId() })
+	q.index.Order = slices.Insert(q.index.Order, 0, e.GetId())
+	q.index.Paused, q.index.WaitingForSlot = false, true
+	a.scheduleRetry(s.GetId(), time.Now().Add(time.Second))
+	return q.save()
 }

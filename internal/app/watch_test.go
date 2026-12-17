@@ -203,7 +203,8 @@ func TestWatchSecretsAreScopedConsumedAndRedacted(t *testing.T) {
 func TestWatchScopeBoundAndArchive(t *testing.T) {
 	f, _ := newMessagingFixture(t)
 	timer := &apppb.WatchSession_Timer{Timer: &apppb.WatchTimer{AtMs: time.Now().Add(time.Hour).UnixMilli()}}
-	for range sessionWatchLimit {
+	f.app.watchLimit = 8
+	for range f.app.watchLimit {
 		f.must("session.watch", &apppb.WatchSession{SessionId: sidA, Name: "Timer", Source: timer})
 	}
 	f.reject("full", "session.watch", &apppb.WatchSession{SessionId: sidA, Name: "Timer", Source: timer})

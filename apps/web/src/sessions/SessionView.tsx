@@ -571,9 +571,7 @@ export function SessionView({
         </>
       }
       status={composerStatus(session)}
-      canSend={(text, files) =>
-        !ownModelUnavailable && canSend(session, queue.entries.length, text, files)
-      }
+      canSend={(text, files) => !ownModelUnavailable && canSend(session, text, files)}
       onSend={async (text, attachments, steer) => {
         const refused = await rewound();
         if (refused) return refused;
