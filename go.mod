@@ -14,6 +14,7 @@ require (
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/wailsapp/go-webview2 v1.0.23
+	go.etcd.io/raft/v3 v3.7.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.49.0
 	golang.org/x/mod v0.43.0

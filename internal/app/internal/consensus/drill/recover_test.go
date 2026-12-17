@@ -1,0 +1,194 @@
+package drill
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+// deliverLink hands over only what is queued from one Node to another.
+func (c *cluster) deliverLink(from, to uint64) {
+	k := [2]uint64{from, to}
+	msgs := c.queues[k]
+	delete(c.queues, k)
+	for _, m := range msgs {
+		c.nodes[to].cons.Recv(from, m)
+	}
+}
+
+func TestForcedRecoveryFromTheOnlySurvivor(t *testing.T) {
+	c := threeMembers(t, false)
+	c.lead(nodeA)
+	c.grant(nodeA, "route", "low", nil)
+	c.grant(nodeA, "content.read", "high", nil)
+	b := c.nodes[nodeB]
+	if _, err := b.Recover("early", false); !errors.Is(err, ErrMajorityReachable) {
+		t.Fatalf("recovery with a majority reachable: %v", err)
+	}
+
+	// A replicates a grant and a revoke to B only, and is lost before B
+	// learns they were committed; the witness is lost too.
+	c.partition(witness)
+	revoke := Restriction{Target: "sticky", Gen: 1, Effect: "revoke:route", Origin: nodeA, Hi: 1, By: "person"}
+	a := c.nodes[nodeA]
+	if _, err := a.Write(Command{Op: "late-grant", Kind: KindGrant, Grant: &Grant{Target: "sticky", Gen: 1, Perm: "tools", Risk: "low"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Write(Command{Op: "late-revoke", Kind: KindRestrict, Restriction: &revoke}); err != nil {
+		t.Fatal(err)
+	}
+	c.deliverLink(nodeA, nodeB)
+	clear(c.queues)
+	c.crash(nodeA)
+	c.crash(witness)
+	c.heal()
+
+	rec, err := b.Recover("op-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := b.Recover("op-1", false); again.Epoch != rec.Epoch {
+		t.Fatalf("retry raised the epoch: %v then %v", rec.Epoch, again.Epoch)
+	}
+	if want := (consensus.Epoch{N: 2, Node: nodeB}); rec.Epoch != want {
+		t.Fatalf("epoch %v, want %v", rec.Epoch, want)
+	}
+	if !slices.Contains(rec.Kept, revoke.Key()) {
+		t.Fatalf("revoke in the survivor's tail not kept: %v", rec.Kept)
+	}
+	if !slices.ContainsFunc(rec.Unknown, func(s string) bool { return strings.HasSuffix(s, ":late-grant") }) {
+		t.Fatalf("unapplied grant not listed as unknown: %v", rec.Unknown)
+	}
+	if _, ok := b.doc.Grants[grantKey("sticky", "tools")]; ok {
+		t.Fatal("an uncommitted grant was replayed")
+	}
+	if !b.Restricted("sticky", 1, "route", nil) {
+		t.Fatal("recovery lost the revoke")
+	}
+	c.electAny()
+
+	// recovering: nothing widens until a person confirms, the high-risk
+	// grant only grant by grant.
+	if b.Allowed("sticky", 1, "content.read") {
+		t.Fatal("widening while recovering")
+	}
+	if r, err := c.write(nodeB, Command{Op: "confirm", Kind: KindConfirm}); err != nil || r.Code != OK {
+		t.Fatal(r.Code, err)
+	}
+	if b.Allowed("sticky", 1, "content.read") {
+		t.Fatal("high-risk grant applied without its own confirmation")
+	}
+	if _, err := c.write(nodeB, Command{Op: "allow", Kind: KindAllow, Key: grantKey("sticky", "content.read")}); err != nil {
+		t.Fatal(err)
+	}
+	if !b.Allowed("sticky", 1, "content.read") {
+		t.Fatal("confirmed grant does not apply")
+	}
+
+	// The lost voters come back alive: they adopt the new epoch and join
+	// as learners.
+	c.restart(nodeA)
+	c.restart(witness)
+	c.mustPut(nodeB, "k", "after")
+	c.until(time.Minute, "returning Nodes adopt the epoch", func() bool {
+		return c.value(nodeA, "k") == "after" && c.value(witness, "k") == "after"
+	})
+	if r := c.nodes[nodeA].Role(); r != consensus.Learner {
+		t.Fatalf("returning voter rejoined as %v", r)
+	}
+}
+
+func TestRecoveriesOnBothSidesHigherEpochWins(t *testing.T) {
+	c := threeMembers(t, false)
+	c.lead(nodeB)
+	c.grant(nodeB, "route", "low", nil)
+	c.partition(nodeA)
+	a, b := c.nodes[nodeA], c.nodes[nodeB]
+
+	if _, err := a.Recover("left", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Recover("right", false); !errors.Is(err, ErrMajorityReachable) {
+		t.Fatalf("right side has a majority: %v", err)
+	}
+	if _, err := b.Recover("right", true); err != nil {
+		t.Fatal(err)
+	}
+	c.electAny()
+	c.until(30*time.Second, "both sides lead", func() bool { return a.Ready() && (b.Ready() || c.nodes[witness].Ready()) })
+	if r, err := c.write(nodeA, Command{Op: "left-write", Kind: KindPut, Key: "k", Value: "left"}); err != nil || r.Code != OK {
+		t.Fatal("left side", r.Code, err)
+	}
+	c.putRetry(nodeB, "k", "right")
+	// A restriction taken on the losing side is never discarded.
+	r := a.Restrict("sticky", 1, "revoke:route", "person")
+
+	c.heal()
+	c.until(time.Minute, "A adopts the higher epoch", func() bool {
+		return a.doc.Epoch == b.doc.Epoch && c.value(nodeA, "k") == "right"
+	})
+	if !slices.Contains(a.Discarded, "left-write") {
+		t.Fatalf("losing branch not listed: %v", a.Discarded)
+	}
+	c.until(time.Minute, "losing side's revoke committed", func() bool { return b.IsCommitted(r) })
+}
+
+func TestRestrictionCrossesPartitionWithoutQuorum(t *testing.T) {
+	c := threeMembers(t, true)
+	c.lead(nodeB)
+	c.grant(nodeB, "route", "low", nil)
+	allowed := func(id uint64) bool { return c.nodes[id].Allowed("sticky", 1, "route") }
+	c.until(time.Minute, "laptop allowed", func() bool { return allowed(laptop) })
+
+	c.partition(nodeA, laptop)
+	r := c.nodes[laptop].Restrict("sticky", 1, "revoke:route", "person")
+	if allowed(laptop) || allowed(nodeA) {
+		t.Fatal("revoke did not take effect at once on the minority side")
+	}
+	if !allowed(nodeB) {
+		t.Fatal("revoke crossed the partition")
+	}
+	c.run(10 * time.Second)
+	if c.nodes[laptop].IsCommitted(r) {
+		t.Fatal("committed without a majority")
+	}
+
+	c.heal()
+	c.until(time.Minute, "committed on heal", func() bool { return c.nodes[nodeB].IsCommitted(r) })
+	if allowed(nodeB) {
+		t.Fatal("majority side widens past the revoke")
+	}
+	// Only a grant that names the revoke's hi re-allows.
+	c.grant(nodeB, "route", "low", nil)
+	if allowed(nodeB) {
+		t.Fatal("a grant that did not see the revoke overrode it")
+	}
+	c.grant(nodeB, "route", "low", map[string]uint64{r.Key(): r.Hi})
+	c.until(30*time.Second, "superseding grant applies", func() bool { return allowed(nodeB) && allowed(laptop) })
+}
+
+func TestTwoNodeRecommendation(t *testing.T) {
+	two := Recommend([]Candidate{{ID: nodeA, Online: 160}, {ID: laptop, Online: 40}})
+	if !two.AddWitness || two.Warning == "" {
+		t.Fatal("two Nodes without a witness: no recommendation or cost")
+	}
+	if want := []consensus.Member{member(nodeA, consensus.Voter), member(laptop, consensus.Learner)}; !slices.Equal(two.Members, want) {
+		t.Fatalf("two Nodes: %v", two.Members)
+	}
+	withW := Recommend([]Candidate{{ID: nodeA, Online: 160}, {ID: nodeB, Online: 150}, {ID: witness, Online: 168, Witness: true}})
+	if withW.AddWitness || len(withW.Members) != 3 || withW.Members[2].Role != consensus.Witness {
+		t.Fatalf("two Nodes and a witness: %+v", withW)
+	}
+	if err := Validate([]consensus.Member{member(nodeA, consensus.Voter), member(nodeB, consensus.Voter)}); !errors.Is(err, ErrTwoVoters) {
+		t.Fatalf("two voters without a witness: %v", err)
+	}
+	for _, p := range []Plan{two, withW} {
+		if err := Validate(p.Members); err != nil {
+			t.Fatalf("recommended %v is invalid: %v", p.Members, err)
+		}
+	}
+}
