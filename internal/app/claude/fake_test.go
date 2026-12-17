@@ -440,7 +440,7 @@ func (f *fake) turn(userUUID, prompt string) {
 			time.Sleep(100 * time.Millisecond)
 		}
 		f.turn(newID(), "news")
-	case "wake-long", "wake-mcp":
+	case "wake-long", "wake-mcp", "wake-denial":
 		// Begins a turn on its own after this one: a long one, or one
 		// that calls a Node tool before anyone can have followed it.
 		f.result("success", false, "")
@@ -492,12 +492,21 @@ func (f *fake) turn(userUUID, prompt string) {
 			f.write(map[string]any{"type": "system", "subtype": "hook_started", "session_id": f.session, "uuid": newID()})
 		}
 		f.result("success", false, "")
+	case "tool-denial":
+		f.ask("Bash", map[string]any{"command": "ls"}, nil)
+		fallthrough
+	case "news-denial", "denial":
+		f.result("success", true, `API Error: 401 {"error":{"type":"authentication_error","message":"OAuth token has been revoked. Please run /login for account@private.invalid"}}`)
 	case "fail":
 		f.result("success", true, "Not logged in · Please run /login")
-	case "hang":
+	case "hang", "interrupt-denial":
 		f.event(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
 		f.event(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "partial"}})
 		<-f.interrupt
+		if prompt == "interrupt-denial" {
+			f.result("error_during_execution", true, "API Error: 401 OAuth token revoked. Please run /login for account@private.invalid")
+			return
+		}
 		f.result("error_during_execution", true, "")
 	case "tool", "tool-chatty":
 		f.assistant(newID(), msg, map[string]any{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": map[string]any{"command": "ls"}})

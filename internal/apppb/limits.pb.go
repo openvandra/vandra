@@ -84,6 +84,69 @@ func (ListedPlan_Availability) EnumDescriptor() ([]byte, []int) {
 	return file_vandra_app_v1_limits_proto_rawDescGZIP(), []int{1, 0}
 }
 
+type PlanLogin_Status int32
+
+const (
+	PlanLogin_STATUS_UNSPECIFIED PlanLogin_Status = 0
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_VALUE_UPPER_SNAKE_CASE
+	PlanLogin_valid PlanLogin_Status = 1
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_VALUE_UPPER_SNAKE_CASE
+	PlanLogin_expired PlanLogin_Status = 2
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_VALUE_UPPER_SNAKE_CASE
+	PlanLogin_revoked PlanLogin_Status = 3
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_VALUE_UPPER_SNAKE_CASE
+	PlanLogin_unknown PlanLogin_Status = 4
+)
+
+// Enum value maps for PlanLogin_Status.
+var (
+	PlanLogin_Status_name = map[int32]string{
+		0: "STATUS_UNSPECIFIED",
+		1: "valid",
+		2: "expired",
+		3: "revoked",
+		4: "unknown",
+	}
+	PlanLogin_Status_value = map[string]int32{
+		"STATUS_UNSPECIFIED": 0,
+		"valid":              1,
+		"expired":            2,
+		"revoked":            3,
+		"unknown":            4,
+	}
+)
+
+func (x PlanLogin_Status) Enum() *PlanLogin_Status {
+	p := new(PlanLogin_Status)
+	*p = x
+	return p
+}
+
+func (x PlanLogin_Status) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PlanLogin_Status) Descriptor() protoreflect.EnumDescriptor {
+	return file_vandra_app_v1_limits_proto_enumTypes[1].Descriptor()
+}
+
+func (PlanLogin_Status) Type() protoreflect.EnumType {
+	return &file_vandra_app_v1_limits_proto_enumTypes[1]
+}
+
+func (x PlanLogin_Status) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PlanLogin_Status.Descriptor instead.
+func (PlanLogin_Status) EnumDescriptor() ([]byte, []int) {
+	return file_vandra_app_v1_limits_proto_rawDescGZIP(), []int{2, 0}
+}
+
 type ListedWindow_Freshness int32
 
 const (
@@ -121,11 +184,11 @@ func (x ListedWindow_Freshness) String() string {
 }
 
 func (ListedWindow_Freshness) Descriptor() protoreflect.EnumDescriptor {
-	return file_vandra_app_v1_limits_proto_enumTypes[1].Descriptor()
+	return file_vandra_app_v1_limits_proto_enumTypes[2].Descriptor()
 }
 
 func (ListedWindow_Freshness) Type() protoreflect.EnumType {
-	return &file_vandra_app_v1_limits_proto_enumTypes[1]
+	return &file_vandra_app_v1_limits_proto_enumTypes[2]
 }
 
 func (x ListedWindow_Freshness) Number() protoreflect.EnumNumber {
@@ -134,7 +197,7 @@ func (x ListedWindow_Freshness) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ListedWindow_Freshness.Descriptor instead.
 func (ListedWindow_Freshness) EnumDescriptor() ([]byte, []int) {
-	return file_vandra_app_v1_limits_proto_rawDescGZIP(), []int{2, 0}
+	return file_vandra_app_v1_limits_proto_rawDescGZIP(), []int{3, 0}
 }
 
 // ListedLimits is the read-only view of local plans and Exit snapshots.
@@ -195,8 +258,9 @@ type ListedPlan struct {
 	LastAttemptAtMs  *int64  `protobuf:"varint,7,opt,name=last_attempt_at_ms,json=lastAttemptAtMs,proto3,oneof" json:"last_attempt_at_ms,omitempty"`
 	// When the plan's agent last reported a limits event, and when one last
 	// had a window that could not be kept. Absent if never.
-	EventAtMs     *int64 `protobuf:"varint,8,opt,name=event_at_ms,json=eventAtMs,proto3,oneof" json:"event_at_ms,omitempty"`
-	DroppedAtMs   *int64 `protobuf:"varint,9,opt,name=dropped_at_ms,json=droppedAtMs,proto3,oneof" json:"dropped_at_ms,omitempty"`
+	EventAtMs     *int64           `protobuf:"varint,8,opt,name=event_at_ms,json=eventAtMs,proto3,oneof" json:"event_at_ms,omitempty"`
+	DroppedAtMs   *int64           `protobuf:"varint,9,opt,name=dropped_at_ms,json=droppedAtMs,proto3,oneof" json:"dropped_at_ms,omitempty"`
+	LoginStatus   PlanLogin_Status `protobuf:"varint,10,opt,name=login_status,json=loginStatus,proto3,enum=vandra.app.v1.PlanLogin_Status" json:"login_status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -294,6 +358,66 @@ func (x *ListedPlan) GetDroppedAtMs() int64 {
 	return 0
 }
 
+func (x *ListedPlan) GetLoginStatus() PlanLogin_Status {
+	if x != nil {
+		return x.LoginStatus
+	}
+	return PlanLogin_STATUS_UNSPECIFIED
+}
+
+// Local evidence from a turn, kept separately from lent usage windows.
+type PlanLogin struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        PlanLogin_Status       `protobuf:"varint,1,opt,name=status,proto3,enum=vandra.app.v1.PlanLogin_Status" json:"status,omitempty"`
+	ObservedAtMs  int64                  `protobuf:"varint,2,opt,name=observed_at_ms,json=observedAtMs,proto3" json:"observed_at_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanLogin) Reset() {
+	*x = PlanLogin{}
+	mi := &file_vandra_app_v1_limits_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanLogin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanLogin) ProtoMessage() {}
+
+func (x *PlanLogin) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_limits_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanLogin.ProtoReflect.Descriptor instead.
+func (*PlanLogin) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_limits_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *PlanLogin) GetStatus() PlanLogin_Status {
+	if x != nil {
+		return x.Status
+	}
+	return PlanLogin_STATUS_UNSPECIFIED
+}
+
+func (x *PlanLogin) GetObservedAtMs() int64 {
+	if x != nil {
+		return x.ObservedAtMs
+	}
+	return 0
+}
+
 type ListedWindow struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -314,7 +438,7 @@ type ListedWindow struct {
 
 func (x *ListedWindow) Reset() {
 	*x = ListedWindow{}
-	mi := &file_vandra_app_v1_limits_proto_msgTypes[2]
+	mi := &file_vandra_app_v1_limits_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -326,7 +450,7 @@ func (x *ListedWindow) String() string {
 func (*ListedWindow) ProtoMessage() {}
 
 func (x *ListedWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_limits_proto_msgTypes[2]
+	mi := &file_vandra_app_v1_limits_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -339,7 +463,7 @@ func (x *ListedWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListedWindow.ProtoReflect.Descriptor instead.
 func (*ListedWindow) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_limits_proto_rawDescGZIP(), []int{2}
+	return file_vandra_app_v1_limits_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListedWindow) GetId() string {
@@ -418,7 +542,7 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\n" +
 	"\x1avandra/app/v1/limits.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"G\n" +
 	"\fListedLimits\x127\n" +
-	"\tproviders\x18\x01 \x03(\v2\x19.vandra.app.v1.ListedPlanR\tproviders\"\xb7\x04\n" +
+	"\tproviders\x18\x01 \x03(\v2\x19.vandra.app.v1.ListedPlanR\tproviders\"\xfb\x04\n" +
 	"\n" +
 	"ListedPlan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -429,7 +553,9 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\x12last_refresh_error\x18\x06 \x01(\tH\x00R\x10lastRefreshError\x88\x01\x01\x120\n" +
 	"\x12last_attempt_at_ms\x18\a \x01(\x03H\x01R\x0flastAttemptAtMs\x88\x01\x01\x12#\n" +
 	"\vevent_at_ms\x18\b \x01(\x03H\x02R\teventAtMs\x88\x01\x01\x12'\n" +
-	"\rdropped_at_ms\x18\t \x01(\x03H\x03R\vdroppedAtMs\x88\x01\x01\"f\n" +
+	"\rdropped_at_ms\x18\t \x01(\x03H\x03R\vdroppedAtMs\x88\x01\x01\x12B\n" +
+	"\flogin_status\x18\n" +
+	" \x01(\x0e2\x1f.vandra.app.v1.PlanLogin.StatusR\vloginStatus\"f\n" +
 	"\fAvailability\x12\x1c\n" +
 	"\x18AVAILABILITY_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tavailable\x10\x01\x12\v\n" +
@@ -439,7 +565,16 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\x13_last_refresh_errorB\x15\n" +
 	"\x13_last_attempt_at_msB\x0e\n" +
 	"\f_event_at_msB\x10\n" +
-	"\x0e_dropped_at_ms\"\xce\x03\n" +
+	"\x0e_dropped_at_ms\"\xbe\x01\n" +
+	"\tPlanLogin\x127\n" +
+	"\x06status\x18\x01 \x01(\x0e2\x1f.vandra.app.v1.PlanLogin.StatusR\x06status\x12$\n" +
+	"\x0eobserved_at_ms\x18\x02 \x01(\x03R\fobservedAtMs\"R\n" +
+	"\x06Status\x12\x16\n" +
+	"\x12STATUS_UNSPECIFIED\x10\x00\x12\t\n" +
+	"\x05valid\x10\x01\x12\v\n" +
+	"\aexpired\x10\x02\x12\v\n" +
+	"\arevoked\x10\x03\x12\v\n" +
+	"\aunknown\x10\x04\"\xce\x03\n" +
 	"\fListedWindow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.vandra.app.v1.LimitKindR\x04kind\x12\x14\n" +
@@ -471,29 +606,33 @@ func file_vandra_app_v1_limits_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_limits_proto_rawDescData
 }
 
-var file_vandra_app_v1_limits_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_vandra_app_v1_limits_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_vandra_app_v1_limits_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_vandra_app_v1_limits_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_vandra_app_v1_limits_proto_goTypes = []any{
 	(ListedPlan_Availability)(0), // 0: vandra.app.v1.ListedPlan.Availability
-	(ListedWindow_Freshness)(0),  // 1: vandra.app.v1.ListedWindow.Freshness
-	(*ListedLimits)(nil),         // 2: vandra.app.v1.ListedLimits
-	(*ListedPlan)(nil),           // 3: vandra.app.v1.ListedPlan
-	(*ListedWindow)(nil),         // 4: vandra.app.v1.ListedWindow
-	(LimitKind)(0),               // 5: vandra.app.v1.LimitKind
-	(LimitStatus)(0),             // 6: vandra.app.v1.LimitStatus
+	(PlanLogin_Status)(0),        // 1: vandra.app.v1.PlanLogin.Status
+	(ListedWindow_Freshness)(0),  // 2: vandra.app.v1.ListedWindow.Freshness
+	(*ListedLimits)(nil),         // 3: vandra.app.v1.ListedLimits
+	(*ListedPlan)(nil),           // 4: vandra.app.v1.ListedPlan
+	(*PlanLogin)(nil),            // 5: vandra.app.v1.PlanLogin
+	(*ListedWindow)(nil),         // 6: vandra.app.v1.ListedWindow
+	(LimitKind)(0),               // 7: vandra.app.v1.LimitKind
+	(LimitStatus)(0),             // 8: vandra.app.v1.LimitStatus
 }
 var file_vandra_app_v1_limits_proto_depIdxs = []int32{
-	3, // 0: vandra.app.v1.ListedLimits.providers:type_name -> vandra.app.v1.ListedPlan
+	4, // 0: vandra.app.v1.ListedLimits.providers:type_name -> vandra.app.v1.ListedPlan
 	0, // 1: vandra.app.v1.ListedPlan.availability:type_name -> vandra.app.v1.ListedPlan.Availability
-	4, // 2: vandra.app.v1.ListedPlan.windows:type_name -> vandra.app.v1.ListedWindow
-	5, // 3: vandra.app.v1.ListedWindow.kind:type_name -> vandra.app.v1.LimitKind
-	6, // 4: vandra.app.v1.ListedWindow.status:type_name -> vandra.app.v1.LimitStatus
-	1, // 5: vandra.app.v1.ListedWindow.freshness:type_name -> vandra.app.v1.ListedWindow.Freshness
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	6, // 2: vandra.app.v1.ListedPlan.windows:type_name -> vandra.app.v1.ListedWindow
+	1, // 3: vandra.app.v1.ListedPlan.login_status:type_name -> vandra.app.v1.PlanLogin.Status
+	1, // 4: vandra.app.v1.PlanLogin.status:type_name -> vandra.app.v1.PlanLogin.Status
+	7, // 5: vandra.app.v1.ListedWindow.kind:type_name -> vandra.app.v1.LimitKind
+	8, // 6: vandra.app.v1.ListedWindow.status:type_name -> vandra.app.v1.LimitStatus
+	2, // 7: vandra.app.v1.ListedWindow.freshness:type_name -> vandra.app.v1.ListedWindow.Freshness
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_limits_proto_init() }
@@ -503,14 +642,14 @@ func file_vandra_app_v1_limits_proto_init() {
 	}
 	file_vandra_app_v1_app_proto_init()
 	file_vandra_app_v1_limits_proto_msgTypes[1].OneofWrappers = []any{}
-	file_vandra_app_v1_limits_proto_msgTypes[2].OneofWrappers = []any{}
+	file_vandra_app_v1_limits_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_limits_proto_rawDesc), len(file_vandra_app_v1_limits_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   3,
+			NumEnums:      3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

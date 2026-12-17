@@ -39,6 +39,9 @@ var kinds = []struct {
 	kind string
 	err  error
 }{
+	{"turn_stopped", app.ErrTurnStopped},
+	{"oauth_expired", app.ErrOAuthExpired},
+	{"oauth_revoked", app.ErrOAuthRevoked},
 	{"signed_out", app.ErrSignedOut},
 	{"earlier_work", app.ErrEarlierWork},
 	{"transient", app.ErrTransient},
@@ -64,7 +67,8 @@ type wireError struct {
 }
 
 type errorTag struct {
-	Kind string `json:"kind"`
+	Kind      string `json:"kind"`
+	SignedOut bool   `json:"signed_out,omitempty"`
 }
 
 // remoteError is an error the other side answered with: its message, and
@@ -427,6 +431,9 @@ func toWire(err error) *wireError {
 	for _, k := range kinds {
 		if errors.Is(err, k.err) {
 			out.Data = &errorTag{Kind: k.kind}
+			if k.err == app.ErrOAuthExpired || k.err == app.ErrOAuthRevoked {
+				out.Data.SignedOut = errors.Is(err, app.ErrSignedOut)
+			}
 			break
 		}
 	}
@@ -442,6 +449,9 @@ func fromWire(e *wireError) error {
 		for _, k := range kinds {
 			if k.kind == e.Data.Kind {
 				out.is = k.err
+				if e.Data.SignedOut && (k.err == app.ErrOAuthExpired || k.err == app.ErrOAuthRevoked) {
+					out.is = errors.Join(k.err, app.ErrSignedOut)
+				}
 			}
 		}
 	}

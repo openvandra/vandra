@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -75,8 +76,24 @@ type signInError struct{ err error }
 func (e signInError) Error() string   { return e.err.Error() }
 func (e signInError) Unwrap() []error { return []error{e.err, app.ErrSignedOut} }
 
-// needsSignIn says whether err is a turn Claude Code ended asking to be
-// signed in: "Not logged in · Please run /login" and the like.
-func needsSignIn(err error) bool {
-	return err != nil && strings.HasPrefix(err.Error(), "claude: turn failed") && strings.Contains(err.Error(), "/login")
+func (a *Agent) turnFailure(s app.SessionRef, f frame, err error) error {
+	if s.Provider != nil && s.Provider.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+		return err
+	}
+	denial := oauthDenial(f)
+	message := err.Error()
+	if denial != nil {
+		// The sign-in instruction may follow the display truncation point.
+		// Only the fixed denial and prompt may leave the plugin.
+		message = failure(f)
+		err = denial
+	}
+	if s.Provider == nil && strings.Contains(message, "/login") {
+		a.loginFailed.Store(time.Now().UnixNano())
+		if denial != nil {
+			err = fmt.Errorf("%w. Please run /login", denial)
+		}
+		return signInError{err}
+	}
+	return err
 }

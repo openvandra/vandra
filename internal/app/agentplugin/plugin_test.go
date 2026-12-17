@@ -737,3 +737,24 @@ func TestBridgeInstructionDisclosureCrossesPluginBoundary(t *testing.T) {
 		t.Fatal("declared bridge instruction effect was lost")
 	}
 }
+
+func TestLoginOutcomesSurvivePluginBoundary(t *testing.T) {
+	for _, err := range []error{app.ErrTurnStopped, app.ErrOAuthRevoked, app.ErrOAuthExpired} {
+		if got := fromWire(toWire(err)); !errors.Is(got, err) || got.Error() != err.Error() {
+			t.Errorf("lost turn outcome %v", err)
+		}
+	}
+}
+
+func TestHomeOAuthDenialKeepsSignInSignal(t *testing.T) {
+	for _, denial := range []error{app.ErrOAuthExpired, app.ErrOAuthRevoked} {
+		err := errors.Join(denial, app.ErrSignedOut)
+		got := fromWire(toWire(err))
+		if !errors.Is(got, denial) || !errors.Is(got, app.ErrSignedOut) {
+			t.Error("lost home login state across the plugin boundary")
+		}
+		if errors.Is(fromWire(toWire(denial)), app.ErrSignedOut) {
+			t.Error("a provider denial signed out the home account")
+		}
+	}
+}

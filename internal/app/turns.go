@@ -415,7 +415,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	}
 	status, msg := apppb.TurnStatus_TURN_STATUS_COMPLETED, ""
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, ErrTurnStopped):
 	case errors.Is(err, ErrNoTurn):
 		status = apppb.TurnStatus_TURN_STATUS_INTERRUPTED
 	case ctx.Err() != nil:
@@ -443,6 +443,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
 	cancelRead()
 	code := failureCode(err)
+	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	var agentID string
 	a.recordEnd(ctx, id, t, func(tx state.Tx) error {
@@ -488,6 +489,11 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// offers it no longer does.
 		if signedOut {
 			if err := a.markAgentState(tx, s.GetAgent(), apppb.AgentState_AGENT_STATE_SIGNED_OUT, ""); err != nil {
+				return err
+			}
+		}
+		if !signedOut && !t.record.GetCompaction() && login != apppb.PlanLogin_STATUS_UNSPECIFIED {
+			if err := recordLogin(tx, agentID, t.ref.Provider, t.homeVersion, t.record.GetStartedMs(), login); err != nil {
 				return err
 			}
 		}

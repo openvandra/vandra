@@ -89,10 +89,6 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	t.inputID = input["uuid"].(string)
 	err = a.follow(t, s, frames)
 	p.rest(err)
-	if s.Provider == nil && needsSignIn(err) {
-		a.loginFailed.Store(time.Now().UnixNano())
-		return signInError{err}
-	}
 	return err
 }
 
@@ -120,13 +116,19 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			case !done && err != nil:
 				p.failed()
 				return err
-			case done && err != nil && grace != nil:
-				return ctx.Err()
-			case done:
-				if err == nil && !t.stopped.Load() {
-					a.learnWindow(s, t, f)
+			case done && err == app.ErrTurnStopped:
+				return err
+			case done && err != nil:
+				// The Node shows cancellation from the turn context. Keep
+				// an explicit OAuth denial received during interrupt grace.
+				err = a.turnFailure(s, f, err)
+				if grace != nil && !errors.Is(err, app.ErrOAuthRevoked) && !errors.Is(err, app.ErrOAuthExpired) {
+					return ctx.Err()
 				}
 				return err
+			case done:
+				a.learnWindow(s, t, f)
+				return nil
 			}
 		case <-tick.C:
 			if err := t.flush(); err != nil {
@@ -236,7 +238,7 @@ func (t *turn) handle(f frame) (bool, error) {
 			return false, nil
 		}
 		if t.stopped.Load() {
-			return true, nil // ended as the user asked, which Claude Code reports as an error
+			return true, app.ErrTurnStopped
 		}
 		switch {
 		case f.Subtype != "success":

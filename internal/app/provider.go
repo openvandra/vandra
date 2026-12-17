@@ -362,7 +362,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		return err
 	}
 	if keyChanged || m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
-		if err := tx.Delete(limits, m.GetId()); err != nil {
+		if err := clearLocalPlan(tx, m.GetId()); err != nil {
 			return err
 		}
 	}
@@ -424,7 +424,7 @@ func (a *App) removeProvider(tx state.Tx, id string) error {
 	if err := a.dropKeys(id); err != nil {
 		return err
 	}
-	if err := tx.Delete(limits, id); err != nil {
+	if err := clearLocalPlan(tx, id); err != nil {
 		return err
 	}
 	return tx.Delete(providers, id)

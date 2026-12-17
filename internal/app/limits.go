@@ -102,7 +102,7 @@ func validLimits(windows []*apppb.LimitWindow) bool {
 const homePlanVersion = "home-plan-version/"
 
 func clearHomePlan(tx state.Tx, id string) error {
-	if err := tx.Delete(limits, "home:"+id); err != nil {
+	if err := clearLocalPlan(tx, "home:"+id); err != nil {
 		return err
 	}
 	return tx.Put(sharePrivate, homePlanVersion+id, []byte(newKeyVersion()))
@@ -127,27 +127,9 @@ func observeLimits(tx state.Tx, agent string, p *Provider, version string, windo
 // observeLimitsEvent keeps windows as observeLimits does and notes, on
 // the plan, the event and whether it dropped windows.
 func observeLimitsEvent(tx state.Tx, agent string, p *Provider, version string, windows []*apppb.LimitWindow, dropped bool) error {
-	id := "home:" + agent
-	if p == nil {
-		if ok, err := currentHomePlan(tx, agent, version); err != nil || !ok {
-			return err
-		}
-	} else {
-		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
-			return nil
-		}
-		// A late turn cannot repopulate a removed or rekeyed account.
-		current, err := loadProvider(tx, p.ID)
-		if isNotFound(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT || p.SecretFile != "" && filepath.Base(p.SecretFile) != providerKeyName(current) {
-			return nil
-		}
-		id = p.ID
+	id, err := currentPlanID(tx, agent, p, version)
+	if err != nil || id == "" {
+		return err
 	}
 	row := &apppb.ProviderLimits{Provider: id}
 	b, ok, err := tx.Get(limits, id)
@@ -253,4 +235,30 @@ func (a *App) pruneLimits(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+func currentPlanID(tx state.Tx, agent string, p *Provider, version string) (string, error) {
+	id := "home:" + agent
+	if p == nil {
+		if ok, err := currentHomePlan(tx, agent, version); err != nil || !ok {
+			return "", err
+		}
+	} else {
+		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+			return "", nil
+		}
+		// A late turn cannot repopulate a removed or rekeyed account.
+		current, err := loadProvider(tx, p.ID)
+		if isNotFound(err) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT || p.SecretFile != "" && filepath.Base(p.SecretFile) != providerKeyName(current) {
+			return "", nil
+		}
+		id = p.ID
+	}
+	return id, nil
 }

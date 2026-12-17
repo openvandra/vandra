@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/limits.proto.
  */
 export const file_vandra_app_v1_limits: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL2xpbWl0cy5wcm90bxINdmFuZHJhLmFwcC52MSI8CgxMaXN0ZWRMaW1pdHMSLAoJcHJvdmlkZXJzGAEgAygLMhkudmFuZHJhLmFwcC52MS5MaXN0ZWRQbGFuItMDCgpMaXN0ZWRQbGFuEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHaXNfZXhpdBgDIAEoCBI8CgxhdmFpbGFiaWxpdHkYBCABKA4yJi52YW5kcmEuYXBwLnYxLkxpc3RlZFBsYW4uQXZhaWxhYmlsaXR5EiwKB3dpbmRvd3MYBSADKAsyGy52YW5kcmEuYXBwLnYxLkxpc3RlZFdpbmRvdxIfChJsYXN0X3JlZnJlc2hfZXJyb3IYBiABKAlIAIgBARIfChJsYXN0X2F0dGVtcHRfYXRfbXMYByABKANIAYgBARIYCgtldmVudF9hdF9tcxgIIAEoA0gCiAEBEhoKDWRyb3BwZWRfYXRfbXMYCSABKANIA4gBASJmCgxBdmFpbGFiaWxpdHkSHAoYQVZBSUxBQklMSVRZX1VOU1BFQ0lGSUVEEAASDQoJYXZhaWxhYmxlEAESCwoHb2ZmbGluZRACEg8KC3Vuc3VwcG9ydGVkEAMSCwoHdW5rbm93bhAEQhUKE19sYXN0X3JlZnJlc2hfZXJyb3JCFQoTX2xhc3RfYXR0ZW1wdF9hdF9tc0IOCgxfZXZlbnRfYXRfbXNCEAoOX2Ryb3BwZWRfYXRfbXMi8gIKDExpc3RlZFdpbmRvdxIKCgJpZBgBIAEoCRImCgRraW5kGAIgASgOMhgudmFuZHJhLmFwcC52MS5MaW1pdEtpbmQSDQoFbGFiZWwYAyABKAkSGgoNdXNlZF9mcmFjdGlvbhgEIAEoAUgAiAEBEhQKDHJlc2V0c19hdF9tcxgFIAEoAxIqCgZzdGF0dXMYBiABKA4yGi52YW5kcmEuYXBwLnYxLkxpbWl0U3RhdHVzEhYKDm9ic2VydmVkX2F0X21zGAcgASgDEjgKCWZyZXNobmVzcxgIIAEoDjIlLnZhbmRyYS5hcHAudjEuTGlzdGVkV2luZG93LkZyZXNobmVzcxINCgVncm91cBgJIAEoCRIQCghncm91cF9pZBgKIAEoCSI8CglGcmVzaG5lc3MSGQoVRlJFU0hORVNTX1VOU1BFQ0lGSUVEEAASCQoFZnJlc2gQARIJCgVzdGFsZRACQhAKDl91c2VkX2ZyYWN0aW9uQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_app]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL2xpbWl0cy5wcm90bxINdmFuZHJhLmFwcC52MSI8CgxMaXN0ZWRMaW1pdHMSLAoJcHJvdmlkZXJzGAEgAygLMhkudmFuZHJhLmFwcC52MS5MaXN0ZWRQbGFuIooECgpMaXN0ZWRQbGFuEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHaXNfZXhpdBgDIAEoCBI8CgxhdmFpbGFiaWxpdHkYBCABKA4yJi52YW5kcmEuYXBwLnYxLkxpc3RlZFBsYW4uQXZhaWxhYmlsaXR5EiwKB3dpbmRvd3MYBSADKAsyGy52YW5kcmEuYXBwLnYxLkxpc3RlZFdpbmRvdxIfChJsYXN0X3JlZnJlc2hfZXJyb3IYBiABKAlIAIgBARIfChJsYXN0X2F0dGVtcHRfYXRfbXMYByABKANIAYgBARIYCgtldmVudF9hdF9tcxgIIAEoA0gCiAEBEhoKDWRyb3BwZWRfYXRfbXMYCSABKANIA4gBARI1Cgxsb2dpbl9zdGF0dXMYCiABKA4yHy52YW5kcmEuYXBwLnYxLlBsYW5Mb2dpbi5TdGF0dXMiZgoMQXZhaWxhYmlsaXR5EhwKGEFWQUlMQUJJTElUWV9VTlNQRUNJRklFRBAAEg0KCWF2YWlsYWJsZRABEgsKB29mZmxpbmUQAhIPCgt1bnN1cHBvcnRlZBADEgsKB3Vua25vd24QBEIVChNfbGFzdF9yZWZyZXNoX2Vycm9yQhUKE19sYXN0X2F0dGVtcHRfYXRfbXNCDgoMX2V2ZW50X2F0X21zQhAKDl9kcm9wcGVkX2F0X21zIqgBCglQbGFuTG9naW4SLwoGc3RhdHVzGAEgASgOMh8udmFuZHJhLmFwcC52MS5QbGFuTG9naW4uU3RhdHVzEhYKDm9ic2VydmVkX2F0X21zGAIgASgDIlIKBlN0YXR1cxIWChJTVEFUVVNfVU5TUEVDSUZJRUQQABIJCgV2YWxpZBABEgsKB2V4cGlyZWQQAhILCgdyZXZva2VkEAMSCwoHdW5rbm93bhAEIvICCgxMaXN0ZWRXaW5kb3cSCgoCaWQYASABKAkSJgoEa2luZBgCIAEoDjIYLnZhbmRyYS5hcHAudjEuTGltaXRLaW5kEg0KBWxhYmVsGAMgASgJEhoKDXVzZWRfZnJhY3Rpb24YBCABKAFIAIgBARIUCgxyZXNldHNfYXRfbXMYBSABKAMSKgoGc3RhdHVzGAYgASgOMhoudmFuZHJhLmFwcC52MS5MaW1pdFN0YXR1cxIWCg5vYnNlcnZlZF9hdF9tcxgHIAEoAxI4CglmcmVzaG5lc3MYCCABKA4yJS52YW5kcmEuYXBwLnYxLkxpc3RlZFdpbmRvdy5GcmVzaG5lc3MSDQoFZ3JvdXAYCSABKAkSEAoIZ3JvdXBfaWQYCiABKAkiPAoJRnJlc2huZXNzEhkKFUZSRVNITkVTU19VTlNQRUNJRklFRBAAEgkKBWZyZXNoEAESCQoFc3RhbGUQAkIQCg5fdXNlZF9mcmFjdGlvbkIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_app]);
 
 /**
  * ListedLimits is the read-only view of local plans and Exit snapshots.
@@ -88,6 +88,11 @@ export type ListedPlan = Message<"vandra.app.v1.ListedPlan"> & {
    * @generated from field: optional int64 dropped_at_ms = 9;
    */
   droppedAtMs?: bigint | undefined;
+
+  /**
+   * @generated from field: vandra.app.v1.PlanLogin.Status login_status = 10;
+   */
+  loginStatus: PlanLogin_Status;
 };
 
 /**
@@ -144,6 +149,78 @@ export enum ListedPlan_Availability {
  */
 export const ListedPlan_AvailabilitySchema: GenEnum<ListedPlan_Availability> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_limits, 1, 0);
+
+/**
+ * Local evidence from a turn, kept separately from lent usage windows.
+ *
+ * @generated from message vandra.app.v1.PlanLogin
+ */
+export type PlanLogin = Message<"vandra.app.v1.PlanLogin"> & {
+  /**
+   * @generated from field: vandra.app.v1.PlanLogin.Status status = 1;
+   */
+  status: PlanLogin_Status;
+
+  /**
+   * @generated from field: int64 observed_at_ms = 2;
+   */
+  observedAtMs: bigint;
+};
+
+/**
+ * Describes the message vandra.app.v1.PlanLogin.
+ * Use `create(PlanLoginSchema)` to create a new message.
+ */
+export const PlanLoginSchema: GenMessage<PlanLogin> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_limits, 2);
+
+/**
+ * @generated from enum vandra.app.v1.PlanLogin.Status
+ */
+export enum PlanLogin_Status {
+  /**
+   * @generated from enum value: STATUS_UNSPECIFIED = 0;
+   */
+  STATUS_UNSPECIFIED = 0,
+
+  /**
+   * buf:lint:ignore ENUM_VALUE_PREFIX
+   * buf:lint:ignore ENUM_VALUE_UPPER_SNAKE_CASE
+   *
+   * @generated from enum value: valid = 1;
+   */
+  valid = 1,
+
+  /**
+   * buf:lint:ignore ENUM_VALUE_PREFIX
+   * buf:lint:ignore ENUM_VALUE_UPPER_SNAKE_CASE
+   *
+   * @generated from enum value: expired = 2;
+   */
+  expired = 2,
+
+  /**
+   * buf:lint:ignore ENUM_VALUE_PREFIX
+   * buf:lint:ignore ENUM_VALUE_UPPER_SNAKE_CASE
+   *
+   * @generated from enum value: revoked = 3;
+   */
+  revoked = 3,
+
+  /**
+   * buf:lint:ignore ENUM_VALUE_PREFIX
+   * buf:lint:ignore ENUM_VALUE_UPPER_SNAKE_CASE
+   *
+   * @generated from enum value: unknown = 4;
+   */
+  unknown = 4,
+}
+
+/**
+ * Describes the enum vandra.app.v1.PlanLogin.Status.
+ */
+export const PlanLogin_StatusSchema: GenEnum<PlanLogin_Status> = /*@__PURE__*/
+  enumDesc(file_vandra_app_v1_limits, 2, 0);
 
 /**
  * @generated from message vandra.app.v1.ListedWindow
@@ -209,7 +286,7 @@ export type ListedWindow = Message<"vandra.app.v1.ListedWindow"> & {
  * Use `create(ListedWindowSchema)` to create a new message.
  */
 export const ListedWindowSchema: GenMessage<ListedWindow> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_limits, 2);
+  messageDesc(file_vandra_app_v1_limits, 3);
 
 /**
  * @generated from enum vandra.app.v1.ListedWindow.Freshness
@@ -241,5 +318,5 @@ export enum ListedWindow_Freshness {
  * Describes the enum vandra.app.v1.ListedWindow.Freshness.
  */
 export const ListedWindow_FreshnessSchema: GenEnum<ListedWindow_Freshness> = /*@__PURE__*/
-  enumDesc(file_vandra_app_v1_limits, 2, 0);
+  enumDesc(file_vandra_app_v1_limits, 3, 0);
 

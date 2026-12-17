@@ -2674,6 +2674,9 @@ service Vandra {
       token_level: TOKEN_LEVEL_READ
       description:
         "Lists observed plan windows by local provider id, name and isExit. "
+        "loginStatus is valid for ten minutes after a successful model call, "
+        "expired or revoked on explicit OAuth failures, or unknown without "
+        "evidence (including Exits). Only valid indicates a usable login. "
         "Availability is available, offline (Exit unreachable), unsupported "
         "(older Exit without limit reporting) or unknown (no observation). "
         "Window freshness is fresh or stale. Observations over one hour old, "

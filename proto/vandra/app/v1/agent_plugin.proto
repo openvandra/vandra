@@ -147,7 +147,10 @@ import "vandra/app/v1/bridge.proto";
 // Node's methods until it answers. An error's data, where it means more than its
 // message, names it in "kind": "signed_out" (account), "no_turn",
 // "transient" (an unexpected process exit), "canceled", "earlier_work" (stop the session process before changing settings),
-// "fork_point" (check-fork).
+// "fork_point" (check-fork), "oauth_expired" or "oauth_revoked" (turn),
+// "turn_stopped" (ended at the user's request, shown as completed).
+// OAuth errors also set "signed_out": true when the agent's own
+// configuration needs signing in.
 
 // PluginInitialize starts the conversation.
 message PluginInitialize {

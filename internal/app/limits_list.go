@@ -91,7 +91,7 @@ func (q limitsLister) Query(ctx context.Context, _ keywire.Peer, _ []byte) ([]by
 }
 
 func localPlan(tx state.Tx, id, name string, now time.Time) (*apppb.ListedPlan, error) {
-	plan := &apppb.ListedPlan{Id: id, Name: name, Availability: apppb.ListedPlan_unknown}
+	plan := &apppb.ListedPlan{Id: id, Name: name, LoginStatus: planLogin(tx, id, now), Availability: apppb.ListedPlan_unknown}
 	b, ok, err := tx.Get(limits, id)
 	if err != nil || !ok {
 		return plan, err
@@ -129,7 +129,7 @@ func (a *App) exitPlan(tx state.Tx, p *apppb.Provider, now time.Time) (*apppb.Li
 	if err != nil {
 		return nil, err
 	}
-	plan := &apppb.ListedPlan{Id: p.Id, Name: p.Name, IsExit: true, Availability: apppb.ListedPlan_unknown}
+	plan := &apppb.ListedPlan{Id: p.Id, Name: p.Name, IsExit: true, LoginStatus: apppb.PlanLogin_unknown, Availability: apppb.ListedPlan_unknown}
 	engines := rec.GetEngines()
 	entry := a.exitEntry(e.Id)
 	fetched := time.UnixMilli(rec.GetFetchedMs())

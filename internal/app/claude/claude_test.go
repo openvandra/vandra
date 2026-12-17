@@ -398,8 +398,8 @@ func TestQuestionsAskUser(t *testing.T) {
 func TestDenyAndStopEndsTheTurn(t *testing.T) {
 	h := newHarness(t)
 	h.answer = func(*apppb.Request) app.Answer { return app.Answer{Option: optionStop} }
-	if _, err := h.turn(ctx(t), "stop"); err != nil {
-		t.Fatalf("a turn the user stopped failed: %v", err)
+	if _, err := h.turn(ctx(t), "stop"); !errors.Is(err, app.ErrTurnStopped) {
+		t.Fatalf("expected a user stop, got %v", err)
 	}
 	p := h.asked[0].GetPermission()
 	if p.GetDetail() != "rm deletes files" || p.GetOptions()[2].GetKind() != apppb.OptionKind_OPTION_KIND_REJECT_AND_STOP {

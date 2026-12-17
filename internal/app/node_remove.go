@@ -113,7 +113,7 @@ func (a *App) PruneRemovedNodes(ctx context.Context, present map[keywire.NodeID]
 				if err := forgetProviderMoves(tx, cand.id); err != nil {
 					return err
 				}
-				if err := tx.Delete(limits, cand.id); err != nil {
+				if err := clearLocalPlan(tx, cand.id); err != nil {
 					return err
 				}
 				if err := tx.Delete(providers, cand.id); err != nil {

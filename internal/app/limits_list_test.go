@@ -57,7 +57,7 @@ func TestLimitsListExit(t *testing.T) {
 	p := addRouterExit(t, host, f)
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 	row := readPlans(t, f, token)[p.Id]
-	if row["lastRefreshError"] != "collection_failed" || row["lastAttemptAtMs"] != strconv.FormatInt(now.UnixMilli(), 10) || row["name"] != p.Name || row["isExit"] != true || row["availability"] != "available" {
+	if row["loginStatus"] != "unknown" || row["lastRefreshError"] != "collection_failed" || row["lastAttemptAtMs"] != strconv.FormatInt(now.UnixMilli(), 10) || row["name"] != p.Name || row["isExit"] != true || row["availability"] != "available" {
 		t.Fatalf("Exit provider: %v", row)
 	}
 	windows := row["windows"].([]any)
