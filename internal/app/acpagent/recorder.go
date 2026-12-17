@@ -108,6 +108,12 @@ func (r *recorder) live(l line) {
 	if err != nil {
 		return
 	}
+	// Running output belongs only to the live log. The final result
+	// replaces it under the same id, including after reattachment.
+	if l.Tool != nil && deref(l.Tool.Status) == acp.ToolInProgress {
+		items = append(items, &apppb.Item{Id: l.ID + ":result", AtMs: l.At,
+			Kind: &apppb.Item_ToolResult{ToolResult: runningResult(*l.Tool)}})
+	}
 	for _, it := range items {
 		if err := r.out.Live(app.Live{Item: it}); err != nil && r.err == nil {
 			r.err = err
@@ -229,7 +235,14 @@ func (r *recorder) tool(u acp.SessionUpdate) {
 		r.tools[u.ToolCallID] = l
 		r.order = append(r.order, u.ToolCallID)
 	}
+	wasRunning := deref(l.Tool.Status) == acp.ToolInProgress
 	merge(l.Tool, u)
+	if wasRunning && deref(l.Tool.Status) == acp.ToolPending && r.out != nil && r.skipWrites == 0 {
+		// Antigravity can pause an announced command for permission.
+		if err := r.out.Live(app.Live{Replaces: l.ID + ":result"}); err != nil && r.err == nil {
+			r.err = err
+		}
+	}
 	r.live(*l)
 	if s := deref(l.Tool.Status); s == acp.ToolCompleted || s == acp.ToolFailed {
 		r.endTool(u.ToolCallID)

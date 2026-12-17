@@ -233,6 +233,26 @@ func lines(s string) []string {
 	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 }
 
+// runningResult reflects the latest ACP snapshot. Each update replaces
+// the previous content, so appending across updates would duplicate it.
+func runningResult(t acp.SessionUpdate) *apppb.ToolResult {
+	var out app.RunningOutput
+	wrote := false
+	for _, x := range t.ToolContent() {
+		if x.Type == "content" && x.Content != nil && x.Content.Type == "text" && x.Content.Text != "" {
+			if wrote {
+				out.Add("\n")
+			}
+			out.Add(x.Content.Text)
+			wrote = true
+		}
+	}
+	if !wrote && len(t.RawOutput) > 0 && string(t.RawOutput) != "null" {
+		out.Add(string(t.RawOutput))
+	}
+	return out.Result(t.ToolCallID)
+}
+
 // toolResult is a finished call's outcome; nil while it runs.
 func toolResult(t acp.SessionUpdate) *apppb.ToolResult {
 	status := deref(t.Status)

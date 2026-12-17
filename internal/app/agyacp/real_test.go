@@ -296,6 +296,19 @@ func TestRealAgy(t *testing.T) {
 		if q.GetPermission() == nil || q.Call == "" {
 			t.Fatalf("asked %v", q)
 		}
+		var running, ended string
+		for _, it := range out.live {
+			if res := it.GetToolResult(); res.GetCallId() == q.Call {
+				if res.GetRunning() {
+					running = it.GetId()
+				} else {
+					ended = it.GetId()
+				}
+			}
+		}
+		if running == "" || ended != running {
+			t.Fatalf("command progress %q, final result %q", running, ended)
+		}
 	default:
 		t.Fatal("not asked")
 	}
