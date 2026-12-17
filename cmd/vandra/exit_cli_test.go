@@ -27,7 +27,8 @@ func TestExitCLIUnverifiedAfterUpdateInPlace(t *testing.T) {
 	if err := os.WriteFile(program, []byte("updated"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if c.current() != "" || c.current() != "" {
+	// Asked again while the read is under way, it still attests nothing.
+	if first, again := c.current(), c.current(); first != "" || again != "" {
 		t.Fatal("updated CLI still attested with the old version")
 	}
 	close(release)

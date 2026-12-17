@@ -43,7 +43,7 @@ func listenExit(dir, requested string) (net.Listener, error) {
 	return ln, nil
 }
 
-var ExitTLSFailure = errors.New("exit listener: code=tls")
+var ErrExitTLS = errors.New("exit listener: code=tls")
 
 func listenerError(err error) error {
 	switch {
@@ -58,7 +58,7 @@ func listenerError(err error) error {
 
 func IsListenerFailure(msg string) bool {
 	switch msg {
-	case "exit listener: code=in_use", "exit listener: code=permission", "exit listener: code=unknown", ExitTLSFailure.Error():
+	case "exit listener: code=in_use", "exit listener: code=permission", "exit listener: code=unknown", ErrExitTLS.Error():
 		return true
 	}
 	return false

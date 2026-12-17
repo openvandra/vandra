@@ -183,7 +183,7 @@ func signAcceptance() error {
 		return err
 	}
 	if !on {
-		return fmt.Errorf("Exit protection is disabled at HEAD")
+		return fmt.Errorf("the Exit protection is disabled at HEAD")
 	}
 	record, err := gates.Git("show", src.Commit+":"+gates.Path)
 	if err != nil {

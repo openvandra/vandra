@@ -26,7 +26,7 @@ func main() {
 		src, on, err := gates.Inspect(*commit, "")
 		check(err)
 		if !on {
-			check(fmt.Errorf("Exit protection is disabled"))
+			check(fmt.Errorf("the Exit protection is disabled"))
 		}
 		fmt.Println(src.Digest)
 		return
