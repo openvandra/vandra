@@ -5638,7 +5638,7 @@ export type ReorderQueue = Message$1<"vandra.app.v1.ReorderQueue"> & {
   sessionId: string;
 
   /**
-   * ids is the full new order of every queued message.
+   * ids is the full new order, at most 16 messages.
    *
    * @generated from field: repeated int64 ids = 2;
    */

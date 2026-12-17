@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -122,49 +123,19 @@ func TestNodeActiveSessionLimit(t *testing.T) {
 		f.must("session.create", &apppb.CreateSession{Agent: "gate", Cwd: dir, Prompt: "hold"})
 	}
 	f.send(sidA, "queued")
-	// A full Node keeps a message for when a session ends.
-	f.send(sidB, "hold")
+	f.reject("node_active_limit", "session.send", &apppb.SendMessage{SessionId: sidB, Text: "wait"})
 	f.reject("node_active_limit", "session.create", f.childRequest(sidA, dir))
-	if len(f.rows(sessions)) != 5 || len(f.queue(sidB)) != 1 || f.session(sidB).State != apppb.SessionState_SESSION_STATE_IDLE {
-		t.Fatal("a full Node refused the message, created work or started it")
+	if len(f.rows(sessions)) != 5 || len(f.queue(sidB)) != 0 {
+		t.Fatal("refused work was created or queued")
 	}
 	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sidA})
 	f.waitIdle(sidA)
-	f.eventually("the waiting message starts in the freed slot", func() bool {
-		return f.session(sidB).State == apppb.SessionState_SESSION_STATE_RUNNING && len(f.queue(sidB)) == 0
-	})
+	f.send(sidB, "hold")
 	q := f.queue(sidA)
 	if len(q) != 1 {
 		t.Fatalf("paused queue: %v", q)
 	}
-	// Running a paused message on a full Node waits for room too.
-	f.must("queue.remove", &apppb.Unqueue{SessionId: sidA, Id: q[0].Id, Run: true})
-	if s := f.session(sidA); s.State != apppb.SessionState_SESSION_STATE_IDLE || len(f.queue(sidA)) != 1 {
-		t.Fatalf("a full Node ran the message: %v", s.State)
-	}
-	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sidB})
-	f.eventually("the run waits for the next freed slot", func() bool {
-		return len(f.queue(sidA)) == 0
-	})
-}
-
-// A message to an idle session whose queue a cancel paused starts once a
-// slot frees, as it would have started at once with room.
-func TestWaitingMessagePassesAPausedQueue(t *testing.T) {
-	f, _ := newMessagingFixture(t, func(a *App) { a.SessionLimits.MaxActive = 1 })
-	f.send(sidA, "hold")
-	f.send(sidA, "paused")
-	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sidA})
-	f.waitIdle(sidA)
-	f.send(sidB, "hold")
-	f.send(sidA, "new")
-	if s := f.session(sidA); s.State != apppb.SessionState_SESSION_STATE_IDLE || len(f.queue(sidA)) != 2 {
-		t.Fatalf("a full Node ran the message: %v", s.State)
-	}
-	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sidB})
-	f.eventually("the new message starts in the freed slot, then the paused one", func() bool {
-		return len(f.queue(sidA)) == 0
-	})
+	f.reject("node_active_limit", "queue.remove", &apppb.Unqueue{SessionId: sidA, Id: q[0].Id, Run: true})
 }
 
 func TestAgentStartHonorsConfiguredLimits(t *testing.T) {
@@ -193,21 +164,18 @@ func TestLastActiveSlotIsAtomic(t *testing.T) {
 	for _, id := range []string{sidA, sidB} {
 		go func() { results <- f.do("session.send", &apppb.SendMessage{SessionId: id, Text: "hold"}) }()
 	}
+	var accepted int
 	for range 2 {
-		if err := <-results; err != nil {
+		err := <-results
+		var r *state.Rejection
+		if err == nil {
+			accepted++
+		} else if !errors.As(err, &r) || r.Code != "node_active_limit" {
 			t.Fatal(err)
 		}
 	}
-	var running, waiting int
-	for _, id := range []string{sidA, sidB} {
-		if f.session(id).State == apppb.SessionState_SESSION_STATE_RUNNING {
-			running++
-		} else if len(f.queue(id)) == 1 {
-			waiting++
-		}
-	}
-	if running != 1 || waiting != 1 {
-		t.Fatalf("%d sessions run and %d wait", running, waiting)
+	if accepted != 1 {
+		t.Fatalf("accepted %d sessions", accepted)
 	}
 }
 
@@ -270,33 +238,5 @@ func TestSessionCapacity(t *testing.T) {
 	huge := SessionLimits{MaxActive: ^uint(0), MaxChildren: ^uint(0)}
 	if got := huge.capacity(1, 0); got.MaxActive != hardActive || got.MaxChildren != hardChildren || auto.capacity(4096, 1<<50) != got {
 		t.Fatalf("unsafe capacity: %v", got)
-	}
-}
-
-// A message waiting for a slot does not go ahead of a compaction it may
-// not pass.
-func TestWaitingMessageKeepsBehindCompaction(t *testing.T) {
-	f, _ := newCompactFixture(t)
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		q, err := loadQueue(tx, sid)
-		if err != nil {
-			return err
-		}
-		q.index.WaitingForSlot = true
-		compact := &apppb.QueuedMessage{Priority: "normal", Command: &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: &apppb.CompactSession{SessionId: sid, Priority: "normal"}}}}
-		if err := q.add(compact, false, false, testQueueRoom); err != nil {
-			return err
-		}
-		s, err := loadSession(tx, sid)
-		if err != nil {
-			return err
-		}
-		_, err = f.app.waitForSlot(tx, s, &apppb.QueuedMessage{Text: "later"}, true)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if got := queueKinds(f.queue(sid)); got != "<compact>,later" {
-		t.Fatal(got)
 	}
 }

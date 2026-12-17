@@ -604,11 +604,15 @@ export function composerStatus(s: Session): ComposerStatus {
   }
 }
 
-// A message sent while a turn runs waits in the Node's queue; the Node
-// alone says when it has no room. None goes while a process outside the
-// Node runs the session.
-export const canSend = (s: Session, text: string, files = 0) =>
-  (text.trim() !== "" || files > 0) && !s.elsewhere;
+// maxQueued is how many messages the Node keeps for after a turn.
+export const maxQueued = 16;
+
+// A message sent while a turn runs waits in the Node's queue, while it has
+// room. None goes while a process outside the Node runs the session.
+export const canSend = (s: Session, queued: number, text: string, files = 0) =>
+  (text.trim() !== "" || files > 0) &&
+  !s.elsewhere &&
+  (s.state === SessionState.IDLE || queued < maxQueued);
 export const canCancel = (s: Session) => s.state === SessionState.RUNNING || !!s.retry;
 
 // runningTurnStart finds where in a log view starting at base, under epoch,

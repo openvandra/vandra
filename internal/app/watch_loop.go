@@ -337,11 +337,10 @@ func (a *App) queueWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, deliver
 			return 0, err
 		}
 		if pending != nil {
-			grow := int64(len(delivery.Text) - len(pending.Text))
-			if q.held()+grow > a.queueRoom().bytes {
+			q.index.Bytes += int64(len(delivery.Text) - len(pending.Text))
+			if q.index.Bytes > maxQueuedBytes {
 				return 0, &state.Rejection{Code: "busy", Message: "a turn is running and the queue is full"}
 			}
-			q.index.Bytes += grow
 			pending.Text, pending.Watch = delivery.Text, delivery.Wake
 			if err := q.put(pending); err != nil {
 				return 0, err

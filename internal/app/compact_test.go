@@ -133,9 +133,9 @@ func TestCompactionRejections(t *testing.T) {
 	setCompactSession(full, func(s *apppb.Session) { s.State = apppb.SessionState_SESSION_STATE_RUNNING })
 	if err := full.srv.Update(full.ctx, func(tx state.Tx) error {
 		q, err := loadQueue(tx, sid)
-		for range testQueueRoom.entries {
+		for range maxQueued {
 			if err == nil {
-				err = q.add(&apppb.QueuedMessage{Text: "queued"}, false, false, testQueueRoom)
+				err = q.add(&apppb.QueuedMessage{Text: "queued"}, false, false)
 			}
 		}
 		return err
@@ -143,7 +143,7 @@ func TestCompactionRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	full.reject("busy", "session.compact", &apppb.CompactSession{SessionId: sid})
-	if len(full.queue(sid)) != testQueueRoom.entries {
+	if len(full.queue(sid)) != maxQueued {
 		t.Fatal("rejected compaction changed the queue")
 	}
 	f := newFixture(t)

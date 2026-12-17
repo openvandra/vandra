@@ -324,11 +324,6 @@ func newScratchFixture(t *testing.T, scratch string) *fixture {
 // newFixtureWith runs the gate as the agent wrap makes of it; setup, if
 // any, prepares the app before it runs.
 // fixtureLife is how long a fixture's app runs.
-
-// testQueueRoom is the queue fixtures keep, smaller than any host's to
-// fill quickly.
-var testQueueRoom = queueRoom{entries: 16, bytes: 256 << 10}
-
 var fixtureLife = 5 * time.Second
 
 // startsBrowsers gives the fixtures of a test that starts browsers longer
@@ -347,7 +342,6 @@ func newFixtureWith(t *testing.T, wrap func(*gate) Agent, setup ...func(*App)) *
 	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1), steered: make(chan string, 4)}
 	offered := Offered{ID: "gate", Name: "Gate", Agent: wrap(g)}
 	a := New(offered)
-	a.queueLimit = testQueueRoom
 	srv := openState(a, store)
 	f := &fixture{t: t, ctx: ctx, store: store, srv: srv, app: a, agent: g, offered: offered}
 	for _, prepare := range setup {
@@ -470,7 +464,7 @@ func startWith(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage) error {
 	if err != nil {
 		return err
 	}
-	if err := q.add(m, true, false, testQueueRoom); err != nil {
+	if err := q.add(m, true, false); err != nil {
 		return err
 	}
 	return saveSession(tx, s)

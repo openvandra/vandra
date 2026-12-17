@@ -14,7 +14,6 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
-	"golang.org/x/time/rate"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -23,11 +22,8 @@ const (
 	// and maxWait the longest any tool waits.
 	askWait = 120 * time.Second
 	maxWait = time.Hour
-	// A session sends sendBurst messages at once, then one every
-	// sendEvery: a loop of sessions messaging each other slows down,
-	// waiting its turn rather than failing.
-	sendBurst = 30
-	sendEvery = 2 * time.Second
+	// maxSends bounds the messages one session sends a minute.
+	maxSends = 30
 )
 
 // offerMessaging gives every session the tools to reach the others.
@@ -322,8 +318,8 @@ func (a *App) postSession(ctx context.Context, session string, o outgoing) (*app
 	if _, isDev := deviceOwnerID(session); !isDev && o.to == a.sessionURI(session) {
 		return nil, &state.Rejection{Code: "self", Message: "a session cannot message itself"}
 	}
-	if err := a.paceSend(ctx, session); err != nil {
-		return nil, err
+	if !a.sendAllowed(session) {
+		return nil, &state.Rejection{Code: "rate", Message: fmt.Sprintf("a session sends at most %d messages a minute", maxSends)}
 	}
 	o.session = session
 	hops, err := a.hopsOf(ctx, session)
@@ -408,31 +404,23 @@ func (a *App) hopsOf(ctx context.Context, session string) (uint32, error) {
 	return hops, err
 }
 
-// paceSend waits until session may send again. A session whose pace has
-// recovered in full is forgotten.
-func (a *App) paceSend(ctx context.Context, session string) error {
+// sendAllowed counts a send of session against its rate.
+func (a *App) sendAllowed(session string) bool {
 	now := time.Now()
 	a.mu.Lock()
-	for id, l := range a.sends {
-		if id != session && l.TokensAt(now) >= sendBurst {
-			delete(a.sends, id)
+	defer a.mu.Unlock()
+	recent := a.sends[session][:0]
+	for _, t := range a.sends[session] {
+		if now.Sub(t) < time.Minute {
+			recent = append(recent, t)
 		}
 	}
-	l := a.sends[session]
-	if l == nil {
-		l = rate.NewLimiter(rate.Every(sendEvery), sendBurst)
-		a.sends[session] = l
+	if len(recent) >= maxSends {
+		a.sends[session] = recent
+		return false
 	}
-	a.mu.Unlock()
-	// Wait fails at once when the turn falls past ctx's deadline, such as
-	// postWait's; say so rather than leave rate's own words.
-	if err := l.Wait(ctx); err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
-		return fmt.Errorf("this session is sending faster than one message every %s; its turn comes after this call's deadline", sendEvery)
-	}
-	return nil
+	a.sends[session] = append(recent, now)
+	return true
 }
 
 // openAsks are the asks of session named in ids, or all it has open.

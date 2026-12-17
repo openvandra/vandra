@@ -234,8 +234,8 @@ func (a *App) createWatch(tx state.Tx, q *apppb.WatchSession, w *sessionWatch, a
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) >= a.watchRoom() {
-		return nil, &state.Rejection{Code: "full", Message: "this Node keeps as many watches as it can"}
+	if len(ids) >= watchLimit || len(s.Watches) >= sessionWatchLimit {
+		return nil, &state.Rejection{Code: "full", Message: "too many active watches"}
 	}
 	if !time.Now().Before(w.Expires) {
 		return nil, invalid("the watch expired before it was created")

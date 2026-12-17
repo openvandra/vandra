@@ -19,7 +19,6 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/exit"
 	"github.com/Bowl42/vandra/internal/router"
-	"golang.org/x/time/rate"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -370,12 +369,7 @@ type Missing struct {
 type App struct {
 	SessionLimits SessionLimits
 	slots         sessionSlots
-	// queueLimit and outboxLimit, if set, take the place of what the
-	// host's memory allows.
-	queueLimit  queueRoom
-	outboxLimit int
-	watchLimit  int
-	nativeMu    sync.Mutex
+	nativeMu      sync.Mutex
 	// Routers are configured by the owning Node before Run.
 	Routers                   map[string]*router.Plugin
 	routerChanged, routerPull chan struct{}
@@ -469,11 +463,10 @@ type App struct {
 	toolFuncs   map[string]askingFunc
 	// waiters are tool calls waiting for replies; guarded by mu.
 	waiters map[*waiter]struct{}
-	// outbox holds the messages still to be delivered, with when each
-	// was made, and delivering those being tried; guarded by mu.
-	outbox     map[string]int64
-	delivering map[string]struct{}
-	outboxPoke chan struct{}
+	// outbox holds the messages still to be delivered, and delivering
+	// those being tried; guarded by mu.
+	outbox, delivering map[string]struct{}
+	outboxPoke         chan struct{}
 	// providersChanged says this Node's shared providers changed, to tell
 	// the other Nodes; providersPull, that another Node's did.
 	providersChanged, providersPull chan struct{}
@@ -528,9 +521,9 @@ type App struct {
 	Build   int64
 	Version string
 	// pendingAsks are, by session, the asks not yet settled, and sends
-	// the pace each session sends at lately; guarded by mu.
+	// when each session sent lately; guarded by mu.
 	pendingAsks map[string]map[string]struct{}
-	sends       map[string]*rate.Limiter
+	sends       map[string][]time.Time
 	wake        chan struct{}
 	turns       sync.WaitGroup
 	// stall is how long a turn may stay silent; see watch.
@@ -735,7 +728,7 @@ func New(offered ...Offered) *App {
 		toolFuncs:            map[string]askingFunc{},
 		toolSchemas:          map[string]json.RawMessage{},
 		waiters:              map[*waiter]struct{}{},
-		outbox:               map[string]int64{},
+		outbox:               map[string]struct{}{},
 		delivering:           map[string]struct{}{},
 		outboxPoke:           make(chan struct{}, 1),
 		providersChanged:     make(chan struct{}, 1),
@@ -758,7 +751,7 @@ func New(offered ...Offered) *App {
 		relaysChanged:        make(chan struct{}, 1),
 		relaysPull:           make(chan struct{}, 1),
 		pendingAsks:          map[string]map[string]struct{}{},
-		sends:                map[string]*rate.Limiter{},
+		sends:                map[string][]time.Time{},
 		refresh:              make(chan struct{}, 1),
 		takeOvers:            make(chan takeOverAsk, 16),
 		elsewherePoke:        make(chan struct{}, 1),

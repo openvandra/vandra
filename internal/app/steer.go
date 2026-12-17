@@ -33,8 +33,7 @@ func (a *App) steerable(s *apppb.Session, m *apppb.QueuedMessage) bool {
 
 // steer takes m from q, where it is queued or new, for s's running turn.
 func (a *App) steer(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage) error {
-	// A queued entry moves its bytes and its place; a new one adds both.
-	if m.GetId() == 0 && q.full(m, a.queueRoom()) {
+	if len(q.index.GetSteering()) >= maxQueued {
 		return &state.Rejection{Code: "busy", Message: "too many messages are on their way to the turn"}
 	}
 	at := 0
