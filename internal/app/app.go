@@ -87,6 +87,11 @@ type SessionRef struct {
 // maxCopied bounds the parts a transcript copies from other files.
 const maxCopied = 16
 
+// commandDeadline bounds a device's command from its admission: one still
+// waiting for the State then never runs and is answered timeout, so a
+// message the sender was told failed does not go in late.
+var commandDeadline = 30 * time.Second
+
 // Transcript is where a session's transcript is: fixed stretches of other
 // files, then the file the agent appends to. A fork may keep the history it
 // copies in the original's file rather than its own.
@@ -947,7 +952,7 @@ func (a *App) Register(srv *state.State) error {
 				return memberHandler(ctx, c)
 			}
 		}
-		r.Handle(name, acted(h))
+		r.Handle(name, acted(h), state.WithDeadline(commandDeadline))
 	}
 	a.registerExitGrants(r)
 	a.registerSharing(r)

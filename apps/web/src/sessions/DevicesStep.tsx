@@ -20,6 +20,7 @@ import {
   ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
+import { streamsOf } from "../node/streams.ts";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, InkDots, StepDots } from "../shared/Doodle.tsx";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
@@ -201,7 +202,7 @@ function useJoined(client: Remote, machines: { key: string; name: string }[]): A
   const [joined, setJoined] = useState<Arrival[]>([]);
   const known = useRef<Set<string>>(undefined);
   useEffect(() => {
-    const mirror = client.mirror(DEVICES, () => {
+    const mirror = streamsOf(client).mirror(DEVICES, () => {
       if (mirror.synced) setDevices([...mirror.rows()].map((r) => decodeDevice(r.data)));
     });
     return () => mirror.close();
