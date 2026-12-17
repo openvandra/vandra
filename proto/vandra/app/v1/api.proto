@@ -13,6 +13,7 @@ import "vandra/app/v1/child_defaults.proto";
 import "vandra/app/v1/election.proto";
 import "vandra/app/v1/exit.proto";
 import "vandra/app/v1/limits.proto";
+import "vandra/app/v1/prompts.proto";
 import "vandra/app/v1/provider_sync.proto";
 import "vandra/app/v1/relay_sync.proto";
 import "vandra/app/v1/router.proto";
@@ -71,6 +72,18 @@ service Vandra {
     callers: CALLER_KIND_DEVICE
     description:
       "What sessions' agents ask the user, waiting for an answer."
+  };
+
+  option (surface) = {
+    name: "prompts"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.Prompt"
+    callers: CALLER_KIND_DEVICE
+    permanent: true
+    description:
+      "What sessions' agents ask a person to do without waiting, such as "
+      "opening a link, pending until answered, expired or withdrawn; closed "
+      "ones kept an hour."
   };
 
   option (surface) = {
@@ -1354,6 +1367,71 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       description:
         "Answers a secret request with the secret, or declines it."
+    };
+  }
+
+  rpc RequestLink(.vandra.app.v1.OpenLinkPrompt) returns (.vandra.app.v1.LinkPromptOpened) {
+    option (method) = {
+      name: "request.link"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_SESSION
+      description:
+        "Offer the user a link to open on their own devices, such as a page "
+        "to sign in on, without waiting for them: the turn goes on, and the "
+        "link stays offered until they open or dismiss it, it times out, or "
+        "they send their next message. One link at a time per conversation. "
+        "Returns {prompt}; ask request_status with it later. \"open\" means "
+        "they chose to open it, not that they signed in: check that "
+        "yourself.\n"
+        "title: what the page is for. url: http or https. reason: why they "
+        "should open it. timeout_s: how long it is offered (default 600, at "
+        "most 3600). key: only if your tool calls have no id, a name for "
+        "this request, the same if you send it again."
+    };
+  }
+
+  rpc RequestStatus(.vandra.app.v1.ReadPromptStatus) returns (.vandra.app.v1.PromptStatus) {
+    option (method) = {
+      name: "request.status"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_SESSION
+      description:
+        "Says what became of a link request_link offered in this "
+        "conversation: state \"pending\" or \"closed\", and once closed its "
+        "outcome (answered with action \"open\" or \"dismiss\", expired, or "
+        "withdrawn) and when."
+    };
+  }
+
+  rpc PromptList(.vandra.app.v1.ListPrompts) returns (.vandra.app.v1.ListedPrompts) {
+    option (method) = {
+      name: "prompt.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      permanent: true
+      description:
+        "Lists this Node's prompts, pending and recently closed, oldest "
+        "first."
+      token_description:
+        "Lists the prompts of the sessions you reach, pending and recently "
+        "closed, oldest first: each prompt's id, kind, session, expiry and "
+        "outcome, without what it says or links to. A prompt.opened event "
+        "says when one opens."
+    };
+  }
+
+  rpc PromptAnswer(.vandra.app.v1.AnswerPrompt) returns (.vandra.app.v1.PromptAnswered) {
+    option (method) = {
+      name: "prompt.answer"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Answers a pending prompt of this Node's: a link with \"open\" or "
+        "\"dismiss\". The first answer before its expiry wins; \"open\" "
+        "answers the link's url, for the device to open now."
     };
   }
 

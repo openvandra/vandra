@@ -1278,6 +1278,9 @@ const (
 	// PLUGIN_REFUSED is a grant, confirmation or revoke turned away: reason
 	// says why.
 	AuditKind_AUDIT_KIND_PLUGIN_REFUSED AuditKind = 22
+	// PROMPT_ANSWERED is a device answering a prompt: reason is the action
+	// and, for a link, its host, as "open example.com"; never its URL.
+	AuditKind_AUDIT_KIND_PROMPT_ANSWERED AuditKind = 23
 )
 
 // Enum value maps for AuditKind.
@@ -1306,6 +1309,7 @@ var (
 		20: "AUDIT_KIND_PLUGIN_REVOKED",
 		21: "AUDIT_KIND_PLUGIN_USED",
 		22: "AUDIT_KIND_PLUGIN_REFUSED",
+		23: "AUDIT_KIND_PROMPT_ANSWERED",
 	}
 	AuditKind_value = map[string]int32{
 		"AUDIT_KIND_UNSPECIFIED":        0,
@@ -1331,6 +1335,7 @@ var (
 		"AUDIT_KIND_PLUGIN_REVOKED":     20,
 		"AUDIT_KIND_PLUGIN_USED":        21,
 		"AUDIT_KIND_PLUGIN_REFUSED":     22,
+		"AUDIT_KIND_PROMPT_ANSWERED":    23,
 	}
 )
 
@@ -1978,8 +1983,10 @@ type Session struct {
 	ClaudeAutoMemory string `protobuf:"bytes,56,opt,name=claude_auto_memory,json=claudeAutoMemory,proto3" json:"claude_auto_memory,omitempty"`
 	ExitPrivacy      string `protobuf:"bytes,57,opt,name=exit_privacy,json=exitPrivacy,proto3" json:"exit_privacy,omitempty"`
 	ExitSwapWarning  bool   `protobuf:"varint,58,opt,name=exit_swap_warning,json=exitSwapWarning,proto3" json:"exit_swap_warning,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// prompt_count counts its pending prompts, in the prompts collection.
+	PromptCount   uint32 `protobuf:"varint,59,opt,name=prompt_count,json=promptCount,proto3" json:"prompt_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -2346,6 +2353,13 @@ func (x *Session) GetExitSwapWarning() bool {
 		return x.ExitSwapWarning
 	}
 	return false
+}
+
+func (x *Session) GetPromptCount() uint32 {
+	if x != nil {
+		return x.PromptCount
+	}
+	return 0
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -19986,7 +20000,8 @@ func (x *PluginGrantAudit) GetProposal() string {
 	return ""
 }
 
-// Collection "audit" holds, by id, this Node's share, auto-approval and required-update events,
+// Collection "audit" holds, by id, this Node's share, auto-approval,
+// prompt-answer and required-update events,
 // newest kept: at most 10000 events and 90 days.
 type AuditEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -25245,7 +25260,7 @@ var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\x8c\r\n" +
+	"\x17vandra/app/v1/app.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x1evandra/app/v1/api_fields.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x19vandra/app/v1/watch.proto\"\xaf\r\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -25302,7 +25317,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0elast_compacted\x187 \x01(\bR\rlastCompacted\x12,\n" +
 	"\x12claude_auto_memory\x188 \x01(\tR\x10claudeAutoMemory\x12!\n" +
 	"\fexit_privacy\x189 \x01(\tR\vexitPrivacy\x12*\n" +
-	"\x11exit_swap_warning\x18: \x01(\bR\x0fexitSwapWarningB\f\n" +
+	"\x11exit_swap_warning\x18: \x01(\bR\x0fexitSwapWarning\x12!\n" +
+	"\fprompt_count\x18; \x01(\rR\vpromptCountB\f\n" +
 	"\n" +
 	"_user_sentJ\x04\b\x1b\x10\x1cJ\x04\b,\x10-J\x04\b-\x10.\"\x99\x01\n" +
 	"\bSubagent\x12\x12\n" +
@@ -27285,7 +27301,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x13SHARE_STATE_PENDING\x10\x01\x12\x16\n" +
 	"\x12SHARE_STATE_ACTIVE\x10\x02\x12\x17\n" +
 	"\x13SHARE_STATE_REVOKED\x10\x03\x12\x17\n" +
-	"\x13SHARE_STATE_EXPIRED\x10\x04*\xca\x05\n" +
+	"\x13SHARE_STATE_EXPIRED\x10\x04*\xea\x05\n" +
 	"\tAuditKind\x12\x1a\n" +
 	"\x16AUDIT_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19AUDIT_KIND_INVITE_CREATED\x10\x01\x12\x1e\n" +
@@ -27310,7 +27326,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x1aAUDIT_KIND_PLUGIN_PROPOSED\x10\x13\x12\x1d\n" +
 	"\x19AUDIT_KIND_PLUGIN_REVOKED\x10\x14\x12\x1a\n" +
 	"\x16AUDIT_KIND_PLUGIN_USED\x10\x15\x12\x1d\n" +
-	"\x19AUDIT_KIND_PLUGIN_REFUSED\x10\x16*\x87\x01\n" +
+	"\x19AUDIT_KIND_PLUGIN_REFUSED\x10\x16\x12\x1e\n" +
+	"\x1aAUDIT_KIND_PROMPT_ANSWERED\x10\x17*\x87\x01\n" +
 	"\tLimitKind\x12\x1a\n" +
 	"\x16LIMIT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LIMIT_KIND_FIVE_HOUR\x10\x01\x12\x13\n" +

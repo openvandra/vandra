@@ -92,6 +92,7 @@ import {
   type Worktrees,
 } from "./gen/vandra/app/v1/app_pb.ts";
 import type { Engine } from "./gen/vandra/app/v1/bridge_pb.ts";
+import { type Prompt, PromptSchema } from "./gen/vandra/app/v1/prompts_pb.ts";
 import { newId } from "./uri.ts";
 
 export * from "./agents.ts";
@@ -105,6 +106,7 @@ export {
   type EngineProvider,
   EngineSchema,
 } from "./gen/vandra/app/v1/bridge_pb.ts";
+export * from "./gen/vandra/app/v1/prompts_pb.ts";
 export { type RelaySource, RelaySourceKind } from "./gen/vandra/app/v1/relay_sync_pb.ts";
 export * from "./links.ts";
 export * from "./live.ts";
@@ -129,6 +131,9 @@ export const readLimits = (client: Pick<Remote, "command">) =>
   );
 export const SESSIONS = "sessions";
 export const REQUESTS = "requests";
+// PROMPTS holds what agents offer a person without waiting, such as a
+// link to open: only the Network's kept devices read it.
+export const PROMPTS = "prompts";
 export const HISTORY = "history";
 export const USAGE = "usage";
 export const USAGE_HOURS = "usage-hours";
@@ -178,6 +183,7 @@ export const decodeItems = (data: Uint8Array): Items => fromBinary(ItemsSchema, 
 // subagentBlob names what the subagent session's tool call call started did.
 export const subagentBlob = (session: string, call: string) => `subagent/${session}/${call}`;
 export const decodeRequest = (data: Uint8Array): Request => fromBinary(RequestSchema, data);
+export const decodePrompt = (data: Uint8Array): Prompt => fromBinary(PromptSchema, data);
 export const decodeDevice = (data: Uint8Array): Device => fromBinary(DeviceSchema, data);
 export const decodeConnection = (data: Uint8Array): Connection =>
   fromBinary(ConnectionSchema, data);

@@ -491,6 +491,7 @@ type App struct {
 	retries     map[string]time.Time
 	retryPoke   chan struct{}
 	watchPoke   chan struct{}
+	prompts     promptClock
 	watchFirst  sync.Map // watch id to buffered first output channel
 	retryDelays []time.Duration
 	// limitSlack is how long after a plan limit resets a turn stopped at
@@ -753,6 +754,7 @@ func New(offered ...Offered) *App {
 		retries:              map[string]time.Time{},
 		retryPoke:            make(chan struct{}, 1),
 		watchPoke:            make(chan struct{}, 1),
+		prompts:              promptClock{poke: make(chan struct{}, 1)},
 		retryDelays:          defaultRetryDelays,
 		limitSlack:           defaultLimitSlack,
 		relaysChanged:        make(chan struct{}, 1),
@@ -810,6 +812,8 @@ func New(offered ...Offered) *App {
 	a.offerAsking("session_watch", a.watchTool)
 	a.offer("session_unwatch", a.unwatchTool)
 	a.offer("session_watches", a.watchesTool)
+	a.offer("request_link", a.linkTool)
+	a.offer("request_status", a.statusTool)
 	a.follower = newFollower()
 	a.tokenCalls = newTokenCalls()
 	a.tokenSync = newTokenSync()
@@ -872,6 +876,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(processListQuery, processLister{a})
 	r.HandleQuery(limitsListQuery, limitsLister{a})
 	r.HandleQuery(requestListQuery, requestLister{a})
+	r.HandleQuery(promptListQuery, promptLister{a})
 	r.HandleQuery(filesQuery, filer{a})
 	r.Handle(inviteQuery, resultCommand(inviter{a}.Query))
 	r.Handle(handoffQuery, resultCommand(handoffOpener{a}.Query))
@@ -1081,6 +1086,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.outboxLoop(ctx) })
 	a.turns.Go(func() { a.retryLoop(ctx) })
 	a.turns.Go(func() { a.watchLoop(ctx) })
+	a.turns.Go(func() { a.promptLoop(ctx) })
 	a.turns.Go(func() { a.childArchiveLoop(ctx) })
 	if err := a.failPrepares(ctx); err != nil {
 		return err

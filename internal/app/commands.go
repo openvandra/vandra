@@ -43,6 +43,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"request.answer":           a.answerRequest,
 		"request.secret":           a.openSecretRequestCmd,
 		"request.answerSecret":     peerHandler(a.answerSecret),
+		promptAnswerCommand:        a.answerPrompt,
 		"session.takeOver":         handler(a.takeOver),
 		"project.refreshHistory":   handler(a.refreshHistory),
 		"session.update":           a.updateCmd,
@@ -607,7 +608,12 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		return invalid("a message needs text or files")
 	}
 	wrote := wroteIn(s)
-	dirty := s.GetUnlisted() || wrote
+	// The user's next message withdraws what the agent offered before it.
+	withdrew, err := a.withdrawPrompts(tx, s, apppb.PromptWithdrawal_PROMPT_WITHDRAWAL_SUPERSEDED)
+	if err != nil {
+		return err
+	}
+	dirty := s.GetUnlisted() || wrote || withdrew
 	if err := a.relist(tx, s); err != nil {
 		return err
 	}

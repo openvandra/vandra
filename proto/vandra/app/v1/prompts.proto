@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+import "vandra/app/v1/api_fields.proto";
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// Collection "prompts" holds what agents ask a person to do without
+// waiting for it, by prompt id, on the Node of the session that opened
+// them. Unlike a request, a prompt does not hold its turn: it outlives it
+// and expires. It ends once, by the first of an answer, its expiry or a
+// withdrawal, all decided on that Node; a closed prompt stays an hour as
+// history. Only the Network's permanent devices read the collection.
+message Prompt {
+  string id = 1;
+  string session_id = 2 [json_name = "session"];
+  int64 created_ms = 3;
+  // expires_ms is when it expires, in Unix milliseconds, however often the
+  // Node restarts meanwhile.
+  int64 expires_ms = 4;
+  oneof kind {
+    LinkPrompt link = 5;
+  }
+  // closed is set once it ended; a closed prompt never opens again.
+  PromptClosing closed = 6;
+  // turn and call are the turn and the agent's tool call that opened it.
+  string turn = 7;
+  string call = 8;
+}
+
+// LinkPrompt asks a person to open a page, such as one to sign in on.
+// Opening it says only that they chose to, never that they signed in.
+message LinkPrompt {
+  string title = 1;
+  string reason = 2;
+  // url is http or https; host is its host, which clients show apart.
+  string url = 3;
+  string host = 4;
+}
+
+enum PromptOutcome {
+  PROMPT_OUTCOME_UNSPECIFIED = 0;
+  PROMPT_OUTCOME_ANSWERED = 1;
+  PROMPT_OUTCOME_EXPIRED = 2;
+  PROMPT_OUTCOME_WITHDRAWN = 3;
+}
+
+// PromptWithdrawal is why a prompt was withdrawn.
+enum PromptWithdrawal {
+  PROMPT_WITHDRAWAL_UNSPECIFIED = 0;
+  // SUPERSEDED: the session's user sent their next message.
+  PROMPT_WITHDRAWAL_SUPERSEDED = 1;
+  PROMPT_WITHDRAWAL_ARCHIVED = 2;
+}
+
+// PromptClosing is how a prompt ended.
+message PromptClosing {
+  PromptOutcome outcome = 1;
+  // action is the answer: "open" or "dismiss" for a link.
+  string action = 2;
+  PromptWithdrawal reason = 3;
+  int64 at_ms = 4;
+  // by is the key of the device that answered.
+  bytes by = 5;
+}
+
+// OpenLinkPrompt is request_link's arguments.
+message OpenLinkPrompt {
+  // title says what the page is for, as "Sign in to the CI".
+  string title = 1 [(required) = true];
+  // url is the page, http or https.
+  string url = 2 [(required) = true];
+  // reason says why the person should open it.
+  string reason = 3;
+  // timeout_s is how long the link stays offered: default 600, 1 to 3600.
+  uint32 timeout_s = 4;
+  // key names this request when the agent gives its tool calls no id, so
+  // that sending it again opens nothing new.
+  string key = 5;
+}
+
+message LinkPromptOpened {
+  string prompt = 1;
+}
+
+message ReadPromptStatus {
+  string prompt = 1 [(required) = true];
+}
+
+message PromptStatus {
+  // state is "pending" or "closed".
+  string state = 1;
+  PromptOutcome outcome = 2;
+  string action = 3;
+  PromptWithdrawal reason = 4;
+  int64 closed_ms = 5;
+}
+
+message ListPrompts {
+  // session_id lists only that session's prompts.
+  string session_id = 1 [json_name = "session", (session) = true];
+}
+
+message ListedPrompts {
+  // prompts are oldest first. A token's caller gets them without their
+  // links' title, reason and url.
+  repeated ListedPrompt prompts = 1;
+  // partial says the size of an answer left some out.
+  bool partial = 2;
+  // unreachable names the Nodes a token's scope reaches that did not
+  // answer: their prompts are not listed.
+  repeated string unreachable = 3;
+}
+
+message ListedPrompt {
+  Prompt prompt = 1;
+  // session and node are the URIs of its session and of the Node that
+  // holds it.
+  string session = 2;
+  string node = 3;
+}
+
+// AnswerPrompt answers a pending prompt of this Node's.
+message AnswerPrompt {
+  string prompt = 1 [(required) = true];
+  // action is "open" or "dismiss" for a link.
+  string action = 2 [(required) = true];
+}
+
+// PromptAnswered is sent to the device whose answer won: with "open", url
+// is the link, which it may open now.
+message PromptAnswered {
+  string url = 1;
+}

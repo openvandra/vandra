@@ -53,7 +53,7 @@ func (a *App) Authorize(ctx context.Context, r state.AuthRequest) error {
 		if !ok {
 			return fmt.Errorf("%s %q is not declared", kind, r.Name)
 		}
-		callers = s.Callers
+		callers, permanent = s.Callers, s.Permanent
 	}
 	if !callers.Has(caller) {
 		return fmt.Errorf("%s is not open to this caller", r.Name)

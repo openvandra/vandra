@@ -8,13 +8,15 @@ import type { AgentPhase } from "./agent_manage_pb.ts";
 import { file_vandra_app_v1_agent_manage } from "./agent_manage_pb.ts";
 import type { AgentState, CompactStatus, MessageKind, MessageStatus, StartReason, TurnUsage } from "./app_pb.ts";
 import { file_vandra_app_v1_app } from "./app_pb.ts";
+import type { PromptOutcome, PromptWithdrawal } from "./prompts_pb.ts";
+import { file_vandra_app_v1_prompts } from "./prompts_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file vandra/app/v1/events.proto.
  */
 export const file_vandra_app_v1_events: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL2V2ZW50cy5wcm90bxINdmFuZHJhLmFwcC52MSLzCgoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBWF0X21zGAIgASgDEgwKBHR5cGUYAyABKAkSDwoHc3ViamVjdBgEIAEoCRIPCgdzZXNzaW9uGAggASgJEg8KB3Byb2plY3QYBSABKAkSKAoFYWN0b3IYBiABKAsyGS52YW5kcmEuYXBwLnYxLkV2ZW50QWN0b3ISDQoFY2F1c2UYByABKAkSDAoEbm9kZRgJIAEoCRILCgNjd2QYKCABKAkSOAoPc2Vzc2lvbl9jcmVhdGVkGAogASgLMh0udmFuZHJhLmFwcC52MS5TZXNzaW9uQ3JlYXRlZEgAEjoKEHNlc3Npb25fYXJjaGl2ZWQYCyABKAsyHi52YW5kcmEuYXBwLnYxLlNlc3Npb25BcmNoaXZlZEgAEjgKD3Nlc3Npb25fdXBkYXRlZBgMIAEoCzIdLnZhbmRyYS5hcHAudjEuU2Vzc2lvblVwZGF0ZWRIABIyCgx0dXJuX3N0YXJ0ZWQYDSABKAsyGi52YW5kcmEuYXBwLnYxLlR1cm5TdGFydGVkSAASLgoKdHVybl9lbmRlZBgOIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVybkVuZGVkSAASNgoOcmVxdWVzdF9vcGVuZWQYDyABKAsyHC52YW5kcmEuYXBwLnYxLlJlcXVlc3RPcGVuZWRIABI2Cg5yZXF1ZXN0X2Nsb3NlZBgQIAEoCzIcLnZhbmRyYS5hcHAudjEuUmVxdWVzdENsb3NlZEgAEjoKEG1lc3NhZ2VfcmVjZWl2ZWQYESABKAsyHi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VSZWNlaXZlZEgAEjgKD21lc3NhZ2Vfc2V0dGxlZBgSIAEoCzIdLnZhbmRyYS5hcHAudjEuTWVzc2FnZVNldHRsZWRIABI+ChJzZXNzaW9uX3VuYXJjaGl2ZWQYEyABKAsyIC52YW5kcmEuYXBwLnYxLlNlc3Npb25VbmFyY2hpdmVkSAASNgoOc2Vzc2lvbl9zdGF0dXMYFCABKAsyHC52YW5kcmEuYXBwLnYxLlNlc3Npb25TdGF0dXNIABI4Cg9zZXNzaW9uX3Jld291bmQYFSABKAsyHS52YW5kcmEuYXBwLnYxLlNlc3Npb25SZXdvdW5kSAASPAoRc2Vzc2lvbl9jb21wYWN0ZWQYFiABKAsyHy52YW5kcmEuYXBwLnYxLlNlc3Npb25Db21wYWN0ZWRIABI8ChFwYWlyaW5nX3JlcXVlc3RlZBgXIAEoCzIfLnZhbmRyYS5hcHAudjEuUGFpcmluZ1JlcXVlc3RlZEgAEjoKEHBhaXJpbmdfYW5zd2VyZWQYGCABKAsyHi52YW5kcmEuYXBwLnYxLlBhaXJpbmdBbnN3ZXJlZEgAEjYKDmRldmljZV9yZXZva2VkGBkgASgLMhwudmFuZHJhLmFwcC52MS5EZXZpY2VSZXZva2VkSAASNgoOZGV2aWNlX3JlbmFtZWQYGiABKAsyHC52YW5kcmEuYXBwLnYxLkRldmljZVJlbmFtZWRIABI0Cg1hZ2VudF91cGRhdGVkGBsgASgLMhsudmFuZHJhLmFwcC52MS5BZ2VudFVwZGF0ZWRIABIyCgxub2RlX3VwZGF0ZWQYHCABKAsyGi52YW5kcmEuYXBwLnYxLk5vZGVVcGRhdGVkSAASOAoPd2F0Y2hfYXR0ZW50aW9uGB0gASgLMh0udmFuZHJhLmFwcC52MS5XYXRjaEF0dGVudGlvbkgAEjYKDnF1ZXVlX2RlY2lzaW9uGB4gASgLMhwudmFuZHJhLmFwcC52MS5RdWV1ZURlY2lzaW9uSABCCQoHcGF5bG9hZCJZCgpFdmVudEFjdG9yEhAKBmRldmljZRgBIAEoCUgAEhEKB3Nlc3Npb24YAiABKAlIABIOCgRub2RlGAMgASgISAASDwoFdG9rZW4YBCABKAlIAEIFCgN3aG8iPgoOU2Vzc2lvbkNyZWF0ZWQSDQoFYWdlbnQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGcGFyZW50GAMgASgJIhEKD1Nlc3Npb25BcmNoaXZlZCITChFTZXNzaW9uVW5hcmNoaXZlZCKpAQoNU2Vzc2lvblN0YXR1cxIPCgdydW5uaW5nGAEgASgIEg0KBXF1aWV0GAIgASgIEg0KBXJldHJ5GAMgASgIEhEKCWVsc2V3aGVyZRgEIAEoCBISCgpiYWNrZ3JvdW5kGAUgASgNEg8KB2NoYW5nZWQYBiADKAkSMQoLY29tcGFjdGlvbnMYByABKAsyHC52YW5kcmEuYXBwLnYxLkNvbXBhY3RTdGF0dXMiIwoOV2F0Y2hBdHRlbnRpb24SEQoJYXR0ZW50aW9uGAEgASgJIi8KDlNlc3Npb25SZXdvdW5kEgwKBHR1cm4YASABKAkSDwoHcmV3aW5kcxgCIAEoDSJ3ChBTZXNzaW9uQ29tcGFjdGVkEgwKBHR1cm4YASABKAkSGgoNYmVmb3JlX3Rva2VucxgCIAEoA0gAiAEBEhMKC2R1cmF0aW9uX21zGAMgASgDEhIKCnJlYXR0YWNoZWQYBCABKAhCEAoOX2JlZm9yZV90b2tlbnMiPwoOU2Vzc2lvblVwZGF0ZWQSDgoGZmllbGRzGAEgAygJEg0KBXRpdGxlGAIgASgJEg4KBnBhcmVudBgDIAEoCSKtAQoLVHVyblN0YXJ0ZWQSDAoEdHVybhgBIAEoCRINCgV3b2tlbhgCIAEoCBIQCghtZXNzYWdlcxgDIAMoCRIwCgxzdGFydF9yZWFzb24YBCABKA4yGi52YW5kcmEuYXBwLnYxLlN0YXJ0UmVhc29uEhMKC2RlY2lzaW9uX2lkGAUgASgJEhAKCHByaW9yaXR5GAYgASgJEhYKDnRyaWdnZXJfc291cmNlGAcgASgJIrcCCglUdXJuRW5kZWQSDAoEdHVybhgBIAEoCRInCgdvdXRjb21lGAIgASgOMhYudmFuZHJhLmFwcC52MS5UdXJuRW5kEg0KBWVycm9yGAMgASgJEgwKBGNvZGUYBCABKAkSJwoFdXNhZ2UYBSABKAsyGC52YW5kcmEuYXBwLnYxLlR1cm5Vc2FnZRIUCgxyZXNldHNfYXRfbXMYBiABKAMSEwoLcmV0cnlfYXRfbXMYByABKAMSEQoJY29udGludWVzGAggASgIEjAKDHN0YXJ0X3JlYXNvbhgJIAEoDjIaLnZhbmRyYS5hcHAudjEuU3RhcnRSZWFzb24SEwoLZGVjaXNpb25faWQYCiABKAkSEAoIcHJpb3JpdHkYCyABKAkSFgoOdHJpZ2dlcl9zb3VyY2UYDCABKAkiWQoNUmVxdWVzdE9wZW5lZBIPCgdyZXF1ZXN0GAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLlJlcXVlc3RLaW5kEg0KBXRpdGxlGAMgASgJIlAKDVJlcXVlc3RDbG9zZWQSDwoHcmVxdWVzdBgBIAEoCRIuCgdvdXRjb21lGAIgASgOMh0udmFuZHJhLmFwcC52MS5SZXF1ZXN0T3V0Y29tZSJrCg9NZXNzYWdlUmVjZWl2ZWQSDwoHbWVzc2FnZRgBIAEoCRIoCgRraW5kGAIgASgOMhoudmFuZHJhLmFwcC52MS5NZXNzYWdlS2luZBIMCgRmcm9tGAMgASgJEg8KB3N0ZWVyZWQYBCABKAgieQoOTWVzc2FnZVNldHRsZWQSDwoHbWVzc2FnZRgBIAEoCRIsCgZzdGF0dXMYAiABKA4yHC52YW5kcmEuYXBwLnYxLk1lc3NhZ2VTdGF0dXMSKAoEa2luZBgDIAEoDjIaLnZhbmRyYS5hcHAudjEuTWVzc2FnZUtpbmQiLAoQUGFpcmluZ1JlcXVlc3RlZBIKCgJpZBgBIAEoCRIMCgRub2RlGAIgASgIIiwKD1BhaXJpbmdBbnN3ZXJlZBIKCgJpZBgBIAEoCRINCgVhbGxvdxgCIAEoCCIfCg1EZXZpY2VSZXZva2VkEg4KBmRldmljZRgBIAEoCSIfCg1EZXZpY2VSZW5hbWVkEg4KBmRldmljZRgBIAEoCSLDAQoMQWdlbnRVcGRhdGVkEg0KBWFnZW50GAEgASgJEiwKBGtpbmQYAiABKA4yHi52YW5kcmEuYXBwLnYxLkFnZW50VXBkYXRlS2luZBIRCglvcGVyYXRpb24YAyABKAkSKAoFcGhhc2UYBCABKA4yGS52YW5kcmEuYXBwLnYxLkFnZW50UGhhc2USDwoHdmVyc2lvbhgFIAEoCRIoCgVzdGF0ZRgGIAEoDjIZLnZhbmRyYS5hcHAudjEuQWdlbnRTdGF0ZSJLCgtOb2RlVXBkYXRlZBIrCgRraW5kGAEgASgOMh0udmFuZHJhLmFwcC52MS5Ob2RlVXBkYXRlS2luZBIPCgd2ZXJzaW9uGAIgASgJIogBCg1RdWV1ZURlY2lzaW9uEhMKC2RlY2lzaW9uX2lkGAEgASgJEhAKCHF1ZXVlX2lkGAIgASgDEhkKEW9yaWdpbmFsX3Bvc2l0aW9uGAMgASgNEhYKDnRyaWdnZXJfc291cmNlGAQgASgJEg0KBWVudHJ5GAUgASgJEg4KBnJlYXNvbhgGIAEoCSqeAQoHVHVybkVuZBIYChRUVVJOX0VORF9VTlNQRUNJRklFRBAAEhYKElRVUk5fRU5EX0NPTVBMRVRFRBABEhMKD1RVUk5fRU5EX0ZBSUxFRBACEhYKElRVUk5fRU5EX0NBTkNFTExFRBADEhgKFFRVUk5fRU5EX0lOVEVSUlVQVEVEEAQSGgoWVFVSTl9FTkRfTElNSVRfUkVBQ0hFRBAFKpUBCgtSZXF1ZXN0S2luZBIcChhSRVFVRVNUX0tJTkRfVU5TUEVDSUZJRUQQABIbChdSRVFVRVNUX0tJTkRfUEVSTUlTU0lPThABEhoKFlJFUVVFU1RfS0lORF9RVUVTVElPTlMQAhIWChJSRVFVRVNUX0tJTkRfU1RBUlQQAxIXChNSRVFVRVNUX0tJTkRfU0VDUkVUEAQqbgoOUmVxdWVzdE91dGNvbWUSHwobUkVRVUVTVF9PVVRDT01FX1VOU1BFQ0lGSUVEEAASHAoYUkVRVUVTVF9PVVRDT01FX0FOU1dFUkVEEAESHQoZUkVRVUVTVF9PVVRDT01FX1dJVEhEUkFXThACKpMBCg9BZ2VudFVwZGF0ZUtpbmQSIQodQUdFTlRfVVBEQVRFX0tJTkRfVU5TUEVDSUZJRUQQABIfChtBR0VOVF9VUERBVEVfS0lORF9PUEVSQVRJT04QARIdChlBR0VOVF9VUERBVEVfS0lORF9WRVJTSU9OEAISHQoZQUdFTlRfVVBEQVRFX0tJTkRfU0lHTl9JThADKlkKDk5vZGVVcGRhdGVLaW5kEiAKHE5PREVfVVBEQVRFX0tJTkRfVU5TUEVDSUZJRUQQABIlCiFOT0RFX1VQREFURV9LSU5EX1VQREFURV9BVkFJTEFCTEUQAUIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw", [file_vandra_app_v1_agent_manage, file_vandra_app_v1_app]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL2V2ZW50cy5wcm90bxINdmFuZHJhLmFwcC52MSLfCwoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBWF0X21zGAIgASgDEgwKBHR5cGUYAyABKAkSDwoHc3ViamVjdBgEIAEoCRIPCgdzZXNzaW9uGAggASgJEg8KB3Byb2plY3QYBSABKAkSKAoFYWN0b3IYBiABKAsyGS52YW5kcmEuYXBwLnYxLkV2ZW50QWN0b3ISDQoFY2F1c2UYByABKAkSDAoEbm9kZRgJIAEoCRILCgNjd2QYKCABKAkSOAoPc2Vzc2lvbl9jcmVhdGVkGAogASgLMh0udmFuZHJhLmFwcC52MS5TZXNzaW9uQ3JlYXRlZEgAEjoKEHNlc3Npb25fYXJjaGl2ZWQYCyABKAsyHi52YW5kcmEuYXBwLnYxLlNlc3Npb25BcmNoaXZlZEgAEjgKD3Nlc3Npb25fdXBkYXRlZBgMIAEoCzIdLnZhbmRyYS5hcHAudjEuU2Vzc2lvblVwZGF0ZWRIABIyCgx0dXJuX3N0YXJ0ZWQYDSABKAsyGi52YW5kcmEuYXBwLnYxLlR1cm5TdGFydGVkSAASLgoKdHVybl9lbmRlZBgOIAEoCzIYLnZhbmRyYS5hcHAudjEuVHVybkVuZGVkSAASNgoOcmVxdWVzdF9vcGVuZWQYDyABKAsyHC52YW5kcmEuYXBwLnYxLlJlcXVlc3RPcGVuZWRIABI2Cg5yZXF1ZXN0X2Nsb3NlZBgQIAEoCzIcLnZhbmRyYS5hcHAudjEuUmVxdWVzdENsb3NlZEgAEjoKEG1lc3NhZ2VfcmVjZWl2ZWQYESABKAsyHi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VSZWNlaXZlZEgAEjgKD21lc3NhZ2Vfc2V0dGxlZBgSIAEoCzIdLnZhbmRyYS5hcHAudjEuTWVzc2FnZVNldHRsZWRIABI+ChJzZXNzaW9uX3VuYXJjaGl2ZWQYEyABKAsyIC52YW5kcmEuYXBwLnYxLlNlc3Npb25VbmFyY2hpdmVkSAASNgoOc2Vzc2lvbl9zdGF0dXMYFCABKAsyHC52YW5kcmEuYXBwLnYxLlNlc3Npb25TdGF0dXNIABI4Cg9zZXNzaW9uX3Jld291bmQYFSABKAsyHS52YW5kcmEuYXBwLnYxLlNlc3Npb25SZXdvdW5kSAASPAoRc2Vzc2lvbl9jb21wYWN0ZWQYFiABKAsyHy52YW5kcmEuYXBwLnYxLlNlc3Npb25Db21wYWN0ZWRIABI8ChFwYWlyaW5nX3JlcXVlc3RlZBgXIAEoCzIfLnZhbmRyYS5hcHAudjEuUGFpcmluZ1JlcXVlc3RlZEgAEjoKEHBhaXJpbmdfYW5zd2VyZWQYGCABKAsyHi52YW5kcmEuYXBwLnYxLlBhaXJpbmdBbnN3ZXJlZEgAEjYKDmRldmljZV9yZXZva2VkGBkgASgLMhwudmFuZHJhLmFwcC52MS5EZXZpY2VSZXZva2VkSAASNgoOZGV2aWNlX3JlbmFtZWQYGiABKAsyHC52YW5kcmEuYXBwLnYxLkRldmljZVJlbmFtZWRIABI0Cg1hZ2VudF91cGRhdGVkGBsgASgLMhsudmFuZHJhLmFwcC52MS5BZ2VudFVwZGF0ZWRIABIyCgxub2RlX3VwZGF0ZWQYHCABKAsyGi52YW5kcmEuYXBwLnYxLk5vZGVVcGRhdGVkSAASOAoPd2F0Y2hfYXR0ZW50aW9uGB0gASgLMh0udmFuZHJhLmFwcC52MS5XYXRjaEF0dGVudGlvbkgAEjYKDnF1ZXVlX2RlY2lzaW9uGB4gASgLMhwudmFuZHJhLmFwcC52MS5RdWV1ZURlY2lzaW9uSAASNAoNcHJvbXB0X29wZW5lZBgfIAEoCzIbLnZhbmRyYS5hcHAudjEuUHJvbXB0T3BlbmVkSAASNAoNcHJvbXB0X2Nsb3NlZBggIAEoCzIbLnZhbmRyYS5hcHAudjEuUHJvbXB0Q2xvc2VkSABCCQoHcGF5bG9hZCJZCgpFdmVudEFjdG9yEhAKBmRldmljZRgBIAEoCUgAEhEKB3Nlc3Npb24YAiABKAlIABIOCgRub2RlGAMgASgISAASDwoFdG9rZW4YBCABKAlIAEIFCgN3aG8iPgoOU2Vzc2lvbkNyZWF0ZWQSDQoFYWdlbnQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGcGFyZW50GAMgASgJIhEKD1Nlc3Npb25BcmNoaXZlZCITChFTZXNzaW9uVW5hcmNoaXZlZCKpAQoNU2Vzc2lvblN0YXR1cxIPCgdydW5uaW5nGAEgASgIEg0KBXF1aWV0GAIgASgIEg0KBXJldHJ5GAMgASgIEhEKCWVsc2V3aGVyZRgEIAEoCBISCgpiYWNrZ3JvdW5kGAUgASgNEg8KB2NoYW5nZWQYBiADKAkSMQoLY29tcGFjdGlvbnMYByABKAsyHC52YW5kcmEuYXBwLnYxLkNvbXBhY3RTdGF0dXMiIwoOV2F0Y2hBdHRlbnRpb24SEQoJYXR0ZW50aW9uGAEgASgJIi8KDlNlc3Npb25SZXdvdW5kEgwKBHR1cm4YASABKAkSDwoHcmV3aW5kcxgCIAEoDSJ3ChBTZXNzaW9uQ29tcGFjdGVkEgwKBHR1cm4YASABKAkSGgoNYmVmb3JlX3Rva2VucxgCIAEoA0gAiAEBEhMKC2R1cmF0aW9uX21zGAMgASgDEhIKCnJlYXR0YWNoZWQYBCABKAhCEAoOX2JlZm9yZV90b2tlbnMiPwoOU2Vzc2lvblVwZGF0ZWQSDgoGZmllbGRzGAEgAygJEg0KBXRpdGxlGAIgASgJEg4KBnBhcmVudBgDIAEoCSKtAQoLVHVyblN0YXJ0ZWQSDAoEdHVybhgBIAEoCRINCgV3b2tlbhgCIAEoCBIQCghtZXNzYWdlcxgDIAMoCRIwCgxzdGFydF9yZWFzb24YBCABKA4yGi52YW5kcmEuYXBwLnYxLlN0YXJ0UmVhc29uEhMKC2RlY2lzaW9uX2lkGAUgASgJEhAKCHByaW9yaXR5GAYgASgJEhYKDnRyaWdnZXJfc291cmNlGAcgASgJIrcCCglUdXJuRW5kZWQSDAoEdHVybhgBIAEoCRInCgdvdXRjb21lGAIgASgOMhYudmFuZHJhLmFwcC52MS5UdXJuRW5kEg0KBWVycm9yGAMgASgJEgwKBGNvZGUYBCABKAkSJwoFdXNhZ2UYBSABKAsyGC52YW5kcmEuYXBwLnYxLlR1cm5Vc2FnZRIUCgxyZXNldHNfYXRfbXMYBiABKAMSEwoLcmV0cnlfYXRfbXMYByABKAMSEQoJY29udGludWVzGAggASgIEjAKDHN0YXJ0X3JlYXNvbhgJIAEoDjIaLnZhbmRyYS5hcHAudjEuU3RhcnRSZWFzb24SEwoLZGVjaXNpb25faWQYCiABKAkSEAoIcHJpb3JpdHkYCyABKAkSFgoOdHJpZ2dlcl9zb3VyY2UYDCABKAkiWQoNUmVxdWVzdE9wZW5lZBIPCgdyZXF1ZXN0GAEgASgJEigKBGtpbmQYAiABKA4yGi52YW5kcmEuYXBwLnYxLlJlcXVlc3RLaW5kEg0KBXRpdGxlGAMgASgJIlAKDVJlcXVlc3RDbG9zZWQSDwoHcmVxdWVzdBgBIAEoCRIuCgdvdXRjb21lGAIgASgOMh0udmFuZHJhLmFwcC52MS5SZXF1ZXN0T3V0Y29tZSIsCgxQcm9tcHRPcGVuZWQSDgoGcHJvbXB0GAEgASgJEgwKBGtpbmQYAiABKAkinAEKDFByb21wdENsb3NlZBIOCgZwcm9tcHQYASABKAkSDAoEa2luZBgCIAEoCRItCgdvdXRjb21lGAMgASgOMhwudmFuZHJhLmFwcC52MS5Qcm9tcHRPdXRjb21lEg4KBmFjdGlvbhgEIAEoCRIvCgZyZWFzb24YBSABKA4yHy52YW5kcmEuYXBwLnYxLlByb21wdFdpdGhkcmF3YWwiawoPTWVzc2FnZVJlY2VpdmVkEg8KB21lc3NhZ2UYASABKAkSKAoEa2luZBgCIAEoDjIaLnZhbmRyYS5hcHAudjEuTWVzc2FnZUtpbmQSDAoEZnJvbRgDIAEoCRIPCgdzdGVlcmVkGAQgASgIInkKDk1lc3NhZ2VTZXR0bGVkEg8KB21lc3NhZ2UYASABKAkSLAoGc3RhdHVzGAIgASgOMhwudmFuZHJhLmFwcC52MS5NZXNzYWdlU3RhdHVzEigKBGtpbmQYAyABKA4yGi52YW5kcmEuYXBwLnYxLk1lc3NhZ2VLaW5kIiwKEFBhaXJpbmdSZXF1ZXN0ZWQSCgoCaWQYASABKAkSDAoEbm9kZRgCIAEoCCIsCg9QYWlyaW5nQW5zd2VyZWQSCgoCaWQYASABKAkSDQoFYWxsb3cYAiABKAgiHwoNRGV2aWNlUmV2b2tlZBIOCgZkZXZpY2UYASABKAkiHwoNRGV2aWNlUmVuYW1lZBIOCgZkZXZpY2UYASABKAkiwwEKDEFnZW50VXBkYXRlZBINCgVhZ2VudBgBIAEoCRIsCgRraW5kGAIgASgOMh4udmFuZHJhLmFwcC52MS5BZ2VudFVwZGF0ZUtpbmQSEQoJb3BlcmF0aW9uGAMgASgJEigKBXBoYXNlGAQgASgOMhkudmFuZHJhLmFwcC52MS5BZ2VudFBoYXNlEg8KB3ZlcnNpb24YBSABKAkSKAoFc3RhdGUYBiABKA4yGS52YW5kcmEuYXBwLnYxLkFnZW50U3RhdGUiSwoLTm9kZVVwZGF0ZWQSKwoEa2luZBgBIAEoDjIdLnZhbmRyYS5hcHAudjEuTm9kZVVwZGF0ZUtpbmQSDwoHdmVyc2lvbhgCIAEoCSKIAQoNUXVldWVEZWNpc2lvbhITCgtkZWNpc2lvbl9pZBgBIAEoCRIQCghxdWV1ZV9pZBgCIAEoAxIZChFvcmlnaW5hbF9wb3NpdGlvbhgDIAEoDRIWCg50cmlnZ2VyX3NvdXJjZRgEIAEoCRINCgVlbnRyeRgFIAEoCRIOCgZyZWFzb24YBiABKAkqngEKB1R1cm5FbmQSGAoUVFVSTl9FTkRfVU5TUEVDSUZJRUQQABIWChJUVVJOX0VORF9DT01QTEVURUQQARITCg9UVVJOX0VORF9GQUlMRUQQAhIWChJUVVJOX0VORF9DQU5DRUxMRUQQAxIYChRUVVJOX0VORF9JTlRFUlJVUFRFRBAEEhoKFlRVUk5fRU5EX0xJTUlUX1JFQUNIRUQQBSqVAQoLUmVxdWVzdEtpbmQSHAoYUkVRVUVTVF9LSU5EX1VOU1BFQ0lGSUVEEAASGwoXUkVRVUVTVF9LSU5EX1BFUk1JU1NJT04QARIaChZSRVFVRVNUX0tJTkRfUVVFU1RJT05TEAISFgoSUkVRVUVTVF9LSU5EX1NUQVJUEAMSFwoTUkVRVUVTVF9LSU5EX1NFQ1JFVBAEKm4KDlJlcXVlc3RPdXRjb21lEh8KG1JFUVVFU1RfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhwKGFJFUVVFU1RfT1VUQ09NRV9BTlNXRVJFRBABEh0KGVJFUVVFU1RfT1VUQ09NRV9XSVRIRFJBV04QAiqTAQoPQWdlbnRVcGRhdGVLaW5kEiEKHUFHRU5UX1VQREFURV9LSU5EX1VOU1BFQ0lGSUVEEAASHwobQUdFTlRfVVBEQVRFX0tJTkRfT1BFUkFUSU9OEAESHQoZQUdFTlRfVVBEQVRFX0tJTkRfVkVSU0lPThACEh0KGUFHRU5UX1VQREFURV9LSU5EX1NJR05fSU4QAypZCg5Ob2RlVXBkYXRlS2luZBIgChxOT0RFX1VQREFURV9LSU5EX1VOU1BFQ0lGSUVEEAASJQohTk9ERV9VUERBVEVfS0lORF9VUERBVEVfQVZBSUxBQkxFEAFCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_vandra_app_v1_agent_manage, file_vandra_app_v1_app, file_vandra_app_v1_prompts]);
 
 /**
  * Event is one thing that happened. type names its payload:
@@ -23,7 +25,8 @@ export const file_vandra_app_v1_events: GenFile = /*@__PURE__*/
  * "session.compacted", "queue.decision", "turn.started", "turn.ended", "request.opened",
  * "request.closed", "message.received", "message.settled",
  * "pairing.requested", "pairing.answered", "device.revoked",
- * "device.renamed", "agent.updated", "node.updated", "watch.attention".
+ * "device.renamed", "agent.updated", "node.updated", "watch.attention",
+ * "prompt.opened", "prompt.closed".
  *
  * @generated from message vandra.app.v1.Event
  */
@@ -223,6 +226,18 @@ export type Event = Message<"vandra.app.v1.Event"> & {
      */
     value: QueueDecision;
     case: "queueDecision";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.PromptOpened prompt_opened = 31;
+     */
+    value: PromptOpened;
+    case: "promptOpened";
+  } | {
+    /**
+     * @generated from field: vandra.app.v1.PromptClosed prompt_closed = 32;
+     */
+    value: PromptClosed;
+    case: "promptClosed";
   } | { case: undefined; value?: undefined };
 };
 
@@ -689,6 +704,70 @@ export const RequestClosedSchema: GenMessage<RequestClosed> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_events, 13);
 
 /**
+ * PromptOpened and PromptClosed name a prompt by its id in the prompts
+ * collection and its kind, as "link"; never what it says or links to.
+ *
+ * @generated from message vandra.app.v1.PromptOpened
+ */
+export type PromptOpened = Message<"vandra.app.v1.PromptOpened"> & {
+  /**
+   * @generated from field: string prompt = 1;
+   */
+  prompt: string;
+
+  /**
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.PromptOpened.
+ * Use `create(PromptOpenedSchema)` to create a new message.
+ */
+export const PromptOpenedSchema: GenMessage<PromptOpened> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 14);
+
+/**
+ * @generated from message vandra.app.v1.PromptClosed
+ */
+export type PromptClosed = Message<"vandra.app.v1.PromptClosed"> & {
+  /**
+   * @generated from field: string prompt = 1;
+   */
+  prompt: string;
+
+  /**
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: vandra.app.v1.PromptOutcome outcome = 3;
+   */
+  outcome: PromptOutcome;
+
+  /**
+   * action is the answer, for ANSWERED; reason, for WITHDRAWN.
+   *
+   * @generated from field: string action = 4;
+   */
+  action: string;
+
+  /**
+   * @generated from field: vandra.app.v1.PromptWithdrawal reason = 5;
+   */
+  reason: PromptWithdrawal;
+};
+
+/**
+ * Describes the message vandra.app.v1.PromptClosed.
+ * Use `create(PromptClosedSchema)` to create a new message.
+ */
+export const PromptClosedSchema: GenMessage<PromptClosed> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_events, 15);
+
+/**
  * MessageReceived: the subject session was sent a message, by its user or
  * by another session.
  *
@@ -728,7 +807,7 @@ export type MessageReceived = Message<"vandra.app.v1.MessageReceived"> & {
  * Use `create(MessageReceivedSchema)` to create a new message.
  */
 export const MessageReceivedSchema: GenMessage<MessageReceived> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 14);
+  messageDesc(file_vandra_app_v1_events, 16);
 
 /**
  * MessageSettled: a message the subject session sent reached its outcome:
@@ -760,7 +839,7 @@ export type MessageSettled = Message<"vandra.app.v1.MessageSettled"> & {
  * Use `create(MessageSettledSchema)` to create a new message.
  */
 export const MessageSettledSchema: GenMessage<MessageSettled> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 15);
+  messageDesc(file_vandra_app_v1_events, 17);
 
 /**
  * @generated from message vandra.app.v1.PairingRequested
@@ -784,7 +863,7 @@ export type PairingRequested = Message<"vandra.app.v1.PairingRequested"> & {
  * Use `create(PairingRequestedSchema)` to create a new message.
  */
 export const PairingRequestedSchema: GenMessage<PairingRequested> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 16);
+  messageDesc(file_vandra_app_v1_events, 18);
 
 /**
  * @generated from message vandra.app.v1.PairingAnswered
@@ -806,7 +885,7 @@ export type PairingAnswered = Message<"vandra.app.v1.PairingAnswered"> & {
  * Use `create(PairingAnsweredSchema)` to create a new message.
  */
 export const PairingAnsweredSchema: GenMessage<PairingAnswered> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 17);
+  messageDesc(file_vandra_app_v1_events, 19);
 
 /**
  * @generated from message vandra.app.v1.DeviceRevoked
@@ -825,7 +904,7 @@ export type DeviceRevoked = Message<"vandra.app.v1.DeviceRevoked"> & {
  * Use `create(DeviceRevokedSchema)` to create a new message.
  */
 export const DeviceRevokedSchema: GenMessage<DeviceRevoked> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 18);
+  messageDesc(file_vandra_app_v1_events, 20);
 
 /**
  * @generated from message vandra.app.v1.DeviceRenamed
@@ -844,7 +923,7 @@ export type DeviceRenamed = Message<"vandra.app.v1.DeviceRenamed"> & {
  * Use `create(DeviceRenamedSchema)` to create a new message.
  */
 export const DeviceRenamedSchema: GenMessage<DeviceRenamed> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 19);
+  messageDesc(file_vandra_app_v1_events, 21);
 
 /**
  * AgentUpdated reports a lifecycle change on an agent.
@@ -894,7 +973,7 @@ export type AgentUpdated = Message<"vandra.app.v1.AgentUpdated"> & {
  * Use `create(AgentUpdatedSchema)` to create a new message.
  */
 export const AgentUpdatedSchema: GenMessage<AgentUpdated> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 20);
+  messageDesc(file_vandra_app_v1_events, 22);
 
 /**
  * NodeUpdated reports a Node-level lifecycle change.
@@ -920,7 +999,7 @@ export type NodeUpdated = Message<"vandra.app.v1.NodeUpdated"> & {
  * Use `create(NodeUpdatedSchema)` to create a new message.
  */
 export const NodeUpdatedSchema: GenMessage<NodeUpdated> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 21);
+  messageDesc(file_vandra_app_v1_events, 23);
 
 /**
  * @generated from message vandra.app.v1.QueueDecision
@@ -962,7 +1041,7 @@ export type QueueDecision = Message<"vandra.app.v1.QueueDecision"> & {
  * Use `create(QueueDecisionSchema)` to create a new message.
  */
 export const QueueDecisionSchema: GenMessage<QueueDecision> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_events, 22);
+  messageDesc(file_vandra_app_v1_events, 24);
 
 /**
  * @generated from enum vandra.app.v1.TurnEnd

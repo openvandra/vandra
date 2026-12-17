@@ -16,3 +16,16 @@ func CallOf(ctx context.Context) string {
 	id, _ := ctx.Value(callKey{}).(string)
 	return id
 }
+
+type turnKey struct{}
+
+// withTurn is ctx for running a Tool in the turn whose id is id.
+func withTurn(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, turnKey{}, id)
+}
+
+// turnOf is the id of the turn ctx runs a Tool in.
+func turnOf(ctx context.Context) string {
+	id, _ := ctx.Value(turnKey{}).(string)
+	return id
+}

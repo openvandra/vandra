@@ -86,11 +86,13 @@ func ToolName(name string) string { return strings.ReplaceAll(name, ".", "_") }
 
 // Surface is one declared collection, log, blob prefix or feed.
 type Surface struct {
-	Name        string
-	Prefix      bool
-	Kind        apppb.SurfaceKind
-	Row         string
-	Callers     Callers
+	Name    string
+	Prefix  bool
+	Kind    apppb.SurfaceKind
+	Row     string
+	Callers Callers
+	// Permanent refuses a device paired only for a while.
+	Permanent   bool
 	Description string
 }
 
@@ -207,7 +209,7 @@ func load(sd protoreflect.ServiceDescriptor) (*Catalogue, error) {
 		}
 		c.surfaces = append(c.surfaces, &Surface{
 			Name: s.GetName(), Prefix: s.GetPrefix(), Kind: s.GetKind(), Row: s.GetRow(),
-			Callers: callersOf(s.GetCallers()), Description: s.GetDescription(),
+			Callers: callersOf(s.GetCallers()), Permanent: s.GetPermanent(), Description: s.GetDescription(),
 		})
 	}
 	return c, nil

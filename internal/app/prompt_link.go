@@ -1,0 +1,266 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"golang.org/x/net/idna"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	maxLinkTitle  = 200
+	maxLinkReason = 2000
+	maxLinkKey    = 128
+	// linkWait is how long a link is offered unless the agent says;
+	// minLinkWait and maxLinkWait bound what it may say.
+	linkWait    = 10 * time.Minute
+	minLinkWait = time.Second
+	maxLinkWait = time.Hour
+	// linkGap is the least time between two links of one session.
+	linkGap = 15 * time.Second
+)
+
+// linkTool offers the user a link without holding the turn: request_link.
+func (a *App) linkTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
+	var q apppb.OpenLinkPrompt
+	if err := toolRequest("request_link", args, &q); err != nil {
+		return "", err
+	}
+	op, err := linkOp(session, turnOf(ctx), CallOf(ctx), q.GetKey())
+	if err != nil {
+		return "", err
+	}
+	id, err := a.openLink(ctx, session, op, &q)
+	if err != nil {
+		return "", asRefusal(err)
+	}
+	return result(map[string]string{"prompt": id})
+}
+
+// linkOp is the key a link is opened under: the turn and the agent's tool
+// call, since call ids are not unique across turns; for an agent that
+// gives its calls no id, the key it names.
+func linkOp(session, turn, call, key string) (string, error) {
+	h := sha256.New()
+	switch {
+	case call != "" && turn != "":
+		writeParts(h, "call", session, turn, call)
+	case key != "" && len(key) <= maxLinkKey:
+		writeParts(h, "key", session, key)
+	case key != "":
+		return "", errors.New("invalid: key must be at most 128 bytes")
+	default:
+		return "", errors.New("invalid: key required: this agent gives its tool calls no id, so name the request with key, the same if you send it again")
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func writeParts(h interface{ Write([]byte) (int, error) }, parts ...string) {
+	var n [8]byte
+	for _, p := range parts {
+		binary.BigEndian.PutUint64(n[:], uint64(len(p)))
+		_, _ = h.Write(n[:])
+		_, _ = h.Write([]byte(p))
+	}
+}
+
+func linkDigest(q *apppb.OpenLinkPrompt) []byte {
+	h := sha256.New()
+	writeParts(h, q.GetTitle(), q.GetUrl(), q.GetReason(), strconv.FormatUint(uint64(q.GetTimeoutS()), 10))
+	return h.Sum(nil)
+}
+
+// linkPrompt checks q and makes its prompt, with how long it is offered.
+func linkPrompt(q *apppb.OpenLinkPrompt) (*apppb.LinkPrompt, time.Duration, error) {
+	title, reason := strings.TrimSpace(q.GetTitle()), strings.TrimSpace(q.GetReason())
+	wait := linkWait
+	if q.GetTimeoutS() != 0 {
+		wait = time.Duration(q.GetTimeoutS()) * time.Second
+	}
+	switch {
+	case title == "" || len(title) > maxLinkTitle || strings.ContainsAny(title, "\r\n"):
+		return nil, 0, invalid("title must be one line of 1 to 200 bytes")
+	case len(reason) > maxLinkReason:
+		return nil, 0, invalid("reason must be at most 2000 bytes")
+	case !webPage(q.GetUrl()):
+		return nil, 0, invalid("url must be an http or https address of at most 2048 bytes")
+	case wait < minLinkWait || wait > maxLinkWait:
+		return nil, 0, invalid("timeout_s must be 1 to 3600")
+	}
+	host, err := linkHost(q.GetUrl())
+	if err != nil {
+		return nil, 0, err
+	}
+	return &apppb.LinkPrompt{Title: title, Reason: reason, Url: q.GetUrl(), Host: host}, wait, nil
+}
+
+// linkHost is the host a person is shown for u: in ASCII, so that a name
+// written in look-alike letters shows as what it is.
+func linkHost(u string) (string, error) {
+	p, err := url.Parse(u)
+	if err != nil {
+		return "", invalid("url does not parse")
+	}
+	name := p.Hostname()
+	if net.ParseIP(name) == nil {
+		if name, err = idna.Lookup.ToASCII(name); err != nil {
+			return "", invalid("url's host is not a valid name")
+		}
+	}
+	if port := p.Port(); port != "" {
+		return net.JoinHostPort(name, port), nil
+	}
+	return strings.ToLower(name), nil
+}
+
+// openLink opens a link prompt in session under op, or answers the prompt
+// op already opened, open or closed, within promptKeyAge: the key is
+// looked up before any rule, so a request sent again is never refused by
+// its own first sending.
+func (a *App) openLink(ctx context.Context, session, op string, q *apppb.OpenLinkPrompt) (string, error) {
+	var id string
+	err := a.updateFrom(ctx, a.sessionURI(session), func(tx state.Tx) error {
+		keys, err := loadPromptKeys(tx)
+		if err != nil {
+			return err
+		}
+		digest := linkDigest(q)
+		if k := keys.byKey(op); k != nil {
+			if string(k.Digest) != string(digest) {
+				return &state.Rejection{Code: "op_conflict", Message: "this request was sent before with other arguments"}
+			}
+			id = k.Prompt
+			return nil
+		}
+		link, wait, err := linkPrompt(q)
+		if err != nil {
+			return err
+		}
+		s, err := loadSession(tx, session)
+		if err != nil {
+			return err
+		}
+		if s.GetUnlisted() {
+			return &state.Rejection{Code: "archived", Message: "the session is archived"}
+		}
+		now := a.promptNow()
+		if err := linkRoom(keys, session, now); err != nil {
+			return err
+		}
+		id = uri.NewID().String()
+		p := &apppb.Prompt{
+			Id: id, SessionId: session, CreatedMs: now.UnixMilli(), ExpiresMs: now.Add(wait).UnixMilli(),
+			Kind: &apppb.Prompt_Link{Link: link}, Turn: turnOf(ctx), Call: CallOf(ctx),
+		}
+		if err := putPrompt(tx, p); err != nil {
+			return err
+		}
+		keys = append(keys, promptKey{Key: op, Session: session, Prompt: id, Digest: digest, Created: p.GetCreatedMs(), Expires: p.GetExpiresMs()})
+		if err := keys.save(tx); err != nil {
+			return err
+		}
+		s.PromptCount++
+		if err := saveSession(tx, s); err != nil {
+			return err
+		}
+		return promptOpened(tx, s, p)
+	})
+	if err == nil {
+		a.pokePrompts()
+	}
+	return id, err
+}
+
+// linkRoom refuses a new link in session at now that a rule forbids: one
+// pending link per session, linkGap between two, maxPendingPrompts on the
+// Node, and the keys either it or the Node may keep.
+func linkRoom(keys promptKeys, session string, now time.Time) error {
+	young := now.Add(-promptKeyAge).UnixMilli()
+	var pending, nodeKeys, sessionKeys int
+	var last int64
+	for _, k := range keys {
+		if k.pending() {
+			pending++
+			if k.Session == session {
+				return &state.Rejection{Code: "link_pending", Message: "a link of this session is still offered; ask request_status about it"}
+			}
+		}
+		if k.Created > young {
+			nodeKeys++
+			if k.Session == session {
+				sessionKeys++
+			}
+		}
+		if k.Session == session {
+			last = max(last, k.Created)
+		}
+	}
+	switch {
+	case now.UnixMilli()-last < linkGap.Milliseconds():
+		return &state.Rejection{Code: "too_soon", Message: "links of one session are at least 15 seconds apart"}
+	case pending >= maxPendingPrompts:
+		return &state.Rejection{Code: "too_many", Message: "this Node has too many prompts pending"}
+	case sessionKeys >= promptKeysPerSession:
+		return &state.Rejection{Code: "ledger_full", Message: "this session opened its most links for a day"}
+	case nodeKeys >= promptKeysPerNode:
+		return &state.Rejection{Code: "ledger_full", Message: "this Node opened its most links for a day"}
+	}
+	return nil
+}
+
+// statusTool says what became of a prompt of session: request_status.
+func (a *App) statusTool(ctx context.Context, session string, args json.RawMessage) (string, error) {
+	var q apppb.ReadPromptStatus
+	if err := toolRequest("request_status", args, &q); err != nil {
+		return "", err
+	}
+	row, ok, err := a.srv.Get(ctx, promptRows, q.GetPrompt())
+	if err != nil {
+		return "", err
+	}
+	p := &apppb.Prompt{}
+	if !ok || proto.Unmarshal(row.Data, p) != nil || p.GetSessionId() != session {
+		return "", refused("not_found", "no prompt "+q.GetPrompt()+" of this conversation, or it closed more than an hour ago")
+	}
+	out := map[string]any{"state": "pending", "expires_ms": p.GetExpiresMs()}
+	if c := p.GetClosed(); c != nil {
+		out = map[string]any{"state": "closed", "outcome": outcomeWord(c.GetOutcome()), "closed_ms": c.GetAtMs()}
+		if c.GetAction() != "" {
+			out["action"] = c.GetAction()
+		}
+		if c.GetReason() != apppb.PromptWithdrawal_PROMPT_WITHDRAWAL_UNSPECIFIED {
+			out["reason"] = withdrawalWord(c.GetReason())
+		}
+	}
+	return result(out)
+}
+
+func outcomeWord(o apppb.PromptOutcome) string {
+	switch o {
+	case apppb.PromptOutcome_PROMPT_OUTCOME_ANSWERED:
+		return "answered"
+	case apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED:
+		return "expired"
+	}
+	return "withdrawn"
+}
+
+func withdrawalWord(r apppb.PromptWithdrawal) string {
+	if r == apppb.PromptWithdrawal_PROMPT_WITHDRAWAL_ARCHIVED {
+		return "archived"
+	}
+	return "superseded"
+}

@@ -597,6 +597,48 @@
                           "project": {
                             "type": "string"
                           },
+                          "promptClosed": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "action": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "PROMPT_OUTCOME_ANSWERED",
+                                  "PROMPT_OUTCOME_EXPIRED",
+                                  "PROMPT_OUTCOME_WITHDRAWN"
+                                ],
+                                "type": "string"
+                              },
+                              "prompt": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "enum": [
+                                  "PROMPT_WITHDRAWAL_SUPERSEDED",
+                                  "PROMPT_WITHDRAWAL_ARCHIVED"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "promptOpened": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "prompt": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "queueDecision": {
                             "additionalProperties": false,
                             "properties": {
@@ -1704,6 +1746,159 @@
         },
         "summary": "Ask to stop the agent process, keeping the session and history.",
         "x-vandra-level": "control"
+      }
+    },
+    "/api/prompt.list": {
+      "post": {
+        "description": "Lists the prompts of the sessions you reach, pending and recently closed, oldest first: each prompt's id, kind, session, expiry and outcome, without what it says or links to. A prompt.opened event says when one opens.",
+        "operationId": "prompt_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "description": "session_id lists only that session's prompts.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "description": "partial says the size of an answer left some out.",
+                      "type": "boolean"
+                    },
+                    "prompts": {
+                      "description": "prompts are oldest first. A token's caller gets them without their links' title, reason and url.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "node": {
+                            "type": "string"
+                          },
+                          "prompt": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "call": {
+                                "type": "string"
+                              },
+                              "closed": {
+                                "additionalProperties": false,
+                                "description": "closed is set once it ended; a closed prompt never opens again.",
+                                "properties": {
+                                  "action": {
+                                    "description": "action is the answer: \"open\" or \"dismiss\" for a link.",
+                                    "type": "string"
+                                  },
+                                  "atMs": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "by": {
+                                    "contentEncoding": "base64",
+                                    "description": "by is the key of the device that answered.",
+                                    "type": "string"
+                                  },
+                                  "outcome": {
+                                    "enum": [
+                                      "PROMPT_OUTCOME_ANSWERED",
+                                      "PROMPT_OUTCOME_EXPIRED",
+                                      "PROMPT_OUTCOME_WITHDRAWN"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "enum": [
+                                      "PROMPT_WITHDRAWAL_SUPERSEDED",
+                                      "PROMPT_WITHDRAWAL_ARCHIVED"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "createdMs": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "expiresMs": {
+                                "description": "expires_ms is when it expires, in Unix milliseconds, however often the Node restarts meanwhile.",
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "link": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "host": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "description": "url is http or https; host is its host, which clients show apart.",
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "session": {
+                                "type": "string"
+                              },
+                              "turn": {
+                                "description": "turn and call are the turn and the agent's tool call that opened it.",
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "session": {
+                            "description": "session and node are the URIs of its session and of the Node that holds it.",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "description": "unreachable names the Nodes a token's scope reaches that did not answer: their prompts are not listed.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists the prompts of the sessions you reach, pending and recently closed, oldest first: each prompt's id, kind, session, expiry and outcome, without what it says or links to.",
+        "x-vandra-level": "read"
       }
     },
     "/api/queue.edit": {
