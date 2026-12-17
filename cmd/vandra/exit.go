@@ -61,7 +61,7 @@ func runExit(args []string) error {
 	}
 	https, err := opts.httpsConfig()
 	if err != nil {
-		return node.ExitTLSFailure
+		return node.ErrExitTLS
 	}
 	relays, err := opts.relayConfig()
 	if err != nil {

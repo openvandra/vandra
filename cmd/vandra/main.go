@@ -117,7 +117,7 @@ func main() {
 		diagnostics = diagnosticSink()
 		defer func() {
 			if recover() != nil {
-				fmt.Fprintln(diagnostics, "panic: internal failure")
+				_, _ = fmt.Fprintln(diagnostics, "panic: internal failure")
 				os.Exit(1)
 			}
 		}()
@@ -193,7 +193,7 @@ func main() {
 			if !node.IsListenerFailure(msg) {
 				msg = bridge.ParseCause(msg).Class
 			}
-			fmt.Fprintln(diagnostics, "vandra:", msg)
+			_, _ = fmt.Fprintln(diagnostics, "vandra:", msg)
 		} else {
 			fmt.Fprintln(os.Stderr, "vandra:", err)
 		}

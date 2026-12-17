@@ -78,7 +78,7 @@ func linkClaudeSessions(config, ram string) error {
 			return err
 		}
 	case err == nil:
-		return errors.New("Claude sessions is not a directory")
+		return errors.New("the Claude sessions path is not a directory")
 	case !os.IsNotExist(err):
 		return err
 	}
@@ -94,7 +94,7 @@ func linkClaudeSessions(config, ram string) error {
 	}
 	ramReal, err := filepath.EvalSymlinks(ram)
 	if err != nil || !strings.HasPrefix(real, ramReal+string(filepath.Separator)) {
-		return errors.New("Claude sessions outside the RAM area")
+		return errors.New("the Claude sessions are outside the RAM area")
 	}
 	return nil
 }

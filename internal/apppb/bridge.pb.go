@@ -258,7 +258,7 @@ func (EngineProtection) EnumDescriptor() ([]byte, []int) {
 type ProtectionRequirement int32
 
 const (
-	ProtectionRequirement_PROTECTION_REQUIREMENT_NONE           ProtectionRequirement = 0
+	ProtectionRequirement_PROTECTION_REQUIREMENT_UNSPECIFIED    ProtectionRequirement = 0
 	ProtectionRequirement_PROTECTION_REQUIREMENT_EPHEMERAL_OK   ProtectionRequirement = 1
 	ProtectionRequirement_PROTECTION_REQUIREMENT_AT_REST_SEALED ProtectionRequirement = 2
 )
@@ -266,12 +266,12 @@ const (
 // Enum value maps for ProtectionRequirement.
 var (
 	ProtectionRequirement_name = map[int32]string{
-		0: "PROTECTION_REQUIREMENT_NONE",
+		0: "PROTECTION_REQUIREMENT_UNSPECIFIED",
 		1: "PROTECTION_REQUIREMENT_EPHEMERAL_OK",
 		2: "PROTECTION_REQUIREMENT_AT_REST_SEALED",
 	}
 	ProtectionRequirement_value = map[string]int32{
-		"PROTECTION_REQUIREMENT_NONE":           0,
+		"PROTECTION_REQUIREMENT_UNSPECIFIED":    0,
 		"PROTECTION_REQUIREMENT_EPHEMERAL_OK":   1,
 		"PROTECTION_REQUIREMENT_AT_REST_SEALED": 2,
 	}
@@ -307,7 +307,7 @@ func (ProtectionRequirement) EnumDescriptor() ([]byte, []int) {
 type SwapStatus int32
 
 const (
-	SwapStatus_SWAP_STATUS_UNKNOWN     SwapStatus = 0
+	SwapStatus_SWAP_STATUS_UNSPECIFIED SwapStatus = 0
 	SwapStatus_SWAP_STATUS_DISABLED    SwapStatus = 1
 	SwapStatus_SWAP_STATUS_ENCRYPTED   SwapStatus = 2
 	SwapStatus_SWAP_STATUS_UNENCRYPTED SwapStatus = 3
@@ -316,13 +316,13 @@ const (
 // Enum value maps for SwapStatus.
 var (
 	SwapStatus_name = map[int32]string{
-		0: "SWAP_STATUS_UNKNOWN",
+		0: "SWAP_STATUS_UNSPECIFIED",
 		1: "SWAP_STATUS_DISABLED",
 		2: "SWAP_STATUS_ENCRYPTED",
 		3: "SWAP_STATUS_UNENCRYPTED",
 	}
 	SwapStatus_value = map[string]int32{
-		"SWAP_STATUS_UNKNOWN":     0,
+		"SWAP_STATUS_UNSPECIFIED": 0,
 		"SWAP_STATUS_DISABLED":    1,
 		"SWAP_STATUS_ENCRYPTED":   2,
 		"SWAP_STATUS_UNENCRYPTED": 3,
@@ -1434,7 +1434,7 @@ func (x *EngineOpen) GetRequireProtection() ProtectionRequirement {
 	if x != nil {
 		return x.RequireProtection
 	}
-	return ProtectionRequirement_PROTECTION_REQUIREMENT_NONE
+	return ProtectionRequirement_PROTECTION_REQUIREMENT_UNSPECIFIED
 }
 
 func (x *EngineOpen) GetAttestVersion() uint32 {
@@ -1845,7 +1845,7 @@ func (x *ExitAttestation) GetSwap() SwapStatus {
 	if x != nil {
 		return x.Swap
 	}
-	return SwapStatus_SWAP_STATUS_UNKNOWN
+	return SwapStatus_SWAP_STATUS_UNSPECIFIED
 }
 
 func (x *ExitAttestation) GetCliVersion() string {
@@ -2488,14 +2488,14 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x1dENGINE_PROTECTION_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aENGINE_PROTECTION_STANDARD\x10\x01\x12)\n" +
 	"%ENGINE_PROTECTION_PROTECTED_EPHEMERAL\x10\x02\x12$\n" +
-	" ENGINE_PROTECTION_AT_REST_SEALED\x10\x03*\x8c\x01\n" +
-	"\x15ProtectionRequirement\x12\x1f\n" +
-	"\x1bPROTECTION_REQUIREMENT_NONE\x10\x00\x12'\n" +
+	" ENGINE_PROTECTION_AT_REST_SEALED\x10\x03*\x93\x01\n" +
+	"\x15ProtectionRequirement\x12&\n" +
+	"\"PROTECTION_REQUIREMENT_UNSPECIFIED\x10\x00\x12'\n" +
 	"#PROTECTION_REQUIREMENT_EPHEMERAL_OK\x10\x01\x12)\n" +
-	"%PROTECTION_REQUIREMENT_AT_REST_SEALED\x10\x02*w\n" +
+	"%PROTECTION_REQUIREMENT_AT_REST_SEALED\x10\x02*{\n" +
 	"\n" +
-	"SwapStatus\x12\x17\n" +
-	"\x13SWAP_STATUS_UNKNOWN\x10\x00\x12\x18\n" +
+	"SwapStatus\x12\x1b\n" +
+	"\x17SWAP_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14SWAP_STATUS_DISABLED\x10\x01\x12\x19\n" +
 	"\x15SWAP_STATUS_ENCRYPTED\x10\x02\x12\x1b\n" +
 	"\x17SWAP_STATUS_UNENCRYPTED\x10\x03B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
