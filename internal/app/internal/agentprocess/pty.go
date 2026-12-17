@@ -2,12 +2,14 @@ package agentprocess
 
 import (
 	"io"
+	"sync"
 
 	pty "github.com/aymanbagabas/go-pty"
 )
 
 // PTY owns the terminal process, including jobs in separate process groups.
 type PTY struct {
+	sizeMu   sync.Mutex
 	terminal pty.Pty
 	Stream   io.ReadWriteCloser
 	cmd      *pty.Cmd
@@ -41,7 +43,11 @@ func StartPTY(name string, args []string, dir string, env []string) (*PTY, error
 	return &PTY{terminal: p, Stream: stream, cmd: cmd, Kill: kill, cleanup: cleanup}, nil
 }
 
-func (p *PTY) Resize(cols, rows int) error { return p.terminal.Resize(cols, rows) }
+func (p *PTY) Resize(cols, rows int) error {
+	p.sizeMu.Lock()
+	defer p.sizeMu.Unlock()
+	return p.terminal.Resize(cols, rows)
+}
 
 // Wait reaps the leader before draining output. Remaining jobs may hold the slave open.
 func (p *PTY) Wait(drained <-chan struct{}) error {
