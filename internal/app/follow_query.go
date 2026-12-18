@@ -3,29 +3,78 @@ package app
 import (
 	"context"
 	"errors"
+	"runtime"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 )
 
-const (
-	// QueryTimeout allows for a full follow wait plus transport overhead.
-	QueryTimeout = maxFollowWait + 30*time.Second
-	followSlots  = 64
-)
+// QueryTimeout allows for a full follow wait plus transport overhead.
+const QueryTimeout = maxFollowWait + 30*time.Second
 
-// A forwarded follow holds an outer token.follow and an inner session.follow.
-// Give each route its own pool so an outer call cannot starve the inner one.
+// querySlots are the ordinary queries the Node answers at once, by its
+// CPUs: each reads the store.
+func querySlots() int { return min(256, max(8, 4*runtime.GOMAXPROCS(0))) }
+
+// followSlots are the follows of each route waiting at once, by the
+// Node's CPUs: each mostly waits, holding a goroutine and a watch. Both
+// routes and the ordinary queries fit the State's Querying, at most 1024.
+func followSlots() int { return min(384, max(64, 16*runtime.GOMAXPROCS(0))) }
+
+// queryWait is how long a query waits for a slot before it is told busy.
+var queryWait = 10 * time.Second
+
+// queuedPerSlot bounds the queries waiting for a slot, per slot: past
+// them a burst is told busy at once rather than held, against filling the
+// Node with waiting calls.
+const queuedPerSlot = 4
+
+// queryAdmission admits limit queries at once; one past them waits its
+// turn for queryWait, told busy only then, or as its caller goes, or at
+// once past limit*queuedPerSlot waiting. A forwarded follow holds an
+// outer token.follow and an inner session.follow: each route has its own
+// pool so an outer call cannot starve the inner one.
 func queryAdmission(limit int, message string) state.Admit {
-	slots := make(chan struct{}, limit)
-	return func(context.Context, keywire.Peer, string, int) (func(), error) {
-		select {
-		case slots <- struct{}{}:
-			return func() { <-slots }, nil
-		default:
-			return nil, &state.Rejection{Code: "busy", Message: message}
-		}
+	return newQueryPool(limit, message).admit
+}
+
+type queryPool struct {
+	slots, queued chan struct{}
+	busy          *state.Rejection
+}
+
+func newQueryPool(limit int, message string) *queryPool {
+	return &queryPool{
+		slots:  make(chan struct{}, limit),
+		queued: make(chan struct{}, limit*queuedPerSlot),
+		busy:   &state.Rejection{Code: "busy", Message: message},
+	}
+}
+
+func (p *queryPool) release() { <-p.slots }
+
+func (p *queryPool) admit(ctx context.Context, _ keywire.Peer, _ string, _ int) (func(), error) {
+	select {
+	case p.slots <- struct{}{}:
+		return p.release, nil
+	default:
+	}
+	select {
+	case p.queued <- struct{}{}:
+		defer func() { <-p.queued }()
+	default:
+		return nil, p.busy
+	}
+	wait := time.NewTimer(queryWait)
+	defer wait.Stop()
+	select {
+	case p.slots <- struct{}{}:
+		return p.release, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-wait.C:
+		return nil, p.busy
 	}
 }
 

@@ -336,7 +336,11 @@ var fixtureLife = 5 * time.Second
 // startsBrowsers gives the fixtures of a test that starts browsers longer
 // to run: a browser starts twice, slowly with the race detector and
 // other packages' tests alongside.
-func startsBrowsers(t *testing.T) {
+func startsBrowsers(t *testing.T) { startsProcesses(t) }
+
+// startsProcesses gives the fixtures of a test that starts real processes
+// longer to run: under a full run they start slowly.
+func startsProcesses(t *testing.T) {
 	was := fixtureLife
 	fixtureLife = 30 * time.Second
 	t.Cleanup(func() { fixtureLife = was })
