@@ -38,12 +38,16 @@ type Doc struct {
 	// Lineage is, for every forced recovery this state descends from,
 	// the state it started from: the epoch and the index applied.
 	Lineage []Revision `json:"lineage"`
+	// Since is where the oldest recovery kept in Lineage started, once
+	// older ones were dropped: the ancestry up to it is unknown, and
+	// never reported as discarded.
+	Since uint64 `json:"since"`
 }
 
 // Holds reports whether an entry applied at rev is part of this state:
 // in its own epoch, or in an earlier one up to where a recovery forked.
 func (d *Doc) Holds(rev Revision) bool {
-	if rev.Epoch == d.Epoch {
+	if rev.Epoch == d.Epoch || rev.Index <= d.Since {
 		return true
 	}
 	for _, f := range d.Lineage {
@@ -61,11 +65,11 @@ type Span struct {
 }
 
 // history is the spans of every epoch this state holds entries of: each
-// recovery's epoch up to its fork, then its own epoch. With the lineage
-// bounded, the oldest span starts at the oldest fork kept.
+// recovery's epoch up to its fork, then its own epoch, from where its
+// known ancestry starts.
 func (d *Doc) history() []Span {
 	var out []Span
-	from := uint64(0)
+	from := d.Since
 	for _, f := range d.Lineage {
 		if f.Index > from {
 			out = append(out, Span{Epoch: f.Epoch, From: from, To: f.Index})
@@ -80,9 +84,10 @@ func (d *Doc) history() []Span {
 
 // missing is the part of s this state does not hold.
 func (d *Doc) missing(s Span) []Span {
-	if s.Epoch == d.Epoch {
+	if s.Epoch == d.Epoch || s.To <= d.Since {
 		return nil
 	}
+	s.From = max(s.From, d.Since)
 	for _, f := range d.Lineage {
 		if f.Epoch == s.Epoch {
 			if f.Index >= s.To {

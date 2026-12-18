@@ -196,6 +196,82 @@ func TestAdoptionKeepsItsDocumentUntilTheSnapshotArrives(t *testing.T) {
 	}
 }
 
+func isSnap(msg []byte) bool {
+	m := &pb.Message{}
+	return len(msg) > 16 && proto.Unmarshal(msg[16:], m) == nil && m.GetType() == pb.MsgSnap
+}
+
+func TestJoiningNodeNeitherWidensNorReads(t *testing.T) {
+	c := threeMembers(t, false)
+	c.lead(nodeA)
+	c.grant(nodeA, "route", "low", nil)
+	c.grant(nodeA, "content.read", "high", nil)
+	a, b := c.nodes[nodeA], c.nodes[nodeB]
+	allowedOnA := func() bool { return a.Allowed("sticky", 1, "route") || a.Allowed("sticky", 1, "content.read") }
+	c.until(30*time.Second, "A allowed", func() bool { return a.Allowed("sticky", 1, "content.read") })
+
+	// B, cut off, recovers alone, suspending the grants; A adopts its
+	// epoch and is cut off before the snapshot arrives.
+	c.partition(nodeB)
+	if _, err := b.Recover("alone", false); err != nil {
+		t.Fatal(err)
+	}
+	c.until(30*time.Second, "B leads alone", b.Ready)
+	c.heal()
+	a.gossipStatus()
+	c.partition(nodeA)
+	clear(c.queues)
+	if !a.isJoining() {
+		t.Fatal("setup: A did not adopt")
+	}
+	if allowedOnA() {
+		t.Fatal("a joining Node widens from the document its epoch replaces")
+	}
+	c.run(time.Minute)
+	if allowedOnA() {
+		t.Fatal("a joining Node widens once cut off")
+	}
+
+	// Back in reach, A follows B before the snapshot arrives: B's read
+	// index says nothing about A's old document.
+	c.drop = func(_, to uint64, msg []byte) bool { return to == nodeA && isSnap(msg) }
+	c.heal()
+	c.until(time.Minute, "A follows B", func() bool { return a.Consensus().Leader == nodeB })
+	if !a.isJoining() {
+		t.Fatal("setup: A installed")
+	}
+	if r, err := a.ReadLinear("k"); err == nil {
+		t.Fatalf("a joining Node took a linear read: %+v", r)
+	}
+	c.drop = nil
+	c.until(time.Minute, "A installs the epoch", func() bool { return !a.isJoining() })
+	if a.Allowed("sticky", 1, "content.read") {
+		t.Fatal("a grant suspended by the recovery applies after installing")
+	}
+}
+
+func TestJoiningPeerIsNoAdoptionSource(t *testing.T) {
+	c := threeMembers(t, true)
+	a, lp := c.nodes[nodeA], c.nodes[laptop]
+	// The laptop sleeps through both recoveries, in epoch 1.
+	c.sleep(laptop)
+	splitRecovery(t, c, func() {})
+	c.heal()
+	a.gossipStatus()
+	if !a.isJoining() {
+		t.Fatal("setup: A did not adopt")
+	}
+	// The laptop wakes next to A alone: A holds epoch 2's document under
+	// the membership of the epoch it joins.
+	c.partition(nodeA, laptop)
+	clear(c.queues)
+	c.wake(laptop)
+	lp.gossipStatus()
+	if lp.isJoining() || lp.doc.Epoch.N != 1 {
+		t.Fatalf("the laptop adopted from a joining peer: joining %v", lp.joining)
+	}
+}
+
 func TestDiscardedBranchPastTheLedgerCap(t *testing.T) {
 	c := threeMembers(t, false)
 	a, b := c.nodes[nodeA], c.nodes[nodeB]

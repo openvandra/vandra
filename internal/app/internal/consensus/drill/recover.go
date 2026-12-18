@@ -50,8 +50,9 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 	doc := best.doc.clone()
 	doc.Epoch, doc.Recovering = rec.Epoch, true
 	doc.Lineage = append(doc.Lineage, Revision{Epoch: best.doc.Epoch, Index: best.doc.Applied})
-	if len(doc.Lineage) > maxLineage {
-		doc.Lineage = doc.Lineage[len(doc.Lineage)-maxLineage:]
+	if cut := len(doc.Lineage) - maxLineage; cut > 0 {
+		doc.Since = doc.Lineage[cut-1].Index
+		doc.Lineage = doc.Lineage[cut:]
 	}
 	for k, g := range doc.Grants {
 		if g.suspendable() {
@@ -216,11 +217,13 @@ func (n *Node) discard(win *Doc) {
 			add(op)
 		}
 	}
+	// The log is of the epoch the plugin runs: the one being joined, if
+	// any.
 	for from := uint64(0); ; {
 		ents, next := n.cons.Tail(from, 64)
 		for _, e := range ents {
 			c, ok := decodeCommand(e.Data)
-			if ok && c.Kind != KindRestrict && !win.Holds(Revision{Epoch: n.doc.Epoch, Index: e.Index}) {
+			if ok && c.Kind != KindRestrict && !win.Holds(Revision{Epoch: n.epoch(), Index: e.Index}) {
 				add(c.Op)
 			}
 		}
@@ -237,7 +240,9 @@ func (n *Node) discard(win *Doc) {
 // its epoch it does not know as a learner.
 func (n *Node) gossipStatus() {
 	for _, p := range n.net.Reachable(n.ID) {
-		if n.epoch().Less(p.doc.Epoch) {
+		// A peer joining an epoch holds the old document under the new
+		// membership: it is no source to adopt from.
+		if n.epoch().Less(p.doc.Epoch) && !p.isJoining() {
 			n.adopt(p)
 			return
 		}

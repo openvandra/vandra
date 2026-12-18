@@ -40,6 +40,10 @@ const (
 // retried under the same op.
 var ErrExpired = errors.New("drill: no answer in time; retry under the same op")
 
+// ErrJoining refuses a linear read on a Node that has not installed the
+// epoch it joined.
+var ErrJoining = errors.New("drill: joining an epoch; its state has not arrived")
+
 // ErrDropped answers a read the Node dropped when it changed epoch.
 var ErrDropped = errors.New("drill: read dropped by a change of configuration")
 
@@ -156,9 +160,11 @@ func (n *Node) Restart() error {
 	return n.cons.Start(consensus.Start{Epoch: n.doc.Epoch, Self: n.ID, Applied: n.doc.Applied})
 }
 
+func (n *Node) isJoining() bool { return n.joining != (consensus.Epoch{}) }
+
 // epoch is the epoch this Node is in: the one it is joining, if any.
 func (n *Node) epoch() consensus.Epoch {
-	if n.joining != (consensus.Epoch{}) {
+	if n.isJoining() {
 		return n.joining
 	}
 	return n.doc.Epoch
@@ -218,27 +224,30 @@ func (n *Node) expire() {
 	}
 }
 
-// Write proposes a command; the answer is what applying it produced. A
-// retry under the same op re-sends and returns the same waiter, whose
-// deadline it neither extends nor, if the re-send fails, cancels; the
-// same op with another payload is an op_conflict.
+// Write proposes a command; the answer is what applying it produced. An
+// op the ledger holds is answered from it at once: its result for the
+// same payload, op_conflict for another. Otherwise each payload of an op
+// waits for its own entry, so the one committed first wins wherever it
+// was submitted. A retry re-sends and returns the same waiter, whose
+// deadline it neither extends nor, if the re-send fails, cancels.
 func (n *Node) Write(c Command) (*Pending, error) {
 	dig := c.digest()
-	p, retry := n.pending[c.Op]
-	if retry && p.digest != dig {
-		return &Pending{Op: c.Op, Done: true, Result: Result{Code: OpConflict, Digest: dig}}, nil
+	if won, ok := n.doc.Ops[c.Op]; ok {
+		return &Pending{Op: c.Op, Done: true, Result: answer(won, dig), digest: dig}, nil
 	}
+	key := pendingKey(c.Op, dig)
+	p, retry := n.pending[key]
 	if !retry && len(n.pending) >= maxPending {
 		return nil, errors.New("drill: too many writes in flight")
 	}
 	if !retry {
 		// Registered first: a single voter commits inside Propose.
 		p = &Pending{Op: c.Op, digest: dig, deadline: n.net.Now() + waitFor}
-		n.pending[c.Op] = p
+		n.pending[key] = p
 	}
 	if err := n.cons.Propose(c.encode()); err != nil {
 		if !retry && !p.Done {
-			delete(n.pending, c.Op)
+			delete(n.pending, key)
 		}
 		if errors.Is(err, consensus.ErrStopped) {
 			return nil, consensus.ErrNoQuorum
@@ -246,6 +255,16 @@ func (n *Node) Write(c Command) (*Pending, error) {
 		return nil, err
 	}
 	return p, nil
+}
+
+func pendingKey(op, digest string) string { return op + "\x00" + digest }
+
+// answer is what a waiter for payload digest gets once won holds its op.
+func answer(won Result, digest string) Result {
+	if won.Digest != digest {
+		return Result{Code: OpConflict, Digest: digest}
+	}
+	return won
 }
 
 // Host side of consensus/1.
@@ -293,7 +312,11 @@ func (n *Node) Status(s consensus.Status) { n.status = s }
 // Committed applies entries in order, skipping any index already applied.
 func (n *Node) Committed(entries []consensus.Entry) {
 	if n.joining != (consensus.Epoch{}) && len(entries) > 0 {
-		// The epoch started from an empty state: no snapshot comes.
+		// Only an epoch started from an empty state sends entries before
+		// a snapshot, and those start at index 1.
+		if entries[0].Index != 1 {
+			panic(fmt.Sprintf("drill: entry %d of epoch %v before its snapshot", entries[0].Index, n.joining))
+		}
 		n.doc, n.joining = newDoc(n.joining), consensus.Epoch{}
 	}
 	for _, e := range entries {
@@ -306,14 +329,14 @@ func (n *Node) Committed(entries []consensus.Entry) {
 		}
 		if c, ok := decodeCommand(e.Data); ok {
 			n.doc.apply(e.Index, c)
-			if p, ok := n.pending[c.Op]; ok {
-				// Answered by what the ledger kept for the op, whichever
-				// payload this entry carries.
-				p.Done, p.Result = true, n.doc.Ops[c.Op]
-				if p.Result.Digest != p.digest {
-					p.Result = Result{Code: OpConflict, Digest: p.digest}
+			// The waiters for the op's winner and for this entry's
+			// payload are answered by what the ledger kept for the op.
+			won := n.doc.Ops[c.Op]
+			for _, dig := range []string{won.Digest, c.digest()} {
+				if p, ok := n.pending[pendingKey(c.Op, dig)]; ok {
+					p.Done, p.Result = true, answer(won, dig)
+					delete(n.pending, pendingKey(c.Op, dig))
 				}
-				delete(n.pending, c.Op)
 			}
 		}
 		if e.Index%hashEvery == 0 {
@@ -371,6 +394,8 @@ func (n *Node) Install(ref consensus.SnapshotRef) error {
 	}
 	n.pinned = ref.Digest
 	n.keepBlob(ref.Digest, body)
+	clear(n.staged)
+	n.stageOrder = nil
 	n.doc, n.joining = d, consensus.Epoch{}
 	n.lastSnap = ref.Index
 	n.installs++

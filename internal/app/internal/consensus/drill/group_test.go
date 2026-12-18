@@ -126,12 +126,14 @@ func TestWritesInFlightConflictAndExpire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Another payload under the same op waits for its own entry: which
+	// one commits first decides.
 	other, err := old.Write(Command{Op: "x", Kind: KindPut, Key: "k", Value: "b"})
-	if err != nil || other == first || !other.Done || other.Result.Code != OpConflict {
+	if err != nil || other == first || other.Done {
 		t.Fatalf("same op, other payload: %+v %v", other, err)
 	}
 	// Proposals lost with a leader cut off fill every slot.
-	for i := range maxPending - 1 {
+	for i := range maxPending - 2 {
 		if _, err := old.Write(Command{Op: fmt.Sprint("lost-", i), Kind: KindPut, Key: "k", Value: "lost"}); err != nil {
 			t.Fatal(i, err)
 		}
@@ -141,9 +143,9 @@ func TestWritesInFlightConflictAndExpire(t *testing.T) {
 	}
 	c.until(20*time.Second, "majority side elects", func() bool { l := c.leader(); return l != nil && l.ID != old.ID })
 	c.heal()
-	c.until(time.Minute, "lost proposals expire", func() bool { return first.Done })
-	if first.Err == nil {
-		t.Fatalf("a lost proposal answered %+v", first.Result)
+	c.until(time.Minute, "lost proposals expire", func() bool { return first.Done && other.Done })
+	if first.Err == nil || other.Err == nil {
+		t.Fatalf("a lost proposal answered %+v %+v", first.Result, other.Result)
 	}
 	c.mustPut(old.ID, "k", "after")
 }
@@ -213,6 +215,39 @@ func TestRetryIsAnsweredByTheOpsWinnerNotTheEntry(t *testing.T) {
 	}
 	if c.value(nodeA, "k") != "a" {
 		t.Fatalf("k = %q", c.value(nodeA, "k"))
+	}
+}
+
+func TestLocalRetryIsAnsweredByTheOpsWinner(t *testing.T) {
+	c := threeMembers(t, true)
+	lp := c.nodes[laptop]
+	c.until(time.Minute, "the laptop follows", func() bool { return c.leader() != nil && lp.Consensus().Leader != 0 })
+	// x commits with payload a while the laptop is cut off; there, b is
+	// submitted under x, then a is retried, before x applies.
+	c.partition(laptop)
+	a := Command{Op: "x", Kind: KindPut, Key: "k", Value: "a"}
+	b := Command{Op: "x", Kind: KindPut, Key: "k", Value: "b"}
+	if r, err := c.write(c.leader().ID, a); err != nil || r.Code != OK {
+		t.Fatal(r.Code, err)
+	}
+	pb, err := lp.Write(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pa, err := lp.Write(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pa.Done || pb.Done {
+		t.Fatalf("answered before x applied here: a %s, b %s", pa.Result.Code, pb.Result.Code)
+	}
+	c.heal()
+	c.until(time.Minute, "x applies on the laptop", func() bool { return pa.Done })
+	if pa.Result.Code != OK {
+		t.Fatalf("the committed payload's retry answered %s", pa.Result.Code)
+	}
+	if again, err := lp.Write(b); err != nil || !again.Done || again.Result.Code != OpConflict {
+		t.Fatalf("the other payload: %+v %v", again, err)
 	}
 }
 

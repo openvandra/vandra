@@ -26,6 +26,8 @@ type cluster struct {
 
 	dropped, oversized int
 	maxMessage         int
+	// drop, when set, loses the messages it matches.
+	drop func(from, to uint64, msg []byte) bool
 }
 
 // Synthetic Node ids.
@@ -118,6 +120,9 @@ func (c *cluster) deliver() {
 				continue
 			}
 			for _, m := range qs[k] {
+				if c.drop != nil && c.drop(k[0], k[1], m) {
+					continue
+				}
 				c.nodes[k[1]].cons.Recv(k[0], m)
 			}
 		}

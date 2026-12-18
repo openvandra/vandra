@@ -61,7 +61,7 @@ func (n *Node) refreshStamp() {
 // offer takes a peer's stamp if it is of this epoch and younger than the
 // one held. The simulated round trip is instantaneous.
 func (n *Node) offer(s *Stamp) {
-	if s == nil || s.Epoch != n.doc.Epoch {
+	if s == nil || s.Epoch != n.doc.Epoch || n.isJoining() {
 		return
 	}
 	now := n.net.Now()
@@ -100,8 +100,12 @@ func (n *Node) serveReads() {
 
 // ReadLinear starts a linearizable read of key. It is answered with the
 // value, or with an error if the Node drops it or no index arrives in
-// time.
+// time. A Node joining an epoch refuses: the new epoch's read index says
+// nothing about the old document it still holds.
 func (n *Node) ReadLinear(key string) (*Read, error) {
+	if n.isJoining() {
+		return nil, ErrJoining
+	}
 	if len(n.reads) >= maxReads {
 		return nil, errors.New("drill: too many reads in flight")
 	}
@@ -119,9 +123,10 @@ func (n *Node) ReadLinear(key string) (*Read, error) {
 
 // Fresh reports whether this Node may widen from the document: a single
 // Node is its own group; any other needs a stamp younger than an hour
-// whose index it has applied, and no hash divergence.
+// whose index it has applied, and no hash divergence. A Node joining an
+// epoch is never fresh: its document is the one the epoch replaces.
 func (n *Node) Fresh() bool {
-	if n.Diverged {
+	if n.Diverged || n.isJoining() {
 		return false
 	}
 	if len(n.cons.Members()) == 1 {
