@@ -750,6 +750,9 @@ type App struct {
 	// sessionAccounts keeps a slower startup probe from replacing a
 	// session's report. Only touched inside store transactions.
 	sessionAccounts map[string]uint64
+	// plugins are the Network's plugins as this Node knows them, once Run
+	// has loaded them.
+	plugins atomic.Pointer[plugins]
 }
 
 func New(offered ...Offered) *App {
@@ -1073,6 +1076,9 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	if err := a.pruneLimits(ctx); err != nil {
+		return err
+	}
+	if err := a.loadPlugins(ctx); err != nil {
 		return err
 	}
 	if err := a.publishRouters(ctx); err != nil {

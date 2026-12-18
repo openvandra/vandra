@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
@@ -121,6 +122,7 @@ func (g *Grants) Enable(ctx context.Context, id string, by Caller) ([]Record, er
 	g.mu.Lock()
 	if g.disabledHere(in) {
 		delete(g.disabled, id)
+		_ = g.keep()
 	}
 	g.mu.Unlock()
 	return []Record{rec}, nil
@@ -132,6 +134,9 @@ type Disabling struct {
 	// Node alone, and the write's error is in Err.
 	Committed bool
 	Err       error
+	// Unkept is why the disable, taken, could not be kept across a
+	// restart of this Node.
+	Unkept error
 }
 
 // Disable is a person or a token disabling instance id: it stops on this
@@ -160,12 +165,17 @@ func (g *Grants) Disable(ctx context.Context, id string, by Caller) (Disabling, 
 		g.disabled = map[string]Generation{}
 	}
 	g.disabled[id] = in.Generation
-	g.mu.Unlock()
-	if _, err := g.setDisabled(ctx, id, true); err != nil {
-		rec.Reason = "not written to the document: " + err.Error()
-		return Disabling{Err: err}, []Record{rec}, nil
+	var d Disabling
+	if d.Unkept = g.keep(); d.Unkept != nil {
+		rec.Reason = "held until this Node restarts: " + d.Unkept.Error()
 	}
-	return Disabling{Committed: true}, []Record{rec}, nil
+	g.mu.Unlock()
+	if _, d.Err = g.setDisabled(ctx, id, true); d.Err != nil {
+		rec.Reason = strings.TrimPrefix(rec.Reason+"; not written to the document: "+d.Err.Error(), "; ")
+		return d, []Record{rec}, nil
+	}
+	d.Committed = true
+	return d, []Record{rec}, nil
 }
 
 // setDisabled writes instance id's entry disabled or not, unchanged
@@ -219,4 +229,14 @@ func (in Instance) Kind() Kind {
 func (g *Grants) disabledHere(in Instance) bool {
 	gen, ok := g.disabled[in.ID]
 	return ok && gen == in.Generation
+}
+
+// Manifest answers the instance's shipped manifest; nil if it is not
+// shipped.
+func (in Instance) Manifest() *Manifest {
+	ms, err := Shipped()
+	if err != nil {
+		return nil
+	}
+	return ms[in.ID]
 }

@@ -4,20 +4,36 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
-// Local is the registrar of one Node: the document's state machine
-// applied at once, in memory, always fresh, as a single-Node Network's
+// Local is a registrar of one Node: it commits at once, and is fresh
+// while its Node is the Network's only one, as a single-Node Network's
 // group is. It stands in until the consensus group replaces it.
 type Local struct {
 	mu   sync.Mutex
 	m    *Machine
 	next uint64
+	// store, if set, keeps what each commit changed before it is
+	// answered; alone, if set, says whether this Node is the Network's
+	// only one.
+	store Store
+	alone func() bool
+}
+
+// Store keeps a Local's entries across restarts.
+type Store interface {
+	// Save keeps the entries one commit changed, a nil Value one it
+	// deleted; until it returns nil the commit is not answered, and on an
+	// error it is undone.
+	Save(changed []Entry) error
 }
 
 // localEpoch is the one epoch a Local registrar commits in.
@@ -26,6 +42,37 @@ var localEpoch = consensus.Epoch{N: 1}
 var _ Registrar = (*Local)(nil)
 
 func NewLocal() *Local { return &Local{m: NewMachine(localEpoch)} }
+
+// NewLocalFrom is a Local holding the entries store kept, keeping what it
+// commits in store. alone says whether this Node is the Network's only
+// one: while it is not, the Local is not fresh, as no Node is that cannot
+// reach the Network's group.
+func NewLocalFrom(entries []Entry, store Store, alone func() bool) (*Local, error) {
+	l := NewLocal()
+	l.store, l.alone = store, alone
+	for _, e := range entries {
+		if e.Revision.Epoch != localEpoch || e.Revision.Index == 0 || e.Value == nil {
+			return nil, fmt.Errorf("registrar: kept entry %q has no local revision or no value", e.Key)
+		}
+		l.m.entries[e.Key] = stored{Rev: e.Revision, Value: slices.Clone(e.Value)}
+		l.m.total += len(e.Key) + len(e.Value)
+		l.next = max(l.next, e.Revision.Index)
+		if id, ok := strings.CutPrefix(e.Key, InstancePrefix); ok {
+			var v struct {
+				Generation string `json:"generation"`
+				Removed    bool   `json:"removed"`
+			}
+			if err := json.Unmarshal(e.Value, &v); err != nil {
+				return nil, fmt.Errorf("registrar: kept instance %q: %w", id, err)
+			}
+			if !v.Removed {
+				l.m.active[id] = v.Generation
+			}
+		}
+	}
+	l.m.Applied = l.next
+	return l, nil
+}
 
 func (l *Local) Get(_ context.Context, key string) (Entry, error) {
 	l.mu.Lock()
@@ -42,16 +89,48 @@ func (l *Local) List(_ context.Context, prefix string) ([]Entry, error) {
 func (l *Local) Commit(_ context.Context, c Command) (Revision, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.next++
-	op := strconv.FormatUint(l.next, 10)
-	res := l.m.Apply(l.next, Proposal{Op: op, Principal: "local", At: time.Now().UnixMilli(), Command: c})
+	if l.store == nil {
+		l.next++
+		return applyLocal(l.m, l.next, c)
+	}
+	// Stage the document and its operation ledger together until Save succeeds.
+	next := *l.m
+	next.entries = maps.Clone(l.m.entries)
+	next.active = maps.Clone(l.m.active)
+	next.ledger.load(l.m.ledger.list(), l.m.ledger.clock)
+	next.dirty = newDirty()
+	rev, err := applyLocal(&next, l.next+1, c)
+	if err != nil {
+		return rev, err
+	}
+	changed := make([]Entry, 0, len(next.dirty.entries))
+	for key := range next.dirty.entries {
+		changed = append(changed, next.Get(key))
+	}
+	slices.SortFunc(changed, func(a, b Entry) int { return strings.Compare(a.Key, b.Key) })
+	if err := l.store.Save(changed); err != nil {
+		return Revision{}, err
+	}
+	l.m, l.next = &next, next.Applied
+	return rev, nil
+}
+
+func applyLocal(m *Machine, index uint64, c Command) (Revision, error) {
+	op := strconv.FormatUint(index, 10)
+	res := m.Apply(index, Proposal{Op: op, Principal: "local", At: time.Now().UnixMilli(), Command: c})
 	return res.Revision, res.Err()
 }
 
-func (l *Local) Fresh() bool { return true }
+func (l *Local) Fresh() bool { return l.alone == nil || l.alone() }
 
-// StampAge is 0: a single Node is its own group, always current.
-func (l *Local) StampAge() (time.Duration, bool) { return 0, true }
+// StampAge is 0 while this Node is the Network's only one, its own group,
+// always current; with others it holds no stamp.
+func (l *Local) StampAge() (time.Duration, bool) {
+	if !l.Fresh() {
+		return 0, false
+	}
+	return 0, true
+}
 
 // checkInstance refuses an instance entry whose value names another
 // instance, or another generation than the command makes active: the

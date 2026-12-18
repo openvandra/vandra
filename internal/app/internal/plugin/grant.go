@@ -88,15 +88,16 @@ type GrantInput struct {
 // Grants grants, revokes and checks plugin permissions.
 //
 // A revoke takes effect on this Node at once and is kept here; a grant
-// overrides it only if it names it. Revokes are held in memory only:
-// keeping them is the restrictions', whose records replace these, and
-// until those land nothing wires this package into the Node, as a restart
-// would forget a revoke.
+// overrides it only if it names it. What is held is handed to Keep each
+// time it changes, until the restrictions' records replace it.
 type Grants struct {
 	Registrar registrar.Registrar
 	// Node is this Node's id, the origin of the revokes it takes.
 	Node string
 	Now  func() time.Time
+	// Keep, if set, keeps what the Node holds of revokes and disables
+	// across its restarts; it is called with g.mu held.
+	Keep func(Held) error
 
 	mu        sync.Mutex
 	revokes   revokes

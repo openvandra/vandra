@@ -107,7 +107,11 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 		g.revokes[k] = map[string]uint64{}
 	}
 	g.revokes[k][g.Node]++
-	return Revocation{N: g.revokes[k][g.Node]}, []Record{rec}, nil
+	r := Revocation{N: g.revokes[k][g.Node]}
+	if r.Unkept = g.keep(); r.Unkept != nil {
+		rec.Reason = "held until this Node restarts: " + r.Unkept.Error()
+	}
+	return r, []Record{rec}, nil
 }
 
 // Revocation is what a revoke took.
@@ -119,6 +123,9 @@ type Revocation struct {
 	// grants were ended instead, so a grant made later is not refused by
 	// it.
 	Ended bool
+	// Unkept is why the revoke, taken, could not be kept across a
+	// restart of this Node.
+	Unkept error
 }
 
 // dropProposals drops the proposals waiting for a grant of permission of
@@ -164,7 +171,7 @@ func (g *Grants) sweep(ctx context.Context) error {
 		}
 		g.retire(inst)
 	}
-	return nil
+	return g.keep()
 }
 
 // end deletes the grants of permission of inst's active generation, every
@@ -191,4 +198,5 @@ func (g *Grants) forget(ctx context.Context, instance string) {
 		return
 	}
 	g.retire(inst)
+	_ = g.keep()
 }
