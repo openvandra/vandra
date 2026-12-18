@@ -170,6 +170,13 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	if err := n.loadHashes(); err != nil {
 		return nil, err
 	}
+	if n.m != nil {
+		if _, saved := n.hashes[n.m.Applied]; saved {
+			// The state loaded is hashed again: the saved hash is of the
+			// state as it was, not as the store holds it now.
+			n.hashes[n.m.Applied] = n.m.Hash()
+		}
+	}
 	if err := n.loadJoin(); err != nil {
 		return nil, err
 	}

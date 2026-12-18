@@ -28,10 +28,9 @@ func TestDivergenceFoundWhenIdleAndKeptAcrossRestarts(t *testing.T) {
 	for id, b := range rows {
 		rows[id] = bytes.ReplaceAll(b, []byte("YWFhYQ=="), []byte("YmJiYg=="))
 	}
+	// B hashes the state it loads, not trusting the hash it saved before
+	// the damage.
 	n.restart(nodeB)
-	// The hash B kept for its last index was taken before the damage: the
-	// next index it applies is hashed from the damaged state.
-	n.mustPut(n.ready().cfg.Self, "j", "x")
 	n.until(time.Minute, "the divergence is found", func() bool { return n.nodes[nodeA].Diverged() })
 	n.crash(nodeA)
 	n.restart(nodeA)
