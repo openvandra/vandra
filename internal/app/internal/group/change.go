@@ -13,7 +13,9 @@ import (
 const changeWait = 10 * time.Minute
 
 // Changing is a membership change under way: it is answered once the
-// configuration the plugin applied is the one asked for, never before.
+// configuration the plugin applied is the one asked for and raft has left
+// the joint one, never before: adding voters only, the joint
+// configuration's members are already those asked for.
 type Changing struct {
 	target   []consensus.Member
 	done     chan struct{}
@@ -82,7 +84,7 @@ func (n *Node) advanceChange() {
 	cur := n.cons.Members()
 	var err error
 	switch {
-	case sameMembers(cur, c.target):
+	case sameMembers(cur, c.target) && !n.cons.Status().Joint:
 	case n.cfg.Clock.Now() > c.deadline:
 		err = ErrExpired
 	case !n.ready():
@@ -125,6 +127,10 @@ func (n *Node) changeStep(cur, target []consensus.Member) error {
 	}
 	if len(learners) > 0 {
 		return n.cons.Change(learners)
+	}
+	if len(rest) == 0 {
+		// Raft leaves the joint configuration by itself.
+		return consensus.ErrBusy
 	}
 	if !n.majority(target) {
 		return consensus.ErrBusy

@@ -87,3 +87,37 @@ func TestALearnerBehindVotesOnlyOnceCaughtUp(t *testing.T) {
 		t.Fatal(c.Err())
 	}
 }
+
+// Adding voters only, the joint configuration already holds the members
+// asked for: the change is answered only once raft has left it.
+func TestAnExpansionIsAnsweredOnceTheJointConfigurationIsLeft(t *testing.T) {
+	n := newNet(t, nodeA, nodeB, laptop)
+	n.form(voter(nodeA))
+	n.until(time.Minute, "it leads", func() bool { return n.ready() != nil })
+	all := []consensus.Member{voter(nodeA), member(nodeB, consensus.Learner), member(laptop, consensus.Learner)}
+	for _, id := range []uint64{nodeB, laptop} {
+		if err := n.nodes[id].Join(n.nodes[nodeA].Status().Epoch, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n.run(2 * time.Second)
+	// The entry leaving the joint configuration never reaches the new
+	// voters, so raft stays in it.
+	n.drop = func(_, _ uint64, raw []byte) bool { return leavesJoint(raw) }
+	a := n.nodes[nodeA]
+	c, err := a.ChangeMembers(consensus.Change{Node: nodeB, Role: consensus.Voter}, consensus.Change{Node: laptop, Role: consensus.Voter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := []consensus.Member{voter(nodeA), voter(nodeB), voter(laptop)}
+	n.until(time.Minute, "the joint configuration applies", func() bool { return sameMembers(a.Members(), target) })
+	n.run(5 * time.Second)
+	if isDone(c.Done()) {
+		t.Fatalf("the change was answered (%v) while raft still uses the joint configuration", c.Err())
+	}
+	n.drop = nil
+	n.until(time.Minute, "the change is answered", func() bool { return isDone(c.Done()) })
+	if c.Err() != nil {
+		t.Fatal(c.Err())
+	}
+}
