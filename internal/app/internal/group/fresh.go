@@ -42,7 +42,7 @@ func (n *Node) stampRound() {
 		return
 	}
 	n.stampSeq++
-	n.stampAsk, n.stampSent = fmt.Sprintf("s/%d", n.stampSeq), n.cfg.Clock.Now()
+	n.stampAsk, n.stampSent = fmt.Sprintf("s/%s/%d", n.incarnation, n.stampSeq), n.cfg.Clock.Now()
 	_ = n.cons.ReadIndex([]byte(n.stampAsk))
 }
 

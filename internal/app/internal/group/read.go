@@ -2,9 +2,12 @@ package group
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
@@ -21,6 +24,14 @@ type read struct {
 	// leader lost its term, so it is answered then rather than at its
 	// deadline.
 	term uint64
+	// epoch is the epoch it was asked in; an answer in another is none.
+	epoch consensus.Epoch
+}
+
+func newIncarnation() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
 
 // readWait is how long a read waits for its index: a forwarded request
@@ -62,8 +73,9 @@ func (n *Node) startRead(key string) (*read, error) {
 		return nil, fmt.Errorf("%w: too many reads waiting", registrar.ErrUnavailable)
 	}
 	n.readSeq++
-	c := fmt.Sprintf("r/%d", n.readSeq)
-	r := &read{key: key, done: make(chan struct{}), deadline: n.cfg.Clock.Now() + readWait, term: n.cons.Status().Term}
+	c := fmt.Sprintf("r/%s/%d", n.incarnation, n.readSeq)
+	s := n.cons.Status()
+	r := &read{key: key, done: make(chan struct{}), deadline: n.cfg.Clock.Now() + readWait, term: s.Term, epoch: s.Epoch}
 	// Registered first: a single voter answers inside ReadIndex.
 	n.reads[c] = r
 	if err := n.cons.ReadIndex([]byte(c)); err != nil {
@@ -79,7 +91,10 @@ func (n *Node) readIndex(ctx string, index uint64) {
 	if n.stamped(ctx, index) {
 		return
 	}
-	if r, ok := n.reads[ctx]; ok {
+	if r, ok := n.reads[ctx]; ok && r.epoch != n.cons.Status().Epoch {
+		r.finish(registrar.Entry{}, ErrExpired)
+		delete(n.reads, ctx)
+	} else if ok {
 		r.index, r.got = index, true
 	}
 	n.serveReads()

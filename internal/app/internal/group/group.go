@@ -95,6 +95,9 @@ type Node struct {
 	// heard is when each member was last heard from.
 	heard   map[uint64]time.Duration
 	readSeq uint64
+	// incarnation tells this run's read contexts from those of a run
+	// before a restart, whose answers may still be on their way.
+	incarnation string
 
 	snaps     *snapshots
 	lastSnap  uint64
@@ -166,6 +169,7 @@ func (n *Node) volatile() {
 	n.hashes, n.promote = map[uint64][32]byte{}, map[uint64]consensus.Role{}
 	n.status, n.readyTerm, n.diverged = consensus.Status{}, 0, false
 	n.stamp, n.hasStamp, n.stampAsk = stamp{}, false, ""
+	n.incarnation = newIncarnation()
 	n.cons = n.cfg.Plugin(host{n})
 }
 
