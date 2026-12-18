@@ -40,11 +40,12 @@ import { effortFor, effortSteps, type ModelChoice } from "./modelChoice.ts";
 import { familyHeading } from "./modelFamily.ts";
 import { agentFolds, viaLabel } from "./modelVia.ts";
 import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
-import { LimitBar, LimitPercentage, PlanLimitsHeader } from "./PlanLimits.tsx";
+import { LimitBar, LimitPercentage, LimitUnknown, PlanLimitsHeader } from "./PlanLimits.tsx";
 import { bridgePicks, type OpenedBridge } from "./pickerBridge.ts";
 import { effortOnly, settle, type Told } from "./pickerDone.ts";
 import {
-  limitPercent,
+  accountWindow,
+  limitSummary,
   limitsFor,
   noPlanLimits,
   type PlanLimits,
@@ -201,16 +202,17 @@ export function agentGroups(
   return pickerGroups(agent, sources, value, own)
     .filter((g) => g.models.length > 0 || g.id !== "own")
     .map((g) => {
-      const row = limitsFor(
-        limits,
-        { agent: agent.id, provider: g.id === "own" ? "" : g.id },
-        providers,
-      );
-      const window = tightestWindow(row);
+      const choice = { agent: agent.id, provider: g.id === "own" ? "" : g.id };
+      const row = limitsFor(limits, choice, providers);
+      const window = accountWindow(limits, choice, providers);
       return {
         ...g,
         id: `${agent.id}${AGENT}${g.id}`,
-        ...(window ? { labelEnd: <LimitPercentage window={window} /> } : {}),
+        ...(window === null
+          ? { labelEnd: <LimitUnknown /> }
+          : window
+            ? { labelEnd: <LimitPercentage window={window} /> }
+            : {}),
         ...(row ? { header: <PlanLimitsHeader row={row} /> } : {}),
         ...(marked
           ? {
@@ -898,10 +900,7 @@ export function ModelPicker({
             trigger: () =>
               t("model.button", {
                 choice: scopes ? `${agent.name || agent.id} · ${chosenLabel}` : chosenLabel,
-              }) +
-              (window
-                ? `, ${t("limits.used", { percent: limitPercent(window.usedFraction!) })}`
-                : ""),
+              }) + (window ? `, ${limitSummary(window, Date.now())}` : ""),
             scope: t("agent.label"),
             places: t("model.machines"),
             sectionGroups: (count) =>
