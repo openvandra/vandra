@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
 // Local is a registrar of one Node: it commits in memory, at once, and is
@@ -21,6 +23,9 @@ type Local struct {
 	total  int
 	next   uint64
 }
+
+// localEpoch is the one epoch a Local registrar commits in.
+var localEpoch = consensus.Epoch{N: 1}
 
 var _ Registrar = (*Local)(nil)
 
@@ -49,42 +54,42 @@ func (l *Local) List(_ context.Context, prefix string) ([]Entry, error) {
 	return out, nil
 }
 
-func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
+func (l *Local) Commit(_ context.Context, c Command) (Revision, error) {
 	if len(c.Key)+len(c.Value) > MaxEntry {
-		return 0, fmt.Errorf("%w: entry %q over %d bytes", ErrFull, c.Key, MaxEntry)
+		return Revision{}, fmt.Errorf("%w: entry %q over %d bytes", ErrFull, c.Key, MaxEntry)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch c.Kind {
 	case KindPut:
 		if strings.HasPrefix(c.Key, InstancePrefix) || strings.HasPrefix(c.Key, grantPrefix) {
-			return 0, ErrReserved
+			return Revision{}, ErrReserved
 		}
 		if l.entries[c.Key].Revision != c.IfRevision {
-			return 0, ErrConflict
+			return Revision{}, ErrConflict
 		}
 	case KindInstance:
 		if c.Key != InstancePrefix+c.Instance {
-			return 0, ErrReserved
+			return Revision{}, ErrReserved
 		}
 		if err := checkInstance(c); err != nil {
-			return 0, err
+			return Revision{}, err
 		}
 		if l.entries[c.Key].Revision != c.IfRevision {
-			return 0, ErrConflict
+			return Revision{}, ErrConflict
 		}
 	case KindGrant, KindEnd:
 		if c.Generation == "" || l.active[c.Instance] != c.Generation || !strings.HasPrefix(c.Key, GrantPrefix(c.Instance, c.Generation)) {
-			return 0, ErrStaleGeneration
+			return Revision{}, ErrStaleGeneration
 		}
 		if l.entries[InstancePrefix+c.Instance].Revision != c.IfRevision {
-			return 0, ErrStaleInstance
+			return Revision{}, ErrStaleInstance
 		}
 		if c.Kind == KindEnd {
 			return l.end(c)
 		}
 	default:
-		return 0, fmt.Errorf("registrar: unknown command %q", c.Kind)
+		return Revision{}, fmt.Errorf("registrar: unknown command %q", c.Kind)
 	}
 	rev, err := l.write(c.Key, c.Value)
 	if err != nil || c.Kind != KindInstance {
@@ -104,9 +109,9 @@ func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
 }
 
 // end applies a KindEnd whose preconditions held.
-func (l *Local) end(c Command) (uint64, error) {
+func (l *Local) end(c Command) (Revision, error) {
 	if c.Value != nil {
-		return 0, fmt.Errorf("registrar: an end command carries no value")
+		return Revision{}, fmt.Errorf("registrar: an end command carries no value")
 	}
 	for k := range l.entries {
 		if strings.HasPrefix(k, c.Key) {
@@ -117,21 +122,22 @@ func (l *Local) end(c Command) (uint64, error) {
 	return l.write(key, l.entries[key].Value)
 }
 
-func (l *Local) write(key string, value []byte) (uint64, error) {
+func (l *Local) write(key string, value []byte) (Revision, error) {
 	old := l.entries[key]
 	size := l.total - len(old.Key) - len(old.Value)
 	if value == nil {
 		delete(l.entries, key)
 		l.total = size
-		return 0, nil
+		return Revision{}, nil
 	}
 	if size+len(key)+len(value) > MaxTotal {
-		return 0, ErrFull
+		return Revision{}, ErrFull
 	}
 	l.next++
-	l.entries[key] = Entry{Key: key, Revision: l.next, Value: slices.Clone(value)}
+	rev := Revision{Epoch: localEpoch, Index: l.next}
+	l.entries[key] = Entry{Key: key, Revision: rev, Value: slices.Clone(value)}
 	l.total = size + len(key) + len(value)
-	return l.next, nil
+	return rev, nil
 }
 
 func (l *Local) Fresh() bool { return true }

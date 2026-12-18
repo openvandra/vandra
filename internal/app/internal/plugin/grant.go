@@ -115,7 +115,7 @@ func (g *Grants) now() time.Time {
 type checked struct {
 	perm     Permission
 	req      Request
-	revision uint64
+	revision registrar.Revision
 }
 
 // check validates a grant input against the catalogue, the instance's
@@ -211,7 +211,7 @@ func (g *Grants) Grant(ctx context.Context, in GrantInput, by Caller) (string, [
 // commit writes gr; the registrar refuses it if its generation is no
 // longer the instance's active one, or the instance has changed since
 // revision, when it applies it.
-func (g *Grants) commit(ctx context.Context, gr Grant, revision uint64) error {
+func (g *Grants) commit(ctx context.Context, gr Grant, revision registrar.Revision) error {
 	b, err := json.Marshal(gr)
 	if err != nil {
 		return err
