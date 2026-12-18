@@ -30,7 +30,8 @@ function fakeClient() {
         },
       } as unknown as Mirror;
     },
-    log(_name: string, _h: LogHandler) {
+    log(name: string, _h: LogHandler) {
+      if (failing.has(name)) throw new Error(`no ${name}`);
       logs++;
       return {
         close: () => {
@@ -79,4 +80,13 @@ it("tells a mirror that fails to open so, and opens it afresh for a later hold",
   const again = s.mirror("bad");
   expect(again.error).toBeUndefined();
   expect(open()).toBe(1);
+});
+
+it("follows nothing for a log that fails to start, rather than throwing", () => {
+  const { client, open, failing } = fakeClient();
+  const s = new Streams(client);
+  failing.add("transcript");
+  const log = s.log("transcript", { entries: () => {} });
+  expect(open()).toBe(0);
+  expect(() => log.close()).not.toThrow();
 });

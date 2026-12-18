@@ -104,9 +104,15 @@ export class Streams {
     };
   }
 
-  // log follows a log, as client.log does.
+  // log follows a log, as client.log does. One that fails to start (the
+  // client stopped, or holding too many) follows nothing, rather than
+  // throwing into the view that asked.
   log(name: string, handler: LogHandler, opts?: LogOptions): { close(): void } {
-    return (this.client as Pick<Remote, "log">).log(name, handler, opts);
+    try {
+      return (this.client as Pick<Remote, "log">).log(name, handler, opts);
+    } catch {
+      return { close: () => {} };
+    }
   }
 }
 
