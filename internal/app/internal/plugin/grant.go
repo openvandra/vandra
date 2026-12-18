@@ -101,6 +101,9 @@ type Grants struct {
 	mu        sync.Mutex
 	revokes   revokes
 	proposals proposals
+	// disabled are the generations disabled here, by instance: stopped at
+	// once, whatever the document says yet.
+	disabled map[string]Generation
 }
 
 func (g *Grants) now() time.Time {

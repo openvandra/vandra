@@ -3702,6 +3702,10 @@ enum AuditKind {
   // PROMPT_ANSWERED is a device answering a prompt: reason is the action
   // and, for a link, its host, as "open example.com"; never its URL.
   AUDIT_KIND_PROMPT_ANSWERED = 23;
+  // PLUGIN_ENABLED and PLUGIN_DISABLED are an instance enabled or
+  // disabled as a whole: plugin names no permission.
+  AUDIT_KIND_PLUGIN_ENABLED = 24;
+  AUDIT_KIND_PLUGIN_DISABLED = 25;
 }
 
 // PluginGrantAudit is the grant a PLUGIN_ audit event is about.

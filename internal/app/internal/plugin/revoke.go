@@ -141,6 +141,9 @@ func (g *Grants) retire(inst Instance) {
 			delete(g.revokes, k)
 		}
 	}
+	if gen, ok := g.disabled[inst.ID]; ok && (inst.Removed || gen != inst.Generation) {
+		delete(g.disabled, inst.ID)
+	}
 }
 
 // sweep retires the revokes of every instance held, removed ones

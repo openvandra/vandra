@@ -1387,6 +1387,10 @@ const (
 	// PROMPT_ANSWERED is a device answering a prompt: reason is the action
 	// and, for a link, its host, as "open example.com"; never its URL.
 	AuditKind_AUDIT_KIND_PROMPT_ANSWERED AuditKind = 23
+	// PLUGIN_ENABLED and PLUGIN_DISABLED are an instance enabled or
+	// disabled as a whole: plugin names no permission.
+	AuditKind_AUDIT_KIND_PLUGIN_ENABLED  AuditKind = 24
+	AuditKind_AUDIT_KIND_PLUGIN_DISABLED AuditKind = 25
 )
 
 // Enum value maps for AuditKind.
@@ -1416,6 +1420,8 @@ var (
 		21: "AUDIT_KIND_PLUGIN_USED",
 		22: "AUDIT_KIND_PLUGIN_REFUSED",
 		23: "AUDIT_KIND_PROMPT_ANSWERED",
+		24: "AUDIT_KIND_PLUGIN_ENABLED",
+		25: "AUDIT_KIND_PLUGIN_DISABLED",
 	}
 	AuditKind_value = map[string]int32{
 		"AUDIT_KIND_UNSPECIFIED":        0,
@@ -1442,6 +1448,8 @@ var (
 		"AUDIT_KIND_PLUGIN_USED":        21,
 		"AUDIT_KIND_PLUGIN_REFUSED":     22,
 		"AUDIT_KIND_PROMPT_ANSWERED":    23,
+		"AUDIT_KIND_PLUGIN_ENABLED":     24,
+		"AUDIT_KIND_PLUGIN_DISABLED":    25,
 	}
 )
 
@@ -29241,7 +29249,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x13SHARE_STATE_PENDING\x10\x01\x12\x16\n" +
 	"\x12SHARE_STATE_ACTIVE\x10\x02\x12\x17\n" +
 	"\x13SHARE_STATE_REVOKED\x10\x03\x12\x17\n" +
-	"\x13SHARE_STATE_EXPIRED\x10\x04*\xea\x05\n" +
+	"\x13SHARE_STATE_EXPIRED\x10\x04*\xa9\x06\n" +
 	"\tAuditKind\x12\x1a\n" +
 	"\x16AUDIT_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19AUDIT_KIND_INVITE_CREATED\x10\x01\x12\x1e\n" +
@@ -29267,7 +29275,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x19AUDIT_KIND_PLUGIN_REVOKED\x10\x14\x12\x1a\n" +
 	"\x16AUDIT_KIND_PLUGIN_USED\x10\x15\x12\x1d\n" +
 	"\x19AUDIT_KIND_PLUGIN_REFUSED\x10\x16\x12\x1e\n" +
-	"\x1aAUDIT_KIND_PROMPT_ANSWERED\x10\x17*\x87\x01\n" +
+	"\x1aAUDIT_KIND_PROMPT_ANSWERED\x10\x17\x12\x1d\n" +
+	"\x19AUDIT_KIND_PLUGIN_ENABLED\x10\x18\x12\x1e\n" +
+	"\x1aAUDIT_KIND_PLUGIN_DISABLED\x10\x19*\x87\x01\n" +
 	"\tLimitKind\x12\x1a\n" +
 	"\x16LIMIT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LIMIT_KIND_FIVE_HOUR\x10\x01\x12\x13\n" +
