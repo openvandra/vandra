@@ -180,6 +180,7 @@ type turn struct {
 	// come before this turn's.
 	owed    int
 	inputID string
+	queued  bool
 	// retrying and compacting say a retry or a compaction shows live.
 	retrying, compacting bool
 }
@@ -209,9 +210,16 @@ func (t *turn) handle(f frame) (bool, error) {
 	// Claude Code can take our input between steps of the last pending
 	// turn. Its result then answers both. A queued command alone may
 	// still run separately.
-	if t.owed == 1 && (f.Type == "user" && f.IsReplay && f.UUID == t.inputID ||
-		f.Type == "command_lifecycle" && f.State == "completed" && f.CommandUUID == t.inputID) {
-		t.owed = 0
+	lifecycle := f.Type == "command_lifecycle" && t.inputID != "" && f.CommandUUID == t.inputID
+	if lifecycle {
+		t.queued = f.State == "queued"
+	}
+	replayed := f.Type == "user" && f.IsReplay && t.inputID != "" && f.UUID == t.inputID
+	if replayed || lifecycle && f.State == "completed" {
+		t.queued = false
+		if t.owed == 1 {
+			t.owed = 0
+		}
 	}
 	switch f.Type {
 	case "rate_limit_event":
@@ -239,6 +247,12 @@ func (t *turn) handle(f frame) (bool, error) {
 		}
 		if t.stopped.Load() {
 			return true, app.ErrTurnStopped
+		}
+		// On resume Claude Code can finish reporting an interrupted
+		// background task while our input still waits in its queue.
+		if t.queued && t.ctx.Err() == nil && f.Subtype == "success" && !f.IsError &&
+			f.Turns != nil && *f.Turns == 0 {
+			return false, nil
 		}
 		switch {
 		case f.Subtype != "success":

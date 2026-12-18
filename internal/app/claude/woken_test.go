@@ -251,3 +251,25 @@ func TestInputDuringPendingWake(t *testing.T) {
 		})
 	}
 }
+
+func TestResumedInputWaitsForItsReplyAfterBackgroundCleanup(t *testing.T) {
+	h := newHarness(t)
+	got, err := h.turn(ctx(t), "after-background")
+	if err != nil || !replied(got, "after-background") {
+		t.Fatalf("resumed turn ended at background cleanup: %v, %q", err, got)
+	}
+}
+
+func TestQueuedInputDoesNotHideFailureOrItsOwnEmptyResult(t *testing.T) {
+	for _, tc := range []struct{ started, failed bool }{{false, true}, {true, false}} {
+		tr := &turn{ctx: t.Context(), inputID: "mine"}
+		_, _ = tr.handle(frame{Type: "command_lifecycle", CommandUUID: "mine", State: "queued"})
+		if tc.started {
+			_, _ = tr.handle(frame{Type: "command_lifecycle", CommandUUID: "mine", State: "started"})
+		}
+		done, err := tr.handle(frame{Type: "result", Subtype: "success", IsError: tc.failed, Turns: new(int)})
+		if !done || (err != nil) != tc.failed {
+			t.Fatalf("input %+v: done=%v err=%v", tc, done, err)
+		}
+	}
+}
