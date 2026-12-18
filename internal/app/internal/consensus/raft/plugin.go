@@ -395,19 +395,19 @@ func (p *Plugin) process() {
 	for p.running() && p.rn.HasReady() {
 		rd := p.rn.Ready()
 		st := p.st
-		var rec []byte
+		var recs []rec
 		if !etcdraft.IsEmptySnap(rd.Snapshot) {
 			var ok bool
-			if rec, ok = p.install(rd.Snapshot); !ok {
+			if recs, ok = p.install(rd.Snapshot); !ok {
 				return
 			}
 		}
-		rec = frameEntries(rec, rd.Entries)
+		recs = entryRecs(recs, rd.Entries)
 		if !etcdraft.IsEmptyHardState(rd.HardState) {
-			rec = frame(rec, recHard, mustMarshal(rd.HardState))
+			recs = append(recs, rec{recHard, mustMarshal(rd.HardState)})
 		}
-		if len(rec) > 0 {
-			if err := st.wal.write(rec); err != nil {
+		if len(recs) > 0 {
+			if err := st.wal.write(recs); err != nil {
 				p.fail(err)
 				return
 			}
@@ -455,7 +455,7 @@ func (p *Plugin) fail(err error) {
 // then the records that put it in the log, which the caller writes with
 // the rest of the Ready. A fetched blob that no longer installs stops
 // the plugin, as a failed disk would.
-func (p *Plugin) install(snap *pb.Snapshot) ([]byte, bool) {
+func (p *Plugin) install(snap *pb.Snapshot) ([]rec, bool) {
 	ref, err := consensus.UnmarshalRef(snap.GetData())
 	if err == nil {
 		err = p.host.Install(ref)
@@ -469,9 +469,7 @@ func (p *Plugin) install(snap *pb.Snapshot) ([]byte, bool) {
 		m.roles[mem.ID] = mem.Role
 	}
 	p.st.meta = m
-	rec := frame(nil, recSnap, mustMarshal(snap))
-	rec = frame(rec, recConf, encodeConf(m))
-	return frame(rec, recMeta, encodeMeta(m)), true
+	return []rec{{recSnap, mustMarshal(snap)}, {recConf, encodeConf(m)}, {recMeta, encodeMeta(m)}}, true
 }
 
 func (p *Plugin) send(m *pb.Message) {
@@ -514,8 +512,7 @@ func (p *Plugin) commit(ents []*pb.Entry) bool {
 		out = append(out, consensus.Entry{Index: e.GetIndex(), Term: e.GetTerm(), Data: data})
 	}
 	if changed {
-		rec := frame(nil, recConf, encodeConf(p.st.meta))
-		if err := p.st.wal.write(frame(rec, recMeta, encodeMeta(p.st.meta))); err != nil {
+		if err := p.st.wal.write([]rec{{recConf, encodeConf(p.st.meta)}, {recMeta, encodeMeta(p.st.meta)}}); err != nil {
 			p.fail(err)
 			return false
 		}

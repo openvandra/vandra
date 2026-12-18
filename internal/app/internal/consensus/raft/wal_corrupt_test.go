@@ -1,13 +1,12 @@
 package raft
 
 import (
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"testing"
 
-	etcdraft "go.etcd.io/raft/v3"
 	pb "go.etcd.io/raft/v3/raftpb"
-
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
 // A record that fails its checksum before the last one is corruption:
@@ -16,14 +15,10 @@ func TestCorruptionBeforeTheEndIsFatal(t *testing.T) {
 	fs := newMemFS()
 	fs.createDurable = true
 	w := &wal{fs: fs}
-	m := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1}},
-		roles: map[uint64]consensus.Role{1: consensus.Voter}}
-	if err := w.checkpoint(etcdraft.NewMemoryStorage(), m); err != nil {
-		t.Fatal(err)
-	}
+	checkpointed(t, w, 1)
 	first := len(fs.files[walName(w.seq)].synced)
 	for term := range uint64(2) {
-		if err := w.write(frame(nil, recHard, mustMarshal(&pb.HardState{Term: new(term + 1), Vote: new(uint64(1))}))); err != nil {
+		if err := w.write([]rec{hard(term + 2)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -34,23 +29,19 @@ func TestCorruptionBeforeTheEndIsFatal(t *testing.T) {
 	}
 }
 
-// A damaged first record with a write's recCommit after it is
-// corruption too: the checkpoint was synced before that write began, so
-// it is never taken for one a crash cut short, which would drop the file
-// and the votes and commits it holds.
+// A damaged first record with a write after it is corruption too: the
+// checkpoint was synced before that write began, so it is never taken
+// for one a crash cut short, which would drop the file and the votes and
+// commits it holds.
 func TestADamagedFirstRecordIsFatal(t *testing.T) {
 	fs := newMemFS()
 	fs.createDurable = true
 	w := &wal{fs: fs}
-	m := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1}},
-		roles: map[uint64]consensus.Role{1: consensus.Voter}}
-	if err := w.checkpoint(etcdraft.NewMemoryStorage(), m); err != nil {
+	checkpointed(t, w, 1)
+	if err := w.write([]rec{hard(2)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.write(frame(nil, recHard, mustMarshal(&pb.HardState{Term: new(uint64(1)), Vote: new(uint64(1))}))); err != nil {
-		t.Fatal(err)
-	}
-	fs.files[walName(w.seq)].synced[5] ^= 0xff
+	fs.files[walName(w.seq)].synced[fileHead+frameHead+1] ^= 0xff
 	if _, _, err := openStore(fs); !errors.Is(err, errCorrupt) {
 		t.Fatalf("a log whose first record is damaged opened: %v", err)
 	}
@@ -62,11 +53,7 @@ func TestADamagedSoleCheckpointIsFatal(t *testing.T) {
 	fs := newMemFS()
 	fs.createDurable = true
 	w := &wal{fs: fs}
-	m := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1}},
-		roles: map[uint64]consensus.Role{1: consensus.Voter}}
-	if err := w.checkpoint(etcdraft.NewMemoryStorage(), m); err != nil {
-		t.Fatal(err)
-	}
+	checkpointed(t, w, 1)
 	f := fs.files[walName(w.seq)].synced
 	f[len(f)-1] ^= 0xff
 	if _, _, err := openStore(fs); !errors.Is(err, errCorrupt) {
@@ -74,26 +61,77 @@ func TestADamagedSoleCheckpointIsFatal(t *testing.T) {
 	}
 }
 
-// A last write torn in its payload, whose data holds the bytes of
-// recCommit frames, is dropped as a torn write: only frames ending a
-// write count as later writes, not bytes inside one.
-func TestCommitBytesInsideATornWriteAreNotWrites(t *testing.T) {
+// A last write whose first frame lost its length, and whose payload holds
+// a frame of a later write, is dropped as one a crash cut short: bytes
+// inside a payload never verify as a frame, and the log opens truncated
+// to the write before.
+func TestAFrameInsideATornWriteIsNotAWrite(t *testing.T) {
 	fs := newMemFS()
 	fs.createDurable = true
 	w := &wal{fs: fs}
-	m := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1}},
-		roles: map[uint64]consensus.Role{1: consensus.Voter}}
-	if err := w.checkpoint(etcdraft.NewMemoryStorage(), m); err != nil {
-		t.Fatal(err)
-	}
+	checkpointed(t, w, 1)
 	at := len(fs.files[walName(w.seq)].synced)
-	commit := frame(nil, recCommit, nil)
-	payload := append([]byte("data"), append(commit, commit...)...)
-	if err := w.write(frame(nil, recEntries, payload)); err != nil {
+	fake := appendWrite(nil, make([]byte, saltLen), w.next+1, []rec{{t: recCommit}})
+	if err := w.write([]rec{{recEntries, append([]byte("data"), fake...)}}); err != nil {
 		t.Fatal(err)
 	}
-	fs.files[walName(w.seq)].synced[at+frameHead] ^= 0xff
-	if _, ok, err := openStore(fs); err != nil || !ok {
-		t.Fatalf("a torn last write was taken for corruption: %v %v", ok, err)
+	f := fs.files[walName(w.seq)]
+	clear(f.synced[at+21 : at+25])
+	if got := openedTerm(t, fs); got != 1 {
+		t.Fatalf("opened at term %d, want the torn write dropped", got)
+	}
+	if len(f.synced) != at {
+		t.Fatalf("the log holds %d bytes, want it truncated to %d", len(f.synced), at)
+	}
+}
+
+// A value logged in the last write that carries what looks like a
+// recCommit, framed as the log frames and as a CRC-checked frame of
+// length and type alone would be, does not make a hole at the header of
+// the frame holding it corruption: the log opens truncated to the write
+// before.
+func TestACommitInsideALoggedValueIsNotAWrite(t *testing.T) {
+	fs := newMemFS()
+	fs.createDurable = true
+	w := &wal{fs: fs}
+	checkpointed(t, w, 1)
+	at := len(fs.files[walName(w.seq)].synced)
+	value := appendWrite(nil, make([]byte, saltLen), w.next+1, []rec{{t: recCommit}})
+	body := append([]byte{byte(recCommit)}, make([]byte, 8)...)
+	value = binary.BigEndian.AppendUint32(value, uint32(len(body)))
+	value = binary.BigEndian.AppendUint32(value, crc32.Checksum(body, crcTable))
+	value = append(value, body...)
+	ents := []*pb.Entry{{Index: new(uint64(1)), Term: new(uint64(1)), Data: value}}
+	if err := w.write(entryRecs(nil, ents)); err != nil {
+		t.Fatal(err)
+	}
+	f := fs.files[walName(w.seq)]
+	clear(f.synced[at : at+frameHead])
+	if got := openedTerm(t, fs); got != 1 {
+		t.Fatalf("opened at term %d, want the torn write dropped", got)
+	}
+	if len(f.synced) != at {
+		t.Fatalf("the log holds %d bytes, want it truncated to %d", len(f.synced), at)
+	}
+}
+
+// A recCommit whose length grew, with a later write after it, is
+// corruption: the write it ended was synced before the next began, so it
+// is never taken for one a crash cut short, which would drop both.
+func TestADamagedCommitBeforeTheLastWriteIsFatal(t *testing.T) {
+	fs := newMemFS()
+	fs.createDurable = true
+	w := &wal{fs: fs}
+	checkpointed(t, w, 1)
+	if err := w.write([]rec{hard(5)}); err != nil {
+		t.Fatal(err)
+	}
+	commit := len(fs.files[walName(w.seq)].synced) - frameHead
+	if err := w.write([]rec{hard(6)}); err != nil {
+		t.Fatal(err)
+	}
+	binary.BigEndian.PutUint32(fs.files[walName(w.seq)].synced[commit+21:], 16)
+	if _, _, err := openStore(fs); !errors.Is(err, errCorrupt) {
+		t.Fatalf("a log whose write before the last lost its end opened: %v", err)
 	}
 }

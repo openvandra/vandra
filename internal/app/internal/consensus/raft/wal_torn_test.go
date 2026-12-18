@@ -17,10 +17,10 @@ func TestATornWriteIsReplayedWholeOrNotAtAll(t *testing.T) {
 		ConfState: &pb.ConfState{Voters: []uint64{1}}}}
 	two := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1, 2}}, confIndex: 5,
 		roles: map[uint64]consensus.Role{1: consensus.Voter, 2: consensus.Voter}}
-	for name, write := range map[string][]byte{
-		"snapshot, then its hard state": frame(frame(nil, recSnap, mustMarshal(snap)), recHard,
-			mustMarshal(&pb.HardState{Term: new(uint64(2)), Commit: new(uint64(10))})),
-		"configuration, then its roles": frame(frame(nil, recConf, encodeConf(two)), recMeta, encodeMeta(two)),
+	for name, recs := range map[string][]rec{
+		"snapshot, then its hard state": {{recSnap, mustMarshal(snap)},
+			{recHard, mustMarshal(&pb.HardState{Term: new(uint64(2)), Commit: new(uint64(10))})}},
+		"configuration, then its roles": {{recConf, encodeConf(two)}, {recMeta, encodeMeta(two)}},
 	} {
 		fs := newMemFS()
 		fs.createDurable = true
@@ -31,6 +31,7 @@ func TestATornWriteIsReplayedWholeOrNotAtAll(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The second record loses its last byte.
+		write := appendWrite(nil, w.salt, w.next, recs)
 		if _, err := w.f.Write(write[:len(write)-1]); err != nil {
 			t.Fatal(err)
 		}

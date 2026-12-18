@@ -25,6 +25,8 @@ func checkpointed(t *testing.T, w *wal, term uint64) {
 	}
 }
 
+func hard(term uint64) rec { return rec{recHard, mustMarshal(&pb.HardState{Term: new(term)})} }
+
 func openedTerm(t *testing.T, fs *memFS) uint64 {
 	t.Helper()
 	st, ok, err := openStore(fs)
@@ -65,11 +67,10 @@ func TestAHoleInTheLastWriteIsDropped(t *testing.T) {
 	w := &wal{fs: fs}
 	checkpointed(t, w, 1)
 	at := len(fs.files[walName(w.seq)].synced)
-	hard := func(term uint64) []byte { return frame(nil, recHard, mustMarshal(&pb.HardState{Term: new(term)})) }
-	if err := w.write(append(hard(5), hard(6)...)); err != nil {
+	if err := w.write([]rec{hard(5), hard(6)}); err != nil {
 		t.Fatal(err)
 	}
-	clear(fs.files[walName(w.seq)].synced[at : at+len(hard(5))])
+	clear(fs.files[walName(w.seq)].synced[at : at+frameHead+len(hard(5).p)])
 	if got := openedTerm(t, fs); got != 1 {
 		t.Fatalf("opened at term %d, want the torn write dropped", got)
 	}

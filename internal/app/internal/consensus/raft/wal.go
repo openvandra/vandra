@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"maps"
 	"slices"
 
@@ -16,28 +15,27 @@ import (
 )
 
 // The write-ahead log is a sequence of files, each starting with a
-// checkpoint of the whole state (between recBegin and recEnd) followed by
-// what was appended since. A new file is written at every compaction and
-// the older ones removed once it is synced, so the log holds about what
-// the last snapshot left. Every record is framed with its length and a
-// CRC-32C; a crash can only tear the end of the last file, which opening
-// truncates. Records depend on each other (a snapshot on the hard state
-// that commits it, a configuration on the roles beside it), so each write
-// ends with recCommit and replay takes a write whole or not at all.
+// checkpoint of the whole state (ended by recEnd) followed by what was
+// appended since. A new file is written at every compaction and the older
+// ones removed once it is synced, so the log holds about what the last
+// snapshot left. Records are framed as wal_frame.go says; a crash can
+// only tear the end of the last file, which opening truncates. Records
+// depend on each other (a snapshot on the hard state that commits it, a
+// configuration on the roles beside it), so each write ends with
+// recCommit and replay takes a write whole or not at all.
 const (
 	walSuffix = ".wal"
 	// tmpSuffix marks a checkpoint not yet synced whole.
 	tmpSuffix = ".tmp"
 	// maxRecord bounds a record: entries are batched up to it.
 	maxRecord = 2 << 20
-	frameHead = 9
 )
 
 type recType byte
 
 const (
-	recBegin recType = iota + 1
-	recEnd
+	// recEnd ends the checkpoint.
+	recEnd recType = iota + 1
 	// recMeta is the epoch and every member's role.
 	recMeta
 	// recConf is the configuration and the index it was applied at.
@@ -50,34 +48,7 @@ const (
 	recCommit
 )
 
-var crcTable = crc32.MakeTable(crc32.Castagnoli)
-
 var errCorrupt = errors.New("raft: write-ahead log corrupt")
-
-func frame(b []byte, t recType, payload []byte) []byte {
-	b = binary.BigEndian.AppendUint32(b, uint32(1+len(payload)))
-	sum := crc32.Update(crc32.Checksum([]byte{byte(t)}, crcTable), crcTable, payload)
-	b = binary.BigEndian.AppendUint32(b, sum)
-	b = append(b, byte(t))
-	return append(b, payload...)
-}
-
-// record reads the record at off; ok is false at the end, or at a torn or
-// corrupt frame.
-func record(b []byte, off int) (t recType, payload []byte, next int, ok bool) {
-	if len(b)-off < frameHead {
-		return 0, nil, off, false
-	}
-	n := int(binary.BigEndian.Uint32(b[off:]))
-	if n < 1 || n > maxRecord+1 || len(b)-off-8 < n {
-		return 0, nil, off, false
-	}
-	body := b[off+8 : off+8+n]
-	if crc32.Checksum(body, crcTable) != binary.BigEndian.Uint32(b[off+4:]) {
-		return 0, nil, off, false
-	}
-	return recType(body[0]), body[1:], off + 8 + n, true
-}
 
 // meta is what the log keeps beside raft's own state.
 type meta struct {
@@ -143,21 +114,21 @@ func mustMarshal(m proto.Message) []byte {
 	return b
 }
 
-// frameEntries appends ents as records of at most maxRecord.
-func frameEntries(b []byte, ents []*pb.Entry) []byte {
-	var rec []byte
+// entryRecs appends ents as records of at most maxRecord.
+func entryRecs(recs []rec, ents []*pb.Entry) []rec {
+	var p []byte
 	for _, e := range ents {
 		eb := mustMarshal(e)
-		if len(rec) > 0 && len(rec)+4+len(eb) > maxRecord {
-			b, rec = frame(b, recEntries, rec), nil
+		if len(p) > 0 && len(p)+4+len(eb) > maxRecord {
+			recs, p = append(recs, rec{recEntries, p}), nil
 		}
-		rec = binary.BigEndian.AppendUint32(rec, uint32(len(eb)))
-		rec = append(rec, eb...)
+		p = binary.BigEndian.AppendUint32(p, uint32(len(eb)))
+		p = append(p, eb...)
 	}
-	if len(rec) > 0 {
-		b = frame(b, recEntries, rec)
+	if len(p) > 0 {
+		recs = append(recs, rec{recEntries, p})
 	}
-	return b
+	return recs
 }
 
 func decodeEntries(b []byte) ([]*pb.Entry, error) {
@@ -182,13 +153,23 @@ type wal struct {
 	fs  fsys
 	seq uint64
 	f   wfile
+	// salt is the file's; next is the id of its next write.
+	salt []byte
+	next uint64
 }
 
 func walName(seq uint64) string { return fmt.Sprintf("%016x%s", seq, walSuffix) }
 
-// write appends records and syncs them: nothing they hold is acted on
-// before this returns. A failed sync is never retried: the caller stops.
-func (w *wal) write(b []byte) error { return writeSynced(w.f, frame(b, recCommit, nil)) }
+// write appends records as one write and syncs them: nothing they hold
+// is acted on before this returns. A failed sync is never retried: the
+// caller stops.
+func (w *wal) write(recs []rec) error {
+	if err := writeSynced(w.f, appendWrite(nil, w.salt, w.next, append(recs, rec{t: recCommit}))); err != nil {
+		return err
+	}
+	w.next++
+	return nil
+}
 
 func writeSynced(f wfile, b []byte) error {
 	if _, err := f.Write(b); err != nil {
@@ -219,19 +200,16 @@ func (w *wal) checkpoint(ms *etcdraft.MemoryStorage, m meta) error {
 	}
 	first, _ := ms.FirstIndex()
 	last, _ := ms.LastIndex()
-	b := frame(nil, recBegin, nil)
-	b = frame(b, recMeta, encodeMeta(m))
-	b = frame(b, recConf, encodeConf(m))
-	b = frame(b, recSnap, mustMarshal(snap))
-	b = frame(b, recHard, mustMarshal(hs))
+	recs := []rec{{recMeta, encodeMeta(m)}, {recConf, encodeConf(m)}, {recSnap, mustMarshal(snap)}, {recHard, mustMarshal(hs)}}
 	if last >= first {
 		ents, err := ms.Entries(first, last+1, ^uint64(0))
 		if err != nil {
 			return err
 		}
-		b = frameEntries(b, ents)
+		recs = entryRecs(recs, ents)
 	}
-	b = frame(b, recEnd, nil)
+	b, salt := newFileHead()
+	b = appendWrite(b, salt, 0, append(recs, rec{t: recEnd}))
 	seq := w.seq + 1
 	tmp := walName(seq) + tmpSuffix
 	f, err := w.fs.Create(tmp)
@@ -252,7 +230,7 @@ func (w *wal) checkpoint(ms *etcdraft.MemoryStorage, m meta) error {
 		return err
 	}
 	w.close()
-	w.f, w.seq = f, seq
+	w.f, w.seq, w.salt, w.next = f, seq, salt, 1
 	return w.removeBefore(seq)
 }
 
@@ -301,18 +279,15 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 		if err != nil {
 			return nil, nil, meta{}, false, err
 		}
-		ms, m, end, complete, err := replay(b)
+		ms, m, end, salt, next, err := replay(b)
 		if err != nil {
 			return nil, nil, meta{}, false, fmt.Errorf("%s: %w", names[i], err)
-		}
-		if !complete {
-			return nil, nil, meta{}, false, fmt.Errorf("%s: %w", names[i], errCorrupt)
 		}
 		f, err := fs.Append(names[i], int64(end))
 		if err != nil {
 			return nil, nil, meta{}, false, err
 		}
-		w := &wal{fs: fs, seq: seq, f: f}
+		w := &wal{fs: fs, seq: seq, f: f, salt: salt, next: next}
 		if err := w.removeBefore(seq); err != nil {
 			_ = f.Close()
 			return nil, nil, meta{}, false, err
@@ -322,89 +297,53 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 	return &wal{fs: fs}, nil, meta{}, false, nil
 }
 
-// replay rebuilds the state one file holds: the checkpoint, ended by
-// recEnd, then every write ended by recCommit. end is where the last
-// whole write ends; complete says the checkpoint was.
+// replay rebuilds the state one file holds: the checkpoint, write 0,
+// ended by recEnd, then every write ended by recCommit. end is where the
+// last whole write ends, and next the id of the write after it.
 //
 // A crash during one write and its sync can leave any part of it
 // missing, a hole of zeros or stale data before parts that did reach the
 // disk, the write's own recCommit included. Nothing is written after a
-// write until its sync returned, so a frame that does not read is
-// corruption only when a later write's recCommit follows it: in the
-// checkpoint, any recCommit; after it, a second one, the first being
-// possibly the torn write's own. Otherwise it is where the crash cut: a
-// write cut short is dropped from there on. Damage to the last write
-// synced, with nothing after it, cannot be told from a write a crash cut
-// short: it is dropped as one.
-func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete bool, err error) {
-	ms = etcdraft.NewMemoryStorage()
-	type rec struct {
-		t recType
-		p []byte
+// write until its sync returned, so when the first frame that does not
+// verify belongs to write C+1, C being the last whole one, a header that
+// verifies for a write past C+1 means a synced write was damaged:
+// corruption. Frames of C+1 alone, or none, are a write the crash cut
+// short, dropped. Damage to the last write synced, with nothing after
+// it, cannot be told from such a write: it is dropped as one. The
+// checkpoint was synced whole before the file was named, so damage in it
+// is always corruption.
+func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, salt []byte, next uint64, err error) {
+	salt, ok := readFileHead(b)
+	if !ok {
+		return nil, m, 0, nil, 0, errCorrupt
 	}
+	ms = etcdraft.NewMemoryStorage()
 	var group []rec
-	for off := 0; ; {
-		t, p, next, ok := record(b, off)
-		if ok && off == 0 && t != recBegin {
-			ok = false
-		}
+	start := fileHead
+	for off := start; ; {
+		r, after, ok := readFrame(b, off, salt, next, uint64(off-start))
 		if !ok {
-			if off == len(b) {
-				return ms, m, end, complete, nil
+			if next == 0 || laterWrite(b, off, salt, next) {
+				return nil, m, end, nil, 0, errCorrupt
 			}
-			later := laterCommits(b, off)
-			if !complete && later > 0 || complete && later > 1 {
-				return nil, m, end, false, errCorrupt
-			}
-			if !complete {
-				return ms, m, 0, false, nil
-			}
-			return ms, m, end, true, nil
+			return ms, m, end, salt, next, nil
 		}
-		off = next
-		if t != recEnd && t != recCommit {
-			if t != recBegin {
-				group = append(group, rec{t, p})
-			}
+		off = after
+		switch {
+		case r.t == recEnd && next == 0, r.t == recCommit && next > 0:
+		case r.t == recEnd, r.t == recCommit:
+			return nil, m, end, nil, 0, errCorrupt
+		default:
+			group = append(group, r)
 			continue
-		}
-		if t == recEnd {
-			complete = true
 		}
 		for _, r := range group {
 			if err := apply(ms, &m, r.t, r.p); err != nil {
-				return nil, m, end, false, err
+				return nil, m, end, nil, 0, err
 			}
 		}
-		group, end = nil, off
+		group, start, end, next = nil, off, off, next+1
 	}
-}
-
-// laterCommits counts the writes ended after the frame at off, which
-// does not read. Frames are walked one by one, so the bytes of a
-// recCommit inside an entry are never taken for one: from the end the
-// damaged frame's length gives, when it still reads, and over bytes that
-// hold no frame, from each offset where one reads.
-func laterCommits(b []byte, off int) int {
-	p := off + 1
-	if len(b)-off >= frameHead {
-		if n := int(binary.BigEndian.Uint32(b[off:])); n >= 1 && n <= maxRecord+1 && len(b)-off-8 >= n {
-			p = off + 8 + n
-		}
-	}
-	count := 0
-	for p < len(b) {
-		t, _, next, ok := record(b, p)
-		if !ok {
-			p++
-			continue
-		}
-		if t == recCommit {
-			count++
-		}
-		p = next
-	}
-	return count
 }
 
 // apply replays one record.
