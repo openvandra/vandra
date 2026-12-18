@@ -47,7 +47,7 @@ func TestFollowSlotsReleaseOnCancellation(t *testing.T) {
 	_, tok := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 	peer := keywire.Peer{Key: tokenPeerKey(tok.GetId())}
 	ctx := withToken(f.ctx, tok)
-	first, _, _, err := f.app.followed(ctx, sidA, followPlace{}, false)
+	first, _, _, err := f.app.followed(ctx, sidA, followPlace{}, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

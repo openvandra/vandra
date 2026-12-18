@@ -17,7 +17,7 @@ import (
 
 // fanned are the token methods asked of every Node a token's scope
 // reaches, their answers merged.
-var fanned = map[string]bool{processListQuery: true, "session.list": true, "session.search": true, "request.list": true}
+var fanned = map[string]bool{processListQuery: true, "session.list": true, "session.search": true, "request.list": true, promptListQuery: true}
 
 // The bounds of asking several Nodes: how many at once, and how long each.
 const (
@@ -102,6 +102,8 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 		return proto.Marshal(mergeProcesses(got, unreachable))
 	case requestListQuery:
 		return proto.Marshal(a.mergeRequests(answers, unreachable))
+	case promptListQuery:
+		return proto.Marshal(mergePrompts(answers, unreachable))
 	case "session.list":
 		var q apppb.ListSessions
 		if err := remarshal(req, &q); err != nil {

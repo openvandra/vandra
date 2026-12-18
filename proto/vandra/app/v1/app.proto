@@ -156,6 +156,8 @@ message Session {
   string claude_auto_memory = 56;
   string exit_privacy = 57;
   bool exit_swap_warning = 58;
+  // prompt_count counts its pending prompts, in the prompts collection.
+  uint32 prompt_count = 59;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -3510,6 +3512,9 @@ enum AuditKind {
   // PLUGIN_REFUSED is a grant, confirmation or revoke turned away: reason
   // says why.
   AUDIT_KIND_PLUGIN_REFUSED = 22;
+  // PROMPT_ANSWERED is a device answering a prompt: reason is the action
+  // and, for a link, its host, as "open example.com"; never its URL.
+  AUDIT_KIND_PROMPT_ANSWERED = 23;
 }
 
 // PluginGrantAudit is the grant a PLUGIN_ audit event is about.
@@ -3535,7 +3540,8 @@ message PluginGrantAudit {
   string proposal = 11;
 }
 
-// Collection "audit" holds, by id, this Node's share, auto-approval and required-update events,
+// Collection "audit" holds, by id, this Node's share, auto-approval,
+// prompt-answer and required-update events,
 // newest kept: at most 10000 events and 90 days.
 message AuditEvent {
   string id = 1;

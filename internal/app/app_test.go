@@ -282,6 +282,8 @@ func (g *gate) Project(line []byte) ([]*apppb.Item, error) {
 		it.Kind = &apppb.Item_User{User: &apppb.UserMessage{Text: f[2]}}
 	case "agent":
 		it.Kind = &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: f[2]}}
+	case "link":
+		it.Kind = &apppb.Item_ToolCall{ToolCall: &apppb.ToolCall{CallId: f[1], Tool: "mcp__vandra__request_link", Input: f[2]}}
 	case "result":
 		r := &apppb.ToolResult{CallId: "c"}
 		for _, b64 := range strings.Split(f[2], ",") {

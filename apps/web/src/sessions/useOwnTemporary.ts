@@ -2,7 +2,7 @@ import type { Remote } from "@bowl42/keywire/state";
 import { DEVICES, decodeDevice } from "@vandra/app";
 import { useEffect, useMemo, useState } from "react";
 import { useCollection } from "../node/hooks.ts";
-import { ownTemporary } from "./temporary.ts";
+import { ownTemporary, pairedForGood } from "./temporary.ts";
 import { useExpiry } from "./useExpiry.ts";
 
 // useMinute is the time now, updated every minute, for times left.
@@ -30,4 +30,18 @@ export function useOwnTemporary(client: Remote, ownKey: string, now: number) {
   );
   useExpiry(temporary?.expiresMs);
   return temporary;
+}
+
+// useOwnPermanent says whether this device is paired for good on client's
+// Node: false until the Node's rows say so.
+export function useOwnPermanent(client: Remote, ownKey: string): boolean {
+  const rows = useCollection(client, DEVICES);
+  return useMemo(
+    () =>
+      pairedForGood(
+        (rows ?? []).map((r) => decodeDevice(r.data)),
+        ownKey,
+      ),
+    [rows, ownKey],
+  );
 }

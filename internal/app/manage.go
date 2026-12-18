@@ -229,6 +229,9 @@ func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 	if err := a.endSessionWatches(tx, s); err != nil {
 		return err
 	}
+	if _, err := a.withdrawPrompts(tx, s, apppb.PromptWithdrawal_PROMPT_WITHDRAWAL_ARCHIVED); err != nil {
+		return err
+	}
 	if err := saveSession(tx, s); err != nil {
 		return err
 	}

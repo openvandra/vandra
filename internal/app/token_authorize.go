@@ -221,8 +221,8 @@ func inProject(s *apppb.Session, dir string) bool {
 
 // tokenScoped are the methods open to tokens that name no session: each
 // is scoped below, by what it makes, or where it answers (session.list
-// lists only what the token's scope reaches); agent.list says only what
-// any session of the Node may run with.
+// and prompt.list list only what the token's scope reaches); agent.list
+// says only what any session of the Node may run with.
 var tokenScoped = map[string]bool{
 	"node.compactPolicy": true,
 	updateCheckQuery:     true,
@@ -235,6 +235,7 @@ var tokenScoped = map[string]bool{
 	processListQuery:     true,
 	limitsListQuery:      true,
 	"request.list":       true,
+	promptListQuery:      true,
 	"session.search":     true,
 	"session.create":     true,
 	"request.answer":     true,

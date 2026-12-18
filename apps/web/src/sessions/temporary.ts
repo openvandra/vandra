@@ -22,6 +22,13 @@ export function ownTemporary(devices: Device[], ownKey: string, now: number): De
   return own?.temporary && Number(own.expiresMs) > now ? own : undefined;
 }
 
+// pairedForGood says whether the Node lists this device as paired for
+// good: not until its row is there.
+export function pairedForGood(devices: Device[], ownKey: string): boolean {
+  const own = devices.find((d) => d.key === ownKey);
+  return !!own && !own.temporary;
+}
+
 // handedOffBy is the device that used the handoff id, once the Node says so.
 export function handedOffBy(devices: Device[], id: string | undefined): Device | undefined {
   return id ? devices.find((d) => d.handoff === id) : undefined;

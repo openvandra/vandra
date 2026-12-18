@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -82,7 +83,7 @@ func (a *App) guestLive(ctx context.Context, peer keywire.Peer, g *apppb.Grant, 
 		if proto.Unmarshal(b, e) != nil || e.GetWhole() == nil {
 			continue
 		}
-		rewriteItemBlobs(e.GetWhole(), prefix)
+		guestItem(e.GetWhole(), prefix)
 		p.Entries[i], _ = proto.Marshal(e)
 	}
 	return p, nil
@@ -95,9 +96,37 @@ func rewriteLogBlobs(entries [][]byte, prefix string) {
 		if proto.Unmarshal(b, it) != nil {
 			continue
 		}
-		rewriteItemBlobs(it, prefix)
+		guestItem(it, prefix)
 		entries[i], _ = proto.Marshal(it)
 	}
+}
+
+// guestItem is it as a guest reads it: its blobs named under the share
+// (prefix), and a link the agent offered left out (hideLink).
+func guestItem(it *apppb.Item, prefix string) {
+	hideLink(it)
+	rewriteItemBlobs(it, prefix)
+}
+
+// hideLink leaves the link out of it if it is a call offering one, as it
+// may carry a sign-in that is the Network's own devices' alone: what a
+// guest or a token reads.
+func hideLink(it *apppb.Item) {
+	if c := it.GetToolCall(); c != nil && offersLink(c) {
+		c.Input, c.InputTruncated, c.Title = "", false, "request_link"
+	}
+}
+
+// offersLink says whether c is a call of the Node's request_link, however
+// its agent names it: an ACP agent's call is of a kind ("execute",
+// "other"), the tool named in its title alone, in one of the forms agy
+// writes; a title that merely mentions it, as a command's might, is not.
+func offersLink(c *apppb.ToolCall) bool {
+	switch c.GetTitle() {
+	case "MCP Tool request_link", "Run mcp_vandra_request_link":
+		return true
+	}
+	return c.GetNodeTool() == "request_link" || strings.Contains(c.GetTool(), "request_link")
 }
 func rewriteItemBlobs(it *apppb.Item, prefix string) {
 	for _, im := range images(it) {

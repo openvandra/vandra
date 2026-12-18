@@ -11,7 +11,8 @@ import (
 )
 
 // Subagent makes up what the subagent call handed its task to did: it was
-// asked the task, ran a pretend command, and reported.
+// asked the task, ran a pretend command, and reported; or, as its line
+// says, called a Node tool.
 func (a Agent) Subagent(_ context.Context, s app.SessionRef, call string) ([]*apppb.Item, bool, error) {
 	f, err := os.Open(a.TranscriptPath(s))
 	if err != nil {
@@ -26,6 +27,10 @@ func (a Agent) Subagent(_ context.Context, s app.SessionRef, call string) ([]*ap
 			continue
 		}
 		id := func(s string) string { return call + "/" + s }
+		if l.NodeTool != "" {
+			return []*apppb.Item{{Id: id("node"), Kind: &apppb.Item_ToolCall{ToolCall: &apppb.ToolCall{
+				CallId: id("node"), Tool: l.NodeTool, Title: l.NodeTool, NodeTool: l.NodeTool, Input: l.Input}}}}, true, nil
+		}
 		return []*apppb.Item{
 			{Id: id("asked"), Kind: &apppb.Item_User{User: &apppb.UserMessage{Text: l.Text}}},
 			{Id: id("ls"), Kind: &apppb.Item_ToolCall{ToolCall: &apppb.ToolCall{CallId: id("ls"), Tool: "Shell", Title: "ls", Kind: apppb.ToolKind_TOOL_KIND_EXECUTE}}},

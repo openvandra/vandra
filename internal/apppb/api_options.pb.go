@@ -415,9 +415,11 @@ type Surface struct {
 	Prefix bool        `protobuf:"varint,2,opt,name=prefix,proto3" json:"prefix,omitempty"`
 	Kind   SurfaceKind `protobuf:"varint,3,opt,name=kind,proto3,enum=vandra.app.v1.SurfaceKind" json:"kind,omitempty"`
 	// row is the full name of the message a row or entry is, when it is one.
-	Row           string       `protobuf:"bytes,4,opt,name=row,proto3" json:"row,omitempty"`
-	Callers       []CallerKind `protobuf:"varint,5,rep,packed,name=callers,proto3,enum=vandra.app.v1.CallerKind" json:"callers,omitempty"`
-	Description   string       `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
+	Row         string       `protobuf:"bytes,4,opt,name=row,proto3" json:"row,omitempty"`
+	Callers     []CallerKind `protobuf:"varint,5,rep,packed,name=callers,proto3,enum=vandra.app.v1.CallerKind" json:"callers,omitempty"`
+	Description string       `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
+	// permanent refuses a device paired only for a while.
+	Permanent     bool `protobuf:"varint,7,opt,name=permanent,proto3" json:"permanent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -494,6 +496,13 @@ func (x *Surface) GetDescription() string {
 	return ""
 }
 
+func (x *Surface) GetPermanent() bool {
+	if x != nil {
+		return x.Permanent
+	}
+	return false
+}
+
 var file_vandra_app_v1_api_options_proto_extTypes = []protoimpl.ExtensionInfo{
 	{
 		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
@@ -540,14 +549,15 @@ const file_vandra_app_v1_api_options_proto_rawDesc = "" +
 	"\x06frames\x18\a \x01(\tR\x06frames\x12:\n" +
 	"\vtoken_level\x18\b \x01(\x0e2\x19.vandra.app.v1.TokenLevelR\n" +
 	"tokenLevel\x12+\n" +
-	"\x11token_description\x18\t \x01(\tR\x10tokenDescription\"\xce\x01\n" +
+	"\x11token_description\x18\t \x01(\tR\x10tokenDescription\"\xec\x01\n" +
 	"\aSurface\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06prefix\x18\x02 \x01(\bR\x06prefix\x12.\n" +
 	"\x04kind\x18\x03 \x01(\x0e2\x1a.vandra.app.v1.SurfaceKindR\x04kind\x12\x10\n" +
 	"\x03row\x18\x04 \x01(\tR\x03row\x123\n" +
 	"\acallers\x18\x05 \x03(\x0e2\x19.vandra.app.v1.CallerKindR\acallers\x12 \n" +
-	"\vdescription\x18\x06 \x01(\tR\vdescription*\x89\x01\n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\x12\x1c\n" +
+	"\tpermanent\x18\a \x01(\bR\tpermanent*\x89\x01\n" +
 	"\n" +
 	"MethodKind\x12\x1b\n" +
 	"\x17METHOD_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
