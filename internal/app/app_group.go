@@ -41,10 +41,13 @@ func consensusID(n keywire.NodeID) uint64 {
 }
 
 // consensusNode is the other Node of the Network whose consensus id is
-// id, if exactly one is.
+// id, if exactly one is and it is not this Node's own.
 func (a *App) consensusNode(id uint64) (keywire.NodeID, bool) {
 	var found keywire.NodeID
 	n := 0
+	if _, self := a.Nodes.Self(); consensusID(self) == id {
+		return found, false
+	}
 	for _, o := range a.Nodes.Others() {
 		if consensusID(o.ID) == id {
 			found, n = o.ID, n+1

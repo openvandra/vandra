@@ -60,6 +60,16 @@ func TestGroupRunsBetweenNodesOverKeywire(t *testing.T) {
 	if err := one.app.deliverConsensus(context.Background(), twoID, [][]byte{big, big}); err == nil {
 		t.Fatal("a batch past its bound was taken")
 	}
+	// Only the consensus batch is that large: any other query keeps the
+	// ordinary bound.
+	cl, err := one.app.Nodes.Client(context.Background(), twoNodes.self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f *state.Failure
+	if _, err := cl.Query(context.Background(), sharedRelaysQuery, make([]byte, ordinaryQueryArgs+1)); !errors.As(err, &f) || f.Code != "too_large" {
+		t.Fatalf("an ordinary query past its bound: %v", err)
+	}
 	two.eventually("the learner's row says it follows the voter", func() bool {
 		b, ok := two.rows(consensusName)["status"]
 		st := &apppb.ConsensusStatus{}
