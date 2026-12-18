@@ -755,6 +755,8 @@ type App struct {
 	// plugins are the Network's plugins as this Node knows them, once Run
 	// has loaded them.
 	plugins atomic.Pointer[plugins]
+	// offers are what the Nodes lately said they offer, for routers.
+	offers offerCache
 }
 
 func New(offered ...Offered) *App {
