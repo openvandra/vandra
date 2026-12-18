@@ -144,11 +144,16 @@ type Host interface {
 	Committed(entries []Entry)
 	// Fetch stages the snapshot ref names from Node from and checks its
 	// digest, without installing it; the plugin steps the snapshot
-	// message only after it returns nil.
+	// message only after it returns nil. A staged blob stays pinned until
+	// the Ready that carries its snapshot has been handled, and staging
+	// never evicts the blob of the plugin's own stored snapshot.
 	Fetch(from uint64, ref SnapshotRef) error
 	// Install makes a staged snapshot the applied state. The plugin
 	// calls it only for a snapshot raft accepted, before any entry
-	// after it.
+	// after it. With a write-ahead log the plugin persists the raft
+	// snapshot and its hard state before calling Install, or clamps the
+	// applied index it is started with to its log; otherwise a crash
+	// between the two starts raft past its commit.
 	Install(ref SnapshotRef) error
 	ReadIndex(ctx []byte, index uint64)
 	Status(Status)

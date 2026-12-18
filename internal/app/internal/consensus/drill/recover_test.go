@@ -152,6 +152,106 @@ func TestRecoveriesOnBothSidesHigherEpochWins(t *testing.T) {
 	c.until(time.Minute, "losing side's revoke committed", func() bool { return b.IsCommitted(r) })
 }
 
+// splitRecovery recovers A alone on one side and B with the witness on
+// the other; B's epoch is the higher one.
+func splitRecovery(t *testing.T, c *cluster, left func()) {
+	t.Helper()
+	c.lead(nodeB)
+	c.partition(nodeA)
+	a, b := c.nodes[nodeA], c.nodes[nodeB]
+	if _, err := a.Recover("left", false); err != nil {
+		t.Fatal(err)
+	}
+	c.until(30*time.Second, "A leads alone", a.Ready)
+	left()
+	if _, err := b.Recover("right", true); err != nil {
+		t.Fatal(err)
+	}
+	c.until(30*time.Second, "the right side leads", func() bool { return b.Ready() || c.nodes[witness].Ready() })
+}
+
+func TestAdoptionKeepsItsDocumentUntilTheSnapshotArrives(t *testing.T) {
+	c := threeMembers(t, false)
+	a, b := c.nodes[nodeA], c.nodes[nodeB]
+	splitRecovery(t, c, func() { c.mustPut(nodeA, "k", "left") })
+
+	// A sees the higher epoch and is cut off again before its snapshot
+	// arrives.
+	c.heal()
+	a.gossipStatus()
+	c.partition(nodeA)
+	clear(c.queues)
+	if a.epoch() != b.doc.Epoch {
+		t.Fatal("setup: A did not adopt")
+	}
+	if c.value(nodeA, "k") != "left" || a.doc.Epoch == b.doc.Epoch {
+		t.Fatalf("A replaced its document before the snapshot: epoch %v, k %q", a.doc.Epoch, c.value(nodeA, "k"))
+	}
+	rec, err := a.Recover("again", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.From != nodeA || !b.doc.Epoch.Less(rec.Epoch) || c.value(nodeA, "k") != "left" {
+		t.Fatalf("recovered from %d at %v, k %q", rec.From, rec.Epoch, c.value(nodeA, "k"))
+	}
+}
+
+func TestDiscardedBranchPastTheLedgerCap(t *testing.T) {
+	c := threeMembers(t, false)
+	a, b := c.nodes[nodeA], c.nodes[nodeB]
+	const n = maxOps + 76
+	splitRecovery(t, c, func() {
+		for i := range n {
+			p, err := a.Write(Command{Op: fmt.Sprint("left-", i), Kind: KindPut, Key: "k", Value: fmt.Sprint(i)})
+			if err != nil || !p.Done {
+				t.Fatal(i, err)
+			}
+		}
+	})
+	c.heal()
+	c.until(time.Minute, "A adopts", func() bool { return a.doc.Epoch == b.doc.Epoch })
+	lost := uint64(0)
+	for _, s := range a.Lost {
+		lost += s.To - s.From
+	}
+	if lost < n || !slices.Contains(a.Discarded, "left-0") || !slices.Contains(a.Discarded, fmt.Sprint("left-", n-1)) {
+		t.Fatalf("lost %d indexes, %d ops listed (first %v)", lost, len(a.Discarded), a.Discarded[:min(3, len(a.Discarded))])
+	}
+}
+
+func TestAdoptionKeepsATailOnlyRestrictionAndListsTailWrites(t *testing.T) {
+	c := threeMembers(t, false)
+	c.lead(nodeA)
+	a, b, w := c.nodes[nodeA], c.nodes[nodeB], c.nodes[witness]
+	// A, cut off, appends a revoke and a write on the witness only;
+	// neither commits.
+	c.partition(nodeA)
+	r := a.Restrict("sticky", 1, "revoke:route", "person")
+	if _, err := a.Write(Command{Op: "tail-put", Kind: KindPut, Key: "k", Value: "tail"}); err != nil {
+		t.Fatal(err)
+	}
+	c.deliverLink(nodeA, witness)
+	clear(c.queues)
+	c.crash(nodeA)
+	if len(w.tail()) < 2 || w.store[r.Key()].Hi != 0 || w.IsCommitted(r) {
+		t.Fatal("setup: the witness should hold both only in its tail")
+	}
+
+	c.partition(witness)
+	if _, err := b.Recover("b", false); err != nil {
+		t.Fatal(err)
+	}
+	c.heal()
+	c.until(time.Minute, "the witness adopts", func() bool { return w.epoch() == b.doc.Epoch })
+	if !w.Restricted("sticky", 1, "route", nil) {
+		t.Fatal("adopting dropped a revoke held only in the tail")
+	}
+	if !slices.Contains(w.Discarded, "tail-put") {
+		t.Fatalf("an unapplied write vanished: %v", w.Discarded)
+	}
+	c.until(time.Minute, "the revoke is committed in the new epoch", func() bool { return b.IsCommitted(r) })
+}
+
 func TestAdoptionKeepsRestrictionsKnownOnlyFromTheLog(t *testing.T) {
 	c := threeMembers(t, true)
 	c.lead(nodeA)
@@ -193,25 +293,34 @@ func TestRejectedSnapshotIsNeverInstalled(t *testing.T) {
 		c.putRetry(ld.ID, fmt.Sprint("k", i), "v")
 	}
 	c.wake(laptop)
-	before, term := lp.doc.Applied, ld.Consensus().Term
-	// A snapshot whose configuration does not hold the laptop: raft
-	// rejects it, so the kernel must not install it.
-	ref := ld.snapshot()
-	ref.Term, ref.Members = term, ld.cons.Members()
-	cs := &pb.ConfState{Voters: []uint64{nodeA, nodeB, witness}}
-	m := &pb.Message{
-		Type: pb.MsgSnap.Enum(), From: new(ld.ID), To: new(laptop), Term: new(term),
-		Snapshot: &pb.Snapshot{Data: consensus.MarshalRef(ref), Metadata: &pb.SnapshotMetadata{Index: new(ref.Index), Term: new(term), ConfState: cs}},
+	before, own := lp.doc.Applied, lp.pinned
+	// Snapshots whose configuration does not hold the laptop: raft
+	// rejects them, so the kernel must not install them, and staging
+	// them must not evict the laptop's own stored snapshot.
+	for i := range 3 {
+		ld.doc.Items["staged"] = Item{Value: fmt.Sprint(i)}
+		term := ld.Consensus().Term
+		ref := ld.snapshot()
+		ref.Term, ref.Members = term, ld.cons.Members()
+		cs := &pb.ConfState{Voters: []uint64{nodeA, nodeB, witness}}
+		m := &pb.Message{
+			Type: pb.MsgSnap.Enum(), From: new(ld.ID), To: new(laptop), Term: new(term),
+			Snapshot: &pb.Snapshot{Data: consensus.MarshalRef(ref), Metadata: &pb.SnapshotMetadata{Index: new(ref.Index), Term: new(term), ConfState: cs}},
+		}
+		b, err := proto.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := binary.BigEndian.AppendUint64(nil, lp.doc.Epoch.N)
+		env = binary.BigEndian.AppendUint64(env, lp.doc.Epoch.Node)
+		lp.cons.Recv(ld.ID, append(env, b...))
 	}
-	b, err := proto.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := binary.BigEndian.AppendUint64(nil, lp.doc.Epoch.N)
-	env = binary.BigEndian.AppendUint64(env, lp.doc.Epoch.Node)
-	lp.cons.Recv(ld.ID, append(env, b...))
+	delete(ld.doc.Items, "staged")
 	if lp.doc.Applied != before || lp.installs != 0 {
 		t.Fatalf("rejected snapshot installed: applied %d → %d", before, lp.doc.Applied)
+	}
+	if _, err := ld.fetch(laptop, own); err != nil {
+		t.Fatalf("the laptop's stored snapshot was evicted: %v", err)
 	}
 	c.crash(laptop)
 	c.restart(laptop)

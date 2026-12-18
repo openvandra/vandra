@@ -148,6 +148,103 @@ func TestWritesInFlightConflictAndExpire(t *testing.T) {
 	c.mustPut(old.ID, "k", "after")
 }
 
+func TestRetriesNeitherDropNorExtendAWrite(t *testing.T) {
+	c := threeMembers(t, true)
+	old := c.leader()
+	x := Command{Op: "x", Kind: KindPut, Key: "k", Value: "a"}
+	c.partition(old.ID)
+	p, err := old.Write(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(20*time.Second, "the cut-off leader steps down", func() bool { return !old.Consensus().Leads })
+	if _, err := old.Write(x); err == nil {
+		t.Fatal("a retry was accepted with no leader")
+	}
+	c.until(waitFor, "the first waiter is answered after a failed retry", func() bool { return p.Done })
+	if p.Err == nil {
+		t.Fatalf("a lost proposal answered %+v", p.Result)
+	}
+
+	// A learner cut off forwards every retry into the void: each is
+	// accepted, and none extends the first deadline.
+	c.heal()
+	lp := c.nodes[laptop]
+	c.until(time.Minute, "the laptop follows a leader", func() bool { return c.leader() != nil && lp.Consensus().Leader != 0 })
+	c.partition(laptop)
+	y := Command{Op: "y", Kind: KindPut, Key: "k", Value: "b"}
+	q, err := lp.Write(y)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(waitFor+time.Second, "retries keep the deadline", func() bool {
+		if c.now%(2*time.Second) == 0 && !q.Done {
+			if again, err := lp.Write(y); err != nil || again != q {
+				t.Fatalf("retry: %v", err)
+			}
+		}
+		return q.Done
+	})
+	if !errors.Is(q.Err, ErrExpired) {
+		t.Fatalf("a forwarded write lost in a partition answered %+v %v", q.Result, q.Err)
+	}
+}
+
+func TestRetryIsAnsweredByTheOpsWinnerNotTheEntry(t *testing.T) {
+	c := threeMembers(t, false)
+	c.lead(nodeB)
+	x := Command{Op: "x", Kind: KindPut, Key: "k", Value: "a"}
+	if r, err := c.write(nodeA, x); err != nil || r.Code != OK {
+		t.Fatal(r.Code, err)
+	}
+	// A retries x; B, the leader, takes x with another payload first, so
+	// its entry precedes the retry's.
+	pa, err := c.nodes[nodeA].Write(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb, err := c.nodes[nodeB].Write(Command{Op: "x", Kind: KindPut, Key: "k", Value: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(10*time.Second, "both answered", func() bool { return pa.Done && pb.Done })
+	if pa.Result.Code != OK || pb.Result.Code != OpConflict {
+		t.Fatalf("retry of the committed payload %s, other payload %s", pa.Result.Code, pb.Result.Code)
+	}
+	if c.value(nodeA, "k") != "a" {
+		t.Fatalf("k = %q", c.value(nodeA, "k"))
+	}
+}
+
+func TestReadsInFlightExpireOrAreDropped(t *testing.T) {
+	c := threeMembers(t, true)
+	c.mustPut(c.leader().ID, "k", "v")
+	lp := c.nodes[laptop]
+	c.until(time.Minute, "the laptop follows", func() bool { return lp.Consensus().Leader != 0 && c.value(laptop, "k") == "v" })
+	c.partition(laptop)
+	r, err := lp.ReadLinear("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(waitFor+time.Second, "a read whose index never comes is answered", func() bool { return r.Done })
+	if !errors.Is(r.Err, ErrExpired) {
+		t.Fatalf("read answered %q %v", r.Value, r.Err)
+	}
+
+	l := c.leader()
+	c.partition(l.ID)
+	r, err = l.ReadLinear("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Recover("alone", false); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Done || !errors.Is(r.Err, ErrDropped) {
+		t.Fatalf("read across a change of epoch: done %v, %v", r.Done, r.Err)
+	}
+}
+
 func TestRacingConditionalWritesLoseAtApply(t *testing.T) {
 	c := threeMembers(t, false)
 	base := c.mustPut(nodeA, "k", "0").Rev

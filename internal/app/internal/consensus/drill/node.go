@@ -25,11 +25,14 @@ const (
 	gossipEvery = 5  // 1 s
 	stampEvery  = 50 // 10 s
 	maxStampAge = time.Hour
-	keptHashes  = 64
-	hashEvery   = 8 // state hashes are compared at every 8th index
-	maxPending  = 1024
-	maxReads    = 1024
-	waitFor     = 30 * time.Second
+	// State hashes are kept at every 8th applied index, the last 64 of
+	// them: two Nodes are compared only within that window of about 512
+	// indexes, so one that lags further is compared once it catches up.
+	keptHashes = 64
+	hashEvery  = 8
+	maxPending = 1024
+	maxReads   = 1024
+	waitFor    = 30 * time.Second
 )
 
 // ErrExpired answers a write or read whose outcome did not arrive in
@@ -54,6 +57,15 @@ type Node struct {
 	recovered map[string]Recovery
 	blobs     map[[32]byte][]byte
 	blobOrder [][32]byte
+	// pinned is the blob of the plugin's stored snapshot: never evicted.
+	pinned [32]byte
+	// staged holds blobs fetched for a snapshot raft has not accepted
+	// yet, apart from this Node's own.
+	staged     map[[32]byte][]byte
+	stageOrder [][32]byte
+	// joining is the epoch this Node adopted and whose snapshot it has
+	// not installed yet; until then its document stays the old one.
+	joining consensus.Epoch
 
 	// SnapEvery is how many applied entries trigger a kernel snapshot.
 	SnapEvery uint64
@@ -70,7 +82,12 @@ type Node struct {
 	round     *round
 	hashes    map[uint64][32]byte
 	Diverged  bool
+	// Discarded lists, after adopting a higher epoch, the ops this Node
+	// held that the winner does not (restrictions excepted, as they are
+	// kept); Lost gives the applied index ranges, complete even where
+	// the ops are no longer known.
 	Discarded []string
+	Lost      []Span
 	readSeq   int
 	installs  int
 }
@@ -95,6 +112,7 @@ func NewNode(id uint64, net Net) *Node {
 		store:     map[string]Restriction{},
 		recovered: map[string]Recovery{},
 		blobs:     map[[32]byte][]byte{},
+		staged:    map[[32]byte][]byte{},
 		SnapEvery: 10000,
 	}
 	n.volatile()
@@ -121,6 +139,7 @@ func (n *Node) volatile() {
 func (n *Node) Form(epoch consensus.Epoch, members []consensus.Member) error {
 	n.doc = newDoc(epoch)
 	ref := n.snapshot()
+	n.pinned = ref.Digest
 	return n.cons.Start(consensus.Start{Epoch: epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
 }
 
@@ -128,9 +147,21 @@ func (n *Node) Form(epoch consensus.Epoch, members []consensus.Member) error {
 func (n *Node) Crash() { n.cons.Stop(); n.volatile() }
 
 // Restart starts the consensus plugin again from its log and the applied
-// index the kernel kept.
+// index the kernel kept; a Node still joining an epoch has applied
+// nothing of its log.
 func (n *Node) Restart() error {
+	if n.joining != (consensus.Epoch{}) {
+		return n.cons.Start(consensus.Start{Epoch: n.joining, Self: n.ID})
+	}
 	return n.cons.Start(consensus.Start{Epoch: n.doc.Epoch, Self: n.ID, Applied: n.doc.Applied})
+}
+
+// epoch is the epoch this Node is in: the one it is joining, if any.
+func (n *Node) epoch() consensus.Epoch {
+	if n.joining != (consensus.Epoch{}) {
+		return n.joining
+	}
+	return n.doc.Epoch
 }
 
 // Woke is called when the machine wakes; with a sleep-counting clock the
@@ -188,25 +219,25 @@ func (n *Node) expire() {
 }
 
 // Write proposes a command; the answer is what applying it produced. A
-// retry under the same op re-sends; the same op with another payload is
-// an op_conflict.
+// retry under the same op re-sends and returns the same waiter, whose
+// deadline it neither extends nor, if the re-send fails, cancels; the
+// same op with another payload is an op_conflict.
 func (n *Node) Write(c Command) (*Pending, error) {
 	dig := c.digest()
-	p, ok := n.pending[c.Op]
-	if ok && p.digest != dig {
+	p, retry := n.pending[c.Op]
+	if retry && p.digest != dig {
 		return &Pending{Op: c.Op, Done: true, Result: Result{Code: OpConflict, Digest: dig}}, nil
 	}
-	if !ok && len(n.pending) >= maxPending {
+	if !retry && len(n.pending) >= maxPending {
 		return nil, errors.New("drill: too many writes in flight")
 	}
-	if !ok {
+	if !retry {
 		// Registered first: a single voter commits inside Propose.
-		p = &Pending{Op: c.Op, digest: dig}
+		p = &Pending{Op: c.Op, digest: dig, deadline: n.net.Now() + waitFor}
 		n.pending[c.Op] = p
 	}
-	p.deadline = n.net.Now() + waitFor
 	if err := n.cons.Propose(c.encode()); err != nil {
-		if !p.Done {
+		if !retry && !p.Done {
 			delete(n.pending, c.Op)
 		}
 		if errors.Is(err, consensus.ErrStopped) {
@@ -220,25 +251,39 @@ func (n *Node) Write(c Command) (*Pending, error) {
 // Host side of consensus/1.
 
 func (n *Node) Fetch(from uint64, ref consensus.SnapshotRef) error {
-	if _, ok := n.blobs[ref.Digest]; ok {
+	if n.blobs[ref.Digest] != nil || n.staged[ref.Digest] != nil {
 		return nil
 	}
 	body, err := n.fetch(from, ref.Digest)
 	if err != nil {
 		return err
 	}
-	n.keepBlob(ref.Digest, body)
+	// Staged apart: snapshots raft goes on to reject never evict this
+	// Node's own blobs. The plugin steps the message right after, so the
+	// two most recent suffice.
+	n.stageOrder = keep(n.staged, n.stageOrder, ref.Digest, body, [32]byte{})
 	return nil
 }
 
-// keepBlob stores a snapshot blob, keeping the two most recent.
+// keepBlob stores a snapshot blob of this Node's, keeping the two most
+// recent and the stored snapshot's.
 func (n *Node) keepBlob(d [32]byte, body []byte) {
-	n.blobOrder = append(slices.DeleteFunc(n.blobOrder, func(x [32]byte) bool { return x == d }), d)
-	n.blobs[d] = body
-	for len(n.blobOrder) > 2 {
-		delete(n.blobs, n.blobOrder[0])
-		n.blobOrder = n.blobOrder[1:]
+	n.blobOrder = keep(n.blobs, n.blobOrder, d, body, n.pinned)
+}
+
+// keep adds body to a cache of two, never evicting pin.
+func keep(m map[[32]byte][]byte, order [][32]byte, d [32]byte, body []byte, pin [32]byte) [][32]byte {
+	order = append(slices.DeleteFunc(order, func(x [32]byte) bool { return x == d }), d)
+	m[d] = body
+	for i := 0; len(order) > 2 && i < len(order); {
+		if order[i] == pin {
+			i++
+			continue
+		}
+		delete(m, order[i])
+		order = slices.Delete(order, i, i+1)
 	}
+	return order
 }
 
 func (n *Node) Send(to uint64, msg []byte) { n.net.Send(n.ID, to, msg) }
@@ -247,6 +292,10 @@ func (n *Node) Status(s consensus.Status) { n.status = s }
 
 // Committed applies entries in order, skipping any index already applied.
 func (n *Node) Committed(entries []consensus.Entry) {
+	if n.joining != (consensus.Epoch{}) && len(entries) > 0 {
+		// The epoch started from an empty state: no snapshot comes.
+		n.doc, n.joining = newDoc(n.joining), consensus.Epoch{}
+	}
 	for _, e := range entries {
 		if e.Index <= n.doc.Applied {
 			continue
@@ -256,13 +305,14 @@ func (n *Node) Committed(entries []consensus.Entry) {
 			n.readyTerm = e.Term
 		}
 		if c, ok := decodeCommand(e.Data); ok {
-			res := n.doc.apply(e.Index, c)
+			n.doc.apply(e.Index, c)
 			if p, ok := n.pending[c.Op]; ok {
-				if p.digest != c.digest() {
-					// Another payload took the op first.
-					res = Result{Code: OpConflict, Digest: p.digest}
+				// Answered by what the ledger kept for the op, whichever
+				// payload this entry carries.
+				p.Done, p.Result = true, n.doc.Ops[c.Op]
+				if p.Result.Digest != p.digest {
+					p.Result = Result{Code: OpConflict, Digest: p.digest}
 				}
-				p.Done, p.Result = true, res
 				delete(n.pending, c.Op)
 			}
 		}
@@ -285,7 +335,7 @@ func (n *Node) maybeSnapshot() {
 	}
 	ref := n.snapshot()
 	if err := n.cons.Compact(ref); err == nil {
-		n.lastSnap, n.snapConf = ref.Index, conf
+		n.lastSnap, n.snapConf, n.pinned = ref.Index, conf, ref.Digest
 	}
 }
 
@@ -308,15 +358,20 @@ func (n *Node) snapshot() consensus.SnapshotRef {
 // Install makes a staged snapshot the document; the plugin calls it only
 // for a snapshot raft accepted.
 func (n *Node) Install(ref consensus.SnapshotRef) error {
-	body, ok := n.blobs[ref.Digest]
-	if !ok {
+	body := n.staged[ref.Digest]
+	if body == nil {
+		body = n.blobs[ref.Digest]
+	}
+	if body == nil {
 		return errors.New("drill: snapshot not staged")
 	}
 	d, err := decodeDoc(body)
 	if err != nil || d.Applied != ref.Index || d.Epoch != ref.Epoch {
 		return errors.New("drill: snapshot does not match its ref")
 	}
-	n.doc = d
+	n.pinned = ref.Digest
+	n.keepBlob(ref.Digest, body)
+	n.doc, n.joining = d, consensus.Epoch{}
 	n.lastSnap = ref.Index
 	n.installs++
 	if d.Applied%hashEvery == 0 {

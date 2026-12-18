@@ -39,7 +39,9 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 	best := reach[0]
 	maxN := uint64(0)
 	for _, p := range reach {
-		maxN = max(maxN, p.doc.Epoch.N)
+		// A Node still joining an epoch competes with the document it
+		// holds, but the new epoch must pass the one it joins.
+		maxN = max(maxN, p.epoch().N)
 		if best.doc.Epoch.Less(p.doc.Epoch) || (best.doc.Epoch == p.doc.Epoch && p.doc.Applied > best.doc.Applied) {
 			best = p
 		}
@@ -48,6 +50,9 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 	doc := best.doc.clone()
 	doc.Epoch, doc.Recovering = rec.Epoch, true
 	doc.Lineage = append(doc.Lineage, Revision{Epoch: best.doc.Epoch, Index: best.doc.Applied})
+	if len(doc.Lineage) > maxLineage {
+		doc.Lineage = doc.Lineage[len(doc.Lineage)-maxLineage:]
+	}
 	for k, g := range doc.Grants {
 		if g.suspendable() {
 			doc.Suspended[k] = true
@@ -146,9 +151,9 @@ func (n *Node) tail() []consensus.Entry {
 func (n *Node) reform(doc *Doc, members []consensus.Member) error {
 	n.cons.Stop()
 	n.volatile()
-	n.doc = doc
+	n.doc, n.joining = doc, consensus.Epoch{}
 	ref := n.snapshot()
-	n.lastSnap = doc.Applied
+	n.lastSnap, n.pinned = doc.Applied, ref.Digest
 	return n.cons.Start(consensus.Start{Epoch: doc.Epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
 }
 
@@ -166,18 +171,14 @@ func majority(members []consensus.Member, reach []*Node) bool {
 	return 2*up > voters
 }
 
-// adopt replaces this Node's document with a higher epoch's: it drops
-// the losing branch (listing what it held, restrictions excepted), keeps
-// every restriction it knows, from its store, its document and its
-// unapplied tail, to send again, and joins the new configuration from an
-// empty log so the leader sends it the epoch's snapshot.
+// adopt joins a higher epoch's configuration from an empty log, so its
+// leader sends the epoch's snapshot. It lists what this Node held that
+// the winner does not, and keeps every restriction it knows, from its
+// store, its document and its tail, to send again. Until the snapshot is
+// installed the old document stays: it is what a later recovery on this
+// Node starts from, at its own epoch.
 func (n *Node) adopt(p *Node) {
-	n.Discarded = nil
-	for _, op := range n.doc.OpOrder {
-		if !p.doc.Holds(n.doc.Ops[op].At) && !strings.HasPrefix(op, "restrict/") {
-			n.Discarded = append(n.Discarded, op)
-		}
-	}
+	n.discard(p.doc)
 	keep := func(r Restriction) {
 		if r.Hi > n.store[r.Key()].Hi {
 			n.store[r.Key()] = r
@@ -193,26 +194,58 @@ func (n *Node) adopt(p *Node) {
 	}
 	n.cons.Stop()
 	n.volatile()
-	n.doc = newDoc(p.doc.Epoch)
-	n.lastSnap = 0
+	n.joining = p.doc.Epoch
 	_ = n.cons.Start(consensus.Start{Epoch: p.doc.Epoch, Self: n.ID, Members: p.cons.Members(), Force: true})
 }
 
+// discard sets Lost to the applied ranges of this Node's history that
+// win does not hold, and Discarded to every op it still knows in them,
+// from its ledger and its log, and to the ops of its unapplied tail.
+func (n *Node) discard(win *Doc) {
+	n.Discarded, n.Lost = nil, nil
+	for _, s := range n.doc.history() {
+		n.Lost = append(n.Lost, win.missing(s)...)
+	}
+	add := func(op string) {
+		if len(n.Discarded) < maxDiscarded && !slices.Contains(n.Discarded, op) {
+			n.Discarded = append(n.Discarded, op)
+		}
+	}
+	for _, op := range n.doc.OpOrder {
+		if !win.Holds(n.doc.Ops[op].At) && !strings.HasPrefix(op, "restrict/") {
+			add(op)
+		}
+	}
+	for from := uint64(0); ; {
+		ents, next := n.cons.Tail(from, 64)
+		for _, e := range ents {
+			c, ok := decodeCommand(e.Data)
+			if ok && c.Kind != KindRestrict && !win.Holds(Revision{Epoch: n.doc.Epoch, Index: e.Index}) {
+				add(c.Op)
+			}
+		}
+		if next == 0 {
+			break
+		}
+		from = next
+	}
+}
+
 // gossipStatus compares (epoch, applied, hash) with every reachable
-// peer: a higher epoch is adopted, a different hash at the same index
-// stops widening on both, and a ready leader adds a Node of its epoch it
-// does not know as a learner.
+// peer: a higher epoch's document is adopted, a different hash at the
+// same index stops widening on both, and a ready leader adds a Node of
+// its epoch it does not know as a learner.
 func (n *Node) gossipStatus() {
 	for _, p := range n.net.Reachable(n.ID) {
-		if n.doc.Epoch.Less(p.doc.Epoch) {
+		if n.epoch().Less(p.doc.Epoch) {
 			n.adopt(p)
 			return
 		}
-		if n.doc.Epoch != p.doc.Epoch {
+		if n.doc.Epoch != p.epoch() {
 			continue
 		}
 		for i, mine := range n.hashes {
-			if theirs, ok := p.hashes[i]; ok && mine != theirs {
+			if theirs, ok := p.hashes[i]; ok && mine != theirs && p.joining == (consensus.Epoch{}) {
 				n.Diverged, p.Diverged = true, true
 			}
 		}

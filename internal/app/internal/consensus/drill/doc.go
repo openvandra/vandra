@@ -7,8 +7,15 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
-// maxOps bounds the operation ledger kept in the document.
-const maxOps = 1024
+const (
+	// maxOps bounds the operation ledger kept in the document.
+	maxOps = 1024
+	// maxLineage bounds the recoveries a document remembers.
+	maxLineage = 64
+	// maxDiscarded bounds the ops listed after an adoption; Lost covers
+	// the rest.
+	maxDiscarded = 4 * maxOps
+)
 
 // Item is one versioned entry of the document.
 type Item struct {
@@ -45,6 +52,46 @@ func (d *Doc) Holds(rev Revision) bool {
 		}
 	}
 	return false
+}
+
+// Span is the applied indexes (From, To] of one epoch.
+type Span struct {
+	Epoch    consensus.Epoch
+	From, To uint64
+}
+
+// history is the spans of every epoch this state holds entries of: each
+// recovery's epoch up to its fork, then its own epoch. With the lineage
+// bounded, the oldest span starts at the oldest fork kept.
+func (d *Doc) history() []Span {
+	var out []Span
+	from := uint64(0)
+	for _, f := range d.Lineage {
+		if f.Index > from {
+			out = append(out, Span{Epoch: f.Epoch, From: from, To: f.Index})
+		}
+		from = f.Index
+	}
+	if d.Applied > from {
+		out = append(out, Span{Epoch: d.Epoch, From: from, To: d.Applied})
+	}
+	return out
+}
+
+// missing is the part of s this state does not hold.
+func (d *Doc) missing(s Span) []Span {
+	if s.Epoch == d.Epoch {
+		return nil
+	}
+	for _, f := range d.Lineage {
+		if f.Epoch == s.Epoch {
+			if f.Index >= s.To {
+				return nil
+			}
+			s.From = max(s.From, f.Index)
+		}
+	}
+	return []Span{s}
 }
 
 func newDoc(epoch consensus.Epoch) *Doc {
