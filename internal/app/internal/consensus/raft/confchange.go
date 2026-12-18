@@ -2,6 +2,7 @@ package raft
 
 import (
 	"math"
+	"slices"
 
 	etcdraft "go.etcd.io/raft/v3"
 	pb "go.etcd.io/raft/v3/raftpb"
@@ -70,7 +71,16 @@ func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
 		case len(ctx) == 1:
 			role = consensus.Role(ctx[0])
 		}
-		p.st.roles[c.GetNodeId()] = role
+		// A voter demoted in a joint change votes until raft leaves it:
+		// its role changes then.
+		if !slices.Contains(p.st.conf.GetLearnersNext(), c.GetNodeId()) {
+			p.st.roles[c.GetNodeId()] = role
+		}
+	}
+	for _, id := range p.st.conf.GetLearners() {
+		if p.st.roles[id].Votes() {
+			p.st.roles[id] = consensus.Learner
+		}
 	}
 	// A member leaves only with the configuration: an outgoing voter
 	// still votes until raft leaves the joint one.
