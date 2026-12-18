@@ -985,6 +985,11 @@ message Turn {
   string decision_id = 37;
   string priority = 38;
   TriggerSource trigger_source = 39;
+  // provider is the id of the provider the turn's process was started
+  // with, "" for the agent's own sign-in: the turn, followed again after
+  // the Node restarts, is that plan's whatever the session uses by then.
+  // Unset for a turn recorded without it.
+  optional string provider = 40;
 }
 
 // TokenSender is the token a message was sent with, as it was named when

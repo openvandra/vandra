@@ -45,6 +45,9 @@ func unread(w *apppb.LimitWindow) bool {
 // whose windows stop changing shows whether its agent stopped reporting,
 // reported none, or reported windows that could not be kept.
 func (o *output) Limits(windows []*apppb.LimitWindow) error {
+	if o.t.planless {
+		return nil
+	}
 	kept, dropped := usableLimits("session", o.id, windows)
 	o.t.noteLimits(kept)
 	return o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {

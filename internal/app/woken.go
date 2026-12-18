@@ -7,6 +7,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // Waker is an Agent whose sessions may begin a turn on their own while the
@@ -50,7 +51,7 @@ func agentAwake(agent Agent, s *apppb.Session) bool {
 
 // woken starts following the turn s's agent began on its own, if it did:
 // a turn with no prompt, recorded as any other.
-func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
+func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processAsk) (*turn, error) {
 	if !agentAwake(agent, s) {
 		return nil, nil
 	}
@@ -74,7 +75,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 		}
 		return nil, err
 	}
-	provider, gone, err := a.provider(tx, s)
+	provider, planless, gone, err := a.processProvider(tx, s, agent, procs)
 	if err != nil || gone {
 		return nil, err
 	}
@@ -88,10 +89,10 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	r.Tools = a.offeredTools(false)
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
-	t := &turn{level: level, agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,
-		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true, StartReason: apppb.StartReason_START_REASON_WOKEN}}
+	t := &turn{level: level, agent: agent, ref: r, woken: true, planless: planless, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,
+		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true, StartReason: apppb.StartReason_START_REASON_WOKEN, Provider: proto.String(providerID(provider))}}
 	priceThrough(provider).record(t.record)
-	if t.record.Via, err = viaOf(tx, s); err != nil {
+	if t.record.Via, err = viaThrough(tx, s, providerID(provider)); err != nil {
 		return nil, err
 	}
 	if err := a.turnStarted(tx, s, t.record); err != nil {
