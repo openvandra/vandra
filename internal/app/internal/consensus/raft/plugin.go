@@ -74,7 +74,7 @@ func (p *Plugin) Start(s consensus.Start) error {
 		return err
 	}
 	p.st = st
-	if s.Force || !ok {
+	if s.Force || !ok || s.Join != 0 && st.join != s.Join {
 		if err := p.format(s); err != nil {
 			st.wal.close()
 			return err
@@ -143,7 +143,7 @@ func (p *Plugin) format(s consensus.Start) error {
 	if err := st.SetHardState(&pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}); err != nil {
 		return err
 	}
-	m := meta{epoch: s.Epoch, roles: roles, conf: cs, confIndex: ref.Index}
+	m := meta{epoch: s.Epoch, join: s.Join, roles: roles, conf: cs, confIndex: ref.Index}
 	if err := p.st.wal.checkpoint(st, m); err != nil {
 		return err
 	}
@@ -464,7 +464,7 @@ func (p *Plugin) install(snap *pb.Snapshot) ([]byte, bool) {
 		p.fail(err)
 		return nil, false
 	}
-	m := meta{epoch: p.st.epoch, roles: map[uint64]consensus.Role{}, conf: snap.GetMetadata().GetConfState(), confIndex: snap.GetMetadata().GetIndex()}
+	m := meta{epoch: p.st.epoch, join: p.st.join, roles: map[uint64]consensus.Role{}, conf: snap.GetMetadata().GetConfState(), confIndex: snap.GetMetadata().GetIndex()}
 	for _, mem := range ref.Members {
 		m.roles[mem.ID] = mem.Role
 	}

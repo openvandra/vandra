@@ -2,6 +2,8 @@ package group
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"os"
@@ -22,6 +24,10 @@ var ErrNotInConfiguration = errors.New("group: the configuration to join does no
 type joinState struct {
 	Epoch   consensus.Epoch    `json:"epoch"`
 	Members []consensus.Member `json:"members"`
+	// Nonce names this join in the log formatted for it: a Node
+	// joining again the epoch it was removed from tells that log from
+	// the one it left.
+	Nonce uint64 `json:"nonce"`
 }
 
 // Join starts this Node as a new member of a group whose leader will
@@ -55,7 +61,11 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	if err := n.forgetHashes(); err != nil {
 		return err
 	}
-	js := joinState{Epoch: epoch, Members: members}
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	js := joinState{Epoch: epoch, Members: members, Nonce: binary.BigEndian.Uint64(nonce[:]) | 1}
 	b, err := json.Marshal(js)
 	if err != nil {
 		return err
@@ -64,24 +74,18 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 		return err
 	}
 	n.join = &js
-	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true})
+	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true, Join: js.Nonce})
 }
 
 // resumeJoin starts the plugin on the join's log. A crash after the join
 // was recorded and before the log was formatted for it leaves the log of
-// the group this Node left: it is formatted again.
+// the group this Node left, even of the same epoch: the plugin formats a
+// log not formatted for this join again.
 func (n *Node) resumeJoin() error {
-	start := consensus.Start{Dir: n.cfg.Dir, Epoch: n.join.Epoch, Self: n.cfg.Self, Members: n.join.Members}
-	if err := n.cons.Start(start); err != nil {
+	if err := n.asWitness(n.join.Members); err != nil {
 		return err
 	}
-	if n.cons.Status().Epoch == n.join.Epoch {
-		return nil
-	}
-	n.cons.Stop()
-	n.volatile()
-	start.Force = true
-	return n.cons.Start(start)
+	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.join.Epoch, Self: n.cfg.Self, Members: n.join.Members, Join: n.join.Nonce})
 }
 
 // loadJoin reads a join a restart is to resume; one whose machine was

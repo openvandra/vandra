@@ -78,3 +78,57 @@ func TestAJoinCutShortAtAnyStep(t *testing.T) {
 		}
 	}
 }
+
+// A Node that joins again the epoch it was removed from, and stops before
+// its log is formatted for that join, restarts on the join, not on the
+// log it held in that epoch.
+func TestARejoinOfTheSameEpochCutShortIsNotTheOldLog(t *testing.T) {
+	n, fail := newNet(t, nodeA), false
+	cfg := n.cfgs[nodeA]
+	inner := cfg.Plugin
+	cfg.Plugin = func(h consensus.Host) consensus.Plugin { return failFormat{inner(h), &fail} }
+	n.cfgs[nodeA] = cfg
+	node, err := New(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.nodes[nodeA] = node
+	n.form(voter(nodeA))
+	n.until(time.Minute, "it leads", func() bool { return n.ready() != nil })
+	n.mustPut(nodeA, "k", "v")
+	ep := node.Status().Epoch
+	members := []consensus.Member{voter(nodeB), member(nodeA, consensus.Learner)}
+	fail = true
+	if err := node.Join(ep, members); err == nil {
+		t.Fatal("the format did not fail")
+	}
+	n.crash(nodeA)
+	if node, err = New(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if got := node.Members(); !sameMembers(got, members) || node.Member() {
+		t.Fatalf("restarted on the log it left: members %v, member %v", got, node.Member())
+	}
+}
+
+// A join resumed on a Node now run as a witness is refused when the
+// join gives it another role.
+func TestAResumedJoinChecksTheWitness(t *testing.T) {
+	n := newNet(t, nodeA)
+	if err := n.nodes[nodeA].Join(consensus.Epoch{N: 2, Node: nodeB}, []consensus.Member{voter(nodeB), member(nodeA, consensus.Learner)}); err != nil {
+		t.Fatal(err)
+	}
+	n.crash(nodeA)
+	cfg := n.cfgs[nodeA]
+	cfg.Witness = true
+	node, err := New(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Start(); err == nil {
+		t.Fatal("a witness resumed a join as a learner")
+	}
+}

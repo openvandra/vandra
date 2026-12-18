@@ -98,6 +98,10 @@ type Start struct {
 	Applied  uint64
 	Snapshot SnapshotRef
 	Force    bool
+	// Join, when not zero, names the join the log is for: Force formats
+	// the log for it, and a log formatted for another join, or none, is
+	// formatted again.
+	Join uint64
 }
 
 // Proposed is where the leader appended an entry.
