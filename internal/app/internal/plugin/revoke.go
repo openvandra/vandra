@@ -53,19 +53,18 @@ func (g *Grants) revoked(gr Grant) bool {
 }
 
 // Revoke takes a revoke of one permission of the active generation, every
-// scope of it, at once on this Node: every later use is refused, and only
-// a grant naming it overrides it. It answers this Node's number for it,
-// which such a grant names under Grants.Node. A person or a token (whose
-// level the API checked) may revoke.
+// scope of it, at once on this Node: every later use is refused, only a
+// grant naming it overrides it, and the proposals of it waiting are
+// dropped. A person or a token (whose level the API checked) may revoke.
 //
 // A revoke never fails open: with the table full of revokes of active
-// instances, it ends the grants themselves instead, and answers 0, as
-// there is no revoke for a later grant to name.
-func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, permission string, by Caller) (uint64, []Record, error) {
+// instances, it ends the grants themselves instead, and says it kept no
+// revoke.
+func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, permission string, by Caller) (Revocation, []Record, error) {
 	rec := Record{Kind: RecordRevoked, Instance: instance, Generation: gen, Permission: permission, By: by.String()}
-	refuse := func(err error) (uint64, []Record, error) {
+	refuse := func(err error) (Revocation, []Record, error) {
 		rec.Kind, rec.Reason = RecordRefused, err.Error()
-		return 0, []Record{rec}, err
+		return Revocation{}, []Record{rec}, err
 	}
 	if by.Device != nil && !by.Device.permanent() || by.Device == nil && by.Token == "" {
 		return refuse(ErrNotPerson)
@@ -91,6 +90,7 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 		g.revokes = revokes{}
 	}
 	g.retire(inst)
+	g.dropProposals(instance, gen, permission)
 	k := revokeKey{instance, gen, permission}
 	if g.revokes[k] == nil && len(g.revokes) >= maxRevokes {
 		if err := g.sweep(ctx); err != nil {
@@ -102,13 +102,34 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 			return refuse(err)
 		}
 		rec.Reason = "revokes full: grants ended"
-		return 0, []Record{rec}, nil
+		return Revocation{Ended: true}, []Record{rec}, nil
 	}
 	if g.revokes[k] == nil {
 		g.revokes[k] = map[string]uint64{}
 	}
 	g.revokes[k][g.Node]++
-	return g.revokes[k][g.Node], []Record{rec}, nil
+	return Revocation{N: g.revokes[k][g.Node]}, []Record{rec}, nil
+}
+
+// Revocation is what a revoke took.
+type Revocation struct {
+	// N is this Node's number for the revoke, which a grant overriding it
+	// names under Grants.Node; 0 if Ended.
+	N uint64
+	// Ended says the revoke table was full: no revoke was kept, and the
+	// grants were ended instead, so a grant made later is not refused by
+	// it.
+	Ended bool
+}
+
+// dropProposals drops the proposals waiting for a grant of permission of
+// instance generation gen. The caller holds g.mu.
+func (g *Grants) dropProposals(instance string, gen Generation, permission string) {
+	for id, p := range g.proposals {
+		if p.in.Instance == instance && p.in.Generation == gen && p.in.Permission == permission {
+			delete(g.proposals, id)
+		}
+	}
 }
 
 // retire drops the revokes of inst's ended generations, which can name

@@ -50,7 +50,7 @@ func TestRevokeTakesEffectAtOnce(t *testing.T) {
 		t.Errorf("grant not naming the revoke overrode it: %v", err)
 	}
 	in := w.input("api.read")
-	in.After = map[string]uint64{"n1": n}
+	in.After = map[string]uint64{"n1": n.N}
 	if err := w.grant(in); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestGrantSupersedesOnlyRevokesSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, after := range map[string]map[string]uint64{
-		"beyond this Node's": {"n1": n + 1},
+		"beyond this Node's": {"n1": n.N + 1},
 		"the largest":        {"n1": math.MaxUint64},
 		"another origin's":   {"n2": 1},
 		"a zero":             {"n1": 0},
@@ -213,21 +213,44 @@ func TestGrantCheckedBeforeAFullTableRevokeDoesNotLand(t *testing.T) {
 	}
 }
 
-// A critical proposal made before the full table's revoke ended the
-// grants must not be confirmed after it.
-func TestProposalMadeBeforeAFullTableRevokeIsNotConfirmed(t *testing.T) {
+// A revoke drops the proposals of its permission waiting, whether it
+// keeps a revoke or ends the grants; a full table's revoke of another
+// permission moves the instance on, so no proposal made before it is
+// confirmed either.
+func TestRevokeDropsProposalsWaiting(t *testing.T) {
 	w := newWorld(t)
 	manage := Caller{Token: "manage"}
+	confirm := func(id string) error {
+		_, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst}, w.app)
+		return err
+	}
 	id := w.propose(w.input("approvals.fail_open"), dev(w.cli))
-	w.fillRevokes(manage)
 	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "approvals.fail_open", manage); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst}, w.app); !errors.Is(err, registrar.ErrStaleInstance) {
-		t.Errorf("confirmed after the revoke: %v", err)
+	if err := confirm(id); !errors.Is(err, ErrNoProposal) {
+		t.Errorf("confirmed after a revoke: %v", err)
+	}
+
+	w = newWorld(t)
+	dropped := w.propose(w.input("approvals.fail_open"), dev(w.cli))
+	w.fillRevokes(manage)
+	r, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "approvals.fail_open", manage)
+	if err != nil || !r.Ended {
+		t.Fatalf("revoke with the table full: %+v %v", r, err)
+	}
+	if err := confirm(dropped); !errors.Is(err, ErrNoProposal) {
+		t.Errorf("confirmed after a full table's revoke: %v", err)
 	}
 	if err := w.use("approvals.fail_open"); !errors.Is(err, ErrNotGranted) {
-		t.Errorf("granted after the revoke: %v", err)
+		t.Errorf("granted after a full table's revoke: %v", err)
+	}
+	stale := w.propose(w.input("approvals.fail_open"), dev(w.cli))
+	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.read", manage); err != nil {
+		t.Fatal(err)
+	}
+	if err := confirm(stale); !errors.Is(err, registrar.ErrStaleInstance) {
+		t.Errorf("confirmed after the instance moved on: %v", err)
 	}
 }
 
