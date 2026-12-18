@@ -171,8 +171,9 @@ func (p *Plugin) Tick() {
 }
 
 // Recv steps a message from the same plugin on another member. Messages
-// of another epoch are ignored; a snapshot's blob is fetched before raft
-// sees it, and installed only once raft accepts it.
+// of another epoch are ignored, and those the sender's role does not
+// allow; a snapshot's blob is fetched before raft sees it, and installed
+// only once raft accepts it.
 func (p *Plugin) Recv(from uint64, msg []byte) {
 	if !p.running() || len(msg) < 16 {
 		return
@@ -183,7 +184,7 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 	}
 	m := &pb.Message{}
 	// A member speaks only for itself.
-	if proto.Unmarshal(msg[16:], m) != nil || m.GetFrom() != from {
+	if proto.Unmarshal(msg[16:], m) != nil || m.GetFrom() != from || !p.allowed(m) {
 		return
 	}
 	if m.GetType() == pb.MsgSnap {

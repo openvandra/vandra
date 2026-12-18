@@ -46,11 +46,8 @@ func (n *Node) recv(from uint64, msg []byte) {
 	n.heard[from] = n.cfg.Clock.Now()
 	switch msg[0] {
 	case kindRaft:
-		// Only members speak raft; a Node still joining knows none yet.
-		ms := n.cons.Members()
-		if len(ms) == 0 || slices.ContainsFunc(ms, func(m consensus.Member) bool { return m.ID == from }) {
-			n.cons.Recv(from, msg[1:])
-		}
+		// The plugin takes from each sender what its role allows.
+		n.cons.Recv(from, msg[1:])
 	case kindStatus:
 		var s status
 		if json.Unmarshal(msg[1:], &s) == nil {
@@ -93,8 +90,8 @@ func (n *Node) gossip() {
 }
 
 // compare stops widening when a member of the same epoch holds another
-// state at an index both hashed, and has a ready leader add a Node of
-// its epoch that is not yet a member, as a learner.
+// state at an index both hashed. A Node joins only by a membership
+// change a person asked for, never by gossiping.
 func (n *Node) compare(from uint64, s status) {
 	if n.m == nil || s.Epoch != n.m.Epoch {
 		return
@@ -103,8 +100,5 @@ func (n *Node) compare(from uint64, s status) {
 		if theirs, ok := s.Hashes[i]; ok && theirs != mine {
 			n.diverged = true
 		}
-	}
-	if n.ready() && !slices.ContainsFunc(n.cons.Members(), func(m consensus.Member) bool { return m.ID == from }) {
-		_ = n.cons.Change(consensus.Change{Node: from, Role: consensus.Learner})
 	}
 }
