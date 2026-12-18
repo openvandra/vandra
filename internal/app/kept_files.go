@@ -28,6 +28,12 @@ func Limits() state.Limits {
 		Querying:           querySlots() + 2*followSlots(),
 		MaxOutcomes:        200_000,
 		MaxOutcomeBytes:    128 << 20,
+		// Every request is authorized before its admission: a burst of
+		// the queries the pools would admit or queue must not be refused
+		// forbidden while it waits for the check, nor the requests
+		// alongside it.
+		Authorizing:    querySlots(),
+		AuthorizeQueue: (querySlots()+2*followSlots())*(1+queuedPerSlot) + state.DefaultLimits().AuthorizeQueue,
 	}
 }
 

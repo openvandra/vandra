@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,9 @@ func TestFollowTokenQueriesLeaveNoOutcomes(t *testing.T) {
 }
 
 func TestFollowSlotsReleaseOnCancellation(t *testing.T) {
+	// As on the largest host: its burst of follows must pass authorization
+	// as well as the pools.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(64))
 	f, _ := newMessagingFixture(t)
 	_, tok := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 	peer := keywire.Peer{Key: tokenPeerKey(tok.GetId())}
