@@ -79,8 +79,9 @@ type turn struct {
 	revision      int64
 	changing      bool
 	// earlierWaiting says the turn waits for work a process an earlier
-	// Node left carries; guarded by App.mu.
-	earlierWaiting bool
+	// Node left carries, and earlierHeld that such work held it since it
+	// began, until it ends; both guarded by App.mu.
+	earlierWaiting, earlierHeld bool
 }
 
 // step brings session id's agent in line with its state: it hands a pending

@@ -69,7 +69,7 @@ func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 	}
 	// A turn waiting for the earlier work the process carries goes on once
 	// the process has stopped, with the session's settings.
-	earlier := a.waitingEarlier(s.GetId())
+	earlier := a.heldByEarlier(s.GetId())
 	if s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING && !earlier {
 		if err := a.endTurn(tx, s, false); err != nil {
 			return err

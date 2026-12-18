@@ -175,6 +175,11 @@ func switchSettings(ctx context.Context, p *process, s app.SessionRef) error {
 		if _, err := p.control(ctx, req); err != nil {
 			return err
 		}
+		// Switched, whatever comes of the effort: what it runs is known.
+		p.mu.Lock()
+		p.model = s.Model
+		p.mu.Unlock()
+		p.keep()
 	}
 	// A model switched to runs at its own default effort.
 	if effort != s.Effort || model != s.Model && s.Effort != "" {
@@ -190,7 +195,7 @@ func switchSettings(ctx context.Context, p *process, s app.SessionRef) error {
 		return err
 	}
 	p.mu.Lock()
-	p.model, p.effort = s.Model, s.Effort
+	p.effort = s.Effort
 	p.mu.Unlock()
 	p.keep()
 	return nil

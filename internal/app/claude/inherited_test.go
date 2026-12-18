@@ -46,6 +46,31 @@ func TestAnInheritedProcessSwitchesToAModelPickedSince(t *testing.T) {
 	}
 }
 
+// A carried process whose model switched but whose effort Claude Code
+// refused is known to run the model it switched to, not the one before.
+func TestAnInheritedProcessKnowsAModelSwitchedBeforeARefusedEffort(t *testing.T) {
+	retireAt(t, time.Hour, time.Hour)
+	h := heldHarness(t)
+	h.agent.PruneAround(known(true))
+	if _, err := h.turn(ctx(t), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	h.agent.Detach()
+	next := h.nextNode()
+	next.PruneAround(func(string) (bool, bool) { return false, false })
+	other := h.ref
+	other.Model, other.Effort = "another", "refused"
+	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
+		t.Fatalf("with a refused effort: %v", err)
+	}
+	next.mu.Lock()
+	runs, effort := next.procs[sid].proc.model, next.procs[sid].proc.effort
+	next.mu.Unlock()
+	if runs != "another" || effort == "refused" {
+		t.Fatalf("runs %q at %q", runs, effort)
+	}
+}
+
 // An idle holder can be found by a message with other settings even
 // before the Node knows its task state. Once that state is known, it retires
 // without needing another turn on the old settings.

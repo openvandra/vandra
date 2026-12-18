@@ -22,13 +22,9 @@ func (a *App) runRecovering(id string, t *turn) error {
 	if t.woken {
 		return t.agent.(Waker).FollowWoken(t.ctx, t.ref, out)
 	}
-	_, settles := as[Settler](t.agent)
-	var wake chan struct{}
-	if settles {
-		var done func()
-		wake, done = a.earlierWake(id, t)
-		defer done()
-	}
+	wake, done := a.earlierWake(id, t)
+	defer done()
+	var held time.Time
 	retried := t.retry > 0
 	for {
 		if err := t.ctx.Err(); err != nil {
@@ -37,12 +33,10 @@ func (a *App) runRecovering(id string, t *turn) error {
 		if err := a.checkTurnChoice(t.ctx, id, t); err != nil {
 			return err
 		}
-		if wake != nil {
-			// Only what happens from this try on may let the next go on.
-			select {
-			case <-wake:
-			default:
-			}
+		// Only what happens from this try on may let the next go on.
+		select {
+		case <-wake:
+		default:
 		}
 		var err error
 		switch {
@@ -56,8 +50,14 @@ func (a *App) runRecovering(id string, t *turn) error {
 		if err == nil || t.ctx.Err() != nil {
 			return err
 		}
-		if errors.Is(err, ErrEarlierWork) && settles {
-			if err := a.awaitEarlierWork(id, t, wake); err != nil {
+		if errors.Is(err, ErrEarlierWork) {
+			if held.IsZero() {
+				held = time.Now()
+				a.mu.Lock()
+				t.earlierHeld = true
+				a.mu.Unlock()
+			}
+			if err := a.awaitEarlierWork(id, t, out, wake, held); err != nil {
 				return err
 			}
 			// Waiting for an earlier process is expected silence, not a stall.

@@ -131,6 +131,18 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 		if !errors.Is(err, ErrStopped) || werr != nil {
 			p.log.Warn("agent plugin stopped")
 		}
+		p.mu.Lock()
+		settled := p.settled
+		if p.closed {
+			settled = nil
+		}
+		p.mu.Unlock()
+		if settled != nil {
+			// What it would have told is lost with it: a turn waiting on
+			// it tries again now, which starts it again, rather than wait
+			// for something else to.
+			settled("")
+		}
 	}()
 	start, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
@@ -154,10 +166,12 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	if p.tasked != nil && slices.Contains(info.GetCapabilities(), capPrune) {
 		_ = c.call(start, "prune", &apppb.PluginEmpty{}, nil)
 	}
-	if settled := p.settled; settled != nil && slices.Contains(info.GetCapabilities(), capSettles) {
-		_ = c.call(start, "settles", &apppb.PluginEmpty{}, nil)
-		// What the plugin that stopped would have told is lost: a turn
-		// waiting on it looks again.
+	if settled := p.settled; settled != nil {
+		if slices.Contains(info.GetCapabilities(), capSettles) {
+			_ = c.call(start, "settles", &apppb.PluginEmpty{}, nil)
+		}
+		// A turn waiting on the plugin that stopped looks again, whether
+		// or not this one reports what settles.
 		go settled("")
 	}
 	return c, nil

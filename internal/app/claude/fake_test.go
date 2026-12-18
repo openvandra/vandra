@@ -216,6 +216,10 @@ func fakeClaude() {
 			case "set_model":
 				f.model, f.effort = req.Model, "low"
 			case "apply_flag_settings":
+				if req.Settings.EffortLevel != nil && *req.Settings.EffortLevel == "refused" {
+					f.write(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": msg.RequestID, "error": "invalid effort"}})
+					continue
+				}
 				f.effort = ""
 				if req.Settings.EffortLevel != nil {
 					f.effort = *req.Settings.EffortLevel

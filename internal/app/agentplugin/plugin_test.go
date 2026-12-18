@@ -776,3 +776,34 @@ func TestHomeOAuthDenialKeepsSignInSignal(t *testing.T) {
 		}
 	}
 }
+
+// A plugin that stops unasked wakes what waits on it to settle, without a
+// call starting it again first, and again once it has started anew.
+func TestAStoppedPluginWakesWhatWaitsOnIt(t *testing.T) {
+	p := start(t)
+	settled := make(chan string, 8)
+	p.Settles(func(id string) { settled <- id })
+	next := func() string {
+		select {
+		case id := <-settled:
+			return id
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was woken")
+			return ""
+		}
+	}
+	if id := next(); id != "settled-1" {
+		t.Fatalf("settled %q", id)
+	}
+	_ = p.Turn(t.Context(), app.SessionRef{ID: "s"}, app.Prompt{Text: "die"}, &recorded{})
+	if id := next(); id != "" {
+		t.Fatalf("on stopping, woke %q", id)
+	}
+	if _, err := p.conn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{next(): true, next(): true}
+	if !got[""] || !got["settled-1"] {
+		t.Fatalf("on starting again, woke %v", got)
+	}
+}

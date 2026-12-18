@@ -539,6 +539,9 @@ type App struct {
 	turns       sync.WaitGroup
 	// stall is how long a turn may stay silent; see watch.
 	stall time.Duration
+	// workWait and workPoll bound waiting for earlier work an agent does
+	// not say the end of; zero for earlierWait and earlierPoll.
+	workWait, workPoll time.Duration
 	// earlierWaits wake the turns waiting for earlier work, by session;
 	// guarded by mu, at most one a running turn.
 	earlierWaits map[string]chan struct{}
