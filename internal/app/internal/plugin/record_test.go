@@ -7,14 +7,15 @@ import (
 )
 
 // A record the audit log could not tell apart would be written as
-// unspecified.
+// unspecified; one without its confirmation and expiry could not say
+// what was granted.
 func TestEveryRecordIsAuditedAsItsOwnKind(t *testing.T) {
 	w := newWorld(t)
 	id := w.propose(w.input("approvals.fail_open"), dev(w.cli))
 	refused, _ := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst}, w.temporary)
 	granted, _ := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst}, w.app)
 	used, _ := w.grants.Use(w.ctx, inst, w.gen, "approvals.fail_open", Target{})
-	_, revoked, _ := w.grants.Revoke(w.ctx, inst, w.gen, "approvals.fail_open", dev(w.cli))
+	_, revoked, _ := w.grants.Revoke(w.ctx, inst, w.gen, "approvals.fail_open", Caller{Token: "t1"})
 	_, proposed, _ := w.grants.Grant(w.ctx, w.input("approvals.fail_open"), dev(w.cli))
 	seen := map[apppb.AuditKind]bool{}
 	for _, recs := range [][]Record{refused, granted, used, revoked, proposed} {
@@ -29,5 +30,12 @@ func TestEveryRecordIsAuditedAsItsOwnKind(t *testing.T) {
 		if p := e.GetPlugin(); p.GetInstance() != inst || p.GetPermission() != "approvals.fail_open" || len(p.GetGeneration()) != 16 {
 			t.Errorf("%s: %v", recs[0].Kind, p)
 		}
+	}
+	g := granted[0].Event()
+	if g.GetPlugin().GetProposal() != id || g.GetPlugin().GetExpiresMs() != w.now.Add(criticalExpiry).UnixMilli() || len(g.GetBy()) != 1 {
+		t.Errorf("grant record lost its confirmation: %v", g)
+	}
+	if r := revoked[0].Event(); r.GetPlugin().GetToken() != "t1" || len(r.GetBy()) != 0 {
+		t.Errorf("revoke by a token: %v", r)
 	}
 }

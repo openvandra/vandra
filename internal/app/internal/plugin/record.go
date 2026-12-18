@@ -1,6 +1,12 @@
 package plugin
 
-import "github.com/Bowl42/vandra/internal/apppb"
+import (
+	"encoding/hex"
+	"strings"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/apppb"
+)
 
 // RecordKind is what an audit record of a grant says happened.
 type RecordKind string
@@ -11,7 +17,7 @@ const (
 	// confirmation.
 	RecordProposed RecordKind = "proposed"
 	RecordRevoked  RecordKind = "revoked"
-	// RecordUsed is one use of a critical grant.
+	// RecordUsed is one use of a permission audited at every use.
 	RecordUsed    RecordKind = "used"
 	RecordRefused RecordKind = "refused"
 )
@@ -34,22 +40,36 @@ type Record struct {
 	Permission string
 	Tier       Tier
 	Scope      Scope
-	// By is who acted: a device's key or a token's id.
+	// By is who acted: a device's key in hex or "token:" and a token's id.
 	By string
-	// Reason is why a refusal was made, or what a proposal is.
+	// Expires is when the grant ends; zero if never or not known.
+	Expires   time.Time
+	Permanent bool
+	MaxAge    time.Duration
+	// Proposal is the critical proposal made, confirmed or refused.
+	Proposal string
+	// Reason is why a refusal was made.
 	Reason string
 }
 
 // Event is r as the audit log keeps it.
 func (r Record) Event() *apppb.AuditEvent {
-	e := &apppb.AuditEvent{Kind: auditKinds[r.Kind], Reason: r.Reason, Plugin: &apppb.PluginGrantAudit{
-		Instance: r.Instance, Permission: r.Permission, ScopeKind: r.Scope.Kind, ScopeId: r.Scope.ID, By: r.By,
-	}}
+	p := &apppb.PluginGrantAudit{Instance: r.Instance, Permission: r.Permission, ScopeKind: r.Scope.Kind, ScopeId: r.Scope.ID,
+		Permanent: r.Permanent, MaxAgeMs: r.MaxAge.Milliseconds(), Proposal: r.Proposal}
+	e := &apppb.AuditEvent{Kind: auditKinds[r.Kind], Reason: r.Reason, Plugin: p}
+	if token, ok := strings.CutPrefix(r.By, "token:"); ok {
+		p.Token = token
+	} else if key, err := hex.DecodeString(r.By); err == nil {
+		e.By = key
+	}
 	if r.Generation != (Generation{}) {
-		e.Plugin.Generation = r.Generation[:]
+		p.Generation = r.Generation[:]
 	}
 	if r.Tier != 0 {
-		e.Plugin.Tier = r.Tier.String()
+		p.Tier = r.Tier.String()
+	}
+	if !r.Expires.IsZero() {
+		p.ExpiresMs = r.Expires.UnixMilli()
 	}
 	return e
 }

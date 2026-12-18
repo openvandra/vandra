@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -9,69 +8,6 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
-
-// stale is a registrar this Node holds too old a copy of.
-type stale struct{ *registrar.Local }
-
-func (stale) Fresh() bool { return false }
-
-type world struct {
-	t      *testing.T
-	ctx    context.Context
-	reg    registrar.Registrar
-	grants *Grants
-	now    time.Time
-	gen    Generation
-	// Devices of the Network, by role.
-	cli, app, phone, temporary, lapsed Device
-}
-
-const inst = "approver"
-
-func newWorld(t *testing.T) *world {
-	w := &world{t: t, ctx: context.Background(), reg: registrar.NewLocal(), now: time.Unix(1_800_000_000, 0), gen: NewGeneration()}
-	w.grants = &Grants{Registrar: w.reg, Now: func() time.Time { return w.now }}
-	w.install(w.gen, "api.read", "autonomous", "approvals.fail_open", "approvals.allow_stale", "content.write")
-	w.cli = Device{Key: "c1", Member: true}
-	w.app = Device{Key: "a1", Member: true}
-	w.phone = Device{Key: "d1", Member: true}
-	w.temporary = Device{Key: "t1", Member: true, Temporary: true}
-	w.lapsed = Device{Key: "x1"}
-	return w
-}
-
-func (w *world) install(gen Generation, perms ...string) {
-	in := Instance{ID: inst, Generation: gen}
-	for _, p := range perms {
-		in.Permissions = append(in.Permissions, Request{Name: p})
-	}
-	e, _ := w.reg.Get(w.ctx, instancePrefix+inst)
-	b, _ := json.Marshal(in)
-	if _, err := w.reg.Commit(w.ctx, instancePrefix+inst, e.Revision, b); err != nil {
-		w.t.Fatal(err)
-	}
-}
-
-func (w *world) input(perm string) GrantInput {
-	return GrantInput{Instance: inst, Generation: w.gen, Permission: perm, Scope: Network, Typed: inst}
-}
-
-func dev(d Device) Caller { return Caller{Device: &d} }
-
-// propose asks for a critical grant as by and answers its proposal.
-func (w *world) propose(in GrantInput, by Caller) string {
-	w.t.Helper()
-	id, recs, err := w.grants.Grant(w.ctx, in, by)
-	if err != nil || id == "" || recs[0].Kind != RecordProposed {
-		w.t.Fatalf("propose: %q %v %v", id, recs, err)
-	}
-	return id
-}
-
-func (w *world) use(perm string) error {
-	_, err := w.grants.Use(w.ctx, inst, w.gen, perm, Target{Node: "n1"})
-	return err
-}
 
 func TestWhoMayGrantEachTier(t *testing.T) {
 	w := newWorld(t)
@@ -127,11 +63,33 @@ func TestElevatedNeedsTheTypedInstance(t *testing.T) {
 	if err := w.use("autonomous"); !errors.Is(err, ErrExpired) {
 		t.Errorf("after --for: %v", err)
 	}
-	std := w.input("api.read")
-	std.For = time.Hour
-	if _, _, err := w.grants.Grant(w.ctx, std, dev(w.cli)); err == nil {
-		t.Error("a standard grant took an expiry")
+}
+
+func TestGrantLifeIsTheTiers(t *testing.T) {
+	w := newWorld(t)
+	for name, c := range map[string]struct {
+		perm      string
+		life      time.Duration
+		permanent bool
+	}{
+		"standard with an expiry":    {"api.read", time.Hour, false},
+		"permanent standard":         {"api.read", 0, true},
+		"permanent elevated":         {"autonomous", 0, true},
+		"negative elevated life":     {"autonomous", -time.Hour, false},
+		"sub-millisecond life":       {"autonomous", time.Microsecond, false},
+		"critical permanent and for": {"approvals.fail_open", time.Hour, true},
+		"critical beyond a day":      {"approvals.fail_open", 25 * time.Hour, false},
+		"negative critical life":     {"approvals.fail_open", -time.Hour, false},
+	} {
+		in := w.input(c.perm)
+		in.For, in.Permanent = c.life, c.permanent
+		if _, _, err := w.grants.Grant(w.ctx, in, dev(w.cli)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
+	in := w.input("approvals.fail_open")
+	in.For = criticalExpiry
+	w.propose(in, dev(w.cli))
 }
 
 func TestWhoMayConfirmACriticalGrant(t *testing.T) {
@@ -177,10 +135,22 @@ func TestCriticalConfirmationNamesTheWholeProposal(t *testing.T) {
 		t.Errorf("a refused confirmation left its proposal: %v", err)
 	}
 
+	id = w.propose(w.input("approvals.fail_open"), dev(w.cli))
+	if _, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst, Permanent: true}, w.cli); !errors.Is(err, ErrConfirmation) {
+		t.Errorf("permanence typed for a proposal that did not ask: %v", err)
+	}
+
 	id = w.propose(in, dev(w.cli))
 	if _, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: "other", Permanent: true}, w.cli); !errors.Is(err, ErrConfirmation) {
 		t.Errorf("mistyped id: %v", err)
 	}
+
+	id = w.propose(in, dev(w.cli))
+	w.reg.fresh = false
+	if _, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst, Permanent: true}, w.cli); !errors.Is(err, registrar.ErrUnavailable) {
+		t.Errorf("confirmed on a Node that is not fresh: %v", err)
+	}
+	w.reg.fresh = true
 
 	id = w.propose(in, dev(w.cli))
 	w.install(NewGeneration(), "approvals.fail_open")
@@ -190,9 +160,16 @@ func TestCriticalConfirmationNamesTheWholeProposal(t *testing.T) {
 
 	w = newWorld(t)
 	id = w.propose(w.input("approvals.fail_open"), dev(w.cli))
-	w.now = w.now.Add(proposalLife + time.Second)
+	w.now = w.now.Add(proposalLife)
 	if _, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst}, w.cli); !errors.Is(err, ErrNoProposal) {
-		t.Errorf("expired proposal: %v", err)
+		t.Errorf("confirmed at its deadline: %v", err)
+	}
+
+	w = newWorld(t)
+	id = w.propose(w.input("approvals.fail_open"), dev(w.cli))
+	w.install(w.gen, Request{Name: "approvals.fail_open", Constraints: map[string]json.RawMessage{"sessions": json.RawMessage(`["s"]`)}})
+	if _, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst}, w.cli); !errors.Is(err, ErrNotAsked) {
+		t.Errorf("confirmed under constraints the proposal did not show: %v", err)
 	}
 
 	w = newWorld(t)
@@ -208,44 +185,42 @@ func TestCriticalConfirmationNamesTheWholeProposal(t *testing.T) {
 	}
 }
 
-func TestRevokeTakesEffectAtOnce(t *testing.T) {
+func TestProposalsAreBoundedAndUsedOnce(t *testing.T) {
 	w := newWorld(t)
-	if _, _, err := w.grants.Grant(w.ctx, w.input("api.read"), dev(w.cli)); err != nil {
-		t.Fatal(err)
+	first := w.propose(w.input("approvals.fail_open"), dev(w.cli))
+	w.now = w.now.Add(time.Second)
+	second := w.propose(w.input("approvals.fail_open"), dev(w.cli))
+	for range maxProposals - 1 {
+		w.propose(w.input("approvals.fail_open"), dev(w.cli))
 	}
-	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.read", dev(w.temporary)); !errors.Is(err, ErrNotPerson) {
-		t.Errorf("temporary device revoked: %v", err)
+	if _, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: first, Typed: inst}, w.cli); !errors.Is(err, ErrNoProposal) {
+		t.Errorf("the oldest proposal outlived the bound: %v", err)
 	}
-	n, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.read", Caller{Token: "manage"})
-	if err != nil {
-		t.Fatalf("MANAGE token revoke: %v", err)
+
+	// Replayed at once from many devices, a proposal commits one grant.
+	results := make(chan error, 8)
+	for range cap(results) {
+		go func() {
+			_, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: second, Typed: inst}, w.phone)
+			results <- err
+		}()
 	}
-	if err := w.use("api.read"); !errors.Is(err, ErrRevoked) {
-		t.Fatalf("used after revoke: %v", err)
+	ok := 0
+	for range cap(results) {
+		if err := <-results; err == nil {
+			ok++
+		} else if !errors.Is(err, ErrNoProposal) {
+			t.Errorf("replay: %v", err)
+		}
 	}
-	// A grant that did not see the revoke does not undo it.
-	if _, _, err := w.grants.Grant(w.ctx, w.input("api.read"), dev(w.cli)); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.use("api.read"); !errors.Is(err, ErrRevoked) {
-		t.Errorf("grant not naming the revoke overrode it: %v", err)
-	}
-	in := w.input("api.read")
-	in.After = n
-	if _, _, err := w.grants.Grant(w.ctx, in, dev(w.cli)); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.use("api.read"); err != nil {
-		t.Errorf("grant naming the revoke: %v", err)
-	}
-	if _, _, err := w.grants.Revoke(w.ctx, inst, NewGeneration(), "api.read", dev(w.cli)); !errors.Is(err, ErrStaleGeneration) {
-		t.Errorf("revoke of another generation: %v", err)
+	if ok != 1 {
+		t.Errorf("one proposal confirmed %d times", ok)
 	}
 }
 
 func TestGrantsBelongToOneGeneration(t *testing.T) {
 	w := newWorld(t)
-	if _, _, err := w.grants.Grant(w.ctx, w.input("api.read"), dev(w.cli)); err != nil {
+	if err := w.grant(w.input("api.read")); err != nil {
 		t.Fatal(err)
 	}
 	old := w.gen
@@ -261,39 +236,5 @@ func TestGrantsBelongToOneGeneration(t *testing.T) {
 	in.Generation = old
 	if _, _, err := w.grants.Grant(w.ctx, in, dev(w.cli)); !errors.Is(err, ErrStaleGeneration) {
 		t.Errorf("granted to an ended generation: %v", err)
-	}
-}
-
-func TestGrantIsNeverWiderThanAsked(t *testing.T) {
-	w := newWorld(t)
-	for perm, want := range map[string]error{
-		"api.control":   ErrNotAsked,
-		"content.write": ErrNotOffered, // asked, but not offered
-		"root":          ErrNotOffered,
-	} {
-		if _, _, err := w.grants.Grant(w.ctx, w.input(perm), dev(w.phone)); !errors.Is(err, want) {
-			t.Errorf("%s: %v, want %v", perm, err, want)
-		}
-	}
-	aged := w.input("approvals.allow_stale")
-	if _, _, err := w.grants.Grant(w.ctx, aged, dev(w.phone)); err == nil {
-		t.Error("allow_stale without max_age")
-	}
-	aged.MaxAge = 25 * time.Hour
-	if _, _, err := w.grants.Grant(w.ctx, aged, dev(w.phone)); err == nil {
-		t.Error("max_age over a day")
-	}
-	scoped := w.input("api.read")
-	scoped.Scope = Scope{Kind: "project", ID: "/p"}
-	if _, _, err := w.grants.Grant(w.ctx, scoped, dev(w.phone)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.grants.Use(w.ctx, inst, w.gen, "api.read", Target{Project: "/q"}); !errors.Is(err, ErrOutOfScope) {
-		t.Errorf("used outside its project: %v", err)
-	}
-
-	w.grants.Registrar = stale{w.reg.(*registrar.Local)}
-	if _, _, err := w.grants.Grant(w.ctx, w.input("api.read"), dev(w.phone)); !errors.Is(err, registrar.ErrUnavailable) {
-		t.Errorf("granted on a Node that is not fresh: %v", err)
 	}
 }

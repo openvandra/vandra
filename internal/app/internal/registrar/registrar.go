@@ -1,13 +1,13 @@
 // Package registrar is the boundary to the writer of the Network control
-// document: the entries that say which plugins a Network has, their
-// grants and what devices may confirm. Every Node applies what the
-// registrar committed, in order; a write that widens what is allowed is
-// committed only by it.
+// document: the entries that say which plugins a Network has and their
+// grants. Every Node applies what the registrar committed, in order; a
+// write that widens what is allowed is committed only by it.
 package registrar
 
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // Bounds of the control document.
@@ -19,6 +19,9 @@ const (
 var (
 	// ErrConflict is a write whose if_revision is not the entry's.
 	ErrConflict = errors.New("registrar: revision conflict")
+	// ErrStaleGeneration is a grant whose instance generation was not the
+	// active one when the registrar applied it.
+	ErrStaleGeneration = errors.New("registrar: not the instance's active generation")
 	// ErrUnavailable is a write the registrar cannot commit now: it is
 	// unreachable, or this Node is not fresh.
 	ErrUnavailable = errors.New("registrar: unavailable")
@@ -34,6 +37,41 @@ type Entry struct {
 	Value    []byte
 }
 
+// Kind is what a command does. Each kind's preconditions are checked when
+// the command is applied, on every Node alike, never only when it was
+// proposed.
+type Kind string
+
+const (
+	// KindPut writes Value at Key if the entry is still at IfRevision (0:
+	// absent); a nil Value deletes it.
+	KindPut Kind = "put"
+	// KindInstance writes an instance's entry at Key, IfRevision as a put,
+	// and makes Generation its active generation ("" if removed). The
+	// grants of every other generation of the instance end with it.
+	KindInstance Kind = "instance"
+	// KindGrant writes a grant at Key, replacing one there, if Generation
+	// is Instance's active generation when it is applied.
+	KindGrant Kind = "grant"
+)
+
+// Command is one write to the document.
+type Command struct {
+	Kind       Kind
+	Key        string
+	IfRevision uint64
+	Value      []byte
+	// Instance and Generation are what an instance or grant command is
+	// of, Generation in hex.
+	Instance, Generation string
+}
+
+// GrantPrefix is where the grants of an instance generation are kept:
+// every key under it ends with that generation.
+func GrantPrefix(instance, generation string) string {
+	return "grant/" + instance + "/" + generation + "/"
+}
+
 // Registrar commits and reads entries of the control document.
 type Registrar interface {
 	// Get answers the entry at key as this Node applied it; Revision 0 if
@@ -41,11 +79,13 @@ type Registrar interface {
 	Get(ctx context.Context, key string) (Entry, error)
 	// List answers the entries whose key starts with prefix, in key order.
 	List(ctx context.Context, prefix string) ([]Entry, error)
-	// Commit writes value at key if the entry is still at ifRevision (0:
-	// absent), answering the new revision once committed and applied
-	// here. A nil value deletes the entry.
-	Commit(ctx context.Context, key string, ifRevision uint64, value []byte) (uint64, error)
+	// Commit applies c, answering the new revision once committed and
+	// applied here, or the precondition it failed.
+	Commit(ctx context.Context, c Command) (uint64, error)
 	// Fresh reports whether this Node holds the document recently enough
 	// to apply widening writes.
 	Fresh() bool
+	// StampAge is how old the newest freshness stamp this Node holds is;
+	// false if it holds none.
+	StampAge() (time.Duration, bool)
 }

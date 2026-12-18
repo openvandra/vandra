@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Local is a registrar of one Node: it commits in memory, at once, and is
@@ -14,13 +15,15 @@ import (
 type Local struct {
 	mu      sync.Mutex
 	entries map[string]Entry
-	total   int
-	next    uint64
+	// active is each instance's active generation.
+	active map[string]string
+	total  int
+	next   uint64
 }
 
 var _ Registrar = (*Local)(nil)
 
-func NewLocal() *Local { return &Local{entries: map[string]Entry{}} }
+func NewLocal() *Local { return &Local{entries: map[string]Entry{}, active: map[string]string{}} }
 
 func (l *Local) Get(_ context.Context, key string) (Entry, error) {
 	l.mu.Lock()
@@ -45,16 +48,43 @@ func (l *Local) List(_ context.Context, prefix string) ([]Entry, error) {
 	return out, nil
 }
 
-func (l *Local) Commit(_ context.Context, key string, ifRevision uint64, value []byte) (uint64, error) {
-	if len(key)+len(value) > MaxEntry {
-		return 0, fmt.Errorf("%w: entry %q over %d bytes", ErrFull, key, MaxEntry)
+func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
+	if len(c.Key)+len(c.Value) > MaxEntry {
+		return 0, fmt.Errorf("%w: entry %q over %d bytes", ErrFull, c.Key, MaxEntry)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	old := l.entries[key]
-	if old.Revision != ifRevision {
-		return 0, ErrConflict
+	switch c.Kind {
+	case KindPut, KindInstance:
+		if l.entries[c.Key].Revision != c.IfRevision {
+			return 0, ErrConflict
+		}
+	case KindGrant:
+		if c.Generation == "" || l.active[c.Instance] != c.Generation || !strings.HasPrefix(c.Key, GrantPrefix(c.Instance, c.Generation)) {
+			return 0, ErrStaleGeneration
+		}
+	default:
+		return 0, fmt.Errorf("registrar: unknown command %q", c.Kind)
 	}
+	rev, err := l.write(c.Key, c.Value)
+	if err != nil || c.Kind != KindInstance {
+		return rev, err
+	}
+	l.active[c.Instance] = c.Generation
+	if c.Generation == "" {
+		delete(l.active, c.Instance)
+	}
+	keep := GrantPrefix(c.Instance, c.Generation)
+	for k := range l.entries {
+		if strings.HasPrefix(k, "grant/"+c.Instance+"/") && (c.Generation == "" || !strings.HasPrefix(k, keep)) {
+			_, _ = l.write(k, nil)
+		}
+	}
+	return rev, nil
+}
+
+func (l *Local) write(key string, value []byte) (uint64, error) {
+	old := l.entries[key]
 	size := l.total - len(old.Key) - len(old.Value)
 	if value == nil {
 		delete(l.entries, key)
@@ -71,3 +101,6 @@ func (l *Local) Commit(_ context.Context, key string, ifRevision uint64, value [
 }
 
 func (l *Local) Fresh() bool { return true }
+
+// StampAge is 0: a single Node is its own group, always current.
+func (l *Local) StampAge() (time.Duration, bool) { return 0, true }

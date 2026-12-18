@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"time"
 )
 
@@ -20,18 +23,19 @@ const (
 var ErrNoProposal = errors.New("plugin: no such proposal waiting")
 
 // proposal is one critical grant asked for and not yet confirmed. It
-// names everything the grant will be; a change to any of it is another
-// proposal.
+// names everything the grant will be, the manifest's constraints
+// included; a change to any of it is another proposal.
 type proposal struct {
-	in      GrantInput
-	by      string
-	expires time.Time
+	in          GrantInput
+	constraints map[string]json.RawMessage
+	by          string
+	expires     time.Time
 }
 
 type proposals map[string]proposal
 
 // propose keeps in as a proposal, dropping the oldest past the bound.
-func (g *Grants) propose(in GrantInput, by Caller) string {
+func (g *Grants) propose(in GrantInput, req Request, by Caller) string {
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw)
 	id := hex.EncodeToString(raw)
@@ -43,7 +47,7 @@ func (g *Grants) propose(in GrantInput, by Caller) string {
 	}
 	var oldest string
 	for k, p := range g.proposals {
-		if now.After(p.expires) {
+		if !now.Before(p.expires) {
 			delete(g.proposals, k)
 		} else if oldest == "" || p.expires.Before(g.proposals[oldest].expires) {
 			oldest = k
@@ -53,7 +57,8 @@ func (g *Grants) propose(in GrantInput, by Caller) string {
 		delete(g.proposals, oldest)
 	}
 	in.Typed = ""
-	g.proposals[id] = proposal{in: in, by: by.String(), expires: now.Add(proposalLife)}
+	in.After = maps.Clone(in.After)
+	g.proposals[id] = proposal{in: in, constraints: req.Constraints, by: by.String(), expires: now.Add(proposalLife)}
 	return id
 }
 
@@ -77,22 +82,30 @@ func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Reco
 		delete(g.proposals, c.Proposal)
 	}
 	g.mu.Unlock()
-	if !found || g.now().After(p.expires) {
-		return []Record{{Kind: RecordRefused, By: by.Key, Reason: ErrNoProposal.Error()}}, ErrNoProposal
+	if !found || !g.now().Before(p.expires) {
+		return []Record{{Kind: RecordRefused, By: by.Key, Proposal: c.Proposal, Reason: ErrNoProposal.Error()}}, ErrNoProposal
 	}
 	in := p.in
+	refuse := func(err error) ([]Record, error) {
+		r := refused(in, caller, err)
+		r.Proposal = c.Proposal
+		return []Record{r}, err
+	}
 	if !ok {
-		return []Record{refused(in, caller, ErrNotPerson)}, ErrNotPerson
+		return refuse(ErrNotPerson)
 	}
 	if c.Typed != in.Instance || c.Permanent != in.Permanent {
-		return []Record{refused(in, caller, ErrConfirmation)}, ErrConfirmation
+		return refuse(ErrConfirmation)
 	}
-	perm, err := g.check(ctx, in)
+	perm, req, err := g.check(ctx, in)
 	if err != nil {
-		return []Record{refused(in, caller, err)}, err
+		return refuse(err)
+	}
+	if !sameConstraints(req.Constraints, p.constraints) {
+		return refuse(fmt.Errorf("%w: the manifest's constraints changed since the proposal", ErrNotAsked))
 	}
 	gr := Grant{Instance: in.Instance, Generation: in.Generation, Permission: in.Permission, Scope: in.Scope, Tier: perm.Tier,
-		MaxAgeMs: in.MaxAge.Milliseconds(), GrantedBy: by.Key, After: in.After, Proposal: c.Proposal}
+		Constraints: p.constraints, MaxAgeMs: in.MaxAge.Milliseconds(), Permanent: in.Permanent, GrantedBy: by.Key, After: in.After, Proposal: c.Proposal}
 	if !in.Permanent {
 		life := criticalExpiry
 		if in.For != 0 {
@@ -101,7 +114,7 @@ func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Reco
 		gr.ExpiresMs = g.now().Add(life).UnixMilli()
 	}
 	if err := g.commit(ctx, gr); err != nil {
-		return nil, err
+		return refuse(err)
 	}
-	return []Record{{Kind: RecordGranted, Instance: in.Instance, Generation: in.Generation, Permission: in.Permission, Tier: perm.Tier, Scope: in.Scope, By: by.Key, Reason: c.Proposal}}, nil
+	return []Record{gr.record(RecordGranted)}, nil
 }

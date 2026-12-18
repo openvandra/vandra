@@ -3,7 +3,6 @@ package plugin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
@@ -18,15 +17,13 @@ type Instance struct {
 	// none.
 	Generation Generation `json:"generation"`
 	Removed    bool       `json:"removed,omitempty"`
-	// Ended are its earlier generations, newest last, at most 8.
-	Ended []Generation `json:"ended,omitempty"`
 	// Permissions are what its manifest asks for: no grant is wider.
 	Permissions []Request `json:"permissions,omitempty"`
 }
 
 // ErrStaleGeneration is an operation naming a generation that is not the
 // instance's active one.
-var ErrStaleGeneration = errors.New("plugin: not the instance's active generation")
+var ErrStaleGeneration = registrar.ErrStaleGeneration
 
 func loadInstance(ctx context.Context, r registrar.Registrar, id string) (Instance, error) {
 	e, err := r.Get(ctx, instancePrefix+id)
@@ -55,11 +52,22 @@ func active(ctx context.Context, r registrar.Registrar, id string, gen Generatio
 	return in, nil
 }
 
-func (in Instance) requests(name string) bool {
+// request answers what the manifest asks of permission name.
+func (in Instance) request(name string) (Request, bool) {
 	for _, r := range in.Permissions {
 		if r.Name == name {
-			return true
+			return r, true
 		}
 	}
-	return false
+	return Request{}, false
+}
+
+// sameConstraints reports whether a and b bound a permission alike.
+func sameConstraints(a, b map[string]json.RawMessage) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return len(a) == len(b)
+	}
+	ja, err1 := json.Marshal(a)
+	jb, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && string(ja) == string(jb)
 }

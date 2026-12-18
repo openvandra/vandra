@@ -41,6 +41,8 @@ type Permission struct {
 	AccessDeciding bool
 	// MaxAge says the grant carries a max_age, at most a day.
 	MaxAge bool
+	// EveryUse audits every use, as of every critical permission.
+	EveryUse bool
 }
 
 // permissions are the plugin permissions the kernel knows. Permissions of
@@ -79,12 +81,12 @@ var permissions = func() map[string]Permission {
 		{Name: "config.detailed_errors", Tier: Standard, Offered: true, Risk: "show its configuration errors to people"},
 		{Name: "autonomous", Tier: Elevated, Offered: true, Risk: "act with no person or session behind the action"},
 		{Name: "guests.serve", Tier: Elevated, Offered: true, Risk: "serve guests' turns and show its contributions to guests"},
-		{Name: "calls.retry", Tier: Elevated, Offered: true, Risk: "have the kernel send one of its unknown calls again"},
+		{Name: "calls.retry", Tier: Elevated, Offered: true, EveryUse: true, Risk: "have the kernel send one of its unknown calls again"},
 		{Name: "ops.ack", Tier: Standard, Offered: true, Risk: "acknowledge its own unknown operations"},
 		{Name: "plugins.call", Tier: Elevated, Offered: true, Risk: "call other plugins' tools and commands"},
 		{Name: "contributes.extend", Tier: Elevated, Risk: "contribute beyond its manifest"},
 		{Name: "families.define", Tier: Elevated, Risk: "define a tool family"},
-		{Name: "commands.to_agent", Tier: Elevated, Offered: true, Risk: "send a command's output to the session's agent"},
+		{Name: "commands.to_agent", Tier: Elevated, Offered: true, EveryUse: true, Risk: "send a command's output to the session's agent"},
 		{Name: "drain.write", Tier: Elevated, Offered: true, Risk: "finish writes in flight while being stopped for an upgrade"},
 		{Name: "cleanup.call", Tier: Elevated, Offered: true, Risk: "withdraw its prompts and remove its cards during cleanup"},
 		{Name: "plugins.auto_upgrade", Tier: Elevated, Risk: "upgrade itself without a person"},

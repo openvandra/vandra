@@ -1269,10 +1269,11 @@ const (
 	// The PLUGIN_ kinds are grants of plugin permissions; plugin says which.
 	AuditKind_AUDIT_KIND_PLUGIN_GRANTED AuditKind = 18
 	// PLUGIN_PROPOSED is a critical grant asked for, waiting for its
-	// confirmation: reason is the proposal's id.
+	// confirmation.
 	AuditKind_AUDIT_KIND_PLUGIN_PROPOSED AuditKind = 19
 	AuditKind_AUDIT_KIND_PLUGIN_REVOKED  AuditKind = 20
-	// PLUGIN_USED is one use of a critical grant.
+	// PLUGIN_USED is one use of a permission audited at every use: every
+	// critical one, calls.retry and commands.to_agent.
 	AuditKind_AUDIT_KIND_PLUGIN_USED AuditKind = 21
 	// PLUGIN_REFUSED is a grant, confirmation or revoke turned away: reason
 	// says why.
@@ -19864,8 +19865,16 @@ type PluginGrantAudit struct {
 	// scope_kind is "network" or a narrower kind, scope_id its target.
 	ScopeKind string `protobuf:"bytes,5,opt,name=scope_kind,json=scopeKind,proto3" json:"scope_kind,omitempty"`
 	ScopeId   string `protobuf:"bytes,6,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
-	// by is who acted: a device's key or a token's id.
-	By            string `protobuf:"bytes,7,opt,name=by,proto3" json:"by,omitempty"`
+	// token is the token that acted, where no device did (the event's by).
+	Token string `protobuf:"bytes,7,opt,name=token,proto3" json:"token,omitempty"`
+	// expires_ms is when the grant ends; 0 if never or not known.
+	ExpiresMs int64 `protobuf:"varint,8,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
+	// permanent is a critical grant the person typed permanent.
+	Permanent bool `protobuf:"varint,9,opt,name=permanent,proto3" json:"permanent,omitempty"`
+	// max_age_ms bounds a stale grant.
+	MaxAgeMs int64 `protobuf:"varint,10,opt,name=max_age_ms,json=maxAgeMs,proto3" json:"max_age_ms,omitempty"`
+	// proposal is the critical proposal made, confirmed or refused.
+	Proposal      string `protobuf:"bytes,11,opt,name=proposal,proto3" json:"proposal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19942,9 +19951,37 @@ func (x *PluginGrantAudit) GetScopeId() string {
 	return ""
 }
 
-func (x *PluginGrantAudit) GetBy() string {
+func (x *PluginGrantAudit) GetToken() string {
 	if x != nil {
-		return x.By
+		return x.Token
+	}
+	return ""
+}
+
+func (x *PluginGrantAudit) GetExpiresMs() int64 {
+	if x != nil {
+		return x.ExpiresMs
+	}
+	return 0
+}
+
+func (x *PluginGrantAudit) GetPermanent() bool {
+	if x != nil {
+		return x.Permanent
+	}
+	return false
+}
+
+func (x *PluginGrantAudit) GetMaxAgeMs() int64 {
+	if x != nil {
+		return x.MaxAgeMs
+	}
+	return 0
+}
+
+func (x *PluginGrantAudit) GetProposal() string {
+	if x != nil {
+		return x.Proposal
 	}
 	return ""
 }
@@ -26707,7 +26744,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05guest\x18\x03 \x01(\v2\x14.vandra.app.v1.GuestR\x05guest\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12;\n" +
 	"\vattachments\x18\x05 \x03(\v2\x19.vandra.app.v1.AttachmentR\vattachments\x12\x13\n" +
-	"\x05at_ms\x18\x06 \x01(\x03R\x04atMs\"\xcc\x01\n" +
+	"\x05at_ms\x18\x06 \x01(\x03R\x04atMs\"\xc9\x02\n" +
 	"\x10PluginGrantAudit\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12\x1e\n" +
 	"\n" +
@@ -26719,8 +26756,15 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04tier\x18\x04 \x01(\tR\x04tier\x12\x1d\n" +
 	"\n" +
 	"scope_kind\x18\x05 \x01(\tR\tscopeKind\x12\x19\n" +
-	"\bscope_id\x18\x06 \x01(\tR\ascopeId\x12\x0e\n" +
-	"\x02by\x18\a \x01(\tR\x02by\"\xb0\x02\n" +
+	"\bscope_id\x18\x06 \x01(\tR\ascopeId\x12\x14\n" +
+	"\x05token\x18\a \x01(\tR\x05token\x12\x1d\n" +
+	"\n" +
+	"expires_ms\x18\b \x01(\x03R\texpiresMs\x12\x1c\n" +
+	"\tpermanent\x18\t \x01(\bR\tpermanent\x12\x1c\n" +
+	"\n" +
+	"max_age_ms\x18\n" +
+	" \x01(\x03R\bmaxAgeMs\x12\x1a\n" +
+	"\bproposal\x18\v \x01(\tR\bproposal\"\xb0\x02\n" +
 	"\n" +
 	"AuditEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x13\n" +

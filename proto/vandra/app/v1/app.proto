@@ -3501,10 +3501,11 @@ enum AuditKind {
   // The PLUGIN_ kinds are grants of plugin permissions; plugin says which.
   AUDIT_KIND_PLUGIN_GRANTED = 18;
   // PLUGIN_PROPOSED is a critical grant asked for, waiting for its
-  // confirmation: reason is the proposal's id.
+  // confirmation.
   AUDIT_KIND_PLUGIN_PROPOSED = 19;
   AUDIT_KIND_PLUGIN_REVOKED = 20;
-  // PLUGIN_USED is one use of a critical grant.
+  // PLUGIN_USED is one use of a permission audited at every use: every
+  // critical one, calls.retry and commands.to_agent.
   AUDIT_KIND_PLUGIN_USED = 21;
   // PLUGIN_REFUSED is a grant, confirmation or revoke turned away: reason
   // says why.
@@ -3522,8 +3523,16 @@ message PluginGrantAudit {
   // scope_kind is "network" or a narrower kind, scope_id its target.
   string scope_kind = 5;
   string scope_id = 6;
-  // by is who acted: a device's key or a token's id.
-  string by = 7;
+  // token is the token that acted, where no device did (the event's by).
+  string token = 7;
+  // expires_ms is when the grant ends; 0 if never or not known.
+  int64 expires_ms = 8;
+  // permanent is a critical grant the person typed permanent.
+  bool permanent = 9;
+  // max_age_ms bounds a stale grant.
+  int64 max_age_ms = 10;
+  // proposal is the critical proposal made, confirmed or refused.
+  string proposal = 11;
 }
 
 // Collection "audit" holds, by id, this Node's share, auto-approval and required-update events,
