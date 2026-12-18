@@ -78,7 +78,6 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
           client,
           Date.now,
           (data) => direct.upload(data),
-          streamsOf(client),
         );
   return {
     client,

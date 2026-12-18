@@ -1363,8 +1363,6 @@ export const en = {
   "unsent.waiting": "Waiting for {name}",
   "unsent.sending": "Sending",
   "unsent.failed": "{name} did not take it",
-  "unsent.full": "Connection full, retrying",
-  "unsent.fullFailed": "Connection to {name} is full; try again later",
   "queue.waiting": "Waiting: the last turn did not complete, so these were not sent.",
   "queue.queued": "{n} queued",
   "queue.paused": "Queue paused",

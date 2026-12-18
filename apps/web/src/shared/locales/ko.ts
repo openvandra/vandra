@@ -1364,8 +1364,6 @@ export const ko = {
   "unsent.waiting": "{name} 기다리는 중",
   "unsent.sending": "전송 중",
   "unsent.failed": "{name}에서 받지 못했습니다",
-  "unsent.full": "연결이 가득 차 다시 시도하는 중",
-  "unsent.fullFailed": "{name} 연결이 가득 찼습니다. 잠시 후 다시 시도하세요",
   "queue.waiting": "대기 중: 이전 턴이 완료되지 않아 보내지 않았습니다.",
   "queue.queued": "{n}개 대기 중",
   "queue.paused": "대기열 일시정지됨",
