@@ -94,7 +94,14 @@ type Start struct {
 	Force    bool
 }
 
-// Change is one membership change.
+// Proposed is where the leader appended an entry.
+type Proposed struct {
+	Index uint64
+	Term  uint64
+}
+
+// Change is one membership change: adding a member, removing one, or
+// promoting or demoting one by giving it another role.
 type Change struct {
 	Node uint64
 	Role Role
@@ -118,9 +125,11 @@ type Plugin interface {
 	Stop()
 	Tick()
 	Recv(from uint64, msg []byte)
-	// Propose hands an entry to the group. The result arrives as a
-	// committed entry; a proposal that is never committed has none.
-	Propose(entry []byte) error
+	// Propose hands an entry to the group. On the leader it answers
+	// where the entry was appended; a follower forwards it to the leader
+	// and answers the zero Proposed. The result arrives as a committed
+	// entry; a proposal that is never committed has none.
+	Propose(entry []byte) (Proposed, error)
 	// ReadIndex asks for a point confirmed by a majority; the answer comes
 	// through Host.ReadIndex with the same ctx.
 	ReadIndex(ctx []byte) error
@@ -142,15 +151,18 @@ type Host interface {
 	Send(to uint64, msg []byte)
 	// Committed delivers entries in order, at least once.
 	Committed(entries []Entry)
-	// Fetch stages the snapshot ref names from Node from and checks its
-	// digest, without installing it; the plugin steps the snapshot
-	// message only after it returns nil. A staged blob stays pinned until
-	// the Ready that carries its snapshot has been handled, and staging
-	// never evicts the blob of the plugin's own stored snapshot.
+	// Fetch stages the snapshot ref names from Node from: it checks the
+	// digest, decodes the body and validates it against ref (epoch,
+	// index, members and their roles, lineage), installing nothing. The
+	// plugin steps the snapshot message only after it returns nil, so a
+	// snapshot that fails here, or that the plugin then refuses, leaves
+	// no trace. Staging never evicts the blob of the plugin's own stored
+	// snapshot.
 	Fetch(from uint64, ref SnapshotRef) error
-	// Install makes a staged snapshot the applied state. The plugin
-	// calls it only for a snapshot raft accepted, before any entry
-	// after it. With a write-ahead log the plugin persists the raft
+	// Install makes a fetched snapshot the applied state and sets the
+	// applied index to ref.Index in one transaction, then returns. The
+	// plugin calls it only for a snapshot it accepted, before any entry
+	// after it, and acknowledges the snapshot only after. With a write-ahead log the plugin persists the raft
 	// snapshot and its hard state before calling Install, or clamps the
 	// applied index it is started with to its log; otherwise a crash
 	// between the two starts raft past its commit.

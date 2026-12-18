@@ -251,7 +251,7 @@ func (n *Node) Write(c Command) (*Pending, error) {
 		p = &Pending{Op: c.Op, digest: dig, deadline: n.net.Now() + waitFor}
 		n.pending[key] = p
 	}
-	if err := n.cons.Propose(c.encode()); err != nil {
+	if _, err := n.cons.Propose(c.encode()); err != nil {
 		if !retry && !p.Done {
 			delete(n.pending, key)
 		}
@@ -276,12 +276,21 @@ func answer(won Result, digest string) Result {
 // Host side of consensus/1.
 
 func (n *Node) Fetch(from uint64, ref consensus.SnapshotRef) error {
-	if n.blobs[ref.Digest] != nil || n.staged[ref.Digest] != nil {
-		return nil
+	body, held := n.blobs[ref.Digest]
+	if !held {
+		body, held = n.staged[ref.Digest]
 	}
-	body, err := n.fetch(from, ref.Digest)
-	if err != nil {
+	if !held {
+		var err error
+		if body, err = n.fetch(from, ref.Digest); err != nil {
+			return err
+		}
+	}
+	if err := validSnapshot(body, ref); err != nil {
 		return err
+	}
+	if held {
+		return nil
 	}
 	// Staged apart: snapshots raft goes on to reject never evict this
 	// Node's own blobs. The plugin steps the message right after, so the
@@ -384,8 +393,29 @@ func (n *Node) snapshot() consensus.SnapshotRef {
 	return consensus.SnapshotRef{Epoch: n.doc.Epoch, Index: n.doc.Applied, Digest: d}
 }
 
-// Install makes a staged snapshot the document; the plugin calls it only
-// for a snapshot raft accepted.
+// validSnapshot decodes a fetched body and checks it is the state ref
+// names: its epoch and index, a valid configuration, and a lineage of
+// earlier epochs only, in order.
+func validSnapshot(body []byte, ref consensus.SnapshotRef) error {
+	d, err := decodeDoc(body)
+	if err != nil || d.Applied != ref.Index || d.Epoch != ref.Epoch {
+		return errors.New("drill: snapshot does not match its ref")
+	}
+	if err := Validate(ref.Members); err != nil {
+		return fmt.Errorf("drill: snapshot configuration: %w", err)
+	}
+	prev := consensus.Epoch{}
+	for _, f := range d.Lineage {
+		if !prev.Less(f.Epoch) && prev != (consensus.Epoch{}) || !f.Epoch.Less(d.Epoch) {
+			return errors.New("drill: snapshot lineage out of order")
+		}
+		prev = f.Epoch
+	}
+	return nil
+}
+
+// Install makes a fetched snapshot the document; the plugin calls it
+// only for a snapshot raft accepted. Fetch validated it.
 func (n *Node) Install(ref consensus.SnapshotRef) error {
 	body := n.staged[ref.Digest]
 	if body == nil {
@@ -395,8 +425,8 @@ func (n *Node) Install(ref consensus.SnapshotRef) error {
 		return errors.New("drill: snapshot not staged")
 	}
 	d, err := decodeDoc(body)
-	if err != nil || d.Applied != ref.Index || d.Epoch != ref.Epoch {
-		return errors.New("drill: snapshot does not match its ref")
+	if err != nil {
+		return err
 	}
 	n.pinned = ref.Digest
 	n.keepBlob(ref.Digest, body)

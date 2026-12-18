@@ -36,6 +36,8 @@ type Plugin struct {
 	self  uint64
 	conf  *pb.ConfState
 	group string
+	// appended is the last entry this member appended to its log.
+	appended consensus.Proposed
 }
 
 // New returns a stopped plugin over its directory.
@@ -157,18 +159,25 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 	p.process()
 }
 
-func (p *Plugin) Propose(entry []byte) error {
+// Propose appends entry on the leader, which answers where; a follower
+// forwards it and answers nothing. Calls come from one goroutine, so the
+// last entry the leader appended is this one.
+func (p *Plugin) Propose(entry []byte) (consensus.Proposed, error) {
 	if !p.running() {
-		return consensus.ErrStopped
+		return consensus.Proposed{}, consensus.ErrStopped
 	}
 	if len(entry) > consensus.MaxEntrySize {
-		return errors.New("consensus: entry over 64 KiB")
+		return consensus.Proposed{}, errors.New("consensus: entry over 64 KiB")
 	}
+	leads := p.rn.BasicStatus().RaftState == etcdraft.StateLeader
 	if err := p.rn.Propose(entry); err != nil {
-		return p.dropped(err)
+		return consensus.Proposed{}, p.dropped(err)
 	}
 	p.process()
-	return nil
+	if !leads {
+		return consensus.Proposed{}, nil
+	}
+	return p.appended, nil
 }
 
 func (p *Plugin) dropped(err error) error {
@@ -328,6 +337,9 @@ func (p *Plugin) process() {
 			return
 		}
 		_ = st.Append(rd.Entries)
+		if n := len(rd.Entries); n > 0 {
+			p.appended = consensus.Proposed{Index: rd.Entries[n-1].GetIndex(), Term: rd.Entries[n-1].GetTerm()}
+		}
 		if !etcdraft.IsEmptyHardState(rd.HardState) {
 			_ = st.SetHardState(rd.HardState)
 		}
