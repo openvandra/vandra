@@ -43,8 +43,13 @@ const (
 	earlierWait = 2 * time.Minute
 	earlierPoll = time.Second
 	// holdsAsk bounds asking an agent whether earlier work holds a
-	// session, which the session's step waits on.
-	holdsAsk = 2 * time.Second
+	// session, which the single step loop waits on: the agent answers
+	// from what it knows.
+	holdsAsk = 500 * time.Millisecond
+	// maxHeldAsks bounds the questions one transaction runs again for; past
+	// it the agent is taken not to say, and a message about to start
+	// starts.
+	maxHeldAsks = 3
 )
 
 // earlierSettled has the queue of session id held for earlier work, or
@@ -72,8 +77,10 @@ var errAskHeld = errors.New("app: asking whether earlier work holds a session")
 // session about to start, as its agent answered, or is to be asked.
 type heldAsk struct {
 	entry int64
-	h     Holder
-	ref   SessionRef
+	// unasked answers for any entry, that the agent was not asked.
+	unasked bool
+	h       Holder
+	ref     SessionRef
 	// asked says held and err are the answer.
 	asked bool
 	held  bool
@@ -101,7 +108,7 @@ func (a *App) holdsFor(tx state.Tx, s *apppb.Session, agent Agent, entry int64, 
 	if !ok {
 		return false, nil, nil
 	}
-	if k := *ask; k != nil && k.asked && k.entry == entry {
+	if k := *ask; k != nil && k.asked && (k.unasked || k.entry == entry) {
 		return k.held, k.err, nil
 	}
 	// As the turn would run: where its agent's own configuration is off,
@@ -123,14 +130,20 @@ func (a *App) holdsFor(tx state.Tx, s *apppb.Session, agent Agent, entry int64, 
 // heldAsk answered outside the store.
 func (a *App) updateAsking(ctx context.Context, id string, fn func(tx state.Tx, ask **heldAsk) error) error {
 	var ask *heldAsk
-	for {
+	for asked := 0; ; asked++ {
 		err := a.srv.Update(ctx, func(tx state.Tx) error { return fn(tx, &ask) })
 		if !errors.Is(err, errAskHeld) {
 			return err
 		}
+		if asked == maxHeldAsks {
+			ask = &heldAsk{unasked: true, asked: true, err: errTooManyAsks}
+			continue
+		}
 		ask.ask(id)
 	}
 }
+
+var errTooManyAsks = errors.New("app: asked too often whether earlier work holds a session")
 
 // holdStarting puts m, the entry s was about to start, back first in q,
 // which then waits for the earlier work that holds it, s idle meanwhile.
@@ -192,14 +205,51 @@ func (a *App) earlierBound() time.Duration {
 func (a *App) forgetEarlier(id string) {
 	a.mu.Lock()
 	delete(a.earlierSince, id)
+	delete(a.earlierUnanswered, id)
 	a.mu.Unlock()
+}
+
+// unansweredSince notes that session id's agent did not say whether
+// earlier work holds its queue, and returns since when it has not.
+func (a *App) unansweredSince(id string) time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	since, ok := a.earlierUnanswered[id]
+	if !ok {
+		since = time.Now()
+		if a.earlierUnanswered == nil {
+			a.earlierUnanswered = map[string]time.Time{}
+		}
+		a.earlierUnanswered[id] = since
+	}
+	return since
+}
+
+func (a *App) answered(id string) {
+	a.mu.Lock()
+	delete(a.earlierUnanswered, id)
+	a.mu.Unlock()
+}
+
+// failEarlier ends the wait of s's queue q, which nothing would end: its
+// message stays queued, the queue paused and the session's last turn
+// failed, for the user to send it again.
+func (a *App) failEarlier(tx state.Tx, q *sessionQueue, s *apppb.Session) error {
+	a.forgetEarlier(s.GetId())
+	q.index.WaitingForEarlierWork, q.index.Paused = false, true
+	s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, ErrEarlierWork.Error())
+	s.LastTurn.Code = failureCode(ErrEarlierWork)
+	if err := q.save(); err != nil {
+		return err
+	}
+	return saveSession(tx, s)
 }
 
 // resumeEarlier starts s's queue held for earlier work once nothing holds
 // it, or fails it, kept and paused, after earlierBound where its agent
-// does not say when the work settles. While a turn of s runs, as one its
-// process began on its own, or while its agent cannot say, it looks
-// again after earlierEvery.
+// does not say when the work settles, or does not say whether it holds.
+// While a turn of s runs, as one its process began on its own, or while
+// its agent cannot say, it looks again after earlierEvery.
 func (a *App) resumeEarlier(tx state.Tx, s *apppb.Session, ask **heldAsk) error {
 	id := s.GetId()
 	q, err := loadQueue(tx, id)
@@ -222,25 +272,22 @@ func (a *App) resumeEarlier(tx state.Tx, s *apppb.Session, ask **heldAsk) error 
 	}
 	if heldErr != nil {
 		// Its agent may be starting again, as when it said settled for
-		// all: the queue keeps waiting, to be asked again.
+		// all: the queue keeps waiting, to be asked again, within a bound
+		// from when it stopped answering.
 		a.heldSince(id, agent)
-		a.scheduleRetry(id, time.Now().Add(a.earlierEvery()))
-		return nil
+		if time.Since(a.unansweredSince(id)) < a.earlierBound() {
+			a.scheduleRetry(id, time.Now().Add(a.earlierEvery()))
+			return nil
+		}
+		return a.failEarlier(tx, q, s)
 	}
+	a.answered(id)
 	if held {
 		since := a.heldSince(id, agent)
 		if _, settles := as[Settler](agent); settles || time.Since(since) < a.earlierBound() {
 			return nil
 		}
-		// Nothing would end its wait: it is the user's to send again.
-		a.forgetEarlier(id)
-		q.index.WaitingForEarlierWork, q.index.Paused = false, true
-		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, ErrEarlierWork.Error())
-		s.LastTurn.Code = failureCode(ErrEarlierWork)
-		if err := q.save(); err != nil {
-			return err
-		}
-		return saveSession(tx, s)
+		return a.failEarlier(tx, q, s)
 	}
 	a.forgetEarlier(id)
 	q.index.WaitingForEarlierWork = false

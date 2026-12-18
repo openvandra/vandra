@@ -79,7 +79,7 @@ func holdingFixture(t *testing.T, old bool, setup ...func(*App)) (*fixture, hold
 			old: old, turns: new(atomic.Int32), stops: make(chan string, 4), settles: new(atomic.Pointer[func(string)])}
 		h.held.Store(true)
 		return h
-	}, append(setup, func(a *App) { a.workWait = 50 * time.Millisecond; a.workPoll = time.Millisecond })...)
+	}, append([]func(*App){func(a *App) { a.workWait = 50 * time.Millisecond; a.workPoll = time.Millisecond }}, setup...)...)
 	create(f)
 	return f, h
 }
@@ -169,7 +169,7 @@ func TestEarlierWorkHoldsTheQueueInOrder(t *testing.T) {
 // it starts again after saying all may have settled, leaves it waiting,
 // and is asked again.
 func TestEarlierWorkKeepsWaitingWhileTheAgentCannotSay(t *testing.T) {
-	f, h := holdingFixture(t, false)
+	f, h := holdingFixture(t, false, func(a *App) { a.workWait = time.Minute })
 	f.must("session.send", send("first"))
 	f.eventually("held", func() bool { return f.queueIndex(sid).GetWaitingForEarlierWork() })
 	h.failing.Store(true)
@@ -183,6 +183,22 @@ func TestEarlierWorkKeepsWaitingWhileTheAgentCannotSay(t *testing.T) {
 	f.started("first")
 	f.agent.release <- nil
 	f.waitIdle(sid)
+}
+
+// An agent that never says whether earlier work holds a queue, though it
+// says when work settles, leaves it failed and paused within the bound,
+// its message kept.
+func TestEarlierWorkFailsWhenTheAgentNeverSays(t *testing.T) {
+	f, h := holdingFixture(t, false)
+	f.must("session.send", send("kept"))
+	f.eventually("held", func() bool { return f.queueIndex(sid).GetWaitingForEarlierWork() })
+	h.failing.Store(true)
+	h.settle(sid)
+	f.eventually("failed", func() bool { return f.session(sid).GetLastTurn().GetCode() == "earlier_work" })
+	if q := f.queueIndex(sid); !q.GetPaused() || q.GetWaitingForEarlierWork() || h.turns.Load() != 0 {
+		t.Fatalf("failed queue %v after %d tries", q, h.turns.Load())
+	}
+	equal(t, queueTexts(f.queue(sid)), "kept")
 }
 
 // A queue held when the Node stops waits again once it starts, and runs
