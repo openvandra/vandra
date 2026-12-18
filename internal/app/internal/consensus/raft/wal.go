@@ -319,6 +319,9 @@ func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete boo
 	end = off
 	for {
 		t, p, next, ok := record(b, off)
+		if !ok && !tornTail(b, off) {
+			return nil, m, end, false, errCorrupt
+		}
 		if !ok {
 			return ms, m, end, complete, nil
 		}
@@ -337,6 +340,19 @@ func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete boo
 		}
 		group, end = nil, off
 	}
+}
+
+// tornTail reports whether the frame at off that did not read is the end
+// of the file torn by a crash: a crash keeps a prefix of what was being
+// written, so the frame runs to or past the end. A frame that fails
+// before the end is corruption, never repaired: what follows it may be
+// synced votes and commits.
+func tornTail(b []byte, off int) bool {
+	if len(b)-off < frameHead {
+		return true
+	}
+	n := int(binary.BigEndian.Uint32(b[off:]))
+	return n >= 1 && n <= maxRecord+1 && off+8+n >= len(b)
 }
 
 // apply replays one record.
