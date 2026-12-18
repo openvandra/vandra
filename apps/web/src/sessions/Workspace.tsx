@@ -119,6 +119,7 @@ import { SharingPage } from "./SharingPage.tsx";
 import { ShellBar } from "./ShellBar.tsx";
 import { FilesContext } from "./ShownFiles.tsx";
 import { subagentOfRow, subagentRowId } from "./subagents.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { BridgeNodes } from "./useBridging.ts";
 import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useProjectActions } from "./useProjectActions.tsx";
@@ -664,7 +665,16 @@ export function Workspace({
   } else if (session?.nativeTerminal && session.unlisted) {
     main = (
       <>
-        <AgentAppHeader title={sessionTitle(session)} />
+        <AgentAppHeader
+          title={sessionTitle(session)}
+          actions={
+            <UnarchiveButton
+              title={sessionTitle(session)}
+              commands={commands}
+              session={session.id}
+            />
+          }
+        />
         <EmptyNote label={t("messages.status.archived")} />
       </>
     );

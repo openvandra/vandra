@@ -154,6 +154,7 @@ import {
   turnRecords,
 } from "./turns.ts";
 import { viaName } from "./turnVia.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { UnsentMessages } from "./UnsentMessages.tsx";
 import { UserMessage } from "./UserMessage.tsx";
 import { pendingUnsent, settledSentIds, shownStarting } from "./unsent.ts";
@@ -699,6 +700,13 @@ export function SessionView({
             <>
               {/* Out of reach, the sidebar says so; this says only a catch-up. */}
               {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+              {session.unlisted && agent && !agent.terminal && (
+                <UnarchiveButton
+                  title={sessionTitle(session)}
+                  commands={commands}
+                  session={session.id}
+                />
+              )}
               <BackgroundWorkButton
                 work={work}
                 watches={session.watches}
