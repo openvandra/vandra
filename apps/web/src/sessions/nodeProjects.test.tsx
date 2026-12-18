@@ -173,3 +173,25 @@ it("keeps moved siblings visible under the selected owner as turns start and sto
     expect(snapshot()).toEqual({ ...moved, running: state === SessionState.RUNNING ? 1 : 0 });
   }
 });
+
+it("names the project of a conversation nested under a starter in another", () => {
+  const node = "0b".repeat(16);
+  const withNode = [{ entry: { key, node } }] as unknown as NodeClient[];
+  const id = (letter: string) => `${letter.repeat(25)}a`;
+  const under = { parent: sessionUri(network, node, id("p")) };
+  const sessions = [
+    session(id("p"), 1),
+    session(id("s"), 2, under),
+    session(id("o"), 3, { ...under, cwd: "/w/lib" }),
+    session(id("b"), 4, { ...under, cwd: "/w/lib-fix", checkout: "/w/lib", branch: "fix" }),
+    session(id("n"), 5, { ...under, scratch: true, cwd: "/scratch/x" }),
+  ];
+  const [top] = nodeProjects(withNode, models(sessions), { network }).projects[0]!.conversations;
+  const shown = Object.fromEntries(top!.children!.map((c) => [c.id.slice(65), c.detail]));
+  expect(shown).toEqual({
+    [id("n")]: "No project",
+    [id("b")]: "lib · fix",
+    [id("o")]: "lib",
+    [id("s")]: undefined,
+  });
+});

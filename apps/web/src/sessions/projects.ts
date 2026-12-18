@@ -107,6 +107,27 @@ export function nestUnder(
   return tops;
 }
 
+// placeChildren marks each row nested under a row of another place (a
+// project, or none) with its own: under its starter it is out of its
+// project's list, so its row has to say where it runs.
+export function placeChildren(
+  rows: AppConversation[],
+  placeOf: (id: string) => string,
+  mark: (row: AppConversation, place: string) => AppConversation,
+): AppConversation[] {
+  return mapTree(rows, (row, children) => {
+    if (!children.length) return row;
+    const here = placeOf(row.id);
+    return {
+      ...row,
+      children: children.map((child) => {
+        const place = placeOf(child.id);
+        return place === here ? child : mark(child, place);
+      }),
+    };
+  });
+}
+
 // emptiedByNesting says whether a project not added is left with none of
 // the conversations it was listed for, each now under the one it was
 // started from: it stands for nothing of its own.

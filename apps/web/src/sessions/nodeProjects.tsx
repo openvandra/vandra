@@ -1,5 +1,6 @@
 import { mergeSessions, scopedId, sessionUri } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
+import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { NodeMark, NodeName } from "./NodeLabel.tsx";
 import type { NodeModel } from "./nodeModels.ts";
@@ -8,6 +9,7 @@ import {
   emptiedByNesting,
   inLists,
   nestUnder,
+  placeChildren,
   projectsOf,
   waitingSessions,
 } from "./projects.ts";
@@ -136,6 +138,33 @@ export function nodeProjects(
     (id) => parents.get(id),
     (id) => order.get(id)!,
   );
+  // One nested under a starter in another project names its own, on the
+  // second line the sidebar gives it, before where it runs.
+  const placeOf = new Map(listed.flatMap((p) => p.conversations.map((c) => [c.id, p.id])));
+  const nameOf = new Map(listed.map((p) => [p.id, folderName(p.path)]));
+  const placed = nested.map((rows) =>
+    placeChildren(
+      rows,
+      (id) => placeOf.get(id) ?? "",
+      (row, place) => {
+        const name = nameOf.get(place) ?? t("draft.none");
+        const where = row.description;
+        return {
+          ...row,
+          detail:
+            where === undefined ? (
+              name
+            ) : typeof where === "string" ? (
+              `${name} · ${where}`
+            ) : (
+              <>
+                {name} · {where}
+              </>
+            ),
+        };
+      },
+    ),
+  );
   // And under each its agent's own subagents, as its Node lists them.
   const subagentsOf = (id: string) => {
     const row = byId.get(id)?.row;
@@ -153,7 +182,7 @@ export function nodeProjects(
       byId.get(sub.conversation)?.row.subagents.find((s) => s.call === sub.call)?.sinceMs ?? 0n,
     );
   };
-  const withOwn = nested.map((rows) => withSubagents(rows, subagentsOf, at));
+  const withOwn = placed.map((rows) => withSubagents(rows, subagentsOf, at));
   const projects = listed.flatMap(({ added, ...p }, i) =>
     withHistory || !emptiedByNesting(p.conversations, withOwn[i]!, added)
       ? [{ ...p, conversations: withOwn[i]! }]
