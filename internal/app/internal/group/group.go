@@ -255,7 +255,14 @@ func (n *Node) Start() error {
 	if n.m == nil {
 		return ErrNotMember
 	}
-	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.m.Epoch, Self: n.cfg.Self, Applied: n.m.Applied})
+	if err := n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.m.Epoch, Self: n.cfg.Self, Applied: n.m.Applied}); err != nil {
+		return err
+	}
+	if err := n.asWitness(n.cons.Members()); err != nil {
+		n.cons.Stop()
+		return err
+	}
+	return nil
 }
 
 // Stop drops what is not persisted, as a crash does.

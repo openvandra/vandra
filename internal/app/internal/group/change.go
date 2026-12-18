@@ -100,7 +100,8 @@ func (n *Node) advanceChange() {
 
 // changeStep proposes the next step from cur to target: new voters as
 // learners, then, once each has caught up, every remaining change at
-// once.
+// once. A new witness is added as one in that step: a witness Node runs as
+// nothing else, not even for a while.
 func (n *Node) changeStep(cur, target []consensus.Member) error {
 	var learners, rest []consensus.Change
 	prog := n.cons.Progress()
@@ -109,8 +110,9 @@ func (n *Node) changeStep(cur, target []consensus.Member) error {
 		switch {
 		case i >= 0 && cur[i].Role == m.Role:
 			continue
-		case i < 0 && m.Role.Votes():
+		case i < 0 && m.Role == consensus.Voter:
 			learners = append(learners, consensus.Change{Node: m.ID, Role: consensus.Learner})
+		case i < 0:
 		case m.Role.Votes() && !cur[i].Role.Votes() && prog[m.ID] < n.m.Applied:
 			return consensus.ErrBusy
 		}

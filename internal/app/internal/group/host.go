@@ -91,6 +91,10 @@ func (n *Node) committed(ents []consensus.Entry) {
 	if err == nil {
 		err = n.saveHashes()
 	}
+	if err == nil {
+		// A change applied that gives this witness another role.
+		err = n.asWitness(n.cons.Members())
+	}
 	if err != nil {
 		n.fail(err)
 		return
@@ -139,6 +143,9 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 		return errNotYet
 	}
 	m, err := validSnapshot(body, ref)
+	if err == nil {
+		err = n.asWitness(ref.Members)
+	}
 	if err != nil {
 		return err
 	}
