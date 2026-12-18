@@ -1,0 +1,300 @@
+// Package group is the kernel side of the consensus group that commits
+// the Network control document: it drives a consensus plugin, applies
+// what the plugin committed to the registrar's state machine in the
+// Node's store, and answers writes with what applying them produced. It
+// is the registrar every Node of a Network writes through.
+package group
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+)
+
+// Tick is the kernel's period: the consensus plugin counts in it.
+const Tick = 200 * time.Millisecond
+
+// Kernel periods, in ticks.
+const (
+	gossipEvery = 5 // 1 s
+	// writeWait is how long a write waits for its entry to apply.
+	writeWait = 30 * time.Second
+	// maxPending bounds the writes and reads waiting on this Node.
+	maxPending = 1024
+)
+
+// Store is the Node's store: the registrar's rows are written in the
+// transaction that records the index applied, and a transaction is
+// durable once Update returns nil.
+type Store interface {
+	Update(ctx context.Context, fn func(registrar.Tx) error) error
+	// Load reads every row of the registrar's collection.
+	Load(ctx context.Context) (map[string][]byte, error)
+}
+
+// Transport carries kernel messages between members of the group. Send
+// never blocks: past its bound per peer it drops, and raft sends again.
+type Transport interface {
+	Send(to uint64, msg []byte)
+	// Fetch gets a snapshot blob from a member by its digest.
+	Fetch(ctx context.Context, from uint64, digest [32]byte) ([]byte, error)
+}
+
+// Clock counts while the machine sleeps.
+type Clock interface {
+	Now() time.Duration
+}
+
+// Config is what a Node's group needs.
+type Config struct {
+	Self      uint64
+	Dir       string
+	Store     Store
+	Transport Transport
+	Clock     Clock
+	// Plugin makes the consensus plugin for a host.
+	Plugin func(consensus.Host) consensus.Plugin
+	// Go runs background work (a snapshot download); its result is taken
+	// on the next Tick.
+	Go func(func())
+	// SnapEvery is how many applied entries, and SnapBytes how many
+	// bytes of them, make the kernel take a snapshot and let the plugin
+	// compact its log.
+	SnapEvery uint64
+	SnapBytes int
+}
+
+var (
+	// ErrNotMember is a Node that holds no configuration yet.
+	ErrNotMember = errors.New("group: this Node is not a member of a group")
+	// ErrStopped is a Node whose store or log failed: it does nothing
+	// until it is restarted.
+	ErrStopped = errors.New("group: stopped after a failure of its store")
+)
+
+// Node is one member's kernel.
+type Node struct {
+	cfg  Config
+	mu   sync.Mutex
+	cons consensus.Plugin
+	m    *registrar.Machine
+
+	status    consensus.Status
+	readyTerm uint64
+	ticks     int
+	failed    error
+
+	pending map[opKey][]*Pending
+	reads   map[string]*read
+	// heard is when each member was last heard from.
+	heard   map[uint64]time.Duration
+	readSeq uint64
+
+	snaps     *snapshots
+	lastSnap  uint64
+	snapBytes int
+	snapConf  string
+
+	hashes   map[uint64][32]byte
+	diverged bool
+
+	// promote holds, by Node, the role a member added as learner is to
+	// take once it has caught up.
+	promote map[uint64]consensus.Role
+}
+
+// New loads the Node's applied state; it starts nothing.
+func New(ctx context.Context, cfg Config) (*Node, error) {
+	if cfg.SnapEvery == 0 {
+		cfg.SnapEvery = 10000
+	}
+	if cfg.SnapBytes == 0 {
+		cfg.SnapBytes = 4 << 20
+	}
+	if cfg.Go == nil {
+		cfg.Go = func(f func()) { go f() }
+	}
+	snaps, err := openSnapshots(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	n := &Node{cfg: cfg, snaps: snaps}
+	n.volatile()
+	rows, err := cfg.Store.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m, ok, err := registrar.LoadMachine(rows)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		n.m, n.lastSnap = m, m.Applied
+	}
+	return n, nil
+}
+
+// volatile resets what a restart loses; waiting callers are answered.
+func (n *Node) volatile() {
+	for _, ws := range n.pending {
+		for _, w := range ws {
+			w.finish(registrar.Result{}, ErrExpired)
+		}
+	}
+	for _, r := range n.reads {
+		r.finish(registrar.Entry{}, ErrExpired)
+	}
+	n.pending, n.reads, n.heard = map[opKey][]*Pending{}, map[string]*read{}, map[uint64]time.Duration{}
+	n.hashes, n.promote = map[uint64][32]byte{}, map[uint64]consensus.Role{}
+	n.status, n.readyTerm, n.diverged = consensus.Status{}, 0, false
+	n.cons = n.cfg.Plugin(host{n})
+}
+
+// Form starts the first configuration of a group with members: the end
+// of a person's init.
+func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consensus.Member) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := Validate(members); err != nil {
+		return err
+	}
+	m := registrar.NewMachine(epoch)
+	if err := n.cfg.Store.Update(ctx, m.Save); err != nil {
+		return err
+	}
+	n.m = m
+	ref, err := n.snapshot()
+	if err != nil {
+		return err
+	}
+	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Snapshot: ref, Force: true})
+}
+
+// Join starts this Node as a new member of a group whose leader will
+// add it: its plugin waits, with an empty log, for the snapshot.
+func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true})
+}
+
+// Start resumes from the plugin's log and the applied state.
+func (n *Node) Start() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.m == nil {
+		return ErrNotMember
+	}
+	n.failed = nil
+	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.m.Epoch, Self: n.cfg.Self, Applied: n.m.Applied})
+}
+
+// Stop drops what is not persisted, as a crash does.
+func (n *Node) Stop() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.cons.Stop()
+	n.volatile()
+}
+
+// fail stops the Node after its store failed: the machine in memory may
+// be ahead of what was written, so it acts on nothing until restarted.
+func (n *Node) fail(err error) {
+	n.failed = err
+	n.cons.Stop()
+	n.volatile()
+}
+
+// Run ticks until ctx ends.
+func (n *Node) Run(ctx context.Context) {
+	t := time.NewTicker(Tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			n.Tick()
+		}
+	}
+}
+
+// Tick advances the plugin by one tick and runs the kernel's periodic
+// work.
+func (n *Node) Tick() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.ticks++
+	n.snaps.arrived()
+	n.cons.Tick()
+	if n.ticks%gossipEvery == 0 {
+		n.gossip()
+		n.promoteCaughtUp()
+		n.witnessHandOver()
+	}
+	n.expire()
+}
+
+// Recv handles a message from another member.
+func (n *Node) Recv(from uint64, msg []byte) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.recv(from, msg)
+}
+
+// Status is the plugin's status as the Node's row shows it.
+func (n *Node) Status() consensus.Status {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cons.Status()
+}
+
+// Applied is the index this Node's document is at.
+func (n *Node) Applied() uint64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.m == nil {
+		return 0
+	}
+	return n.m.Applied
+}
+
+// Ready reports whether this Node leads and has applied an entry of its
+// own term: only then does it serve reads or act on pending work, so it
+// never acts on a state older than what was committed.
+func (n *Node) Ready() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.ready()
+}
+
+func (n *Node) ready() bool {
+	s := n.cons.Status()
+	return s.Leads && n.readyTerm == s.Term
+}
+
+// Members is the configuration this Node last applied.
+func (n *Node) Members() []consensus.Member {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cons.Members()
+}
+
+// Transfer moves leadership to another voter: a planned move.
+func (n *Node) Transfer(to uint64) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cons.Transfer(to)
+}
+
+// Diverged reports a state hash that differed from a peer's at the same
+// index: this Node stops widening.
+func (n *Node) Diverged() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.diverged
+}

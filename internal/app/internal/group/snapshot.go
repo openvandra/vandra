@@ -1,0 +1,228 @@
+package group
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+// errNotYet refuses a snapshot whose blob is still on its way.
+var errNotYet = errors.New("group: snapshot not fetched yet")
+
+const (
+	// keptSnapshots is how many of its own snapshots a Node keeps to
+	// serve: the newest, which the plugin's log starts from, and the one
+	// before.
+	keptSnapshots = 2
+	// stagedSnapshots bounds fetched snapshots not yet installed.
+	stagedSnapshots = 2
+	fetchTimeout    = 2 * time.Minute
+)
+
+// snapshots are the kernel's snapshot blobs: its own, in files synced
+// before the plugin may compact up to them, and fetched ones, in memory
+// until installed.
+type snapshots struct {
+	dir    string
+	own    [][32]byte
+	staged map[[32]byte][]byte
+	order  [][32]byte
+	// fetching is the digest being downloaded; done receives it.
+	fetching [32]byte
+	done     chan fetched
+}
+
+type fetched struct {
+	digest [32]byte
+	body   []byte
+}
+
+func openSnapshots(dir string) (*snapshots, error) {
+	s := &snapshots{dir: filepath.Join(dir, "snapshots"), staged: map[[32]byte][]byte{}, done: make(chan fetched, 1)}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return nil, err
+	}
+	ents, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range ents {
+		var d [32]byte
+		name, ok := strings.CutSuffix(e.Name(), ".snap")
+		if b, err := hex.DecodeString(name); ok && err == nil && len(b) == 32 {
+			copy(d[:], b)
+			s.own = append(s.own, d)
+		} else {
+			_ = os.Remove(filepath.Join(s.dir, e.Name()))
+		}
+	}
+	return s, nil
+}
+
+func (s *snapshots) path(d [32]byte) string {
+	return filepath.Join(s.dir, hex.EncodeToString(d[:])+".snap")
+}
+
+// get answers a blob this Node holds, its own or fetched.
+func (s *snapshots) get(d [32]byte) ([]byte, bool) {
+	if b, ok := s.staged[d]; ok {
+		return b, true
+	}
+	if !slices.Contains(s.own, d) {
+		return nil, false
+	}
+	b, err := os.ReadFile(s.path(d))
+	if err != nil || sha256.Sum256(b) != d {
+		return nil, false
+	}
+	return b, true
+}
+
+// put writes body as one of this Node's own, synced, and keeps the
+// newest ones.
+func (s *snapshots) put(body []byte) ([32]byte, error) {
+	d := sha256.Sum256(body)
+	if !slices.Contains(s.own, d) {
+		if err := writeSynced(s.path(d), body); err != nil {
+			return d, err
+		}
+	}
+	s.keepOwn(d)
+	return d, nil
+}
+
+// keep makes an installed snapshot one of this Node's own.
+func (s *snapshots) keep(d [32]byte) {
+	if b, ok := s.staged[d]; ok {
+		if _, err := s.put(b); err == nil {
+			clear(s.staged)
+			s.order = nil
+		}
+	}
+}
+
+func (s *snapshots) keepOwn(d [32]byte) {
+	s.own = append(slices.DeleteFunc(s.own, func(x [32]byte) bool { return x == d }), d)
+	for len(s.own) > keptSnapshots {
+		_ = os.Remove(s.path(s.own[0]))
+		s.own = s.own[1:]
+	}
+}
+
+// download fetches d from a member in the background, one at a time;
+// Tick stages what arrived.
+func (s *snapshots) download(n *Node, from uint64, d [32]byte) {
+	if s.fetching != ([32]byte{}) {
+		return
+	}
+	s.fetching = d
+	tr := n.cfg.Transport
+	n.cfg.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+		defer cancel()
+		body, err := tr.Fetch(ctx, from, d)
+		if err != nil || sha256.Sum256(body) != d {
+			body = nil
+		}
+		s.done <- fetched{d, body}
+	})
+}
+
+// arrived stages a downloaded blob, keeping the newest few.
+func (s *snapshots) arrived() {
+	select {
+	case f := <-s.done:
+		s.fetching = [32]byte{}
+		if f.body == nil {
+			return
+		}
+		s.staged[f.digest] = f.body
+		s.order = append(s.order, f.digest)
+		for len(s.order) > stagedSnapshots {
+			delete(s.staged, s.order[0])
+			s.order = s.order[1:]
+		}
+	default:
+	}
+}
+
+// ServeSnapshot answers a member's request for one of this Node's own
+// snapshots.
+func (n *Node) ServeSnapshot(d [32]byte) ([]byte, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !slices.Contains(n.snaps.own, d) {
+		return nil, false
+	}
+	return n.snaps.get(d)
+}
+
+// snapshot writes the applied state as one of this Node's blobs and
+// returns its ref.
+func (n *Node) snapshot() (consensus.SnapshotRef, error) {
+	d, err := n.snaps.put(n.m.Encode())
+	return consensus.SnapshotRef{Epoch: n.m.Epoch, Index: n.m.Applied, Digest: d}, err
+}
+
+// maybeSnapshot takes a snapshot every SnapEvery entries or SnapBytes of
+// them, and after every membership change: raft refuses a snapshot whose
+// configuration does not hold the receiver, so a member just added
+// could not catch up from an older one.
+func (n *Node) maybeSnapshot() {
+	conf := fmt.Sprint(n.cons.Members())
+	if n.m.Applied-n.lastSnap < n.cfg.SnapEvery && n.snapBytes < n.cfg.SnapBytes && conf == n.snapConf {
+		return
+	}
+	ref, err := n.snapshot()
+	if err != nil {
+		n.fail(err)
+		return
+	}
+	if err := n.cons.Compact(ref); err == nil {
+		n.lastSnap, n.snapBytes, n.snapConf = ref.Index, 0, conf
+	}
+}
+
+func writeSynced(path string, b []byte) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
