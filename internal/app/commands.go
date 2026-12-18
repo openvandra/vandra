@@ -254,6 +254,9 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 // createChild creates the session m asks for, started by the session
 // whose URI is parent, if one.
 func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) error {
+	if a.Witness {
+		return &state.Rejection{Code: "unavailable", Message: "this Node is a witness: it hosts no sessions"}
+	}
 	if parent != "" {
 		if _, err := a.walkParents(tx, m.GetId(), parent, ""); err != nil {
 			return err

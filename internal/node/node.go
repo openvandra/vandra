@@ -68,6 +68,9 @@ type Config struct {
 	Relays *[]string
 	// Exit, when given, fixes participation in Exits for this run.
 	Exit *bool
+	// Witness runs the Node for its consensus group only: no sessions,
+	// agents, Exit or plugins.
+	Witness bool
 	// ExitEnv carries the selected native homes and scoped Claude sign-in.
 	ExitEnv []string
 	// LAN, when true, turns on serving the local network and cannot be
@@ -223,6 +226,7 @@ func Run(ctx context.Context, cfg Config) error {
 	application.Worktrees = resolved(filepath.Join(cfg.Dir, "worktrees"))
 	application.Secrets = filepath.Join(cfg.Dir, "secrets")
 	application.Consensus = filepath.Join(cfg.Dir, "consensus")
+	application.Witness = cfg.Witness
 	application.BridgesAddr = filepath.Join(cfg.Dir, "bridges.addr")
 	application.Cloudflare = cloudflareDeployer{}
 	application.CloudflareFile = filepath.Join(cfg.Dir, "cloudflare.json")
@@ -257,7 +261,9 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer closeRouters(application)
-	cfg.AdmissionPlugins = append([]AdmissionPlugin{{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}}}, cfg.AdmissionPlugins...)
+	if !cfg.Witness {
+		cfg.AdmissionPlugins = append([]AdmissionPlugin{{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}}}, cfg.AdmissionPlugins...)
+	}
 	settings, err := loadAdmissionSettings(cfg.Dir)
 	if err != nil {
 		return err

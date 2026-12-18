@@ -378,8 +378,11 @@ type App struct {
 	// Consensus is the directory of this Node's consensus log, set before
 	// Run; empty runs no consensus group.
 	Consensus string
-	group     appGroup
-	slots     sessionSlots
+	// Witness runs the Node for its consensus group only: it hosts no
+	// sessions.
+	Witness bool
+	group   appGroup
+	slots   sessionSlots
 	// queueLimit and outboxLimit, if set, take the place of what the
 	// host's memory allows.
 	queueLimit  queueRoom

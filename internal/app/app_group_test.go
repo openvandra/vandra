@@ -88,3 +88,9 @@ func TestALoneNodeIsItsOwnVoter(t *testing.T) {
 		t.Fatal("a lone Node is not its own fresh voter")
 	}
 }
+
+// A witness hosts no sessions.
+func TestAWitnessHostsNoSessions(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Witness = true })
+	f.reject("unavailable", "session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Title: "t", Cwd: t.TempDir()})
+}
