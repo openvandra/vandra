@@ -15,8 +15,8 @@ export function NodeLabel({ node }: { node: NodeIdentity }) {
   );
 }
 
-// NodeMark marks a conversation in a list as another Node's: its operating
-// system's logo, its name on hover.
+// NodeMark marks a project or conversation in a list as another Node's: its
+// operating system's logo, its name on hover.
 export function NodeMark({ node }: { node: NodeIdentity }) {
   const label = t("nodes.label", { name: node.name });
   return (

@@ -195,3 +195,73 @@ it("names the project of a conversation nested under a starter in another", () =
     [id("s")]: undefined,
   });
 });
+
+it("marks remote projects and loose conversations, not project conversations", () => {
+  const other = "b".repeat(64);
+  const remoteNode = "0c".repeat(16);
+  const both = [
+    { entry: { key, name: "here-box", node: "0b".repeat(16) } },
+    { entry: { key: other, name: "remote-box", node: remoteNode } },
+  ] as unknown as NodeClient[];
+  const id = (letter: string) => `${letter.repeat(25)}a`;
+  const remoteLooseId = id("r");
+  const underRemoteLoose = { parent: sessionUri(network, remoteNode, remoteLooseId) };
+  const state = new Map([
+    [
+      key,
+      {
+        sessions: [
+          session("local-in-proj", 1),
+          session("local-loose", 2, { scratch: true, cwd: "/scratch/l" }),
+        ],
+        history: [],
+        projects: [create(ProjectSchema, { path: "/w/local-empty", addedMs: 1n })],
+        usage: new Map(),
+        requests: [],
+      } as unknown as NodeModel,
+    ],
+    [
+      other,
+      {
+        sessions: [
+          session("remote-in-proj", 3),
+          session(remoteLooseId, 4, { scratch: true, cwd: "/scratch/r" }),
+          session(id("c"), 5, { ...underRemoteLoose, cwd: "/w/app" }),
+          session(id("s"), 6, { ...underRemoteLoose, scratch: true, cwd: "/scratch/r2" }),
+        ],
+        history: [],
+        projects: [create(ProjectSchema, { path: "/w/remote-empty", addedMs: 1n })],
+        usage: new Map(),
+        requests: [],
+      } as unknown as NodeModel,
+    ],
+  ]);
+
+  const views = nodeProjects(both, state, { network, here: key });
+  const project = (nodeKey: string, path: string) =>
+    views.projects.find((p) => p.id === scopedId(nodeKey, path))!;
+
+  expect(project(key, "/w/app").mark).toBeUndefined();
+  expect(project(key, "/w/local-empty").mark).toBeUndefined();
+  expect(project(other, "/w/app").mark).toBeDefined();
+  expect(project(other, "/w/remote-empty").mark).toBeDefined();
+
+  // Conversations under a project inherit its Node and do not repeat the mark.
+  expect(project(other, "/w/app").conversations[0]!.mark).toBeUndefined();
+
+  // Loose conversations on another Node still carry their own mark; children
+  // nested under them keep their project detail without repeating the mark.
+  const loose = (nodeKey: string, rowId: string) =>
+    views.loose.find((c) => c.id === scopedId(nodeKey, rowId))!;
+  expect(loose(key, "local-loose").mark).toBeUndefined();
+  const remoteLoose = loose(other, remoteLooseId);
+  expect(remoteLoose.mark).toBeDefined();
+  expect(remoteLoose.description).toBeUndefined();
+  const children = Object.fromEntries(
+    remoteLoose.children!.map((c) => [c.id.slice(65), { detail: c.detail, mark: c.mark }]),
+  );
+  expect(children).toEqual({
+    [id("c")]: { detail: "app", mark: undefined },
+    [id("s")]: { detail: undefined, mark: undefined },
+  });
+});
