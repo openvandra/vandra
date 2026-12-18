@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
@@ -40,6 +41,10 @@ func (g *Grants) Use(ctx context.Context, instance string, gen Generation, permi
 		if err := json.Unmarshal(e.Value, &gr); err != nil {
 			return nil, err
 		}
+		// A grant is what its key says, never another's bytes under it.
+		if gr.Instance != instance || gr.Generation != gen || gr.Permission != permission || gr.key() != e.Key {
+			continue
+		}
 		if err := g.usable(gr, req, target); err != nil {
 			if why == ErrNotGranted || err != ErrOutOfScope {
 				why = err
@@ -64,6 +69,8 @@ func (g *Grants) usable(gr Grant, req Request, target Target) error {
 		return ErrOutOfScope
 	case !sameConstraints(gr.Constraints, req.Constraints):
 		return ErrNotAsked
+	case !within(gr.Constraints, target.Asks):
+		return ErrOutOfConstraint
 	case g.revoked(gr):
 		return ErrRevoked
 	case gr.ExpiresMs != 0 && g.now().UnixMilli() >= gr.ExpiresMs:
@@ -76,4 +83,20 @@ func (g *Grants) usable(gr Grant, req Request, target Target) error {
 		}
 	}
 	return nil
+}
+
+// within reports whether asks stays inside every constraint that lists
+// the values a use may ask for.
+func within(constraints map[string]json.RawMessage, asks map[string]string) bool {
+	for name, raw := range constraints {
+		var allowed []string
+		if json.Unmarshal(raw, &allowed) != nil {
+			continue
+		}
+		v, ok := asks[name]
+		if !ok || !slices.Contains(allowed, v) {
+			return false
+		}
+	}
+	return true
 }

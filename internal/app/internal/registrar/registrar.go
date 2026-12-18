@@ -22,6 +22,11 @@ var (
 	// ErrStaleGeneration is a grant whose instance generation was not the
 	// active one when the registrar applied it.
 	ErrStaleGeneration = errors.New("registrar: not the instance's active generation")
+	// ErrStaleInstance is a grant checked against an instance entry that
+	// changed before the registrar applied it.
+	ErrStaleInstance = errors.New("registrar: the instance changed since the grant was checked")
+	// ErrReserved is a put to a key only its own command kind writes.
+	ErrReserved = errors.New("registrar: key reserved to its command kind")
 	// ErrUnavailable is a write the registrar cannot commit now: it is
 	// unreachable, or this Node is not fresh.
 	ErrUnavailable = errors.New("registrar: unavailable")
@@ -51,8 +56,16 @@ const (
 	// grants of every other generation of the instance end with it.
 	KindInstance Kind = "instance"
 	// KindGrant writes a grant at Key, replacing one there, if Generation
-	// is Instance's active generation when it is applied.
+	// is Instance's active generation and the instance entry is still at
+	// IfRevision, the revision the grant was checked against, when it is
+	// applied.
 	KindGrant Kind = "grant"
+)
+
+// Key prefixes only KindInstance and KindGrant write.
+const (
+	InstancePrefix = "instance/"
+	grantPrefix    = "grant/"
 )
 
 // Command is one write to the document.
@@ -67,9 +80,9 @@ type Command struct {
 }
 
 // GrantPrefix is where the grants of an instance generation are kept:
-// every key under it ends with that generation.
+// every key under it names that generation.
 func GrantPrefix(instance, generation string) string {
-	return "grant/" + instance + "/" + generation + "/"
+	return grantPrefix + instance + "/" + generation + "/"
 }
 
 // Registrar commits and reads entries of the control document.

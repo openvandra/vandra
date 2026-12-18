@@ -55,13 +55,26 @@ func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch c.Kind {
-	case KindPut, KindInstance:
+	case KindPut:
+		if strings.HasPrefix(c.Key, InstancePrefix) || strings.HasPrefix(c.Key, grantPrefix) {
+			return 0, ErrReserved
+		}
+		if l.entries[c.Key].Revision != c.IfRevision {
+			return 0, ErrConflict
+		}
+	case KindInstance:
+		if c.Key != InstancePrefix+c.Instance {
+			return 0, ErrReserved
+		}
 		if l.entries[c.Key].Revision != c.IfRevision {
 			return 0, ErrConflict
 		}
 	case KindGrant:
 		if c.Generation == "" || l.active[c.Instance] != c.Generation || !strings.HasPrefix(c.Key, GrantPrefix(c.Instance, c.Generation)) {
 			return 0, ErrStaleGeneration
+		}
+		if l.entries[InstancePrefix+c.Instance].Revision != c.IfRevision {
+			return 0, ErrStaleInstance
 		}
 	default:
 		return 0, fmt.Errorf("registrar: unknown command %q", c.Kind)
@@ -76,7 +89,7 @@ func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
 	}
 	keep := GrantPrefix(c.Instance, c.Generation)
 	for k := range l.entries {
-		if strings.HasPrefix(k, "grant/"+c.Instance+"/") && (c.Generation == "" || !strings.HasPrefix(k, keep)) {
+		if strings.HasPrefix(k, grantPrefix+c.Instance+"/") && (c.Generation == "" || !strings.HasPrefix(k, keep)) {
 			_, _ = l.write(k, nil)
 		}
 	}

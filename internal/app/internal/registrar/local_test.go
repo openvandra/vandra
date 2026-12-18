@@ -52,7 +52,8 @@ func TestGrantAppliesOnlyToTheActiveGeneration(t *testing.T) {
 		}
 	}
 	grant := func(gen string) error {
-		_, err := l.Commit(ctx, Command{Kind: KindGrant, Key: GrantPrefix("x", gen) + "p", Value: []byte("g"), Instance: "x", Generation: gen})
+		e, _ := l.Get(ctx, "instance/x")
+		_, err := l.Commit(ctx, Command{Kind: KindGrant, Key: GrantPrefix("x", gen) + "p", Value: []byte("g"), Instance: "x", Generation: gen, IfRevision: e.Revision})
 		return err
 	}
 	install("g1")
@@ -66,7 +67,27 @@ func TestGrantAppliesOnlyToTheActiveGeneration(t *testing.T) {
 	if old, _ := l.List(ctx, GrantPrefix("x", "g1")); len(old) != 0 {
 		t.Errorf("the ended generation kept its grants: %v", old)
 	}
-	if _, err := l.Commit(ctx, Command{Kind: KindGrant, Key: GrantPrefix("x", "g1") + "p", Instance: "x", Generation: "g2"}); !errors.Is(err, ErrStaleGeneration) {
+	e, _ := l.Get(ctx, "instance/x")
+	if _, err := l.Commit(ctx, Command{Kind: KindGrant, Key: GrantPrefix("x", "g1") + "p", Instance: "x", Generation: "g2", IfRevision: e.Revision}); !errors.Is(err, ErrStaleGeneration) {
 		t.Errorf("a grant keyed under another generation: %v", err)
+	}
+	// Checked against the manifest before an update of the same
+	// generation, a grant does not land after it.
+	if _, err := l.Commit(ctx, Command{Kind: KindGrant, Key: GrantPrefix("x", "g2") + "p", Value: []byte("g"), Instance: "x", Generation: "g2", IfRevision: e.Revision - 1}); !errors.Is(err, ErrStaleInstance) {
+		t.Errorf("a grant checked against an older manifest: %v", err)
+	}
+}
+
+// A put would write grants and instances past their preconditions.
+func TestPutCannotWriteGrantsOrInstances(t *testing.T) {
+	ctx := context.Background()
+	l := NewLocal()
+	for _, key := range []string{"instance/x", GrantPrefix("x", "g1") + "p"} {
+		if _, err := l.Commit(ctx, put(key, 0, "v")); !errors.Is(err, ErrReserved) {
+			t.Errorf("put %s: %v", key, err)
+		}
+	}
+	if _, err := l.Commit(ctx, Command{Kind: KindInstance, Key: "instance/y", Instance: "x", Generation: "g1", Value: []byte("v")}); !errors.Is(err, ErrReserved) {
+		t.Errorf("an instance written under another's key: %v", err)
 	}
 }

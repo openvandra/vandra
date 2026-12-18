@@ -32,6 +32,11 @@ func (s Scope) check() error {
 // session if it has them.
 type Target struct {
 	Node, Project, Session string
+	// Asks is, by constraint, what the use asks for: the method, the
+	// target, the event type. A constraint listing values bounds it to
+	// one of them; one of another shape (bounds, rate) is checked by the
+	// permission's own check.
+	Asks map[string]string
 }
 
 // covers reports whether s reaches t.

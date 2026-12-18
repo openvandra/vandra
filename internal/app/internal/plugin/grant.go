@@ -20,7 +20,7 @@ const (
 
 var (
 	ErrNotOffered = errors.New("plugin: permission not offered")
-	ErrNotAsked   = errors.New("plugin: the manifest does not ask for this permission so")
+	ErrNotAsked   = errors.New("plugin: the manifest does not ask for this permission")
 	// ErrConfirmation is a grant whose typed confirmation is missing or
 	// does not match.
 	ErrConfirmation = errors.New("plugin: type the instance id to confirm")
@@ -30,6 +30,9 @@ var (
 	ErrRevoked    = errors.New("plugin: permission revoked")
 	ErrExpired    = errors.New("plugin: grant expired")
 	ErrOutOfScope = errors.New("plugin: outside the grant's scope")
+	// ErrOutOfConstraint is a use asking for what the grant's constraints
+	// do not list.
+	ErrOutOfConstraint = errors.New("plugin: outside the grant's constraints")
 	// ErrTooStale is a stale permission used past its max_age since the
 	// newest freshness stamp, or with none.
 	ErrTooStale = errors.New("plugin: the Network's policy is older than the grant's max_age")
@@ -107,39 +110,47 @@ func (g *Grants) now() time.Time {
 	return time.Now()
 }
 
+// checked is a grant input as checked: its permission, what the
+// manifest asks of it, and the instance revision that manifest is at.
+type checked struct {
+	perm     Permission
+	req      Request
+	revision uint64
+}
+
 // check validates a grant input against the catalogue, the instance's
-// manifest and the revokes seen, as of now, answering the permission and
-// what the manifest asks of it.
-func (g *Grants) check(ctx context.Context, in GrantInput) (Permission, Request, error) {
+// manifest and the revokes seen, as of now.
+func (g *Grants) check(ctx context.Context, in GrantInput) (checked, error) {
 	p, ok := permissions[in.Permission]
+	c := checked{perm: p}
 	if !ok || !p.Offered {
-		return p, Request{}, ErrNotOffered
+		return c, ErrNotOffered
 	}
 	if err := in.Scope.check(); err != nil {
-		return p, Request{}, err
+		return c, err
 	}
 	if p.MaxAge != (in.MaxAge != 0) || in.MaxAge < 0 || (in.MaxAge > 0 && in.MaxAge < time.Millisecond) || in.MaxAge > maxStaleAge {
-		return p, Request{}, fmt.Errorf("plugin: %s takes max_age, 1 ms up to a day, and only it does", in.Permission)
+		return c, fmt.Errorf("plugin: %s takes max_age, 1 ms up to a day, and only it does", in.Permission)
 	}
 	if err := checkLife(p.Tier, in); err != nil {
-		return p, Request{}, err
+		return c, err
 	}
 	inst, err := active(ctx, g.Registrar, in.Instance, in.Generation)
 	if err != nil {
-		return p, Request{}, err
+		return c, err
 	}
-	req, ok := inst.request(in.Permission)
-	if !ok {
-		return p, Request{}, ErrNotAsked
+	c.revision = inst.revision
+	if c.req, ok = inst.request(in.Permission); !ok {
+		return c, ErrNotAsked
 	}
 	if err := g.seen(in); err != nil {
-		return p, Request{}, err
+		return c, err
 	}
 	// Granting widens: only a Node holding the current document may.
 	if !g.Registrar.Fresh() {
-		return p, Request{}, registrar.ErrUnavailable
+		return c, registrar.ErrUnavailable
 	}
-	return p, req, nil
+	return c, nil
 }
 
 // checkLife checks the expiry asked for: none for a standard grant, an
@@ -169,10 +180,11 @@ func (g *Grants) Grant(ctx context.Context, in GrantInput, by Caller) (string, [
 	if err := canAct(by); err != nil {
 		return "", []Record{refused(in, by, err)}, err
 	}
-	p, req, err := g.check(ctx, in)
+	c, err := g.check(ctx, in)
 	if err != nil {
 		return "", []Record{refused(in, by, err)}, err
 	}
+	p := c.perm
 	switch p.Tier {
 	case Standard:
 	case Elevated:
@@ -180,31 +192,32 @@ func (g *Grants) Grant(ctx context.Context, in GrantInput, by Caller) (string, [
 			return "", []Record{refused(in, by, ErrConfirmation)}, ErrConfirmation
 		}
 	case Critical:
-		id := g.propose(in, req, by)
+		id := g.propose(in, c.req, by)
 		rec := Record{Kind: RecordProposed, Instance: in.Instance, Generation: in.Generation, Permission: in.Permission, Tier: p.Tier, Scope: in.Scope,
 			By: by.String(), Permanent: in.Permanent, MaxAge: in.MaxAge, Proposal: id}
 		return id, []Record{rec}, nil
 	}
 	gr := Grant{Instance: in.Instance, Generation: in.Generation, Permission: in.Permission, Scope: in.Scope, Tier: p.Tier,
-		Constraints: req.Constraints, MaxAgeMs: in.MaxAge.Milliseconds(), GrantedBy: by.String(), After: in.After}
+		Constraints: c.req.Constraints, MaxAgeMs: in.MaxAge.Milliseconds(), GrantedBy: by.String(), After: in.After}
 	if in.For != 0 {
 		gr.ExpiresMs = g.now().Add(in.For).UnixMilli()
 	}
-	if err := g.commit(ctx, gr); err != nil {
+	if err := g.commit(ctx, gr, c.revision); err != nil {
 		return "", []Record{refused(in, by, err)}, err
 	}
 	return "", []Record{gr.record(RecordGranted)}, nil
 }
 
 // commit writes gr; the registrar refuses it if its generation is no
-// longer the instance's active one when it applies it.
-func (g *Grants) commit(ctx context.Context, gr Grant) error {
+// longer the instance's active one, or the instance has changed since
+// revision, when it applies it.
+func (g *Grants) commit(ctx context.Context, gr Grant, revision uint64) error {
 	b, err := json.Marshal(gr)
 	if err != nil {
 		return err
 	}
 	_, err = g.Registrar.Commit(ctx, registrar.Command{Kind: registrar.KindGrant, Key: gr.key(), Value: b,
-		Instance: gr.Instance, Generation: gr.Generation.String()})
+		Instance: gr.Instance, Generation: gr.Generation.String(), IfRevision: revision})
 	return err
 }
 

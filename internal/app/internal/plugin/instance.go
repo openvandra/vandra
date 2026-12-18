@@ -7,7 +7,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
-const instancePrefix = "instance/"
+const instancePrefix = registrar.InstancePrefix
 
 // Instance is a plugin installed in the Network, as its control document
 // entry has it.
@@ -19,6 +19,9 @@ type Instance struct {
 	Removed    bool       `json:"removed,omitempty"`
 	// Permissions are what its manifest asks for: no grant is wider.
 	Permissions []Request `json:"permissions,omitempty"`
+
+	// revision is the entry's revision as read.
+	revision uint64
 }
 
 // ErrStaleGeneration is an operation naming a generation that is not the
@@ -37,6 +40,7 @@ func loadInstance(ctx context.Context, r registrar.Registrar, id string) (Instan
 	if err := json.Unmarshal(e.Value, &in); err != nil {
 		return Instance{}, err
 	}
+	in.revision = e.Revision
 	return in, nil
 }
 

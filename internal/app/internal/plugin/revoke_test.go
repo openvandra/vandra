@@ -68,6 +68,8 @@ func TestGrantSupersedesOnlyRevokesSeen(t *testing.T) {
 		"beyond this Node's": {"n1": n + 1},
 		"the largest":        {"n1": math.MaxUint64},
 		"another origin's":   {"n2": 1},
+		"a zero":             {"n1": 0},
+		"an unknown zero":    {"n2": 0},
 	} {
 		in := w.input("api.read")
 		in.After = after
@@ -94,5 +96,33 @@ func TestRevokesOfEndedGenerationsAreDropped(t *testing.T) {
 	}
 	if len(w.grants.revokes) != 1 {
 		t.Errorf("%d revoked permissions held, the ended generation's kept", len(w.grants.revokes))
+	}
+}
+
+// A revoke of the old generation paused across a reinstall must not drop
+// the new generation's revoke when it resumes.
+func TestRevokePausedAcrossAReinstallKeepsTheNewGenerations(t *testing.T) {
+	w := newWorld(t)
+	old, g2 := w.gen, NewGeneration()
+	done := make(chan error, 1)
+	w.reg.pauseAfter(instancePrefix+inst, func() {
+		w.install(g2, "api.read")
+		go func() {
+			_, _, err := w.grants.Revoke(w.ctx, inst, g2, "api.read", dev(w.cli))
+			done <- err
+		}()
+	})
+	if _, _, err := w.grants.Revoke(w.ctx, inst, old, "api.read", dev(w.cli)); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	w.gen = g2
+	if err := w.grant(w.input("api.read")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.use("api.read"); !errors.Is(err, ErrRevoked) {
+		t.Errorf("the new generation's revoke was dropped: %v", err)
 	}
 }

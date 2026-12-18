@@ -82,11 +82,12 @@ func TestUseFollowsTheCurrentManifest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := w.use("api.read"); err != nil {
+	list := Target{Asks: map[string]string{"methods": "session.list"}}
+	if _, err := w.grants.Use(w.ctx, inst, w.gen, "api.read", list); err != nil {
 		t.Fatal(err)
 	}
 	w.install(w.gen, read(`["session.list","session.read"]`))
-	if err := w.use("api.read"); !errors.Is(err, ErrNotAsked) {
+	if _, err := w.grants.Use(w.ctx, inst, w.gen, "api.read", list); !errors.Is(err, ErrNotAsked) {
 		t.Errorf("used under wider constraints than granted: %v", err)
 	}
 	if err := w.use("autonomous"); !errors.Is(err, ErrNotAsked) {
@@ -118,15 +119,81 @@ func TestStaleGrantIsBoundedByItsMaxAge(t *testing.T) {
 
 func TestEveryUseIsAuditedWhereThePermissionSays(t *testing.T) {
 	w := newWorld(t)
-	for _, perm := range []string{"calls.retry", "autonomous"} {
+	for _, perm := range []string{"calls.retry", "commands.to_agent", "autonomous"} {
 		if err := w.grant(w.input(perm)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if recs, err := w.grants.Use(w.ctx, inst, w.gen, "calls.retry", Target{}); err != nil || len(recs) != 1 || recs[0].Kind != RecordUsed {
-		t.Errorf("calls.retry use: %v %v", recs, err)
+	for _, perm := range []string{"calls.retry", "commands.to_agent"} {
+		if recs, err := w.grants.Use(w.ctx, inst, w.gen, perm, Target{}); err != nil || len(recs) != 1 || recs[0].Kind != RecordUsed {
+			t.Errorf("%s use: %v %v", perm, recs, err)
+		}
 	}
 	if recs, err := w.grants.Use(w.ctx, inst, w.gen, "autonomous", Target{}); err != nil || len(recs) != 0 {
 		t.Errorf("autonomous use: %v %v", recs, err)
+	}
+}
+
+func TestUseStaysWithinTheConstraints(t *testing.T) {
+	w := newWorld(t)
+	w.install(w.gen, Request{Name: "api.read", Constraints: map[string]json.RawMessage{"methods": json.RawMessage(`["session.list"]`)}})
+	if err := w.grant(w.input("api.read")); err != nil {
+		t.Fatal(err)
+	}
+	for asks, want := range map[string]error{"session.list": nil, "session.delete": ErrOutOfConstraint, "": ErrOutOfConstraint} {
+		target := Target{}
+		if asks != "" {
+			target.Asks = map[string]string{"methods": asks}
+		}
+		if _, err := w.grants.Use(w.ctx, inst, w.gen, "api.read", target); !errors.Is(err, want) && (want != nil || err != nil) {
+			t.Errorf("asking %q: %v, want %v", asks, err, want)
+		}
+	}
+}
+
+// A grant is only what its key says: another generation's grant written
+// under this one's key grants nothing.
+func TestUseRefusesAGrantUnderAnotherKey(t *testing.T) {
+	w := newWorld(t)
+	if err := w.grant(w.input("api.read")); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := w.reg.List(w.ctx, registrar.GrantPrefix(inst, w.gen.String()))
+	w.gen = NewGeneration()
+	w.install(w.gen, "api.read")
+	e, _ := w.reg.Get(w.ctx, instancePrefix+inst)
+	if _, err := w.reg.Commit(w.ctx, registrar.Command{Kind: registrar.KindGrant, Key: registrar.GrantPrefix(inst, w.gen.String()) + "api.read/network/",
+		Value: old[0].Value, Instance: inst, Generation: w.gen.String(), IfRevision: e.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.use("api.read"); !errors.Is(err, ErrNotGranted) {
+		t.Errorf("the old generation's grant bytes granted: %v", err)
+	}
+}
+
+// A grant checked against the manifest before an update of the same
+// generation does not land after it, nor replace the grant made since.
+func TestGrantCheckedAgainstAnOlderManifestDoesNotLand(t *testing.T) {
+	w := newWorld(t)
+	read := func(methods string) Request {
+		return Request{Name: "api.read", Constraints: map[string]json.RawMessage{"methods": json.RawMessage(methods)}}
+	}
+	w.install(w.gen, read(`["session.list"]`))
+	w.reg.pauseAfter(instancePrefix+inst, func() {
+		w.install(w.gen, read(`["session.read"]`))
+		if _, _, err := w.grants.Grant(w.ctx, w.input("api.read"), dev(w.phone)); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, _, err := w.grants.Grant(w.ctx, w.input("api.read"), dev(w.cli)); !errors.Is(err, registrar.ErrStaleInstance) {
+		t.Errorf("grant checked against the older manifest: %v", err)
+	}
+	if _, err := w.grants.Use(w.ctx, inst, w.gen, "api.read", Target{Asks: map[string]string{"methods": "session.read"}}); err != nil {
+		t.Errorf("the newer grant: %v", err)
+	}
+	entries, _ := w.reg.List(w.ctx, registrar.GrantPrefix(inst, w.gen.String()))
+	var gr Grant
+	if len(entries) != 1 || json.Unmarshal(entries[0].Value, &gr) != nil || gr.GrantedBy != w.phone.Key {
+		t.Errorf("the newer grant was replaced: %v", entries)
 	}
 }

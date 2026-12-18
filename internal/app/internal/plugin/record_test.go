@@ -38,4 +38,13 @@ func TestEveryRecordIsAuditedAsItsOwnKind(t *testing.T) {
 	if r := revoked[0].Event(); r.GetPlugin().GetToken() != "t1" || len(r.GetBy()) != 0 {
 		t.Errorf("revoke by a token: %v", r)
 	}
+
+	w = newWorld(t)
+	in := w.input("approvals.fail_open")
+	in.Permanent = true
+	id = w.propose(in, dev(w.cli))
+	perm, _ := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst, Permanent: true}, w.app)
+	if p := perm[0].Event().GetPlugin(); !p.GetPermanent() || p.GetExpiresMs() != 0 || p.GetProposal() != id {
+		t.Errorf("permanent confirmation: %v", p)
+	}
 }

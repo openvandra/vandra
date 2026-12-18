@@ -3,17 +3,49 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
-// node is a local registrar whose freshness a test sets.
+// node is a local registrar whose freshness a test sets, and which can
+// run a step of the test right after a read, as if the reader paused
+// there.
 type node struct {
 	*registrar.Local
 	fresh, stamped bool
 	age            time.Duration
+
+	mu         sync.Mutex
+	pausedKey  string
+	whilePause func()
+}
+
+// pauseAfter runs then once, right after the next read of key and before
+// the reader goes on.
+func (n *node) pauseAfter(key string, then func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.pausedKey, n.whilePause = key, then
+}
+
+func (n *node) Get(ctx context.Context, key string) (registrar.Entry, error) {
+	e, err := n.Local.Get(ctx, key)
+	n.mu.Lock()
+	then := n.whilePause
+	if key != n.pausedKey {
+		then = nil
+	}
+	if then != nil {
+		n.whilePause = nil
+	}
+	n.mu.Unlock()
+	if then != nil {
+		then()
+	}
+	return e, err
 }
 
 func (n *node) Fresh() bool                     { return n.fresh }
@@ -36,7 +68,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, ctx: context.Background(), reg: &node{Local: registrar.NewLocal(), fresh: true, stamped: true},
 		now: time.Unix(1_800_000_000, 0), gen: NewGeneration()}
 	w.grants = &Grants{Registrar: w.reg, Node: "n1", Now: func() time.Time { return w.now }}
-	w.install(w.gen, "api.read", "autonomous", "calls.retry", "approvals.fail_open", "approvals.allow_stale", "content.write")
+	w.install(w.gen, "api.read", "autonomous", "calls.retry", "commands.to_agent", "approvals.fail_open", "approvals.allow_stale", "content.write")
 	w.cli = Device{Key: "c1", Member: true}
 	w.app = Device{Key: "a1", Member: true}
 	w.phone = Device{Key: "d1", Member: true}

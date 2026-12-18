@@ -26,13 +26,15 @@ type revokeKey struct {
 type revokes map[revokeKey]map[string]uint64
 
 // seen refuses an input whose After names revokes this Node has not
-// taken or received.
+// taken or received: an origin it holds none of, a number past the one
+// it holds, or a zero, which names nothing. After is so never larger than
+// what is held.
 func (g *Grants) seen(in GrantInput) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	held := g.revokes[revokeKey{in.Instance, in.Generation, in.Permission}]
 	for origin, n := range in.After {
-		if n > held[origin] {
+		if h, ok := held[origin]; !ok || n == 0 || n > h {
 			return ErrAfter
 		}
 	}
@@ -70,11 +72,14 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 		return refuse(ErrUnknownPermission)
 	}
 	rec.Tier = p.Tier
+	// Which generation is active is read under the lock that drops the
+	// others' revokes: a revoke paused across a reinstall must not drop
+	// the new generation's.
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	if _, err := active(ctx, g.Registrar, instance, gen); err != nil {
 		return refuse(err)
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	if g.revokes == nil {
 		g.revokes = revokes{}
 	}

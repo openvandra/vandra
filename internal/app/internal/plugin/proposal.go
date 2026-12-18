@@ -97,14 +97,14 @@ func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Reco
 	if c.Typed != in.Instance || c.Permanent != in.Permanent {
 		return refuse(ErrConfirmation)
 	}
-	perm, req, err := g.check(ctx, in)
+	ck, err := g.check(ctx, in)
 	if err != nil {
 		return refuse(err)
 	}
-	if !sameConstraints(req.Constraints, p.constraints) {
+	if !sameConstraints(ck.req.Constraints, p.constraints) {
 		return refuse(fmt.Errorf("%w: the manifest's constraints changed since the proposal", ErrNotAsked))
 	}
-	gr := Grant{Instance: in.Instance, Generation: in.Generation, Permission: in.Permission, Scope: in.Scope, Tier: perm.Tier,
+	gr := Grant{Instance: in.Instance, Generation: in.Generation, Permission: in.Permission, Scope: in.Scope, Tier: ck.perm.Tier,
 		Constraints: p.constraints, MaxAgeMs: in.MaxAge.Milliseconds(), Permanent: in.Permanent, GrantedBy: by.Key, After: in.After, Proposal: c.Proposal}
 	if !in.Permanent {
 		life := criticalExpiry
@@ -113,7 +113,7 @@ func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Reco
 		}
 		gr.ExpiresMs = g.now().Add(life).UnixMilli()
 	}
-	if err := g.commit(ctx, gr); err != nil {
+	if err := g.commit(ctx, gr, ck.revision); err != nil {
 		return refuse(err)
 	}
 	return []Record{gr.record(RecordGranted)}, nil
