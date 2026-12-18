@@ -22,7 +22,10 @@ func TestEveryRecordIsAuditedAsItsOwnKind(t *testing.T) {
 		if len(recs) == 0 {
 			t.Fatal("an act left no record")
 		}
-		e := recs[0].Event()
+		e, err := recs[0].Event()
+		if err != nil {
+			t.Fatal(err)
+		}
 		if e.GetKind() == apppb.AuditKind_AUDIT_KIND_UNSPECIFIED || seen[e.GetKind()] {
 			t.Errorf("%s audited as %v", recs[0].Kind, e.GetKind())
 		}
@@ -31,11 +34,11 @@ func TestEveryRecordIsAuditedAsItsOwnKind(t *testing.T) {
 			t.Errorf("%s: %v", recs[0].Kind, p)
 		}
 	}
-	g := granted[0].Event()
+	g, _ := granted[0].Event()
 	if g.GetPlugin().GetProposal() != id || g.GetPlugin().GetExpiresMs() != w.now.Add(criticalExpiry).UnixMilli() || len(g.GetBy()) != 1 {
 		t.Errorf("grant record lost its confirmation: %v", g)
 	}
-	if r := revoked[0].Event(); r.GetPlugin().GetToken() != "t1" || len(r.GetBy()) != 0 {
+	if r, _ := revoked[0].Event(); r.GetPlugin().GetToken() != "t1" || len(r.GetBy()) != 0 {
 		t.Errorf("revoke by a token: %v", r)
 	}
 
@@ -44,7 +47,11 @@ func TestEveryRecordIsAuditedAsItsOwnKind(t *testing.T) {
 	in.Permanent = true
 	id = w.propose(in, dev(w.cli))
 	perm, _ := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst, Permanent: true}, w.app)
-	if p := perm[0].Event().GetPlugin(); !p.GetPermanent() || p.GetExpiresMs() != 0 || p.GetProposal() != id {
+	pe, _ := perm[0].Event()
+	if p := pe.GetPlugin(); !p.GetPermanent() || p.GetExpiresMs() != 0 || p.GetProposal() != id {
 		t.Errorf("permanent confirmation: %v", p)
+	}
+	if _, err := (Record{Kind: RecordGranted, By: "not hex"}).Event(); err == nil {
+		t.Error("a record without a readable actor was written")
 	}
 }

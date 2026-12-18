@@ -2,6 +2,7 @@ package registrar
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -66,6 +67,9 @@ func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
 		if c.Key != InstancePrefix+c.Instance {
 			return 0, ErrReserved
 		}
+		if err := checkInstance(c); err != nil {
+			return 0, err
+		}
 		if l.entries[c.Key].Revision != c.IfRevision {
 			return 0, ErrConflict
 		}
@@ -117,3 +121,20 @@ func (l *Local) Fresh() bool { return true }
 
 // StampAge is 0: a single Node is its own group, always current.
 func (l *Local) StampAge() (time.Duration, bool) { return 0, true }
+
+// checkInstance refuses an instance entry whose value names another
+// generation than the command makes active: the document has one source
+// of it.
+func checkInstance(c Command) error {
+	var v struct {
+		Generation string `json:"generation"`
+		Removed    bool   `json:"removed"`
+	}
+	if err := json.Unmarshal(c.Value, &v); err != nil {
+		return fmt.Errorf("registrar: an instance entry is a JSON object: %w", err)
+	}
+	if v.Removed != (c.Generation == "") || !v.Removed && v.Generation != c.Generation {
+		return fmt.Errorf("registrar: the instance entry names generation %q, the command %q", v.Generation, c.Generation)
+	}
+	return nil
+}

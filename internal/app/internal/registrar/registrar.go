@@ -51,14 +51,16 @@ const (
 	// KindPut writes Value at Key if the entry is still at IfRevision (0:
 	// absent); a nil Value deletes it.
 	KindPut Kind = "put"
-	// KindInstance writes an instance's entry at Key, IfRevision as a put,
-	// and makes Generation its active generation ("" if removed). The
-	// grants of every other generation of the instance end with it.
+	// KindInstance writes an instance's entry at InstancePrefix+Instance,
+	// IfRevision as a put, and makes Generation its active generation (""
+	// if removed), which the entry's value says too, as a JSON object with
+	// "generation" and "removed". The grants of every other generation of
+	// the instance end with it.
 	KindInstance Kind = "instance"
-	// KindGrant writes a grant at Key, replacing one there, if Generation
-	// is Instance's active generation and the instance entry is still at
-	// IfRevision, the revision the grant was checked against, when it is
-	// applied.
+	// KindGrant writes a grant at Key, replacing one there (a nil Value
+	// deletes it), if Generation is Instance's active generation and the
+	// instance entry is still at IfRevision, the revision the grant was
+	// checked against, when it is applied.
 	KindGrant Kind = "grant"
 )
 

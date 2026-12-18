@@ -79,8 +79,10 @@ func newWorld(t *testing.T) *world {
 
 // install makes gen the instance's active generation, its manifest
 // asking for reqs: a name, or a Request.
-func (w *world) install(gen Generation, reqs ...any) {
-	in := Instance{ID: inst, Generation: gen}
+func (w *world) install(gen Generation, reqs ...any) { w.installAs(inst, gen, reqs...) }
+
+func (w *world) installAs(id string, gen Generation, reqs ...any) {
+	in := Instance{ID: id, Generation: gen}
 	for _, r := range reqs {
 		switch r := r.(type) {
 		case string:
@@ -89,10 +91,19 @@ func (w *world) install(gen Generation, reqs ...any) {
 			in.Permissions = append(in.Permissions, r)
 		}
 	}
-	e, _ := w.reg.Get(w.ctx, instancePrefix+inst)
+	w.commitInstance(in)
+}
+
+func (w *world) commitInstance(in Instance) {
+	w.t.Helper()
+	gen := in.Generation.String()
+	if in.Removed {
+		gen = ""
+	}
+	e, _ := w.reg.Get(w.ctx, instancePrefix+in.ID)
 	b, _ := json.Marshal(in)
-	if _, err := w.reg.Commit(w.ctx, registrar.Command{Kind: registrar.KindInstance, Key: instancePrefix + inst, IfRevision: e.Revision, Value: b,
-		Instance: inst, Generation: gen.String()}); err != nil {
+	if _, err := w.reg.Commit(w.ctx, registrar.Command{Kind: registrar.KindInstance, Key: instancePrefix + in.ID, IfRevision: e.Revision, Value: b,
+		Instance: in.ID, Generation: gen}); err != nil {
 		w.t.Fatal(err)
 	}
 }

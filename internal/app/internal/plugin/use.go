@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -19,6 +20,9 @@ func (g *Grants) Use(ctx context.Context, instance string, gen Generation, permi
 		return []Record{rec}, err
 	}
 	inst, err := active(ctx, g.Registrar, instance, gen)
+	if errors.Is(err, ErrStaleGeneration) {
+		g.forget(ctx, instance)
+	}
 	if err != nil {
 		return refuse(err)
 	}

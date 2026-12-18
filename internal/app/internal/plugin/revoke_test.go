@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"testing"
 )
@@ -124,5 +125,55 @@ func TestRevokePausedAcrossAReinstallKeepsTheNewGenerations(t *testing.T) {
 	}
 	if err := w.use("api.read"); !errors.Is(err, ErrRevoked) {
 		t.Errorf("the new generation's revoke was dropped: %v", err)
+	}
+}
+
+// A revoke table filled by a MANAGE token must not let a revoke fail
+// open: room is made from instances that ended, and failing that the
+// grant itself ends.
+func TestAFullRevokeTableStillRevokes(t *testing.T) {
+	w := newWorld(t)
+	manage := Caller{Token: "manage"}
+	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.control", manage); !errors.Is(err, ErrNotAsked) {
+		t.Errorf("revoke of a permission the manifest does not ask for: %v", err)
+	}
+	var all []any
+	for name := range permissions {
+		all = append(all, name)
+	}
+	var fillers []string
+	for i := 0; len(w.grants.revokes) < maxRevokes; i++ {
+		id, gen := fmt.Sprintf("filler%d", i), NewGeneration()
+		w.installAs(id, gen, all...)
+		fillers = append(fillers, id)
+		for name := range permissions {
+			if len(w.grants.revokes) == maxRevokes {
+				break
+			}
+			if _, _, err := w.grants.Revoke(w.ctx, id, gen, name, manage); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	if err := w.grant(w.input("api.read")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.read", manage); err != nil {
+		t.Fatalf("revoke with the table full: %v", err)
+	}
+	if err := w.use("api.read"); !errors.Is(err, ErrNotGranted) {
+		t.Errorf("granted after a revoke with the table full: %v", err)
+	}
+
+	w.commitInstance(Instance{ID: fillers[0], Removed: true})
+	if err := w.grant(w.input("api.read")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.read", manage); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.use("api.read"); !errors.Is(err, ErrRevoked) {
+		t.Errorf("no room made from a removed instance's revokes: %v", err)
 	}
 }

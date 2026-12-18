@@ -47,7 +47,7 @@ func TestGrantAppliesOnlyToTheActiveGeneration(t *testing.T) {
 	l := NewLocal()
 	install := func(gen string) {
 		e, _ := l.Get(ctx, "instance/x")
-		if _, err := l.Commit(ctx, Command{Kind: KindInstance, Key: "instance/x", IfRevision: e.Revision, Value: []byte(gen), Instance: "x", Generation: gen}); err != nil {
+		if _, err := l.Commit(ctx, Command{Kind: KindInstance, Key: "instance/x", IfRevision: e.Revision, Value: []byte(`{"generation":"` + gen + `"}`), Instance: "x", Generation: gen}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,7 +87,12 @@ func TestPutCannotWriteGrantsOrInstances(t *testing.T) {
 			t.Errorf("put %s: %v", key, err)
 		}
 	}
-	if _, err := l.Commit(ctx, Command{Kind: KindInstance, Key: "instance/y", Instance: "x", Generation: "g1", Value: []byte("v")}); !errors.Is(err, ErrReserved) {
+	if _, err := l.Commit(ctx, Command{Kind: KindInstance, Key: "instance/y", Instance: "x", Generation: "g1", Value: []byte(`{"generation":"g1"}`)}); !errors.Is(err, ErrReserved) {
 		t.Errorf("an instance written under another's key: %v", err)
+	}
+	for _, v := range []string{`{"generation":"g2"}`, `{"generation":"g1","removed":true}`, `"g1"`} {
+		if _, err := l.Commit(ctx, Command{Kind: KindInstance, Key: "instance/x", Instance: "x", Generation: "g1", Value: []byte(v)}); err == nil {
+			t.Errorf("instance entry %s made g1 active", v)
+		}
 	}
 }

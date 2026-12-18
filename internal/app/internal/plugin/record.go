@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"time"
 
@@ -52,8 +53,9 @@ type Record struct {
 	Reason string
 }
 
-// Event is r as the audit log keeps it.
-func (r Record) Event() *apppb.AuditEvent {
+// Event is r as the audit log keeps it. A record whose actor is neither
+// a token nor a device key is refused, never written without its actor.
+func (r Record) Event() (*apppb.AuditEvent, error) {
 	p := &apppb.PluginGrantAudit{Instance: r.Instance, Permission: r.Permission, ScopeKind: r.Scope.Kind, ScopeId: r.Scope.ID,
 		Permanent: r.Permanent, MaxAgeMs: r.MaxAge.Milliseconds(), Proposal: r.Proposal}
 	e := &apppb.AuditEvent{Kind: auditKinds[r.Kind], Reason: r.Reason, Plugin: p}
@@ -61,6 +63,8 @@ func (r Record) Event() *apppb.AuditEvent {
 		p.Token = token
 	} else if key, err := hex.DecodeString(r.By); err == nil {
 		e.By = key
+	} else {
+		return nil, fmt.Errorf("plugin: record actor %q is neither a token nor a device key", r.By)
 	}
 	if r.Generation != (Generation{}) {
 		p.Generation = r.Generation[:]
@@ -71,5 +75,5 @@ func (r Record) Event() *apppb.AuditEvent {
 	if !r.Expires.IsZero() {
 		p.ExpiresMs = r.Expires.UnixMilli()
 	}
-	return e
+	return e, nil
 }
