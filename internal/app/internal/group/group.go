@@ -109,6 +109,8 @@ type Node struct {
 
 	hashes   map[uint64][32]byte
 	diverged bool
+	// hashesDirty are hashes or a divergence not yet saved.
+	hashesDirty bool
 
 	// change is the membership change under way on this leader.
 	change *Changing
@@ -138,7 +140,7 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{cfg: cfg, snaps: snaps}
+	n := &Node{cfg: cfg, snaps: snaps, hashes: map[uint64][32]byte{}}
 	n.volatile()
 	rows, err := cfg.Store.Load(ctx)
 	if err != nil {
@@ -157,6 +159,9 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	}
 	if ok {
 		n.m, n.lastSnap = m, m.Applied
+	}
+	if err := n.loadHashes(); err != nil {
+		return nil, err
 	}
 	if err := n.loadJoin(); err != nil {
 		return nil, err
@@ -179,8 +184,7 @@ func (n *Node) volatile() {
 		n.change.finish(ErrExpired)
 		n.change = nil
 	}
-	n.hashes = map[uint64][32]byte{}
-	n.status, n.readyTerm, n.diverged = consensus.Status{}, 0, false
+	n.status, n.readyTerm = consensus.Status{}, 0
 	n.stamp, n.hasStamp, n.stampAsk = stamp{}, false, ""
 	n.incarnation = newIncarnation()
 	n.cons = n.cfg.Plugin(host{n})
@@ -198,6 +202,9 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	// stopped between the two holds no machine, is no member, and forms
 	// again; never a machine whose log names no members.
 	if err := n.recordNetwork(); err != nil {
+		return err
+	}
+	if err := n.forgetHashes(); err != nil {
 		return err
 	}
 	n.m = registrar.NewMachine(epoch)

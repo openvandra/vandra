@@ -86,6 +86,9 @@ func (n *Node) committed(ents []consensus.Entry) {
 	if err == nil && fresh && n.join != nil {
 		err = n.joined()
 	}
+	if err == nil {
+		err = n.saveHashes()
+	}
 	if err != nil {
 		n.fail(err)
 		return

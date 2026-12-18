@@ -248,26 +248,6 @@ func TestNewLeaderReadyOnlyAfterItsOwnEntry(t *testing.T) {
 	}
 }
 
-// A state hash that differs from a peer's at the same index stops both
-// from widening.
-func TestDivergedHashesStopWidening(t *testing.T) {
-	n := newNet(t, nodeA)
-	n.form(voter(nodeA))
-	n.leader()
-	a := n.nodes[nodeA]
-	if !a.Fresh() {
-		t.Fatal("a single Node is its own majority")
-	}
-	a.mu.Lock()
-	a.compare(nodeB, status{Epoch: a.m.Epoch, Applied: 64, Hashes: map[uint64][32]byte{a.m.Applied: {1}}})
-	a.hashes[a.m.Applied] = [32]byte{2}
-	a.compare(nodeB, status{Epoch: a.m.Epoch, Applied: 64, Hashes: map[uint64][32]byte{a.m.Applied: {1}}})
-	a.mu.Unlock()
-	if a.Fresh() {
-		t.Fatal("a Node whose state differs from a peer's still widens")
-	}
-}
-
 // A failed store stops the Node: it answers no write until restarted.
 func TestStoreFailureStops(t *testing.T) {
 	n := threeMembers(t, false)

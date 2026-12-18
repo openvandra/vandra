@@ -71,16 +71,25 @@ func (n *Node) remember() {
 	for len(n.hashes) > keptHashes {
 		delete(n.hashes, slices.Min(slices.Collect(maps.Keys(n.hashes))))
 	}
+	n.hashesDirty = true
 }
 
-// gossip sends this Node's status to every other member. A Node still
-// joining says only that it is there, so the leader may count it
-// reachable.
+// gossip sends this Node's status to every other member. A Node that
+// applied nothing since its last hash hashes where it stands, so members
+// idle at the same index compare there. A Node still joining says only
+// that it is there, so the leader may count it reachable.
 func (n *Node) gossip() {
 	if n.m == nil && n.join != nil {
 		n.sendStatus(status{Epoch: n.join.Epoch})
 	}
 	if n.m == nil {
+		return
+	}
+	if _, ok := n.hashes[n.m.Applied]; !ok {
+		n.remember()
+	}
+	if err := n.saveHashes(); err != nil {
+		n.fail(err)
 		return
 	}
 	n.sendStatus(status{Epoch: n.m.Epoch, Applied: n.m.Applied, Hashes: n.hashes})
@@ -98,16 +107,23 @@ func (n *Node) sendStatus(s status) {
 	}
 }
 
-// compare stops widening when a member of the same epoch holds another
-// state at an index both hashed. A Node joins only by a membership
-// change a person asked for, never by gossiping.
+// compare stops widening, for good, when a member of the same epoch
+// holds another state at an index both hashed; only a member's hashes
+// count. A Node joins only by a membership change a person asked for,
+// never by gossiping.
 func (n *Node) compare(from uint64, s status) {
-	if n.m == nil || s.Epoch != n.m.Epoch {
+	if n.m == nil || s.Epoch != n.m.Epoch || n.diverged {
+		return
+	}
+	if !slices.ContainsFunc(n.cons.Members(), func(m consensus.Member) bool { return m.ID == from }) {
 		return
 	}
 	for i, mine := range n.hashes {
 		if theirs, ok := s.Hashes[i]; ok && theirs != mine {
-			n.diverged = true
+			n.diverged, n.hashesDirty = true, true
 		}
+	}
+	if err := n.saveHashes(); err != nil {
+		n.fail(err)
 	}
 }

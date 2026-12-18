@@ -49,6 +49,9 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	if err := n.recordNetwork(); err != nil {
 		return err
 	}
+	if err := n.forgetHashes(); err != nil {
+		return err
+	}
 	js := joinState{Epoch: epoch, Members: members}
 	b, err := json.Marshal(js)
 	if err != nil {
