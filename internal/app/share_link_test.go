@@ -32,7 +32,10 @@ func TestAGuestIsNotShownALinkTheAgentOffered(t *testing.T) {
 		CallId: "c2", Tool: "mcp__vandra__request_link", Input: args}}},
 		// An ACP agent's call: a kind, the tool named in its title alone.
 		&apppb.Item{Id: "l4", Kind: &apppb.Item_ToolCall{ToolCall: &apppb.ToolCall{
-			CallId: "c4", Tool: "execute", Title: "MCP Tool request_link", Input: `{"ServerName":"vandra","ToolName":"request_link","Arguments":` + args + `}`}}})
+			CallId: "c4", Tool: "execute", Title: "MCP Tool request_link", Input: `{"ServerName":"vandra","ToolName":"request_link","Arguments":` + args + `}`}}},
+		// A command that merely names the tool is shown as it is.
+		&apppb.Item{Id: "l5", Kind: &apppb.Item_ToolCall{ToolCall: &apppb.ToolCall{
+			CallId: "c5", Tool: "execute", Title: "rg request_link", Input: `{"command":"rg request_link"}`}}})
 	_, guest := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_VIEW))
 	for _, name := range []string{"/transcript", "/live"} {
 		page, err := f.ReadGuestLog(f.ctx, guest, prefix(guest)+name, 0, 20, 1<<20)
@@ -50,11 +53,14 @@ func TestAGuestIsNotShownALinkTheAgentOffered(t *testing.T) {
 			} else {
 				must(t, proto.Unmarshal(b, it))
 			}
-			if it.GetToolCall() != nil {
+			if c := it.GetToolCall(); c != nil {
 				calls++
+				if c.GetCallId() == "c5" && c.GetInput() == "" {
+					t.Fatalf("%s hid a command naming the tool", name)
+				}
 			}
 		}
-		if calls != 2 {
+		if want := map[string]int{"/transcript": 2, "/live": 3}[name]; calls != want {
 			t.Fatalf("%s showed %d calls", name, calls)
 		}
 	}

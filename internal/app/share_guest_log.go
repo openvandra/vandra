@@ -119,9 +119,14 @@ func hideLink(it *apppb.Item) {
 
 // offersLink says whether c is a call of the Node's request_link, however
 // its agent names it: an ACP agent's call is of a kind ("execute",
-// "other"), the tool named in its title alone.
+// "other"), the tool named in its title alone, in one of the forms agy
+// writes; a title that merely mentions it, as a command's might, is not.
 func offersLink(c *apppb.ToolCall) bool {
-	return c.GetNodeTool() == "request_link" || strings.Contains(c.GetTool(), "request_link") || strings.Contains(c.GetTitle(), "request_link")
+	switch c.GetTitle() {
+	case "MCP Tool request_link", "Run mcp_vandra_request_link":
+		return true
+	}
+	return c.GetNodeTool() == "request_link" || strings.Contains(c.GetTool(), "request_link")
 }
 func rewriteItemBlobs(it *apppb.Item, prefix string) {
 	for _, im := range images(it) {
