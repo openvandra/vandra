@@ -39,13 +39,15 @@ type status struct {
 	Hashes  map[uint64][32]byte `json:"hashes"`
 	// Witness says the Node runs as a witness.
 	Witness bool `json:"witness,omitempty"`
-	// Leader is the leader the Node follows, in Term.
+	// Leader is the leader the Node follows, in Term, under the
+	// configuration applied at Conf.
 	Leader uint64 `json:"leader,omitempty"`
 	Term   uint64 `json:"term,omitempty"`
+	Conf   uint64 `json:"conf,omitempty"`
 }
 
-// said is the leader a member last said it follows, at term, while this
-// Node's configuration was the one applied at conf.
+// said is the leader a member last said it follows, at term, under the
+// configuration it had applied at conf.
 type said struct{ leader, term, conf uint64 }
 
 func (n *Node) recv(from uint64, msg []byte) {
@@ -66,7 +68,7 @@ func (n *Node) recv(from uint64, msg []byte) {
 				delete(n.witnesses, from)
 			}
 			if s.Epoch == n.cons.Status().Epoch {
-				n.leaders[from] = said{s.Leader, s.Term, n.cons.Status().Conf}
+				n.leaders[from] = said{s.Leader, s.Term, s.Conf}
 			}
 			n.compare(from, s)
 		}
@@ -115,7 +117,7 @@ func (n *Node) gossip() {
 func (n *Node) sendStatus(s status) {
 	s.Witness = n.cfg.Witness
 	if st := n.cons.Status(); st.Leader != 0 {
-		s.Leader, s.Term = st.Leader, st.Term
+		s.Leader, s.Term, s.Conf = st.Leader, st.Term, st.Conf
 	}
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -151,9 +153,11 @@ func (n *Node) compare(from uint64, s status) {
 
 // vouched reports whether a voter of the configuration, other than id,
 // last said id leads at term or a later one; a learner's word counts for
-// nothing, as its vote does. A word lapses once this
-// Node's configuration changes or its term passes the one said: a leader
-// since removed is not heard on it while the member that said it sleeps.
+// nothing, as its vote does. A word counts only under the configuration
+// it was said in, as this Node has it, and lapses once its term passes
+// the one said: a leader since removed is not heard on it while the
+// member that said it sleeps, nor on a word said before the removal
+// that arrives after it.
 func (n *Node) vouched(id, term uint64) bool {
 	st := n.cons.Status()
 	for _, m := range n.cons.Members() {
