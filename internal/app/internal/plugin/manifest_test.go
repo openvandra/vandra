@@ -65,6 +65,9 @@ func TestManifestRefusesWhatCouldRunUnchecked(t *testing.T) {
 		"non-string value": func(m map[string]any) {
 			m["permissions"] = []any{map[string]any{"name": "api.read", "methods": []any{"session.list", 1}}}
 		},
+		"null value list": func(m map[string]any) {
+			m["permissions"] = []any{map[string]any{"name": "api.read", "methods": nil}}
+		},
 		"constraint not a list": func(m map[string]any) {
 			m["permissions"] = []any{map[string]any{"name": "api.read", "methods": "session.list"}}
 		},

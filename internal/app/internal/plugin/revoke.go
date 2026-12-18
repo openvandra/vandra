@@ -41,9 +41,8 @@ func (g *Grants) seen(in GrantInput) error {
 }
 
 // revoked reports whether a revoke after those gr supersedes was taken.
+// The caller holds g.mu.
 func (g *Grants) revoked(gr Grant) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	for origin, n := range g.revokes[revokeKey{gr.Instance, gr.Generation, gr.Permission}] {
 		if n > gr.After[origin] {
 			return true

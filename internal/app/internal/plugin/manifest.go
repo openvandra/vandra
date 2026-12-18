@@ -252,7 +252,7 @@ const (
 // list of the values it may ask for.
 func checkValues(raw json.RawMessage) error {
 	var values []string
-	if err := json.Unmarshal(raw, &values); err != nil {
+	if err := json.Unmarshal(raw, &values); err != nil || values == nil {
 		return fmt.Errorf("a constraint is a list of strings")
 	}
 	if len(values) > maxValues {

@@ -23,8 +23,8 @@ type node struct {
 	whilePause func()
 }
 
-// pauseAfter runs then once, right after the next read of key and before
-// the reader goes on.
+// pauseAfter runs then once, right after the next read of key (a Get,
+// or a List of that prefix) and before the reader goes on.
 func (n *node) pauseAfter(key string, then func()) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -33,6 +33,18 @@ func (n *node) pauseAfter(key string, then func()) {
 
 func (n *node) Get(ctx context.Context, key string) (registrar.Entry, error) {
 	e, err := n.Local.Get(ctx, key)
+	n.paused(key)
+	return e, err
+}
+
+func (n *node) List(ctx context.Context, prefix string) ([]registrar.Entry, error) {
+	es, err := n.Local.List(ctx, prefix)
+	n.paused(prefix)
+	return es, err
+}
+
+// paused runs the step set to follow a read of key, if any.
+func (n *node) paused(key string) {
 	n.mu.Lock()
 	then := n.whilePause
 	if key != n.pausedKey {
@@ -45,7 +57,6 @@ func (n *node) Get(ctx context.Context, key string) (registrar.Entry, error) {
 	if then != nil {
 		then()
 	}
-	return e, err
 }
 
 func (n *node) Fresh() bool                     { return n.fresh }

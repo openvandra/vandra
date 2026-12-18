@@ -49,7 +49,11 @@ func (g *Grants) Use(ctx context.Context, instance string, gen Generation, permi
 		if gr.Instance != instance || gr.Generation != gen || gr.Permission != permission || gr.key() != e.Key {
 			continue
 		}
-		if err := g.usable(gr, req, target); err != nil {
+		err := g.usable(gr, req, target)
+		if err == nil {
+			err = g.current(ctx, inst, gr)
+		}
+		if err != nil {
 			if why == ErrNotGranted || err != ErrOutOfScope {
 				why = err
 			}
@@ -75,8 +79,6 @@ func (g *Grants) usable(gr Grant, req Request, target Target) error {
 		return ErrNotAsked
 	case !within(gr.Constraints, target.Asks):
 		return ErrOutOfConstraint
-	case g.revoked(gr):
-		return ErrRevoked
 	case gr.ExpiresMs != 0 && g.now().UnixMilli() >= gr.ExpiresMs:
 		return ErrExpired
 	}
@@ -85,6 +87,26 @@ func (g *Grants) usable(gr Grant, req Request, target Target) error {
 		if !ok || age > time.Duration(gr.MaxAgeMs)*time.Millisecond {
 			return ErrTooStale
 		}
+	}
+	return nil
+}
+
+// current checks gr against the revokes held, under the lock that
+// retires them, with the instance still as Use read it: a reinstall since
+// could have retired the revoke that refuses gr.
+func (g *Grants) current(ctx context.Context, inst Instance, gr Grant) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now, err := loadInstance(ctx, g.Registrar, inst.ID)
+	switch {
+	case errors.Is(err, ErrStaleGeneration):
+		return ErrNotGranted
+	case err != nil:
+		return err
+	case now.revision != inst.revision:
+		return ErrNotGranted
+	case g.revoked(gr):
+		return ErrRevoked
 	}
 	return nil
 }

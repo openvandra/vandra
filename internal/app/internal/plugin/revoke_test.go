@@ -139,6 +139,29 @@ func TestRevokePausedAcrossAReinstallKeepsTheNewGenerations(t *testing.T) {
 	}
 }
 
+// A use that read a revoked grant before a reinstall, whose new
+// generation's revoke retired the old one's, must not find the grant
+// usable when it resumes.
+func TestUsePausedAcrossAReinstallStaysRevoked(t *testing.T) {
+	w := newWorld(t)
+	if err := w.grant(w.input("api.read")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.read", dev(w.cli)); err != nil {
+		t.Fatal(err)
+	}
+	w.reg.pauseAfter(registrar.GrantPrefix(inst, w.gen.String())+"api.read/", func() {
+		g2 := NewGeneration()
+		w.install(g2, "api.read")
+		if _, _, err := w.grants.Revoke(w.ctx, inst, g2, "api.read", dev(w.cli)); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := w.use("api.read"); !errors.Is(err, ErrNotGranted) {
+		t.Errorf("the old generation's revoked grant was used: %v", err)
+	}
+}
+
 // A permission the manifest stopped asking for keeps its revoke: an
 // update asking for it again must not revive its grant.
 func TestRevokeOutlivesAManifestThatStopsAsking(t *testing.T) {
