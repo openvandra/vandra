@@ -241,13 +241,12 @@ func TestLocalRetryIsAnsweredByTheOpsWinner(t *testing.T) {
 	if pa.Done || pb.Done {
 		t.Fatalf("answered before x applied here: a %s, b %s", pa.Result.Code, pb.Result.Code)
 	}
+	// b's forwarded proposal was lost in the partition: x applying still
+	// answers its waiter.
 	c.heal()
-	c.until(time.Minute, "x applies on the laptop", func() bool { return pa.Done })
-	if pa.Result.Code != OK {
-		t.Fatalf("the committed payload's retry answered %s", pa.Result.Code)
-	}
-	if again, err := lp.Write(b); err != nil || !again.Done || again.Result.Code != OpConflict {
-		t.Fatalf("the other payload: %+v %v", again, err)
+	c.until(10*time.Second, "x applies on the laptop", func() bool { return pa.Done && pb.Done })
+	if pa.Result.Code != OK || pb.Result.Code != OpConflict || pb.Err != nil {
+		t.Fatalf("committed payload %s, other payload %s %v", pa.Result.Code, pb.Result.Code, pb.Err)
 	}
 }
 

@@ -211,8 +211,13 @@ func TestJoiningNodeNeitherWidensNorReads(t *testing.T) {
 	c.until(30*time.Second, "A allowed", func() bool { return a.Allowed("sticky", 1, "content.read") })
 
 	// B, cut off, recovers alone, suspending the grants; A adopts its
-	// epoch and is cut off before the snapshot arrives.
+	// epoch and is cut off before the snapshot arrives. A write A and the
+	// witness committed meanwhile is discarded.
 	c.partition(nodeB)
+	late := Command{Op: "late", Kind: KindPut, Key: "k", Value: "late"}
+	if r, err := c.write(nodeA, late); err != nil || r.Code != OK {
+		t.Fatal("setup: late write", r.Code, err)
+	}
 	if _, err := b.Recover("alone", false); err != nil {
 		t.Fatal(err)
 	}
@@ -240,13 +245,69 @@ func TestJoiningNodeNeitherWidensNorReads(t *testing.T) {
 	if !a.isJoining() {
 		t.Fatal("setup: A installed")
 	}
-	if r, err := a.ReadLinear("k"); err == nil {
-		t.Fatalf("a joining Node took a linear read: %+v", r)
+	if r, err := a.ReadLinear("k"); !errors.Is(err, ErrJoining) {
+		t.Fatalf("a joining Node took a linear read: %+v %v", r, err)
+	}
+	if p, err := a.Write(late); !errors.Is(err, ErrJoining) {
+		t.Fatalf("a joining Node answered a retry from the ledger its epoch replaces: %+v %v", p, err)
 	}
 	c.drop = nil
 	c.until(time.Minute, "A installs the epoch", func() bool { return !a.isJoining() })
 	if a.Allowed("sticky", 1, "content.read") {
 		t.Fatal("a grant suspended by the recovery applies after installing")
+	}
+}
+
+func TestJoiningNodeAnswersNoWriteFromItsOldLedger(t *testing.T) {
+	c := threeMembers(t, false)
+	a, b := c.nodes[nodeA], c.nodes[nodeB]
+	x := Command{Op: "x", Kind: KindPut, Key: "k", Value: "left"}
+	splitRecovery(t, c, func() {
+		if p, err := a.Write(x); err != nil || !p.Done || p.Result.Code != OK {
+			t.Fatal("setup: x on A alone", err)
+		}
+	})
+	if r, err := c.write(nodeB, Command{Op: "x", Kind: KindPut, Key: "k", Value: "right"}); err != nil || r.Code != OK {
+		t.Fatal("setup: x on B", r.Code, err)
+	}
+
+	// A adopts B's epoch and is cut off before installing it: x as A
+	// committed it is discarded, so its retry is not answered OK.
+	c.heal()
+	a.gossipStatus()
+	c.partition(nodeA)
+	clear(c.queues)
+	if !a.isJoining() {
+		t.Fatal("setup: A did not adopt")
+	}
+	if p, err := a.Write(x); !errors.Is(err, ErrJoining) {
+		t.Fatalf("a joining Node answered a retry: %+v %v", p, err)
+	}
+	c.heal()
+	c.until(time.Minute, "A installs the epoch", func() bool { return !a.isJoining() })
+	if p, err := a.Write(x); err != nil || !p.Done || p.Result.Code != OpConflict {
+		t.Fatalf("after installing, the retry is not answered by B's ledger: %+v %v", p, err)
+	}
+	if b.doc.Items["k"].Value != "right" {
+		t.Fatalf("k = %q", b.doc.Items["k"].Value)
+	}
+}
+
+func TestRecoveryFromNothingAppliedReachesAJoiner(t *testing.T) {
+	ms := []consensus.Member{member(nodeA, consensus.Voter), member(nodeB, consensus.Voter), member(witness, consensus.Witness)}
+	c := newCluster(t, ms...)
+	a, b := c.nodes[nodeA], c.nodes[nodeB]
+	// B is cut off before it applies anything, and recovers alone.
+	c.partition(nodeB)
+	if _, err := b.Recover("alone", false); err != nil {
+		t.Fatal(err)
+	}
+	r := b.Restrict("sticky", 1, "revoke:route", "person")
+	c.until(30*time.Second, "B commits alone", func() bool { return b.IsCommitted(r) })
+	c.heal()
+	c.until(time.Minute, "A joins B's epoch", func() bool { return a.doc.Epoch == b.doc.Epoch })
+	if !a.doc.Recovering || len(a.doc.Lineage) == 0 {
+		t.Fatalf("the joiner built the epoch from its entries alone: recovering %v, lineage %v", a.doc.Recovering, a.doc.Lineage)
 	}
 }
 

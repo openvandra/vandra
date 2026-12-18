@@ -50,6 +50,10 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 	doc := best.doc.clone()
 	doc.Epoch, doc.Recovering = rec.Epoch, true
 	doc.Lineage = append(doc.Lineage, Revision{Epoch: best.doc.Epoch, Index: best.doc.Applied})
+	// The epoch starts from a snapshot at index 1 at least: from index 0
+	// a joiner would take its entries alone and build an empty document,
+	// without the recovering state and the restrictions.
+	doc.Applied = max(doc.Applied, 1)
 	if cut := len(doc.Lineage) - maxLineage; cut > 0 {
 		doc.Since = doc.Lineage[cut-1].Index
 		doc.Lineage = doc.Lineage[cut:]

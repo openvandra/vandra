@@ -227,10 +227,15 @@ func (n *Node) expire() {
 // Write proposes a command; the answer is what applying it produced. An
 // op the ledger holds is answered from it at once: its result for the
 // same payload, op_conflict for another. Otherwise each payload of an op
-// waits for its own entry, so the one committed first wins wherever it
-// was submitted. A retry re-sends and returns the same waiter, whose
+// waits until an entry for the op applies, so the one committed first
+// wins wherever it was submitted. A joining Node refuses. A retry re-sends and returns the same waiter, whose
 // deadline it neither extends nor, if the re-send fails, cancels.
 func (n *Node) Write(c Command) (*Pending, error) {
+	// A joining Node's ledger is the one its epoch replaces: an op it
+	// holds may be discarded.
+	if n.isJoining() {
+		return nil, ErrJoining
+	}
 	dig := c.digest()
 	if won, ok := n.doc.Ops[c.Op]; ok {
 		return &Pending{Op: c.Op, Done: true, Result: answer(won, dig), digest: dig}, nil
@@ -329,13 +334,13 @@ func (n *Node) Committed(entries []consensus.Entry) {
 		}
 		if c, ok := decodeCommand(e.Data); ok {
 			n.doc.apply(e.Index, c)
-			// The waiters for the op's winner and for this entry's
-			// payload are answered by what the ledger kept for the op.
+			// The op is decided: every payload waiting on it is answered
+			// by what the ledger kept, even one whose own entry was lost.
 			won := n.doc.Ops[c.Op]
-			for _, dig := range []string{won.Digest, c.digest()} {
-				if p, ok := n.pending[pendingKey(c.Op, dig)]; ok {
-					p.Done, p.Result = true, answer(won, dig)
-					delete(n.pending, pendingKey(c.Op, dig))
+			for k, p := range n.pending {
+				if p.Op == c.Op {
+					p.Done, p.Result = true, answer(won, p.digest)
+					delete(n.pending, k)
 				}
 			}
 		}
