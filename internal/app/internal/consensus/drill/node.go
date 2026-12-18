@@ -228,8 +228,9 @@ func (n *Node) expire() {
 // op the ledger holds is answered from it at once: its result for the
 // same payload, op_conflict for another. Otherwise each payload of an op
 // waits until an entry for the op applies, so the one committed first
-// wins wherever it was submitted. A joining Node refuses. A retry re-sends and returns the same waiter, whose
-// deadline it neither extends nor, if the re-send fails, cancels.
+// wins wherever it was submitted. A joining Node refuses. A retry
+// re-sends and returns the same waiter, whose deadline it neither
+// extends nor, if the re-send fails, cancels.
 func (n *Node) Write(c Command) (*Pending, error) {
 	// A joining Node's ledger is the one its epoch replaces: an op it
 	// holds may be discarded.

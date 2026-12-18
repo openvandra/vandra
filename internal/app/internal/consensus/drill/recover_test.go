@@ -302,6 +302,11 @@ func TestRecoveryFromNothingAppliedReachesAJoiner(t *testing.T) {
 	if _, err := b.Recover("alone", false); err != nil {
 		t.Fatal(err)
 	}
+	// Before B ticks: a later compaction would hide an epoch started
+	// from index 0.
+	if b.lastSnap == 0 {
+		t.Fatal("the epoch starts from no snapshot")
+	}
 	r := b.Restrict("sticky", 1, "revoke:route", "person")
 	c.until(30*time.Second, "B commits alone", func() bool { return b.IsCommitted(r) })
 	c.heal()

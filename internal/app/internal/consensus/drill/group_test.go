@@ -241,8 +241,9 @@ func TestLocalRetryIsAnsweredByTheOpsWinner(t *testing.T) {
 	if pa.Done || pb.Done {
 		t.Fatalf("answered before x applied here: a %s, b %s", pa.Result.Code, pb.Result.Code)
 	}
-	// b's forwarded proposal was lost in the partition: x applying still
-	// answers its waiter.
+	// Both forwarded proposals are lost in the partition: x applying
+	// still answers both waiters.
+	c.deliver()
 	c.heal()
 	c.until(10*time.Second, "x applies on the laptop", func() bool { return pa.Done && pb.Done })
 	if pa.Result.Code != OK || pb.Result.Code != OpConflict || pb.Err != nil {
