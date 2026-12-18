@@ -135,7 +135,10 @@ type Plugin interface {
 	// ReadIndex asks for a point confirmed by a majority; the answer comes
 	// through Host.ReadIndex with the same ctx.
 	ReadIndex(ctx []byte) error
-	Change(Change) error
+	// Change proposes one configuration change made of cs: a joint one
+	// when more than one voter changes, so no configuration between the
+	// two is ever used. ErrBusy while an earlier change has not applied.
+	Change(cs []Change) error
 	Transfer(to uint64) error
 	// Compact tells the plugin a kernel snapshot at ref is durable.
 	Compact(ref SnapshotRef) error

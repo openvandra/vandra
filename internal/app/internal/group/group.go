@@ -110,9 +110,8 @@ type Node struct {
 	hashes   map[uint64][32]byte
 	diverged bool
 
-	// promote holds, by Node, the role a member added as learner is to
-	// take once it has caught up.
-	promote map[uint64]consensus.Role
+	// change is the membership change under way on this leader.
+	change *Changing
 
 	// stamp is the freshest proof this Node holds that its state was
 	// committed lately; stampAsk is its own round's read, sent at
@@ -176,7 +175,11 @@ func (n *Node) volatile() {
 		r.finish(registrar.Entry{}, ErrExpired)
 	}
 	n.pending, n.reads, n.heard = map[opKey][]*Pending{}, map[string]*read{}, map[uint64]time.Duration{}
-	n.hashes, n.promote = map[uint64][32]byte{}, map[uint64]consensus.Role{}
+	if n.change != nil {
+		n.change.finish(ErrExpired)
+		n.change = nil
+	}
+	n.hashes = map[uint64][32]byte{}
 	n.status, n.readyTerm, n.diverged = consensus.Status{}, 0, false
 	n.stamp, n.hasStamp, n.stampAsk = stamp{}, false, ""
 	n.incarnation = newIncarnation()
@@ -272,7 +275,7 @@ func (n *Node) Tick() {
 	if n.ticks%gossipEvery == 0 {
 		n.gossip()
 		n.askStamp()
-		n.promoteCaughtUp()
+		n.advanceChange()
 		n.witnessHandOver()
 	}
 	n.expire()

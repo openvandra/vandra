@@ -117,33 +117,6 @@ func applyChange(ms []consensus.Member, c consensus.Change) []consensus.Member {
 	return out
 }
 
-// ChangeMembers makes one membership change after checking that the
-// result is a valid configuration whose voters reachable now are a
-// majority of it. A Node not yet a member that is to vote is added as a
-// learner first and promoted once it has caught up.
-func (n *Node) ChangeMembers(c consensus.Change) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	cur := n.cons.Members()
-	next := applyChange(cur, c)
-	if err := Validate(next); err != nil {
-		return err
-	}
-	if !n.majority(next) {
-		return ErrNoMajority
-	}
-	known := slices.ContainsFunc(cur, func(m consensus.Member) bool { return m.ID == c.Node })
-	if !c.Remove && !known && c.Role.Votes() {
-		if err := n.cons.Change(consensus.Change{Node: c.Node, Role: consensus.Learner}); err != nil {
-			return err
-		}
-		n.promote[c.Node] = c.Role
-		return nil
-	}
-	delete(n.promote, c.Node)
-	return n.cons.Change(c)
-}
-
 // majority reports whether the voters of ms this Node heard from lately,
 // itself included, are a majority of them.
 func (n *Node) majority(ms []consensus.Member) bool {
@@ -159,28 +132,6 @@ func (n *Node) majority(ms []consensus.Member) bool {
 		}
 	}
 	return 2*up > voters
-}
-
-// promoteCaughtUp gives a learner added to vote its role once it holds
-// what this leader applied.
-func (n *Node) promoteCaughtUp() {
-	if !n.ready() || len(n.promote) == 0 {
-		return
-	}
-	prog := n.cons.Progress()
-	for id, role := range n.promote {
-		if prog[id] < n.m.Applied {
-			continue
-		}
-		next := applyChange(n.cons.Members(), consensus.Change{Node: id, Role: role})
-		if Validate(next) != nil || !n.majority(next) {
-			continue
-		}
-		if n.cons.Change(consensus.Change{Node: id, Role: role}) == nil {
-			delete(n.promote, id)
-		}
-		return
-	}
 }
 
 // witnessHandOver moves leadership from a witness to a Node voter once

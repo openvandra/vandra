@@ -73,12 +73,21 @@ func (n *Node) remember() {
 	}
 }
 
-// gossip sends this Node's status to every other member.
+// gossip sends this Node's status to every other member. A Node still
+// joining says only that it is there, so the leader may count it
+// reachable.
 func (n *Node) gossip() {
+	if n.m == nil && n.join != nil {
+		n.sendStatus(status{Epoch: n.join.Epoch})
+	}
 	if n.m == nil {
 		return
 	}
-	b, err := json.Marshal(status{Epoch: n.m.Epoch, Applied: n.m.Applied, Hashes: n.hashes})
+	n.sendStatus(status{Epoch: n.m.Epoch, Applied: n.m.Applied, Hashes: n.hashes})
+}
+
+func (n *Node) sendStatus(s status) {
+	b, err := json.Marshal(s)
 	if err != nil {
 		return
 	}

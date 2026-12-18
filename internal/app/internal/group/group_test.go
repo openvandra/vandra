@@ -172,28 +172,18 @@ func TestMembershipChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.run(2 * time.Second)
-	if err := n.leader().ChangeMembers(consensus.Change{Node: laptop, Role: consensus.Voter}); err != nil {
-		t.Fatal(err)
-	}
 	// Two Node voters and a witness: a third Node voter makes four votes
 	// with a witness, which is allowed.
-	n.until(time.Minute, "the laptop is promoted", func() bool {
-		for _, m := range n.ready().Members() {
-			if m.ID == laptop && m.Role == consensus.Voter {
-				return true
-			}
-		}
-		return false
-	})
+	n.changed(consensus.Change{Node: laptop, Role: consensus.Voter})
 	n.mustPut(n.ready().cfg.Self, "after", "promote")
-	if err := n.ready().ChangeMembers(consensus.Change{Node: witness, Remove: true}); err != nil {
-		t.Fatalf("removing the witness from three Node voters: %v", err)
+	n.changed(consensus.Change{Node: witness, Remove: true})
+	if len(n.ready().Members()) != 3 {
+		t.Fatalf("the witness is still a member: %v", n.ready().Members())
 	}
-	n.until(time.Minute, "the witness is removed", func() bool { return len(n.ready().Members()) == 3 })
 	n.crash(nodeB)
 	n.crash(laptop)
 	n.run(6 * time.Second)
-	if err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: laptop, Remove: true}); !errors.Is(err, ErrTwoVoters) && !errors.Is(err, ErrNoMajority) {
+	if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: laptop, Remove: true}); !errors.Is(err, ErrTwoVoters) && !errors.Is(err, ErrNoMajority) {
 		t.Fatalf("a change leaving two voters, or no reachable majority: %v", err)
 	}
 }

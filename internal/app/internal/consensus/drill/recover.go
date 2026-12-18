@@ -259,7 +259,7 @@ func (n *Node) gossipStatus() {
 			}
 		}
 		if n.Ready() && !slices.ContainsFunc(n.cons.Members(), func(m consensus.Member) bool { return m.ID == p.ID }) {
-			_ = n.cons.Change(consensus.Change{Node: p.ID, Role: consensus.Learner})
+			_ = n.cons.Change([]consensus.Change{{Node: p.ID, Role: consensus.Learner}})
 		}
 	}
 }

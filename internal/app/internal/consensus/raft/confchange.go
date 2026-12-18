@@ -1,0 +1,89 @@
+package raft
+
+import (
+	"math"
+
+	etcdraft "go.etcd.io/raft/v3"
+	pb "go.etcd.io/raft/v3/raftpb"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+// Change proposes cs as one configuration change; each change's role
+// travels in the context so every member knows which voter is the
+// witness. Raft enters a joint configuration when more than one voter
+// changes, and leaves it by itself.
+func (p *Plugin) Change(cs []consensus.Change) error {
+	if !p.running() {
+		return consensus.ErrStopped
+	}
+	if p.rn.BasicStatus().RaftState != etcdraft.StateLeader {
+		return consensus.ErrNotLeader
+	}
+	if p.pendingConf > p.st.confIndex || p.joint() {
+		return consensus.ErrBusy
+	}
+	cc := &pb.ConfChangeV2{}
+	for _, c := range cs {
+		typ := pb.ConfChangeAddNode
+		switch {
+		case c.Remove:
+			typ = pb.ConfChangeRemoveNode
+		case c.Role == consensus.Learner:
+			typ = pb.ConfChangeAddLearnerNode
+		}
+		cc.Changes = append(cc.Changes, &pb.ConfChangeSingle{Type: typ.Enum(), NodeId: new(c.Node)})
+		cc.Context = append(cc.Context, byte(c.Role))
+	}
+	if err := p.rn.ProposeConfChange(cc); err != nil {
+		return p.dropped(err)
+	}
+	p.process()
+	if !p.running() {
+		return consensus.ErrStopped
+	}
+	// Raft appends an empty entry in place of a change it will not take
+	// now, one still pending before this leader was elected.
+	ents, err := p.st.Entries(p.appended.Index, p.appended.Index+1, math.MaxUint64)
+	if err != nil || len(ents) == 0 || ents[0].GetType() != pb.EntryConfChangeV2 {
+		return consensus.ErrBusy
+	}
+	p.pendingConf = p.appended.Index
+	return nil
+}
+
+// joint reports a configuration raft has not left yet.
+func (p *Plugin) joint() bool {
+	return len(p.st.conf.GetVotersOutgoing()) > 0
+}
+
+func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
+	ctx := cc.GetContext()
+	for i, c := range cc.GetChanges() {
+		if c.GetType() == pb.ConfChangeRemoveNode {
+			continue
+		}
+		role := consensus.Voter
+		switch {
+		case len(ctx) == len(cc.GetChanges()):
+			role = consensus.Role(ctx[i])
+		case len(ctx) == 1:
+			role = consensus.Role(ctx[0])
+		}
+		p.st.roles[c.GetNodeId()] = role
+	}
+	// A member leaves only with the configuration: an outgoing voter
+	// still votes until raft leaves the joint one.
+	in := map[uint64]bool{}
+	cs := p.st.conf
+	for _, ids := range [][]uint64{cs.GetVoters(), cs.GetLearners(), cs.GetVotersOutgoing(), cs.GetLearnersNext()} {
+		for _, id := range ids {
+			in[id] = true
+		}
+	}
+	for id := range p.st.roles {
+		if !in[id] {
+			delete(p.st.roles, id)
+		}
+	}
+}

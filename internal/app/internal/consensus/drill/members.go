@@ -118,5 +118,5 @@ func (n *Node) ChangeMembers(c consensus.Change) error {
 	if !majority(next, append([]*Node{n}, n.net.Reachable(n.ID)...)) {
 		return ErrNoMajority
 	}
-	return n.cons.Change(c)
+	return n.cons.Change([]consensus.Change{c})
 }

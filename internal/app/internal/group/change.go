@@ -1,0 +1,138 @@
+package group
+
+import (
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+// changeWait is how long a membership change may take, a new voter's
+// catching up included.
+const changeWait = 10 * time.Minute
+
+// Changing is a membership change under way: it is answered once the
+// configuration the plugin applied is the one asked for, never before.
+type Changing struct {
+	target   []consensus.Member
+	done     chan struct{}
+	err      error
+	deadline time.Duration
+}
+
+// Done is closed once the change is answered.
+func (c *Changing) Done() <-chan struct{} { return c.done }
+
+// Err is why the change did not apply; nil once it did.
+func (c *Changing) Err() error { return c.err }
+
+func (c *Changing) finish(err error) {
+	select {
+	case <-c.done:
+	default:
+		c.err = err
+		close(c.done)
+	}
+}
+
+// ChangeMembers starts a membership change made of cs, after checking
+// that the result is a valid configuration whose voters reachable now
+// are a majority of it. A Node that is to vote and does not yet is added
+// as a learner first, and given its role once it has caught up; every
+// vote that changes then changes in one joint step, so no configuration
+// between the two is ever used. One change at a time.
+func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	next := n.cons.Members()
+	for _, c := range cs {
+		next = applyChange(next, c)
+	}
+	if err := Validate(next); err != nil {
+		return nil, err
+	}
+	if !n.majority(next) {
+		return nil, ErrNoMajority
+	}
+	if n.change != nil {
+		return nil, consensus.ErrBusy
+	}
+	if !n.ready() {
+		return nil, consensus.ErrNotLeader
+	}
+	c := &Changing{target: next, done: make(chan struct{}), deadline: n.cfg.Clock.Now() + changeWait}
+	n.change = c
+	n.advanceChange()
+	return c, nil
+}
+
+// advanceChange takes the change under way its next step: it ends once
+// the applied configuration is the one asked for.
+func (n *Node) advanceChange() {
+	c := n.change
+	if c == nil {
+		return
+	}
+	cur := n.cons.Members()
+	var err error
+	switch {
+	case sameMembers(cur, c.target):
+	case n.cfg.Clock.Now() > c.deadline:
+		err = ErrExpired
+	case !n.ready():
+		// Another leader may still apply what this one proposed: the
+		// person reads the configuration again.
+		err = consensus.ErrNotLeader
+	default:
+		if err = n.changeStep(cur, c.target); err == nil || errors.Is(err, consensus.ErrBusy) {
+			return
+		}
+	}
+	c.finish(err)
+	n.change = nil
+}
+
+// changeStep proposes the next step from cur to target: new voters as
+// learners, then, once each has caught up, every remaining change at
+// once.
+func (n *Node) changeStep(cur, target []consensus.Member) error {
+	var learners, rest []consensus.Change
+	prog := n.cons.Progress()
+	for _, m := range target {
+		i := slices.IndexFunc(cur, func(x consensus.Member) bool { return x.ID == m.ID })
+		switch {
+		case i >= 0 && cur[i].Role == m.Role:
+			continue
+		case i < 0 && m.Role.Votes():
+			learners = append(learners, consensus.Change{Node: m.ID, Role: consensus.Learner})
+		case m.Role.Votes() && !cur[i].Role.Votes() && prog[m.ID] < n.m.Applied:
+			return consensus.ErrBusy
+		}
+		rest = append(rest, consensus.Change{Node: m.ID, Role: m.Role})
+	}
+	for _, m := range cur {
+		if !slices.ContainsFunc(target, func(x consensus.Member) bool { return x.ID == m.ID }) {
+			rest = append(rest, consensus.Change{Node: m.ID, Remove: true})
+		}
+	}
+	if len(learners) > 0 {
+		return n.cons.Change(learners)
+	}
+	if !n.majority(target) {
+		return consensus.ErrBusy
+	}
+	return n.cons.Change(rest)
+}
+
+func sameMembers(a, b []consensus.Member) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, m := range a {
+		if !slices.Contains(b, m) {
+			return false
+		}
+	}
+	return true
+}

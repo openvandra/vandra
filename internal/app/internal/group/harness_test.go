@@ -352,3 +352,26 @@ func (n *net) lead(id uint64) {
 		return l != nil && l.cfg.Self == id
 	})
 }
+
+// changed makes a membership change through the ready leader and waits
+// until it has applied.
+func (n *net) changed(cs ...consensus.Change) {
+	n.t.Helper()
+	c, err := n.ready().ChangeMembers(cs...)
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	n.until(time.Minute, "the change applies", func() bool { return isDone(c.Done()) })
+	if c.Err() != nil {
+		n.t.Fatal(c.Err())
+	}
+}
+
+func isDone(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}

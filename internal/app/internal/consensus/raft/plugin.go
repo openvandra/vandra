@@ -50,6 +50,9 @@ type Plugin struct {
 	// quiet counts the ticks since a leader last spoke, up to
 	// timing.Quiet.
 	quiet int
+	// pendingConf is where this leader appended its last membership
+	// change.
+	pendingConf uint64
 }
 
 // New returns a stopped plugin.
@@ -249,33 +252,6 @@ func (p *Plugin) ReadIndex(ctx []byte) error {
 	return nil
 }
 
-// Change proposes one membership change; the role travels in the
-// context so every member knows which voter is the witness.
-func (p *Plugin) Change(c consensus.Change) error {
-	if !p.running() {
-		return consensus.ErrStopped
-	}
-	if p.rn.BasicStatus().RaftState != etcdraft.StateLeader {
-		return consensus.ErrNotLeader
-	}
-	typ := pb.ConfChangeAddNode
-	switch {
-	case c.Remove:
-		typ = pb.ConfChangeRemoveNode
-	case c.Role == consensus.Learner:
-		typ = pb.ConfChangeAddLearnerNode
-	}
-	cc := &pb.ConfChangeV2{
-		Changes: []*pb.ConfChangeSingle{{Type: typ.Enum(), NodeId: new(c.Node)}},
-		Context: []byte{byte(c.Role)},
-	}
-	if err := p.rn.ProposeConfChange(cc); err != nil {
-		return p.dropped(err)
-	}
-	p.process()
-	return nil
-}
-
 func (p *Plugin) Transfer(to uint64) error {
 	if !p.running() {
 		return consensus.ErrStopped
@@ -293,6 +269,11 @@ func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
 		return consensus.ErrStopped
 	}
 	st := p.st
+	if p.joint() {
+		// A snapshot names a configuration the kernel can check; the
+		// joint one is left at the next entry.
+		return consensus.ErrBusy
+	}
 	term, err := st.Term(ref.Index)
 	if err != nil {
 		return err
@@ -321,7 +302,7 @@ func (p *Plugin) Members() []consensus.Member {
 
 func (p *Plugin) members() []consensus.Member {
 	var ms []consensus.Member
-	for _, id := range slices.Concat(p.st.conf.GetVoters(), p.st.conf.GetLearners()) {
+	for _, id := range slices.Concat(p.st.conf.GetVoters(), p.st.conf.GetLearners(), p.st.conf.GetLearnersNext()) {
 		ms = append(ms, consensus.Member{ID: id, Role: p.st.roles[id]})
 	}
 	return ms
@@ -532,19 +513,5 @@ func (p *Plugin) applyConfChange(e *pb.Entry) {
 	if proto.Unmarshal(e.GetData(), cc) == nil {
 		p.st.conf = p.rn.ApplyConfChange(cc)
 		p.applyRoles(cc)
-	}
-}
-
-func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
-	role := consensus.Voter
-	if len(cc.GetContext()) == 1 {
-		role = consensus.Role(cc.GetContext()[0])
-	}
-	for _, c := range cc.GetChanges() {
-		if c.GetType() == pb.ConfChangeRemoveNode {
-			delete(p.st.roles, c.GetNodeId())
-			continue
-		}
-		p.st.roles[c.GetNodeId()] = role
 	}
 }

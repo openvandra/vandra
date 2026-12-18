@@ -99,7 +99,7 @@ func (k *kernel) run(n int) {
 	}
 	for i := range n {
 		if i == 5 && k.confAt == 0 {
-			if k.p.Change(consensus.Change{Node: 3, Role: consensus.Learner}) != nil || !k.p.running() {
+			if k.p.Change([]consensus.Change{{Node: 3, Role: consensus.Learner}}) != nil || !k.p.running() {
 				return
 			}
 			k.confAt = k.p.appended.Index
