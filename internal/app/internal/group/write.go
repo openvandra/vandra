@@ -67,6 +67,11 @@ func (n *Node) Submit(p registrar.Proposal) (*Pending, error) {
 		w.finish(answer(res, dig, w.digest), nil)
 		return w, nil
 	}
+	// The bound is the document's, on the entry itself; the log's covers
+	// it as encoded.
+	if len(p.Command.Key)+len(p.Command.Value) > registrar.MaxEntry {
+		return nil, registrar.ErrFull
+	}
 	b := p.Encode()
 	if len(b) > consensus.MaxEntrySize {
 		return nil, registrar.ErrFull

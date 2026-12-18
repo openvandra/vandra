@@ -217,7 +217,7 @@ func (p *Plugin) Propose(entry []byte) (consensus.Proposed, error) {
 		return consensus.Proposed{}, consensus.ErrStopped
 	}
 	if len(entry) > consensus.MaxEntrySize {
-		return consensus.Proposed{}, errors.New("consensus: entry over 64 KiB")
+		return consensus.Proposed{}, errors.New("consensus: entry over its bound")
 	}
 	leads := p.rn.BasicStatus().RaftState == etcdraft.StateLeader
 	if err := p.rn.Propose(entry); err != nil {
