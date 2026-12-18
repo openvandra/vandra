@@ -79,13 +79,13 @@ func (loneNode) Client(context.Context, keywire.NodeID) (*state.Client, error) {
 	return nil, errors.New("no other Node")
 }
 
-// A Node alone in its Network forms a group of itself, its only voter,
-// and widens from the document at once.
-func TestALoneNodeIsItsOwnVoter(t *testing.T) {
+// A Node alone in its Network forms no group of itself: a person forms
+// it.
+func TestALoneNodeFormsNoGroupOfItself(t *testing.T) {
 	f, _ := newMessagingFixture(t, func(a *App) { a.Nodes, a.Consensus = loneNode{}, t.TempDir() })
 	f.eventually("the group is loaded", func() bool { return f.app.group.node.Load() != nil })
-	if g := f.app.group.node.Load(); !g.Member() || !g.Fresh() {
-		t.Fatal("a lone Node is not its own fresh voter")
+	if g := f.app.group.node.Load(); g.Member() || g.Fresh() {
+		t.Fatal("a lone Node formed a group without a person")
 	}
 }
 

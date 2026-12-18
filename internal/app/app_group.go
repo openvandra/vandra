@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"sync/atomic"
@@ -53,34 +54,27 @@ func (a *App) consensusNode(id uint64) (keywire.NodeID, bool) {
 }
 
 // startGroup loads this Node's consensus group and runs it until ctx
-// ends. A Node that holds none and has no other Node in its Network forms
-// a group of itself, its only voter; any other waits to be added.
+// ends. A Node that holds none for its Network waits: a group is formed
+// only when a person asks.
 func (a *App) startGroup(ctx context.Context) error {
 	if a.Consensus == "" || a.Nodes == nil {
 		return nil
 	}
-	_, self := a.Nodes.Self()
+	network, self := a.Nodes.Self()
 	id := consensusID(self)
 	if id == 0 {
 		return errors.New("app: this Node's id cannot name it in a consensus group")
 	}
 	sender := groupnet.NewSender(ctx, a.deliverConsensus, a.turns.Go)
 	g, err := consgroup.New(ctx, consgroup.Config{
-		Self: id, Dir: a.Consensus, Store: groupStore{a}, Transport: groupTransport{a, sender},
+		Self: id, Network: hex.EncodeToString(network[:]), Dir: a.Consensus, Store: groupStore{a}, Transport: groupTransport{a, sender},
 		Clock: consgroup.SystemClock(), Go: a.turns.Go,
 		Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.Relayed) },
 	})
 	if err != nil {
 		return err
 	}
-	switch err := g.Start(); {
-	case errors.Is(err, consgroup.ErrNotMember):
-		if len(a.Nodes.Others()) == 0 {
-			if err := g.Form(ctx, consensus.Epoch{N: 1, Node: id}, []consensus.Member{{ID: id, Role: consensus.Voter}}); err != nil {
-				return err
-			}
-		}
-	case err != nil:
+	if err := g.Start(); err != nil && !errors.Is(err, consgroup.ErrNotMember) {
 		return err
 	}
 	a.group.node.Store(g)

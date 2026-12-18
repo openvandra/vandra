@@ -15,7 +15,7 @@ import (
 func TestAFailedLogStopsTheKernel(t *testing.T) {
 	n := newNet(t)
 	var h consensus.Host
-	cfg := Config{Self: nodeA, Dir: t.TempDir(), Store: &memStore{}, Transport: endpoint{n, nodeA}, Clock: n,
+	cfg := Config{Self: nodeA, Network: testNetwork, Dir: t.TempDir(), Store: &memStore{}, Transport: endpoint{n, nodeA}, Clock: n,
 		Plugin: func(host consensus.Host) consensus.Plugin { h = host; return raft.New(host, raft.LAN) },
 		Go:     func(f func()) { f() }}
 	node, err := New(context.Background(), cfg)

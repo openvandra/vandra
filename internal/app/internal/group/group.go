@@ -51,7 +51,10 @@ type Clock interface {
 
 // Config is what a Node's group needs.
 type Config struct {
-	Self      uint64
+	Self uint64
+	// Network is the Network the group is of: a group this Node holds
+	// for another is none of this one's.
+	Network   string
 	Dir       string
 	Store     Store
 	Transport Transport
@@ -146,6 +149,13 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	mine, err := n.ofNetwork()
+	if err != nil {
+		return nil, err
+	}
+	if !mine {
+		return n, nil
+	}
 	if ok {
 		n.m, n.lastSnap = m, m.Applied
 	}
@@ -184,6 +194,9 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	// The log is formatted before the machine is stored: a Node that
 	// stopped between the two holds no machine, is no member, and forms
 	// again; never a machine whose log names no members.
+	if err := n.recordNetwork(); err != nil {
+		return err
+	}
 	n.m = registrar.NewMachine(epoch)
 	ref, err := n.snapshot()
 	if err == nil {
