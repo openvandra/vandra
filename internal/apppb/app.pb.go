@@ -5928,8 +5928,13 @@ type Turn struct {
 	DecisionId      string        `protobuf:"bytes,37,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"`
 	Priority        string        `protobuf:"bytes,38,opt,name=priority,proto3" json:"priority,omitempty"`
 	TriggerSource   TriggerSource `protobuf:"varint,39,opt,name=trigger_source,json=triggerSource,proto3,enum=vandra.app.v1.TriggerSource" json:"trigger_source,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// provider is the id of the provider the turn's process was started
+	// with, "" for the agent's own sign-in: the turn, followed again after
+	// the Node restarts, is that plan's whatever the session uses by then.
+	// Unset for a turn recorded without it.
+	Provider      *string `protobuf:"bytes,40,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Turn) Reset() {
@@ -6230,6 +6235,13 @@ func (x *Turn) GetTriggerSource() TriggerSource {
 		return x.TriggerSource
 	}
 	return TriggerSource_TRIGGER_SOURCE_UNSPECIFIED
+}
+
+func (x *Turn) GetProvider() string {
+	if x != nil && x.Provider != nil {
+		return *x.Provider
+	}
+	return ""
 }
 
 type isTurn_Priced interface {
@@ -25734,7 +25746,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04code\x18\x03 \x01(\tR\x04code\x12#\n" +
 	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\x12\x1c\n" +
 	"\tcontinued\x18\x05 \x01(\bR\tcontinued\x12$\n" +
-	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\xaf\v\n" +
+	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\xdd\v\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -25780,10 +25792,12 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\vdecision_id\x18% \x01(\tR\n" +
 	"decisionId\x12\x1a\n" +
 	"\bpriority\x18& \x01(\tR\bpriority\x12C\n" +
-	"\x0etrigger_source\x18' \x01(\x0e2\x1c.vandra.app.v1.TriggerSourceR\rtriggerSourceB\b\n" +
+	"\x0etrigger_source\x18' \x01(\x0e2\x1c.vandra.app.v1.TriggerSourceR\rtriggerSource\x12\x1f\n" +
+	"\bprovider\x18( \x01(\tH\x03R\bprovider\x88\x01\x01B\b\n" +
 	"\x06pricedB\x06\n" +
 	"\x04_endB\x10\n" +
-	"\x0e_before_tokensJ\x04\b\x0e\x10\x0f\"1\n" +
+	"\x0e_before_tokensB\v\n" +
+	"\t_providerJ\x04\b\x0e\x10\x0f\"1\n" +
 	"\vTokenSender\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"Y\n" +

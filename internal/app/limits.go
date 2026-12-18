@@ -45,6 +45,9 @@ func unread(w *apppb.LimitWindow) bool {
 // whose windows stop changing shows whether its agent stopped reporting,
 // reported none, or reported windows that could not be kept.
 func (o *output) Limits(windows []*apppb.LimitWindow) error {
+	if o.t.planless {
+		return nil
+	}
 	kept, dropped := usableLimits("session", o.id, windows)
 	o.t.noteLimits(kept)
 	return o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
@@ -151,7 +154,9 @@ func observeLimitsEvent(tx state.Tx, agent string, p *Provider, version string, 
 		fresh = append(fresh, w)
 	}
 	for _, w := range row.GetWindows() {
-		if !seen[w.GetId()] {
+		// A window that has reset since it was seen no longer holds, and
+		// an agent may never report it again.
+		if !seen[w.GetId()] && !windowReset(w, now) {
 			fresh = append(fresh, w)
 		}
 	}
@@ -213,7 +218,7 @@ func (a *App) pruneLimits(ctx context.Context) error {
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		for _, row := range rows {
 			kept := slices.DeleteFunc(slices.Clone(row.GetWindows()), func(w *apppb.LimitWindow) bool {
-				return w.GetResetsAtMs() > 0 && w.GetResetsAtMs() <= now
+				return windowReset(w, now)
 			})
 			if len(kept) == len(row.GetWindows()) {
 				continue
@@ -235,6 +240,11 @@ func (a *App) pruneLimits(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// windowReset says whether w has reset by now, in Unix milliseconds.
+func windowReset(w *apppb.LimitWindow, now int64) bool {
+	return w.GetResetsAtMs() > 0 && w.GetResetsAtMs() <= now
 }
 
 func currentPlanID(tx state.Tx, agent string, p *Provider, version string) (string, error) {

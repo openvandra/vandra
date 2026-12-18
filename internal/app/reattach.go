@@ -147,7 +147,12 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 	if err != nil || !ok || record.GetOutcome() != nil {
 		return nil, false, err
 	}
-	provider, gone, err := a.provider(tx, s)
+	// On the plan the turn started on, which its process still runs with.
+	on := s.GetProvider()
+	if record.Provider != nil {
+		on = record.GetProvider()
+	}
+	provider, planless, gone, err := a.startedOn(tx, s, on)
 	if err != nil || gone {
 		return nil, false, err
 	}
@@ -168,5 +173,5 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 	r.NativeTurn = record.GetNativeTurn()
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
-	return &turn{level: level, managed: managed, agent: agent, ref: r, reattach: true, startRevision: rev, revision: rev, record: record}, true, nil
+	return &turn{level: level, managed: managed, agent: agent, ref: r, reattach: true, planless: planless, startRevision: rev, revision: rev, record: record}, true, nil
 }

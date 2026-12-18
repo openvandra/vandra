@@ -47,9 +47,12 @@ type turn struct {
 	// reattach follows a turn the last Node started, and woken one the
 	// agent began on its own.
 	reattach, woken bool
-	managed         bool
-	ctx             context.Context
-	cancel          context.CancelCauseFunc
+	// planless follows a process whose provider is no longer usable:
+	// nothing it says of a plan is recorded.
+	planless bool
+	managed  bool
+	ctx      context.Context
+	cancel   context.CancelCauseFunc
 	// alive is when the agent last showed a sign of life, in Unix
 	// nanoseconds.
 	alive atomic.Int64
@@ -108,7 +111,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	// held leases the generation of the session's agent a turn would
 	// start on, for the turn to keep.
 	var held *lease
-	err := a.updateAsking(ctx, id, func(tx state.Tx, ask **heldAsk) error {
+	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
 		start, running, seen = nil, nil, nil
 		if held != nil {
 			held.release()
@@ -289,6 +292,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				return err
 			}
 			priceThrough(provider).record(start.record)
+			start.record.Provider = proto.String(providerID(provider))
 			if start.record.Via, err = viaOf(tx, s); err != nil {
 				return err
 			}
@@ -300,7 +304,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			}
 			return saveSession(tx, s)
 		case s.GetState() == apppb.SessionState_SESSION_STATE_IDLE:
-			start, err = a.woken(tx, s, agent)
+			start, err = a.woken(tx, s, agent, procs)
 			return err
 		}
 		if t, ok, err := a.reattaching(tx, s, agent); err != nil || ok {
@@ -509,7 +513,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 				return err
 			}
 		}
-		if !signedOut && !t.record.GetCompaction() && login != apppb.PlanLogin_STATUS_UNSPECIFIED {
+		if !signedOut && !t.planless && !t.record.GetCompaction() && login != apppb.PlanLogin_STATUS_UNSPECIFIED {
 			if err := recordLogin(tx, agentID, t.ref.Provider, t.homeVersion, t.record.GetStartedMs(), login); err != nil {
 				return err
 			}
