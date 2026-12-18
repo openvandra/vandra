@@ -1364,6 +1364,8 @@ export const ko = {
   "unsent.waiting": "{name} 기다리는 중",
   "unsent.sending": "전송 중",
   "unsent.failed": "{name}에서 받지 못했습니다",
+  "queue.waitingEarlier": "이전 작업이 끝나기를 기다리는 중",
+  "queue.waitingEarlierOn": "이전 작업이 끝나기를 기다리는 중 (지금은 {running}에서 실행 중)",
   "queue.waiting": "대기 중: 이전 턴이 완료되지 않아 보내지 않았습니다.",
   "queue.queued": "{n}개 대기 중",
   "queue.paused": "대기열 일시정지됨",
@@ -1530,6 +1532,7 @@ export const ko = {
   "turn.stopEarlierWork": "이전 작업 중지",
   "session.runningElsewhere":
     "{chosen} 선택됨. 현재 작업이 끝나면 적용됩니다 (지금은 {running}에서 실행 중)",
+  "session.waitingEarlier": "메시지가 세션 프로세스의 작업이 끝나기를 기다립니다",
   "session.waitingElsewhere":
     "메시지가 현재 작업이 끝나기를 기다린 뒤 {chosen}에서 실행됩니다 (지금은 {running}에서 실행 중)",
   "turn.failed": "턴 실패",

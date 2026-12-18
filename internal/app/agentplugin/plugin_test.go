@@ -276,6 +276,10 @@ func (testAgent) Woken(woke func(id string)) {
 	}
 }
 
+func (testAgent) Held(_ context.Context, s app.SessionRef) (bool, error) {
+	return s.Model == "carried", nil
+}
+
 func (testAgent) Settles(settled func(id string)) {
 	if settled != nil {
 		settled("settled-1")
@@ -583,6 +587,14 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the plugin reported no woken session")
+	}
+
+	// Holder: the plugin says which turn earlier work would hold.
+	if held, err := p.Held(t.Context(), app.SessionRef{ID: "s1", Model: "carried"}); err != nil || !held {
+		t.Fatalf("holds: %v %v", held, err)
+	}
+	if held, err := p.Held(t.Context(), app.SessionRef{ID: "s1", Model: "other"}); err != nil || held {
+		t.Fatalf("holds another: %v %v", held, err)
 	}
 
 	// Settler: the plugin reports a session whose earlier work settled.

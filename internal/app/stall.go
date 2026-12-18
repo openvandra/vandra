@@ -31,7 +31,7 @@ func stalledMessage(d time.Duration) string {
 }
 
 // watch stops t once it has been silent for t.stall, not counting time
-// spent waiting for the user to answer a request or for earlier work; from a third of that on,
+// spent waiting for the user to answer a request; from a third of that on,
 // the session says it is quiet. It returns when t ends.
 func (a *App) watch(t *turn) {
 	d := t.stall
@@ -50,7 +50,7 @@ func (a *App) watch(t *turn) {
 			return
 		case now := <-timer.C:
 			a.mu.Lock()
-			waiting := t.asks > 0 || t.calls > 0 || t.earlierWaiting
+			waiting := t.asks > 0 || t.calls > 0
 			a.mu.Unlock()
 			if waiting {
 				// Ask stamps the turn when the request ends.

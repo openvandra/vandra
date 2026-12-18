@@ -142,6 +142,7 @@ func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
 	if len(q.index.Order) == 0 {
 		q.index.Paused = false
 		q.index.WaitingForSlot = false
+		q.index.WaitingForEarlierWork = false
 	}
 }
 

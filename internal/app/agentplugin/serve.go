@@ -60,6 +60,7 @@ const (
 	capRunning        = "processes"
 	capStops          = "stops"
 	capSettles        = "settles"
+	capHolds          = "holds"
 	capClaudeMemory   = "claude_auto_memory"
 	capFork           = "fork"
 	capPlanLimits     = "plan_limits"
@@ -398,6 +399,15 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			w.Woken(func(id string) { s.c.notify("woke", &apppb.PluginWoke{Id: id}) })
 			return &apppb.PluginEmpty{}, nil
 		}
+	case "holds":
+		if h, ok := a.(app.Holder); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			held, err := h.Held(ctx, sessionIn(&in))
+			return &apppb.PluginHolds{Holds: held}, err
+		}
 	case "settles":
 		if st, ok := a.(app.Settler); ok {
 			st.Settles(func(id string) { s.c.notify("settled", &apppb.PluginSettled{Id: id}) })
@@ -550,6 +560,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(running, capRunning)
 	_, settler := a.(app.Settler)
 	has(settler, capSettles)
+	_, holder := a.(app.Holder)
+	has(holder, capHolds)
 	_, stops := a.(app.Stopping)
 	has(stops, capStops)
 	_, memory := a.(app.ClaudeMemory)

@@ -538,13 +538,11 @@ type App struct {
 	wake        chan struct{}
 	turns       sync.WaitGroup
 	// stall is how long a turn may stay silent; see watch.
-	stall time.Duration
-	// workWait and workPoll bound waiting for earlier work an agent does
-	// not say the end of; zero for earlierWait and earlierPoll.
+	stall              time.Duration
 	workWait, workPoll time.Duration
-	// earlierWaits wake the turns waiting for earlier work, by session;
-	// guarded by mu, at most one a running turn.
-	earlierWaits map[string]chan struct{}
+	// earlierSince is, by session, since when its queue waits for earlier
+	// work; guarded by mu, at most a session each.
+	earlierSince map[string]time.Time
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string

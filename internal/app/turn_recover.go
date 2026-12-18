@@ -10,9 +10,8 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// A turn refused for earlier work waits as the session's running turn,
-// with what its queueRoom holds behind it, until its agent says the work
-// may have ended. No prompt is submitted twice to the queue.
+// Waiting uses the session's existing bounded queue: one pending turn and
+// what its queueRoom holds behind it. No prompt is submitted twice to the queue.
 func (a *App) runRecovering(id string, t *turn) error {
 	out := &output{a: a, id: id, t: t}
 	if t.reattach {
@@ -22,9 +21,14 @@ func (a *App) runRecovering(id string, t *turn) error {
 	if t.woken {
 		return t.agent.(Waker).FollowWoken(t.ctx, t.ref, out)
 	}
-	wake, done := a.earlierWake(id, t)
-	defer done()
-	var held time.Time
+	wait, poll := a.workWait, a.workPoll
+	if wait == 0 {
+		wait = 2 * time.Minute
+	}
+	if poll == 0 {
+		poll = time.Second
+	}
+	var until time.Time
 	retried := t.retry > 0
 	for {
 		if err := t.ctx.Err(); err != nil {
@@ -32,11 +36,6 @@ func (a *App) runRecovering(id string, t *turn) error {
 		}
 		if err := a.checkTurnChoice(t.ctx, id, t); err != nil {
 			return err
-		}
-		// Only what happens from this try on may let the next go on.
-		select {
-		case <-wake:
-		default:
 		}
 		var err error
 		switch {
@@ -51,14 +50,18 @@ func (a *App) runRecovering(id string, t *turn) error {
 			return err
 		}
 		if errors.Is(err, ErrEarlierWork) {
-			if held.IsZero() {
-				held = time.Now()
-				a.mu.Lock()
-				t.earlierHeld = true
-				a.mu.Unlock()
+			if until.IsZero() {
+				until = time.Now().Add(wait)
 			}
-			if err := a.awaitEarlierWork(id, t, out, wake, held); err != nil {
+			if !time.Now().Before(until) {
 				return err
+			}
+			timer := time.NewTimer(min(poll, time.Until(until)))
+			select {
+			case <-t.ctx.Done():
+				timer.Stop()
+				return t.ctx.Err()
+			case <-timer.C:
 			}
 			// Waiting for an earlier process is expected silence, not a stall.
 			out.Alive()

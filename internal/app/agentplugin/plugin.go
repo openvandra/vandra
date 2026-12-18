@@ -320,6 +320,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capStops)
 	case reflect.TypeFor[app.Settler]():
 		return has(capSettles)
+	case reflect.TypeFor[app.Holder]():
+		return has(capHolds)
 	case reflect.TypeFor[app.ClaudeMemory]():
 		return has(capClaudeMemory)
 	case reflect.TypeFor[app.Forking]():
@@ -610,6 +612,14 @@ func (p *Plugin) Woken(woke func(id string)) {
 	if err := p.quick("woken", &apppb.PluginEmpty{}, nil); err != nil {
 		p.log.Warn("agent plugin woken", "cause", bridge.ParseCause(err.Error()).Class)
 	}
+}
+
+func (p *Plugin) Held(ctx context.Context, s app.SessionRef) (bool, error) {
+	var got apppb.PluginHolds
+	if err := p.call(ctx, "holds", sessionOut(s), &got); err != nil {
+		return false, err
+	}
+	return got.GetHolds(), nil
 }
 
 // Settles keeps settled and tells the plugin to report the sessions whose

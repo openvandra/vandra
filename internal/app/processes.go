@@ -103,8 +103,7 @@ func (a *App) runningOn(id string, row *apppb.AgentProcess) {
 	if t == nil {
 		return
 	}
-	row.Waiting = t.earlierWaiting
-	if !row.GetCarries() && !t.earlierWaiting {
+	if !row.GetCarries() {
 		row.Provider = proto.String("")
 		if t.ref.Provider != nil {
 			row.Provider = proto.String(t.ref.Provider.ID)
@@ -167,7 +166,7 @@ func processChanges(shown, now map[string]*apppb.AgentProcess) (map[string]*appp
 	set := map[string]*apppb.AgentProcess{}
 	for s, p := range now {
 		if old := shown[s]; old == nil || old.GetStartedMs() != p.GetStartedMs() || old.GetProcesses() != p.GetProcesses() ||
-			old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() || old.GetWaiting() != p.GetWaiting() ||
+			old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
 			moved(old.GetRssBytes(), p.GetRssBytes()) {
 			set[s] = p
 		}

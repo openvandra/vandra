@@ -564,13 +564,14 @@ export function SessionView({
   const ownModelUnavailable =
     !!agent?.ownOff && session.provider === "" && !session.elsewhere && !session.removed;
   const processRow = processRows?.find((r) => r.id === session.id);
-  const elsewhere = session.elsewhere
-    ? undefined
-    : runningElsewhere(processRow && decodeAgentProcess(processRow.data), session.provider);
+  const process = processRow && decodeAgentProcess(processRow.data);
+  const elsewhere = session.elsewhere ? undefined : runningElsewhere(process, session.provider);
   const providerLabel = (id: string) =>
     id === ""
       ? t("model.own", { agent: agent?.name ?? session.agent })
       : providers.find((p) => p.id === id)?.name || t("model.unknownProvider");
+  const earlier = !session.elsewhere && queue.waitingForEarlierWork;
+  const stillOn = process?.provider === undefined ? undefined : providerLabel(process.provider);
   const commandError = forkError ?? compactError ?? modelError ?? permissionError;
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
@@ -646,17 +647,19 @@ export function SessionView({
             ),
           }
         : {})}
-      {...(elsewhere
+      {...(elsewhere || earlier
         ? {
             above: (
               <Alert variant="info">
                 <AlertDescription>
-                  {t(elsewhere.waiting ? "session.waitingElsewhere" : "session.runningElsewhere", {
-                    chosen: providerLabel(session.provider),
-                    running: providerLabel(elsewhere.running),
-                  })}
+                  {elsewhere
+                    ? t(earlier ? "session.waitingElsewhere" : "session.runningElsewhere", {
+                        chosen: providerLabel(session.provider),
+                        running: providerLabel(elsewhere.running),
+                      })
+                    : t("session.waitingEarlier")}
                 </AlertDescription>
-                {elsewhere.carries && (
+                {(earlier || elsewhere?.carries) && (
                   <AlertAction>
                     <Button
                       size="sm"
@@ -1093,6 +1096,13 @@ export function SessionView({
                   session={session}
                   queue={queue.entries}
                   commands={commands}
+                  {...(earlier
+                    ? {
+                        waitingFor: stillOn
+                          ? t("queue.waitingEarlierOn", { running: stillOn })
+                          : t("queue.waitingEarlier"),
+                      }
+                    : {})}
                   onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                 />
                 {!agent?.terminal && composerBox(true)}

@@ -23,8 +23,8 @@ test("memory is in megabytes below a gigabyte, then in gigabytes", () => {
 });
 
 test("a process still on another provider than chosen says which it runs with", () => {
-  const old = create(AgentProcessSchema, { provider: "pro-e2", carries: true, waiting: true });
-  expect(runningElsewhere(old, "py")).toEqual({ running: "pro-e2", carries: true, waiting: true });
+  const old = create(AgentProcessSchema, { provider: "pro-e2", carries: true });
+  expect(runningElsewhere(old, "py")).toEqual({ running: "pro-e2", carries: true });
   expect(runningElsewhere(create(AgentProcessSchema, { provider: "" }), "py")?.running).toBe("");
   expect(runningElsewhere(create(AgentProcessSchema, { provider: "py" }), "py")).toBeUndefined();
   expect(runningElsewhere(create(AgentProcessSchema, {}), "py")).toBeUndefined();

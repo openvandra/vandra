@@ -1382,6 +1382,8 @@ export const ja = {
   "unsent.waiting": "{name} を待っています",
   "unsent.sending": "送信中",
   "unsent.failed": "{name} が受け取れませんでした",
+  "queue.waitingEarlier": "以前の処理の終了を待っています",
+  "queue.waitingEarlierOn": "以前の処理の終了を待っています（現在は {running} で実行中）",
   "queue.waiting": "待機中：前のターンが完了しなかったため、これらは送信されていません。",
   "queue.queued": "{n} つキューイング中",
   "queue.paused": "キューが一時停止されました",
@@ -1548,6 +1550,7 @@ export const ja = {
   "turn.stopEarlierWork": "以前の処理を停止",
   "session.runningElsewhere":
     "{chosen} を選択済み。現在の処理が終わると適用されます（現在は {running} で実行中）",
+  "session.waitingEarlier": "メッセージはセッションのプロセスが行っている処理の終了を待っています",
   "session.waitingElsewhere":
     "メッセージは現在の処理の終了を待ち、その後 {chosen} で実行されます（現在は {running} で実行中）",
   "turn.failed": "ターンに失敗しました",

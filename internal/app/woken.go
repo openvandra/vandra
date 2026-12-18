@@ -28,11 +28,7 @@ type Waker interface {
 // tasks running.
 func (a *App) listenWoken(agent Agent) {
 	if w, ok := as[Waker](agent); ok {
-		w.Woken(func(id string) {
-			a.touch(id)
-			// A turn waiting on earlier work follows what it began.
-			a.earlierSettled(id)
-		})
+		w.Woken(a.touch)
 	}
 	if p, ok := as[Pruner](agent); ok {
 		p.PruneAround(a.taskState)

@@ -3026,6 +3026,17 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "waitingForEarlierWork": {
+                      "additionalProperties": false,
+                      "description": "waiting_for_earlier_work, when set, says the session's first queued message waits for work its process, left by an earlier Node, carries to end.",
+                      "properties": {
+                        "stillOn": {
+                          "description": "still_on names the provider the process runs with, or the agent for its own configuration; empty where it is not known.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     }
                   },
                   "type": "object"

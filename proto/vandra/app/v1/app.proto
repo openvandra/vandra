@@ -316,6 +316,11 @@ message QueueIndex {
   CompactStatus compactions = 8;
   // A late reply awaits admission before its turn can start.
   bool waiting_for_slot = 9;
+  // waiting_for_earlier_work says the first entry waits, and every one
+  // behind it, for work the session's process, left by an earlier Node,
+  // carries: its turn would run with other settings than that process's.
+  // It starts once the work has ended, or the process is stopped.
+  bool waiting_for_earlier_work = 10;
 }
 
 message SentMessage {
@@ -2261,8 +2266,20 @@ message SessionRead {
   // before is the cursor to read the turns just earlier with; empty when
   // there are none.
   string before = 5;
+  // waiting_for_earlier_work, when set, says the session's first queued
+  // message waits for work its process, left by an earlier Node, carries
+  // to end.
+  EarlierWorkWait waiting_for_earlier_work = 6;
   reserved 3, 4;
   reserved "epoch", "start";
+}
+
+
+// EarlierWorkWait is a session's queue waiting for earlier work to end.
+message EarlierWorkWait {
+  // still_on names the provider the process runs with, or the agent for
+  // its own configuration; empty where it is not known.
+  string still_on = 1;
 }
 
 
@@ -2872,10 +2889,6 @@ message AgentProcess {
   // still be going on: turns run on it, with its provider, until it is
   // done, when the session's settings apply.
   bool carries = 5;
-  // waiting says a turn of the session waits for that work to end, to
-  // run with the session's settings; stopping the session's process ends
-  // the work and lets it run at once.
-  bool waiting = 6;
 }
 
 // Query "password.set" sets the Node's password, 8 to 128 bytes, or with

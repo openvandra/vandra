@@ -45,12 +45,10 @@ export function heaviestFirst(rows: readonly Row[]): RunningProcess[] {
 // Elsewhere is what a session's process runs with where it is not what
 // was chosen for the session: running is the provider it runs with, ""
 // for the agent's own configuration; the chosen one applies once its work
-// ends. carries says that work was left by an earlier Node, and waiting
-// that a message waits for it to end.
+// ends. carries says that work was left by an earlier Node.
 export interface RunningElsewhere {
   running: string;
   carries: boolean;
-  waiting: boolean;
 }
 
 // runningElsewhere says whether session's process, its row of
@@ -61,5 +59,5 @@ export function runningElsewhere(
   chosen: string,
 ): RunningElsewhere | undefined {
   if (row?.provider === undefined || row.provider === chosen) return undefined;
-  return { running: row.provider, carries: row.carries, waiting: row.waiting };
+  return { running: row.provider, carries: row.carries };
 }

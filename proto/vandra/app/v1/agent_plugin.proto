@@ -55,6 +55,7 @@ import "vandra/app/v1/bridge.proto";
 //   plan-limits     PluginPlanRead, PluginLimits         capability "plan_limits"
 //   check-fork      PluginSessionRef, PluginEmpty        capability "fork_points"
 //   settles         PluginEmpty, PluginEmpty             capability "settles"
+//   holds           PluginSessionRef, PluginHolds        capability "holds"
 //
 // "plan-limits" reads the plan of the agent's own sign-in, for an agent
 // that says it only when asked rather than with its turns: when a person
@@ -97,12 +98,17 @@ import "vandra/app/v1/bridge.proto";
 // the session is left as it was.
 //
 // A plugin that refuses a turn with "earlier_work" while a process an
-// earlier Node left carries work declares "settles". Once the Node has
-// called "settles" the plugin reports each session whose such process has
-// ended, or is known done with its work, so that a turn it refused may
-// run now; the Node asks again on any report, and a plugin started again
-// may have none to make. Its "processes" say which carry work, and with
-// which provider.
+// earlier Node left carries work declares "holds": before a turn of a
+// session starts, the Node calls "holds" with the session as the turn
+// would be given it, and the plugin answers whether it would refuse it so.
+// One held stays queued, with what was queued behind it, until the plugin
+// answers otherwise. A plugin that also declares "settles", once the Node
+// has called "settles", reports each session whose such process has
+// ended, or is known done with its work, and the Node asks again on any
+// report; a plugin started again may have none to make. Without "settles"
+// the Node asks again every second, and leaves the message queued and
+// failed after two minutes. Its "processes" say which carry work, and
+// with which provider.
 //
 //   settled          PluginSettled, a notification
 //
@@ -704,6 +710,12 @@ message PluginProcess {
 // ended or is known done with its work.
 message PluginSettled {
   string id = 1;
+}
+
+// PluginHolds says whether a turn of a session starting now would be
+// refused for the work a process an earlier Node left carries.
+message PluginHolds {
+  bool holds = 1;
 }
 
 // PluginProcesses lists the processes the agent runs for its sessions now.

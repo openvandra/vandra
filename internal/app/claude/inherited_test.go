@@ -32,6 +32,14 @@ func TestAnInheritedProcessSwitchesToAModelPickedSince(t *testing.T) {
 	next.PruneAround(func(string) (bool, bool) { return false, false })
 	other := h.ref
 	other.Model, other.Effort = "another", "high"
+	// Taken on as Woken does when a Node starts.
+	next.adoptResting(ctx(t))
+	if !aliveProc(next, sid) {
+		t.Fatal("the resting process was not taken on")
+	}
+	if held, err := next.Held(ctx(t), other); err != nil || held {
+		t.Fatalf("a switchable model held: %v %v", held, err)
+	}
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +100,13 @@ func TestAnIdleInheritedProcessAllowsReplacementSettings(t *testing.T) {
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
 		t.Fatalf("before tasks are known: %v", err)
 	}
+	// Taken on now, as Woken takes on those resting when a Node starts.
+	if held, err := next.Held(ctx(t), other); err != nil || !held {
+		t.Fatalf("other memory settings not held: %v %v", held, err)
+	}
+	if held, _ := next.Held(ctx(t), h.ref); held {
+		t.Fatal("its own settings held")
+	}
 	next.mu.Lock()
 	cur := next.procs[sid]
 	idle := cur.doneSince.IsZero() && cur.proc.caughtUpNow() && !cur.proc.isAwake() && !cur.proc.isOutstanding()
@@ -114,6 +129,9 @@ func TestAnIdleInheritedProcessAllowsReplacementSettings(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("retiring the earlier work told no one")
+	}
+	if held, _ := next.Held(ctx(t), other); held {
+		t.Fatal("settled work still holds")
 	}
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); err != nil {
 		t.Fatal(err)

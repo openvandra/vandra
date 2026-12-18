@@ -1,17 +1,33 @@
 package app
 
 import (
-	"errors"
+	"context"
 	"log/slog"
+	"slices"
 	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
-// Settler is an agent that refuses a turn with ErrEarlierWork while a
-// process an earlier Node left carries work, and says when that may have
-// changed. A turn it refuses waits for that, however long the work takes;
-// one of an agent that is not a Settler, or no longer is, tries again
-// every workPoll and fails after workWait, as nothing else would end its
-// wait.
+// Holder is an agent that refuses a turn with ErrEarlierWork while a
+// process an earlier Node left carries work, and can say so before the
+// turn starts. A message it would refuse stays first in its session's
+// queue, with all queued behind it, and the session idle, so that what
+// the process does meanwhile is followed as any turn it begins on its
+// own; it starts once the agent says otherwise.
+type Holder interface {
+	// Held says whether a turn of s, given as a turn would be, would be
+	// refused for earlier work if it started now.
+	Held(ctx context.Context, s SessionRef) (bool, error)
+}
+
+// Settler is a Holder that says when what holds a session may have
+// ended. A queue held by one waits for that, however long the work
+// takes; one held by a Holder that is not a Settler is asked again every
+// earlierPoll, and left failed and paused after earlierWait, as nothing
+// else would end its wait.
 type Settler interface {
 	// Settles has the agent call settled with a session's id once the
 	// process an earlier Node left it ends or is known done with its work,
@@ -20,151 +36,197 @@ type Settler interface {
 	Settles(settled func(id string))
 }
 
-// Bounds for a turn refused for earlier work by an agent that does not
-// say when it settles.
 const (
+	// Bounds for a queue held by an agent that does not say when the
+	// work holding it settles.
 	earlierWait = 2 * time.Minute
 	earlierPoll = time.Second
+	// holdsAsk bounds asking an agent whether earlier work holds a
+	// session, which the store waits on.
+	holdsAsk = 2 * time.Second
 )
 
-// earlierSettled wakes the turn of session id waiting for earlier work, or
-// with id "", every such turn: each tries again, and waits again if the
-// work goes on.
+// earlierSettled has the queue of session id held for earlier work, or
+// with id "", every such queue, looked at again.
 func (a *App) earlierSettled(id string) {
 	a.mu.Lock()
-	for s, wake := range a.earlierWaits {
+	var due []string
+	for s := range a.earlierSince {
 		if id == "" || s == id {
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
+			due = append(due, s)
 		}
 	}
 	a.mu.Unlock()
-	a.pokeProcesses()
-}
-
-// earlierWake registers what wakes t, session id's turn, while it may wait
-// for earlier work; done forgets it.
-func (a *App) earlierWake(id string, t *turn) (wake chan struct{}, done func()) {
-	wake = make(chan struct{}, 1)
-	a.mu.Lock()
-	if a.earlierWaits == nil {
-		a.earlierWaits = map[string]chan struct{}{}
-	}
-	a.earlierWaits[id] = wake
-	a.mu.Unlock()
-	return wake, func() {
-		a.mu.Lock()
-		if a.earlierWaits[id] == wake {
-			delete(a.earlierWaits, id)
-		}
-		t.earlierWaiting, t.earlierHeld = false, false
-		a.mu.Unlock()
+	for _, s := range due {
+		a.scheduleRetry(s, time.Now())
 	}
 }
 
-// waitingEarlier says whether session id's turn waits for earlier work.
-func (a *App) waitingEarlier(id string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	t := a.active[id]
-	return t != nil && t.earlierWaiting
-}
-
-// heldByEarlier says whether session id's turn is held by earlier work,
-// waiting or trying again, its prompt not yet given: stopping the
-// session's process then ends that work, not the turn.
-func (a *App) heldByEarlier(id string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	t := a.active[id]
-	return t != nil && t.earlierHeld && !t.submitted.Load()
-}
-
-// awaitEarlierWork has t, refused for earlier work since since, wait
-// until it may go on: as its agent says the work may have ended, or the
-// session's process is asked to stop, which t then does, ending the work.
-// A process that began a turn of its own is followed by t meanwhile, as
-// no other turn of the session runs to follow it, and its work cannot
-// settle unfollowed. With an agent that says when work settles the wait
-// has no bound, as the work has none; with one that does not, it ends
-// with ErrEarlierWork after earlierWait.
-func (a *App) awaitEarlierWork(id string, t *turn, out *output, wake <-chan struct{}, since time.Time) error {
-	if followed, err := a.followEarlier(t, out); followed || err != nil {
-		return err
-	}
-	var poll <-chan time.Time
-	if _, settles := as[Settler](t.agent); !settles {
-		wait, every := a.workWait, a.workPoll
-		if wait == 0 {
-			wait, every = earlierWait, earlierPoll
-		}
-		left := time.Until(since.Add(wait))
-		if left <= 0 {
-			return ErrEarlierWork
-		}
-		timer := time.NewTimer(min(every, left))
-		defer timer.Stop()
-		poll = timer.C
-	}
-	a.mu.Lock()
-	t.earlierWaiting = true
-	a.mu.Unlock()
-	a.pokeProcesses()
-	defer func() {
-		a.mu.Lock()
-		t.earlierWaiting = false
-		a.mu.Unlock()
-		a.pokeProcesses()
-	}()
-	select {
-	case <-t.ctx.Done():
-		return t.ctx.Err()
-	case <-wake:
-	case <-poll:
-	}
-	if ask, ok := a.takeStop(id); ok {
-		a.stopEarlier(t, ask)
-	}
-	return nil
-}
-
-// followEarlier follows the turn t's session process began on its own, if
-// it did, and says whether it did.
-func (a *App) followEarlier(t *turn, out *output) (bool, error) {
-	w, ok := as[Waker](t.agent)
-	if !ok || !w.Awake(t.ref) {
+// holdsFor asks agent whether earlier work holds a turn of s starting
+// now. One it cannot answer is not held: the turn then learns it, and
+// waits within a bound.
+func (a *App) holdsFor(tx state.Tx, s *apppb.Session, agent Agent) (bool, error) {
+	h, ok := as[Holder](agent)
+	if !ok {
 		return false, nil
 	}
-	err := w.FollowWoken(t.ctx, t.ref, out)
-	if t.ctx.Err() != nil {
-		return true, t.ctx.Err()
+	provider, gone, err := a.provider(tx, s)
+	if err != nil || gone {
+		return false, err
 	}
-	if err != nil && !errors.Is(err, ErrNoTurn) {
-		slog.Warn("following earlier work", "session", t.ref.ID, "error", err)
+	r := ref(s)
+	r.Provider = provider
+	a.bridgeEffort(s.GetAgent(), &r)
+	runAt(agent, &r)
+	ctx, cancel := context.WithTimeout(context.Background(), holdsAsk)
+	defer cancel()
+	held, err := h.Held(ctx, r)
+	if err != nil {
+		slog.Warn("asking whether earlier work holds a session", "session", s.GetId(), "err", err)
+		return false, nil
 	}
-	return true, nil
+	return held, nil
 }
 
-// stopEarlier does a stop asked of session id's process while t waits on
-// it: no call of t's runs on the agent, so its process may be stopped
-// without ending t, which then runs with the session's settings. A start
-// asked meanwhile is the turn's own to make, and a stop only of an idle
-// process is refused, as doStop would.
-func (a *App) stopEarlier(t *turn, ask stopAsk) {
-	id := t.ref.ID
-	defer func() {
-		a.mu.Lock()
-		delete(a.stopping, id)
-		a.mu.Unlock()
-		a.pokeProcesses()
-	}()
-	st, ok := as[Stopping](t.agent)
-	if ask.start || ask.idleOnly || !ok {
-		return
+// holdStarting puts m, the entry s was about to start, back first in q,
+// which then waits for the earlier work that holds it, s idle meanwhile.
+func (a *App) holdStarting(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage, agent Agent) error {
+	if err := q.put(m); err != nil {
+		return err
 	}
-	if err := st.StopSession(t.ctx, t.ref); err != nil && t.ctx.Err() == nil {
-		slog.Warn("stopping earlier work", "session", id, "error", err)
+	q.index.Starting = nil
+	q.index.Order = slices.Insert(q.index.Order, 0, m.GetId())
+	q.index.Bytes += queuedBytes(m)
+	q.index.WaitingForEarlierWork = true
+	s.State = apppb.SessionState_SESSION_STATE_IDLE
+	a.heldSince(s.GetId(), agent)
+	// Once more after a moment, for word the work settled that came
+	// between the agent's answer and the wait being noted.
+	a.scheduleRetry(s.GetId(), time.Now().Add(a.earlierEvery()))
+	if err := q.save(); err != nil {
+		return err
 	}
+	return saveSession(q.tx, s)
+}
+
+// heldSince notes that session id's queue is held by agent's earlier
+// work, unless already noted, and since when; it is looked at again as
+// the agent says, or within earlierPoll.
+func (a *App) heldSince(id string, agent Agent) time.Time {
+	a.mu.Lock()
+	since, ok := a.earlierSince[id]
+	if !ok {
+		since = time.Now()
+		if a.earlierSince == nil {
+			a.earlierSince = map[string]time.Time{}
+		}
+		a.earlierSince[id] = since
+	}
+	a.mu.Unlock()
+	if _, settles := as[Settler](agent); !settles {
+		a.scheduleRetry(id, time.Now().Add(a.earlierEvery()))
+	}
+	return since
+}
+
+// earlierEvery and earlierBound are earlierPoll and earlierWait, or what
+// tests set instead.
+func (a *App) earlierEvery() time.Duration {
+	if a.workPoll != 0 {
+		return a.workPoll
+	}
+	return earlierPoll
+}
+
+func (a *App) earlierBound() time.Duration {
+	if a.workWait != 0 {
+		return a.workWait
+	}
+	return earlierWait
+}
+
+func (a *App) forgetEarlier(id string) {
+	a.mu.Lock()
+	delete(a.earlierSince, id)
+	a.mu.Unlock()
+}
+
+// resumeEarlier starts s's queue held for earlier work once nothing holds
+// it, or fails it, kept and paused, after earlierBound where its agent
+// does not say when the work settles. While a turn of s runs, as one its
+// process began on its own, it looks again after.
+func (a *App) resumeEarlier(tx state.Tx, s *apppb.Session) error {
+	id := s.GetId()
+	q, err := loadQueue(tx, id)
+	if err != nil || !q.index.WaitingForEarlierWork {
+		a.forgetEarlier(id)
+		return err
+	}
+	if sessionRunning(s.GetState()) {
+		a.scheduleRetry(id, time.Now().Add(a.earlierEvery()))
+		return nil
+	}
+	agent := a.agent(s.GetAgent())
+	held, err := a.holdsFor(tx, s, agent)
+	if err != nil {
+		return err
+	}
+	if held {
+		since := a.heldSince(id, agent)
+		if _, settles := as[Settler](agent); settles || time.Since(since) < a.earlierBound() {
+			return nil
+		}
+		// Nothing would end its wait: it is the user's to send again.
+		a.forgetEarlier(id)
+		q.index.WaitingForEarlierWork, q.index.Paused = false, true
+		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_FAILED, ErrEarlierWork.Error())
+		s.LastTurn.Code = failureCode(ErrEarlierWork)
+		if err := q.save(); err != nil {
+			return err
+		}
+		return saveSession(tx, s)
+	}
+	a.forgetEarlier(id)
+	q.index.WaitingForEarlierWork = false
+	if err := q.save(); err != nil {
+		return err
+	}
+	if err := a.advanceQueue(q, s, apppb.StartReason_START_REASON_QUEUE); err != nil {
+		return err
+	}
+	return saveSession(tx, s)
+}
+
+// earlierWorkWait says what session id's queue waits on, if it waits for
+// earlier work: the provider its process runs with, as last measured.
+func earlierWorkWait(tx state.Tx, id string) (*apppb.EarlierWorkWait, error) {
+	q, err := loadQueue(tx, id)
+	if err != nil || !q.index.GetWaitingForEarlierWork() {
+		return nil, err
+	}
+	wait := &apppb.EarlierWorkWait{}
+	b, ok, err := tx.Get(processesName, id)
+	if err != nil || !ok {
+		return wait, err
+	}
+	var row apppb.AgentProcess
+	if err := proto.Unmarshal(b, &row); err != nil || row.Provider == nil {
+		return wait, err
+	}
+	if row.GetProvider() == "" {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return nil, err
+		}
+		wait.StillOn = s.GetAgent()
+		return wait, nil
+	}
+	p, err := loadProvider(tx, row.GetProvider())
+	if err == nil {
+		wait.StillOn = p.GetName()
+	}
+	if isNotFound(err) {
+		err = nil
+	}
+	return wait, err
 }

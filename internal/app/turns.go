@@ -78,10 +78,6 @@ type turn struct {
 	startRevision int64
 	revision      int64
 	changing      bool
-	// earlierWaiting says the turn waits for work a process an earlier
-	// Node left carries, and earlierHeld that such work held it since it
-	// began, until it ends; both guarded by App.mu.
-	earlierWaiting, earlierHeld bool
 }
 
 // step brings session id's agent in line with its state: it hands a pending
@@ -182,6 +178,19 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.waitAccount(gen, id)
 			return nil
 		case q != nil:
+			if hold, err := a.holdsFor(tx, s, agent); err != nil || hold {
+				if err == nil {
+					// Run on the process carrying it, it would wait as the
+					// session's turn, and nothing could follow what the
+					// process does meanwhile.
+					err = a.holdStarting(queue, s, q, agent)
+				}
+				if held != nil {
+					held.release()
+					held = nil
+				}
+				return err
+			}
 			if err := queue.clearStarting(); err != nil {
 				return err
 			}

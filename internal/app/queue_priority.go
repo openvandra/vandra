@@ -31,7 +31,8 @@ func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool
 			return err
 		}
 	}
-	if !advance || a.stopPending(s.GetId()) {
+	// One waiting for earlier work starts as it ends.
+	if !advance || a.stopPending(s.GetId()) || q.index.WaitingForEarlierWork {
 		return nil
 	}
 	reason := apppb.StartReason_START_REASON_QUEUE

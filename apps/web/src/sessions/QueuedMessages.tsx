@@ -31,9 +31,13 @@ export function QueuedMessages({
   onLoad,
   canReorder = true,
   canSteer = true,
+  waitingFor,
 }: {
   canReorder?: boolean;
   canSteer?: boolean;
+  // waitingFor says why the queue waits while the session is idle, where
+  // it is not that the last turn did not complete.
+  waitingFor?: string;
   session: Session;
   queue: QueuedMessage[];
   commands: AppCommands;
@@ -98,7 +102,7 @@ export function QueuedMessages({
           attachments: queueThumbs(q.attachments, srcs),
         }))}
         paused={idle}
-        {...(idle ? { pausedReason: t("queue.waiting") } : {})}
+        {...(idle ? { pausedReason: waitingFor ?? t("queue.waiting") } : {})}
         {...(idle || canSteer ? { onSendNow: (id: string) => void act(id, true) } : {})}
         onRemove={(ids) => {
           for (const id of ids) void act(id, false);
