@@ -39,7 +39,7 @@ func TestGroupRunsBetweenNodesOverKeywire(t *testing.T) {
 	if err := g1.Form(context.Background(), ep, members); err != nil {
 		t.Fatal(err)
 	}
-	// Elections take 6–12 s on the timing for Nodes behind a relay.
+	// Elections take 6–10 s on the timing for Nodes behind a relay.
 	for deadline := time.Now().Add(30 * time.Second); !g1.Ready(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the voter never led")

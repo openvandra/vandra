@@ -16,11 +16,14 @@ import (
 )
 
 // Timing in ticks of 200 ms. Raft randomises the election timeout over
-// [Election, 2*Election), so 10 gives 2–4 s; a group that reaches its
-// members only through a relay uses 30 (6–12 s).
+// [Election, 2*Election), so 10 gives 2–4 s. Quiet ticks after the last
+// word from a leader are kept from raft, which moves that window later
+// without widening it: a group that reaches its members only through a
+// relay waits 10 + [20, 40) ticks, 6–10 s.
 type Timing struct {
 	Election  int
 	Heartbeat int
+	Quiet     int
 }
 
 // LAN is the timing for members that reach each other directly.
@@ -28,7 +31,7 @@ var LAN = Timing{Election: 10, Heartbeat: 1}
 
 // Relayed is the timing for members that may reach each other only
 // through a relay.
-var Relayed = Timing{Election: 30, Heartbeat: 3}
+var Relayed = Timing{Election: 20, Heartbeat: 3, Quiet: 10}
 
 // Plugin is one member's raft instance.
 type Plugin struct {
@@ -44,6 +47,9 @@ type Plugin struct {
 	group string
 	// appended is the last entry this member appended to its log.
 	appended consensus.Proposed
+	// quiet counts the ticks since a leader last spoke, up to
+	// timing.Quiet.
+	quiet int
 }
 
 // New returns a stopped plugin.
@@ -156,6 +162,10 @@ func (p *Plugin) Tick() {
 	if !p.running() {
 		return
 	}
+	if p.quiet < p.timing.Quiet && p.rn.BasicStatus().RaftState != etcdraft.StateLeader {
+		p.quiet++
+		return
+	}
 	p.rn.Tick()
 	p.process()
 }
@@ -183,6 +193,12 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 		}
 		if p.host.Fetch(from, ref) != nil {
 			return
+		}
+	}
+	switch m.GetType() {
+	case pb.MsgApp, pb.MsgHeartbeat, pb.MsgSnap:
+		if m.GetTerm() >= p.rn.BasicStatus().GetTerm() {
+			p.quiet = 0
 		}
 	}
 	_ = p.rn.Step(m)
