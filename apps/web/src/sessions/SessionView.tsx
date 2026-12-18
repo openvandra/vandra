@@ -6,11 +6,13 @@ import {
   AGENT_COMMANDS,
   type Agent,
   type AppCommands,
+  decodeAgentProcess,
   decodeItem,
   decodeSessionCommands,
   earlierCount,
   newId,
   openingPlace,
+  PROCESSES,
   type Prompt,
   type Provider,
   type Reach,
@@ -75,6 +77,7 @@ import { contentLang } from "../shared/contentLang.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
 import { useMessages } from "../shared/useMessages.ts";
+import { runningElsewhere } from "./agentProcess.ts";
 import { uploader } from "./attachments.ts";
 import { BackgroundWorkButton } from "./BackgroundWorkButton.tsx";
 import { TasksContext, useTasks } from "./backgroundTasks.ts";
@@ -234,6 +237,7 @@ export function SessionView({
 }: Props) {
   const router = useSessionRouter(client, session, (agent?.providerDialects.length ?? 0) > 0);
   const commandRows = useCollection(client, AGENT_COMMANDS, nodeKey);
+  const processRows = useCollection(client, PROCESSES);
   const now = useMinute();
   const temporary = useOwnTemporary(client, ownKey, now);
   const welcome = useHandoffWelcome();
@@ -559,6 +563,14 @@ export function SessionView({
   );
   const ownModelUnavailable =
     !!agent?.ownOff && session.provider === "" && !session.elsewhere && !session.removed;
+  const processRow = processRows?.find((r) => r.id === session.id);
+  const elsewhere = session.elsewhere
+    ? undefined
+    : runningElsewhere(processRow && decodeAgentProcess(processRow.data), session.provider);
+  const providerLabel = (id: string) =>
+    id === ""
+      ? t("model.own", { agent: agent?.name ?? session.agent })
+      : providers.find((p) => p.id === id)?.name || t("model.unknownProvider");
   const commandError = forkError ?? compactError ?? modelError ?? permissionError;
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
@@ -630,6 +642,35 @@ export function SessionView({
                     {t("model.chooseAnother")}
                   </Button>
                 </AlertAction>
+              </Alert>
+            ),
+          }
+        : {})}
+      {...(elsewhere
+        ? {
+            above: (
+              <Alert variant="info">
+                <AlertDescription>
+                  {t(elsewhere.waiting ? "session.waitingElsewhere" : "session.runningElsewhere", {
+                    chosen: providerLabel(session.provider),
+                    running: providerLabel(elsewhere.running),
+                  })}
+                </AlertDescription>
+                {elsewhere.carries && (
+                  <AlertAction>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void commands
+                          .stopSession(session.id)
+                          .then((out) => setModelError(out.accepted ? undefined : out.message))
+                      }
+                    >
+                      {t("turn.stopEarlierWork")}
+                    </Button>
+                  </AlertAction>
+                )}
               </Alert>
             ),
           }

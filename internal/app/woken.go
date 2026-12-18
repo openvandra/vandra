@@ -33,6 +33,9 @@ func (a *App) listenWoken(agent Agent) {
 	if p, ok := as[Pruner](agent); ok {
 		p.PruneAround(a.taskState)
 	}
+	if s, ok := as[Settler](agent); ok {
+		s.Settles(a.earlierSettled)
+	}
 }
 
 func agentAwake(agent Agent, s *apppb.Session) bool {

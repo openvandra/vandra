@@ -227,8 +227,8 @@ func (testAgent) Live(context.Context) (map[string]time.Time, error) {
 	return map[string]time.Time{"n1": time.UnixMilli(1000)}, nil
 }
 
-func (testAgent) Processes(context.Context) (map[string]int, error) {
-	return map[string]int{"s1": 4242}, nil
+func (testAgent) Processes(context.Context) (map[string]app.Process, error) {
+	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343}}, nil
 }
 
 func (testAgent) Forks() {}
@@ -273,6 +273,12 @@ func (testAgent) FollowWoken(_ context.Context, s app.SessionRef, out app.Output
 func (testAgent) Woken(woke func(id string)) {
 	if woke != nil {
 		woke("woken-1")
+	}
+}
+
+func (testAgent) Settles(settled func(id string)) {
+	if settled != nil {
+		settled("settled-1")
 	}
 }
 
@@ -539,7 +545,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	if live, err := p.Live(t.Context()); err != nil || !live["n1"].Equal(time.UnixMilli(1000)) {
 		t.Fatalf("live: %v %v", live, err)
 	}
-	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != 4242 || len(got) != 1 {
+	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343}) || len(got) != 2 {
 		t.Fatalf("processes: %v %v", got, err)
 	}
 
@@ -577,6 +583,18 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the plugin reported no woken session")
+	}
+
+	// Settler: the plugin reports a session whose earlier work settled.
+	settled := make(chan string, 1)
+	p.Settles(func(id string) { settled <- id })
+	select {
+	case id := <-settled:
+		if id != "settled-1" {
+			t.Fatalf("settled %q", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the plugin reported no settled session")
 	}
 
 	// Pruner: the plugin asks the Node which sessions have tasks running,

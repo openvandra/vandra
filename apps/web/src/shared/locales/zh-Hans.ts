@@ -1500,6 +1500,8 @@ export const zhHans = {
   "turn.earlierWork": "先前任务使用了不同设置",
   "turn.chooseModel": "选择模型",
   "turn.stopEarlierWork": "停止先前任务",
+  "session.runningElsewhere": "已选 {chosen}，当前工作结束后生效（现在仍在 {running}）",
+  "session.waitingElsewhere": "消息在等当前工作结束，之后在 {chosen} 上运行（现在仍在 {running}）",
   "turn.failed": "回合失败",
   "retry.now": "立即重试",
   "retry.in": "{s} 秒后重试",

@@ -2855,7 +2855,7 @@ message TranscriptLoad {
 // Collection "processes" holds a row for each session an agent process
 // runs for on this Node now, by session id; the row goes with the process.
 // Sampled every few seconds, a row changes only when its memory has
-// changed by more than a little.
+// changed by more than a little, or what it runs with or waits on has.
 message AgentProcess {
   // Resident memory of the process and all it started, in bytes.
   uint64 rss_bytes = 1;
@@ -2863,6 +2863,19 @@ message AgentProcess {
   int64 started_ms = 2;
   // How many processes its tree holds: the agent and what it started.
   uint32 processes = 3;
+  // provider is the provider the process runs with, as it was started:
+  // empty for the agent's own configuration, unset where neither the
+  // agent nor the Node knows. Where it is not the session's, the
+  // session's applies once the process's work has ended.
+  optional string provider = 4;
+  // carries says an earlier Node left the process with work that may
+  // still be going on: turns run on it, with its provider, until it is
+  // done, when the session's settings apply.
+  bool carries = 5;
+  // waiting says a turn of the session waits for that work to end, to
+  // run with the session's settings; stopping the session's process ends
+  // the work and lets it run at once.
+  bool waiting = 6;
 }
 
 // Query "password.set" sets the Node's password, 8 to 128 bytes, or with

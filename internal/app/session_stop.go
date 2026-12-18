@@ -67,13 +67,19 @@ func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
 	}
-	if s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
+	// A turn waiting for the earlier work the process carries goes on once
+	// the process has stopped, with the session's settings.
+	earlier := a.waitingEarlier(s.GetId())
+	if s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING && !earlier {
 		if err := a.endTurn(tx, s, false); err != nil {
 			return err
 		}
 	}
 	if err := a.askStop(s.GetId(), ask); err != nil {
 		return err
+	}
+	if earlier {
+		a.earlierSettled(s.GetId())
 	}
 	return saveSession(tx, s)
 }

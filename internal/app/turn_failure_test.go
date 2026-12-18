@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -21,7 +20,7 @@ func TestEarlierWorkFailureKeepsItsRecoveryCode(t *testing.T) {
 
 func TestStoppingEarlierWorkClearsItsNoticeWithoutAProvider(t *testing.T) {
 	calls := make(chan string, 4)
-	f := newFixtureWith(t, func(g *gate) Agent { return heldStopGate{stopGate{gate: g, calls: calls, turning: new(atomic.Int32)}} }, func(a *App) { a.workWait = 10 * time.Millisecond; a.workPoll = time.Millisecond })
+	f := newFixtureWith(t, func(g *gate) Agent { return heldStopGate{stopGate{gate: g, calls: calls, turning: new(atomic.Int32)}} })
 	create(f)
 	f.must("session.send", send("first"))
 	f.waitIdle(sid)

@@ -25,40 +25,99 @@ func (g recoveringGate) Turn(ctx context.Context, s SessionRef, p Prompt, out Ou
 }
 func recoveryFixture(t *testing.T, why error, count int32) (*fixture, *atomic.Int32) {
 	calls := new(atomic.Int32)
-	f := newFixtureWith(t, func(g *gate) Agent { return recoveringGate{g, calls, why, count} }, func(a *App) { a.workWait = 30 * time.Millisecond; a.workPoll = time.Millisecond })
+	f := newFixtureWith(t, func(g *gate) Agent { return recoveringGate{g, calls, why, count} })
 	create(f)
 	return f, calls
 }
-func TestEarlierWorkWaitsWithoutAFailureAndStopCancels(t *testing.T) {
-	f, calls := recoveryFixture(t, ErrEarlierWork, 2)
-	f.must("session.send", send("waiting"))
-	f.started("waiting")
-	if calls.Load() != 3 || f.session(sid).GetLastTurn().GetCode() != "" || f.session(sid).GetTurns() != 1 {
-		t.Fatal("wait became a failed turn")
+
+// settlingGate refuses turns for earlier work while blocked, and says when
+// that work has settled as its Settler; stopping the session ends it.
+type settlingGate struct {
+	stopGate
+	attempts *atomic.Int32
+	blocked  *atomic.Bool
+	settles  *atomic.Pointer[func(string)]
+}
+
+func (g settlingGate) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
+	g.attempts.Add(1)
+	if g.blocked.Load() {
+		return ErrEarlierWork
 	}
+	return g.stopGate.Turn(ctx, s, p, out)
+}
+
+func (g settlingGate) Settles(settled func(string)) { g.settles.Store(&settled) }
+
+func (g settlingGate) StopSession(ctx context.Context, s SessionRef) error {
+	g.blocked.Store(false)
+	return g.stopGate.StopSession(ctx, s)
+}
+
+func (g settlingGate) settle(id string) { (*g.settles.Load())(id) }
+
+func settlingFixture(t *testing.T) (*fixture, *settlingGate, chan string) {
+	calls := make(chan string, 4)
+	var sg *settlingGate
+	f := newFixtureWith(t, func(g *gate) Agent {
+		sg = &settlingGate{stopGate: stopGate{gate: g, calls: calls, turning: new(atomic.Int32)}, attempts: new(atomic.Int32), blocked: new(atomic.Bool), settles: new(atomic.Pointer[func(string)])}
+		sg.blocked.Store(true)
+		return *sg
+	})
+	create(f)
+	return f, sg, calls
+}
+
+// A turn refused for earlier work waits, past any bound, without failing
+// or trying again, and runs as soon as the agent says the work settled.
+func TestEarlierWorkWaitsForItsSettling(t *testing.T) {
+	f, g, _ := settlingFixture(t)
+	f.must("session.send", send("new settings"))
+	f.eventually("waiting", func() bool { return f.app.waitingEarlier(sid) })
+	time.Sleep(50 * time.Millisecond)
+	if g.attempts.Load() != 1 || f.session(sid).GetState() != apppb.SessionState_SESSION_STATE_RUNNING || f.session(sid).GetLastTurn() != nil {
+		t.Fatalf("did not wait quietly: %d tries, %v", g.attempts.Load(), f.session(sid))
+	}
+	g.settle("another session")
+	time.Sleep(20 * time.Millisecond)
+	if g.attempts.Load() != 1 {
+		t.Fatal("another session's work woke it")
+	}
+	g.blocked.Store(false)
+	g.settle(sid)
+	f.started("new settings")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	if f.session(sid).GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED || f.session(sid).GetTurns() != 1 {
+		t.Fatalf("settled turn: %v", f.session(sid))
+	}
+}
+
+// Stopping the session's process ends the earlier work at once and the
+// waiting turn runs; cancelling the turn still ends it.
+func TestStoppingEarlierWorkRunsTheWaitingTurn(t *testing.T) {
+	f, g, calls := settlingFixture(t)
+	f.must("session.send", send("after the stop"))
+	f.eventually("waiting", func() bool { return f.app.waitingEarlier(sid) })
+	f.must("process.stop", &apppb.StopSession{SessionId: sid})
+	f.called(calls, "stop:")
+	f.started("after the stop")
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	if f.session(sid).GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
-		t.Fatal("recovered turn failed")
+		t.Fatalf("stopped earlier work cancelled the turn: %v", f.session(sid).GetLastTurn())
 	}
 
-	g, attempts := recoveryFixture(t, ErrEarlierWork, 10000)
-	g.must("session.send", send("cancel waiting"))
-	g.eventually("waiting", func() bool { return attempts.Load() > 0 })
-	g.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
-	g.waitIdle(sid)
-	if g.session(sid).GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_CANCELLED {
+	g.blocked.Store(true)
+	f.must("session.send", send("cancelled while waiting"))
+	f.eventually("waiting again", func() bool { return f.app.waitingEarlier(sid) })
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.waitIdle(sid)
+	if f.session(sid).GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_CANCELLED {
 		t.Fatal("waiting turn was not cancelled")
 	}
 }
-func TestEarlierWorkWaitIsBounded(t *testing.T) {
-	f, _ := recoveryFixture(t, ErrEarlierWork, 10000)
-	f.must("session.send", send("never settles"))
-	f.waitIdle(sid)
-	if f.session(sid).GetLastTurn().GetCode() != "earlier_work" || f.session(sid).GetTurns() != 1 {
-		t.Fatal("missing Stop recovery after timeout")
-	}
-}
+
 func TestTransientBeforeOutputRetriesOnce(t *testing.T) {
 	for _, count := range []int32{1, 2} {
 		t.Run(string(rune('0'+count)), func(t *testing.T) {

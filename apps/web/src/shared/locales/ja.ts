@@ -1546,6 +1546,10 @@ export const ja = {
   "turn.earlierWork": "以前の処理は異なる設定を使用しています",
   "turn.chooseModel": "モデルを選択",
   "turn.stopEarlierWork": "以前の処理を停止",
+  "session.runningElsewhere":
+    "{chosen} を選択済み。現在の処理が終わると適用されます（現在は {running} で実行中）",
+  "session.waitingElsewhere":
+    "メッセージは現在の処理の終了を待ち、その後 {chosen} で実行されます（現在は {running} で実行中）",
   "turn.failed": "ターンに失敗しました",
   "retry.now": "今すぐ再試行",
   "retry.in": "{s} 秒後に再試行",

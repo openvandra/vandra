@@ -17,8 +17,9 @@ func aliveProc(a *Agent, id string) bool {
 	return cur != nil && cur.proc != nil && cur.proc.alive()
 }
 
-// A process carrying work from an earlier Node switches to a model picked
-// since, going on in the same process rather than refusing the turn.
+// A process carrying work from an earlier Node switches to a model and
+// effort picked since, going on in the same process rather than refusing
+// the turn.
 func TestAnInheritedProcessSwitchesToAModelPickedSince(t *testing.T) {
 	retireAt(t, time.Hour, time.Hour)
 	h := heldHarness(t)
@@ -30,7 +31,7 @@ func TestAnInheritedProcessSwitchesToAModelPickedSince(t *testing.T) {
 	next := h.nextNode()
 	next.PruneAround(func(string) (bool, bool) { return false, false })
 	other := h.ref
-	other.Model = "another"
+	other.Model, other.Effort = "another", "high"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,10 +39,10 @@ func TestAnInheritedProcessSwitchesToAModelPickedSince(t *testing.T) {
 		t.Fatalf("launched %d times", n)
 	}
 	next.mu.Lock()
-	runs := next.procs[sid].proc.model
+	runs, effort := next.procs[sid].proc.model, next.procs[sid].proc.effort
 	next.mu.Unlock()
-	if runs != "another" {
-		t.Fatalf("runs %q", runs)
+	if runs != "another" || effort != "high" {
+		t.Fatalf("runs %q at %q", runs, effort)
 	}
 }
 
@@ -59,8 +60,10 @@ func TestAnIdleInheritedProcessAllowsReplacementSettings(t *testing.T) {
 	next := h.nextNode()
 	var read atomic.Bool
 	next.PruneAround(func(string) (bool, bool) { return false, read.Load() })
+	settled := make(chan string, 4)
+	next.Settles(func(id string) { settled <- id })
 	other := h.ref
-	other.Effort = "high"
+	other.ClaudeAutoMemory = "off"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
 		t.Fatalf("before tasks are known: %v", err)
 	}
@@ -78,6 +81,14 @@ func TestAnIdleInheritedProcessAllowsReplacementSettings(t *testing.T) {
 			t.Fatal("idle process never retired after its tasks were known done")
 		}
 		time.Sleep(time.Millisecond)
+	}
+	select {
+	case id := <-settled:
+		if id != sid {
+			t.Fatalf("settled %q", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("retiring the earlier work told no one")
 	}
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); err != nil {
 		t.Fatal(err)
@@ -104,11 +115,19 @@ func TestAnInheritedProcessCanBeStoppedToReplaceAnUnavailableProvider(t *testing
 	h.agent.Detach()
 	next := h.nextNode()
 	next.PruneAround(func(string) (bool, bool) { return false, false })
+	settled := make(chan string, 4)
+	next.Settles(func(id string) { settled <- id })
 	if err := next.Turn(ctx(t), h.ref, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
 		t.Fatalf("with another provider: %v", err)
 	}
+	if running, _ := next.Processes(ctx(t)); running[sid].Provider != "removed" || !running[sid].Carries {
+		t.Fatalf("does not say what it runs with: %+v", running[sid])
+	}
 	if err := next.StopSession(ctx(t), h.ref); err != nil {
 		t.Fatal(err)
+	}
+	if len(settled) != 1 || <-settled != sid {
+		t.Fatal("stopping the earlier work told no one")
 	}
 	if h.held() {
 		t.Fatal("stopped process still held")
@@ -123,7 +142,7 @@ func TestAnInheritedProcessCanBeStoppedToReplaceAnUnavailableProvider(t *testing
 
 // A turn that finds an earlier Node's Claude Code itself, with no Node
 // having taken it on first, treats it as one taken on: one asking another
-// effort is refused rather than ending it, and one that can run on it does,
+// memory setting is refused rather than ending it, and one that can run on it does,
 // though its program has changed since.
 func TestATurnFindingALeftoverKeepsItsWork(t *testing.T) {
 	retireAt(t, time.Hour, time.Hour)
@@ -137,9 +156,9 @@ func TestATurnFindingALeftoverKeepsItsWork(t *testing.T) {
 	next.PruneAround(func(string) (bool, bool) { return false, false })
 	h.agent = next
 	other := h.ref
-	other.Effort = "high"
+	other.ClaudeAutoMemory = "off"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
-		t.Fatalf("with another effort: %v", err)
+		t.Fatalf("with other memory settings: %v", err)
 	}
 	if !aliveProc(next, sid) {
 		t.Fatal("ended what it carried")
@@ -157,7 +176,7 @@ func TestATurnFindingALeftoverKeepsItsWork(t *testing.T) {
 
 // A turn followed again after the Node restarted ran on an earlier Node's
 // Claude Code: once it ends, that one is kept as any taken on, not
-// replaced by the next turn asking another effort.
+// replaced by the next turn asking other memory settings.
 func TestAReattachedProcessIsKeptAsTakenOn(t *testing.T) {
 	retireAt(t, time.Hour, time.Hour)
 	h := heldHarness(t)
@@ -169,9 +188,9 @@ func TestAReattachedProcessIsKeptAsTakenOn(t *testing.T) {
 	}
 	h.agent = next
 	other := h.ref
-	other.Effort = "high"
+	other.ClaudeAutoMemory = "off"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
-		t.Fatalf("with another effort: %v", err)
+		t.Fatalf("with other memory settings: %v", err)
 	}
 	if !aliveProc(next, sid) {
 		t.Fatal("ended what it carried")

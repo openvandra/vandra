@@ -117,6 +117,9 @@ type Agent struct {
 	// known yet.
 	woke   func(id string)
 	tasked func(id string) (tasked, known bool)
+	// settles is told the sessions whose Claude Code an earlier Node left
+	// has ended, or is known done with its work.
+	settles func(id string)
 	// runs answer bridged conversations.
 	runs     *bridgeconv.Runs[*run]
 	runsOnce sync.Once
@@ -345,14 +348,14 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			// Leave outstanding work alone without sending it a new turn.
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case carries && !sameRun && sameSettings && providerOf(cur.proc.provider) == providerOf(key) && sameNative:
-			// Only its model differs: Claude Code switches a running
-			// session's model when asked, and goes on with the work it
+		case carries && !sameRun && cur.proc.memory == s.ClaudeAutoMemory && providerOf(cur.proc.provider) == providerOf(key) && sameNative:
+			// Only its model or effort differs: Claude Code switches a
+			// running session's when asked, and goes on with the work it
 			// carries.
 			cur.busy = true
 			p := cur.proc
 			a.mu.Unlock()
-			if err := switchModel(ctx, p, s); err != nil {
+			if err := switchSettings(ctx, p, s); err != nil {
 				a.release(s)
 				return nil, nil, fmt.Errorf("%w: %v", errCarriesWork, err)
 			}
@@ -423,6 +426,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Lock()
 			slot.proc, slot.retire, slot.busy, slot.used = p, true, false, time.Now()
 			a.watchWoken(s, p)
+			a.retireOnExit(p)
 			go p.read(p.h.Output())
 			a.mu.Unlock()
 			a.startRetiring()
@@ -508,8 +512,12 @@ func (a *Agent) finish(id string, cur *session) {
 	if a.procs[id] == cur {
 		delete(a.procs, id)
 	}
+	settles := a.settles
 	a.mu.Unlock()
 	close(cur.ending)
+	if cur.retire && settles != nil {
+		settles(id)
+	}
 }
 
 // PruneAround has room made first from sessions tasked says have no

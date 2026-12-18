@@ -1528,6 +1528,10 @@ export const ko = {
   "turn.earlierWork": "이전 작업이 다른 설정을 사용 중",
   "turn.chooseModel": "모델 선택",
   "turn.stopEarlierWork": "이전 작업 중지",
+  "session.runningElsewhere":
+    "{chosen} 선택됨. 현재 작업이 끝나면 적용됩니다 (지금은 {running}에서 실행 중)",
+  "session.waitingElsewhere":
+    "메시지가 현재 작업이 끝나기를 기다린 뒤 {chosen}에서 실행됩니다 (지금은 {running}에서 실행 중)",
   "turn.failed": "턴 실패",
   "retry.now": "지금 다시 시도",
   "retry.in": "{s}초 후 다시 시도",

@@ -373,9 +373,9 @@ func TestAProcessCarryingWorkIsKeptForTheTurn(t *testing.T) {
 	next.mu.Unlock()
 	h.agent = next
 	other := h.ref
-	other.Effort = "high"
+	other.ClaudeAutoMemory = "off"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
-		t.Fatalf("with another effort: %v", err)
+		t.Fatalf("with other memory settings: %v", err)
 	}
 	t.Run("different environment", func(t *testing.T) {
 		t.Setenv("HTTPS_PROXY", "https://changed.invalid")

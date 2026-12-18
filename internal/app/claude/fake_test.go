@@ -198,9 +198,12 @@ func fakeClaude() {
 		switch msg.Type {
 		case "control_request":
 			var req struct {
-				Subtype string `json:"subtype"`
-				Mode    string `json:"mode"`
-				Model   string `json:"model"`
+				Subtype  string `json:"subtype"`
+				Mode     string `json:"mode"`
+				Model    string `json:"model"`
+				Settings struct {
+					EffortLevel *string `json:"effortLevel"`
+				} `json:"settings"`
 			}
 			_ = json.Unmarshal(msg.Request, &req)
 			switch req.Subtype {
@@ -212,6 +215,11 @@ func fakeClaude() {
 				f.changeCommands()
 			case "set_model":
 				f.model, f.effort = req.Model, "low"
+			case "apply_flag_settings":
+				f.effort = ""
+				if req.Settings.EffortLevel != nil {
+					f.effort = *req.Settings.EffortLevel
+				}
 			case "interrupt":
 				f.interrupt <- struct{}{}
 			case "get_settings":

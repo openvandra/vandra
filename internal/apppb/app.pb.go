@@ -16510,7 +16510,7 @@ func (x *TranscriptLoad) GetTotal() uint64 {
 // Collection "processes" holds a row for each session an agent process
 // runs for on this Node now, by session id; the row goes with the process.
 // Sampled every few seconds, a row changes only when its memory has
-// changed by more than a little.
+// changed by more than a little, or what it runs with or waits on has.
 type AgentProcess struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Resident memory of the process and all it started, in bytes.
@@ -16518,7 +16518,20 @@ type AgentProcess struct {
 	// When the process started, in Unix milliseconds.
 	StartedMs int64 `protobuf:"varint,2,opt,name=started_ms,json=startedMs,proto3" json:"started_ms,omitempty"`
 	// How many processes its tree holds: the agent and what it started.
-	Processes     uint32 `protobuf:"varint,3,opt,name=processes,proto3" json:"processes,omitempty"`
+	Processes uint32 `protobuf:"varint,3,opt,name=processes,proto3" json:"processes,omitempty"`
+	// provider is the provider the process runs with, as it was started:
+	// empty for the agent's own configuration, unset where neither the
+	// agent nor the Node knows. Where it is not the session's, the
+	// session's applies once the process's work has ended.
+	Provider *string `protobuf:"bytes,4,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	// carries says an earlier Node left the process with work that may
+	// still be going on: turns run on it, with its provider, until it is
+	// done, when the session's settings apply.
+	Carries bool `protobuf:"varint,5,opt,name=carries,proto3" json:"carries,omitempty"`
+	// waiting says a turn of the session waits for that work to end, to
+	// run with the session's settings; stopping the session's process ends
+	// the work and lets it run at once.
+	Waiting       bool `protobuf:"varint,6,opt,name=waiting,proto3" json:"waiting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -16572,6 +16585,27 @@ func (x *AgentProcess) GetProcesses() uint32 {
 		return x.Processes
 	}
 	return 0
+}
+
+func (x *AgentProcess) GetProvider() string {
+	if x != nil && x.Provider != nil {
+		return *x.Provider
+	}
+	return ""
+}
+
+func (x *AgentProcess) GetCarries() bool {
+	if x != nil {
+		return x.Carries
+	}
+	return false
+}
+
+func (x *AgentProcess) GetWaiting() bool {
+	if x != nil {
+		return x.Waiting
+	}
+	return false
 }
 
 // Query "password.set" sets the Node's password, 8 to 128 bytes, or with
@@ -26506,12 +26540,16 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\":\n" +
 	"\x0eTranscriptLoad\x12\x12\n" +
 	"\x04read\x18\x01 \x01(\x04R\x04read\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x04R\x05total\"h\n" +
+	"\x05total\x18\x02 \x01(\x04R\x05total\"\xca\x01\n" +
 	"\fAgentProcess\x12\x1b\n" +
 	"\trss_bytes\x18\x01 \x01(\x04R\brssBytes\x12\x1d\n" +
 	"\n" +
 	"started_ms\x18\x02 \x01(\x03R\tstartedMs\x12\x1c\n" +
-	"\tprocesses\x18\x03 \x01(\rR\tprocesses\")\n" +
+	"\tprocesses\x18\x03 \x01(\rR\tprocesses\x12\x1f\n" +
+	"\bprovider\x18\x04 \x01(\tH\x00R\bprovider\x88\x01\x01\x12\x18\n" +
+	"\acarries\x18\x05 \x01(\bR\acarries\x12\x18\n" +
+	"\awaiting\x18\x06 \x01(\bR\awaitingB\v\n" +
+	"\t_provider\")\n" +
 	"\vSetPassword\x12\x1a\n" +
 	"\bpassword\x18\x01 \x01(\tR\bpassword\"V\n" +
 	"\aProject\x12\x12\n" +
@@ -28050,6 +28088,7 @@ func file_vandra_app_v1_app_proto_init() {
 	}
 	file_vandra_app_v1_app_proto_msgTypes[123].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[138].OneofWrappers = []any{}
+	file_vandra_app_v1_app_proto_msgTypes[175].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[201].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[207].OneofWrappers = []any{
 		(*ShareScope_Whole)(nil),

@@ -1528,6 +1528,10 @@ export const en = {
   "turn.earlierWork": "Earlier work uses different settings",
   "turn.chooseModel": "Choose model",
   "turn.stopEarlierWork": "Stop earlier work",
+  "session.runningElsewhere":
+    "{chosen} is chosen and applies once the current work ends: still on {running}.",
+  "session.waitingElsewhere":
+    "Your message waits for the current work to end, then runs on {chosen}: still on {running}.",
   "turn.failed": "Turn failed",
   "retry.now": "Retry now",
   "retry.in": "Retrying in {s}s",

@@ -56,6 +56,9 @@ type Plugin struct {
 	// tasks running. Both are registered again when the plugin restarts.
 	woke   func(id string)
 	tasked func(id string) (tasked, known bool)
+	// settled is told a session whose earlier work may have ended, or ""
+	// for all, as when the plugin starts again; registered again then.
+	settled func(id string)
 
 	outs    sync.Map // out id → app.Output
 	signIns sync.Map // out id → func(app.SignInChallenge) error
@@ -150,6 +153,12 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	}
 	if p.tasked != nil && slices.Contains(info.GetCapabilities(), capPrune) {
 		_ = c.call(start, "prune", &apppb.PluginEmpty{}, nil)
+	}
+	if settled := p.settled; settled != nil && slices.Contains(info.GetCapabilities(), capSettles) {
+		_ = c.call(start, "settles", &apppb.PluginEmpty{}, nil)
+		// What the plugin that stopped would have told is lost: a turn
+		// waiting on it looks again.
+		go settled("")
 	}
 	return c, nil
 }
@@ -295,6 +304,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capRunning)
 	case reflect.TypeFor[app.Stopping]():
 		return has(capStops)
+	case reflect.TypeFor[app.Settler]():
+		return has(capSettles)
 	case reflect.TypeFor[app.ClaudeMemory]():
 		return has(capClaudeMemory)
 	case reflect.TypeFor[app.Forking]():
@@ -549,14 +560,14 @@ func (p *Plugin) Live(ctx context.Context) (map[string]time.Time, error) {
 	return liveIn(&got), nil
 }
 
-func (p *Plugin) Processes(ctx context.Context) (map[string]int, error) {
+func (p *Plugin) Processes(ctx context.Context) (map[string]app.Process, error) {
 	var got apppb.PluginProcesses
 	if err := p.call(ctx, "processes", &apppb.PluginEmpty{}, &got); err != nil {
 		return nil, err
 	}
-	out := make(map[string]int, len(got.GetProcesses()))
+	out := make(map[string]app.Process, len(got.GetProcesses()))
 	for _, r := range got.GetProcesses() {
-		out[r.GetId()] = int(r.GetPid())
+		out[r.GetId()] = app.Process{Pid: int(r.GetPid()), Provider: r.GetProvider(), ProviderKnown: r.Provider != nil, Carries: r.GetCarries()}
 	}
 	return out, nil
 }
@@ -584,6 +595,17 @@ func (p *Plugin) Woken(woke func(id string)) {
 	p.mu.Unlock()
 	if err := p.quick("woken", &apppb.PluginEmpty{}, nil); err != nil {
 		p.log.Warn("agent plugin woken", "cause", bridge.ParseCause(err.Error()).Class)
+	}
+}
+
+// Settles keeps settled and tells the plugin to report the sessions whose
+// earlier work may have ended; a plugin started again is told once more.
+func (p *Plugin) Settles(settled func(id string)) {
+	p.mu.Lock()
+	p.settled = settled
+	p.mu.Unlock()
+	if err := p.quick("settles", &apppb.PluginEmpty{}, nil); err != nil {
+		p.log.Warn("agent plugin settles", "err", err)
 	}
 }
 
@@ -657,6 +679,18 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 		p.mu.Unlock()
 		if woke != nil {
 			woke(in.GetId())
+		}
+		return &apppb.PluginEmpty{}, nil
+	case "settled":
+		var in apppb.PluginSettled
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		settled := p.settled
+		p.mu.Unlock()
+		if settled != nil {
+			settled(in.GetId())
 		}
 		return &apppb.PluginEmpty{}, nil
 	case "prune/tasked":

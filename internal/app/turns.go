@@ -78,6 +78,9 @@ type turn struct {
 	startRevision int64
 	revision      int64
 	changing      bool
+	// earlierWaiting says the turn waits for work a process an earlier
+	// Node left carries; guarded by App.mu.
+	earlierWaiting bool
 }
 
 // step brings session id's agent in line with its state: it hands a pending
@@ -342,6 +345,8 @@ func (a *App) step(ctx context.Context, id string) error {
 	a.turns.Add(2)
 	slog.Info("dispatching turn", "agent", seen.GetAgent(), "session", id, "turn", start.record.GetId(), "woken", start.woken, "reattach", start.reattach)
 	go a.run(ctx, id, start)
+	// Its process now runs with what the turn was given.
+	a.pokeProcesses()
 	go func() {
 		defer a.turns.Done()
 		a.watch(start)

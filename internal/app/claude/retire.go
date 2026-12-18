@@ -117,3 +117,25 @@ func (a *Agent) retireDone() bool {
 	}
 	return true
 }
+
+// Settles keeps settles, to tell the sessions whose Claude Code an earlier
+// Node left has ended or is known done with its work: as the retire loop
+// ends it, or it is stopped.
+func (a *Agent) Settles(settles func(id string)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.settles = settles
+}
+
+// retireOnExit has the retire loop look at p, taken on from an earlier
+// Node, as soon as it exits, rather than at its next round.
+func (a *Agent) retireOnExit(p *process) {
+	go func() {
+		<-p.done
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if !a.closing {
+			a.pokeRetireLocked()
+		}
+	}()
+}
