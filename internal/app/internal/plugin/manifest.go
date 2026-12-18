@@ -7,8 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"strings"
-	"unicode/utf8"
+	"io"
+	"slices"
 )
 
 // MaxManifest bounds a manifest's encoded size.
@@ -120,7 +120,7 @@ func ParseManifest(b []byte, shipped bool) (*Manifest, error) {
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
-	if dec.More() {
+	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("manifest: trailing data")
 	}
 	if err := m.check(shipped); err != nil {
@@ -139,8 +139,8 @@ func (m *Manifest) check(shipped bool) error {
 	if reservedIDs[m.ID] || (!shipped && shippedIDs[m.ID]) {
 		return fmt.Errorf("id: reserved")
 	}
-	if m.Name == "" || len(m.Name) > 128 || !utf8.ValidString(m.Name) || strings.ContainsFunc(m.Name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		return fmt.Errorf("name: 1 to 128 bytes of printable UTF-8")
+	if !validName(m.Name) {
+		return fmt.Errorf("name: 1 to 128 bytes of printable UTF-8, no bidirectional formatting")
 	}
 	if !validVersion(m.Version) {
 		return fmt.Errorf("version: %q is not a semantic version without build metadata", m.Version)
@@ -170,10 +170,13 @@ func (m *Manifest) check(shipped bool) error {
 	if m.Placement != "every" && m.Placement != "nodes" {
 		return fmt.Errorf("placement: every or nodes")
 	}
-	if err := checkContributes(m.Contributes, m.Driver); err != nil {
+	if err := checkContributes(m.Contributes, m.Driver, m.ID); err != nil {
 		return err
 	}
 	if err := checkRequests(m.Permissions); err != nil {
+		return err
+	}
+	if err := m.checkLegacy(); err != nil {
 		return err
 	}
 	for _, d := range m.Declares {
@@ -230,6 +233,25 @@ func checkRequests(reqs []Request) error {
 			return fmt.Errorf("permissions: %q twice", r.Name)
 		}
 		seen[r.Name] = true
+	}
+	return nil
+}
+
+// checkLegacy holds a plugin of a driver that predates manifests to what
+// its protocol carries: the grants a local plugin of that driver may get,
+// and no cleanup, which the protocol has no call for.
+func (m *Manifest) checkLegacy() error {
+	d, ok := localDrivers[m.Driver]
+	if !ok {
+		return nil
+	}
+	if m.Cleanup {
+		return fmt.Errorf("cleanup: driver %s has no cleanup call", m.Driver)
+	}
+	for _, r := range m.Permissions {
+		if !slices.Contains(d.created, r.Name) && !slices.Contains(d.optional, r.Name) {
+			return fmt.Errorf("permissions: driver %s carries no %q", m.Driver, r.Name)
+		}
 	}
 	return nil
 }

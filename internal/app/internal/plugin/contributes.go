@@ -37,19 +37,20 @@ const (
 type Contributes map[Kind]json.RawMessage
 
 // named is an entry of a list contribution: a tool or command has a
-// name, a channel or view an id.
+// name, a channel or view an id, and never the other.
 type named struct {
 	Name string `json:"name"`
 	ID   string `json:"id"`
 }
 
-func (n named) key() string { return n.Name + n.ID }
-
 // listKinds are the kinds declared as a list of named entries, with their
-// bounds.
-var listKinds = map[Kind]int{
-	KindTools: maxTools, KindCommands: maxCommands,
-	KindChannels: maxChannels, KindViews: maxViews,
+// bounds and whether an entry is named by "name" (else by "id").
+var listKinds = map[Kind]struct {
+	max    int
+	byName bool
+}{
+	KindTools: {maxTools, true}, KindCommands: {maxCommands, true},
+	KindChannels: {maxChannels, false}, KindViews: {maxViews, false},
 }
 
 // singleKinds are the kinds declared as one object.
@@ -64,26 +65,16 @@ var legacyKind = map[Driver]Kind{
 	DriverRouter: KindRouter, DriverAdmission: KindAdmission,
 }
 
-func checkContributes(c Contributes, driver Driver) error {
+func checkContributes(c Contributes, driver Driver, id string) error {
 	if len(c) == 0 {
 		return fmt.Errorf("contributes: nothing")
 	}
 	for kind, raw := range c {
+		list, isList := listKinds[kind]
 		switch {
-		case listKinds[kind] > 0:
-			var list []named
-			if err := json.Unmarshal(raw, &list); err != nil {
-				return fmt.Errorf("contributes.%s: a list of named entries: %w", kind, err)
-			}
-			if len(list) == 0 || len(list) > listKinds[kind] {
-				return fmt.Errorf("contributes.%s: one to %d entries", kind, listKinds[kind])
-			}
-			seen := map[string]bool{}
-			for _, e := range list {
-				if (e.Name == "") == (e.ID == "") || !ValidID(e.key()) || seen[e.key()] {
-					return fmt.Errorf("contributes.%s: %q is not a distinct valid name", kind, e.key())
-				}
-				seen[e.key()] = true
+		case isList:
+			if err := checkList(kind, raw, list.max, list.byName, id); err != nil {
+				return err
 			}
 		case kind == KindEvents:
 			var ev struct {
@@ -104,6 +95,10 @@ func checkContributes(c Contributes, driver Driver) error {
 			return fmt.Errorf("contributes: unknown kind %q", kind)
 		}
 	}
+	// An agent runs as a process of its own, through its own protocol.
+	if _, ok := c[KindAgent]; ok && driver != DriverAgent && driver != DriverACP {
+		return fmt.Errorf("contributes.agent: needs driver %s or %s", DriverAgent, DriverACP)
+	}
 	if want, ok := legacyKind[driver]; ok {
 		if _, has := c[want]; len(c) != 1 || !has {
 			return fmt.Errorf("contributes: driver %s contributes exactly %s", driver, want)
@@ -113,6 +108,35 @@ func checkContributes(c Contributes, driver Driver) error {
 	// an in-process plugin is one function per extension point.
 	if len(c) > 1 && driver != DriverEnvelope {
 		return fmt.Errorf("contributes: several kinds need driver %s", DriverEnvelope)
+	}
+	return nil
+}
+
+func checkList(kind Kind, raw json.RawMessage, bound int, byName bool, id string) error {
+	var list []named
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return fmt.Errorf("contributes.%s: a list of named entries: %w", kind, err)
+	}
+	if len(list) == 0 || len(list) > bound {
+		return fmt.Errorf("contributes.%s: one to %d entries", kind, bound)
+	}
+	seen := map[string]bool{}
+	for _, e := range list {
+		key, other := e.ID, e.Name
+		if byName {
+			key, other = e.Name, e.ID
+		}
+		ok := other == "" && !seen[key]
+		switch kind {
+		case KindTools:
+			ok = ok && validToolName(id, key)
+		default:
+			ok = ok && ValidID(key)
+		}
+		if !ok {
+			return fmt.Errorf("contributes.%s: %q is not a distinct valid name", kind, key)
+		}
+		seen[key] = true
 	}
 	return nil
 }

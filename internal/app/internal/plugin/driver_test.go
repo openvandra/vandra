@@ -45,4 +45,18 @@ func TestLocalDriverGrantsOnlyWhatThePersonPassed(t *testing.T) {
 	if usable, _ := ldap.CheckHandshake(Handshake{ID: "ldap", Name: "LDAP", Capabilities: []string{"knock", "http"}}); !slices.Equal(usable, []string{"knock"}) {
 		t.Errorf("http without --grant admission.http: usable %v", usable)
 	}
+	if usable, err := ldap.CheckHandshake(Handshake{ID: "ldap", Name: "LDAP", Capabilities: []string{"http", "knock"}}); err != nil || !slices.Equal(usable, []string{"knock"}) {
+		t.Errorf("capabilities in another order: %v %v", usable, err)
+	}
+	if _, err := ldap.CheckHandshake(Handshake{ID: "ldap", Name: "LD\u202eAP", Capabilities: []string{"knock"}}); err == nil {
+		t.Error("a name with a bidi override was accepted")
+	}
+
+	acp, _ := PlanLocal("gem", DriverACP, nil)
+	if _, err := acp.CheckHandshake(Handshake{Capabilities: []string{"reattach", "usage"}}); err != nil {
+		t.Errorf("ACP within the adapter's cap: %v", err)
+	}
+	if _, err := acp.CheckHandshake(Handshake{Capabilities: []string{"usage", "account"}}); err == nil {
+		t.Error("ACP claimed a capability the adapter does not have")
+	}
 }

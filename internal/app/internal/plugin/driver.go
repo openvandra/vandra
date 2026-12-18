@@ -3,7 +3,6 @@ package plugin
 import (
 	"fmt"
 	"slices"
-	"unicode/utf8"
 )
 
 // Without a manifest, the driver a person names decides what a manifest
@@ -17,16 +16,20 @@ type localDriver struct {
 	// created are granted with the plugin; optional only when the person
 	// passes them.
 	created, optional []string
-	// caps are the capability sets a handshake may return; nil allows any,
+	// caps are the capability sets a handshake may return, in any order;
+	// within, if set, allows any subset of it instead. Neither allows any,
 	// as agent/3's capability groups are each the agent's own.
-	caps [][]string
+	caps   [][]string
+	within []string
 	// capGrant is the grant a capability needs to be used, by capability.
 	capGrant map[string]string
 }
 
 var localDrivers = map[Driver]localDriver{
 	DriverAgent: {kind: KindAgent},
-	DriverACP:   {kind: KindAgent},
+	// An ACP agent runs through the shipped adapter, whose capabilities
+	// are these.
+	DriverACP: {kind: KindAgent, within: []string{"usage", "usage-linewise", "reattach", "permission"}},
 	DriverRouter: {
 		kind:     KindRouter,
 		optional: []string{"content.read"},
@@ -88,20 +91,37 @@ type Handshake struct {
 // it may use: those whose grant it holds.
 func (p LocalPlan) CheckHandshake(h Handshake) ([]string, error) {
 	d := localDrivers[p.Driver]
-	if d.caps == nil {
-		return h.Capabilities, nil
+	got := slices.Clone(h.Capabilities)
+	slices.Sort(got)
+	if len(slices.Compact(slices.Clone(got))) != len(got) {
+		return nil, fmt.Errorf("refused: capabilities %q repeat one", h.Capabilities)
+	}
+	switch {
+	case d.within != nil:
+		for _, c := range got {
+			if !slices.Contains(d.within, c) {
+				return nil, fmt.Errorf("refused: capability %q is outside the %s cap", c, p.Driver)
+			}
+		}
+		return got, nil
+	case d.caps == nil:
+		return got, nil
 	}
 	if h.ID != p.ID {
 		return nil, fmt.Errorf("refused: handshake id %q is not %q", h.ID, p.ID)
 	}
-	if h.Name == "" || len(h.Name) > 128 || !utf8.ValidString(h.Name) {
-		return nil, fmt.Errorf("refused: name must be 1 to 128 bytes of UTF-8")
+	if !validName(h.Name) {
+		return nil, fmt.Errorf("refused: name must be 1 to 128 bytes of printable UTF-8")
 	}
-	if !slices.ContainsFunc(d.caps, func(c []string) bool { return slices.Equal(c, h.Capabilities) }) {
+	if !slices.ContainsFunc(d.caps, func(c []string) bool {
+		c = slices.Clone(c)
+		slices.Sort(c)
+		return slices.Equal(c, got)
+	}) {
 		return nil, fmt.Errorf("refused: capabilities %q are outside the %s cap", h.Capabilities, p.Driver)
 	}
 	var usable []string
-	for _, c := range h.Capabilities {
+	for _, c := range got {
 		if g, ok := d.capGrant[c]; !ok || slices.Contains(p.Grants, g) {
 			usable = append(usable, c)
 		}

@@ -88,7 +88,47 @@ func TestManifestRefusesWhatCouldRunUnchecked(t *testing.T) {
 			m["run"] = map[string]any{"plan9-386": map[string]any{"path": "plan9-386/x"}}
 			m["files"].(map[string]any)["plan9-386/x"] = digest
 		},
-		"too large": func(m map[string]any) { m["name"] = strings.Repeat("x", MaxManifest) },
+		"too large":       func(m map[string]any) { m["name"] = strings.Repeat("x", MaxManifest) },
+		"C1 in name":      func(m map[string]any) { m["name"] = "Web\u0085Push" },
+		"bidi in name":    func(m map[string]any) { m["name"] = "Web\u202ePush" },
+		"isolate in name": func(m map[string]any) { m["name"] = "Web\u2067Push" },
+		"envelope agent":  func(m map[string]any) { m["contributes"] = map[string]any{"agent": map[string]any{}} },
+		"legacy permission": func(m map[string]any) {
+			m["driver"] = "admission/1"
+			m["contributes"] = map[string]any{"admission": map[string]any{}}
+			m["permissions"] = []any{"admission.vouch", "approvals.decide"}
+		},
+		"legacy cleanup": func(m map[string]any) {
+			m["driver"] = "router/1"
+			m["contributes"] = map[string]any{"router": map[string]any{}}
+			delete(m, "permissions")
+			m["cleanup"] = true
+		},
+		"tool by id": func(m map[string]any) {
+			m["contributes"] = map[string]any{"tools": []any{map[string]any{"id": "search"}}}
+		},
+		"tool with hyphen": func(m map[string]any) {
+			m["contributes"] = map[string]any{"tools": []any{map[string]any{"name": "web-search"}}}
+		},
+		"tool with __": func(m map[string]any) {
+			m["contributes"] = map[string]any{"tools": []any{map[string]any{"name": "web__search"}}}
+		},
+		"tool name too long": func(m map[string]any) {
+			m["contributes"] = map[string]any{"tools": []any{map[string]any{"name": "t" + strings.Repeat("a", 64-len("webpush__"))}}}
+		},
+		"channel by name": func(m map[string]any) {
+			m["contributes"] = map[string]any{"channels": []any{map[string]any{"name": "webpush"}}}
+		},
+	}
+	for name, b := range map[string]string{"trailing bracket": "]", "trailing object": "{}", "trailing value": " 1"} {
+		if _, err := ParseManifest(append(encode(t, packaged()), b...), false); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	ok := packaged()
+	ok["contributes"] = map[string]any{"tools": []any{map[string]any{"name": "web_search"}, map[string]any{"name": "t" + strings.Repeat("a", 63-len("webpush__"))}}}
+	if _, err := ParseManifest(encode(t, ok), false); err != nil {
+		t.Errorf("underscored and longest tool names: %v", err)
 	}
 	for name, breakIt := range cases {
 		m := packaged()
@@ -115,7 +155,8 @@ func TestManifestSaysWhereItCannotRun(t *testing.T) {
 	for _, c := range []struct{ platform, version, want string }{
 		{"linux-amd64", "0.3.0", ""},
 		{"linux-amd64", "0.2.9", "vandra"},
-		{"linux-amd64", "dev", "vandra"},
+		{"linux-amd64", "devel", ""},
+		{"linux-amd64", "0123456789ab", ""},
 		{"darwin-arm64", "0.4.0", "platform"},
 	} {
 		if got := m.RunsOn(c.platform, c.version); got != c.want {
