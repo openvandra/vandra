@@ -82,6 +82,8 @@ type Node struct {
 	mu   sync.Mutex
 	cons consensus.Plugin
 	m    *registrar.Machine
+	// join is a join whose snapshot has not arrived.
+	join *joinState
 
 	status    consensus.Status
 	readyTerm uint64
@@ -144,6 +146,9 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	if ok {
 		n.m, n.lastSnap = m, m.Applied
 	}
+	if err := n.loadJoin(); err != nil {
+		return nil, err
+	}
 	return n, nil
 }
 
@@ -192,22 +197,18 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	return nil
 }
 
-// Join starts this Node as a new member of a group whose leader will
-// add it: its plugin waits, with an empty log, for the snapshot.
-func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true})
-}
-
-// Start resumes from the plugin's log and the applied state.
+// Start resumes from the plugin's log and the applied state, or the join
+// still waiting for its snapshot.
 func (n *Node) Start() error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.failed = nil
+	if n.m == nil && n.join != nil {
+		return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.join.Epoch, Self: n.cfg.Self, Members: n.join.Members})
+	}
 	if n.m == nil {
 		return ErrNotMember
 	}
-	n.failed = nil
 	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.m.Epoch, Self: n.cfg.Self, Applied: n.m.Applied})
 }
 

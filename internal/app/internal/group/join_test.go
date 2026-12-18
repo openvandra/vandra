@@ -1,0 +1,53 @@
+package group
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+)
+
+// A Node that leaves its group to join another answers nothing from its
+// old ledger, is not fresh before the new snapshot, and resumes the join
+// after a restart until it has caught up.
+func TestJoinDropsTheOldMachineAndSurvivesARestart(t *testing.T) {
+	n := newNet(t, nodeA, nodeB)
+	a := n.nodes[nodeA]
+	if err := a.Form(context.Background(), consensus.Epoch{N: 1, Node: nodeA}, []consensus.Member{voter(nodeA)}); err != nil {
+		t.Fatal(err)
+	}
+	n.until(time.Minute, "it leads", func() bool { return a.Ready() })
+	p := registrar.Proposal{Op: "retried", Principal: "person", Command: put("k", "old")}
+	w, err := a.Submit(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.until(time.Minute, "the write applies", func() bool { return done(w) })
+
+	a.Stop()
+	ep := consensus.Epoch{N: 2, Node: nodeB}
+	members := []consensus.Member{voter(nodeB), member(nodeA, consensus.Learner)}
+	if err := a.Join(ep, members); err != nil {
+		t.Fatal(err)
+	}
+	if a.Fresh() {
+		t.Fatal("fresh before the new group's snapshot")
+	}
+	if _, err := a.Submit(p); !errors.Is(err, ErrNotMember) {
+		t.Fatalf("a retry after the join: %v", err)
+	}
+
+	n.crash(nodeA)
+	n.restart(nodeA)
+	if got := n.nodes[nodeA].Status().Epoch; got != ep {
+		t.Fatalf("restarted in epoch %v, joined %v", got, ep)
+	}
+	if err := n.nodes[nodeB].Form(context.Background(), ep, members); err != nil {
+		t.Fatal(err)
+	}
+	n.mustPut(nodeB, "k", "new")
+	n.until(time.Minute, "the joiner catches up", func() bool { return n.value(nodeA, "k") == "new" })
+}

@@ -168,7 +168,7 @@ func TestWitnessLeadsUntilANodeCatchesUp(t *testing.T) {
 func TestMembershipChanges(t *testing.T) {
 	n := threeMembers(t, false)
 	n.add(laptop)
-	if err := n.nodes[laptop].Join(consensus.Epoch{N: 1, Node: nodeA}, nil); err != nil {
+	if err := n.nodes[laptop].Join(consensus.Epoch{N: 1, Node: nodeA}, append(n.leader().Members(), member(laptop, consensus.Learner))); err != nil {
 		t.Fatal(err)
 	}
 	n.run(2 * time.Second)

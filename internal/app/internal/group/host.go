@@ -79,6 +79,9 @@ func (n *Node) committed(ents []consensus.Entry) {
 		}
 		return n.m.Flush(tx)
 	})
+	if err == nil && fresh && n.join != nil {
+		err = n.joined()
+	}
 	if err != nil {
 		n.fail(err)
 		return
@@ -133,6 +136,12 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 	if err := n.cfg.Store.Update(context.Background(), m.Save); err != nil {
 		n.failed = err
 		return err
+	}
+	if n.join != nil {
+		if err := n.joined(); err != nil {
+			n.failed = err
+			return err
+		}
 	}
 	n.m, n.lastSnap, n.snapBytes = m, ref.Index, 0
 	n.snaps.keep(ref.Digest)
