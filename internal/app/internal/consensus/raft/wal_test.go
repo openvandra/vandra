@@ -22,6 +22,8 @@ type kernel struct {
 	early bool
 	// confAt is where the leader appended the membership change.
 	confAt uint64
+	// failed is set when the plugin reports its log failed.
+	failed bool
 }
 
 // Send checks that the entries a message carries are durable.
@@ -58,6 +60,7 @@ func (k *kernel) Fetch(uint64, consensus.SnapshotRef) error { return nil }
 func (k *kernel) Install(consensus.SnapshotRef) error       { return nil }
 func (k *kernel) ReadIndex([]byte, uint64)                  {}
 func (k *kernel) Status(consensus.Status)                   {}
+func (k *kernel) Failed(error)                              { k.failed = true }
 
 // A voter and a learner that never answers, so the voter sends.
 var walMembers = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
@@ -126,6 +129,9 @@ func TestCrashAtEverySyncKeepsWhatWasApplied(t *testing.T) {
 			k.run(35)
 			if k.early {
 				t.Fatalf("%s at %d: sent or applied before it was durable", mode.name, at)
+			}
+			if fs.crashed && !k.failed {
+				t.Fatalf("%s at %d: the log failed and the kernel was not told", mode.name, at)
 			}
 			if !fs.crashed {
 				if at < 50 {

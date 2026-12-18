@@ -288,7 +288,7 @@ func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
 		return err
 	}
 	if err := st.wal.checkpoint(st.MemoryStorage, st.meta); err != nil {
-		p.fail()
+		p.fail(err)
 		return err
 	}
 	return nil
@@ -388,9 +388,11 @@ func (p *Plugin) process() {
 		if !etcdraft.IsEmptyHardState(rd.HardState) {
 			rec = frame(rec, recHard, mustMarshal(rd.HardState))
 		}
-		if len(rec) > 0 && st.wal.write(rec) != nil {
-			p.fail()
-			return
+		if len(rec) > 0 {
+			if err := st.wal.write(rec); err != nil {
+				p.fail(err)
+				return
+			}
 		}
 		if !etcdraft.IsEmptySnap(rd.Snapshot) {
 			_ = st.ApplySnapshot(rd.Snapshot)
@@ -422,8 +424,11 @@ func (p *Plugin) process() {
 }
 
 // fail stops the plugin after its log could not be written, as a failed
-// disk would: a failed sync is never retried.
-func (p *Plugin) fail() { p.Stop() }
+// disk would, and tells the kernel: a failed sync is never retried.
+func (p *Plugin) fail(err error) {
+	p.Stop()
+	p.host.Failed(err)
+}
 
 // install applies a snapshot raft accepted: the kernel's state first,
 // then the records that put it in the log, which the caller writes with
@@ -435,7 +440,7 @@ func (p *Plugin) install(snap *pb.Snapshot) ([]byte, bool) {
 		err = p.host.Install(ref)
 	}
 	if err != nil {
-		p.Stop()
+		p.fail(err)
 		return nil, false
 	}
 	m := meta{epoch: p.st.epoch, roles: map[uint64]consensus.Role{}, conf: snap.GetMetadata().GetConfState(), confIndex: snap.GetMetadata().GetIndex()}
@@ -489,8 +494,8 @@ func (p *Plugin) commit(ents []*pb.Entry) bool {
 	}
 	if changed {
 		rec := frame(nil, recConf, encodeConf(p.st.meta))
-		if p.st.wal.write(frame(rec, recMeta, encodeMeta(p.st.meta))) != nil {
-			p.fail()
+		if err := p.st.wal.write(frame(rec, recMeta, encodeMeta(p.st.meta))); err != nil {
+			p.fail(err)
 			return false
 		}
 	}

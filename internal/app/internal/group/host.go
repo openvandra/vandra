@@ -26,6 +26,10 @@ func (h host) Fetch(from uint64, ref consensus.SnapshotRef) error { return h.n.f
 
 func (h host) Install(ref consensus.SnapshotRef) error { return h.n.install(ref) }
 
+// Failed stops the kernel with its plugin: a Node whose log failed is not
+// fresh and answers nothing until it is restarted.
+func (h host) Failed(err error) { h.n.fail(fmt.Errorf("group: consensus log: %w", err)) }
+
 // applied is one proposal's outcome, to answer its waiters once the
 // batch is durable.
 type applied struct {

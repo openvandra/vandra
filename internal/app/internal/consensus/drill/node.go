@@ -325,6 +325,9 @@ func (n *Node) Send(to uint64, msg []byte) { n.net.Send(n.ID, to, msg) }
 
 func (n *Node) Status(s consensus.Status) { n.status = s }
 
+// Failed needs nothing here: the drill never fails a disk.
+func (n *Node) Failed(error) {}
+
 // Committed applies entries in order, skipping any index already applied.
 func (n *Node) Committed(entries []consensus.Entry) {
 	if n.joining != (consensus.Epoch{}) && len(entries) > 0 {

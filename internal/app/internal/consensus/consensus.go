@@ -171,6 +171,10 @@ type Host interface {
 	Install(ref SnapshotRef) error
 	ReadIndex(ctx []byte, index uint64)
 	Status(Status)
+	// Failed reports that the plugin stopped because its log could not
+	// be written or a snapshot it accepted could not be installed: the
+	// kernel stops with it, answers nothing, and reports it.
+	Failed(err error)
 }
 
 // Limits on messages between members.
