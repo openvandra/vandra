@@ -157,6 +157,10 @@ func TestManifestSaysWhereItCannotRun(t *testing.T) {
 		{"linux-amd64", "0.2.9", "vandra"},
 		{"linux-amd64", "devel", ""},
 		{"linux-amd64", "0123456789ab", ""},
+		{"linux-amd64", "dev", "vandra"},
+		{"linux-amd64", "0.3", "vandra"},
+		{"linux-amd64", "v0.3.0", "vandra"},
+		{"linux-amd64", "0123456789AB", "vandra"},
 		{"darwin-arm64", "0.4.0", "platform"},
 	} {
 		if got := m.RunsOn(c.platform, c.version); got != c.want {

@@ -54,11 +54,12 @@ func parseRange(s string) (Range, error) {
 }
 
 // Allows reports whether version, as Vandra reports its own, is in r. A
-// version that is not semantic is a development build's ("devel" or a
-// commit), which runs every plugin: it is the newest code there is.
+// development build's ("devel" or its commit) runs every plugin: it is
+// the newest code there is. Any other version that is not semantic is in
+// no range.
 func (r Range) Allows(version string) bool {
 	if !validVersion(version) {
-		return true
+		return development(version)
 	}
 	v := "v" + version
 	for _, c := range r.comparators {
@@ -77,6 +78,23 @@ func (r Range) Allows(version string) bool {
 			ok = n == 0
 		}
 		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// development reports whether version is what a development build
+// reports: "devel", or the hex prefix of its commit.
+func development(version string) bool {
+	if version == "devel" {
+		return true
+	}
+	if len(version) < 7 || len(version) > 40 {
+		return false
+	}
+	for i := 0; i < len(version); i++ {
+		if c := version[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}
