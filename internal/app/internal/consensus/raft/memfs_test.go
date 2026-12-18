@@ -80,6 +80,19 @@ func (m *memFS) Remove(name string) error {
 	return nil
 }
 
+// Rename is durable only once the directory is synced: a crash before
+// loses the file under either name.
+func (m *memFS) Rename(oldName, newName string) error {
+	f := m.files[oldName]
+	if f == nil {
+		return errors.New("memfs: no such file")
+	}
+	m.files[newName], m.durable[newName] = f, false
+	delete(m.files, oldName)
+	delete(m.durable, oldName)
+	return nil
+}
+
 func (m *memFS) SyncDir() error {
 	if err := m.sync(); err != nil {
 		return err

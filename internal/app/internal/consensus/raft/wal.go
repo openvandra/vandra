@@ -27,6 +27,8 @@ import (
 // ends with recCommit and replay takes a write whole or not at all.
 const (
 	walSuffix = ".wal"
+	// tmpSuffix marks a checkpoint not yet synced whole.
+	tmpSuffix = ".tmp"
 	// maxRecord bounds a record: entries are batched up to it.
 	maxRecord = 2 << 20
 	frameHead = 9
@@ -203,8 +205,10 @@ func (w *wal) close() {
 	}
 }
 
-// checkpoint writes the whole state to a new file, syncs it, then
-// removes the older files.
+// checkpoint writes the whole state to a new file, syncs it, gives it
+// its name in the log, then removes the older files: a file of the log
+// always holds a whole checkpoint, and the one before stays until it
+// does.
 func (w *wal) checkpoint(ms *etcdraft.MemoryStorage, m meta) error {
 	snap, err := ms.Snapshot()
 	if err != nil {
@@ -230,13 +234,18 @@ func (w *wal) checkpoint(ms *etcdraft.MemoryStorage, m meta) error {
 	}
 	b = frame(b, recEnd, nil)
 	seq := w.seq + 1
-	f, err := w.fs.Create(walName(seq))
+	tmp := walName(seq) + tmpSuffix
+	f, err := w.fs.Create(tmp)
 	if err != nil {
 		return err
 	}
 	if err := writeSynced(f, b); err != nil {
 		_ = f.Close()
-		_ = w.fs.Remove(walName(seq))
+		_ = w.fs.Remove(tmp)
+		return err
+	}
+	if err := w.fs.Rename(tmp, walName(seq)); err != nil {
+		_ = f.Close()
 		return err
 	}
 	if err := w.fs.SyncDir(); err != nil {
@@ -264,11 +273,21 @@ func (w *wal) removeBefore(seq uint64) error {
 	return w.fs.SyncDir()
 }
 
-// openWAL replays the newest complete file of the log into a new
-// storage. A file whose checkpoint is incomplete was being written when
-// the Node stopped: it is removed and the one before it used. ok is
-// false if the directory holds no log.
+// openWAL replays the newest file of the log into a new storage. A
+// checkpoint being written when the Node stopped has no name in the log
+// yet and is removed; one named in the log was synced whole, so one that
+// does not read is corruption, never dropped. ok is false if the
+// directory holds no log.
 func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err error) {
+	tmps, err := fs.List(tmpSuffix)
+	if err != nil {
+		return nil, nil, meta{}, false, err
+	}
+	for _, t := range tmps {
+		if err := fs.Remove(t); err != nil {
+			return nil, nil, meta{}, false, err
+		}
+	}
 	names, err := fs.List(walSuffix)
 	if err != nil {
 		return nil, nil, meta{}, false, err
@@ -288,10 +307,7 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 			return nil, nil, meta{}, false, fmt.Errorf("%s: %w", names[i], err)
 		}
 		if !complete {
-			if err := fs.Remove(names[i]); err != nil {
-				return nil, nil, meta{}, false, err
-			}
-			continue
+			return nil, nil, meta{}, false, fmt.Errorf("%s: %w", names[i], errCorrupt)
 		}
 		f, err := fs.Append(names[i], int64(end))
 		if err != nil {
@@ -318,8 +334,9 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 // corruption only when a later write's recCommit follows it: in the
 // checkpoint, any recCommit; after it, a second one, the first being
 // possibly the torn write's own. Otherwise it is where the crash cut: a
-// checkpoint cut short leaves the file unused, and a write cut short is
-// dropped from there on.
+// write cut short is dropped from there on. Damage to the last write
+// synced, with nothing after it, cannot be told from a write a crash cut
+// short: it is dropped as one.
 func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete bool, err error) {
 	ms = etcdraft.NewMemoryStorage()
 	commit := frame(nil, recCommit, nil)

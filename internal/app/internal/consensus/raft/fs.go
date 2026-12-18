@@ -19,7 +19,9 @@ type fsys interface {
 	// List names the files whose name has suffix.
 	List(suffix string) ([]string, error)
 	Remove(name string) error
-	// SyncDir makes creations and removals durable.
+	// Rename replaces newName with oldName's file.
+	Rename(oldName, newName string) error
+	// SyncDir makes creations, renames and removals durable.
 	SyncDir() error
 }
 
@@ -73,6 +75,10 @@ func (d osFS) List(suffix string) ([]string, error) {
 }
 
 func (d osFS) Remove(name string) error { return os.Remove(d.path(name)) }
+
+func (d osFS) Rename(oldName, newName string) error {
+	return os.Rename(d.path(oldName), d.path(newName))
+}
 
 // SyncDir syncs the directory; Windows makes a file's creation durable
 // with the file and cannot sync a directory.

@@ -36,8 +36,8 @@ func openedTerm(t *testing.T, fs *memFS) uint64 {
 }
 
 // A crash while a checkpoint was written and synced may leave a hole in
-// it before its end reached the disk: the file is not used, and the one
-// before it is.
+// it before its end reached the disk: it has no name in the log yet, so
+// it is removed and the file before it used.
 func TestAHoleInACheckpointFallsBackToTheFileBefore(t *testing.T) {
 	fs := newMemFS()
 	fs.createDurable = true
@@ -47,9 +47,13 @@ func TestAHoleInACheckpointFallsBackToTheFileBefore(t *testing.T) {
 	checkpointed(t, &wal{fs: next, seq: 1}, 2)
 	b := slices.Clone(next.files[walName(2)].synced)
 	clear(b[frameHead : len(b)/2])
-	fs.files[walName(2)], fs.durable[walName(2)] = &memFile{fs: fs, synced: b}, true
+	tmp := walName(2) + tmpSuffix
+	fs.files[tmp], fs.durable[tmp] = &memFile{fs: fs, synced: b}, true
 	if got := openedTerm(t, fs); got != 1 {
 		t.Fatalf("opened at term %d, want the file before at 1", got)
+	}
+	if fs.files[tmp] != nil {
+		t.Fatal("the checkpoint cut short was kept")
 	}
 }
 
