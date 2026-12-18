@@ -3498,6 +3498,41 @@ enum AuditKind {
   // approved itself, the session being at the Dangerous level: reason is
   // the agent's name for the tool.
   AUDIT_KIND_AUTO_APPROVED = 17;
+  // The PLUGIN_ kinds are grants of plugin permissions; plugin says which.
+  AUDIT_KIND_PLUGIN_GRANTED = 18;
+  // PLUGIN_PROPOSED is a critical grant asked for, waiting for its
+  // confirmation.
+  AUDIT_KIND_PLUGIN_PROPOSED = 19;
+  AUDIT_KIND_PLUGIN_REVOKED = 20;
+  // PLUGIN_USED is one use of a permission audited at every use: every
+  // critical one, calls.retry and commands.to_agent.
+  AUDIT_KIND_PLUGIN_USED = 21;
+  // PLUGIN_REFUSED is a grant, confirmation or revoke turned away: reason
+  // says why.
+  AUDIT_KIND_PLUGIN_REFUSED = 22;
+}
+
+// PluginGrantAudit is the grant a PLUGIN_ audit event is about.
+message PluginGrantAudit {
+  string instance = 1;
+  // generation is the instance's install generation.
+  bytes generation = 2;
+  string permission = 3;
+  // tier is "standard", "elevated" or "critical".
+  string tier = 4;
+  // scope_kind is "network" or a narrower kind, scope_id its target.
+  string scope_kind = 5;
+  string scope_id = 6;
+  // token is the token that acted, where no device did (the event's by).
+  string token = 7;
+  // expires_ms is when the grant ends; 0 if never or not known.
+  int64 expires_ms = 8;
+  // permanent is a critical grant the person typed permanent.
+  bool permanent = 9;
+  // max_age_ms bounds a stale grant.
+  int64 max_age_ms = 10;
+  // proposal is the critical proposal made, confirmed or refused.
+  string proposal = 11;
 }
 
 // Collection "audit" holds, by id, this Node's share, auto-approval and required-update events,
@@ -3517,6 +3552,7 @@ message AuditEvent {
   // by is the key of this Network's device that answered a review or a
   // request, or revoked.
   bytes by = 9;
+  PluginGrantAudit plugin = 10;
 }
 
 // Query "shared.add" keeps, on a Node of the guest's own Network, a share
