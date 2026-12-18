@@ -23,6 +23,9 @@ const (
 	RecordRefused RecordKind = "refused"
 )
 
+// ByPlugin is a record's actor when the instance it names acted: a use.
+const ByPlugin = "plugin"
+
 var auditKinds = map[RecordKind]apppb.AuditKind{
 	RecordGranted:  apppb.AuditKind_AUDIT_KIND_PLUGIN_GRANTED,
 	RecordProposed: apppb.AuditKind_AUDIT_KIND_PLUGIN_PROPOSED,
@@ -41,7 +44,8 @@ type Record struct {
 	Permission string
 	Tier       Tier
 	Scope      Scope
-	// By is who acted: a device's key in hex or "token:" and a token's id.
+	// By is who acted: a device's key in hex, "token:" and a token's id,
+	// or ByPlugin.
 	By string
 	// Expires is when the grant ends; zero if never or not known.
 	Expires   time.Time
@@ -53,18 +57,23 @@ type Record struct {
 	Reason string
 }
 
-// Event is r as the audit log keeps it. A record whose actor is neither
-// a token nor a device key is refused, never written without its actor.
+// Event is r as the audit log keeps it. A record whose actor is not the
+// plugin, a token's id or a device key, an empty id or key included, is
+// refused, never written without its actor.
 func (r Record) Event() (*apppb.AuditEvent, error) {
 	p := &apppb.PluginGrantAudit{Instance: r.Instance, Permission: r.Permission, ScopeKind: r.Scope.Kind, ScopeId: r.Scope.ID,
 		Permanent: r.Permanent, MaxAgeMs: r.MaxAge.Milliseconds(), Proposal: r.Proposal}
 	e := &apppb.AuditEvent{Kind: auditKinds[r.Kind], Reason: r.Reason, Plugin: p}
-	if token, ok := strings.CutPrefix(r.By, "token:"); ok {
+	token, isToken := strings.CutPrefix(r.By, "token:")
+	key, err := hex.DecodeString(r.By)
+	switch {
+	case r.By == ByPlugin:
+	case isToken && token != "":
 		p.Token = token
-	} else if key, err := hex.DecodeString(r.By); err == nil {
+	case !isToken && err == nil && len(key) > 0:
 		e.By = key
-	} else {
-		return nil, fmt.Errorf("plugin: record actor %q is neither a token nor a device key", r.By)
+	default:
+		return nil, fmt.Errorf("plugin: record actor %q is not the plugin, a token or a device key", r.By)
 	}
 	if r.Generation != (Generation{}) {
 		p.Generation = r.Generation[:]

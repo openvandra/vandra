@@ -149,6 +149,16 @@ func TestUseStaysWithinTheConstraints(t *testing.T) {
 			t.Errorf("asking %q: %v, want %v", asks, err, want)
 		}
 	}
+
+	// A list that does not decode, written past the manifest's check,
+	// allows nothing rather than being skipped.
+	w.install(w.gen, Request{Name: "api.read", Constraints: map[string]json.RawMessage{"methods": json.RawMessage(`["session.list",1]`)}})
+	if err := w.grant(w.input("api.read")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.grants.Use(w.ctx, inst, w.gen, "api.read", Target{Asks: map[string]string{"methods": "session.list"}}); !errors.Is(err, ErrOutOfConstraint) {
+		t.Errorf("a malformed value list: %v", err)
+	}
 }
 
 // A grant is only what its key says: another generation's grant written

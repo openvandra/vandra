@@ -30,12 +30,15 @@ type proposal struct {
 	constraints map[string]json.RawMessage
 	by          string
 	expires     time.Time
+	// revision is the instance entry's when the proposal was checked: a
+	// confirmation lands only if the instance has not changed since.
+	revision uint64
 }
 
 type proposals map[string]proposal
 
 // propose keeps in as a proposal, dropping the oldest past the bound.
-func (g *Grants) propose(in GrantInput, req Request, by Caller) string {
+func (g *Grants) propose(in GrantInput, c checked, by Caller) string {
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw)
 	id := hex.EncodeToString(raw)
@@ -58,7 +61,7 @@ func (g *Grants) propose(in GrantInput, req Request, by Caller) string {
 	}
 	in.Typed = ""
 	in.After = maps.Clone(in.After)
-	g.proposals[id] = proposal{in: in, constraints: req.Constraints, by: by.String(), expires: now.Add(proposalLife)}
+	g.proposals[id] = proposal{in: in, constraints: c.req.Constraints, by: by.String(), expires: now.Add(proposalLife), revision: c.revision}
 	return id
 }
 
@@ -113,7 +116,7 @@ func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Reco
 		}
 		gr.ExpiresMs = g.now().Add(life).UnixMilli()
 	}
-	if err := g.commit(ctx, gr, ck.revision); err != nil {
+	if err := g.commit(ctx, gr, p.revision); err != nil {
 		return refuse(err)
 	}
 	return []Record{gr.record(RecordGranted)}, nil

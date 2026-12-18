@@ -192,7 +192,7 @@ func (g *Grants) Grant(ctx context.Context, in GrantInput, by Caller) (string, [
 			return "", []Record{refused(in, by, ErrConfirmation)}, ErrConfirmation
 		}
 	case Critical:
-		id := g.propose(in, c.req, by)
+		id := g.propose(in, c, by)
 		rec := Record{Kind: RecordProposed, Instance: in.Instance, Generation: in.Generation, Permission: in.Permission, Tier: p.Tier, Scope: in.Scope,
 			By: by.String(), Permanent: in.Permanent, MaxAge: in.MaxAge, Proposal: id}
 		return id, []Record{rec}, nil

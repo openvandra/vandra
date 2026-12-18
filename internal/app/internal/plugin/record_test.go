@@ -51,7 +51,9 @@ func TestEveryRecordIsAuditedAsItsOwnKind(t *testing.T) {
 	if p := pe.GetPlugin(); !p.GetPermanent() || p.GetExpiresMs() != 0 || p.GetProposal() != id {
 		t.Errorf("permanent confirmation: %v", p)
 	}
-	if _, err := (Record{Kind: RecordGranted, By: "not hex"}).Event(); err == nil {
-		t.Error("a record without a readable actor was written")
+	for _, by := range []string{"not hex", "", "token:"} {
+		if _, err := (Record{Kind: RecordGranted, By: by}).Event(); err == nil {
+			t.Errorf("a record by %q was written", by)
+		}
 	}
 }

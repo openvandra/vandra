@@ -103,17 +103,26 @@ func TestRevokesOfEndedGenerationsAreDropped(t *testing.T) {
 }
 
 // A revoke of the old generation paused across a reinstall must not drop
-// the new generation's revoke when it resumes.
+// the new generation's revoke when it resumes. The new generation's
+// revoke runs within the pause unless the paused revoke holds the revoke
+// table's lock there, which forces it to wait its turn: either way the
+// order is fixed, never left to the scheduler.
 func TestRevokePausedAcrossAReinstallKeepsTheNewGenerations(t *testing.T) {
 	w := newWorld(t)
 	old, g2 := w.gen, NewGeneration()
+	revokeG2 := func() error {
+		_, _, err := w.grants.Revoke(w.ctx, inst, g2, "api.read", dev(w.cli))
+		return err
+	}
 	done := make(chan error, 1)
 	w.reg.pauseAfter(instancePrefix+inst, func() {
 		w.install(g2, "api.read")
-		go func() {
-			_, _, err := w.grants.Revoke(w.ctx, inst, g2, "api.read", dev(w.cli))
-			done <- err
-		}()
+		if !w.grants.mu.TryLock() {
+			go func() { done <- revokeG2() }()
+			return
+		}
+		w.grants.mu.Unlock()
+		done <- revokeG2()
 	})
 	if _, _, err := w.grants.Revoke(w.ctx, inst, old, "api.read", dev(w.cli)); err != nil {
 		t.Fatal(err)
@@ -127,6 +136,28 @@ func TestRevokePausedAcrossAReinstallKeepsTheNewGenerations(t *testing.T) {
 	}
 	if err := w.use("api.read"); !errors.Is(err, ErrRevoked) {
 		t.Errorf("the new generation's revoke was dropped: %v", err)
+	}
+}
+
+// A permission the manifest stopped asking for keeps its revoke: an
+// update asking for it again must not revive its grant.
+func TestRevokeOutlivesAManifestThatStopsAsking(t *testing.T) {
+	w := newWorld(t)
+	for _, perm := range []string{"api.read", "autonomous"} {
+		if err := w.grant(w.input(perm)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.read", dev(w.cli)); err != nil {
+		t.Fatal(err)
+	}
+	w.install(w.gen, "autonomous")
+	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "autonomous", dev(w.cli)); err != nil {
+		t.Fatal(err)
+	}
+	w.install(w.gen, "api.read", "autonomous")
+	if err := w.use("api.read"); !errors.Is(err, ErrRevoked) {
+		t.Errorf("the grant came back with the manifest: %v", err)
 	}
 }
 
@@ -178,6 +209,24 @@ func TestGrantCheckedBeforeAFullTableRevokeDoesNotLand(t *testing.T) {
 		t.Errorf("grant checked before the revoke: %v", err)
 	}
 	if err := w.use("api.read"); !errors.Is(err, ErrNotGranted) {
+		t.Errorf("granted after the revoke: %v", err)
+	}
+}
+
+// A critical proposal made before the full table's revoke ended the
+// grants must not be confirmed after it.
+func TestProposalMadeBeforeAFullTableRevokeIsNotConfirmed(t *testing.T) {
+	w := newWorld(t)
+	manage := Caller{Token: "manage"}
+	id := w.propose(w.input("approvals.fail_open"), dev(w.cli))
+	w.fillRevokes(manage)
+	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "approvals.fail_open", manage); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.grants.Confirm(w.ctx, Confirmation{Proposal: id, Typed: inst}, w.app); !errors.Is(err, registrar.ErrStaleInstance) {
+		t.Errorf("confirmed after the revoke: %v", err)
+	}
+	if err := w.use("approvals.fail_open"); !errors.Is(err, ErrNotGranted) {
 		t.Errorf("granted after the revoke: %v", err)
 	}
 }

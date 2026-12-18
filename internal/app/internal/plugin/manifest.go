@@ -233,6 +233,35 @@ func checkRequests(reqs []Request) error {
 			return fmt.Errorf("permissions: %q twice", r.Name)
 		}
 		seen[r.Name] = true
+		for name, raw := range r.Constraints {
+			if err := checkValues(raw); err != nil {
+				return fmt.Errorf("permissions: %s: %s: %w", r.Name, name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// Bounds of a constraint's value list.
+const (
+	maxValues   = 256
+	maxValueLen = 256
+)
+
+// checkValues holds a constraint to what a use is checked against: a
+// list of the values it may ask for.
+func checkValues(raw json.RawMessage) error {
+	var values []string
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return fmt.Errorf("a constraint is a list of strings")
+	}
+	if len(values) > maxValues {
+		return fmt.Errorf("over %d values", maxValues)
+	}
+	for _, v := range values {
+		if v == "" || len(v) > maxValueLen {
+			return fmt.Errorf("a value is 1 to %d bytes", maxValueLen)
+		}
 	}
 	return nil
 }

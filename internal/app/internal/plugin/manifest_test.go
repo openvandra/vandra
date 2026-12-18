@@ -49,19 +49,32 @@ func TestManifestRefusesWhatCouldRunUnchecked(t *testing.T) {
 		t.Fatalf("valid manifest refused: %v", err)
 	}
 	cases := map[string]func(m map[string]any){
-		"reserved id":         func(m map[string]any) { m["id"] = "manual" },
-		"kernel prefix":       func(m map[string]any) { m["id"] = "session" },
-		"shipped id":          func(m map[string]any) { m["id"] = "sticky" },
-		"double hyphen":       func(m map[string]any) { m["id"] = "web--push" },
-		"build metadata":      func(m map[string]any) { m["version"] = "0.1.0+abc" },
-		"bad range":           func(m map[string]any) { m["vandra"] = "~0.3" },
-		"unknown driver":      func(m map[string]any) { m["driver"] = "envelope/2" },
-		"inproc not shipped":  func(m map[string]any) { m["driver"] = "inproc/1" },
-		"no publisher":        func(m map[string]any) { delete(m, "publisher") },
-		"legacy state path":   func(m map[string]any) { m["state"] = "agents/x" },
-		"unknown field":       func(m map[string]any) { m["exec"] = "sh" },
-		"unknown permission":  func(m map[string]any) { m["permissions"] = []any{"root"} },
-		"permission twice":    func(m map[string]any) { m["permissions"] = []any{"api.read", "api.read"} },
+		"reserved id":        func(m map[string]any) { m["id"] = "manual" },
+		"kernel prefix":      func(m map[string]any) { m["id"] = "session" },
+		"shipped id":         func(m map[string]any) { m["id"] = "sticky" },
+		"double hyphen":      func(m map[string]any) { m["id"] = "web--push" },
+		"build metadata":     func(m map[string]any) { m["version"] = "0.1.0+abc" },
+		"bad range":          func(m map[string]any) { m["vandra"] = "~0.3" },
+		"unknown driver":     func(m map[string]any) { m["driver"] = "envelope/2" },
+		"inproc not shipped": func(m map[string]any) { m["driver"] = "inproc/1" },
+		"no publisher":       func(m map[string]any) { delete(m, "publisher") },
+		"legacy state path":  func(m map[string]any) { m["state"] = "agents/x" },
+		"unknown field":      func(m map[string]any) { m["exec"] = "sh" },
+		"unknown permission": func(m map[string]any) { m["permissions"] = []any{"root"} },
+		"permission twice":   func(m map[string]any) { m["permissions"] = []any{"api.read", "api.read"} },
+		"non-string value": func(m map[string]any) {
+			m["permissions"] = []any{map[string]any{"name": "api.read", "methods": []any{"session.list", 1}}}
+		},
+		"constraint not a list": func(m map[string]any) {
+			m["permissions"] = []any{map[string]any{"name": "api.read", "methods": "session.list"}}
+		},
+		"too many values": func(m map[string]any) {
+			many := make([]string, maxValues+1)
+			for i := range many {
+				many[i] = "m"
+			}
+			m["permissions"] = []any{map[string]any{"name": "api.read", "methods": many}}
+		},
 		"unknown declaration": func(m map[string]any) { m["declares"] = []any{"kernel"} },
 		"downgrade not newer": func(m map[string]any) { m["data_downgrade"] = []any{1} },
 		"unknown kind":        func(m map[string]any) { m["contributes"] = map[string]any{"kernel": map[string]any{}} },

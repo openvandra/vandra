@@ -7,9 +7,8 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
-// maxRevokes bounds the permissions this Node holds revokes of: revokes
-// are kept only for permissions the active generations' manifests ask
-// for.
+// maxRevokes bounds the permissions this Node holds revokes of: a revoke
+// is taken only of a permission an active generation's manifest asks for.
 const maxRevokes = 4096
 
 var ErrUnknownPermission = errors.New("plugin: no such permission")
@@ -112,15 +111,13 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 	return g.revokes[k][g.Node], []Record{rec}, nil
 }
 
-// retire drops the revokes of inst's ended generations and of
-// permissions its manifest no longer asks for, which can name nothing
-// that runs. inst is read under g.mu, which the caller holds.
+// retire drops the revokes of inst's ended generations, which can name
+// nothing that runs. A permission the manifest stopped asking for keeps
+// its revokes: its grants remain, and an update may ask for it again.
+// inst is read under g.mu, which the caller holds.
 func (g *Grants) retire(inst Instance) {
 	for k := range g.revokes {
-		if k.instance != inst.ID {
-			continue
-		}
-		if _, asked := inst.request(k.permission); inst.Removed || k.generation != inst.Generation || !asked {
+		if k.instance == inst.ID && (inst.Removed || k.generation != inst.Generation) {
 			delete(g.revokes, k)
 		}
 	}

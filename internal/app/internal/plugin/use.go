@@ -14,7 +14,7 @@ import (
 // now, under what its manifest asks of the permission now. A use of a
 // permission audited at every use is answered as a record; a refusal too.
 func (g *Grants) Use(ctx context.Context, instance string, gen Generation, permission string, target Target) ([]Record, error) {
-	rec := Record{Kind: RecordUsed, Instance: instance, Generation: gen, Permission: permission}
+	rec := Record{Kind: RecordUsed, Instance: instance, Generation: gen, Permission: permission, By: ByPlugin}
 	refuse := func(err error) ([]Record, error) {
 		rec.Kind, rec.Reason = RecordRefused, err.Error()
 		return []Record{rec}, err
@@ -59,7 +59,7 @@ func (g *Grants) Use(ctx context.Context, instance string, gen Generation, permi
 			return nil, nil
 		}
 		used := gr.record(RecordUsed)
-		used.By = ""
+		used.By = ByPlugin
 		return []Record{used}, nil
 	}
 	return refuse(why)
@@ -89,13 +89,14 @@ func (g *Grants) usable(gr Grant, req Request, target Target) error {
 	return nil
 }
 
-// within reports whether asks stays inside every constraint that lists
-// the values a use may ask for.
+// within reports whether asks stays inside every constraint, each a list
+// of the values a use may ask for. A constraint that is not one allows
+// nothing.
 func within(constraints map[string]json.RawMessage, asks map[string]string) bool {
 	for name, raw := range constraints {
 		var allowed []string
 		if json.Unmarshal(raw, &allowed) != nil {
-			continue
+			return false
 		}
 		v, ok := asks[name]
 		if !ok || !slices.Contains(allowed, v) {
