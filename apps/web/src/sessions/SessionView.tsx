@@ -76,7 +76,7 @@ import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import { uploader } from "./attachments.ts";
-import { BackgroundWorkButton, useNow } from "./BackgroundWorkButton.tsx";
+import { BackgroundWorkButton } from "./BackgroundWorkButton.tsx";
 import { TasksContext, useTasks } from "./backgroundTasks.ts";
 import { backgroundWork } from "./backgroundWork.ts";
 import { CatchingUp } from "./CatchingUp.tsx";
@@ -436,12 +436,9 @@ export function SessionView({
   );
   const current = shownFirst(requests);
   const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
-  // A pending link is read again each second, to be read as expired once
-  // past its expiry, before the Node closes it.
-  const linkNow = useNow(prompts.some((p) => p.sessionId === session.id && !p.closed));
   const offered = useMemo(
-    () => shownLink(prompts, session.id, ownKey, putAway, linkNow),
-    [prompts, session.id, ownKey, putAway, linkNow],
+    () => shownLink(prompts, session.id, ownKey, putAway),
+    [prompts, session.id, ownKey, putAway],
   );
   const asking = useMemo(() => new Set(requests.map((r) => r.call).filter(Boolean)), [requests]);
   // The questions set aside, by their request: new ones show.
