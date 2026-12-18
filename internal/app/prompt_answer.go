@@ -71,6 +71,7 @@ func (l promptLister) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	}
 	t, token := tokenFrom(ctx, peer)
 	node := l.a.nodeURI()
+	now := l.a.promptNow()
 	var listed []*apppb.ListedPrompt
 	reached := map[string]bool{}
 	err := l.a.eachEntity(ctx, promptRows, func(b []byte) {
@@ -78,6 +79,7 @@ func (l promptLister) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		if proto.Unmarshal(b, p) != nil || q.GetSessionId() != "" && p.GetSessionId() != q.GetSessionId() {
 			return
 		}
+		asRead(p, now)
 		if token {
 			in, seen := reached[p.GetSessionId()]
 			if !seen {

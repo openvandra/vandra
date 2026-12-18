@@ -187,6 +187,14 @@ func (a *App) closePrompt(tx state.Tx, s *apppb.Session, id string, c *apppb.Pro
 	return p, promptClosed(tx, s, p)
 }
 
+// asRead is p as it is read at now: one past its expiry is closed as
+// expired then, whether or not the sweep has closed it yet.
+func asRead(p *apppb.Prompt, now time.Time) {
+	if p.GetClosed() == nil && p.GetExpiresMs() <= now.UnixMilli() {
+		p.Closed = &apppb.PromptClosing{Outcome: apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED, AtMs: p.GetExpiresMs()}
+	}
+}
+
 func closedWord(c *apppb.PromptClosing) string {
 	switch c.GetOutcome() {
 	case apppb.PromptOutcome_PROMPT_OUTCOME_ANSWERED:

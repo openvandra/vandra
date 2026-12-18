@@ -11,6 +11,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// promptRetry is how soon a sweep that failed, or failed one thing, is
+// tried again.
+const promptRetry = time.Minute
+
 // promptClock wakes the prompt loop; now, when set, stands in for the
 // clock in tests.
 type promptClock struct {
@@ -37,7 +41,7 @@ func (a *App) promptLoop(ctx context.Context) {
 				return
 			}
 			slog.Warn("sweeping prompts", "error", err)
-			next = time.Minute
+			next = promptRetry
 		}
 		if !timer.Stop() {
 			select {
@@ -96,30 +100,37 @@ func (a *App) sweepPrompts(ctx context.Context) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
+	failed := false
 	for _, id := range expire {
-		a.sweepOne(ctx, "expiring a prompt", id, func(tx state.Tx) error {
+		failed = !a.sweepOne(ctx, "expiring a prompt", id, func(tx state.Tx) error {
 			_, err := a.closePrompt(tx, nil, id, &apppb.PromptClosing{Outcome: apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED, AtMs: ms})
 			return err
-		})
+		}) || failed
 	}
 	for _, id := range drop {
-		a.sweepOne(ctx, "dropping a closed prompt", id, func(tx state.Tx) error {
+		failed = !a.sweepOne(ctx, "dropping a closed prompt", id, func(tx state.Tx) error {
 			return tx.Delete(promptRows, id)
-		})
+		}) || failed
 	}
 	for _, k := range aged {
-		a.sweepOne(ctx, "dropping a prompt key", k.Prompt, func(tx state.Tx) error {
+		failed = !a.sweepOne(ctx, "dropping a prompt key", k.Prompt, func(tx state.Tx) error {
 			return dropPromptKey(tx, k, now)
-		})
+		}) || failed
+	}
+	if failed {
+		soon(now.Add(promptRetry))
 	}
 	return max(next.Sub(now), 0), ctx.Err()
 }
 
-// sweepOne does one thing the sweep found due, logging it if it fails.
-func (a *App) sweepOne(ctx context.Context, what, prompt string, f func(state.Tx) error) {
-	if err := a.srv.Update(ctx, f); err != nil && ctx.Err() == nil {
+// sweepOne does one thing the sweep found due, logging it if it fails;
+// it says whether it was done.
+func (a *App) sweepOne(ctx context.Context, what, prompt string, f func(state.Tx) error) bool {
+	err := a.srv.Update(ctx, f)
+	if err != nil && ctx.Err() == nil {
 		slog.Warn(what, "prompt", prompt, "error", err)
 	}
+	return err == nil
 }
 
 // dropPromptKey removes key k, past its day at now, and what its session

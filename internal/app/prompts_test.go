@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -193,12 +194,20 @@ func TestTheFirstAnswerBeforeTheExpiryWins(t *testing.T) {
 	}
 	clock.pass(time.Minute)
 	rejectedAs(t, "expired", f.answerPrompt(phone, late, "open"))
-	// Expired, if not yet swept, it is no longer offered.
+	// Expired, if not yet swept, it is read as closed, and a new link
+	// closes it before it opens.
+	status, err := f.app.statusTool(f.ctx, sidA, json.RawMessage(`{"prompt":"`+late+`"}`))
+	if err != nil || !strings.Contains(status, `"expired"`) {
+		t.Fatalf("request_status: %s %v", status, err)
+	}
+	args, _ := proto.Marshal(&apppb.ListPrompts{})
+	b, err := promptLister{f.app}.Query(f.ctx, keywire.Peer{}, args)
+	listed := &apppb.ListedPrompts{}
+	if err != nil || proto.Unmarshal(b, listed) != nil || listed.GetPrompts()[len(listed.GetPrompts())-1].GetPrompt().GetClosed().GetOutcome() != apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED {
+		t.Fatalf("prompt.list: %v %v", listed, err)
+	}
 	if _, err := f.link(sidA, "t3", "c1", signIn); err != nil {
 		t.Fatalf("a link after one expired: %v", err)
-	}
-	if _, err := f.app.sweepPrompts(f.ctx); err != nil {
-		t.Fatal(err)
 	}
 	if c := f.prompt(late).GetClosed(); c.GetOutcome() != apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED {
 		t.Fatalf("closed %v", c)
@@ -247,11 +256,21 @@ func TestALinkEndsWithTheNextMessageOrItsTimeAcrossARestart(t *testing.T) {
 
 func TestALinkShowsItsHostInASCII(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://Example.COM/a": "example.com",
-		"http://[::1]:8080/":    "[::1]:8080",
+		"https://Example.COM/a":      "example.com",
+		"http://[::1]:8080/":         "[::1]:8080",
+		"https://example.com:0443/":  "example.com",
+		"https://example.com:08443/": "example.com:8443",
+		"http://[::1]/":              "[::1]",
+		"http://127.0.0.1/":          "127.0.0.1",
 	} {
 		if got, err := linkHost(in); err != nil || got != want {
 			t.Errorf("%s: %q %v, want %q", in, got, err, want)
+		}
+	}
+	// Hosts a browser writes otherwise than the Node would show them.
+	for _, in := range []string{"http://[::FFFF:127.0.0.1]/", "http://[0:0::1]/", "http://0x7f.1/", "http://127.1/", "http://example.123/", "https://example.com:0/"} {
+		if got, err := linkHost(in); err == nil {
+			t.Errorf("%s shown as %q", in, got)
 		}
 	}
 	// Cyrillic letters that read as "apple".

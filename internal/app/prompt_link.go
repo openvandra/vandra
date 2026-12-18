@@ -107,23 +107,54 @@ func linkPrompt(q *apppb.OpenLinkPrompt) (*apppb.LinkPrompt, time.Duration, erro
 	return &apppb.LinkPrompt{Title: title, Reason: reason, Url: q.GetUrl(), Host: host}, wait, nil
 }
 
-// linkHost is the host a person is shown for u: in ASCII, so that a name
-// written in look-alike letters shows as what it is.
+// linkHost is the host a person is shown for u, written as a browser
+// writes it, so that the link opened is the one shown: a name in ASCII,
+// so that one in look-alike letters shows as what it is, and a port only
+// if not its scheme's. A host a browser would write otherwise (an address
+// not in its usual form, a name ending in a number) is refused.
 func linkHost(u string) (string, error) {
 	p, err := url.Parse(u)
 	if err != nil {
 		return "", invalid("url does not parse")
 	}
 	name := p.Hostname()
-	if net.ParseIP(name) == nil {
+	if ip := net.ParseIP(name); ip != nil {
+		v6 := strings.Contains(name, ":")
+		if v6 && ip.To4() != nil || ip.String() != strings.ToLower(name) {
+			return "", invalid("url's host must be an address as usually written")
+		}
+		if name = ip.String(); v6 {
+			name = "[" + name + "]"
+		}
+	} else {
 		if name, err = idna.Lookup.ToASCII(name); err != nil {
 			return "", invalid("url's host is not a valid name")
 		}
+		if endsInNumber(name) {
+			return "", invalid("url's host must be a name, or an address as usually written")
+		}
 	}
 	if port := p.Port(); port != "" {
-		return net.JoinHostPort(name, port), nil
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return "", invalid("url's port is not valid")
+		}
+		if n != map[string]uint64{"http": 80, "https": 443}[strings.ToLower(p.Scheme)] {
+			name += ":" + strconv.FormatUint(n, 10)
+		}
 	}
-	return strings.ToLower(name), nil
+	return name, nil
+}
+
+// endsInNumber says whether a browser reads name as an IPv4 address: its
+// last label all digits, or 0x and hex digits.
+func endsInNumber(name string) bool {
+	labels := strings.Split(strings.TrimSuffix(name, "."), ".")
+	last := labels[len(labels)-1]
+	if hex, ok := strings.CutPrefix(strings.ToLower(last), "0x"); ok {
+		return strings.Trim(hex, "0123456789abcdef") == ""
+	}
+	return last != "" && strings.Trim(last, "0123456789") == ""
 }
 
 // openLink opens a link prompt in session under op, or answers the prompt
@@ -165,10 +196,14 @@ func (a *App) openLink(ctx context.Context, session, op string, q *apppb.OpenLin
 		if _, err := loadLedgerRow(tx, promptSessionRows, session, &sp); err != nil {
 			return err
 		}
+		sp.prune(now)
+		// Before the Node's row is read, which closing changes.
+		if err := a.expirePast(tx, s, &sp, now); err != nil {
+			return err
+		}
 		if _, err := loadLedgerRow(tx, promptLedger, promptIndex, &np); err != nil {
 			return err
 		}
-		sp.prune(now)
 		np.prune(now)
 		if err := linkRoom(tx, &sp, &np, now); err != nil {
 			return err
@@ -206,11 +241,30 @@ func (a *App) openLink(ctx context.Context, session, op string, q *apppb.OpenLin
 	return id, err
 }
 
+// expirePast closes as expired the prompts of s, whose keys of the day are
+// sp, past their expiry at now that the sweep has not closed yet: one
+// replaced is closed before its replacement opens, s counting it no more.
+func (a *App) expirePast(tx state.Tx, s *apppb.Session, sp *sessionPrompts, now time.Time) error {
+	for _, k := range sp.Keys {
+		p, ok, err := loadPrompt(tx, k.Prompt)
+		if err != nil {
+			return err
+		}
+		if ok && p.GetClosed() == nil && p.GetExpiresMs() <= now.UnixMilli() {
+			c := &apppb.PromptClosing{Outcome: apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED, AtMs: now.UnixMilli()}
+			if _, err := a.closePrompt(tx, s, k.Prompt, c); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // linkRoom refuses a new link at now that a rule forbids, for a session
-// whose keys of the day are sp: one link of a session offered at once,
-// linkGap between two, maxPendingPrompts on the Node, and the keys either
-// the session or the Node may keep. A prompt past its expiry is no longer
-// offered, whether or not the sweep has closed it yet.
+// whose keys of the day are sp, none of them past its expiry and open
+// (expirePast): one link of a session offered at once, linkGap between
+// two, maxPendingPrompts on the Node, and the keys either the session or
+// the Node may keep.
 func linkRoom(tx state.Tx, sp *sessionPrompts, np *nodePrompts, now time.Time) error {
 	var last int64
 	for _, k := range sp.Keys {
@@ -219,7 +273,7 @@ func linkRoom(tx state.Tx, sp *sessionPrompts, np *nodePrompts, now time.Time) e
 		if err != nil {
 			return err
 		}
-		if ok && p.GetClosed() == nil && p.GetExpiresMs() > now.UnixMilli() {
+		if ok && p.GetClosed() == nil {
 			return &state.Rejection{Code: "link_pending", Message: "a link of this session is still offered; ask request_status about it"}
 		}
 	}
@@ -250,6 +304,7 @@ func (a *App) statusTool(ctx context.Context, session string, args json.RawMessa
 	if !ok || proto.Unmarshal(row.Data, p) != nil || p.GetSessionId() != session {
 		return "", refused("not_found", "no prompt "+q.GetPrompt()+" of this conversation, or it closed more than an hour ago")
 	}
+	asRead(p, a.promptNow())
 	out := map[string]any{"state": "pending", "expires_ms": p.GetExpiresMs()}
 	if c := p.GetClosed(); c != nil {
 		out = map[string]any{"state": "closed", "outcome": outcomeWord(c.GetOutcome()), "closed_ms": c.GetAtMs()}
