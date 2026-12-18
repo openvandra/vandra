@@ -73,3 +73,27 @@ func TestADamagedSoleCheckpointIsFatal(t *testing.T) {
 		t.Fatalf("a log whose sole checkpoint is damaged opened: %v", err)
 	}
 }
+
+// A last write torn in its payload, whose data holds the bytes of
+// recCommit frames, is dropped as a torn write: only frames ending a
+// write count as later writes, not bytes inside one.
+func TestCommitBytesInsideATornWriteAreNotWrites(t *testing.T) {
+	fs := newMemFS()
+	fs.createDurable = true
+	w := &wal{fs: fs}
+	m := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1}},
+		roles: map[uint64]consensus.Role{1: consensus.Voter}}
+	if err := w.checkpoint(etcdraft.NewMemoryStorage(), m); err != nil {
+		t.Fatal(err)
+	}
+	at := len(fs.files[walName(w.seq)].synced)
+	commit := frame(nil, recCommit, nil)
+	payload := append([]byte("data"), append(commit, commit...)...)
+	if err := w.write(frame(nil, recEntries, payload)); err != nil {
+		t.Fatal(err)
+	}
+	fs.files[walName(w.seq)].synced[at+frameHead] ^= 0xff
+	if _, ok, err := openStore(fs); err != nil || !ok {
+		t.Fatalf("a torn last write was taken for corruption: %v %v", ok, err)
+	}
+}

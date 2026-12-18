@@ -1,7 +1,6 @@
 package raft
 
 import (
-	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -339,7 +338,6 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 // short: it is dropped as one.
 func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete bool, err error) {
 	ms = etcdraft.NewMemoryStorage()
-	commit := frame(nil, recCommit, nil)
 	type rec struct {
 		t recType
 		p []byte
@@ -354,7 +352,7 @@ func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete boo
 			if off == len(b) {
 				return ms, m, end, complete, nil
 			}
-			later := bytes.Count(b[off:], commit)
+			later := laterCommits(b, off)
 			if !complete && later > 0 || complete && later > 1 {
 				return nil, m, end, false, errCorrupt
 			}
@@ -380,6 +378,33 @@ func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete boo
 		}
 		group, end = nil, off
 	}
+}
+
+// laterCommits counts the writes ended after the frame at off, which
+// does not read. Frames are walked one by one, so the bytes of a
+// recCommit inside an entry are never taken for one: from the end the
+// damaged frame's length gives, when it still reads, and over bytes that
+// hold no frame, from each offset where one reads.
+func laterCommits(b []byte, off int) int {
+	p := off + 1
+	if len(b)-off >= frameHead {
+		if n := int(binary.BigEndian.Uint32(b[off:])); n >= 1 && n <= maxRecord+1 && len(b)-off-8 >= n {
+			p = off + 8 + n
+		}
+	}
+	count := 0
+	for p < len(b) {
+		t, _, next, ok := record(b, p)
+		if !ok {
+			p++
+			continue
+		}
+		if t == recCommit {
+			count++
+		}
+		p = next
+	}
+	return count
 }
 
 // apply replays one record.
