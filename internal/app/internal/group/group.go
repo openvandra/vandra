@@ -102,7 +102,9 @@ type Node struct {
 	// witnesses are the Nodes heard to run as witnesses; like heard, it
 	// holds only Nodes the transport delivers from.
 	witnesses map[uint64]bool
-	readSeq   uint64
+	// leaders are the leaders the Nodes heard from last said they follow.
+	leaders map[uint64]said
+	readSeq uint64
 	// incarnation tells this run's read contexts from those of a run
 	// before a restart, whose answers may still be on their way.
 	incarnation string
@@ -185,6 +187,7 @@ func (n *Node) volatile() {
 		r.finish(registrar.Entry{}, ErrExpired)
 	}
 	n.pending, n.reads, n.heard, n.witnesses = map[opKey][]*Pending{}, map[string]*read{}, map[uint64]time.Duration{}, map[uint64]bool{}
+	n.leaders = map[uint64]said{}
 	if n.change != nil {
 		n.change.finish(ErrExpired)
 		n.change = nil

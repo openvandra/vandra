@@ -2,6 +2,7 @@ package group
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -28,22 +29,52 @@ func heartbeat(from, to, term uint64) *pb.Message {
 	return &pb.Message{Type: pb.MsgHeartbeat.Enum(), From: new(from), To: new(to), Term: new(term)}
 }
 
-// A member speaks only for itself and as its role allows: a learner
-// does not lead. A Node outside this member's configuration may be a
-// leader added since, and is heard as one; raft's term decides.
+// statusFrom is the status gossip of a member that follows leader in
+// term, in b's epoch.
+func statusFrom(t *testing.T, b *Node, leader, term uint64) []byte {
+	t.Helper()
+	body, err := json.Marshal(status{Epoch: b.Status().Epoch, Leader: leader, Term: term})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return envelope(kindStatus, body)
+}
+
+// A member speaks only for itself and as its role allows. A leader's
+// messages from a Node that is not a voter here, a stranger or a member
+// known as a learner, are taken only once another member of the
+// configuration says it leads at that term: a higher term alone makes no
+// one a leader, while a member that slept through a promotion follows
+// the leader the others follow.
 func TestRaftOnlyAsTheSendersRoleAllows(t *testing.T) {
 	n := threeMembers(t, true)
 	b := n.nodes[nodeB]
 	term := b.Status().Term
+	const added uint64 = 9
 	b.Recv(laptop, raftFrom(t, b, heartbeat(laptop, nodeB, term+5)))
 	b.Recv(witness, raftFrom(t, b, heartbeat(nodeA, nodeB, term+5)))
+	b.Recv(added, raftFrom(t, b, heartbeat(added, nodeB, term+5)))
+	// Only a member's word counts, never the claimant's own.
+	b.Recv(added, statusFrom(t, b, added, term+5))
+	b.Recv(laptop, statusFrom(t, b, laptop, term+5))
+	b.Recv(added, raftFrom(t, b, heartbeat(added, nodeB, term+5)))
+	b.Recv(laptop, raftFrom(t, b, heartbeat(laptop, nodeB, term+5)))
 	if got := b.Status().Term; got != term {
-		t.Fatalf("term moved to %d on a learner's or an impostor's heartbeat", got)
+		t.Fatalf("term moved to %d on a heartbeat no member vouched for", got)
 	}
-	const added uint64 = 9
+	b.Recv(nodeA, statusFrom(t, b, added, term+5))
+	b.Recv(added, raftFrom(t, b, heartbeat(added, nodeB, term+6)))
+	if got := b.Status().Term; got != term {
+		t.Fatalf("term moved to %d on a heartbeat of a term later than vouched for", got)
+	}
 	b.Recv(added, raftFrom(t, b, heartbeat(added, nodeB, term+5)))
 	if got := b.Status(); got.Term != term+5 || got.Leader != added {
-		t.Fatalf("a leader outside the configuration it knows was not heard: %+v", got)
+		t.Fatalf("a leader a member vouched for was not heard: %+v", got)
+	}
+	b.Recv(witness, statusFrom(t, b, laptop, term+7))
+	b.Recv(laptop, raftFrom(t, b, heartbeat(laptop, nodeB, term+7)))
+	if got := b.Status(); got.Term != term+7 || got.Leader != laptop {
+		t.Fatalf("a learner promoted while this member slept was not followed: %+v", got)
 	}
 }
 

@@ -39,7 +39,13 @@ type status struct {
 	Hashes  map[uint64][32]byte `json:"hashes"`
 	// Witness says the Node runs as a witness.
 	Witness bool `json:"witness,omitempty"`
+	// Leader is the leader the Node follows, in Term.
+	Leader uint64 `json:"leader,omitempty"`
+	Term   uint64 `json:"term,omitempty"`
 }
+
+// said is the leader a member last said it follows.
+type said struct{ leader, term uint64 }
 
 func (n *Node) recv(from uint64, msg []byte) {
 	if len(msg) == 0 || n.failed != nil {
@@ -57,6 +63,9 @@ func (n *Node) recv(from uint64, msg []byte) {
 				n.witnesses[from] = true
 			} else {
 				delete(n.witnesses, from)
+			}
+			if s.Epoch == n.cons.Status().Epoch {
+				n.leaders[from] = said{s.Leader, s.Term}
 			}
 			n.compare(from, s)
 		}
@@ -104,6 +113,9 @@ func (n *Node) gossip() {
 
 func (n *Node) sendStatus(s status) {
 	s.Witness = n.cfg.Witness
+	if st := n.cons.Status(); st.Leader != 0 {
+		s.Leader, s.Term = st.Leader, st.Term
+	}
 	b, err := json.Marshal(s)
 	if err != nil {
 		return
@@ -134,4 +146,15 @@ func (n *Node) compare(from uint64, s status) {
 	if err := n.saveHashes(); err != nil {
 		n.fail(err)
 	}
+}
+
+// vouched reports whether a member of the configuration, other than id,
+// last said id leads at term or a later one.
+func (n *Node) vouched(id, term uint64) bool {
+	for _, m := range n.cons.Members() {
+		if s, ok := n.leaders[m.ID]; ok && m.ID != id && s.leader == id && s.term >= term {
+			return true
+		}
+	}
+	return false
 }

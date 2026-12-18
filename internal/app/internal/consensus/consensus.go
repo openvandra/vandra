@@ -174,6 +174,11 @@ type Host interface {
 	Install(ref SnapshotRef) error
 	ReadIndex(ctx []byte, index uint64)
 	Status(Status)
+	// Leads reports whether a member of this Node's configuration, other
+	// than id, says id leads at term or a later one. Term orders
+	// messages; it makes no one a member: a leader this Node does not
+	// know as a voter is heard only on a member's word.
+	Leads(id, term uint64) bool
 	// Failed reports that the plugin stopped because its log could not
 	// be written or a snapshot it accepted could not be installed: the
 	// kernel stops with it, answers nothing, and reports it.

@@ -26,6 +26,8 @@ func (h host) Fetch(from uint64, ref consensus.SnapshotRef) error { return h.n.f
 
 func (h host) Install(ref consensus.SnapshotRef) error { return h.n.install(ref) }
 
+func (h host) Leads(id, term uint64) bool { return h.n.vouched(id, term) }
+
 // Failed stops the kernel with its plugin: a Node whose log failed is not
 // fresh and answers nothing until it is restarted.
 func (h host) Failed(err error) { h.n.fail(fmt.Errorf("group: consensus log: %w", err)) }

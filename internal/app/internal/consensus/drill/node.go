@@ -328,6 +328,9 @@ func (n *Node) Status(s consensus.Status) { n.status = s }
 // Failed needs nothing here: the drill never fails a disk.
 func (n *Node) Failed(error) {}
 
+// Leads vouches for no leader: the drill gossips no leader.
+func (n *Node) Leads(uint64, uint64) bool { return false }
+
 // Committed applies entries in order, skipping any index already applied.
 func (n *Node) Committed(entries []consensus.Entry) {
 	if n.joining != (consensus.Epoch{}) && len(entries) > 0 {
