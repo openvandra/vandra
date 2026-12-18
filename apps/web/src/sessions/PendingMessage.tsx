@@ -25,11 +25,7 @@ export function PendingMessage({
       footer={
         <>
           <span role="status">
-            {waiting !== undefined
-              ? t("unsent.waiting", { name: waiting })
-              : unsent.full
-                ? t("unsent.full")
-                : t("unsent.sending")}
+            {waiting === undefined ? t("unsent.sending") : t("unsent.waiting", { name: waiting })}
           </span>
           {onEdit && (
             <UserMessageAction label={t("queue.edit")} onClick={onEdit}>

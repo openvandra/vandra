@@ -1,6 +1,6 @@
 import type { LogHandler, Mirror, Remote, Row, RowChanges } from "@bowl42/keywire/state";
 import { expect, it } from "vitest";
-import { maxWaiting, Streams, streamBudget } from "./streams.ts";
+import { Streams } from "./streams.ts";
 
 // fakeClient opens a fake stream per mirror or log, counting those open.
 function fakeClient() {
@@ -30,7 +30,8 @@ function fakeClient() {
         },
       } as unknown as Mirror;
     },
-    log(_name: string, _h: LogHandler) {
+    log(name: string, _h: LogHandler) {
+      if (failing.has(name)) throw new Error(`no ${name}`);
       logs++;
       return {
         close: () => {
@@ -65,64 +66,27 @@ it("shares one stream among the holds on a collection, closed with the last", as
   one.close();
   two.close();
   expect(open()).toBe(1);
-  expect(s.open).toBe(1);
 });
 
-it("keeps streams within the budget, a subscription past it waiting for one to close", () => {
-  const { client, open } = fakeClient();
-  const s = new Streams(client);
-  const fulls: boolean[] = [];
-  s.watch((f) => fulls.push(f));
-  const held = Array.from({ length: streamBudget }, (_, i) => s.mirror(`c${i}`));
-  expect(s.full).toBe(false);
-  const log = s.log("transcript", { entries: () => {} });
-  const extra = s.mirror("extra");
-  expect(open()).toBe(streamBudget);
-  expect(s.full).toBe(true);
-  expect(extra.synced).toBe(false);
-  held[0]!.close();
-  expect(open()).toBe(streamBudget);
-  // The log, first to wait, has the stream; the mirror still waits.
-  expect(s.full).toBe(true);
-  // One given up while waiting takes no stream.
-  extra.close();
-  expect(s.full).toBe(false);
-  expect(fulls).toEqual([true, false]);
-  log.close();
-  expect(open()).toBe(streamBudget - 1);
-});
-
-it("tells a mirror that fails to open so, holding no stream, at once or after waiting", () => {
+it("tells a mirror that fails to open so, and opens it afresh for a later hold", () => {
   const { client, open, failing } = fakeClient();
   const s = new Streams(client);
   failing.add("bad");
   const now = s.mirror("bad");
   expect(now.error).toBeInstanceOf(Error);
-  expect(s.open).toBe(0);
+  expect(open()).toBe(0);
   // A later hold opens it afresh.
   failing.delete("bad");
   const again = s.mirror("bad");
   expect(again.error).toBeUndefined();
   expect(open()).toBe(1);
-  // One that fails once a stream frees is told so; the close that freed
-  // it does not throw, and the stream goes to the next waiting.
-  const held = Array.from({ length: streamBudget - 1 }, (_, i) => s.mirror(`c${i}`));
-  failing.add("late");
-  const late = s.mirror("late");
-  const next = s.mirror("next");
-  expect(s.full).toBe(true);
-  expect(() => held[0]!.close()).not.toThrow();
-  expect(late.error).toBeInstanceOf(Error);
-  expect(next.synced).toBe(true);
-  expect(s.full).toBe(false);
-  expect(s.open).toBe(streamBudget);
 });
 
-it("fails a subscription past those that may wait", () => {
-  const { client } = fakeClient();
+it("follows nothing for a log that fails to start, rather than throwing", () => {
+  const { client, open, failing } = fakeClient();
   const s = new Streams(client);
-  for (let i = 0; i < streamBudget + maxWaiting; i++) s.mirror(`c${i}`);
-  const over = s.mirror("over");
-  expect(over.error).toBeInstanceOf(Error);
-  over.close();
+  failing.add("transcript");
+  const log = s.log("transcript", { entries: () => {} });
+  expect(open()).toBe(0);
+  expect(() => log.close()).not.toThrow();
 });

@@ -58,16 +58,6 @@ const retryWaitMs = 1000;
 // restore. unansweredCode is why, when the Node did not answer in time.
 export const failedCode = "failed";
 export const unansweredCode = "unanswered";
-// fullCode is why, when the Node did not answer in time while the page's
-// connection to it held as many streams as it may.
-export const fullCode = "full";
-
-// Connection says whether the page's connection to the Node is full, and
-// when that changes (Streams).
-export interface Connection {
-  readonly full: boolean;
-  watch(f: (full: boolean) => void): () => void;
-}
 
 class Unanswered extends Error {
   readonly code = unansweredCode;
@@ -150,8 +140,6 @@ export interface Unsent {
   code?: string;
   // unanswered is a send that failed without the Node's refusing it.
   unanswered?: true;
-  // full is a send still going while the connection is full.
-  full?: true;
   // taken is a message the Node took whose outcome has yet to arrive.
   taken: boolean;
 }
@@ -207,8 +195,6 @@ export class KeptCommands {
   readonly #waking = new Set<() => void>();
   readonly #unwatch: () => void;
   readonly #unwatchState: () => void;
-  readonly #unwatchFull: () => void;
-  readonly #connection: Connection | undefined;
   #state: RemoteState | undefined;
   readonly #held = new Map<string, Stored>();
   readonly #settled = new WeakSet<Stored>();
@@ -225,11 +211,8 @@ export class KeptCommands {
     client: Pick<Remote, "command" | "withdraw" | "resume" | "watchPending" | "watch">,
     now: () => number = Date.now,
     upload: (data: Blob) => Promise<string> = () => Promise.reject(new Error("no uploads")),
-    connection?: Connection,
   ) {
     this.#node = node;
-    this.#connection = connection;
-    this.#unwatchFull = connection?.watch(() => this.#onChange()) ?? (() => {});
     this.#client = client;
     this.#now = now;
     this.#upload = upload;
@@ -348,14 +331,12 @@ export class KeptCommands {
     clearTimeout(this.#expiry);
     this.#unwatch();
     this.#unwatchState();
-    this.#unwatchFull();
     for (const wake of [...this.#waking]) wake();
   }
 
   // unsent are the messages the Node has yet to take, oldest first.
   unsent(): Unsent[] {
     const now = this.#now();
-    const full = this.#connection?.full ?? false;
     this.#expire();
     return [...this.#held.values()]
       .flatMap((s) => {
@@ -387,9 +368,6 @@ export class KeptCommands {
             ...(s.rejected ? { rejected: s.rejected } : {}),
             ...(s.rejectedCode ? { code: s.rejectedCode } : {}),
             ...(s.unanswered ? { unanswered: true as const } : {}),
-            ...(full && s.rejected === undefined && s.takenAtMs === undefined
-              ? { full: true as const }
-              : {}),
             taken: s.takenAtMs !== undefined,
           },
         ];
@@ -488,10 +466,6 @@ export class KeptCommands {
     } catch (err) {
       if (this.#held.get(key) !== s || this.#closed) return withdrawn;
       const failed = failure(err);
-      if (err instanceof Unanswered && this.#connection?.full) {
-        failed.code = fullCode;
-        failed.message = "the connection to the Node is full";
-      }
       s.rejected = failed.message;
       s.rejectedCode = failed.code;
       s.unanswered = true;

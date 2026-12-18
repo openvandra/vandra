@@ -3,6 +3,7 @@ package node
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,6 +22,12 @@ import (
 func removeOwnerWithApp(roster *keywire.Roster, network keywire.NetworkID, self keywire.Signer, target keywire.Owner, now func() time.Time) error {
 	if now == nil {
 		now = time.Now
+	}
+	// keywire retires the genesis owner where another owner asks to remove
+	// it, once in a Network's life and for good; Vandra offers no way to do
+	// that, so it refuses as it always has. keywire refuses removing self.
+	if target.SigningKey != self.Public() && network == keywire.GenesisNetwork(target.SigningKey, roster.Domain()) {
+		return errors.New("the genesis owner cannot be removed")
 	}
 	before := roster.Records()
 	have := make(map[[32]byte]struct{}, len(before))

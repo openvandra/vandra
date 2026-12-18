@@ -20,7 +20,6 @@ import { pendingUnsent, settledSentIds, unsentEntry } from "../sessions/unsent.t
 import {
   answerWaitMs,
   failedCode,
-  fullCode,
   KeptCommands,
   maxKeptFileBytes,
   maxTries,
@@ -660,37 +659,6 @@ it("counts the time linked across reconnects, so a link that keeps dropping stil
   expect(settled).toBe(true);
   expect(await out).toMatchObject({ code: failedCode });
   expect(c.sent).toHaveLength(1);
-});
-
-it("says a message is held up by a full connection, and that it failed so once out of time", async () => {
-  fakeTimers();
-  storage();
-  const c = client();
-  let told = (_: boolean) => {};
-  const connection = {
-    full: false,
-    watch: (f: (full: boolean) => void) => {
-      told = f;
-      return () => {};
-    },
-  };
-  const kept = new KeptCommands("n", "device", c, Date.now, undefined, connection);
-  let changes = 0;
-  await kept.start(() => changes++);
-  c.link();
-  const out = kept.command("session.send", message("hi"));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(kept.unsent()[0]?.full).toBeUndefined();
-  connection.full = true;
-  const before = changes;
-  told(true);
-  expect(changes).toBe(before + 1);
-  expect(kept.unsent()).toMatchObject([{ text: "hi", full: true }]);
-  await vi.advanceTimersByTimeAsync(answerWaitMs);
-  expect(await out).toMatchObject({ code: failedCode });
-  const [failed] = kept.unsent();
-  expect(failed).toMatchObject({ code: fullCode, unanswered: true });
-  expect(failed?.full).toBeUndefined();
 });
 
 it("holds up no other conversation behind a message unanswered, each one's kept in order", async () => {

@@ -1336,8 +1336,6 @@ export const zhHans = {
   "unsent.waiting": "等待 {name}",
   "unsent.sending": "正在发送",
   "unsent.failed": "{name} 未能接收",
-  "unsent.full": "连接已满，正在重试",
-  "unsent.fullFailed": "{name} 连接已满，稍后重试",
   "queue.waiting": "等待：上一轮未完成，因此这些消息未被发送",
   "queue.queued": "{n} 已排队",
   "queue.paused": "队列已暂停",

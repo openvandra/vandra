@@ -72,13 +72,8 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
   const kept =
     keptBy === undefined
       ? undefined
-      : new KeptCommands(
-          keptBy.node,
-          keptBy.sender,
-          client,
-          Date.now,
-          (data) => direct.upload(data),
-          streamsOf(client),
+      : new KeptCommands(keptBy.node, keptBy.sender, client, Date.now, (data) =>
+          direct.upload(data),
         );
   return {
     client,
