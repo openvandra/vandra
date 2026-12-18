@@ -21,7 +21,9 @@ import (
 // the older ones removed once it is synced, so the log holds about what
 // the last snapshot left. Every record is framed with its length and a
 // CRC-32C; a crash can only tear the end of the last file, which opening
-// truncates.
+// truncates. Records depend on each other (a snapshot on the hard state
+// that commits it, a configuration on the roles beside it), so each write
+// ends with recCommit and replay takes a write whole or not at all.
 const (
 	walSuffix = ".wal"
 	// maxRecord bounds a record: entries are batched up to it.
@@ -41,6 +43,9 @@ const (
 	recSnap
 	recHard
 	recEntries
+	// recCommit ends one write: what precedes it since the last one is
+	// replayed together.
+	recCommit
 )
 
 var crcTable = crc32.MakeTable(crc32.Castagnoli)
@@ -177,7 +182,7 @@ func walName(seq uint64) string { return fmt.Sprintf("%016x%s", seq, walSuffix) 
 
 // write appends records and syncs them: nothing they hold is acted on
 // before this returns. A failed sync is never retried: the caller stops.
-func (w *wal) write(b []byte) error { return writeSynced(w.f, b) }
+func (w *wal) write(b []byte) error { return writeSynced(w.f, frame(b, recCommit, nil)) }
 
 func writeSynced(f wfile, b []byte) error {
 	if _, err := f.Write(b); err != nil {
@@ -297,51 +302,72 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 	return &wal{fs: fs}, nil, meta{}, false, nil
 }
 
-// replay rebuilds the state one file holds. end is where its last whole
-// record ends; complete says its checkpoint was.
+// replay rebuilds the state one file holds: the checkpoint, ended by
+// recEnd, then every write ended by recCommit. end is where the last
+// whole write ends; complete says the checkpoint was.
 func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete bool, err error) {
 	ms = etcdraft.NewMemoryStorage()
 	t, _, off, ok := record(b, 0)
 	if !ok || t != recBegin {
 		return ms, m, 0, false, nil
 	}
+	type rec struct {
+		t recType
+		p []byte
+	}
+	var group []rec
+	end = off
 	for {
 		t, p, next, ok := record(b, off)
 		if !ok {
-			return ms, m, off, complete, nil
-		}
-		switch t {
-		case recEnd:
-			complete = true
-		case recMeta:
-			err = decodeMeta(p, &m)
-		case recConf:
-			err = decodeConf(p, &m)
-		case recSnap:
-			snap := &pb.Snapshot{}
-			if err = proto.Unmarshal(p, snap); err == nil {
-				if e := ms.ApplySnapshot(snap); e != nil && !errors.Is(e, etcdraft.ErrSnapOutOfDate) {
-					err = e
-				}
-			}
-		case recHard:
-			hs := &pb.HardState{}
-			if err = proto.Unmarshal(p, hs); err == nil {
-				err = ms.SetHardState(hs)
-			}
-		case recEntries:
-			var ents []*pb.Entry
-			if ents, err = decodeEntries(p); err == nil {
-				err = appendEntries(ms, ents)
-			}
-		default:
-			err = errCorrupt
-		}
-		if err != nil {
-			return nil, m, off, false, err
+			return ms, m, end, complete, nil
 		}
 		off = next
+		if t != recEnd && t != recCommit {
+			group = append(group, rec{t, p})
+			continue
+		}
+		if t == recEnd {
+			complete = true
+		}
+		for _, r := range group {
+			if err := apply(ms, &m, r.t, r.p); err != nil {
+				return nil, m, end, false, err
+			}
+		}
+		group, end = nil, off
 	}
+}
+
+// apply replays one record.
+func apply(ms *etcdraft.MemoryStorage, m *meta, t recType, p []byte) (err error) {
+	switch t {
+	case recMeta:
+		return decodeMeta(p, m)
+	case recConf:
+		return decodeConf(p, m)
+	case recSnap:
+		snap := &pb.Snapshot{}
+		if err = proto.Unmarshal(p, snap); err == nil {
+			if e := ms.ApplySnapshot(snap); e != nil && !errors.Is(e, etcdraft.ErrSnapOutOfDate) {
+				err = e
+			}
+		}
+		return err
+	case recHard:
+		hs := &pb.HardState{}
+		if err = proto.Unmarshal(p, hs); err == nil {
+			err = ms.SetHardState(hs)
+		}
+		return err
+	case recEntries:
+		var ents []*pb.Entry
+		if ents, err = decodeEntries(p); err == nil {
+			err = appendEntries(ms, ents)
+		}
+		return err
+	}
+	return errCorrupt
 }
 
 // appendEntries appends as raft does, refusing a gap instead of
