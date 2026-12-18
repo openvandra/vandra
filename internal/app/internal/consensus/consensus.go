@@ -1,0 +1,167 @@
+// Package consensus is the boundary between the kernel and a consensus
+// plugin: the plugin orders opaque entries and chooses a leader, the
+// kernel validates and applies what was committed.
+package consensus
+
+import (
+	"crypto/sha256"
+	"errors"
+)
+
+// Role is a member's place in the group.
+type Role int
+
+const (
+	Voter Role = iota + 1
+	Learner
+	// Witness votes and may lead but runs no plugin but consensus.
+	Witness
+)
+
+func (r Role) String() string {
+	switch r {
+	case Voter:
+		return "voter"
+	case Learner:
+		return "learner"
+	case Witness:
+		return "witness"
+	}
+	return "unknown"
+}
+
+// Votes reports whether the role counts toward a majority.
+func (r Role) Votes() bool { return r == Voter || r == Witness }
+
+// Member is one Node of the group.
+type Member struct {
+	ID   uint64
+	Role Role
+}
+
+// Epoch orders configurations across forced recoveries and switches:
+// compared by N, then by the Node that created it.
+type Epoch struct {
+	N    uint64
+	Node uint64
+}
+
+// Less orders epochs totally.
+func (e Epoch) Less(o Epoch) bool {
+	if e.N != o.N {
+		return e.N < o.N
+	}
+	return e.Node < o.Node
+}
+
+// SnapshotRef names a kernel snapshot. Only this travels in consensus
+// messages; the body moves as a content-addressed blob.
+type SnapshotRef struct {
+	Epoch   Epoch
+	Index   uint64
+	Term    uint64
+	Members []Member
+	Digest  [sha256.Size]byte
+}
+
+// Entry is one log entry as the plugin holds it.
+type Entry struct {
+	Index uint64
+	Term  uint64
+	Data  []byte
+}
+
+// Status is what the plugin publishes for the Node's row.
+type Status struct {
+	Epoch  Epoch
+	Term   uint64
+	Leader uint64
+	Role   Role
+	Leads  bool
+	Commit uint64
+}
+
+// Start configures a plugin instance. With Force the plugin discards any
+// log it holds and starts a new configuration from Snapshot with exactly
+// Members.
+type Start struct {
+	Group    string
+	Epoch    Epoch
+	Self     uint64
+	Members  []Member
+	Applied  uint64
+	Snapshot SnapshotRef
+	Force    bool
+}
+
+// Change is one membership change.
+type Change struct {
+	Node uint64
+	Role Role
+	// Remove takes Node out of the group; Role is ignored.
+	Remove bool
+}
+
+// Errors a plugin returns to the kernel.
+var (
+	ErrNotLeader = errors.New("not_leader")
+	ErrNoQuorum  = errors.New("no_quorum")
+	ErrStopped   = errors.New("consensus stopped")
+	ErrBusy      = errors.New("membership change in progress")
+)
+
+// Plugin is the kernel's view of consensus/1. Calls are made from one
+// goroutine; the plugin calls Host back synchronously from Tick, Recv and
+// Propose.
+type Plugin interface {
+	Start(Start) error
+	Stop()
+	Tick()
+	Recv(from uint64, msg []byte)
+	// Propose hands an entry to the group. The result arrives as a
+	// committed entry; a proposal that is never committed has none.
+	Propose(entry []byte) error
+	// ReadIndex asks for a point confirmed by a majority; the answer comes
+	// through Host.ReadIndex with the same ctx.
+	ReadIndex(ctx []byte) error
+	Change(Change) error
+	Transfer(to uint64) error
+	// Compact tells the plugin a kernel snapshot at ref is durable.
+	Compact(ref SnapshotRef) error
+	// Tail returns the entries held beyond from, committed or not.
+	Tail(from uint64, limit int) (entries []Entry, next uint64)
+	Status() Status
+	// Members is the configuration the plugin last applied.
+	Members() []Member
+	// Progress reports, on a leader, the index each member has matched.
+	Progress() map[uint64]uint64
+}
+
+// Host is what the kernel offers a consensus plugin.
+type Host interface {
+	Send(to uint64, msg []byte)
+	// Committed delivers entries in order, at least once.
+	Committed(entries []Entry)
+	// Fetch stages the snapshot ref names from Node from and checks its
+	// digest, without installing it; the plugin steps the snapshot
+	// message only after it returns nil. A staged blob stays pinned until
+	// the Ready that carries its snapshot has been handled, and staging
+	// never evicts the blob of the plugin's own stored snapshot.
+	Fetch(from uint64, ref SnapshotRef) error
+	// Install makes a staged snapshot the applied state. The plugin
+	// calls it only for a snapshot raft accepted, before any entry
+	// after it. With a write-ahead log the plugin persists the raft
+	// snapshot and its hard state before calling Install, or clamps the
+	// applied index it is started with to its log; otherwise a crash
+	// between the two starts raft past its commit.
+	Install(ref SnapshotRef) error
+	ReadIndex(ctx []byte, index uint64)
+	Status(Status)
+}
+
+// Limits on messages between members.
+const (
+	QueuePerPeer   = 256
+	MaxMessageSize = 1 << 20
+	MaxEntrySize   = 64 << 10
+)
