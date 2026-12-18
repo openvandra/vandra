@@ -292,7 +292,9 @@ func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
 	return nil
 }
 
-// Members is the configuration last applied, with each member's role.
+// Members is the configuration last applied, with each member's role;
+// in a joint configuration, both halves: an outgoing voter still votes,
+// and a change has not happened until raft leaves the joint one.
 func (p *Plugin) Members() []consensus.Member {
 	if p.st == nil || p.st.conf == nil {
 		return nil
@@ -302,8 +304,11 @@ func (p *Plugin) Members() []consensus.Member {
 
 func (p *Plugin) members() []consensus.Member {
 	var ms []consensus.Member
-	for _, id := range slices.Concat(p.st.conf.GetVoters(), p.st.conf.GetLearners(), p.st.conf.GetLearnersNext()) {
-		ms = append(ms, consensus.Member{ID: id, Role: p.st.roles[id]})
+	cs := p.st.conf
+	for _, id := range slices.Concat(cs.GetVoters(), cs.GetVotersOutgoing(), cs.GetLearners(), cs.GetLearnersNext()) {
+		if !slices.ContainsFunc(ms, func(m consensus.Member) bool { return m.ID == id }) {
+			ms = append(ms, consensus.Member{ID: id, Role: p.st.roles[id]})
+		}
 	}
 	return ms
 }
