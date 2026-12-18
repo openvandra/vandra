@@ -1,6 +1,8 @@
 package raft
 
 import (
+	"slices"
+
 	pb "go.etcd.io/raft/v3/raftpb"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -8,31 +10,28 @@ import (
 
 // matches reports whether a snapshot's ref names the state raft's own
 // metadata says it is: its index, term and configuration. Otherwise raft
-// and the kernel would install different states.
+// and the kernel would install different states. The configuration is
+// compared exactly: raft panics on one that names a member twice, or
+// leaves a joint configuration it is not in.
 func matches(ref consensus.SnapshotRef, md *pb.SnapshotMetadata) bool {
 	if ref.Index != md.GetIndex() || ref.Term != md.GetTerm() {
 		return false
 	}
 	cs := md.GetConfState()
-	if len(cs.GetVotersOutgoing()) > 0 || len(cs.GetLearnersNext()) > 0 {
+	if len(cs.GetVotersOutgoing()) > 0 || len(cs.GetLearnersNext()) > 0 || cs.GetAutoLeave() {
 		return false
 	}
-	want := map[uint64]bool{}
-	for _, id := range cs.GetVoters() {
-		want[id] = true
-	}
-	for _, id := range cs.GetLearners() {
-		want[id] = false
-	}
-	if len(want) != len(ref.Members) {
+	ids := slices.Concat(cs.GetVoters(), cs.GetLearners())
+	if len(ids) != len(ref.Members) {
 		return false
 	}
-	for _, m := range ref.Members {
-		votes, ok := want[m.ID]
-		if !ok || votes != m.Role.Votes() {
+	seen := map[uint64]bool{}
+	for i, id := range ids {
+		j := slices.IndexFunc(ref.Members, func(m consensus.Member) bool { return m.ID == id })
+		if seen[id] || j < 0 || ref.Members[j].Role.Votes() != (i < len(cs.GetVoters())) {
 			return false
 		}
-		delete(want, m.ID)
+		seen[id] = true
 	}
 	return true
 }

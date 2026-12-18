@@ -16,13 +16,17 @@ func TestASnapshotRefMustMatchRaftsMetadata(t *testing.T) {
 	ep := consensus.Epoch{N: 1, Node: 1}
 	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
 	good := consensus.SnapshotRef{Epoch: ep, Index: 10, Term: 2, Members: members}
-	for name, bad := range map[string]func(*consensus.SnapshotRef){
-		"another index": func(r *consensus.SnapshotRef) { r.Index++ },
-		"another term":  func(r *consensus.SnapshotRef) { r.Term++ },
-		"another configuration": func(r *consensus.SnapshotRef) {
+	for name, bad := range map[string]func(*consensus.SnapshotRef, *pb.ConfState){
+		"another index": func(r *consensus.SnapshotRef, _ *pb.ConfState) { r.Index++ },
+		"another term":  func(r *consensus.SnapshotRef, _ *pb.ConfState) { r.Term++ },
+		"another configuration": func(r *consensus.SnapshotRef, _ *pb.ConfState) {
 			r.Members = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Voter}}
 		},
-		"none": func(*consensus.SnapshotRef) {},
+		"a member twice": func(_ *consensus.SnapshotRef, cs *pb.ConfState) { cs.Learners = []uint64{2, 2} },
+		"leaving a joint configuration it is not in": func(_ *consensus.SnapshotRef, cs *pb.ConfState) {
+			cs.AutoLeave = new(true)
+		},
+		"none": func(*consensus.SnapshotRef, *pb.ConfState) {},
 	} {
 		k := &kernel{t: t, fs: newMemFS()}
 		k.p = New(k, LAN)
@@ -31,9 +35,10 @@ func TestASnapshotRefMustMatchRaftsMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 		ref := good
-		bad(&ref)
+		cs := &pb.ConfState{Voters: []uint64{1}, Learners: []uint64{2}}
+		bad(&ref, cs)
 		snap := &pb.Snapshot{Data: consensus.MarshalRef(ref), Metadata: &pb.SnapshotMetadata{Index: new(uint64(10)), Term: new(uint64(2)),
-			ConfState: &pb.ConfState{Voters: []uint64{1}, Learners: []uint64{2}}}}
+			ConfState: cs}}
 		body, err := proto.Marshal(&pb.Message{Type: pb.MsgSnap.Enum(), From: new(uint64(1)), To: new(uint64(2)), Term: new(uint64(2)), Snapshot: snap})
 		if err != nil {
 			t.Fatal(err)
