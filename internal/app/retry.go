@@ -136,7 +136,7 @@ func (a *App) retryLoop(ctx context.Context) {
 // due, if it still waits to be, and starts its queue where it waited for
 // earlier work or a slot and no longer must.
 func (a *App) resumeFailed(ctx context.Context, id string) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.updateAsking(ctx, id, func(tx state.Tx, ask **heldAsk) error {
 		s, err := loadSession(tx, id)
 		if isNotFound(err) {
 			return nil
@@ -144,7 +144,7 @@ func (a *App) resumeFailed(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		if err := a.resumeEarlier(tx, s); err != nil {
+		if err := a.resumeEarlier(tx, s, ask); err != nil {
 			return err
 		}
 		r := s.GetRetry()

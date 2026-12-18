@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -14,11 +16,14 @@ import (
 
 // holding is an agent whose session's process carries earlier work that
 // holds its turns while held is set, and that says when it settles,
-// unless old. Stopping the process ends the work. Its process may begin
-// a turn of its own, as wakes.
+// unless old. It cannot say whether it holds while failing, and notes
+// the provider it was asked about. Stopping the process ends the work.
+// Its process may begin a turn of its own, as wakes.
 type holding struct {
 	*wakes
 	held    *atomic.Bool
+	failing *atomic.Bool
+	askedOn *atomic.Pointer[string]
 	old     bool
 	turns   *atomic.Int32
 	stops   chan string
@@ -30,9 +35,23 @@ func (h holding) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) e
 	return h.wakes.Turn(ctx, s, p, out)
 }
 
-func (h holding) Held(context.Context, SessionRef) (bool, error) { return h.held.Load(), nil }
+func (h holding) Held(_ context.Context, s SessionRef) (bool, error) {
+	on := ""
+	if s.Provider != nil {
+		on = s.Provider.ID
+	}
+	h.askedOn.Store(&on)
+	if h.failing.Load() {
+		return false, errors.New("the plugin is starting again")
+	}
+	return h.held.Load(), nil
+}
 
 func (h holding) Settles(settled func(string)) { h.settles.Store(&settled) }
+
+func (holding) ProviderDialects() []string { return []string{dMessages} }
+
+func (holding) ClaudeAccount() bool { return false }
 
 func (h holding) Declares(c reflect.Type) bool { return c != reflect.TypeFor[Settler]() || !h.old }
 
@@ -53,14 +72,14 @@ func (h holding) settle(id string) {
 	}
 }
 
-func holdingFixture(t *testing.T, old bool) (*fixture, holding) {
+func holdingFixture(t *testing.T, old bool, setup ...func(*App)) (*fixture, holding) {
 	var h holding
 	f := newFixtureWith(t, func(g *gate) Agent {
-		h = holding{wakes: &wakes{gate: g}, held: new(atomic.Bool), old: old, turns: new(atomic.Int32),
-			stops: make(chan string, 4), settles: new(atomic.Pointer[func(string)])}
+		h = holding{wakes: &wakes{gate: g}, held: new(atomic.Bool), failing: new(atomic.Bool), askedOn: new(atomic.Pointer[string]),
+			old: old, turns: new(atomic.Int32), stops: make(chan string, 4), settles: new(atomic.Pointer[func(string)])}
 		h.held.Store(true)
 		return h
-	}, func(a *App) { a.workWait = 50 * time.Millisecond; a.workPoll = time.Millisecond })
+	}, append(setup, func(a *App) { a.workWait = 50 * time.Millisecond; a.workPoll = time.Millisecond })...)
 	create(f)
 	return f, h
 }
@@ -120,14 +139,22 @@ func TestEarlierWorkHoldsTheQueueInOrder(t *testing.T) {
 	if r := f.turn(1); !r.GetWoken() || r.GetPrompt() != "" || f.queueIndex(sid).GetWaitingForEarlierWork() != true {
 		t.Fatalf("the process's own turn: %v", r)
 	}
-	h.settle("another session")
+	// Done, but said only for another session: nothing asks again.
+	f.eventually("no look pending", func() bool {
+		f.app.mu.Lock()
+		defer f.app.mu.Unlock()
+		_, ok := f.app.retries[sid]
+		return !ok
+	})
 	time.Sleep(20 * time.Millisecond)
-	if h.turns.Load() != 0 {
+	h.held.Store(false)
+	h.settle("another session")
+	time.Sleep(50 * time.Millisecond)
+	if h.turns.Load() != 0 || !f.queueIndex(sid).GetWaitingForEarlierWork() {
 		t.Fatal("another session's work let it run")
 	}
 
-	h.held.Store(false)
-	h.settle("")
+	h.settle(sid)
 	f.started("first")
 	f.agent.release <- nil
 	f.started("second")
@@ -135,6 +162,57 @@ func TestEarlierWorkHoldsTheQueueInOrder(t *testing.T) {
 	f.waitIdle(sid)
 	if r := f.turn(2); r.GetPrompt() != "first" || r.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED || h.turns.Load() != 2 {
 		t.Fatalf("held turn ran as %v after %d tries", r, h.turns.Load())
+	}
+}
+
+// An agent that cannot say whether earlier work holds a queue, as while
+// it starts again after saying all may have settled, leaves it waiting,
+// and is asked again.
+func TestEarlierWorkKeepsWaitingWhileTheAgentCannotSay(t *testing.T) {
+	f, h := holdingFixture(t, false)
+	f.must("session.send", send("first"))
+	f.eventually("held", func() bool { return f.queueIndex(sid).GetWaitingForEarlierWork() })
+	h.failing.Store(true)
+	h.held.Store(false)
+	h.settle("")
+	time.Sleep(50 * time.Millisecond)
+	if h.turns.Load() != 0 || !f.queueIndex(sid).GetWaitingForEarlierWork() {
+		t.Fatal("a queue its agent could not answer for was let go")
+	}
+	h.failing.Store(false)
+	f.started("first")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
+// A queue held when the Node stops waits again once it starts, and runs
+// once nothing holds it.
+func TestEarlierWorkHoldsTheQueueAcrossARestart(t *testing.T) {
+	f, h := holdingFixture(t, false)
+	f.must("session.send", send("first"))
+	f.eventually("held", func() bool { return f.queueIndex(sid).GetWaitingForEarlierWork() })
+	f.stop()
+	h.held.Store(false)
+	f.restart()
+	f.started("first")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	if f.queueIndex(sid).GetWaitingForEarlierWork() || h.turns.Load() != 1 {
+		t.Fatalf("after a restart: %v, %d tries", f.queueIndex(sid), h.turns.Load())
+	}
+}
+
+// Where the agent's own configuration is off, the agent is asked about
+// the provider standing in, which the turn would run on.
+func TestEarlierWorkIsAskedAboutTheProviderStandingIn(t *testing.T) {
+	f, h := holdingFixture(t, false, func(a *App) { a.Secrets = filepath.Join(t.TempDir(), "secrets") })
+	f.must("provider.save", endpoint("relay-model"))
+	f.app.recent.note("gate", pid, "relay-model", time.Now().UnixMilli())
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(true)})
+	f.must("session.send", send("first"))
+	f.eventually("held", func() bool { return f.queueIndex(sid).GetWaitingForEarlierWork() })
+	if on := h.askedOn.Load(); on == nil || *on != pid {
+		t.Fatalf("asked about provider %v", on)
 	}
 }
 

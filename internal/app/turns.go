@@ -108,7 +108,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	// held leases the generation of the session's agent a turn would
 	// start on, for the turn to keep.
 	var held *lease
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.updateAsking(ctx, id, func(tx state.Tx, ask **heldAsk) error {
 		start, running, seen = nil, nil, nil
 		if held != nil {
 			held.release()
@@ -178,7 +178,9 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.waitAccount(gen, id)
 			return nil
 		case q != nil:
-			if hold, err := a.holdsFor(tx, s, agent); err != nil || hold {
+			// One whose agent cannot say starts: the turn learns it, and
+			// waits within a bound.
+			if hold, _, err := a.holdsFor(tx, s, agent, q.GetId(), ask); err != nil || hold {
 				if err == nil {
 					// Run on the process carrying it, it would wait as the
 					// session's turn, and nothing could follow what the

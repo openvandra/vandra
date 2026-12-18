@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -42,7 +43,7 @@ const (
 	earlierWait = 2 * time.Minute
 	earlierPoll = time.Second
 	// holdsAsk bounds asking an agent whether earlier work holds a
-	// session, which the store waits on.
+	// session, which the session's step waits on.
 	holdsAsk = 2 * time.Second
 )
 
@@ -62,30 +63,73 @@ func (a *App) earlierSettled(id string) {
 	}
 }
 
-// holdsFor asks agent whether earlier work holds a turn of s starting
-// now. One it cannot answer is not held: the turn then learns it, and
-// waits within a bound.
-func (a *App) holdsFor(tx state.Tx, s *apppb.Session, agent Agent) (bool, error) {
+// errAskHeld rolls back a store transaction that needs to know whether
+// earlier work holds a session: writes wait on each other, so the agent
+// is asked outside, and the transaction run again with its answer.
+var errAskHeld = errors.New("app: asking whether earlier work holds a session")
+
+// heldAsk is whether earlier work holds entry, a queued message of a
+// session about to start, as its agent answered, or is to be asked.
+type heldAsk struct {
+	entry int64
+	h     Holder
+	ref   SessionRef
+	// asked says held and err are the answer.
+	asked bool
+	held  bool
+	err   error
+}
+
+// ask puts k to its agent, within holdsAsk; the caller holds no store
+// transaction.
+func (k *heldAsk) ask(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), holdsAsk)
+	defer cancel()
+	k.held, k.err = k.h.Held(ctx, k.ref)
+	k.asked = true
+	if k.err != nil {
+		slog.Warn("asking whether earlier work holds a session", "session", id, "err", k.err)
+	}
+}
+
+// holdsFor says, from the answer *ask holds for entry, whether earlier
+// work holds a turn of s starting now, and with heldErr why its agent
+// could not say. Without an answer it notes in *ask what to ask and
+// returns errAskHeld, to be returned from the transaction.
+func (a *App) holdsFor(tx state.Tx, s *apppb.Session, agent Agent, entry int64, ask **heldAsk) (held bool, heldErr, err error) {
 	h, ok := as[Holder](agent)
 	if !ok {
-		return false, nil
+		return false, nil, nil
 	}
-	provider, gone, err := a.provider(tx, s)
-	if err != nil || gone {
-		return false, err
+	if k := *ask; k != nil && k.asked && k.entry == entry {
+		return k.held, k.err, nil
+	}
+	// As the turn would run: where its agent's own configuration is off,
+	// on the provider standing in, chosen with the rest of the
+	// transaction, which errAskHeld rolls back.
+	provider, refused, err := a.turnProvider(tx, s)
+	if err != nil || refused != "" {
+		return false, nil, err
 	}
 	r := ref(s)
 	r.Provider = provider
 	a.bridgeEffort(s.GetAgent(), &r)
 	runAt(agent, &r)
-	ctx, cancel := context.WithTimeout(context.Background(), holdsAsk)
-	defer cancel()
-	held, err := h.Held(ctx, r)
-	if err != nil {
-		slog.Warn("asking whether earlier work holds a session", "session", s.GetId(), "err", err)
-		return false, nil
+	*ask = &heldAsk{entry: entry, h: h, ref: r}
+	return false, nil, errAskHeld
+}
+
+// updateAsking is srv.Update, with what fn asks of an agent through a
+// heldAsk answered outside the store.
+func (a *App) updateAsking(ctx context.Context, id string, fn func(tx state.Tx, ask **heldAsk) error) error {
+	var ask *heldAsk
+	for {
+		err := a.srv.Update(ctx, func(tx state.Tx) error { return fn(tx, &ask) })
+		if !errors.Is(err, errAskHeld) {
+			return err
+		}
+		ask.ask(id)
 	}
-	return held, nil
 }
 
 // holdStarting puts m, the entry s was about to start, back first in q,
@@ -154,8 +198,9 @@ func (a *App) forgetEarlier(id string) {
 // resumeEarlier starts s's queue held for earlier work once nothing holds
 // it, or fails it, kept and paused, after earlierBound where its agent
 // does not say when the work settles. While a turn of s runs, as one its
-// process began on its own, it looks again after.
-func (a *App) resumeEarlier(tx state.Tx, s *apppb.Session) error {
+// process began on its own, or while its agent cannot say, it looks
+// again after earlierEvery.
+func (a *App) resumeEarlier(tx state.Tx, s *apppb.Session, ask **heldAsk) error {
 	id := s.GetId()
 	q, err := loadQueue(tx, id)
 	if err != nil || !q.index.WaitingForEarlierWork {
@@ -167,9 +212,20 @@ func (a *App) resumeEarlier(tx state.Tx, s *apppb.Session) error {
 		return nil
 	}
 	agent := a.agent(s.GetAgent())
-	held, err := a.holdsFor(tx, s, agent)
+	var entry int64
+	if len(q.index.GetOrder()) > 0 {
+		entry = q.index.GetOrder()[0]
+	}
+	held, heldErr, err := a.holdsFor(tx, s, agent, entry, ask)
 	if err != nil {
 		return err
+	}
+	if heldErr != nil {
+		// Its agent may be starting again, as when it said settled for
+		// all: the queue keeps waiting, to be asked again.
+		a.heldSince(id, agent)
+		a.scheduleRetry(id, time.Now().Add(a.earlierEvery()))
+		return nil
 	}
 	if held {
 		since := a.heldSince(id, agent)
