@@ -1,6 +1,7 @@
 package raft
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -305,29 +306,47 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 // replay rebuilds the state one file holds: the checkpoint, ended by
 // recEnd, then every write ended by recCommit. end is where the last
 // whole write ends; complete says the checkpoint was.
+//
+// A crash during one write and its sync can leave any part of it
+// missing, a hole of zeros or stale data before parts that did reach the
+// disk, the write's own recCommit included. Nothing is written after a
+// write until its sync returned, so a frame that does not read is
+// corruption only when a later write's recCommit follows it: in the
+// checkpoint, any recCommit; after it, a second one, the first being
+// possibly the torn write's own. Otherwise it is where the crash cut: a
+// checkpoint cut short leaves the file unused, and a write cut short is
+// dropped from there on.
 func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete bool, err error) {
 	ms = etcdraft.NewMemoryStorage()
-	t, _, off, ok := record(b, 0)
-	if !ok || t != recBegin {
-		return ms, m, 0, false, nil
-	}
+	commit := frame(nil, recCommit, nil)
 	type rec struct {
 		t recType
 		p []byte
 	}
 	var group []rec
-	end = off
-	for {
+	for off := 0; ; {
 		t, p, next, ok := record(b, off)
-		if !ok && !tornTail(b, off) {
-			return nil, m, end, false, errCorrupt
+		if ok && off == 0 && t != recBegin {
+			ok = false
 		}
 		if !ok {
-			return ms, m, end, complete, nil
+			if off == len(b) {
+				return ms, m, end, complete, nil
+			}
+			later := bytes.Count(b[off:], commit)
+			if !complete && later > 0 || complete && later > 1 {
+				return nil, m, end, false, errCorrupt
+			}
+			if !complete {
+				return ms, m, 0, false, nil
+			}
+			return ms, m, end, true, nil
 		}
 		off = next
 		if t != recEnd && t != recCommit {
-			group = append(group, rec{t, p})
+			if t != recBegin {
+				group = append(group, rec{t, p})
+			}
 			continue
 		}
 		if t == recEnd {
@@ -340,19 +359,6 @@ func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete boo
 		}
 		group, end = nil, off
 	}
-}
-
-// tornTail reports whether the frame at off that did not read is the end
-// of the file torn by a crash: a crash keeps a prefix of what was being
-// written, so the frame runs to or past the end. A frame that fails
-// before the end is corruption, never repaired: what follows it may be
-// synced votes and commits.
-func tornTail(b []byte, off int) bool {
-	if len(b)-off < frameHead {
-		return true
-	}
-	n := int(binary.BigEndian.Uint32(b[off:]))
-	return n >= 1 && n <= maxRecord+1 && off+8+n >= len(b)
 }
 
 // apply replays one record.
