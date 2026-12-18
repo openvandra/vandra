@@ -172,16 +172,24 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	if err := Validate(members); err != nil {
 		return err
 	}
-	m := registrar.NewMachine(epoch)
-	if err := n.cfg.Store.Update(ctx, m.Save); err != nil {
-		return err
-	}
-	n.m = m
+	// The log is formatted before the machine is stored: a Node that
+	// stopped between the two holds no machine, is no member, and forms
+	// again; never a machine whose log names no members.
+	n.m = registrar.NewMachine(epoch)
 	ref, err := n.snapshot()
+	if err == nil {
+		err = n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Snapshot: ref, Force: true})
+	}
 	if err != nil {
+		n.m = nil
 		return err
 	}
-	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Snapshot: ref, Force: true})
+	if err := n.cfg.Store.Update(ctx, n.m.Save); err != nil {
+		n.fail(err)
+		n.m = nil
+		return err
+	}
+	return nil
 }
 
 // Join starts this Node as a new member of a group whose leader will
