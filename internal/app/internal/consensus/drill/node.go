@@ -50,9 +50,10 @@ var ErrDropped = errors.New("drill: read dropped by a change of configuration")
 // Node is one member's kernel: it owns the document, its own restriction
 // store and the recovery ledger, and drives its consensus plugin.
 type Node struct {
-	ID   uint64
-	net  Net
-	disk *raft.Disk
+	ID  uint64
+	net Net
+	// dir is where the consensus plugin keeps its log.
+	dir  string
 	cons consensus.Plugin
 
 	// Persisted, as if on disk.
@@ -108,11 +109,11 @@ type Pending struct {
 }
 
 // NewNode returns a Node that has not joined a group.
-func NewNode(id uint64, net Net) *Node {
+func NewNode(id uint64, net Net, dir string) *Node {
 	n := &Node{
 		ID:        id,
 		net:       net,
-		disk:      raft.NewDisk(),
+		dir:       dir,
 		store:     map[string]Restriction{},
 		recovered: map[string]Recovery{},
 		blobs:     map[[32]byte][]byte{},
@@ -132,7 +133,7 @@ func (n *Node) volatile() {
 	for _, p := range n.pending {
 		p.Done, p.Err = true, ErrExpired
 	}
-	n.cons = raft.New(n, n.disk, raft.LAN)
+	n.cons = raft.New(n, raft.LAN)
 	n.pending = map[string]*Pending{}
 	n.reads = map[string]*Read{}
 	n.hashes = map[uint64][32]byte{}
@@ -144,7 +145,7 @@ func (n *Node) Form(epoch consensus.Epoch, members []consensus.Member) error {
 	n.doc = newDoc(epoch)
 	ref := n.snapshot()
 	n.pinned = ref.Digest
-	return n.cons.Start(consensus.Start{Epoch: epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
+	return n.cons.Start(consensus.Start{Dir: n.dir, Epoch: epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
 }
 
 // Crash drops everything not persisted; Restart resumes from the log.
@@ -155,9 +156,9 @@ func (n *Node) Crash() { n.cons.Stop(); n.volatile() }
 // nothing of its log.
 func (n *Node) Restart() error {
 	if n.joining != (consensus.Epoch{}) {
-		return n.cons.Start(consensus.Start{Epoch: n.joining, Self: n.ID})
+		return n.cons.Start(consensus.Start{Dir: n.dir, Epoch: n.joining, Self: n.ID})
 	}
-	return n.cons.Start(consensus.Start{Epoch: n.doc.Epoch, Self: n.ID, Applied: n.doc.Applied})
+	return n.cons.Start(consensus.Start{Dir: n.dir, Epoch: n.doc.Epoch, Self: n.ID, Applied: n.doc.Applied})
 }
 
 func (n *Node) isJoining() bool { return n.joining != (consensus.Epoch{}) }

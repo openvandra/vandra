@@ -29,43 +29,57 @@ var LAN = Timing{Election: 10, Heartbeat: 1}
 // Plugin is one member's raft instance.
 type Plugin struct {
 	host   consensus.Host
-	disk   *Disk
 	timing Timing
+	// openFS opens the directory Start names; crash tests replace it.
+	openFS func(dir string) fsys
 
-	rn    *etcdraft.RawNode
+	rn *etcdraft.RawNode
+	// st is the log; it stays readable (Tail) after Stop.
+	st    *store
 	self  uint64
-	conf  *pb.ConfState
 	group string
 	// appended is the last entry this member appended to its log.
 	appended consensus.Proposed
 }
 
-// New returns a stopped plugin over its directory.
-func New(host consensus.Host, disk *Disk, timing Timing) *Plugin {
-	return &Plugin{host: host, disk: disk, timing: timing}
+// New returns a stopped plugin.
+func New(host consensus.Host, timing Timing) *Plugin {
+	return &Plugin{host: host, timing: timing, openFS: func(dir string) fsys { return osFS(dir) }}
 }
 
 var _ consensus.Plugin = (*Plugin)(nil)
 
 // Start begins a configuration (first start or Force) or resumes the one
-// on disk.
+// in its directory's log.
 func (p *Plugin) Start(s consensus.Start) error {
-	if s.Force || p.disk.empty() {
-		if err := p.format(s); err != nil {
-			return err
-		}
+	if p.running() {
+		return errors.New("consensus: already started")
 	}
-	_, cs, err := p.disk.storage.InitialState()
+	st, ok, err := openStore(p.openFS(s.Dir))
 	if err != nil {
 		return err
 	}
-	first, _ := p.disk.storage.FirstIndex()
-	applied := max(s.Applied, first-1)
+	p.st = st
+	if s.Force || !ok {
+		if err := p.format(s); err != nil {
+			st.wal.close()
+			return err
+		}
+	}
+	hs, _, err := st.InitialState()
+	if err != nil {
+		return err
+	}
+	// The kernel installs a snapshot before the log records it, so after
+	// a crash between the two it may have applied past the log's commit:
+	// raft starts at the commit and the kernel skips what it applied.
+	first, _ := st.FirstIndex()
+	applied := min(max(s.Applied, first-1), hs.GetCommit())
 	rn, err := etcdraft.NewRawNode(&etcdraft.Config{
 		ID:                        s.Self,
 		ElectionTick:              p.timing.Election,
 		HeartbeatTick:             p.timing.Heartbeat,
-		Storage:                   p.disk.storage,
+		Storage:                   st,
 		Applied:                   applied,
 		MaxSizePerMsg:             consensus.MaxMessageSize / 4,
 		MaxInflightMsgs:           consensus.QueuePerPeer / 4,
@@ -77,9 +91,10 @@ func (p *Plugin) Start(s consensus.Start) error {
 		Logger:                    quiet{},
 	})
 	if err != nil {
+		st.wal.close()
 		return err
 	}
-	p.rn, p.self, p.conf, p.group = rn, s.Self, cs, s.Group
+	p.rn, p.self, p.group = rn, s.Self, s.Group
 	p.publish()
 	return nil
 }
@@ -114,12 +129,22 @@ func (p *Plugin) format(s consensus.Start) error {
 	if err := st.SetHardState(&pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}); err != nil {
 		return err
 	}
-	*p.disk = Disk{storage: st, epoch: s.Epoch, roles: roles}
+	m := meta{epoch: s.Epoch, roles: roles, conf: cs, confIndex: ref.Index}
+	if err := p.st.wal.checkpoint(st, m); err != nil {
+		return err
+	}
+	p.st.MemoryStorage, p.st.meta = st, m
 	return nil
 }
 
-// Stop drops everything not on disk, as a crash would.
-func (p *Plugin) Stop() { p.rn = nil }
+// Stop drops everything not in the log, as a crash would.
+func (p *Plugin) Stop() {
+	if p.rn == nil {
+		return
+	}
+	p.rn = nil
+	p.st.wal.close()
+}
 
 func (p *Plugin) running() bool { return p.rn != nil }
 
@@ -139,7 +164,7 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 		return
 	}
 	ep := consensus.Epoch{N: binary.BigEndian.Uint64(msg), Node: binary.BigEndian.Uint64(msg[8:])}
-	if ep != p.disk.epoch {
+	if ep != p.st.epoch {
 		return
 	}
 	m := &pb.Message{}
@@ -148,7 +173,7 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 	}
 	if m.GetType() == pb.MsgSnap {
 		ref, err := consensus.UnmarshalRef(m.GetSnapshot().GetData())
-		if err != nil || ref.Epoch != p.disk.epoch {
+		if err != nil || ref.Epoch != p.st.epoch {
 			return
 		}
 		if p.host.Fetch(from, ref) != nil {
@@ -239,23 +264,34 @@ func (p *Plugin) Transfer(to uint64) error {
 }
 
 // Compact records that the kernel's snapshot at ref.Index is durable and
-// drops the log before it. The plugin fills in term and members.
+// drops the log before it, rewriting the write-ahead log without it. The
+// plugin fills in term and members.
 func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
-	st := p.disk.storage
+	if !p.running() {
+		return consensus.ErrStopped
+	}
+	st := p.st
 	term, err := st.Term(ref.Index)
 	if err != nil {
 		return err
 	}
-	ref.Term, ref.Epoch, ref.Members = term, p.disk.epoch, p.members()
-	if _, err := st.CreateSnapshot(ref.Index, p.conf, consensus.MarshalRef(ref)); err != nil {
+	ref.Term, ref.Epoch, ref.Members = term, st.epoch, p.members()
+	if _, err := st.CreateSnapshot(ref.Index, st.conf, consensus.MarshalRef(ref)); err != nil {
 		return err
 	}
-	return st.Compact(ref.Index)
+	if err := st.Compact(ref.Index); err != nil {
+		return err
+	}
+	if err := st.wal.checkpoint(st.MemoryStorage, st.meta); err != nil {
+		p.fail()
+		return err
+	}
+	return nil
 }
 
 // Members is the configuration last applied, with each member's role.
 func (p *Plugin) Members() []consensus.Member {
-	if p.conf == nil {
+	if p.st == nil || p.st.conf == nil {
 		return nil
 	}
 	return p.members()
@@ -263,18 +299,18 @@ func (p *Plugin) Members() []consensus.Member {
 
 func (p *Plugin) members() []consensus.Member {
 	var ms []consensus.Member
-	for _, id := range slices.Concat(p.conf.GetVoters(), p.conf.GetLearners()) {
-		ms = append(ms, consensus.Member{ID: id, Role: p.disk.roles[id]})
+	for _, id := range slices.Concat(p.st.conf.GetVoters(), p.st.conf.GetLearners()) {
+		ms = append(ms, consensus.Member{ID: id, Role: p.st.roles[id]})
 	}
 	return ms
 }
 
 // Tail pages through the entries held beyond from, committed or not.
 func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64) {
-	st := p.disk.storage
-	if st == nil {
+	if p.st == nil || p.st.MemoryStorage == nil {
 		return nil, 0
 	}
+	st := p.st
 	first, _ := st.FirstIndex()
 	last, _ := st.LastIndex()
 	lo := max(from+1, first)
@@ -301,14 +337,17 @@ func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64) {
 
 func (p *Plugin) Status() consensus.Status {
 	if !p.running() {
-		return consensus.Status{Epoch: p.disk.epoch, Role: p.disk.roles[p.self]}
+		if p.st == nil {
+			return consensus.Status{}
+		}
+		return consensus.Status{Epoch: p.st.epoch, Role: p.st.roles[p.self]}
 	}
 	bs := p.rn.BasicStatus()
 	return consensus.Status{
-		Epoch:  p.disk.epoch,
+		Epoch:  p.st.epoch,
 		Term:   bs.GetTerm(),
 		Leader: bs.Lead,
-		Role:   p.disk.roles[p.self],
+		Role:   p.st.roles[p.self],
 		Leads:  bs.RaftState == etcdraft.StateLeader,
 		Commit: bs.GetCommit(),
 	}
@@ -327,14 +366,29 @@ func (p *Plugin) Progress() map[uint64]uint64 {
 
 func (p *Plugin) publish() { p.host.Status(p.Status()) }
 
-// process drains Ready: persist, send, deliver committed entries, answer
-// reads.
+// process drains Ready: make the snapshot, entries and hard state
+// durable, then send, deliver committed entries and answer reads.
 func (p *Plugin) process() {
 	for p.running() && p.rn.HasReady() {
 		rd := p.rn.Ready()
-		st := p.disk.storage
-		if !etcdraft.IsEmptySnap(rd.Snapshot) && !p.install(rd.Snapshot) {
+		st := p.st
+		var rec []byte
+		if !etcdraft.IsEmptySnap(rd.Snapshot) {
+			var ok bool
+			if rec, ok = p.install(rd.Snapshot); !ok {
+				return
+			}
+		}
+		rec = frameEntries(rec, rd.Entries)
+		if !etcdraft.IsEmptyHardState(rd.HardState) {
+			rec = frame(rec, recHard, mustMarshal(rd.HardState))
+		}
+		if len(rec) > 0 && st.wal.write(rec) != nil {
+			p.fail()
 			return
+		}
+		if !etcdraft.IsEmptySnap(rd.Snapshot) {
+			_ = st.ApplySnapshot(rd.Snapshot)
 		}
 		_ = st.Append(rd.Entries)
 		if n := len(rd.Entries); n > 0 {
@@ -346,7 +400,9 @@ func (p *Plugin) process() {
 		for _, m := range rd.Messages {
 			p.send(m)
 		}
-		p.commit(rd.CommittedEntries)
+		if !p.commit(rd.CommittedEntries) {
+			return
+		}
 		for _, rs := range rd.ReadStates {
 			p.host.ReadIndex(rs.RequestCtx, rs.Index)
 		}
@@ -360,27 +416,31 @@ func (p *Plugin) process() {
 	}
 }
 
+// fail stops the plugin after its log could not be written, as a failed
+// disk would: a failed sync is never retried.
+func (p *Plugin) fail() { p.Stop() }
+
 // install applies a snapshot raft accepted: the kernel's state first,
-// then the log. A staged blob that no longer installs stops the plugin,
-// as a failed disk would.
-func (p *Plugin) install(snap *pb.Snapshot) bool {
+// then the records that put it in the log, which the caller writes with
+// the rest of the Ready. A fetched blob that no longer installs stops
+// the plugin, as a failed disk would.
+func (p *Plugin) install(snap *pb.Snapshot) ([]byte, bool) {
 	ref, err := consensus.UnmarshalRef(snap.GetData())
 	if err == nil {
 		err = p.host.Install(ref)
 	}
-	if err == nil {
-		err = p.disk.storage.ApplySnapshot(snap)
-	}
 	if err != nil {
 		p.Stop()
-		return false
+		return nil, false
 	}
-	p.conf = snap.GetMetadata().GetConfState()
-	p.disk.roles = map[uint64]consensus.Role{}
+	m := meta{epoch: p.st.epoch, roles: map[uint64]consensus.Role{}, conf: snap.GetMetadata().GetConfState(), confIndex: snap.GetMetadata().GetIndex()}
 	for _, mem := range ref.Members {
-		p.disk.roles[mem.ID] = mem.Role
+		m.roles[mem.ID] = mem.Role
 	}
-	return true
+	p.st.meta = m
+	rec := frame(nil, recSnap, mustMarshal(snap))
+	rec = frame(rec, recConf, encodeConf(m))
+	return frame(rec, recMeta, encodeMeta(m)), true
 }
 
 func (p *Plugin) send(m *pb.Message) {
@@ -388,8 +448,8 @@ func (p *Plugin) send(m *pb.Message) {
 	if err != nil {
 		return
 	}
-	env := binary.BigEndian.AppendUint64(nil, p.disk.epoch.N)
-	env = binary.BigEndian.AppendUint64(env, p.disk.epoch.Node)
+	env := binary.BigEndian.AppendUint64(nil, p.st.epoch.N)
+	env = binary.BigEndian.AppendUint64(env, p.st.epoch.Node)
 	p.host.Send(m.GetTo(), append(env, b...))
 	if m.GetType() == pb.MsgSnap {
 		// Delivery is the host's; a snapshot the receiver could not
@@ -398,31 +458,54 @@ func (p *Plugin) send(m *pb.Message) {
 	}
 }
 
-func (p *Plugin) commit(ents []*pb.Entry) {
+// commit delivers committed entries. A configuration change is applied
+// once: one delivered again after a restart is already in the
+// configuration the log kept. A change is made durable before the kernel
+// sees its entry, so the kernel never applies past the configuration the
+// log holds.
+func (p *Plugin) commit(ents []*pb.Entry) bool {
 	if len(ents) == 0 {
-		return
+		return true
 	}
 	out := make([]consensus.Entry, 0, len(ents))
+	changed := false
 	for _, e := range ents {
 		var data []byte
 		switch e.GetType() {
 		case pb.EntryNormal:
 			data = e.GetData()
-		case pb.EntryConfChangeV2:
-			cc := &pb.ConfChangeV2{}
-			if proto.Unmarshal(e.GetData(), cc) == nil {
-				p.conf = p.rn.ApplyConfChange(cc)
-				p.applyRoles(cc)
-			}
-		case pb.EntryConfChange:
-			cc := &pb.ConfChange{}
-			if proto.Unmarshal(e.GetData(), cc) == nil {
-				p.conf = p.rn.ApplyConfChange(cc)
+		case pb.EntryConfChangeV2, pb.EntryConfChange:
+			if e.GetIndex() > p.st.confIndex {
+				p.applyConfChange(e)
+				p.st.confIndex, changed = e.GetIndex(), true
 			}
 		}
 		out = append(out, consensus.Entry{Index: e.GetIndex(), Term: e.GetTerm(), Data: data})
 	}
+	if changed {
+		rec := frame(nil, recConf, encodeConf(p.st.meta))
+		if p.st.wal.write(frame(rec, recMeta, encodeMeta(p.st.meta))) != nil {
+			p.fail()
+			return false
+		}
+	}
 	p.host.Committed(out)
+	return p.running()
+}
+
+func (p *Plugin) applyConfChange(e *pb.Entry) {
+	if e.GetType() == pb.EntryConfChange {
+		cc := &pb.ConfChange{}
+		if proto.Unmarshal(e.GetData(), cc) == nil {
+			p.st.conf = p.rn.ApplyConfChange(cc)
+		}
+		return
+	}
+	cc := &pb.ConfChangeV2{}
+	if proto.Unmarshal(e.GetData(), cc) == nil {
+		p.st.conf = p.rn.ApplyConfChange(cc)
+		p.applyRoles(cc)
+	}
 }
 
 func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
@@ -432,9 +515,9 @@ func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
 	}
 	for _, c := range cc.GetChanges() {
 		if c.GetType() == pb.ConfChangeRemoveNode {
-			delete(p.disk.roles, c.GetNodeId())
+			delete(p.st.roles, c.GetNodeId())
 			continue
 		}
-		p.disk.roles[c.GetNodeId()] = role
+		p.st.roles[c.GetNodeId()] = role
 	}
 }

@@ -85,9 +85,11 @@ type Status struct {
 // log it holds and starts a new configuration from Snapshot with exactly
 // Members.
 type Start struct {
-	Group    string
-	Epoch    Epoch
-	Self     uint64
+	Group string
+	Epoch Epoch
+	Self  uint64
+	// Dir is the plugin's own storage, where it keeps its log.
+	Dir      string
 	Members  []Member
 	Applied  uint64
 	Snapshot SnapshotRef

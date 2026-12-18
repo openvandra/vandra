@@ -159,7 +159,7 @@ func (n *Node) reform(doc *Doc, members []consensus.Member) error {
 	n.doc, n.joining = doc, consensus.Epoch{}
 	ref := n.snapshot()
 	n.lastSnap, n.pinned = doc.Applied, ref.Digest
-	return n.cons.Start(consensus.Start{Epoch: doc.Epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
+	return n.cons.Start(consensus.Start{Dir: n.dir, Epoch: doc.Epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
 }
 
 func majority(members []consensus.Member, reach []*Node) bool {
@@ -200,7 +200,7 @@ func (n *Node) adopt(p *Node) {
 	n.cons.Stop()
 	n.volatile()
 	n.joining = p.doc.Epoch
-	_ = n.cons.Start(consensus.Start{Epoch: p.doc.Epoch, Self: n.ID, Members: p.cons.Members(), Force: true})
+	_ = n.cons.Start(consensus.Start{Dir: n.dir, Epoch: p.doc.Epoch, Self: n.ID, Members: p.cons.Members(), Force: true})
 }
 
 // discard sets Lost to the applied ranges of this Node's history that

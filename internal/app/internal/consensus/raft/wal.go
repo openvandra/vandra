@@ -1,0 +1,358 @@
+package raft
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"maps"
+	"slices"
+
+	etcdraft "go.etcd.io/raft/v3"
+	pb "go.etcd.io/raft/v3/raftpb"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+// The write-ahead log is a sequence of files, each starting with a
+// checkpoint of the whole state (between recBegin and recEnd) followed by
+// what was appended since. A new file is written at every compaction and
+// the older ones removed once it is synced, so the log holds about what
+// the last snapshot left. Every record is framed with its length and a
+// CRC-32C; a crash can only tear the end of the last file, which opening
+// truncates.
+const (
+	walSuffix = ".wal"
+	// maxRecord bounds a record: entries are batched up to it.
+	maxRecord = 2 << 20
+	frameHead = 9
+)
+
+type recType byte
+
+const (
+	recBegin recType = iota + 1
+	recEnd
+	// recMeta is the epoch and every member's role.
+	recMeta
+	// recConf is the configuration and the index it was applied at.
+	recConf
+	recSnap
+	recHard
+	recEntries
+)
+
+var crcTable = crc32.MakeTable(crc32.Castagnoli)
+
+var errCorrupt = errors.New("raft: write-ahead log corrupt")
+
+func frame(b []byte, t recType, payload []byte) []byte {
+	b = binary.BigEndian.AppendUint32(b, uint32(1+len(payload)))
+	sum := crc32.Update(crc32.Checksum([]byte{byte(t)}, crcTable), crcTable, payload)
+	b = binary.BigEndian.AppendUint32(b, sum)
+	b = append(b, byte(t))
+	return append(b, payload...)
+}
+
+// record reads the record at off; ok is false at the end, or at a torn or
+// corrupt frame.
+func record(b []byte, off int) (t recType, payload []byte, next int, ok bool) {
+	if len(b)-off < frameHead {
+		return 0, nil, off, false
+	}
+	n := int(binary.BigEndian.Uint32(b[off:]))
+	if n < 1 || n > maxRecord+1 || len(b)-off-8 < n {
+		return 0, nil, off, false
+	}
+	body := b[off+8 : off+8+n]
+	if crc32.Checksum(body, crcTable) != binary.BigEndian.Uint32(b[off+4:]) {
+		return 0, nil, off, false
+	}
+	return recType(body[0]), body[1:], off + 8 + n, true
+}
+
+// meta is what the log keeps beside raft's own state.
+type meta struct {
+	epoch consensus.Epoch
+	roles map[uint64]consensus.Role
+	conf  *pb.ConfState
+	// confIndex is the index of the last configuration change applied:
+	// one delivered again after a restart is not applied twice.
+	confIndex uint64
+}
+
+func encodeMeta(m meta) []byte {
+	b := binary.BigEndian.AppendUint64(nil, m.epoch.N)
+	b = binary.BigEndian.AppendUint64(b, m.epoch.Node)
+	for _, id := range slices.Sorted(maps.Keys(m.roles)) {
+		b = binary.BigEndian.AppendUint64(b, id)
+		b = append(b, byte(m.roles[id]))
+	}
+	return b
+}
+
+func decodeMeta(b []byte, m *meta) error {
+	if len(b) < 16 || (len(b)-16)%9 != 0 {
+		return errCorrupt
+	}
+	m.epoch = consensus.Epoch{N: binary.BigEndian.Uint64(b), Node: binary.BigEndian.Uint64(b[8:])}
+	m.roles = map[uint64]consensus.Role{}
+	for b = b[16:]; len(b) > 0; b = b[9:] {
+		m.roles[binary.BigEndian.Uint64(b)] = consensus.Role(b[8])
+	}
+	return nil
+}
+
+func encodeConf(m meta) []byte {
+	c, err := proto.Marshal(m.conf)
+	if err != nil {
+		panic(err)
+	}
+	return append(binary.BigEndian.AppendUint64(nil, m.confIndex), c...)
+}
+
+func decodeConf(b []byte, m *meta) error {
+	if len(b) < 8 {
+		return errCorrupt
+	}
+	cs := &pb.ConfState{}
+	if proto.Unmarshal(b[8:], cs) != nil {
+		return errCorrupt
+	}
+	m.confIndex, m.conf = binary.BigEndian.Uint64(b), cs
+	return nil
+}
+
+func mustMarshal(m proto.Message) []byte {
+	b, err := proto.Marshal(m)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// frameEntries appends ents as records of at most maxRecord.
+func frameEntries(b []byte, ents []*pb.Entry) []byte {
+	var rec []byte
+	for _, e := range ents {
+		eb := mustMarshal(e)
+		if len(rec) > 0 && len(rec)+4+len(eb) > maxRecord {
+			b, rec = frame(b, recEntries, rec), nil
+		}
+		rec = binary.BigEndian.AppendUint32(rec, uint32(len(eb)))
+		rec = append(rec, eb...)
+	}
+	if len(rec) > 0 {
+		b = frame(b, recEntries, rec)
+	}
+	return b
+}
+
+func decodeEntries(b []byte) ([]*pb.Entry, error) {
+	var out []*pb.Entry
+	for len(b) > 0 {
+		if len(b) < 4 || len(b)-4 < int(binary.BigEndian.Uint32(b)) {
+			return nil, errCorrupt
+		}
+		n := int(binary.BigEndian.Uint32(b))
+		e := &pb.Entry{}
+		if proto.Unmarshal(b[4:4+n], e) != nil {
+			return nil, errCorrupt
+		}
+		out = append(out, e)
+		b = b[4+n:]
+	}
+	return out, nil
+}
+
+// wal appends to the newest file of the log.
+type wal struct {
+	fs  fsys
+	seq uint64
+	f   wfile
+}
+
+func walName(seq uint64) string { return fmt.Sprintf("%016x%s", seq, walSuffix) }
+
+// write appends records and syncs them: nothing they hold is acted on
+// before this returns. A failed sync is never retried: the caller stops.
+func (w *wal) write(b []byte) error { return writeSynced(w.f, b) }
+
+func writeSynced(f wfile, b []byte) error {
+	if _, err := f.Write(b); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+func (w *wal) close() {
+	if w.f != nil {
+		_ = w.f.Close()
+		w.f = nil
+	}
+}
+
+// checkpoint writes the whole state to a new file, syncs it, then
+// removes the older files.
+func (w *wal) checkpoint(ms *etcdraft.MemoryStorage, m meta) error {
+	snap, err := ms.Snapshot()
+	if err != nil {
+		return err
+	}
+	hs, _, err := ms.InitialState()
+	if err != nil {
+		return err
+	}
+	first, _ := ms.FirstIndex()
+	last, _ := ms.LastIndex()
+	b := frame(nil, recBegin, nil)
+	b = frame(b, recMeta, encodeMeta(m))
+	b = frame(b, recConf, encodeConf(m))
+	b = frame(b, recSnap, mustMarshal(snap))
+	b = frame(b, recHard, mustMarshal(hs))
+	if last >= first {
+		ents, err := ms.Entries(first, last+1, ^uint64(0))
+		if err != nil {
+			return err
+		}
+		b = frameEntries(b, ents)
+	}
+	b = frame(b, recEnd, nil)
+	seq := w.seq + 1
+	f, err := w.fs.Create(walName(seq))
+	if err != nil {
+		return err
+	}
+	if err := writeSynced(f, b); err != nil {
+		_ = f.Close()
+		_ = w.fs.Remove(walName(seq))
+		return err
+	}
+	if err := w.fs.SyncDir(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	w.close()
+	w.f, w.seq = f, seq
+	return w.removeBefore(seq)
+}
+
+func (w *wal) removeBefore(seq uint64) error {
+	names, err := w.fs.List(walSuffix)
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		var s uint64
+		if _, err := fmt.Sscanf(n, "%016x", &s); err == nil && s < seq {
+			if err := w.fs.Remove(n); err != nil {
+				return err
+			}
+		}
+	}
+	return w.fs.SyncDir()
+}
+
+// openWAL replays the newest complete file of the log into a new
+// storage. A file whose checkpoint is incomplete was being written when
+// the Node stopped: it is removed and the one before it used. ok is
+// false if the directory holds no log.
+func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err error) {
+	names, err := fs.List(walSuffix)
+	if err != nil {
+		return nil, nil, meta{}, false, err
+	}
+	slices.Sort(names)
+	for i := len(names) - 1; i >= 0; i-- {
+		var seq uint64
+		if _, err := fmt.Sscanf(names[i], "%016x", &seq); err != nil {
+			continue
+		}
+		b, err := fs.ReadFile(names[i])
+		if err != nil {
+			return nil, nil, meta{}, false, err
+		}
+		ms, m, end, complete, err := replay(b)
+		if err != nil {
+			return nil, nil, meta{}, false, fmt.Errorf("%s: %w", names[i], err)
+		}
+		if !complete {
+			if err := fs.Remove(names[i]); err != nil {
+				return nil, nil, meta{}, false, err
+			}
+			continue
+		}
+		f, err := fs.Append(names[i], int64(end))
+		if err != nil {
+			return nil, nil, meta{}, false, err
+		}
+		w := &wal{fs: fs, seq: seq, f: f}
+		if err := w.removeBefore(seq); err != nil {
+			_ = f.Close()
+			return nil, nil, meta{}, false, err
+		}
+		return w, ms, m, true, nil
+	}
+	return &wal{fs: fs}, nil, meta{}, false, nil
+}
+
+// replay rebuilds the state one file holds. end is where its last whole
+// record ends; complete says its checkpoint was.
+func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, complete bool, err error) {
+	ms = etcdraft.NewMemoryStorage()
+	t, _, off, ok := record(b, 0)
+	if !ok || t != recBegin {
+		return ms, m, 0, false, nil
+	}
+	for {
+		t, p, next, ok := record(b, off)
+		if !ok {
+			return ms, m, off, complete, nil
+		}
+		switch t {
+		case recEnd:
+			complete = true
+		case recMeta:
+			err = decodeMeta(p, &m)
+		case recConf:
+			err = decodeConf(p, &m)
+		case recSnap:
+			snap := &pb.Snapshot{}
+			if err = proto.Unmarshal(p, snap); err == nil {
+				if e := ms.ApplySnapshot(snap); e != nil && !errors.Is(e, etcdraft.ErrSnapOutOfDate) {
+					err = e
+				}
+			}
+		case recHard:
+			hs := &pb.HardState{}
+			if err = proto.Unmarshal(p, hs); err == nil {
+				err = ms.SetHardState(hs)
+			}
+		case recEntries:
+			var ents []*pb.Entry
+			if ents, err = decodeEntries(p); err == nil {
+				err = appendEntries(ms, ents)
+			}
+		default:
+			err = errCorrupt
+		}
+		if err != nil {
+			return nil, m, off, false, err
+		}
+		off = next
+	}
+}
+
+// appendEntries appends as raft does, refusing a gap instead of
+// panicking on it.
+func appendEntries(ms *etcdraft.MemoryStorage, ents []*pb.Entry) error {
+	if len(ents) == 0 {
+		return nil
+	}
+	last, _ := ms.LastIndex()
+	if ents[0].GetIndex() > last+1 {
+		return errCorrupt
+	}
+	return ms.Append(ents)
+}
