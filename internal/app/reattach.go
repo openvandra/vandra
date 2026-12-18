@@ -94,7 +94,7 @@ func (a *App) indexSessions(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
-				if q.index.WaitingForSlot {
+				if q.index.WaitingForSlot || q.index.WaitingForEarlierWork {
 					a.scheduleRetry(s.Id, time.Now())
 				}
 				if sessionRunning(s.State) || q.occupiesSlot() {

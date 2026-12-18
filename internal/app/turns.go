@@ -108,7 +108,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	// held leases the generation of the session's agent a turn would
 	// start on, for the turn to keep.
 	var held *lease
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.updateAsking(ctx, id, func(tx state.Tx, ask **heldAsk) error {
 		start, running, seen = nil, nil, nil
 		if held != nil {
 			held.release()
@@ -178,6 +178,21 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.waitAccount(gen, id)
 			return nil
 		case q != nil:
+			// One whose agent cannot say starts: the turn learns it, and
+			// waits within a bound.
+			if hold, _, err := a.holdsFor(tx, s, agent, q.GetId(), ask); err != nil || hold {
+				if err == nil {
+					// Run on the process carrying it, it would wait as the
+					// session's turn, and nothing could follow what the
+					// process does meanwhile.
+					err = a.holdStarting(queue, s, q, agent)
+				}
+				if held != nil {
+					held.release()
+					held = nil
+				}
+				return err
+			}
 			if err := queue.clearStarting(); err != nil {
 				return err
 			}
@@ -342,6 +357,8 @@ func (a *App) step(ctx context.Context, id string) error {
 	a.turns.Add(2)
 	slog.Info("dispatching turn", "agent", seen.GetAgent(), "session", id, "turn", start.record.GetId(), "woken", start.woken, "reattach", start.reattach)
 	go a.run(ctx, id, start)
+	// Its process now runs with what the turn was given.
+	a.pokeProcesses()
 	go func() {
 		defer a.turns.Done()
 		a.watch(start)

@@ -54,6 +54,8 @@ import "vandra/app/v1/bridge.proto";
 //   start-session   PluginSessionRef, PluginEmpty        capability "stops"
 //   plan-limits     PluginPlanRead, PluginLimits         capability "plan_limits"
 //   check-fork      PluginSessionRef, PluginEmpty        capability "fork_points"
+//   settles         PluginEmpty, PluginEmpty             capability "settles"
+//   holds           PluginSessionRef, PluginHolds        capability "holds"
 //
 // "plan-limits" reads the plan of the agent's own sign-in, for an agent
 // that says it only when asked rather than with its turns: when a person
@@ -94,6 +96,21 @@ import "vandra/app/v1/bridge.proto";
 // refuses, with kind "fork_point" and a message that says why, an item
 // its agent cannot continue from, reading only what the agent wrote, and
 // the session is left as it was.
+//
+// A plugin that refuses a turn with "earlier_work" while a process an
+// earlier Node left carries work declares "holds": before a turn of a
+// session starts, the Node calls "holds" with the session as the turn
+// would be given it, and the plugin answers whether it would refuse it so.
+// One held stays queued, with what was queued behind it, until the plugin
+// answers otherwise. A plugin that also declares "settles", once the Node
+// has called "settles", reports each session whose such process has
+// ended, or is known done with its work, and the Node asks again on any
+// report; a plugin started again may have none to make. Without "settles"
+// the Node asks again every second, and leaves the message queued and
+// failed after two minutes. Its "processes" say which carry work, and
+// with which provider.
+//
+//   settled          PluginSettled, a notification
 //
 // A plugin whose account may permit only some uses also declares
 // "restricts": until its "account" first answers, the Node starts no turn
@@ -146,7 +163,7 @@ import "vandra/app/v1/bridge.proto";
 // flight for the next Node rather than end them; it may still ask the
 // Node's methods until it answers. An error's data, where it means more than its
 // message, names it in "kind": "signed_out" (account), "no_turn",
-// "transient" (an unexpected process exit), "canceled", "earlier_work" (stop the session process before changing settings),
+// "transient" (an unexpected process exit), "canceled", "earlier_work" (a process an earlier Node left still carries work, with other settings),
 // "fork_point" (check-fork), "oauth_expired" or "oauth_revoked" (turn),
 // "turn_stopped" (ended at the user's request, shown as completed).
 // OAuth errors also set "signed_out": true when the agent's own
@@ -677,9 +694,28 @@ message PluginLiveSessions {
 
 // PluginProcess is a process the agent runs for a session now: pid is the
 // root of its process tree.
+// provider is the provider it runs with, as it was started, which may not
+// be the session's now: empty for the agent's own configuration; unset
+// where the plugin does not say. carries
+// says it was left by an earlier Node and may still be working: a turn
+// with other settings than it runs with waits until it is done.
 message PluginProcess {
   string id = 1;
   int64 pid = 2;
+  optional string provider = 3;
+  bool carries = 4;
+}
+
+// PluginSettled names a session whose process an earlier Node left has
+// ended or is known done with its work.
+message PluginSettled {
+  string id = 1;
+}
+
+// PluginHolds says whether a turn of a session starting now would be
+// refused for the work a process an earlier Node left carries.
+message PluginHolds {
+  bool holds = 1;
 }
 
 // PluginProcesses lists the processes the agent runs for its sessions now.

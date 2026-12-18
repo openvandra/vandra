@@ -540,6 +540,12 @@ type App struct {
 	// stall is how long a turn may stay silent; see watch.
 	stall              time.Duration
 	workWait, workPoll time.Duration
+	// earlierSince is, by session, since when its queue waits for earlier
+	// work; guarded by mu, at most a session each.
+	earlierSince map[string]time.Time
+	// earlierUnanswered is, by session, since when its agent has not said
+	// whether earlier work holds its waiting queue; guarded by mu.
+	earlierUnanswered map[string]time.Time
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string

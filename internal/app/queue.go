@@ -38,6 +38,11 @@ func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahea
 		return false, err
 	}
 	ahead = ahead && !choice.barrier
+	if q.index.WaitingForEarlierWork {
+		// Queued behind what waits for earlier work, in order.
+		took := a.takeRetry(s, m)
+		return took, q.add(m, false, ahead, a.queueRoom())
+	}
 	if idle && q.index.WaitingForSlot && !q.index.Paused && !choice.barrier {
 		// A slot freed before the retry: what waited for it starts first.
 		a.takeRetry(s, m)

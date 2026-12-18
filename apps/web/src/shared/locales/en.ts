@@ -1363,6 +1363,8 @@ export const en = {
   "unsent.waiting": "Waiting for {name}",
   "unsent.sending": "Sending",
   "unsent.failed": "{name} did not take it",
+  "queue.waitingEarlier": "Waiting for earlier work to end",
+  "queue.waitingEarlierOn": "Waiting for earlier work to end (still on {running})",
   "queue.waiting": "Waiting: the last turn did not complete, so these were not sent.",
   "queue.queued": "{n} queued",
   "queue.paused": "Queue paused",
@@ -1528,6 +1530,11 @@ export const en = {
   "turn.earlierWork": "Earlier work uses different settings",
   "turn.chooseModel": "Choose model",
   "turn.stopEarlierWork": "Stop earlier work",
+  "session.runningElsewhere":
+    "{chosen} is chosen and applies once the current work ends: still on {running}.",
+  "session.waitingEarlier": "Your message waits for the work the session's process carries to end.",
+  "session.waitingElsewhere":
+    "Your message waits for the current work to end, then runs on {chosen}: still on {running}.",
   "turn.failed": "Turn failed",
   "retry.now": "Retry now",
   "retry.in": "Retrying in {s}s",

@@ -39,7 +39,10 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 	out := &apppb.SessionRead{}
 	if err := r.a.srv.Update(ctx, func(tx state.Tx) error {
 		var err error
-		out.Session, err = r.a.party(tx, req.GetId())
+		if out.Session, err = r.a.party(tx, req.GetId()); err != nil {
+			return err
+		}
+		out.WaitingForEarlierWork, err = earlierWorkWait(tx, req.GetId())
 		return err
 	}); err != nil {
 		return nil, err

@@ -41,3 +41,23 @@ export function heaviestFirst(rows: readonly Row[]): RunningProcess[] {
           : 1,
     );
 }
+
+// Elsewhere is what a session's process runs with where it is not what
+// was chosen for the session: running is the provider it runs with, ""
+// for the agent's own configuration; the chosen one applies once its work
+// ends. carries says that work was left by an earlier Node.
+export interface RunningElsewhere {
+  running: string;
+  carries: boolean;
+}
+
+// runningElsewhere says whether session's process, its row of
+// "processes" if any, runs with another provider than chosen, where that
+// is known.
+export function runningElsewhere(
+  row: AgentProcess | undefined,
+  chosen: string,
+): RunningElsewhere | undefined {
+  if (row?.provider === undefined || row.provider === chosen) return undefined;
+  return { running: row.provider, carries: row.carries };
+}

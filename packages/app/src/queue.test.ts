@@ -28,6 +28,18 @@ test("orders entries by the index and skips ones not arrived yet", () => {
   expect(q.starting?.text).toBe("first");
 });
 
+test("says the queue waits for earlier work", () => {
+  const waiting = {
+    id: "index",
+    data: toBinary(
+      QueueIndexSchema,
+      create(QueueIndexSchema, { order: [1n], waitingForEarlierWork: true }),
+    ),
+  };
+  expect(decodeQueue([entry(1n, "held"), waiting]).waitingForEarlierWork).toBe(true);
+  expect(decodeQueue([entry(1n, "first"), index([1n])]).waitingForEarlierWork).toBe(false);
+});
+
 test("reads no queue before the index arrives", () => {
   expect(decodeQueue([entry(1n, "first")])).toEqual(emptyQueue);
 });

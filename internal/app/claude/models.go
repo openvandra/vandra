@@ -160,21 +160,42 @@ func settingsArgs(s app.SessionRef) []string {
 	return args
 }
 
-// switchModel asks p, running, to answer with s's model from its next
-// turn, as its picker would, and confirms it does.
-func switchModel(ctx context.Context, p *process, s app.SessionRef) error {
-	req := map[string]any{"subtype": "set_model"}
-	if s.Model != "" {
-		req["model"] = s.Model
+// switchSettings asks p, running, to answer with s's model and effort
+// from its next turn, as its picker and /effort would, and confirms it
+// does. An effort left to the model is its default.
+func switchSettings(ctx context.Context, p *process, s app.SessionRef) error {
+	p.mu.Lock()
+	model, effort := p.model, p.effort
+	p.mu.Unlock()
+	if model != s.Model {
+		req := map[string]any{"subtype": "set_model"}
+		if s.Model != "" {
+			req["model"] = s.Model
+		}
+		if _, err := p.control(ctx, req); err != nil {
+			return err
+		}
+		// Switched, whatever comes of the effort: what it runs is known.
+		p.mu.Lock()
+		p.model = s.Model
+		p.mu.Unlock()
+		p.keep()
 	}
-	if _, err := p.control(ctx, req); err != nil {
-		return err
+	// A model switched to runs at its own default effort.
+	if effort != s.Effort || model != s.Model && s.Effort != "" {
+		var level any
+		if s.Effort != "" {
+			level = s.Effort
+		}
+		if _, err := p.control(ctx, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}}); err != nil {
+			return err
+		}
 	}
 	if err := checkSettings(ctx, p, s); err != nil {
 		return err
 	}
 	p.mu.Lock()
-	p.model = s.Model
+	p.effort = s.Effort
 	p.mu.Unlock()
 	p.keep()
 	return nil

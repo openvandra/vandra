@@ -59,6 +59,8 @@ const (
 	capRestrict       = "restricts"
 	capRunning        = "processes"
 	capStops          = "stops"
+	capSettles        = "settles"
+	capHolds          = "holds"
 	capClaudeMemory   = "claude_auto_memory"
 	capFork           = "fork"
 	capPlanLimits     = "plan_limits"
@@ -397,6 +399,20 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			w.Woken(func(id string) { s.c.notify("woke", &apppb.PluginWoke{Id: id}) })
 			return &apppb.PluginEmpty{}, nil
 		}
+	case "holds":
+		if h, ok := a.(app.Holder); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			held, err := h.Held(ctx, sessionIn(&in))
+			return &apppb.PluginHolds{Holds: held}, err
+		}
+	case "settles":
+		if st, ok := a.(app.Settler); ok {
+			st.Settles(func(id string) { s.c.notify("settled", &apppb.PluginSettled{Id: id}) })
+			return &apppb.PluginEmpty{}, nil
+		}
 	case "prune":
 		if pr, ok := a.(app.Pruner); ok {
 			pr.PruneAround(func(id string) (bool, bool) {
@@ -417,8 +433,12 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		if r, ok := a.(app.Running); ok {
 			got, err := r.Processes(ctx)
 			out := &apppb.PluginProcesses{}
-			for id, pid := range got {
-				out.Processes = append(out.Processes, &apppb.PluginProcess{Id: id, Pid: int64(pid)})
+			for id, p := range got {
+				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries}
+				if p.ProviderKnown {
+					row.Provider = proto.String(p.Provider)
+				}
+				out.Processes = append(out.Processes, row)
 			}
 			return out, err
 		}
@@ -538,6 +558,10 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(resting, capResting)
 	_, running := a.(app.Running)
 	has(running, capRunning)
+	_, settler := a.(app.Settler)
+	has(settler, capSettles)
+	_, holder := a.(app.Holder)
+	has(holder, capHolds)
 	_, stops := a.(app.Stopping)
 	has(stops, capStops)
 	_, memory := a.(app.ClaudeMemory)

@@ -19,6 +19,9 @@ export interface SessionQueue {
   // steering are the messages waiting to be handed to the running turn.
   steering: QueuedMessage[];
   sent: SentMessage[];
+  // waitingForEarlierWork says the queue waits for work the session's
+  // process, left by an earlier Node, carries to end.
+  waitingForEarlierWork: boolean;
 }
 
 export const emptyQueue: SessionQueue = {
@@ -26,6 +29,7 @@ export const emptyQueue: SessionQueue = {
   starting: undefined,
   steering: [],
   sent: [],
+  waitingForEarlierWork: false,
 };
 
 // decodeQueue reads a session's queue from its collection's rows. An entry
@@ -46,5 +50,6 @@ export function decodeQueue(rows: readonly Pick<Row, "id" | "data">[]): SessionQ
     starting: order.starting,
     steering: order.steering,
     sent: order.sent,
+    waitingForEarlierWork: order.waitingForEarlierWork,
   };
 }

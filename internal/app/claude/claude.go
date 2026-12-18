@@ -117,6 +117,9 @@ type Agent struct {
 	// known yet.
 	woke   func(id string)
 	tasked func(id string) (tasked, known bool)
+	// settles is told the sessions whose Claude Code an earlier Node left
+	// has ended, or is known done with its work.
+	settles func(id string)
 	// runs answer bridged conversations.
 	runs     *bridgeconv.Runs[*run]
 	runsOnce sync.Once
@@ -324,43 +327,30 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Unlock()
 			return nil, nil, errTurnRunning
 		}
-		// Taken on from an earlier Node and not known done with its work, it
-		// is the session's one process until it is: what it carries is not
-		// ended, and no other writes beside it.
-		carries := cur.retire && alive && !settled(cur)
-		cur.proc.mu.Lock()
-		sameNative := cur.proc.native == "" || cur.proc.native == s.Native
-		cur.proc.mu.Unlock()
-		sameSettings := cur.proc.effort == s.Effort && cur.proc.memory == s.ClaudeAutoMemory
-		sameEnv := launch.err == nil && cur.proc.environment == launch.digest
-		same := cur.proc.model == s.Model && sameSettings && cur.proc.provider == key && sameEnv &&
-			sameNative
-		// One carrying work goes on with its provider whatever was saved to
-		// it since, and one an earlier Node started names it as that Node
-		// did. A different conversation cannot take the work it carries.
-		sameRun := cur.proc.model == s.Model && sameSettings && providerOf(cur.proc.provider) == providerOf(key) && sameNative
+		c := carryOf(cur, s, launch)
+		same := c.sameRun && cur.proc.provider == key && c.sameEnv
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
-		case carries && !sameEnv:
+		case c.carries && !c.sameEnv:
 			// Leave outstanding work alone without sending it a new turn.
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case carries && !sameRun && sameSettings && providerOf(cur.proc.provider) == providerOf(key) && sameNative:
-			// Only its model differs: Claude Code switches a running
-			// session's model when asked, and goes on with the work it
+		case c.carries && !c.sameRun && c.switchable:
+			// Only its model or effort differs: Claude Code switches a
+			// running session's when asked, and goes on with the work it
 			// carries.
 			cur.busy = true
 			p := cur.proc
 			a.mu.Unlock()
-			if err := switchModel(ctx, p, s); err != nil {
+			if err := switchSettings(ctx, p, s); err != nil {
 				a.release(s)
 				return nil, nil, fmt.Errorf("%w: %v", errCarriesWork, err)
 			}
 			return p, nil, nil
-		case carries && !sameRun:
+		case c.carries && !c.sameRun:
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case carries || alive && !cur.retire && same && current:
+		case c.carries || alive && !cur.retire && same && current:
 			// One that woke, or may be about to, carries the turn it begins;
 			// one carrying work, with the tools and program it has.
 			cur.busy = true
@@ -423,6 +413,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Lock()
 			slot.proc, slot.retire, slot.busy, slot.used = p, true, false, time.Now()
 			a.watchWoken(s, p)
+			a.retireOnExit(p)
 			go p.read(p.h.Output())
 			a.mu.Unlock()
 			a.startRetiring()
@@ -508,8 +499,12 @@ func (a *Agent) finish(id string, cur *session) {
 	if a.procs[id] == cur {
 		delete(a.procs, id)
 	}
+	settles := a.settles
 	a.mu.Unlock()
 	close(cur.ending)
+	if cur.retire && settles != nil {
+		settles(id)
+	}
 }
 
 // PruneAround has room made first from sessions tasked says have no

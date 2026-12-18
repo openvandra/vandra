@@ -227,8 +227,8 @@ func (testAgent) Live(context.Context) (map[string]time.Time, error) {
 	return map[string]time.Time{"n1": time.UnixMilli(1000)}, nil
 }
 
-func (testAgent) Processes(context.Context) (map[string]int, error) {
-	return map[string]int{"s1": 4242}, nil
+func (testAgent) Processes(context.Context) (map[string]app.Process, error) {
+	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343}}, nil
 }
 
 func (testAgent) Forks() {}
@@ -273,6 +273,16 @@ func (testAgent) FollowWoken(_ context.Context, s app.SessionRef, out app.Output
 func (testAgent) Woken(woke func(id string)) {
 	if woke != nil {
 		woke("woken-1")
+	}
+}
+
+func (testAgent) Held(_ context.Context, s app.SessionRef) (bool, error) {
+	return s.Model == "carried", nil
+}
+
+func (testAgent) Settles(settled func(id string)) {
+	if settled != nil {
+		settled("settled-1")
 	}
 }
 
@@ -539,7 +549,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	if live, err := p.Live(t.Context()); err != nil || !live["n1"].Equal(time.UnixMilli(1000)) {
 		t.Fatalf("live: %v %v", live, err)
 	}
-	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != 4242 || len(got) != 1 {
+	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343}) || len(got) != 2 {
 		t.Fatalf("processes: %v %v", got, err)
 	}
 
@@ -577,6 +587,26 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the plugin reported no woken session")
+	}
+
+	// Holder: the plugin says which turn earlier work would hold.
+	if held, err := p.Held(t.Context(), app.SessionRef{ID: "s1", Model: "carried"}); err != nil || !held {
+		t.Fatalf("holds: %v %v", held, err)
+	}
+	if held, err := p.Held(t.Context(), app.SessionRef{ID: "s1", Model: "other"}); err != nil || held {
+		t.Fatalf("holds another: %v %v", held, err)
+	}
+
+	// Settler: the plugin reports a session whose earlier work settled.
+	settled := make(chan string, 1)
+	p.Settles(func(id string) { settled <- id })
+	select {
+	case id := <-settled:
+		if id != "settled-1" {
+			t.Fatalf("settled %q", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the plugin reported no settled session")
 	}
 
 	// Pruner: the plugin asks the Node which sessions have tasks running,
@@ -756,5 +786,36 @@ func TestHomeOAuthDenialKeepsSignInSignal(t *testing.T) {
 		if errors.Is(fromWire(toWire(denial)), app.ErrSignedOut) {
 			t.Error("a provider denial signed out the home account")
 		}
+	}
+}
+
+// A plugin that stops unasked wakes what waits on it to settle, without a
+// call starting it again first, and again once it has started anew.
+func TestAStoppedPluginWakesWhatWaitsOnIt(t *testing.T) {
+	p := start(t)
+	settled := make(chan string, 8)
+	p.Settles(func(id string) { settled <- id })
+	next := func() string {
+		select {
+		case id := <-settled:
+			return id
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was woken")
+			return ""
+		}
+	}
+	if id := next(); id != "settled-1" {
+		t.Fatalf("settled %q", id)
+	}
+	_ = p.Turn(t.Context(), app.SessionRef{ID: "s"}, app.Prompt{Text: "die"}, &recorded{})
+	if id := next(); id != "" {
+		t.Fatalf("on stopping, woke %q", id)
+	}
+	if _, err := p.conn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{next(): true, next(): true}
+	if !got[""] || !got["settled-1"] {
+		t.Fatalf("on starting again, woke %v", got)
 	}
 }
