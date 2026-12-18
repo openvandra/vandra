@@ -288,10 +288,18 @@ func descriptorsFor(callers Callers, level apppb.TokenLevel) ([]byte, error) {
 			proto.SetExtension(s.GetOptions(), apppb.E_Surface, kept)
 		}
 	}
-	// Source locations point at what was removed: they go with it.
+	// api.proto's source locations point at what was removed: they go with
+	// it. Of the other files', only those carrying a comment are kept, as
+	// the rest would take the answer past a query's limit.
 	for _, f := range set.GetFile() {
 		if f.GetName() == apppb.File_vandra_app_v1_api_proto.Path() {
 			f.SourceCodeInfo = nil
+			continue
+		}
+		if info := f.GetSourceCodeInfo(); info != nil {
+			info.Location = slices.DeleteFunc(info.Location, func(l *descriptorpb.SourceCodeInfo_Location) bool {
+				return l.GetLeadingComments() == "" && l.GetTrailingComments() == "" && len(l.GetLeadingDetachedComments()) == 0
+			})
 		}
 	}
 	return proto.MarshalOptions{Deterministic: true}.Marshal(&set)
