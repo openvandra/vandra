@@ -62,6 +62,12 @@ const (
 	// instance entry is still at IfRevision, the revision the grant was
 	// checked against, when it is applied.
 	KindGrant Kind = "grant"
+	// KindEnd deletes every grant under Key, a prefix of the active
+	// generation's grants, on the preconditions of KindGrant, and in the
+	// same step rewrites the instance entry unchanged, so its revision
+	// moves on: a grant checked before it no longer applies. It answers
+	// the instance entry's new revision.
+	KindEnd Kind = "end"
 )
 
 // Key prefixes only KindInstance and KindGrant write.

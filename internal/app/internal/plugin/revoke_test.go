@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"testing"
+
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
 func TestRevokeTakesEffectAtOnce(t *testing.T) {
@@ -137,24 +139,7 @@ func TestAFullRevokeTableStillRevokes(t *testing.T) {
 	if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.control", manage); !errors.Is(err, ErrNotAsked) {
 		t.Errorf("revoke of a permission the manifest does not ask for: %v", err)
 	}
-	var all []any
-	for name := range permissions {
-		all = append(all, name)
-	}
-	var fillers []string
-	for i := 0; len(w.grants.revokes) < maxRevokes; i++ {
-		id, gen := fmt.Sprintf("filler%d", i), NewGeneration()
-		w.installAs(id, gen, all...)
-		fillers = append(fillers, id)
-		for name := range permissions {
-			if len(w.grants.revokes) == maxRevokes {
-				break
-			}
-			if _, _, err := w.grants.Revoke(w.ctx, id, gen, name, manage); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
+	fillers := w.fillRevokes(manage)
 
 	if err := w.grant(w.input("api.read")); err != nil {
 		t.Fatal(err)
@@ -176,4 +161,48 @@ func TestAFullRevokeTableStillRevokes(t *testing.T) {
 	if err := w.use("api.read"); !errors.Is(err, ErrRevoked) {
 		t.Errorf("no room made from a removed instance's revokes: %v", err)
 	}
+}
+
+// A grant checked before the full table's revoke ended the grants must
+// not land after it: no revoke is held for it to be refused by.
+func TestGrantCheckedBeforeAFullTableRevokeDoesNotLand(t *testing.T) {
+	w := newWorld(t)
+	manage := Caller{Token: "manage"}
+	w.reg.pauseAfter(instancePrefix+inst, func() {
+		w.fillRevokes(manage)
+		if _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, "api.read", manage); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, _, err := w.grants.Grant(w.ctx, w.input("api.read"), dev(w.cli)); !errors.Is(err, registrar.ErrStaleInstance) {
+		t.Errorf("grant checked before the revoke: %v", err)
+	}
+	if err := w.use("api.read"); !errors.Is(err, ErrNotGranted) {
+		t.Errorf("granted after the revoke: %v", err)
+	}
+}
+
+// fillRevokes fills the revoke table with revokes of active instances,
+// answering their ids.
+func (w *world) fillRevokes(by Caller) []string {
+	w.t.Helper()
+	var all []any
+	for name := range permissions {
+		all = append(all, name)
+	}
+	var fillers []string
+	for i := 0; len(w.grants.revokes) < maxRevokes; i++ {
+		id, gen := fmt.Sprintf("filler%d", i), NewGeneration()
+		w.installAs(id, gen, all...)
+		fillers = append(fillers, id)
+		for name := range permissions {
+			if len(w.grants.revokes) == maxRevokes {
+				break
+			}
+			if _, _, err := w.grants.Revoke(w.ctx, id, gen, name, by); err != nil {
+				w.t.Fatal(err)
+			}
+		}
+	}
+	return fillers
 }

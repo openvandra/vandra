@@ -148,19 +148,13 @@ func (g *Grants) sweep(ctx context.Context) error {
 }
 
 // end deletes the grants of permission of inst's active generation, every
-// scope of it.
+// scope of it, and moves the instance's revision on in the same step, so
+// a grant checked before it cannot land after it.
 func (g *Grants) end(ctx context.Context, inst Instance, permission string) error {
-	entries, err := g.Registrar.List(ctx, registrar.GrantPrefix(inst.ID, inst.Generation.String())+permission+"/")
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if _, err := g.Registrar.Commit(ctx, registrar.Command{Kind: registrar.KindGrant, Key: e.Key,
-			Instance: inst.ID, Generation: inst.Generation.String(), IfRevision: inst.revision}); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := g.Registrar.Commit(ctx, registrar.Command{Kind: registrar.KindEnd,
+		Key:      registrar.GrantPrefix(inst.ID, inst.Generation.String()) + permission + "/",
+		Instance: inst.ID, Generation: inst.Generation.String(), IfRevision: inst.revision})
+	return err
 }
 
 // forget retires instance's revokes once a use finds the generation it

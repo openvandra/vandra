@@ -73,12 +73,15 @@ func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
 		if l.entries[c.Key].Revision != c.IfRevision {
 			return 0, ErrConflict
 		}
-	case KindGrant:
+	case KindGrant, KindEnd:
 		if c.Generation == "" || l.active[c.Instance] != c.Generation || !strings.HasPrefix(c.Key, GrantPrefix(c.Instance, c.Generation)) {
 			return 0, ErrStaleGeneration
 		}
 		if l.entries[InstancePrefix+c.Instance].Revision != c.IfRevision {
 			return 0, ErrStaleInstance
+		}
+		if c.Kind == KindEnd {
+			return l.end(c)
 		}
 	default:
 		return 0, fmt.Errorf("registrar: unknown command %q", c.Kind)
@@ -98,6 +101,20 @@ func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
 		}
 	}
 	return rev, nil
+}
+
+// end applies a KindEnd whose preconditions held.
+func (l *Local) end(c Command) (uint64, error) {
+	if c.Value != nil {
+		return 0, fmt.Errorf("registrar: an end command carries no value")
+	}
+	for k := range l.entries {
+		if strings.HasPrefix(k, c.Key) {
+			_, _ = l.write(k, nil)
+		}
+	}
+	key := InstancePrefix + c.Instance
+	return l.write(key, l.entries[key].Value)
 }
 
 func (l *Local) write(key string, value []byte) (uint64, error) {
