@@ -593,6 +593,15 @@ service Vandra {
   };
 
   option (surface) = {
+    name: "file/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Files of this Node opened by path, via file.read."
+  };
+
+  option (surface) = {
     name: "share/"
     prefix: true
     kind: SURFACE_KIND_BLOB
@@ -1520,6 +1529,17 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       description:
         "Lists the directories in a directory of this Node."
+    };
+  }
+
+  rpc FileRead(.vandra.app.v1.ReadPath) returns (.vandra.app.v1.PathInfo) {
+    option (method) = {
+      name: "file.read"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Inspects a file or directory on this Node, returning its metadata, "
+        "directory entries, or a blob name under file/ to stream a file."
     };
   }
 

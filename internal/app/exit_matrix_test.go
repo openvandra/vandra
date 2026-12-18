@@ -35,6 +35,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		browserClipboardQuery,
 		browserFrameableQuery,
 		dirsQuery,
+		fileReadQuery,
 		worktreesQuery,
 		branchQuery,
 		changesQuery,
@@ -120,7 +121,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 			mustDenyExitOperation(t, err)
 		})
 	}
-	for _, prefix := range []string{imagePrefix, subagentPrefix, faviconPrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
+	for _, prefix := range []string{imagePrefix, subagentPrefix, faviconPrefix, filePrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
 		t.Run("blob/"+prefix, func(t *testing.T) {
 			_, err := cl.ReadBlob(f.ctx, prefix+"synthetic", io.Discard, state.BlobRead{})
 			mustDenyExitOperation(t, err)

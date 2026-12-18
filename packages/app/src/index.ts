@@ -57,6 +57,9 @@ import {
   PasswordSchema,
   type PastSession,
   PastSessionSchema,
+  type PathEntry,
+  type PathInfo,
+  PathKind,
   type Prices,
   PricesSchema,
   type Provider,
@@ -271,6 +274,15 @@ export async function listDirectories(
   hidden = false,
 ): Promise<Directories> {
   return query(client, API.fileList, { path, hidden });
+}
+
+// readPath inspects a file or directory on the Node's machine.
+export async function readPath(
+  client: Pick<Remote, "query">,
+  path: string,
+  hidden = false,
+): Promise<PathInfo> {
+  return query(client, API.fileRead, { path, hidden });
 }
 
 // listWorktrees lists a repository's checkouts, main first; a directory
@@ -826,6 +838,7 @@ export * from "./start.ts";
 export * from "./voice.ts";
 export { WEB_APP } from "./webapp.ts";
 export * from "./workspace-terminal.ts";
+export { type PathEntry, type PathInfo, PathKind };
 
 export const ADMISSION = "admission";
 export const decodeAdmission = (data: Uint8Array): AdmissionSettings =>
