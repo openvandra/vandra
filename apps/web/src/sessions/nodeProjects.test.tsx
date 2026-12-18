@@ -183,9 +183,15 @@ it("names the project of a conversation nested under a starter in another", () =
     session(id("p"), 1),
     session(id("s"), 2, under),
     session(id("o"), 3, { ...under, cwd: "/w/lib" }),
-    session(id("n"), 4, { ...under, scratch: true, cwd: "/scratch/x" }),
+    session(id("b"), 4, { ...under, cwd: "/w/lib-fix", checkout: "/w/lib", branch: "fix" }),
+    session(id("n"), 5, { ...under, scratch: true, cwd: "/scratch/x" }),
   ];
   const [top] = nodeProjects(withNode, models(sessions), { network }).projects[0]!.conversations;
-  const described = Object.fromEntries(top!.children!.map((c) => [c.id.slice(65), c.description]));
-  expect(described).toEqual({ [id("n")]: "No project", [id("o")]: "lib", [id("s")]: undefined });
+  const shown = Object.fromEntries(top!.children!.map((c) => [c.id.slice(65), c.detail]));
+  expect(shown).toEqual({
+    [id("n")]: "No project",
+    [id("b")]: "lib · fix",
+    [id("o")]: "lib",
+    [id("s")]: undefined,
+  });
 });

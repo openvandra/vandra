@@ -138,7 +138,8 @@ export function nodeProjects(
     (id) => parents.get(id),
     (id) => order.get(id)!,
   );
-  // One nested under a starter in another project names its own.
+  // One nested under a starter in another project names its own, on the
+  // second line the sidebar gives it, before where it runs.
   const placeOf = new Map(listed.flatMap((p) => p.conversations.map((c) => [c.id, p.id])));
   const nameOf = new Map(listed.map((p) => [p.id, folderName(p.path)]));
   const placed = nested.map((rows) =>
@@ -147,16 +148,17 @@ export function nodeProjects(
       (id) => placeOf.get(id) ?? "",
       (row, place) => {
         const name = nameOf.get(place) ?? t("draft.none");
+        const where = row.description;
         return {
           ...row,
-          description:
-            row.description === undefined ? (
+          detail:
+            where === undefined ? (
               name
-            ) : typeof row.description === "string" ? (
-              `${name} · ${row.description}`
+            ) : typeof where === "string" ? (
+              `${name} · ${where}`
             ) : (
               <>
-                {name} · {row.description}
+                {name} · {where}
               </>
             ),
         };
