@@ -402,6 +402,9 @@ type App struct {
 	exitMu       sync.Mutex
 	exitToggleMu sync.Mutex
 	exitOff      atomic.Bool
+	// exitSyncFailing says the last sync of the hosted Exit's providers
+	// failed, so that a run of failures is logged once, and its end.
+	exitSyncFailing atomic.Bool
 	// exitHideErrors is the lender's choice that its Exit tell borrowers
 	// a failure only in its own words.
 	exitHideErrors  atomic.Bool
