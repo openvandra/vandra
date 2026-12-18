@@ -1,6 +1,7 @@
 package raft
 
 import (
+	"errors"
 	"math"
 	"slices"
 
@@ -45,9 +46,17 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 	}
 	// Raft appends an empty entry in place of a change it will not take
 	// now, one still pending before this leader was elected.
+	// On a sole voter a joint change commits within process, and raft
+	// appends the entry leaving it at once: appended is then that entry,
+	// a configuration change too and later than this one, so pendingConf
+	// still covers this change.
 	at := p.appended
-	ents, err := p.st.Entries(at.Index, at.Index+1, math.MaxUint64)
-	if err != nil || len(ents) == 0 || ents[0].GetType() != pb.EntryConfChangeV2 {
+	switch ents, err := p.st.Entries(at.Index, at.Index+1, math.MaxUint64); {
+	case err == nil && len(ents) == 1 && ents[0].GetType() == pb.EntryConfChangeV2:
+	case errors.Is(err, etcdraft.ErrCompacted) && p.st.confIndex >= at.Index:
+		// A sole voter committed and applied it at once, and the kernel
+		// compacted past it.
+	default:
 		return consensus.ErrBusy
 	}
 	p.pendingConf = at
