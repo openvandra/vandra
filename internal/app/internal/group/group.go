@@ -209,10 +209,15 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	if err := n.asWitness(members); err != nil {
 		return err
 	}
-	// The log is formatted before the machine is stored: a Node that
-	// stopped between the two holds no machine, is no member, and forms
-	// again; never a machine whose log names no members.
-	if err := n.recordNetwork(); err != nil {
+	// Each step leaves a Node that is no member and forms again: the
+	// machine it held is dropped first, the log formatted before the new
+	// machine is stored, and the Network recorded last, so a machine of
+	// another Network, or one whose log names no members, is never taken
+	// for this one's.
+	n.cons.Stop()
+	n.volatile()
+	n.m = nil
+	if err := n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Drop(registrar.Collection) }); err != nil {
 		return err
 	}
 	if err := n.forgetHashes(); err != nil {
@@ -228,12 +233,14 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 		return err
 	}
 	n.snaps.named(ref.Digest)
-	if err := n.cfg.Store.Update(ctx, n.m.Save); err != nil {
+	if err = n.cfg.Store.Update(ctx, n.m.Save); err == nil {
+		err = n.recordNetwork()
+	}
+	if err != nil {
 		n.fail(err)
 		n.m = nil
-		return err
 	}
-	return nil
+	return err
 }
 
 // Start resumes from the plugin's log and the applied state, or the join
