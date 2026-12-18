@@ -79,6 +79,10 @@ type Status struct {
 	Role   Role
 	Leads  bool
 	Commit uint64
+	// Conf is the index of the configuration applied; Joint says raft
+	// has not left it yet, so a change in it has not happened.
+	Conf  uint64
+	Joint bool
 }
 
 // Start configures a plugin instance. With Force the plugin discards any

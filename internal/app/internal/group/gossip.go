@@ -44,8 +44,9 @@ type status struct {
 	Term   uint64 `json:"term,omitempty"`
 }
 
-// said is the leader a member last said it follows.
-type said struct{ leader, term uint64 }
+// said is the leader a member last said it follows, at term, while this
+// Node's configuration was the one applied at conf.
+type said struct{ leader, term, conf uint64 }
 
 func (n *Node) recv(from uint64, msg []byte) {
 	if len(msg) == 0 || n.failed != nil {
@@ -65,7 +66,7 @@ func (n *Node) recv(from uint64, msg []byte) {
 				delete(n.witnesses, from)
 			}
 			if s.Epoch == n.cons.Status().Epoch {
-				n.leaders[from] = said{s.Leader, s.Term}
+				n.leaders[from] = said{s.Leader, s.Term, n.cons.Status().Conf}
 			}
 			n.compare(from, s)
 		}
@@ -148,11 +149,15 @@ func (n *Node) compare(from uint64, s status) {
 	}
 }
 
-// vouched reports whether a member of the configuration, other than id,
-// last said id leads at term or a later one.
+// vouched reports whether a voter of the configuration, other than id,
+// last said id leads at term or a later one; a learner's word counts for
+// nothing, as its vote does. A word lapses once this
+// Node's configuration changes or its term passes the one said: a leader
+// since removed is not heard on it while the member that said it sleeps.
 func (n *Node) vouched(id, term uint64) bool {
+	st := n.cons.Status()
 	for _, m := range n.cons.Members() {
-		if s, ok := n.leaders[m.ID]; ok && m.ID != id && s.leader == id && s.term >= term {
+		if s, ok := n.leaders[m.ID]; ok && m.ID != id && m.Role.Votes() && s.leader == id && s.term >= term && s.term >= st.Term && s.conf == st.Conf {
 			return true
 		}
 	}

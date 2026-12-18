@@ -361,7 +361,7 @@ func (p *Plugin) Status() consensus.Status {
 		if p.st == nil {
 			return consensus.Status{}
 		}
-		return consensus.Status{Epoch: p.st.epoch, Role: p.st.roles[p.self]}
+		return consensus.Status{Epoch: p.st.epoch, Role: p.st.roles[p.self], Conf: p.st.confIndex, Joint: p.joint()}
 	}
 	bs := p.rn.BasicStatus()
 	return consensus.Status{
@@ -371,6 +371,8 @@ func (p *Plugin) Status() consensus.Status {
 		Role:   p.st.roles[p.self],
 		Leads:  bs.RaftState == etcdraft.StateLeader,
 		Commit: bs.GetCommit(),
+		Conf:   p.st.confIndex,
+		Joint:  p.joint(),
 	}
 }
 
