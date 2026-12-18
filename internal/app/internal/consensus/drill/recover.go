@@ -47,6 +47,7 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 	rec := Recovery{Epoch: consensus.Epoch{N: maxN + 1, Node: n.ID}, From: best.ID, Applied: best.doc.Applied}
 	doc := best.doc.clone()
 	doc.Epoch, doc.Recovering = rec.Epoch, true
+	doc.Lineage = append(doc.Lineage, Revision{Epoch: best.doc.Epoch, Index: best.doc.Applied})
 	for k, g := range doc.Grants {
 		if g.suspendable() {
 			doc.Suspended[k] = true
@@ -77,9 +78,26 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 			}
 		}
 	}
+	members, err := recoveryMembers(n.ID, reach)
+	if err != nil {
+		return Recovery{}, err
+	}
 	// Recorded before the configuration is installed, so a retry never
 	// raises the epoch twice.
 	n.recovered[op] = rec
+	for _, p := range reach {
+		if err := p.reform(doc.clone(), members); err != nil {
+			return rec, err
+		}
+	}
+	return rec, nil
+}
+
+// recoveryMembers keeps each survivor's role, then makes the result a
+// valid group: with no voter left (the sole voter lost) the Node that
+// recovers becomes the voter; two Node voters without a witness keep
+// only that Node's vote, or the first voter's if it has none.
+func recoveryMembers(self uint64, reach []*Node) ([]consensus.Member, error) {
 	var members []consensus.Member
 	for _, p := range reach {
 		role := p.Role()
@@ -88,12 +106,25 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 		}
 		members = append(members, consensus.Member{ID: p.ID, Role: role})
 	}
-	for _, p := range reach {
-		if err := p.reform(doc.clone(), members); err != nil {
-			return rec, err
+	switch Validate(members) {
+	case ErrNoVoter:
+		for i := range members {
+			if members[i].ID == self {
+				members[i].Role = consensus.Voter
+			}
+		}
+	case ErrTwoVoters:
+		keep := self
+		if i := slices.IndexFunc(members, func(m consensus.Member) bool { return m.ID == self }); members[i].Role != consensus.Voter {
+			keep = members[slices.IndexFunc(members, func(m consensus.Member) bool { return m.Role == consensus.Voter })].ID
+		}
+		for i := range members {
+			if members[i].Role == consensus.Voter && members[i].ID != keep {
+				members[i].Role = consensus.Learner
+			}
 		}
 	}
-	return rec, nil
+	return members, Validate(members)
 }
 
 // tail pages through what the plugin holds beyond the applied index.
@@ -118,7 +149,6 @@ func (n *Node) reform(doc *Doc, members []consensus.Member) error {
 	n.doc = doc
 	ref := n.snapshot()
 	n.lastSnap = doc.Applied
-	n.remember()
 	return n.cons.Start(consensus.Start{Epoch: doc.Epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
 }
 
@@ -138,13 +168,27 @@ func majority(members []consensus.Member, reach []*Node) bool {
 
 // adopt replaces this Node's document with a higher epoch's: it drops
 // the losing branch (listing what it held, restrictions excepted), keeps
-// its own restriction store, and joins the new configuration from an
+// every restriction it knows, from its store, its document and its
+// unapplied tail, to send again, and joins the new configuration from an
 // empty log so the leader sends it the epoch's snapshot.
 func (n *Node) adopt(p *Node) {
 	n.Discarded = nil
 	for _, op := range n.doc.OpOrder {
-		if _, ok := p.doc.Ops[op]; !ok && !strings.HasPrefix(op, "restrict/") {
+		if !p.doc.Holds(n.doc.Ops[op].At) && !strings.HasPrefix(op, "restrict/") {
 			n.Discarded = append(n.Discarded, op)
+		}
+	}
+	keep := func(r Restriction) {
+		if r.Hi > n.store[r.Key()].Hi {
+			n.store[r.Key()] = r
+		}
+	}
+	for _, r := range n.doc.Records {
+		keep(r)
+	}
+	for _, e := range n.tail() {
+		if c, ok := decodeCommand(e.Data); ok && c.Kind == KindRestrict && c.Restriction != nil {
+			keep(*c.Restriction)
 		}
 	}
 	n.cons.Stop()
@@ -159,9 +203,6 @@ func (n *Node) adopt(p *Node) {
 // stops widening on both, and a ready leader adds a Node of its epoch it
 // does not know as a learner.
 func (n *Node) gossipStatus() {
-	if _, ok := n.hashes[n.doc.Applied]; !ok {
-		n.remember()
-	}
 	for _, p := range n.net.Reachable(n.ID) {
 		if n.doc.Epoch.Less(p.doc.Epoch) {
 			n.adopt(p)
@@ -170,10 +211,10 @@ func (n *Node) gossipStatus() {
 		if n.doc.Epoch != p.doc.Epoch {
 			continue
 		}
-		mine, ok1 := n.hashes[p.doc.Applied]
-		theirs, ok2 := p.hashes[p.doc.Applied]
-		if ok1 && ok2 && mine != theirs {
-			n.Diverged, p.Diverged = true, true
+		for i, mine := range n.hashes {
+			if theirs, ok := p.hashes[i]; ok && mine != theirs {
+				n.Diverged, p.Diverged = true, true
+			}
 		}
 		if n.Ready() && !slices.ContainsFunc(n.cons.Members(), func(m consensus.Member) bool { return m.ID == p.ID }) {
 			_ = n.cons.Change(consensus.Change{Node: p.ID, Role: consensus.Learner})

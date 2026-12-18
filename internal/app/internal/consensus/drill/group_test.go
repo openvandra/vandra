@@ -2,6 +2,7 @@ package drill
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -111,10 +112,40 @@ func TestSleptLeaderAnswersNoReadFromStaleState(t *testing.T) {
 	if err != nil {
 		return // refused outright: no stale answer
 	}
-	c.run(10 * time.Second)
-	if r.Done && r.Value != "new" {
+	c.until(time.Minute, "the read is answered", func() bool { return r.Done })
+	if r.Err == nil && r.Value != "new" {
 		t.Fatalf("woken leader answered %q from stale state", r.Value)
 	}
+}
+
+func TestWritesInFlightConflictAndExpire(t *testing.T) {
+	c := threeMembers(t, false)
+	old := c.leader()
+	c.partition(old.ID)
+	first, err := old.Write(Command{Op: "x", Kind: KindPut, Key: "k", Value: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := old.Write(Command{Op: "x", Kind: KindPut, Key: "k", Value: "b"})
+	if err != nil || other == first || !other.Done || other.Result.Code != OpConflict {
+		t.Fatalf("same op, other payload: %+v %v", other, err)
+	}
+	// Proposals lost with a leader cut off fill every slot.
+	for i := range maxPending - 1 {
+		if _, err := old.Write(Command{Op: fmt.Sprint("lost-", i), Kind: KindPut, Key: "k", Value: "lost"}); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if _, err := old.Write(Command{Op: "one-more", Kind: KindPut, Key: "k"}); err == nil {
+		t.Fatal("writes in flight are not bounded")
+	}
+	c.until(20*time.Second, "majority side elects", func() bool { l := c.leader(); return l != nil && l.ID != old.ID })
+	c.heal()
+	c.until(time.Minute, "lost proposals expire", func() bool { return first.Done })
+	if first.Err == nil {
+		t.Fatalf("a lost proposal answered %+v", first.Result)
+	}
+	c.mustPut(old.ID, "k", "after")
 }
 
 func TestRacingConditionalWritesLoseAtApply(t *testing.T) {
@@ -163,10 +194,13 @@ func TestDifferentStateHashesStopWidening(t *testing.T) {
 	c.grant(l.ID, "route", "low", nil)
 	c.until(30*time.Second, "B fresh", func() bool { return c.nodes[nodeB].Allowed("sticky", 1, "route") })
 
-	// A fault in a plugin that applied something else on one Node.
+	// A fault in a plugin that applied something else on one Node; the
+	// next checkpoint tells.
 	b := c.nodes[nodeB]
 	b.doc.Items["k"] = Item{Value: "forked"}
-	b.remember()
+	for i := range hashEvery {
+		c.mustPut(l.ID, fmt.Sprint("n", i), "v")
+	}
 	c.run(2 * time.Second)
 	if b.Allowed("sticky", 1, "route") {
 		t.Fatal("a Node whose hash differs at the same index keeps widening")

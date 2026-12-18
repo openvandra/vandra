@@ -74,6 +74,8 @@ type Result struct {
 	Code   string   `json:"code"`
 	Rev    Revision `json:"rev"`
 	Digest string   `json:"digest"`
+	// At is where the entry was applied.
+	At Revision `json:"at"`
 }
 
 // Grant is a widening that a person gave. After names, per restriction

@@ -130,8 +130,8 @@ func (p *Plugin) Tick() {
 }
 
 // Recv steps a message from the same plugin on another member. Messages
-// of another epoch are ignored; a snapshot is installed by the kernel
-// before raft sees it.
+// of another epoch are ignored; a snapshot's blob is fetched before raft
+// sees it, and installed only once raft accepts it.
 func (p *Plugin) Recv(from uint64, msg []byte) {
 	if !p.running() || len(msg) < 16 {
 		return
@@ -149,11 +149,8 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 		if err != nil || ref.Epoch != p.disk.epoch {
 			return
 		}
-		if p.host.Install(from, ref) != nil {
+		if p.host.Fetch(from, ref) != nil {
 			return
-		}
-		for _, mem := range ref.Members {
-			p.disk.roles[mem.ID] = mem.Role
 		}
 	}
 	_ = p.rn.Step(m)
@@ -327,9 +324,8 @@ func (p *Plugin) process() {
 	for p.running() && p.rn.HasReady() {
 		rd := p.rn.Ready()
 		st := p.disk.storage
-		if !etcdraft.IsEmptySnap(rd.Snapshot) {
-			_ = st.ApplySnapshot(rd.Snapshot)
-			p.conf = rd.Snapshot.GetMetadata().GetConfState()
+		if !etcdraft.IsEmptySnap(rd.Snapshot) && !p.install(rd.Snapshot) {
+			return
 		}
 		_ = st.Append(rd.Entries)
 		if !etcdraft.IsEmptyHardState(rd.HardState) {
@@ -350,6 +346,29 @@ func (p *Plugin) process() {
 		}
 		p.rn.Advance(rd)
 	}
+}
+
+// install applies a snapshot raft accepted: the kernel's state first,
+// then the log. A staged blob that no longer installs stops the plugin,
+// as a failed disk would.
+func (p *Plugin) install(snap *pb.Snapshot) bool {
+	ref, err := consensus.UnmarshalRef(snap.GetData())
+	if err == nil {
+		err = p.host.Install(ref)
+	}
+	if err == nil {
+		err = p.disk.storage.ApplySnapshot(snap)
+	}
+	if err != nil {
+		p.Stop()
+		return false
+	}
+	p.conf = snap.GetMetadata().GetConfState()
+	p.disk.roles = map[uint64]consensus.Role{}
+	for _, mem := range ref.Members {
+		p.disk.roles[mem.ID] = mem.Role
+	}
+	return true
 }
 
 func (p *Plugin) send(m *pb.Message) {

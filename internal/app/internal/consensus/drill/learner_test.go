@@ -34,7 +34,7 @@ func TestSleepingLearnerCatchesUpFromSnapshotLargerThanAMessage(t *testing.T) {
 	if len(l.doc.encode()) <= 1<<20 {
 		t.Fatalf("snapshot of %d bytes is not larger than a message", len(l.doc.encode()))
 	}
-	if l.lastSnap == 0 {
+	if l.installs == 0 {
 		t.Fatal("laptop caught up from the log, not a snapshot")
 	}
 	if c.oversized != 0 || c.maxMessage > 1<<20 {
@@ -89,18 +89,46 @@ func TestStampsAgeAcrossSleepAndPartition(t *testing.T) {
 func TestTwoNodesWithoutWitnessBehaveAsOneWriter(t *testing.T) {
 	c := newCluster(t, member(nodeA, consensus.Voter), member(laptop, consensus.Learner))
 	c.electAny()
+	a, l := c.nodes[nodeA], c.nodes[laptop]
+	c.mustPut(nodeA, "k", "v")
+	r, err := a.ReadLinear("k")
+	if err != nil || !r.Done || r.Value != "v" {
+		t.Fatalf("linear read on the single voter: %+v %v", r, err)
+	}
 	c.grant(nodeA, "route", "low", nil)
+	allowed := func(n *Node) bool { return n.Allowed("sticky", 1, "route") }
+	c.until(time.Minute, "voter and learner fresh", func() bool { return allowed(a) && allowed(l) })
+
 	c.sleep(nodeA)
-	if _, err := c.put(laptop, "k", "v"); err == nil {
+	if _, err := c.put(laptop, "k", "w"); err == nil {
 		t.Fatal("learner wrote with the voter asleep")
 	}
-	r := c.nodes[laptop].Restrict("sticky", 1, "revoke:route", "person")
-	if !c.nodes[laptop].Restricted("sticky", 1, "route", nil) {
+	rs := l.Restrict("sticky", 1, "revoke:route", "person")
+	if allowed(l) {
 		t.Fatal("restriction waited for the voter")
 	}
 	c.wake(nodeA)
-	c.until(time.Minute, "restriction committed", func() bool { return c.nodes[nodeA].IsCommitted(r) })
-	if c.nodes[nodeA].Allowed("sticky", 1, "route") {
+	c.until(time.Minute, "restriction committed", func() bool { return a.IsCommitted(rs) })
+	if allowed(a) {
 		t.Fatal("voter widens past a committed revoke")
+	}
+
+	// The voter is lost: the learner recovers and becomes the voter.
+	c.crash(nodeA)
+	if _, err := l.Recover("voter-lost", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(l.cons.Members()); err != nil || l.Role() != consensus.Voter {
+		t.Fatalf("after recovery %v: %v", l.cons.Members(), err)
+	}
+	c.electAny()
+	c.mustPut(laptop, "k", "after")
+	if !l.Restricted("sticky", 1, "route", nil) {
+		t.Fatal("recovery lost the revoke")
+	}
+	c.restart(nodeA)
+	c.until(time.Minute, "the old voter rejoins", func() bool { return c.value(nodeA, "k") == "after" })
+	if a.Role() != consensus.Learner {
+		t.Fatalf("old voter rejoined as %v", a.Role())
 	}
 }

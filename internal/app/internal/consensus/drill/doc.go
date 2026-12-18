@@ -28,6 +28,23 @@ type Doc struct {
 	OpOrder    []string               `json:"op_order"`
 	Recovering bool                   `json:"recovering"`
 	Suspended  map[string]bool        `json:"suspended"`
+	// Lineage is, for every forced recovery this state descends from,
+	// the state it started from: the epoch and the index applied.
+	Lineage []Revision `json:"lineage"`
+}
+
+// Holds reports whether an entry applied at rev is part of this state:
+// in its own epoch, or in an earlier one up to where a recovery forked.
+func (d *Doc) Holds(rev Revision) bool {
+	if rev.Epoch == d.Epoch {
+		return true
+	}
+	for _, f := range d.Lineage {
+		if f.Epoch == rev.Epoch && rev.Index <= f.Index {
+			return true
+		}
+	}
+	return false
 }
 
 func newDoc(epoch consensus.Epoch) *Doc {
@@ -87,7 +104,7 @@ func (d *Doc) apply(index uint64, c Command) Result {
 		return prev
 	}
 	res := d.run(rev, c)
-	res.Digest = dig
+	res.Digest, res.At = dig, rev
 	d.Ops[c.Op] = res
 	d.OpOrder = append(d.OpOrder, c.Op)
 	if len(d.OpOrder) > maxOps {
@@ -109,12 +126,18 @@ func (d *Doc) run(rev Revision, c Command) Result {
 		}
 		d.Items[c.Key] = Item{Value: c.Value, Rev: rev}
 	case KindGrant:
-		if c.Grant == nil || d.Recovering {
+		if c.Grant == nil {
 			return Result{Code: Refused}
 		}
 		k := grantKey(c.Grant.Target, c.Grant.Perm)
 		d.Grants[k] = *c.Grant
-		delete(d.Suspended, k)
+		// Accepted while recovering, applied only once a person
+		// confirms.
+		if d.Recovering {
+			d.Suspended[k] = true
+		} else {
+			delete(d.Suspended, k)
+		}
 	case KindRestrict:
 		r := c.Restriction
 		if r == nil {
@@ -124,7 +147,14 @@ func (d *Doc) run(rev Revision, c Command) Result {
 			d.Records[r.Key()] = *r
 		}
 	case KindConfirm:
+		// Grants of low risk accepted while recovering apply now; high
+		// and critical ones wait for their own confirmation.
 		d.Recovering = false
+		for k := range d.Suspended {
+			if !d.Grants[k].suspendable() {
+				delete(d.Suspended, k)
+			}
+		}
 	case KindAllow:
 		delete(d.Suspended, c.Key)
 	default:

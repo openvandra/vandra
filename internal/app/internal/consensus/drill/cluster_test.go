@@ -211,7 +211,7 @@ func (c *cluster) write(id uint64, cmd Command) (Result, error) {
 		for next := c.now + 2*time.Second; err == nil && !p.Done && c.now < next; {
 			c.step()
 		}
-		if err == nil && p.Done {
+		if err == nil && p.Done && p.Err == nil {
 			return p.Result, nil
 		}
 		if err != nil {

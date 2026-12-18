@@ -1,11 +1,16 @@
 package drill
 
 import (
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	pb "go.etcd.io/raft/v3/raftpb"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
@@ -72,15 +77,25 @@ func TestForcedRecoveryFromTheOnlySurvivor(t *testing.T) {
 	c.electAny()
 
 	// recovering: nothing widens until a person confirms, the high-risk
-	// grant only grant by grant.
+	// grant only grant by grant; a grant given meanwhile is accepted and
+	// waits.
 	if b.Allowed("sticky", 1, "content.read") {
 		t.Fatal("widening while recovering")
+	}
+	if r, err := c.write(nodeB, Command{Kind: KindGrant, Grant: &Grant{Target: "sticky", Gen: 1, Perm: "search", Risk: "low"}}); err != nil || r.Code != OK {
+		t.Fatal("grant while recovering", r.Code, err)
+	}
+	if b.Allowed("sticky", 1, "search") {
+		t.Fatal("a grant applied while recovering")
 	}
 	if r, err := c.write(nodeB, Command{Op: "confirm", Kind: KindConfirm}); err != nil || r.Code != OK {
 		t.Fatal(r.Code, err)
 	}
 	if b.Allowed("sticky", 1, "content.read") {
 		t.Fatal("high-risk grant applied without its own confirmation")
+	}
+	if !b.Allowed("sticky", 1, "search") {
+		t.Fatal("a low-risk grant accepted while recovering did not apply on confirmation")
 	}
 	if _, err := c.write(nodeB, Command{Op: "allow", Kind: KindAllow, Key: grantKey("sticky", "content.read")}); err != nil {
 		t.Fatal(err)
@@ -135,6 +150,72 @@ func TestRecoveriesOnBothSidesHigherEpochWins(t *testing.T) {
 		t.Fatalf("losing branch not listed: %v", a.Discarded)
 	}
 	c.until(time.Minute, "losing side's revoke committed", func() bool { return b.IsCommitted(r) })
+}
+
+func TestAdoptionKeepsRestrictionsKnownOnlyFromTheLog(t *testing.T) {
+	c := threeMembers(t, true)
+	c.lead(nodeA)
+	// The revoke spreads to B only; A and B commit it, and the witness
+	// learns it from the log alone.
+	c.partition(witness, laptop)
+	r := c.nodes[nodeA].Restrict("sticky", 1, "revoke:route", "person")
+	c.until(time.Minute, "A and B commit", func() bool { return c.nodes[nodeB].IsCommitted(r) })
+	c.partition(laptop)
+	w, l := c.nodes[witness], c.nodes[laptop]
+	c.until(time.Minute, "the witness applies it", func() bool { return w.IsCommitted(r) })
+	if _, ok := w.store[r.Key()]; ok {
+		t.Fatal("the witness heard the revoke by gossip")
+	}
+
+	// Its origin and B are lost; the laptop, cut off with older state,
+	// recovers alone, and the witness adopts its epoch on heal.
+	c.crash(nodeA)
+	c.crash(nodeB)
+	if _, err := l.Recover("alone", false); err != nil {
+		t.Fatal(err)
+	}
+	c.electAny()
+	c.heal()
+	c.until(time.Minute, "the witness adopts", func() bool { return w.doc.Epoch == l.doc.Epoch })
+	if !w.Restricted("sticky", 1, "route", nil) {
+		t.Fatal("adopting dropped a revoke known only from the log")
+	}
+	c.until(time.Minute, "the revoke is committed in the new epoch", func() bool { return l.IsCommitted(r) })
+}
+
+func TestRejectedSnapshotIsNeverInstalled(t *testing.T) {
+	c := threeMembers(t, true)
+	ld, lp := c.leader(), c.nodes[laptop]
+	c.mustPut(ld.ID, "k", "v")
+	c.until(time.Minute, "the laptop hears the leader", func() bool { return c.value(laptop, "k") == "v" })
+	c.sleep(laptop)
+	for i := range 20 {
+		c.putRetry(ld.ID, fmt.Sprint("k", i), "v")
+	}
+	c.wake(laptop)
+	before, term := lp.doc.Applied, ld.Consensus().Term
+	// A snapshot whose configuration does not hold the laptop: raft
+	// rejects it, so the kernel must not install it.
+	ref := ld.snapshot()
+	ref.Term, ref.Members = term, ld.cons.Members()
+	cs := &pb.ConfState{Voters: []uint64{nodeA, nodeB, witness}}
+	m := &pb.Message{
+		Type: pb.MsgSnap.Enum(), From: new(ld.ID), To: new(laptop), Term: new(term),
+		Snapshot: &pb.Snapshot{Data: consensus.MarshalRef(ref), Metadata: &pb.SnapshotMetadata{Index: new(ref.Index), Term: new(term), ConfState: cs}},
+	}
+	b, err := proto.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := binary.BigEndian.AppendUint64(nil, lp.doc.Epoch.N)
+	env = binary.BigEndian.AppendUint64(env, lp.doc.Epoch.Node)
+	lp.cons.Recv(ld.ID, append(env, b...))
+	if lp.doc.Applied != before || lp.installs != 0 {
+		t.Fatalf("rejected snapshot installed: applied %d → %d", before, lp.doc.Applied)
+	}
+	c.crash(laptop)
+	c.restart(laptop)
+	c.until(time.Minute, "laptop catches up after restart", func() bool { return c.value(laptop, "k19") == "v" })
 }
 
 func TestRestrictionCrossesPartitionWithoutQuorum(t *testing.T) {

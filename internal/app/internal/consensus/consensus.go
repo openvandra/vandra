@@ -142,10 +142,14 @@ type Host interface {
 	Send(to uint64, msg []byte)
 	// Committed delivers entries in order, at least once.
 	Committed(entries []Entry)
-	// Install fetches the snapshot ref names from Node from, checks its
-	// digest and installs it; the plugin acknowledges only after it
-	// returns nil.
-	Install(from uint64, ref SnapshotRef) error
+	// Fetch stages the snapshot ref names from Node from and checks its
+	// digest, without installing it; the plugin steps the snapshot
+	// message only after it returns nil.
+	Fetch(from uint64, ref SnapshotRef) error
+	// Install makes a staged snapshot the applied state. The plugin
+	// calls it only for a snapshot raft accepted, before any entry
+	// after it.
+	Install(ref SnapshotRef) error
 	ReadIndex(ctx []byte, index uint64)
 	Status(Status)
 }

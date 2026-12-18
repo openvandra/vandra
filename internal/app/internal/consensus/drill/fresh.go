@@ -1,6 +1,7 @@
 package drill
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -31,21 +32,24 @@ type round struct {
 type Read struct {
 	Key   string
 	ctx   string
-	epoch consensus.Epoch
 	index uint64
 	got   bool
 	Done  bool
 	Value string
 	Found bool
+	// Err is set, with Done, when the read was refused or expired.
+	Err      error
+	deadline time.Duration
 }
 
 // refreshStamp starts a read-index round on a ready leader, and on every
 // other Node takes the youngest stamp a reachable peer holds.
 func (n *Node) refreshStamp() {
 	if n.Ready() {
-		r := &round{ctx: fmt.Sprintf("stamp/%d", n.ticks), start: n.net.Now()}
-		if n.cons.ReadIndex([]byte(r.ctx)) == nil {
-			n.round = r
+		// Set first: a single voter answers inside ReadIndex.
+		n.round = &round{ctx: fmt.Sprintf("stamp/%d", n.ticks), start: n.net.Now()}
+		if n.cons.ReadIndex([]byte(n.round.ctx)) != nil {
+			n.round = nil
 		}
 		return
 	}
@@ -86,13 +90,6 @@ func (n *Node) serveReads() {
 		n.round = nil
 	}
 	for c, r := range n.reads {
-		if r.epoch != n.doc.Epoch {
-			// A read that spans a change of epoch takes a new index.
-			r.got = false
-			r.epoch = n.doc.Epoch
-			_ = n.cons.ReadIndex([]byte(c))
-			continue
-		}
 		if r.got && n.doc.Applied >= r.index {
 			it, ok := n.doc.Items[r.Key]
 			r.Done, r.Value, r.Found = true, it.Value, ok
@@ -101,13 +98,21 @@ func (n *Node) serveReads() {
 	}
 }
 
-// ReadLinear starts a linearizable read of key.
+// ReadLinear starts a linearizable read of key. It is answered with the
+// value, or with an error if the Node drops it or no index arrives in
+// time.
 func (n *Node) ReadLinear(key string) (*Read, error) {
-	r := &Read{Key: key, ctx: fmt.Sprintf("read/%d/%s", n.ticks, key), epoch: n.doc.Epoch}
+	if len(n.reads) >= maxReads {
+		return nil, errors.New("drill: too many reads in flight")
+	}
+	n.readSeq++
+	r := &Read{Key: key, ctx: fmt.Sprintf("read/%d", n.readSeq), deadline: n.net.Now() + waitFor}
+	// Registered first: a single voter answers inside ReadIndex.
+	n.reads[r.ctx] = r
 	if err := n.cons.ReadIndex([]byte(r.ctx)); err != nil {
+		delete(n.reads, r.ctx)
 		return nil, err
 	}
-	n.reads[r.ctx] = r
 	n.serveReads()
 	return r, nil
 }
