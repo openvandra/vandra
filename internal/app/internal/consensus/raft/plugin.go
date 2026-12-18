@@ -51,8 +51,9 @@ type Plugin struct {
 	// timing.Quiet.
 	quiet int
 	// pendingConf is where this leader appended its last membership
-	// change.
-	pendingConf uint64
+	// change, in its term; it is forgotten when this member stops
+	// leading, as another leader may overwrite the entry.
+	pendingConf consensus.Proposed
 }
 
 // New returns a stopped plugin.
@@ -415,6 +416,9 @@ func (p *Plugin) process() {
 		}
 		for _, rs := range rd.ReadStates {
 			p.host.ReadIndex(rs.RequestCtx, rs.Index)
+		}
+		if rd.SoftState != nil && rd.RaftState != etcdraft.StateLeader {
+			p.pendingConf = consensus.Proposed{}
 		}
 		if rd.SoftState != nil || rd.HardState != nil {
 			p.publish()

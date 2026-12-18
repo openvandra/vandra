@@ -21,7 +21,7 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 	if p.rn.BasicStatus().RaftState != etcdraft.StateLeader {
 		return consensus.ErrNotLeader
 	}
-	if p.pendingConf > p.st.confIndex || p.joint() {
+	if p.pendingConf.Index > p.st.confIndex && p.holds(p.pendingConf) || p.joint() {
 		return consensus.ErrBusy
 	}
 	cc := &pb.ConfChangeV2{}
@@ -45,12 +45,20 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 	}
 	// Raft appends an empty entry in place of a change it will not take
 	// now, one still pending before this leader was elected.
-	ents, err := p.st.Entries(p.appended.Index, p.appended.Index+1, math.MaxUint64)
+	at := p.appended
+	ents, err := p.st.Entries(at.Index, at.Index+1, math.MaxUint64)
 	if err != nil || len(ents) == 0 || ents[0].GetType() != pb.EntryConfChangeV2 {
 		return consensus.ErrBusy
 	}
-	p.pendingConf = p.appended.Index
+	p.pendingConf = at
 	return nil
+}
+
+// holds reports whether the log still holds the change this leader
+// appended at at: another leader may have overwritten it.
+func (p *Plugin) holds(at consensus.Proposed) bool {
+	t, err := p.st.Term(at.Index)
+	return err != nil || t == at.Term
 }
 
 // joint reports a configuration raft has not left yet.
