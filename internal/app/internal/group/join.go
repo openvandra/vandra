@@ -67,6 +67,23 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true})
 }
 
+// resumeJoin starts the plugin on the join's log. A crash after the join
+// was recorded and before the log was formatted for it leaves the log of
+// the group this Node left: it is formatted again.
+func (n *Node) resumeJoin() error {
+	start := consensus.Start{Dir: n.cfg.Dir, Epoch: n.join.Epoch, Self: n.cfg.Self, Members: n.join.Members}
+	if err := n.cons.Start(start); err != nil {
+		return err
+	}
+	if n.cons.Status().Epoch == n.join.Epoch {
+		return nil
+	}
+	n.cons.Stop()
+	n.volatile()
+	start.Force = true
+	return n.cons.Start(start)
+}
+
 // loadJoin reads a join a restart is to resume; one whose machine was
 // stored is finished.
 func (n *Node) loadJoin() error {

@@ -243,7 +243,7 @@ func (n *Node) Start() error {
 	defer n.mu.Unlock()
 	n.failed = nil
 	if n.m == nil && n.join != nil {
-		return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.join.Epoch, Self: n.cfg.Self, Members: n.join.Members})
+		return n.resumeJoin()
 	}
 	if n.m == nil {
 		return ErrNotMember
