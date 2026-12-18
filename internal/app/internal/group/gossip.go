@@ -14,6 +14,8 @@ import (
 const (
 	kindRaft byte = iota + 1
 	kindStatus
+	kindStampAsk
+	kindStamp
 )
 
 // State hashes are taken every hashEvery applied indexes and the last
@@ -49,6 +51,16 @@ func (n *Node) recv(from uint64, msg []byte) {
 		var s status
 		if json.Unmarshal(msg[1:], &s) == nil {
 			n.compare(from, s)
+		}
+	case kindStampAsk, kindStamp:
+		var s stampMsg
+		if json.Unmarshal(msg[1:], &s) != nil {
+			return
+		}
+		if msg[0] == kindStampAsk {
+			n.answerStamp(from, s)
+		} else {
+			n.gotStamp(from, s)
 		}
 	}
 }

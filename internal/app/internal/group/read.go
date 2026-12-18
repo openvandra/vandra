@@ -76,6 +76,9 @@ func (n *Node) startRead(key string) (*read, error) {
 
 // readIndex is the plugin's answer to a read-index request.
 func (n *Node) readIndex(ctx string, index uint64) {
+	if n.stamped(ctx, index) {
+		return
+	}
 	if r, ok := n.reads[ctx]; ok {
 		r.index, r.got = index, true
 	}

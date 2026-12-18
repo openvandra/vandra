@@ -105,6 +105,15 @@ type Node struct {
 	// promote holds, by Node, the role a member added as learner is to
 	// take once it has caught up.
 	promote map[uint64]consensus.Role
+
+	// stamp is the freshest proof this Node holds that its state was
+	// committed lately; stampAsk is its own round's read, sent at
+	// stampSent.
+	stamp     stamp
+	hasStamp  bool
+	stampSeq  uint64
+	stampAsk  string
+	stampSent time.Duration
 }
 
 // New loads the Node's applied state; it starts nothing.
@@ -151,6 +160,7 @@ func (n *Node) volatile() {
 	n.pending, n.reads, n.heard = map[opKey][]*Pending{}, map[string]*read{}, map[uint64]time.Duration{}
 	n.hashes, n.promote = map[uint64][32]byte{}, map[uint64]consensus.Role{}
 	n.status, n.readyTerm, n.diverged = consensus.Status{}, 0, false
+	n.stamp, n.hasStamp, n.stampAsk = stamp{}, false, ""
 	n.cons = n.cfg.Plugin(host{n})
 }
 
@@ -231,8 +241,10 @@ func (n *Node) Tick() {
 	n.ticks++
 	n.snaps.arrived()
 	n.cons.Tick()
+	n.stampRound()
 	if n.ticks%gossipEvery == 0 {
 		n.gossip()
+		n.askStamp()
 		n.promoteCaughtUp()
 		n.witnessHandOver()
 	}
