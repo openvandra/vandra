@@ -204,14 +204,21 @@ func (s *snapshots) arrived() {
 }
 
 // ServeSnapshot answers a member's request for one of this Node's own
-// snapshots.
+// snapshots. The blob is read and hashed outside the lock: ticks and
+// messages go on meanwhile, and one evicted meanwhile is not served.
 func (n *Node) ServeSnapshot(d [32]byte) ([]byte, bool) {
 	n.mu.Lock()
-	defer n.mu.Unlock()
-	if !slices.Contains(n.snaps.own, d) {
+	own := slices.Contains(n.snaps.own, d)
+	path := n.snaps.path(d)
+	n.mu.Unlock()
+	if !own {
 		return nil, false
 	}
-	return n.snaps.get(d)
+	b, err := os.ReadFile(path)
+	if err != nil || sha256.Sum256(b) != d {
+		return nil, false
+	}
+	return b, true
 }
 
 // snapshot writes the applied state as one of this Node's blobs and
