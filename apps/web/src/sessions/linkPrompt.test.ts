@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { openable, shownLink, timeLeft } from "./linkPrompt.ts";
 
 const me = "0a0b";
-const link = (id: string, session: string, expiresMs: number, by?: number[]) =>
+const link = (id: string, session: string, expiresMs: number, by?: number[], atMs = 0) =>
   create(PromptSchema, {
     id,
     sessionId: session,
@@ -16,6 +16,7 @@ const link = (id: string, session: string, expiresMs: number, by?: number[]) =>
             outcome: PromptOutcome.ANSWERED,
             action: "open",
             by: Uint8Array.from(by),
+            atMs: BigInt(atMs),
           }),
         }
       : {}),
@@ -31,6 +32,10 @@ it("shows a session's pending link, and one only the device that won opening it"
   expect(shownLink(mine, "s1", me, new Set(["d"]))).toBeUndefined();
   // A link offered now comes before one opened earlier, whatever the order.
   expect(shownLink([...mine, link("e", "s1", 9000)], "s1", me, none)?.id).toBe("e");
+  // Of links this device won, the latest, whatever the order.
+  const later = link("f", "s1", 900, [10, 11], 2);
+  expect(shownLink([later, link("g", "s1", 800, [10, 11], 1)], "s1", me, none)?.id).toBe("f");
+  expect(shownLink([link("g", "s1", 800, [10, 11], 1), later], "s1", me, none)?.id).toBe("f");
 });
 
 it("counts down and stops at zero", () => {
@@ -40,9 +45,12 @@ it("counts down and stops at zero", () => {
 
 it("opens only web addresses on the host shown", () => {
   expect(openable("https://example.com/a", "example.com")).toBe("https://example.com/a");
-  expect(openable("https://example.com:443/a", "example.com:443")).toBe("https://example.com/a");
+  expect(openable("https://example.com:443/a", "example.com")).toBe("https://example.com/a");
   expect(openable("http://[::1]:8080/", "[::1]:8080")).toBe("http://[::1]:8080/");
   expect(openable("https://evil.example/a", "example.com")).toBeUndefined();
+  // A port not shown is not opened.
+  expect(openable("https://example.com:8443/a", "example.com")).toBeUndefined();
+  expect(openable("http://[::1]:8080/", "::1")).toBeUndefined();
   expect(openable("javascript:alert(1)", "")).toBeUndefined();
   expect(openable("not a url", "")).toBeUndefined();
 });

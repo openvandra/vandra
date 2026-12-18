@@ -120,7 +120,7 @@ import { ShellBar } from "./ShellBar.tsx";
 import { FilesContext } from "./ShownFiles.tsx";
 import { subagentOfRow, subagentRowId } from "./subagents.ts";
 import { BridgeNodes } from "./useBridging.ts";
-import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
+import { useMinute, useOwnPermanent, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useProjectActions } from "./useProjectActions.tsx";
 import { useSharedCatalog } from "./useSharedRows.ts";
 import { WorkspaceRail } from "./WorkspaceRail.tsx";
@@ -461,6 +461,7 @@ export function Workspace({
   const draftProject = route.kind === "new" ? (route.project ?? null) : null;
   // What a new conversation needs but its project, here or on a project's page.
   const temporary = useOwnTemporary(client, ownKey, useMinute());
+  const permanent = useOwnPermanent(client, ownKey);
   // started is the conversation just started here, until its row arrives:
   // the Node's answer can come before its mirror shows it.
   const [started, setStarted] = useState<string>();
@@ -1173,7 +1174,7 @@ export function Workspace({
             <NodeNotices
               key={entry.key}
               model={model}
-              links={!temporary}
+              links={permanent}
               node={entry.key === entryKey ? undefined : entry.key}
               viewing={
                 selected.entry.key === entry.key && route.kind === "conversation"

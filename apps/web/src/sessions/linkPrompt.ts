@@ -15,8 +15,8 @@ export function openedBy(p: Prompt, own: string): boolean {
 }
 
 // shownLink is the link a session's agent offers now: pending until the
-// Node closes it, whose clock decides its expiry; else one this device won
-// opening, until put away (hidden).
+// Node closes it, whose clock decides its expiry; else the one this device
+// won opening latest, until put away (hidden).
 export function shownLink(
   prompts: readonly Prompt[],
   session: string,
@@ -26,7 +26,13 @@ export function shownLink(
   const links = prompts.filter(
     (p) => p.sessionId === session && p.kind.case === "link" && !hidden.has(p.id),
   );
-  return links.find((p) => !p.closed) ?? links.find((p) => openedBy(p, own));
+  const won = links
+    .filter((p) => openedBy(p, own))
+    .reduce<Prompt | undefined>(
+      (latest, p) => (latest && (latest.closed?.atMs ?? 0n) >= (p.closed?.atMs ?? 0n) ? latest : p),
+      undefined,
+    );
+  return links.find((p) => !p.closed) ?? won;
 }
 
 // timeLeft says how long a prompt stays offered, as m:ss, 0:00 once past.
@@ -36,15 +42,13 @@ export function timeLeft(expiresMs: bigint, nowMs: number): string {
 }
 
 // openable is url when it may be handed to the system to open: http or
-// https only, and only to host, the host the person was shown, whatever
-// the Node sent.
+// https only, and only to host, the host the person was shown (written as
+// a browser writes it, by the Node), whatever the Node sent.
 export function openable(url: string, host: string): string | undefined {
   try {
     const u = new URL(url);
     if (u.protocol !== "http:" && u.protocol !== "https:") return undefined;
-    const port = u.port || (u.protocol === "https:" ? "443" : "80");
-    const names = [u.host, `${u.hostname}:${port}`, u.hostname.replace(/^\[(.*)\]$/, "$1")];
-    return names.includes(host) ? u.href : undefined;
+    return u.host === host ? u.href : undefined;
   } catch {
     return undefined;
   }

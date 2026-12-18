@@ -38,7 +38,10 @@ export function LinkPrompt({
   const [error, setError] = useState("");
   if (prompt.kind.case !== "link") return null;
   const link = prompt.kind.value;
-  const won = opened ? openable(link.url, link.host) : undefined;
+  // A link the browser would not open as shown is not answered "open":
+  // that would use it up.
+  const usable = openable(link.url, link.host);
+  const won = opened ? usable : undefined;
   const answer = async (action: "open" | "dismiss") => {
     setSending(true);
     setError("");
@@ -90,7 +93,7 @@ export function LinkPrompt({
             >
               {t("prompt.dismiss")}
             </Button>
-            <Button size="sm" disabled={sending} onClick={() => void answer("open")}>
+            <Button size="sm" disabled={sending || !usable} onClick={() => void answer("open")}>
               {sending && <Spinner />}
               {t("prompt.open")}
             </Button>
