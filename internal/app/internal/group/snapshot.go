@@ -216,12 +216,17 @@ func (s *snapshots) arrived() {
 	}
 }
 
-// ServeSnapshot answers a member's request for one of this Node's own
-// snapshots. The blob is read and hashed outside the lock: ticks and
-// messages go on meanwhile, and one evicted meanwhile is not served.
-func (n *Node) ServeSnapshot(d [32]byte) ([]byte, bool) {
+// ServeSnapshot answers from's request for one of this Node's own
+// snapshots: from is a member of this Node's configuration, learners
+// included, or one the change under way adds. A Node removed never reads
+// the state again, though it knows a digest. The blob is read and hashed
+// outside the lock: ticks and messages go on meanwhile, and one evicted
+// meanwhile is not served.
+func (n *Node) ServeSnapshot(from uint64, d [32]byte) ([]byte, bool) {
 	n.mu.Lock()
-	own := slices.Contains(n.snaps.own, d)
+	isFrom := func(m consensus.Member) bool { return m.ID == from }
+	asks := slices.ContainsFunc(n.cons.Members(), isFrom) || n.change != nil && slices.ContainsFunc(n.change.target, isFrom)
+	own := asks && slices.Contains(n.snaps.own, d)
 	path := n.snaps.path(d)
 	n.mu.Unlock()
 	if !own {

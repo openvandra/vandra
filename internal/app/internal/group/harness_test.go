@@ -101,7 +101,7 @@ func (e endpoint) Fetch(_ context.Context, from uint64, d [32]byte) ([]byte, err
 	if !e.n.reach(e.self, from) {
 		return nil, errors.New("unreachable")
 	}
-	b, ok := e.n.nodes[from].ServeSnapshot(d)
+	b, ok := e.n.nodes[from].ServeSnapshot(e.self, d)
 	if !ok {
 		return nil, errors.New("no such snapshot")
 	}

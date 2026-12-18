@@ -102,13 +102,17 @@ func (r consensusReceiver) Query(_ context.Context, peer keywire.Peer, args []by
 // consensusSnapshots serves this Node's snapshots by digest.
 type consensusSnapshots struct{ a *App }
 
-func (s consensusSnapshots) ReadBlob(_ context.Context, _ keywire.Peer, name string, _ []byte) ([]byte, bool, error) {
+func (s consensusSnapshots) ReadBlob(_ context.Context, peer keywire.Peer, name string, _ []byte) ([]byte, bool, error) {
 	g := s.a.group.node.Load()
 	d, err := hex.DecodeString(strings.TrimPrefix(name, consensusBlobs))
 	if g == nil || err != nil || len(d) != 32 {
 		return nil, false, nil
 	}
-	b, ok := g.ServeSnapshot([32]byte(d))
+	from := consensusID(peer.Node)
+	if n, ok := s.a.consensusNode(from); !ok || n != peer.Node || !s.a.networkNode(peer) {
+		return nil, false, nil
+	}
+	b, ok := g.ServeSnapshot(from, [32]byte(d))
 	return b, ok, nil
 }
 
