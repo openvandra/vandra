@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -53,5 +55,38 @@ func TestOffersListedNamesOnly(t *testing.T) {
 		case c.refusal != "" && (!errors.As(err, &rejection) || rejection.Code != "forbidden" || !strings.Contains(rejection.Message, c.refusal)):
 			t.Errorf("%s: want refusal %q, got %v", c.model, c.refusal, err)
 		}
+	}
+}
+
+// fillingCatalog lists no models until filled, as an Exit's own does
+// while its native probes are still running.
+type fillingCatalog struct{ filled atomic.Bool }
+
+func (c *fillingCatalog) Models(context.Context) map[string][]*apppb.Model {
+	if !c.filled.Load() {
+		return nil
+	}
+	return map[string][]*apppb.Model{"synthetic": {{Id: "large"}}}
+}
+
+// A turn reaching an Exit just restarted, whose catalog is still being
+// read, waits for it rather than being refused its model; past the time
+// the catalog was expected by, or once the turn ends, one listing none
+// still refuses.
+func TestOffersWaitForACatalogStillBeingRead(t *testing.T) {
+	c := &fillingCatalog{}
+	time.AfterFunc(200*time.Millisecond, func() { c.filled.Store(true) })
+	if err := (Server{Catalog: c, CatalogBy: time.Now().Add(10 * time.Second)}).offers(context.Background(), "synthetic", nil, "large"); err != nil {
+		t.Fatalf("a turn arriving while the catalog was read was refused: %v", err)
+	}
+	began := time.Now()
+	err := (Server{Catalog: &fillingCatalog{}, CatalogBy: time.Now().Add(-time.Second)}).offers(context.Background(), "synthetic", nil, "large")
+	if err == nil || !strings.Contains(err.Error(), "lists no models") || time.Since(began) > time.Second {
+		t.Fatalf("a catalog read long ago: %v after %v", err, time.Since(began))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := (Server{Catalog: &fillingCatalog{}, CatalogBy: time.Now().Add(time.Hour)}).offers(ctx, "synthetic", nil, "large"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a turn ended while waiting: %v", err)
 	}
 }
