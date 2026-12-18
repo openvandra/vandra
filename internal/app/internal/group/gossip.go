@@ -46,7 +46,11 @@ func (n *Node) recv(from uint64, msg []byte) {
 	n.heard[from] = n.cfg.Clock.Now()
 	switch msg[0] {
 	case kindRaft:
-		n.cons.Recv(from, msg[1:])
+		// Only members speak raft; a Node still joining knows none yet.
+		ms := n.cons.Members()
+		if len(ms) == 0 || slices.ContainsFunc(ms, func(m consensus.Member) bool { return m.ID == from }) {
+			n.cons.Recv(from, msg[1:])
+		}
 	case kindStatus:
 		var s status
 		if json.Unmarshal(msg[1:], &s) == nil {

@@ -10,6 +10,7 @@ import "vandra/app/v1/api_options.proto";
 import "vandra/app/v1/app.proto";
 import "vandra/app/v1/bridge.proto";
 import "vandra/app/v1/child_defaults.proto";
+import "vandra/app/v1/consensus.proto";
 import "vandra/app/v1/election.proto";
 import "vandra/app/v1/exit.proto";
 import "vandra/app/v1/limits.proto";
@@ -381,6 +382,24 @@ service Vandra {
     callers: CALLER_KIND_DEVICE
     description:
       "How the Node serves HTTPS."
+  };
+
+  option (surface) = {
+    name: "consensus"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ConsensusStatus"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Node's place in the Network's consensus group."
+  };
+
+  option (surface) = {
+    name: "consensus/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB
+    callers: CALLER_KIND_NODE
+    description:
+      "Snapshots of the consensus group's state, in consensus/<sha256>."
   };
 
   option (surface) = {
@@ -1979,6 +1998,17 @@ service Vandra {
       description:
         "Sets whether sessions agents start run without asking, and with "
         "what."
+    };
+  }
+
+  rpc ConsensusRecv(.vandra.app.v1.ConsensusMessages) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "consensus.recv"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands this Node a batch of the consensus group's messages from the "
+        "asking Node."
     };
   }
 

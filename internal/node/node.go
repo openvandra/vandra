@@ -222,6 +222,7 @@ func Run(ctx context.Context, cfg Config) error {
 	application.DataDir = cfg.Dir
 	application.Worktrees = resolved(filepath.Join(cfg.Dir, "worktrees"))
 	application.Secrets = filepath.Join(cfg.Dir, "secrets")
+	application.Consensus = filepath.Join(cfg.Dir, "consensus")
 	application.BridgesAddr = filepath.Join(cfg.Dir, "bridges.addr")
 	application.Cloudflare = cloudflareDeployer{}
 	application.CloudflareFile = filepath.Join(cfg.Dir, "cloudflare.json")

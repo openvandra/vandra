@@ -310,3 +310,20 @@ func (n *Node) Diverged() bool {
 	defer n.mu.Unlock()
 	return n.diverged
 }
+
+// Member reports whether this Node holds a configuration of a group.
+func (n *Node) Member() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.m != nil
+}
+
+// Stopped reports a Node whose store or log failed.
+func (n *Node) Stopped() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.failed != nil
+}
+
+// ID is this Node's id in the group.
+func (n *Node) ID() uint64 { return n.cfg.Self }

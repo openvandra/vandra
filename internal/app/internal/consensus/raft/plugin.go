@@ -26,6 +26,10 @@ type Timing struct {
 // LAN is the timing for members that reach each other directly.
 var LAN = Timing{Election: 10, Heartbeat: 1}
 
+// Relayed is the timing for members that may reach each other only
+// through a relay.
+var Relayed = Timing{Election: 30, Heartbeat: 3}
+
 // Plugin is one member's raft instance.
 type Plugin struct {
 	host   consensus.Host
@@ -168,7 +172,8 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 		return
 	}
 	m := &pb.Message{}
-	if proto.Unmarshal(msg[16:], m) != nil {
+	// A member speaks only for itself.
+	if proto.Unmarshal(msg[16:], m) != nil || m.GetFrom() != from {
 		return
 	}
 	if m.GetType() == pb.MsgSnap {
