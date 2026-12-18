@@ -25,17 +25,21 @@ const link = (id: string, session: string, expiresMs: number, by?: number[], atM
 it("shows a session's pending link, and one only the device that won opening it", () => {
   const none = new Set<string>();
   const others = [link("a", "s1", 5000, [1]), link("b", "s2", 2000), link("c", "s1", 2000)];
-  expect(shownLink(others, "s1", me, none)?.id).toBe("c");
-  expect(shownLink(others.slice(0, 2), "s1", me, none)).toBeUndefined();
+  expect(shownLink(others, "s1", me, none, 0)?.id).toBe("c");
+  expect(shownLink(others.slice(0, 2), "s1", me, none, 0)).toBeUndefined();
   const mine = [link("d", "s1", 500, [10, 11])];
-  expect(shownLink(mine, "s1", me, none)?.id).toBe("d");
-  expect(shownLink(mine, "s1", me, new Set(["d"]))).toBeUndefined();
+  expect(shownLink(mine, "s1", me, none, 0)?.id).toBe("d");
+  expect(shownLink(mine, "s1", me, new Set(["d"]), 0)).toBeUndefined();
   // A link offered now comes before one opened earlier, whatever the order.
-  expect(shownLink([...mine, link("e", "s1", 9000)], "s1", me, none)?.id).toBe("e");
+  expect(shownLink([...mine, link("e", "s1", 9000)], "s1", me, none, 0)?.id).toBe("e");
   // Of links this device won, the latest, whatever the order.
   const later = link("f", "s1", 900, [10, 11], 2);
-  expect(shownLink([later, link("g", "s1", 800, [10, 11], 1)], "s1", me, none)?.id).toBe("f");
-  expect(shownLink([link("g", "s1", 800, [10, 11], 1), later], "s1", me, none)?.id).toBe("f");
+  expect(shownLink([later, link("g", "s1", 800, [10, 11], 1)], "s1", me, none, 0)?.id).toBe("f");
+  expect(shownLink([link("g", "s1", 800, [10, 11], 1), later], "s1", me, none, 0)?.id).toBe("f");
+  // Past its expiry, a link the Node has not closed yet reads as expired:
+  // not shown, the one this device won before shown instead.
+  expect(shownLink([link("h", "s1", 2000)], "s1", me, none, 2000)).toBeUndefined();
+  expect(shownLink([later, link("h", "s1", 2000)], "s1", me, none, 2000)?.id).toBe("f");
 });
 
 it("counts down and stops at zero", () => {

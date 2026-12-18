@@ -1,4 +1,5 @@
-import { type Prompt, PromptOutcome } from "@vandra/app";
+import { create } from "@bufbuild/protobuf";
+import { type Prompt, PromptClosingSchema, PromptOutcome } from "@vandra/app";
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
@@ -14,18 +15,29 @@ export function openedBy(p: Prompt, own: string): boolean {
   );
 }
 
-// shownLink is the link a session's agent offers now: pending until the
-// Node closes it, whose clock decides its expiry; else the one this device
-// won opening latest, until put away (hidden).
+// asRead is p as it reads at nowMs: past its expiry, expired, whether or
+// not the Node has closed it yet, as the Node reads it.
+export function asRead(p: Prompt, nowMs: number): Prompt {
+  if (p.closed || Number(p.expiresMs) > nowMs) return p;
+  return {
+    ...p,
+    closed: create(PromptClosingSchema, { outcome: PromptOutcome.EXPIRED, atMs: p.expiresMs }),
+  };
+}
+
+// shownLink is the link a session's agent offers at nowMs: pending until
+// it is closed or past its expiry; else the one this device won opening
+// latest, until put away (hidden).
 export function shownLink(
   prompts: readonly Prompt[],
   session: string,
   own: string,
   hidden: ReadonlySet<string>,
+  nowMs: number,
 ) {
-  const links = prompts.filter(
-    (p) => p.sessionId === session && p.kind.case === "link" && !hidden.has(p.id),
-  );
+  const links = prompts
+    .filter((p) => p.sessionId === session && p.kind.case === "link" && !hidden.has(p.id))
+    .map((p) => asRead(p, nowMs));
   const won = links
     .filter((p) => openedBy(p, own))
     .reduce<Prompt | undefined>(
