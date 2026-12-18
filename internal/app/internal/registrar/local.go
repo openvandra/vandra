@@ -140,15 +140,19 @@ func (l *Local) Fresh() bool { return true }
 func (l *Local) StampAge() (time.Duration, bool) { return 0, true }
 
 // checkInstance refuses an instance entry whose value names another
-// generation than the command makes active: the document has one source
-// of it.
+// instance, or another generation than the command makes active: the
+// document has one source of each.
 func checkInstance(c Command) error {
 	var v struct {
+		ID         string `json:"id"`
 		Generation string `json:"generation"`
 		Removed    bool   `json:"removed"`
 	}
 	if err := json.Unmarshal(c.Value, &v); err != nil {
 		return fmt.Errorf("registrar: an instance entry is a JSON object: %w", err)
+	}
+	if v.ID != c.Instance {
+		return fmt.Errorf("registrar: the instance entry names instance %q, the command %q", v.ID, c.Instance)
 	}
 	if v.Removed != (c.Generation == "") || !v.Removed && v.Generation != c.Generation {
 		return fmt.Errorf("registrar: the instance entry names generation %q, the command %q", v.Generation, c.Generation)

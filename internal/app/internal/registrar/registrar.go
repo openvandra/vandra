@@ -54,7 +54,7 @@ const (
 	// KindInstance writes an instance's entry at InstancePrefix+Instance,
 	// IfRevision as a put, and makes Generation its active generation (""
 	// if removed), which the entry's value says too, as a JSON object with
-	// "generation" and "removed". The grants of every other generation of
+	// "id", "generation" and "removed". The grants of every other generation of
 	// the instance end with it.
 	KindInstance Kind = "instance"
 	// KindGrant writes a grant at Key, replacing one there (a nil Value
