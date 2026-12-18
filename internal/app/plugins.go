@@ -28,7 +28,19 @@ type plugins struct {
 	grants *plugin.Grants
 	// held are the rows of what grants holds as last kept; only Keep,
 	// called under the grants' lock, touches them.
-	held map[string][]byte
+	held  map[string][]byte
+	stats statsBook
+}
+
+// errNoPlugins is a plugin call before the Node has loaded them.
+var errNoPlugins = &state.Rejection{Code: "unavailable", Message: "plugins are not loaded yet"}
+
+func (a *App) pluginsLoaded() (*plugins, error) {
+	p := a.plugins.Load()
+	if p == nil {
+		return nil, errNoPlugins
+	}
+	return p, nil
 }
 
 // alone reports whether this Node is the Network's only one: its

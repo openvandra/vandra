@@ -15,7 +15,7 @@ func shipped(cfg Config, exe string) plugins {
 		return plugins{admission: cfg.AdmissionPlugins}
 	}
 	return plugins{
-		routers:   append([]RouterPlugin{{ID: "sticky", Argv: []string{exe, "router-plugin", "sticky"}}}, cfg.RouterPlugins...),
+		routers:   cfg.RouterPlugins,
 		admission: append([]AdmissionPlugin{{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}}}, cfg.AdmissionPlugins...),
 		password:  true,
 	}

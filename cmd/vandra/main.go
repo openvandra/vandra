@@ -195,8 +195,6 @@ func main() {
 		err = runHold(os.Args[2:])
 	case browserPipeCommand:
 		err = runBrowserPipe(os.Args[2:])
-	case "router-plugin":
-		err = runRouterPlugin(os.Args[2:])
 	case "admission-plugin":
 		err = runAdmissionPlugin(os.Args[2:])
 	case pluginCommand:

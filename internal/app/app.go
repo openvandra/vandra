@@ -390,7 +390,9 @@ type App struct {
 	watchLimit  int
 	nativeMu    sync.Mutex
 	// Routers are configured by the owning Node before Run.
-	Routers                   map[string]*router.Plugin
+	Routers map[string]router.Router
+	// inproc are the shipped routers, run here as plugin instances.
+	inproc                    map[string]router.Router
 	routerChanged, routerPull chan struct{}
 	terminals                 terminals
 	followers                 shareFollowers
@@ -780,6 +782,7 @@ func New(offered ...Offered) *App {
 		providersPull:        make(chan struct{}, 1),
 		providerCleanup:      make(chan struct{}, 1),
 		routerChanged:        make(chan struct{}, 1),
+		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
@@ -1077,6 +1080,9 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	if err := a.pruneLimits(ctx); err != nil {
 		return err
+	}
+	if a.Witness {
+		a.inproc = nil
 	}
 	if err := a.loadPlugins(ctx); err != nil {
 		return err

@@ -110,4 +110,7 @@ func TestALoneNodeFormsNoGroupOfItself(t *testing.T) {
 func TestAWitnessHostsNoSessions(t *testing.T) {
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Witness = true })
 	f.reject("unavailable", "session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Title: "t", Cwd: t.TempDir()})
+	if f.app.routerKnown(context.Background(), "sticky") {
+		t.Fatal("a witness hosts the in-process router")
+	}
 }

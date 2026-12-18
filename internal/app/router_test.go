@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -13,21 +12,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func init() {
-	if len(os.Args) == 2 && os.Args[1] == "router-sticky-fixture" {
-		if router.ServeSticky(os.Stdin, os.Stdout) != nil {
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
-}
 func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
-	p, err := router.Start(t.Context(), "sticky", []string{os.Args[0], "router-sticky-fixture"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
-	one, two, _, twoNodes := newNodeFixtures(t, withBridges(t), func(a *App) { a.Routers = map[string]*router.Plugin{"sticky": p} })
+	one, two, _, twoNodes := newNodeFixtures(t, withBridges(t))
 	// A shared default is a Network setting, rather than a picker mutation.
 	one.must("router.save", &apppb.SaveRouter{Router: "sticky"})
 	two.app.pullAllRouters(two.ctx)
@@ -180,11 +166,7 @@ func TestNetworkRouterRequiresPermanentDevice(t *testing.T) {
 }
 
 func TestStickyUsesHealthyPreviousWhenPickIsNotAdvertised(t *testing.T) {
-	p, err := router.Start(t.Context(), "sticky", []string{os.Args[0], "router-sticky-fixture"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
+	p := router.NewSticky()
 	one, two, _, nodes := newNodeFixtures(t, withBridges(t))
 	id, _ := bridgeTo(t, one, nodes.self, "missing", "")
 	pick := one.storedProvider(id)
@@ -194,7 +176,10 @@ func TestStickyUsesHealthyPreviousWhenPickIsNotAdvertised(t *testing.T) {
 	if choices[request.Pick] != nil {
 		t.Fatal("unadvertised pick is executable")
 	}
-	decision := p.Route(one.ctx, request)
+	decision, err := p.Decide(one.ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
 	selected := choices[decision.Candidate]
 	if selected == nil || decision.Candidate != request.Previous {
 		t.Fatalf("Sticky did not select healthy previous upstream: %+v", decision)

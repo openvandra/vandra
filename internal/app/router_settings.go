@@ -34,8 +34,8 @@ func (a *App) saveRouter(tx state.Tx, peer keywire.Peer, m *apppb.SaveRouter) er
 	if err := cleanRouter(m.GetRouter()); err != nil {
 		return err
 	}
-	if m.GetRouter() != "" && m.GetRouter() != "manual" && a.Routers[m.GetRouter()] == nil {
-		return invalid("router unavailable on this Node")
+	if err := a.checkRouterDefault(context.Background(), m.GetRouter()); err != nil {
+		return err
 	}
 	held, err := loadRouterSettings(tx)
 	if err != nil {
@@ -57,15 +57,4 @@ func takeRouterSettings(tx state.Tx, d *apppb.RouterSettings) (bool, error) {
 		return false, nil
 	}
 	return true, putMessage(tx, routerSettingsName, "network", d)
-}
-func (a *App) publishRouters(ctx context.Context) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
-		for id, p := range a.Routers {
-			info := p.Info()
-			if err := putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }

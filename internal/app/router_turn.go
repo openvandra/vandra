@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -37,6 +38,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		return t.upstream, nil
 	}
 	var id string
+	var settings *apppb.RouterSettings
 	var previous *apppb.TurnVia
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, session)
@@ -45,11 +47,9 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		}
 		id = s.GetRouter()
 		if id == "" {
-			d, err := loadRouterSettings(tx)
-			if err != nil {
+			if settings, err = loadRouterSettings(tx); err != nil {
 				return err
 			}
-			id = d.GetRouter()
 		}
 		if s.GetTurns() > 1 {
 			record, _, err := loadTurn(tx, session, turnID(s.GetTurns()-1))
@@ -63,8 +63,14 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	if err != nil {
 		return nil, err
 	}
-	plugin := a.Routers[id]
-	if plugin == nil {
+	rt, instance, _ := a.routerFor(ctx, id)
+	if settings != nil {
+		rt, instance, _ = a.defaultRouter(ctx, settings)
+		if rt != nil {
+			id = rt.Info().ID
+		}
+	}
+	if rt == nil {
 		selected := &routedUpstream{provider: p, model: in.GetModel()}
 		if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.recordRouterVia(tx, session, t, selected) }); err != nil {
 			return nil, err
@@ -78,7 +84,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	// Publish the exact capability snapshot used for this turn before sharing content.
 	var info router.RouterInfo
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
-		info = plugin.Info()
+		info = rt.Info()
 		return putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities})
 	}); err != nil {
 		return nil, err
@@ -88,7 +94,11 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			request.Content, _ = protojson.Marshal(in)
 		}
 	}
-	decision := plugin.Route(ctx, request)
+	began := time.Now()
+	decision, err := rt.Decide(ctx, request)
+	if instance {
+		a.routeCounted(id, time.Since(began), err)
+	}
 	selected := choices[decision.Candidate]
 	// An explicitly unreachable choice can use only its ordered fallbacks.
 	for _, c := range candidates {
