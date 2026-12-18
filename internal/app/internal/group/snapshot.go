@@ -1,6 +1,7 @@
 package group
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,8 +23,9 @@ var errNotYet = errors.New("group: snapshot not fetched yet")
 const (
 	// keptSnapshots is how many of its own snapshots a Node keeps to
 	// serve: the newest, which the plugin's log starts from, and the one
-	// before.
+	// before. maxOwn bounds those written and not yet compacted to.
 	keptSnapshots = 2
+	maxOwn        = keptSnapshots + 2
 	// stagedSnapshots bounds fetched snapshots not yet installed.
 	stagedSnapshots = 2
 	fetchTimeout    = 2 * time.Minute
@@ -33,8 +35,14 @@ const (
 // before the plugin may compact up to them, and fetched ones, in memory
 // until installed.
 type snapshots struct {
-	dir    string
-	own    [][32]byte
+	dir string
+	// own are this Node's blobs, oldest first: the order is in their
+	// names, so it survives a restart.
+	own  [][32]byte
+	seq  map[[32]byte]uint64
+	next uint64
+	// pinned are the blobs the plugin's log may name: never evicted.
+	pinned map[[32]byte]bool
 	staged map[[32]byte][]byte
 	order  [][32]byte
 	// fetching is the digest being downloaded; done receives it.
@@ -48,7 +56,8 @@ type fetched struct {
 }
 
 func openSnapshots(dir string) (*snapshots, error) {
-	s := &snapshots{dir: filepath.Join(dir, "snapshots"), staged: map[[32]byte][]byte{}, done: make(chan fetched, 1)}
+	s := &snapshots{dir: filepath.Join(dir, "snapshots"), staged: map[[32]byte][]byte{}, done: make(chan fetched, 1),
+		seq: map[[32]byte]uint64{}, pinned: map[[32]byte]bool{}}
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -58,19 +67,29 @@ func openSnapshots(dir string) (*snapshots, error) {
 	}
 	for _, e := range ents {
 		var d [32]byte
+		var seq uint64
 		name, ok := strings.CutSuffix(e.Name(), ".snap")
-		if b, err := hex.DecodeString(name); ok && err == nil && len(b) == 32 {
-			copy(d[:], b)
-			s.own = append(s.own, d)
-		} else {
+		seqHex, digest, ok2 := strings.Cut(name, "-")
+		b, err := hex.DecodeString(digest)
+		_, err2 := fmt.Sscanf(seqHex, "%016x", &seq)
+		if !ok || !ok2 || err != nil || err2 != nil || len(b) != 32 || len(seqHex) != 16 {
 			_ = os.Remove(filepath.Join(s.dir, e.Name()))
+			continue
 		}
+		copy(d[:], b)
+		s.own, s.seq[d], s.next = append(s.own, d), seq, max(s.next, seq+1)
+	}
+	slices.SortFunc(s.own, func(a, b [32]byte) int { return cmp.Compare(s.seq[a], s.seq[b]) })
+	// The log names one of the newest two: the last one written, or,
+	// if compacting to it never finished, the one before.
+	for _, d := range s.own[max(0, len(s.own)-keptSnapshots):] {
+		s.pinned[d] = true
 	}
 	return s, nil
 }
 
 func (s *snapshots) path(d [32]byte) string {
-	return filepath.Join(s.dir, hex.EncodeToString(d[:])+".snap")
+	return filepath.Join(s.dir, fmt.Sprintf("%016x-%s.snap", s.seq[d], hex.EncodeToString(d[:])))
 }
 
 // get answers a blob this Node holds, its own or fetched.
@@ -88,34 +107,62 @@ func (s *snapshots) get(d [32]byte) ([]byte, bool) {
 	return b, true
 }
 
-// put writes body as one of this Node's own, synced, and keeps the
-// newest ones.
+// put writes body as one of this Node's own, synced. Until the log
+// names it, it evicts none the log may name.
 func (s *snapshots) put(body []byte) ([32]byte, error) {
 	d := sha256.Sum256(body)
-	if !slices.Contains(s.own, d) {
-		if err := writeSynced(s.path(d), body); err != nil {
-			return d, err
-		}
+	if slices.Contains(s.own, d) {
+		return d, nil
 	}
-	s.keepOwn(d)
+	s.seq[d] = s.next
+	if err := writeSynced(s.path(d), body); err != nil {
+		delete(s.seq, d)
+		return d, err
+	}
+	s.next++
+	s.own = append(s.own, d)
+	for i := 0; len(s.own) > maxOwn && i < len(s.own); {
+		if s.pinned[s.own[i]] || s.own[i] == d {
+			i++
+			continue
+		}
+		s.evict(i)
+	}
 	return d, nil
 }
 
-// keep makes an installed snapshot one of this Node's own.
-func (s *snapshots) keep(d [32]byte) {
-	if b, ok := s.staged[d]; ok {
-		if _, err := s.put(b); err == nil {
-			clear(s.staged)
-			s.order = nil
+// named records that the plugin's log now names d: the blobs before the
+// one kept beside it are evicted.
+func (s *snapshots) named(d [32]byte) {
+	clear(s.pinned)
+	s.pinned[d] = true
+	kept := 0
+	for i := len(s.own) - 1; i >= 0; i-- {
+		switch {
+		case s.own[i] == d:
+		case kept < keptSnapshots-1:
+			kept++
+		default:
+			s.evict(i)
 		}
 	}
 }
 
-func (s *snapshots) keepOwn(d [32]byte) {
-	s.own = append(slices.DeleteFunc(s.own, func(x [32]byte) bool { return x == d }), d)
-	for len(s.own) > keptSnapshots {
-		_ = os.Remove(s.path(s.own[0]))
-		s.own = s.own[1:]
+func (s *snapshots) evict(i int) {
+	_ = os.Remove(s.path(s.own[i]))
+	delete(s.seq, s.own[i])
+	s.own = slices.Delete(s.own, i, i+1)
+}
+
+// keep makes an installed snapshot one of this Node's own, named by the
+// log.
+func (s *snapshots) keep(d [32]byte) {
+	if b, ok := s.staged[d]; ok {
+		if _, err := s.put(b); err == nil {
+			s.named(d)
+			clear(s.staged)
+			s.order = nil
+		}
 	}
 }
 
@@ -189,6 +236,7 @@ func (n *Node) maybeSnapshot() {
 		return
 	}
 	if err := n.cons.Compact(ref); err == nil {
+		n.snaps.named(ref.Digest)
 		n.lastSnap, n.snapBytes, n.snapConf = ref.Index, 0, conf
 	}
 }

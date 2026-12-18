@@ -193,6 +193,7 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 		n.m = nil
 		return err
 	}
+	n.snaps.named(ref.Digest)
 	if err := n.cfg.Store.Update(ctx, n.m.Save); err != nil {
 		n.fail(err)
 		n.m = nil
