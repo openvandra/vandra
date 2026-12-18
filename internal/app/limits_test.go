@@ -142,6 +142,31 @@ func limitsMust(t *testing.T, err error) {
 	}
 }
 
+// A window the agent stops reporting, as one recorded on the wrong plan,
+// goes with the next event after it resets, not only as the Node starts.
+func TestLimitsEventDropsResetWindows(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	now := time.Now().UnixMilli()
+	passed, coming := testWindow("five_hour"), testWindow("seven_day")
+	passed.ResetsAtMs, coming.ResetsAtMs = now-1, now+86_400_000
+	passed.Status = apppb.LimitStatus_LIMIT_STATUS_REACHED
+	limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: []*apppb.LimitWindow{passed, coming}})
+	}))
+	o := &output{a: f.app, id: sid, t: &turn{ctx: f.ctx}}
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("other")}))
+	row := &apppb.ProviderLimits{}
+	limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], row))
+	var ids []string
+	for _, w := range row.GetWindows() {
+		ids = append(ids, w.GetId())
+	}
+	if !slices.Equal(ids, []string{"other", "seven_day"}) {
+		t.Fatalf("kept %v", ids)
+	}
+}
+
 // A plan's windows outlast a restart, but not their own reset: one that
 // reset while the Node was down no longer says what is used.
 func TestLimitsOutlastARestartButNotTheirReset(t *testing.T) {
