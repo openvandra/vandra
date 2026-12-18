@@ -37,6 +37,8 @@ type status struct {
 	Epoch   consensus.Epoch     `json:"epoch"`
 	Applied uint64              `json:"applied"`
 	Hashes  map[uint64][32]byte `json:"hashes"`
+	// Witness says the Node runs as a witness.
+	Witness bool `json:"witness,omitempty"`
 }
 
 func (n *Node) recv(from uint64, msg []byte) {
@@ -51,6 +53,11 @@ func (n *Node) recv(from uint64, msg []byte) {
 	case kindStatus:
 		var s status
 		if json.Unmarshal(msg[1:], &s) == nil {
+			if s.Witness {
+				n.witnesses[from] = true
+			} else {
+				delete(n.witnesses, from)
+			}
 			n.compare(from, s)
 		}
 	case kindStampAsk, kindStamp:
@@ -96,6 +103,7 @@ func (n *Node) gossip() {
 }
 
 func (n *Node) sendStatus(s status) {
+	s.Witness = n.cfg.Witness
 	b, err := json.Marshal(s)
 	if err != nil {
 		return

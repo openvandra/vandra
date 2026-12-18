@@ -54,7 +54,9 @@ type Config struct {
 	Self uint64
 	// Network is the Network the group is of: a group this Node holds
 	// for another is none of this one's.
-	Network   string
+	Network string
+	// Witness is a Node run as a witness: it is a member only as one.
+	Witness   bool
 	Dir       string
 	Store     Store
 	Transport Transport
@@ -96,8 +98,11 @@ type Node struct {
 	pending map[opKey][]*Pending
 	reads   map[string]*read
 	// heard is when each member was last heard from.
-	heard   map[uint64]time.Duration
-	readSeq uint64
+	heard map[uint64]time.Duration
+	// witnesses are the Nodes heard to run as witnesses; like heard, it
+	// holds only Nodes the transport delivers from.
+	witnesses map[uint64]bool
+	readSeq   uint64
 	// incarnation tells this run's read contexts from those of a run
 	// before a restart, whose answers may still be on their way.
 	incarnation string
@@ -179,7 +184,7 @@ func (n *Node) volatile() {
 	for _, r := range n.reads {
 		r.finish(registrar.Entry{}, ErrExpired)
 	}
-	n.pending, n.reads, n.heard = map[opKey][]*Pending{}, map[string]*read{}, map[uint64]time.Duration{}
+	n.pending, n.reads, n.heard, n.witnesses = map[opKey][]*Pending{}, map[string]*read{}, map[uint64]time.Duration{}, map[uint64]bool{}
 	if n.change != nil {
 		n.change.finish(ErrExpired)
 		n.change = nil
@@ -196,6 +201,9 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if err := Validate(members); err != nil {
+		return err
+	}
+	if err := n.asWitness(members); err != nil {
 		return err
 	}
 	// The log is formatted before the machine is stored: a Node that

@@ -77,6 +77,9 @@ var (
 	ErrNoVoter      = errors.New("a group needs a voter")
 	ErrNoMajority   = errors.New("the reachable voters would not be a majority of the new configuration")
 	ErrBadMember    = errors.New("a member is listed twice, or has no known role")
+	// ErrWitnessRole gives a Node run as a witness a role but Witness:
+	// it holds no machine to vote or learn with.
+	ErrWitnessRole = errors.New("a Node run as a witness may only be a witness member")
 )
 
 // Validate checks a configuration against the group's rules.

@@ -45,6 +45,11 @@ func (c *Changing) finish(err error) {
 func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	for _, c := range cs {
+		if !c.Remove && c.Role != consensus.Witness && (n.witnesses[c.Node] || c.Node == n.cfg.Self && n.cfg.Witness) {
+			return nil, ErrWitnessRole
+		}
+	}
 	next := n.cons.Members()
 	for _, c := range cs {
 		next = applyChange(next, c)

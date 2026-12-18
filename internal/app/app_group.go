@@ -67,7 +67,7 @@ func (a *App) startGroup(ctx context.Context) error {
 	}
 	sender := groupnet.NewSender(ctx, a.deliverConsensus, a.turns.Go)
 	g, err := consgroup.New(ctx, consgroup.Config{
-		Self: id, Network: hex.EncodeToString(network[:]), Dir: a.Consensus, Store: groupStore{a}, Transport: groupTransport{a, sender},
+		Self: id, Network: hex.EncodeToString(network[:]), Witness: a.Witness, Dir: a.Consensus, Store: groupStore{a}, Transport: groupTransport{a, sender},
 		Clock: consgroup.SystemClock(), Go: a.turns.Go,
 		Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.Relayed) },
 	})
