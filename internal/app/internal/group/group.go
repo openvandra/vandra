@@ -302,6 +302,7 @@ func (n *Node) Tick() {
 	defer n.mu.Unlock()
 	n.ticks++
 	n.snaps.arrived()
+	n.snaps.settle(n.cons.Snapshot().Digest)
 	n.cons.Tick()
 	n.stampRound()
 	if n.ticks%gossipEvery == 0 {

@@ -149,6 +149,10 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 	if err != nil {
 		return err
 	}
+	if err := n.snaps.keep(ref.Digest); err != nil {
+		n.failed = err
+		return err
+	}
 	if err := n.cfg.Store.Update(context.Background(), m.Save); err != nil {
 		n.failed = err
 		return err
@@ -160,7 +164,6 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 		}
 	}
 	n.m, n.lastSnap, n.snapBytes = m, ref.Index, 0
-	n.snaps.keep(ref.Digest)
 	if m.Applied%hashEvery == 0 {
 		n.remember()
 	}

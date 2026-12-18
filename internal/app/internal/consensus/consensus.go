@@ -147,6 +147,9 @@ type Plugin interface {
 	Status() Status
 	// Members is the configuration the plugin last applied.
 	Members() []Member
+	// Snapshot is the snapshot the plugin's log starts from, as its log
+	// holds it.
+	Snapshot() SnapshotRef
 	// Progress reports, on a leader, the index each member has matched.
 	Progress() map[uint64]uint64
 }

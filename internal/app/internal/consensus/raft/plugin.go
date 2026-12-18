@@ -314,6 +314,18 @@ func (p *Plugin) members() []consensus.Member {
 	return ms
 }
 
+func (p *Plugin) Snapshot() consensus.SnapshotRef {
+	if p.st == nil || p.st.MemoryStorage == nil {
+		return consensus.SnapshotRef{}
+	}
+	snap, err := p.st.Snapshot()
+	if err != nil {
+		return consensus.SnapshotRef{}
+	}
+	ref, _ := consensus.UnmarshalRef(snap.GetData())
+	return ref
+}
+
 // Tail pages through the entries held beyond from, committed or not.
 func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64) {
 	if p.st == nil || p.st.MemoryStorage == nil {

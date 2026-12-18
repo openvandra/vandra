@@ -80,9 +80,9 @@ func openSnapshots(dir string) (*snapshots, error) {
 		s.own, s.seq[d], s.next = append(s.own, d), seq, max(s.next, seq+1)
 	}
 	slices.SortFunc(s.own, func(a, b [32]byte) int { return cmp.Compare(s.seq[a], s.seq[b]) })
-	// The log names one of the newest two: the last one written, or,
-	// if compacting to it never finished, the one before.
-	for _, d := range s.own[max(0, len(s.own)-keptSnapshots):] {
+	// Which one the log names is read from the log once the plugin has
+	// started (settle); until then none is evicted.
+	for _, d := range s.own {
 		s.pinned[d] = true
 	}
 	return s, nil
@@ -154,16 +154,29 @@ func (s *snapshots) evict(i int) {
 	s.own = slices.Delete(s.own, i, i+1)
 }
 
-// keep makes an installed snapshot one of this Node's own, named by the
-// log.
-func (s *snapshots) keep(d [32]byte) {
-	if b, ok := s.staged[d]; ok {
-		if _, err := s.put(b); err == nil {
-			s.named(d)
-			clear(s.staged)
-			s.order = nil
-		}
+// settle evicts what the log no longer names, once it names d.
+func (s *snapshots) settle(d [32]byte) {
+	if d != ([32]byte{}) && slices.Contains(s.own, d) && (len(s.pinned) != 1 || !s.pinned[d]) {
+		s.named(d)
 	}
+}
+
+// keep writes an installed snapshot as one of this Node's own. The log
+// names it only once the plugin has recorded it: until then it and the
+// one the log names now are both kept.
+func (s *snapshots) keep(d [32]byte) error {
+	b, ok := s.staged[d]
+	if !ok {
+		return nil
+	}
+	s.pinned[d] = true
+	if _, err := s.put(b); err != nil {
+		delete(s.pinned, d)
+		return err
+	}
+	clear(s.staged)
+	s.order = nil
+	return nil
 }
 
 // download fetches d from a member in the background, one at a time;
