@@ -24,11 +24,11 @@ importers:
   apps/relay-worker:
     dependencies:
       '@bowl42/keywire':
-        specifier: 0.7.11
-        version: 0.7.11
+        specifier: 0.9.0
+        version: 0.9.0
       '@bowl42/keywire-relay-cloudflare':
-        specifier: 0.7.11
-        version: 0.7.11(@bowl42/keywire@0.7.11)
+        specifier: 0.9.0
+        version: 0.9.0(@bowl42/keywire@0.9.0)
     devDependencies:
       '@types/node':
         specifier: ^26.6.12
@@ -43,8 +43,8 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@bowl42/keywire':
-        specifier: 0.7.11
-        version: 0.7.11
+        specifier: 0.9.0
+        version: 0.9.0
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -152,8 +152,8 @@ importers:
   packages/app:
     dependencies:
       '@bowl42/keywire':
-        specifier: 0.7.11
-        version: 0.7.11
+        specifier: 0.9.0
+        version: 0.9.0
       '@bufbuild/protobuf':
         specifier: ^2.17.0
         version: 2.17.0
@@ -398,16 +398,13 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@bowl42/keywire-relay-cloudflare@0.7.11':
-    resolution: {integrity: sha512-BHwKRlxkUAbp2nUod/lvMrojj/LlYxKtVUMS6/ky3lOqLayMZAywZubAz8pugzafknp90vvJEA2rYT72OC4b6A==}
+  '@bowl42/keywire-relay-cloudflare@0.9.0':
+    resolution: {integrity: sha512-5f3IKFuGlN0GOiV0+ZSA+e5NRSjo1fq5J1nWB1ch1mM6Dj/q9d7qsPFj36HfFkOUq0PyW7jw0ClzlWSEs5mJcw==}
     peerDependencies:
-      '@bowl42/keywire': ^0.7.11
+      '@bowl42/keywire': ^0.9.0
 
-  '@bowl42/keywire@0.7.11':
-    resolution: {integrity: sha512-wj30fWifPswoOQsF3HTZl8ty+oNFLfsbNQG7PFZ/0ZFZACgsjQ8slyejhqzJLW+XngvtZqIetjJv4DS2x6vjjg==}
-
-  '@bufbuild/protobuf@2.16.0':
-    resolution: {integrity: sha512-FWa0sPlqYGJgpTs6OxBRcL/AW4JT0OIO+W1ajerluoTVh8CV0B7XM1qsNCRgnkSCkRCgOICKHRQlY17jrsm0+Q==}
+  '@bowl42/keywire@0.9.0':
+    resolution: {integrity: sha512-/uhO8IKKxEE6M9XG2ZDEBXcALzs5aofX3bKlI71oxcCWjm4IQCc9DuFwH1J5U5jWNO6Tm0oouovfoWb3gvjQEg==}
 
   '@bufbuild/protobuf@2.17.0':
     resolution: {integrity: sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==}
@@ -1092,16 +1089,8 @@ packages:
     resolution: {integrity: sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw==}
     engines: {node: '>= 20.19.0'}
 
-  '@noble/curves@2.4.0':
-    resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
-    engines: {node: '>= 20.19.0'}
-
   '@noble/curves@2.5.0':
     resolution: {integrity: sha512-5PmvPl+TYtKIANX9oGbLxmwjRI2LDwO4jtu5KdHZxm+jVKpRcs8BGlBj3kZjIPkYnVMyEzEzdSXHtsuhcMuidQ==}
-    engines: {node: '>= 20.19.0'}
-
-  '@noble/hashes@2.4.0':
-    resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
     engines: {node: '>= 20.19.0'}
 
   '@noble/hashes@2.5.0':
@@ -3912,18 +3901,16 @@ snapshots:
   '@biomejs/cli-win32-x64@2.6.10':
     optional: true
 
-  '@bowl42/keywire-relay-cloudflare@0.7.11(@bowl42/keywire@0.7.11)':
+  '@bowl42/keywire-relay-cloudflare@0.9.0(@bowl42/keywire@0.9.0)':
     dependencies:
-      '@bowl42/keywire': 0.7.11
+      '@bowl42/keywire': 0.9.0
 
-  '@bowl42/keywire@0.7.11':
+  '@bowl42/keywire@0.9.0':
     dependencies:
-      '@bufbuild/protobuf': 2.16.0
+      '@bufbuild/protobuf': 2.17.0
       '@noble/ciphers': 2.4.0
-      '@noble/curves': 2.4.0
-      '@noble/hashes': 2.4.0
-
-  '@bufbuild/protobuf@2.16.0': {}
+      '@noble/curves': 2.5.0
+      '@noble/hashes': 2.5.0
 
   '@bufbuild/protobuf@2.17.0': {}
 
@@ -4516,15 +4503,9 @@ snapshots:
 
   '@noble/ciphers@2.4.0': {}
 
-  '@noble/curves@2.4.0':
-    dependencies:
-      '@noble/hashes': 2.4.0
-
   '@noble/curves@2.5.0':
     dependencies:
       '@noble/hashes': 2.5.0
-
-  '@noble/hashes@2.4.0': {}
 
   '@noble/hashes@2.5.0': {}
 

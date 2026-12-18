@@ -5,8 +5,8 @@ go 1.27.5
 require (
 	charm.land/cvt v1.0.0
 	github.com/Bowl42/hark v0.0.0-20261123115619-5bd6654a59c6
-	github.com/Bowl42/keywire/go v0.7.11
-	github.com/Bowl42/keywire/go/state/sqlitestore v0.7.11
+	github.com/Bowl42/keywire/go v0.9.1-0.20261217183028-2548d38674b3
+	github.com/Bowl42/keywire/go/state/sqlitestore v0.9.1-0.20261217183028-2548d38674b3
 	github.com/Bowl42/modelwire v0.4.24
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/charmbracelet/x/ansi v0.12.0
