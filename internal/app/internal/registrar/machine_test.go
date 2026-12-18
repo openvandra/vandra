@@ -140,21 +140,21 @@ func TestLedgerBounds(t *testing.T) {
 	for n := range ledgerPerPrincipal + 1 {
 		put("busy", fmt.Sprint(n), 1)
 	}
-	if _, _, ok := m.Op("busy", "0"); ok {
+	if _, _, ok := m.Op("busy", "0", 0); ok {
 		t.Fatal("a principal kept more than its bound")
 	}
-	if _, _, ok := m.Op("quiet", "q"); !ok {
+	if _, _, ok := m.Op("quiet", "q", 0); !ok {
 		t.Fatal("one principal's writes evicted another's")
 	}
 	// A clock far ahead moves the ledger's by an hour at most.
 	put("skewed", "s", ledgerAge*10)
-	if _, _, ok := m.Op("quiet", "q"); !ok {
+	if _, _, ok := m.Op("quiet", "q", 0); !ok {
 		t.Fatal("one proposal from a clock far ahead evicted everyone")
 	}
 	for h := range 26 {
 		put("skewed", fmt.Sprint("t", h), int64(h+1)*clockStep)
 	}
-	if _, _, ok := m.Op("quiet", "q"); ok {
+	if _, _, ok := m.Op("quiet", "q", 0); ok {
 		t.Fatal("an entry older than a day was kept")
 	}
 }

@@ -137,9 +137,10 @@ func (m *Machine) List(prefix string) []Entry {
 	return out
 }
 
-// Op answers what the ledger recorded for an op.
-func (m *Machine) Op(principal, op string) (Result, string, bool) {
-	e, ok := m.ledger.get(principal, op)
+// Op answers what the ledger recorded for an op, asked by a proposal
+// made at at.
+func (m *Machine) Op(principal, op string, at int64) (Result, string, bool) {
+	e, ok := m.ledger.get(principal, op, at)
 	if !ok {
 		return Result{}, "", false
 	}
@@ -151,7 +152,7 @@ func (m *Machine) Op(principal, op string) (Result, string, bool) {
 // another. Indexes already applied are skipped.
 func (m *Machine) Apply(index uint64, p Proposal) Result {
 	if index <= m.Applied {
-		r, _, _ := m.Op(p.Principal, p.Op)
+		r, _, _ := m.Op(p.Principal, p.Op, p.At)
 		return r
 	}
 	m.Applied = index
@@ -160,7 +161,8 @@ func (m *Machine) Apply(index uint64, p Proposal) Result {
 		return Result{Code: CodeInvalid}
 	}
 	dig := p.Command.Digest()
-	if e, ok := m.ledger.get(p.Principal, p.Op); ok {
+	m.ledger.advance(p.At)
+	if e, ok := m.ledger.get(p.Principal, p.Op, p.At); ok {
 		if e.Digest != dig {
 			return Result{Code: CodeOpConflict}
 		}

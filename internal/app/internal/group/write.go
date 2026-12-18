@@ -63,7 +63,7 @@ func (n *Node) Submit(p registrar.Proposal) (*Pending, error) {
 		return nil, err
 	}
 	w := &Pending{key: opKey{p.Principal, p.Op}, digest: p.Command.Digest(), done: make(chan struct{}), deadline: n.cfg.Clock.Now() + writeWait}
-	if res, dig, ok := n.m.Op(p.Principal, p.Op); ok {
+	if res, dig, ok := n.m.Op(p.Principal, p.Op, p.At); ok {
 		w.finish(answer(res, dig, w.digest), nil)
 		return w, nil
 	}

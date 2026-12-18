@@ -56,9 +56,22 @@ func newLedger() ledger {
 	return ledger{entries: map[opKey]ledgerEntry{}, perPrinc: map[string]int{}}
 }
 
-func (l *ledger) get(principal, op string) (ledgerEntry, bool) {
+// get answers op's entry unless it is older than a day, by the ledger's
+// clock or by at, the time of the proposal that asks: an entry past its
+// age answers nothing even before it is evicted, so neither entries
+// applied out of time order nor an idle ledger replay an old result.
+func (l *ledger) get(principal, op string, at int64) (ledgerEntry, bool) {
 	e, ok := l.entries[opKey{principal, op}]
-	return e, ok
+	return e, ok && e.At >= max(l.clock, at)-ledgerAge
+}
+
+// advance moves the clock toward a proposal's time, by clockStep at
+// most.
+func (l *ledger) advance(at int64) {
+	if l.clock == 0 {
+		l.clock = at
+	}
+	l.clock = max(l.clock, min(at, l.clock+clockStep))
 }
 
 // add records e, then evicts past the bounds.
@@ -67,15 +80,15 @@ func (l *ledger) add(e ledgerEntry, d *dirty) {
 		e.Key = "sha256:" + Command{Key: e.Key}.Digest()
 	}
 	k := opKey{e.Principal, e.Op}
+	if _, ok := l.entries[k]; ok {
+		// An expired entry the same op now replaces.
+		l.evict(slices.Index(l.order, k), d)
+	}
 	l.entries[k] = e
 	l.order = append(l.order, k)
 	l.perPrinc[e.Principal]++
 	l.bytes += e.size()
 	d.ledger[bucketOf(e.Principal+"\x00"+e.Op)] = true
-	if l.clock == 0 {
-		l.clock = e.At
-	}
-	l.clock = max(l.clock, min(e.At, l.clock+clockStep))
 	if l.perPrinc[e.Principal] > ledgerPerPrincipal {
 		i := slices.IndexFunc(l.order, func(o opKey) bool { return o.principal == e.Principal })
 		l.evict(i, d)
