@@ -91,8 +91,8 @@ func TestHostedExitSyncOutlivesADisconnectedCaller(t *testing.T) {
 	request, disconnect := context.WithCancel(context.Background())
 	defer disconnect()
 	stopped := false
-	var stop context.CancelFunc = func() { stopped = true }
-	h := &hostedExit{dir: dir, cancel: func() {}, child: &stop, providers: func(ctx context.Context) ([]app.ExitProvider, error) {
+	var stop context.CancelCauseFunc = func(error) { stopped = true }
+	h := &hostedExit{dir: dir, cancel: func(error) {}, child: &stop, providers: func(ctx context.Context) ([]app.ExitProvider, error) {
 		disconnect()
 		if err := ctx.Err(); err != nil {
 			return nil, err
