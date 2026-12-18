@@ -34,6 +34,11 @@ var (
 	ErrUnavailable = errors.New("registrar: unavailable")
 	// ErrFull is a write past the document's bounds.
 	ErrFull = errors.New("registrar: control document full")
+	// ErrOpConflict is an op already used for another command.
+	ErrOpConflict = errors.New("registrar: op already used for another command")
+	// ErrInvalid is a command the document cannot hold: an unknown kind,
+	// an instance entry that does not match its command, an op too long.
+	ErrInvalid = errors.New("registrar: invalid command")
 )
 
 // Revision is where an entry last changed: the epoch and index of the
