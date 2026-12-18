@@ -102,19 +102,26 @@ func rewriteLogBlobs(entries [][]byte, prefix string) {
 }
 
 // guestItem is it as a guest reads it: its blobs named under the share
-// (prefix), and a link the agent offered left out of its call, as it may
-// carry a sign-in that is the Network's own devices' alone.
+// (prefix), and a link the agent offered left out (hideLink).
 func guestItem(it *apppb.Item, prefix string) {
-	if c := it.GetToolCall(); c != nil && offersLink(c) {
-		c.Input, c.InputTruncated, c.Title = "", false, "request_link"
-	}
+	hideLink(it)
 	rewriteItemBlobs(it, prefix)
 }
 
+// hideLink leaves the link out of it if it is a call offering one, as it
+// may carry a sign-in that is the Network's own devices' alone: what a
+// guest or a token reads.
+func hideLink(it *apppb.Item) {
+	if c := it.GetToolCall(); c != nil && offersLink(c) {
+		c.Input, c.InputTruncated, c.Title = "", false, "request_link"
+	}
+}
+
 // offersLink says whether c is a call of the Node's request_link, however
-// its agent names it.
+// its agent names it: an ACP agent's call is of a kind ("execute",
+// "other"), the tool named in its title alone.
 func offersLink(c *apppb.ToolCall) bool {
-	return c.GetNodeTool() == "request_link" || strings.Contains(c.GetTool(), "request_link")
+	return c.GetNodeTool() == "request_link" || strings.Contains(c.GetTool(), "request_link") || strings.Contains(c.GetTitle(), "request_link")
 }
 func rewriteItemBlobs(it *apppb.Item, prefix string) {
 	for _, im := range images(it) {

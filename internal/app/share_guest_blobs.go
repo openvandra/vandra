@@ -70,7 +70,7 @@ func (s guestBlobs) ReadBlob(ctx context.Context, peer keywire.Peer, name string
 		return data, ok, err
 	}
 	if strings.HasPrefix(rest, subagentPrefix) {
-		return subagents{a}.ReadBlob(ctx, peer, rest, nil)
+		return guestSubagent(ctx, a, peer, rest)
 	}
 	return a.ReadBlob(ctx, peer, rest, variant)
 }
@@ -82,4 +82,22 @@ func itemNamesBlob(it *apppb.Item, name, session, prefix string) bool {
 	}
 	call := it.GetToolCall()
 	return call.GetKind() == apppb.ToolKind_TOOL_KIND_DELEGATE && name == prefix+subagentPrefix+session+"/"+call.GetCallId()
+}
+
+// guestSubagent is a subagent's items as a guest reads them, each as
+// guestItem has it.
+func guestSubagent(ctx context.Context, a *App, peer keywire.Peer, name string) ([]byte, bool, error) {
+	data, ok, err := subagents{a}.ReadBlob(ctx, peer, name, nil)
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	items := &apppb.Items{}
+	if err := proto.Unmarshal(data, items); err != nil {
+		return nil, false, err
+	}
+	for _, it := range items.GetItems() {
+		guestItem(it, sharePrefix(peer))
+	}
+	data, err = proto.Marshal(items)
+	return data, err == nil, err
 }

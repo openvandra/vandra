@@ -130,3 +130,24 @@ func TestALinkStaysForATokensMessage(t *testing.T) {
 		t.Fatalf("closed by a token's message: %v", c)
 	}
 }
+
+// A token reading a session, whole or as it goes, is shown a call that
+// offered a link, not the link.
+func TestATokenIsNotShownALinkTheAgentOffered(t *testing.T) {
+	f, c := newMessagingFixture(t)
+	const secret = "code=s3cret"
+	args := `{"url":"https://ci.example.com/login?` + secret + `"}`
+	if err := c.write(SessionRef{ID: sidA}, "link", "l1", args); err != nil {
+		t.Fatal(err)
+	}
+	f.app.liveLogs.put(sidA, &turn{}, &apppb.Item{Id: "l2", Kind: &apppb.Item_ToolCall{ToolCall: &apppb.ToolCall{
+		CallId: "l2", Tool: "execute", Title: "MCP Tool request_link", Input: args}}}, "")
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	for _, name := range []string{readSessionQuery, followSessionQuery} {
+		code, got := f.api(loopback, token, name, `{"session":"`+sidA+`"}`)
+		raw, _ := json.Marshal(got)
+		if code != http.StatusOK || !strings.Contains(string(raw), "request_link") || strings.Contains(string(raw), secret) {
+			t.Fatalf("%s: %d %s", name, code, raw)
+		}
+	}
+}

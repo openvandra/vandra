@@ -293,9 +293,12 @@ func UploadsHeld(a *App) (uint64, int) {
 // UploadChunk is the chunk size uploads are hashed in.
 var UploadChunk = blobChunk
 
-// PutLive starts session's live log anew with item, as a turn would.
-func (h ShareTest) PutLive(session string, item *apppb.Item) {
-	h.App.liveLogs.put(session, &turn{}, item, "")
+// PutLive starts session's live log anew with items, as a turn would.
+func (h ShareTest) PutLive(session string, items ...*apppb.Item) {
+	t := &turn{}
+	for _, item := range items {
+		h.App.liveLogs.put(session, t, item, "")
+	}
 }
 
 // authorize asks the App, as keywire does, before name runs for peer, as
