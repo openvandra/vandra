@@ -1,6 +1,6 @@
 import { AppWindowMacIcon, Folder01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { createContext, type ReactNode } from "react";
+import { createContext, type ReactNode, useSyncExternalStore } from "react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -10,18 +10,23 @@ import {
 import { toast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MessageMention, MessageMentionLabel } from "@/components/user-message";
+import { localPathClick } from "../shared/localPathClick.ts";
 import { t } from "../shared/messages.ts";
 import { showLocalPath } from "../shared/shell.ts";
 import { fileGlyph } from "./fileGlyph.ts";
 import { localPathKind } from "./localLinkPath.ts";
+import { useNodePath } from "./preview.tsx";
 
-// Whether a press on a local path shows it in Finder, given by the workspace.
+// Whether a press on a path link opens it on the Node (preview, download, or
+// Finder on the local Mac), given by the workspace and agent reply.
 export const LocalPathShowing = createContext(false);
 
 // LocalPathLink is a path on the agent's machine, as a chip with the
 // file's icon, so it never passes for a web link; its tooltip names the
-// whole path. A press copies the path; where `show`, it shows the path in
-// Finder instead, and the chip's context menu offers both.
+// whole path. Where `show` and the workspace can read the Node's files, a
+// press opens the file or directory in the preview panel (or downloads it,
+// or reveals it in Finder when preferred on the local Mac); otherwise it
+// copies the path.
 export function LocalPathLink({
   path,
   show,
@@ -31,6 +36,8 @@ export function LocalPathLink({
   show: boolean;
   children: ReactNode;
 }) {
+  const nodePath = useNodePath();
+  const localAction = useSyncExternalStore(localPathClick.subscribe, () => localPathClick.action);
   const kind = localPathKind(path);
   const glyph =
     kind === "app"
@@ -38,6 +45,16 @@ export function LocalPathLink({
       : kind === "folder"
         ? Folder01Icon
         : fileGlyph(path.slice(path.lastIndexOf("/") + 1), "");
+  const interactive = show && nodePath !== undefined;
+  const canReveal = interactive && nodePath.canReveal;
+  const open = () => {
+    if (!nodePath) return;
+    void nodePath.open(path);
+  };
+  const download = () => {
+    if (!nodePath) return;
+    void nodePath.download(path);
+  };
   const reveal = () => {
     showLocalPath(path).catch((e: unknown) =>
       toast.add({
@@ -52,8 +69,9 @@ export function LocalPathLink({
       () => toast.add({ title: t("devices.copyFailed") }),
     );
   };
+  const onPress = !interactive ? copy : canReveal && localAction === "finder" ? reveal : open;
   const chip = (
-    <MessageMention className="max-w-full" onClick={show ? reveal : copy}>
+    <MessageMention className="max-w-full" onClick={onPress}>
       <HugeiconsIcon icon={glyph} strokeWidth={2} aria-hidden />
       <MessageMentionLabel>{children}</MessageMentionLabel>
     </MessageMention>
@@ -64,14 +82,18 @@ export function LocalPathLink({
       <TooltipContent className="break-all">{path}</TooltipContent>
     </Tooltip>
   );
-  if (!show) return tip;
+  if (!interactive) return tip;
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<span className="inline-flex max-w-full align-baseline" />}>
         {tip}
       </ContextMenuTrigger>
       <ContextMenuContent>
-        <ContextMenuItem onClick={reveal}>{t("session.showPath")}</ContextMenuItem>
+        <ContextMenuItem onClick={open}>{t("session.openPath")}</ContextMenuItem>
+        {kind === "file" && (
+          <ContextMenuItem onClick={download}>{t("session.downloadPath")}</ContextMenuItem>
+        )}
+        {canReveal && <ContextMenuItem onClick={reveal}>{t("session.showPath")}</ContextMenuItem>}
         <ContextMenuItem onClick={copy}>{t("session.copyPath")}</ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

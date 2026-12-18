@@ -1,4 +1,7 @@
 import type { Remote } from "@bowl42/keywire/state";
+import { Folder01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { type PathEntry, PathKind, readPath } from "@vandra/app";
 import {
   type ComponentProps,
   createContext,
@@ -26,15 +29,19 @@ import {
   useBrowser,
 } from "@/components/browser";
 import { PictureInPicture } from "@/components/picture-in-picture";
+import { toast } from "@/components/ui/toast";
 import { useTouchFirst } from "@/hooks/use-touch-first";
 import { formatNumber, formatPercent } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
+import { showLocalPath } from "../shared/shell.ts";
 import { useMessageLocale } from "../shared/useMessages.ts";
 import { browserLabels } from "./browserLabels.ts";
+import { fileGlyph } from "./fileGlyph.ts";
 import { fileViewerLabels, tableViewerLabels } from "./fileViewerLabels.ts";
 import { relative } from "./PastSessions.tsx";
 import { pagesCallout } from "./pagesCallout.ts";
 import { kept, type Visit, visited } from "./panels.ts";
+import { buildPreviewPage, downloadNodeFile, downloadNodePath, ObjectUrlPool } from "./pathOpen.ts";
 import { closePanelTab, useTerminalStart } from "./terminalPage.tsx";
 import { type SmallWindow, useRemotePages } from "./useRemotePages.tsx";
 import { codeViewerLabels, viewerLabels } from "./viewerLabels.ts";
@@ -47,6 +54,18 @@ const ShowContext = createContext<Show | undefined>(undefined);
 // useShow is how a part of the conversation opens something beside it;
 // undefined where there is no panel.
 export const useShow = () => useContext(ShowContext);
+
+// NodePathActions opens or downloads a path on the selected Node; undefined
+// where the viewer may not read the Node's files (e.g. a shared guest view).
+export interface NodePathActions {
+  open(path: string, opts?: { inPlace?: boolean }): Promise<void>;
+  download(path: string): Promise<void>;
+  canReveal: boolean;
+}
+
+const NodePathContext = createContext<NodePathActions | undefined>(undefined);
+
+export const useNodePath = () => useContext(NodePathContext);
 
 // Update changes a page wherever it is open, as what it shows changes.
 type Update = (page: BrowserPage) => void;
@@ -248,49 +267,118 @@ export function PreviewPanels({
     },
     [browser.open, setOpen],
   );
+  const urls = useMemo(() => {
+    void client;
+    return new ObjectUrlPool();
+  }, [client]);
+  useEffect(() => () => urls.clear(), [urls]);
+
+  const iconForEntry = useCallback((entry: PathEntry) => {
+    const glyph = entry.kind === PathKind.DIRECTORY ? Folder01Icon : fileGlyph(entry.name, "");
+    return <HugeiconsIcon icon={glyph} strokeWidth={2} />;
+  }, []);
+
+  const parentIcon = useMemo(() => <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />, []);
+
+  const openPath = useCallback(
+    async (path: string, opts?: { inPlace?: boolean }) => {
+      try {
+        const info = await readPath(client, path);
+        const page = await buildPreviewPage(client, info, urls, {
+          iconForEntry,
+          parentIcon,
+        });
+        if (page) {
+          if (opts?.inPlace) {
+            browser.navigate(page);
+            openPanel(true);
+          } else {
+            show(page);
+          }
+          return;
+        }
+        if (onNodeMachine) {
+          await showLocalPath(path);
+        } else {
+          await downloadNodeFile(client, info);
+        }
+      } catch (e: unknown) {
+        toast.add({
+          title: t("session.openPathFailed"),
+          description: e instanceof Error ? e.message : String(e),
+        });
+      }
+    },
+    [client, urls, iconForEntry, parentIcon, browser, openPanel, show, onNodeMachine],
+  );
+
+  const downloadPath = useCallback(
+    async (path: string) => {
+      try {
+        await downloadNodePath(client, path);
+      } catch (e: unknown) {
+        toast.add({
+          title: t("session.downloadPathFailed"),
+          description: e instanceof Error ? e.message : String(e),
+        });
+      }
+    },
+    [client],
+  );
+
+  const nodePath = useMemo<NodePathActions>(
+    () => ({ open: openPath, download: downloadPath, canReveal: onNodeMachine }),
+    [openPath, downloadPath, onNodeMachine],
+  );
+
   return (
     <ShowContext value={show}>
-      <UpdateContext value={update}>
-        <PlacesContext value={setPlaces}>
-          <OpenContext value={openIds}>
-            {remote.feeds}
-            <AgentAppPanels
-              title={t("preview.title")}
-              bar={false}
-              open={open}
-              onOpenChange={openPanel}
-              {...(count ? { count } : {})}
-              labels={
-                {
-                  close: t("preview.close"),
-                  resize: t("preview.title"),
-                  expand: t("preview.expand"),
-                  collapse: t("preview.collapse"),
-                } satisfies AgentAppPanelsLabels
-              }
-              panel={
-                <PreviewBrowser
-                  browser={{ ...browser, close: (id) => closePanelTab(browser, id) }}
-                  start={start}
-                  resolveAddress={(address) => {
-                    const page = resolveWebAddress(address);
-                    return page && remote.toRemote(page);
-                  }}
-                  onRemoteInput={remote.onRemoteInput}
-                  onReload={remote.onReload}
-                  onWebViewChange={remote.onWebViewChange}
-                  copyRemoteSelection={remote.copyRemoteSelection}
-                />
-              }
-            >
-              <div className="relative flex min-h-0 flex-1 flex-col">
-                {children}
-                <AgentPages pip={callout?.kind === "window" ? pip : undefined} />
-              </div>
-            </AgentAppPanels>
-          </OpenContext>
-        </PlacesContext>
-      </UpdateContext>
+      <NodePathContext value={nodePath}>
+        <UpdateContext value={update}>
+          <PlacesContext value={setPlaces}>
+            <OpenContext value={openIds}>
+              {remote.feeds}
+              <AgentAppPanels
+                title={t("preview.title")}
+                bar={false}
+                open={open}
+                onOpenChange={openPanel}
+                {...(count ? { count } : {})}
+                labels={
+                  {
+                    close: t("preview.close"),
+                    resize: t("preview.title"),
+                    expand: t("preview.expand"),
+                    collapse: t("preview.collapse"),
+                  } satisfies AgentAppPanelsLabels
+                }
+                panel={
+                  <PreviewBrowser
+                    browser={{ ...browser, close: (id) => closePanelTab(browser, id) }}
+                    start={start}
+                    resolveAddress={(address) => {
+                      const page = resolveWebAddress(address);
+                      return page && remote.toRemote(page);
+                    }}
+                    onOpenFile={(file, { newTab }) =>
+                      void openPath(file.path, { inPlace: !newTab })
+                    }
+                    onRemoteInput={remote.onRemoteInput}
+                    onReload={remote.onReload}
+                    onWebViewChange={remote.onWebViewChange}
+                    copyRemoteSelection={remote.copyRemoteSelection}
+                  />
+                }
+              >
+                <div className="relative flex min-h-0 flex-1 flex-col">
+                  {children}
+                  <AgentPages pip={callout?.kind === "window" ? pip : undefined} />
+                </div>
+              </AgentAppPanels>
+            </OpenContext>
+          </PlacesContext>
+        </UpdateContext>
+      </NodePathContext>
     </ShowContext>
   );
 }
@@ -302,6 +390,7 @@ function PreviewBrowser({
 }: { browser: ReturnType<typeof useBrowser> } & Pick<
   ComponentProps<typeof Browser>,
   | "resolveAddress"
+  | "onOpenFile"
   | "onRemoteInput"
   | "onReload"
   | "onWebViewChange"

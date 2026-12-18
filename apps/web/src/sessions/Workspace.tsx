@@ -1149,13 +1149,7 @@ export function Workspace({
                   >
                     <MentionConversations value={mentions}>
                       <BridgeNodes value={bridgeNodes}>
-                        <LocalPathShowing.Provider
-                          value={
-                            desktopWindow() &&
-                            route.kind === "conversation" &&
-                            selected.entry.key === entryKey
-                          }
-                        >
+                        <LocalPathShowing.Provider value={route.kind === "conversation"}>
                           <Suspense
                             fallback={
                               <Empty>

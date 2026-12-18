@@ -17,9 +17,15 @@ import type { Scheme } from "../shared/colorScheme.ts";
 import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
 import { enterSends } from "../shared/enterKey.ts";
 import { isLanguagePreference, languageOptions, languagePreference } from "../shared/language.ts";
+import {
+  type LocalPathAction,
+  localPathActions,
+  localPathClick,
+} from "../shared/localPathClick.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
 import { PairAgain, PairAgainContext } from "../shared/PairAgain.tsx";
 import { pictureQuality, type Quality, qualities } from "../shared/pictureQuality.ts";
+import { desktopWindow } from "../shared/shell.ts";
 import { colorScheme } from "../shared/theme.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import {
@@ -158,6 +164,7 @@ function DevicePreferences() {
       </Field>
       <LanguageField />
       <QualityField />
+      {desktopWindow() && <LocalPathClickField />}
       <TerminalFontFields />
       <Field orientation="responsive" className="pointer-fine:hidden">
         <FieldLabel htmlFor="settings-enter">{t("enter.sends")}</FieldLabel>
@@ -299,6 +306,34 @@ function QualityField() {
         {qualities.map((q) => (
           <ToggleGroupItem key={q} value={q}>
             {t(`quality.option.${q}`)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </Field>
+  );
+}
+
+// LocalPathClickField chooses what clicking a local Node's path link does in
+// the macOS desktop app.
+function LocalPathClickField() {
+  const t = useMessages();
+  const action = useSyncExternalStore(localPathClick.subscribe, () => localPathClick.action);
+  return (
+    <Field orientation="responsive">
+      <FieldTitle id="settings-local-path">{t("localPath.title")}</FieldTitle>
+      <ToggleGroup
+        size="sm"
+        variant="outline"
+        spacing={0}
+        aria-labelledby="settings-local-path"
+        value={[action]}
+        onValueChange={(v: string[]) => {
+          if (v[0]) localPathClick.set(v[0] as LocalPathAction);
+        }}
+      >
+        {localPathActions.map((a) => (
+          <ToggleGroupItem key={a} value={a}>
+            {t(`localPath.option.${a}`)}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
