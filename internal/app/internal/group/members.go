@@ -76,17 +76,26 @@ var (
 	ErrTooManyVotes = errors.New("at most 5 voters, at most one of them a witness")
 	ErrNoVoter      = errors.New("a group needs a voter")
 	ErrNoMajority   = errors.New("the reachable voters would not be a majority of the new configuration")
+	ErrBadMember    = errors.New("a member is listed twice, or has no known role")
 )
 
 // Validate checks a configuration against the group's rules.
 func Validate(ms []consensus.Member) error {
 	voters, witnesses := 0, 0
+	seen := map[uint64]bool{}
 	for _, m := range ms {
+		if seen[m.ID] || m.ID == 0 {
+			return ErrBadMember
+		}
+		seen[m.ID] = true
 		switch m.Role {
 		case consensus.Voter:
 			voters++
 		case consensus.Witness:
 			witnesses++
+		case consensus.Learner:
+		default:
+			return ErrBadMember
 		}
 	}
 	switch {

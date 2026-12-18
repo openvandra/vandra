@@ -189,7 +189,7 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 	}
 	if m.GetType() == pb.MsgSnap {
 		ref, err := consensus.UnmarshalRef(m.GetSnapshot().GetData())
-		if err != nil || ref.Epoch != p.st.epoch {
+		if err != nil || ref.Epoch != p.st.epoch || !matches(ref, m.GetSnapshot().GetMetadata()) {
 			return
 		}
 		if p.host.Fetch(from, ref) != nil {

@@ -24,6 +24,8 @@ type kernel struct {
 	confAt uint64
 	// failed is set when the plugin reports its log failed.
 	failed bool
+	// installed are the snapshots installed.
+	installed []consensus.SnapshotRef
 }
 
 // Send checks that the entries a message carries are durable.
@@ -57,10 +59,13 @@ func (k *kernel) Committed(ents []consensus.Entry) {
 }
 
 func (k *kernel) Fetch(uint64, consensus.SnapshotRef) error { return nil }
-func (k *kernel) Install(consensus.SnapshotRef) error       { return nil }
-func (k *kernel) ReadIndex([]byte, uint64)                  {}
-func (k *kernel) Status(consensus.Status)                   {}
-func (k *kernel) Failed(error)                              { k.failed = true }
+func (k *kernel) Install(ref consensus.SnapshotRef) error {
+	k.installed = append(k.installed, ref)
+	return nil
+}
+func (k *kernel) ReadIndex([]byte, uint64) {}
+func (k *kernel) Status(consensus.Status)  {}
+func (k *kernel) Failed(error)             { k.failed = true }
 
 // A voter and a learner that never answers, so the voter sends.
 var walMembers = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
