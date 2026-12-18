@@ -196,11 +196,13 @@ func (a *App) openLink(ctx context.Context, session, op string, q *apppb.OpenLin
 		if _, err := loadLedgerRow(tx, promptSessionRows, session, &sp); err != nil {
 			return err
 		}
-		sp.prune(now)
-		// Before the Node's row is read, which closing changes.
+		// Before the keys are pruned, as a Node offline for a day keeps
+		// prompts open whose keys are past their age, and before the
+		// Node's row is read, which closing changes.
 		if err := a.expirePast(tx, s, &sp, now); err != nil {
 			return err
 		}
+		sp.prune(now)
 		if _, err := loadLedgerRow(tx, promptLedger, promptIndex, &np); err != nil {
 			return err
 		}

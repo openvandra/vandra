@@ -254,6 +254,30 @@ func TestALinkEndsWithTheNextMessageOrItsTimeAcrossARestart(t *testing.T) {
 	}
 }
 
+// A Node started again after a day offline, asked for a link before its
+// first sweep, closes the link it left open before opening the new one.
+func TestALinkAfterADayOfflineClosesTheOneLeftOpen(t *testing.T) {
+	f, clock := newPromptFixture(t)
+	old, err := f.link(sidA, "t1", "c1", &apppb.OpenLinkPrompt{Title: "Old", Url: "https://example.com", TimeoutS: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.stop()
+	clock.pass(promptKeyAge + time.Hour)
+	f.app = New(f.offered)
+	f.app.prompts.now = clock.now
+	f.srv = openState(f.app, f.store)
+	if _, err := f.link(sidA, "t2", "c1", signIn); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.prompt(old).GetClosed(); c.GetOutcome() != apppb.PromptOutcome_PROMPT_OUTCOME_EXPIRED {
+		t.Fatalf("the old link: closed %v", c)
+	}
+	if n := f.session(sidA).GetPromptCount(); n != 1 {
+		t.Fatalf("prompt_count %d", n)
+	}
+}
+
 func TestALinkShowsItsHostInASCII(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://Example.COM/a":      "example.com",
