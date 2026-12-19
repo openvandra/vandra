@@ -81,7 +81,7 @@ func (c *pausedStop) Err() error {
 		close(c.selected)
 		select {
 		case <-c.resume:
-		case <-c.Context.Done():
+		case <-c.Done():
 		}
 	})
 	return c.Context.Err()
