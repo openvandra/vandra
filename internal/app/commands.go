@@ -620,7 +620,7 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		}
 	}
 	dirty := s.GetUnlisted() || wrote || withdrew
-	if err := a.relist(tx, s); err != nil {
+	if err := a.writeIn(tx, s, guest == nil && via == nil); err != nil {
 		return err
 	}
 	if a.agent(s.GetAgent()) == nil {

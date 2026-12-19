@@ -68,7 +68,7 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 		return nil, invalid("nothing to compact")
 	}
 	dirty := wroteIn(s) || s.GetUnlisted()
-	if err := a.relist(tx, s); err != nil {
+	if err := a.writeIn(tx, s, entry.Guest == nil && entry.ViaToken == nil); err != nil {
 		return nil, err
 	}
 	if m.Priority == "" {

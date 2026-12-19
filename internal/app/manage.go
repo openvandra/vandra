@@ -179,9 +179,6 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, reaches func(*
 	if err != nil {
 		return err
 	}
-	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-		return &state.Rejection{Code: "running", Message: "stop the running turn before archiving"}
-	}
 	started, err := a.restingDescendants(tx, s)
 	if err != nil {
 		return err
@@ -193,7 +190,42 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, reaches func(*
 			}
 		}
 	}
+	if err := archivable(tx, s); err != nil {
+		return err
+	}
 	return a.unlistAll(tx, s, started)
+}
+
+// archivable refuses to archive s while it works or has work about to
+// start: a queued message would start a turn after the archive, and the
+// archive would not hold. A paused queue waits for the person.
+func archivable(tx state.Tx, s *apppb.Session) error {
+	q, err := loadQueue(tx, s.GetId())
+	if err != nil {
+		return err
+	}
+	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || q.starting() != nil ||
+		q.index.GetWaitingForSlot() || q.index.GetWaitingForMemory() || len(q.index.GetOrder()) > 0 && !q.index.GetPaused() {
+		return &state.Rejection{Code: codeNotIdle, Message: "the session is working; cancel its turn (turn_cancel) and let its queue settle, then archive it"}
+	}
+	return nil
+}
+
+const (
+	// codeNotIdle refuses to archive a session at work; codeArchived refuses to
+	// hand an archived session a message, which would take it back to
+	// the lists unasked.
+	codeNotIdle  = "not_idle"
+	codeArchived = "archived"
+)
+
+// refuseArchived refuses work handed to s, archived: only the person, on
+// a device, takes it back to the lists by writing in it, or unarchives it.
+func refuseArchived(s *apppb.Session) error {
+	if s.GetUnlisted() {
+		return &state.Rejection{Code: codeArchived, Message: "the session is archived; unarchive it first"}
+	}
+	return nil
 }
 
 // restingDescendants are the sessions s started, and theirs, that are

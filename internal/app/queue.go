@@ -13,6 +13,11 @@ import (
 // submit accepts a message or command under the session transaction.
 // A submission cannot pass any waiting compaction.
 func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahead bool) (bool, error) {
+	// New work for an archived session would list it again unasked: the
+	// person's own takes it back first (writeIn).
+	if err := refuseArchived(s); err != nil {
+		return false, err
+	}
 	if err := a.mayRun(tx, s, useOf(m)); err != nil {
 		return false, err
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -87,15 +88,121 @@ func TestArchivingTakesWhatASessionStarted(t *testing.T) {
 	}
 }
 
-// An archived child asked a turn by another session is listed again.
-func TestArchivedChildAskedIsListed(t *testing.T) {
+// tried has session id's agent make one call, and says what it said.
+func (f *fixture) tried(id, tool string, args any) string {
+	f.t.Helper()
+	b, _ := json.Marshal(args)
+	f.send(id, "call "+tool+" "+string(b))
+	f.waitIdle(id)
+	return f.said(id)
+}
+
+// mcpCall calls tool through /mcp with token, and says whether the tool
+// answered an error, and what it answered.
+func (f *fixture) mcpCall(token, tool string, args any) (bool, string) {
+	f.t.Helper()
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
+	w := f.mcp(loopback, token, string(b))
+	var out struct {
+		Result struct {
+			Content []struct{ Text string }
+			IsError bool
+		}
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Result.Content) != 1 {
+		f.t.Fatalf("%s: %d %s", tool, w.Code, w.Body)
+	}
+	return out.Result.IsError, out.Result.Content[0].Text
+}
+
+// A session at work, or with a message about to start one, is not
+// archived: every way in says not_idle, none answers an empty success.
+// At rest, an archive by a bare id over MCP holds; one of no session
+// says not_found.
+func TestArchivingAWorkingSessionIsRefusedOnEveryPath(t *testing.T) {
+	f, c := newMessagingFixture(t)
+	child := f.startedChild("hold", 0)
+	for f.session(child).GetState() == apppb.SessionState_SESSION_STATE_IDLE {
+	}
+	f.waitIdle(sidA)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	if said := f.tried(sidA, "session_archive", map[string]any{"session": f.app.sessionURI(child)}); !strings.Contains(said, codeNotIdle) {
+		t.Fatalf("built-in tool: %q", said)
+	}
+	if code, got := f.api(loopback, token, "session.archive", `{"session":"`+child+`"}`); code == http.StatusOK || got["code"] != codeNotIdle {
+		t.Fatalf("API: %d %v", code, got)
+	}
+	if isErr, got := f.mcpCall(token, "session_archive", map[string]any{"session": child}); !isErr || !strings.Contains(got, codeNotIdle) {
+		t.Fatalf("MCP: %v %s", isErr, got)
+	}
+	f.reject(codeNotIdle, "session.archive", &apppb.ArchiveSession{SessionId: child})
+	if f.session(child).GetUnlisted() {
+		t.Fatal("a working session was archived")
+	}
+	c.hold <- struct{}{}
+	f.waitIdle(child)
+
+	// At rest, but with a message queued to start: archived, it would
+	// start and list the session again.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		q, err := loadQueue(tx, child)
+		if err != nil {
+			return err
+		}
+		if err := q.add(&apppb.QueuedMessage{Text: "next"}, false, false, f.app.queueRoom()); err != nil {
+			return err
+		}
+		return q.save()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if isErr, got := f.mcpCall(token, "session_archive", map[string]any{"session": child}); !isErr || !strings.Contains(got, codeNotIdle) {
+		t.Fatalf("MCP with a message queued: %v %s", isErr, got)
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		q, err := loadQueue(tx, child)
+		if err != nil {
+			return err
+		}
+		q.index.Paused = true
+		return q.save()
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if isErr, got := f.mcpCall(token, "session_archive", map[string]any{"session": child}); isErr {
+		t.Fatalf("MCP at rest: %s", got)
+	}
+	if !f.session(child).GetUnlisted() {
+		t.Fatal("MCP answered success and the session stayed listed")
+	}
+	if isErr, got := f.mcpCall(token, "session_archive", map[string]any{"session": "zzzzzzzzzzzzzzzzzzzzzzzzzz"}); !isErr || !strings.Contains(got, "not_found") {
+		t.Fatalf("MCP of no session: %v %s", isErr, got)
+	}
+}
+
+// A message for an archived session is refused, as archived, by every
+// way an agent or a token sends one; the session stays archived. The
+// person writing in it on a device lists it again
+// (TestClosedSessionsAreListedAgainWhenSentTo).
+func TestAnArchivedSessionRefusesMessages(t *testing.T) {
 	f, _ := newMessagingFixture(t)
 	child := f.startedChild("review", 4)
 	f.waitIdle(child)
+	f.waitIdle(sidA)
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: child})
-	f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(child), "text": "again", "wait_seconds": 4})
-	if f.session(child).GetUnlisted() {
-		t.Fatal("an asked child stayed archived")
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	if said := f.tried(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(child), "text": "again", "wait_seconds": 4}); !strings.Contains(said, codeArchived) {
+		t.Fatalf("built-in tool: %q", said)
+	}
+	if code, got := f.api(loopback, token, "session.send", `{"session":"`+child+`","text":"again"}`); code == http.StatusOK || got["code"] != codeArchived {
+		t.Fatalf("API: %d %v", code, got)
+	}
+	if isErr, got := f.mcpCall(token, "session_send", map[string]any{"session": child, "text": "again"}); !isErr || !strings.Contains(got, codeArchived) {
+		t.Fatalf("MCP: %v %s", isErr, got)
+	}
+	if s := f.session(child); !s.GetUnlisted() || s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
+		t.Fatalf("a refused message revived it: unlisted %v, %v", s.GetUnlisted(), s.GetState())
 	}
 }
 

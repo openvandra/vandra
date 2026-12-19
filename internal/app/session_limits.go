@@ -101,6 +101,15 @@ func (q *sessionQueue) occupiesSlot() bool {
 	return len(q.index.Order) > 0
 }
 
+// writeIn takes s back to the lists for the person writing in it on a
+// device, as they see it; anyone else is refused an archived session.
+func (a *App) writeIn(tx state.Tx, s *apppb.Session, person bool) error {
+	if person {
+		return a.relist(tx, s)
+	}
+	return refuseArchived(s)
+}
+
 func (a *App) admitSession(tx state.Tx, s *apppb.Session) error {
 	if err := a.relist(tx, s); err != nil {
 		return err
