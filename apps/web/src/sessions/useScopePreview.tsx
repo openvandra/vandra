@@ -41,7 +41,7 @@ function TouchHostIcon({
 }
 
 export function useScopePreview(open: boolean) {
-  const touch = useTouchFirst();
+  const touch = useTouchFirst() && open;
   const [host, setHost] = useState<boolean>();
   const [agent, setAgent] = useState<string>();
   useEffect(() => {

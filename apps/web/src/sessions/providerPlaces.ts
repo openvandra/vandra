@@ -98,6 +98,9 @@ export const placeRoute = (place: ProviderPlace, at?: string): Route => {
   return { kind: "providers", selection: place.selection, ...(node ? { node } : {}) };
 };
 
+export const canDiscoverModels = (agent: Agent) =>
+  agent.ownProvidersSupported && !agent.ownOff && !agent.terminal;
+
 // A picker can close or switch agents before discovery finishes. The
 // Node may still publish models, but its reply belongs to the old view.
 export function discoverForPicker(
@@ -120,7 +123,7 @@ export function discoverForPicker(
 // picker request here.
 export async function refreshOwnConfiguration(client: Pick<Remote, "command">, agent: Agent) {
   const out = await refreshAgents(client, agent.id);
-  if (out.accepted && agent.ownProvidersSupported) await discoverAgentModels(client, agent.id);
+  if (out.accepted && canDiscoverModels(agent)) await discoverAgentModels(client, agent.id);
   return out;
 }
 

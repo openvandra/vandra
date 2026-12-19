@@ -10,6 +10,7 @@ import {
 import { expect, it, vi } from "vitest";
 import { catalogPresets } from "./providerCatalog.ts";
 import {
+  canDiscoverModels,
   discoverForPicker,
   modelRefreshRoute,
   ownOffLabel,
@@ -17,6 +18,13 @@ import {
   refreshOwnConfiguration,
 } from "./providerPlaces.ts";
 import { parseRoute, resolveNode, routeHref } from "./route.ts";
+
+it("only discovers enabled native catalogs outside terminal mode", () => {
+  const agent = create(AgentSchema, { ownProvidersSupported: true });
+  expect(canDiscoverModels(agent)).toBe(true);
+  expect(canDiscoverModels({ ...agent, ownOff: true })).toBe(false);
+  expect(canDiscoverModels({ ...agent, terminal: true })).toBe(false);
+});
 
 const claude = create(AgentSchema, {
   id: "claude",

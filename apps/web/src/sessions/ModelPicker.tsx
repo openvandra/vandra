@@ -51,7 +51,7 @@ import {
   type PlanLimits,
   tightestWindow,
 } from "./planLimits.ts";
-import { modelRefreshRoute } from "./providerPlaces.ts";
+import { canDiscoverModels, modelRefreshRoute } from "./providerPlaces.ts";
 import {
   hiddenOwnModelIds,
   modelsWith,
@@ -494,7 +494,7 @@ export function ModelPicker({
   const [opened, setOpened] = useState(false);
   const isOpen = open ?? opened;
   const protectionNow = useNow(isOpen);
-  const preview = useScopePreview(isOpen);
+
   // The machine shown and the sections folded or opened by hand, while
   // the picker stays open.
   const [placeShown, setPlaceShown] = useState<string>();
@@ -535,8 +535,18 @@ export function ModelPicker({
     undefined,
   );
   const selectedAgent = scopeShown && scopeShown.over === agent?.id ? scopeShown.id : agent?.id;
+  const candidates = agents?.length ? agents : agent ? [agent] : [];
+  const selected = candidates.find((a) => a.id === selectedAgent);
+  const preview = useScopePreview(
+    isOpen &&
+      !!bridging &&
+      !selected?.terminal &&
+      !selected?.ownOff &&
+      candidates.some(canDiscoverModels),
+  );
   const discoveryAgent = preview.agent ?? selectedAgent;
-  const discovery = useModelDiscovery(isOpen ? bridging?.client : undefined, discoveryAgent);
+  const probing = candidates.find((a) => a.id === discoveryAgent && canDiscoverModels(a));
+  const discovery = useModelDiscovery(isOpen ? bridging?.client : undefined, probing?.id);
   if (!agent) return null;
   const tell = (part: Told) => {
     const first = Object.keys(told.current).length === 0;
@@ -667,9 +677,7 @@ export function ModelPicker({
   if (groups.length === 0 && !canProvide && !bridging && !agent.ownOff) return null;
 
   const refresh = modelRefreshRoute(bridging ? node : undefined, choosing);
-  const probing = choosing.find(
-    (a) => a.id === discoveryAgent && a.ownProvidersSupported && !a.ownOff,
-  );
+
   const viaNode = current?.node ?? here;
   const place = placeShown ?? viaNode;
   const inScope = (g: ModelGroup) => !scopes || g.scope === scope.id;
