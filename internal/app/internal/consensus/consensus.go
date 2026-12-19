@@ -174,8 +174,9 @@ type Host interface {
 	// Committed delivers entries in order, at least once.
 	Committed(entries []Entry)
 	// Fetch stages the snapshot ref names from Node from: it checks the
-	// digest, decodes the body and validates it against ref (epoch,
-	// index, members and their roles, lineage), installing nothing. The
+	// digest, decodes the body and checks it is the state ref names (its
+	// epoch and index) in a valid configuration, installing nothing; the
+	// plugin checks the members and their roles against raft's own. The
 	// plugin steps the snapshot message only after it returns nil, so a
 	// snapshot that fails here, or that the plugin then refuses, leaves
 	// no trace. Staging never evicts the blob of the plugin's own stored
