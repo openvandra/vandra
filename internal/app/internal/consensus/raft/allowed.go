@@ -27,12 +27,6 @@ func (p *Plugin) allowed(m *pb.Message, node uint64) bool {
 		// Raft attaches no term to these, and steps down for one higher
 		// than its own or silently drops one lower, whoever sends it.
 		return false
-	case (t == pb.MsgVote || t == pb.MsgPreVote) && p.joining():
-		// A Node joining again is still counted by peers of the
-		// configuration it left, which may campaign in a term the group
-		// used without it; its log, empty, would not refuse them. It
-		// grants nothing until the group's state reaches it.
-		return false
 	case t == pb.MsgProp:
 		// Forwarded proposals carry entries only: a membership change is
 		// proposed by the leader itself, once its kernel checked it.
@@ -59,13 +53,6 @@ func (p *Plugin) allowed(m *pb.Message, node uint64) bool {
 		return (t == pb.MsgAppResp || t == pb.MsgHeartbeatResp || t == pb.MsgReadIndex) && m.GetTerm() <= p.rn.BasicStatus().GetTerm()
 	}
 	return true
-}
-
-// joining reports a log formatted for a join that holds nothing yet:
-// neither the join's snapshot nor an entry.
-func (p *Plugin) joining() bool {
-	last, err := p.st.LastIndex()
-	return p.st.join != 0 && err == nil && last == 0
 }
 
 func leaderOnly(t pb.MessageType) bool {

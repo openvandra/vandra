@@ -176,13 +176,12 @@ func (p *Plugin) format(s consensus.Start) error {
 	if err := st.ApplySnapshot(snap); err != nil {
 		return err
 	}
-	// A Node joining again keeps its raft id, so its term never goes
-	// back, nor does its vote in that term: peers of the configuration
-	// it left could otherwise have its vote twice. Another epoch is
-	// another raft group, whose peers fail the epoch check, and whose
-	// leader would never reach a member ahead of its terms.
+	// Term and vote belong to a raft id in an epoch. A join draws a new
+	// raft id, and another epoch is another raft group; only a group
+	// formed again in its own epoch keeps this Node's raft id, and then
+	// its term never goes back, nor its vote in that term.
 	hs := &pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}
-	if p.st.MemoryStorage != nil && p.st.epoch == s.Epoch {
+	if p.st.MemoryStorage != nil && p.st.epoch == s.Epoch && selfID(p.st.join, s.Self) == self {
 		if old, _, err := p.st.MemoryStorage.InitialState(); err == nil && old.GetTerm() >= ref.Term {
 			hs.Term = new(old.GetTerm())
 			if old.GetVote() != 0 {
