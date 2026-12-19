@@ -251,6 +251,10 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 	if m.GetType() == pb.MsgReadIndex && (len(m.GetEntries()) != 1 || !p.takeRead(m.GetEntries()[0].GetData())) {
 		return
 	}
+	if p.lostLog(m) {
+		p.fail(consensus.ErrLostState)
+		return
+	}
 	if m.GetType() == pb.MsgSnap {
 		ref, err := consensus.UnmarshalRef(m.GetSnapshot().GetData())
 		if err != nil || ref.Epoch != p.st.epoch || !matches(ref, m.GetSnapshot().GetMetadata()) {
@@ -420,6 +424,17 @@ func (p *Plugin) members() []consensus.Member {
 		}
 	}
 	return ms
+}
+
+// lostLog reports a leader of this term or a later one committing past
+// the end of this member's log: it lost entries it had acknowledged,
+// and raft cannot go on from there.
+func (p *Plugin) lostLog(m *pb.Message) bool {
+	if m.GetType() != pb.MsgHeartbeat || m.GetTerm() < p.rn.BasicStatus().GetTerm() {
+		return false
+	}
+	last, err := p.st.LastIndex()
+	return err == nil && m.GetCommit() > last
 }
 
 // raftID is the raft id of the member that is Node node.
