@@ -2,7 +2,7 @@ import { mergeSessions, scopedId, sessionUri } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
-import { NodeMark, NodeName } from "./NodeLabel.tsx";
+import { NodeMark } from "./NodeLabel.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import {
   conversationOf,
@@ -18,8 +18,8 @@ import { subagentRowId, subagentRows, withSubagents } from "./subagents.ts";
 
 // nodeProjects merges every Node's sessions and projects. Directories known
 // only from the agents' own history are left out unless withHistory. Where
-// there are several Nodes, a conversation on another than here is marked
-// with its machine.
+// there are several Nodes, a project on another than here, and any loose
+// conversation on it, is marked with its machine.
 export function nodeProjects(
   nodes: NodeClient[],
   models: Map<string, NodeModel>,
@@ -92,28 +92,19 @@ export function nodeProjects(
       ...row,
       id: source.id,
       foldKey: uris.get(source.id),
-      ...(multi && source.node.key !== here
-        ? {
-            mark: <NodeMark node={source.node} />,
-            description: (
-              <>
-                <NodeName node={source.node} />
-                {row.description && <> · {row.description}</>}
-              </>
-            ),
-          }
-        : {}),
     };
   };
   const listed = sources
     .flatMap(({ node, rows, history, projects }) => {
       const waiting = waitingByNode.get(node.key)!;
       const added = new Set(projects.filter((p) => !p.hidden).map((p) => p.path));
+      const remote = multi && node.key !== here;
       return projectsOf(rows, waiting, projects, withHistory ? history : undefined).map(
         (project) => {
           return {
             ...project,
             id: scopedId(node.key, project.id),
+            ...(remote ? { mark: <NodeMark node={node} /> } : {}),
             added: added.has(project.path),
             conversations: inOrder(project.conversations.map((c) => conversation(node.key, c.id))),
           };
@@ -185,7 +176,13 @@ export function nodeProjects(
       ? [{ ...p, conversations: withOwn[i]! }]
       : [],
   );
-  return { sessions, projects, loose: withOwn.at(-1)! };
+  const loose = withOwn.at(-1)!.map((row) => {
+    const source = byId.get(row.id);
+    return source && multi && source.node.key !== here
+      ? { ...row, mark: <NodeMark node={source.node} /> }
+      : row;
+  });
+  return { sessions, projects, loose };
 }
 
 // folderName is a project's name: its directory's.

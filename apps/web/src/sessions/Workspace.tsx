@@ -277,14 +277,15 @@ export function Workspace({
         : subagentRowId(scopedId(selected.entry.key, route.id), route.subagent)
       : undefined;
   const sidebarProjects = useMemo(() => {
-    // The sidebar lists every machine's projects together: one name on two
-    // machines is told apart by the machine.
+    // The sidebar lists every machine's projects together: remote projects
+    // name their machine, and one name on two machines is told apart by it.
     const byKey = new Map(nodes.map(({ entry }) => [entry.key, entry]));
     const hints = machineHints(
       views.projects.flatMap((p) => {
         const node = byKey.get(p.id.slice(0, 64));
         return node ? [{ id: p.id, path: p.path, node }] : [];
       }),
+      nodes.length > 1 ? entryKey : undefined,
     );
     return views.projects.map((p) => {
       const hint = hints.get(p.id);
@@ -294,7 +295,7 @@ export function Workspace({
         conversations: fewerChildren(p.conversations, shownId),
       };
     });
-  }, [nodes, views.projects, shownId]);
+  }, [nodes, views.projects, shownId, entryKey]);
   const sidebarLoose = useMemo(() => fewerChildren(views.loose, shownId), [views.loose, shownId]);
   // Usage is not shown on a new conversation, so no hours are needed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Project conversations include translated fallbacks.
