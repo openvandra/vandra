@@ -92,6 +92,13 @@ func (p *Plugin) Start(s consensus.Start) error {
 		return err
 	}
 	p.st = st
+	// A member asked to resume a log it does not hold lost the term and
+	// vote it had: formatting one would let it vote again in a term it
+	// voted in.
+	if !ok && !s.Force && s.Join == 0 {
+		st.wal.close()
+		return consensus.ErrLostState
+	}
 	if s.Force || !ok || s.Join != 0 && st.join != s.Join {
 		if err := p.format(s); err != nil {
 			st.wal.close()

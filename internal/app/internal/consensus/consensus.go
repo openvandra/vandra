@@ -144,6 +144,9 @@ var (
 	ErrNoQuorum  = errors.New("no_quorum")
 	ErrStopped   = errors.New("consensus stopped")
 	ErrBusy      = errors.New("membership change in progress")
+	// ErrLostState is a member that lost the log it voted with: it votes
+	// no more, and is to be removed by a person.
+	ErrLostState = errors.New("member_lost_its_state")
 )
 
 // Plugin is the kernel's view of consensus/1. Calls are made from one
