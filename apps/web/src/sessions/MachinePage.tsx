@@ -386,8 +386,10 @@ export function MachinePage({
                       </ItemDescription>
                     </ItemContent>
                     <ItemMeta>
-                      {r.process.footprintBytes === undefined ? t("resources.rss") : t("resources.footprint")} ·{" "}
-                      {memoryText(processBytes(r.process))}
+                      {r.process.footprintBytes === undefined
+                        ? t("resources.rss")
+                        : t("resources.footprint")}{" "}
+                      · {memoryText(processBytes(r.process))}
                     </ItemMeta>
                     <ItemMeta hideBelow="md">{relative(Number(r.process.startedMs), now)}</ItemMeta>
                     <ItemActions>
