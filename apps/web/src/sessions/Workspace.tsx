@@ -1174,8 +1174,9 @@ export function Workspace({
             <NodeNotices
               key={entry.key}
               model={model}
+              node={entry.key}
+              primary={entry.key === entryKey}
               links={permanent}
-              node={entry.key === entryKey ? undefined : entry.key}
               viewing={
                 selected.entry.key === entry.key && route.kind === "conversation"
                   ? route.id

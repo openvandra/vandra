@@ -250,6 +250,13 @@ export const en = {
   "sharing.event17": "Permission approved automatically",
 
   "app.title": "Vandra",
+  "diagnostics.section": "Diagnostics",
+  "diagnostics.title": "Preview diagnostics",
+  "diagnostics.hint":
+    "Recent UI errors and Node events are automatically redacted. Check the preview before sharing.",
+  "diagnostics.copy": "Copy report",
+  "diagnostics.copied": "Report copied",
+  "diagnostics.failed": "Copy failed. Select and copy the text manually.",
   "app.crashed": "Something went wrong",
   "app.loading": "Loading",
   "app.reload": "Reload",

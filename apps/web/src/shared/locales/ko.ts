@@ -250,6 +250,13 @@ export const ko = {
   "sharing.event16": "Node 가 필수 업데이트를 시작했습니다",
   "sharing.event17": "권한을 자동으로 허용했습니다",
   "app.title": "Vandra",
+  "diagnostics.section": "진단",
+  "diagnostics.title": "진단 보고서 미리 보기",
+  "diagnostics.hint":
+    "최근 화면 오류 및 노드 이벤트의 민감한 정보를 자동으로 제거했습니다. 공유 전에 확인하세요.",
+  "diagnostics.copy": "보고서 복사",
+  "diagnostics.copied": "보고서 복사됨",
+  "diagnostics.failed": "복사하지 못했습니다. 텍스트를 선택하여 복사하세요.",
   "app.crashed": "문제가 발생했습니다",
   "app.loading": "불러오는 중",
   "app.reload": "새로고침",

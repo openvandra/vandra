@@ -74,6 +74,8 @@ import { noRows, useCollection, useLog } from "../node/hooks.ts";
 import type { KeptCommands, MessageFile, Unsent } from "../node/keptCommands.ts";
 import type { LinkLoss } from "../node/retries.ts";
 import { contentLang } from "../shared/contentLang.ts";
+import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
+import { pageDiagnostics } from "../shared/diagnostics.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
 import { useMessages } from "../shared/useMessages.ts";
@@ -115,6 +117,7 @@ import {
 import type { ModelChange } from "./modelChoice.ts";
 import { moment } from "./moment.ts";
 import { NameVia } from "./NameVia.ts";
+import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
 import { ProcessLabel } from "./ProcessLabel.tsx";
@@ -492,6 +495,34 @@ export function SessionView({
       toast.add({ title: t("command.rejected", { message: String(err) }) });
     }
   };
+  const updates = useNodeUpdates();
+  const nodeVersion = nodeKey ? updates[nodeKey]?.version : undefined;
+  const nodeOS = machine?.os;
+  const agentVersion = agent?.version;
+  useEffect(() => {
+    pageDiagnostics.conversation(session, records, usage, requests.length, loading, {
+      nodeKey,
+      requestId: current?.id,
+      nodeOS,
+      nodeVersion,
+      agentVersion,
+      behind,
+      requestKind: current?.kind.case,
+    });
+  }, [
+    nodeKey,
+    current?.id,
+    current?.kind.case,
+    session,
+    records,
+    usage,
+    requests.length,
+    loading,
+    nodeOS,
+    nodeVersion,
+    agentVersion,
+    behind,
+  ]);
   const last = shown.at(-1);
   // The user's messages that can be edited, taking the conversation back:
   // at rest, on its agent's own interface, with nothing waiting.
@@ -1091,6 +1122,18 @@ export function SessionView({
                       composer.current?.load(text, attachments, waiting)
                     }
                   />
+                )}
+                {(notice?.failed ||
+                  (session.state === SessionState.IDLE &&
+                    session.turns > 0n &&
+                    epoch.length > 0 &&
+                    !shown.length &&
+                    !behind &&
+                    !current &&
+                    !pending.length)) && (
+                  <div className="flex justify-center pb-2">
+                    <DiagnosticsButton />
+                  </div>
                 )}
                 <QueuedMessages
                   session={session}

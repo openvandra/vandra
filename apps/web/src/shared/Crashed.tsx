@@ -2,9 +2,9 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { isImportFailure, recoverImport } from "./importRecovery.ts";
+import { DiagnosticsButton } from "./DiagnosticsButton.tsx";
 import { t } from "./messages.ts";
-import { describeError, reportError } from "./shell.ts";
+import { reportError } from "./shell.ts";
 
 // CatchCrash shows what broke the page, and a way to load it again, where
 // React would otherwise leave it blank.
@@ -12,12 +12,12 @@ export class CatchCrash extends Component<{ children: ReactNode }, { error?: unk
   state: { error?: unknown } = {};
 
   static getDerivedStateFromError(error: unknown) {
-    return { error };
+    // A thrown object may have no string conversion. Keep the recovery controls usable.
+    return { error: error instanceof Error || typeof error === "string" ? error : "Error" };
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
-    if (isImportFailure(error) && recoverImport()) return;
-    reportError(`${describeError(error)}${info.componentStack ?? ""}`);
+    reportError(error, "render", info.componentStack ?? "");
   }
 
   render() {
@@ -29,6 +29,7 @@ export class CatchCrash extends Component<{ children: ReactNode }, { error?: unk
           <EmptyTitle>{t("app.crashed")}</EmptyTitle>
         </EmptyHeader>
         <EmptyContent>
+          <DiagnosticsButton />
           <CodeBlock size="sm">
             <CodeBlockContent wrap>
               {error instanceof Error ? error.message : String(error)}
