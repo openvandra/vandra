@@ -118,7 +118,10 @@ func (n *Node) gossip() {
 
 func (n *Node) sendStatus(s status) {
 	s.Witness = n.cfg.Witness
-	if st := n.cons.Status(); st.Leader != 0 {
+	// A leader removed or demoted stays raft's leader here until the
+	// next election: only one that votes in the configuration applied is
+	// named.
+	if st := n.cons.Status(); st.Leader != 0 && n.votes(st.Leader) {
 		s.Leader, s.Term, s.Conf = st.Leader, st.Term, st.Conf
 	}
 	b, err := json.Marshal(s)
@@ -161,8 +164,9 @@ func (n *Node) compare(from uint64, s status) {
 // a later one: a member that slept through a change follows a leader
 // the voters it knows follow, while a word said before a removal, or
 // once its term passed, does not admit the Node it named. A member that
-// slept while every voter it knows was replaced follows no one, and
-// needs recovering.
+// slept while every other voter it knows was replaced, or removed, so
+// that it is the only one left of them, follows no one, and needs
+// recovering.
 func (n *Node) vouched(id, term uint64) bool {
 	st := n.cons.Status()
 	for _, m := range n.cons.Members() {

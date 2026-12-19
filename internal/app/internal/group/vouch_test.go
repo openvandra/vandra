@@ -2,6 +2,7 @@ package group
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -103,5 +104,38 @@ func TestALearnersWordIsNotKeptForItsPromotion(t *testing.T) {
 	n.until(time.Minute, "the sleeper applies the promotion", func() bool { return b.Status().Conf == a.Status().Conf })
 	if b.vouched(stranger, term) {
 		t.Fatal("a learner's word said before its promotion was taken after it")
+	}
+}
+
+// A follower that applied its leader's demotion, before any election,
+// does not say the former leader leads: another member that applied it
+// is then not made to take the former leader's messages at that term.
+func TestADemotedLeaderIsNotVouchedFor(t *testing.T) {
+	n := threeMembers(t, true)
+	n.changed(consensus.Change{Node: laptop, Role: consensus.Voter})
+	n.lead(nodeA)
+	a, b, l := n.nodes[nodeA], n.nodes[nodeB], n.nodes[laptop]
+	term := a.Status().Term
+	if _, err := a.ChangeMembers(consensus.Change{Node: nodeA, Role: consensus.Learner}); err != nil {
+		t.Fatal(err)
+	}
+	demoted := func(x *Node) bool {
+		return !x.Status().Joint && slices.ContainsFunc(x.Members(), func(m consensus.Member) bool { return m.ID == nodeA && !m.Role.Votes() })
+	}
+	n.until(time.Minute, "B and the laptop apply the demotion", func() bool { return demoted(b) && demoted(l) })
+	if got := b.Status(); got.Leader != nodeA || got.Term != term {
+		t.Fatalf("an election came first: %+v", got)
+	}
+	clear(n.queues)
+	b.gossip()
+	for _, msg := range n.queues[[2]uint64{nodeB, laptop}] {
+		var s status
+		if msg[0] == kindStatus && json.Unmarshal(msg[1:], &s) == nil && s.Leader == nodeA {
+			t.Fatalf("B says the demoted leader leads: %+v", s)
+		}
+		l.Recv(nodeB, msg)
+	}
+	if l.vouched(nodeA, term) {
+		t.Fatal("the laptop takes the demoted leader's messages at its term")
 	}
 }
