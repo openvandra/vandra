@@ -460,7 +460,7 @@ func (a *App) archiveTool(ctx context.Context, session string, ask asker, args j
 	if err := toolRequest("session_archive", args, &q); err != nil {
 		return "", err
 	}
-	in := stopArgs{Session: q.GetSessionId()}
+	in := stopArgs{Session: a.ownURI(q.GetSessionId())}
 	target, here, err := a.sessionOn(in.Session)
 	if err != nil {
 		return "", err
@@ -478,6 +478,15 @@ func (a *App) archiveTool(ctx context.Context, session string, ask asker, args j
 		}
 		return result(map[string]string{"status": "archived"})
 	})
+}
+
+// ownURI is u, a session's URI or the bare id of one of this Node's
+// sessions, as a URI.
+func (a *App) ownURI(u string) string {
+	if validID(u) {
+		return a.sessionURI(u)
+	}
+	return u
 }
 
 // archiveSession archives session id of this Node, and those it started,
@@ -512,7 +521,7 @@ func (a *App) unarchiveTool(ctx context.Context, session string, ask asker, args
 	if err := toolRequest("session_unarchive", args, &q); err != nil {
 		return "", err
 	}
-	in := stopArgs{Session: q.GetSessionId()}
+	in := stopArgs{Session: a.ownURI(q.GetSessionId())}
 	target, here, err := a.sessionOn(in.Session)
 	if err != nil {
 		return "", err

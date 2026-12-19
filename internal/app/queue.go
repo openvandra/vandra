@@ -111,6 +111,20 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 	if err != nil {
 		return err
 	}
+	// Running what an archived session queued lists it again: the
+	// person's to do on a device, as writing in it is; anyone else must
+	// unarchive it first, which takes more than running its queue.
+	if m.GetRun() && s.GetUnlisted() {
+		if !owner {
+			return refuseArchived(s)
+		}
+		if err := a.unarchive(tx, &apppb.UnarchiveSession{SessionId: s.GetId()}); err != nil {
+			return err
+		}
+		if s, err = loadSession(tx, s.GetId()); err != nil {
+			return err
+		}
+	}
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil {
 		return err

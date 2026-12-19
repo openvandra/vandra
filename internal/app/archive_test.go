@@ -289,3 +289,108 @@ func TestATokenArchivesOnlyWhatItsScopeReaches(t *testing.T) {
 		t.Fatal("an allowed archive left a session listed")
 	}
 }
+
+// queued puts a message in session id's queue, paused or not, and says
+// its id.
+func (f *fixture) queued(id string, paused bool, waitingForSlot bool) int64 {
+	f.t.Helper()
+	m := &apppb.QueuedMessage{Text: "next"}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		q, err := loadQueue(tx, id)
+		if err != nil {
+			return err
+		}
+		if err := q.add(m, false, false, f.app.queueRoom()); err != nil {
+			return err
+		}
+		q.index.Paused, q.index.WaitingForSlot = paused, waitingForSlot
+		return q.save()
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return m.GetId()
+}
+
+// A token running what an archived session queued is refused as
+// archived: running the queue would list the session again, which only
+// the person, or an unarchive, does.
+func TestATokenCannotRunAnArchivedSessionsQueue(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	id := f.queued(sidB, true, false)
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidB})
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope(), time.Hour)
+	body, _ := json.Marshal(map[string]any{"session": sidB, "id": id, "run": true})
+	if code, got := f.api(loopback, token, "queue.remove", string(body)); code == http.StatusOK || got["code"] != codeArchived {
+		t.Fatalf("API: %d %v", code, got)
+	}
+	if s := f.session(sidB); !s.GetUnlisted() || s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
+		t.Fatalf("a refused run woke it: unlisted %v, %v", s.GetUnlisted(), s.GetState())
+	}
+}
+
+// Archiving a session leaves listed a session it started that waits for
+// a slot: archived, the Node would start it once one freed.
+func TestArchivingLeavesAChildWithWorkWaiting(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	child := f.startedChild("review", 4)
+	f.waitIdle(child)
+	f.waitIdle(sidA)
+	f.queued(child, false, true)
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	if !f.session(sidA).GetUnlisted() {
+		t.Fatal("the parent was not archived")
+	}
+	if f.session(child).GetUnlisted() {
+		t.Fatal("a child waiting for a slot was archived with its parent")
+	}
+}
+
+// The built-in tools take a session by its bare id as by its URI; an
+// unknown id is not found.
+func TestArchiveToolsTakeABareID(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	child := f.startedChild("review", 4)
+	f.waitIdle(child)
+	f.waitIdle(sidA)
+	if got := f.call(sidA, "session_archive", map[string]any{"session": child}); got["status"] != "archived" || !f.session(child).GetUnlisted() {
+		t.Fatalf("archive by id: %v", got)
+	}
+	if got := f.call(sidA, "session_unarchive", map[string]any{"session": child}); got["status"] != "listed" || f.session(child).GetUnlisted() {
+		t.Fatalf("unarchive by id: %v", got)
+	}
+	unknown := uri.NewID().String()
+	for _, tool := range []string{"session_archive", "session_unarchive"} {
+		if said := f.tried(sidA, tool, map[string]any{"session": unknown}); !strings.Contains(said, "not_found") {
+			t.Fatalf("%s of no session: %q", tool, said)
+		}
+	}
+}
+
+// A turn an archived session's agent begins on its own is not followed:
+// following it would list the session again.
+func TestAnArchivedSessionsWokenTurnIsNotFollowed(t *testing.T) {
+	w := &wakes{}
+	f := newFixtureWith(t, func(g *gate) Agent { w.gate = g; return w })
+	create(f)
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	w.mu.Lock()
+	w.awake = true
+	w.mu.Unlock()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sid)
+		if err != nil {
+			return err
+		}
+		var procs *processAsk
+		got, err := f.app.woken(tx, s, f.app.agent(s.GetAgent()), &procs)
+		if err == nil && got != nil {
+			t.Error("followed a woken turn of an archived session")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.session(sid); !s.GetUnlisted() || s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
+		t.Fatalf("woken: unlisted %v, %v", s.GetUnlisted(), s.GetState())
+	}
+}

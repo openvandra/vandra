@@ -56,6 +56,14 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 				}
 			}
 			if g.GetReview() {
+				// Refused now, as one sent at once is, not once reviewed.
+				session, err := loadSession(c.Tx, g.GetSession())
+				if err != nil {
+					return err
+				}
+				if err := refuseArchived(session); err != nil {
+					return err
+				}
 				list, err := ids(c.Tx, reviews)
 				if err != nil {
 					return err

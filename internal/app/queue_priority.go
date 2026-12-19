@@ -43,6 +43,10 @@ func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool
 }
 
 func (a *App) advanceQueue(q *sessionQueue, s *apppb.Session, reason apppb.StartReason) error {
+	// What an archived session has queued waits for it to be listed.
+	if s.GetUnlisted() {
+		return nil
+	}
 	c, err := q.choose(s, nil)
 	if err != nil {
 		return err
