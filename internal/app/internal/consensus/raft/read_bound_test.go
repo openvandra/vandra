@@ -1,6 +1,7 @@
 package raft
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"testing"
@@ -107,5 +108,55 @@ func TestALeaderHoldsBoundedReads(t *testing.T) {
 	}
 	if err := ld.ReadIndex([]byte("l")); err != nil {
 		t.Fatalf("a leader whose reads were answered refused one: %v", err)
+	}
+}
+
+// Reads replayed at a stale term, or with a context the leader holds
+// already, take none of its budget: raft would drop the first unanswered
+// and hold the second twice.
+func TestReplayedReadsLeaveTheBudgetUsable(t *testing.T) {
+	n := newPair(t)
+	for range 200 {
+		n.ps[1].Tick()
+		n.deliver()
+		if n.ps[1].Status().Leads {
+			break
+		}
+	}
+	if err := n.ps[1].Transfer(2); err != nil {
+		t.Fatal(err)
+	}
+	n.deliver()
+	ld := n.ps[2]
+	term := ld.Status().Term
+	if !ld.Status().Leads || term < 2 {
+		t.Fatalf("no leader past the first term: leads %v at term %d", ld.Status().Leads, term)
+	}
+	if _, err := ld.Propose([]byte("e")); err != nil {
+		t.Fatal(err)
+	}
+	n.deliver()
+	n.drop = func(m *pb.Message) bool { return m.GetType() == pb.MsgHeartbeatResp }
+	read := func(term uint64, ctx string) {
+		body, err := proto.Marshal(&pb.Message{Type: pb.MsgReadIndex.Enum(), From: new(uint64(1)), To: new(uint64(2)), Term: new(term),
+			Entries: []*pb.Entry{{Data: []byte(ctx)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ld.Recv(1, append(binary.BigEndian.AppendUint64(binary.BigEndian.AppendUint64(nil, 1), 1), body...))
+		n.deliver()
+	}
+	for i := range maxReads {
+		read(term-1, fmt.Sprint("stale", i))
+		read(0, "dup")
+	}
+	if err := ld.ReadIndex([]byte("l")); err != nil {
+		t.Fatalf("replayed reads took the leader's budget: %v", err)
+	}
+	n.drop = func(*pb.Message) bool { return false }
+	ld.Tick()
+	n.deliver()
+	if n.answered[1] != 1 || n.answered[2] != 1 {
+		t.Fatalf("answered %d of the member's reads and %d of the leader's, want 1 and 1", n.answered[1], n.answered[2])
 	}
 }

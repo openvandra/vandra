@@ -54,10 +54,10 @@ type Plugin struct {
 	// change, in its term; it is forgotten when this member stops
 	// leading, as another leader may overwrite the entry.
 	pendingConf consensus.Proposed
-	// reads counts the read-index requests this leader took in
-	// readsTerm and has not answered: raft keeps each until a quorum
-	// answers a heartbeat, and expires none.
-	reads     int
+	// reads holds the contexts of the read-index requests this leader
+	// took in readsTerm and has not answered: raft keeps each until a
+	// quorum answers a heartbeat, and expires none.
+	reads     map[string]struct{}
 	readsTerm uint64
 }
 
@@ -201,7 +201,7 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 	if proto.Unmarshal(msg[16:], m) != nil || m.GetFrom() != from || !p.allowed(m) {
 		return
 	}
-	if m.GetType() == pb.MsgReadIndex && !p.takeRead() {
+	if m.GetType() == pb.MsgReadIndex && (len(m.GetEntries()) != 1 || !p.takeRead(m.GetEntries()[0].GetData())) {
 		return
 	}
 	if m.GetType() == pb.MsgSnap {
@@ -258,10 +258,13 @@ func (p *Plugin) ReadIndex(ctx []byte) error {
 	if !p.running() {
 		return consensus.ErrStopped
 	}
+	if len(ctx) > consensus.MaxReadContext {
+		return errors.New("consensus: read context over its bound")
+	}
 	if p.rn.BasicStatus().Lead == etcdraft.None {
 		return consensus.ErrNoQuorum
 	}
-	if !p.takeRead() {
+	if !p.takeRead(ctx) {
 		return consensus.ErrBusy
 	}
 	p.rn.ReadIndex(ctx)
@@ -269,27 +272,37 @@ func (p *Plugin) ReadIndex(ctx []byte) error {
 	return nil
 }
 
-// takeRead counts a read-index request a leader is to take, refusing
-// one past maxReads, and one before it committed an entry in its term:
-// raft holds those apart, past any term, until it does. A follower
-// forwards the request and holds nothing.
-func (p *Plugin) takeRead() bool {
+// takeRead records the context of a read-index request a leader is to
+// take. It refuses one past maxReads; one whose context it holds
+// already, as raft would hold it twice and answer it twice; and one
+// before it committed an entry in its term: raft holds those apart,
+// past any term, until it does. Raft answers every request it holds
+// until its term ends, when it drops them all, so a context is released
+// by its answer or with the term. A follower forwards the request and
+// holds nothing.
+func (p *Plugin) takeRead(ctx []byte) bool {
+	if len(ctx) > consensus.MaxReadContext {
+		return false
+	}
 	bs := p.rn.BasicStatus()
 	if bs.RaftState != etcdraft.StateLeader {
 		return true
 	}
-	if bs.GetTerm() != p.readsTerm {
-		p.reads, p.readsTerm = 0, bs.GetTerm()
+	if bs.GetTerm() != p.readsTerm || p.reads == nil {
+		p.reads, p.readsTerm = map[string]struct{}{}, bs.GetTerm()
 	}
-	if t, err := p.st.Term(bs.GetCommit()); err != nil || t != bs.GetTerm() || p.reads >= maxReads {
+	if _, held := p.reads[string(ctx)]; held || len(p.reads) >= maxReads {
 		return false
 	}
-	p.reads++
+	if t, err := p.st.Term(bs.GetCommit()); err != nil || t != bs.GetTerm() {
+		return false
+	}
+	p.reads[string(ctx)] = struct{}{}
 	return true
 }
 
-// answeredRead counts down a read-index request answered.
-func (p *Plugin) answeredRead() { p.reads = max(p.reads-1, 0) }
+// answeredRead releases the context of a read-index request answered.
+func (p *Plugin) answeredRead(ctx []byte) { delete(p.reads, string(ctx)) }
 
 func (p *Plugin) Transfer(to uint64) error {
 	if !p.running() {
@@ -461,8 +474,8 @@ func (p *Plugin) process() {
 			_ = st.SetHardState(rd.HardState)
 		}
 		for _, m := range rd.Messages {
-			if m.GetType() == pb.MsgReadIndexResp {
-				p.answeredRead()
+			if m.GetType() == pb.MsgReadIndexResp && len(m.GetEntries()) == 1 {
+				p.answeredRead(m.GetEntries()[0].GetData())
 			}
 			p.send(m)
 		}
@@ -470,7 +483,7 @@ func (p *Plugin) process() {
 			return
 		}
 		for _, rs := range rd.ReadStates {
-			p.answeredRead()
+			p.answeredRead(rs.RequestCtx)
 			p.host.ReadIndex(rs.RequestCtx, rs.Index)
 		}
 		if rd.SoftState != nil && rd.RaftState != etcdraft.StateLeader {

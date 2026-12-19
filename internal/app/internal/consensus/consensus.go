@@ -141,7 +141,8 @@ type Plugin interface {
 	// entry; a proposal that is never committed has none.
 	Propose(entry []byte) (Proposed, error)
 	// ReadIndex asks for a point confirmed by a majority; the answer comes
-	// through Host.ReadIndex with the same ctx.
+	// through Host.ReadIndex with the same ctx, of at most MaxReadContext
+	// bytes and not one still unanswered.
 	ReadIndex(ctx []byte) error
 	// Change proposes one configuration change made of cs: a joint one
 	// when more than one voter changes, so no configuration between the
@@ -203,4 +204,6 @@ const (
 	// MaxEntrySize bounds a log entry: a document entry of 64 KiB as the
 	// kernel encodes it, with its op and principal.
 	MaxEntrySize = 96 << 10
+	// MaxReadContext bounds a read-index request's context.
+	MaxReadContext = 256
 )
