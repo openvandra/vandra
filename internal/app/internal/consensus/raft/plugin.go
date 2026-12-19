@@ -47,6 +47,9 @@ type Plugin struct {
 	group string
 	// appended is the last entry this member appended to its log.
 	appended consensus.Proposed
+	// delivered is the last index raft handed the kernel, or started
+	// from: the kernel, ahead after a crash, compacts no further.
+	delivered uint64
 	// quiet counts the ticks since a leader last spoke, up to
 	// timing.Quiet.
 	quiet int
@@ -118,7 +121,7 @@ func (p *Plugin) Start(s consensus.Start) error {
 		st.wal.close()
 		return err
 	}
-	p.rn, p.self, p.group = rn, s.Self, s.Group
+	p.rn, p.self, p.group, p.delivered = rn, s.Self, s.Group, applied
 	p.publish()
 	return nil
 }
@@ -326,6 +329,12 @@ func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
 		// joint one is left at the next entry.
 		return consensus.ErrBusy
 	}
+	if ref.Index > p.delivered {
+		// The kernel installed a snapshot the log did not record before
+		// a crash: raft still hands out entries below it, and reads
+		// them from the log.
+		return consensus.ErrBusy
+	}
 	term, err := st.Term(ref.Index)
 	if err != nil {
 		return err
@@ -524,6 +533,7 @@ func (p *Plugin) install(snap *pb.Snapshot) ([]rec, bool) {
 		m.roles[mem.ID] = mem.Role
 	}
 	p.st.meta = m
+	p.delivered = max(p.delivered, snap.GetMetadata().GetIndex())
 	return []rec{{recSnap, mustMarshal(snap)}, {recConf, encodeConf(m)}, {recMeta, encodeMeta(m)}}, true
 }
 
@@ -572,6 +582,7 @@ func (p *Plugin) commit(ents []*pb.Entry) bool {
 			return false
 		}
 	}
+	p.delivered = max(p.delivered, ents[len(ents)-1].GetIndex())
 	p.host.Committed(out)
 	return p.running()
 }
