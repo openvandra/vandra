@@ -125,9 +125,10 @@ func TestCrashAtEverySyncKeepsWhatWasApplied(t *testing.T) {
 			fs.tear, fs.createDurable, fs.crashAt = mode.tear, mode.durable, at
 			k := &kernel{t: t, fs: fs}
 			if err := k.start(true); err != nil {
-				// Crashed while formatting: the restart formats again.
+				// Crashed while formatting: nothing was formed, and the
+				// kernel forms again.
 				fs.reopen()
-				if err := k.start(false); err != nil || !k.lead() {
+				if err := k.start(true); err != nil || !k.lead() {
 					t.Fatalf("%s at %d: restart after a crash while formatting: %v", mode.name, at, err)
 				}
 				continue

@@ -7,7 +7,8 @@ import (
 )
 
 // allowed reports whether m's sender may send it, by the role this
-// member's configuration gives it.
+// member's configuration gives it. A Node ever removed from it sends
+// nothing.
 //
 // A leader's messages come from a voter of the configuration this member
 // knows, either half of a joint one. One from any other Node, a stranger
@@ -18,17 +19,20 @@ import (
 // messages; it makes no one a member.
 func (p *Plugin) allowed(m *pb.Message) bool {
 	from := m.GetFrom()
+	if p.st.removed[from] {
+		return false
+	}
 	_, member := p.st.roles[from]
 	switch t := m.GetType(); {
 	case (t == pb.MsgProp || t == pb.MsgReadIndex) && m.GetTerm() != 0:
 		// Raft attaches no term to these, and steps down for one higher
 		// than its own or silently drops one lower, whoever sends it.
 		return false
-	case (t == pb.MsgVote || t == pb.MsgPreVote) && p.joining():
-		// A Node joining again is still counted by peers of the
-		// configuration it left, which may campaign in a term the group
-		// used without it; its log, empty, would not refuse them. It
-		// grants nothing until the group's state reaches it.
+	case (t == pb.MsgVote || t == pb.MsgPreVote) && !p.votes(p.self):
+		// Only a voter of this member's own configuration grants a vote.
+		// A Node joins as a learner, so one joining with an empty log, or
+		// one a late snapshot names a learner, grants none: it may have
+		// voted in a life whose log it lost.
 		return false
 	case t == pb.MsgProp:
 		// Forwarded proposals carry entries only: a membership change is
@@ -49,13 +53,6 @@ func (p *Plugin) allowed(m *pb.Message) bool {
 		return (t == pb.MsgAppResp || t == pb.MsgHeartbeatResp || t == pb.MsgReadIndex) && m.GetTerm() <= p.rn.BasicStatus().GetTerm()
 	}
 	return true
-}
-
-// joining reports a log formatted for a join that holds nothing yet:
-// neither the join's snapshot nor an entry.
-func (p *Plugin) joining() bool {
-	last, err := p.st.LastIndex()
-	return p.st.join != 0 && err == nil && last == 0
 }
 
 func leaderOnly(t pb.MessageType) bool {

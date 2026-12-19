@@ -21,7 +21,10 @@ func TestAStateAheadOfItsLogCatchesUpThroughAnOlderSnapshot(t *testing.T) {
 		n.nodes[id].cfg.SnapEvery = 8
 	}
 	n.form(voter(nodeA), voter(nodeB), voter(c))
-	n.leader()
+	// The log below loses entries the Node acknowledged, which the crash
+	// it stands for never does: the leader that heard them is the one
+	// that goes, so no leader commits past the Node's log.
+	n.lead(nodeA)
 	n.mustPut(n.ready().cfg.Self, "k0", "v")
 	n.until(time.Minute, "the Node applies", func() bool { return n.nodes[c].Applied() > 0 })
 	dir := n.cfgs[c].Dir

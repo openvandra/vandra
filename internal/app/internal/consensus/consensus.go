@@ -66,6 +66,9 @@ type SnapshotRef struct {
 	Index   uint64
 	Term    uint64
 	Members []Member
+	// Removed are the Nodes ever taken out of the epoch's configuration:
+	// none of them is a member again.
+	Removed []uint64
 	Digest  [sha256.Size]byte
 }
 
@@ -130,6 +133,12 @@ var (
 	ErrNoQuorum  = errors.New("no_quorum")
 	ErrStopped   = errors.New("consensus stopped")
 	ErrBusy      = errors.New("membership change in progress")
+	// ErrRemoved is a Node the group took out once: it never joins that
+	// group again under the same id.
+	ErrRemoved = errors.New("removed_from_group")
+	// ErrLostState is a member that lost the log it voted with: it votes
+	// no more, and is to be removed by a person.
+	ErrLostState = errors.New("member_lost_its_state")
 )
 
 // Plugin is the kernel's view of consensus/1. Calls are made from one
@@ -161,6 +170,8 @@ type Plugin interface {
 	Status() Status
 	// Members is the configuration the plugin last applied.
 	Members() []Member
+	// Removed reports a Node taken out of the configuration once.
+	Removed(id uint64) bool
 	// Snapshot is the snapshot the plugin's log starts from, as its log
 	// holds it.
 	Snapshot() SnapshotRef

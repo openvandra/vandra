@@ -25,6 +25,11 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 	if p.pendingConf.Index > p.st.confIndex && p.holds(p.pendingConf) || p.joint() {
 		return consensus.ErrBusy
 	}
+	for _, c := range cs {
+		if !c.Remove && p.st.removed[c.Node] {
+			return consensus.ErrRemoved
+		}
+	}
 	cc := &pb.ConfChangeV2{}
 	for _, c := range cs {
 		typ := pb.ConfChangeAddNode
@@ -100,7 +105,8 @@ func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
 		}
 	}
 	// A member leaves only with the configuration: an outgoing voter
-	// still votes until raft leaves the joint one.
+	// still votes until raft leaves the joint one. One that left is
+	// never a member again.
 	in := map[uint64]bool{}
 	cs := p.st.conf
 	for _, ids := range [][]uint64{cs.GetVoters(), cs.GetLearners(), cs.GetVotersOutgoing(), cs.GetLearnersNext()} {
@@ -111,6 +117,10 @@ func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
 	for id := range p.st.roles {
 		if !in[id] {
 			delete(p.st.roles, id)
+			p.st.removed[id] = true
 		}
 	}
 }
+
+// Removed reports a Node taken out of the configuration once.
+func (p *Plugin) Removed(id uint64) bool { return p.st != nil && p.st.removed[id] }

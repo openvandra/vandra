@@ -36,7 +36,7 @@ type recType byte
 const (
 	// recEnd ends the checkpoint.
 	recEnd recType = iota + 1
-	// recMeta is the epoch and every member's role.
+	// recMeta is the epoch, every member's role and the Nodes removed.
 	recMeta
 	// recConf is the configuration and the index it was applied at.
 	recConf
@@ -56,7 +56,10 @@ type meta struct {
 	// join is the join the log was formatted for, if any.
 	join  uint64
 	roles map[uint64]consensus.Role
-	conf  *pb.ConfState
+	// removed are the Nodes ever taken out of the configuration, which
+	// are never members again.
+	removed map[uint64]bool
+	conf    *pb.ConfState
 	// confIndex is the index of the last configuration change applied:
 	// one delivered again after a restart is not applied twice.
 	confIndex uint64
@@ -66,22 +69,35 @@ func encodeMeta(m meta) []byte {
 	b := binary.BigEndian.AppendUint64(nil, m.epoch.N)
 	b = binary.BigEndian.AppendUint64(b, m.epoch.Node)
 	b = binary.BigEndian.AppendUint64(b, m.join)
+	b = binary.BigEndian.AppendUint32(b, uint32(len(m.roles)))
 	for _, id := range slices.Sorted(maps.Keys(m.roles)) {
 		b = binary.BigEndian.AppendUint64(b, id)
 		b = append(b, byte(m.roles[id]))
+	}
+	for _, id := range slices.Sorted(maps.Keys(m.removed)) {
+		b = binary.BigEndian.AppendUint64(b, id)
 	}
 	return b
 }
 
 func decodeMeta(b []byte, m *meta) error {
-	if len(b) < 24 || (len(b)-24)%9 != 0 {
+	if len(b) < 28 {
+		return errCorrupt
+	}
+	n := uint64(binary.BigEndian.Uint32(b[24:]))
+	if uint64(len(b)-28) < 9*n || (uint64(len(b)-28)-9*n)%8 != 0 {
 		return errCorrupt
 	}
 	m.epoch = consensus.Epoch{N: binary.BigEndian.Uint64(b), Node: binary.BigEndian.Uint64(b[8:])}
 	m.join = binary.BigEndian.Uint64(b[16:])
-	m.roles = map[uint64]consensus.Role{}
-	for b = b[24:]; len(b) > 0; b = b[9:] {
+	m.roles, m.removed = map[uint64]consensus.Role{}, map[uint64]bool{}
+	b = b[28:]
+	for range n {
 		m.roles[binary.BigEndian.Uint64(b)] = consensus.Role(b[8])
+		b = b[9:]
+	}
+	for ; len(b) > 0; b = b[8:] {
+		m.removed[binary.BigEndian.Uint64(b)] = true
 	}
 	return nil
 }

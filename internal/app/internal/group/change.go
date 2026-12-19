@@ -53,6 +53,9 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 		if c.Role == consensus.StagedWitness {
 			return nil, ErrBadMember
 		}
+		if !c.Remove && n.cons.Removed(c.Node) {
+			return nil, consensus.ErrRemoved
+		}
 		// A witness, staged or not, is known from the configuration, which
 		// every member holds; a Node run as a witness and not yet a
 		// member, by what it says of itself.

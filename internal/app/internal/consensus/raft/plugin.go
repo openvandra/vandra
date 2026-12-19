@@ -6,6 +6,7 @@ package raft
 import (
 	"encoding/binary"
 	"errors"
+	"maps"
 	"slices"
 
 	etcdraft "go.etcd.io/raft/v3"
@@ -62,6 +63,10 @@ type Plugin struct {
 	// quorum answers a heartbeat, and expires none.
 	reads     map[string]struct{}
 	readsTerm uint64
+	// kernelEmpty is a kernel started with nothing applied: with an
+	// empty log formatted for a join, this member holds no state of the
+	// group at all.
+	kernelEmpty bool
 }
 
 // maxReads bounds the read-index requests a leader holds, its own and
@@ -87,6 +92,12 @@ func (p *Plugin) Start(s consensus.Start) error {
 		return err
 	}
 	p.st = st
+	if !ok && !s.Force && s.Join == 0 {
+		// The kernel holds a configuration whose log is gone: what this
+		// member voted is lost, and it never votes again.
+		st.wal.close()
+		return consensus.ErrLostState
+	}
 	if s.Force || !ok || s.Join != 0 && st.join != s.Join {
 		if err := p.format(s); err != nil {
 			st.wal.close()
@@ -121,16 +132,18 @@ func (p *Plugin) Start(s consensus.Start) error {
 		st.wal.close()
 		return err
 	}
-	p.rn, p.self, p.group, p.delivered = rn, s.Self, s.Group, applied
+	p.rn, p.self, p.group, p.delivered, p.kernelEmpty = rn, s.Self, s.Group, applied, s.Applied == 0
 	p.publish()
 	return nil
 }
 
 // format discards the log and starts from the snapshot with exactly the
-// members given.
+// members given. A Node joins as a member that does not vote: it is
+// admitted as one, and votes only once the group's configuration says
+// so.
 func (p *Plugin) format(s consensus.Start) error {
 	ref := s.Snapshot
-	ref.Members = s.Members
+	ref.Members = slices.Clone(s.Members)
 	ref.Epoch = s.Epoch
 	if ref.Term == 0 && ref.Index > 0 {
 		ref.Term = 1
@@ -138,7 +151,11 @@ func (p *Plugin) format(s consensus.Start) error {
 	st := etcdraft.NewMemoryStorage()
 	cs := &pb.ConfState{}
 	roles := map[uint64]consensus.Role{}
-	for _, m := range s.Members {
+	for i, m := range ref.Members {
+		if m.ID == s.Self && s.Join != 0 {
+			m.Role = joining(m.Role)
+			ref.Members[i] = m
+		}
 		roles[m.ID] = m.Role
 		if m.Role.Votes() {
 			cs.Voters = append(cs.Voters, m.ID)
@@ -153,24 +170,11 @@ func (p *Plugin) format(s consensus.Start) error {
 	if err := st.ApplySnapshot(snap); err != nil {
 		return err
 	}
-	// A Node joining again keeps its raft id, so its term never goes
-	// back, nor does its vote in that term: peers of the configuration
-	// it left could otherwise have its vote twice. Another epoch is
-	// another raft group, whose peers fail the epoch check, and whose
-	// leader would never reach a member ahead of its terms.
 	hs := &pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}
-	if p.st.MemoryStorage != nil && p.st.epoch == s.Epoch {
-		if old, _, err := p.st.MemoryStorage.InitialState(); err == nil && old.GetTerm() >= ref.Term {
-			hs.Term = new(old.GetTerm())
-			if old.GetVote() != 0 {
-				hs.Vote = new(old.GetVote())
-			}
-		}
-	}
 	if err := st.SetHardState(hs); err != nil {
 		return err
 	}
-	m := meta{epoch: s.Epoch, join: s.Join, roles: roles, conf: cs, confIndex: ref.Index}
+	m := meta{epoch: s.Epoch, join: s.Join, roles: roles, removed: removedSet(nil, ref.Removed), conf: cs, confIndex: ref.Index}
 	if err := p.st.wal.checkpoint(st, m); err != nil {
 		return err
 	}
@@ -219,6 +223,10 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 		return
 	}
 	if m.GetType() == pb.MsgReadIndex && (len(m.GetEntries()) != 1 || !p.takeRead(m.GetEntries()[0].GetData())) {
+		return
+	}
+	if p.lostLog(m) {
+		p.fail(consensus.ErrLostState)
 		return
 	}
 	if m.GetType() == pb.MsgSnap {
@@ -354,6 +362,7 @@ func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
 		return err
 	}
 	ref.Term, ref.Epoch, ref.Members = term, st.epoch, p.members()
+	ref.Removed = slices.Sorted(maps.Keys(st.removed))
 	if _, err := st.CreateSnapshot(ref.Index, st.conf, consensus.MarshalRef(ref)); err != nil {
 		return err
 	}
@@ -535,6 +544,9 @@ func (p *Plugin) fail(err error) {
 // the plugin, as a failed disk would.
 func (p *Plugin) install(snap *pb.Snapshot) ([]rec, bool) {
 	ref, err := consensus.UnmarshalRef(snap.GetData())
+	if err == nil && p.lostState(ref) {
+		err = consensus.ErrLostState
+	}
 	if err == nil {
 		err = p.host.Install(ref)
 	}
@@ -542,7 +554,8 @@ func (p *Plugin) install(snap *pb.Snapshot) ([]rec, bool) {
 		p.fail(err)
 		return nil, false
 	}
-	m := meta{epoch: p.st.epoch, join: p.st.join, roles: map[uint64]consensus.Role{}, conf: snap.GetMetadata().GetConfState(), confIndex: snap.GetMetadata().GetIndex()}
+	m := meta{epoch: p.st.epoch, join: p.st.join, roles: map[uint64]consensus.Role{}, removed: removedSet(p.st.removed, ref.Removed),
+		conf: snap.GetMetadata().GetConfState(), confIndex: snap.GetMetadata().GetIndex()}
 	for _, mem := range ref.Members {
 		m.roles[mem.ID] = mem.Role
 	}
@@ -614,4 +627,52 @@ func (p *Plugin) applyConfChange(e *pb.Entry) {
 		p.st.conf = p.rn.ApplyConfChange(cc)
 		p.applyRoles(cc)
 	}
+}
+
+// lostLog reports a heartbeat committing past this member's log. A
+// leader commits on a member only what it said it holds durably, in the
+// leader's term, and raft would panic on it: the member lost its log and
+// what it voted with. A leader of an earlier term may remember more than
+// a later one left.
+func (p *Plugin) lostLog(m *pb.Message) bool {
+	if m.GetType() != pb.MsgHeartbeat || m.GetTerm() < p.rn.BasicStatus().GetTerm() {
+		return false
+	}
+	last, err := p.st.LastIndex()
+	return err == nil && m.GetCommit() > last
+}
+
+// lostState reports a snapshot naming this member a voter while it holds
+// no state of the group: it joined with an empty log, and is admitted
+// only as a member that does not vote, so the group made it a voter
+// before, and it lost what it voted with.
+func (p *Plugin) lostState(ref consensus.SnapshotRef) bool {
+	last, err := p.st.LastIndex()
+	if p.st.join == 0 || !p.kernelEmpty || err != nil || last != 0 {
+		return false
+	}
+	return slices.ContainsFunc(ref.Members, func(m consensus.Member) bool { return m.ID == p.self && m.Role.Votes() })
+}
+
+// joining is the role a Node joining with r holds until the group's
+// configuration reaches it.
+func joining(r consensus.Role) consensus.Role {
+	switch r {
+	case consensus.Voter:
+		return consensus.Learner
+	case consensus.Witness:
+		return consensus.StagedWitness
+	}
+	return r
+}
+
+func removedSet(old map[uint64]bool, ids []uint64) map[uint64]bool {
+	out := maps.Clone(old)
+	if out == nil {
+		out = map[uint64]bool{}
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
 }
