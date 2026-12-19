@@ -93,6 +93,29 @@ After the reply finishes, press Ctrl+C in the first terminal and start
 `vandra node --agents auto` from the second. This offers installed agents.
 Start a new conversation and choose the one you want.
 
+### If Claude Code cannot sign in
+
+First check which account handled the request. A local conversation can use
+Claude Code's own sign-in or a selected provider. A borrowed run can use the
+Exit owner's sign-in. Ask that owner to check the account privately.
+
+An expired or revoked token alone does not establish a suspension. If Claude
+Code asks you to sign in again, use its own sign-in flow on the machine
+running it. For a configured provider, check that provider's account status.
+
+If Anthropic confirms a suspension, stop retrying with that account. The
+account owner can sign in at [claude.ai](https://claude.ai/) and follow
+[Anthropic's appeal instructions](https://support.claude.com/en/articles/8241253-safeguards-warnings-and-appeals).
+Changing the Exit cannot restore an account. To continue unrelated work,
+start a new conversation with another agent you are authorized to use.
+
+Vandra cannot determine why Anthropic restricted an account or quantify the
+risk of using a bridge. Before sharing access, check
+[Anthropic's rules for Claude Code and credentials](https://code.claude.com/docs/en/legal-and-compliance).
+For a Vandra bug report, include the Node and Claude Code versions, whether
+the run was local or borrowed, and the error category. Omit account details,
+tokens, transcripts and raw logs.
+
 ## Settings and updates
 
 Open **Network → Machines** and choose the machine you want to change. Check its
