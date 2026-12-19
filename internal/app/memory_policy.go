@@ -27,13 +27,14 @@ func (a *App) setMemoryPolicy(tx state.Tx, m *apppb.MemoryPolicy) error {
 }
 
 func criticalMemory(r *apppb.MachineResources) bool {
-	if r.RapidSwapGrowthBytes != nil {
+	return r.RapidSwapGrowthBytes != nil || memoryBelow(r, .05)
+}
+
+func memoryBelow(r *apppb.MachineResources, threshold float64) bool {
+	if r.CgroupAvailableFraction != nil && *r.CgroupAvailableFraction < threshold {
 		return true
 	}
-	if r.CgroupAvailableFraction != nil && *r.CgroupAvailableFraction < .05 {
-		return true
-	}
-	return r.AvailableBytes != nil && r.GetTotalBytes() > 0 && float64(r.GetAvailableBytes()) < .05*float64(r.GetTotalBytes())
+	return r.AvailableBytes != nil && r.GetTotalBytes() > 0 && float64(r.GetAvailableBytes()) < threshold*float64(r.GetTotalBytes())
 }
 
 func (a *App) publishResources(ctx context.Context, r *apppb.MachineResources) error {

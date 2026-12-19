@@ -14,6 +14,7 @@ const resourcesName = "resources"
 func (a *App) startResources(ctx context.Context) {
 	var history []*apppb.MemorySample
 	var swap swapWindow
+	var published *apppb.MachineResources
 	sample := func() {
 		r := &apppb.MachineResources{Cores: uint32(runtime.NumCPU()), SampledMs: time.Now().UnixMilli()}
 		readHost(r)
@@ -23,9 +24,16 @@ func (a *App) startResources(ctx context.Context) {
 		}
 		history = recordMemory(history, r)
 		r.History = history
-		if err := a.publishResources(ctx, r); err != nil && ctx.Err() == nil {
-			slog.Warn("machine resources not shown", "error", err)
+		if !resourceUpdateDue(published, r) {
+			return
 		}
+		if err := a.publishResources(ctx, r); err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("machine resources not shown", "error", err)
+			}
+			return
+		}
+		published = r
 	}
 	// Check pressure before recovering turns left in the queue at shutdown.
 	sample()
@@ -41,6 +49,15 @@ func (a *App) startResources(ctx context.Context) {
 			}
 		}
 	})
+}
+
+// Keep sampling between minute summaries. Publish pressure transitions
+// immediately so neither admission nor recovery waits for the next minute.
+func resourceUpdateDue(last, next *apppb.MachineResources) bool {
+	const minute = int64(time.Minute / time.Millisecond)
+	return last == nil || last.SampledMs/minute != next.SampledMs/minute ||
+		(last.RapidSwapGrowthBytes != nil) != (next.RapidSwapGrowthBytes != nil) ||
+		criticalMemory(last) != criticalMemory(next) || memoryBelow(last, .15) != memoryBelow(next, .15)
 }
 
 func recordMemory(history []*apppb.MemorySample, r *apppb.MachineResources) []*apppb.MemorySample {

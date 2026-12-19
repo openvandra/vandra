@@ -51,3 +51,18 @@ func TestRapidSwapGrowth(t *testing.T) {
 	w.record(&apppb.MachineResources{SampledMs: 150000})
 	sample(160, 900, 0)
 }
+
+func TestResourceUpdatesFollowPressureChanges(t *testing.T) {
+	total := uint64(100)
+	sample := func(second int64, free uint64) *apppb.MachineResources {
+		return &apppb.MachineResources{SampledMs: second * 1000, TotalBytes: &total, AvailableBytes: &free}
+	}
+	normal, recent := sample(0, 50), sample(10, 45)
+	warning, critical := sample(20, 10), sample(30, 4)
+	if resourceUpdateDue(normal, recent) || !resourceUpdateDue(normal, sample(60, 45)) {
+		t.Fatal("steady pressure should only publish a minute summary")
+	}
+	if !resourceUpdateDue(normal, warning) || !resourceUpdateDue(warning, critical) || !resourceUpdateDue(critical, warning) {
+		t.Fatal("pressure transition was batched")
+	}
+}
