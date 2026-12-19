@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -281,6 +282,41 @@ func TestHomePlanRejectsLateRead(t *testing.T) {
 			t.Fatalf("late read failed=%v: %v", failed, &row)
 		}
 	}
+}
+
+// TestPlanReadKeepsWindowsSeenSince: a plan read that answers after an
+// event of the same sign-in does not put back what the event replaced.
+func TestPlanReadKeepsWindowsSeenSince(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		read := &slowPlanGate{planGate: planGate{gate: &gate{}, windows: []*apppb.LimitWindow{testWindow("five"), testWindow("week")}}, let: make(chan struct{})}
+		a := New(Offered{ID: "gate", Agent: read})
+		srv := openState(a, memStore())
+		defer func() { _ = srv.Close() }()
+		limitsMust(t, a.publishAgents(ctx))
+		limitsMust(t, srv.Update(ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil) }))
+		done := make(chan struct{})
+		go func() { defer close(done); a.readPlan(ctx, "gate", read, true) }()
+		synctest.Wait()
+		time.Sleep(time.Second)
+		later := testWindow("five")
+		later.UsedFraction = proto.Float64(.9)
+		limitsMust(t, a.bridgeLimits("gate", nil)(ctx, []*apppb.LimitWindow{later}))
+		time.Sleep(time.Second)
+		close(read.let)
+		<-done
+		var row apppb.ProviderLimits
+		b, _, err := srv.Get(ctx, limits, "home:gate")
+		limitsMust(t, err)
+		limitsMust(t, proto.Unmarshal(b.Data, &row))
+		got := map[string]float64{}
+		for _, w := range row.Windows {
+			got[w.Id] = w.GetUsedFraction()
+		}
+		if len(got) != 2 || got["five"] != .9 || got["week"] != .4 {
+			t.Fatalf("plan after a late read: %v", &row)
+		}
+	})
 }
 
 // lockedBuffer takes the Node's log while its goroutines go on writing.

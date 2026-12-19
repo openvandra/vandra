@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -153,6 +154,7 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 	if err != nil {
 		return
 	}
+	since := time.Now().UnixMilli()
 	read, cancel := context.WithTimeout(ctx, planReadTimeout)
 	windows, err := reader.PlanLimits(read, afterTurn)
 	cancel()
@@ -162,7 +164,11 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 	failed := err != nil || !validLimits(windows)
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
 		if !failed {
-			return observeLimits(tx, id, nil, string(version.Data), windows)
+			newer, err := notSeenSince(tx, "home:"+id, windows, since)
+			if err != nil || len(newer) == 0 {
+				return err
+			}
+			return observeLimits(tx, id, nil, string(version.Data), newer)
 		}
 		if ok, err := currentHomePlan(tx, id, string(version.Data)); err != nil || !ok {
 			return err
@@ -181,4 +187,27 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 	}); err != nil {
 		slog.Warn("plan not kept", "agent", id, "reason", limitsFailure(err))
 	}
+}
+
+// notSeenSince leaves out of a read's windows those the plan has kept an
+// observation of since the read began: an event that came while it ran
+// says more lately what the read would say.
+func notSeenSince(tx state.Tx, plan string, windows []*apppb.LimitWindow, since int64) ([]*apppb.LimitWindow, error) {
+	data, ok, err := tx.Get(limits, plan)
+	if err != nil || !ok {
+		return windows, err
+	}
+	row := &apppb.ProviderLimits{}
+	if err := proto.Unmarshal(data, row); err != nil {
+		return nil, err
+	}
+	later := map[string]bool{}
+	for _, w := range row.GetWindows() {
+		if w.GetObservedAtMs() >= since {
+			later[w.GetId()] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(windows), func(w *apppb.LimitWindow) bool {
+		return later[w.GetId()]
+	}), nil
 }
