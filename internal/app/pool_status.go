@@ -86,9 +86,10 @@ func (a *App) poolMembers(tx state.Tx, p providerPool) ([]poolMember, error) {
 			if err != nil {
 				return nil, err
 			}
-			if plan.LoginStatus == apppb.PlanLogin_revoked {
+			switch plan.LoginStatus {
+			case apppb.PlanLogin_revoked:
 				r.Status = "revoked"
-			} else if plan.LoginStatus == apppb.PlanLogin_expired {
+			case apppb.PlanLogin_expired:
 				r.Status = "login_required"
 			}
 			for _, w := range plan.Windows {
