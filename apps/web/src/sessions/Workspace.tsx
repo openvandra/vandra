@@ -631,6 +631,7 @@ export function Workspace({
   } else if (route.kind === "nodes") {
     main = (
       <NodesPage
+        canRename={!temporary}
         key={selected.entry.key}
         node={selected}
         entry={entry.client}

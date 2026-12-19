@@ -609,6 +609,8 @@ type App struct {
 	Relays Relays
 	// Network names the Network through this Node's owner signer.
 	Network Network
+	// RenameNode changes this Node's own name in the roster.
+	RenameNode func(string) error
 	// LAN is whether the Node serves devices on its local network; without
 	// it clients cannot change it. Set it before the Node serves.
 	LAN LAN
@@ -896,6 +898,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked(connectCloudflareQuery, unlockedCommand(cloudflareConnector{a}.Query))
 	r.HandleUnlocked(disconnectCloudflareQuery, unlockedCommand(cloudflareDisconnector{a}.Query))
 	r.HandleUnlocked(cancelCloudflareQuery, unlockedCommand(cloudflareCanceller{a}.Query))
+	r.Handle("node.rename", resultCommand(a.renameNode))
 	r.Handle("network.rename", resultCommand(networkRename{a}.Query))
 	r.Handle(lanQuery, resultCommand(lanSetter{a}.Query))
 	r.Handle(lanAPIQuery, resultCommand(lanAPISetter{a}.Query))

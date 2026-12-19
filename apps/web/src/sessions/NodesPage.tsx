@@ -1,5 +1,6 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { DEVICES, decodeDevice, decodeUpdate, UPDATE, UpdateState } from "@vandra/app";
+import { useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { StatusMark } from "@/components/status-mark";
@@ -24,6 +25,7 @@ import { machineOS } from "./machineOS.ts";
 import { relative } from "./PastSessions.tsx";
 import { RelayServing } from "./RelayServing.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
+import { RenameMachineDialog } from "./RenameDeviceDialog.tsx";
 import { updateOffered, updateStatus } from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
@@ -34,19 +36,31 @@ export function NodesPage({
   entry,
   entryKey,
   ownKey,
+  canRename,
 }: {
   node: NodeClient;
   // entry is the Node this client came in through, which lists devices.
   entry: Remote;
   entryKey: string;
   ownKey: string;
+  canRename: boolean;
 }) {
+  const [renaming, setRenaming] = useState(false);
   const online = node.entry.state === "connected";
   return (
     <>
       <AgentAppHeader />
+      {renaming && <RenameMachineDialog node={node} onClose={() => setRenaming(false)} />}
       <AgentAppPage
         back={networkBack}
+        actions={
+          canRename &&
+          online && (
+            <Button variant="outline" size="sm" onClick={() => setRenaming(true)}>
+              {t("devices.rename")}
+            </Button>
+          )
+        }
         title={
           <span className="inline-flex max-w-full items-center gap-2">
             <NodeIcon os={node.entry.os} />
@@ -110,7 +124,15 @@ function MachineFacts({
     <>
       <Facts
         items={[
+          ...(update?.hostname && update.hostname !== node.entry.name
+            ? [
+                <span key="host" className="break-all">
+                  {update.hostname}
+                </span>,
+              ]
+            : []),
           ...(os ? [os] : []),
+          ...(update?.arch ? [update.arch] : []),
           ...(update ? [t("machine.vandra", { version: update.version })] : []),
           here === node.entry.key ? (
             t("network.here")
@@ -119,6 +141,9 @@ function MachineFacts({
           ) : (
             t("devices.offline")
           ),
+          ...(!online && node.entry.lastSeen
+            ? [t("machine.lastSeen", { when: relative(node.entry.lastSeen) })]
+            : []),
           ...(update && updateOffered(update)
             ? [
                 <Button

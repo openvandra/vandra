@@ -391,6 +391,11 @@ export async function renameNetwork(client: Pick<Remote, "command">, name: strin
   await commandResult(client, declared(API.networkRename).name, args);
 }
 
+// renameNode publishes the machine's name to the Network.
+export async function renameNode(client: Pick<Remote, "command">, name: string): Promise<void> {
+  await command(client, API.nodeRename, { name });
+}
+
 // setLan turns serving devices on the local network over plain HTTP on or
 // off.
 export async function setLan(client: Pick<Remote, "command">, enabled: boolean): Promise<Lan> {

@@ -165,3 +165,40 @@ it("shows a round trip that changed while nothing else did", async () => {
     vi.useRealTimers();
   }
 });
+
+it("keeps the last connection across renames and reloads without dating an unseen machine", async () => {
+  let saved = "{}";
+  vi.stubGlobal("localStorage", {
+    getItem: () => saved,
+    setItem: (_key: string, value: string) => {
+      saved = value;
+    },
+  });
+  const f = fixture();
+  const nodes = new Nodes(f.device, vi.fn());
+  await nodes.ready;
+  try {
+    const watch = f.remoteWatchers.get(nodeKey(bytes(2)))!;
+    watch("connected");
+    watch("waiting");
+    const at = nodes.snapshot()[1]!.entry.lastSeen;
+    expect(at).toBeGreaterThan(0);
+    f.roster([owner(1), { ...owner(2), name: "Kitchen" }]);
+    expect(nodes.snapshot()[1]!.entry.lastSeen).toBe(at);
+    nodes.close();
+    const next = new Nodes(f.device, vi.fn());
+    await next.ready;
+    expect(next.snapshot()[1]!.entry.lastSeen).toBe(at);
+    expect(next.snapshot()[0]!.entry.lastSeen).toBeUndefined();
+    const moreRecent = Date.now();
+    saved = JSON.stringify({ [nodeKey(bytes(2))]: moreRecent });
+    f.remoteWatchers.get(nodeKey(bytes(1)))!("connected");
+    expect(JSON.parse(saved)[nodeKey(bytes(2))]).toBe(moreRecent);
+    f.roster([owner(1)]);
+    expect(JSON.parse(saved)[nodeKey(bytes(2))]).toBeUndefined();
+    next.close();
+  } finally {
+    nodes.close();
+    vi.unstubAllGlobals();
+  }
+});

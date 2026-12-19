@@ -870,6 +870,8 @@ export const zhHans = {
   "machine.noAsking": "不询问",
   "machine.invite": "邀请设备",
   "machine.inviteCode": "代码",
+  "machine.rename": "重命名机器",
+  "machine.lastSeen": "此设备上次连接于{when}",
   "machine.vandra": "Vandra {version}",
   "machine.updateTo": "更新至 {version}",
   "machine.available": "{version} 可用",

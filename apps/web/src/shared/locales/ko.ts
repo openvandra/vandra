@@ -884,6 +884,8 @@ export const ko = {
   "machine.noAsking": "물어보지 않고",
   "machine.invite": "기기 초대",
   "machine.inviteCode": "코드",
+  "machine.rename": "머신 이름 변경",
+  "machine.lastSeen": "이 기기에서 마지막으로 연결한 시간 {when}",
   "machine.vandra": "Vandra {version}",
   "machine.updateTo": "{version} 으로 업데이트",
   "machine.available": "{version} 사용 가능",
