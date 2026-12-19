@@ -3,6 +3,7 @@ package group
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -12,7 +13,8 @@ import (
 )
 
 // A Node run as a witness is a member only as one: it joins as nothing
-// else, and a leader that has heard it gives it no other role.
+// else, a leader that has heard it gives it no other role a person asks
+// for, and it is never a voter, only a learner while it is staged.
 func TestAWitnessNodeIsOnlyAWitness(t *testing.T) {
 	n := newNet(t, nodeA)
 	n.form(voter(nodeA))
@@ -50,7 +52,7 @@ func TestAWitnessNodeIsOnlyAWitness(t *testing.T) {
 		}
 		for _, id := range n.ids {
 			for _, m := range n.nodes[id].Members() {
-				if m.ID == witness && m.Role != consensus.Witness {
+				if m.ID == witness && m.Role == consensus.Voter {
 					t.Fatalf("Node %d applied the witness Node as a %v", id, m.Role)
 				}
 			}
@@ -76,5 +78,65 @@ func TestAWitnessNeverResumesAnotherRole(t *testing.T) {
 	}
 	if err := node.Start(); !errors.Is(err, ErrWitnessRole) {
 		t.Fatalf("a voter's log resumed under --witness: %v", err)
+	}
+}
+
+// A witness added past a snapshot, where the joint configuration needs
+// its vote, catches up from a snapshot that names it and the group leaves
+// the joint configuration: from a sole voter, with a learner in the same
+// change, and from three voters to one and the witness.
+func TestAWitnessAddedPastASnapshotCatchesUp(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		voters []uint64
+		change []consensus.Change
+		after  []consensus.Member
+	}{
+		{"sole voter", []uint64{nodeA},
+			[]consensus.Change{{Node: witness, Role: consensus.Witness}, {Node: laptop, Role: consensus.Learner}},
+			[]consensus.Member{voter(nodeA), member(witness, consensus.Witness), member(laptop, consensus.Learner)}},
+		{"three voters", []uint64{nodeA, nodeB, laptop},
+			[]consensus.Change{{Node: witness, Role: consensus.Witness}, {Node: nodeB, Remove: true}, {Node: laptop, Remove: true}},
+			[]consensus.Member{voter(nodeA), member(witness, consensus.Witness)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := newNet(t, nodeA, nodeB, laptop)
+			for _, id := range n.ids {
+				n.cfgs[id] = withSnapEvery(n.cfgs[id], 4)
+				n.nodes[id].cfg.SnapEvery = 4
+			}
+			var ms []consensus.Member
+			for _, id := range tc.voters {
+				ms = append(ms, voter(id))
+			}
+			n.form(ms...)
+			n.until(time.Minute, "it leads", func() bool { return n.ready() != nil })
+			n.lead(nodeA)
+			for i := range 12 {
+				n.mustPut(nodeA, fmt.Sprint("k", i), "v")
+			}
+			cfg := Config{Self: witness, Network: testNetwork, Witness: true, Dir: t.TempDir(), Store: &memStore{}, Transport: endpoint{n, witness}, Clock: n,
+				Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.LAN) },
+				Go:     func(f func()) { f() }, SnapEvery: 4}
+			w, err := New(context.Background(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n.ids, n.nodes[witness], n.cfgs[witness] = append(n.ids, witness), w, cfg
+			slices.Sort(n.ids)
+			joining := []uint64{witness}
+			if len(tc.voters) == 1 {
+				joining = append(joining, laptop)
+			}
+			for _, id := range joining {
+				if err := n.nodes[id].Join(n.nodes[nodeA].Status().Epoch, tc.after); err != nil {
+					t.Fatal(err)
+				}
+			}
+			n.run(2 * time.Second)
+			n.changed(tc.change...)
+			n.mustPut(nodeA, "after", "v")
+			n.until(time.Minute, "the witness applies the write", func() bool { return n.nodes[witness].Applied() >= n.nodes[nodeA].Applied() })
+		})
 	}
 }

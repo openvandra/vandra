@@ -93,7 +93,7 @@ func (n *Node) committed(ents []consensus.Entry) {
 	}
 	if err == nil {
 		// A change applied that gives this witness another role.
-		err = n.asWitness(n.cons.Members())
+		err = n.asWitness(n.cons.Members(), true)
 	}
 	if err != nil {
 		n.fail(err)
@@ -144,7 +144,7 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 	}
 	m, err := validSnapshot(body, ref)
 	if err == nil {
-		err = n.asWitness(ref.Members)
+		err = n.asWitness(ref.Members, true)
 	}
 	if err != nil {
 		return err

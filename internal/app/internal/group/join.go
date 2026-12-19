@@ -43,7 +43,7 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	if !slices.ContainsFunc(members, func(m consensus.Member) bool { return m.ID == n.cfg.Self }) {
 		return ErrNotInConfiguration
 	}
-	if err := n.asWitness(members); err != nil {
+	if err := n.asWitness(members, false); err != nil {
 		return err
 	}
 	n.cons.Stop()
@@ -82,7 +82,7 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 // the group this Node left, even of the same epoch: the plugin formats a
 // log not formatted for this join again.
 func (n *Node) resumeJoin() error {
-	if err := n.asWitness(n.join.Members); err != nil {
+	if err := n.asWitness(n.join.Members, false); err != nil {
 		return err
 	}
 	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.join.Epoch, Self: n.cfg.Self, Members: n.join.Members, Join: n.join.Nonce})

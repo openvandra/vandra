@@ -48,7 +48,7 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, c := range cs {
-		if !c.Remove && c.Role != consensus.Witness && (n.witnesses[c.Node] || c.Node == n.cfg.Self && n.cfg.Witness) {
+		if !c.Remove && c.Role != consensus.Witness && n.witnessNode(c.Node) {
 			return nil, ErrWitnessRole
 		}
 	}
@@ -58,6 +58,17 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	}
 	if err := Validate(next); err != nil {
 		return nil, err
+	}
+	// A witness Node staged as a learner is a witness still: no second
+	// one is added beside it.
+	witnesses := 0
+	for _, m := range next {
+		if m.Role == consensus.Witness || m.Role == consensus.Learner && n.witnessNode(m.ID) {
+			witnesses++
+		}
+	}
+	if witnesses > 1 {
+		return nil, ErrTooManyVotes
 	}
 	if !n.majority(next) {
 		return nil, ErrNoMajority
@@ -100,10 +111,13 @@ func (n *Node) advanceChange() {
 	n.change = nil
 }
 
-// changeStep proposes the next step from cur to target: new voters as
-// learners, then, once each has caught up, every remaining change at
-// once. A new witness is added as one in that step: a witness Node runs as
-// nothing else, not even for a while.
+// changeStep proposes the next step from cur to target: new voters and
+// witnesses as learners, then, once each has caught up, every remaining
+// change at once. A new member joins with an empty log and catches up
+// from a snapshot, which raft takes only if it names the member: one
+// first named in the joint step could not, as no snapshot is taken in a
+// joint configuration, and the joint one needing its vote would never be
+// left.
 func (n *Node) changeStep(cur, target []consensus.Member) error {
 	var learners, rest []consensus.Change
 	prog := n.cons.Progress()
@@ -112,7 +126,7 @@ func (n *Node) changeStep(cur, target []consensus.Member) error {
 		switch {
 		case i >= 0 && cur[i].Role == m.Role:
 			continue
-		case i < 0 && m.Role == consensus.Voter:
+		case i < 0 && m.Role.Votes():
 			learners = append(learners, consensus.Change{Node: m.ID, Role: consensus.Learner})
 		case i < 0:
 		case m.Role.Votes() && !cur[i].Role.Votes() && prog[m.ID] < n.m.Applied:
