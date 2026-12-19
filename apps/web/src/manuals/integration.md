@@ -1,6 +1,7 @@
 # Connect a script or MCP client to Vandra
 
-This manual covers the Vandra release it ships with. Start with a running Node and a permanently
+The CLI, HTTP and MCP examples were tested with Vandra v0.2.83.
+Start with a running Node and a permanently
 paired device. The [user manual](user.md) shows how to set up a simulated
 agent and create a conversation. The API calls a conversation a *session*.
 
@@ -16,7 +17,7 @@ when it appears. You cannot display the secret again.
 | Scope | Sessions in reach |
 | --- | --- |
 | One conversation | Only the selected session on its machine |
-| One project | Sessions whose working directory is the selected directory or a descendant on that machine |
+| One project | Non-scratch sessions on that machine whose working directory or checkout is at or below the selected directory |
 | One machine | Sessions on that Node |
 | Whole Network | Sessions across all Nodes in the Network |
 
@@ -27,8 +28,13 @@ previous one, subject to the same scope restrictions.
 | --- | --- |
 | Read | List sessions, read transcripts and follow events |
 | Message | Send messages in existing sessions, edit queued messages and stop turns |
-| Control | Create, change and archive sessions and answer agent requests, including approvals |
-| Manage | **High privilege.** Check and install signed updates with `node.checkUpdate` and `node.installUpdate` for a machine or Network. Only whole-Network scope can update all Nodes with `node.updateAll`. |
+| Control | Create, change and archive sessions, start or stop their agent processes and answer agent requests, including approvals |
+| Manage | **High privilege.** With machine or Network scope, change the Node’s compaction policy and check or install signed updates. Only whole-Network scope can update all owner Nodes with `node.updateAll`. |
+
+A one-conversation token cannot create sessions. Only a paired device can
+answer requests for secrets or approve actions on another session.
+For `node.checkUpdate`, `node.installUpdate` and `node.updateAll`, include
+an `operationId` in the request body and reuse it for retries of that operation.
 
 A message can prompt real work on the machine. Grant the narrowest scope
 and level you need, and use a separate token for each integration. If a

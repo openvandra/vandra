@@ -1,6 +1,7 @@
 # Your first Vandra conversation
 
-This manual covers the Vandra release it ships with. For scripts and MCP clients, see the
+The Linux example was tested with Vandra v0.2.83 and downloads the latest release.
+For scripts and MCP clients, see the
 [integration manual](integration.md).
 
 A **Node** runs on the computer with your projects and agents. A paired
