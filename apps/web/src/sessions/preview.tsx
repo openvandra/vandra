@@ -34,6 +34,7 @@ import { toast } from "@/components/ui/toast";
 import { useTouchFirst } from "@/hooks/use-touch-first";
 import { formatNumber, formatPercent } from "../shared/format.ts";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { showLocalPath } from "../shared/shell.ts";
 import { useMessageLocale } from "../shared/useMessages.ts";
@@ -359,7 +360,7 @@ export function PreviewPanels({
         if (signal.aborted) return;
         toast.add({
           title: t("session.openPathFailed"),
-          description: e instanceof Error ? e.message : String(e),
+          description: privateText(e instanceof Error ? e.message : String(e)),
         });
       }
     },
@@ -373,7 +374,7 @@ export function PreviewPanels({
       } catch (e: unknown) {
         toast.add({
           title: t("session.downloadPathFailed"),
-          description: e instanceof Error ? e.message : String(e),
+          description: privateText(e instanceof Error ? e.message : String(e)),
         });
       }
     },
@@ -426,23 +427,27 @@ export function PreviewPanels({
                     collapse: t("preview.collapse"),
                   } satisfies AgentAppPanelsLabels
                 }
-                panel={masked ? "***" : (
-                  <PreviewBrowser
-                    browser={{ ...browser, close: (id) => closePanelTab(browser, id) }}
-                    start={start}
-                    resolveAddress={(address) => {
-                      const page = resolveWebAddress(address);
-                      return page && remote.toRemote(page);
-                    }}
-                    onOpenFile={(file, { newTab }) =>
-                      void openPath(file.path, { inPlace: !newTab })
-                    }
-                    onRemoteInput={remote.onRemoteInput}
-                    onReload={remote.onReload}
-                    onWebViewChange={remote.onWebViewChange}
-                    copyRemoteSelection={remote.copyRemoteSelection}
-                  />
-                )}
+                panel={
+                  masked ? (
+                    "***"
+                  ) : (
+                    <PreviewBrowser
+                      browser={{ ...browser, close: (id) => closePanelTab(browser, id) }}
+                      start={start}
+                      resolveAddress={(address) => {
+                        const page = resolveWebAddress(address);
+                        return page && remote.toRemote(page);
+                      }}
+                      onOpenFile={(file, { newTab }) =>
+                        void openPath(file.path, { inPlace: !newTab })
+                      }
+                      onRemoteInput={remote.onRemoteInput}
+                      onReload={remote.onReload}
+                      onWebViewChange={remote.onWebViewChange}
+                      copyRemoteSelection={remote.copyRemoteSelection}
+                    />
+                  )
+                }
               >
                 <div className="relative flex min-h-0 flex-1 flex-col">
                   {children}

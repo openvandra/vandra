@@ -23,7 +23,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemGroup,
-  ItemLink,
   ItemMedia,
   ItemMeta,
   ItemTitle,
@@ -99,10 +98,11 @@ export function MachineRows({
   onRename: ((key: string) => void) | undefined;
   connected: (key: string) => boolean;
 }) {
+  const masked = useMasking();
   return (
     <ItemGroup columns={3}>
       {graph.machines.map((m, index) => (
-        <Item key={m.key} role="listitem" size="compact">
+        <Item key={m.key} role="listitem" aria-label={masked ? undefined : m.name} size="compact">
           <ItemMedia variant="icon" className="text-muted-foreground">
             <NodeIcon os={m.os} />
           </ItemMedia>
@@ -143,7 +143,7 @@ export function MachineRows({
                 >
                   <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" sheetTitle={m.name}>
+                <DropdownMenuContent align="end" sheetTitle={masked ? "***" : m.name}>
                   <DropdownMenuItem onClick={() => onRename(m.key)}>
                     <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
                     {t("devices.renameMenu")}

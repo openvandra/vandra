@@ -134,7 +134,7 @@ function MachineFacts({
           ...(update?.hostname && update.hostname !== node.entry.name
             ? [
                 <span key="host" className="break-all">
-                  {update.hostname}
+                  <Masked value={update.hostname} />
                 </span>,
               ]
             : []),

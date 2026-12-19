@@ -5,11 +5,12 @@ import { API, command, decodeMachineResources, MEMORY_POLICY, RESOURCES } from "
 import { useId, useState } from "react";
 import { Fact, FactList } from "@/components/stat";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { FieldError, FieldLabel } from "@/components/ui/field";
+import { FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { useCollection } from "../node/hooks.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { memoryText } from "./agentProcess.ts";
 import { memoryLows, memoryStatus } from "./machineResources.ts";
 
@@ -125,7 +126,7 @@ function MemoryPolicySetting({ client, supported }: { client: Remote; supported:
         />
         {t("resources.hold")}
       </FieldLabel>
-      {failed && <FieldError>{t("resources.failed")}</FieldError>}
+      {failed && <PrivateError>{t("resources.failed")}</PrivateError>}
     </>
   );
 }

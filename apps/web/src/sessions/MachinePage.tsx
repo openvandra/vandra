@@ -410,13 +410,18 @@ export function MachinePage({
                                 variant="ghost"
                                 size="icon-sm"
                                 className="relative touch-target"
-                                aria-label={t("chats.menu", { conversation: r.title })}
+                                aria-label={t("chats.menu", {
+                                  conversation: privateText(r.title, masked),
+                                })}
                               />
                             }
                           >
                             <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" sheetTitle={r.title}>
+                          <DropdownMenuContent
+                            align="end"
+                            sheetTitle={privateText(r.title, masked)}
+                          >
                             <SessionProcessItem
                               client={node.client}
                               commands={model.commands}
