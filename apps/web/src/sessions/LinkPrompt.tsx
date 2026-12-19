@@ -2,7 +2,7 @@ import type { Remote } from "@bowl42/keywire/state";
 import { Link01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { API, command, type Prompt } from "@vandra/app";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AgentRequest,
   AgentRequestDescription,
@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "../shared/messages.ts";
 import { useNow } from "./BackgroundWorkButton.tsx";
-import { linkRefused, openable, timeLeft, wonLink } from "./linkPrompt.ts";
+import { linkRefused, openable, stillOffered, timeLeft, wonLink } from "./linkPrompt.ts";
 
 // LinkPrompt shows, outside the composer, a link the agent offers without
 // waiting: its title, its real host apart, why, and how long it stays.
@@ -30,13 +30,30 @@ export function LinkPrompt({
 }: {
   prompt: Prompt;
   ownKey: string;
-  client: Pick<Remote, "command">;
+  client: Pick<Remote, "command" | "query">;
   onPutAway: () => void;
 }) {
   const now = useNow(!prompt.closed);
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState(false);
   const [error, setError] = useState("");
+  const [check, setCheck] = useState<"waiting" | "confirmed" | "unavailable" | "failed">("waiting");
+  const atZero = !prompt.closed && now >= Number(prompt.expiresMs);
+  useEffect(() => {
+    if (!atZero || refused || check !== "waiting") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void stillOffered(client, prompt.sessionId, prompt.id, signal).then(
+      (pending) => {
+        if (!signal.aborted) setCheck(pending ? "confirmed" : "unavailable");
+      },
+      () => {
+        if (!signal.aborted) setCheck("failed");
+      },
+    );
+    return () => controller.abort();
+  }, [client, prompt.id, prompt.sessionId, atZero, refused, check]);
+  const disabled = sending || refused || (atZero && check !== "confirmed");
   if (prompt.kind.case !== "link") return null;
   const link = prompt.kind.value;
   // A link the browser would not open as shown is not answered "open":
@@ -78,7 +95,11 @@ export function LinkPrompt({
               {t("prompt.done")}
             </Button>
             {won && (
-              <Button size="sm" render={<a href={won} target="_blank" rel="noopener noreferrer" />}>
+              <Button
+                size="sm"
+                nativeButton={false}
+                render={<a href={won} target="_blank" rel="noopener noreferrer" />}
+              >
                 <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} />
                 {t("prompt.openHost", { host: link.host })}
               </Button>
@@ -86,22 +107,26 @@ export function LinkPrompt({
           </>
         ) : (
           <>
-            <span className="text-muted-foreground tabular-nums">
-              {timeLeft(prompt.expiresMs, now)}
-            </span>
+            {atZero && check === "failed" && !refused ? (
+              <Button size="sm" variant="ghost" onClick={() => setCheck("waiting")}>
+                {t("retry.now")}
+              </Button>
+            ) : (
+              check !== "confirmed" && (
+                <span className="text-muted-foreground tabular-nums">
+                  {timeLeft(prompt.expiresMs, now)}
+                </span>
+              )
+            )}
             <Button
               size="sm"
               variant="ghost"
-              disabled={sending || refused}
+              disabled={disabled}
               onClick={() => void answer("dismiss")}
             >
               {t("prompt.dismiss")}
             </Button>
-            <Button
-              size="sm"
-              disabled={sending || refused || !usable}
-              onClick={() => void answer("open")}
-            >
+            <Button size="sm" disabled={disabled || !usable} onClick={() => void answer("open")}>
               {sending && <Spinner />}
               {t("prompt.open")}
             </Button>

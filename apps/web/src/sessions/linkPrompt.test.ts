@@ -1,8 +1,14 @@
 import { Failure } from "@bowl42/keywire/state";
-import { create } from "@bufbuild/protobuf";
-import { LinkPromptSchema, PromptClosingSchema, PromptOutcome, PromptSchema } from "@vandra/app";
+import { create, toBinary } from "@bufbuild/protobuf";
+import {
+  API,
+  LinkPromptSchema,
+  PromptClosingSchema,
+  PromptOutcome,
+  PromptSchema,
+} from "@vandra/app";
 import { expect, it } from "vitest";
-import { linkRefused, openable, shownLink, timeLeft, wonLink } from "./linkPrompt.ts";
+import { linkRefused, openable, shownLink, stillOffered, timeLeft, wonLink } from "./linkPrompt.ts";
 
 const me = "0a0b";
 const link = (id: string, session: string, expiresMs: number, by?: number[], atMs = 0) =>
@@ -86,4 +92,30 @@ it("stops retries on a final refusal while a dropped connection remains retryabl
   expect(linkRefused(new Failure("closed", "withdrawn"))).toBe(true);
   expect(linkRefused(new Failure("unavailable", "offline"))).toBe(false);
   expect(linkRefused(new Error("disconnected"))).toBe(false);
+});
+
+it("at zero only the same pending offer on the Node can re-enable an answer", async () => {
+  const check = new AbortController();
+  const pending = link("a", "s1", 1_000);
+  const other = link("b", "s1", 3_000);
+  const closed = link("a", "s1", 1_000, [10, 11]);
+  closed.closed!.outcome = PromptOutcome.EXPIRED;
+  const confirm = (...offers: (typeof pending)[]) =>
+    stillOffered(
+      {
+        query: async () =>
+          toBinary(
+            API.promptList.output,
+            create(API.promptList.output, {
+              prompts: offers.map((prompt) => ({ prompt })),
+            }),
+          ),
+      },
+      "s1",
+      "a",
+      check.signal,
+    );
+  expect(await confirm(other, closed)).toBe(false);
+  expect(await confirm(other)).toBe(false);
+  expect(await confirm(pending)).toBe(true);
 });

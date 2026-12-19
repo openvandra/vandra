@@ -1,5 +1,5 @@
-import { Failure } from "@bowl42/keywire/state";
-import { type Prompt, PromptOutcome } from "@vandra/app";
+import { Failure, type Remote } from "@bowl42/keywire/state";
+import { API, type Prompt, PromptOutcome, query } from "@vandra/app";
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
@@ -40,6 +40,24 @@ export function shownLink(
 export function timeLeft(expiresMs: bigint, nowMs: number): string {
   const s = Math.max(0, Math.ceil((Number(expiresMs) - nowMs) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// At zero, ask once. The device may be ahead of the Node. The list reads
+// even an unswept expiry as closed and cannot itself grant navigation.
+export async function stillOffered(
+  client: Pick<Remote, "query">,
+  sessionId: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const { prompts } = await query(
+    { query: (name, data) => client.query(name, data, { signal }) },
+    API.promptList,
+    { sessionId },
+  );
+  return prompts.some(
+    ({ prompt }) => prompt?.id === id && prompt.sessionId === sessionId && !prompt.closed,
+  );
 }
 
 // openable is url when it may be handed to the system to open: http or
