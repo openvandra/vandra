@@ -119,6 +119,28 @@ the parent process, but a user setting under `env` can set it again.
 See the [Claude Code test notes](test/bridge/claude-memory.md) for measured
 results and limits.
 
+## Claude Code web access
+
+If model calls work but WebFetch reports a verification error or HTTP 403,
+check the network settings on the machine running Claude Code. For a
+borrowed run, check the Exit. A model gateway such as Magpie routes model
+requests. Claude Code can still contact `api.anthropic.com` separately to
+check a domain.
+
+Vandra passes through `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and
+`NO_PROXY`. When the Claude Code engine runs with user settings disabled,
+Vandra also reads missing proxy variables from the `env` section of
+`~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`).
+An existing process variable takes precedence, even with different casing.
+
+A desktop app or service may have a different environment from your shell.
+Check that the process has the intended proxy and that `NO_PROXY` matches
+your network policy. After changing the launch environment, restart the
+affected Node or Exit and try a fresh session. If the failure persists,
+compare with standalone Claude Code on the same machine. Report the OS,
+versions, launch method and whether both attempts failed. Omit proxy
+addresses, credentials and environment dumps.
+
 ## Running a relay
 
 When a Node and a device cannot reach each other directly, they can meet at
