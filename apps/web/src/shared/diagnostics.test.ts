@@ -135,11 +135,13 @@ it("keeps known Node failures and versions while dropping oldest complete lines 
     outcome: { status: TurnStatus.FAILED, code: "model_unavailable" },
   });
   const session = create(SessionSchema, {
+    id: "q".repeat(26),
     agent: "codex",
     permission: "workspace",
     lastTurn: turn.outcome!,
   });
   const environment = {
+    nodeKey: "a".repeat(64),
     nodeOS: "linux",
     nodeVersion: "v0.2.83",
     agentVersion: "0.123.0",
@@ -150,6 +152,7 @@ it("keeps known Node failures and versions while dropping oldest complete lines 
   expect(first).toContain("permission=workspace ");
   expect(first).toContain("Node compaction FAILED code=model_unavailable");
   expect(first).toContain("behind=true nodeOS=linux nodeVersion=v0.2.83 agentVersion=0.123.0");
+  // Include session labels so the byte budget binds before the entry limit.
   for (let i = 1; i <= 32; i++) log.conversation(session, [], undefined, i, false, environment);
   log.error("RangeError: failure", "runtime");
   const report = log.report("Linux");
