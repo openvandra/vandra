@@ -639,6 +639,7 @@ export const ko = {
   "resources.bands":
     "여유 메모리가 15% 미만이면 경고합니다. 여유 메모리가 5% 미만이거나 1분 이내에 스왑 사용량이 전체 메모리의 5% 이상 증가하면 위험합니다.",
   "resources.count": "프로세스 수 · {count}",
+  "resources.rss": "상주 메모리",
   "resources.footprint": "물리 사용량",
   "machine.processes": "에이전트 프로세스",
   "work.label": "백그라운드에서 진행 중: {n}",

@@ -639,6 +639,7 @@ export const en = {
   "resources.bands":
     "Memory is low below 15% available. It is critical below 5% available or when swap use rises by at least 5% of total memory within a minute.",
   "resources.count": "Processes · {count}",
+  "resources.rss": "RSS",
   "resources.footprint": "Footprint",
   "machine.processes": "Agent processes",
   "work.label": "{n} going in the background",

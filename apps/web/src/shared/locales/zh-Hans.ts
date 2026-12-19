@@ -629,6 +629,7 @@ export const zhHans = {
   "resources.bands":
     "可用内存低于 15% 时提醒。可用内存低于 5%，或一分钟内交换空间用量增幅达到总内存的 5% 时告急。",
   "resources.count": "{count} 个进程",
+  "resources.rss": "常驻内存",
   "resources.footprint": "物理占用",
   "machine.processes": "Agent 进程",
   "work.label": "{n} 正在后台运行",

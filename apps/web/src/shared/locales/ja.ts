@@ -643,6 +643,7 @@ export const ja = {
   "resources.bands":
     "空きメモリが 15% 未満で警告します。空きが 5% 未満、または 1 分以内のスワップ使用量の増加が総メモリの 5% 以上になると危険です。",
   "resources.count": "プロセス数 · {count}",
+  "resources.rss": "常駐メモリ",
   "resources.footprint": "物理使用量",
   "machine.processes": "エージェントプロセス",
   "work.label": "バックグラウンドで処理中：{n}",
