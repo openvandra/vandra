@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -194,12 +195,18 @@ func (n *Node) List(_ context.Context, prefix string) ([]registrar.Entry, error)
 // never hold a slot.
 func (n *Node) expire() {
 	now := n.cfg.Clock.Now()
-	for _, ws := range n.pending {
-		for _, w := range ws {
+	for k, ws := range n.pending {
+		ws = slices.DeleteFunc(ws, func(w *Pending) bool {
 			if now > w.deadline {
 				w.finish(registrar.Result{}, ErrExpired)
-				n.dropWaiter(w)
+				return true
 			}
+			return false
+		})
+		if len(ws) == 0 {
+			delete(n.pending, k)
+		} else {
+			n.pending[k] = ws
 		}
 	}
 	term := n.cons.Status().Term
