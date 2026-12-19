@@ -1,7 +1,7 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { Folder01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type PathEntry, PathKind, readPath } from "@vandra/app";
+import { type PathEntry, PathKind, readPath, scopedId } from "@vandra/app";
 import {
   type ComponentProps,
   createContext,
@@ -153,6 +153,7 @@ const maxKept = 16;
 // browser where its Node has one.
 export function PreviewPanels({
   client,
+  nodeKey,
   session,
   allowTerminal,
   allowNodePath = true,
@@ -160,6 +161,7 @@ export function PreviewPanels({
   children,
 }: {
   client: Remote;
+  nodeKey: string;
   // session is the conversation shown, whose agent's pages open here.
   session?: string | undefined;
   allowTerminal: boolean;
@@ -173,7 +175,7 @@ export function PreviewPanels({
   // Each conversation has its own pages, as it left them: kept for those
   // shown last, so their Node's pages stay open meanwhile.
   const [panels, setKept] = useState<Panels>(() => new Map());
-  const key = session ?? "";
+  const key = scopedId(nodeKey, session ?? "");
   const here = panels.get(key) ?? noPanel;
   const keep = useCallback(
     (change: (p: Panel) => Panel) => setKept((all) => kept(all, key, noPanel, change, maxKept)),
@@ -281,10 +283,8 @@ export function PreviewPanels({
     },
     [browser.open, setOpen],
   );
-  const urls = useMemo(() => {
-    void client;
-    return new ObjectUrlPool();
-  }, [client]);
+  // Kept panels outlive the selected Node's client.
+  const [urls] = useState(() => new ObjectUrlPool());
   useEffect(() => () => urls.clear(), [urls]);
   useEffect(() => {
     const referenced = new Set<string>();

@@ -1123,6 +1123,7 @@ export function Workspace({
             <FilesContext value={files}>
               <FaviconsContext value={favicons}>
                 <PreviewPanels
+                  nodeKey={selected.entry.key}
                   client={client}
                   session={session?.id}
                   allowTerminal={!temporary}
