@@ -47,6 +47,7 @@ import { noRows, useCollection } from "../node/hooks.ts";
 import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { contentLang } from "../shared/contentLang.ts";
+import { MaskedText } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { ArchiveDialog } from "./ArchiveDialog.tsx";
 import { observeStopped, stopAndArchive } from "./archive.ts";
@@ -148,7 +149,7 @@ function ConnectedGuest({
       failure={
         <>
           <AgentAppHeader
-            title={shared.grant!.title}
+            title={<MaskedText value={shared.grant!.title} />}
             actions={<GuestMenu onRemove={onRemove} onError={setNotice} />}
           />
           {notice && <FieldError role="alert">{notice}</FieldError>}
@@ -360,7 +361,7 @@ function GuestContent({
     <ImagesContext value={cache}>
       <TasksContext value={taskIndex}>
         <AgentAppHeader
-          title={view.title}
+          title={<MaskedText value={view.title} />}
           actions={
             <>
               <GuestLabels sharer={view.sharer} level={view.level} expiresMs={view.expiresMs} />

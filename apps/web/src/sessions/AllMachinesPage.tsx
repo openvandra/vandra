@@ -50,6 +50,7 @@ import {
 } from "./bulkUpdate.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { type AgentLine, machineAgents } from "./machineAgents.ts";
+import { MachineLink } from "./NodeLabel.tsx";
 import { relative } from "./PastSessions.tsx";
 import { routeHref } from "./route.ts";
 import { UpdateConfirm } from "./UpdateConfirm.tsx";
@@ -256,18 +257,19 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
           {/* A section each machine, its agents under it: a table of a
               column each agent scrolled sideways, on a phone and wider. */}
           <div className="flex flex-col gap-4">
-            {machines.map(({ node, update, lines }) => (
+            {machines.map(({ node, update, lines }, index) => (
               <ItemGroup key={node.entry.key} className="tabular-nums">
-                <Item
-                  size="compact"
-                  render={<a href={routeHref({ kind: "nodes", node: node.entry.key }, entryKey)} />}
-                >
+                <Item size="compact">
                   <ItemMedia variant="icon" className="text-muted-foreground">
                     <NodeIcon os={node.entry.os} />
                   </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>
-                      <span className="min-w-0 truncate">{node.entry.name}</span>
+                      <MachineLink
+                        name={node.entry.name}
+                        index={index}
+                        href={routeHref({ kind: "nodes", node: node.entry.key }, entryKey)}
+                      />
                       <NodeConnectionMark node={node} />
                     </ItemTitle>
                     {agentErrors[node.entry.key] && (

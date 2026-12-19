@@ -2,6 +2,7 @@ import type { AppCommands } from "@vandra/app";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 
 export function UnarchiveButton({
@@ -13,6 +14,7 @@ export function UnarchiveButton({
   session: string;
   title: string;
 }) {
+  const masked = useMasking();
   const [busy, setBusy] = useState(false);
   const restore = async () => {
     setBusy(true);
@@ -27,7 +29,7 @@ export function UnarchiveButton({
   };
   return (
     <Button
-      aria-label={t("session.addToSidebarTitle", { title })}
+      aria-label={masked ? t("session.addToSidebar") : t("session.addToSidebarTitle", { title })}
       variant="ghost"
       size="xs"
       disabled={busy}

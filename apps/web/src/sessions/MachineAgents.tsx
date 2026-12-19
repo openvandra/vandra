@@ -51,6 +51,7 @@ import {
 } from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { Masked, MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { CustomAgentDialog, ProgramPathDialog } from "./AgentDialogs.tsx";
@@ -280,6 +281,7 @@ function AgentRow({
   onSignInCancel: () => void;
   error: string | undefined;
 }) {
+  const masked = useMasking();
   const { action, operation } = line;
   // The account, or else what stands in the agent's way.
   const said =
@@ -324,7 +326,7 @@ function AgentRow({
             <ItemDescription phoneOnly className="tabular-nums">
               <Version line={line} />
               {phoneSaid && versioned && " · "}
-              {phoneSaid}
+              <MaskedText value={phoneSaid} />
             </ItemDescription>
           )}
         </ItemContent>
@@ -337,8 +339,13 @@ function AgentRow({
         <ItemMeta align="start" hideBelow="lg">
           {line.method}
         </ItemMeta>
-        <ItemMeta align="start" hideBelow="md" className="max-w-48 truncate" title={said}>
-          {said}
+        <ItemMeta
+          align="start"
+          hideBelow="md"
+          className="max-w-48 truncate"
+          title={masked ? undefined : said}
+        >
+          <MaskedText value={said} />
         </ItemMeta>
         <ItemActions>
           {action && !(action.kind === "signIn" && signIn) && (
@@ -539,7 +546,9 @@ function AgentDetail({
   return (
     <div className="col-span-full flex flex-wrap items-center gap-x-2 gap-y-1 ps-8 pb-2 text-muted-foreground text-sm">
       {line.custom ? (
-        <span className="min-w-0 truncate px-2 font-mono text-foreground">{program}</span>
+        <span className="min-w-0 truncate px-2 font-mono text-foreground">
+          <MaskedText value={program} />
+        </span>
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -552,7 +561,9 @@ function AgentDetail({
               />
             }
           >
-            <span className="truncate">{program || t("agents.automatic")}</span>
+            <span className="truncate">
+              <MaskedText value={program || t("agents.automatic")} />
+            </span>
             <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" sheetTitle={t("agents.program")}>
@@ -563,7 +574,7 @@ function AgentDetail({
               <DropdownMenuRadioItem value="">{t("agents.automatic")}</DropdownMenuRadioItem>
               {line.candidates.map((p) => (
                 <DropdownMenuRadioItem key={p.id} value={p.id} className="font-mono">
-                  {p.path}
+                  <MaskedText value={p.path} />
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -573,11 +584,17 @@ function AgentDetail({
         </DropdownMenu>
       )}
       <Facts
-        items={[...(c ? [foundName(c.found), c.runtime] : []), line.method, line.email].filter(
-          Boolean,
-        )}
+        items={[
+          ...(c ? [foundName(c.found), c.runtime] : []),
+          line.method,
+          line.email && <Masked value={line.email} />,
+        ].filter(Boolean)}
       />
-      {line.note && <p className="order-last basis-full px-2 break-words">{line.note}</p>}
+      {line.note && (
+        <p className="order-last basis-full px-2 break-words">
+          <MaskedText value={line.note} />
+        </p>
+      )}
       {antigravity}
       <span className="ms-auto flex items-center gap-2">
         <label htmlFor={`agent-on-${line.id}`}>{t("agents.on")}</label>

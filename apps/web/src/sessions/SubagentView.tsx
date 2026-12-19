@@ -11,6 +11,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { contentLang } from "../shared/contentLang.ts";
+import { MaskedText } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { sessionTitle } from "./projects.ts";
 import { SubagentSteps, SubagentsContext } from "./Subagent.tsx";
@@ -46,7 +47,7 @@ export function SubagentView({
   return (
     <>
       <AgentAppHeader
-        title={sub ? subagentTitle(sub) : t("subagent.untitled")}
+        title={<MaskedText value={sub ? subagentTitle(sub) : t("subagent.untitled")} />}
         {...(project ? { project, ...(projectHref ? { projectHref } : {}) } : {})}
       />
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -78,7 +79,7 @@ export function SubagentView({
             <p className="text-sm text-muted-foreground">
               {t("subagent.of")}{" "}
               <a className="text-foreground underline-offset-4 hover:underline" href={parentHref}>
-                {sessionTitle(session)}
+                <MaskedText value={sessionTitle(session)} />
               </a>
               {" · "}
               {t("subagent.readOnly")}

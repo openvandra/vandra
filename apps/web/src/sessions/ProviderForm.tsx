@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PlanLimitsList } from "./PlanLimits.tsx";
@@ -56,6 +57,7 @@ import { type Chosen, chosenFor } from "./providerModels.ts";
 import {
   agentNames,
   providerAddress,
+  providerLabel,
   providerReach,
   spokenDialects,
   usersOf,
@@ -106,6 +108,7 @@ export function ProviderForm({
   page?: boolean;
 }) {
   const Heading = page ? "h1" : "h2";
+  const masked = useMasking();
   const [id] = useState(() => provider?.id ?? newId());
   const [destinationId] = useState(newId);
   const kind = provider?.kind ?? preset?.kind ?? ProviderKind.ENDPOINT;
@@ -145,6 +148,10 @@ export function ProviderForm({
     plan.kind !== "unreachable" &&
     (!needsKey || secret.trim() !== "");
   const keptOn = "node" in keep ? machine(keep.node) : undefined;
+  const destinations = machines.map((m, index) => ({
+    value: m.key,
+    label: masked ? `#${index + 1} ***` : m.name,
+  }));
   // Kept on every machine, a URL naming the machine it is used on reaches
   // each one's own server.
   const ownHost =
@@ -183,7 +190,9 @@ export function ProviderForm({
   const failureText = (f: Failure) =>
     "rejected" in f
       ? t("command.rejected", { message: f.rejected })
-      : t("providers.unreachable", { node: machine(f.unreachable)?.name ?? f.unreachable });
+      : t("providers.unreachable", {
+          node: masked ? "***" : (machine(f.unreachable)?.name ?? f.unreachable),
+        });
   const removeVia = provider && savePlan(provider.id, home, home, selected, machines);
   const remove = async () => {
     if (!provider || busy || removeVia?.kind !== "save") return;
@@ -201,11 +210,15 @@ export function ProviderForm({
         <HugeiconsIcon icon={preset?.icon ?? ApiIcon} strokeWidth={2} className="size-5 shrink-0" />
         <div className="flex min-w-0 flex-col">
           <Heading className="font-medium">
-            {provider?.name ?? preset?.name ?? t("providers.endpointName")}
+            {providerLabel(
+              provider?.name ?? preset?.name ?? t("providers.endpointName"),
+              false,
+              masked,
+            )}
           </Heading>
           <p className="break-words text-muted-foreground text-xs">
             {[
-              providerReach(keptOn?.name),
+              providerReach(keptOn?.name, masked),
               users.length > 0 ? agentNames(users) : t("providers.unused"),
               address,
             ]
@@ -225,6 +238,7 @@ export function ProviderForm({
           <Input
             id="provider-name"
             required
+            type={masked ? "password" : "text"}
             value={name}
             maxLength={64}
             autoComplete="off"
@@ -268,7 +282,7 @@ export function ProviderForm({
             />
             {provider && !needsKey && (
               <FieldDescription>
-                {provider.keyHint
+                {!masked && provider.keyHint
                   ? t("providers.keepSecret", { hint: provider.keyHint })
                   : t("providers.keepSecretPlain")}
               </FieldDescription>
@@ -278,10 +292,7 @@ export function ProviderForm({
         <Field orientation="responsive">
           <FieldLabel>{t("providers.keptOn")}</FieldLabel>
           <Select
-            items={[
-              { value: allMachines, label: t("providers.everywhere") },
-              ...machines.map((m) => ({ value: m.key, label: m.name })),
-            ]}
+            items={[{ value: allMachines, label: t("providers.everywhere") }, ...destinations]}
             value={"node" in keep ? keep.node : allMachines}
             onValueChange={(v) => {
               if (typeof v === "string") setKeep(v === allMachines ? everywhere : { node: v });
@@ -292,7 +303,7 @@ export function ProviderForm({
                 {keptOn ? (
                   <span className="flex items-center gap-2">
                     <NodeIcon os={keptOn.os} />
-                    {keptOn.name}
+                    {destinations.find((d) => d.value === keptOn.key)?.label}
                   </span>
                 ) : (
                   t("providers.everywhere")
@@ -301,14 +312,23 @@ export function ProviderForm({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={allMachines}>{t("providers.everywhere")}</SelectItem>
-              {machines.map((m) => (
+              {machines.map((m, index) => (
                 <SelectItem key={m.key} value={m.key}>
                   <NodeIcon os={m.os} />
-                  {m.name}
+                  {destinations[index]!.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {masked && machines.length > 0 && (
+            <FieldDescription className="flex flex-wrap gap-2">
+              {machines.map((m, index) => (
+                <span key={m.key}>
+                  #{index + 1} <Masked value={m.name} />
+                </span>
+              ))}
+            </FieldDescription>
+          )}
           {ownHost && (
             <FieldDescription>
               {t("providers.loopbackEverywhere", { host: ownHost })}
@@ -316,7 +336,9 @@ export function ProviderForm({
           )}
           {plan.kind === "unreachable" && (
             <FieldError>
-              {t("providers.unreachable", { node: machine(plan.node)?.name ?? plan.node })}
+              {t("providers.unreachable", {
+                node: masked ? "***" : (machine(plan.node)?.name ?? plan.node),
+              })}
             </FieldError>
           )}
         </Field>
@@ -372,7 +394,7 @@ export function ProviderForm({
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {t("providers.deleteTitle", { name: provider.name })}
+                {t("providers.deleteTitle", { name: providerLabel(provider.name, false, masked) })}
               </AlertDialogTitle>
               <AlertDialogDescription>{t("providers.deleteHint")}</AlertDialogDescription>
             </AlertDialogHeader>

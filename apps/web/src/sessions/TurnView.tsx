@@ -27,6 +27,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Message, MessageContent } from "@/components/ui/message";
 import type { LinkLoss } from "../node/retries.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { type MessageKey, t } from "../shared/messages.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
@@ -51,6 +52,7 @@ import { SubagentSteps } from "./Subagent.tsx";
 import { type Source, sources } from "./sources.ts";
 import { timedSteers } from "./steerTimes.ts";
 import { TurnFailure } from "./TurnFailure.tsx";
+import { TurnRoute } from "./TurnRoute.tsx";
 import { toolMedia } from "./toolMedia.ts";
 import { turnLabels } from "./turnLabels.ts";
 import { callName, clock, duration, forkPoint, type Row, tokens } from "./turns.ts";
@@ -563,11 +565,7 @@ export const TurnView = memo(function TurnView({
                   : {})}
               >
                 {stopped && row.byYou && t("turn.stoppedByYou")}
-                {via && (
-                  <AgentTurnFact tooltip={t("turn.viaTooltip", { where: via.full })}>
-                    {via.short}
-                  </AgentTurnFact>
-                )}
+                {via && <RouteFact via={via} />}
                 {/* Each fact says more on hover, as the time does: pressed,
                     they all open the details. */}
                 {models.length > 0 && (
@@ -627,7 +625,11 @@ function TurnDetails({ row, via }: { row: Row & { kind: "turn" }; via: ViaName |
   return (
     <>
       <AgentTurnDetails>
-        {via && <AgentTurnDetail label={t("turn.via")}>{via.full}</AgentTurnDetail>}
+        {via && (
+          <AgentTurnDetail label={t("turn.via")}>
+            <TurnRoute via={via} />
+          </AgentTurnDetail>
+        )}
         {models.length > 0 && (
           <AgentTurnDetail label={t("usage.model")}>{models.join(", ")}</AgentTurnDetail>
         )}
@@ -695,5 +697,14 @@ export function PendingTurn({ since }: { since: number | undefined }) {
         />
       </MessageContent>
     </Message>
+  );
+}
+
+function RouteFact({ via }: { via: ViaName }) {
+  const where = useMasking() ? via.masked.full : via.full;
+  return (
+    <AgentTurnFact tooltip={t("turn.viaTooltip", { where })}>
+      <Masked value={via.short} replacement={via.masked.short} />
+    </AgentTurnFact>
   );
 }

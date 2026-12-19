@@ -11,11 +11,12 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { Masked, MaskedFolder, MaskedTitle } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { looksAbsolute } from "./folders.ts";
 import { NodeName } from "./NodeLabel.tsx";
-import { inLists, sessionTitle } from "./projects.ts";
+import { inLists, sessionHeading, sessionTitle } from "./projects.ts";
 import { type ProjectRow, visibleProjects } from "./projectsList.ts";
 import { titleHas } from "./search.ts";
 
@@ -183,9 +184,13 @@ export function SearchDialog({
                   }}
                 >
                   <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
-                  <span className="min-w-0 truncate">{row.name}</span>
+                  <span className="min-w-0 truncate">
+                    <MaskedFolder name={row.name} path={row.path} />
+                  </span>
                   {row.hint && (
-                    <span className="min-w-0 truncate text-muted-foreground">{row.hint}</span>
+                    <span className="min-w-0 truncate text-muted-foreground">
+                      <Masked value={row.hint} />
+                    </span>
                   )}
                 </CommandItem>
               ))}
@@ -199,7 +204,9 @@ export function SearchDialog({
                   }}
                 >
                   {agentIcon(session.agent)}
-                  <span className="min-w-0 flex-1 truncate">{sessionTitle(session)}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    <MaskedTitle {...sessionHeading(session)} />
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>

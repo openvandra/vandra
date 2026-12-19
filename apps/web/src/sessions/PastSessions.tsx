@@ -23,6 +23,7 @@ import {
   ItemMeta,
   ItemTitle,
 } from "@/components/ui/item";
+import { MaskedText } from "../shared/Masked.tsx";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { navigate } from "./route.ts";
@@ -126,7 +127,7 @@ export function PastSessions({
                     onClick={() => void start(h, false)}
                     className="cursor-pointer"
                   >
-                    {title}
+                    <MaskedText value={title} />
                   </ItemLink>
                 </ItemTitle>
                 {(branch || h.removed) && (

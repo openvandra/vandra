@@ -33,6 +33,7 @@ import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { relayOrigin } from "./cloudflare.ts";
 import { RouteText } from "./NetworkRoute.tsx";
+import { MachineLink } from "./NodeLabel.tsx";
 import { machineRoute, type NetworkGraph, relayRoute } from "./network.ts";
 import { urlHost } from "./relays.ts";
 
@@ -99,14 +100,14 @@ export function MachineRows({
 }) {
   return (
     <ItemGroup columns={3}>
-      {graph.machines.map((m) => (
-        <Item key={m.key} role="listitem" aria-label={m.name} size="compact">
+      {graph.machines.map((m, index) => (
+        <Item key={m.key} role="listitem" size="compact">
           <ItemMedia variant="icon" className="text-muted-foreground">
             <NodeIcon os={m.os} />
           </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle>
-              <ItemLink href={open(m.key)}>{m.name}</ItemLink>
+              <MachineLink name={m.name} href={open(m.key)} index={index} />
               {m.here && (
                 <Badge variant="outline" className="shrink-0">
                   {t("devices.this")}

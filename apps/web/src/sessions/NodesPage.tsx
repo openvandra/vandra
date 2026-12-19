@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ItemGroup, ItemGroupLabel } from "@/components/ui/item";
 import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { NodeConnectionMark, NodePathLabel } from "./ConnectionMark.tsx";
@@ -65,7 +66,9 @@ export function NodesPage({
         title={
           <span className="inline-flex max-w-full items-center gap-2">
             <NodeIcon os={node.entry.os} />
-            <span className="truncate">{node.entry.name}</span>
+            <span className="truncate">
+              <Masked value={node.entry.name} />
+            </span>
             <NodeConnectionMark node={node} />
           </span>
         }

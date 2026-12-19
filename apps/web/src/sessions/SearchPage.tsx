@@ -19,6 +19,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
+import { Masked, MaskedTitle } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { agentIcon } from "./agentIcon.tsx";
@@ -150,7 +151,9 @@ export function SearchPage({
         {rows.length > 0 && (
           <ItemGroup columns={2}>
             {rows.map(({ machine, f }) => {
-              const title = f.title || t("session.untitled");
+              const title = (
+                <MaskedTitle maskedTitle={f.maskedTitle} title={f.title || t("session.untitled")} />
+              );
               return (
                 <Item key={`${machine.key}:${f.key}`} role="listitem" size="compact">
                   <ItemMedia
@@ -186,7 +189,9 @@ export function SearchPage({
                     )}
                   </ItemContent>
                   {machines.length > 1 && (
-                    <ItemMeta className="max-sm:hidden">{machine.name}</ItemMeta>
+                    <ItemMeta className="max-sm:hidden">
+                      <Masked value={machine.name} />
+                    </ItemMeta>
                   )}
                   <ItemMeta className="max-sm:hidden">
                     {f.hit && f.hit.matches > 1 ? t("search.matches", { n: f.hit.matches }) : ""}

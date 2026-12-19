@@ -18,6 +18,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedTitle } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { relative } from "./PastSessions.tsx";
@@ -101,7 +102,9 @@ export function PageSearch({
         <AgentAppProjectSection title={t("search.mentions")}>
           <ItemGroup columns={1}>
             {mentions.map((f) => {
-              const title = f.title || t("session.untitled");
+              const title = (
+                <MaskedTitle maskedTitle={f.maskedTitle} title={f.title || t("session.untitled")} />
+              );
               const target = f.open && "session" in f.open ? f.open.session : "";
               return (
                 <Item key={f.key} role="listitem" size="compact">

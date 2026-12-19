@@ -77,6 +77,7 @@ import type { LinkLoss } from "../node/retries.ts";
 import { contentLang } from "../shared/contentLang.ts";
 import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
 import { pageDiagnostics } from "../shared/diagnostics.ts";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
 import { useMessages } from "../shared/useMessages.ts";
@@ -283,6 +284,7 @@ export function SessionView({
     const out = await commands.updateSession(session.id, { claudeAutoMemory });
     if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
   };
+  const masked = useMasking();
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
   const setModel = useCallback(
@@ -800,7 +802,7 @@ export function SessionView({
     <NameVia value={nameVia}>
       <MentionHere value={nodeKey}>
         <AgentAppHeader
-          title={sessionTitle(session)}
+          title={<MaskedText value={sessionTitle(session)} />}
           actions={
             <>
               {/* Out of reach, the sidebar says so; this says only a catch-up. */}
@@ -850,7 +852,10 @@ export function SessionView({
                 >
                   <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" sheetTitle={sessionTitle(session)}>
+                <DropdownMenuContent
+                  align="end"
+                  sheetTitle={masked ? "***" : sessionTitle(session)}
+                >
                   {session.agent === "claude" &&
                     agent?.sessionCapabilities?.claudeAutoMemory &&
                     !session.nativeTerminal && (
@@ -966,7 +971,7 @@ export function SessionView({
                   label={
                     link === undefined
                       ? t("session.loading")
-                      : t("session.waiting", { name: machineName })
+                      : t("session.waiting", { name: masked ? "***" : machineName })
                   }
                 />
               ) : (
@@ -1004,7 +1009,9 @@ export function SessionView({
                             <MessageScrollerItem key={u.id} messageId={`unsent:${u.id}`}>
                               <PendingMessage
                                 unsent={u}
-                                waiting={link !== undefined ? machineName : undefined}
+                                waiting={
+                                  link !== undefined ? (masked ? "***" : machineName) : undefined
+                                }
                                 {...(kept && {
                                   onEdit: () => {
                                     kept.remove(u.id);
@@ -1170,7 +1177,7 @@ export function SessionView({
                 {kept && (
                   <UnsentMessages
                     session={session.id}
-                    machine={machineName}
+                    machine={masked ? "***" : machineName}
                     unsent={unsent}
                     onSend={(id) => kept.send(id)}
                     onRemove={(id) => kept.remove(id)}

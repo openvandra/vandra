@@ -13,6 +13,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import type { NodeClient } from "../node/nodes.ts";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { useAppUpdate } from "./AppUpdateSettings.tsx";
 import { bulkCheck } from "./bulkCheck.ts";
@@ -131,7 +132,9 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
         return (
           <Item key={n.entry.key} size="sm" variant={pending ? "default" : "outline"}>
             <ItemContent className="min-w-0 cursor-default">
-              <ItemTitle>{n.entry.name}</ItemTitle>
+              <ItemTitle>
+                <Masked value={n.entry.name} />
+              </ItemTitle>
               {!pending && (
                 <ItemDescription className="tabular-nums">
                   {t("machine.vandra", { version: u.version })}

@@ -7,6 +7,7 @@ import {
   type Provider,
   ProviderKind,
 } from "@vandra/app";
+import { maskText, placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 
 type ProviderAccess = Pick<Provider, "kind" | "dialects">;
@@ -122,8 +123,13 @@ export function providerAddress(p: Pick<Provider, "kind" | "target">): string {
 
 // providerReach says which machines hold a provider: all of the Network's,
 // or node, the one it is kept on, alone.
-export const providerReach = (node: string | undefined): string =>
-  node === undefined ? t("providers.everywhere") : t("providers.onlyOn", { node });
+export const providerReach = (node: string | undefined, masked = false): string =>
+  node === undefined
+    ? t("providers.everywhere")
+    : t("providers.onlyOn", { node: masked ? placeholder : node });
+
+export const providerLabel = (name: string, machine: boolean, masked: boolean) =>
+  masked ? (machine ? placeholder : maskText(name)) : name;
 
 // everyAgent is each agent the Network's machines run, once: the
 // providers are the Network's, for any of them.

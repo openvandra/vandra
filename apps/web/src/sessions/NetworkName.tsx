@@ -5,12 +5,15 @@ import { AgentAppSidebarTitle } from "@/components/agent-app/agent-app-sidebar";
 import { FieldDialog } from "@/components/field-dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useMasking } from "../shared/Masked.tsx";
+import { placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { validateNetworkName } from "./networkName.ts";
 
 // NetworkName is the Network's name atop the sidebar, which renames it.
 export function NetworkName({ name, client }: { name: string | undefined; client: Remote }) {
   const id = useId();
+  const masked = useMasking();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
@@ -41,7 +44,7 @@ export function NetworkName({ name, client }: { name: string | undefined; client
           setOpen(true);
         }}
       >
-        {name ?? t("app.title")}
+        {name ? (masked ? placeholder : name) : t("app.title")}
       </AgentAppSidebarTitle>
       <FieldDialog
         open={open}
