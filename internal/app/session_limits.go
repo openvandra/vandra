@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -88,7 +89,16 @@ func occupiesSlot(tx state.Tx, s *apppb.Session) (bool, error) {
 }
 
 func (q *sessionQueue) occupiesSlot() bool {
-	return q.starting() != nil || !q.index.WaitingForSlot && !q.index.Paused && len(q.index.Order) > 0
+	if q.starting() != nil {
+		return true
+	}
+	if q.index.WaitingForSlot || q.index.Paused {
+		return false
+	}
+	if nextFlowStep(q.index.Flow).GetPauseBefore() {
+		return slices.ContainsFunc(q.index.Order, func(id int64) bool { return !q.flowEntry(id) })
+	}
+	return len(q.index.Order) > 0
 }
 
 func (a *App) admitSession(tx state.Tx, s *apppb.Session) error {

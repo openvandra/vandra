@@ -26,6 +26,7 @@ import {
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { navigate } from "./route.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { money, total } from "./usage.ts";
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -100,7 +101,7 @@ export function PastSessions({
   return (
     <AgentAppProjectSection title={title} id={id}>
       {error && <FieldError>{error}</FieldError>}
-      {/* Columns: cost, time, then its status and the fork button. */}
+      {/* Columns: cost, time, then its status and actions. */}
       <ItemGroup columns={3}>
         {past.map((h) => {
           const agent = agents.find((a) => a.id === h.agent);
@@ -155,6 +156,9 @@ export function PastSessions({
               <ItemActions>
                 {h.elsewhere?.busy && (
                   <ConversationStatusMark status="running" label={t("projects.running")} />
+                )}
+                {h.session && agent && !agent.terminal && (
+                  <UnarchiveButton title={title} commands={commands} session={h.session} />
                 )}
                 {/* Only the agent's own record of it can be forked. */}
                 {h.native && !agent?.terminal && (

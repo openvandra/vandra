@@ -455,3 +455,4 @@ session-record scripts/test-secret-scan.py 07da10e1e1dae75cdd4ba51319bad187a12a5
 session-record scripts/test-secret-scan.py 96d3d0ff630ed305a6497a336ccc924aa448ec2f46de83734b7b42daf4e90033
 session-record scripts/test-secret-scan.py fdd642e3554a95a16351f03e536deff417aaea2087c87a4cf89cfaa867b5b6ed
 session-transcript internal/app/deepseek_plugin_real_test.go d10386b5664b97f1998521ebcaf2c546256719fd4cf6bea0cc247db364167a8f
+home-path apps/web/src/shared/diagnostics.test.ts 6a7a925cad11cd1eeadce029675dd2a9c7d39d686405f3417eaac815881dfa92

@@ -148,6 +148,7 @@ func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
 
 // remove drops queued entry m.
 func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
+	q.finishFlowEntry(m.GetId(), "")
 	q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
 	q.unlink(m)
 	if err := q.tx.Delete(queueCollection(q.session), turnID(m.GetId())); err != nil {
@@ -176,7 +177,8 @@ func (q *sessionQueue) start(m *apppb.QueuedMessage) error {
 
 // clearStarting drops the starting entry, handed to the agent or
 // cancelled before it was.
-func (q *sessionQueue) clearStarting() error {
+func (q *sessionQueue) clearStarting(turn string) error {
+	q.finishFlowEntry(q.starting().GetId(), turn)
 	q.index.Starting = nil
 	return q.save()
 }

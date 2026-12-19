@@ -119,6 +119,7 @@ import { SharingPage } from "./SharingPage.tsx";
 import { ShellBar } from "./ShellBar.tsx";
 import { FilesContext } from "./ShownFiles.tsx";
 import { subagentOfRow, subagentRowId } from "./subagents.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { BridgeNodes } from "./useBridging.ts";
 import { useMinute, useOwnPermanent, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useProjectActions } from "./useProjectActions.tsx";
@@ -277,14 +278,15 @@ export function Workspace({
         : subagentRowId(scopedId(selected.entry.key, route.id), route.subagent)
       : undefined;
   const sidebarProjects = useMemo(() => {
-    // The sidebar lists every machine's projects together: one name on two
-    // machines is told apart by the machine.
+    // The sidebar lists every machine's projects together: remote projects
+    // name their machine, and one name on two machines is told apart by it.
     const byKey = new Map(nodes.map(({ entry }) => [entry.key, entry]));
     const hints = machineHints(
       views.projects.flatMap((p) => {
         const node = byKey.get(p.id.slice(0, 64));
         return node ? [{ id: p.id, path: p.path, node }] : [];
       }),
+      nodes.length > 1 ? entryKey : undefined,
     );
     return views.projects.map((p) => {
       const hint = hints.get(p.id);
@@ -294,7 +296,7 @@ export function Workspace({
         conversations: fewerChildren(p.conversations, shownId),
       };
     });
-  }, [nodes, views.projects, shownId]);
+  }, [nodes, views.projects, shownId, entryKey]);
   const sidebarLoose = useMemo(() => fewerChildren(views.loose, shownId), [views.loose, shownId]);
   // Usage is not shown on a new conversation, so no hours are needed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Project conversations include translated fallbacks.
@@ -665,7 +667,16 @@ export function Workspace({
   } else if (session?.nativeTerminal && session.unlisted) {
     main = (
       <>
-        <AgentAppHeader title={sessionTitle(session)} />
+        <AgentAppHeader
+          title={sessionTitle(session)}
+          actions={
+            <UnarchiveButton
+              title={sessionTitle(session)}
+              commands={commands}
+              session={session.id}
+            />
+          }
+        />
         <EmptyNote label={t("messages.status.archived")} />
       </>
     );
@@ -1174,8 +1185,9 @@ export function Workspace({
             <NodeNotices
               key={entry.key}
               model={model}
+              node={entry.key}
+              primary={entry.key === entryKey}
               links={permanent}
-              node={entry.key === entryKey ? undefined : entry.key}
               viewing={
                 selected.entry.key === entry.key && route.kind === "conversation"
                   ? route.id

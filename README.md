@@ -119,6 +119,11 @@ the parent process, but a user setting under `env` can set it again.
 See the [Claude Code test notes](test/bridge/claude-memory.md) for measured
 results and limits.
 
+## Manuals
+
+- [User manual](apps/web/src/manuals/user.md) — run a Node, pair a device and start a conversation.
+- [Integration manual](apps/web/src/manuals/integration.md) — choose token permissions and connect a script or MCP client.
+
 ## Claude Code web access
 
 If model calls work but WebFetch reports a verification error or HTTP 403,

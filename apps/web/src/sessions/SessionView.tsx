@@ -74,6 +74,8 @@ import { noRows, useCollection, useLog } from "../node/hooks.ts";
 import type { KeptCommands, MessageFile, Unsent } from "../node/keptCommands.ts";
 import type { LinkLoss } from "../node/retries.ts";
 import { contentLang } from "../shared/contentLang.ts";
+import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
+import { pageDiagnostics } from "../shared/diagnostics.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
 import { useMessages } from "../shared/useMessages.ts";
@@ -93,12 +95,13 @@ import { compactAction } from "./compact.ts";
 import { sentMessageHistory } from "./composerHistory.ts";
 import { ElsewhereTakeOver } from "./ElsewhereTakeOver.tsx";
 import { SentFollow } from "./endOnSend.ts";
+import { FlowProgressButton } from "./FlowProgressButton.tsx";
 import { HandoffDialog } from "./HandoffDialog.tsx";
 import { useHandoffWelcome } from "./handoffWelcome.ts";
 import { ImageOverlay } from "./ImageOverlay.tsx";
 import { LinkPrompt } from "./LinkPrompt.tsx";
 import { commandsWaitForNextMessage } from "./levelNotice.ts";
-import { openedBy, shownLink } from "./linkPrompt.ts";
+import { shownLink } from "./linkPrompt.ts";
 import { MentionHere } from "./MentionLook.tsx";
 import { MentionSuggestions } from "./MentionSuggestions.tsx";
 import {
@@ -115,6 +118,7 @@ import {
 import type { ModelChange } from "./modelChoice.ts";
 import { moment } from "./moment.ts";
 import { NameVia } from "./NameVia.ts";
+import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
 import { ProcessLabel } from "./ProcessLabel.tsx";
@@ -160,6 +164,7 @@ import {
   turnRecords,
 } from "./turns.ts";
 import { viaName } from "./turnVia.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { UnsentMessages } from "./UnsentMessages.tsx";
 import { UserMessage } from "./UserMessage.tsx";
 import { pendingUnsent, settledSentIds, shownStarting } from "./unsent.ts";
@@ -492,6 +497,34 @@ export function SessionView({
       toast.add({ title: t("command.rejected", { message: String(err) }) });
     }
   };
+  const updates = useNodeUpdates();
+  const nodeVersion = nodeKey ? updates[nodeKey]?.version : undefined;
+  const nodeOS = machine?.os;
+  const agentVersion = agent?.version;
+  useEffect(() => {
+    pageDiagnostics.conversation(session, records, usage, requests.length, loading, {
+      nodeKey,
+      requestId: current?.id,
+      nodeOS,
+      nodeVersion,
+      agentVersion,
+      behind,
+      requestKind: current?.kind.case,
+    });
+  }, [
+    nodeKey,
+    current?.id,
+    current?.kind.case,
+    session,
+    records,
+    usage,
+    requests.length,
+    loading,
+    nodeOS,
+    nodeVersion,
+    agentVersion,
+    behind,
+  ]);
   const last = shown.at(-1);
   // The user's messages that can be edited, taking the conversation back:
   // at rest, on its agent's own interface, with nothing waiting.
@@ -621,7 +654,7 @@ export function SessionView({
               <LinkPrompt
                 key={offered.id}
                 prompt={offered}
-                opened={openedBy(offered, ownKey)}
+                ownKey={ownKey}
                 client={client}
                 onPutAway={() => setPutAway((s) => new Set(s).add(offered.id))}
               />
@@ -767,6 +800,27 @@ export function SessionView({
             <>
               {/* Out of reach, the sidebar says so; this says only a catch-up. */}
               {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+              {queue.flow.length > 0 && (
+                <FlowProgressButton
+                  loadEarlier={loadEarlier}
+                  loading={loading}
+                  queue={queue}
+                  records={records}
+                  items={items}
+                  base={base}
+                  epoch={epoch}
+                  idle={session.state === SessionState.IDLE}
+                  resume={(entry, decision) => commands.unqueue(session.id, entry, true, decision)}
+                  waitingTurn={requests.length > 0 ? turnId(session.turns) : ""}
+                />
+              )}
+              {session.unlisted && agent && !agent.terminal && (
+                <UnarchiveButton
+                  title={sessionTitle(session)}
+                  commands={commands}
+                  session={session.id}
+                />
+              )}
               <BackgroundWorkButton
                 work={work}
                 watches={session.watches}
@@ -1092,7 +1146,20 @@ export function SessionView({
                     }
                   />
                 )}
+                {(notice?.failed ||
+                  (session.state === SessionState.IDLE &&
+                    session.turns > 0n &&
+                    epoch.length > 0 &&
+                    !shown.length &&
+                    !behind &&
+                    !current &&
+                    !pending.length)) && (
+                  <div className="flex justify-center pb-2">
+                    <DiagnosticsButton />
+                  </div>
+                )}
                 <QueuedMessages
+                  canSteer={queue.entries.some((entry) => !entry.flowStep)}
                   session={session}
                   queue={queue.entries}
                   commands={commands}

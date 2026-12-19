@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeClient } from "../node/nodes.ts";
 import type { Scheme } from "../shared/colorScheme.ts";
+import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
 import { enterSends } from "../shared/enterKey.ts";
 import { isLanguagePreference, languageOptions, languagePreference } from "../shared/language.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
@@ -31,6 +32,7 @@ import { AntigravitySettings } from "./AntigravitySettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
 import { ExitSettings } from "./ExitSettings.tsx";
+import { Manuals } from "./Manuals.tsx";
 import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
@@ -74,7 +76,14 @@ export function SettingsPage({
           ) : undefined
         }
       >
-        {current === "general" && <DevicePreferences />}
+        {current === "general" && (
+          <>
+            <DevicePreferences />
+            <AgentAppProjectSection title={t("diagnostics.section")}>
+              <DiagnosticsButton />
+            </AgentAppProjectSection>
+          </>
+        )}
         {current === "exits" && entry && models.get(entryKey) && (
           <ExitSettings
             client={entry.client}
@@ -166,6 +175,10 @@ function DevicePreferences() {
           <PairAgain />
         </Field>
       )}
+      <Field orientation="responsive">
+        <FieldTitle>{t("manual.help")}</FieldTitle>
+        <Manuals />
+      </Field>
     </FieldGroup>
   );
 }

@@ -19,6 +19,7 @@ import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { t } from "../shared/messages.ts";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { Critter } from "./Critter.tsx";
+import { Manuals } from "./Manuals.tsx";
 import { OIDCPairing } from "./OIDCPairing.tsx";
 
 // Knock asks node to let this browser in, with its password if given.
@@ -115,6 +116,9 @@ export function PasswordEntry({
         </Field>
         <OIDCPairing target={oidc} />
       </form>
+      <div className="mt-6">
+        <Manuals />
+      </div>
     </main>
   );
 }

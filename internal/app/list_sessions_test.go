@@ -54,9 +54,9 @@ func TestListSessionsGivesTheLatestListedWithoutWhatWasSaid(t *testing.T) {
 	if !proto.Equal(got.GetSessions()[0], want) || got.GetSessions()[1].GetId() != "a" {
 		t.Fatalf("listed %v", got)
 	}
-	// A change brings a session to the front.
+	// A title edit does not change activity.
 	put(&apppb.Session{Id: "a", Title: "Renamed"})
-	if got := listSessions(t, a, 1); !got.GetPartial() || len(got.GetSessions()) != 1 || got.GetSessions()[0].GetTitle() != "Renamed" {
+	if got := listSessions(t, a, 1); !got.GetPartial() || len(got.GetSessions()) != 1 || got.GetSessions()[0].GetTitle() != "Newer" {
 		t.Fatalf("limited %v", got)
 	}
 }
@@ -101,7 +101,7 @@ func TestListSessionsUsesAgentWindowsOnlyForCurrentPrompts(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := listSessions(t, a, 0).GetSessions()
-	if len(got) != 3 || got[0].ContextTokens != nil || got[0].ContextWindow != nil || got[0].ContextPercent != nil || got[1].GetContextPercent() != 10 || got[2].GetContextWindow() != 400_000 || got[2].GetContextPercent() != 5 {
+	if len(got) != 3 || got[2].ContextTokens != nil || got[2].ContextWindow != nil || got[2].ContextPercent != nil || got[1].GetContextPercent() != 10 || got[0].GetContextWindow() != 400_000 || got[0].GetContextPercent() != 5 {
 		t.Fatalf("sessions: %v", got)
 	}
 }

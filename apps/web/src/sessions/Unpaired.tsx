@@ -26,6 +26,7 @@ import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
 import { AppUpdate } from "./AppUpdateSettings.tsx";
 import { site } from "./addMachine.ts";
+import { Manuals } from "./Manuals.tsx";
 import { OIDCPairing } from "./OIDCPairing.tsx";
 import { PairField } from "./PairField.tsx";
 import { type Knock, PasswordEntry } from "./PasswordEntry.tsx";
@@ -297,6 +298,7 @@ export function Unpaired({
             </>
           )}
         </div>
+        <Manuals />
       </div>
     </main>
   );
