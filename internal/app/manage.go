@@ -155,6 +155,9 @@ func (a *App) unarchive(tx state.Tx, m *apppb.UnarchiveSession) error {
 	if !s.GetUnlisted() {
 		return nil
 	}
+	if _, terminalOnly := as[TerminalAgent](a.agent(s.GetAgent())); terminalOnly && !s.GetNativeTerminal() {
+		return &state.Rejection{Code: "invalid", Message: "legacy terminal sessions are read-only"}
+	}
 	if err := a.relist(tx, s); err != nil {
 		return err
 	}

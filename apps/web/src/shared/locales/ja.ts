@@ -774,6 +774,8 @@ export const ja = {
   "session.renameLabel": "タイトル",
   "session.stopArchiveTitle": "停止してアーカイブしますか？",
   "session.stopArchive": "停止してアーカイブ",
+  "session.addToSidebar": "サイドバーに追加",
+  "session.addToSidebarTitle": "{title} をサイドバーに追加",
   "session.archive": "アーカイブ",
   "session.stopProcess": "停止",
   "session.startProcess": "開始",

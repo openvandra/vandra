@@ -752,6 +752,8 @@ export const zhHans = {
   "session.renameLabel": "标题",
   "session.stopArchiveTitle": "停止并归档？",
   "session.stopArchive": "停止并归档",
+  "session.addToSidebar": "添加到侧栏",
+  "session.addToSidebarTitle": "将「{title}」添加到侧栏",
   "session.archive": "归档",
   "session.stopProcess": "停止",
   "session.startProcess": "启动",

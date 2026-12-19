@@ -762,6 +762,8 @@ export const en = {
   "session.renameLabel": "Title",
   "session.stopArchiveTitle": "Stop and archive?",
   "session.stopArchive": "Stop and archive",
+  "session.addToSidebar": "Add to sidebar",
+  "session.addToSidebarTitle": "Add {title} to sidebar",
   "session.archive": "Archive",
   "session.stopProcess": "Stop",
   "session.startProcess": "Start",
