@@ -64,3 +64,44 @@ func TestAWordSaidBeforeARemovalArrivingAfterItIsNotTaken(t *testing.T) {
 		t.Fatal("a word said under the current configuration was not taken")
 	}
 }
+
+// A voter asleep through a learner's promotion follows it once awake,
+// when it leads: the voters it knows say so, under a configuration
+// later than its own, and it catches up from the new leader.
+func TestASleeperFollowsALearnerPromotedWhileItSlept(t *testing.T) {
+	n := threeMembers(t, true)
+	n.lead(nodeA)
+	n.sleep(nodeB)
+	n.changed(consensus.Change{Node: laptop, Role: consensus.Voter})
+	n.lead(laptop)
+	n.mustPut(laptop, "k", "v")
+	l, b := n.nodes[laptop], n.nodes[nodeB]
+	n.wake(nodeB)
+	n.until(time.Minute, "the sleeper follows the promoted leader", func() bool {
+		return b.Status().Leader == laptop && b.Status().Conf == l.Status().Conf && n.value(nodeB, "k") == "v"
+	})
+}
+
+// A learner's word that a Node leads, said before its promotion, is not
+// kept for after it, whatever configuration it names: a learner's word
+// counts for nothing when it is said.
+func TestALearnersWordIsNotKeptForItsPromotion(t *testing.T) {
+	n := threeMembers(t, true)
+	n.lead(nodeA)
+	n.sleep(nodeB)
+	n.changed(consensus.Change{Node: laptop, Role: consensus.Voter})
+	a, b := n.nodes[nodeA], n.nodes[nodeB]
+	term := n.term() + 100
+	body, err := json.Marshal(status{Epoch: b.Status().Epoch, Applied: 1, Leader: stranger, Term: term, Conf: a.Status().Conf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// B, asleep, still has the laptop as a learner.
+	b.Recv(laptop, envelope(kindStatus, body))
+	n.drop = func(from, to uint64, msg []byte) bool { return from == laptop && to == nodeB && msg[0] == kindStatus }
+	n.wake(nodeB)
+	n.until(time.Minute, "the sleeper applies the promotion", func() bool { return b.Status().Conf == a.Status().Conf })
+	if b.vouched(stranger, term) {
+		t.Fatal("a learner's word said before its promotion was taken after it")
+	}
+}

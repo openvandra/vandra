@@ -30,10 +30,10 @@ func heartbeat(from, to, term uint64) *pb.Message {
 }
 
 // statusFrom is the status gossip of a member that follows leader in
-// term, in b's epoch.
+// term, in b's epoch and configuration.
 func statusFrom(t *testing.T, b *Node, leader, term uint64) []byte {
 	t.Helper()
-	body, err := json.Marshal(status{Epoch: b.Status().Epoch, Leader: leader, Term: term})
+	body, err := json.Marshal(status{Epoch: b.Status().Epoch, Leader: leader, Term: term, Conf: b.Status().Conf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,10 +42,8 @@ func statusFrom(t *testing.T, b *Node, leader, term uint64) []byte {
 
 // A member speaks only for itself and as its role allows. A leader's
 // messages from a Node that is not a voter here, a stranger or a member
-// known as a learner, are taken only once another member of the
-// configuration says it leads at that term: a higher term alone makes no
-// one a leader, while a member that slept through a promotion follows
-// the leader the others follow.
+// known as a learner, are taken only once a voter of the configuration
+// says it leads at that term: a higher term alone makes no one a leader.
 func TestRaftOnlyAsTheSendersRoleAllows(t *testing.T) {
 	n := threeMembers(t, true)
 	b := n.nodes[nodeB]
@@ -70,11 +68,6 @@ func TestRaftOnlyAsTheSendersRoleAllows(t *testing.T) {
 	b.Recv(added, raftFrom(t, b, heartbeat(added, nodeB, term+5)))
 	if got := b.Status(); got.Term != term+5 || got.Leader != added {
 		t.Fatalf("a leader a member vouched for was not heard: %+v", got)
-	}
-	b.Recv(witness, statusFrom(t, b, laptop, term+7))
-	b.Recv(laptop, raftFrom(t, b, heartbeat(laptop, nodeB, term+7)))
-	if got := b.Status(); got.Term != term+7 || got.Leader != laptop {
-		t.Fatalf("a learner promoted while this member slept was not followed: %+v", got)
 	}
 }
 

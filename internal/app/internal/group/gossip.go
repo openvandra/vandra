@@ -67,8 +67,10 @@ func (n *Node) recv(from uint64, msg []byte) {
 			} else {
 				delete(n.witnesses, from)
 			}
-			if s.Epoch == n.cons.Status().Epoch {
+			if s.Epoch == n.cons.Status().Epoch && n.votes(from) {
 				n.leaders[from] = said{s.Leader, s.Term, s.Conf}
+			} else {
+				delete(n.leaders, from)
 			}
 			n.compare(from, s)
 		}
@@ -152,18 +154,26 @@ func (n *Node) compare(from uint64, s status) {
 }
 
 // vouched reports whether a voter of the configuration, other than id,
-// last said id leads at term or a later one; a learner's word counts for
-// nothing, as its vote does. A word counts only under the configuration
-// it was said in, as this Node has it, and lapses once its term passes
-// the one said: a leader since removed is not heard on it while the
-// member that said it sleeps, nor on a word said before the removal
-// that arrives after it.
+// last said id leads at term. Only a voter's word is kept, as it
+// arrives: a learner's counts for nothing, as its vote does, and is not
+// kept for when it is promoted. The sayer must still be a voter when the
+// word is used, and must have said it under this Node's configuration or
+// a later one: a member that slept through a change follows a leader
+// the voters it knows follow, while a word said before a removal, or
+// once its term passed, does not admit the Node it named. A member that
+// slept while every voter it knows was replaced follows no one, and
+// needs recovering.
 func (n *Node) vouched(id, term uint64) bool {
 	st := n.cons.Status()
 	for _, m := range n.cons.Members() {
-		if s, ok := n.leaders[m.ID]; ok && m.ID != id && m.Role.Votes() && s.leader == id && s.term >= term && s.term >= st.Term && s.conf == st.Conf {
+		if s, ok := n.leaders[m.ID]; ok && m.ID != id && m.Role.Votes() && s.leader == id && s.term == term && term >= st.Term && s.conf >= st.Conf {
 			return true
 		}
 	}
 	return false
+}
+
+// votes reports a voter of the configuration.
+func (n *Node) votes(id uint64) bool {
+	return slices.ContainsFunc(n.cons.Members(), func(m consensus.Member) bool { return m.ID == id && m.Role.Votes() })
 }

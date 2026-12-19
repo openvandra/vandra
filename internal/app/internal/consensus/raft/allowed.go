@@ -11,11 +11,11 @@ import (
 //
 // A leader's messages come from a voter of the configuration this member
 // knows, either half of a joint one. One from any other Node, a stranger
-// or a member known as a learner, is taken only when a member of the
-// configuration says that Node leads at the message's term or a later
-// one: a member that slept through the leader's promotion still follows
-// it, while a Node that only claims a higher term never leads. Term
-// orders messages; it makes no one a member.
+// or a member known as a learner, is taken only when the host says a
+// voter of the configuration vouches it leads at the message's term: a
+// member that slept through the leader's promotion still follows it,
+// while a Node that only claims a higher term never leads. Term orders
+// messages; it makes no one a member.
 func (p *Plugin) allowed(m *pb.Message) bool {
 	from := m.GetFrom()
 	_, member := p.st.roles[from]
