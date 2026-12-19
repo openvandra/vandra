@@ -38,14 +38,9 @@ export async function query<M extends DescMethodUnary>(
 ): Promise<MessageShape<M["output"]>> {
   const name = named(m, MethodKind.QUERY);
   const out: M["output"] = m.output;
-  return fromBinary(
-    out,
-    await client.query(
-      name,
-      toBinary(m.input, create(m.input, init)),
-      signal ? { signal } : undefined,
-    ),
-  );
+  const args = toBinary(m.input, create(m.input, init));
+  const reply = signal ? client.query(name, args, { signal }) : client.query(name, args);
+  return fromBinary(out, await reply);
 }
 
 // command submits the command m to client with a request made from init,
