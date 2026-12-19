@@ -79,6 +79,22 @@ func TestRepeatingTimerCancellationAndExpiry(t *testing.T) {
 	}
 }
 
+func TestOneShotTimerDropsExpiredPrompt(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	f.send(sidA, "hold")
+	first := time.Now().Add(time.Minute)
+	timer := &apppb.WatchTimer{AtMs: first.UnixMilli(), Prompt: "Check deployment"}
+	f.must("session.watch", &apppb.WatchSession{SessionId: sidA, Name: "Review", ExpiresS: 120, Source: &apppb.WatchSession_Timer{Timer: timer}})
+	if _, _, _, err := f.app.scanWatches(f.ctx, nil, first.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	q := f.queue(sidA)
+	if len(q) != 1 || q[0].GetWatch().GetReason() != "expired" ||
+		q[0].GetWatch().GetOutput() != "" || strings.Contains(q[0].Text, timer.Prompt) {
+		t.Fatalf("stale one-shot reminder: %v", q)
+	}
+}
+
 func TestTimerWatchRejectsInvalidSchedules(t *testing.T) {
 	now := time.Now()
 	for _, tc := range []struct {

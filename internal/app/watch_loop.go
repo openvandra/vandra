@@ -297,7 +297,7 @@ func (a *App) deliverWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now t
 		return false, err
 	}
 	next := now.Add(w.Every)
-	if w.Mode == "timer" && !w.TimerAt.IsZero() {
+	if w.Mode == "timer" && (w.Prompt != "" || !w.TimerAt.IsZero()) {
 		next = w.nextTimer(now)
 		if now.After(w.Expires) {
 			// A delayed delivery must not revive an expired reminder.
