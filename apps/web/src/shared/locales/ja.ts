@@ -896,6 +896,8 @@ export const ja = {
   "machine.noAsking": "確認なし",
   "machine.invite": "デバイスを招待",
   "machine.inviteCode": "コード",
+  "machine.invalidName":
+    "マシン名は 64 バイト以内で、制御文字や末尾の .local を含めないでください。",
   "machine.rename": "マシン名を変更",
   "machine.lastSeen": "このデバイスの最終接続は{when}",
   "machine.vandra": "Vandra {version}",

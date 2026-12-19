@@ -25,7 +25,7 @@ import { machineOS } from "./machineOS.ts";
 import { relative } from "./PastSessions.tsx";
 import { RelayServing } from "./RelayServing.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
-import { RenameMachineDialog } from "./RenameDeviceDialog.tsx";
+import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
 import { updateOffered, updateStatus } from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 

@@ -33,7 +33,8 @@ import {
   networkGraph,
   type Tell,
 } from "./network.ts";
-import { RenameDeviceDialog, RenameMachineDialog } from "./RenameDeviceDialog.tsx";
+import { RenameDeviceDialog } from "./RenameDeviceDialog.tsx";
+import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
 import { RevokeDeviceDialog } from "./RevokeDeviceDialog.tsx";
 import { type Route, routeHref } from "./route.ts";
 import { ownTemporary } from "./temporary.ts";
