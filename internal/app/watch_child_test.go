@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -131,18 +130,8 @@ func TestTimerWatchChildBounds(t *testing.T) {
 	q.Repeat, timer.EveryS, timer.Prompt = true, 60, "  "
 	f.reject("invalid", "session.watch", q)
 	timer.Prompt = "Status"
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		s, err := loadSession(tx, sidA)
-		if err != nil {
-			return err
-		}
-		s.Depth = maxDepth
-		return saveSession(tx, s)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	f.reject("too_deep", "session.watch", q)
 	q.SessionId = sidB
+	f.edit(sidB, func(s *apppb.Session) { s.Depth = 50 })
 	f.must("session.update", &apppb.UpdateSession{SessionId: sidB, Permission: proto.String(dangerous), PermissionRevision: proto.Int64(f.session(sidB).PermissionRevision)})
 	f.must("session.watch", q)
 	if _, _, _, err := f.app.scanWatches(f.ctx, nil, first); err != nil {
@@ -150,7 +139,33 @@ func TestTimerWatchChildBounds(t *testing.T) {
 	}
 	child := f.session(sidB).Watches[0].LastSessionId
 	f.waitIdle(child)
+	if f.session(child).Depth != 51 {
+		t.Fatal("scheduled child lost its parent depth")
+	}
 	if f.session(child).Permission != "full" {
 		t.Fatal("scheduled child did not cap Dangerous at the agent's own level")
+	}
+}
+
+func TestTimerWatchSkipsFullNodeWithoutSpendingAFire(t *testing.T) {
+	f, c := newMessagingFixture(t, func(a *App) { a.SessionLimits.MaxActive = 1 })
+	f.send(sidB, "hold")
+	first := time.Now().Add(time.Hour)
+	timer := &apppb.WatchTimer{AtMs: first.UnixMilli(), EveryS: 60, NewSession: true, Prompt: "Status"}
+	f.must("session.watch", &apppb.WatchSession{SessionId: sidA, Name: "Report", Repeat: true, MaxFires: 1, Source: &apppb.WatchSession_Timer{Timer: timer}})
+	if _, _, _, err := f.app.scanWatches(f.ctx, nil, first); err != nil {
+		t.Fatal(err)
+	}
+	watches := f.session(sidA).Watches
+	if len(watches) != 1 || watches[0].LastResult != "skipped" || len(f.rows(sessions)) != 2 {
+		t.Fatalf("expected no child and a live schedule: %v", watches)
+	}
+	close(c.hold)
+	f.waitIdle(sidB)
+	if _, _, _, err := f.app.scanWatches(f.ctx, nil, first.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.session(sidA).Watches) != 0 || len(f.rows(sessions)) != 3 {
+		t.Fatal("the next tick did not use the freed slot")
 	}
 }

@@ -624,7 +624,7 @@ export const ko = {
   "watch.title": "감시",
   "watch.newSession": "실행마다 새 세션",
   "watch.started": "시작됨",
-  "watch.result.skipped": "이전 실행이 진행 중이어서 건너뜀",
+  "watch.result.skipped": "사용 중이어서 건너뜀",
   "watch.running": "확인 중",
   "watch.next": "{time} 후 확인",
   "watch.exit": "종료 코드 {code}",

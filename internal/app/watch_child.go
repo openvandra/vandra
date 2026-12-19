@@ -37,9 +37,6 @@ func (a *App) checkScheduledChild(tx state.Tx, s *apppb.Session, child *schedule
 	if s.Removed || realDir(s.Cwd) != s.Cwd {
 		return c, invalid("the scheduled directory is unavailable or has changed")
 	}
-	if c.depth >= maxDepth {
-		return c, &state.Rejection{Code: "too_deep", Message: "this session cannot start more sessions"}
-	}
 	if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_AGENT); err != nil {
 		return c, err
 	}
@@ -63,21 +60,27 @@ func (a *App) scanScheduledChild(tx state.Tx, s *apppb.Session, w *sessionWatch,
 	}
 	next := w.nextTimer(now)
 	last := next.IsZero() || next.After(w.Expires)
+	skip := func() (bool, error) {
+		if last {
+			return false, a.cancelWatch(tx, s, w.ID)
+		}
+		w.Last, w.Next, w.LastResult = now, next, "skipped"
+		return true, saveWatch(tx, s, w)
+	}
 	if w.LastSession != "" {
 		previous, err := loadSession(tx, w.LastSession)
 		if err != nil && !isNotFound(err) {
 			return false, err
 		}
 		if err == nil && (previous.State != apppb.SessionState_SESSION_STATE_IDLE || previous.Retry != nil) {
-			if last {
-				return false, a.cancelWatch(tx, s, w.ID)
-			}
-			w.Last, w.Next, w.LastResult = now, next, "skipped"
-			return true, saveWatch(tx, s, w)
+			return skip()
 		}
 	}
 	id := uri.NewID().String()
 	if err := a.startScheduledChild(tx, s, w, id); err != nil {
+		if admissionFull(err) {
+			return skip()
+		}
 		var rejected *state.Rejection
 		if errors.As(err, &rejected) {
 			return false, a.cancelWatch(tx, s, w.ID)
