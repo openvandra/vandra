@@ -3,7 +3,7 @@
 The CLI, HTTP and MCP examples were tested with Vandra v0.2.83.
 Start with a running Node and a permanently
 paired device. The [user manual](user.md) shows how to set up a simulated
-agent and create a conversation. The API calls a conversation a *session*.
+agent and create a conversation. The API calls a conversation a _session_.
 
 ## Choose a token
 
@@ -14,22 +14,22 @@ when it appears. You cannot display the secret again.
 
 **Reaches** limits which sessions the caller can access.
 
-| Scope | Sessions in reach |
-| --- | --- |
-| One conversation | Only the selected session on its machine |
-| One project | Non-scratch sessions on that machine whose working directory or checkout is at or below the selected directory |
-| One machine | Sessions on that Node |
-| Whole Network | Sessions across all Nodes in the Network |
+| Scope            | Sessions in reach                                                                                              |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- |
+| One conversation | Only the selected session on its machine                                                                       |
+| One project      | Non-scratch sessions on that machine whose working directory or checkout is at or below the selected directory |
+| One machine      | Sessions on that Node                                                                                          |
+| Whole Network    | Sessions across all Nodes in the Network                                                                       |
 
 **Level** limits the actions within that scope. Each level includes the
 previous one, subject to the same scope restrictions.
 
-| Level | What the caller can do |
-| --- | --- |
-| Read | List sessions, read transcripts and follow events |
-| Message | Send messages in existing sessions, edit queued messages and stop turns |
-| Control | Create, change and archive sessions, start or stop their agent processes and answer agent requests, including approvals |
-| Manage | **High privilege.** With machine or Network scope, change the Node’s compaction policy and check or install signed updates. Only whole-Network scope can update all owner Nodes with `node.updateAll`. |
+| Level   | What the caller can do                                                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Read    | List sessions, read transcripts and follow events                                                                                                                                                      |
+| Message | Send messages in existing sessions, edit queued messages and stop turns                                                                                                                                |
+| Control | Create, change and archive sessions, start or stop their agent processes and answer agent requests, including approvals                                                                                |
+| Manage  | **High privilege.** With machine or Network scope, change the Node’s compaction policy and check or install signed updates. Only whole-Network scope can update all owner Nodes with `node.updateAll`. |
 
 A one-conversation token cannot create sessions. Only a paired device can
 answer requests for secrets or approve actions on another session.

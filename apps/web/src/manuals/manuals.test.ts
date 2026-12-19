@@ -13,6 +13,6 @@ it("keeps release links current in both manuals", () => {
 it("documents each available token level", () => {
   for (const level of Object.values(TokenLevel)) {
     if (typeof level !== "number" || level === TokenLevel.UNSPECIFIED) continue;
-    expect(integration).toMatch(new RegExp(`^\\| ${TokenLevel[level]} \\|`, "im"));
+    expect(integration).toMatch(new RegExp(`^\\| ${TokenLevel[level]} +\\|`, "im"));
   }
 });

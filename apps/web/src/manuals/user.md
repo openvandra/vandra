@@ -108,10 +108,10 @@ to restart it, stop it and run your previous start command again.
 
 ## What to check first
 
-| Symptom | First check |
-| --- | --- |
-| The browser cannot connect | Keep the Node running and open `http://127.0.0.1:7878` on its computer. Check the terminal for a port conflict. |
+| Symptom                        | First check                                                                                                                  |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| The browser cannot connect     | Keep the Node running and open `http://127.0.0.1:7878` on its computer. Check the terminal for a port conflict.              |
 | The phone cannot find the Node | Check LAN access, local network permission and whether the Wi-Fi isolates devices. Try a fresh LAN link to bypass discovery. |
-| Pairing expired or was refused | Request a new invitation. Check the new code on both devices. |
-| Your agent is missing | Run the agent's own command as the Node's OS user. Check its installation, sign-in and the Node's `--agents` selection. |
-| An update is waiting | Check for active work and pending agent installs. If the app says it manages its own updates, use that app's updater. |
+| Pairing expired or was refused | Request a new invitation. Check the new code on both devices.                                                                |
+| Your agent is missing          | Run the agent's own command as the Node's OS user. Check its installation, sign-in and the Node's `--agents` selection.      |
+| An update is waiting           | Check for active work and pending agent installs. If the app says it manages its own updates, use that app's updater.        |
