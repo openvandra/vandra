@@ -155,9 +155,11 @@ func (p *Plugin) format(s consensus.Start) error {
 	}
 	// A Node joining again keeps its raft id, so its term never goes
 	// back, nor does its vote in that term: peers of the configuration
-	// it left could otherwise have its vote twice.
+	// it left could otherwise have its vote twice. Another epoch is
+	// another raft group, whose peers fail the epoch check, and whose
+	// leader would never reach a member ahead of its terms.
 	hs := &pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}
-	if p.st.MemoryStorage != nil {
+	if p.st.MemoryStorage != nil && p.st.epoch == s.Epoch {
 		if old, _, err := p.st.MemoryStorage.InitialState(); err == nil && old.GetTerm() >= ref.Term {
 			hs.Term = new(old.GetTerm())
 			if old.GetVote() != 0 {

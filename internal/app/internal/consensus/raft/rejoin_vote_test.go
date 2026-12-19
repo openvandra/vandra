@@ -86,3 +86,43 @@ func TestAJoiningNodeGrantsNoVote(t *testing.T) {
 		t.Fatal("a joining Node granted a vote")
 	}
 }
+
+// A Node that reached a high term in one epoch and joins another, led at
+// a lower term, catches up: its old term is of another raft group.
+func TestJoiningAnotherEpochAtAHigherOldTermCompletes(t *testing.T) {
+	n, h := rejoinHost(t)
+	p := startAs(t, h, 0)
+	if !granted(t, n, p, pb.MsgVote, 1, 20) {
+		t.Fatal("no vote at term 20")
+	}
+	p.Stop()
+	other := consensus.Epoch{N: 2, Node: 1}
+	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
+	n.ps, n.hosts = map[uint64]*Plugin{}, map[uint64]*pairHost{2: h}
+	n.hosts[1] = &pairHost{kernel: kernel{t: t, fs: newMemFS()}, n: n, id: 1}
+	for id, join := range map[uint64]uint64{1: 0, 2: 7} {
+		p := New(n.hosts[id], LAN)
+		p.openFS = func(string) fsys { return n.hosts[id].fs }
+		if err := p.Start(consensus.Start{Self: id, Epoch: other, Members: members, Force: true, Join: join}); err != nil {
+			t.Fatal(err)
+		}
+		n.ps[id] = p
+	}
+	n.queue = nil
+	proposed := false
+	for range 400 {
+		n.ps[1].Tick()
+		n.ps[2].Tick()
+		n.deliver()
+		if !proposed && n.ps[1].Status().Leads {
+			if _, err := n.ps[1].Propose([]byte("e")); err != nil {
+				t.Fatal(err)
+			}
+			proposed = true
+		}
+		if n.delivered[2] > 0 {
+			return
+		}
+	}
+	t.Fatalf("the joiner never caught up: leader at term %d, joiner at term %d", n.ps[1].Status().Term, n.ps[2].Status().Term)
+}
