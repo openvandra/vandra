@@ -20,7 +20,7 @@ type poolGate struct {
 
 func (g poolGate) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
 	g.calls.Add(1)
-	if s.Provider != nil {
+	if s.Provider != nil || p.Text == "hold native" {
 		if g.first == nil {
 			switch p.Text {
 			case "receipt":

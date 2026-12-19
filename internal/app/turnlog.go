@@ -85,6 +85,13 @@ func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
 // finishTurn applies the outcome to the flow and reports it in the same
 // transaction, including when a turn could not start or was abandoned.
 func (a *App) finishTurn(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
+	if _, pooled, err := activePoolTurn(tx, s.GetId(), r.GetId()); err != nil {
+		return err
+	} else if pooled {
+		if err := tx.Delete(sharePrivate, poolRunKey+s.GetId()); err != nil {
+			return err
+		}
+	}
 	if s.GetPromptFlow() && r.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
 		if err := pauseFailedFlow(tx, s.GetId(), r.GetId()); err != nil {
 			return err
@@ -102,6 +109,11 @@ func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error
 	r, ok, err := loadTurn(tx, s.GetId(), turnID(s.GetTurns()))
 	if err != nil || !ok || r.GetOutcome() != nil {
 		return err
+	}
+	if _, pooled, err := activePoolTurn(tx, s.GetId(), r.GetId()); err != nil {
+		return err
+	} else if pooled && o.GetStatus() == apppb.TurnStatus_TURN_STATUS_INTERRUPTED {
+		o.Error = poolRecoveryPaused
 	}
 	r.CompactInstructions = ""
 	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o

@@ -4,12 +4,35 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
+
+// The turn record already stores the selected member. Keep one local
+// marker per active pool session even if the binding changes mid-turn.
+const poolRunKey = "pool-run/"
+
+func markPoolTurn(tx state.Tx, session, turn string, provider *Provider) error {
+	return tx.Put(sharePrivate, poolRunKey+session, []byte(turn+"/"+poolDestination(provider)))
+}
+
+func activePoolTurn(tx state.Tx, session, turn string) (string, bool, error) {
+	b, ok, err := tx.Get(sharePrivate, poolRunKey+session)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	id, destination, valid := strings.Cut(string(b), "/")
+	if !valid || id != turn {
+		return "", false, errors.New("invalid active pool turn")
+	}
+	return destination, true, nil
+}
+
+const poolRecoveryPaused = "Pool paused after restart, previous execution uncertain, input not replayed"
 
 // Only explicit adapter rejection or a local pre-dispatch decision qualifies.
 // A status code, diagnostic text, disconnect or silence cannot establish it.
@@ -152,6 +175,9 @@ func (a *App) nextMember(id string, t *turn) error {
 		record.Priced = nil
 		priceThrough(provider).record(record)
 		if err := saveTurn(tx, id, record); err != nil {
+			return err
+		}
+		if err := markPoolTurn(tx, id, record.GetId(), provider); err != nil {
 			return err
 		}
 		if err := saveSession(tx, s); err != nil {

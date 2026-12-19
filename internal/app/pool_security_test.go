@@ -12,6 +12,7 @@ import (
 )
 
 const bindWork = `providers pools {"action":"bind","pool":"work","session":"` + sid + `","model":"big"}`
+const unbindWork = `providers pools {"action":"unbind","session":"` + sid + `"}`
 const setWork = `providers pools {"action":"set","pool":"work","agent":"gate","members":["` + pid + `","own"],"policy":"ordered"}`
 const ownWork = `providers pools {"action":"set","pool":"work","agent":"gate","members":["own"],"policy":"ordered"}`
 
@@ -36,6 +37,11 @@ func TestPoolControlCannotExpandEgress(t *testing.T) {
 		t.Fatal("expanded a bound pool")
 	}
 	poolCommand(t, f, strings.Replace(ownWork, "ordered", "remaining", 1))
+	poolCommand(t, f, unbindWork)
+	poolCommand(t, f, setWork)
+	if _, err := f.app.Control(f.ctx, bindWork); err == nil {
+		t.Fatal("rebind inherited authorization for an added destination")
+	}
 	seen := map[string]bool{}
 	for k, b := range f.rows(sharePrivate) {
 		if !strings.HasPrefix(k, "pool-change/") {
@@ -52,7 +58,7 @@ func TestPoolControlCannotExpandEgress(t *testing.T) {
 			seen[event.Action] = true
 		}
 	}
-	if !seen["bind"] || !seen["set"] {
+	if !seen["bind"] || !seen["unbind"] || !seen["set"] {
 		t.Fatal("missing local authorization audit")
 	}
 }
@@ -92,13 +98,35 @@ func TestPoolRejectsIncompatibleSession(t *testing.T) {
 	}
 }
 
-func TestPoolRechecksMemberKind(t *testing.T) {
-	f, calls := poolFixture(t, nil, false)
+func replacePoolMemberWithBridge(t *testing.T, f *fixture) {
+	t.Helper()
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
 		return tx.Put(providers, pid, mustMarshal(&apppb.Provider{Id: pid, Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Dialects: []string{dResponses}}))
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestPoolRejectsBridgeAtFailover(t *testing.T) {
+	f, calls := poolFixture(t, nil, false)
+	poolCommand(t, f, strings.Replace(setWork, `"`+pid+`","own"`, `"own","`+pid+`"`, 1))
+	f.must("session.send", send("hold native"))
+	f.started("hold native")
+	if f.session(sid).GetProvider() != "" {
+		t.Fatal("native admission did not start first")
+	}
+	replacePoolMemberWithBridge(t, f)
+	f.agent.release <- ErrBeforeRevoked
+	f.waitIdle(sid)
+	s := f.session(sid)
+	if calls.Load() != 1 || s.GetProvider() != "" || s.GetRetry() != nil || s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED {
+		t.Fatal("tried a member that became a bridge during native admission")
+	}
+}
+
+func TestPoolRechecksMemberKind(t *testing.T) {
+	f, calls := poolFixture(t, nil, false)
+	replacePoolMemberWithBridge(t, f)
 	if _, err := f.app.Control(f.ctx, setWork); err == nil {
 		t.Fatal("bridge accepted")
 	}
@@ -162,6 +190,7 @@ func TestPoolRestartDoesNotReplay(t *testing.T) {
 	f, calls := poolFixture(t, nil, false)
 	f.must("session.send", send("bind"))
 	f.started("bind")
+	poolCommand(t, f, unbindWork)
 	f.stopWith(ErrDetached)
 	f.restart()
 	f.started("reattached")
@@ -169,5 +198,32 @@ func TestPoolRestartDoesNotReplay(t *testing.T) {
 	s := f.session(sid)
 	if calls.Load() != 1 || s.GetTurns() != 1 || s.GetRetry() != nil || s.GetProvider() != pid || s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED {
 		t.Fatal("restart scheduled another attempt")
+	}
+	if !strings.Contains(s.GetLastTurn().GetError(), "paused") || strings.Contains(s.GetLastTurn().GetError(), "429") {
+		t.Fatal("lost the pool pause reason or exposed the agent diagnostic")
+	}
+}
+
+func TestPoolRestartCannotFollowReplacement(t *testing.T) {
+	for _, kind := range []string{"bridge", "endpoint"} {
+		t.Run(kind, func(t *testing.T) {
+			f, calls := poolFixture(t, nil, false)
+			f.must("session.send", send("bind"))
+			f.started("bind")
+			if kind == "bridge" {
+				replacePoolMemberWithBridge(t, f)
+			} else {
+				replacement := endpoint("big")
+				replacement.Target = manualTarget("https://other.example/", apppb.BaseMode_BASE_MODE_ROOT)
+				f.must("provider.save", replacement)
+			}
+			f.stopWith(ErrDetached)
+			f.restart()
+			f.waitIdle(sid)
+			s := f.session(sid)
+			if calls.Load() != 1 || s.GetTurns() != 1 || s.GetRetry() != nil || s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_INTERRUPTED || !strings.Contains(s.GetLastTurn().GetError(), "paused") {
+				t.Fatal("restart followed an unsafe provider or replayed the input")
+			}
+		})
 	}
 }

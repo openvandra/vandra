@@ -19,7 +19,8 @@ import (
 const endTimeout = 5 * time.Second
 
 type turn struct {
-	pool *poolAttempt
+	pool          *poolAttempt
+	followingPool bool
 	// Guarded by App.mu. Finish restoring rejected steering before dispatch.
 	steeringDone       chan struct{}
 	steeringCancel     context.CancelFunc
@@ -302,6 +303,11 @@ func (a *App) step(ctx context.Context, id string) error {
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), DecisionId: q.GetDecisionId(), Priority: q.GetPriority(), TriggerSource: q.GetTriggerSource(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
 			start.pool = pool
+			if pool != nil {
+				if err := markPoolTurn(tx, id, start.record.GetId(), provider); err != nil {
+					return err
+				}
+			}
 			if compact {
 				start.record.CompactQueueId = q.GetId()
 				start.record.KeepQueuePaused = q.GetKeepQueuePaused()
@@ -500,6 +506,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
 	cancelRead()
 	code := failureCode(err)
+	if t.followingPool && (status == apppb.TurnStatus_TURN_STATUS_FAILED || status == apppb.TurnStatus_TURN_STATUS_INTERRUPTED) {
+		msg = poolRecoveryPaused
+	}
 	if t.pool != nil {
 		t.notePoolAttempt(status.String())
 	}
@@ -548,7 +557,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// its asks; it is the user's to stop. One stopped at a plan limit
 		// goes on once it resets only if the user asks.
 		carried := t.record.GetMessages()
-		if t.pool == nil && status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
+		if t.pool == nil && !t.followingPool && status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
 			carried = nil
 		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED {
