@@ -10,50 +10,79 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
+var rejoinEpoch = consensus.Epoch{N: 1, Node: 1}
+
+var rejoinMembers = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Voter}, {ID: 3, Role: consensus.Voter}}
+
+// rejoinHost is member 2 of rejoinMembers, whose messages a test reads.
+func rejoinHost(t *testing.T) (*pair, *pairHost) {
+	n := &pair{t: t, drop: func(*pb.Message) bool { return false }, answered: map[uint64]int{}, delivered: map[uint64]uint64{}}
+	return n, &pairHost{kernel: kernel{t: t, fs: newMemFS()}, n: n, id: 2}
+}
+
+// startAs starts member 2 on h's log, formatted for join when not zero.
+func startAs(t *testing.T, h *pairHost, join uint64) *Plugin {
+	p := New(h, LAN)
+	p.openFS = func(string) fsys { return h.fs }
+	if err := p.Start(consensus.Start{Self: 2, Epoch: rejoinEpoch, Members: rejoinMembers, Force: true, Join: join}); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// granted asks p for from's vote, or pre-vote, at term and reports
+// whether it was given.
+func granted(t *testing.T, n *pair, p *Plugin, typ pb.MessageType, from, term uint64) bool {
+	n.queue = nil
+	body, err := proto.Marshal(&pb.Message{Type: typ.Enum(), From: new(from), To: new(uint64(2)), Term: new(term),
+		LogTerm: new(uint64(1)), Index: new(uint64(10))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Recv(from, append(binary.BigEndian.AppendUint64(binary.BigEndian.AppendUint64(nil, rejoinEpoch.N), rejoinEpoch.Node), body...))
+	resp := pb.MsgVoteResp
+	if typ == pb.MsgPreVote {
+		resp = pb.MsgPreVoteResp
+	}
+	for _, s := range n.queue {
+		m := &pb.Message{}
+		if proto.Unmarshal(s.msg[16:], m) == nil && m.GetType() == resp && m.GetTo() == from && !m.GetReject() {
+			return true
+		}
+	}
+	return false
+}
+
 // A Node that voted in a term and then joins the group again, under the
 // same raft id, does not vote a second time in that term.
 func TestARejoinedNodeDoesNotVoteTwiceInATerm(t *testing.T) {
-	n := &pair{t: t, drop: func(*pb.Message) bool { return false }, answered: map[uint64]int{}, delivered: map[uint64]uint64{}}
-	h := &pairHost{kernel: kernel{t: t, fs: newMemFS()}, n: n, id: 2}
-	ep := consensus.Epoch{N: 1, Node: 1}
-	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Voter}, {ID: 3, Role: consensus.Voter}}
-	start := func(join uint64) *Plugin {
-		p := New(h, LAN)
-		p.openFS = func(string) fsys { return h.fs }
-		if err := p.Start(consensus.Start{Self: 2, Epoch: ep, Members: members, Force: true, Join: join}); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
+	n, h := rejoinHost(t)
 	const term = 5
-	// granted asks p for from's vote at term and reports whether it was
-	// given.
-	granted := func(p *Plugin, from uint64) bool {
-		n.queue = nil
-		body, err := proto.Marshal(&pb.Message{Type: pb.MsgVote.Enum(), From: new(from), To: new(uint64(2)), Term: new(uint64(term)),
-			LogTerm: new(uint64(1)), Index: new(uint64(10))})
-		if err != nil {
-			t.Fatal(err)
-		}
-		p.Recv(from, append(binary.BigEndian.AppendUint64(binary.BigEndian.AppendUint64(nil, ep.N), ep.Node), body...))
-		for _, s := range n.queue {
-			m := &pb.Message{}
-			if proto.Unmarshal(s.msg[16:], m) == nil && m.GetType() == pb.MsgVoteResp && m.GetTo() == from && !m.GetReject() {
-				return true
-			}
-		}
-		return false
-	}
-	p := start(0)
-	if !granted(p, 1) {
+	p := startAs(t, h, 0)
+	if !granted(t, n, p, pb.MsgVote, 1, term) {
 		t.Fatal("no vote for the first candidate")
 	}
 	p.Stop()
-	p = start(7)
-	if granted(p, 3) {
+	p = startAs(t, h, 7)
+	if granted(t, n, p, pb.MsgVote, 3, term) {
 		t.Fatalf("a rejoined Node voted twice at term %d", term)
 	}
 	if s := p.Status(); s.Term < term {
 		t.Fatalf("a rejoined Node went back from term %d to %d", term, s.Term)
+	}
+}
+
+// A Node joining again grants no vote or pre-vote, even in a term it
+// never voted in, until the group's state reaches it: a peer of the
+// configuration it left, campaigning in a term the group used without
+// it, cannot count it.
+func TestAJoiningNodeGrantsNoVote(t *testing.T) {
+	n, h := rejoinHost(t)
+	p := startAs(t, h, 7)
+	if granted(t, n, p, pb.MsgPreVote, 1, 6) {
+		t.Fatal("a joining Node granted a pre-vote")
+	}
+	if granted(t, n, p, pb.MsgVote, 1, 6) {
+		t.Fatal("a joining Node granted a vote")
 	}
 }
