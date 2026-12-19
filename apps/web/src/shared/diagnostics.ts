@@ -127,10 +127,14 @@ export function diagnostics(now = Date.now) {
         "plan",
         "auto",
         "accept-edits",
+        "acceptEdits",
+        "bypassPermissions",
+        "auto-edit",
+        "dangerous",
         "full",
         "ask",
         "read-only",
-        "workspace-write",
+        "workspace",
       ]);
       const model = allowed(session.model, ["opus", "sonnet", "haiku", "gpt-5", "qwen4-max"]);
       const context = usage ? `${usage.context}/${usage.window}` : "unknown";

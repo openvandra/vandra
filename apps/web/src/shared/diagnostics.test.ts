@@ -95,6 +95,7 @@ it("keeps error location and turn status without carrying arbitrary strings into
   expect(report).toContain("TypeError at <script>:12:45");
   expect(report).toContain("Node turn FAILED");
   expect(report).toContain("agent=pi");
+  expect(report).toContain("permission=<custom>");
   expect(report).toContain("redaction v4");
 });
 
@@ -135,7 +136,7 @@ it("keeps known Node failures and versions while dropping oldest complete lines 
   });
   const session = create(SessionSchema, {
     agent: "codex",
-    permission: "workspace-write",
+    permission: "workspace",
     lastTurn: turn.outcome!,
   });
   const environment = {
@@ -146,6 +147,7 @@ it("keeps known Node failures and versions while dropping oldest complete lines 
   };
   log.conversation(session, [turn], undefined, 0, false, environment);
   const first = log.report("Linux");
+  expect(first).toContain("permission=workspace ");
   expect(first).toContain("Node compaction FAILED code=model_unavailable");
   expect(first).toContain("behind=true nodeOS=linux nodeVersion=v0.2.83 agentVersion=0.123.0");
   for (let i = 1; i <= 32; i++) log.conversation(session, [], undefined, i, false, environment);
@@ -156,6 +158,22 @@ it("keeps known Node failures and versions while dropping oldest complete lines 
   expect(report).not.toContain("requests=2 ");
   expect(report).toContain("lastTurn=FAILED code=model_unavailable");
   expect(report).toMatch(/UI runtime RangeError$/);
+});
+
+it("distinguishes Claude full access from automatic Node approval", () => {
+  const log = diagnostics(() => 5000);
+  for (const permission of ["bypassPermissions", "dangerous"]) {
+    const session = create(SessionSchema, { agent: "claude", permission });
+    log.conversation(session, [], undefined, 0, false, {
+      nodeOS: undefined,
+      nodeVersion: undefined,
+      agentVersion: undefined,
+      behind: false,
+    });
+  }
+  const report = log.report("Linux");
+  expect(report).toContain("permission=bypassPermissions ");
+  expect(report).toContain("permission=dangerous ");
 });
 
 it("keeps only the viewed session's structured Node events at their original times", () => {
