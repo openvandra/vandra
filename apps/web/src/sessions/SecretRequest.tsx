@@ -7,7 +7,6 @@ import {
   AgentRequest,
   AgentRequestContent,
   AgentRequestDescription,
-  AgentRequestError,
   AgentRequestFooter,
   AgentRequestTitle,
 } from "@/components/agent-request";
@@ -21,7 +20,7 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError, PrivateRequestError } from "../shared/PrivateError.tsx";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { secretIcon } from "./Requests.tsx";
 import { secretPage, secretProblem, secretsReady } from "./secretRequest.ts";
@@ -154,7 +153,7 @@ export function SecretRequest({
                     )}
                   </InputGroup>
                   {problem && problem !== "empty" && (
-                    <FieldError>{t(`secret.${problem}`)}</FieldError>
+                    <PrivateError>{t(`secret.${problem}`)}</PrivateError>
                   )}
                 </Field>
               );
@@ -165,7 +164,7 @@ export function SecretRequest({
           </FieldGroup>
         </form>
       </AgentRequestContent>
-      {error && <AgentRequestError>{error}</AgentRequestError>}
+      {error && <PrivateRequestError>{error}</PrivateRequestError>}
       <AgentRequestFooter>
         <Button size="sm" variant="ghost" disabled={sending} onClick={() => void decline()}>
           {t("secret.decline")}

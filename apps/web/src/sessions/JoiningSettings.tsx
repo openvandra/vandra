@@ -15,7 +15,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Switch } from "@/components/ui/switch";
 import { useCollection } from "../node/hooks.ts";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { AdmissionFields } from "./AdmissionFields.tsx";
 import {
   type ConfigForm,
@@ -77,7 +77,7 @@ export function JoiningSettings({ client }: { client: Remote }) {
           </Field>
           <CollapsibleContent className="py-4">
             <PasswordForm client={client} />
-            {passwordError && <FieldError>{passwordError}</FieldError>}
+            {passwordError && <PrivateError>{passwordError}</PrivateError>}
           </CollapsibleContent>
         </Collapsible>
         {rows?.map((row) => {
@@ -208,9 +208,9 @@ function PluginSettings({ client, info }: { client: Remote; info: Settings }) {
             />
           </fieldset>
           {error && (
-            <FieldError id={errorId} role="alert">
+            <PrivateError id={errorId} role="alert">
               {error}
-            </FieldError>
+            </PrivateError>
           )}
           <Button
             type="submit"

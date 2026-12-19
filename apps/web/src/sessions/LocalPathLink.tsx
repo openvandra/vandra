@@ -12,7 +12,7 @@ import { toast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MessageMention, MessageMentionLabel } from "@/components/user-message";
 import { localPathClick } from "../shared/localPathClick.ts";
-import { copyPrivateText } from "../shared/masking.ts";
+import { copyPrivateText, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { showLocalPath } from "../shared/shell.ts";
 import { fileGlyph } from "./fileGlyph.ts";
@@ -68,7 +68,7 @@ export function LocalPathLink({
     showLocalPath(path).catch((e: unknown) =>
       toast.add({
         title: t("session.showPathFailed"),
-        description: e instanceof Error ? e.message : String(e),
+        description: privateText(e instanceof Error ? e.message : String(e)),
       }),
     );
   };

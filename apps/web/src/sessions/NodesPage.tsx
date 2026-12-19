@@ -9,6 +9,7 @@ import { ItemGroup, ItemGroupLabel } from "@/components/ui/item";
 import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { NodeConnectionMark, NodePathLabel } from "./ConnectionMark.tsx";
@@ -169,9 +170,9 @@ function MachineFacts({
                     <StatusMark
                       tone={status.tone}
                       busy={status.busy}
-                      label={masked ? "***" : status.text}
+                      label={privateText(status.text, masked)}
                     />
-                    <span className="truncate">{masked ? "***" : status.text}</span>
+                    <span className="truncate">{privateText(status.text, masked)}</span>
                   </span>,
                 ]
               : update?.available && update.unsupported
@@ -195,7 +196,7 @@ function MachineFacts({
           ...(error
             ? [
                 <span key="error" role="status" className="text-destructive">
-                  {masked ? "***" : error}
+                  {privateText(error, masked)}
                 </span>,
               ]
             : []),

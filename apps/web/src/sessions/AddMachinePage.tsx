@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { downloads, installCommand, type JoinWay, joinWays } from "./addMachine.ts";
 import { linkHost } from "./devices.ts";
 import { SetupStep, SetupSteps } from "./SetupSteps.tsx";
@@ -70,7 +70,7 @@ export function AddMachinePage({ client }: { client: Remote }) {
     />
   );
   const validity = error ? (
-    <FieldError>{error}</FieldError>
+    <PrivateError>{error}</PrivateError>
   ) : invite ? (
     <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
       {expired ? t("add.expired") : t("add.until", { time: clock(Number(invite.expiresMs)) })}

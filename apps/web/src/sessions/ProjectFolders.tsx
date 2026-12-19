@@ -18,6 +18,7 @@ import { FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { readColumnWidths, rememberColumnWidths } from "./columnWidths.ts";
 import { crumbs, folderPath } from "./folders.ts";
@@ -49,7 +50,8 @@ export function ProjectFolders({
     return navigation.close;
   }, [navigation, start]);
   const id = useId();
-  if (useMasking())
+  const masked = useMasking();
+  if (masked)
     return (
       <Button variant="outline" onClick={onCancel ?? onClose}>
         {t("dialog.cancel")}
@@ -69,7 +71,7 @@ export function ProjectFolders({
         </FieldLabel>
         {state.error && (
           <span role="alert" className="text-destructive">
-            {state.error}
+            {privateText(state.error, masked)}
           </span>
         )}
         {state.partial && <span>{t("folders.partial")}</span>}

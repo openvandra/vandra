@@ -1,19 +1,23 @@
 import { useState } from "react";
 import { FieldDialog } from "@/components/field-dialog";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { pageDiagnostics } from "./diagnostics.ts";
+import { useMasking } from "./Masked.tsx";
+import { copyPrivateText, privateText } from "./masking.ts";
 import { t } from "./messages.ts";
+import { PrivateError } from "./PrivateError.tsx";
 import { shellApp } from "./shell.ts";
 
 export function DiagnosticsButton() {
+  const masked = useMasking();
   const [report, setReport] = useState("");
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(report);
+      await copyPrivateText(report);
       setCopied(true);
       setReport("");
     } catch {
@@ -46,10 +50,10 @@ export function DiagnosticsButton() {
           <Textarea
             readOnly
             aria-label={t("diagnostics.title")}
-            value={report}
+            value={privateText(report, masked)}
             className="max-h-64 overflow-auto font-mono text-xs"
           />
-          {failed && <FieldError>{t("diagnostics.failed")}</FieldError>}
+          {failed && <PrivateError>{t("diagnostics.failed")}</PrivateError>}
         </Field>
       </FieldDialog>
     </>

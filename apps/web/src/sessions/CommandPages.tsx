@@ -15,6 +15,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { toast } from "@/components/ui/toast";
 import { ViewerStatusButton } from "@/components/viewer";
 import { useCollection } from "../node/hooks.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { useNow } from "./BackgroundWorkButton.tsx";
 import {
@@ -151,7 +153,7 @@ function StopCommand({
     try {
       await command(client, API.commandStop, { session, task, run });
     } catch (err) {
-      toast.add({ title: String(err) });
+      toast.add({ title: privateText(String(err)) });
     } finally {
       setPending(false);
     }
@@ -176,6 +178,7 @@ function CommandFollower({
 }) {
   const update = useUpdatePage();
   const [f, setFollowed] = useState<Followed>();
+  const masked = useMasking();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt follows again
@@ -208,7 +211,9 @@ function CommandFollower({
   const now = useNow(f !== undefined && !f.ended);
   useEffect(() => {
     if (!update || (!f && !error)) return;
-    const status = error ? t("command.lost", { error }) : f && statusOf(f, now);
+    const status = error
+      ? privateText(t("command.lost", { error }), masked)
+      : f && statusOf(f, now);
     const ports = f && !f.ended && !error ? portsOf(listeners, task) : [];
     const bar =
       !error && f && (f.stopRun || ports.length) ? (
@@ -229,6 +234,6 @@ function CommandFollower({
         status
       );
     update(commandPage(session, task, task, f, bar));
-  }, [client, update, session, task, f, error, now, listeners]);
+  }, [client, update, session, task, f, error, now, listeners, masked]);
   return null;
 }

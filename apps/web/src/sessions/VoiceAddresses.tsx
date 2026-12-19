@@ -10,7 +10,7 @@ import { useCollections } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
 import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { noneReaches, reachOf } from "./voiceReach.ts";
 
 // VoiceAddresses edits an engine's addresses, one field each, with always
@@ -65,7 +65,7 @@ export function VoiceAddresses({
             {t("voice.addAddress")}
           </Button>
         </div>
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </FieldContent>
     </Field>
   );
@@ -112,7 +112,7 @@ export function VoiceMachines({ nodes, held }: { nodes: NodeClient[]; held: Voic
             );
           })}
         </ul>
-        {noneReaches(reaches, held) && <FieldError>{t("voice.noneReaches")}</FieldError>}
+        {noneReaches(reaches, held) && <PrivateError>{t("voice.noneReaches")}</PrivateError>}
       </FieldContent>
     </Field>
   );

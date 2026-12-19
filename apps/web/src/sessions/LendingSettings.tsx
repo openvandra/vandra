@@ -50,7 +50,7 @@ import { useCollection } from "../node/hooks.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { CacheRewrite } from "./CacheRewrite.tsx";
 import { cacheSum } from "./cacheRate.ts";
@@ -290,7 +290,7 @@ export function LendingSettings({ client }: { client: Remote }) {
                   {t("lending.save")}
                 </Button>
               </Field>
-              {error && <FieldError>{error}</FieldError>}
+              {error && <PrivateError>{error}</PrivateError>}
             </FieldGroup>
           </DialogContent>
         </Dialog>
@@ -390,13 +390,13 @@ export function LendingSettings({ client }: { client: Remote }) {
                     <CopyButton value={offer} />
                   </Field>
                 )}
-                {error && <FieldError>{error}</FieldError>}
+                {error && <PrivateError>{error}</PrivateError>}
               </FieldGroup>
             </DialogContent>
           </Dialog>
         )}
       </ItemGroup>
-      {!open && !edited && error && <FieldError>{error}</FieldError>}
+      {!open && !edited && error && <PrivateError>{error}</PrivateError>}
     </AgentAppProjectSection>
   );
 }

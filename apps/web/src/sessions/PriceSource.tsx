@@ -11,6 +11,7 @@ import {
 import { useCollection } from "../node/hooks.ts";
 import { formatNumber } from "../shared/format.ts";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { relative } from "./PastSessions.tsx";
 
@@ -67,7 +68,7 @@ export function PriceSource({
       <SelectTrigger
         size="sm"
         aria-label={t("prices.label")}
-        title={masked ? undefined : error || pricesLine(prices) || undefined}
+        title={privateText(error || pricesLine(prices), masked) || undefined}
       >
         <span className="text-muted-foreground">{t("prices.label")}</span>
         <SelectValue />

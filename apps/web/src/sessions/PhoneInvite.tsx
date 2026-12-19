@@ -25,7 +25,7 @@ import { useCollection } from "../node/hooks.ts";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, InkDots } from "../shared/Doodle.tsx";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { DeviceArrivals } from "./DeviceArrivals.tsx";
 import { linkHost, phoneLinks } from "./devices.ts";
 import { clock } from "./turns.ts";
@@ -203,9 +203,9 @@ function PhoneCode({
           {!links && !problem ? (
             <InkDots />
           ) : (
-            <FieldError className={`${styles.nudge} px-4 text-center`}>
+            <PrivateError className={`${styles.nudge} px-4 text-center`}>
               {problem || t("devices.unreachable")}
-            </FieldError>
+            </PrivateError>
           )}
         </DoodleBox>
       </div>

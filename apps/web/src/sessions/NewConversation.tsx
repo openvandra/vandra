@@ -34,7 +34,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeEntry } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { draftReason } from "./draftChoices.ts";
 import { FlowDialog } from "./FlowDialog.tsx";
 import { inNewWorktree, lastChoices } from "./lastChoices.ts";
@@ -391,12 +391,12 @@ export function NewConversation({
         </FieldDescription>
       )}
       {worktrees.error && (
-        <FieldError>
+        <PrivateError>
           {worktrees.error}
           <Button variant="ghost" size="sm" onClick={worktrees.retry}>
             {t("draft.retry")}
           </Button>
-        </FieldError>
+        </PrivateError>
       )}
       {worktrees.partial && <FieldDescription>{t("draft.checkoutsPartial")}</FieldDescription>}
     </div>

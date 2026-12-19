@@ -2,7 +2,8 @@ import type { TurnOutcome } from "@vandra/app";
 import type { ComponentProps, ReactNode } from "react";
 import { MessageError } from "@/components/message-error";
 import { Button } from "@/components/ui/button";
-import { MaskedText } from "../shared/Masked.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { moment } from "./moment.ts";
 import { TurnRoute } from "./TurnRoute.tsx";
@@ -26,6 +27,7 @@ export function TurnFailure({
   onResumeAtReset?: (() => void) | undefined;
   onStop?: (() => void) | undefined;
 }) {
+  const masked = useMasking();
   const provider = outcome.code === "provider_unavailable";
   const model = outcome.code === "model_unavailable";
   const bridge = outcome.code === "bridge_unavailable";
@@ -60,7 +62,9 @@ export function TurnFailure({
           ? outcome.providerName && <MaskedText value={outcome.providerName} />
           : earlier || model || bridge
             ? undefined
-            : outcome.error && <span className="whitespace-pre-wrap">{outcome.error}</span>,
+            : outcome.error && (
+                <span className="whitespace-pre-wrap">{privateText(outcome.error, masked)}</span>
+              ),
         via,
       )}
       action={

@@ -21,7 +21,7 @@ import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { Masked, MaskedTitle, useMasking } from "../shared/Masked.tsx";
 import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import type { NodeModel } from "./nodeModels.ts";
@@ -136,7 +136,7 @@ export function SearchPage({
             }
           }}
         />
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
         {asked !== "" && !answers && !error && <ItemsSkeleton />}
         {partial && !error && (
           <Alert>

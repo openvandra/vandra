@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/item";
 import type { NodeClient } from "../node/nodes.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { useAppUpdate } from "./AppUpdateSettings.tsx";
 import { bulkCheck } from "./bulkCheck.ts";
@@ -146,18 +147,19 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                   <StatusMark
                     tone={error ? "destructive" : status.tone}
                     busy={!error && status.busy}
-                    label={masked ? "***" : (error ?? status.text)}
+                    label={privateText(error ?? status.text, masked)}
                   />
                 )}
                 <span
                   role="status"
                   className={`min-w-0 ${pending && !error ? "truncate" : "break-words"}`}
                 >
-                  {masked
-                    ? "***"
-                    : (error ??
+                  {privateText(
+                    error ??
                       status?.text ??
-                      t("updates.from", { from: u.version, to: u.available }))}
+                      t("updates.from", { from: u.version, to: u.available }),
+                    masked,
+                  )}
                 </span>
               </ItemDescription>
               <ReleaseNotes client={n.client} version={u.available || u.version} />

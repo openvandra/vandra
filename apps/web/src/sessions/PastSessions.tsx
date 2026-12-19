@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/item";
 import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale, t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { navigate } from "./route.ts";
 import { UnarchiveButton } from "./UnarchiveButton.tsx";
@@ -102,7 +102,7 @@ export function PastSessions({
   };
   return (
     <AgentAppProjectSection title={title} id={id}>
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
       {/* Columns: cost, time, then its status and actions. */}
       <ItemGroup columns={3}>
         {past.map((h) => {

@@ -45,7 +45,7 @@ import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { useBackForward } from "../shared/backForward.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { Masked, MaskedTitle, useMasking } from "../shared/Masked.tsx";
-import { maskFolder, maskText, placeholder } from "../shared/masking.ts";
+import { maskFolder, maskText, placeholder, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { PairAgain } from "../shared/PairAgain.tsx";
 import { SidebarEdge } from "../shared/SidebarEdge.tsx";
@@ -384,7 +384,7 @@ export function Workspace({
           : undefined,
         archiveLifetime.current.signal,
       );
-      if (!out.accepted) toast.add({ title: out.message });
+      if (!out.accepted) toast.add({ title: privateText(out.message) });
       else if (location.hash === sidebarHref({ conversation: id })) navigate({ kind: "home" });
     } catch {
       toast.add({ title: t("guest.unreachable") });
@@ -436,7 +436,7 @@ export function Workspace({
     const compact = async () => {
       try {
         const out = await model.commands.compact(source.row.id);
-        if (!out.accepted) toast.add({ title: out.message });
+        if (!out.accepted) toast.add({ title: privateText(out.message) });
       } catch {
         toast.add({ title: t("guest.unreachable") });
       }
@@ -1044,7 +1044,8 @@ export function Workspace({
                     showChildren: (conversation, n) => t("chats.showChildren", { conversation, n }),
                     hideProject: (project) => t("chats.hideProject", { project }),
                     showProject: (project) => t("chats.showProject", { project }),
-                    unavailable: (reason) => t("chats.unavailableReason", { reason }),
+                    unavailable: (reason) =>
+                      t("chats.unavailableReason", { reason: privateText(reason, masked) }),
                     resize: t("app.resizeSidebar"),
                   } satisfies AgentAppSidebarLabels
                 }
@@ -1139,7 +1140,7 @@ export function Workspace({
                   >
                     {error && (
                       <Alert variant="destructive">
-                        <AlertDescription>{masked ? "***" : error}</AlertDescription>
+                        <AlertDescription>{privateText(error, masked)}</AlertDescription>
                       </Alert>
                     )}
                     <ConnectionGate

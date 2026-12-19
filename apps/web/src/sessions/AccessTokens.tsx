@@ -36,7 +36,7 @@ import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale, type MessageKey } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import {
   mergeTokens,
@@ -110,7 +110,7 @@ export function AccessTokens({ nodes }: { nodes: NodeClient[] }) {
         ))}
         <NewToken nodes={nodes} />
       </ItemGroup>
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
     </>
   );
 }
@@ -357,7 +357,7 @@ function NewToken({ nodes }: { nodes: NodeClient[] }) {
                 {t("tokens.create")}
               </Button>
             </Field>
-            {error && <FieldError>{error}</FieldError>}
+            {error && <PrivateError>{error}</PrivateError>}
           </FieldGroup>
         )}
       </DialogContent>

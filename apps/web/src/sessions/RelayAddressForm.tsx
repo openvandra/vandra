@@ -4,7 +4,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { validateRelay } from "./relays.ts";
 
 // RelayAddressForm adds a relay by its address. An address offered by an
@@ -59,7 +59,7 @@ export function RelayAddressForm({
             {t("relay.add")}
           </Button>
         </div>
-        {invalid && <FieldError id="relay-url-error">{t(invalid)}</FieldError>}
+        {invalid && <PrivateError id="relay-url-error">{t(invalid)}</PrivateError>}
       </Field>
     </form>
   );

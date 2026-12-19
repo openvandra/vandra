@@ -21,6 +21,7 @@ import { BrandWait } from "../shared/BrandWait.tsx";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, DrawnMark } from "../shared/Doodle.tsx";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { shellDiscovery, shellPairing } from "../shared/shell.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
@@ -148,9 +149,10 @@ export function Unpaired({
             <>
               <OutInTheRain icon={icon} />
               <p role="status" className="max-w-sm text-center">
-                {masked
-                  ? "***"
-                  : (linkError ?? (error ? t("pair.failed", { error }) : t("pair.notApproved")))}
+                {privateText(
+                  linkError ?? (error ? t("pair.failed", { error }) : t("pair.notApproved")),
+                  masked,
+                )}
               </p>
               {read?.kind === "unsupported" && <AppUpdate />}
             </>

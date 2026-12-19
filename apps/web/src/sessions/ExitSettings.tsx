@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/item";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { grantEnd } from "./grantExpiry.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -187,7 +187,7 @@ export function ExitSettings({
               );
             })}
         </ItemGroup>
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </FieldGroup>
     </AgentAppProjectSection>
   );

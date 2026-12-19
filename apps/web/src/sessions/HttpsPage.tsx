@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { useCollection } from "../node/hooks.ts";
 import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { FieldsSkeleton } from "../shared/Skeletons.tsx";
 import { devicesBack } from "./devicesBack.ts";
 import { type HttpsErrors, type HttpsForm, listenOf, portOf, validateHttps } from "./https.ts";
@@ -92,13 +92,13 @@ export function HttpsPage({
                     onChange={(e) => setDraft({ ...form, [field]: e.target.value })}
                   />
                   {errors[field] && (
-                    <FieldError id={`https-${field}-error`}>{t(errors[field])}</FieldError>
+                    <PrivateError id={`https-${field}-error`}>{t(errors[field])}</PrivateError>
                   )}
                 </Field>
               ))}
             </FieldGroup>
             {fixed && <FieldDescription>{t("https.fixed")}</FieldDescription>}
-            {(https?.error || error) && <FieldError>{https?.error || error}</FieldError>}
+            {(https?.error || error) && <PrivateError>{https?.error || error}</PrivateError>}
             <div className="flex gap-2">
               <Button type="submit" disabled={fixed || busy}>
                 {t(on ? "https.save" : "https.turnOn")}

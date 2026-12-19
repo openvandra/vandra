@@ -7,6 +7,7 @@ import { FoldProvider } from "@/hooks/use-fold";
 import type { NearbyNode } from "../node/nearby.ts";
 import styles from "../shared/BrandMark.module.css";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { SidebarEdge } from "../shared/SidebarEdge.tsx";
 import {
@@ -142,7 +143,7 @@ export function AnonymousWorkspace({
             >
               {error && (
                 <Alert variant="destructive">
-                  <AlertDescription>{masked ? "***" : error}</AlertDescription>
+                  <AlertDescription>{privateText(error, masked)}</AlertDescription>
                 </Alert>
               )}
               {opened ? (
@@ -166,7 +167,7 @@ export function AnonymousWorkspace({
                           {shares.length
                             ? t("guest.choose")
                             : pairingError
-                              ? t("pair.failed", { error: masked ? "***" : pairingError })
+                              ? t("pair.failed", { error: privateText(pairingError, masked) })
                               : t("pair.needed")}
                         </EmptyDescription>
                       </EmptyHeader>

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeClient } from "../node/nodes.ts";
 import { type MessageKey, t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useVoice } from "./ComposerDictation.tsx";
 import { VoiceAddresses, VoiceMachines } from "./VoiceAddresses.tsx";
 import {
@@ -189,7 +189,7 @@ function VoiceSettingsForm({
             </>
           )}
           {held && form.engine === engineOf(held) && <VoiceMachines nodes={nodes} held={held} />}
-          {error && <FieldError>{error}</FieldError>}
+          {error && <PrivateError>{error}</PrivateError>}
           <div className="flex items-center gap-3">
             <Button
               type="submit"
@@ -280,7 +280,7 @@ function TextField({
         onChange={(e) => onChange(e.target.value)}
       />
       {error ? (
-        <FieldError>{error}</FieldError>
+        <PrivateError>{error}</PrivateError>
       ) : (
         note && <FieldDescription>{note}</FieldDescription>
       )}

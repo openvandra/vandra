@@ -4,6 +4,7 @@ import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { DiagnosticsButton } from "./DiagnosticsButton.tsx";
 import { useMasking } from "./Masked.tsx";
+import { privateText } from "./masking.ts";
 import { t } from "./messages.ts";
 import { reportError } from "./shell.ts";
 
@@ -44,5 +45,5 @@ export class CatchCrash extends Component<{ children: ReactNode }, { error?: unk
 }
 
 function CrashMessage({ error }: { error: unknown }) {
-  return useMasking() ? "***" : error instanceof Error ? error.message : String(error);
+  return privateText(error instanceof Error ? error.message : String(error), useMasking());
 }

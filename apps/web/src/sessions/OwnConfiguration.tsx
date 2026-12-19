@@ -30,7 +30,7 @@ import { toast } from "@/components/ui/toast";
 import { Masked, MaskedText } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { type OwnNode, ownAgents } from "./providerPlaces.ts";
 
@@ -69,7 +69,7 @@ export function OwnConfigurations({
           />
         ))}
       </FieldGroup>
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
     </div>
   );
 }

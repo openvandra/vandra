@@ -134,3 +134,17 @@ it("checks the current mode on every clipboard write and blocks rich selections"
   copy();
   expect(event.preventDefault).toHaveBeenCalledOnce();
 });
+
+it("rechecks retained errors when screen sharing starts or stops", () => {
+  const reply = new Error(`orchard.invalid refused access\n${home("orchard")}`);
+  const details = () => privateText(reply.message);
+  const seen = [details()];
+  const stop = masking.subscribe(() => seen.push(details()));
+  try {
+    masking.set(true);
+    masking.set(false);
+    expect(seen).toEqual([reply.message, "***", reply.message]);
+  } finally {
+    stop();
+  }
+});

@@ -20,7 +20,7 @@ import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { MaskedTitle, useMasking } from "../shared/Masked.tsx";
 import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { relative } from "./PastSessions.tsx";
 import { navigate, routeHref } from "./route.ts";
@@ -99,7 +99,7 @@ export function PageSearch({
         />
       </InputGroup>
       {children}
-      {query && (failed || error) && <FieldError>{failed || error}</FieldError>}
+      {query && (failed || error) && <PrivateError>{failed || error}</PrivateError>}
       {query && mentions.length > 0 && (
         <AgentAppProjectSection title={t("search.mentions")}>
           <ItemGroup columns={1}>

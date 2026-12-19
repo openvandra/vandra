@@ -50,10 +50,10 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { Masked, MaskedText, useMasking } from "../shared/Masked.tsx";
-import { copyPrivateText } from "../shared/masking.ts";
+import { copyPrivateText, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { CustomAgentDialog, ProgramPathDialog } from "./AgentDialogs.tsx";
 import { AntigravityMode } from "./AntigravitySettings.tsx";
@@ -191,7 +191,7 @@ export function MachineAgents({ client }: { client: Remote }) {
           }
           onCustom={(acp) => setDialog({ kind: "custom", acp })}
         />
-        {errors["+"] && <FieldError className="col-span-full">{errors["+"]}</FieldError>}
+        {errors["+"] && <PrivateError className="col-span-full">{errors["+"]}</PrivateError>}
       </ItemGroup>
       {dialog?.kind === "path" && (
         <ProgramPathDialog
@@ -313,13 +313,13 @@ function AgentRow({
           </ItemTitle>
           {operation?.phase === AgentPhase.WAITING && operation.wait && (
             <ItemDescription className="line-clamp-none wrap-anywhere">
-              {masked ? "***" : line.status.label}
+              {privateText(line.status.label, masked)}
             </ItemDescription>
           )}
           {operation && (
             <Progress
               value={phaseProgress(operation.phase)}
-              aria-label={masked ? "***" : line.status.label}
+              aria-label={privateText(line.status.label, masked)}
               className="w-full"
             />
           )}
@@ -363,7 +363,7 @@ function AgentRow({
           <StatusMark
             tone={line.status.tone}
             busy={line.status.busy}
-            label={masked ? "***" : line.status.label}
+            label={privateText(line.status.label, masked)}
           />
           <AgentMenu
             line={line}
@@ -386,7 +386,7 @@ function AgentRow({
           antigravity={antigravity}
         />
       )}
-      {error && <FieldError className="col-span-full ps-8">{error}</FieldError>}
+      {error && <PrivateError className="col-span-full ps-8">{error}</PrivateError>}
     </>
   );
 }
@@ -484,7 +484,7 @@ function SignInPanel({
     <div className="col-span-full my-2 flex flex-wrap items-end gap-4 rounded-lg bg-muted p-4">
       <div className="flex min-w-0 flex-col gap-2">
         {state.problem !== undefined ? (
-          <FieldError>{t("agents.signInFailed", { problem: state.problem })}</FieldError>
+          <PrivateError>{t("agents.signInFailed", { problem: state.problem })}</PrivateError>
         ) : masked ? (
           "***"
         ) : c ? (
@@ -549,6 +549,7 @@ function AgentDetail({
   onAnotherPath: () => void;
   antigravity: ReactNode;
 }) {
+  const masked = useMasking();
   const c = line.current;
   const program = line.custom
     ? [line.custom.executable, ...line.custom.args].join(" ")
@@ -601,9 +602,7 @@ function AgentDetail({
         ].filter(Boolean)}
       />
       {line.note && (
-        <p className="order-last basis-full px-2 break-words">
-          <MaskedText value={line.note} />
-        </p>
+        <p className="order-last basis-full px-2 break-words">{privateText(line.note, masked)}</p>
       )}
       {antigravity}
       <span className="ms-auto flex items-center gap-2">

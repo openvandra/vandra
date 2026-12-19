@@ -5,7 +5,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { fitsTitle } from "./projects.ts";
 
 // RenameDialog gives session another title.
@@ -59,7 +59,7 @@ export function RenameDialog({
           autoComplete="off"
           onChange={(e) => setTitle(e.target.value)}
         />
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </Field>
     </FieldDialog>
   );

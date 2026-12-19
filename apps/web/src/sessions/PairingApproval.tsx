@@ -16,7 +16,7 @@ import { brandPalette, DoodleBox } from "../shared/Doodle.tsx";
 import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { nodeIcon } from "../shared/nodeIcon.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { notify } from "../shared/shell.ts";
 import { Critter } from "./Critter.tsx";
 import { NodeLabel } from "./NodeLabel.tsx";
@@ -118,9 +118,9 @@ function Approval({
         </DialogHeader>
         {code}
         {error && (
-          <FieldError key={error} className={styles.nudge}>
+          <PrivateError key={error} className={styles.nudge}>
             {error}
-          </FieldError>
+          </PrivateError>
         )}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => void answer(false)}>

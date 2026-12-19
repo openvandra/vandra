@@ -8,7 +8,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import type { PairInputControl } from "./usePairInput.ts";
 
@@ -68,10 +68,12 @@ export function PairField({
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-      {state.kind === "bad" && <FieldError>{t("pair.bad")}</FieldError>}
-      {state.kind === "noCode" && <FieldError>{t("pair.noReach")}</FieldError>}
-      {state.kind === "noRelay" && <FieldError>{t("pair.noRelay")}</FieldError>}
-      {state.kind === "none" && <FieldError>{t("address.none", { host: state.host })}</FieldError>}
+      {state.kind === "bad" && <PrivateError>{t("pair.bad")}</PrivateError>}
+      {state.kind === "noCode" && <PrivateError>{t("pair.noReach")}</PrivateError>}
+      {state.kind === "noRelay" && <PrivateError>{t("pair.noRelay")}</PrivateError>}
+      {state.kind === "none" && (
+        <PrivateError>{t("address.none", { host: state.host })}</PrivateError>
+      )}
       {state.kind === "inviteOnly" && (
         <p role="status" className="text-muted-foreground text-sm">
           {t("address.inviteOnly", { host: state.host })}

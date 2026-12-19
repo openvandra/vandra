@@ -26,7 +26,7 @@ import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { nodeIcon } from "../shared/nodeIcon.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { computer } from "../shared/shell.ts";
 import { type Arrival, arrived, present } from "./arrivals.ts";
 import { Critter } from "./Critter.tsx";
@@ -104,9 +104,9 @@ export function DevicesStep({
                 <QrCode value={phone.links[0]} size={136} label={t("devices.qr")} />
               </div>
             ) : phone.problem || phone.links ? (
-              <FieldError className="px-4 text-center">
+              <PrivateError className="px-4 text-center">
                 {phone.problem || t("devices.unreachable")}
-              </FieldError>
+              </PrivateError>
             ) : (
               <InkDots />
             )}
@@ -192,7 +192,7 @@ function Relay({ client }: { client: Remote }) {
       )}
       {(invalid || error) && (
         <ItemFooter>
-          <FieldError>{invalid ? t(invalid) : error}</FieldError>
+          <PrivateError>{invalid ? t(invalid) : error}</PrivateError>
         </ItemFooter>
       )}
     </Item>

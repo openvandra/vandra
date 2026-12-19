@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { FieldDialog } from "@/components/field-dialog";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { deviceName } from "./devices.ts";
 
 export function RenameNetworkItemDialog({
@@ -18,6 +20,7 @@ export function RenameNetworkItemDialog({
   saveName: (name: string) => Promise<undefined | string>;
   onClose: () => void;
 }) {
+  const masked = useMasking();
   const [typed, setTyped] = useState(current);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,6 +55,7 @@ export function RenameNetworkItemDialog({
       <Field data-invalid={!!problem}>
         <FieldLabel htmlFor="device-name">{t("devices.name")}</FieldLabel>
         <Input
+          type={masked ? "password" : "text"}
           id="device-name"
           value={typed}
           maxLength={64}
@@ -61,7 +65,7 @@ export function RenameNetworkItemDialog({
             setTyped(e.target.value);
           }}
         />
-        {problem && <FieldError>{problem}</FieldError>}
+        {problem && <PrivateError>{problem}</PrivateError>}
       </Field>
     </FieldDialog>
   );

@@ -79,6 +79,7 @@ import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
 import { pageDiagnostics } from "../shared/diagnostics.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
 import { useMessages } from "../shared/useMessages.ts";
@@ -279,11 +280,13 @@ export function SessionView({
   };
   const setExitPrivacy = async (exitPrivacy: string) => {
     const out = await commands.updateSession(session.id, { exitPrivacy });
-    if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
+    if (!out.accepted)
+      toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
   };
   const setMemory = async (claudeAutoMemory: string) => {
     const out = await commands.updateSession(session.id, { claudeAutoMemory });
-    if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
+    if (!out.accepted)
+      toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
   };
   const masked = useMasking();
   const [modelOpen, setModelOpen] = useState(false);
@@ -500,9 +503,9 @@ export function SessionView({
     try {
       const outcome = await commands.unwatch(session.id, id);
       if (outcome.accepted) return;
-      toast.add({ title: t("command.rejected", { message: outcome.message }) });
+      toast.add({ title: privateText(t("command.rejected", { message: outcome.message })) });
     } catch (err) {
-      toast.add({ title: t("command.rejected", { message: String(err) }) });
+      toast.add({ title: privateText(t("command.rejected", { message: String(err) })) });
     }
   };
   const updates = useNodeUpdates();
@@ -749,7 +752,9 @@ export function SessionView({
         </>
       }
       notice={
-        commandError === undefined ? applyError : t("command.rejected", { message: commandError })
+        commandError === undefined
+          ? privateText(applyError, masked)
+          : privateText(t("command.rejected", { message: commandError }), masked)
       }
       {...(review
         ? {

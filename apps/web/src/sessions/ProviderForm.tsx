@@ -40,7 +40,7 @@ import { Switch } from "@/components/ui/switch";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { PlanLimitsList } from "./PlanLimits.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
@@ -336,14 +336,14 @@ export function ProviderForm({
             </FieldDescription>
           )}
           {plan.kind === "unreachable" && (
-            <FieldError>
+            <PrivateError>
               {t("providers.unreachable", {
                 node: masked ? "***" : (machine(plan.node)?.name ?? plan.node),
               })}
-            </FieldError>
+            </PrivateError>
           )}
         </Field>
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </FieldGroup>
       {endpoint && (
         <ProviderModels
@@ -399,7 +399,7 @@ export function ProviderForm({
               </AlertDialogTitle>
               <AlertDialogDescription>{t("providers.deleteHint")}</AlertDialogDescription>
             </AlertDialogHeader>
-            {error && <FieldError>{error}</FieldError>}
+            {error && <PrivateError>{error}</PrivateError>}
             <AlertDialogFooter>
               <AlertDialogCancel disabled={busy}>{t("dialog.cancel")}</AlertDialogCancel>
               <AlertDialogAction variant="destructive" disabled={busy} onClick={remove}>

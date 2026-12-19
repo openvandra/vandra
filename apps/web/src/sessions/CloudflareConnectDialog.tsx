@@ -30,7 +30,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import {
   type CloudflarePlace,
   type ConnectStep,
@@ -236,11 +236,11 @@ function ConnectForm({
         </SetupSteps>
       )}
       {step.kind === "failed" && (
-        <FieldError className="wrap-anywhere">
+        <PrivateError className="wrap-anywhere">
           {t(step.problem)} {relays?.cloudflare?.healthDetail}
-        </FieldError>
+        </PrivateError>
       )}
-      {asking && error && <FieldError>{error}</FieldError>}
+      {asking && error && <PrivateError>{error}</PrivateError>}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>
           {asking ? t("dialog.cancel") : t("cloudflare.close")}

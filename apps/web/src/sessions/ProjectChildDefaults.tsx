@@ -11,7 +11,7 @@ import { useState } from "react";
 import { FieldDialog } from "@/components/field-dialog";
 import { Button } from "@/components/ui/button";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ChildDefaultsRows } from "./ChildDefaultsRows.tsx";
 import { factOf, formOf, initOf } from "./childDefaults.ts";
 
@@ -85,7 +85,7 @@ export function ProjectChildDefaults({
           providers={providers}
           network={base}
         />
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </FieldDialog>
     </>
   );

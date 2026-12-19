@@ -21,7 +21,7 @@ import {
 import { InputGroupSheetContext } from "@/components/ui/input-group";
 import { toast } from "@/components/ui/toast";
 import { Masked, useMasking } from "../shared/Masked.tsx";
-import { maskText, placeholder } from "../shared/masking.ts";
+import { maskText, placeholder, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { useNow } from "./BackgroundWorkButton.tsx";
@@ -775,7 +775,7 @@ export function ModelPicker({
       // The Node keeps the session's choice as it was: say so.
       toast.add({
         title: t("model.bridgeFailed"),
-        description: error instanceof Error ? error.message : String(error),
+        description: privateText(error instanceof Error ? error.message : String(error)),
       });
     }
   };

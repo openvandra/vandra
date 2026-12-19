@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useMasking } from "../shared/Masked.tsx";
 import { placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { validateNetworkName } from "./networkName.ts";
 
 // NetworkName is the Network's name atop the sidebar, which renames it.
@@ -69,7 +69,7 @@ export function NetworkName({ name, client }: { name: string | undefined; client
               setError("");
             }}
           />
-          {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+          {error && <PrivateError id={`${id}-error`}>{error}</PrivateError>}
         </Field>
       </FieldDialog>
     </>

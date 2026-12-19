@@ -28,6 +28,7 @@ import { Message, MessageContent } from "@/components/ui/message";
 import type { LinkLoss } from "../node/retries.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { type MessageKey, t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
@@ -674,7 +675,7 @@ function TurnDetails({ row, via }: { row: Row & { kind: "turn" }; via: ViaName |
 // NoticeError is an error the agent reported: its first line says what
 // went wrong, the rest what it means.
 function NoticeError({ text }: { text: string }) {
-  const [title = "", ...rest] = text.trim().split("\n");
+  const [title = "", ...rest] = privateText(text, useMasking()).trim().split("\n");
   const more = rest.join("\n").trim();
   return (
     <MessageError

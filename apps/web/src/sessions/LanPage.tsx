@@ -17,7 +17,7 @@ import { useCollection } from "../node/hooks.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { FieldsSkeleton } from "../shared/Skeletons.tsx";
 import { devicesBack } from "./devicesBack.ts";
 import type { Route } from "./route.ts";
@@ -145,7 +145,7 @@ export function LanPage({
                 </Item>
               ))}
             </ItemGroup>
-            {(lan?.error || error) && <FieldError>{lan?.error || error}</FieldError>}
+            {(lan?.error || error) && <PrivateError>{lan?.error || error}</PrivateError>}
           </div>
         )}
       </AgentAppPage>

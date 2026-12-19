@@ -15,7 +15,7 @@ import { brandPalette, DoodleBox, InkDots } from "../shared/Doodle.tsx";
 import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { linkHost, scannable } from "./devices.ts";
 import { clock } from "./turns.ts";
 import { useExpiry } from "./useExpiry.ts";
@@ -41,7 +41,7 @@ export function PairCode({
         <>
           <DoodleBox width={288} height={288} radius={28} seed={6} draw>
             {error ? (
-              <FieldError className={`${styles.nudge} px-6 text-center`}>{error}</FieldError>
+              <PrivateError className={`${styles.nudge} px-6 text-center`}>{error}</PrivateError>
             ) : (
               <p className="px-6 text-center text-muted-foreground text-sm">
                 {t("devices.expiredCode")}
@@ -100,9 +100,9 @@ export function PairCode({
         </>
       ) : (
         <DoodleBox width={288} height={288} radius={28} seed={6} draw>
-          <FieldError className={`${styles.nudge} px-6 text-center`}>
+          <PrivateError className={`${styles.nudge} px-6 text-center`}>
             {t("devices.unreachable")}
-          </FieldError>
+          </PrivateError>
         </DoodleBox>
       )}
     </div>

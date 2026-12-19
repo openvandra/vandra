@@ -49,7 +49,7 @@ import { contentLang } from "../shared/contentLang.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ArchiveDialog } from "./ArchiveDialog.tsx";
 import { observeStopped, stopAndArchive } from "./archive.ts";
 import { uploader } from "./attachments.ts";
@@ -153,7 +153,7 @@ function ConnectedGuest({
             title={<MaskedText value={shared.grant!.title} />}
             actions={<GuestMenu onRemove={onRemove} onError={setNotice} />}
           />
-          {notice && <FieldError role="alert">{notice}</FieldError>}
+          {notice && <PrivateError role="alert">{notice}</PrivateError>}
           <ShareEnded />
         </>
       }
@@ -517,7 +517,7 @@ function GuestContent({
                 {composerBox(true)}
               </AgentAppDock>
             )}
-            {!actions.send && notice && <FieldError>{notice}</FieldError>}
+            {!actions.send && notice && <PrivateError>{notice}</PrivateError>}
           </div>
         </ImageOverlay>
         <ArchiveDialog

@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentNames, agentsOf } from "./providers.ts";
 import {
   type Choice,
@@ -126,7 +126,7 @@ export function ProviderTargetFields({
             </div>
           </Field>
         ) : c.kind === "message" ? (
-          <FieldError key={c.text}>{c.text}</FieldError>
+          <PrivateError key={c.text}>{c.text}</PrivateError>
         ) : null,
       )}
       {offered.length > 0 && (

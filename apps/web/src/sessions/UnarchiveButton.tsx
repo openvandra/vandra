@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 
 export function UnarchiveButton({
@@ -20,9 +21,10 @@ export function UnarchiveButton({
     setBusy(true);
     try {
       const out = await commands.unarchive(session);
-      if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
+      if (!out.accepted)
+        toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
     } catch (err) {
-      toast.add({ title: t("command.rejected", { message: String(err) }) });
+      toast.add({ title: privateText(t("command.rejected", { message: String(err) })) });
     } finally {
       setBusy(false);
     }

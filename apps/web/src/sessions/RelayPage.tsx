@@ -20,8 +20,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rttText } from "../node/latency.ts";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { CloudflareConnectDialog } from "./CloudflareConnectDialog.tsx";
 import {
   cloudflareOffer,
@@ -101,8 +102,7 @@ export function RelayPage({ client }: { client: Remote }) {
                         ]
                           .filter(Boolean)
                           .join(" · ")
-                      : (masked && state?.lastError ? "***" : state?.lastError) ||
-                        t("relay.connecting");
+                      : privateText(state?.lastError ?? "", masked) || t("relay.connecting");
               return (
                 <Item
                   key={url}
@@ -233,7 +233,7 @@ export function RelayPage({ client }: { client: Remote }) {
           </ItemGroup>
           {layout === "ways" && <RelayWays {...addProps} />}
           {layout === "button" && <RelayAddButton {...addProps} />}
-          {error && !connecting && <FieldError>{error}</FieldError>}
+          {error && !connecting && <PrivateError>{error}</PrivateError>}
         </div>
         <CloudflareConnectDialog
           open={connecting}

@@ -9,7 +9,7 @@ import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, InkDots, Tie } from "../shared/Doodle.tsx";
 import { t } from "../shared/messages.ts";
 import { nodeIcon } from "../shared/nodeIcon.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useLetIn } from "../shared/useLetIn.ts";
 import { Critter } from "./Critter.tsx";
 import { sameOrigin } from "./devices.ts";
@@ -107,9 +107,9 @@ function Scene({
               <QrCode value={link} size={192} label={t("handoff.qr")} />
             </div>
           ) : phone.problem || phone.links ? (
-            <FieldError className={`${styles.nudge} px-6 text-center`}>
+            <PrivateError className={`${styles.nudge} px-6 text-center`}>
               {phone.problem || t("devices.unreachable")}
-            </FieldError>
+            </PrivateError>
           ) : (
             <InkDots />
           )}

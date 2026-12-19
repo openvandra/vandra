@@ -16,7 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import {
   allChosen,
   type Chosen,
@@ -146,7 +146,7 @@ export function ProviderModels({
     >
       <div className="flex flex-col gap-2">
         {failures.map((f) => (
-          <FieldError key={f}>{f}</FieldError>
+          <PrivateError key={f}>{f}</PrivateError>
         ))}
         {models.length > filterFrom && (
           <Input

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/item";
 import type { NodeClient } from "../node/nodes.ts";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { useMachineAgents } from "./useMachineAgents.ts";
 
@@ -97,10 +98,10 @@ function Installs({ node, named }: { node: NodeClient; named: boolean }) {
           </ItemTitle>
           {errors[op.id] ? (
             <ItemDescription role="alert" className="text-destructive">
-              {masked ? "***" : errors[op.id]}
+              {privateText(errors[op.id]!, masked)}
             </ItemDescription>
           ) : (
-            <ItemDescription>{masked ? "***" : line.status.label}</ItemDescription>
+            <ItemDescription>{privateText(line.status.label, masked)}</ItemDescription>
           )}
         </ItemContent>
         <ItemActions>
@@ -112,7 +113,7 @@ function Installs({ node, named }: { node: NodeClient; named: boolean }) {
           <StatusMark
             tone={line.status.tone}
             busy={line.status.busy}
-            label={masked ? "***" : line.status.label}
+            label={privateText(line.status.label, masked)}
           />
         </ItemActions>
       </Item>

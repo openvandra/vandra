@@ -25,7 +25,7 @@ import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, DrawnMark, StepDots } from "../shared/Doodle.tsx";
 import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { computer, type Found, firstLaunch, LocalNetworkDenied } from "../shared/shell.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
@@ -266,9 +266,9 @@ export function FirstLaunch() {
                   }}
                 />
                 {nameError && (
-                  <FieldError id="network-name-error" className={styles.nudge}>
+                  <PrivateError id="network-name-error" className={styles.nudge}>
                     {nameError}
-                  </FieldError>
+                  </PrivateError>
                 )}
               </Field>
             )}
@@ -319,9 +319,9 @@ export function FirstLaunch() {
           onBad={() => setStep({ kind: "choose", error: t("first.badLink") })}
         />
         {shown.kind === "choose" && shown.error && (
-          <FieldError key={shown.error} className={styles.nudge}>
+          <PrivateError key={shown.error} className={styles.nudge}>
             {shown.error}
-          </FieldError>
+          </PrivateError>
         )}
       </div>
       <AlertDialog open={offered !== undefined} onOpenChange={(open) => !open && forget()}>

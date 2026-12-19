@@ -5,6 +5,7 @@ import { SkeletonLines } from "@/components/skeleton-layouts";
 import { StatusMark, type StatusTone } from "@/components/status-mark";
 import { Item, ItemContent, ItemMedia, ItemMeta, ItemTitle } from "@/components/ui/item";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { Pending } from "../shared/Pending.tsx";
 import { type Route, routeHref } from "./route.ts";
 
@@ -41,7 +42,7 @@ export function AccessRow({
           </Pending>
         ) : (
           <>
-            <StatusMark tone={tone} label={masked ? "***" : (status ?? value)} />
+            <StatusMark tone={tone} label={privateText(status ?? value, masked)} />
             <span role="status" className="truncate">
               {masked ? "***" : value}
             </span>

@@ -35,8 +35,9 @@ import {
 import { failedCode, type MessageFile } from "../node/keptCommands.ts";
 import { contentLang } from "../shared/contentLang.ts";
 import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { askToNotify, desktopWindow } from "../shared/shell.ts";
 import {
   attachmentsOf,
@@ -329,8 +330,8 @@ function SessionComposerBox({
   if (useMasking()) return <>***</>;
   return (
     <div className="grid grid-cols-1 gap-2">
-      {error && <FieldError id={errorId}>{error}</FieldError>}
-      {notice && <FieldError>{notice}</FieldError>}
+      {error && <PrivateError id={errorId}>{error}</PrivateError>}
+      {notice && <PrivateError>{notice}</PrivateError>}
       {above}
       <ComposerTakeover
         request={
@@ -390,7 +391,7 @@ function SessionComposerBox({
             return u?.state === "uploading"
               ? { progress: u.progress ?? null }
               : u?.error
-                ? { error: u.error }
+                ? { error: privateText(u.error) }
                 : undefined;
           }}
           labels={

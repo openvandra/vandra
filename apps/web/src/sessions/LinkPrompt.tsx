@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import {
   AgentRequest,
   AgentRequestDescription,
-  AgentRequestError,
   AgentRequestFooter,
   AgentRequestTitle,
 } from "@/components/agent-request";
@@ -14,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "../shared/messages.ts";
+import { PrivateRequestError } from "../shared/PrivateError.tsx";
 import { useNow } from "./BackgroundWorkButton.tsx";
 import { linkRefused, openable, stillOffered, timeLeft, wonLink } from "./linkPrompt.ts";
 
@@ -87,7 +87,7 @@ export function LinkPrompt({
           {link.reason}
         </AgentRequestDescription>
       )}
-      {error && <AgentRequestError>{error}</AgentRequestError>}
+      {error && <PrivateRequestError>{error}</PrivateRequestError>}
       <AgentRequestFooter>
         {prompt.closed ? (
           <>

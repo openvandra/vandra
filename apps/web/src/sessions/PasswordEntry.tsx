@@ -17,7 +17,7 @@ import styles from "../shared/Doodle.module.css";
 import { brandPalette } from "../shared/Doodle.tsx";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { Critter } from "./Critter.tsx";
 import { Manuals } from "./Manuals.tsx";
@@ -112,8 +112,8 @@ export function PasswordEntry({
               </InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
-          {wrong && <FieldError>{t("password.wrong")}</FieldError>}
-          {error && <FieldError>{error}</FieldError>}
+          {wrong && <PrivateError>{t("password.wrong")}</PrivateError>}
+          {error && <PrivateError>{error}</PrivateError>}
         </Field>
         <OIDCPairing target={oidc} />
       </form>

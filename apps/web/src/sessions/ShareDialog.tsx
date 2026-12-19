@@ -39,7 +39,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { SharePeople } from "./SharePeople.tsx";
 import { SharingChoice } from "./SharingChoice.tsx";
 import { sharePage } from "./shareAddress.ts";
@@ -280,7 +280,7 @@ function ShareForm({
           </AlertDescription>
         </Alert>
       )}
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
       {link ? (
         <div className="flex flex-col items-center gap-4 sm:flex-row">
           {qr ? (

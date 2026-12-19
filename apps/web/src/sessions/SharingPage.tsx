@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { GuestName } from "./GuestName.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import { PasteShare } from "./PasteShare.tsx";
@@ -142,7 +142,7 @@ export function SharingPage({
           back={{ href: routeHref({ kind: "sharing" }), label: t("sharing.title") }}
           actions={revokeAll}
         >
-          {error && <FieldError>{error}</FieldError>}
+          {error && <PrivateError>{error}</PrivateError>}
           <PersonStats shares={mine} incoming={theirs} audit={audit} person={person} now={now} />
           {!person.startsWith("share:") && (
             <AgentAppProjectSection title={t("sharing.withMe")}>{withMe}</AgentAppProjectSection>
@@ -158,7 +158,7 @@ export function SharingPage({
     <>
       <AgentAppHeader />
       <AgentAppPage title={view === "overview" ? t("sharing.title") : t(sharingLabels[view])}>
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
         {view === "overview" ? (
           <SharingOverview shares={shares} incoming={incoming} audit={audit} now={now} />
         ) : view === "by-me" ? (

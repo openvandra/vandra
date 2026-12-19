@@ -11,7 +11,7 @@ import {
 import { useState } from "react";
 import { ComposerQueue, type ComposerQueueLabels } from "@/components/composer-queue";
 import { t } from "../shared/messages.ts";
-import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { compactText } from "./compact.ts";
 import { useImageSources } from "./images.tsx";
@@ -83,7 +83,7 @@ export function QueuedMessages({
   };
   return (
     <div className="grid grid-cols-1 gap-2">
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
       <ComposerQueue
         items={queue.map((q) => ({
           id: String(q.id),

@@ -20,6 +20,7 @@ import { useCollection } from "../node/hooks.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { formatNumber } from "../shared/format.ts";
 import { MaskedFolder, MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { ConversationLines, conversationDays, conversationRows } from "./ConversationRows.tsx";
 import { byTitle } from "./latestSearch.ts";
@@ -163,7 +164,7 @@ export function ProjectPage({
         {project.unavailable !== undefined && (
           <Alert>
             <AlertTitle>{t("chats.unavailable")}</AlertTitle>
-            <AlertDescription>{project.unavailable}</AlertDescription>
+            <AlertDescription>{privateText(project.unavailable, masked)}</AlertDescription>
           </Alert>
         )}
         {pressing.length > 0 && (
