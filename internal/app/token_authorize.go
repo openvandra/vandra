@@ -229,6 +229,7 @@ var tokenScoped = map[string]bool{
 	updateInstallQuery:   true,
 	updateAllCommand:     true,
 	"api.catalogue":      true,
+	tokenSelfQuery:       true,
 	"session.list":       true,
 	"agent.list":         true,
 	agentOperationsQuery: true,

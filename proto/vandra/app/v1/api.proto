@@ -2541,6 +2541,18 @@ service Vandra {
     };
   }
 
+  rpc TokenSelf(.google.protobuf.Empty) returns (.vandra.app.v1.TokenSelf) {
+    option (method) = {
+      name: "token.self"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Answers the calling token's own metadata: its name, scope, level, "
+        "expiry, and previous last-used time."
+    };
+  }
+
   rpc TokenStamps(.vandra.app.v1.ListTokenStamps) returns (.vandra.app.v1.TokenStamps) {
     option (method) = {
       name: "token.stamps"

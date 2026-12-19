@@ -3318,6 +3318,114 @@
         "x-vandra-level": "control"
       }
     },
+    "/api/token.self": {
+      "post": {
+        "description": "Answers the calling token's own metadata: its name, scope, level, expiry, and previous last-used time.",
+        "operationId": "token_self",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "createdMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "expiresMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "lastUsedMs": {
+                      "description": "last_used_ms is when a non-introspection call last presented this token, to the minute; 0 if never used before.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "level": {
+                      "enum": [
+                        "TOKEN_LEVEL_READ",
+                        "TOKEN_LEVEL_MESSAGE",
+                        "TOKEN_LEVEL_CONTROL",
+                        "TOKEN_LEVEL_MANAGE"
+                      ],
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "network": {
+                          "additionalProperties": false,
+                          "description": "network is every session of every Node of the Network.",
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "node": {
+                          "additionalProperties": false,
+                          "description": "node is the sessions of one Node.",
+                          "properties": {
+                            "node": {
+                              "description": "node is the Node's id, as its URIs carry it. token.create fills it with the Node that keeps the token.",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "project": {
+                          "additionalProperties": false,
+                          "description": "project is the sessions of the project in a directory of one Node: those whose directory it is or holds.",
+                          "properties": {
+                            "dir": {
+                              "description": "dir is the project's absolute directory on that Node.",
+                              "type": "string"
+                            },
+                            "node": {
+                              "description": "node is the Node's id, as its URIs carry it. token.create fills it with the Node that keeps the token.",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "session": {
+                          "description": "session is the one session with this vandra: URI.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Answers the calling token's own metadata: its name, scope, level, expiry, and previous last-used time.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/turn.cancel": {
       "post": {
         "description": "Cancels only the running turn. Use process_stop to end the agent process. Only an enabled urgent compaction may start on cancellation. Waiting messages remain paused. turn.started and turn.ended report start_reason (JSON startReason): START_REASON_UNKNOWN (also when absent), START_REASON_DIRECT, START_REASON_QUEUE, START_REASON_RUN, START_REASON_CANCEL_COMPACT, START_REASON_IDLE_COMPACT or START_REASON_WOKEN. decisionId links a promotion or owner override to queue.decision.",
