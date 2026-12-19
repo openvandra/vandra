@@ -148,13 +148,21 @@ func (n *Node) changeStep(cur, target []consensus.Member) error {
 		}
 		rest = append(rest, consensus.Change{Node: m.ID, Role: m.Role})
 	}
+	var dropped []consensus.Change
 	for _, m := range cur {
 		if !slices.ContainsFunc(target, func(x consensus.Member) bool { return x.ID == m.ID }) {
 			rest = append(rest, consensus.Change{Node: m.ID, Remove: true})
+			if !m.Role.Votes() {
+				dropped = append(dropped, consensus.Change{Node: m.ID, Remove: true})
+			}
 		}
 	}
 	if len(learners) > 0 {
-		return n.cons.Change(learners)
+		// Members that vote for nothing and are dropped go with the
+		// staging, as no quorum needs them: a staged witness replaced
+		// would otherwise stand beside the new one, and a configuration
+		// holds one staged witness at most.
+		return n.cons.Change(append(learners, dropped...))
 	}
 	if len(rest) == 0 {
 		// Raft leaves the joint configuration by itself.
