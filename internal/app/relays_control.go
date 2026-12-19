@@ -9,7 +9,7 @@ import (
 
 // RelayStatus is one of the Network's relays as "vandra relays" lists it.
 type RelayStatus struct {
-	URL        string `json:"url"`
+	Host       string `json:"host"`
 	Cloudflare bool   `json:"cloudflare,omitempty"`
 	// Networks are the other Networks a Worker serves.
 	Networks  []string `json:"networks,omitempty"`
@@ -43,17 +43,17 @@ func (a *App) relaysControl(f []string) (string, error) {
 			held.URLs = append(slices.Clone(held.URLs), f[2])
 			return held, true, nil
 		})
-		return relaysChange(err, "added "+f[2])
+		return relaysChange(err, "added "+RelayHost(f[2]))
 	case len(f) == 3 && f[1] == "remove":
 		_, err := a.editRelays(func(held SharedRelays) (SharedRelays, bool, error) {
 			i := slices.Index(held.URLs, f[2])
 			if i < 0 {
-				return held, false, fmt.Errorf("%s is not one of the Network's relays", f[2])
+				return held, false, fmt.Errorf("%s is not one of the Network's relays", RelayHost(f[2]))
 			}
 			held.URLs = slices.Delete(slices.Clone(held.URLs), i, i+1)
 			return held, true, nil
 		})
-		return relaysChange(err, "removed "+f[2])
+		return relaysChange(err, "removed "+RelayHost(f[2]))
 	case len(f) == 4 && (f[1] == "allow" || f[1] == "disallow"):
 		allow := f[1] == "allow"
 		err := a.allowNetwork(f[2], f[3], allow)
@@ -76,12 +76,12 @@ func relaysChange(err error, done string) (string, error) {
 func relayStatuses(info RelaysInfo) []RelayStatus {
 	list := make([]RelayStatus, 0, len(info.URLs))
 	for _, url := range info.URLs {
-		s := RelayStatus{URL: url}
+		s := RelayStatus{Host: RelayHost(url)}
 		c, ok := info.Cloudflare[url]
 		s.Cloudflare, s.Networks = ok, c.Networks
 		for _, st := range info.States {
 			if st.URL == url {
-				s.Connected, s.Error = st.Connected, st.LastError
+				s.Connected, s.Error = st.Connected, RelayDiagnostic(st.LastError)
 				s.RTTMs = (st.RTT + time.Millisecond - 1).Milliseconds()
 			}
 		}

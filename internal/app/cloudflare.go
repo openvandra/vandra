@@ -404,7 +404,8 @@ func (a *App) deployCloudflare(parent context.Context, job cloudflareJob) {
 			return
 		}
 	}
-	slog.Info("relay Worker answering", "url", d.URL)
+	host := RelayHost(d.URL)
+	slog.Info("relay Worker answering", "host", host)
 	source := CloudflareSource{Account: d.Account, Script: d.Script}
 	_, err = a.editRelays(func(held SharedRelays) (SharedRelays, bool, error) { return withWorker(held, d.URL, source, job.add) })
 	switch {
@@ -413,7 +414,7 @@ func (a *App) deployCloudflare(parent context.Context, job cloudflareJob) {
 	case err != nil && !errors.Is(err, ErrRelaysFixed):
 		a.cloudflareFailed(apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_FAILED)
 	default:
-		slog.Info("relay Worker deployed", "url", d.URL, "unreached", d.Unreached)
+		slog.Info("relay Worker deployed", "host", host, "unreached", d.Unreached)
 		var problem apppb.CloudflareProblem
 		if d.Unreached {
 			problem = apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_UNREACHED
@@ -432,7 +433,7 @@ func (a *App) deployEnded(ctx, parent context.Context, err error) {
 	}
 	// A health check's failure says where and why, and holds no token.
 	if errors.Is(err, ErrCloudflareUnhealthy) {
-		slog.Warn("relay Worker does not answer", "err", err)
+		slog.Warn("relay Worker does not answer", "err", RelayDiagnostic(err.Error()))
 		type healthFailure interface {
 			error
 			HealthDetail() string

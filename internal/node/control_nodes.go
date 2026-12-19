@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -52,10 +51,7 @@ func nodeOwner(owner keywire.Owner, path keywire.Path, prefixes map[string]strin
 	case "forwarded":
 		via = prefixes[path.Via]
 	case "relayed":
-		// URLs may include credentials or private paths.
-		if relay, err := url.Parse(path.Via); err == nil {
-			via = relay.Host
-		}
+		via = app.RelayHost(path.Via)
 	}
 	return NodeOwner{
 		Name: owner.Name, SigningKey: hex.EncodeToString(owner.SigningKey[:]), Endpoints: owner.Endpoints,
