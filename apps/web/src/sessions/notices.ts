@@ -1,6 +1,7 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { type Event, followEvents, RequestKind, type Session, TurnEnd } from "@vandra/app";
 import { useEffect, useRef } from "react";
+import { pageDiagnostics } from "../shared/diagnostics.ts";
 import { t } from "../shared/messages.ts";
 import { notify } from "../shared/shell.ts";
 import { sessionTitle } from "./projects.ts";
@@ -61,8 +62,9 @@ export function useNotices(
   client: Pick<Remote, "feed" | "remove">,
   sessions: Session[],
   viewing: string | undefined,
-  node?: string,
-  links = true,
+  node: string,
+  primary: boolean,
+  links: boolean,
 ) {
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
@@ -74,7 +76,7 @@ export function useNotices(
     notify(
       n.title,
       n.body,
-      routeHref({ kind: "conversation", id: n.session, ...(node ? { node } : {}) }),
+      routeHref({ kind: "conversation", id: n.session, ...(primary ? {} : { node }) }),
     );
   };
   const linksRef = useRef(links);
@@ -84,9 +86,10 @@ export function useNotices(
   useEffect(
     () =>
       followEvents(client, (e) => {
+        pageDiagnostics.nodeEvent(viewingRef.current, e, node);
         const n = noticeOf(e, sessionsRef.current, linksRef.current);
         if (n) tellRef.current(n);
       }),
-    [client],
+    [client, node],
   );
 }

@@ -251,6 +251,13 @@ export const ja = {
   "sharing.event16": "Node が必須の更新を開始しました",
   "sharing.event17": "権限を自動で許可しました",
   "app.title": "Vandra",
+  "diagnostics.section": "診断",
+  "diagnostics.title": "診断レポートを確認",
+  "diagnostics.hint":
+    "直近の画面エラーとノードのイベントは自動的に匿名化されます。共有前に内容を確認してください。",
+  "diagnostics.copy": "レポートをコピー",
+  "diagnostics.copied": "コピーしました",
+  "diagnostics.failed": "コピーできませんでした。テキストを選択してコピーしてください。",
   "app.crashed": "問題が発生しました",
   "app.loading": "読み込み中",
   "app.reload": "再読み込み",
