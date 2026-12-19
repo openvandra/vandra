@@ -45,9 +45,11 @@ func TestPartitionedLeaderStopsAndMajorityElects(t *testing.T) {
 	if r, err := n.write(old.cfg.Self, put("lost", "x")); err == nil {
 		t.Fatalf("a leader cut off from the majority applied a write: %+v", r)
 	}
-	n.until(20*time.Second, "the majority elects", func() bool {
+	// A witness the majority elects hands over to the Node voter, in a
+	// term of its own: the term is taken once a Node voter leads.
+	n.until(20*time.Second, "the majority elects a Node voter", func() bool {
 		l := n.ready()
-		return l != nil && l != old
+		return l != nil && l != old && l.cfg.Self != witness
 	})
 	now := n.ready()
 	n.mustPut(now.cfg.Self, "k", "2")
