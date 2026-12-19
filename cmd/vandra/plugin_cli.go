@@ -16,33 +16,42 @@ import (
 	"github.com/Bowl42/vandra/internal/node"
 )
 
-const pluginUsage = `usage:
+const pluginUsage = `a command sent again under the same --op runs once and is answered as it
+was the first time; without one, an op is drawn and printed first, for a
+retry after a lost answer.
+
+usage:
   vandra plugin list [--dir DIR] [--json]
   vandra plugin info|stats [--dir DIR] <id>
-  vandra plugin enable|restart|retry [--dir DIR] <id>
-  vandra plugin disable [--dir DIR] [--confirm "stops <kind>"] <id>
-  vandra plugin grant [--dir DIR] [--scope network|node=ID|project=ID|session=ID]
+  vandra plugin enable|restart|retry [--dir DIR] [--op OP] <id>
+  vandra plugin disable [--dir DIR] [--op OP] [--confirm "stops <kind>"] <id>
+  vandra plugin grant [--dir DIR] [--op OP] [--scope network|node=ID|project=ID|session=ID]
                       [--for D] [--permanent] [--max-age D] [--after NODE=N,...]
                       [--confirm TEXT] <id> <permission>
-  vandra plugin revoke [--dir DIR] [--generation HEX] <id> <permission>`
+  vandra plugin revoke [--dir DIR] [--op OP] [--generation HEX] <id> <permission>`
 
-// localCall is one call of the Node's API through its control socket.
-type localCall func(name string, body []byte) ([]byte, error)
+// confirmSuffix names the call confirming a grant, under the grant's op:
+// the same op would be answered with the first call's answer.
+const confirmSuffix = "-confirm"
+
+// localCall is one call of the Node's API through its control socket,
+// under op when set.
+type localCall func(name, op string, body []byte) ([]byte, error)
 
 // runPlugin is vandra plugin: the Network's plugins, managed from this
 // machine's Node as the person at the machine.
-func runPlugin(args []string, stdin io.Reader, stdout io.Writer) error {
+func runPlugin(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(pluginUsage)
 	}
 	sub, args := args[0], args[1:]
 	fl := flag.NewFlagSet("plugin "+sub, flag.ContinueOnError)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
-	call := func(name string, body []byte) ([]byte, error) { return node.Call(*dir, name, body) }
-	return pluginSubcommand(sub, fl, args, call, bufio.NewReader(stdin), stdout)
+	call := func(name, op string, body []byte) ([]byte, error) { return node.CallOp(*dir, name, op, body) }
+	return pluginSubcommand(sub, fl, args, call, bufio.NewReader(stdin), stdout, stderr)
 }
 
-func pluginSubcommand(sub string, fl *flag.FlagSet, args []string, call localCall, in *bufio.Reader, out io.Writer) error {
+func pluginSubcommand(sub string, fl *flag.FlagSet, args []string, call localCall, in *bufio.Reader, out, errOut io.Writer) error {
 	asJSON := fl.Bool("json", false, "print the answer as JSON")
 	confirm := fl.String("confirm", "", `what to type, instead of being asked: the plugin's id, "<id> permanent", or "stops <kind>"`)
 	scope := fl.String("scope", "network", "network, node=ID, project=ID or session=ID")
@@ -51,16 +60,33 @@ func pluginSubcommand(sub string, fl *flag.FlagSet, args []string, call localCal
 	maxAge := fl.Duration("max-age", 0, "how stale the Network's policy may be when a stale grant is used")
 	after := fl.String("after", "", "the revokes the grant supersedes, as NODE=N,...")
 	generation := fl.String("generation", "", "the instance generation, in hex; the active one if empty")
+	op := fl.String("op", "", "the command's id, the same when it is sent again; drawn and printed if empty")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
 	argv := fl.Args()
+	switch sub {
+	case "list", "info", "stats":
+		if *op != "" {
+			return errors.New("--op names a command; " + sub + " changes nothing")
+		}
+	case "enable", "disable", "restart", "retry", "grant", "revoke":
+		if *op == "" {
+			*op = drawOp()
+			_, _ = fmt.Fprintln(errOut, "op "+*op)
+		}
+		// The grant's confirmation goes under an op of its own, derived
+		// from this one: it must fit too.
+		if len(*op)+len(confirmSuffix) > 64 {
+			return fmt.Errorf("--op is at most %d characters", 64-len(confirmSuffix))
+		}
+	}
 	one := func(name string, body map[string]any) error {
 		if len(argv) != 1 {
 			return errors.New(pluginUsage)
 		}
 		body["instance"] = argv[0]
-		answer, err := callJSON(call, name, body)
+		answer, err := callJSON(call, name, *op, body)
 		if err != nil {
 			return err
 		}
@@ -71,7 +97,7 @@ func pluginSubcommand(sub string, fl *flag.FlagSet, args []string, call localCal
 		if len(argv) != 0 {
 			return errors.New(pluginUsage)
 		}
-		answer, err := callJSON(call, "plugin.list", map[string]any{})
+		answer, err := callJSON(call, "plugin.list", "", map[string]any{})
 		if err != nil {
 			return err
 		}
@@ -109,18 +135,19 @@ func pluginSubcommand(sub string, fl *flag.FlagSet, args []string, call localCal
 			}
 			body["after"] = m
 		}
-		return grantPlugin(call, body, *confirm, in, out)
+		return grantPlugin(call, *op, body, *confirm, in, out)
 	}
 	return errors.New(pluginUsage)
 }
 
 // grantPlugin grants, showing the risk of an elevated or critical
 // permission and taking the person's typed confirmation: the plugin's id,
-// and "<id> permanent" for a permanent critical grant.
-func grantPlugin(call localCall, body map[string]any, typed string, in *bufio.Reader, out io.Writer) error {
+// and "<id> permanent" for a permanent critical grant. The confirmation
+// goes under op with confirmSuffix.
+func grantPlugin(call localCall, op string, body map[string]any, typed string, in *bufio.Reader, out io.Writer) error {
 	id := body["instance"].(string)
 	permanent := body["permanent"].(bool)
-	answer, err := callJSON(call, "plugin.grant", body)
+	answer, err := callJSON(call, "plugin.grant", op, body)
 	if err != nil {
 		return err
 	}
@@ -164,7 +191,7 @@ func grantPlugin(call localCall, body map[string]any, typed string, in *bufio.Re
 	if g.Tier == "critical" {
 		body = map[string]any{"instance": id, "permission": body["permission"], "proposal": g.Proposal, "typed": id, "permanent": permanent}
 	}
-	answer, err = callJSON(call, "plugin.grant", body)
+	answer, err = callJSON(call, "plugin.grant", op+confirmSuffix, body)
 	if err != nil {
 		return err
 	}
@@ -191,12 +218,12 @@ func parseAfter(s string) (map[string]string, error) {
 	return m, nil
 }
 
-func callJSON(call localCall, name string, body map[string]any) ([]byte, error) {
+func callJSON(call localCall, name, op string, body map[string]any) ([]byte, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	return call(name, b)
+	return call(name, op, b)
 }
 
 func printAnswer(out io.Writer, answer []byte) error {

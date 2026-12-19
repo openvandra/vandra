@@ -153,7 +153,7 @@ func main() {
 	case "tokens":
 		err = runTokens(os.Args[2:], os.Stdout)
 	case "plugin":
-		err = runPlugin(os.Args[2:], os.Stdin, os.Stdout)
+		err = runPlugin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	case "api":
 		err = runAPI(os.Args[2:], os.Stdin, os.Stdout)
 	case "mcp":
