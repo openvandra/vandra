@@ -57,6 +57,8 @@ type server struct {
 	// held is the provider a loaded thread keeps, whatever a resume asks,
 	// as Codex may; "" applies the one asked.
 	held string
+	// rateLimits answers account/rateLimits/read; nil fails it.
+	rateLimits any
 
 	mu          sync.Mutex
 	methods     []string // client requests, in order
@@ -203,6 +205,15 @@ func (s *server) handle(m message) {
 			return
 		}
 		s.reply(m, map[string]any{"account": account, "requiresOpenaiAuth": true})
+	case "account/rateLimits/read":
+		s.mu.Lock()
+		limits := s.rateLimits
+		s.mu.Unlock()
+		if limits == nil {
+			s.send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "codex account authentication required"}})
+			return
+		}
+		s.reply(m, limits)
 	case "config/read":
 		s.reply(m, map[string]any{"config": map[string]any{"model": "configured", "model_reasoning_effort": nil}})
 	case "skills/list":

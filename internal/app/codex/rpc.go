@@ -75,14 +75,21 @@ type rpc struct {
 	changed chan struct{}
 	// parents holds the thread that started each subagent's.
 	parents map[string]string
+	// limitsDue asks for the sign-in's own limits to be read; one ask
+	// stands for any made while it waits. unattributed counts the updates
+	// no live turn could be given since the last were logged.
+	limitsDue    chan struct{}
+	unattributed int
+	unloggedAt   time.Time
 }
 
 var errClosed = fmt.Errorf("codex: connection to app-server closed: %w", app.ErrTransient)
 
 func newRPC(w wire) *rpc {
 	r := &rpc{w: w, done: make(chan struct{}), calls: map[int64]chan message{}, threads: map[string]chan message{}, providers: map[string]string{},
-		active: map[string]string{}, changed: make(chan struct{}), parents: map[string]string{}}
+		active: map[string]string{}, changed: make(chan struct{}), parents: map[string]string{}, limitsDue: make(chan struct{}, 1)}
 	go r.readLoop()
+	go r.readLimits()
 	return r
 }
 
@@ -138,19 +145,7 @@ func (r *rpc) route(m message) {
 	_ = json.Unmarshal(m.Params, &p)
 	r.mu.Lock()
 	if m.Method == "account/rateLimits/updated" && m.ID == nil {
-		var target, provider string
-		for thread, key := range r.providers {
-			if target != "" && key != provider {
-				r.mu.Unlock()
-				return
-			}
-			if target == "" || thread < target {
-				target, provider = thread, key
-			}
-		}
-		if target != "" {
-			r.deliverLocked(target, m)
-		}
+		r.routeLimitsLocked(m)
 		r.mu.Unlock()
 		return
 	}

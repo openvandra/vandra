@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -158,5 +159,80 @@ func TestLimitsKeepReadableWindowAndLogOnlyShape(t *testing.T) {
 		if strings.Contains(line, value) {
 			t.Fatalf("log holds a value %q: %q", value, line)
 		}
+	}
+}
+
+// Turns of several plans on one app-server: an update may be any one's,
+// so the sign-in's own limits are read for its turn, by limit id, and no
+// other plan's turn is given anything.
+func TestLimitsOfSeveralPlansReadForTheSignIn(t *testing.T) {
+	window := func(used int) map[string]any {
+		return map[string]any{"usedPercent": used, "windowDurationMins": 300, "resetsAt": 1800000000}
+	}
+	for _, tc := range []struct {
+		name          string
+		first, second string
+		want          []string
+	}{
+		{name: "sign-in and provider", second: "provider-a", want: []string{"codex:primary=0.4", "codex_bengalfox:primary=0.2"}},
+		{name: "two providers", first: "provider-a", second: "provider-b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, s := newServer(t)
+			s.rateLimits = map[string]any{
+				"rateLimits": map[string]any{"limitId": "codex", "primary": window(90)},
+				"rateLimitsByLimitId": map[string]any{
+					"codex_bengalfox": map[string]any{"limitName": "Spark", "primary": window(20)},
+					"codex":           map[string]any{"primary": window(40)},
+				},
+			}
+			r, err := a.connect(ctx(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, stopFirst := r.subscribe("first", tc.first)
+			defer stopFirst()
+			second, stopSecond := r.subscribe("second", tc.second)
+			defer stopSecond()
+			update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+			r.route(update)
+			r.route(update) // while the first is read: one read answers both
+			rec := &recorder{}
+			if tc.want != nil {
+				select {
+				case m := <-first:
+					if _, err := (&turn{out: rec}).handle(m); err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("no read reached the sign-in's turn")
+				}
+			} else {
+				time.Sleep(100 * time.Millisecond)
+			}
+			var got []string
+			for _, batch := range rec.limits {
+				for _, w := range batch {
+					got = append(got, fmt.Sprintf("%s=%.1f", w.GetId(), w.GetUsedFraction()))
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("recorded %v, want %v", got, tc.want)
+			}
+			if len(first)+len(second) != 0 {
+				t.Fatalf("an update reached a turn as its own: %d, %d", len(first), len(second))
+			}
+			s.mu.Lock()
+			reads := 0
+			for _, m := range s.methods {
+				if m == "account/rateLimits/read" {
+					reads++
+				}
+			}
+			s.mu.Unlock()
+			if reads != min(len(tc.want), 1) {
+				t.Fatalf("%d reads", reads)
+			}
+		})
 	}
 }
