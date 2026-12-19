@@ -291,6 +291,24 @@ func TestPathReadBlocksSensitivePathsAndSymlinks(t *testing.T) {
 	}
 }
 
+func TestPathReadDefaultStateWorktrees(t *testing.T) {
+	home := t.TempDir()
+	stateDir := filepath.Join(home, ".config", "vandra")
+	worktrees := filepath.Join(stateDir, "worktrees")
+	if err := os.MkdirAll(worktrees, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{Home: home, StateDir: stateDir, Worktrees: worktrees}
+	peer := keywire.Peer{Key: keywire.Key{21}, Role: keywire.RoleMember}
+	pf := newPathFiles()
+	if _, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: worktrees}); err != nil {
+		t.Fatalf("list managed worktrees: %v", err)
+	}
+	if _, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: stateDir}); rejectionCode(err) != "forbidden" {
+		t.Fatalf("list private state: %v, want forbidden", err)
+	}
+}
+
 func TestPathReadRejectsReplacedFileOnOpenBlob(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "data.txt")

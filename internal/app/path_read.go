@@ -173,7 +173,7 @@ func isBlockedPath(a *App, real string) bool {
 			always = append(always, resolveCanonical(p))
 		}
 	}
-	var home string
+	var home, stateRoot string
 	if a != nil {
 		add(a.Secrets)
 		add(a.CloudflareFile)
@@ -182,6 +182,17 @@ func isBlockedPath(a *App, real string) bool {
 		add(a.TerminalHolds)
 		add(a.BridgesAddr)
 		home = a.Home
+		if a.StateDir != "" {
+			stateRoot = resolveCanonical(a.StateDir)
+		}
+	}
+	// The default config directory can also be the active state directory.
+	// Apply its workspace exceptions below, keeping other config roots private.
+	addConfig := func(dir string) {
+		root := resolveCanonical(filepath.Join(dir, "vandra"))
+		if root != stateRoot {
+			always = append(always, root)
+		}
 	}
 	if home == "" {
 		if h, err := os.UserHomeDir(); err == nil {
@@ -189,6 +200,7 @@ func isBlockedPath(a *App, real string) bool {
 		}
 	}
 	if home != "" {
+		addConfig(filepath.Join(home, ".config"))
 		for _, rel := range []string{
 			".ssh",
 			".gnupg",
@@ -201,7 +213,6 @@ func isBlockedPath(a *App, real string) bool {
 			".pi",
 			".gemini",
 			".omp",
-			filepath.Join(".config", "vandra"),
 			filepath.Join(".config", "gh"),
 			filepath.Join(".config", "gemini"),
 			filepath.Join(".config", "omp"),
@@ -214,7 +225,7 @@ func isBlockedPath(a *App, real string) bool {
 		}
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		add(filepath.Join(cfgDir, "vandra"))
+		addConfig(cfgDir)
 	}
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
 		add(dir)
@@ -223,7 +234,8 @@ func isBlockedPath(a *App, real string) bool {
 	add(os.Getenv("CODEX_HOME"))
 	add(os.Getenv("PI_CODING_AGENT_DIR"))
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		for _, sub := range []string{"vandra", "gh", "gemini", "omp", "opencode"} {
+		addConfig(xdg)
+		for _, sub := range []string{"gh", "gemini", "omp", "opencode"} {
 			add(filepath.Join(xdg, sub))
 		}
 	}
@@ -240,8 +252,7 @@ func isBlockedPath(a *App, real string) bool {
 			return true
 		}
 	}
-	if a != nil && a.StateDir != "" {
-		stateRoot := resolveCanonical(a.StateDir)
+	if stateRoot != "" {
 		if within(stateRoot, real) {
 			allowed := false
 			for _, okDir := range []string{a.Scratch, a.Worktrees} {
