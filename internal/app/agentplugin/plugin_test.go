@@ -118,6 +118,9 @@ type planAgent struct {
 }
 
 func (a planAgent) PlanLimits(_ context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	if a.version == "waiting" {
+		return nil, &app.PlanLater{After: 30 * time.Second}
+	}
 	return []*apppb.LimitWindow{{Id: "w", Label: a.version, Group: fmt.Sprint(afterTurn)}}, nil
 }
 
@@ -499,6 +502,15 @@ func TestPlanLimitsRunThroughAPluginThatDeclaresThem(t *testing.T) {
 	got, err := p.PlanLimits(t.Context(), true)
 	if err != nil || len(got) != 1 || got[0].GetLabel() != "1.5.25" || got[0].GetGroup() != "true" {
 		t.Fatalf("plan %v, %v", got, err)
+	}
+	waiting, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{Dir: t.TempDir(), Version: "waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(waiting.Close)
+	var later *app.PlanLater
+	if _, err := waiting.PlanLimits(t.Context(), true); !errors.As(err, &later) || later.After != 30*time.Second {
+		t.Fatalf("plan delay: %v", err)
 	}
 }
 

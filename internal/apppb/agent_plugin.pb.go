@@ -2842,11 +2842,14 @@ func (x *PluginPlanRead) GetAfterTurn() bool {
 }
 
 // PluginLimits is one limits event. A window the agent saw but could not
-// read is sent with only its id; the Node counts it as dropped.
+// read is sent with only its id; the Node counts it as dropped. Answering
+// a plan read after a turn, later_ms says a read is due that the agent may
+// not ask before that many milliseconds have passed.
 type PluginLimits struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Out           string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
 	Windows       []*LimitWindow         `protobuf:"bytes,2,rep,name=windows,proto3" json:"windows,omitempty"`
+	LaterMs       int64                  `protobuf:"varint,3,opt,name=later_ms,json=laterMs,proto3" json:"later_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2893,6 +2896,13 @@ func (x *PluginLimits) GetWindows() []*LimitWindow {
 		return x.Windows
 	}
 	return nil
+}
+
+func (x *PluginLimits) GetLaterMs() int64 {
+	if x != nil {
+		return x.LaterMs
+	}
+	return 0
 }
 
 // PluginCall runs a tool; call is the agent's id for the tool call.
@@ -5181,10 +5191,11 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\frestrictions\x18\x03 \x01(\v2 .vandra.app.v1.AgentRestrictionsR\frestrictions\"/\n" +
 	"\x0ePluginPlanRead\x12\x1d\n" +
 	"\n" +
-	"after_turn\x18\x01 \x01(\bR\tafterTurn\"V\n" +
+	"after_turn\x18\x01 \x01(\bR\tafterTurn\"q\n" +
 	"\fPluginLimits\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x124\n" +
-	"\awindows\x18\x02 \x03(\v2\x1a.vandra.app.v1.LimitWindowR\awindows\"Z\n" +
+	"\awindows\x18\x02 \x03(\v2\x1a.vandra.app.v1.LimitWindowR\awindows\x12\x19\n" +
+	"\blater_ms\x18\x03 \x01(\x03R\alaterMs\"Z\n" +
 	"\n" +
 	"PluginCall\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x12\n" +

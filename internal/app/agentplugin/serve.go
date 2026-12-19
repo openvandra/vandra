@@ -184,6 +184,11 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			windows, err := r.PlanLimits(ctx, in.GetAfterTurn())
+			var later *app.PlanLater
+			if errors.As(err, &later) {
+				delay := min(max(later.After, time.Millisecond), time.Hour)
+				return &apppb.PluginLimits{LaterMs: (delay + time.Millisecond - 1).Milliseconds()}, nil
+			}
 			return &apppb.PluginLimits{Windows: windows}, err
 		}
 	case "discoverModels":

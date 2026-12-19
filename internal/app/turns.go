@@ -556,7 +556,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	var agentID string
-	a.recordEnd(ctx, id, t, func(tx state.Tx) error {
+	committed := a.recordEnd(ctx, id, t, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
@@ -634,7 +634,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		a.liveChanged(id)
 	}
 	// What the turn used of its agent's own plan may be worth reading.
-	if !unconfirmed && agentID != "" && t.ref.Provider == nil {
+	if committed && !unconfirmed && agentID != "" && t.ref.Provider == nil {
 		a.readPlanAfterTurn(ctx, id, agentID, t.agent)
 	}
 	if a.stopAsked(id) {
@@ -651,7 +651,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 
 // recordEnd removes the active turn with its end, restoring it if the
 // write fails. Each retry has its own budget, independent of the transcript.
-func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(state.Tx) error) {
+func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(state.Tx) error) bool {
 	for {
 		endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
 		err := a.srv.Update(endCtx, func(tx state.Tx) error {
@@ -665,7 +665,7 @@ func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(stat
 		})
 		cancel()
 		if err == nil {
-			break
+			return true
 		}
 		slog.Error("recording turn end failed", "session", id, "err", err)
 		a.mu.Lock()
@@ -676,11 +676,11 @@ func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(stat
 		a.mu.Unlock()
 		if current != nil && current != t {
 			// Another look has already taken over recovery of the turn.
-			return
+			return false
 		}
 		if ctx.Err() != nil {
 			// The next Node recovers the still-running record.
-			break
+			return false
 		}
 		timer := time.NewTimer(retrackAfter)
 		select {
@@ -689,7 +689,7 @@ func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(stat
 			timer.Stop()
 		}
 		if ctx.Err() != nil {
-			break
+			return false
 		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 var _ app.PlanReader = (*Agent)(nil)
 
 const (
+	planReadMethod = "account/rateLimits/read"
 	// planReadGap is the least time between two reads of the sign-in's limits.
 	planReadGap = 30 * time.Second
 	// planReadBackoff caps the wait after reads that failed one after another.
@@ -25,10 +26,11 @@ const (
 // A read says the account as it stands, whatever turns asked for it, so
 // one due stays due until a read succeeds or the connection closes.
 type planRead struct {
-	// due: an update came that no turn was given; reading: a read is
-	// under way, which answers updates that come while it runs; busy: a
-	// read waits or is under way, and no other is begun.
+	// due: an update came that no turn was given; reading: a read was
+	// asked and app-server has not answered it, so it answers updates that
+	// come meanwhile; asked is that read's request.
 	due, reading, busy bool
+	asked              int64
 	next               time.Time
 	failures           int
 }
@@ -85,10 +87,10 @@ func (r *rpc) hasHomeLocked() bool {
 
 // PlanLimits reads the sign-in's own limits when an update came while
 // turns of several plans shared app-server and so could not be given to
-// one: after a turn of the sign-in, waiting if need be until planReadGap
-// has passed since the last read, or the backoff after reads that failed;
-// when asked, only while a turn of it runs and no wait is needed. Never
-// on a connection it would have to start, and one at a time.
+// one: after a turn of the sign-in, or when asked while a turn of it runs;
+// no sooner than planReadGap after the last read, or the backoff after
+// reads that failed, which, after a turn, it says the Node is to wait.
+// Never on a connection it would have to start.
 func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
 	a.mu.Lock()
 	r := a.rpc
@@ -99,40 +101,22 @@ func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitW
 	}
 	r.mu.Lock()
 	p := &r.plan
-	wait := time.Until(p.next)
-	if !p.due || p.busy || r.err != nil || !afterTurn && (wait > 0 || !r.hasHomeLocked()) {
+	if !p.due || p.busy || r.err != nil || !afterTurn && !r.hasHomeLocked() {
 		r.mu.Unlock()
 		return nil, nil
 	}
-	p.busy = true
-	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		p.busy = false
+	if wait := time.Until(p.next); wait > 0 {
 		r.mu.Unlock()
-	}()
-	if wait > 0 {
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			return nil, nil
-		case <-r.done:
-			return nil, nil
+		if afterTurn {
+			return nil, &app.PlanLater{After: wait}
 		}
-	}
-
-	r.mu.Lock()
-	if !p.due || r.err != nil {
-		r.mu.Unlock()
 		return nil, nil
 	}
-	p.due, p.reading = false, true
+	p.due, p.reading, p.busy = false, true, true
 	r.mu.Unlock()
 	windows, failure := r.readPlanLimits(ctx)
 	r.mu.Lock()
-	p.reading = false
+	p.reading, p.busy, p.asked = false, false, 0
 	closed := r.err != nil
 	if failure == "" {
 		p.failures = 0
@@ -158,7 +142,7 @@ func (r *rpc) readPlanLimits(ctx context.Context) ([]*apppb.LimitWindow, string)
 	read, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var raw json.RawMessage
-	err := r.call(read, "account/rateLimits/read", struct{}{}, &raw)
+	err := r.call(read, planReadMethod, struct{}{}, &raw)
 	if err != nil {
 		var server *rpcError
 		switch {

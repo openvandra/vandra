@@ -298,13 +298,11 @@ func TestLimitsReadAfterAnotherHomeAbandoned(t *testing.T) {
 	}
 }
 
-// TestLimitsReadAfterTurnWaitsItsTime: a read after a turn that comes
-// too soon waits until it may ask, the only one to wait; closing the
-// connection or the caller giving up ends the wait without asking.
-func TestLimitsReadAfterTurnWaitsItsTime(t *testing.T) {
+func TestLimitsReadAfterTurnReportsDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		agent, wire := planConnection()
 		conn := agent.rpc
+		defer conn.close()
 		_, stopProvider := conn.subscribe("provider", "provider-a")
 		defer stopProvider()
 		_, stopHome := conn.subscribe("home", "")
@@ -315,62 +313,41 @@ func TestLimitsReadAfterTurnWaitsItsTime(t *testing.T) {
 			t.Fatalf("first read: %v", windows)
 		}
 		conn.route(update)
-		late := make(chan []*apppb.LimitWindow, 1)
-		go func() {
-			windows, err := agent.PlanLimits(t.Context(), true)
-			if err != nil {
-				t.Error(err)
-			}
-			late <- windows
-		}()
-		synctest.Wait()
-		for _, afterTurn := range []bool{true, false} {
-			if windows, err := agent.PlanLimits(t.Context(), afterTurn); err != nil || len(windows) != 0 {
-				t.Fatalf("second read, after a turn %v: %v, %v", afterTurn, windows, err)
-			}
-		}
-		time.Sleep(planReadGap - time.Second)
-		synctest.Wait()
-		if len(wire.out) != 0 || len(late) != 0 {
-			t.Fatal("read before its time")
-		}
 		time.Sleep(time.Second)
-		var request message
-		if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "account/rateLimits/read" {
-			t.Fatalf("late request: %v, %v", request, err)
+		if windows, err := agent.PlanLimits(t.Context(), false); err != nil || len(windows) != 0 {
+			t.Fatalf("manual read during cooldown: %v, %v", windows, err)
 		}
-		wire.in <- []byte(`{"id":` + string(request.ID) + `,"result":` + limitUpdate + `}`)
-		if windows := <-late; len(windows) != 2 {
+		_, err := agent.PlanLimits(t.Context(), true)
+		later, ok := err.(*app.PlanLater)
+		if !ok || later.After != planReadGap-time.Second || len(wire.out) != 0 {
+			t.Fatalf("delay: %v, requests: %d", err, len(wire.out))
+		}
+		time.Sleep(later.After)
+		if windows := readAfterTurn(t, agent, wire, func() {}); len(windows) != 2 {
 			t.Fatalf("late read: %v", windows)
 		}
-
-		conn.route(update)
-		ctx, cancel := context.WithCancel(t.Context())
-		gaveUp := make(chan []*apppb.LimitWindow, 1)
-		go func() {
-			windows, _ := agent.PlanLimits(ctx, true)
-			gaveUp <- windows
-		}()
-		synctest.Wait()
-		cancel()
-		if windows := <-gaveUp; len(windows) != 0 {
-			t.Fatalf("read of a caller gone: %v", windows)
-		}
-		closed := make(chan []*apppb.LimitWindow, 1)
-		go func() {
-			windows, _ := agent.PlanLimits(t.Context(), true)
-			closed <- windows
-		}()
-		synctest.Wait()
-		conn.close()
-		if windows := <-closed; len(windows) != 0 {
-			t.Fatalf("read of a closed connection: %v", windows)
-		}
-		time.Sleep(time.Hour)
-		if len(wire.out) != 0 {
-			t.Fatal("request after the wait ended")
-		}
 	})
+}
+
+func TestLimitsUpdateAfterBufferedReply(t *testing.T) {
+	agent, _ := planConnection()
+	conn := agent.rpc
+	defer conn.close()
+	_, stopProvider := conn.subscribe("provider", "provider-a")
+	defer stopProvider()
+	_, stopHome := conn.subscribe("home", "")
+	defer stopHome()
+	conn.mu.Lock()
+	conn.plan = planRead{busy: true, reading: true, asked: 1}
+	conn.calls[1] = make(chan message, 1)
+	conn.mu.Unlock()
+	conn.reply(message{ID: []byte("1")})
+	conn.route(message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)})
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	if !conn.plan.due {
+		t.Fatal("update after the reply was lost")
+	}
 }
 
 func TestLimitsReadBacksOffWithoutLoggingServerText(t *testing.T) {

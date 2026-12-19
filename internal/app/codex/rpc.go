@@ -123,6 +123,10 @@ func (r *rpc) reply(m message) {
 	r.mu.Lock()
 	ch := r.calls[id]
 	delete(r.calls, id)
+	// Updates from here on are not in the limits read's answer.
+	if ch != nil && id == r.plan.asked {
+		r.plan.reading = false
+	}
 	r.mu.Unlock()
 	if ch != nil {
 		ch <- m
@@ -324,6 +328,9 @@ func (r *rpc) call(ctx context.Context, method string, params, out any) error {
 	}
 	r.next++
 	id := r.next
+	if method == planReadMethod {
+		r.plan.asked = id
+	}
 	ch := make(chan message, 1)
 	r.calls[id] = ch
 	r.mu.Unlock()

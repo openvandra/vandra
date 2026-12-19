@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -16,9 +17,9 @@ import (
 const (
 	// planReadTimeout bounds one agent's plan read, its program's run included.
 	planReadTimeout = 30 * time.Second
-	// planAfterTurnTimeout bounds a read after a turn, which an agent may
-	// begin only once its own pacing allows: an hour later at most.
-	planAfterTurnTimeout = time.Hour + planReadTimeout
+	// planLaterMax bounds how long the Node waits, as an agent asks, before
+	// asking it for its plan again.
+	planLaterMax = time.Hour
 	// planFresh is how long a plan read is good for a person asking.
 	planFresh = 5 * time.Minute
 )
@@ -26,68 +27,79 @@ const (
 // PlanReader reads the plan of the agent's own sign-in on request, for an
 // agent that does not say it with its turns: when asked for, or after a
 // turn of that sign-in ended, afterTurn. It decides itself whether a read
-// is due and bounds how often it asks the agent, after a turn waiting if
-// need be until it may ask again, and returns windows only
+// is due and bounds how often it asks the agent, and returns windows only
 // when it has read them anew: none when it has not, or when the agent has
-// none to say.
+// none to say. After a turn, a read due that it may not ask yet it answers
+// with a *PlanLater, and the Node asks again then.
 type PlanReader interface {
 	PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error)
 }
 
-// planReads are the agents whose plan is being read: one read of each at
-// a time, an ask while one runs already answered by it.
+// PlanLater says a plan read is due but may not be asked of the agent
+// before After has passed.
+type PlanLater struct{ After time.Duration }
+
+func (l *PlanLater) Error() string { return "plan read later" }
+
 type planReads struct {
-	mu   sync.Mutex
-	busy map[string]bool
-	// after holds the reads after a turn, by the session of the turn,
-	// which archiving that session ends.
-	after map[*context.CancelFunc]string
+	mu     sync.Mutex
+	agents map[string]*planRead
 }
 
-func (p *planReads) afterTurn(session string, cancel *context.CancelFunc) {
+type planRead struct {
+	current map[string]bool
+	pending map[string]bool
+	cancel  context.CancelFunc
+}
+
+func (p *planReads) start(agent, session string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.after == nil {
-		p.after = map[*context.CancelFunc]string{}
+	if p.agents == nil {
+		p.agents = map[string]*planRead{}
 	}
-	p.after[cancel] = session
+	read, busy := p.agents[agent]
+	if !busy {
+		read = &planRead{}
+		p.agents[agent] = read
+	}
+	if session != "" {
+		if read.pending == nil {
+			read.pending = map[string]bool{}
+		}
+		read.pending[session] = true
+	}
+	return !busy
 }
 
-func (p *planReads) afterTurnDone(cancel *context.CancelFunc) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.after, cancel)
-}
-
-// archived ends the reads after the turns of session.
 func (p *planReads) archived(session string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for cancel, of := range p.after {
-		if of == session {
-			(*cancel)()
-			delete(p.after, cancel)
+	for _, read := range p.agents {
+		delete(read.pending, session)
+		if read.current[session] {
+			delete(read.current, session)
+			if len(read.current) == 0 {
+				read.cancel()
+			}
 		}
 	}
 }
 
-func (p *planReads) start(agent string) bool {
+func (p *planReads) next(ctx context.Context, agent string) (context.Context, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.busy[agent] {
-		return false
+	read := p.agents[agent]
+	if read.cancel != nil {
+		read.cancel()
 	}
-	if p.busy == nil {
-		p.busy = map[string]bool{}
+	if len(read.pending) == 0 || ctx.Err() != nil {
+		delete(p.agents, agent)
+		return nil, false
 	}
-	p.busy[agent] = true
-	return true
-}
-
-func (p *planReads) done(agent string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.busy, agent)
+	read.current, read.pending = read.pending, nil
+	ctx, read.cancel = context.WithTimeout(ctx, planLaterMax+planReadTimeout)
+	return ctx, true
 }
 
 // limitsReader answers "limits.read" at once, with what is kept: the
@@ -142,7 +154,7 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		return nil, err
 	}
 	for _, r := range toRead {
-		go q.a.readPlan(run, r.id, r.agent, false)
+		go q.a.readPlanNow(run, r.id, r.agent)
 	}
 	return nil, nil
 }
@@ -167,45 +179,78 @@ func planIsFreshTx(tx state.Tx, agent string) (bool, error) {
 	return false, nil
 }
 
-// readPlanAfterTurn lets agent's plugin read its plan, in the background,
-// after a turn of its own sign-in in session ended: never holding up or
-// failing it, nor the session's next. Archiving the session ends it.
 func (a *App) readPlanAfterTurn(ctx context.Context, session, id string, agent Agent) {
 	if _, ok := as[PlanReader](agent); !ok {
 		return
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	a.plans.afterTurn(session, &cancel)
-	go func() {
-		defer a.plans.afterTurnDone(&cancel)
-		defer cancel()
-		a.readPlan(ctx, id, agent, true)
-	}()
+	var start bool
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, session)
+		if err == nil && !s.GetUnlisted() {
+			start = a.plans.start(id, session)
+		}
+		return err
+	})
+	if err != nil {
+		slog.Warn("plan read registration failed", "agent", id, "reason", limitsFailure(err))
+	}
+	if start {
+		go a.readPlansAsked(ctx, id, agent)
+	}
 }
 
-// readPlan keeps what agent says anew of its plan. One agent failing
-// leaves the others, and what was kept of it, as they were.
+func (a *App) readPlanNow(ctx context.Context, id string, agent Agent) {
+	if a.plans.start(id, "") {
+		a.readPlan(ctx, id, agent, false)
+		a.readPlansAsked(ctx, id, agent)
+	}
+}
+
+func (a *App) readPlansAsked(ctx context.Context, id string, agent Agent) {
+	for {
+		read, ok := a.plans.next(ctx, id)
+		if !ok {
+			return
+		}
+		a.readPlan(read, id, agent, true)
+	}
+}
+
+// readPlan keeps what agent says anew of its plan, waiting, after a turn,
+// as long as it asks. One agent failing leaves the others, and what was
+// kept of it, as they were.
 func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bool) {
 	reader, ok := as[PlanReader](agent)
-	if !ok || !a.plans.start(id) {
+	if !ok {
 		return
 	}
-	defer a.plans.done(id)
 	version, _, err := a.srv.Get(ctx, sharePrivate, homePlanVersion+id)
 	if err != nil {
 		return
 	}
-	before, err := planWindows(ctx, a.srv, "home:"+id)
-	if err != nil {
-		return
+	var before map[string]*apppb.LimitWindow
+	var windows []*apppb.LimitWindow
+	for {
+		// What is kept as the read is asked, not before a wait for it.
+		before, err = planWindows(ctx, a.srv, "home:"+id)
+		if err != nil {
+			return
+		}
+		read, cancel := context.WithTimeout(ctx, planReadTimeout)
+		windows, err = reader.PlanLimits(read, afterTurn)
+		cancel()
+		var later *PlanLater
+		if !afterTurn || !errors.As(err, &later) {
+			break
+		}
+		wait := time.NewTimer(min(max(later.After, time.Second), planLaterMax))
+		select {
+		case <-wait.C:
+		case <-ctx.Done():
+			wait.Stop()
+			return
+		}
 	}
-	limit := planReadTimeout
-	if afterTurn {
-		limit = planAfterTurnTimeout
-	}
-	read, cancel := context.WithTimeout(ctx, limit)
-	windows, err := reader.PlanLimits(read, afterTurn)
-	cancel()
 	if ctx.Err() != nil || err == nil && len(windows) == 0 {
 		return
 	}

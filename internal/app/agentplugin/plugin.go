@@ -883,6 +883,11 @@ func (p *Plugin) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 	if err := p.call(ctx, "plan-limits", &apppb.PluginPlanRead{AfterTurn: afterTurn}, &got); err != nil {
 		return nil, err
 	}
+	if got.GetLaterMs() > 0 {
+		// The Node bounds the wait; bounded here first, so no count of
+		// milliseconds overflows it.
+		return nil, &app.PlanLater{After: time.Duration(min(got.GetLaterMs(), time.Hour.Milliseconds())) * time.Millisecond}
+	}
 	return got.GetWindows(), nil
 }
 
