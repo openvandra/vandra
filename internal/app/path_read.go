@@ -148,134 +148,13 @@ func requirePermanentFilePeer(a *App, peer keywire.Peer) error {
 	return nil
 }
 
-func resolveCanonical(path string) string {
-	clean := filepath.Clean(path)
-	if r, err := filepath.EvalSymlinks(clean); err == nil {
-		return filepath.Clean(r)
-	}
-	dir := filepath.Dir(clean)
-	if dir != clean {
-		if r, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(filepath.Clean(r), filepath.Base(clean))
-		}
-	}
-	return clean
-}
-
-// isBlockedPath reports whether real (already symlink-resolved and cleaned)
-// falls inside a sensitive directory or file that must never be served: the
-// Node's own state and secret files, SSH/GPG/cloud keys, Vandra configuration,
-// and coding agents' login credentials.
-func isBlockedPath(a *App, real string) bool {
-	var always []string
-	add := func(p string) {
-		if p != "" {
-			always = append(always, resolveCanonical(p))
-		}
-	}
-	var home, stateRoot string
-	if a != nil {
-		add(a.Secrets)
-		add(a.CloudflareFile)
-		add(a.VoiceFile)
-		add(a.Browser)
-		add(a.TerminalHolds)
-		add(a.BridgesAddr)
-		home = a.Home
-		if a.StateDir != "" {
-			stateRoot = resolveCanonical(a.StateDir)
-		}
-	}
-	// The default config directory can also be the active state directory.
-	// Apply its workspace exceptions below, keeping other config roots private.
-	addConfig := func(dir string) {
-		root := resolveCanonical(filepath.Join(dir, "vandra"))
-		if root != stateRoot {
-			always = append(always, root)
-		}
-	}
-	if home == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			home = h
-		}
-	}
-	if home != "" {
-		addConfig(filepath.Join(home, ".config"))
-		for _, rel := range []string{
-			".ssh",
-			".gnupg",
-			".aws",
-			".netrc",
-			".git-credentials",
-			".claude",
-			".claude.json",
-			".codex",
-			".pi",
-			".gemini",
-			".omp",
-			filepath.Join(".config", "gh"),
-			filepath.Join(".config", "gemini"),
-			filepath.Join(".config", "omp"),
-			filepath.Join(".config", "opencode"),
-			filepath.Join(".local", "share", "vandra"),
-			filepath.Join(".local", "state", "vandra"),
-			filepath.Join(".local", "share", "opencode"),
-		} {
-			add(filepath.Join(home, rel))
-		}
-	}
-	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		addConfig(cfgDir)
-	}
-	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		add(dir)
-		add(dir + ".json")
-	}
-	add(os.Getenv("CODEX_HOME"))
-	add(os.Getenv("PI_CODING_AGENT_DIR"))
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		addConfig(xdg)
-		for _, sub := range []string{"gh", "gemini", "omp", "opencode"} {
-			add(filepath.Join(xdg, sub))
-		}
-	}
-	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
-		for _, sub := range []string{"vandra", "opencode"} {
-			add(filepath.Join(xdg, sub))
-		}
-	}
-	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" {
-		add(filepath.Join(xdg, "vandra"))
-	}
-	for _, root := range always {
-		if within(root, real) {
-			return true
-		}
-	}
-	if stateRoot != "" {
-		if within(stateRoot, real) {
-			allowed := false
-			for _, okDir := range []string{a.Scratch, a.Worktrees} {
-				if okDir != "" && within(resolveCanonical(okDir), real) {
-					allowed = true
-					break
-				}
-			}
-			if !allowed {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func resolveReadablePath(a *App, path string) (string, error) {
+func resolveReadablePath(blocked pathFilter, path string) (string, error) {
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", &state.Rejection{Code: "not_found", Message: "no file or directory at " + truncate(path, 256)}
 	}
 	real = filepath.Clean(real)
-	if isBlockedPath(a, real) {
+	if blocked(path, real) {
 		return "", &state.Rejection{Code: "forbidden", Message: "path is not readable"}
 	}
 	return real, nil
@@ -299,7 +178,8 @@ func (h fileReader) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 	if !cleanAbs(path) {
 		return nil, invalid("path must be an absolute, clean path")
 	}
-	real, err := resolveReadablePath(h.app, path)
+	blocked := newPathFilter(h.app)
+	real, err := resolveReadablePath(blocked, path)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +188,7 @@ func (h fileReader) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 		return nil, &state.Rejection{Code: "not_found", Message: "no file or directory at " + truncate(path, 256)}
 	}
 	if info.IsDir() {
-		out, err := listPathDir(ctx, h.app, real, q.GetHidden(), pathReadLimits)
+		out, err := listPathDir(ctx, blocked, real, q.GetHidden(), pathReadLimits)
 		if err != nil {
 			return nil, err
 		}
@@ -345,7 +225,7 @@ func (h fileReader) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 	return proto.Marshal(out)
 }
 
-func listPathDir(ctx context.Context, a *App, path string, hidden bool, limits pathLimits) (*apppb.PathInfo, error) {
+func listPathDir(ctx context.Context, blocked pathFilter, path string, hidden bool, limits pathLimits) (*apppb.PathInfo, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, &state.Rejection{Code: "not_found", Message: "no directory at " + truncate(path, 256)}
@@ -381,7 +261,7 @@ func listPathDir(ctx context.Context, a *App, path string, hidden bool, limits p
 			if !hidden && strings.HasPrefix(name, ".") || !utf8.ValidString(name) {
 				continue
 			}
-			entry, ok := pathEntry(a, path, e)
+			entry, ok := pathEntry(blocked, path, e)
 			if !ok {
 				continue
 			}
@@ -415,13 +295,13 @@ func listPathDir(ctx context.Context, a *App, path string, hidden bool, limits p
 	return out, nil
 }
 
-func pathEntry(a *App, dir string, e fs.DirEntry) (*apppb.PathEntry, bool) {
+func pathEntry(blocked pathFilter, dir string, e fs.DirEntry) (*apppb.PathEntry, bool) {
 	full := filepath.Join(dir, e.Name())
 	real, err := filepath.EvalSymlinks(full)
 	if err != nil {
 		return nil, false
 	}
-	if isBlockedPath(a, filepath.Clean(real)) {
+	if blocked(full, real) {
 		return nil, false
 	}
 	var info fs.FileInfo
@@ -470,7 +350,7 @@ func (b fileBlobs) OpenBlob(ctx context.Context, peer keywire.Peer, name string,
 	if !ok {
 		return nil, false, nil
 	}
-	real, err := resolveReadablePath(b.app, h.ref.Path)
+	real, err := resolveReadablePath(newPathFilter(b.app), h.ref.Path)
 	if err != nil {
 		return nil, false, err
 	}
