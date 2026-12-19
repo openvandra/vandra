@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -146,6 +147,26 @@ func TestMemoryPolicyHoldsDuringRapidSwapGrowth(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.started("wait for swap")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
+func TestRejectedStopPreservesMemoryWait(t *testing.T) {
+	f, _ := stopFixture(t)
+	create(f)
+	f.must("node.setMemoryPolicy", &apppb.MemoryPolicy{HoldTurns: true})
+	f.memoryAt(1)
+	f.must("session.send", send("resume"))
+	f.waitingForMemory("resume")
+
+	f.app.mu.Lock()
+	for i := range maxStops {
+		f.app.stopping[fmt.Sprintf("other-%d", i)] = struct{}{}
+	}
+	f.app.mu.Unlock()
+	f.reject("busy", "process.stop", &apppb.StopSession{SessionId: sid})
+	f.memoryAt(10)
+	f.started("resume")
 	f.agent.release <- nil
 	f.waitIdle(sid)
 }

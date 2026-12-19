@@ -701,6 +701,9 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 			a.mu.Lock()
 			delete(a.gated[memoryPressureGate], s.GetId())
 			a.mu.Unlock()
+			// A rejected process.stop rolls back the queue change. Recheck
+			// the committed state so a surviving turn waits again.
+			a.touch(s.GetId())
 		}
 		stopped(s)
 		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
