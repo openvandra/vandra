@@ -30,7 +30,7 @@ func (a *App) startFlow(tx state.Tx, peer keywire.Peer, m *apppb.StartFlow) erro
 	total := 0
 	for _, text := range m.Prompts {
 		total += len(text)
-		if strings.TrimSpace(text) == "" || strings.ContainsRune(text, 0) || len(text) > maxPrompt || total > 256<<10 {
+		if !validFlowText(text) || len(text) > maxPrompt || total > 256<<10 {
 			return invalid("each prompt needs 1 to 65536 bytes of text and the flow at most 262144 bytes")
 		}
 	}
@@ -40,7 +40,7 @@ func (a *App) startFlow(tx state.Tx, peer keywire.Peer, m *apppb.StartFlow) erro
 	}); err != nil {
 		return err
 	}
-	if err := a.sendAs(tx, &apppb.SendMessage{SessionId: m.Id, Text: m.Prompts[0]}, nil, peer.Key.String(), nil); err != nil {
+	if err := a.sendOwn(tx, peer, nil, &apppb.SendMessage{SessionId: m.Id, Text: m.Prompts[0]}); err != nil {
 		return err
 	}
 	s, err := loadSession(tx, m.Id)
@@ -61,11 +61,17 @@ func (a *App) startFlow(tx state.Tx, peer keywire.Peer, m *apppb.StartFlow) erro
 	if err != nil {
 		return err
 	}
-	q.index.Flow = []*apppb.FlowStep{{Entry: q.starting().GetId()}}
-	for i, id := range q.index.Order {
-		q.index.Flow = append(q.index.Flow, &apppb.FlowStep{Entry: id, PauseBefore: pause[i+1]})
+	if first := q.starting(); first != nil {
+		q.index.Flow = []*apppb.FlowStep{{Entry: first.Id}}
+	}
+	for _, id := range q.index.Order {
+		q.index.Flow = append(q.index.Flow, &apppb.FlowStep{Entry: id, PauseBefore: pause[len(q.index.Flow)]})
 	}
 	return q.save()
+}
+
+func validFlowText(text string) bool {
+	return strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0)
 }
 
 func checkFlowDecision(step *apppb.FlowStep, prompt string, decision *apppb.FlowDecision) error {
@@ -75,7 +81,7 @@ func checkFlowDecision(step *apppb.FlowStep, prompt string, decision *apppb.Flow
 	if decision.Prompt != prompt {
 		return invalid("the flow prompt changed, review the step before continuing")
 	}
-	if strings.TrimSpace(decision.Text) == "" || strings.ContainsRune(decision.Text, 0) || len(prompt)+2+len(decision.Text) > maxPrompt {
+	if !validFlowText(decision.Text) || len(prompt)+2+len(decision.Text) > maxPrompt {
 		return invalid("a decision needs text and must fit in the 65536-byte step prompt")
 	}
 	return nil

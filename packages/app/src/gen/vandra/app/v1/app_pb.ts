@@ -10550,8 +10550,8 @@ export const SharedSchema: GenMessage<Shared> = /*@__PURE__*/
  * forced to the share's), "queue.remove" and "queue.edit" (its own queued
  * messages only, below MANAGE), "turn.cancel" and "request.answer" as the
  * level allows; for MANAGE also "session.update" (without router,
- * claude_auto_memory or dangerous permission), "session.compact", "session.archive" and
- * "queue.reorder". Guests send the same payloads as Members, authorized
+ * claude_auto_memory or dangerous permission), "session.compact" and
+ * "session.archive". Guests send the same payloads as Members, authorized
  * via the authenticated peer's share.
  * Queries for MANAGE: "file.find" and "git.changes", confined to the
  * session's directory.

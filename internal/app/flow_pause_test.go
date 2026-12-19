@@ -37,8 +37,9 @@ func TestFlowCheckpointWaitsForADeviceThroughRestart(t *testing.T) {
 	f.reject("invalid", "queue.remove", &apppb.Unqueue{SessionId: sid, Id: steps[2].Entry, Run: true})
 	for _, role := range []keywire.Role{keywire.RoleGuest, 0} {
 		for name, m := range map[string]proto.Message{
-			"queue.remove": run,
-			"queue.edit":   &apppb.EditQueued{SessionId: sid, Id: steps[1].Entry, Text: "changed"},
+			"queue.remove":  run,
+			"queue.reorder": &apppb.ReorderQueue{SessionId: sid, Ids: []int64{steps[1].Entry, steps[2].Entry}},
+			"queue.edit":    &apppb.EditQueued{SessionId: sid, Id: steps[1].Entry, Text: "changed"},
 		} {
 			payload, err := proto.Marshal(m)
 			if err != nil {
@@ -110,6 +111,11 @@ func TestFlowCheckpointReleasesCapacityAndKeepsDeferredDecision(t *testing.T) {
 	f.started("busy")
 	flow := &apppb.StartFlow{Id: sid, Agent: "gate", Cwd: dir, Prompts: []string{"plan", "apply"}, PauseBefore: []uint32{2}}
 	f.reject("node_active_limit", "session.startFlow", flow)
+	full := proto.CloneOf(flow)
+	for len(full.Prompts) < maxFlowSteps {
+		full.Prompts = append(full.Prompts, "review")
+	}
+	f.reject("node_active_limit", "session.startFlow", full)
 	f.agent.release <- nil
 	f.waitIdle(sidA)
 	f.must("session.startFlow", flow)

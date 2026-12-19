@@ -109,14 +109,8 @@ const allowedCommands = new Set([
   "session.update",
   "session.compact",
   "session.archive",
-  "queue.reorder",
 ]);
-const manageCommands = new Set([
-  "session.update",
-  "session.compact",
-  "session.archive",
-  "queue.reorder",
-]);
+const manageCommands = new Set(["session.update", "session.compact", "session.archive"]);
 
 export function guestCommands(client: Remote, id: Uint8Array, level: ShareLevel) {
   return new AppCommands({

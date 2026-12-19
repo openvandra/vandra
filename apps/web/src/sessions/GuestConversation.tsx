@@ -501,7 +501,7 @@ function GuestContent({
                   session={session}
                   queue={view.queued}
                   commands={commands}
-                  canReorder={actions.manage}
+                  canReorder={false}
                   canSteer={stoppable}
                   onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                 />

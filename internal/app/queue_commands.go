@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"slices"
-	"strings"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -34,8 +33,8 @@ func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) er
 		if !device(peer) {
 			return forbidden()
 		}
-		if strings.TrimSpace(m.Text) == "" || strings.ContainsRune(m.Text, 0) {
-			return invalid("a flow step needs nonblank text without NUL")
+		if !validFlowText(m.Text) {
+			return invalid("a flow step needs non-blank text without NUL")
 		}
 	}
 	if q.GetCommand() != nil {
@@ -63,6 +62,9 @@ func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) er
 }
 
 func (a *App) reorderCmd(_ context.Context, c state.Call) error {
+	if !device(c.Peer) {
+		return forbidden()
+	}
 	var m apppb.ReorderQueue
 	if proto.Unmarshal(c.Payload, &m) != nil {
 		return invalid("malformed reorder")
@@ -107,10 +109,6 @@ func (a *App) reorderQueue(c state.Call, m *apppb.ReorderQueue) error {
 		for _, other := range entries[:i] {
 			if slices.Index(m.Ids, other.Id) < to || (e.GetCommand().GetCompact() == nil && other.GetCommand().GetCompact() == nil) {
 				continue
-			}
-			if !device(c.Peer) {
-				pos := uint32(i + 1)
-				return setCallResult(c, mustMarshal(&apppb.UnqueueResult{Deferred: true, Reason: "compaction_order", Position: pos, OriginalPosition: pos}))
 			}
 			if err := q.decision(s, e, "reorder", "owner_override"); err != nil {
 				return err
