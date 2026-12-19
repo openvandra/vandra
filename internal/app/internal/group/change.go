@@ -53,11 +53,13 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 		if c.Role == consensus.StagedWitness {
 			return nil, ErrBadMember
 		}
-		// A staged witness is known from the configuration, which every
-		// member holds; a Node run as a witness and not yet a member, by
-		// what it says of itself.
-		staged := slices.Contains(cur, consensus.Member{ID: c.Node, Role: consensus.StagedWitness})
-		if !c.Remove && c.Role != consensus.Witness && (staged || n.witnessNode(c.Node)) {
+		// A witness, staged or not, is known from the configuration, which
+		// every member holds; a Node run as a witness and not yet a
+		// member, by what it says of itself.
+		witness := slices.ContainsFunc(cur, func(m consensus.Member) bool {
+			return m.ID == c.Node && (m.Role == consensus.Witness || m.Role == consensus.StagedWitness)
+		})
+		if !c.Remove && c.Role != consensus.Witness && (witness || n.witnessNode(c.Node)) {
 			return nil, ErrWitnessRole
 		}
 		next = applyChange(next, c)

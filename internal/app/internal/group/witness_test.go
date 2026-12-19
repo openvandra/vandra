@@ -235,3 +235,25 @@ func TestAWitnessIsReplacedPastASnapshot(t *testing.T) {
 	n.mustPut(nodeA, "after", "v")
 	n.until(time.Minute, "the new witness applies the write", func() bool { return w2.Applied() >= n.nodes[nodeA].Applied() })
 }
+
+// A witness's role is known from the configuration, not only from its
+// gossip: a leader restarted, hearing the witness's appends answered and
+// not its status, does not make it a voter.
+func TestAWitnessIsKnownAfterARestart(t *testing.T) {
+	n := newNet(t, nodeA)
+	n.form(voter(nodeA))
+	n.until(time.Minute, "it leads", func() bool { return n.ready() != nil })
+	if err := n.addWitness(witness, 0).Join(n.nodes[nodeA].Status().Epoch, []consensus.Member{voter(nodeA), member(witness, consensus.Witness)}); err != nil {
+		t.Fatal(err)
+	}
+	n.run(2 * time.Second)
+	n.changed(consensus.Change{Node: witness, Role: consensus.Witness})
+	n.crash(nodeA)
+	n.restart(nodeA)
+	n.drop = func(from, _ uint64, msg []byte) bool { return from == witness && msg[0] == kindStatus }
+	n.until(time.Minute, "it leads again", func() bool { return n.ready() == n.nodes[nodeA] })
+	n.run(5 * time.Second)
+	if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: witness, Role: consensus.Voter}, consensus.Change{Node: nodeA, Remove: true}); !errors.Is(err, ErrWitnessRole) {
+		t.Fatalf("a witness made the sole voter: %v", err)
+	}
+}
