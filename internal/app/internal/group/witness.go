@@ -4,15 +4,25 @@ import "github.com/Bowl42/vandra/internal/app/internal/consensus"
 
 // asWitness refuses a configuration giving this Node, run as a witness,
 // any role but Witness. One the log or a leader made may also hold it as
-// a learner while it is staged, catching up before it votes: never as a
-// voter. Form and Join, what a person asks, take only Witness.
+// a StagedWitness, catching up before it votes. Form and Join, what a
+// person asks, take only Witness.
 func (n *Node) asWitness(members []consensus.Member, staged bool) error {
 	if !n.cfg.Witness {
 		return nil
 	}
 	for _, m := range members {
-		if m.ID == n.cfg.Self && m.Role != consensus.Witness && (!staged || m.Role != consensus.Learner) {
+		if m.ID == n.cfg.Self && m.Role != consensus.Witness && (!staged || m.Role != consensus.StagedWitness) {
 			return ErrWitnessRole
+		}
+	}
+	return nil
+}
+
+// asked refuses a role only a change under way gives.
+func asked(members []consensus.Member) error {
+	for _, m := range members {
+		if m.Role == consensus.StagedWitness {
+			return ErrBadMember
 		}
 	}
 	return nil

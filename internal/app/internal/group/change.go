@@ -47,28 +47,24 @@ func (c *Changing) finish(err error) {
 func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	cur := n.cons.Members()
+	next := cur
 	for _, c := range cs {
-		if !c.Remove && c.Role != consensus.Witness && n.witnessNode(c.Node) {
+		if c.Role == consensus.StagedWitness {
+			return nil, ErrBadMember
+		}
+		// A staged witness is known from the configuration, which every
+		// member holds; a Node run as a witness and not yet a member, by
+		// what it says of itself.
+		staged := slices.Contains(cur, consensus.Member{ID: c.Node, Role: consensus.StagedWitness})
+		if !c.Remove && c.Role != consensus.Witness && (staged || n.witnessNode(c.Node)) {
 			return nil, ErrWitnessRole
 		}
-	}
-	next := n.cons.Members()
-	for _, c := range cs {
 		next = applyChange(next, c)
 	}
+	// A staged witness counts as the one witness.
 	if err := Validate(next); err != nil {
 		return nil, err
-	}
-	// A witness Node staged as a learner is a witness still: no second
-	// one is added beside it.
-	witnesses := 0
-	for _, m := range next {
-		if m.Role == consensus.Witness || m.Role == consensus.Learner && n.witnessNode(m.ID) {
-			witnesses++
-		}
-	}
-	if witnesses > 1 {
-		return nil, ErrTooManyVotes
 	}
 	if !n.majority(next) {
 		return nil, ErrNoMajority
@@ -127,7 +123,13 @@ func (n *Node) changeStep(cur, target []consensus.Member) error {
 		case i >= 0 && cur[i].Role == m.Role:
 			continue
 		case i < 0 && m.Role.Votes():
-			learners = append(learners, consensus.Change{Node: m.ID, Role: consensus.Learner})
+			// A witness is staged as one, in the configuration every
+			// member and every restart reads: it becomes nothing else.
+			role := consensus.Learner
+			if m.Role == consensus.Witness {
+				role = consensus.StagedWitness
+			}
+			learners = append(learners, consensus.Change{Node: m.ID, Role: role})
 		case i < 0:
 		case m.Role.Votes() && !cur[i].Role.Votes() && prog[m.ID] < n.m.Applied:
 			return consensus.ErrBusy

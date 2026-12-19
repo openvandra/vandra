@@ -31,7 +31,7 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 		switch {
 		case c.Remove:
 			typ = pb.ConfChangeRemoveNode
-		case c.Role == consensus.Learner:
+		case !c.Role.Votes():
 			typ = pb.ConfChangeAddLearnerNode
 		}
 		cc.Changes = append(cc.Changes, &pb.ConfChangeSingle{Type: typ.Enum(), NodeId: new(c.Node)})

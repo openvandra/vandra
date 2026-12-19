@@ -40,6 +40,9 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	if err := Validate(members); err != nil {
 		return err
 	}
+	if err := asked(members); err != nil {
+		return err
+	}
 	if !slices.ContainsFunc(members, func(m consensus.Member) bool { return m.ID == n.cfg.Self }) {
 		return ErrNotInConfiguration
 	}

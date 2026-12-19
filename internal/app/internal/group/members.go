@@ -77,14 +77,14 @@ var (
 	ErrNoVoter      = errors.New("a group needs a voter")
 	ErrNoMajority   = errors.New("the reachable voters would not be a majority of the new configuration")
 	ErrBadMember    = errors.New("a member is listed twice, or has no known role")
-	// ErrWitnessRole gives a Node run as a witness a role but Witness,
-	// as a person asks it: it is a learner only while it is staged.
+	// ErrWitnessRole gives a Node run as a witness, or a witness being
+	// staged, a role but Witness.
 	ErrWitnessRole = errors.New("a Node run as a witness may only be a witness member")
 )
 
 // Validate checks a configuration against the group's rules.
 func Validate(ms []consensus.Member) error {
-	voters, witnesses := 0, 0
+	voters, witnesses, staged := 0, 0, 0
 	seen := map[uint64]bool{}
 	for _, m := range ms {
 		if seen[m.ID] || m.ID == 0 {
@@ -96,6 +96,8 @@ func Validate(ms []consensus.Member) error {
 			voters++
 		case consensus.Witness:
 			witnesses++
+		case consensus.StagedWitness:
+			staged++
 		case consensus.Learner:
 		default:
 			return ErrBadMember
@@ -104,7 +106,7 @@ func Validate(ms []consensus.Member) error {
 	switch {
 	case voters+witnesses == 0 || voters == 0:
 		return ErrNoVoter
-	case voters+witnesses > 5 || witnesses > 1:
+	case voters+witnesses > 5 || witnesses+staged > 1:
 		return ErrTooManyVotes
 	case voters == 2 && witnesses == 0:
 		return ErrTwoVoters

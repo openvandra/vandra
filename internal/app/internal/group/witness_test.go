@@ -14,7 +14,8 @@ import (
 
 // A Node run as a witness is a member only as one: it joins as nothing
 // else, a leader that has heard it gives it no other role a person asks
-// for, and it is never a voter, only a learner while it is staged.
+// for, and it is never a voter, only a staged witness while it catches
+// up.
 func TestAWitnessNodeIsOnlyAWitness(t *testing.T) {
 	n := newNet(t, nodeA)
 	n.form(voter(nodeA))
@@ -138,5 +139,56 @@ func TestAWitnessAddedPastASnapshotCatchesUp(t *testing.T) {
 			n.mustPut(nodeA, "after", "v")
 			n.until(time.Minute, "the witness applies the write", func() bool { return n.nodes[witness].Applied() >= n.nodes[nodeA].Applied() })
 		})
+	}
+}
+
+// A witness being staged is one in the configuration, not only in what
+// it gossips: a leader restarted after staging it, hearing its appends
+// answered and not its status, still gives it no other role and adds no
+// second witness, and makes it the witness.
+func TestAStagedWitnessIsKnownAfterARestart(t *testing.T) {
+	n := newNet(t, nodeA)
+	n.form(voter(nodeA))
+	n.until(time.Minute, "it leads", func() bool { return n.ready() != nil })
+	cfg := Config{Self: witness, Network: testNetwork, Witness: true, Dir: t.TempDir(), Store: &memStore{}, Transport: endpoint{n, witness}, Clock: n,
+		Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.LAN) },
+		Go:     func(f func()) { f() }}
+	w, err := New(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.ids, n.nodes[witness], n.cfgs[witness] = append(n.ids, witness), w, cfg
+	slices.Sort(n.ids)
+	if err := w.Join(n.nodes[nodeA].Status().Epoch, []consensus.Member{voter(nodeA), member(witness, consensus.Witness)}); err != nil {
+		t.Fatal(err)
+	}
+	n.run(2 * time.Second)
+
+	// The witness's answers are lost while it is staged, so it is never
+	// caught up enough to vote.
+	n.drop = func(from, _ uint64, _ []byte) bool { return from == witness }
+	if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: witness, Role: consensus.Witness}); err != nil {
+		t.Fatal(err)
+	}
+	n.until(time.Minute, "the witness is staged", func() bool {
+		return slices.ContainsFunc(n.nodes[nodeA].Members(), func(m consensus.Member) bool { return m.ID == witness && !m.Role.Votes() })
+	})
+	n.crash(nodeA)
+	n.restart(nodeA)
+	n.drop = func(from, _ uint64, msg []byte) bool { return from == witness && msg[0] == kindStatus }
+	n.until(time.Minute, "it leads again", func() bool { return n.ready() == n.nodes[nodeA] })
+	n.run(5 * time.Second)
+
+	a := n.nodes[nodeA]
+	if _, err := a.ChangeMembers(consensus.Change{Node: witness, Role: consensus.Voter}, consensus.Change{Node: nodeA, Remove: true}); !errors.Is(err, ErrWitnessRole) {
+		t.Fatalf("a staged witness made a voter: %v", err)
+	}
+	if _, err := a.ChangeMembers(consensus.Change{Node: laptop, Role: consensus.Witness}); !errors.Is(err, ErrTooManyVotes) {
+		t.Fatalf("a second witness added beside a staged one: %v", err)
+	}
+	n.changed(consensus.Change{Node: witness, Role: consensus.Witness})
+	n.until(time.Minute, "the witness applies its role", func() bool { return slices.Contains(w.Members(), member(witness, consensus.Witness)) })
+	if w.Stopped() {
+		t.Fatal("the witness stopped")
 	}
 }

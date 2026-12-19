@@ -16,6 +16,9 @@ const (
 	Learner
 	// Witness votes and may lead but runs no plugin but consensus.
 	Witness
+	// StagedWitness is a witness catching up before it votes: raft holds
+	// it as a learner, and it becomes only a Witness.
+	StagedWitness
 )
 
 func (r Role) String() string {
@@ -26,6 +29,8 @@ func (r Role) String() string {
 		return "learner"
 	case Witness:
 		return "witness"
+	case StagedWitness:
+		return "staged witness"
 	}
 	return "unknown"
 }

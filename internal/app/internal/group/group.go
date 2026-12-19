@@ -213,6 +213,9 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	if err := Validate(members); err != nil {
 		return err
 	}
+	if err := asked(members); err != nil {
+		return err
+	}
 	if err := n.asWitness(members, false); err != nil {
 		return err
 	}
