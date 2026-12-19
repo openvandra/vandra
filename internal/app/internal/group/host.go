@@ -109,11 +109,11 @@ func (n *Node) committed(ents []consensus.Entry) {
 // fetch makes sure the snapshot ref names is here and is the state it
 // names. A blob not yet here is fetched in the background and the
 // snapshot refused for now: raft sends it again, and by then it is.
-// One behind the applied state, which a kernel ahead of its log after a
-// crash may be sent, is refused: the state never goes back.
+// One at or behind the applied state, which a kernel ahead of its log
+// after a crash may be sent, is already contained in that state.
 func (n *Node) fetch(from uint64, ref consensus.SnapshotRef) error {
-	if n.m != nil && ref.Index < n.m.Applied {
-		return errBehind
+	if n.contains(ref) {
+		return nil
 	}
 	body, ok := n.snaps.get(ref.Digest)
 	if !ok {
@@ -140,9 +140,19 @@ func validSnapshot(body []byte, ref consensus.SnapshotRef) (*registrar.Machine, 
 	return m, nil
 }
 
+// contains says whether the applied state already holds ref's: the
+// state never goes back, and the entries after ref up to the applied
+// index, delivered again, are skipped.
+func (n *Node) contains(ref consensus.SnapshotRef) bool {
+	return n.m != nil && n.m.Epoch == ref.Epoch && ref.Index <= n.m.Applied
+}
+
 // install makes a fetched snapshot the applied state, with its index, in
-// one transaction.
+// one transaction; one the state contains leaves it as it is.
 func (n *Node) install(ref consensus.SnapshotRef) error {
+	if n.contains(ref) {
+		return nil
+	}
 	body, ok := n.snaps.get(ref.Digest)
 	if !ok {
 		return errNotYet

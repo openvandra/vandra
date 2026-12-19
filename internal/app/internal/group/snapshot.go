@@ -20,9 +20,6 @@ import (
 // errNotYet refuses a snapshot whose blob is still on its way.
 var errNotYet = errors.New("group: snapshot not fetched yet")
 
-// errBehind refuses a snapshot behind the state applied.
-var errBehind = errors.New("group: snapshot behind the applied state")
-
 const (
 	// keptSnapshots is how many of its own snapshots a Node keeps to
 	// serve: the newest, which the plugin's log starts from, and the one
