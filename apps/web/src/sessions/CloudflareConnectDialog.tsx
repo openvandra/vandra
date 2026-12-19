@@ -234,7 +234,11 @@ function ConnectForm({
           </SetupStep>
         </SetupSteps>
       )}
-      {step.kind === "failed" && <FieldError>{t(step.problem)}</FieldError>}
+      {step.kind === "failed" && (
+        <FieldError className="wrap-anywhere">
+          {t(step.problem)} {relays?.cloudflare?.healthDetail}
+        </FieldError>
+      )}
       {asking && error && <FieldError>{error}</FieldError>}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>

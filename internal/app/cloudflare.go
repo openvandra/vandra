@@ -106,6 +106,7 @@ type cloudflareRun struct {
 	busy    bool
 	state   apppb.CloudflareState
 	problem apppb.CloudflareProblem
+	detail  string
 	// stage is how far a deploy has got, and host where it puts the Worker.
 	stage apppb.CloudflareStage
 	host  string
@@ -144,8 +145,13 @@ func (r *cloudflareRun) claim() bool {
 
 // settle ends what claim began, leaving state.
 func (r *cloudflareRun) settle(state apppb.CloudflareState, problem apppb.CloudflareProblem) {
+	r.settleWithDetail(state, problem, "")
+}
+
+func (r *cloudflareRun) settleWithDetail(state apppb.CloudflareState, problem apppb.CloudflareProblem, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.detail = detail
 	if state != apppb.CloudflareState_CLOUDFLARE_STATE_FAILED || r.state != apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING {
 		r.stage = 0
 	}
@@ -163,6 +169,7 @@ func (r *cloudflareRun) cancel() {
 	case r.state == apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING:
 		r.cancelled = true
 	case r.state == apppb.CloudflareState_CLOUDFLARE_STATE_FAILED || r.problem != 0:
+		r.detail = ""
 		r.state, r.problem, r.stage = apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, 0, 0
 	}
 }
@@ -198,6 +205,7 @@ func (r *cloudflareRun) fine() {
 	defer r.mu.Unlock()
 	r.busy = false
 	if r.state == apppb.CloudflareState_CLOUDFLARE_STATE_FAILED {
+		r.detail = ""
 		r.state, r.problem, r.stage = apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, 0, 0
 	}
 }
@@ -207,16 +215,21 @@ func (r *cloudflareRun) deploying(host string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.state, r.problem = apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING, apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_UNSPECIFIED
+	r.detail = ""
 	r.stage, r.host = apppb.CloudflareStage_CLOUDFLARE_STAGE_CHECKING, host
 }
 
-func (r *cloudflareRun) row() (apppb.CloudflareState, apppb.CloudflareProblem, apppb.CloudflareStage, string) {
+func (r *cloudflareRun) row() *apppb.CloudflareRelay {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.state == apppb.CloudflareState_CLOUDFLARE_STATE_UNSPECIFIED {
-		return apppb.CloudflareState_CLOUDFLARE_STATE_IDLE, r.problem, r.stage, r.host
+	row := &apppb.CloudflareRelay{State: r.state, Problem: r.problem, Stage: r.stage, HealthDetail: r.detail}
+	if row.State == apppb.CloudflareState_CLOUDFLARE_STATE_UNSPECIFIED {
+		row.State = apppb.CloudflareState_CLOUDFLARE_STATE_IDLE
 	}
-	return r.state, r.problem, r.stage, r.host
+	if row.State == apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING {
+		row.Host = r.host
+	}
+	return row
 }
 
 func (a *App) cloudflareReady() bool {
@@ -233,14 +246,11 @@ func (a *App) cloudflareRow() *apppb.CloudflareRelay {
 	if !a.cloudflareReady() {
 		return nil
 	}
-	state, problem, stage, host := a.cf.row()
-	row := &apppb.CloudflareRelay{Available: a.Cloudflare.Available(), TokenUrl: a.Cloudflare.TokenURL(), State: state, Problem: problem, Stage: stage}
-	if state == apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING {
-		row.Host = host
-	}
+	row := a.cf.row()
+	row.Available, row.TokenUrl = a.Cloudflare.Available(), a.Cloudflare.TokenURL()
 	if held := a.heldCloudflare(); held.live() {
 		row.Connected, row.Account, row.Script = true, held.Account, held.Script
-		if state != apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING {
+		if row.State != apppb.CloudflareState_CLOUDFLARE_STATE_DEPLOYING {
 			row.Host = held.Host
 		}
 	}
@@ -423,6 +433,14 @@ func (a *App) deployEnded(ctx, parent context.Context, err error) {
 	// A health check's failure says where and why, and holds no token.
 	if errors.Is(err, ErrCloudflareUnhealthy) {
 		slog.Warn("relay Worker does not answer", "err", err)
+		type healthFailure interface {
+			error
+			HealthDetail() string
+		}
+		if failure, ok := errors.AsType[healthFailure](err); ok {
+			a.cf.settleWithDetail(apppb.CloudflareState_CLOUDFLARE_STATE_FAILED, cloudflareProblem(err), failure.HealthDetail())
+			return
+		}
 	}
 	a.cloudflareFailed(cloudflareProblem(err))
 }

@@ -472,3 +472,22 @@ func refusedAs(t *testing.T, code string, err error) {
 		t.Fatalf("got %v, want %s", err, code)
 	}
 }
+
+type failedProbe struct{ error }
+
+func (failedProbe) HealthDetail() string { return "https://relay.example.invalid/healthz: timeout" }
+func (e failedProbe) Unwrap() error      { return e.error }
+
+func TestCloudflareHealthDetailEndsWithTheFailure(t *testing.T) {
+	a := cloudflareNode(t, &testRelays{}, &fakeDeployer{})
+	a.cf.deploying("")
+	probe := failedProbe{fmt.Errorf("%w: private detail", ErrCloudflareUnhealthy)}
+	a.deployEnded(t.Context(), t.Context(), probe)
+	if row := a.cloudflareRow(); row.HealthDetail != probe.HealthDetail() || row.Problem != apppb.CloudflareProblem_CLOUDFLARE_PROBLEM_UNHEALTHY {
+		t.Fatalf("row: %v", row)
+	}
+	a.cf.deploying("")
+	if row := a.cloudflareRow(); row.HealthDetail != "" {
+		t.Fatalf("stale detail: %v", row)
+	}
+}

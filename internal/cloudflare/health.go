@@ -2,11 +2,16 @@ package cloudflare
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
+	"syscall"
 	"time"
 )
 
@@ -35,17 +40,64 @@ func (c *client) awaitHealthy(parent context.Context, wait time.Duration, deploy
 		go func() { results <- result{url, c.poll(ctx, url, deployment)} }()
 	}
 	var errs []error
+	var details []string
 	for range urls {
 		r := <-results
 		if r.err == nil {
 			return r.url, nil
+		}
+		if u, err := url.Parse(r.url); err == nil && u.Scheme == "https" && validHost(u.Host) && u.Path == "/healthz" {
+			details = append(details, u.Scheme+"://"+u.Host+u.Path+": "+healthReason(r.err))
 		}
 		errs = append(errs, fmt.Errorf("at %s: %w", r.url, r.err))
 	}
 	if err := parent.Err(); err != nil {
 		return "", err
 	}
-	return "", fmt.Errorf("%w %w", ErrUnhealthy, errors.Join(errs...))
+	return "", &healthFailure{fmt.Errorf("%w %w", ErrUnhealthy, errors.Join(errs...)), strings.Join(details, "; ")}
+}
+
+type healthFailure struct {
+	error
+	detail string
+}
+
+func (e *healthFailure) Unwrap() error        { return e.error }
+func (e *healthFailure) HealthDetail() string { return e.detail }
+
+type healthStatus int
+
+func (s healthStatus) Error() string { return fmt.Sprintf("HTTP %d", s) }
+
+// Keep proxy credentials, redirects and response bodies out of client state.
+func healthReason(err error) string {
+	if status, ok := errors.AsType[healthStatus](err); ok {
+		return status.Error()
+	}
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "proxyconnect" {
+		return "proxy"
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return "DNS"
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return "TLS"
+	}
+	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+		return "TLS"
+	}
+	if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
+		return "timeout"
+	}
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused"
+	case errors.Is(err, ErrHealthDeployment):
+		return "deployment mismatch"
+	case errors.Is(err, ErrHealthResponse):
+		return "invalid response"
+	}
+	return "connection error"
 }
 
 // poll asks url until it answers as deployment or ctx ends, and returns
@@ -91,7 +143,7 @@ func (c *client) healthy(ctx context.Context, url string) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%w: HTTP %d", ErrHealthResponse, resp.StatusCode)
+		return "", fmt.Errorf("%w: %w", ErrHealthResponse, healthStatus(resp.StatusCode))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
 	if err != nil {

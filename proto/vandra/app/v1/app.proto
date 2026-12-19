@@ -2706,6 +2706,8 @@ message CloudflareRelay {
   // host is where the Worker answers besides workers.dev, deployed or
   // being deployed; empty for workers.dev alone.
   string host = 10;
+  // Failed probe endpoints and safe error categories, never raw errors.
+  string health_detail = 11;
 }
 
 enum CloudflareStage {
