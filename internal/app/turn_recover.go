@@ -34,11 +34,16 @@ func (a *App) runRecovering(id string, t *turn) error {
 		if err := t.ctx.Err(); err != nil {
 			return err
 		}
-		if err := a.checkTurnChoice(t.ctx, id, t); err != nil {
+		err := a.checkTurnChoice(t.ctx, id, t)
+		if err != nil && (t.pool == nil || !RejectedBeforeExecution(err)) {
 			return err
 		}
-		var err error
+		if t.pool != nil && len(t.pool.tried) > 1 && !time.Now().Before(t.pool.until) {
+			return errors.New("pool retry deadline reached")
+		}
 		switch {
+		case err != nil:
+			// The plan changed between queue admission and dispatch.
 		case t.record.GetCompaction() && t.record.GetCompactInstructions() != "":
 			err = t.agent.(InstructedCompactor).CompactWithInstructions(t.ctx, t.ref, out, t.record.GetCompactInstructions())
 		case t.record.GetCompaction():
@@ -50,6 +55,9 @@ func (a *App) runRecovering(id string, t *turn) error {
 			return err
 		}
 		if errors.Is(err, ErrEarlierWork) {
+			if t.pool != nil && t.submitted.Load() {
+				return err
+			}
 			if until.IsZero() {
 				until = time.Now().Add(wait)
 			}
@@ -67,6 +75,15 @@ func (a *App) runRecovering(id string, t *turn) error {
 			out.Alive()
 			continue
 		}
+		if t.pool != nil {
+			if !RejectedBeforeExecution(err) || t.submitted.Load() || t.record.GetCompaction() || !time.Now().Before(t.pool.until) {
+				return err
+			}
+			if next := a.nextMember(id, t); next != nil {
+				return errors.Join(err, next)
+			}
+			continue
+		}
 		if !t.submitted.Load() && !retried && errors.Is(err, ErrTransient) {
 			retried = true
 			t.recoveredTransient = true
@@ -82,6 +99,27 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
+		}
+		if t.pool != nil {
+			member := providerID(t.ref.Provider)
+			if member == "" {
+				member = "own"
+			}
+			policy := t.pool.pool
+			policy.Members = []string{member}
+			routes, err := a.poolMembers(tx, policy)
+			if err != nil {
+				return err
+			}
+			switch routes[0].Status {
+			case "limited":
+				return ErrBeforeLimited
+			case "revoked":
+				return ErrBeforeRevoked
+			case "unknown":
+			default:
+				return errProviderUnavailable
+			}
 		}
 		a.mu.Lock()
 		t.ref.Native = s.GetNative()

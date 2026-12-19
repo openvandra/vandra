@@ -83,6 +83,8 @@ func (a *App) Control(ctx context.Context, request string) (string, error) {
 		return a.exitsControl(ctx, request)
 	case len(f) == 1 && f[0] == "providers":
 		return asJSON(a.providersInfo(ctx))
+	case strings.HasPrefix(request, "providers pools "):
+		return a.poolControl(ctx, strings.TrimPrefix(request, "providers pools "))
 	case f[0] == "providers" && len(f) >= 3 && f[1] == "add":
 		var m NewProvider
 		if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(request), "providers add"))), &m); err != nil {

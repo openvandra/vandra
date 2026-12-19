@@ -372,8 +372,12 @@ func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, 
 	if err != nil {
 		return errors.Join(app.ErrTransient, err)
 	}
-	out.Submitted()
-	return c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err = c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	// A lost RPC reply is still an uncertain submission.
+	if !app.RejectedBeforeExecution(err) && !errors.Is(err, app.ErrEarlierWork) {
+		out.Submitted()
+	}
+	return err
 }
 
 func (p *Plugin) Transcript(s app.SessionRef) app.Transcript {

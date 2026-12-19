@@ -19,6 +19,9 @@ import (
 // read from standard input so that it never appears among a process's
 // arguments.
 func runProviders(args []string) error {
+	if len(args) > 0 && (args[0] == "pools" || args[0] == "status") {
+		return runPool(args)
+	}
 	add := len(args) > 0 && args[0] == "add"
 	if add {
 		args = args[1:]

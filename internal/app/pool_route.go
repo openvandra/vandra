@@ -1,0 +1,161 @@
+package app
+
+import (
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+// These errors attest rejection before any execution. Never infer this from
+// a status code, diagnostic text, a lost connection or missing output.
+var (
+	ErrBeforeNoBalance = errors.New("rejected before execution: no balance")
+	ErrBeforeRevoked   = errors.New("rejected before execution: credential revoked")
+	ErrBeforeLimited   = errors.New("rejected before execution: rate limited")
+)
+
+type poolAttempt struct {
+	binding poolBinding
+	pool    providerPool
+	tried   map[string]bool
+	until   time.Time
+}
+
+func (a *App) startPool(tx state.Tx, s *apppb.Session, use apppb.AgentUse) (*poolAttempt, error) {
+	db, err := readPools(tx)
+	if err != nil {
+		return nil, err
+	}
+	b, ok := db.Sessions[s.GetId()]
+	if !ok {
+		return nil, nil
+	}
+	p := db.Pools[b.Pool]
+	if p.Agent != s.GetAgent() || s.GetRouter() != "" || s.GetElsewhere() != nil {
+		return nil, invalid("pool binding no longer matches session")
+	}
+	attempt := &poolAttempt{b, p, make(map[string]bool), time.Now().Add(30 * time.Second)}
+	return attempt, a.selectMember(tx, s, use, attempt)
+}
+
+func (a *App) selectMember(tx state.Tx, s *apppb.Session, use apppb.AgentUse, p *poolAttempt) error {
+	members, err := a.poolMembers(tx, p.pool)
+	if err != nil {
+		return err
+	}
+	best := -1.0
+	selected := ""
+	for _, m := range members {
+		if p.tried[m.ID] || m.Status != "unknown" {
+			continue
+		}
+		if !slices.ContainsFunc(m.Models, func(model *apppb.Model) bool {
+			return model.GetId() == p.binding.Model && (s.GetEffort() == "" || slices.ContainsFunc(model.GetEfforts(), func(e *apppb.Effort) bool { return e.Id == s.GetEffort() }))
+		}) {
+			continue
+		}
+		if m.ID == "own" {
+			if use != apppb.AgentUse_AGENT_USE_PERSON && !onOwnAccount(s) {
+				continue
+			}
+			if err := mayUse(tx, s.GetAgent(), use); err != nil {
+				var rejection *state.Rejection
+				if errors.As(err, &rejection) {
+					continue
+				}
+				return err
+			}
+		}
+		score := 0.0
+		if m.Remaining != nil {
+			score = *m.Remaining
+		}
+		if score > best {
+			best, selected = score, m.ID
+		}
+		if p.pool.Policy == "ordered" {
+			break
+		}
+	}
+	if selected == "" {
+		return invalid("no eligible pool member for " + p.binding.Model + " at this effort, check providers status")
+	}
+	p.tried[selected] = true
+	if selected == "own" {
+		selected = ""
+	}
+	s.Provider, s.Model, s.CustomModel = selected, p.binding.Model, false
+	return nil
+}
+
+func (a *App) nextMember(id string, t *turn) error {
+	p := t.pool
+	var apply func()
+	err := a.srv.Update(t.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		db, err := readPools(tx)
+		if err != nil {
+			return err
+		}
+		current := db.Pools[p.binding.Pool]
+		changed := db.Sessions[id] != p.binding || !slices.Equal(current.Members, p.pool.Members) || current.Policy != p.pool.Policy
+		if changed || s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING || s.GetProvider() != providerID(t.ref.Provider) || s.GetModel() != t.ref.Model || s.GetEffort() != t.ref.Effort || s.GetRouter() != "" || s.GetElsewhere() != nil {
+			return errors.New("session or policy changed, paused")
+		}
+		if err := a.selectMember(tx, s, t.use, p); err != nil {
+			return err
+		}
+		provider, gone, err := a.provider(tx, s)
+		if err != nil {
+			return err
+		}
+		if gone || t.ctx.Err() != nil || t.submitted.Load() || !time.Now().Before(p.until) {
+			return errors.New("pool retry cancelled, unavailable or expired")
+		}
+		version, _, err := tx.Get(sharePrivate, homePlanVersion+s.GetAgent())
+		if err != nil {
+			return err
+		}
+		via, err := viaOf(tx, s)
+		if err != nil {
+			return err
+		}
+		record := proto.CloneOf(t.record)
+		record.Provider = proto.String(s.GetProvider())
+		record.Via = via
+		record.Priced = nil
+		priceThrough(provider).record(record)
+		if err := saveTurn(tx, id, record); err != nil {
+			return err
+		}
+		if err := saveSession(tx, s); err != nil {
+			return err
+		}
+		apply = func() {
+			a.mu.Lock()
+			t.ref.Provider = provider
+			t.homeVersion = string(version)
+			t.record.Provider = record.Provider
+			t.record.Via = record.Via
+			t.record.Priced = record.Priced
+			a.mu.Unlock()
+		}
+		return nil
+	})
+	if err == nil {
+		apply()
+	}
+	return err
+}
+
+// RejectedBeforeExecution recognizes only explicit agent attestations.
+func RejectedBeforeExecution(err error) bool {
+	return errors.Is(err, ErrBeforeNoBalance) || errors.Is(err, ErrBeforeRevoked) || errors.Is(err, ErrBeforeLimited)
+}

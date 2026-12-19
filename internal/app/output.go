@@ -50,6 +50,9 @@ func (o *output) BindTurn(native string) error {
 }
 
 func (o *output) Live(l Live) error {
+	if o.t.pool != nil {
+		o.Submitted()
+	}
 	o.Alive()
 	a, id, t := o.a, o.id, o.t
 	if l.Item == nil {
@@ -112,6 +115,9 @@ func (o *output) Bind(native string) error {
 // answer is taken in a transaction of its own, so an answer whose command
 // failed to commit is never delivered.
 func (o *output) Ask(ctx context.Context, r *apppb.Request) (Answer, error) {
+	if o.t.pool != nil {
+		o.Submitted()
+	}
 	a := o.a
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

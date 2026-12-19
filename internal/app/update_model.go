@@ -10,6 +10,15 @@ import (
 )
 
 func (a *App) updateModel(tx state.Tx, s *apppb.Session, provider, model, effort *string) error {
+	if provider != nil || model != nil {
+		db, err := readPools(tx)
+		if err != nil {
+			return err
+		}
+		if _, bound := db.Sessions[s.GetId()]; bound {
+			return invalid("unbind the provider pool before changing provider or model")
+		}
+	}
 	id, name, level := s.GetProvider(), s.GetModel(), s.GetEffort()
 	if provider != nil {
 		id = *provider

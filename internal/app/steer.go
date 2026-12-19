@@ -71,6 +71,10 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) error {
 		return nil
 	}
 	done := make(chan struct{})
+	if t.pool != nil {
+		// A steer may already be executing when the original call returns.
+		t.submitted.Store(true)
+	}
 	delivery, cancel := context.WithCancel(t.ctx)
 	t.steeringDone, t.steeringCancel = done, cancel
 	a.mu.Unlock()
@@ -160,7 +164,10 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, given []*app
 func (a *App) steerInto(ctx context.Context, t *turn, prompt Prompt) error {
 	deadline := time.Now().Add(steerWait)
 	for {
-		err := t.agent.(Steerer).Steer(ctx, t.ref, prompt)
+		a.mu.Lock()
+		session := t.ref
+		a.mu.Unlock()
+		err := t.agent.(Steerer).Steer(ctx, session, prompt)
 		if !errors.Is(err, ErrNoTurn) || ctx.Err() != nil || time.Now().After(deadline) || !a.isActive(t) {
 			return err
 		}

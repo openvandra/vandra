@@ -111,6 +111,11 @@ func (catalogAgent) ModelCatalog(context.Context) (*apppb.PluginModels, error) {
 
 func (testAgent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out app.Output) error {
 	switch p.Text {
+	case "reject":
+		return app.ErrBeforeNoBalance
+	case "late":
+		out.Submitted()
+		return app.ErrBeforeNoBalance
 	case "bridged":
 		if s.Provider == nil || !s.Provider.Bridged {
 			return errors.New("plugin would send telemetry for a bridged turn")
@@ -343,10 +348,11 @@ func (t testAgent) Close() { _ = os.WriteFile(filepath.Join(t.dir, "stopped"), [
 // output is what the Node's side records of a turn.
 type recorded struct {
 	app.Output
-	mu     sync.Mutex
-	native string
-	live   []string
-	call   string
+	submitted bool
+	mu        sync.Mutex
+	native    string
+	live      []string
+	call      string
 }
 
 func (o *recorded) Bind(native string) error {
@@ -391,6 +397,17 @@ func startAs(t *testing.T, kind string) *Plugin {
 	}
 	t.Cleanup(p.Close)
 	return p
+}
+
+func TestPoolSubmissionAcrossPlugin(t *testing.T) {
+	p := start(t)
+	for _, prompt := range []string{"reject", "late"} {
+		out := &recorded{}
+		err := p.Turn(t.Context(), app.SessionRef{ID: "s1"}, app.Prompt{Text: prompt}, out)
+		if err == nil || app.RejectedBeforeExecution(err) != (prompt == "reject") || out.submitted != (prompt == "late") {
+			t.Fatalf("%s: error %v, submitted %v", prompt, err, out.submitted)
+		}
+	}
 }
 
 func TestATurnRunsThroughThePlugin(t *testing.T) {
@@ -778,7 +795,7 @@ func TestTransientProcessFailureKeepsItsKind(t *testing.T) {
 	}
 }
 
-func (*recorded) Submitted() {}
+func (o *recorded) Submitted() { o.submitted = true }
 
 type instructionAgent struct{ testAgent }
 
