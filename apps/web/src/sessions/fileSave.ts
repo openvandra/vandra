@@ -18,12 +18,20 @@ interface SavePicker {
 // browser or the app to save it from.
 const heldFor = 10 * 60_000;
 
+// maxHeldFileBytes bounds the bytes buffered in memory when the browser
+// has no File System Access save picker.
+export const maxHeldFileBytes = 128 << 20;
+
 // saveFile is where a file called name is saved: a file the reader picks,
 // written as it comes, where the browser can; else the file held in the
 // page until whole, then handed to the browser, or the app, to save or
 // share. Undefined if the reader closed the picker.
-export async function saveFile(name: string): Promise<FileSink | undefined> {
+export async function saveFile(
+  name: string,
+  opts?: { maxBytes?: number },
+): Promise<FileSink | undefined> {
   if (window.vandraShell) return androidFileSave(name);
+  const maxBytes = opts?.maxBytes ?? maxHeldFileBytes;
   const picker = globalThis as unknown as Partial<SavePicker>;
   if (typeof picker.showSaveFilePicker === "function" && window.top === window) {
     let handle: Awaited<ReturnType<SavePicker["showSaveFilePicker"]>>;
@@ -31,21 +39,27 @@ export async function saveFile(name: string): Promise<FileSink | undefined> {
       handle = await picker.showSaveFilePicker({ suggestedName: name });
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return undefined;
-      return heldFile(name);
+      return heldFile(name, maxBytes);
     }
     const w = await handle.createWritable();
     return { write: (c) => w.write(c), close: () => w.close(), abort: () => w.abort() };
   }
-  return heldFile(name);
+  return heldFile(name, maxBytes);
 }
 
-// heldFile keeps a file's bytes until whole, then hands them over as a
-// download: a browser saves it, the iOS app offers it to share or open.
-// Its type says nothing the page might show, only bytes to save.
-function heldFile(name: string): FileSink {
+// heldFile keeps a file's bytes until whole, bounded by maxBytes, then hands
+// them over as a download: a browser saves it, the iOS app offers it to share
+// or open. Its type says nothing the page might show, only bytes to save.
+function heldFile(name: string, maxBytes = maxHeldFileBytes): FileSink {
   let parts: Uint8Array[] = [];
+  let total = 0;
   return {
     write: async (c) => {
+      total += c.byteLength;
+      if (total > maxBytes) {
+        parts = [];
+        throw new Error("file is too large to save in memory");
+      }
       parts.push(c);
     },
     close: async () => {
@@ -53,6 +67,7 @@ function heldFile(name: string): FileSink {
         new Blob(parts as BlobPart[], { type: "application/octet-stream" }),
       );
       parts = [];
+      total = 0;
       const save = appSaveFile();
       if (save) {
         try {
@@ -73,6 +88,7 @@ function heldFile(name: string): FileSink {
     },
     abort: async () => {
       parts = [];
+      total = 0;
     },
   };
 }

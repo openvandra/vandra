@@ -47,7 +47,8 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		// Only a device the Network keeps changes how it is joined, lends
 		// its engines or pairs devices.
 		{state.KindCommand, "admission.configure admission.setPassword exit.offer exit.revoke exit.setExpiry exit.setParticipation exit.setErrors device.invite device.handoff pairing.answer router.save token.create token.revoke session.watch", "device"},
-		{state.KindQuery, "exit.hostEngines", "device"},
+		{state.KindQuery, "exit.hostEngines file.read", "device"},
+		{state.KindReadBlob, "file/00", "device"},
 		{state.KindOpenChannel, "terminal.view", "device"},
 		{state.KindQuery, "session.list session.read session.follow bridge.engines", anyDevice + " node"},
 		{state.KindCommand, "session.follow", anyDevice + " node"},

@@ -1123,9 +1123,11 @@ export function Workspace({
             <FilesContext value={files}>
               <FaviconsContext value={favicons}>
                 <PreviewPanels
+                  nodeKey={selected.entry.key}
                   client={client}
                   session={session?.id}
                   allowTerminal={!temporary}
+                  allowNodePath={!temporary}
                   onNodeMachine={desktopWindow() && selected.entry.key === entryKey}
                 >
                   {error && (
@@ -1149,13 +1151,7 @@ export function Workspace({
                   >
                     <MentionConversations value={mentions}>
                       <BridgeNodes value={bridgeNodes}>
-                        <LocalPathShowing.Provider
-                          value={
-                            desktopWindow() &&
-                            route.kind === "conversation" &&
-                            selected.entry.key === entryKey
-                          }
-                        >
+                        <LocalPathShowing.Provider value={route.kind === "conversation"}>
                           <Suspense
                             fallback={
                               <Empty>

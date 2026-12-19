@@ -2983,6 +2983,52 @@ message Directories {
   bool partial = 5;
 }
 
+// Query "file.read" inspects a path on the Node's machine: for a regular
+// file, its metadata and a blob name under "file/" to stream it; for a
+// directory, its entries (subdirectories and regular files), bounded.
+// It fails as "invalid" for a path that is not absolute and clean, and
+// "not_found" for one that does not exist or is neither a regular file
+// nor a directory.
+message ReadPath {
+  // path is the file or directory to inspect, absolute and clean.
+  string path = 1;
+  // hidden includes entries starting with a dot when path is a directory.
+  bool hidden = 2;
+}
+
+enum PathKind {
+  PATH_KIND_UNSPECIFIED = 0;
+  PATH_KIND_FILE = 1;
+  PATH_KIND_DIRECTORY = 2;
+}
+
+message PathEntry {
+  string name = 1;
+  string path = 2;
+  PathKind kind = 3;
+  uint64 size = 4;
+  int64 modified_ms = 5;
+}
+
+message PathInfo {
+  string path = 1;
+  string name = 2;
+  PathKind kind = 3;
+  uint64 size = 4;
+  string media_type = 5;
+  int64 modified_ms = 6;
+  // blob is the name under "file/" to stream a regular file.
+  string blob = 7;
+  uint32 width = 8;
+  uint32 height = 9;
+  // parent is the directory above a directory; empty at a root.
+  string parent = 10;
+  // entries are a directory's subdirectories and regular files, at most 500.
+  repeated PathEntry entries = 11;
+  // partial says the limit cut a directory listing short.
+  bool partial = 12;
+}
+
 // Query "worktrees" lists the checkouts of the git repository a directory
 // is in: its main checkout first, then its linked worktrees. A directory
 // in no repository has none. It fails as "invalid" for a path that is not
