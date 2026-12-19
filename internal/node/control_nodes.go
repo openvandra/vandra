@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -34,17 +35,31 @@ type nodeOwners struct {
 
 func (n *nodeOwners) list() []NodeOwner {
 	owners := n.roster.Owners()
+	prefixes := make(map[string]string, len(owners))
+	for _, o := range owners {
+		prefixes[hex.EncodeToString(o.NoiseKey[:])] = hex.EncodeToString(o.SigningKey[:6])
+	}
 	list := make([]NodeOwner, 0, len(owners))
 	for _, o := range owners {
-		list = append(list, nodeOwner(o, n.path(o.NoiseKey)))
+		list = append(list, nodeOwner(o, n.path(o.NoiseKey), prefixes))
 	}
 	return list
 }
 
-func nodeOwner(owner keywire.Owner, path keywire.Path) NodeOwner {
+func nodeOwner(owner keywire.Owner, path keywire.Path, prefixes map[string]string) NodeOwner {
+	var via string
+	switch path.Kind {
+	case "forwarded":
+		via = prefixes[path.Via]
+	case "relayed":
+		// URLs may include credentials or private paths.
+		if relay, err := url.Parse(path.Via); err == nil {
+			via = relay.Host
+		}
+	}
 	return NodeOwner{
 		Name: owner.Name, SigningKey: hex.EncodeToString(owner.SigningKey[:]), Endpoints: owner.Endpoints,
-		Path: path.Kind, Via: path.Via, RTTMs: (path.RTT + time.Millisecond - 1).Milliseconds(),
+		Path: path.Kind, Via: via, RTTMs: (path.RTT + time.Millisecond - 1).Milliseconds(),
 	}
 }
 
