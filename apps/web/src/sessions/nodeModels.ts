@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote, RowChanges } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
 import {
   AGENTS,
@@ -60,6 +60,7 @@ import { type SharedMirror as Mirror, streamsOf } from "../node/streams.ts";
 import { FaviconCache } from "./faviconCache.ts";
 import { FileDownloads } from "./fileDownloads.ts";
 import { ImageCache } from "./imageCache.ts";
+import { mirroredRows } from "./mirroredRows.ts";
 import { nodeSync } from "./nodeSync.ts";
 
 const decodeExitParticipation = (b: Uint8Array) => fromBinary(ExitParticipationSchema, b);
@@ -140,65 +141,59 @@ export const networkAntigravity = (models: Iterable<NodeModel>) =>
 
 // collectionsOf are what a model mirrors of its Node, and how each sets
 // the model from its rows.
-function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: string[]) => void][] {
+function collectionsOf(model: NodeModel): [string, (changes: RowChanges) => void][] {
   return [
-    [ANTIGRAVITY, (rows) => (model.antigravity = rows[0] && decodeAntigravity(rows[0]))],
-    [CHILD_DEFAULTS, (rows) => (model.childDefaults = rows[0] && decodeChildDefaults(rows[0]))],
+    [ANTIGRAVITY, mirroredRows(decodeAntigravity, ([row]) => (model.antigravity = row))],
+    [CHILD_DEFAULTS, mirroredRows(decodeChildDefaults, ([row]) => (model.childDefaults = row))],
     [
       PROJECT_CHILD_DEFAULTS,
-      (rows, ids) =>
-        (model.projectDefaults = new Map(
-          rows.map((data, i) => [ids[i]!, decodeChildDefaults(data)]),
-        )),
+      mirroredRows(
+        (data, id) => [id, decodeChildDefaults(data)] as const,
+        (rows) => (model.projectDefaults = new Map(rows)),
+      ),
     ],
-    [PROJECTS, (rows) => (model.projects = rows.map((data) => fromBinary(ProjectSchema, data)))],
-    [SESSIONS, (rows) => (model.sessions = rows.map(decodeSession))],
+    [
+      PROJECTS,
+      mirroredRows(
+        (data) => fromBinary(ProjectSchema, data),
+        (rows) => (model.projects = rows),
+      ),
+    ],
+    [SESSIONS, mirroredRows(decodeSession, (rows) => (model.sessions = rows))],
     [
       EXIT_PARTICIPATION,
-      (rows) => (model.exitParticipation = rows[0] && decodeExitParticipation(rows[0])),
+      mirroredRows(decodeExitParticipation, ([row]) => (model.exitParticipation = row)),
     ],
-    [EXITS, (rows) => (model.exits = rows.map(decodeExit))],
-    [EXIT_GRANTS, (rows) => (model.exitGrants = rows.map(decodeExitGrant))],
+    [EXITS, mirroredRows(decodeExit, (rows) => (model.exits = rows))],
+    [EXIT_GRANTS, mirroredRows(decodeExitGrant, (rows) => (model.exitGrants = rows))],
     [
       EXIT_ENGINES,
-      (rows) =>
-        (model.exitEngines = new Map(
-          rows.map((data) => {
-            const row = decodeExitEngines(data);
-            return [row.exitId, row];
-          }),
-        )),
+      mirroredRows(decodeExitEngines, (rows) => {
+        model.exitEngines = new Map(rows.map((row) => [row.exitId, row]));
+      }),
     ],
-    [SHARES, (rows) => (model.shares = rows.map(decodeShare))],
-    [REVIEWS, (rows) => (model.reviews = rows.map(decodeReview))],
-    [AUDIT, (rows) => (model.audit = rows.map(decodeAuditEvent))],
-    [REQUESTS, (rows) => (model.requests = rows.map(decodeRequest))],
-    [PROMPTS, (rows) => (model.prompts = rows.map(decodePrompt))],
-    [HISTORY, (rows) => (model.history = rows.map(decodePastSession))],
-    [AGENTS, (rows) => (model.agents = rows.map(decodeAgent))],
-    [MISSING_AGENTS, (rows) => (model.missing = rows.map(decodeMissingAgent))],
-    [PROVIDERS, (rows) => (model.providers = rows.map(decodeProvider))],
+    [SHARES, mirroredRows(decodeShare, (rows) => (model.shares = rows))],
+    [REVIEWS, mirroredRows(decodeReview, (rows) => (model.reviews = rows))],
+    [AUDIT, mirroredRows(decodeAuditEvent, (rows) => (model.audit = rows))],
+    [REQUESTS, mirroredRows(decodeRequest, (rows) => (model.requests = rows))],
+    [PROMPTS, mirroredRows(decodePrompt, (rows) => (model.prompts = rows))],
+    [HISTORY, mirroredRows(decodePastSession, (rows) => (model.history = rows))],
+    [AGENTS, mirroredRows(decodeAgent, (rows) => (model.agents = rows))],
+    [MISSING_AGENTS, mirroredRows(decodeMissingAgent, (rows) => (model.missing = rows))],
+    [PROVIDERS, mirroredRows(decodeProvider, (rows) => (model.providers = rows))],
     [
       LIMITS,
-      (rows) =>
-        (model.limits = new Map(
-          rows.map((data) => {
-            const row = decodeProviderLimits(data);
-            return [row.provider, row];
-          }),
-        )),
+      mirroredRows(decodeProviderLimits, (rows) => {
+        model.limits = new Map(rows.map((row) => [row.provider, row]));
+      }),
     ],
-    [PAIRINGS, (rows) => (model.pairings = rows.map(decodePairing))],
-    [USAGE_HOURS, (rows) => (model.hours = rows.map(decodeHourUsage))],
+    [PAIRINGS, mirroredRows(decodePairing, (rows) => (model.pairings = rows))],
+    [USAGE_HOURS, mirroredRows(decodeHourUsage, (rows) => (model.hours = rows))],
     [
       USAGE,
-      (rows) =>
-        (model.usage = new Map(
-          rows.map((data) => {
-            const row = decodeSessionUsage(data);
-            return [usageId(row.agent, row.native), row];
-          }),
-        )),
+      mirroredRows(decodeSessionUsage, (rows) => {
+        model.usage = new Map(rows.map((row) => [usageId(row.agent, row.native), row]));
+      }),
     ],
   ];
 }
@@ -251,12 +246,8 @@ export function useNodeModels(nodes: NodeClient[], sender: string): Map<string, 
         for (const [collection, update] of collections) {
           const mirror: Mirror = streamsOf(client).mirror(
             collection,
-            () => {
-              const rows = [...mirror.rows()];
-              update(
-                rows.map((r) => r.data),
-                rows.map((r) => r.id),
-              );
+            (changes) => {
+              update(changes);
               Object.assign(model, nodeSync(h.mirrors));
               keepSoon(entry.key, h, mirror);
               publish();
@@ -264,13 +255,7 @@ export function useNodeModels(nodes: NodeClient[], sender: string): Map<string, 
             copies.get(collection),
           );
           h.mirrors.push(mirror);
-          if (copies.has(collection)) {
-            const rows = [...mirror.rows()];
-            update(
-              rows.map((r) => r.data),
-              rows.map((r) => r.id),
-            );
-          }
+          if (mirror.size) update({ upserted: [...mirror.rows()], removed: [] });
         }
         Object.assign(model, nodeSync(h.mirrors));
         publish();
