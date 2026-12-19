@@ -34,8 +34,9 @@ func (p *Plugin) allowed(m *pb.Message) bool {
 	case !member:
 		return false
 	case !p.votes(from):
-		// A learner neither votes nor leads.
-		return t == pb.MsgAppResp || t == pb.MsgHeartbeatResp || t == pb.MsgReadIndex
+		// A learner neither votes nor leads, nor moves the term: raft
+		// steps down for any message of a higher one.
+		return (t == pb.MsgAppResp || t == pb.MsgHeartbeatResp || t == pb.MsgReadIndex) && m.GetTerm() <= p.rn.BasicStatus().GetTerm()
 	}
 	return true
 }
