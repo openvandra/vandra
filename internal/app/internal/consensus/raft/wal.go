@@ -164,11 +164,9 @@ func walName(seq uint64) string { return fmt.Sprintf("%016x%s", seq, walSuffix) 
 // is acted on before this returns. A failed sync is never retried: the
 // caller stops.
 func (w *wal) write(recs []rec) error {
-	if err := writeSynced(w.f, appendWrite(nil, w.salt, w.next, append(recs, rec{t: recCommit}))); err != nil {
-		return err
-	}
+	id := w.next
 	w.next++
-	return nil
+	return writeSynced(w.f, appendWrite(nil, w.salt, id, append(recs, rec{t: recCommit})))
 }
 
 func writeSynced(f wfile, b []byte) error {
@@ -298,20 +296,23 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 }
 
 // replay rebuilds the state one file holds: the checkpoint, write 0,
-// ended by recEnd, then every write ended by recCommit. end is where the
-// last whole write ends, and next the id of the write after it.
+// ended by recEnd, then every write ended by recCommit, each with an id
+// above the one before. end is where the last whole write ends, and next
+// the id for the write after it: above every id a frame that verifies
+// has, those of a write cut short included, so that write's frames,
+// were the truncation that drops them lost, never join a later one.
 //
 // A crash during one write and its sync can leave any part of it
 // missing, a hole of zeros or stale data before parts that did reach the
 // disk, the write's own recCommit included. Nothing is written after a
-// write until its sync returned, so when the first frame that does not
-// verify belongs to write C+1, C being the last whole one, a header that
-// verifies for a write past C+1 means a synced write was damaged:
-// corruption. Frames of C+1 alone, or none, are a write the crash cut
-// short, dropped. Damage to the last write synced, with nothing after
-// it, cannot be told from such a write: it is dropped as one. The
-// checkpoint was synced whole before the file was named, so damage in it
-// is always corruption.
+// write until its sync returned, so when a frame does not verify, a
+// header that does, past it, of a write after the last whole one that
+// began anywhere but where the write cut short began means a synced
+// write was damaged: corruption. Otherwise the write was cut short, and
+// is dropped. Damage to the last write synced, with nothing after it,
+// cannot be told from such a write: it is dropped as one. The checkpoint
+// was synced whole before the file was named, so damage in it is always
+// corruption.
 func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, salt []byte, next uint64, err error) {
 	salt, ok := readFileHead(b)
 	if !ok {
@@ -319,18 +320,28 @@ func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, salt []byte,
 	}
 	ms = etcdraft.NewMemoryStorage()
 	var group []rec
+	// last is the last whole write, cur the one being read.
+	var last, cur uint64
+	whole := false
 	start := fileHead
 	for off := start; ; {
-		r, after, ok := readFrame(b, off, salt, next, uint64(off-start))
-		if !ok {
-			if next == 0 || laterWrite(b, off, salt, next) {
+		h, r, after, ok := readFrame(b, off, salt)
+		if ok && whole && off == start {
+			ok, cur = h.id > last, h.id
+		}
+		if !ok || h.id != cur || h.off != uint64(off-start) {
+			if !whole {
 				return nil, m, end, nil, 0, errCorrupt
 			}
-			return ms, m, end, salt, next, nil
+			seen, later := scan(b, off, salt, last, start)
+			if later {
+				return nil, m, end, nil, 0, errCorrupt
+			}
+			return ms, m, end, salt, max(last, cur, seen) + 1, nil
 		}
 		off = after
 		switch {
-		case r.t == recEnd && next == 0, r.t == recCommit && next > 0:
+		case r.t == recEnd && !whole, r.t == recCommit && whole:
 		case r.t == recEnd, r.t == recCommit:
 			return nil, m, end, nil, 0, errCorrupt
 		default:
@@ -342,7 +353,7 @@ func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, salt []byte,
 				return nil, m, end, nil, 0, err
 			}
 		}
-		group, start, end, next = nil, off, off, next+1
+		group, start, end, last, whole = nil, off, off, cur, true
 	}
 }
 

@@ -13,7 +13,7 @@ type fsys interface {
 	// Create makes a new, empty file for appending.
 	Create(name string) (wfile, error)
 	// Append opens an existing file for appending after truncating it to
-	// size.
+	// size, and syncs the truncation.
 	Append(name string, size int64) (wfile, error)
 	ReadFile(name string) ([]byte, error)
 	// List names the files whose name has suffix.
@@ -49,6 +49,10 @@ func (d osFS) Append(name string, size int64) (wfile, error) {
 		return nil, err
 	}
 	if err := f.Truncate(size); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if err := f.Sync(); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
