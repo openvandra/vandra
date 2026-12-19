@@ -105,6 +105,7 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 	}
 	defer func() { a.mu.Lock(); a.stepping = false; a.mu.Unlock() }()
+	var waitingForMemory bool
 	var start, running *turn
 	var version string
 	var seen *apppb.Session
@@ -112,6 +113,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	// start on, for the turn to keep.
 	var held *lease
 	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
+		waitingForMemory = false
 		start, running, seen = nil, nil, nil
 		if held != nil {
 			held.release()
@@ -140,7 +142,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			}
 			q = queue.starting()
 			if q != nil {
-				if wait, err := a.holdForMemory(queue); err != nil || wait {
+				if waitingForMemory, err = a.holdForMemory(queue); err != nil || waitingForMemory {
 					return err
 				}
 			}
@@ -327,6 +329,11 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 		return saveSession(tx, s)
 	})
+	if err == nil && !waitingForMemory {
+		a.mu.Lock()
+		delete(a.gated[memoryPressureGate], id)
+		a.mu.Unlock()
+	}
 	if err == nil && seen != nil {
 		// Its transcript may be another's now, as after it was taken back.
 		a.transcripts.moved(id, sourceOf(transcriptRef(seen)))

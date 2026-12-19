@@ -170,3 +170,57 @@ func TestRejectedStopPreservesMemoryWait(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 }
+
+func TestMemoryPolicyRechecksSlotsOnRecovery(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.SessionLimits.MaxActive = 1 })
+	create(f)
+	f.must("session.create", &apppb.CreateSession{Id: sidB, Agent: "gate", Cwd: t.TempDir()})
+	f.must("node.setMemoryPolicy", &apppb.MemoryPolicy{HoldTurns: true})
+	f.send(sidB, "running")
+	f.started("running")
+	f.memoryAt(4)
+	f.send(sid, "first")
+	if !f.queueIndex(sid).WaitingForSlot {
+		t.Fatal("full node did not defer the request")
+	}
+	f.agent.release <- nil
+	f.waitingForMemory("first")
+	f.send(sidB, "second")
+	f.eventually("a held turn frees a slot", func() bool { return f.queueIndex(sidB).WaitingForMemory })
+	f.memoryAt(10)
+	select {
+	case first := <-f.agent.started:
+		other := "second"
+		if first == other {
+			other = "first"
+		}
+		select {
+		case got := <-f.agent.started:
+			t.Fatalf("started %s alongside %s with one slot", got, first)
+		case <-time.After(100 * time.Millisecond):
+		}
+		f.agent.release <- nil
+		f.started(other)
+		f.agent.release <- nil
+	case <-f.ctx.Done():
+		t.Fatal("no turn resumed")
+	}
+	f.waitIdle(sid)
+	f.waitIdle(sidB)
+}
+
+func TestMemoryPolicyPreservesPausedQueue(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("node.setMemoryPolicy", &apppb.MemoryPolicy{HoldTurns: true})
+	f.send(sid, "running")
+	f.started("running")
+	f.send(sid, "later")
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.waitIdle(sid)
+	f.memoryAt(4)
+	f.memoryAt(10)
+	if q := f.queueIndex(sid); !q.Paused || q.WaitingForMemory || len(q.Order) != 1 {
+		t.Fatalf("recovery disturbed a paused queue: %v", q)
+	}
+}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -68,6 +69,16 @@ func (a *App) holdForMemory(q *sessionQueue) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if !hold && q.index.WaitingForMemory {
+		// A held turn freed its slot. Reclaim it before dispatch.
+		if err := a.activeSlot(q.tx, q.session, false); err != nil {
+			if nodeFull(err) {
+				a.scheduleRetry(q.session, time.Now().Add(time.Second))
+				return true, nil
+			}
+			return false, err
+		}
+	}
 	if q.index.WaitingForMemory != hold {
 		q.index.WaitingForMemory = hold
 		if err := q.save(); err != nil {
@@ -75,8 +86,8 @@ func (a *App) holdForMemory(q *sessionQueue) (bool, error) {
 		}
 	}
 	if hold {
-		// Resource updates share this transaction lock. The agent-specific
-		// gate check would see no agent and wake the session immediately.
+		// Resource updates and this registration are serialized by state.
+		// An agent-gate recheck would immediately wake this waiter.
 		a.waitForAgent(memoryPressureGate, q.session)
 	}
 	return hold, nil
