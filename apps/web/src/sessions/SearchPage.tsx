@@ -25,7 +25,7 @@ import { agentIcon } from "./agentIcon.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import { relative } from "./PastSessions.tsx";
 import { navigate, type Route, routeHref } from "./route.ts";
-import { type Found, found } from "./search.ts";
+import { type Found, found, searchRoute } from "./search.ts";
 
 // wait is how long typing pauses before the Node is asked.
 const wait = 250;
@@ -105,17 +105,14 @@ export function SearchPage({
           return found(asked, out.hits, sessions, history).map((f) => ({ machine, f }));
         });
   const partial = answers?.some((a) => a.out?.partial || a.error) ?? false;
-  const routeOn = (machine: Machine, id: string): Route => ({
-    kind: "conversation",
-    id,
-    ...(machine.key === here ? {} : { node: machine.key }),
-  });
+  const routeOn = (machine: Machine, id: string, result: Found): Route =>
+    searchRoute(id, asked, result, machine.key === here ? undefined : machine.key);
   const go = async (machine: Machine, f: Found) => {
     if (!f.open || "session" in f.open) return;
     const id = newId();
     const out = await machine.model.commands.viewPast(id, f.open.past);
     if (!out.accepted) return setError(t("command.rejected", { message: out.message }));
-    navigate(routeOn(machine, id));
+    navigate(routeOn(machine, id, f));
   };
   return (
     <>
@@ -168,7 +165,7 @@ export function SearchPage({
                       {!f.open ? (
                         title
                       ) : "session" in f.open ? (
-                        <ItemLink href={routeHref(routeOn(machine, f.open.session))}>
+                        <ItemLink href={routeHref(routeOn(machine, f.open.session, f))}>
                           {title}
                         </ItemLink>
                       ) : (

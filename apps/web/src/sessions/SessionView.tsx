@@ -50,6 +50,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSub,
@@ -150,6 +151,7 @@ import { SubagentsContext } from "./Subagent.tsx";
 import { scrollerSummary } from "./scrollerSummary.ts";
 import { type SelectionScope, selectedIds, toggleShareSelection } from "./sharing.ts";
 import { HandoffWelcome } from "./TemporaryDevice.tsx";
+import { TranscriptFind } from "./TranscriptFind.tsx";
 import { TranscriptLoading } from "./TranscriptLoading.tsx";
 import { TranscriptReading } from "./TranscriptReading.tsx";
 import { TurnFailure } from "./TurnFailure.tsx";
@@ -260,6 +262,7 @@ export function SessionView({
   const [selection, setSelection] = useState<string[]>([]);
   const [selectionMode, setSelectionMode] = useState<"range" | "pick">("pick");
   const composer = useRef<SessionComposerHandle>(null);
+  const transcriptRoot = useRef<HTMLDivElement>(null);
   // sends counts the messages this reader sent here.
   const [sends, setSends] = useState(0);
   const [permissionError, setPermissionError] = useState<string>();
@@ -872,6 +875,18 @@ export function SessionView({
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                   )}
+                  <DropdownMenuItem
+                    onClick={() =>
+                      navigate({
+                        kind: "conversation",
+                        id: session.id,
+                        find: "",
+                        ...(routeNode ? { node: routeNode } : {}),
+                      })
+                    }
+                  >
+                    {t("find.label")}
+                  </DropdownMenuItem>
                   <SessionMenuItems
                     session={session}
                     agent={agent}
@@ -929,7 +944,19 @@ export function SessionView({
         />
         <ShareSelectionContext value={selectionContext}>
           <ImageOverlay rows={shown} dock={agent?.terminal ? null : composerBox(false)}>
-            <div className="relative flex min-h-0 flex-1 flex-col">
+            <div ref={transcriptRoot} className="relative flex min-h-0 flex-1 flex-col">
+              <TranscriptFind
+                rows={shown}
+                container={transcriptRoot}
+                client={client}
+                session={session.id}
+                base={base}
+                epoch={epoch}
+                head={base + BigInt(logEntries.length)}
+                live={live}
+                loading={loading}
+                loadEarlier={loadEarlier}
+              />
               {epoch.length === 0 ? (
                 <TranscriptLoading
                   client={client}

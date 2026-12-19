@@ -434,6 +434,7 @@ type App struct {
 	replacing   map[string]bool
 	transcripts *transcripts
 	liveLogs    *liveLogs
+	findCache   findCache
 	imageFit    *imageFit
 	// uploadUse is what of the uploads is in use.
 	uploadUse storeUse
@@ -879,6 +880,7 @@ func (a *App) Register(srv *state.State) error {
 	r.registerFollow(a)
 	r.HandleQuery(transcriptFromQuery, transcriptFrom{a})
 	r.HandleQuery(transcriptBackQuery, transcriptBack{a})
+	r.HandleQuery(transcriptFindQuery, transcriptFind{a})
 	r.HandleQuery(partyQuery, partyLookup{a})
 	r.HandleUnlocked(deliverCommand, a.deliverHandler)
 	r.HandleUnlocked(sendCommand, a.sendHandler)

@@ -456,7 +456,6 @@ export function MachinePage({
           history={model.history}
           commands={model.commands}
           {...(routeNode ? { node: routeNode } : {})}
-          href={conversationHref}
         >
           {lists}
         </PageSearch>
