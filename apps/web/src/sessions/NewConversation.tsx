@@ -11,7 +11,6 @@ import {
   type AppCommands,
   addWorktree,
   antigravityChosen,
-  newId,
   type Provider,
   saveAntigravity,
 } from "@vandra/app";
@@ -45,7 +44,6 @@ import { PermissionPicker } from "./Permissions.tsx";
 import { ProjectDialog } from "./ProjectDialog.tsx";
 import type { PlanLimits } from "./planLimits.ts";
 import { rememberedProject } from "./projectPreference.ts";
-import { draftTitle } from "./projects.ts";
 import type { ProjectRow } from "./projectsList.ts";
 import { navigate } from "./route.ts";
 import { BridgeNodes } from "./useBridging.ts";
@@ -185,10 +183,10 @@ export function NewConversation({
       : (rows.find((r) => r.node.key === nodeKey && r.path === project)?.name ??
         project.split(/[\\/]/).filter(Boolean).at(-1) ??
         project);
-  const prepareCwd = async () => {
+  const prepareCwd = async (reset = true) => {
     if (!worktree || !cwd) return cwd ?? "";
     const checkout = await addWorktree(client, cwd, worktree.branch, worktree.start);
-    setPlace({ ...place, name: "" });
+    if (reset) setPlace({ ...place, name: "" });
     worktrees.retry();
     return checkout.path;
   };
@@ -451,18 +449,17 @@ export function NewConversation({
             .join(" · ")}
           reason={reason}
           close={() => setFlowOpen(false)}
-          start={async (prompts, pauseBefore) => {
-            const id = newId();
-            const path = await prepareCwd();
-            const result = await commands.startFlow(
-              id,
-              draftTitle(prompts[0]!),
-              path,
-              prompts,
+          start={async (run, prompts, pauseBefore) => {
+            const { id } = run;
+            const result = await run.start(
+              commands,
+              () => prepareCwd(false),
               choices,
+              prompts,
               pauseBefore,
             );
             if (result.accepted) {
+              if (worktree) setPlace({ ...place, name: "" });
               onStarted?.(project, id);
               navigate({ kind: "conversation", id, ...(node ? { node } : {}) });
             }

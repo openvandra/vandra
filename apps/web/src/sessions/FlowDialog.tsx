@@ -1,5 +1,5 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
-import type { Session } from "@vandra/app";
+import { newId, type Session } from "@vandra/app";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { t } from "../shared/messages.ts";
 import { FlowRunList } from "./FlowRunList.tsx";
 import { type FlowTemplate, loadFlow, maxSteps, saveFlow, validFlow } from "./flow.ts";
+import { flowRun, uncertainCode } from "./startConversation.ts";
 
 export function FlowDialog({
   client,
@@ -32,9 +33,14 @@ export function FlowDialog({
   openRun: (id: string) => void;
   target: string;
   reason: string;
-  start: (prompts: string[], pauseBefore: number[]) => Promise<CommandOutcome>;
+  start: (
+    run: ReturnType<typeof flowRun>,
+    prompts: string[],
+    pauseBefore: number[],
+  ) => Promise<CommandOutcome>;
   close: () => void;
 }) {
+  const [attempt] = useState(() => flowRun(newId()));
   const [saved, setSaved] = useState(loadFlow);
   const [steps, setSteps] = useState(saved?.prompts ?? ["", "", ""]);
   const [pauseBefore, setPauseBefore] = useState<number[]>(saved?.pauseBefore ?? []);
@@ -58,9 +64,12 @@ export function FlowDialog({
     setPending(true);
     setError("");
     try {
-      const outcome = await start(steps, pauseBefore);
+      const outcome = await start(attempt, steps, pauseBefore);
       if (outcome.accepted) close();
-      else setError(outcome.message || outcome.code);
+      else
+        setError(
+          outcome.code === uncertainCode ? t("draft.uncertain") : outcome.message || outcome.code,
+        );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
