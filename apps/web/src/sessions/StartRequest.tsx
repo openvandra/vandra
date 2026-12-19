@@ -21,7 +21,6 @@ import {
 import {
   AgentRequest,
   AgentRequestContent,
-  AgentRequestError,
   AgentRequestFooter,
   AgentRequestTitle,
 } from "@/components/agent-request";
@@ -39,6 +38,7 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { t } from "../shared/messages.ts";
+import { PrivateRequestError } from "../shared/PrivateError.tsx";
 import { choiceLabel } from "./choiceLabel.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { levelName, PermissionPicker } from "./Permissions.tsx";
@@ -119,7 +119,7 @@ export function StartRequests({
       <AgentRequestContent>
         {several ? <AgentLaunchList>{launches}</AgentLaunchList> : launches}
       </AgentRequestContent>
-      {error && <AgentRequestError>{error}</AgentRequestError>}
+      {error && <PrivateRequestError>{error}</PrivateRequestError>}
       <AgentRequestFooter>
         <Button size="sm" variant="ghost" onClick={() => void answer(false)}>
           {t("start.cancel")}

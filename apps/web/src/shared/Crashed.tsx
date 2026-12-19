@@ -3,6 +3,8 @@ import { Button } from "@/components/ui/button";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { DiagnosticsButton } from "./DiagnosticsButton.tsx";
+import { useMasking } from "./Masked.tsx";
+import { privateText } from "./masking.ts";
 import { t } from "./messages.ts";
 import { reportError } from "./shell.ts";
 
@@ -32,7 +34,7 @@ export class CatchCrash extends Component<{ children: ReactNode }, { error?: unk
           <DiagnosticsButton />
           <CodeBlock size="sm">
             <CodeBlockContent wrap>
-              {error instanceof Error ? error.message : String(error)}
+              <CrashMessage error={error} />
             </CodeBlockContent>
           </CodeBlock>
           <Button onClick={() => location.reload()}>{t("app.reload")}</Button>
@@ -40,4 +42,8 @@ export class CatchCrash extends Component<{ children: ReactNode }, { error?: unk
       </Empty>
     );
   }
+}
+
+function CrashMessage({ error }: { error: unknown }) {
+  return privateText(error instanceof Error ? error.message : String(error), useMasking());
 }

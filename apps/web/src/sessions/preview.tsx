@@ -33,6 +33,8 @@ import { PictureInPicture } from "@/components/picture-in-picture";
 import { toast } from "@/components/ui/toast";
 import { useTouchFirst } from "@/hooks/use-touch-first";
 import { formatNumber, formatPercent } from "../shared/format.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { showLocalPath } from "../shared/shell.ts";
 import { useMessageLocale } from "../shared/useMessages.ts";
@@ -224,7 +226,8 @@ export function PreviewPanels({
         })),
     };
   }, [places, terminal, here.visits, openIds, locale]);
-  const open = here.open;
+  const masked = useMasking();
+  const open = !masked && here.open;
   const setOpen = useCallback((open: boolean) => keep((p) => ({ ...p, open })), [keep]);
   const everywhere = useMemo(
     () =>
@@ -248,7 +251,7 @@ export function PreviewPanels({
   // button, and it opens at the one the agent acted in last, as the small
   // window's expand does.
   const touchFirst = useTouchFirst();
-  const pip = remote.pip;
+  const pip = masked ? undefined : remote.pip;
   const callout = pagesCallout(
     touchFirst,
     pip?.pages.map(({ page }) => asks(page)),
@@ -357,7 +360,7 @@ export function PreviewPanels({
         if (signal.aborted) return;
         toast.add({
           title: t("session.openPathFailed"),
-          description: e instanceof Error ? e.message : String(e),
+          description: privateText(e instanceof Error ? e.message : String(e)),
         });
       }
     },
@@ -371,7 +374,7 @@ export function PreviewPanels({
       } catch (e: unknown) {
         toast.add({
           title: t("session.downloadPathFailed"),
-          description: e instanceof Error ? e.message : String(e),
+          description: privateText(e instanceof Error ? e.message : String(e)),
         });
       }
     },
@@ -425,21 +428,25 @@ export function PreviewPanels({
                   } satisfies AgentAppPanelsLabels
                 }
                 panel={
-                  <PreviewBrowser
-                    browser={{ ...browser, close: (id) => closePanelTab(browser, id) }}
-                    start={start}
-                    resolveAddress={(address) => {
-                      const page = resolveWebAddress(address);
-                      return page && remote.toRemote(page);
-                    }}
-                    onOpenFile={(file, { newTab }) =>
-                      void openPath(file.path, { inPlace: !newTab })
-                    }
-                    onRemoteInput={remote.onRemoteInput}
-                    onReload={remote.onReload}
-                    onWebViewChange={remote.onWebViewChange}
-                    copyRemoteSelection={remote.copyRemoteSelection}
-                  />
+                  masked ? (
+                    "***"
+                  ) : (
+                    <PreviewBrowser
+                      browser={{ ...browser, close: (id) => closePanelTab(browser, id) }}
+                      start={start}
+                      resolveAddress={(address) => {
+                        const page = resolveWebAddress(address);
+                        return page && remote.toRemote(page);
+                      }}
+                      onOpenFile={(file, { newTab }) =>
+                        void openPath(file.path, { inPlace: !newTab })
+                      }
+                      onRemoteInput={remote.onRemoteInput}
+                      onReload={remote.onReload}
+                      onWebViewChange={remote.onWebViewChange}
+                      copyRemoteSelection={remote.copyRemoteSelection}
+                    />
+                  )
                 }
               >
                 <div className="relative flex min-h-0 flex-1 flex-col">

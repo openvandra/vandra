@@ -10,7 +10,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { parseRefs } from "@vandra/app";
 import { memo, type ReactNode, use } from "react";
-import { CopyButton } from "@/components/copy-button";
 import {
   Attachment,
   AttachmentContent,
@@ -36,6 +35,7 @@ import {
 } from "@/components/user-message";
 import { useFold } from "@/hooks/use-fold";
 import { t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { isCommand } from "./commands.ts";
 import { GuestAttribution } from "./GuestAttribution.tsx";

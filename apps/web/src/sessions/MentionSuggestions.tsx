@@ -4,6 +4,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { type FoundFiles, findFiles } from "@vandra/app";
 import { createContext, useContext, useEffect, useState } from "react";
 import { type ComposerSuggestion, ComposerSuggestions } from "@/components/composer";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { conversationItems, type MentionConversation } from "./conversationSuggestions.ts";
 import { fileItem, latestQuery } from "./fileSuggestions.ts";
@@ -69,6 +71,7 @@ function DirectorySuggestions({ client, where, conversations: offered, node }: P
   const [latest] = useState(latestQuery);
   const [query, setQuery] = useState<{ text: string } | null>(null);
   const [answer, setAnswer] = useState<FoundFiles>();
+  const masked = useMasking();
   const [error, setError] = useState("");
   const sessionId = where && "sessionId" in where ? where.sessionId : undefined;
   const cwd = where && "cwd" in where ? where.cwd : undefined;
@@ -166,7 +169,7 @@ function DirectorySuggestions({ client, where, conversations: offered, node }: P
       }}
       // Conversations show while files are still being found, or not found.
       loading={findsFiles && !found && !answer && !error}
-      error={found ? "" : error}
+      error={found ? "" : privateText(error, masked)}
       label={
         !offered ? t("files.label") : files ? t("mentions.label") : t("mentions.conversations")
       }

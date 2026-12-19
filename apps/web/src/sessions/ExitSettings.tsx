@@ -3,7 +3,7 @@ import { addExit, type ExitStatus, exitStatuses, removeExit } from "@vandra/app"
 import { useEffect, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -13,7 +13,9 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { grantEnd } from "./grantExpiry.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -51,6 +53,7 @@ export function ExitSettings({
   const [code, setCode] = useState("");
   const [dialAddresses, setDialAddresses] = useState("");
   const [busy, setBusy] = useState(false);
+  const masked = useMasking();
   const [error, setError] = useState("");
   const run = async (action: () => Promise<unknown>) => {
     if (busy) return;
@@ -68,11 +71,14 @@ export function ExitSettings({
     <AgentAppProjectSection title={t("exits.add")}>
       <FieldGroup>
         {offNodes.length > 0 && (
-          <FieldDescription>{t("exits.offNodes", { nodes: offNodes.join(", ") })}</FieldDescription>
+          <FieldDescription>
+            {t("exits.offNodes", { nodes: masked ? "***" : offNodes.join(", ") })}
+          </FieldDescription>
         )}
         <Field>
           <FieldLabel htmlFor="exit-code">{t("exits.offer")}</FieldLabel>
           <Input
+            type={masked ? "password" : "text"}
             id="exit-code"
             value={code}
             onChange={(e) => setCode(e.target.value)}
@@ -83,6 +89,7 @@ export function ExitSettings({
         <Field>
           <FieldLabel htmlFor="exit-dial-addresses">{t("exits.dialAddresses")}</FieldLabel>
           <Input
+            type={masked ? "password" : "text"}
             id="exit-dial-addresses"
             aria-describedby="exit-dial-description"
             value={dialAddresses}
@@ -124,7 +131,9 @@ export function ExitSettings({
               return (
                 <Item key={e.id}>
                   <ItemContent>
-                    <ItemTitle>{e.host?.name}</ItemTitle>
+                    <ItemTitle>
+                      <Masked value={e.host?.name ?? ""} />
+                    </ItemTitle>
                     <ItemDescription>
                       {t(e.providers.length === 1 ? "exits.entry" : "exits.entries", {
                         count: e.providers.length,
@@ -178,7 +187,7 @@ export function ExitSettings({
               );
             })}
         </ItemGroup>
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </FieldGroup>
     </AgentAppProjectSection>
   );

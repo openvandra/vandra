@@ -109,6 +109,10 @@ export const ko = {
   "scheme.system": "테마: 시스템",
   "scheme.light": "테마: 밝은 모드",
   "scheme.dark": "테마: 어두운 모드",
+  "mask.title": "식별 정보 숨기기",
+  "mask.description":
+    "식별 정보, 메시지, 초안, 검색 발췌문, 오류, 미리 보기와 터미널 출력을 숨깁니다. 복사하면 ***가 표시됩니다. 식별 정보를 클릭하면 개별적으로 표시됩니다. 편집하려면 가리기를 끄세요.",
+  "mask.reveal": "식별 정보 표시",
   "scheme.title": "테마",
   "scheme.option.system": "시스템",
   "scheme.option.light": "라이트",
@@ -1708,7 +1712,6 @@ export const ko = {
   "usage.byModel": "모델별",
   "usage.byNode": "Node 별",
   "usage.allTitle": "모든 Node",
-  "usage.onNode": "{project} · {node}",
   "usage.byProject": "프로젝트별",
   "usage.model": "모델",
   "usage.project": "프로젝트",

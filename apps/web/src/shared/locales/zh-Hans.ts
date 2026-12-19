@@ -105,6 +105,10 @@ export const zhHans = {
   "scheme.system": "主题：系统",
   "scheme.light": "主题：浅色",
   "scheme.dark": "主题：深色",
+  "mask.title": "隐藏身份信息",
+  "mask.description":
+    "隐藏标识符、会话正文、草稿、搜索片段、错误、预览和终端输出。复制时使用 ***。点击可单独显示标识符，关闭打码可继续编辑。",
+  "mask.reveal": "显示此项",
   "scheme.title": "主题",
   "scheme.option.system": "系统",
   "scheme.option.light": "浅色",
@@ -1674,7 +1678,6 @@ export const zhHans = {
   "usage.byModel": "按模型",
   "usage.byNode": "按 Node",
   "usage.allTitle": "所有 Node",
-  "usage.onNode": "{project} · {node}",
   "usage.byProject": "按项目",
   "usage.model": "模型",
   "usage.project": "项目",

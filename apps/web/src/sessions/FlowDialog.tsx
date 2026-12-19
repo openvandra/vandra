@@ -12,9 +12,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { FlowRunList } from "./FlowRunList.tsx";
 import { type FlowTemplate, loadFlow, maxSteps, saveFlow, validFlow } from "./flow.ts";
 import { flowRun, uncertainCode } from "./startConversation.ts";
@@ -46,6 +48,7 @@ export function FlowDialog({
   const [pauseBefore, setPauseBefore] = useState<number[]>(saved?.pauseBefore ?? []);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  if (useMasking()) return null;
   const valid = validFlow(steps);
   const unchanged =
     saved?.prompts.length === steps.length &&
@@ -141,9 +144,9 @@ export function FlowDialog({
             </Button>
           </div>
           {steps.every((text) => text.trim()) && !valid && (
-            <FieldError>{t("flow.limit")}</FieldError>
+            <PrivateError>{t("flow.limit")}</PrivateError>
           )}
-          {(error || reason) && <FieldError>{error || reason}</FieldError>}
+          {(error || reason) && <PrivateError>{error || reason}</PrivateError>}
         </DialogBody>
         <DialogFooter>
           {saved && (

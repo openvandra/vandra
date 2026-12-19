@@ -1,6 +1,6 @@
 import { type Agent, BaseMode, type CatalogProvider, type ProviderResolution } from "@vandra/app";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentNames, agentsOf } from "./providers.ts";
 import {
   type Choice,
@@ -125,7 +126,7 @@ export function ProviderTargetFields({
             </div>
           </Field>
         ) : c.kind === "message" ? (
-          <FieldError key={c.text}>{c.text}</FieldError>
+          <PrivateError key={c.text}>{c.text}</PrivateError>
         ) : null,
       )}
       {offered.length > 0 && (

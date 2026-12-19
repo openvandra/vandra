@@ -1,5 +1,7 @@
 import { mergeSessions, scopedId, sessionUri } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
+import { MaskedText, MaskedTitle } from "../shared/Masked.tsx";
+import { maskFolder, maskText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { NodeMark } from "./NodeLabel.tsx";
@@ -11,6 +13,7 @@ import {
   nestUnder,
   placeChildren,
   projectsOf,
+  sessionHeading,
   waitingSessions,
 } from "./projects.ts";
 import { type SessionEdge, sessionParents } from "./sessionEdges.ts";
@@ -27,10 +30,12 @@ export function nodeProjects(
     network,
     here,
     withHistory = false,
+    masked = false,
   }: {
     network: Uint8Array;
     here?: string;
     withHistory?: boolean;
+    masked?: boolean;
   },
 ) {
   const sources = nodes.flatMap(({ entry }) => {
@@ -87,9 +92,10 @@ export function nodeProjects(
   const conversation = (key: string, id: string) => {
     const source = byId.get(scopedId(key, id))!;
     const waiting = waitingByNode.get(key)!;
-    const row = conversationOf(source.row, waiting);
+    const row = conversationOf(source.row, waiting, masked);
     return {
       ...row,
+      ...(masked ? { titleContent: <MaskedTitle {...sessionHeading(source.row)} /> } : {}),
       id: source.id,
       foldKey: uris.get(source.id),
     };
@@ -132,7 +138,9 @@ export function nodeProjects(
   // One nested under a starter in another project names its own, on the
   // second line the sidebar gives it, before where it runs.
   const placeOf = new Map(listed.flatMap((p) => p.conversations.map((c) => [c.id, p.id])));
-  const nameOf = new Map(listed.map((p) => [p.id, folderName(p.path)]));
+  const nameOf = new Map(
+    listed.map((p) => [p.id, masked ? maskFolder(folderName(p.path), p.path) : folderName(p.path)]),
+  );
   const placed = nested.map((rows) =>
     placeChildren(
       rows,
@@ -159,7 +167,14 @@ export function nodeProjects(
   // And under each its agent's own subagents, as its Node lists them.
   const subagentsOf = (id: string) => {
     const row = byId.get(id)?.row;
-    return row?.subagents.length ? subagentRows(row, id, agentIcon(row.agent)) : [];
+    if (!row?.subagents.length) return [];
+    const subs = subagentRows(row, id, agentIcon(row.agent));
+    if (!masked) return subs;
+    return subs.map((sub) => ({
+      ...sub,
+      title: maskText(sub.title),
+      titleContent: <MaskedText value={sub.title} />,
+    }));
   };
   // Children by the same key: a conversation by when it last stopped, a
   // subagent by when it started.

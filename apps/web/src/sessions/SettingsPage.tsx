@@ -1,7 +1,7 @@
 import { use, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { AgentAppHeader, useAgentAppLayout } from "@/components/agent-app/agent-app";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
-import { Field, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -22,6 +22,8 @@ import {
   localPathActions,
   localPathClick,
 } from "../shared/localPathClick.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { masking } from "../shared/masking.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
 import { PairAgain, PairAgainContext } from "../shared/PairAgain.tsx";
 import { pictureQuality, type Quality, qualities } from "../shared/pictureQuality.ts";
@@ -141,6 +143,7 @@ function DevicePreferences() {
   const scheme = useSyncExternalStore(colorScheme.subscribe, () => colorScheme.scheme);
   const sends = useEnterSends();
   const pairs = use(PairAgainContext) !== undefined;
+  const masked = useMasking();
   return (
     <FieldGroup>
       <Field orientation="responsive">
@@ -163,6 +166,18 @@ function DevicePreferences() {
         </ToggleGroup>
       </Field>
       <LanguageField />
+      <Field orientation="responsive">
+        <FieldLabel htmlFor="settings-mask">{t("mask.title")}</FieldLabel>
+        <div className="flex">
+          <Switch
+            id="settings-mask"
+            checked={masked}
+            onCheckedChange={masking.set}
+            aria-describedby="mask-description"
+          />
+        </div>
+        <FieldDescription id="mask-description">{t("mask.description")}</FieldDescription>
+      </Field>
       <QualityField />
       {desktopWindow() && <LocalPathClickField />}
       <TerminalFontFields />

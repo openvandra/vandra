@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { ItemGroup, ItemGroupLabel } from "@/components/ui/item";
 import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { Masked, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { NodeConnectionMark, NodePathLabel } from "./ConnectionMark.tsx";
@@ -65,7 +67,9 @@ export function NodesPage({
         title={
           <span className="inline-flex max-w-full items-center gap-2">
             <NodeIcon os={node.entry.os} />
-            <span className="truncate">{node.entry.name}</span>
+            <span className="truncate">
+              <Masked value={node.entry.name} />
+            </span>
             <NodeConnectionMark node={node} />
           </span>
         }
@@ -121,6 +125,7 @@ function MachineFacts({
     update?.state === UpdateState.READY ||
     update?.state === UpdateState.ERROR;
   const os = machineOS(node.entry.os, update?.osVersion);
+  const masked = useMasking();
   const error = errors[node.entry.key];
   return (
     <>
@@ -129,7 +134,7 @@ function MachineFacts({
           ...(update?.hostname && update.hostname !== node.entry.name
             ? [
                 <span key="host" className="break-all">
-                  {update.hostname}
+                  <Masked value={update.hostname} />
                 </span>,
               ]
             : []),
@@ -162,8 +167,12 @@ function MachineFacts({
             : status && working
               ? [
                   <span key="status" className="flex min-w-0 items-center gap-2" role="status">
-                    <StatusMark tone={status.tone} busy={status.busy} label={status.text} />
-                    <span className="truncate">{status.text}</span>
+                    <StatusMark
+                      tone={status.tone}
+                      busy={status.busy}
+                      label={privateText(status.text, masked)}
+                    />
+                    <span className="truncate">{privateText(status.text, masked)}</span>
                   </span>,
                 ]
               : update?.available && update.unsupported
@@ -187,7 +196,7 @@ function MachineFacts({
           ...(error
             ? [
                 <span key="error" role="status" className="text-destructive">
-                  {error}
+                  {privateText(error, masked)}
                 </span>,
               ]
             : []),

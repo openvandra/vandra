@@ -110,6 +110,10 @@ export const ja = {
   "scheme.system": "テーマ：システム",
   "scheme.light": "テーマ：ライト",
   "scheme.dark": "テーマ：ダーク",
+  "mask.title": "識別情報を隠す",
+  "mask.description":
+    "識別情報、メッセージ、下書き、検索の抜粋、エラー、プレビュー、端末の出力を隠します。コピー結果は *** です。識別情報はクリックで個別に表示できます。編集するにはマスクをオフにしてください。",
+  "mask.reveal": "識別情報を表示",
   "scheme.title": "テーマ",
   "scheme.option.system": "システム",
   "scheme.option.light": "ライト",
@@ -1728,7 +1732,6 @@ export const ja = {
   "usage.byModel": "モデル別",
   "usage.byNode": "Node 別",
   "usage.allTitle": "すべての Node",
-  "usage.onNode": "{project} · {node}",
   "usage.byProject": "プロジェクト別",
   "usage.model": "モデル",
   "usage.project": "プロジェクト",

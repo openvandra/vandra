@@ -5,7 +5,6 @@ import { type AppCommands, newId, type PastSession, type Session } from "@vandra
 import { type ReactNode, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { SearchHighlight } from "@/components/search-highlight";
-import { FieldError } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import {
   Item,
@@ -18,7 +17,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedTitle, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { relative } from "./PastSessions.tsx";
 import { navigate, routeHref } from "./route.ts";
@@ -55,6 +57,7 @@ export function PageSearch({
 }) {
   const query = text.trim();
   const answer = useMentions(client, query, project);
+  const masked = useMasking();
   const [error, setError] = useState("");
   // A conversation no longer known has nothing to open.
   const mentions = answer?.out
@@ -81,7 +84,7 @@ export function PageSearch({
           <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
         </InputGroupAddon>
         <InputGroupInput
-          type="text"
+          type={masked ? "password" : "text"}
           value={text}
           maxLength={256}
           aria-label={t("search.title")}
@@ -96,12 +99,14 @@ export function PageSearch({
         />
       </InputGroup>
       {children}
-      {query && (failed || error) && <FieldError>{failed || error}</FieldError>}
+      {query && (failed || error) && <PrivateError>{failed || error}</PrivateError>}
       {query && mentions.length > 0 && (
         <AgentAppProjectSection title={t("search.mentions")}>
           <ItemGroup columns={1}>
             {mentions.map((f) => {
-              const title = f.title || t("session.untitled");
+              const title = (
+                <MaskedTitle maskedTitle={f.maskedTitle} title={f.title || t("session.untitled")} />
+              );
               const target = f.open && "session" in f.open ? f.open.session : "";
               return (
                 <Item key={f.key} role="listitem" size="compact">
@@ -123,7 +128,7 @@ export function PageSearch({
                     {f.hit && (
                       <ItemDescription className="truncate">
                         <SearchHighlight terms={[query]}>
-                          {f.hit.before + f.hit.match + f.hit.after}
+                          {privateText(f.hit.before + f.hit.match + f.hit.after, masked)}
                         </SearchHighlight>
                       </ItemDescription>
                     )}

@@ -13,6 +13,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import type { NodeClient } from "../node/nodes.ts";
+import { Masked, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { useAppUpdate } from "./AppUpdateSettings.tsx";
 import { bulkCheck } from "./bulkCheck.ts";
@@ -98,6 +100,7 @@ export type Updates = ReturnType<typeof useUpdates>;
 // where it is, each to check now.
 export function UpdateList({ state, pending }: { state: Updates; pending?: boolean }) {
   const { app, update: appUpdate, updates, errors, busy, install } = state;
+  const masked = useMasking();
   const listed = pending ? state.pending : state.connected;
   return (
     <ItemGroup>
@@ -131,7 +134,9 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
         return (
           <Item key={n.entry.key} size="sm" variant={pending ? "default" : "outline"}>
             <ItemContent className="min-w-0 cursor-default">
-              <ItemTitle>{n.entry.name}</ItemTitle>
+              <ItemTitle>
+                <Masked value={n.entry.name} />
+              </ItemTitle>
               {!pending && (
                 <ItemDescription className="tabular-nums">
                   {t("machine.vandra", { version: u.version })}
@@ -142,14 +147,19 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                   <StatusMark
                     tone={error ? "destructive" : status.tone}
                     busy={!error && status.busy}
-                    label={error ?? status.text}
+                    label={privateText(error ?? status.text, masked)}
                   />
                 )}
                 <span
                   role="status"
                   className={`min-w-0 ${pending && !error ? "truncate" : "break-words"}`}
                 >
-                  {error ?? status?.text ?? t("updates.from", { from: u.version, to: u.available })}
+                  {privateText(
+                    error ??
+                      status?.text ??
+                      t("updates.from", { from: u.version, to: u.available }),
+                    masked,
+                  )}
                 </span>
               </ItemDescription>
               <ReleaseNotes client={n.client} version={u.available || u.version} />

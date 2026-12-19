@@ -23,7 +23,7 @@ import {
   statusLabels,
   type ConversationStatus,
 } from "./conversation-status"
-import { projectNames, type AppProject } from "./project-picker"
+import { ProjectLabelContext, projectNames, type AppProject } from "./project-picker"
 import { opensElsewhere, useAgentAppLayout, useSidebarWidth } from "./agent-app"
 import { AgentAppRailMenu, sidebarRow } from "./agent-app-rail"
 import {
@@ -66,6 +66,7 @@ type AppConversation = {
   id: string
   foldKey?: string | undefined
   title: string
+  titleContent?: React.ReactNode
   /** A running turn may also be waiting for input. */
   running?: boolean
   status?: ConversationStatus
@@ -689,7 +690,7 @@ function ConversationRow({
             <span className="flex min-w-0 flex-1 flex-col">
               <span className={cn(firstLine, "min-w-0 gap-1")}>
                 <span className="truncate">
-                  {conversation.title}
+                  {conversation.titleContent ?? conversation.title}
                   {countLabel}
                 </span>
               </span>
@@ -702,7 +703,7 @@ function ConversationRow({
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate">
-              {conversation.title}
+              {conversation.titleContent ?? conversation.title}
               {countLabel}
             </span>
           )}
@@ -1180,7 +1181,8 @@ function ProjectRows({
   projects: AppSidebarProject[]
   unavailable?: boolean
 }) {
-  const names = React.useMemo(() => projectNames(projects), [projects])
+  const format = React.useContext(ProjectLabelContext)
+  const names = React.useMemo(() => projectNames(projects, format), [projects, format])
   return projects.map((project) => {
     const name = names.get(project.id) ?? { name: project.name ?? project.path }
     const common = {

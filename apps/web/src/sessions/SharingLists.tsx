@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { GuestName } from "./GuestName.tsx";
 import { relative } from "./PastSessions.tsx";
@@ -79,7 +80,7 @@ export function SharedByMe({
                   className="min-w-0 flex-1 truncate font-normal text-muted-foreground hover:underline"
                   href={routeHref({ kind: "conversation", id: s.row.session, node: s.node })}
                 >
-                  {s.row.title || s.row.session}
+                  <Masked value={s.row.title || s.row.session} />
                 </a>
               </ItemTitle>
               <ItemDescription className="flex flex-wrap items-center gap-1 text-xs">
@@ -132,7 +133,7 @@ export function SharedByMe({
                       className="block max-w-64 truncate hover:underline"
                       href={routeHref({ kind: "conversation", id: row.session, node })}
                     >
-                      {row.title || row.session}
+                      <Masked value={row.title || row.session} />
                     </a>
                   </TableCell>
                   <TableCell>
@@ -176,7 +177,7 @@ export function SharedWithMe({
           <ItemContent className="min-w-0">
             <ItemTitle>
               <ItemLink href={routeHref({ kind: "shared", id: shareHex(s.shared.id) })}>
-                {s.shared.grant?.title || s.shared.grant?.session}
+                <Masked value={(s.shared.grant?.title || s.shared.grant?.session) ?? ""} />
               </ItemLink>
             </ItemTitle>
           </ItemContent>
@@ -189,7 +190,7 @@ export function SharedWithMe({
                 person: shareHex(s.shared.reach?.network ?? new Uint8Array()),
               })}
             >
-              {s.shared.grant?.sharer || t("share.guest")}
+              <Masked value={s.shared.grant?.sharer || t("share.guest")} />
             </a>
           </ItemMeta>
           <ItemMeta align="start">

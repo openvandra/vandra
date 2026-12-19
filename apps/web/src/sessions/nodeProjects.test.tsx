@@ -187,6 +187,12 @@ it("names the project of a conversation nested under a starter in another", () =
     session(id("n"), 5, { ...under, scratch: true, cwd: "/scratch/x" }),
   ];
   const [top] = nodeProjects(withNode, models(sessions), { network }).projects[0]!.conversations;
+  const username = "alpha";
+  const home = session(id("h"), 6, { ...under, cwd: `/home/${username}` });
+  const nested = nodeProjects(withNode, models([...sessions, home]), { network, masked: true })
+    .projects.flatMap((p) => p.conversations)
+    .flatMap((r) => r.children ?? []);
+  expect(nested.find((r) => r.id === scopedId(key, id("h")))?.detail).toBe("***");
   const shown = Object.fromEntries(top!.children!.map((c) => [c.id.slice(65), c.detail]));
   expect(shown).toEqual({
     [id("n")]: "No project",
@@ -194,6 +200,15 @@ it("names the project of a conversation nested under a starter in another", () =
     [id("o")]: "lib",
     [id("s")]: undefined,
   });
+});
+
+it("masks subagent titles with their parent without changing the session", () => {
+  const title = "Read user@example.invalid";
+  const parent = session("parent", 1, { title, subagents: [{ call: "child", title }] });
+  const views = nodeProjects(nodes, models([parent]), { network, masked: true });
+  const row = views.projects[0]!.conversations[0]!;
+  expect([row.title, row.children?.[0]?.title]).toEqual(["Read ***", "Read ***"]);
+  expect(parent.subagents[0]?.title).toBe(title);
 });
 
 it("marks remote projects and loose conversations, not project conversations", () => {

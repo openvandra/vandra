@@ -108,6 +108,10 @@ export const en = {
   "scheme.system": "Theme: system",
   "scheme.light": "Theme: light",
   "scheme.dark": "Theme: dark",
+  "mask.title": "Mask identifiers",
+  "mask.description":
+    "Hide identifiers, messages, drafts, search excerpts, errors, previews and terminal output. Copy actions use ***. Click individual identifiers to reveal them. Turn masking off to resume editing.",
+  "mask.reveal": "Reveal identifier",
   "scheme.title": "Theme",
   "scheme.option.system": "System",
   "scheme.option.light": "Light",
@@ -1708,7 +1712,6 @@ export const en = {
   "usage.byModel": "By model",
   "usage.byNode": "By Node",
   "usage.allTitle": "All Nodes",
-  "usage.onNode": "{project} · {node}",
   "usage.byProject": "By project",
   "usage.model": "Model",
   "usage.project": "Project",

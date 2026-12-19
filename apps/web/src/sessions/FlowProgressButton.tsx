@@ -14,9 +14,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { decisionError, flowCheckpoint, flowProgress, type StepDecision } from "./flowProgress.ts";
 
 export function FlowProgressButton({
@@ -88,7 +89,7 @@ export function FlowProgressButton({
                   {step.result}
                 </p>
               )}
-              {step.error && <FieldError>{step.error}</FieldError>}
+              {step.error && <PrivateError>{step.error}</PrivateError>}
               {step.entry === checkpoint && step.prompt !== undefined && (
                 <ContinueStep
                   prompt={step.prompt}
@@ -142,7 +143,7 @@ function ContinueStep({
           setError("");
         }}
       />
-      {invalid ? <FieldError>{t(invalid)}</FieldError> : error && <FieldError>{error}</FieldError>}
+      {(invalid || error) && <PrivateError>{invalid ? t(invalid) : error}</PrivateError>}
       <Button disabled={pending || !!invalid} onClick={run}>
         {t("flow.resume")}
       </Button>

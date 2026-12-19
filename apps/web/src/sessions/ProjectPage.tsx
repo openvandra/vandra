@@ -19,6 +19,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useCollection } from "../node/hooks.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { formatNumber } from "../shared/format.ts";
+import { MaskedFolder, MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { ConversationLines, conversationDays, conversationRows } from "./ConversationRows.tsx";
 import { byTitle } from "./latestSearch.ts";
@@ -76,6 +78,7 @@ export function ProjectPage({
     void commands.refreshHistory();
   }, [commands]);
   const [now] = useState(() => Date.now());
+  const masked = useMasking();
   const [text, setText] = useState("");
   const listed = sessions.filter(
     (s) => inLists(s) && !s.home && !s.scratch && projectDir(s) === project.path,
@@ -98,8 +101,8 @@ export function ProjectPage({
     {
       label: t("project.folder"),
       value: (
-        <span className="truncate" title={project.path}>
-          {folder || project.path}
+        <span className="truncate" title={masked ? undefined : project.path}>
+          <MaskedText value={folder || project.path} />
         </span>
       ),
     },
@@ -110,7 +113,7 @@ export function ProjectPage({
       value: (
         <span className="flex items-center gap-1">
           <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-3.5" />
-          {branch}
+          <MaskedText value={branch} />
         </span>
       ),
     });
@@ -136,7 +139,9 @@ export function ProjectPage({
   return (
     <AgentAppPage
       data-slot="project-overview"
-      title={projectNames([project]).get(project.id)!.name}
+      title={
+        <MaskedFolder name={projectNames([project]).get(project.id)!.name} path={project.path} />
+      }
     >
       <FactList>
         {facts.map(({ label, value }) => (
@@ -159,7 +164,7 @@ export function ProjectPage({
         {project.unavailable !== undefined && (
           <Alert>
             <AlertTitle>{t("chats.unavailable")}</AlertTitle>
-            <AlertDescription>{project.unavailable}</AlertDescription>
+            <AlertDescription>{privateText(project.unavailable, masked)}</AlertDescription>
           </Alert>
         )}
         {pressing.length > 0 && (

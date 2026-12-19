@@ -4,7 +4,6 @@ import {
   AgentRequest,
   AgentRequestContent,
   AgentRequestDescription,
-  AgentRequestError,
   AgentRequestFooter,
   AgentRequestTitle,
 } from "@/components/agent-request";
@@ -12,6 +11,7 @@ import { ToolCallData } from "@/components/tool-call-data";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { t } from "../shared/messages.ts";
+import { PrivateRequestError } from "../shared/PrivateError.tsx";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { chosenOption, optionKey, useCardKeys } from "./promptKeys.ts";
@@ -91,7 +91,7 @@ export function PermissionRequest({
           )}
         </AgentRequestContent>
       )}
-      {error && <AgentRequestError>{error}</AgentRequestError>}
+      {error && <PrivateRequestError>{error}</PrivateRequestError>}
       <AgentRequestFooter>
         {options.map((o, i, all) => (
           <Button

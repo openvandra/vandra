@@ -32,7 +32,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FieldError } from "@/components/ui/field";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
   MessageScroller,
@@ -47,7 +46,10 @@ import { noRows, useCollection } from "../node/hooks.ts";
 import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { contentLang } from "../shared/contentLang.ts";
+import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ArchiveDialog } from "./ArchiveDialog.tsx";
 import { observeStopped, stopAndArchive } from "./archive.ts";
 import { uploader } from "./attachments.ts";
@@ -148,10 +150,10 @@ function ConnectedGuest({
       failure={
         <>
           <AgentAppHeader
-            title={shared.grant!.title}
+            title={<MaskedText value={shared.grant!.title} />}
             actions={<GuestMenu onRemove={onRemove} onError={setNotice} />}
           />
-          {notice && <FieldError role="alert">{notice}</FieldError>}
+          {notice && <PrivateError role="alert">{notice}</PrivateError>}
           <ShareEnded />
         </>
       }
@@ -356,11 +358,18 @@ function GuestContent({
         : {})}
     />
   );
+  if (useMasking())
+    return (
+      <>
+        <AgentAppHeader />
+        <EmptyNote label="***" />
+      </>
+    );
   return (
     <ImagesContext value={cache}>
       <TasksContext value={taskIndex}>
         <AgentAppHeader
-          title={view.title}
+          title={<MaskedText value={view.title} />}
           actions={
             <>
               <GuestLabels sharer={view.sharer} level={view.level} expiresMs={view.expiresMs} />
@@ -508,7 +517,7 @@ function GuestContent({
                 {composerBox(true)}
               </AgentAppDock>
             )}
-            {!actions.send && notice && <FieldError>{notice}</FieldError>}
+            {!actions.send && notice && <PrivateError>{notice}</PrivateError>}
           </div>
         </ImageOverlay>
         <ArchiveDialog

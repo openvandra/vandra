@@ -13,7 +13,7 @@ export default function NativeTerminal({
 }: {
   client: Remote;
   session: string;
-  title: string;
+  title: React.ReactNode;
   project?: Project;
   projectHref?: string;
 }) {

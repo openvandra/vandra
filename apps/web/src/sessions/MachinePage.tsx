@@ -34,6 +34,8 @@ import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
 import { outOfReach } from "../node/outOfReach.ts";
 import { formatNumber } from "../shared/format.ts";
+import { Masked, MaskedFolder, MaskedText, MaskedTitle, useMasking } from "../shared/Masked.tsx";
+import { copyPrivateText, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PairAgain } from "../shared/PairAgain.tsx";
@@ -53,6 +55,7 @@ import {
   inLists,
   pastAtHome,
   projectDir,
+  sessionHeading,
   sessionTitle,
   unlistedOf,
   withArchived,
@@ -103,6 +106,7 @@ export function MachinePage({
   onAddProject: () => void;
 }) {
   const [now] = useState(() => Date.now());
+  const masked = useMasking();
   const [allFound, setAllFound] = useState(false);
   const [text, setText] = useState("");
   const hours = useMemo(
@@ -193,7 +197,7 @@ export function MachinePage({
               ...r,
               conversation: session,
               agent: model?.agents.find((a) => a.id === session.agent),
-              title: sessionTitle(session),
+              ...sessionHeading(session),
             },
           ]
         : [];
@@ -222,16 +226,19 @@ export function MachinePage({
           <ItemTitle>
             {/* The path gives way to the name, and the name to the row. */}
             <ItemLink href={href({ project: project.id })} className="max-w-full shrink-0 truncate">
-              {project.name}
+              <MaskedFolder name={project.name} path={project.path} />
               {project.hint && (
-                <span className="font-normal text-muted-foreground"> {project.hint}</span>
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  <Masked value={project.hint} />
+                </span>
               )}
             </ItemLink>
             <span
               className="truncate font-normal text-muted-foreground text-xs max-sm:hidden @max-lg:hidden"
-              title={project.path}
+              title={masked ? undefined : project.path}
             >
-              {project.path}
+              <MaskedText value={project.path} />
             </span>
           </ItemTitle>
         </ItemContent>
@@ -239,7 +246,9 @@ export function MachinePage({
           {branch && (
             <>
               <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-3 shrink-0" />
-              <span className="truncate">{branch}</span>
+              <span className="truncate">
+                <MaskedText value={branch} />
+              </span>
             </>
           )}
         </ItemMeta>
@@ -258,14 +267,14 @@ export function MachinePage({
                     variant="ghost"
                     size="icon-sm"
                     className="relative touch-target"
-                    aria-label={t("projects.menu", { name: project.name })}
+                    aria-label={t("projects.menu", { name: privateText(project.name, masked) })}
                   />
                 }
               >
                 <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sheetTitle={project.name}>
-                <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(project.path)}>
+              <DropdownMenuContent align="end" sheetTitle={masked ? "***" : project.name}>
+                <DropdownMenuItem onClick={() => void copyPrivateText(project.path)}>
                   <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
                   {t("projects.copy")}
                 </DropdownMenuItem>
@@ -378,7 +387,7 @@ export function MachinePage({
                     <ItemContent className="min-w-0">
                       <ItemTitle>
                         <ItemLink href={conversationHref(r.session)} className="truncate">
-                          {r.title}
+                          <MaskedTitle {...r} />
                         </ItemLink>
                       </ItemTitle>
                       <ItemDescription>
@@ -401,13 +410,18 @@ export function MachinePage({
                                 variant="ghost"
                                 size="icon-sm"
                                 className="relative touch-target"
-                                aria-label={t("chats.menu", { conversation: r.title })}
+                                aria-label={t("chats.menu", {
+                                  conversation: privateText(r.title, masked),
+                                })}
                               />
                             }
                           >
                             <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" sheetTitle={r.title}>
+                          <DropdownMenuContent
+                            align="end"
+                            sheetTitle={privateText(r.title, masked)}
+                          >
                             <SessionProcessItem
                               client={node.client}
                               commands={model.commands}
@@ -440,13 +454,13 @@ export function MachinePage({
                   aria-label={t("projects.node")}
                   className="overflow-x-auto"
                 >
-                  {nodes.map(({ entry }) => {
+                  {nodes.map(({ entry }, index) => {
                     const off = entry.state !== "connected";
                     const count = rows.filter((r) => r.node.key === entry.key && r.listed).length;
                     return (
                       <TabsTrigger key={entry.key} value={entry.key}>
                         <NodeIcon os={entry.os} />
-                        {entry.name}
+                        {masked ? `*** #${index + 1}` : entry.name}
                         {off ? (
                           <Badge variant="outline">{t("devices.offline")}</Badge>
                         ) : (
@@ -463,7 +477,9 @@ export function MachinePage({
       title={
         <span className="inline-flex max-w-full items-center gap-2">
           <NodeIcon os={node.entry.os} />
-          <span className="truncate">{node.entry.name}</span>
+          <span className="truncate">
+            <Masked value={node.entry.name} />
+          </span>
         </span>
       }
       actions={
