@@ -3,11 +3,11 @@ package codex
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -162,77 +162,112 @@ func TestLimitsKeepReadableWindowAndLogOnlyShape(t *testing.T) {
 	}
 }
 
-// Turns of several plans on one app-server: an update may be any one's,
-// so the sign-in's own limits are read for its turn, by limit id, and no
-// other plan's turn is given anything.
-func TestLimitsOfSeveralPlansReadForTheSignIn(t *testing.T) {
-	window := func(used int) map[string]any {
-		return map[string]any{"usedPercent": used, "windowDurationMins": 300, "resetsAt": 1800000000}
-	}
-	for _, tc := range []struct {
-		name          string
-		first, second string
-		want          []string
-	}{
-		{name: "sign-in and provider", second: "provider-a", want: []string{"codex:primary=0.4", "codex_bengalfox:primary=0.2"}},
-		{name: "two providers", first: "provider-a", second: "provider-b"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a, s := newServer(t)
-			s.rateLimits = map[string]any{
-				"rateLimits": map[string]any{"limitId": "codex", "primary": window(90)},
-				"rateLimitsByLimitId": map[string]any{
-					"codex_bengalfox": map[string]any{"limitName": "Spark", "primary": window(20)},
-					"codex":           map[string]any{"primary": window(40)},
-				},
-			}
-			r, err := a.connect(ctx(t))
+func planConnection() (*Agent, *pipe) {
+	wire := &pipe{in: make(chan []byte), out: make(chan []byte, 8), done: make(chan struct{})}
+	return &Agent{rpc: newRPC(wire)}, wire
+}
+
+func TestLimitsReadAfterHomeCompletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent, wire := planConnection()
+		conn := agent.rpc
+		defer conn.close()
+		provider, stopProvider := conn.subscribe("provider", "provider-a")
+		defer stopProvider()
+		_, stopHome := conn.subscribe("home", "")
+		update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+		conn.route(update)
+		conn.route(message{Method: "turn/completed", Params: []byte(`{"threadId":"home","turn":{"id":"first"}}`)})
+		stopHome()
+		if windows, err := agent.PlanLimits(t.Context(), false); err != nil || len(windows) != 0 {
+			t.Fatalf("manual read without home: %v, %v", windows, err)
+		}
+		result := make(chan []*apppb.LimitWindow, 1)
+		go func() {
+			windows, err := agent.PlanLimits(t.Context(), true)
 			if err != nil {
-				t.Fatal(err)
+				t.Error(err)
 			}
-			first, stopFirst := r.subscribe("first", tc.first)
-			defer stopFirst()
-			second, stopSecond := r.subscribe("second", tc.second)
-			defer stopSecond()
-			update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
-			r.route(update)
-			r.route(update) // while the first is read: one read answers both
-			rec := &recorder{}
-			if tc.want != nil {
-				select {
-				case m := <-first:
-					if _, err := (&turn{out: rec}).handle(m); err != nil {
-						t.Fatal(err)
-					}
-				case <-time.After(5 * time.Second):
-					t.Fatal("no read reached the sign-in's turn")
-				}
-			} else {
-				time.Sleep(100 * time.Millisecond)
+			result <- windows
+		}()
+		var request message
+		if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "account/rateLimits/read" {
+			t.Fatalf("read request: %v, %v", request, err)
+		}
+		home, stopNext := conn.subscribe("next", "")
+		defer stopNext()
+		conn.setActive("next", "running")
+		conn.route(update)
+		if windows, err := agent.PlanLimits(t.Context(), true); err != nil || len(windows) != 0 {
+			t.Fatalf("concurrent read: %v, %v", windows, err)
+		}
+		wire.in <- []byte(`{"id":` + string(request.ID) + `,"result":{"rateLimits":{"primary":{"usedPercent":90}},"rateLimitsByLimitId":{"spark":{"primary":{"usedPercent":100}},"codex":{"primary":{"usedPercent":40}}}}}`)
+		windows := <-result
+		if len(windows) != 2 || windows[0].GetId() != "codex:primary" || windows[0].GetUsedFraction() != .4 || windows[1].GetId() != "spark:primary" || windows[1].GetStatus() != apppb.LimitStatus_LIMIT_STATUS_REACHED {
+			t.Fatalf("plan windows: %v", windows)
+		}
+		<-time.After(time.Minute)
+		if windows, err := agent.PlanLimits(t.Context(), true); err != nil || len(windows) != 0 || len(wire.out) != 0 {
+			t.Fatalf("duplicate read: %v, %v", windows, err)
+		}
+		if active, _ := conn.activeTurn("next"); active != "running" || len(home)+len(provider) != 0 {
+			t.Fatalf("read affected turns: active %q, queues %d and %d", active, len(home), len(provider))
+		}
+	})
+}
+
+func TestLimitsSkipAbandonedAndClosedConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent, wire := planConnection()
+		conn := agent.rpc
+		_, stopFirst := conn.subscribe("first", "provider-a")
+		defer stopFirst()
+		_, stopSecond := conn.subscribe("second", "provider-b")
+		defer stopSecond()
+		update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+		check := func() {
+			t.Helper()
+			synctest.Wait()
+			if windows, err := agent.PlanLimits(t.Context(), true); err != nil || len(windows) != 0 || len(wire.out) != 0 {
+				t.Fatalf("unexpected plan read: %v, %v", windows, err)
 			}
-			var got []string
-			for _, batch := range rec.limits {
-				for _, w := range batch {
-					got = append(got, fmt.Sprintf("%s=%.1f", w.GetId(), w.GetUsedFraction()))
-				}
-			}
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("recorded %v, want %v", got, tc.want)
-			}
-			if len(first)+len(second) != 0 {
-				t.Fatalf("an update reached a turn as its own: %d, %d", len(first), len(second))
-			}
-			s.mu.Lock()
-			reads := 0
-			for _, m := range s.methods {
-				if m == "account/rateLimits/read" {
-					reads++
-				}
-			}
-			s.mu.Unlock()
-			if reads != min(len(tc.want), 1) {
-				t.Fatalf("%d reads", reads)
-			}
-		})
+		}
+		conn.route(update)
+		check()
+		_, stopHome := conn.subscribe("home", "")
+		conn.route(update)
+		stopHome()
+		check()
+		_, stopNext := conn.subscribe("next", "")
+		defer stopNext()
+		conn.route(update)
+		conn.close()
+		check()
+	})
+}
+
+func TestLimitsReadFailureRetriesWithoutLoggingServerText(t *testing.T) {
+	var logged strings.Builder
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	agent, server := newServer(t)
+	conn, err := agent.connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stopProvider := conn.subscribe("provider", "provider-a")
+	defer stopProvider()
+	_, stopHome := conn.subscribe("home", "")
+	defer stopHome()
+	conn.route(message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)})
+	_, err = agent.PlanLimits(t.Context(), false)
+	if err == nil || !strings.Contains(logged.String(), "reason=rpc") || strings.Contains(logged.String()+err.Error(), "SECRET-MARKER-123") {
+		t.Fatalf("unexpected failure: %v, log %q", err, logged.String())
+	}
+	server.mu.Lock()
+	server.rateLimits = json.RawMessage(limitUpdate)
+	server.mu.Unlock()
+	if windows, err := agent.PlanLimits(t.Context(), true); err != nil || len(windows) != 2 {
+		t.Fatalf("retry: %v, %v", windows, err)
 	}
 }

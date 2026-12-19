@@ -203,8 +203,6 @@ func (t *turn) handle(m message) (bool, error) {
 	switch m.Method {
 	case "account/rateLimits/updated":
 		return false, t.out.Limits(parseLimits(m.Params))
-	case limitsRead:
-		return false, t.out.Limits(parseLimitsRead(m.Params))
 	case "skills/changed":
 		_, err := reportSkills(t.ctx, t.r, t.cwd, t.out)
 		return false, err

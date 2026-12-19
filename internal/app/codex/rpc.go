@@ -74,11 +74,9 @@ type rpc struct {
 	active  map[string]string
 	changed chan struct{}
 	// parents holds the thread that started each subagent's.
-	parents map[string]string
-	// limitsDue asks for the sign-in's own limits to be read; one ask
-	// stands for any made while it waits. unattributed counts the updates
-	// no live turn could be given since the last were logged.
-	limitsDue    chan struct{}
+	parents      map[string]string
+	planRead     planReadState
+	readFailures int
 	unattributed int
 	unloggedAt   time.Time
 }
@@ -87,9 +85,8 @@ var errClosed = fmt.Errorf("codex: connection to app-server closed: %w", app.Err
 
 func newRPC(w wire) *rpc {
 	r := &rpc{w: w, done: make(chan struct{}), calls: map[int64]chan message{}, threads: map[string]chan message{}, providers: map[string]string{},
-		active: map[string]string{}, changed: make(chan struct{}), parents: map[string]string{}, limitsDue: make(chan struct{}, 1)}
+		active: map[string]string{}, changed: make(chan struct{}), parents: map[string]string{}}
 	go r.readLoop()
-	go r.readLimits()
 	return r
 }
 
@@ -113,6 +110,7 @@ func (r *rpc) readLoop() {
 	}
 	r.mu.Lock()
 	r.err = fmt.Errorf("%w: %v", errClosed, err)
+	r.planRead = planIdle
 	r.mu.Unlock()
 	close(r.done)
 	_ = r.w.close()
@@ -222,7 +220,7 @@ func (r *rpc) deliverLocked(thread string, m message) bool {
 	if ch != nil && len(ch) == cap(ch) {
 		// The subscriber fell behind; end its stream.
 		delete(r.threads, thread)
-		delete(r.providers, thread)
+		r.abandonProviderLocked(thread)
 		close(ch)
 		ch = nil
 	}
@@ -311,7 +309,7 @@ func (r *rpc) subscribe(thread, provider string) (<-chan message, func()) {
 		r.mu.Lock()
 		if r.threads[thread] == ch {
 			delete(r.threads, thread)
-			delete(r.providers, thread)
+			r.abandonProviderLocked(thread)
 			close(ch)
 		}
 		r.mu.Unlock()

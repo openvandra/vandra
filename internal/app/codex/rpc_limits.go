@@ -3,31 +3,29 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"strconv"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// limitsRead is how the sign-in's own limits, read for a turn of it, reach
-// that turn's subscriber: a method app-server never sends.
-const limitsRead = "vandra/rateLimits/read"
+var _ app.PlanReader = (*Agent)(nil)
 
-var (
-	// limitsReadInterval is the least time between two reads of the
-	// sign-in's limits, and limitsReadBackoff the most after failures.
-	limitsReadInterval = 30 * time.Second
-	limitsReadBackoff  = time.Hour
-	limitsReadTimeout  = 10 * time.Second
+type planReadState uint8
+
+const (
+	planIdle planReadState = iota
+	planDue
+	planReading
+	planAbandoned
 )
 
-// routeLimitsLocked gives a rate limit update to a live turn of the plan
-// it is about. Codex sends one with no thread: it is the plan's of whichever
-// turn's response carried it. Turns of one plan alone make it theirs. With
-// turns of several, it may be any one's, and is given to none; the
-// sign-in's own limits are read instead, by limit id, which say whose they
-// are, for a turn of it. Called with r.mu held.
 func (r *rpc) routeLimitsLocked(m message) {
-	var target, home, provider string
-	mixed := false
+	var target, provider string
+	var mixed, home bool
 	for thread, key := range r.providers {
 		if target != "" && key != provider {
 			mixed = true
@@ -35,18 +33,15 @@ func (r *rpc) routeLimitsLocked(m message) {
 		if target == "" || thread < target {
 			target, provider = thread, key
 		}
-		if key == "" && (home == "" || thread < home) {
-			home = thread
-		}
+		home = home || key == ""
 	}
 	switch {
 	case target == "":
 	case !mixed:
 		r.deliverLocked(target, m)
-	case home != "":
-		select {
-		case r.limitsDue <- struct{}{}:
-		default:
+	case home:
+		if r.planRead == planIdle {
+			r.planRead = planDue
 		}
 	default:
 		r.unattributed++
@@ -57,49 +52,97 @@ func (r *rpc) routeLimitsLocked(m message) {
 	}
 }
 
-// readLimits reads the sign-in's own limits when asked, at most once each
-// limitsReadInterval, waiting longer after each failure, until the
-// connection ends.
-func (r *rpc) readLimits() {
-	wait := limitsReadInterval
-	for {
-		select {
-		case <-r.done:
-			return
-		case <-r.limitsDue:
+func (r *rpc) hasHomeLocked() bool {
+	for _, provider := range r.providers {
+		if provider == "" {
+			return true
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), limitsReadTimeout)
-		var raw json.RawMessage
-		err := r.call(ctx, "account/rateLimits/read", map[string]any{}, &raw)
-		cancel()
-		if err != nil {
-			slog.Warn("Codex rateLimits read failed", "err", err, "retry", wait)
-		} else {
-			wait = limitsReadInterval
-			r.deliverHome(message{Method: limitsRead, Params: raw})
-		}
-		select {
-		case <-r.done:
-			return
-		case <-time.After(wait):
-		}
-		if err != nil {
-			wait = min(wait*2, limitsReadBackoff)
+	}
+	return false
+}
+
+func (r *rpc) abandonProviderLocked(thread string) {
+	provider, live := r.providers[thread]
+	delete(r.providers, thread)
+	if live && provider == "" && !r.hasHomeLocked() {
+		switch r.planRead {
+		case planDue:
+			r.planRead = planIdle
+		case planReading:
+			r.planRead = planAbandoned
 		}
 	}
 }
 
-// deliverHome gives m to a live turn of the sign-in's own, if one is left.
-func (r *rpc) deliverHome(m message) {
+// PlanLimits reads the sign-in's own limits after a turn of it, when an
+// update came while turns of several plans shared app-server and so could
+// not be given to one; never on a connection it would have to start.
+func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	a.mu.Lock()
+	r := a.rpc
+	closing := a.closing
+	a.mu.Unlock()
+	if closing || r == nil {
+		return nil, nil
+	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	home := ""
-	for thread, key := range r.providers {
-		if key == "" && (home == "" || thread < home) {
-			home = thread
+	if r.planRead != planDue || r.err != nil || !afterTurn && !r.hasHomeLocked() {
+		r.mu.Unlock()
+		return nil, nil
+	}
+	r.planRead = planReading
+	r.mu.Unlock()
+
+	windows, failure := r.readPlanLimits(ctx)
+	r.mu.Lock()
+	retry := r.planRead == planReading && failure != ""
+	r.planRead = planIdle
+	if retry {
+		r.planRead = planDue
+	}
+	if failure != "" {
+		r.readFailures++
+	}
+	count := r.readFailures
+	r.mu.Unlock()
+	if failure != "" {
+		slog.Warn("Codex rateLimits read failed", "reason", failure, "count", count)
+		return nil, errors.New("codex plan read failed")
+	}
+	return windows, nil
+}
+
+func (r *rpc) readPlanLimits(ctx context.Context) ([]*apppb.LimitWindow, string) {
+	read, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var raw json.RawMessage
+	err := r.call(read, "account/rateLimits/read", struct{}{}, &raw)
+	if err != nil {
+		var server *rpcError
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			return nil, "timeout"
+		case errors.Is(err, errClosed):
+			return nil, "closed"
+		case errors.As(err, &server):
+			return nil, "rpc_" + strconv.Itoa(server.Code)
+		default:
+			return nil, "read"
 		}
 	}
-	if home != "" {
-		r.deliverLocked(home, m)
+	// The Node keeps a few windows only, the general limit's first; what
+	// could not be read is logged by the parser and left out here.
+	var kept []*apppb.LimitWindow
+	seen := map[string]bool{}
+	for _, window := range parseLimitsRead(raw) {
+		if len(kept) == app.MaxLimitWindows || !app.ValidLimitWindow(window) || seen[window.GetId()] {
+			continue
+		}
+		seen[window.GetId()] = true
+		kept = append(kept, window)
 	}
+	if len(kept) == 0 {
+		return nil, "decode"
+	}
+	return kept, ""
 }

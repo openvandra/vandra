@@ -210,7 +210,7 @@ func (s *server) handle(m message) {
 		limits := s.rateLimits
 		s.mu.Unlock()
 		if limits == nil {
-			s.send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "codex account authentication required"}})
+			s.send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "SECRET-MARKER-123"}})
 			return
 		}
 		s.reply(m, limits)
