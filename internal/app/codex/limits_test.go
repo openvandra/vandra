@@ -246,28 +246,130 @@ func TestLimitsSkipAbandonedAndClosedConnections(t *testing.T) {
 	})
 }
 
-func TestLimitsReadFailureRetriesWithoutLoggingServerText(t *testing.T) {
+func TestLimitsReadBacksOffWithoutLoggingServerText(t *testing.T) {
 	var logged strings.Builder
 	defer slog.SetDefault(slog.Default())
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-	agent, server := newServer(t)
-	conn, err := agent.connect(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		agent, server := newServer(t)
+		conn, err := agent.connect(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, stopProvider := conn.subscribe("provider", "provider-a")
+		defer stopProvider()
+		_, stopHome := conn.subscribe("home", "")
+		defer stopHome()
+		update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+		reads := func() int {
+			synctest.Wait()
+			server.mu.Lock()
+			defer server.mu.Unlock()
+			return strings.Count(strings.Join(server.methods, " "), "account/rateLimits/read")
+		}
+		read := func() ([]*apppb.LimitWindow, error) { return agent.PlanLimits(t.Context(), true) }
+		conn.route(update)
+		if _, err := read(); err == nil || reads() != 1 {
+			t.Fatalf("first read: %v, %d reads", err, reads())
+		}
+		for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour} {
+			time.Sleep(wait - time.Second)
+			if _, err := read(); err != nil || reads() != i+1 {
+				t.Fatalf("read %d before its backoff of %v: %v, %d reads", i+2, wait, err, reads())
+			}
+			time.Sleep(time.Second)
+			if _, err := read(); err == nil || reads() != i+2 {
+				t.Fatalf("read %d after its backoff of %v: %v, %d reads", i+2, wait, err, reads())
+			}
+		}
+		line := logged.String()
+		if !strings.Contains(line, "reason=rpc_-32600 count=9") || strings.Contains(line, "SECRET-MARKER-123") {
+			t.Fatalf("failure log: %q", line)
+		}
+		server.mu.Lock()
+		server.rateLimits = json.RawMessage(limitUpdate)
+		server.mu.Unlock()
+		time.Sleep(time.Hour)
+		if windows, err := read(); err != nil || len(windows) != 2 || reads() != 10 {
+			t.Fatalf("read after failures: %v, %v", windows, err)
+		}
+		conn.route(update)
+		time.Sleep(planReadGap - time.Second)
+		if windows, err := read(); err != nil || len(windows) != 0 || reads() != 10 {
+			t.Fatalf("read within the gap: %v, %v", windows, err)
+		}
+		time.Sleep(time.Second)
+		if windows, err := read(); err != nil || len(windows) != 2 || reads() != 11 {
+			t.Fatalf("read after the gap: %v, %v", windows, err)
+		}
+		time.Sleep(time.Hour)
+		if windows, err := read(); err != nil || len(windows) != 0 || reads() != 11 {
+			t.Fatalf("read with none due: %v, %v", windows, err)
+		}
+	})
+}
+
+// TestLimitsDropReadOfTurnsGone: a read whose home turns have all gone
+// is not kept, succeeded or failed, and a read due since is.
+func TestLimitsDropReadOfTurnsGone(t *testing.T) {
+	answers := map[string]string{
+		"succeeded": `"result":` + limitUpdate,
+		"failed":    `"error":{"code":-32600,"message":"failed"}`,
 	}
-	_, stopProvider := conn.subscribe("provider", "provider-a")
-	defer stopProvider()
-	_, stopHome := conn.subscribe("home", "")
-	defer stopHome()
-	conn.route(message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)})
-	_, err = agent.PlanLimits(t.Context(), false)
-	if err == nil || !strings.Contains(logged.String(), "reason=rpc") || strings.Contains(logged.String()+err.Error(), "SECRET-MARKER-123") {
-		t.Fatalf("unexpected failure: %v, log %q", err, logged.String())
-	}
-	server.mu.Lock()
-	server.rateLimits = json.RawMessage(limitUpdate)
-	server.mu.Unlock()
-	if windows, err := agent.PlanLimits(t.Context(), true); err != nil || len(windows) != 2 {
-		t.Fatalf("retry: %v, %v", windows, err)
+	for name, answer := range answers {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				agent, wire := planConnection()
+				conn := agent.rpc
+				_, stopProvider := conn.subscribe("provider", "provider-a")
+				defer stopProvider()
+				update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+				type result struct {
+					windows []*apppb.LimitWindow
+					err     error
+				}
+				start := func() (chan result, message) {
+					t.Helper()
+					done := make(chan result, 1)
+					go func() {
+						windows, err := agent.PlanLimits(t.Context(), true)
+						done <- result{windows, err}
+					}()
+					var request message
+					if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "account/rateLimits/read" {
+						t.Fatalf("read request: %v, %v", request, err)
+					}
+					return done, request
+				}
+				_, stopHome := conn.subscribe("home", "")
+				conn.route(update)
+				done, request := start()
+				stopHome()
+				_, stopNext := conn.subscribe("next", "")
+				defer stopNext()
+				conn.route(update)
+				wire.in <- []byte(`{"id":` + string(request.ID) + `,` + answer + `}`)
+				if got := <-done; got.err != nil || len(got.windows) != 0 {
+					t.Fatalf("stale read kept: %v, %v", got.windows, got.err)
+				}
+				time.Sleep(time.Hour)
+				done, request = start()
+				wire.in <- []byte(`{"id":` + string(request.ID) + `,"result":` + limitUpdate + `}`)
+				if got := <-done; got.err != nil || len(got.windows) != 2 {
+					t.Fatalf("read due since: %v, %v", got.windows, got.err)
+				}
+				time.Sleep(time.Hour)
+				conn.route(update)
+				done, _ = start()
+				conn.close()
+				if got := <-done; got.err != nil || len(got.windows) != 0 {
+					t.Fatalf("read of a closed connection: %v, %v", got.windows, got.err)
+				}
+				synctest.Wait()
+				if len(wire.out) != 0 {
+					t.Fatal("request after the read")
+				}
+			})
+		})
 	}
 }

@@ -75,8 +75,7 @@ type rpc struct {
 	changed chan struct{}
 	// parents holds the thread that started each subagent's.
 	parents      map[string]string
-	planRead     planReadState
-	readFailures int
+	plan         planRead
 	unattributed int
 	unloggedAt   time.Time
 }
@@ -110,7 +109,7 @@ func (r *rpc) readLoop() {
 	}
 	r.mu.Lock()
 	r.err = fmt.Errorf("%w: %v", errClosed, err)
-	r.planRead = planIdle
+	r.plan.drop()
 	r.mu.Unlock()
 	close(r.done)
 	_ = r.w.close()

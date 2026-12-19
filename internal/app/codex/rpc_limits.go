@@ -14,14 +14,40 @@ import (
 
 var _ app.PlanReader = (*Agent)(nil)
 
-type planReadState uint8
-
 const (
-	planIdle planReadState = iota
-	planDue
-	planReading
-	planAbandoned
+	// planReadGap is the least time between two reads of the sign-in's limits.
+	planReadGap = 30 * time.Second
+	// planReadBackoff caps the wait after reads that failed one after another.
+	planReadBackoff = time.Hour
 )
+
+// planRead is what the connection knows of reading the sign-in's limits.
+// gen changes when the turns a read is for have all gone, so an answer to
+// a read begun before is dropped, and a read due since is kept.
+type planRead struct {
+	due, reading bool
+	gen, readGen uint64
+	next         time.Time
+	failures     int
+}
+
+// drop forgets a read due, and makes the one under way stale.
+func (p *planRead) drop() {
+	p.due = false
+	p.gen++
+}
+
+// backoff is the wait after failures reads failed in a row.
+func backoff(failures int) time.Duration {
+	wait := planReadGap
+	for range failures {
+		if wait >= planReadBackoff/2 {
+			return planReadBackoff
+		}
+		wait *= 2
+	}
+	return wait
+}
 
 func (r *rpc) routeLimitsLocked(m message) {
 	var target, provider string
@@ -40,8 +66,9 @@ func (r *rpc) routeLimitsLocked(m message) {
 	case !mixed:
 		r.deliverLocked(target, m)
 	case home:
-		if r.planRead == planIdle {
-			r.planRead = planDue
+		// A read under way for these turns answers this update too.
+		if !r.plan.reading || r.plan.readGen != r.plan.gen {
+			r.plan.due = true
 		}
 	default:
 		r.unattributed++
@@ -65,18 +92,15 @@ func (r *rpc) abandonProviderLocked(thread string) {
 	provider, live := r.providers[thread]
 	delete(r.providers, thread)
 	if live && provider == "" && !r.hasHomeLocked() {
-		switch r.planRead {
-		case planDue:
-			r.planRead = planIdle
-		case planReading:
-			r.planRead = planAbandoned
-		}
+		r.plan.drop()
 	}
 }
 
 // PlanLimits reads the sign-in's own limits after a turn of it, when an
 // update came while turns of several plans shared app-server and so could
-// not be given to one; never on a connection it would have to start.
+// not be given to one; never on a connection it would have to start, nor
+// sooner than planReadGap after the last read, or the backoff after reads
+// that failed.
 func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
 	a.mu.Lock()
 	r := a.rpc
@@ -86,27 +110,36 @@ func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitW
 		return nil, nil
 	}
 	r.mu.Lock()
-	if r.planRead != planDue || r.err != nil || !afterTurn && !r.hasHomeLocked() {
+	p := &r.plan
+	if !p.due || p.reading || r.err != nil || time.Now().Before(p.next) || !afterTurn && !r.hasHomeLocked() {
 		r.mu.Unlock()
 		return nil, nil
 	}
-	r.planRead = planReading
+	p.due, p.reading, p.readGen = false, true, p.gen
 	r.mu.Unlock()
 
 	windows, failure := r.readPlanLimits(ctx)
 	r.mu.Lock()
-	retry := r.planRead == planReading && failure != ""
-	r.planRead = planIdle
-	if retry {
-		r.planRead = planDue
+	p.reading = false
+	current := p.readGen == p.gen
+	if failure == "" {
+		p.failures = 0
+		p.next = time.Now().Add(planReadGap)
+	} else {
+		p.failures++
+		p.next = time.Now().Add(backoff(p.failures))
+		p.due = p.due || current
 	}
-	if failure != "" {
-		r.readFailures++
-	}
-	count := r.readFailures
+	count := p.failures
 	r.mu.Unlock()
 	if failure != "" {
 		slog.Warn("Codex rateLimits read failed", "reason", failure, "count", count)
+	}
+	switch {
+	case !current:
+		slog.Info("Codex rateLimits read dropped", "reason", "stale")
+		return nil, nil
+	case failure != "":
 		return nil, errors.New("codex plan read failed")
 	}
 	return windows, nil
