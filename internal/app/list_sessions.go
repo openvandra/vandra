@@ -14,6 +14,7 @@ import (
 const (
 	listSessionsQuery = "session.list"
 	maxListed         = 500
+	maxSessionRanks   = 100000
 )
 
 func listedMemory(s *apppb.Session) string {
@@ -106,20 +107,24 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 			for _, e := range batch.Rows {
 				after = e.Version
 				rankSession(ranks, e, reaches)
-				if len(ranks) >= 100000 {
-					truncated = true
-					break
-				}
 			}
-			if truncated || len(batch.Rows) == 0 || after >= batch.Head {
+			// Versions arrive oldest first. Bound the working set in batches
+			// without excluding more active sessions later in the scan.
+			if len(ranks) >= maxSessionRanks+maxSessionRanks/4 {
+				for _, r := range sortedSessionRanks(ranks)[maxSessionRanks:] {
+					delete(ranks, r.id)
+				}
+				truncated = true
+			}
+			if len(batch.Rows) == 0 || after >= batch.Head {
 				break
 			}
 		}
-		order = make([]sessionRank, 0, len(ranks))
-		for id, active := range ranks {
-			order = append(order, sessionRank{id, active})
+		order = sortedSessionRanks(ranks)
+		if len(order) > maxSessionRanks {
+			order = slices.Clone(order[:maxSessionRanks])
+			truncated = true
 		}
-		slices.SortFunc(order, func(x, y sessionRank) int { return cmp.Or(cmp.Compare(y.active, x.active), cmp.Compare(x.id, y.id)) })
 	}
 	page := make([]changedSession, 0, limit)
 	for _, r := range order[offset:min(len(order), offset+limit)] {
@@ -194,6 +199,15 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 		}
 	}
 	return proto.Marshal(out)
+}
+
+func sortedSessionRanks(ranks map[string]int64) []sessionRank {
+	order := make([]sessionRank, 0, len(ranks))
+	for id, active := range ranks {
+		order = append(order, sessionRank{id, active})
+	}
+	slices.SortFunc(order, func(x, y sessionRank) int { return cmp.Or(cmp.Compare(y.active, x.active), cmp.Compare(x.id, y.id)) })
+	return order
 }
 
 func rankSession(ranks map[string]int64, e state.Row, reaches func(*apppb.Session) bool) {

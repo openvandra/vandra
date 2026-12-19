@@ -23,17 +23,15 @@ func (s listingStore) ReadRows(ctx context.Context, collection string, after uin
 	if collection != sessions {
 		return s.MemStore.ReadRows(ctx, collection, after, limit, maxBytes)
 	}
-	p := state.Page{Head: 100005}
+	p := state.Page{Head: 130005}
 	for i := after + 1; i <= p.Head && len(p.Rows) < limit; i++ {
 		id := strconv.FormatUint(i, 10)
 		active := int64(0)
 		switch i {
-		case 1, 2:
-			id = sidA
-			if i == 2 {
-				id = sidB
-			}
-			active = int64(i)
+		case 1:
+			id, active = sidA, 1
+		case p.Head:
+			id, active = sidB, 2
 		case 3:
 			id = "stale"
 			active = 5
