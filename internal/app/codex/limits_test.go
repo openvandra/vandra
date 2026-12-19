@@ -216,7 +216,7 @@ func TestLimitsReadAfterHomeCompletion(t *testing.T) {
 	})
 }
 
-func TestLimitsSkipAbandonedAndClosedConnections(t *testing.T) {
+func TestLimitsSkipProvidersAndClosedConnections(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		agent, wire := planConnection()
 		conn := agent.rpc
@@ -235,14 +235,141 @@ func TestLimitsSkipAbandonedAndClosedConnections(t *testing.T) {
 		conn.route(update)
 		check()
 		_, stopHome := conn.subscribe("home", "")
-		conn.route(update)
-		stopHome()
-		check()
-		_, stopNext := conn.subscribe("next", "")
-		defer stopNext()
+		defer stopHome()
 		conn.route(update)
 		conn.close()
 		check()
+	})
+}
+
+// readAfterTurn begins a read after a turn and answers the request it sends.
+func readAfterTurn(t *testing.T, agent *Agent, wire *pipe, between func()) []*apppb.LimitWindow {
+	t.Helper()
+	done := make(chan []*apppb.LimitWindow, 1)
+	go func() {
+		windows, err := agent.PlanLimits(t.Context(), true)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- windows
+	}()
+	var request message
+	if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "account/rateLimits/read" {
+		t.Fatalf("read request: %v, %v", request, err)
+	}
+	between()
+	wire.in <- []byte(`{"id":` + string(request.ID) + `,"result":` + limitUpdate + `}`)
+	return <-done
+}
+
+// TestLimitsReadAfterAnotherHomeAbandoned: a home turn ending normally
+// has the sign-in's limits read after it, however another home turn on
+// the connection gave up, before or after it ended, or while it read.
+func TestLimitsReadAfterAnotherHomeAbandoned(t *testing.T) {
+	for _, order := range []string{"abandoned first", "abandoned after", "abandoned while reading"} {
+		t.Run(order, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				agent, wire := planConnection()
+				conn := agent.rpc
+				defer conn.close()
+				_, stopProvider := conn.subscribe("provider", "provider-a")
+				defer stopProvider()
+				_, stopDone := conn.subscribe("done", "")
+				defer stopDone()
+				_, stopAbandoned := conn.subscribe("abandoned", "")
+				conn.route(message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)})
+				if order == "abandoned first" {
+					stopAbandoned()
+				}
+				conn.route(message{Method: "turn/completed", Params: []byte(`{"threadId":"done","turn":{"id":"first"}}`)})
+				if order == "abandoned after" {
+					stopAbandoned()
+				}
+				windows := readAfterTurn(t, agent, wire, func() {
+					if order == "abandoned while reading" {
+						stopAbandoned()
+					}
+				})
+				if len(windows) != 2 {
+					t.Fatalf("read after the turn: %v", windows)
+				}
+			})
+		})
+	}
+}
+
+// TestLimitsReadAfterTurnWaitsItsTime: a read after a turn that comes
+// too soon waits until it may ask, the only one to wait; closing the
+// connection or the caller giving up ends the wait without asking.
+func TestLimitsReadAfterTurnWaitsItsTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent, wire := planConnection()
+		conn := agent.rpc
+		_, stopProvider := conn.subscribe("provider", "provider-a")
+		defer stopProvider()
+		_, stopHome := conn.subscribe("home", "")
+		defer stopHome()
+		update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+		conn.route(update)
+		if windows := readAfterTurn(t, agent, wire, func() {}); len(windows) != 2 {
+			t.Fatalf("first read: %v", windows)
+		}
+		conn.route(update)
+		late := make(chan []*apppb.LimitWindow, 1)
+		go func() {
+			windows, err := agent.PlanLimits(t.Context(), true)
+			if err != nil {
+				t.Error(err)
+			}
+			late <- windows
+		}()
+		synctest.Wait()
+		for _, afterTurn := range []bool{true, false} {
+			if windows, err := agent.PlanLimits(t.Context(), afterTurn); err != nil || len(windows) != 0 {
+				t.Fatalf("second read, after a turn %v: %v, %v", afterTurn, windows, err)
+			}
+		}
+		time.Sleep(planReadGap - time.Second)
+		synctest.Wait()
+		if len(wire.out) != 0 || len(late) != 0 {
+			t.Fatal("read before its time")
+		}
+		time.Sleep(time.Second)
+		var request message
+		if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "account/rateLimits/read" {
+			t.Fatalf("late request: %v, %v", request, err)
+		}
+		wire.in <- []byte(`{"id":` + string(request.ID) + `,"result":` + limitUpdate + `}`)
+		if windows := <-late; len(windows) != 2 {
+			t.Fatalf("late read: %v", windows)
+		}
+
+		conn.route(update)
+		ctx, cancel := context.WithCancel(t.Context())
+		gaveUp := make(chan []*apppb.LimitWindow, 1)
+		go func() {
+			windows, _ := agent.PlanLimits(ctx, true)
+			gaveUp <- windows
+		}()
+		synctest.Wait()
+		cancel()
+		if windows := <-gaveUp; len(windows) != 0 {
+			t.Fatalf("read of a caller gone: %v", windows)
+		}
+		closed := make(chan []*apppb.LimitWindow, 1)
+		go func() {
+			windows, _ := agent.PlanLimits(t.Context(), true)
+			closed <- windows
+		}()
+		synctest.Wait()
+		conn.close()
+		if windows := <-closed; len(windows) != 0 {
+			t.Fatalf("read of a closed connection: %v", windows)
+		}
+		time.Sleep(time.Hour)
+		if len(wire.out) != 0 {
+			t.Fatal("request after the wait ended")
+		}
 	})
 }
 
@@ -267,7 +394,7 @@ func TestLimitsReadBacksOffWithoutLoggingServerText(t *testing.T) {
 			defer server.mu.Unlock()
 			return strings.Count(strings.Join(server.methods, " "), "account/rateLimits/read")
 		}
-		read := func() ([]*apppb.LimitWindow, error) { return agent.PlanLimits(t.Context(), true) }
+		read := func() ([]*apppb.LimitWindow, error) { return agent.PlanLimits(t.Context(), false) }
 		conn.route(update)
 		if _, err := read(); err == nil || reads() != 1 {
 			t.Fatalf("first read: %v, %d reads", err, reads())
@@ -307,69 +434,4 @@ func TestLimitsReadBacksOffWithoutLoggingServerText(t *testing.T) {
 			t.Fatalf("read with none due: %v, %v", windows, err)
 		}
 	})
-}
-
-// TestLimitsDropReadOfTurnsGone: a read whose home turns have all gone
-// is not kept, succeeded or failed, and a read due since is.
-func TestLimitsDropReadOfTurnsGone(t *testing.T) {
-	answers := map[string]string{
-		"succeeded": `"result":` + limitUpdate,
-		"failed":    `"error":{"code":-32600,"message":"failed"}`,
-	}
-	for name, answer := range answers {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				agent, wire := planConnection()
-				conn := agent.rpc
-				_, stopProvider := conn.subscribe("provider", "provider-a")
-				defer stopProvider()
-				update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
-				type result struct {
-					windows []*apppb.LimitWindow
-					err     error
-				}
-				start := func() (chan result, message) {
-					t.Helper()
-					done := make(chan result, 1)
-					go func() {
-						windows, err := agent.PlanLimits(t.Context(), true)
-						done <- result{windows, err}
-					}()
-					var request message
-					if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "account/rateLimits/read" {
-						t.Fatalf("read request: %v, %v", request, err)
-					}
-					return done, request
-				}
-				_, stopHome := conn.subscribe("home", "")
-				conn.route(update)
-				done, request := start()
-				stopHome()
-				_, stopNext := conn.subscribe("next", "")
-				defer stopNext()
-				conn.route(update)
-				wire.in <- []byte(`{"id":` + string(request.ID) + `,` + answer + `}`)
-				if got := <-done; got.err != nil || len(got.windows) != 0 {
-					t.Fatalf("stale read kept: %v, %v", got.windows, got.err)
-				}
-				time.Sleep(time.Hour)
-				done, request = start()
-				wire.in <- []byte(`{"id":` + string(request.ID) + `,"result":` + limitUpdate + `}`)
-				if got := <-done; got.err != nil || len(got.windows) != 2 {
-					t.Fatalf("read due since: %v, %v", got.windows, got.err)
-				}
-				time.Sleep(time.Hour)
-				conn.route(update)
-				done, _ = start()
-				conn.close()
-				if got := <-done; got.err != nil || len(got.windows) != 0 {
-					t.Fatalf("read of a closed connection: %v, %v", got.windows, got.err)
-				}
-				synctest.Wait()
-				if len(wire.out) != 0 {
-					t.Fatal("request after the read")
-				}
-			})
-		})
-	}
 }

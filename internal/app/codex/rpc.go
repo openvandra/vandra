@@ -109,7 +109,7 @@ func (r *rpc) readLoop() {
 	}
 	r.mu.Lock()
 	r.err = fmt.Errorf("%w: %v", errClosed, err)
-	r.plan.drop()
+	r.plan.due = false
 	r.mu.Unlock()
 	close(r.done)
 	_ = r.w.close()
@@ -219,7 +219,7 @@ func (r *rpc) deliverLocked(thread string, m message) bool {
 	if ch != nil && len(ch) == cap(ch) {
 		// The subscriber fell behind; end its stream.
 		delete(r.threads, thread)
-		r.abandonProviderLocked(thread)
+		delete(r.providers, thread)
 		close(ch)
 		ch = nil
 	}
@@ -308,7 +308,7 @@ func (r *rpc) subscribe(thread, provider string) (<-chan message, func()) {
 		r.mu.Lock()
 		if r.threads[thread] == ch {
 			delete(r.threads, thread)
-			r.abandonProviderLocked(thread)
+			delete(r.providers, thread)
 			close(ch)
 		}
 		r.mu.Unlock()

@@ -22,19 +22,15 @@ const (
 )
 
 // planRead is what the connection knows of reading the sign-in's limits.
-// gen changes when the turns a read is for have all gone, so an answer to
-// a read begun before is dropped, and a read due since is kept.
+// A read says the account as it stands, whatever turns asked for it, so
+// one due stays due until a read succeeds or the connection closes.
 type planRead struct {
-	due, reading bool
-	gen, readGen uint64
-	next         time.Time
-	failures     int
-}
-
-// drop forgets a read due, and makes the one under way stale.
-func (p *planRead) drop() {
-	p.due = false
-	p.gen++
+	// due: an update came that no turn was given; reading: a read is
+	// under way, which answers updates that come while it runs; busy: a
+	// read waits or is under way, and no other is begun.
+	due, reading, busy bool
+	next               time.Time
+	failures           int
 }
 
 // backoff is the wait after failures reads failed in a row.
@@ -66,8 +62,7 @@ func (r *rpc) routeLimitsLocked(m message) {
 	case !mixed:
 		r.deliverLocked(target, m)
 	case home:
-		// A read under way for these turns answers this update too.
-		if !r.plan.reading || r.plan.readGen != r.plan.gen {
+		if !r.plan.reading {
 			r.plan.due = true
 		}
 	default:
@@ -88,19 +83,12 @@ func (r *rpc) hasHomeLocked() bool {
 	return false
 }
 
-func (r *rpc) abandonProviderLocked(thread string) {
-	provider, live := r.providers[thread]
-	delete(r.providers, thread)
-	if live && provider == "" && !r.hasHomeLocked() {
-		r.plan.drop()
-	}
-}
-
-// PlanLimits reads the sign-in's own limits after a turn of it, when an
-// update came while turns of several plans shared app-server and so could
-// not be given to one; never on a connection it would have to start, nor
-// sooner than planReadGap after the last read, or the backoff after reads
-// that failed.
+// PlanLimits reads the sign-in's own limits when an update came while
+// turns of several plans shared app-server and so could not be given to
+// one: after a turn of the sign-in, waiting if need be until planReadGap
+// has passed since the last read, or the backoff after reads that failed;
+// when asked, only while a turn of it runs and no wait is needed. Never
+// on a connection it would have to start, and one at a time.
 func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
 	a.mu.Lock()
 	r := a.rpc
@@ -111,38 +99,59 @@ func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitW
 	}
 	r.mu.Lock()
 	p := &r.plan
-	if !p.due || p.reading || r.err != nil || time.Now().Before(p.next) || !afterTurn && !r.hasHomeLocked() {
+	wait := time.Until(p.next)
+	if !p.due || p.busy || r.err != nil || !afterTurn && (wait > 0 || !r.hasHomeLocked()) {
 		r.mu.Unlock()
 		return nil, nil
 	}
-	p.due, p.reading, p.readGen = false, true, p.gen
+	p.busy = true
 	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		p.busy = false
+		r.mu.Unlock()
+	}()
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			return nil, nil
+		case <-r.done:
+			return nil, nil
+		}
+	}
 
+	r.mu.Lock()
+	if !p.due || r.err != nil {
+		r.mu.Unlock()
+		return nil, nil
+	}
+	p.due, p.reading = false, true
+	r.mu.Unlock()
 	windows, failure := r.readPlanLimits(ctx)
 	r.mu.Lock()
 	p.reading = false
-	current := p.readGen == p.gen
+	closed := r.err != nil
 	if failure == "" {
 		p.failures = 0
 		p.next = time.Now().Add(planReadGap)
-	} else {
+	} else if !closed {
 		p.failures++
 		p.next = time.Now().Add(backoff(p.failures))
-		p.due = p.due || current
+		p.due = true
 	}
 	count := p.failures
 	r.mu.Unlock()
-	if failure != "" {
-		slog.Warn("Codex rateLimits read failed", "reason", failure, "count", count)
-	}
 	switch {
-	case !current:
-		slog.Info("Codex rateLimits read dropped", "reason", "stale")
+	case failure == "":
+		return windows, nil
+	case closed:
 		return nil, nil
-	case failure != "":
-		return nil, errors.New("codex plan read failed")
 	}
-	return windows, nil
+	slog.Warn("Codex rateLimits read failed", "reason", failure, "count", count)
+	return nil, errors.New("codex plan read failed")
 }
 
 func (r *rpc) readPlanLimits(ctx context.Context) ([]*apppb.LimitWindow, string) {
