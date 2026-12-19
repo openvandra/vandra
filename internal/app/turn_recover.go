@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -56,6 +57,16 @@ func (a *App) runRecovering(id string, t *turn) error {
 		if err == nil || t.ctx.Err() != nil {
 			return err
 		}
+		if t.pool != nil && !t.submitted.Load() && (RejectedBeforeExecution(err) || errors.Is(err, ErrEarlierWork)) {
+			// A receipt or response may have reached the native transcript
+			// before its live callback. A failed refresh also leaves doubt.
+			refreshErr := a.publish(t.ctx, id, t)
+			epoch, head := a.transcripts.head(id)
+			if refreshErr != nil || head != t.record.GetStart() || !bytes.Equal(epoch, t.record.GetEpoch()) {
+				out.Submitted()
+				return err
+			}
+		}
 		if errors.Is(err, ErrEarlierWork) {
 			if t.pool != nil && t.submitted.Load() {
 				return err
@@ -103,15 +114,27 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 			return err
 		}
 		if t.pool != nil {
+			if err := t.checkPoolPolicy(tx, s); err != nil {
+				return err
+			}
+			if err := a.mayRun(tx, s, t.use); err != nil {
+				return err
+			}
 			member := providerID(t.ref.Provider)
 			if member == "" {
 				member = "own"
+			}
+			if !t.pool.tried[member] {
+				return errProviderUnavailable
 			}
 			policy := t.pool.pool
 			policy.Members = []string{member}
 			routes, err := a.poolMembers(tx, policy)
 			if err != nil {
 				return err
+			}
+			if member != "own" && (routes[0].destination != t.pool.binding.Destination || poolDestination(t.ref.Provider) != t.pool.binding.Destination) {
+				return errProviderUnavailable
 			}
 			switch routes[0].Status {
 			case "limited":

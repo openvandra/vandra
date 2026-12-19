@@ -111,8 +111,22 @@ func TestPoolRechecksMemberKind(t *testing.T) {
 	}
 }
 
+func TestPoolCannotFollowReplacementEndpoint(t *testing.T) {
+	f, calls := poolFixture(t, nil, false)
+	replacement := endpoint("big")
+	replacement.Target = manualTarget("https://other.example/", apppb.BaseMode_BASE_MODE_ROOT)
+	f.must("provider.save", replacement)
+	f.must("session.send", send("native"))
+	f.started("native")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	if calls.Load() != 1 || f.session(sid).GetProvider() != "" {
+		t.Fatal("a reused provider id authorized a different destination")
+	}
+}
+
 func TestPoolChangeOrActivityStopsReplay(t *testing.T) {
-	for _, action := range []string{"members", "policy", "steer", "bind", "limits", "cancel"} {
+	for _, action := range []string{"members", "policy", "steer", "bind", "limits", "cancel", "receipt", "stream", "call", "request"} {
 		t.Run(action, func(t *testing.T) {
 			f, calls := poolFixture(t, nil, false)
 			f.must("session.send", send(action))

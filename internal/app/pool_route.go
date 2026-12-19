@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -23,6 +24,14 @@ type poolAttempt struct {
 	pool    providerPool
 	tried   map[string]bool
 	until   time.Time
+}
+
+func (t *turn) notePoolAttempt(result string) {
+	member := providerID(t.ref.Provider)
+	if member == "" {
+		member = "own"
+	}
+	slog.Info("pool attempt", "attempt", t.ref.Turn+"/"+member, "member", member, "revision", t.pool.pool.Revision, "result", result)
 }
 
 func (a *App) startPool(tx state.Tx, s *apppb.Session, use apppb.AgentUse) (*poolAttempt, error) {
@@ -51,6 +60,9 @@ func (a *App) selectMember(tx state.Tx, s *apppb.Session, use apppb.AgentUse, p 
 	selected := ""
 	for _, m := range members {
 		if p.tried[m.ID] || m.Status != "unknown" {
+			continue
+		}
+		if m.ID != "own" && m.destination != p.binding.Destination {
 			continue
 		}
 		if !slices.ContainsFunc(m.Models, func(model *apppb.Model) bool {
@@ -92,6 +104,19 @@ func (a *App) selectMember(tx state.Tx, s *apppb.Session, use apppb.AgentUse, p 
 	return nil
 }
 
+func (t *turn) checkPoolPolicy(tx state.Tx, s *apppb.Session) error {
+	db, err := readPools(tx)
+	if err != nil {
+		return err
+	}
+	p := t.pool
+	changed := db.Sessions[s.GetId()] != p.binding || db.Pools[p.binding.Pool].Revision != p.pool.Revision
+	if changed || s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING || s.GetProvider() != providerID(t.ref.Provider) || s.GetModel() != t.ref.Model || s.GetEffort() != t.ref.Effort || s.GetRouter() != "" || s.GetElsewhere() != nil || s.GetNativeTerminal() {
+		return errors.New("session or policy changed, paused")
+	}
+	return nil
+}
+
 func (a *App) nextMember(id string, t *turn) error {
 	p := t.pool
 	var apply func()
@@ -100,14 +125,8 @@ func (a *App) nextMember(id string, t *turn) error {
 		if err != nil {
 			return err
 		}
-		db, err := readPools(tx)
-		if err != nil {
+		if err := t.checkPoolPolicy(tx, s); err != nil {
 			return err
-		}
-		current := db.Pools[p.binding.Pool]
-		changed := db.Sessions[id] != p.binding || current.Revision != p.pool.Revision
-		if changed || s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING || s.GetProvider() != providerID(t.ref.Provider) || s.GetModel() != t.ref.Model || s.GetEffort() != t.ref.Effort || s.GetRouter() != "" || s.GetElsewhere() != nil || s.GetNativeTerminal() {
-			return errors.New("session or policy changed, paused")
 		}
 		if err := a.selectMember(tx, s, t.use, p); err != nil {
 			return err
@@ -150,6 +169,7 @@ func (a *App) nextMember(id string, t *turn) error {
 		return nil
 	})
 	if err == nil {
+		t.notePoolAttempt("rejected_before_execution")
 		apply()
 	}
 	return err

@@ -23,6 +23,18 @@ func (g poolGate) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) 
 	if s.Provider != nil {
 		if g.first == nil {
 			switch p.Text {
+			case "receipt":
+				if err := g.write(s, "agent", "request-1", "partial"); err != nil {
+					return err
+				}
+			case "stream":
+				if err := out.Live(Live{Item: &apppb.Item{Id: "request-1", Kind: &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: "partial"}}}}); err != nil {
+					return err
+				}
+			case "call":
+				_, _ = out.Call(ctx, "synthetic_missing_tool", nil)
+			case "request":
+				_ = out.(NativeTurnBinder).BindTurn("request-1")
 			case "bind":
 				if err := out.Bind("native-test"); err != nil {
 					return err

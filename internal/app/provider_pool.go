@@ -23,9 +23,10 @@ type providerPool struct {
 	Policy   string   `json:"policy"`
 }
 type poolBinding struct {
-	Pool     string `json:"pool"`
-	Model    string `json:"model"`
-	Revision uint64 `json:"revision"`
+	Destination string `json:"destination,omitempty"`
+	Pool        string `json:"pool"`
+	Model       string `json:"model"`
+	Revision    uint64 `json:"revision"`
 }
 type poolStore struct {
 	Revision uint64                  `json:"revision"`
@@ -117,7 +118,7 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 					if err != nil {
 						return err
 					}
-					if _, ok := a.dialectFor(req.Agent, row); !ok || row.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+					if _, ok := a.dialectFor(req.Agent, row); !ok || !poolProvider(row) {
 						return errors.New("pool requires a compatible endpoint or account")
 					}
 				}
@@ -186,7 +187,16 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 				return err
 			}
 			affected = []string{req.Session}
-			db.Sessions[req.Session] = poolBinding{req.Pool, canonical, next}
+			binding := poolBinding{Pool: req.Pool, Model: canonical, Revision: next}
+			for _, route := range routes {
+				if route.ID != "own" {
+					if route.destination == "" {
+						return errors.New("pool destination is unavailable")
+					}
+					binding.Destination = route.destination
+				}
+			}
+			db.Sessions[req.Session] = binding
 			result = db.Sessions[req.Session]
 		case "status":
 			if req.Pool == "" {

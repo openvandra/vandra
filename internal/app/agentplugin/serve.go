@@ -645,7 +645,7 @@ func (o *output) Bind(native string) error {
 	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
 }
 
-// The Node marked submission before dispatching this plugin call.
+// Once submitted, even a typed denial cannot certify non-execution.
 func (o *output) Submitted() { o.submitted.Store(true) }
 
 func (o *output) Applied() error {

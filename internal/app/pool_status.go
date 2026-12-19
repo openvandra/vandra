@@ -1,7 +1,9 @@
 package app
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -11,11 +13,21 @@ import (
 )
 
 type poolMember struct {
-	ID        string         `json:"id"`
-	Models    []*apppb.Model `json:"models,omitempty"`
-	Status    string         `json:"status"`
-	Remaining *float64       `json:"remaining,omitempty"`
-	Reset     int64          `json:"reset_ms,omitempty"`
+	destination string
+	ID          string         `json:"id"`
+	Models      []*apppb.Model `json:"models,omitempty"`
+	Status      string         `json:"status"`
+	Remaining   *float64       `json:"remaining,omitempty"`
+	Reset       int64          `json:"reset_ms,omitempty"`
+}
+
+// A provider id can survive a change of endpoint. Keep a comparison value
+// for the authorized destination without copying the URL into session state.
+func poolDestination(p *Provider) string {
+	if p == nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(p.ID+"\x00"+p.Kind.String()+"\x00"+p.Dialect+"\x00"+p.BaseURL)))
 }
 
 func poolModel(routes []poolMember, name string) (string, error) {
@@ -70,9 +82,14 @@ func (a *App) poolMembers(tx state.Tx, p providerPool) ([]poolMember, error) {
 			if err != nil && !isNotFound(err) {
 				return nil, err
 			}
-			if row == nil || row.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+			if !poolProvider(row) {
 				r.Status = "unavailable"
 			} else if d, ok := a.dialectFor(p.Agent, row); ok {
+				resolved, err := a.reached(row, d)
+				if err != nil {
+					return nil, err
+				}
+				r.destination = poolDestination(resolved)
 				r.Models, _, err = a.providerModels(tx, p.Agent, row, d)
 				if err != nil {
 					return nil, err
@@ -111,4 +128,8 @@ func (a *App) poolMembers(tx state.Tx, p providerPool) ([]poolMember, error) {
 		list = append(list, r)
 	}
 	return list, nil
+}
+
+func poolProvider(p *apppb.Provider) bool {
+	return p.GetExitId() == "" && (p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT || p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT)
 }

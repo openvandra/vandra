@@ -500,6 +500,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
 	cancelRead()
 	code := failureCode(err)
+	if t.pool != nil {
+		t.notePoolAttempt(status.String())
+	}
 	if t.pool != nil && status == apppb.TurnStatus_TURN_STATUS_FAILED {
 		msg = "Execution uncertain, pool paused without replay"
 		if !t.submitted.Load() {
