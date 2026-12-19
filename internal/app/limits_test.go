@@ -220,7 +220,15 @@ func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
 	f.app.mu.Unlock()
 	o := &output{a: f.app, id: sid, t: active}
 	bridge := f.app.bridgeLimits("gate", nil)
-	windows := []*apppb.LimitWindow{testWindow("weekly")}
+	weekly := testWindow("weekly")
+	weekly.UsedFraction = proto.Float64(0.73129)
+	weekly.ResetsAtMs = 4102444800123
+	windows := []*apppb.LimitWindow{weekly}
+	planless := &output{a: f.app, id: sid, t: &turn{ctx: f.ctx, planless: true, homeVersion: active.homeVersion}}
+	limitsMust(t, planless.Limits(windows))
+	if f.rows(limits)["home:gate"] != nil {
+		t.Fatal("planless turn updated the home plan")
+	}
 	limitsMust(t, o.Limits(windows))
 	if f.rows(limits)["home:gate"] == nil {
 		t.Fatal("current turn lost its plan")
@@ -235,10 +243,18 @@ func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
 	if f.rows(limits)["home:gate"] != nil {
 		t.Fatal("previous account repopulated the plan")
 	}
+	logLimitsEvent("session", sid, "gate", 1, true, limitsOutcome{}, errors.New("SECRET-MARKER-123"))
 	log := logged.String()
 	if !strings.Contains(log, `msg="limits event" session=`+sid+` agent=gate plan=home:gate kept=1`) ||
-		strings.Count(log, `msg="limits event not kept"`) != 2 || strings.Count(log, `reason="sign-in replaced or signed out"`) != 2 {
+		!strings.Contains(log, `level=INFO msg="limits event not kept" session=`+sid+` received=1 kept=0 reason=planless`) ||
+		!strings.Contains(log, `level=WARN msg="limits event not kept" session=`+sid+` agent=gate kept=1 dropped=true reason=store`) ||
+		strings.Count(log, `msg="limits event not kept"`) != 4 || strings.Count(log, `reason="sign-in replaced or signed out"`) != 2 {
 		t.Fatalf("log:\n%s", log)
+	}
+	for _, forbidden := range []string{"used", "reset", "0.73129", "4102444800123", "secret-marker-123"} {
+		if strings.Contains(strings.ToLower(log), forbidden) {
+			t.Fatalf("limits log contains %q:\n%s", forbidden, log)
+		}
 	}
 	f.agent.release <- nil
 	f.waitIdle(sid)

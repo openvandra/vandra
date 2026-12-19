@@ -179,6 +179,6 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 		row.RefreshFailedAtMs = time.Now().UnixMilli()
 		return putMessage(tx, limits, key, row)
 	}); err != nil {
-		slog.Warn("plan not kept", "agent", id, "err", err)
+		slog.Warn("plan not kept", "agent", id, "reason", limitsFailure(err))
 	}
 }

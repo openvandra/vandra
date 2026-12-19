@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"path/filepath"
@@ -49,6 +50,7 @@ func (o *output) Limits(windows []*apppb.LimitWindow) error {
 		o.Submitted()
 	}
 	if o.t.planless {
+		slog.Info("limits event not kept", "session", o.id, "received", len(windows), "kept", 0, "reason", "planless")
 		return nil
 	}
 	kept, dropped := usableLimits("session", o.id, windows)
@@ -77,11 +79,22 @@ type limitsOutcome struct{ plan, skipped string }
 func logLimitsEvent(key, value, agent string, kept int, dropped bool, got limitsOutcome, err error) {
 	switch {
 	case err != nil:
-		slog.Warn("limits event not kept", key, value, "agent", agent, "kept", kept, "err", err)
+		slog.Warn("limits event not kept", key, value, "agent", agent, "kept", kept, "dropped", dropped, "reason", limitsFailure(err))
 	case got.plan == "":
 		slog.Info("limits event not kept", key, value, "agent", agent, "kept", kept, "reason", got.skipped)
 	default:
 		slog.Info("limits event", key, value, "agent", agent, "plan", got.plan, "kept", kept, "dropped", dropped)
+	}
+}
+
+func limitsFailure(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline"
+	default:
+		return "store"
 	}
 }
 
