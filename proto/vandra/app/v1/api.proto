@@ -597,6 +597,7 @@ service Vandra {
     prefix: true
     kind: SURFACE_KIND_BLOB
     callers: CALLER_KIND_DEVICE
+    permanent: true
     description:
       "Files of this Node opened by path, via file.read."
   };
@@ -1537,6 +1538,7 @@ service Vandra {
       name: "file.read"
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
+      permanent: true
       description:
         "Inspects a file or directory on this Node, returning its metadata, "
         "directory entries, or a blob name under file/ to stream a file."

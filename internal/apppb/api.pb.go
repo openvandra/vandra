@@ -26,7 +26,7 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a\x1avandra/app/v1/limits.proto\x1a\x1bvandra/app/v1/prompts.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xb6\xbe\x03\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a\x1avandra/app/v1/limits.proto\x1a\x1bvandra/app/v1/prompts.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xba\xbe\x03\n" +
 	"\x06Vandra\x12\xed\x01\n" +
 	"\fApiCatalogue\x12\x16.google.protobuf.Empty\x1a\".google.protobuf.FileDescriptorSet\"\xa0\x01\xc2\xf3\x18\x9b\x01\n" +
 	"\rapi.catalogue\x10\x01\x1a\x04\x01\x02\x03\x05 \x012~Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.@\x01\x12\x80\x1c\n" +
@@ -168,9 +168,9 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\bFileFind\x12\x18.vandra.app.v1.FindFiles\x1a\x19.vandra.app.v1.FoundFiles\"X\xc2\xf3\x18T\n" +
 	"\tfile.find\x10\x01\x1a\x02\x01\x03 \x042?Finds files by name under a session's or a project's directory.\x12\x90\x01\n" +
 	"\bFileList\x12\x1e.vandra.app.v1.ListDirectories\x1a\x1a.vandra.app.v1.Directories\"H\xc2\xf3\x18D\n" +
-	"\tfile.list\x10\x01\x1a\x01\x0122Lists the directories in a directory of this Node.\x12\xd9\x01\n" +
-	"\bFileRead\x12\x17.vandra.app.v1.ReadPath\x1a\x17.vandra.app.v1.PathInfo\"\x9a\x01\xc2\xf3\x18\x95\x01\n" +
-	"\tfile.read\x10\x01\x1a\x01\x012\x82\x01Inspects a file or directory on this Node, returning its metadata, directory entries, or a blob name under file/ to stream a file.\x12~\n" +
+	"\tfile.list\x10\x01\x1a\x01\x0122Lists the directories in a directory of this Node.\x12\xdb\x01\n" +
+	"\bFileRead\x12\x17.vandra.app.v1.ReadPath\x1a\x17.vandra.app.v1.PathInfo\"\x9c\x01\xc2\xf3\x18\x97\x01\n" +
+	"\tfile.read\x10\x01\x1a\x01\x01(\x012\x82\x01Inspects a file or directory on this Node, returning its metadata, directory entries, or a blob name under file/ to stream a file.\x12~\n" +
 	"\tGitBranch\x12\x19.vandra.app.v1.ReadBranch\x1a\x15.vandra.app.v1.Branch\"?\xc2\xf3\x18;\n" +
 	"\n" +
 	"git.branch\x10\x01\x1a\x01\x012(Says which git branch a directory is on.\x12\xbe\x01\n" +
@@ -439,7 +439,7 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\x0fAgentOperations\x12\x19.vandra.app.v1.ListAgents\x1a$.vandra.app.v1.ListedAgentOperations\"\x87\x02\xc2\xf3\x18\x82\x02\n" +
 	"\x10agent.operations\x10\x01\x1a\x01\x052\xe6\x01Lists recent agent installs and updates on a Node in queue order. For waiting operations, wait identifies the operation holding the queue and its background sessions, active leases or current phase. Requires Node or Network scope.@\x01\x12\x9c\x01\n" +
 	"\x10NodeReleaseNotes\x12\x1f.vandra.app.v1.ReadReleaseNotes\x1a\x1b.vandra.app.v1.ReleaseNotes\"J\xc2\xf3\x18F\n" +
-	"\x11node.releaseNotes\x10\x01\x1a\x01\x012,Reads the Markdown for a Vandra release tag.\x1a\xcb/\xc2\xf3\x18C\n" +
+	"\x11node.releaseNotes\x10\x01\x1a\x01\x012,Reads the Markdown for a Vandra release tag.\x1a\xcd/\xc2\xf3\x18C\n" +
 	"\bsessions\x18\x01\"\x15vandra.app.v1.Session*\x01\x012\x1bThe Node's sessions, by id.\xc2\xf3\x18\xf1\x01\n" +
 	"\x06turns/\x10\x01\x18\x01\"\x12vandra.app.v1.Turn*\x01\x012\xcb\x01A session's turns, in collection turns/<session>, by turn number as 16 hex digits. start_reason identifies the scheduling decision, independent of the sender. Older turns default to START_REASON_UNKNOWN.\xc2\xf3\x18\x89\x01\n" +
 	"\x06queue/\x10\x01\x18\x01\"\x1bvandra.app.v1.QueuedMessage*\x01\x012[The messages waiting in a session's queue, in queue/<session>: row index is its QueueIndex.\xc2\xf3\x18b\n" +
@@ -499,8 +499,8 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\x06share/\x10\x01\x18\x02\"\x12vandra.app.v1.Item*\x01\x0325The transcript of the session a guest's share covers.\xc2\xf3\x18D\n" +
 	"\x06image/\x10\x01\x18\x03*\x01\x0123Images transcripts refer to, and files agents show.\xc2\xf3\x18^\n" +
 	"\tsubagent/\x10\x01\x18\x03*\x01\x012JThe items of a subagent a tool call started, in subagent/<session>/<call>.\xc2\xf3\x184\n" +
-	"\bfavicon/\x10\x01\x18\x03*\x01\x012!Website icons, in favicon/<host>.\xc2\xf3\x18A\n" +
-	"\x05file/\x10\x01\x18\x03*\x01\x0121Files of this Node opened by path, via file.read.\xc2\xf3\x18L\n" +
+	"\bfavicon/\x10\x01\x18\x03*\x01\x012!Website icons, in favicon/<host>.\xc2\xf3\x18C\n" +
+	"\x05file/\x10\x01\x18\x03*\x01\x0121Files of this Node opened by path, via file.read.8\x01\xc2\xf3\x18L\n" +
 	"\x06share/\x10\x01\x18\x03*\x01\x032;The images and files of the session a guest's share covers.\xc2\xf3\x18@\n" +
 	"\aupload/\x10\x01\x18\x04*\x01\x012.Files a device uploads to attach to a message.\xc2\xf3\x18>\n" +
 	"\x06share/\x10\x01\x18\x04*\x01\x032-Files a guest uploads to attach to a message.\xc2\xf3\x18h\n" +

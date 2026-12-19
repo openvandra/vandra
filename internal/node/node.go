@@ -212,6 +212,7 @@ func Run(ctx context.Context, cfg Config) error {
 	application.Missing = cfg.Missing
 	application.Network = networkSettings{id}
 	application.Scratch = cfg.Scratch
+	application.StateDir = resolved(cfg.Dir)
 	if application.Scratch == "" {
 		application.Scratch = filepath.Join(cfg.Dir, "scratch")
 	}

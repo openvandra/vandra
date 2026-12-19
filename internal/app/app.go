@@ -547,6 +547,10 @@ type App struct {
 	// earlierUnanswered is, by session, since when its agent has not said
 	// whether earlier work holds its waiting queue; guarded by mu.
 	earlierUnanswered map[string]time.Time
+	// StateDir is the Node's own state directory, holding identity keys and
+	// private state; file.read refuses paths inside it other than Scratch
+	// and Worktrees. Set it before the Node serves.
+	StateDir string
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string
@@ -867,7 +871,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleBlobs(subagentPrefix, wholeBlobs{subagents{a}})
 	r.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })})
 	pf := newPathFiles()
-	r.HandleBlobs(filePrefix, fileBlobs{pf})
+	r.HandleBlobs(filePrefix, fileBlobs{a, pf})
 	r.HandleQuery(catalogueQuery, catalogue{a})
 	r.HandleQuery(listSessionsQuery, sessionLister{a})
 	r.HandleQuery("session.watches", watchLister{a})
@@ -930,7 +934,7 @@ func (a *App) Register(srv *state.State) error {
 	r.Handle(passwordQuery, resultCommand(passwordSetter{a}.Query))
 	r.HandleUnlocked("admission.configure", unlockedCommand(admissionSetter{a}.Query))
 	r.HandleQuery(dirsQuery, dirLister{a})
-	r.HandleQuery(fileReadQuery, fileReader{pf})
+	r.HandleQuery(fileReadQuery, fileReader{a, pf})
 	r.HandleQuery(worktreesQuery, worktreeLister{})
 	r.HandleQuery(branchQuery, branchReader{})
 	r.HandleQuery(changesQuery, changeLister{a})
