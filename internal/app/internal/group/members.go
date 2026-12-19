@@ -76,7 +76,7 @@ var (
 	ErrTooManyVotes = errors.New("at most 5 voters, at most one of them a witness")
 	ErrNoVoter      = errors.New("a group needs a voter")
 	ErrNoMajority   = errors.New("the reachable voters would not be a majority of the new configuration")
-	ErrBadMember    = errors.New("a member is listed twice, has no known role, or joins without the raft id its join drew")
+	ErrBadMember    = errors.New("a member is listed twice, or has no known role")
 	// ErrWitnessRole gives a Node run as a witness, or a witness being
 	// staged, a role but Witness.
 	ErrWitnessRole = errors.New("a Node run as a witness may only be a witness member")
@@ -87,12 +87,12 @@ var (
 // configuration may hold one of each.
 func Validate(ms []consensus.Member) error {
 	voters, witnesses, staged := 0, 0, 0
-	seen, rafts := map[uint64]bool{}, map[uint64]bool{}
+	seen := map[uint64]bool{}
 	for _, m := range ms {
-		if seen[m.ID] || rafts[m.RaftID()] || m.ID == 0 {
+		if seen[m.ID] || m.ID == 0 {
 			return ErrBadMember
 		}
-		seen[m.ID], rafts[m.RaftID()] = true, true
+		seen[m.ID] = true
 		switch m.Role {
 		case consensus.Voter:
 			voters++
@@ -116,16 +116,10 @@ func Validate(ms []consensus.Member) error {
 	return nil
 }
 
-// applyChange gives c's Node its role: a member keeps its raft id, a
-// Node joining takes the one the change records.
 func applyChange(ms []consensus.Member, c consensus.Change) []consensus.Member {
-	raft := c.Raft
-	if i := slices.IndexFunc(ms, func(m consensus.Member) bool { return m.ID == c.Node }); i >= 0 {
-		raft = ms[i].Raft
-	}
 	out := slices.DeleteFunc(slices.Clone(ms), func(m consensus.Member) bool { return m.ID == c.Node })
 	if !c.Remove {
-		out = append(out, consensus.Member{ID: c.Node, Raft: raft, Role: c.Role})
+		out = append(out, consensus.Member{ID: c.Node, Role: c.Role})
 	}
 	return out
 }

@@ -27,7 +27,7 @@ func matches(ref consensus.SnapshotRef, md *pb.SnapshotMetadata) bool {
 	}
 	seen := map[uint64]bool{}
 	for i, id := range ids {
-		j := slices.IndexFunc(ref.Members, func(m consensus.Member) bool { return m.RaftID() == id })
+		j := slices.IndexFunc(ref.Members, func(m consensus.Member) bool { return m.ID == id })
 		if seen[id] || j < 0 || ref.Members[j].Role.Votes() != (i < len(cs.GetVoters())) {
 			return false
 		}

@@ -185,7 +185,7 @@ func TestMembershipChanges(t *testing.T) {
 	n.crash(nodeB)
 	n.crash(laptop)
 	n.run(6 * time.Second)
-	if _, err := n.nodes[nodeA].ChangeMembers(n.joining(consensus.Change{Node: laptop, Remove: true})...); !errors.Is(err, ErrTwoVoters) && !errors.Is(err, ErrNoMajority) {
+	if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: laptop, Remove: true}); !errors.Is(err, ErrTwoVoters) && !errors.Is(err, ErrNoMajority) {
 		t.Fatalf("a change leaving two voters, or no reachable majority: %v", err)
 	}
 }

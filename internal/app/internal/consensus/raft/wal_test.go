@@ -63,10 +63,10 @@ func (k *kernel) Install(ref consensus.SnapshotRef) error {
 	k.installed = append(k.installed, ref)
 	return nil
 }
-func (k *kernel) ReadIndex([]byte, uint64)          {}
-func (k *kernel) Status(consensus.Status)           {}
-func (k *kernel) Failed(error)                      { k.failed = true }
-func (k *kernel) Leads(uint64, uint64, uint64) bool { return false }
+func (k *kernel) ReadIndex([]byte, uint64)  {}
+func (k *kernel) Status(consensus.Status)   {}
+func (k *kernel) Failed(error)              { k.failed = true }
+func (k *kernel) Leads(uint64, uint64) bool { return false }
 
 // A voter and a learner that never answers, so the voter sends.
 var walMembers = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}

@@ -109,7 +109,7 @@ func TestARejoinOfTheSameEpochCutShortIsNotTheOldLog(t *testing.T) {
 	if err := node.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if got := node.Members(); !sameMembers(roles(got), members) || node.Member() {
+	if got := node.Members(); !sameMembers(got, members) || node.Member() {
 		t.Fatalf("restarted on the log it left: members %v, member %v", got, node.Member())
 	}
 }

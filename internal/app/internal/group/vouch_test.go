@@ -23,15 +23,15 @@ func TestAWordForALeaderLapsesWithTheConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.Recv(laptop, envelope(kindStatus, body))
-	if b.vouched(stranger, 0, term) {
+	if b.vouched(stranger, term) {
 		t.Fatal("a learner's word was taken")
 	}
 	b.Recv(nodeA, envelope(kindStatus, body))
-	if !b.vouched(stranger, 0, term) {
+	if !b.vouched(stranger, term) {
 		t.Fatal("a member's word was not taken")
 	}
 	n.changed(consensus.Change{Node: laptop, Remove: true})
-	if b.vouched(stranger, 0, term) {
+	if b.vouched(stranger, term) {
 		t.Fatal("a word said in another configuration still admits the Node it named")
 	}
 }
@@ -57,11 +57,11 @@ func TestAWordSaidBeforeARemovalArrivingAfterItIsNotTaken(t *testing.T) {
 		return envelope(kindStatus, body)
 	}
 	b.Recv(nodeA, say(before.Conf))
-	if b.vouched(laptop, 0, before.Term) {
+	if b.vouched(laptop, before.Term) {
 		t.Fatal("a word said before the removal admits the removed Node")
 	}
 	b.Recv(nodeA, say(b.Status().Conf))
-	if !b.vouched(laptop, 0, before.Term) {
+	if !b.vouched(laptop, before.Term) {
 		t.Fatal("a word said under the current configuration was not taken")
 	}
 }
@@ -102,7 +102,7 @@ func TestALearnersWordIsNotKeptForItsPromotion(t *testing.T) {
 	n.drop = func(from, to uint64, msg []byte) bool { return from == laptop && to == nodeB && msg[0] == kindStatus }
 	n.wake(nodeB)
 	n.until(time.Minute, "the sleeper applies the promotion", func() bool { return b.Status().Conf == a.Status().Conf })
-	if b.vouched(stranger, 0, term) {
+	if b.vouched(stranger, term) {
 		t.Fatal("a learner's word said before its promotion was taken after it")
 	}
 }
@@ -116,7 +116,7 @@ func TestADemotedLeaderIsNotVouchedFor(t *testing.T) {
 	n.lead(nodeA)
 	a, b, l := n.nodes[nodeA], n.nodes[nodeB], n.nodes[laptop]
 	term := a.Status().Term
-	if _, err := a.ChangeMembers(n.joining(consensus.Change{Node: nodeA, Role: consensus.Learner})...); err != nil {
+	if _, err := a.ChangeMembers(consensus.Change{Node: nodeA, Role: consensus.Learner}); err != nil {
 		t.Fatal(err)
 	}
 	demoted := func(x *Node) bool {
@@ -135,7 +135,7 @@ func TestADemotedLeaderIsNotVouchedFor(t *testing.T) {
 		}
 		l.Recv(nodeB, msg)
 	}
-	if l.vouched(nodeA, nodeA, term) {
+	if l.vouched(nodeA, term) {
 		t.Fatal("the laptop takes the demoted leader's messages at its term")
 	}
 }

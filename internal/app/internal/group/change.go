@@ -49,7 +49,6 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	defer n.mu.Unlock()
 	cur := n.cons.Members()
 	next := cur
-	unnamed := false
 	for _, c := range cs {
 		if c.Role == consensus.StagedWitness {
 			return nil, ErrBadMember
@@ -63,8 +62,6 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 		if !c.Remove && c.Role != consensus.Witness && (witness || n.witnessNode(c.Node)) {
 			return nil, ErrWitnessRole
 		}
-		// A Node joining is added under the raft id its join drew.
-		unnamed = unnamed || !c.Remove && c.Raft == 0 && !slices.ContainsFunc(next, func(m consensus.Member) bool { return m.ID == c.Node })
 		next = applyChange(next, c)
 	}
 	if err := Validate(next); err != nil {
@@ -80,9 +77,6 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	}
 	if witnesses > 1 {
 		return nil, ErrTooManyVotes
-	}
-	if unnamed {
-		return nil, ErrBadMember
 	}
 	if !n.majority(next) {
 		return nil, ErrNoMajority
@@ -147,12 +141,12 @@ func (n *Node) changeStep(cur, target []consensus.Member) error {
 			if m.Role == consensus.Witness {
 				role = consensus.StagedWitness
 			}
-			learners = append(learners, consensus.Change{Node: m.ID, Raft: m.Raft, Role: role})
+			learners = append(learners, consensus.Change{Node: m.ID, Role: role})
 		case i < 0:
 		case m.Role.Votes() && !cur[i].Role.Votes() && prog[m.ID] < n.m.Applied:
 			return consensus.ErrBusy
 		}
-		rest = append(rest, consensus.Change{Node: m.ID, Raft: m.Raft, Role: m.Role})
+		rest = append(rest, consensus.Change{Node: m.ID, Role: m.Role})
 	}
 	var dropped []consensus.Change
 	for _, m := range cur {

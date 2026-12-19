@@ -6,10 +6,8 @@ import (
 	pb "go.etcd.io/raft/v3/raftpb"
 )
 
-// allowed reports whether m's sender, Node from, may send it, by the
-// role this member's configuration gives it. A member is the raft id
-// its configuration binds to from: a Node speaking under a raft id it
-// does not hold there is no member.
+// allowed reports whether m's sender may send it, by the role this
+// member's configuration gives it.
 //
 // A leader's messages come from a voter of the configuration this member
 // knows, either half of a joint one. One from any other Node, a stranger
@@ -18,14 +16,19 @@ import (
 // member that slept through the leader's promotion still follows it,
 // while a Node that only claims a higher term never leads. Term orders
 // messages; it makes no one a member.
-func (p *Plugin) allowed(m *pb.Message, node uint64) bool {
+func (p *Plugin) allowed(m *pb.Message) bool {
 	from := m.GetFrom()
-	bound, member := p.st.nodes[from]
-	member = member && bound == node
+	_, member := p.st.roles[from]
 	switch t := m.GetType(); {
 	case (t == pb.MsgProp || t == pb.MsgReadIndex) && m.GetTerm() != 0:
 		// Raft attaches no term to these, and steps down for one higher
 		// than its own or silently drops one lower, whoever sends it.
+		return false
+	case (t == pb.MsgVote || t == pb.MsgPreVote) && p.joining():
+		// A Node joining again is still counted by peers of the
+		// configuration it left, which may campaign in a term the group
+		// used without it; its log, empty, would not refuse them. It
+		// grants nothing until the group's state reaches it.
 		return false
 	case t == pb.MsgProp:
 		// Forwarded proposals carry entries only: a membership change is
@@ -37,14 +40,7 @@ func (p *Plugin) allowed(m *pb.Message, node uint64) bool {
 		}
 		return member
 	case leaderOnly(t):
-		if member && p.votes(from) {
-			return true
-		}
-		if !p.host.Leads(node, from, m.GetTerm()) {
-			return false
-		}
-		p.lead.raft, p.lead.node = from, node
-		return true
+		return p.votes(from) || p.host.Leads(from, m.GetTerm())
 	case !member:
 		return false
 	case !p.votes(from):
@@ -53,6 +49,13 @@ func (p *Plugin) allowed(m *pb.Message, node uint64) bool {
 		return (t == pb.MsgAppResp || t == pb.MsgHeartbeatResp || t == pb.MsgReadIndex) && m.GetTerm() <= p.rn.BasicStatus().GetTerm()
 	}
 	return true
+}
+
+// joining reports a log formatted for a join that holds nothing yet:
+// neither the join's snapshot nor an entry.
+func (p *Plugin) joining() bool {
+	last, err := p.st.LastIndex()
+	return p.st.join != 0 && err == nil && last == 0
 }
 
 func leaderOnly(t pb.MessageType) bool {

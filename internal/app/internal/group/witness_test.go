@@ -39,11 +39,11 @@ func TestAWitnessNodeIsOnlyAWitness(t *testing.T) {
 	}
 	n.run(2 * time.Second)
 	for _, r := range []consensus.Role{consensus.Voter, consensus.Learner} {
-		if _, err := n.nodes[nodeA].ChangeMembers(n.joining(consensus.Change{Node: witness, Role: r})...); !errors.Is(err, ErrWitnessRole) {
+		if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: witness, Role: r}); !errors.Is(err, ErrWitnessRole) {
 			t.Fatalf("a witness Node added as a %v: %v", r, err)
 		}
 	}
-	c, err := n.nodes[nodeA].ChangeMembers(n.joining(consensus.Change{Node: witness, Role: consensus.Witness})...)
+	c, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: witness, Role: consensus.Witness})
 	if err != nil {
 		t.Fatalf("a witness Node added as a witness: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestAStagedWitnessIsKnownAfterARestart(t *testing.T) {
 	// The witness's answers are lost while it is staged, so it is never
 	// caught up enough to vote.
 	n.drop = func(from, _ uint64, _ []byte) bool { return from == witness }
-	if _, err := n.nodes[nodeA].ChangeMembers(n.joining(consensus.Change{Node: witness, Role: consensus.Witness})...); err != nil {
+	if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: witness, Role: consensus.Witness}); err != nil {
 		t.Fatal(err)
 	}
 	n.until(time.Minute, "the witness is staged", func() bool {
@@ -180,14 +180,14 @@ func TestAStagedWitnessIsKnownAfterARestart(t *testing.T) {
 	n.run(5 * time.Second)
 
 	a := n.nodes[nodeA]
-	if _, err := a.ChangeMembers(n.joining(consensus.Change{Node: witness, Role: consensus.Voter}, consensus.Change{Node: nodeA, Remove: true})...); !errors.Is(err, ErrWitnessRole) {
+	if _, err := a.ChangeMembers(consensus.Change{Node: witness, Role: consensus.Voter}, consensus.Change{Node: nodeA, Remove: true}); !errors.Is(err, ErrWitnessRole) {
 		t.Fatalf("a staged witness made a voter: %v", err)
 	}
-	if _, err := a.ChangeMembers(n.joining(consensus.Change{Node: laptop, Role: consensus.Witness})...); !errors.Is(err, ErrTooManyVotes) {
+	if _, err := a.ChangeMembers(consensus.Change{Node: laptop, Role: consensus.Witness}); !errors.Is(err, ErrTooManyVotes) {
 		t.Fatalf("a second witness added beside a staged one: %v", err)
 	}
 	n.changed(consensus.Change{Node: witness, Role: consensus.Witness})
-	n.until(time.Minute, "the witness applies its role", func() bool { return slices.Contains(roles(w.Members()), member(witness, consensus.Witness)) })
+	n.until(time.Minute, "the witness applies its role", func() bool { return slices.Contains(w.Members(), member(witness, consensus.Witness)) })
 	if w.Stopped() {
 		t.Fatal("the witness stopped")
 	}
@@ -253,7 +253,7 @@ func TestAWitnessIsKnownAfterARestart(t *testing.T) {
 	n.drop = func(from, _ uint64, msg []byte) bool { return from == witness && msg[0] == kindStatus }
 	n.until(time.Minute, "it leads again", func() bool { return n.ready() == n.nodes[nodeA] })
 	n.run(5 * time.Second)
-	if _, err := n.nodes[nodeA].ChangeMembers(n.joining(consensus.Change{Node: witness, Role: consensus.Voter}, consensus.Change{Node: nodeA, Remove: true})...); !errors.Is(err, ErrWitnessRole) {
+	if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: witness, Role: consensus.Voter}, consensus.Change{Node: nodeA, Remove: true}); !errors.Is(err, ErrWitnessRole) {
 		t.Fatalf("a witness made the sole voter: %v", err)
 	}
 }
@@ -274,11 +274,11 @@ func TestAStagedWitnessIsReplacedAfterARestart(t *testing.T) {
 	}
 	n.run(2 * time.Second)
 	n.drop = func(from, _ uint64, _ []byte) bool { return from == witness }
-	if _, err := n.nodes[nodeA].ChangeMembers(n.joining(consensus.Change{Node: witness, Role: consensus.Witness})...); err != nil {
+	if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: witness, Role: consensus.Witness}); err != nil {
 		t.Fatal(err)
 	}
 	n.until(time.Minute, "the witness is staged", func() bool {
-		return slices.Contains(roles(n.nodes[nodeA].Members()), member(witness, consensus.StagedWitness))
+		return slices.Contains(n.nodes[nodeA].Members(), member(witness, consensus.StagedWitness))
 	})
 	n.crash(nodeA)
 	n.restart(nodeA)

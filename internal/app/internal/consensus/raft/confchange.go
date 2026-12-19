@@ -1,7 +1,6 @@
 package raft
 
 import (
-	"encoding/binary"
 	"errors"
 	"math"
 	"slices"
@@ -13,9 +12,8 @@ import (
 )
 
 // Change proposes cs as one configuration change; each change's role
-// and Node travel in the context so every member knows which voter is
-// the witness, and which Node each raft id is. A member keeps its raft
-// id; a Node joining is added under the one its join drew. Raft enters a joint configuration when more than one voter
+// travels in the context so every member knows which voter is the
+// witness. Raft enters a joint configuration when more than one voter
 // changes, and leaves it by itself.
 func (p *Plugin) Change(cs []consensus.Change) error {
 	if !p.running() {
@@ -36,12 +34,8 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 		case !c.Role.Votes():
 			typ = pb.ConfChangeAddLearnerNode
 		}
-		id, ok := p.raftID(c.Node)
-		if !ok {
-			id = consensus.Member{ID: c.Node, Raft: c.Raft}.RaftID()
-		}
-		cc.Changes = append(cc.Changes, &pb.ConfChangeSingle{Type: typ.Enum(), NodeId: new(id)})
-		cc.Context = binary.BigEndian.AppendUint64(append(cc.Context, byte(c.Role)), c.Node)
+		cc.Changes = append(cc.Changes, &pb.ConfChangeSingle{Type: typ.Enum(), NodeId: new(c.Node)})
+		cc.Context = append(cc.Context, byte(c.Role))
 	}
 	if err := p.rn.ProposeConfChange(cc); err != nil {
 		return p.dropped(err)
@@ -87,11 +81,13 @@ func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
 		if c.GetType() == pb.ConfChangeRemoveNode {
 			continue
 		}
-		role, node := consensus.Voter, c.GetNodeId()
-		if len(ctx) == 9*len(cc.GetChanges()) {
-			role, node = consensus.Role(ctx[9*i]), binary.BigEndian.Uint64(ctx[9*i+1:])
+		role := consensus.Voter
+		switch {
+		case len(ctx) == len(cc.GetChanges()):
+			role = consensus.Role(ctx[i])
+		case len(ctx) == 1:
+			role = consensus.Role(ctx[0])
 		}
-		p.st.nodes[c.GetNodeId()] = node
 		// A voter demoted in a joint change votes until raft leaves it:
 		// its role changes then.
 		if !slices.Contains(p.st.conf.GetLearnersNext(), c.GetNodeId()) {
@@ -115,7 +111,6 @@ func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
 	for id := range p.st.roles {
 		if !in[id] {
 			delete(p.st.roles, id)
-			delete(p.st.nodes, id)
 		}
 	}
 }

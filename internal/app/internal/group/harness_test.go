@@ -148,16 +148,6 @@ func voter(id uint64) consensus.Member { return consensus.Member{ID: id, Role: c
 
 func member(id uint64, r consensus.Role) consensus.Member { return consensus.Member{ID: id, Role: r} }
 
-// roles is a configuration as voter and member write it: each Node's
-// role, without the raft id it holds.
-func roles(ms []consensus.Member) []consensus.Member {
-	out := slices.Clone(ms)
-	for i := range out {
-		out[i].Raft = 0
-	}
-	return out
-}
-
 // threeMembers is two Nodes and a witness, plus a laptop as learner when
 // asked, led by a Node voter: a witness elected first hands over, and
 // proposals forwarded during that transfer are dropped.
@@ -363,22 +353,11 @@ func (n *net) lead(id uint64) {
 	})
 }
 
-// joining gives each Node a change adds the raft id its join drew, as
-// the person adding it reads it from that Node.
-func (n *net) joining(cs ...consensus.Change) []consensus.Change {
-	for i, c := range cs {
-		if node, ok := n.nodes[c.Node]; ok && !c.Remove && c.Raft == 0 {
-			cs[i].Raft = node.Status().Raft
-		}
-	}
-	return cs
-}
-
 // changed makes a membership change through the ready leader and waits
 // until it has applied.
 func (n *net) changed(cs ...consensus.Change) {
 	n.t.Helper()
-	c, err := n.ready().ChangeMembers(n.joining(cs...)...)
+	c, err := n.ready().ChangeMembers(cs...)
 	if err != nil {
 		n.t.Fatal(err)
 	}

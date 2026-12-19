@@ -40,22 +40,8 @@ func (r Role) Votes() bool { return r == Voter || r == Witness }
 
 // Member is one Node of the group.
 type Member struct {
-	ID uint64
-	// Raft is the member's id in the consensus log, its own for this
-	// membership: a Node admitted by Form takes its ID, one admitted
-	// after a join the id its join drew, so a Node that left and joins
-	// again is a member raft never knew, and nothing it said under its
-	// old id counts for it. Zero means ID.
-	Raft uint64
+	ID   uint64
 	Role Role
-}
-
-// RaftID is the member's id in the consensus log.
-func (m Member) RaftID() uint64 {
-	if m.Raft == 0 {
-		return m.ID
-	}
-	return m.Raft
 }
 
 // Epoch orders configurations across forced recoveries and switches:
@@ -92,16 +78,12 @@ type Entry struct {
 
 // Status is what the plugin publishes for the Node's row.
 type Status struct {
-	Epoch Epoch
-	// Raft is this member's id in the consensus log.
-	Raft   uint64
+	Epoch  Epoch
 	Term   uint64
 	Leader uint64
-	// LeaderRaft is the leader's id in the consensus log.
-	LeaderRaft uint64
-	Role       Role
-	Leads      bool
-	Commit     uint64
+	Role   Role
+	Leads  bool
+	Commit uint64
 	// Conf is the index of the configuration applied; Joint says raft
 	// has not left it yet, so a change in it has not happened.
 	Conf  uint64
@@ -137,9 +119,6 @@ type Proposed struct {
 // promoting or demoting one by giving it another role.
 type Change struct {
 	Node uint64
-	// Raft is, for a Node joining, the id its join drew, which the
-	// change records; a member keeps its own.
-	Raft uint64
 	Role Role
 	// Remove takes Node out of the group; Role is ignored.
 	Remove bool
@@ -214,10 +193,10 @@ type Host interface {
 	ReadIndex(ctx []byte, index uint64)
 	Status(Status)
 	// Leads reports whether a member of this Node's configuration, other
-	// than id, says id leads at term or a later one, under raft id raft.
-	// Term orders messages; it makes no one a member: a leader this Node
-	// does not know as a voter is heard only on a member's word.
-	Leads(id, raft, term uint64) bool
+	// than id, says id leads at term or a later one. Term orders
+	// messages; it makes no one a member: a leader this Node does not
+	// know as a voter is heard only on a member's word.
+	Leads(id, term uint64) bool
 	// Failed reports that the plugin stopped because its log could not
 	// be written or a snapshot it accepted could not be installed: the
 	// kernel stops with it, answers nothing, and reports it.
