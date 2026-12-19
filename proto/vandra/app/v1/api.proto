@@ -889,6 +889,20 @@ service Vandra {
     };
   }
 
+  rpc SessionStartFlow(.vandra.app.v1.StartFlow) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.startFlow"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Creates a session with two to sixteen prompts in one transaction. "
+        "The first starts when admitted. The rest wait in the session queue, "
+        "which advances after each completed turn. For optional checkpoints, "
+        "set pause_before to step numbers from 2 onward. A device resumes "
+        "the waiting step with queue.remove and run set to true."
+    };
+  }
+
   rpc SessionSend(.vandra.app.v1.SendMessage) returns (.google.protobuf.Empty) {
     option (method) = {
       name: "session.send"
@@ -1179,12 +1193,7 @@ service Vandra {
       name: "queue.reorder"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
-      callers: CALLER_KIND_GUEST
-      callers: CALLER_KIND_TOKEN
-      token_level: TOKEN_LEVEL_CONTROL
-      level: SHARE_LEVEL_MANAGE
-      description:
-        "Sets the order of the messages waiting in a session's queue. Only devices may cross a compaction. Other callers receive deferred with the original position."
+      description: "Sets the order of the messages waiting in a session's queue."
     };
   }
 

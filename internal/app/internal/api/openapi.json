@@ -1964,6 +1964,21 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "decision": {
+                    "additionalProperties": false,
+                    "description": "When running a paused flow step, include a decision in its prompt.",
+                    "properties": {
+                      "prompt": {
+                        "description": "The queued prompt the person saw. Reject the decision after an edit.",
+                        "type": "string"
+                      },
+                      "text": {
+                        "description": "The person's answer for this run only.",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "id": {
                     "description": "id is the queued message's, as the session's queue names it.",
                     "type": "integer"
@@ -2024,77 +2039,6 @@
         },
         "summary": "Takes a message waiting in a session's queue back out, or with run requests immediate delivery.",
         "x-vandra-level": "message"
-      }
-    },
-    "/api/queue.reorder": {
-      "post": {
-        "description": "Sets the order of the messages waiting in a session's queue. Only devices may cross a compaction. Other callers receive deferred with the original position.",
-        "operationId": "queue_reorder",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "ids": {
-                    "description": "ids is the full new order of every queued message.",
-                    "items": {
-                      "type": "integer"
-                    },
-                    "type": "array"
-                  },
-                  "session": {
-                    "description": "session is the id of the session.",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "session"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "alreadyStarted": {
-                      "description": "The requested compaction was already selected.",
-                      "type": "boolean"
-                    },
-                    "deferred": {
-                      "description": "A compaction takes precedence. The requested entry did not run.",
-                      "type": "boolean"
-                    },
-                    "originalPosition": {
-                      "type": "integer"
-                    },
-                    "position": {
-                      "description": "One-based position among waiting entries at commit, if deferred.",
-                      "type": "integer"
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Done."
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "summary": "Sets the order of the messages waiting in a session's queue.",
-        "x-vandra-level": "control"
       }
     },
     "/api/request.answer": {

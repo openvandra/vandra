@@ -11,6 +11,7 @@ import {
   ReorderQueueSchema,
   renameNetwork,
   SetAgentOwnSchema,
+  UnqueueSchema,
 } from "./index.ts";
 
 test("renaming waits for the Node's command result and propagates failures", async () => {
@@ -44,7 +45,15 @@ test("queue commands carry message ids and return the Node outcome", async () =>
   const id = 9007199254740993n;
   expect(await app.editQueued("s", id, "edited")).toBe(outcome);
   expect(await app.reorderQueue("s", [id + 1n, id])).toBe(outcome);
-  expect(sent.map(([name]) => name)).toEqual(["queue.edit", "queue.reorder"]);
+  const decision = { prompt: "apply", text: "Use the second option." };
+  expect(await app.unqueue("s", id, true, decision)).toBe(outcome);
+  expect(sent.map(([name]) => name)).toEqual(["queue.edit", "queue.reorder", "queue.remove"]);
+  expect(fromBinary(UnqueueSchema, sent[2]![1])).toMatchObject({
+    sessionId: "s",
+    id,
+    run: true,
+    decision,
+  });
   expect(fromBinary(EditQueuedSchema, sent[0]![1])).toMatchObject({
     sessionId: "s",
     id,

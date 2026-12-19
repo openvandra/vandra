@@ -487,6 +487,17 @@ export class AppCommands {
     return this.#send(API.sessionCreateWithFiles, { session, attachments: files });
   }
 
+  startFlow(
+    id: string,
+    title: string,
+    cwd: string,
+    prompts: string[],
+    choices: { agent: string; permission: string; provider: string; model: string; effort: string },
+    pauseBefore: number[],
+  ): Promise<CommandOutcome> {
+    return this.#send(API.sessionStartFlow, { id, title, cwd, prompts, pauseBefore, ...choices });
+  }
+
   // continuePast starts session id from an agent's past session, which it
   // goes on with in place, or as a copy if fork.
   continuePast(id: string, from: string, fork: boolean, permission = ""): Promise<CommandOutcome> {
@@ -663,9 +674,15 @@ export class AppCommands {
     return this.#send(API.sessionUnwatch, { sessionId, id });
   }
 
-  // With run, a compaction may defer delivery. See decodeUnqueueResult.
-  unqueue(sessionId: string, id: bigint, run = false): Promise<CommandOutcome> {
-    return this.#send(API.queueRemove, { sessionId, id, run });
+  // A decision accompanies the run in one command so the checked step
+  // cannot be edited or run on another device between writes.
+  unqueue(
+    sessionId: string,
+    id: bigint,
+    run = false,
+    decision?: { prompt: string; text: string },
+  ): Promise<CommandOutcome> {
+    return this.#send(API.queueRemove, { sessionId, id, run, ...(decision ? { decision } : {}) });
   }
 
   // editQueued changes a queued message's text, keeping its attachments.

@@ -129,7 +129,7 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			if name == "queue.remove" {
 				err = a.unqueueCall(c, unqueue)
 			} else {
-				err = a.editQueued(c.Tx, edit)
+				err = a.editQueued(c.Tx, c.Peer, edit)
 			}
 			if err != nil {
 				return err

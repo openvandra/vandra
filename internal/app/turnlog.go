@@ -82,6 +82,17 @@ func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
 	}
 }
 
+// finishTurn applies the outcome to the flow and reports it in the same
+// transaction, including when a turn could not start or was abandoned.
+func (a *App) finishTurn(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
+	if s.GetPromptFlow() && r.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		if err := pauseFailedFlow(tx, s.GetId(), r.GetId()); err != nil {
+			return err
+		}
+	}
+	return a.turnEnded(tx, s, r)
+}
+
 // abandon ends the latest turn of s, which no agent is running any more,
 // without knowing where it ended.
 func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error {
@@ -97,7 +108,7 @@ func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
 		return err
 	}
-	return a.turnEnded(tx, s, r)
+	return a.finishTurn(tx, s, r)
 }
 
 // turnName names a turn among all the Node's, as SessionRef.Turn.
@@ -139,7 +150,7 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
 		return err
 	}
-	if err := a.turnEnded(tx, s, r); err != nil {
+	if err := a.finishTurn(tx, s, r); err != nil {
 		return err
 	}
 	return saveSession(tx, s)

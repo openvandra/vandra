@@ -200,7 +200,7 @@ func TestResponsesStreamAndFunctionOutputs(t *testing.T) {
 	request := func(input string) []streamEvent {
 		return events(t, post(t, fake.URL()+"/v1/responses?beta=true", `{"model":"fake-model","instructions":"test","tools":[{"type":"namespace","name":"borrower","tools":[{"type":"function","name":"shell"}]}],"stream":true,"input":[`+input+`]} `))
 	}
-	first := request(input)
+	first := request(strings.Replace(input, `"type":"message",`, "", 1))
 	filter := func(es []streamEvent) []streamEvent {
 		var out []streamEvent
 		for _, e := range es {

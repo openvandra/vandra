@@ -95,6 +95,7 @@ import { compactAction } from "./compact.ts";
 import { sentMessageHistory } from "./composerHistory.ts";
 import { ElsewhereTakeOver } from "./ElsewhereTakeOver.tsx";
 import { SentFollow } from "./endOnSend.ts";
+import { FlowProgressButton } from "./FlowProgressButton.tsx";
 import { HandoffDialog } from "./HandoffDialog.tsx";
 import { useHandoffWelcome } from "./handoffWelcome.ts";
 import { ImageOverlay } from "./ImageOverlay.tsx";
@@ -799,6 +800,20 @@ export function SessionView({
             <>
               {/* Out of reach, the sidebar says so; this says only a catch-up. */}
               {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+              {queue.flow.length > 0 && (
+                <FlowProgressButton
+                  loadEarlier={loadEarlier}
+                  loading={loading}
+                  queue={queue}
+                  records={records}
+                  items={items}
+                  base={base}
+                  epoch={epoch}
+                  idle={session.state === SessionState.IDLE}
+                  resume={(entry, decision) => commands.unqueue(session.id, entry, true, decision)}
+                  waitingTurn={requests.length > 0 ? turnId(session.turns) : ""}
+                />
+              )}
               {session.unlisted && agent && !agent.terminal && (
                 <UnarchiveButton
                   title={sessionTitle(session)}
@@ -1144,6 +1159,7 @@ export function SessionView({
                   </div>
                 )}
                 <QueuedMessages
+                  canSteer={queue.entries.some((entry) => !entry.flowStep)}
                   session={session}
                   queue={queue.entries}
                   commands={commands}
