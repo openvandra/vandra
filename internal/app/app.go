@@ -44,7 +44,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
+var Volatile = []string{loadingName, processesName, resourcesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
 
 func transcript(session string) string { return transcriptPrefix + session }
 
@@ -428,7 +428,7 @@ type App struct {
 	accountProbesPending map[string]chan struct{}
 	accountProbesAhead   []string
 	accountsPoke         chan struct{}
-	// gated are the sessions waiting on each gated agent, by agent id;
+	// gated holds sessions waiting on an agent or the memory gate,
 	// under mu.
 	gated       map[string]map[string]struct{}
 	replacing   map[string]bool
@@ -555,6 +555,8 @@ type App struct {
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string
+	// DataDir is the Node storage volume to measure.
+	DataDir string
 	// Worktrees holds linked worktrees; without it the Node cannot add
 	// them. Set it before the Node serves.
 	Worktrees string
@@ -1102,6 +1104,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.taskReadLoop(ctx) })
 	a.turns.Go(func() { a.loadingLoop(ctx) })
 	a.turns.Go(func() { a.processesLoop(ctx) })
+	if a.DataDir != "" {
+		a.startResources(ctx)
+	}
 	a.turns.Go(func() { a.turnScanLoop(ctx) })
 	a.turns.Go(func() { a.ledgerLoop(ctx) })
 	a.turns.Go(func() { a.followLoop(ctx) })

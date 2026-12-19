@@ -68,6 +68,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"node.setPriceSource":      handler(a.setPriceSource),
 		"node.setScratch":          handler(a.setScratch),
 		"agent.setOwn":             handler(a.setAgentOwn),
+		"node.setMemoryPolicy":     handler(a.setMemoryPolicy),
 		"node.setStart":            handler(a.setStartSettings),
 		"childDefaults.save":       peerHandler(a.saveChildDefaults),
 		"project.setChildDefaults": peerHandler(a.setProjectDefaults),
@@ -696,6 +697,10 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 	switch {
 	case starting != nil:
 		// Not yet handed to the agent, so it ends here.
+		if q.index.WaitingForMemory {
+			// The step observes the committed cancellation before retiring its waiter.
+			a.touch(s.Id)
+		}
 		stopped(s)
 		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
 			return err

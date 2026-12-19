@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +90,14 @@ func spawnHolder(command []string, spec Spec, ready chan<- error) error {
 	}
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.SysProcAttr = detached()
+	if filepath.Base(command[0]) == "systemd-run" {
+		cmd.Env = []string{}
+		for _, key := range []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
+			if value, ok := os.LookupEnv(key); ok {
+				cmd.Env = append(cmd.Env, key+"="+value)
+			}
+		}
+	}
 	// The spec goes on stdin, not in arguments, since the environment may
 	// hold keys.
 	cmd.Stdin = strings.NewReader(string(b))

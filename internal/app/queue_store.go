@@ -180,5 +180,6 @@ func (q *sessionQueue) start(m *apppb.QueuedMessage) error {
 func (q *sessionQueue) clearStarting(turn string) error {
 	q.finishFlowEntry(q.starting().GetId(), turn)
 	q.index.Starting = nil
+	q.index.WaitingForMemory = false
 	return q.save()
 }

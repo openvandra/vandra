@@ -17,6 +17,7 @@ export const queueCollection = (session: string) => `queue/${session}`;
 export interface SessionQueue {
   entries: QueuedMessage[];
   starting: QueuedMessage | undefined;
+  waitingForMemory: boolean;
   // steering are the messages waiting to be handed to the running turn.
   steering: QueuedMessage[];
   sent: SentMessage[];
@@ -29,6 +30,7 @@ export interface SessionQueue {
 export const emptyQueue: SessionQueue = {
   entries: [],
   starting: undefined,
+  waitingForMemory: false,
   steering: [],
   sent: [],
   waitingForEarlierWork: false,
@@ -51,6 +53,7 @@ export function decodeQueue(rows: readonly Pick<Row, "id" | "data">[]): SessionQ
   return {
     entries: order.order.flatMap((id) => byId.get(id) ?? []),
     starting: order.starting,
+    waitingForMemory: order.waitingForMemory,
     steering: order.steering,
     sent: order.sent,
     waitingForEarlierWork: order.waitingForEarlierWork,

@@ -22,6 +22,7 @@ import {
   Item,
   ItemActions,
   ItemContent,
+  ItemDescription,
   ItemGroup,
   ItemLink,
   ItemMedia,
@@ -36,7 +37,7 @@ import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PairAgain } from "../shared/PairAgain.tsx";
-import { heaviestFirst, memoryText } from "./agentProcess.ts";
+import { heaviestFirst, memoryText, processBytes } from "./agentProcess.ts";
 import { NodeConnectionMark, NodePathLabel } from "./ConnectionMark.tsx";
 import {
   ConversationLines,
@@ -57,9 +58,11 @@ import {
   withArchived,
 } from "./projects.ts";
 import { type ProjectRow, projectsList, visibleProjects } from "./projectsList.ts";
+import { ResourceSummary } from "./ResourceSummary.tsx";
 import { RunningCommandRows } from "./RunningCommandRows.tsx";
 import { type RunningCommand, runningCommands } from "./runningCommands.ts";
 import { ScratchPlace } from "./ScratchPlace.tsx";
+import { SessionProcessItem } from "./SessionProcessItem.tsx";
 import { useSteadyOrder } from "./steadyOrder.ts";
 import { money } from "./usage.ts";
 import { useBranches } from "./useBranches.ts";
@@ -184,9 +187,18 @@ export function MachinePage({
     const byId = new Map((model?.sessions ?? []).map((s) => [s.id, s]));
     return heaviestFirst(processRows ?? []).flatMap((r) => {
       const session = byId.get(r.session);
-      return session ? [{ ...r, title: sessionTitle(session) }] : [];
+      return session
+        ? [
+            {
+              ...r,
+              conversation: session,
+              agent: model?.agents.find((a) => a.id === session.agent),
+              title: sessionTitle(session),
+            },
+          ]
+        : [];
     });
-  }, [processRows, model?.sessions]);
+  }, [processRows, model?.sessions, model?.agents]);
   const background =
     online && model?.synced ? runningCommands(model.sessions, text, processRows) : [];
   const foundRunning = byTitle(running, text, (r) => r.title);
@@ -357,7 +369,7 @@ export function MachinePage({
           )}
           {online && foundRunning.length > 0 && (
             <AgentAppProjectSection title={t("machine.processes")}>
-              <ItemGroup columns={2}>
+              <ItemGroup columns={3}>
                 {foundRunning.map((r) => (
                   <Item key={r.session} role="listitem" size="compact">
                     <ItemMedia variant="icon" className="text-muted-foreground">
@@ -369,9 +381,43 @@ export function MachinePage({
                           {r.title}
                         </ItemLink>
                       </ItemTitle>
+                      <ItemDescription>
+                        {t("resources.count", { count: formatNumber(r.process.processes) })}
+                      </ItemDescription>
                     </ItemContent>
-                    <ItemMeta>{memoryText(r.process.rssBytes)}</ItemMeta>
-                    <ItemMeta>{relative(Number(r.process.startedMs), now)}</ItemMeta>
+                    <ItemMeta>
+                      {r.process.footprintBytes === undefined
+                        ? t("resources.rss")
+                        : t("resources.footprint")}{" "}
+                      · {memoryText(processBytes(r.process))}
+                    </ItemMeta>
+                    <ItemMeta hideBelow="md">{relative(Number(r.process.startedMs), now)}</ItemMeta>
+                    <ItemActions>
+                      {model && r.agent?.stops && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="relative touch-target"
+                                aria-label={t("chats.menu", { conversation: r.title })}
+                              />
+                            }
+                          >
+                            <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" sheetTitle={r.title}>
+                            <SessionProcessItem
+                              client={node.client}
+                              commands={model.commands}
+                              session={r.conversation}
+                              agent={r.agent}
+                            />
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </ItemActions>
                   </Item>
                 ))}
               </ItemGroup>
@@ -438,6 +484,7 @@ export function MachinePage({
             ),
           })}
     >
+      {online && <ResourceSummary client={node.client} />}
       {model ? (
         <PageSearch
           text={text}

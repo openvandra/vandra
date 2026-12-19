@@ -44,6 +44,8 @@ import {
   ItemsSchema,
   type Lan,
   LanSchema,
+  type MachineResources,
+  MachineResourcesSchema,
   type MissingAgent,
   MissingAgentSchema,
   type ModelCall,
@@ -158,6 +160,10 @@ export const LOADING = "loading";
 // PROCESSES holds a row, by session id, for each agent process the Node
 // runs for a session now.
 export const PROCESSES = "processes";
+export const RESOURCES = "resources";
+export const MEMORY_POLICY = "memory-policy";
+export const decodeMachineResources = (data: Uint8Array): MachineResources =>
+  fromBinary(MachineResourcesSchema, data);
 // usageId names a session's row in USAGE.
 export const usageId = (agent: string, native: string) => `${agent}:${native}`;
 export const transcriptLog = (session: string) => `transcript/${session}`;

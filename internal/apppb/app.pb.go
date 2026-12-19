@@ -3092,9 +3092,11 @@ type QueueIndex struct {
 	// It starts once the work has ended, or the process is stopped.
 	WaitingForEarlierWork bool `protobuf:"varint,10,opt,name=waiting_for_earlier_work,json=waitingForEarlierWork,proto3" json:"waiting_for_earlier_work,omitempty"`
 	// Original flow order, kept when its queue entries leave. At most 16.
-	Flow          []*FlowStep `protobuf:"bytes,11,rep,name=flow,proto3" json:"flow,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Flow []*FlowStep `protobuf:"bytes,11,rep,name=flow,proto3" json:"flow,omitempty"`
+	// The Node is holding the starting entry until memory recovers.
+	WaitingForMemory bool `protobuf:"varint,12,opt,name=waiting_for_memory,json=waitingForMemory,proto3" json:"waiting_for_memory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *QueueIndex) Reset() {
@@ -3202,6 +3204,13 @@ func (x *QueueIndex) GetFlow() []*FlowStep {
 		return x.Flow
 	}
 	return nil
+}
+
+func (x *QueueIndex) GetWaitingForMemory() bool {
+	if x != nil {
+		return x.WaitingForMemory
+	}
+	return false
 }
 
 type SentMessage struct {
@@ -16795,6 +16804,8 @@ type AgentProcess struct {
 	// still be going on: turns run on it, with its provider, until it is
 	// done, when the session's settings apply.
 	Carries bool `protobuf:"varint,5,opt,name=carries,proto3" json:"carries,omitempty"`
+	// Present when physical footprint is available for the entire tree.
+	FootprintBytes *uint64 `protobuf:"varint,7,opt,name=footprint_bytes,json=footprintBytes,proto3,oneof" json:"footprint_bytes,omitempty"`
 	// TCP listeners the agent attributed to live background commands.
 	CommandPorts  []*CommandPort `protobuf:"bytes,8,rep,name=command_ports,json=commandPorts,proto3" json:"command_ports,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -16864,6 +16875,13 @@ func (x *AgentProcess) GetCarries() bool {
 		return x.Carries
 	}
 	return false
+}
+
+func (x *AgentProcess) GetFootprintBytes() uint64 {
+	if x != nil && x.FootprintBytes != nil {
+		return *x.FootprintBytes
+	}
+	return 0
 }
 
 func (x *AgentProcess) GetCommandPorts() []*CommandPort {
@@ -26353,6 +26371,254 @@ func (x *TranscriptMatch) GetIndex() uint64 {
 	return 0
 }
 
+// Collection "resources", row "machine", holds the latest host sample.
+// Missing counters are unavailable on this host.
+type MachineResources struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	SampledMs       int64                  `protobuf:"varint,1,opt,name=sampled_ms,json=sampledMs,proto3" json:"sampled_ms,omitempty"`
+	TotalBytes      *uint64                `protobuf:"varint,2,opt,name=total_bytes,json=totalBytes,proto3,oneof" json:"total_bytes,omitempty"`
+	AvailableBytes  *uint64                `protobuf:"varint,3,opt,name=available_bytes,json=availableBytes,proto3,oneof" json:"available_bytes,omitempty"`
+	CompressedBytes *uint64                `protobuf:"varint,4,opt,name=compressed_bytes,json=compressedBytes,proto3,oneof" json:"compressed_bytes,omitempty"`
+	SwapUsedBytes   *uint64                `protobuf:"varint,5,opt,name=swap_used_bytes,json=swapUsedBytes,proto3,oneof" json:"swap_used_bytes,omitempty"`
+	LoadOneMinute   *float64               `protobuf:"fixed64,6,opt,name=load_one_minute,json=loadOneMinute,proto3,oneof" json:"load_one_minute,omitempty"`
+	Cores           uint32                 `protobuf:"varint,7,opt,name=cores,proto3" json:"cores,omitempty"`
+	DiskFreeBytes   *uint64                `protobuf:"varint,8,opt,name=disk_free_bytes,json=diskFreeBytes,proto3,oneof" json:"disk_free_bytes,omitempty"`
+	History         []*MemorySample        `protobuf:"bytes,9,rep,name=history,proto3" json:"history,omitempty"`
+	// On Linux, the least hard limit and headroom across visible cgroup v2
+	// ancestors. Headroom includes inactive file cache.
+	CgroupLimitBytes     *uint64 `protobuf:"varint,10,opt,name=cgroup_limit_bytes,json=cgroupLimitBytes,proto3,oneof" json:"cgroup_limit_bytes,omitempty"`
+	CgroupAvailableBytes *uint64 `protobuf:"varint,11,opt,name=cgroup_available_bytes,json=cgroupAvailableBytes,proto3,oneof" json:"cgroup_available_bytes,omitempty"`
+	// A shared ancestor can be closer to its limit even if more bytes
+	// remain there than in the Node's own group.
+	CgroupAvailableFraction *float64 `protobuf:"fixed64,12,opt,name=cgroup_available_fraction,json=cgroupAvailableFraction,proto3,oneof" json:"cgroup_available_fraction,omitempty"`
+	// Increase from the lowest sampled swap use in the last minute.
+	// Present only when the increase reaches 5% of host memory.
+	RapidSwapGrowthBytes *uint64 `protobuf:"varint,13,opt,name=rapid_swap_growth_bytes,json=rapidSwapGrowthBytes,proto3,oneof" json:"rapid_swap_growth_bytes,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *MachineResources) Reset() {
+	*x = MachineResources{}
+	mi := &file_vandra_app_v1_app_proto_msgTypes[305]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MachineResources) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MachineResources) ProtoMessage() {}
+
+func (x *MachineResources) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_app_proto_msgTypes[305]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MachineResources.ProtoReflect.Descriptor instead.
+func (*MachineResources) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{305}
+}
+
+func (x *MachineResources) GetSampledMs() int64 {
+	if x != nil {
+		return x.SampledMs
+	}
+	return 0
+}
+
+func (x *MachineResources) GetTotalBytes() uint64 {
+	if x != nil && x.TotalBytes != nil {
+		return *x.TotalBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetAvailableBytes() uint64 {
+	if x != nil && x.AvailableBytes != nil {
+		return *x.AvailableBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetCompressedBytes() uint64 {
+	if x != nil && x.CompressedBytes != nil {
+		return *x.CompressedBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetSwapUsedBytes() uint64 {
+	if x != nil && x.SwapUsedBytes != nil {
+		return *x.SwapUsedBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetLoadOneMinute() float64 {
+	if x != nil && x.LoadOneMinute != nil {
+		return *x.LoadOneMinute
+	}
+	return 0
+}
+
+func (x *MachineResources) GetCores() uint32 {
+	if x != nil {
+		return x.Cores
+	}
+	return 0
+}
+
+func (x *MachineResources) GetDiskFreeBytes() uint64 {
+	if x != nil && x.DiskFreeBytes != nil {
+		return *x.DiskFreeBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetHistory() []*MemorySample {
+	if x != nil {
+		return x.History
+	}
+	return nil
+}
+
+func (x *MachineResources) GetCgroupLimitBytes() uint64 {
+	if x != nil && x.CgroupLimitBytes != nil {
+		return *x.CgroupLimitBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetCgroupAvailableBytes() uint64 {
+	if x != nil && x.CgroupAvailableBytes != nil {
+		return *x.CgroupAvailableBytes
+	}
+	return 0
+}
+
+func (x *MachineResources) GetCgroupAvailableFraction() float64 {
+	if x != nil && x.CgroupAvailableFraction != nil {
+		return *x.CgroupAvailableFraction
+	}
+	return 0
+}
+
+func (x *MachineResources) GetRapidSwapGrowthBytes() uint64 {
+	if x != nil && x.RapidSwapGrowthBytes != nil {
+		return *x.RapidSwapGrowthBytes
+	}
+	return 0
+}
+
+// The least available memory observed in one minute of the last hour.
+type MemorySample struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	MinuteMs       int64                  `protobuf:"varint,1,opt,name=minute_ms,json=minuteMs,proto3" json:"minute_ms,omitempty"`
+	AvailableBytes uint64                 `protobuf:"varint,2,opt,name=available_bytes,json=availableBytes,proto3" json:"available_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *MemorySample) Reset() {
+	*x = MemorySample{}
+	mi := &file_vandra_app_v1_app_proto_msgTypes[306]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemorySample) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemorySample) ProtoMessage() {}
+
+func (x *MemorySample) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_app_proto_msgTypes[306]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemorySample.ProtoReflect.Descriptor instead.
+func (*MemorySample) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{306}
+}
+
+func (x *MemorySample) GetMinuteMs() int64 {
+	if x != nil {
+		return x.MinuteMs
+	}
+	return 0
+}
+
+func (x *MemorySample) GetAvailableBytes() uint64 {
+	if x != nil {
+		return x.AvailableBytes
+	}
+	return 0
+}
+
+// Collection "memory-policy", row "machine". When enabled, the Node
+// holds new turns below 5% available host or cgroup memory, or during
+// rapid swap growth. Missing readings alone never prevent a start.
+type MemoryPolicy struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HoldTurns     bool                   `protobuf:"varint,1,opt,name=hold_turns,json=holdTurns,proto3" json:"hold_turns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemoryPolicy) Reset() {
+	*x = MemoryPolicy{}
+	mi := &file_vandra_app_v1_app_proto_msgTypes[307]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemoryPolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemoryPolicy) ProtoMessage() {}
+
+func (x *MemoryPolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_app_proto_msgTypes[307]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemoryPolicy.ProtoReflect.Descriptor instead.
+func (*MemoryPolicy) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{307}
+}
+
+func (x *MemoryPolicy) GetHoldTurns() bool {
+	if x != nil {
+		return x.HoldTurns
+	}
+	return false
+}
+
 var File_vandra_app_v1_app_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_app_proto_rawDesc = "" +
@@ -26473,7 +26739,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"media_type\x18\x03 \x01(\tR\tmediaType\x12\x12\n" +
 	"\x04size\x18\x04 \x01(\x04R\x04size\x12*\n" +
 	"\x05image\x18\x05 \x01(\v2\x14.vandra.app.v1.ImageR\x05image\x12\x0e\n" +
-	"\x02at\x18\x06 \x01(\rR\x02at\"\xd8\x03\n" +
+	"\x02at\x18\x06 \x01(\rR\x02at\"\x86\x04\n" +
 	"\n" +
 	"QueueIndex\x12\x14\n" +
 	"\x05order\x18\x01 \x03(\x03R\x05order\x128\n" +
@@ -26487,7 +26753,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x10waiting_for_slot\x18\t \x01(\bR\x0ewaitingForSlot\x127\n" +
 	"\x18waiting_for_earlier_work\x18\n" +
 	" \x01(\bR\x15waitingForEarlierWork\x12+\n" +
-	"\x04flow\x18\v \x03(\v2\x17.vandra.app.v1.FlowStepR\x04flow\"\x8a\x02\n" +
+	"\x04flow\x18\v \x03(\v2\x17.vandra.app.v1.FlowStepR\x04flow\x12,\n" +
+	"\x12waiting_for_memory\x18\f \x01(\bR\x10waitingForMemory\"\x8a\x02\n" +
 	"\vSentMessage\x12\x17\n" +
 	"\asent_id\x18\x01 \x01(\tR\x06sentId\x126\n" +
 	"\x05state\x18\x02 \x01(\x0e2 .vandra.app.v1.SentMessage.StateR\x05state\x12\x12\n" +
@@ -27626,16 +27893,18 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\":\n" +
 	"\x0eTranscriptLoad\x12\x12\n" +
 	"\x04read\x18\x01 \x01(\x04R\x04read\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x04R\x05total\"\xf1\x01\n" +
+	"\x05total\x18\x02 \x01(\x04R\x05total\"\xb9\x02\n" +
 	"\fAgentProcess\x12\x1b\n" +
 	"\trss_bytes\x18\x01 \x01(\x04R\brssBytes\x12\x1d\n" +
 	"\n" +
 	"started_ms\x18\x02 \x01(\x03R\tstartedMs\x12\x1c\n" +
 	"\tprocesses\x18\x03 \x01(\rR\tprocesses\x12\x1f\n" +
 	"\bprovider\x18\x04 \x01(\tH\x00R\bprovider\x88\x01\x01\x12\x18\n" +
-	"\acarries\x18\x05 \x01(\bR\acarries\x12?\n" +
+	"\acarries\x18\x05 \x01(\bR\acarries\x12,\n" +
+	"\x0ffootprint_bytes\x18\a \x01(\x04H\x01R\x0efootprintBytes\x88\x01\x01\x12?\n" +
 	"\rcommand_ports\x18\b \x03(\v2\x1a.vandra.app.v1.CommandPortR\fcommandPortsB\v\n" +
-	"\t_provider\")\n" +
+	"\t_providerB\x12\n" +
+	"\x10_footprint_bytesJ\x04\b\x06\x10\a\")\n" +
 	"\vSetPassword\x12\x1a\n" +
 	"\bpassword\x18\x01 \x01(\tR\bpassword\"V\n" +
 	"\aProject\x12\x12\n" +
@@ -28362,7 +28631,40 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"occurrence\x18\x05 \x01(\rR\n" +
 	"occurrence\x12\x14\n" +
-	"\x05index\x18\x06 \x01(\x04R\x05index*\x9b\x01\n" +
+	"\x05index\x18\x06 \x01(\x04R\x05index\"\xd5\x06\n" +
+	"\x10MachineResources\x12\x1d\n" +
+	"\n" +
+	"sampled_ms\x18\x01 \x01(\x03R\tsampledMs\x12$\n" +
+	"\vtotal_bytes\x18\x02 \x01(\x04H\x00R\n" +
+	"totalBytes\x88\x01\x01\x12,\n" +
+	"\x0favailable_bytes\x18\x03 \x01(\x04H\x01R\x0eavailableBytes\x88\x01\x01\x12.\n" +
+	"\x10compressed_bytes\x18\x04 \x01(\x04H\x02R\x0fcompressedBytes\x88\x01\x01\x12+\n" +
+	"\x0fswap_used_bytes\x18\x05 \x01(\x04H\x03R\rswapUsedBytes\x88\x01\x01\x12+\n" +
+	"\x0fload_one_minute\x18\x06 \x01(\x01H\x04R\rloadOneMinute\x88\x01\x01\x12\x14\n" +
+	"\x05cores\x18\a \x01(\rR\x05cores\x12+\n" +
+	"\x0fdisk_free_bytes\x18\b \x01(\x04H\x05R\rdiskFreeBytes\x88\x01\x01\x125\n" +
+	"\ahistory\x18\t \x03(\v2\x1b.vandra.app.v1.MemorySampleR\ahistory\x121\n" +
+	"\x12cgroup_limit_bytes\x18\n" +
+	" \x01(\x04H\x06R\x10cgroupLimitBytes\x88\x01\x01\x129\n" +
+	"\x16cgroup_available_bytes\x18\v \x01(\x04H\aR\x14cgroupAvailableBytes\x88\x01\x01\x12?\n" +
+	"\x19cgroup_available_fraction\x18\f \x01(\x01H\bR\x17cgroupAvailableFraction\x88\x01\x01\x12:\n" +
+	"\x17rapid_swap_growth_bytes\x18\r \x01(\x04H\tR\x14rapidSwapGrowthBytes\x88\x01\x01B\x0e\n" +
+	"\f_total_bytesB\x12\n" +
+	"\x10_available_bytesB\x13\n" +
+	"\x11_compressed_bytesB\x12\n" +
+	"\x10_swap_used_bytesB\x12\n" +
+	"\x10_load_one_minuteB\x12\n" +
+	"\x10_disk_free_bytesB\x15\n" +
+	"\x13_cgroup_limit_bytesB\x19\n" +
+	"\x17_cgroup_available_bytesB\x1c\n" +
+	"\x1a_cgroup_available_fractionB\x1a\n" +
+	"\x18_rapid_swap_growth_bytes\"T\n" +
+	"\fMemorySample\x12\x1b\n" +
+	"\tminute_ms\x18\x01 \x01(\x03R\bminuteMs\x12'\n" +
+	"\x0favailable_bytes\x18\x02 \x01(\x04R\x0eavailableBytes\"-\n" +
+	"\fMemoryPolicy\x12\x1d\n" +
+	"\n" +
+	"hold_turns\x18\x01 \x01(\bR\tholdTurns*\x9b\x01\n" +
 	"\rSubagentState\x12\x1e\n" +
 	"\x1aSUBAGENT_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SUBAGENT_STATE_RUNNING\x10\x01\x12\x17\n" +
@@ -28584,7 +28886,7 @@ func file_vandra_app_v1_app_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_app_proto_enumTypes = make([]protoimpl.EnumInfo, 31)
-var file_vandra_app_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 317)
+var file_vandra_app_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 320)
 var file_vandra_app_v1_app_proto_goTypes = []any{
 	(SubagentState)(0),               // 0: vandra.app.v1.SubagentState
 	(AgentState)(0),                  // 1: vandra.app.v1.AgentState
@@ -28922,22 +29224,25 @@ var file_vandra_app_v1_app_proto_goTypes = []any{
 	(*CommandPort)(nil),              // 333: vandra.app.v1.CommandPort
 	(*TranscriptFind)(nil),           // 334: vandra.app.v1.TranscriptFind
 	(*TranscriptMatch)(nil),          // 335: vandra.app.v1.TranscriptMatch
-	nil,                              // 336: vandra.app.v1.CatalogTarget.EndpointsEntry
-	nil,                              // 337: vandra.app.v1.CatalogTarget.VariablesEntry
-	nil,                              // 338: vandra.app.v1.ManualTarget.BasesEntry
-	nil,                              // 339: vandra.app.v1.Provider.ModelsEntry
-	nil,                              // 340: vandra.app.v1.Provider.ListedEntry
-	nil,                              // 341: vandra.app.v1.Provider.FamiliesEntry
-	nil,                              // 342: vandra.app.v1.SaveProvider.ModelsEntry
-	nil,                              // 343: vandra.app.v1.ProviderModelList.ListedEntry
-	nil,                              // 344: vandra.app.v1.ProviderModelList.ErrorsEntry
-	nil,                              // 345: vandra.app.v1.ProviderMoves.DestinationsEntry
-	nil,                              // 346: vandra.app.v1.AdmissionSettings.SecretsEntry
-	nil,                              // 347: vandra.app.v1.ConfigureAdmission.SecretsEntry
-	(*WatchView)(nil),                // 348: vandra.app.v1.WatchView
-	(*WatchWake)(nil),                // 349: vandra.app.v1.WatchWake
-	(*AgentRestrictions)(nil),        // 350: vandra.app.v1.AgentRestrictions
-	(*RelaySource)(nil),              // 351: vandra.app.v1.RelaySource
+	(*MachineResources)(nil),         // 336: vandra.app.v1.MachineResources
+	(*MemorySample)(nil),             // 337: vandra.app.v1.MemorySample
+	(*MemoryPolicy)(nil),             // 338: vandra.app.v1.MemoryPolicy
+	nil,                              // 339: vandra.app.v1.CatalogTarget.EndpointsEntry
+	nil,                              // 340: vandra.app.v1.CatalogTarget.VariablesEntry
+	nil,                              // 341: vandra.app.v1.ManualTarget.BasesEntry
+	nil,                              // 342: vandra.app.v1.Provider.ModelsEntry
+	nil,                              // 343: vandra.app.v1.Provider.ListedEntry
+	nil,                              // 344: vandra.app.v1.Provider.FamiliesEntry
+	nil,                              // 345: vandra.app.v1.SaveProvider.ModelsEntry
+	nil,                              // 346: vandra.app.v1.ProviderModelList.ListedEntry
+	nil,                              // 347: vandra.app.v1.ProviderModelList.ErrorsEntry
+	nil,                              // 348: vandra.app.v1.ProviderMoves.DestinationsEntry
+	nil,                              // 349: vandra.app.v1.AdmissionSettings.SecretsEntry
+	nil,                              // 350: vandra.app.v1.ConfigureAdmission.SecretsEntry
+	(*WatchView)(nil),                // 351: vandra.app.v1.WatchView
+	(*WatchWake)(nil),                // 352: vandra.app.v1.WatchWake
+	(*AgentRestrictions)(nil),        // 353: vandra.app.v1.AgentRestrictions
+	(*RelaySource)(nil),              // 354: vandra.app.v1.RelaySource
 }
 var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	5,   // 0: vandra.app.v1.Session.state:type_name -> vandra.app.v1.SessionState
@@ -28948,7 +29253,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	33,  // 5: vandra.app.v1.Session.asks:type_name -> vandra.app.v1.Ask
 	42,  // 6: vandra.app.v1.Session.retry:type_name -> vandra.app.v1.Retry
 	32,  // 7: vandra.app.v1.Session.subagents:type_name -> vandra.app.v1.Subagent
-	348, // 8: vandra.app.v1.Session.watches:type_name -> vandra.app.v1.WatchView
+	351, // 8: vandra.app.v1.Session.watches:type_name -> vandra.app.v1.WatchView
 	0,   // 9: vandra.app.v1.Subagent.state:type_name -> vandra.app.v1.SubagentState
 	234, // 10: vandra.app.v1.Ask.target:type_name -> vandra.app.v1.MessageParty
 	19,  // 11: vandra.app.v1.Ask.status:type_name -> vandra.app.v1.MessageStatus
@@ -28964,7 +29269,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	38,  // 21: vandra.app.v1.QueuedMessage.attachments:type_name -> vandra.app.v1.Attachment
 	254, // 22: vandra.app.v1.QueuedMessage.guest:type_name -> vandra.app.v1.Guest
 	45,  // 23: vandra.app.v1.QueuedMessage.command:type_name -> vandra.app.v1.QueuedCommand
-	349, // 24: vandra.app.v1.QueuedMessage.watch:type_name -> vandra.app.v1.WatchWake
+	352, // 24: vandra.app.v1.QueuedMessage.watch:type_name -> vandra.app.v1.WatchWake
 	70,  // 25: vandra.app.v1.QueuedMessage.via_token:type_name -> vandra.app.v1.TokenSender
 	28,  // 26: vandra.app.v1.QueuedMessage.start_reason:type_name -> vandra.app.v1.StartReason
 	29,  // 27: vandra.app.v1.QueuedMessage.trigger_source:type_name -> vandra.app.v1.TriggerSource
@@ -28974,22 +29279,22 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	52,  // 31: vandra.app.v1.Agent.commands:type_name -> vandra.app.v1.Command
 	51,  // 32: vandra.app.v1.Agent.account:type_name -> vandra.app.v1.AgentAccount
 	1,   // 33: vandra.app.v1.Agent.state:type_name -> vandra.app.v1.AgentState
-	350, // 34: vandra.app.v1.Agent.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	353, // 34: vandra.app.v1.Agent.restrictions:type_name -> vandra.app.v1.AgentRestrictions
 	48,  // 35: vandra.app.v1.Agent.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
 	328, // 36: vandra.app.v1.Agent.session_capabilities:type_name -> vandra.app.v1.SessionCapabilities
 	52,  // 37: vandra.app.v1.SessionCommands.commands:type_name -> vandra.app.v1.Command
 	55,  // 38: vandra.app.v1.ProviderTarget.catalog:type_name -> vandra.app.v1.CatalogTarget
 	56,  // 39: vandra.app.v1.ProviderTarget.manual:type_name -> vandra.app.v1.ManualTarget
-	336, // 40: vandra.app.v1.CatalogTarget.endpoints:type_name -> vandra.app.v1.CatalogTarget.EndpointsEntry
-	337, // 41: vandra.app.v1.CatalogTarget.variables:type_name -> vandra.app.v1.CatalogTarget.VariablesEntry
+	339, // 40: vandra.app.v1.CatalogTarget.endpoints:type_name -> vandra.app.v1.CatalogTarget.EndpointsEntry
+	340, // 41: vandra.app.v1.CatalogTarget.variables:type_name -> vandra.app.v1.CatalogTarget.VariablesEntry
 	3,   // 42: vandra.app.v1.ManualTarget.mode:type_name -> vandra.app.v1.BaseMode
-	338, // 43: vandra.app.v1.ManualTarget.bases:type_name -> vandra.app.v1.ManualTarget.BasesEntry
+	341, // 43: vandra.app.v1.ManualTarget.bases:type_name -> vandra.app.v1.ManualTarget.BasesEntry
 	3,   // 44: vandra.app.v1.DialectBase.mode:type_name -> vandra.app.v1.BaseMode
 	2,   // 45: vandra.app.v1.Provider.kind:type_name -> vandra.app.v1.ProviderKind
 	54,  // 46: vandra.app.v1.Provider.target:type_name -> vandra.app.v1.ProviderTarget
-	339, // 47: vandra.app.v1.Provider.models:type_name -> vandra.app.v1.Provider.ModelsEntry
-	340, // 48: vandra.app.v1.Provider.listed:type_name -> vandra.app.v1.Provider.ListedEntry
-	341, // 49: vandra.app.v1.Provider.families:type_name -> vandra.app.v1.Provider.FamiliesEntry
+	342, // 47: vandra.app.v1.Provider.models:type_name -> vandra.app.v1.Provider.ModelsEntry
+	343, // 48: vandra.app.v1.Provider.listed:type_name -> vandra.app.v1.Provider.ListedEntry
+	344, // 49: vandra.app.v1.Provider.families:type_name -> vandra.app.v1.Provider.FamiliesEntry
 	319, // 50: vandra.app.v1.Provider.move_source:type_name -> vandra.app.v1.ProviderMoveSource
 	61,  // 51: vandra.app.v1.Model.efforts:type_name -> vandra.app.v1.Effort
 	4,   // 52: vandra.app.v1.PermissionLevel.risk:type_name -> vandra.app.v1.PermissionRisk
@@ -29005,7 +29310,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	38,  // 62: vandra.app.v1.Turn.shown:type_name -> vandra.app.v1.Attachment
 	73,  // 63: vandra.app.v1.Turn.via:type_name -> vandra.app.v1.TurnVia
 	72,  // 64: vandra.app.v1.Turn.approved:type_name -> vandra.app.v1.AutoApproval
-	349, // 65: vandra.app.v1.Turn.watch:type_name -> vandra.app.v1.WatchWake
+	352, // 65: vandra.app.v1.Turn.watch:type_name -> vandra.app.v1.WatchWake
 	70,  // 66: vandra.app.v1.Turn.via_token:type_name -> vandra.app.v1.TokenSender
 	71,  // 67: vandra.app.v1.Turn.token_steers:type_name -> vandra.app.v1.TokenSteer
 	28,  // 68: vandra.app.v1.Turn.start_reason:type_name -> vandra.app.v1.StartReason
@@ -29056,12 +29361,12 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	38,  // 113: vandra.app.v1.CreateSessionWithFiles.attachments:type_name -> vandra.app.v1.Attachment
 	2,   // 114: vandra.app.v1.SaveProvider.kind:type_name -> vandra.app.v1.ProviderKind
 	54,  // 115: vandra.app.v1.SaveProvider.target:type_name -> vandra.app.v1.ProviderTarget
-	342, // 116: vandra.app.v1.SaveProvider.models:type_name -> vandra.app.v1.SaveProvider.ModelsEntry
+	345, // 116: vandra.app.v1.SaveProvider.models:type_name -> vandra.app.v1.SaveProvider.ModelsEntry
 	319, // 117: vandra.app.v1.SaveProvider.move_source:type_name -> vandra.app.v1.ProviderMoveSource
 	317, // 118: vandra.app.v1.DeleteProvider.expected:type_name -> vandra.app.v1.ProviderRevision
 	54,  // 119: vandra.app.v1.ListProviderModels.target:type_name -> vandra.app.v1.ProviderTarget
-	343, // 120: vandra.app.v1.ProviderModelList.listed:type_name -> vandra.app.v1.ProviderModelList.ListedEntry
-	344, // 121: vandra.app.v1.ProviderModelList.errors:type_name -> vandra.app.v1.ProviderModelList.ErrorsEntry
+	346, // 120: vandra.app.v1.ProviderModelList.listed:type_name -> vandra.app.v1.ProviderModelList.ListedEntry
+	347, // 121: vandra.app.v1.ProviderModelList.errors:type_name -> vandra.app.v1.ProviderModelList.ErrorsEntry
 	123, // 122: vandra.app.v1.ProviderCatalog.providers:type_name -> vandra.app.v1.CatalogProvider
 	124, // 123: vandra.app.v1.CatalogProvider.sites:type_name -> vandra.app.v1.CatalogSite
 	125, // 124: vandra.app.v1.CatalogSite.endpoints:type_name -> vandra.app.v1.CatalogEndpoint
@@ -29101,7 +29406,7 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	175, // 158: vandra.app.v1.FoundFiles.files:type_name -> vandra.app.v1.FoundFile
 	12,  // 159: vandra.app.v1.Connection.path:type_name -> vandra.app.v1.ConnectionPath
 	201, // 160: vandra.app.v1.Relays.states:type_name -> vandra.app.v1.RelayState
-	351, // 161: vandra.app.v1.Relays.sources:type_name -> vandra.app.v1.RelaySource
+	354, // 161: vandra.app.v1.Relays.sources:type_name -> vandra.app.v1.RelaySource
 	194, // 162: vandra.app.v1.Relays.cloudflare:type_name -> vandra.app.v1.CloudflareRelay
 	14,  // 163: vandra.app.v1.CloudflareRelay.state:type_name -> vandra.app.v1.CloudflareState
 	15,  // 164: vandra.app.v1.CloudflareRelay.problem:type_name -> vandra.app.v1.CloudflareProblem
@@ -29193,21 +29498,22 @@ var file_vandra_app_v1_app_proto_depIdxs = []int32{
 	26,  // 250: vandra.app.v1.BrowserInput.quality:type_name -> vandra.app.v1.BrowserQuality
 	27,  // 251: vandra.app.v1.BrowserMediaAnswer.audio:type_name -> vandra.app.v1.BrowserMediaSource
 	27,  // 252: vandra.app.v1.BrowserMediaAnswer.video:type_name -> vandra.app.v1.BrowserMediaSource
-	345, // 253: vandra.app.v1.ProviderMoves.destinations:type_name -> vandra.app.v1.ProviderMoves.DestinationsEntry
+	348, // 253: vandra.app.v1.ProviderMoves.destinations:type_name -> vandra.app.v1.ProviderMoves.DestinationsEntry
 	317, // 254: vandra.app.v1.ProviderMoveSource.revision:type_name -> vandra.app.v1.ProviderRevision
-	346, // 255: vandra.app.v1.AdmissionSettings.secrets:type_name -> vandra.app.v1.AdmissionSettings.SecretsEntry
-	347, // 256: vandra.app.v1.ConfigureAdmission.secrets:type_name -> vandra.app.v1.ConfigureAdmission.SecretsEntry
+	349, // 255: vandra.app.v1.AdmissionSettings.secrets:type_name -> vandra.app.v1.AdmissionSettings.SecretsEntry
+	350, // 256: vandra.app.v1.ConfigureAdmission.secrets:type_name -> vandra.app.v1.ConfigureAdmission.SecretsEntry
 	324, // 257: vandra.app.v1.CompactStatus.pending:type_name -> vandra.app.v1.PendingCompact
-	57,  // 258: vandra.app.v1.ManualTarget.BasesEntry.value:type_name -> vandra.app.v1.DialectBase
-	58,  // 259: vandra.app.v1.Provider.ModelsEntry.value:type_name -> vandra.app.v1.ModelIds
-	58,  // 260: vandra.app.v1.Provider.ListedEntry.value:type_name -> vandra.app.v1.ModelIds
-	58,  // 261: vandra.app.v1.SaveProvider.ModelsEntry.value:type_name -> vandra.app.v1.ModelIds
-	58,  // 262: vandra.app.v1.ProviderModelList.ListedEntry.value:type_name -> vandra.app.v1.ModelIds
-	263, // [263:263] is the sub-list for method output_type
-	263, // [263:263] is the sub-list for method input_type
-	263, // [263:263] is the sub-list for extension type_name
-	263, // [263:263] is the sub-list for extension extendee
-	0,   // [0:263] is the sub-list for field type_name
+	337, // 258: vandra.app.v1.MachineResources.history:type_name -> vandra.app.v1.MemorySample
+	57,  // 259: vandra.app.v1.ManualTarget.BasesEntry.value:type_name -> vandra.app.v1.DialectBase
+	58,  // 260: vandra.app.v1.Provider.ModelsEntry.value:type_name -> vandra.app.v1.ModelIds
+	58,  // 261: vandra.app.v1.Provider.ListedEntry.value:type_name -> vandra.app.v1.ModelIds
+	58,  // 262: vandra.app.v1.SaveProvider.ModelsEntry.value:type_name -> vandra.app.v1.ModelIds
+	58,  // 263: vandra.app.v1.ProviderModelList.ListedEntry.value:type_name -> vandra.app.v1.ModelIds
+	264, // [264:264] is the sub-list for method output_type
+	264, // [264:264] is the sub-list for method input_type
+	264, // [264:264] is the sub-list for extension type_name
+	264, // [264:264] is the sub-list for extension extendee
+	0,   // [0:264] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_app_proto_init() }
@@ -29330,13 +29636,14 @@ func file_vandra_app_v1_app_proto_init() {
 	file_vandra_app_v1_app_proto_msgTypes[291].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[294].OneofWrappers = []any{}
 	file_vandra_app_v1_app_proto_msgTypes[295].OneofWrappers = []any{}
+	file_vandra_app_v1_app_proto_msgTypes[305].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_app_proto_rawDesc), len(file_vandra_app_v1_app_proto_rawDesc)),
 			NumEnums:      31,
-			NumMessages:   317,
+			NumMessages:   320,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

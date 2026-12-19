@@ -219,6 +219,7 @@ func Run(ctx context.Context, cfg Config) error {
 	// Directories under these are named as the machine resolves them, as
 	// sessions' directories are.
 	application.Scratch = resolved(application.Scratch)
+	application.DataDir = cfg.Dir
 	application.Worktrees = resolved(filepath.Join(cfg.Dir, "worktrees"))
 	application.Secrets = filepath.Join(cfg.Dir, "secrets")
 	application.BridgesAddr = filepath.Join(cfg.Dir, "bridges.addr")

@@ -1029,7 +1029,11 @@ export function SessionView({
                           )}
                           {(working || (session.retry && !session.retry.limit)) && (
                             <MessageScrollerItem>
-                              {summarizing ? (
+                              {queue.waitingForMemory ? (
+                                <Marker role="status">
+                                  <MarkerContent>{t("resources.waiting")}</MarkerContent>
+                                </Marker>
+                              ) : summarizing ? (
                                 <MessageDivider running>{t("compaction.running")}</MessageDivider>
                               ) : (
                                 <PendingTurn since={since} />
