@@ -165,7 +165,9 @@ func TestSessionListAgentOrder(t *testing.T) {
 	ids := []string{uri.NewID().String(), uri.NewID().String(), uri.NewID().String()}
 	if err := f.srv.Update(t.Context(), func(tx state.Tx) error {
 		for i, id := range ids {
-			if err := tx.Put(sessions, id, mustMarshal(&apppb.Session{Id: id, CreatedMs: int64(3 - i), Title: "match"})); err != nil {
+			// Startup recovery stamps non-idle sessions with a new stop time, changing their rank.
+			s := &apppb.Session{Id: id, CreatedMs: int64(3 - i), Title: "match", State: apppb.SessionState_SESSION_STATE_IDLE}
+			if err := tx.Put(sessions, id, mustMarshal(s)); err != nil {
 				return err
 			}
 		}
