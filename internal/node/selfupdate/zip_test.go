@@ -129,7 +129,7 @@ func TestInstallWindowsAppRelease(t *testing.T) {
 }
 
 func TestWindowsAppKeepsBothExecutablesOnFailure(t *testing.T) {
-	for _, missing := range []string{"node", "app"} {
+	for _, missing := range []string{"node", "app", "ready"} {
 		t.Run(missing, func(t *testing.T) {
 			dir, stage := t.TempDir(), t.TempDir()
 			if err := os.Mkdir(filepath.Join(dir, "bin"), 0o700); err != nil {
@@ -140,16 +140,37 @@ func TestWindowsAppKeepsBothExecutablesOnFailure(t *testing.T) {
 			archive := writeFile(t, filepath.Join(stage, "release"), string(zipped(t, windowsApp, windowsAppNode)))
 			resumed := false
 			u := Updater{Exe: node, Ready: func(context.Context) (func(), error) {
+				if missing == "ready" {
+					return nil, context.Canceled
+				}
 				if err := os.Remove(filepath.Join(stage, missing)); err != nil {
 					t.Fatal(err)
 				}
 				return func() { resumed = true }, nil
 			}}
-			if err := u.installWindowsApp(t.Context(), archive, stage, app); err == nil || !resumed {
-				t.Fatalf("failed update did not resume the running Node: %v", err)
+			if err := u.installWindowsApp(t.Context(), archive, stage, app); err == nil || resumed != (missing != "ready") {
+				t.Fatalf("failed update: %v, resumed: %t", err, resumed)
 			}
 			assertFile(t, node, "old node")
 			assertFile(t, app, "old app")
 		})
 	}
+}
+
+func TestRestoreNodeAfterTransientSharingViolation(t *testing.T) {
+	dir := t.TempDir()
+	aside := writeFile(t, filepath.Join(dir, "old"), "old node")
+	node := writeFile(t, filepath.Join(dir, "node"), "new node")
+	held := true
+	err := restoreNode(aside, node, func(from, to string) error {
+		if held {
+			held = false
+			return errSharingViolation
+		}
+		return os.Rename(from, to)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, node, "old node")
 }

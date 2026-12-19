@@ -97,7 +97,7 @@ func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app strin
 		return err
 	}
 	if _, err := replaceWindows(nextApp, app); err != nil {
-		back := whenShared(func() error { return os.Rename(aside, u.Exe) })
+		back := restoreNode(aside, u.Exe, os.Rename)
 		resume()
 		if back != nil {
 			return fmt.Errorf("%w; restoring the Node failed: %w", err, back)
@@ -105,6 +105,10 @@ func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app strin
 		return err
 	}
 	return nil
+}
+
+func restoreNode(aside, exe string, rename func(string, string) error) error {
+	return whenShared(func() error { return rename(aside, exe) })
 }
 
 // replace puts next in exe's place. Windows replaces no running
