@@ -3206,7 +3206,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "session": {
-                    "description": "session is the id of the session.",
+                    "description": "session is the id or uri of the session.",
                     "type": "string"
                   }
                 },

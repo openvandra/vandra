@@ -1954,7 +1954,9 @@ type Session struct {
 	StopAtMs     int64 `protobuf:"varint,26,opt,name=stop_at_ms,json=stopAtMs,proto3" json:"stop_at_ms,omitempty"`
 	// unlisted keeps it out of the lists of conversations, where its agent's
 	// past session stands for it: one opened to read, or closed with
-	// "session.archive". Asking a turn of it lists it again. The Node
+	// "session.archive". The person writing in it on a device lists it
+	// again, as "session.unarchive" does; anyone else's message is refused
+	// as "archived". The Node
 	// archives by itself one that another session started, that no one has
 	// sent a message to through a client, once it has been at rest with
 	// nothing pending for 24 hours.
@@ -10316,7 +10318,7 @@ func (x *ArchiveSession) GetSessionId() string {
 // Command "session.unarchive" restores an archived session to the lists.
 type UnarchiveSession struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// session is the id of the session.
+	// session is the id or uri of the session.
 	SessionId     string `protobuf:"bytes,1,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

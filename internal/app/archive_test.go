@@ -206,6 +206,65 @@ func TestAnArchivedSessionRefusesMessages(t *testing.T) {
 	}
 }
 
+// A session unarchives what it started at once and others only as the
+// user lets it; a token only within its scope; each way answers the same
+// codes, and an unarchived session takes messages again.
+func TestUnarchiveIsHeldAsArchiveIs(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	child := f.startedChild("review", 4)
+	f.waitIdle(child)
+	f.waitIdle(sidA)
+	ref := f.app.sessionURI(child)
+	archive := func() {
+		t.Helper()
+		f.must("session.archive", &apppb.ArchiveSession{SessionId: child})
+		if !f.session(child).GetUnlisted() {
+			t.Fatal("not archived")
+		}
+	}
+	archive()
+	if said := f.tried(sidA, "message_send", map[string]any{"to": ref, "text": "again"}); !strings.Contains(said, codeArchived) || !strings.Contains(said, "session_unarchive") {
+		t.Fatalf("message to an archived child: %q", said)
+	}
+	if _, said := f.consent(sidB, `call session_unarchive {"session":"`+ref+`"}`, consentDeny); !strings.Contains(said, "refused (declined)") {
+		t.Fatalf("B said %q", said)
+	}
+	if !f.session(child).GetUnlisted() {
+		t.Fatal("a declined unarchive listed it")
+	}
+	if got := f.call(sidA, "session_unarchive", map[string]any{"session": ref}); got["status"] != "listed" || f.session(child).GetUnlisted() {
+		t.Fatalf("built-in tool: %v", got)
+	}
+	if said := f.tried(sidA, "message_send", map[string]any{"to": ref, "text": "again"}); strings.Contains(said, "refused") {
+		t.Fatalf("message after unarchive: %q", said)
+	}
+	f.waitIdle(child)
+	f.waitIdle(sidA)
+
+	archive()
+	narrow, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: sidA}}, time.Hour)
+	if code, got := f.api(loopback, narrow, "session.unarchive", `{"session":"`+child+`"}`); code != http.StatusForbidden {
+		t.Fatalf("API out of scope: %d %v", code, got)
+	}
+	if isErr, got := f.mcpCall(narrow, "session_unarchive", map[string]any{"session": child}); !isErr || !strings.Contains(got, "forbidden") {
+		t.Fatalf("MCP out of scope: %v %s", isErr, got)
+	}
+	if !f.session(child).GetUnlisted() {
+		t.Fatal("a refused unarchive listed it")
+	}
+	wide, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	if isErr, got := f.mcpCall(wide, "session_unarchive", map[string]any{"session": child}); isErr || f.session(child).GetUnlisted() {
+		t.Fatalf("MCP by a bare id: %v %s", isErr, got)
+	}
+	archive()
+	if code, got := f.api(loopback, wide, "session.unarchive", `{"session":"`+ref+`"}`); code != http.StatusOK || f.session(child).GetUnlisted() {
+		t.Fatalf("API by uri: %d %v", code, got)
+	}
+	if isErr, got := f.mcpCall(wide, "session_unarchive", map[string]any{"session": "zzzzzzzzzzzzzzzzzzzzzzzzzz"}); !isErr || !strings.Contains(got, "not_found") {
+		t.Fatalf("MCP of no session: %v %s", isErr, got)
+	}
+}
+
 // A token archives a session only if its scope reaches every session the
 // archive takes with it: one scoped to the parent may not archive the
 // child the parent started.

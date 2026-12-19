@@ -507,6 +507,46 @@ func (a *App) archiveSession(ctx context.Context, c starter, id string) error {
 	})
 }
 
+func (a *App) unarchiveTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
+	var q apppb.UnarchiveSession
+	if err := toolRequest("session_unarchive", args, &q); err != nil {
+		return "", err
+	}
+	in := stopArgs{Session: q.GetSessionId()}
+	target, here, err := a.sessionOn(in.Session)
+	if err != nil {
+		return "", err
+	}
+	c, err := a.callerOf(ctx, session)
+	if err != nil {
+		return "", err
+	}
+	return a.withConsent(ctx, ask, c, "session_unarchive", target, "unarchive", "", in, func(c starter) (string, error) {
+		if !here {
+			return a.actOn(ctx, keywire.NodeID(target.Node), c, "session_unarchive", in)
+		}
+		if err := a.unarchiveSession(ctx, c, target.Session.String()); err != nil {
+			return "", err
+		}
+		return result(map[string]string{"status": "listed"})
+	})
+}
+
+// unarchiveSession lists session id of this Node again for c: one c
+// started, or one started under it, or any the user let it.
+func (a *App) unarchiveSession(ctx context.Context, c starter, id string) error {
+	return a.updateFrom(ctx, c.uri, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		if !a.mayActOn(tx, c, s) && !a.startedRemotely(tx, c, s) {
+			return notStartedRefusal("unarchives only those it started")
+		}
+		return a.unarchive(tx, &apppb.UnarchiveSession{SessionId: id})
+	})
+}
+
 // stopSession stops the running turn of session id of this Node for c,
 // and says whether it was working.
 func (a *App) stopSession(ctx context.Context, c starter, id string) (string, error) {

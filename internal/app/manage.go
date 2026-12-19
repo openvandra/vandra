@@ -223,7 +223,7 @@ const (
 // a device, takes it back to the lists by writing in it, or unarchives it.
 func refuseArchived(s *apppb.Session) error {
 	if s.GetUnlisted() {
-		return &state.Rejection{Code: codeArchived, Message: "the session is archived; unarchive it first"}
+		return &state.Rejection{Code: codeArchived, Message: "the session is archived; unarchive it first (session_unarchive)"}
 	}
 	return nil
 }
