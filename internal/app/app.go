@@ -955,6 +955,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel("agent.signIn", a.signIn)
 	r.HandleLogs(operationLogPrefix, operationLogSource{a})
 	r.HandleQuery(sharedVoiceQuery, voiceSharer{a})
+	r.HandleQuery(tokenSelfQuery, tokenSelf{})
 	r.HandleQuery(tokenStampsQuery, tokenStamper{a})
 	r.HandleQuery(tokenPullQuery, tokenPuller{a})
 	r.HandleQuery(tokenChangedQuery, tokensTold{a})

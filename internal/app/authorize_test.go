@@ -57,7 +57,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindCommand, "node.applyUpdate message.deliver bridge.release token.call", "node"},
 		{state.KindOpenChannel, "bridge.turn bridge.resume", "node"},
 		{state.KindOpenChannel, "voice.dictate", anyDevice + " node"},
-		{state.KindQuery, "no.such session.create", ""},
+		{state.KindQuery, "no.such session.create token.self", ""},
 		{state.KindSubscribe, "sessions turns/abc requests tokens", anyDevice},
 		{state.KindSubscribe, "token-hashes", ""},
 		{state.KindSubscribe, "messages share-state inbox", ""},
