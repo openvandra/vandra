@@ -1,14 +1,7 @@
 import { AppWindowMacIcon, Folder01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { PathKind } from "@vandra/app";
-import {
-  createContext,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { createContext, type ReactNode, useState, useSyncExternalStore } from "react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -54,13 +47,6 @@ export function LocalPathLink({
   } | null>(null);
   const actualKind =
     inspected && inspected.path === path && inspected.nodePath === nodePath ? inspected.kind : null;
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
   const glyph =
     kind === "app"
       ? AppWindowMacIcon
@@ -110,7 +96,7 @@ export function LocalPathLink({
     const reqPath = path;
     const reqNodePath = nodePath;
     void reqNodePath.inspect(reqPath).then((resolved) => {
-      if (mounted.current && resolved !== undefined) {
+      if (resolved !== undefined) {
         setInspected({ path: reqPath, nodePath: reqNodePath, kind: resolved });
       }
     });

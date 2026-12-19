@@ -200,6 +200,7 @@ export async function readBlobBytes(
   const onAbort = () => {
     void reader.cancel().catch(() => {});
   };
+  if (signal?.aborted) onAbort();
   signal?.addEventListener("abort", onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   let total = 0;

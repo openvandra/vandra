@@ -188,3 +188,16 @@ it("cancels readBlobBytes when the abort signal fires", async () => {
   await expect(readBlobBytes(client, "file/1", 10, 100, ac.signal)).rejects.toThrow(/aborted/i);
   expect(client.readBlob).not.toHaveBeenCalled();
 });
+
+it("releases a preview stream that arrives after the session changed", async () => {
+  const ac = new AbortController();
+  const cancel = vi.fn();
+  const stream = new ReadableStream<Uint8Array>({ cancel });
+  const client = {
+    readBlob: async () => ({ stream, size: 10, from: 0, digest: new Uint8Array(32) }),
+  };
+  const pending = readBlobBytes(client, "file/1", 10, 100, ac.signal);
+  ac.abort();
+  await expect(pending).rejects.toThrow(/aborted/i);
+  expect(cancel).toHaveBeenCalledOnce();
+});

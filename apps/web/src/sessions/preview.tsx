@@ -9,6 +9,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -300,12 +301,14 @@ export function PreviewPanels({
     urls.retain(referenced);
   }, [panels, urls]);
 
-  const scopeAbort = useMemo(() => {
+  const scopeAbort = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
     void client;
     void session;
-    return new AbortController();
+    const controller = new AbortController();
+    scopeAbort.current = controller;
+    return () => controller.abort();
   }, [client, session]);
-  useEffect(() => () => scopeAbort.abort(), [scopeAbort]);
 
   const iconForEntry = useCallback((entry: PathEntry) => {
     const glyph = entry.kind === PathKind.DIRECTORY ? Folder01Icon : fileGlyph(entry.name, "");
@@ -314,10 +317,12 @@ export function PreviewPanels({
 
   const parentIcon = useMemo(() => <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />, []);
 
+  const { navigate } = browser;
   const openPath = useCallback(
     async (rawPath: string, opts?: { inPlace?: boolean }) => {
       const path = normalizeNodePath(rawPath);
-      const { signal } = scopeAbort;
+      const signal = scopeAbort.current?.signal;
+      if (!signal || signal.aborted) return;
       try {
         const info = await readPath(client, path);
         if (signal.aborted) return;
@@ -335,10 +340,10 @@ export function PreviewPanels({
         }
         if (page) {
           if (opts?.inPlace) {
-            browser.navigate(page);
-            openPanel(true);
+            navigate(page);
+            setOpen(true);
           } else {
-            browser.update(page);
+            update(page);
             show(page);
           }
           return;
@@ -356,7 +361,7 @@ export function PreviewPanels({
         });
       }
     },
-    [client, urls, scopeAbort, iconForEntry, parentIcon, browser, openPanel, show, onNodeMachine],
+    [client, urls, iconForEntry, parentIcon, navigate, setOpen, update, show, onNodeMachine],
   );
 
   const downloadPath = useCallback(
