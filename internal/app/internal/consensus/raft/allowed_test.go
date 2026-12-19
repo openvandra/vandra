@@ -8,8 +8,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// A learner's answer at a higher term is dropped: one learner cannot
-// keep forcing the leader down.
+// A learner's message at a higher term is dropped, an answer or a
+// proposal: one learner cannot keep forcing the leader down.
 func TestALearnerNeverMovesTheLeadersTerm(t *testing.T) {
 	k := &kernel{t: t, fs: newMemFS()}
 	if err := k.start(true); err != nil {
@@ -17,8 +17,9 @@ func TestALearnerNeverMovesTheLeadersTerm(t *testing.T) {
 	}
 	k.lead()
 	term := k.p.Status().Term
-	for _, typ := range []pb.MessageType{pb.MsgHeartbeatResp, pb.MsgAppResp, pb.MsgReadIndex} {
-		body, err := proto.Marshal(&pb.Message{Type: typ.Enum(), From: new(uint64(2)), To: new(uint64(1)), Term: new(term + 5)})
+	for _, typ := range []pb.MessageType{pb.MsgHeartbeatResp, pb.MsgAppResp, pb.MsgReadIndex, pb.MsgProp} {
+		body, err := proto.Marshal(&pb.Message{Type: typ.Enum(), From: new(uint64(2)), To: new(uint64(1)), Term: new(term + 5),
+			Entries: []*pb.Entry{{Data: []byte("x")}}})
 		if err != nil {
 			t.Fatal(err)
 		}

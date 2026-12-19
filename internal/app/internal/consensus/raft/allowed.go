@@ -20,6 +20,10 @@ func (p *Plugin) allowed(m *pb.Message) bool {
 	from := m.GetFrom()
 	_, member := p.st.roles[from]
 	switch t := m.GetType(); {
+	case (t == pb.MsgProp || t == pb.MsgReadIndex) && m.GetTerm() != 0:
+		// Raft attaches no term to these, and steps down for one higher
+		// than its own or silently drops one lower, whoever sends it.
+		return false
 	case t == pb.MsgProp:
 		// Forwarded proposals carry entries only: a membership change is
 		// proposed by the leader itself, once its kernel checked it.
