@@ -36,6 +36,9 @@ func TestGroupRunsBetweenNodesOverKeywire(t *testing.T) {
 	if err := g2.Join(ep, members); err != nil {
 		t.Fatal(err)
 	}
+	// The group is formed with the joiner under the raft id its join
+	// drew.
+	members[1].Raft = g2.Status().Raft
 	if err := g1.Form(context.Background(), ep, members); err != nil {
 		t.Fatal(err)
 	}

@@ -329,7 +329,7 @@ func (n *Node) Status(s consensus.Status) { n.status = s }
 func (n *Node) Failed(error) {}
 
 // Leads vouches for no leader: the drill gossips no leader.
-func (n *Node) Leads(uint64, uint64) bool { return false }
+func (n *Node) Leads(uint64, uint64, uint64) bool { return false }
 
 // Committed applies entries in order, skipping any index already applied.
 func (n *Node) Committed(entries []consensus.Entry) {

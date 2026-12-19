@@ -219,9 +219,6 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	if err := n.asWitness(members, false); err != nil {
 		return err
 	}
-	if err := n.wasMember(epoch); err != nil {
-		return err
-	}
 	// Each step leaves a Node that is no member and forms again: the
 	// machine it held is dropped first, the log formatted before the new
 	// machine is stored, and the Network recorded last, so a machine of
@@ -249,9 +246,6 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 	if err = n.cfg.Store.Update(ctx, n.m.Save); err == nil {
 		err = n.recordNetwork()
 	}
-	if err == nil {
-		err = n.recordEpoch(epoch)
-	}
 	if err != nil {
 		n.fail(err)
 		n.m = nil
@@ -274,15 +268,11 @@ func (n *Node) Start() error {
 	if err := n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.m.Epoch, Self: n.cfg.Self, Applied: n.m.Applied}); err != nil {
 		return err
 	}
-	err := n.asWitness(n.cons.Members(), true)
-	if err == nil {
-		// A formation cut short after its state was stored.
-		err = n.recordEpoch(n.m.Epoch)
-	}
-	if err != nil {
+	if err := n.asWitness(n.cons.Members(), true); err != nil {
 		n.cons.Stop()
+		return err
 	}
-	return err
+	return nil
 }
 
 // Stop drops what is not persisted, as a crash does.

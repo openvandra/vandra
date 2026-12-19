@@ -6,7 +6,6 @@ package raft
 import (
 	"encoding/binary"
 	"errors"
-	"maps"
 	"slices"
 
 	etcdraft "go.etcd.io/raft/v3"
@@ -43,9 +42,14 @@ type Plugin struct {
 
 	rn *etcdraft.RawNode
 	// st is the log; it stays readable (Tail) after Stop.
-	st    *store
+	st *store
+	// self is this member's raft id: its Node's for a configuration it
+	// formed, the one its join drew otherwise.
 	self  uint64
 	group string
+	// lead binds a leader this member heard only on a voter's word,
+	// outside its configuration, to its Node, to answer it.
+	lead struct{ raft, node uint64 }
 	// appended is the last entry this member appended to its log.
 	appended consensus.Proposed
 	// delivered is the last index raft handed the kernel, or started
@@ -63,10 +67,6 @@ type Plugin struct {
 	// quorum answers a heartbeat, and expires none.
 	reads     map[string]struct{}
 	readsTerm uint64
-	// kernelEmpty is a kernel started with nothing applied: with an
-	// empty log formatted for a join, this member holds no state of the
-	// group at all.
-	kernelEmpty bool
 }
 
 // maxReads bounds the read-index requests a leader holds, its own and
@@ -92,12 +92,6 @@ func (p *Plugin) Start(s consensus.Start) error {
 		return err
 	}
 	p.st = st
-	if !ok && !s.Force && s.Join == 0 {
-		// The kernel holds a configuration whose log is gone: what this
-		// member voted is lost, and it never votes again.
-		st.wal.close()
-		return consensus.ErrLostState
-	}
 	if s.Force || !ok || s.Join != 0 && st.join != s.Join {
 		if err := p.format(s); err != nil {
 			st.wal.close()
@@ -113,8 +107,9 @@ func (p *Plugin) Start(s consensus.Start) error {
 	// raft starts at the commit and the kernel skips what it applied.
 	first, _ := st.FirstIndex()
 	applied := min(max(s.Applied, first-1), hs.GetCommit())
+	self := selfID(st.join, s.Self)
 	rn, err := etcdraft.NewRawNode(&etcdraft.Config{
-		ID:                        s.Self,
+		ID:                        self,
 		ElectionTick:              p.timing.Election,
 		HeartbeatTick:             p.timing.Heartbeat,
 		Storage:                   st,
@@ -132,35 +127,46 @@ func (p *Plugin) Start(s consensus.Start) error {
 		st.wal.close()
 		return err
 	}
-	p.rn, p.self, p.group, p.delivered, p.kernelEmpty = rn, s.Self, s.Group, applied, s.Applied == 0
+	p.rn, p.self, p.group, p.delivered = rn, self, s.Group, applied
+	p.lead.raft, p.lead.node = 0, 0
 	p.publish()
 	return nil
 }
 
+// selfID is a member's raft id: the one its join drew, or its Node's
+// for a configuration it formed.
+func selfID(join, node uint64) uint64 {
+	if join != 0 {
+		return join
+	}
+	return node
+}
+
 // format discards the log and starts from the snapshot with exactly the
-// members given. A Node joins as a member that does not vote: it is
-// admitted as one, and votes only once the group's configuration says
-// so.
+// members given, this Node under the raft id of this start.
 func (p *Plugin) format(s consensus.Start) error {
 	ref := s.Snapshot
+	self := selfID(s.Join, s.Self)
 	ref.Members = slices.Clone(s.Members)
+	for i, m := range ref.Members {
+		if m.ID == s.Self {
+			ref.Members[i].Raft = self
+		}
+	}
 	ref.Epoch = s.Epoch
 	if ref.Term == 0 && ref.Index > 0 {
 		ref.Term = 1
 	}
 	st := etcdraft.NewMemoryStorage()
 	cs := &pb.ConfState{}
-	roles := map[uint64]consensus.Role{}
-	for i, m := range ref.Members {
-		if m.ID == s.Self && s.Join != 0 {
-			m.Role = joining(m.Role)
-			ref.Members[i] = m
-		}
-		roles[m.ID] = m.Role
+	roles, nodes := map[uint64]consensus.Role{}, map[uint64]uint64{}
+	for _, m := range ref.Members {
+		id := m.RaftID()
+		roles[id], nodes[id] = m.Role, m.ID
 		if m.Role.Votes() {
-			cs.Voters = append(cs.Voters, m.ID)
+			cs.Voters = append(cs.Voters, id)
 		} else {
-			cs.Learners = append(cs.Learners, m.ID)
+			cs.Learners = append(cs.Learners, id)
 		}
 	}
 	snap := &pb.Snapshot{
@@ -170,11 +176,23 @@ func (p *Plugin) format(s consensus.Start) error {
 	if err := st.ApplySnapshot(snap); err != nil {
 		return err
 	}
+	// Term and vote belong to a raft id in an epoch. A join draws a new
+	// raft id, and another epoch is another raft group; only a group
+	// formed again in its own epoch keeps this Node's raft id, and then
+	// its term never goes back, nor its vote in that term.
 	hs := &pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}
+	if p.st.MemoryStorage != nil && p.st.epoch == s.Epoch && selfID(p.st.join, s.Self) == self {
+		if old, _, err := p.st.MemoryStorage.InitialState(); err == nil && old.GetTerm() >= ref.Term {
+			hs.Term = new(old.GetTerm())
+			if old.GetVote() != 0 {
+				hs.Vote = new(old.GetVote())
+			}
+		}
+	}
 	if err := st.SetHardState(hs); err != nil {
 		return err
 	}
-	m := meta{epoch: s.Epoch, join: s.Join, roles: roles, removed: removedSet(nil, ref.Removed), conf: cs, confIndex: ref.Index}
+	m := meta{epoch: s.Epoch, join: s.Join, roles: roles, nodes: nodes, conf: cs, confIndex: ref.Index}
 	if err := p.st.wal.checkpoint(st, m); err != nil {
 		return err
 	}
@@ -218,15 +236,13 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 		return
 	}
 	m := &pb.Message{}
-	// A member speaks only for itself.
-	if proto.Unmarshal(msg[16:], m) != nil || m.GetFrom() != from || !p.allowed(m) {
+	// A member speaks only for itself, to this member as its raft id
+	// is now: a peer whose configuration still names this Node under an
+	// id it held before is not answered.
+	if proto.Unmarshal(msg[16:], m) != nil || m.GetTo() != p.self || !p.allowed(m, from) {
 		return
 	}
 	if m.GetType() == pb.MsgReadIndex && (len(m.GetEntries()) != 1 || !p.takeRead(m.GetEntries()[0].GetData())) {
-		return
-	}
-	if p.lostLog(m) {
-		p.fail(consensus.ErrLostState)
 		return
 	}
 	if m.GetType() == pb.MsgSnap {
@@ -333,7 +349,11 @@ func (p *Plugin) Transfer(to uint64) error {
 	if !p.running() {
 		return consensus.ErrStopped
 	}
-	p.rn.TransferLeader(to)
+	id, ok := p.raftID(to)
+	if !ok {
+		return errors.New("consensus: no such member")
+	}
+	p.rn.TransferLeader(id)
 	p.process()
 	return nil
 }
@@ -362,7 +382,6 @@ func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
 		return err
 	}
 	ref.Term, ref.Epoch, ref.Members = term, st.epoch, p.members()
-	ref.Removed = slices.Sorted(maps.Keys(st.removed))
 	if _, err := st.CreateSnapshot(ref.Index, st.conf, consensus.MarshalRef(ref)); err != nil {
 		return err
 	}
@@ -390,11 +409,33 @@ func (p *Plugin) members() []consensus.Member {
 	var ms []consensus.Member
 	cs := p.st.conf
 	for _, id := range slices.Concat(cs.GetVoters(), cs.GetVotersOutgoing(), cs.GetLearners(), cs.GetLearnersNext()) {
-		if !slices.ContainsFunc(ms, func(m consensus.Member) bool { return m.ID == id }) {
-			ms = append(ms, consensus.Member{ID: id, Role: p.st.roles[id]})
+		if !slices.ContainsFunc(ms, func(m consensus.Member) bool { return m.Raft == id }) {
+			ms = append(ms, consensus.Member{ID: p.st.nodes[id], Raft: id, Role: p.st.roles[id]})
 		}
 	}
 	return ms
+}
+
+// raftID is the raft id of the member that is Node node.
+func (p *Plugin) raftID(node uint64) (uint64, bool) {
+	for id, n := range p.st.nodes {
+		if n == node {
+			return id, true
+		}
+	}
+	return 0, false
+}
+
+// node is the Node of raft id id: a member's, or the leader's heard on
+// a voter's word.
+func (p *Plugin) node(id uint64) uint64 {
+	if n, ok := p.st.nodes[id]; ok {
+		return n
+	}
+	if id != 0 && id == p.lead.raft {
+		return p.lead.node
+	}
+	return 0
 }
 
 func (p *Plugin) Snapshot() consensus.SnapshotRef {
@@ -444,18 +485,20 @@ func (p *Plugin) Status() consensus.Status {
 		if p.st == nil {
 			return consensus.Status{}
 		}
-		return consensus.Status{Epoch: p.st.epoch, Role: p.st.roles[p.self], Conf: p.st.confIndex, Joint: p.joint()}
+		return consensus.Status{Epoch: p.st.epoch, Raft: p.self, Role: p.st.roles[p.self], Conf: p.st.confIndex, Joint: p.joint()}
 	}
 	bs := p.rn.BasicStatus()
 	return consensus.Status{
-		Epoch:  p.st.epoch,
-		Term:   bs.GetTerm(),
-		Leader: bs.Lead,
-		Role:   p.st.roles[p.self],
-		Leads:  bs.RaftState == etcdraft.StateLeader,
-		Commit: bs.GetCommit(),
-		Conf:   p.st.confIndex,
-		Joint:  p.joint(),
+		Epoch:      p.st.epoch,
+		Raft:       p.self,
+		Term:       bs.GetTerm(),
+		Leader:     p.node(bs.Lead),
+		LeaderRaft: bs.Lead,
+		Role:       p.st.roles[p.self],
+		Leads:      bs.RaftState == etcdraft.StateLeader,
+		Commit:     bs.GetCommit(),
+		Conf:       p.st.confIndex,
+		Joint:      p.joint(),
 	}
 }
 
@@ -465,7 +508,9 @@ func (p *Plugin) Progress() map[uint64]uint64 {
 		return out
 	}
 	for id, pr := range p.rn.Status().Progress {
-		out[id] = pr.Match
+		if n := p.node(id); n != 0 {
+			out[n] = pr.Match
+		}
 	}
 	return out
 }
@@ -544,9 +589,6 @@ func (p *Plugin) fail(err error) {
 // the plugin, as a failed disk would.
 func (p *Plugin) install(snap *pb.Snapshot) ([]rec, bool) {
 	ref, err := consensus.UnmarshalRef(snap.GetData())
-	if err == nil && p.lostState(ref) {
-		err = consensus.ErrLostState
-	}
 	if err == nil {
 		err = p.host.Install(ref)
 	}
@@ -554,10 +596,10 @@ func (p *Plugin) install(snap *pb.Snapshot) ([]rec, bool) {
 		p.fail(err)
 		return nil, false
 	}
-	m := meta{epoch: p.st.epoch, join: p.st.join, roles: map[uint64]consensus.Role{}, removed: removedSet(p.st.removed, ref.Removed),
+	m := meta{epoch: p.st.epoch, join: p.st.join, roles: map[uint64]consensus.Role{}, nodes: map[uint64]uint64{},
 		conf: snap.GetMetadata().GetConfState(), confIndex: snap.GetMetadata().GetIndex()}
 	for _, mem := range ref.Members {
-		m.roles[mem.ID] = mem.Role
+		m.roles[mem.RaftID()], m.nodes[mem.RaftID()] = mem.Role, mem.ID
 	}
 	p.st.meta = m
 	p.delivered = max(p.delivered, snap.GetMetadata().GetIndex())
@@ -569,9 +611,13 @@ func (p *Plugin) send(m *pb.Message) {
 	if err != nil {
 		return
 	}
+	to := p.node(m.GetTo())
+	if to == 0 {
+		return
+	}
 	env := binary.BigEndian.AppendUint64(nil, p.st.epoch.N)
 	env = binary.BigEndian.AppendUint64(env, p.st.epoch.Node)
-	p.host.Send(m.GetTo(), append(env, b...))
+	p.host.Send(to, append(env, b...))
 	if m.GetType() == pb.MsgSnap {
 		// Delivery is the host's; a snapshot the receiver could not
 		// install is followed by a rejected append and sent again.
@@ -627,52 +673,4 @@ func (p *Plugin) applyConfChange(e *pb.Entry) {
 		p.st.conf = p.rn.ApplyConfChange(cc)
 		p.applyRoles(cc)
 	}
-}
-
-// lostLog reports a heartbeat committing past this member's log. A
-// leader commits on a member only what it said it holds durably, in the
-// leader's term, and raft would panic on it: the member lost its log and
-// what it voted with. A leader of an earlier term may remember more than
-// a later one left.
-func (p *Plugin) lostLog(m *pb.Message) bool {
-	if m.GetType() != pb.MsgHeartbeat || m.GetTerm() < p.rn.BasicStatus().GetTerm() {
-		return false
-	}
-	last, err := p.st.LastIndex()
-	return err == nil && m.GetCommit() > last
-}
-
-// lostState reports a snapshot naming this member a voter while it holds
-// no state of the group: it joined with an empty log, and is admitted
-// only as a member that does not vote, so the group made it a voter
-// before, and it lost what it voted with.
-func (p *Plugin) lostState(ref consensus.SnapshotRef) bool {
-	last, err := p.st.LastIndex()
-	if p.st.join == 0 || !p.kernelEmpty || err != nil || last != 0 {
-		return false
-	}
-	return slices.ContainsFunc(ref.Members, func(m consensus.Member) bool { return m.ID == p.self && m.Role.Votes() })
-}
-
-// joining is the role a Node joining with r holds until the group's
-// configuration reaches it.
-func joining(r consensus.Role) consensus.Role {
-	switch r {
-	case consensus.Voter:
-		return consensus.Learner
-	case consensus.Witness:
-		return consensus.StagedWitness
-	}
-	return r
-}
-
-func removedSet(old map[uint64]bool, ids []uint64) map[uint64]bool {
-	out := maps.Clone(old)
-	if out == nil {
-		out = map[uint64]bool{}
-	}
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out
 }

@@ -63,10 +63,10 @@ func (k *kernel) Install(ref consensus.SnapshotRef) error {
 	k.installed = append(k.installed, ref)
 	return nil
 }
-func (k *kernel) ReadIndex([]byte, uint64)  {}
-func (k *kernel) Status(consensus.Status)   {}
-func (k *kernel) Failed(error)              { k.failed = true }
-func (k *kernel) Leads(uint64, uint64) bool { return false }
+func (k *kernel) ReadIndex([]byte, uint64)          {}
+func (k *kernel) Status(consensus.Status)           {}
+func (k *kernel) Failed(error)                      { k.failed = true }
+func (k *kernel) Leads(uint64, uint64, uint64) bool { return false }
 
 // A voter and a learner that never answers, so the voter sends.
 var walMembers = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
@@ -125,10 +125,9 @@ func TestCrashAtEverySyncKeepsWhatWasApplied(t *testing.T) {
 			fs.tear, fs.createDurable, fs.crashAt = mode.tear, mode.durable, at
 			k := &kernel{t: t, fs: fs}
 			if err := k.start(true); err != nil {
-				// Crashed while formatting: nothing was formed, and the
-				// kernel forms again.
+				// Crashed while formatting: the restart formats again.
 				fs.reopen()
-				if err := k.start(true); err != nil || !k.lead() {
+				if err := k.start(false); err != nil || !k.lead() {
 					t.Fatalf("%s at %d: restart after a crash while formatting: %v", mode.name, at, err)
 				}
 				continue

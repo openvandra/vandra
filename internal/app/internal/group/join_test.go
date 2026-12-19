@@ -45,6 +45,9 @@ func TestJoinDropsTheOldMachineAndSurvivesARestart(t *testing.T) {
 	if got := n.nodes[nodeA].Status().Epoch; got != ep {
 		t.Fatalf("restarted in epoch %v, joined %v", got, ep)
 	}
+	// The group is formed with the joiner under the raft id its join
+	// drew.
+	members[1].Raft = n.nodes[nodeA].Status().Raft
 	if err := n.nodes[nodeB].Form(context.Background(), ep, members); err != nil {
 		t.Fatal(err)
 	}

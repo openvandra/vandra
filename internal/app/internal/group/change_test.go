@@ -42,11 +42,11 @@ func TestOneVoterBecomesThreeWithoutPassingTwo(t *testing.T) {
 		}
 	}
 	n.run(2 * time.Second)
-	c, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: nodeB, Role: consensus.Voter}, consensus.Change{Node: laptop, Role: consensus.Voter})
+	c, err := n.nodes[nodeA].ChangeMembers(n.joining(consensus.Change{Node: nodeB, Role: consensus.Voter}, consensus.Change{Node: laptop, Role: consensus.Voter})...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.nodes[nodeA].ChangeMembers(consensus.Change{Node: nodeB, Remove: true}); !errors.Is(err, consensus.ErrBusy) {
+	if _, err := n.nodes[nodeA].ChangeMembers(n.joining(consensus.Change{Node: nodeB, Remove: true})...); !errors.Is(err, consensus.ErrBusy) {
 		t.Fatalf("a second change while one is under way: %v", err)
 	}
 	for end := n.now + time.Minute; !isDone(c.Done()); n.step() {
@@ -68,7 +68,7 @@ func TestALearnerBehindVotesOnlyOnceCaughtUp(t *testing.T) {
 	n := threeMembers(t, true)
 	n.crash(laptop)
 	n.mustPut(n.ready().cfg.Self, "k", "v")
-	c, err := n.ready().ChangeMembers(consensus.Change{Node: laptop, Role: consensus.Voter})
+	c, err := n.ready().ChangeMembers(n.joining(consensus.Change{Node: laptop, Role: consensus.Voter})...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,12 +105,12 @@ func TestAnExpansionIsAnsweredOnceTheJointConfigurationIsLeft(t *testing.T) {
 	// voters, so raft stays in it.
 	n.drop = func(_, _ uint64, raw []byte) bool { return leavesJoint(raw) }
 	a := n.nodes[nodeA]
-	c, err := a.ChangeMembers(consensus.Change{Node: nodeB, Role: consensus.Voter}, consensus.Change{Node: laptop, Role: consensus.Voter})
+	c, err := a.ChangeMembers(n.joining(consensus.Change{Node: nodeB, Role: consensus.Voter}, consensus.Change{Node: laptop, Role: consensus.Voter})...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	target := []consensus.Member{voter(nodeA), voter(nodeB), voter(laptop)}
-	n.until(time.Minute, "the joint configuration applies", func() bool { return sameMembers(a.Members(), target) })
+	n.until(time.Minute, "the joint configuration applies", func() bool { return sameMembers(roles(a.Members()), target) })
 	n.run(5 * time.Second)
 	if isDone(c.Done()) {
 		t.Fatalf("the change was answered (%v) while raft still uses the joint configuration", c.Err())

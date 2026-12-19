@@ -33,7 +33,7 @@ func heartbeat(from, to, term uint64) *pb.Message {
 // term, in b's epoch and configuration.
 func statusFrom(t *testing.T, b *Node, leader, term uint64) []byte {
 	t.Helper()
-	body, err := json.Marshal(status{Epoch: b.Status().Epoch, Leader: leader, Term: term, Conf: b.Status().Conf})
+	body, err := json.Marshal(status{Epoch: b.Status().Epoch, Leader: leader, LeaderRaft: leader, Term: term, Conf: b.Status().Conf})
 	if err != nil {
 		t.Fatal(err)
 	}

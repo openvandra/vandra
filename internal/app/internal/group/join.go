@@ -24,8 +24,9 @@ var ErrNotInConfiguration = errors.New("group: the configuration to join does no
 type joinState struct {
 	Epoch   consensus.Epoch    `json:"epoch"`
 	Members []consensus.Member `json:"members"`
-	// Nonce names this join in the log formatted for it: a restart
-	// tells that log from one it held before.
+	// Nonce names this join in the log formatted for it: a Node
+	// joining again the epoch it was removed from tells that log from
+	// the one it left.
 	Nonce uint64 `json:"nonce"`
 }
 
@@ -46,9 +47,6 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 		return ErrNotInConfiguration
 	}
 	if err := n.asWitness(members, false); err != nil {
-		return err
-	}
-	if err := n.wasMember(epoch); err != nil {
 		return err
 	}
 	n.cons.Stop()
@@ -79,20 +77,7 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 		return err
 	}
 	n.join = &js
-	return n.startJoin(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true, Join: js.Nonce})
-}
-
-// startJoin starts the plugin on the join's log and records the epoch:
-// this Node is a member of it from now on, even before it is admitted.
-func (n *Node) startJoin(s consensus.Start) error {
-	if err := n.cons.Start(s); err != nil {
-		return err
-	}
-	if err := n.recordEpoch(s.Epoch); err != nil {
-		n.cons.Stop()
-		return err
-	}
-	return nil
+	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true, Join: js.Nonce})
 }
 
 // resumeJoin starts the plugin on the join's log. A crash after the join
@@ -103,7 +88,7 @@ func (n *Node) resumeJoin() error {
 	if err := n.asWitness(n.join.Members, false); err != nil {
 		return err
 	}
-	return n.startJoin(consensus.Start{Dir: n.cfg.Dir, Epoch: n.join.Epoch, Self: n.cfg.Self, Members: n.join.Members, Join: n.join.Nonce})
+	return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: n.join.Epoch, Self: n.cfg.Self, Members: n.join.Members, Join: n.join.Nonce})
 }
 
 // loadJoin reads a join a restart is to resume; one whose machine was

@@ -53,18 +53,23 @@ func granted(t *testing.T, n *pair, p *Plugin, typ pb.MessageType, from, term ui
 	return false
 }
 
-// A Node joining again grants no vote or pre-vote, even in a term it
-// never voted in, until the group's state reaches it: a peer of the
-// configuration it left, campaigning in a term the group used without
-// it, cannot count it.
-func TestAJoiningNodeGrantsNoVote(t *testing.T) {
+// A Node that voted in a term and forms the group again, in its own
+// epoch and so under the same raft id, does not vote a second time in
+// that term.
+func TestANodeFormedAgainDoesNotVoteTwiceInATerm(t *testing.T) {
 	n, h := rejoinHost(t)
-	p := startAs(t, h, 7)
-	if granted(t, n, p, pb.MsgPreVote, 1, 6) {
-		t.Fatal("a joining Node granted a pre-vote")
+	const term = 5
+	p := startAs(t, h, 0)
+	if !granted(t, n, p, pb.MsgVote, 1, term) {
+		t.Fatal("no vote for the first candidate")
 	}
-	if granted(t, n, p, pb.MsgVote, 1, 6) {
-		t.Fatal("a joining Node granted a vote")
+	p.Stop()
+	p = startAs(t, h, 0)
+	if granted(t, n, p, pb.MsgVote, 3, term) {
+		t.Fatalf("a Node formed again voted twice at term %d", term)
+	}
+	if s := p.Status(); s.Term < term {
+		t.Fatalf("a Node formed again went back from term %d to %d", term, s.Term)
 	}
 }
 
@@ -78,7 +83,7 @@ func TestJoiningAnotherEpochAtAHigherOldTermCompletes(t *testing.T) {
 	}
 	p.Stop()
 	other := consensus.Epoch{N: 2, Node: 1}
-	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
+	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Raft: 7, Role: consensus.Learner}}
 	n.ps, n.hosts = map[uint64]*Plugin{}, map[uint64]*pairHost{2: h}
 	n.hosts[1] = &pairHost{kernel: kernel{t: t, fs: newMemFS()}, n: n, id: 1}
 	for id, join := range map[uint64]uint64{1: 0, 2: 7} {
