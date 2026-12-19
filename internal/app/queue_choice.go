@@ -38,7 +38,7 @@ func (q *sessionQueue) choose(s *apppb.Session, target *apppb.QueuedMessage) (qu
 	pinned := false
 	before := true
 	for i, m := range entries {
-		if c.next == nil && !(paused && m.FlowStep) {
+		if c.next == nil && (!paused || !m.FlowStep) {
 			c.next = m
 			pinned = m.DecisionId != ""
 		}
