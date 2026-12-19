@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "../shared/messages.ts";
 import { useNow } from "./BackgroundWorkButton.tsx";
-import { openable, timeLeft, wonLink } from "./linkPrompt.ts";
+import { linkRefused, openable, timeLeft, wonLink } from "./linkPrompt.ts";
 
 // LinkPrompt shows, outside the composer, a link the agent offers without
 // waiting: its title, its real host apart, why, and how long it stays.
@@ -35,6 +35,7 @@ export function LinkPrompt({
 }) {
   const now = useNow(!prompt.closed);
   const [sending, setSending] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [error, setError] = useState("");
   if (prompt.kind.case !== "link") return null;
   const link = prompt.kind.value;
@@ -48,6 +49,7 @@ export function LinkPrompt({
     try {
       await command(client, API.promptAnswer, { prompt: prompt.id, action });
     } catch (err) {
+      setRefused(linkRefused(err));
       setError(
         t("command.rejected", { message: err instanceof Error ? err.message : String(err) }),
       );
@@ -90,12 +92,16 @@ export function LinkPrompt({
             <Button
               size="sm"
               variant="ghost"
-              disabled={sending}
+              disabled={sending || refused}
               onClick={() => void answer("dismiss")}
             >
               {t("prompt.dismiss")}
             </Button>
-            <Button size="sm" disabled={sending || !usable} onClick={() => void answer("open")}>
+            <Button
+              size="sm"
+              disabled={sending || refused || !usable}
+              onClick={() => void answer("open")}
+            >
               {sending && <Spinner />}
               {t("prompt.open")}
             </Button>

@@ -1,7 +1,8 @@
+import { Failure } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
 import { LinkPromptSchema, PromptClosingSchema, PromptOutcome, PromptSchema } from "@vandra/app";
 import { expect, it } from "vitest";
-import { openable, shownLink, timeLeft, wonLink } from "./linkPrompt.ts";
+import { linkRefused, openable, shownLink, timeLeft, wonLink } from "./linkPrompt.ts";
 
 const me = "0a0b";
 const link = (id: string, session: string, expiresMs: number, by?: number[], atMs = 0) =>
@@ -78,4 +79,11 @@ it("withholds the destination after a rejected or withdrawn answer", () => {
   mine.closed!.action = "open";
   mine.closed!.outcome = PromptOutcome.EXPIRED;
   expect(wonLink(mine, me)).toBeUndefined();
+});
+
+it("stops retries on a final refusal while a dropped connection remains retryable", () => {
+  expect(linkRefused(new Failure("expired", "expired"))).toBe(true);
+  expect(linkRefused(new Failure("closed", "withdrawn"))).toBe(true);
+  expect(linkRefused(new Failure("unavailable", "offline"))).toBe(false);
+  expect(linkRefused(new Error("disconnected"))).toBe(false);
 });

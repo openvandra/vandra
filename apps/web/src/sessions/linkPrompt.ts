@@ -1,3 +1,4 @@
+import { Failure } from "@bowl42/keywire/state";
 import { type Prompt, PromptOutcome } from "@vandra/app";
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -60,4 +61,10 @@ export function wonLink(prompt: Prompt, own: string): string | undefined {
   if (prompt.kind.case !== "link" || !openedBy(prompt, own)) return;
   const link = prompt.kind.value;
   return openable(link.url, link.host);
+}
+
+// The Node can refuse an answer before the mirror receives the closing row.
+// A transport failure or a device countdown reaching zero says nothing final.
+export function linkRefused(error: unknown): boolean {
+  return error instanceof Failure && ["closed", "expired", "not_found"].includes(error.code);
 }
