@@ -1810,6 +1810,7 @@ function SidebarShell({
     phone,
     folded,
     railControls,
+    railLabels,
     railInSidebar,
     setSidebarActions,
     setSidebarVariant,
@@ -1896,7 +1897,10 @@ function SidebarShell({
       {...(folded && !railInSidebar
         ? {
             sheetClassName: cn(
-              "data-[side=left]:left-12 pointer-coarse:data-[side=left]:left-18",
+              // The sheet portal cannot inherit the rail's width.
+              railLabels
+                ? "data-[side=left]:left-48"
+                : "data-[side=left]:left-12 pointer-coarse:data-[side=left]:left-18",
               // Under the titlebar, which keeps its buttons in sight.
               titlebar &&
                 "data-[side=left]:top-(--agent-app-titlebar) data-[side=left]:h-auto"

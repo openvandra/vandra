@@ -157,6 +157,8 @@ type Layout = {
    * on a touch screen too.
    */
   railControls: boolean
+  /** Whether the column actually shows labels at this width. */
+  railLabels: boolean
   /** The sidebar's button's name. */
   toggleLabel: string
   sidebarActions: SidebarActions | null
@@ -234,6 +236,7 @@ function useAgentAppLayout(): Layout {
       phone,
       folded: false,
       railControls: false,
+      railLabels: false,
       toggleLabel: "Toggle Sidebar",
       sidebarActions: null,
       setSidebarActions: () => {},
@@ -790,6 +793,7 @@ function AgentApp({
     phone,
     folded,
     railControls,
+    railLabels: labeled,
     toggleLabel: labels?.toggleSidebar ?? "Toggle Sidebar",
     sidebarActions,
     setSidebarActions,
