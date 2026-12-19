@@ -113,7 +113,7 @@ export function ProjectPage({
       value: (
         <span className="flex items-center gap-1">
           <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-3.5" />
-          {branch}
+          <MaskedText value={branch} />
         </span>
       ),
     });

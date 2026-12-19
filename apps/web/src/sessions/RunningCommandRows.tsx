@@ -11,6 +11,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { dateTimeFormat } from "../shared/format.ts";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { portLabel, type RunningCommand } from "./runningCommands.ts";
 
@@ -28,6 +30,7 @@ export function RunningCommandRows({
   rows: RunningCommand[];
   onOpen: (command: RunningCommand) => void;
 }) {
+  const masked = useMasking();
   if (!rows.length) return null;
   return (
     <AgentAppProjectSection title={t("work.backgroundCommands")}>
@@ -44,13 +47,13 @@ export function RunningCommandRows({
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle className="font-mono">
-                <span className="truncate" title={c.title}>
-                  {c.title}
+                <span className="truncate" title={masked ? undefined : c.title}>
+                  {privateText(c.title, masked)}
                 </span>
               </ItemTitle>
-              <ItemDescription className="truncate" title={c.cwd}>
+              <ItemDescription className="truncate" title={masked ? undefined : c.cwd}>
                 {c.ports.length > 0 && `${portLabel(c.ports)} · `}
-                {c.cwd} · {c.conversation}
+                <MaskedText value={c.cwd} /> · <MaskedText value={c.conversation} />
               </ItemDescription>
             </ItemContent>
             <ItemMeta>{c.since ? started(c.since) : null}</ItemMeta>

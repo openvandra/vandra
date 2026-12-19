@@ -35,7 +35,7 @@ import type { NodeClient } from "../node/nodes.ts";
 import { outOfReach } from "../node/outOfReach.ts";
 import { formatNumber } from "../shared/format.ts";
 import { Masked, MaskedFolder, MaskedText, MaskedTitle, useMasking } from "../shared/Masked.tsx";
-import { copyPrivateText } from "../shared/masking.ts";
+import { copyPrivateText, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PairAgain } from "../shared/PairAgain.tsx";
@@ -246,7 +246,9 @@ export function MachinePage({
           {branch && (
             <>
               <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-3 shrink-0" />
-              <span className="truncate">{branch}</span>
+              <span className="truncate">
+                <MaskedText value={branch} />
+              </span>
             </>
           )}
         </ItemMeta>
@@ -265,7 +267,7 @@ export function MachinePage({
                     variant="ghost"
                     size="icon-sm"
                     className="relative touch-target"
-                    aria-label={t("projects.menu", { name: project.name })}
+                    aria-label={t("projects.menu", { name: privateText(project.name, masked) })}
                   />
                 }
               >
