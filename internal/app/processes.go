@@ -52,6 +52,7 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 	ctx, cancel := context.WithTimeout(ctx, processesAsk)
 	defer cancel()
 	roots := map[string]Process{}
+	agents := map[string]Agent{}
 	gens := a.gens.running()
 	// Older generations first, so that a session's row is its newest.
 	slices.SortFunc(gens, func(x, y *generation) int { return cmp.Compare(x.N, y.N) })
@@ -65,7 +66,8 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 			return nil, err
 		}
 		for _, s := range slices.Sorted(maps.Keys(got)) {
-			if len(roots) < maxProcessRows {
+			if _, exists := roots[s]; exists || len(roots) < maxProcessRows {
+				agents[s] = gen.Agent
 				roots[s] = got[s]
 			}
 		}
@@ -86,10 +88,13 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 			if p.ProviderKnown {
 				row.Provider = proto.String(p.Provider)
 			}
-			row.CommandPorts = a.commandPorts(ctx, s)
+
 			a.runningOn(s, row)
 			out[s] = row
 		}
+	}
+	if err := a.commandPorts(ctx, out, agents); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

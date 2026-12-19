@@ -64,8 +64,8 @@ func TestCommandPortsRejectUnrelatedOrInvalidReports(t *testing.T) {
 
 type listeningGate struct{ *gate }
 
-func (listeningGate) Processes(context.Context) (map[string]int, error) {
-	return map[string]int{sid: os.Getpid()}, nil
+func (listeningGate) Processes(context.Context) (map[string]Process, error) {
+	return map[string]Process{sid: {Pid: os.Getpid()}}, nil
 }
 
 func (listeningGate) Project([]byte) ([]*apppb.Item, error) {
