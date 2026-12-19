@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -65,6 +66,52 @@ func TestOversizedOrAmbiguousSnapshotCannotAuthorizeStop(t *testing.T) {
 		line := []byte(`{"session_id":"11111111-1111-1111-1111-111111111111","tasks":[` + tasks + `]}`)
 		if live := decodeLiveCommands(line); live.runs["job"] != "" {
 			t.Fatal("unsafe snapshot offered a stop")
+		}
+	}
+}
+
+type pausedStop struct {
+	context.Context
+	once             sync.Once
+	selected, resume chan struct{}
+}
+
+func (c *pausedStop) Err() error {
+	c.once.Do(func() {
+		close(c.selected)
+		select {
+		case <-c.resume:
+		case <-c.Context.Done():
+		}
+	})
+	return c.Context.Err()
+}
+
+func TestStopRechecksRunAtWrite(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.turn(ctx(t), "background-shell"); err != nil {
+		t.Fatal(err)
+	}
+	p, run := h.agent.commandRun(h.ref, "job")
+	if run != "run2" {
+		t.Fatal(run)
+	}
+	c := &pausedStop{Context: ctx(t), selected: make(chan struct{}), resume: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- h.agent.StopCommand(c, h.ref, "job", run) }()
+	select {
+	case <-c.selected:
+	case <-c.Done():
+		t.Fatal("stop did not select the original run")
+	}
+	p.setLiveCommands(liveCommands{session: native(h.ref), runs: map[string]string{"job": "run3"}})
+	close(c.resume)
+	if err := <-done; err == nil {
+		t.Fatal("stale stop accepted")
+	}
+	for _, line := range h.logLines() {
+		if strings.HasPrefix(line, "stop task ") {
+			t.Fatal("stale stop written")
 		}
 	}
 }

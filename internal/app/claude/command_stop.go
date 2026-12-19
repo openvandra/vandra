@@ -70,6 +70,11 @@ func (a *Agent) StopCommand(ctx context.Context, s app.SessionRef, task, run str
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	_, err := p.control(ctx, map[string]any{"subtype": "stop_task", "task_id": task})
+	_, err := p.checkedControl(ctx, controlTimeout, map[string]any{"subtype": "stop_task", "task_id": task}, func() error {
+		if p.commandsLive.session != native(s) || p.commandsLive.runs[task] != run || p.native != "" && p.native != p.commandsLive.session {
+			return errors.New("claude: background command is no longer available")
+		}
+		return ctx.Err()
+	})
 	return err
 }

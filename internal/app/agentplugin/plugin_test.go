@@ -227,6 +227,17 @@ func (testAgent) Live(context.Context) (map[string]time.Time, error) {
 	return map[string]time.Time{"n1": time.UnixMilli(1000)}, nil
 }
 
+func (testAgent) CommandOutput(context.Context, app.SessionRef, string, int64, int) (app.Printed, bool, error) {
+	return app.Printed{}, false, nil
+}
+
+func (testAgent) StopCommand(_ context.Context, s app.SessionRef, task, run string) error {
+	if s.ID != "s1" || s.Native != "n1" || task != "web" || run != "active" {
+		return errors.New("wrong command run")
+	}
+	return nil
+}
+
 func (testAgent) CommandPorts(_ context.Context, s app.SessionRef, tasks []string) ([]*apppb.CommandPort, error) {
 	if s.ID != "s1" || s.Native != "n1" || len(tasks) != 1 || tasks[0] != "web" {
 		return nil, errors.New("wrong command")
@@ -511,7 +522,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	for _, c := range []reflect.Type{
 		reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
-		reflect.TypeFor[app.CommandPortReporter](), reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
+		reflect.TypeFor[app.CommandStopping](), reflect.TypeFor[app.CommandPortReporter](), reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
 		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](), reflect.TypeFor[app.ForkChecker](),
 	} {
 		if !p.Declares(c) {
@@ -555,6 +566,12 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	}
 	if live, err := p.Live(t.Context()); err != nil || !live["n1"].Equal(time.UnixMilli(1000)) {
 		t.Fatalf("live: %v %v", live, err)
+	}
+	if err := p.StopCommand(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, "web", "active"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.StopCommand(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, "web", "expired"); err == nil {
+		t.Fatal("wrong run accepted by plugin")
 	}
 	if ports, err := p.CommandPorts(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, []string{"web"}); err != nil || len(ports) != 1 || ports[0].GetPort() != 8080 || ports[0].GetTask() != "web" {
 		t.Fatalf("command ports: %v %v", ports, err)

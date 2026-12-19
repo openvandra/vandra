@@ -701,6 +701,10 @@ func (p *process) control(ctx context.Context, request map[string]any) (controlR
 
 // controlWithin is control, waiting for the reply up to timeout.
 func (p *process) controlWithin(ctx context.Context, timeout time.Duration, request map[string]any) (controlReply, error) {
+	return p.checkedControl(ctx, timeout, request, nil)
+}
+
+func (p *process) checkedControl(ctx context.Context, timeout time.Duration, request map[string]any, check func() error) (controlReply, error) {
 	id := newID()
 	ch := make(chan controlReply, 1)
 	p.mu.Lock()
@@ -715,7 +719,19 @@ func (p *process) controlWithin(ctx context.Context, timeout time.Duration, requ
 		delete(p.replies, id)
 		p.mu.Unlock()
 	}()
-	if err := p.send(map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
+	// A stop request identifies only the task on the wire. Keep its
+	// snapshot stable through the write, never while awaiting the reply.
+	send := func() error {
+		if check != nil {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if err := check(); err != nil {
+				return err
+			}
+		}
+		return p.send(map[string]any{"type": "control_request", "request_id": id, "request": request})
+	}
+	if err := send(); err != nil {
 		return controlReply{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
