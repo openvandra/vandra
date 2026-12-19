@@ -1,12 +1,15 @@
 package app
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 type childConsent struct {
@@ -20,13 +23,16 @@ type childConsent struct {
 // Bind the approval to the effective launch settings, including the
 // directory and provider. Never follow a parent into another project.
 type scheduledChild struct {
-	Agent      string               `json:"agent"`
-	Cwd        string               `json:"cwd"`
-	Provider   string               `json:"provider,omitempty"`
-	Model      string               `json:"model,omitempty"`
-	Effort     string               `json:"effort,omitempty"`
-	Permission string               `json:"permission"`
-	Limit      apppb.PermissionRisk `json:"risk"`
+	Route            string               `json:"route,omitempty"`
+	ExitPrivacy      string               `json:"exit_privacy,omitempty"`
+	ClaudeAutoMemory string               `json:"claude_auto_memory,omitempty"`
+	Agent            string               `json:"agent"`
+	Cwd              string               `json:"cwd"`
+	Provider         string               `json:"provider,omitempty"`
+	Model            string               `json:"model,omitempty"`
+	Effort           string               `json:"effort,omitempty"`
+	Permission       string               `json:"permission"`
+	Limit            apppb.PermissionRisk `json:"risk"`
 }
 
 func (a *App) checkScheduledChild(tx state.Tx, s *apppb.Session, child *scheduledChild) (starter, error) {
@@ -44,7 +50,24 @@ func (a *App) checkScheduledChild(tx state.Tx, s *apppb.Session, child *schedule
 	if level == dangerous {
 		level = startLevel(a.agent(s.Agent), c.limit)
 	}
-	current := scheduledChild{Agent: s.Agent, Cwd: s.Cwd, Provider: s.Provider, Model: s.Model, Effort: s.Effort, Permission: level, Limit: c.limit}
+	current := scheduledChild{Agent: s.Agent, Cwd: s.Cwd, Provider: s.Provider, Model: s.Model, Effort: s.Effort, Permission: level, Limit: c.limit, ExitPrivacy: s.ExitPrivacy, ClaudeAutoMemory: s.ClaudeAutoMemory}
+	if s.Provider != "" {
+		id, err := movedProvider(tx, s.Provider)
+		if err != nil {
+			return c, err
+		}
+		p, err := loadProvider(tx, id)
+		if err != nil {
+			return c, err
+		}
+		// Do not put the provider's URL, key hint or credentials in the approval.
+		route := &apppb.Provider{Id: id, Kind: p.Kind, Target: p.Target, Node: p.Node, Engine: p.Engine, EngineProvider: p.EngineProvider, ExitId: p.ExitId, UpdatedMs: p.UpdatedMs}
+		b, err := proto.MarshalOptions{Deterministic: true}.Marshal(route)
+		if err != nil {
+			return c, err
+		}
+		current.Route = fmt.Sprintf("%x", sha256.Sum256(b))
+	}
 	if child.Agent != "" && *child != current {
 		return c, invalid("the session's launch settings changed")
 	}
@@ -60,26 +83,32 @@ func (a *App) scanScheduledChild(tx state.Tx, s *apppb.Session, w *sessionWatch,
 	}
 	next := w.nextTimer(now)
 	last := next.IsZero() || next.After(w.Expires)
-	skip := func() (bool, error) {
-		if last {
-			return false, a.cancelWatch(tx, s, w.ID)
-		}
-		w.Last, w.Next, w.LastResult = now, next, "skipped"
-		return true, saveWatch(tx, s, w)
-	}
 	if w.LastSession != "" {
 		previous, err := loadSession(tx, w.LastSession)
 		if err != nil && !isNotFound(err) {
 			return false, err
 		}
-		if err == nil && (previous.State != apppb.SessionState_SESSION_STATE_IDLE || previous.Retry != nil) {
-			return skip()
+		busy := false
+		if err == nil {
+			q, err := loadQueue(tx, previous.Id)
+			if err != nil {
+				return false, err
+			}
+			busy = previous.State != apppb.SessionState_SESSION_STATE_IDLE || previous.Retry != nil || q.starting() != nil || len(q.index.Order) > 0
+		}
+		if busy {
+			if last {
+				return false, a.cancelWatch(tx, s, w.ID)
+			}
+			w.Last, w.Next, w.LastResult = now, next, "skipped"
+			return true, saveWatch(tx, s, w)
 		}
 	}
 	id := uri.NewID().String()
 	if err := a.startScheduledChild(tx, s, w, id); err != nil {
 		if admissionFull(err) {
-			return skip()
+			w.Next = now.Add(time.Second)
+			return true, saveWatch(tx, s, w)
 		}
 		var rejected *state.Rejection
 		if errors.As(err, &rejected) {
@@ -118,6 +147,10 @@ func (a *App) startScheduledChild(tx state.Tx, s *apppb.Session, w *sessionWatch
 	if err != nil {
 		return err
 	}
-	return a.startFor(tx, c, id, startArgs{Title: w.Name, Prompt: w.Prompt, Agent: c.agent, Cwd: c.cwd,
+	var memory *string
+	if s.ClaudeAutoMemory != "" {
+		memory = &s.ClaudeAutoMemory
+	}
+	return a.startFor(tx, c, id, startArgs{ClaudeAutoMemory: memory, Title: w.Name, Prompt: w.Prompt, Agent: c.agent, Cwd: c.cwd,
 		Provider: c.provider, Model: c.model, Effort: c.effort, Permission: w.Child.Permission})
 }

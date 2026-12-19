@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -147,25 +148,67 @@ func TestTimerWatchChildBounds(t *testing.T) {
 	}
 }
 
-func TestTimerWatchSkipsFullNodeWithoutSpendingAFire(t *testing.T) {
+func TestScheduledChildWaitsForCapacity(t *testing.T) {
 	f, c := newMessagingFixture(t, func(a *App) { a.SessionLimits.MaxActive = 1 })
 	f.send(sidB, "hold")
-	first := time.Now().Add(time.Hour)
-	timer := &apppb.WatchTimer{AtMs: first.UnixMilli(), EveryS: 60, NewSession: true, Prompt: "Status"}
+	first := time.Now().Add(time.Minute)
+	timer := &apppb.WatchTimer{AtMs: first.UnixMilli(), EveryS: 60, NewSession: true, Prompt: "Report"}
 	f.must("session.watch", &apppb.WatchSession{SessionId: sidA, Name: "Report", Repeat: true, MaxFires: 1, Source: &apppb.WatchSession_Timer{Timer: timer}})
 	if _, _, _, err := f.app.scanWatches(f.ctx, nil, first); err != nil {
 		t.Fatal(err)
 	}
-	watches := f.session(sidA).Watches
-	if len(watches) != 1 || watches[0].LastResult != "skipped" || len(f.rows(sessions)) != 2 {
-		t.Fatalf("expected no child and a live schedule: %v", watches)
+	if len(f.rows(sessions)) != 2 || len(f.session(sidA).Watches) != 1 {
+		t.Fatal("full Node lost a fire or exceeded its limit")
 	}
 	close(c.hold)
 	f.waitIdle(sidB)
-	if _, _, _, err := f.app.scanWatches(f.ctx, nil, first.Add(time.Minute)); err != nil {
+	if _, _, _, err := f.app.scanWatches(f.ctx, nil, first.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.session(sidA).Watches) != 0 || len(f.rows(sessions)) != 3 {
-		t.Fatal("the next tick did not use the freed slot")
+	if len(f.rows(sessions)) != 3 || len(f.session(sidA).Watches) != 0 {
+		t.Fatal("timer did not resume after capacity returned")
+	}
+}
+
+func TestScheduledChildRejectsRetargetedProvider(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	set := func(engine string) {
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			s, err := loadSession(tx, sidA)
+			if err != nil {
+				return err
+			}
+			s.Provider = "bridge"
+			if err := saveSession(tx, s); err != nil {
+				return err
+			}
+			return tx.Put(providers, "bridge", mustMarshal(&apppb.Provider{Id: "bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Engine: engine}))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("first")
+	_, err := f.app.watchTool(f.ctx, sidA, func(context.Context, *apppb.Request) (Answer, error) {
+		set("second")
+		return Answer{Option: consentAllow}, nil
+	}, childTimer(time.Now().Add(time.Hour)))
+	if rejected(err) != "invalid" || len(f.session(sidA).Watches) != 0 {
+		t.Fatalf("changed route accepted: %v", err)
+	}
+}
+
+func TestScheduledChildKeepsPrivacyAndMemory(t *testing.T) {
+	f := newFixture(t)
+	f.app.offerAgent(f.ctx, Offered{ID: "claude", Name: "Claude", Agent: memoryGate{f.agent}}, "", false)
+	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "claude", Cwd: t.TempDir(), ClaudeAutoMemory: proto.String("off"), ExitPrivacy: proto.String("sealed")})
+	first := time.Now().Add(time.Minute)
+	timer := &apppb.WatchTimer{AtMs: first.UnixMilli(), EveryS: 60, NewSession: true, Prompt: "Report"}
+	f.must("session.watch", &apppb.WatchSession{SessionId: sid, Name: "Report", Repeat: true, Source: &apppb.WatchSession_Timer{Timer: timer}})
+	if _, _, _, err := f.app.scanWatches(f.ctx, nil, first); err != nil {
+		t.Fatal(err)
+	}
+	child := f.session(f.session(sid).Watches[0].LastSessionId)
+	if child.ExitPrivacy != "sealed" || child.ClaudeAutoMemory != "off" {
+		t.Fatalf("lost private settings: %v", child)
 	}
 }

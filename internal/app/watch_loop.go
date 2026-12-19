@@ -301,6 +301,7 @@ func (a *App) deliverWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now t
 		next = w.nextTimer(now)
 		if now.After(w.Expires) {
 			// A delayed delivery must not revive an expired reminder.
+			slog.Info("skipping an expired timer prompt", "watch", w.ID)
 			w.LastResult, delivery.Wake.Reason, delivery.Wake.Output = "expired", "expired", ""
 		}
 		if next.IsZero() || next.After(w.Expires) {
