@@ -82,7 +82,9 @@ var (
 	ErrWitnessRole = errors.New("a Node run as a witness may only be a witness member")
 )
 
-// Validate checks a configuration against the group's rules.
+// Validate checks a configuration against the group's rules. Replacing
+// a witness, the new one is staged while the old one still votes: a
+// configuration may hold one of each.
 func Validate(ms []consensus.Member) error {
 	voters, witnesses, staged := 0, 0, 0
 	seen := map[uint64]bool{}
@@ -106,7 +108,7 @@ func Validate(ms []consensus.Member) error {
 	switch {
 	case voters+witnesses == 0 || voters == 0:
 		return ErrNoVoter
-	case voters+witnesses > 5 || witnesses+staged > 1:
+	case voters+witnesses > 5 || witnesses > 1 || staged > 1:
 		return ErrTooManyVotes
 	case voters == 2 && witnesses == 0:
 		return ErrTwoVoters

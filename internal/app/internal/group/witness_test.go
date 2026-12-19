@@ -192,3 +192,46 @@ func TestAStagedWitnessIsKnownAfterARestart(t *testing.T) {
 		t.Fatal("the witness stopped")
 	}
 }
+
+// addWitness makes a Node run as a witness, not yet a member.
+func (n *net) addWitness(id, snapEvery uint64) *Node {
+	n.t.Helper()
+	cfg := Config{Self: id, Network: testNetwork, Witness: true, Dir: n.t.TempDir(), Store: &memStore{}, Transport: endpoint{n, id}, Clock: n,
+		Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.LAN) },
+		Go:     func(f func()) { f() }, SnapEvery: snapEvery}
+	w, err := New(context.Background(), cfg)
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	n.ids, n.nodes[id], n.cfgs[id] = append(n.ids, id), w, cfg
+	slices.Sort(n.ids)
+	return w
+}
+
+// A witness replaced by another past a snapshot: the new one, staged
+// while the old one still votes, catches up from a snapshot naming both,
+// and the replacement completes.
+func TestAWitnessIsReplacedPastASnapshot(t *testing.T) {
+	n := newNet(t, nodeA)
+	n.cfgs[nodeA] = withSnapEvery(n.cfgs[nodeA], 4)
+	n.nodes[nodeA].cfg.SnapEvery = 4
+	n.form(voter(nodeA))
+	n.until(time.Minute, "it leads", func() bool { return n.ready() != nil })
+	ep := n.nodes[nodeA].Status().Epoch
+	if err := n.addWitness(witness, 4).Join(ep, []consensus.Member{voter(nodeA), member(witness, consensus.Witness)}); err != nil {
+		t.Fatal(err)
+	}
+	n.run(2 * time.Second)
+	n.changed(consensus.Change{Node: witness, Role: consensus.Witness})
+	for i := range 12 {
+		n.mustPut(nodeA, fmt.Sprint("k", i), "v")
+	}
+	w2 := n.addWitness(laptop, 4)
+	if err := w2.Join(ep, []consensus.Member{voter(nodeA), member(laptop, consensus.Witness)}); err != nil {
+		t.Fatal(err)
+	}
+	n.run(2 * time.Second)
+	n.changed(consensus.Change{Node: witness, Remove: true}, consensus.Change{Node: laptop, Role: consensus.Witness})
+	n.mustPut(nodeA, "after", "v")
+	n.until(time.Minute, "the new witness applies the write", func() bool { return w2.Applied() >= n.nodes[nodeA].Applied() })
+}

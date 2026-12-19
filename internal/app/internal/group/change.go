@@ -62,9 +62,19 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 		}
 		next = applyChange(next, c)
 	}
-	// A staged witness counts as the one witness.
 	if err := Validate(next); err != nil {
 		return nil, err
+	}
+	// What a person asks for has one witness, a staged one included: no
+	// new witness while another is staged.
+	witnesses := 0
+	for _, m := range next {
+		if m.Role == consensus.Witness || m.Role == consensus.StagedWitness {
+			witnesses++
+		}
+	}
+	if witnesses > 1 {
+		return nil, ErrTooManyVotes
 	}
 	if !n.majority(next) {
 		return nil, ErrNoMajority
