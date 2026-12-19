@@ -204,6 +204,7 @@ func fakeClaude() {
 				Settings struct {
 					EffortLevel *string `json:"effortLevel"`
 				} `json:"settings"`
+				Task string `json:"task_id"`
 			}
 			_ = json.Unmarshal(msg.Request, &req)
 			switch req.Subtype {
@@ -211,6 +212,9 @@ func fakeClaude() {
 				trace("initialize")
 				go f.initialize(msg.RequestID, msg.Request)
 				continue
+			case "stop_task":
+				f.log("stop task " + req.Task)
+				f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{}})
 			case "change_commands":
 				f.changeCommands()
 			case "set_model":
@@ -415,6 +419,13 @@ func (f *fake) turn(userUUID, prompt string) {
 		}
 		f.write(map[string]any{"type": "assistant", "uuid": newID(), "session_id": f.session, "message": map[string]any{"id": msg, "model": "fake-model"}})
 		f.write(map[string]any{"type": "result", "subtype": "success", "session_id": f.session, "modelUsage": map[string]any{"fake-model": map[string]any{"contextWindow": n}}})
+	case "background-shell":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{
+			map[string]any{"task_type": "local_bash", "task_id": "job", "run_id": "run2"},
+			map[string]any{"task_type": "local_agent", "task_id": "helper", "run_id": "run3"},
+			map[string]any{"task_type": "local_bash", "task_id": "legacy"},
+		}})
+		f.result("success", false, "")
 	case "flaky":
 		// Retries a request, then compacts, before the request goes through.
 		f.write(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500,

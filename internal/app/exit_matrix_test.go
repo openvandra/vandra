@@ -68,7 +68,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		"network.rename", lanQuery, lanAPIQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
-		"agent.discoverModels", "agent.refreshLimits", "file.prepare",
+		"command.stop", "agent.discoverModels", "agent.refreshLimits", "file.prepare",
 		"exit.offer", "exit.revoke", "exit.setExpiry", "exit.add", "exit.remove", "exit.setParticipation", "exit.setErrors",
 		"share.invite", "share.revoke", "share.join", "share.leave",
 	}

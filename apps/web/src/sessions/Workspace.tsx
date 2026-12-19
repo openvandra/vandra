@@ -109,6 +109,7 @@ import { everyAgent, providersFor } from "./providers.ts";
 import { RelayPage } from "./RelayPage.tsx";
 import { RenameDialog } from "./RenameDialog.tsx";
 import { navigate, type Route, resolveNode, routeHref, useRoute } from "./route.ts";
+import type { RunningCommand } from "./runningCommands.ts";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { SearchPage } from "./SearchPage.tsx";
 import { type SessionAction, SessionMenuItems } from "./SessionMenuItems.tsx";
@@ -411,9 +412,13 @@ export function Workspace({
       </>
     );
   };
-  // opening is an action the sidebar's menu asked of a conversation, taken
-  // once its page shows.
-  const [opening, setOpening] = useState<{ id: string; action: SessionAction }>();
+  // The conversation takes a menu or background command action once its page shows.
+  const [opening, setOpening] = useState<{ id: string; action: SessionAction | RunningCommand }>();
+  const openCommand = (action: RunningCommand) => {
+    const id = scopedId(selected.entry.key, action.session);
+    setOpening({ id, action });
+    navigate(sidebarRoute({ conversation: id }));
+  };
   const onOpened = useCallback(() => setOpening(undefined), []);
   const conversationMenu = (c: { id: string }) => {
     // A subagent is its conversation's: nothing to do with it on its own.
@@ -648,6 +653,7 @@ export function Workspace({
         >
           <MachinePage
             network={network}
+            onCommand={openCommand}
             {...routeNode}
             nodes={nodes}
             models={models}
@@ -758,6 +764,7 @@ export function Workspace({
   } else if (route.kind === "project" && project) {
     main = (
       <ProjectView
+        onCommand={openCommand}
         key={`${draftKey}:${selected.entry.key}:${project.path}`}
         project={project}
         node={selected}

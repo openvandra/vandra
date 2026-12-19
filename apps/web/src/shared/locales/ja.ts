@@ -651,6 +651,7 @@ export const ja = {
   "work.busy": "作業中",
   "work.subagents": "サブエージェント",
   "work.waiting": "待機中",
+  "work.backgroundCommands": "バックグラウンドコマンド",
   "work.commands": "コマンド",
   "command.running": "実行中",
   "command.exited": "終了しました",

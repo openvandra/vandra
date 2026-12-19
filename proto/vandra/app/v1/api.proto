@@ -2086,6 +2086,16 @@ service Vandra {
     };
   }
 
+  rpc CommandStop(.vandra.app.v1.StopCommand) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "command.stop"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Ask the agent to stop one live background command using the run identifier from command.output."
+    };
+  }
+
   rpc CommandOutput(.vandra.app.v1.CommandOutputOpen) returns (stream .vandra.app.v1.CommandOutput) {
     option (method) = {
       name: "command.output"

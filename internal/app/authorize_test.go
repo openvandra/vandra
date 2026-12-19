@@ -35,7 +35,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		names   string
 		allowed string
 	}{
-		{state.KindCommand, "node.checkUpdate node.installUpdate node.updateAll session.create agent.update relay.connectCloudflare request.secret agent.refreshLimits message.send browser.open", anyDevice},
+		{state.KindCommand, "node.checkUpdate node.installUpdate node.updateAll session.create agent.update relay.connectCloudflare request.secret agent.refreshLimits message.send browser.open command.stop", anyDevice},
 		{state.KindQuery, "browser.list transcript.from", anyDevice},
 		{state.KindOpenChannel, "agent.signIn browser.view", anyDevice},
 		{state.KindCommand, "session.send turn.cancel request.answer", anyDevice + " guest"},

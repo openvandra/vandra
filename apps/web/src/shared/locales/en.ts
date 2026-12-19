@@ -647,6 +647,7 @@ export const en = {
   "work.busy": "Working",
   "work.subagents": "Subagents",
   "work.waiting": "Waiting",
+  "work.backgroundCommands": "Background commands",
   "work.commands": "Commands",
   "command.running": "Running",
   "command.exited": "Exited",

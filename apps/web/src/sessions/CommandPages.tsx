@@ -1,9 +1,20 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { CommandLineIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { followCommand } from "@vandra/app";
-import { useContext, useEffect, useState } from "react";
+import {
+  API,
+  type CommandPort,
+  command,
+  decodeAgentProcess,
+  followCommand,
+  PROCESSES,
+} from "@vandra/app";
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import type { BrowserPage } from "@/components/browser";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { toast } from "@/components/ui/toast";
+import { ViewerStatusButton } from "@/components/viewer";
+import { useCollection } from "../node/hooks.ts";
 import { t } from "../shared/messages.ts";
 import { useNow } from "./BackgroundWorkButton.tsx";
 import {
@@ -15,6 +26,7 @@ import {
   outcome,
 } from "./commandOutput.ts";
 import { useOpenPages, useShow, useUpdatePage } from "./preview.tsx";
+import { portLabel, portsOf } from "./runningCommands.ts";
 import { SubagentsContext } from "./Subagent.tsx";
 import { duration } from "./turns.ts";
 
@@ -39,7 +51,7 @@ export function commandPage(
   task: string,
   title: string,
   f?: Followed,
-  status?: string,
+  status?: ReactNode,
 ): BrowserPage {
   return {
     id: commandPageId(session, task),
@@ -83,20 +95,84 @@ function statusOf(f: Followed, now: number): string {
 // pages the panel shows, and only those, keeping their pages up to date.
 export function CommandFollowers({ client, session }: { client: Remote; session: string }) {
   const open = useOpenPages();
-  return [...open].flatMap((id) => {
-    const task = commandTaskOf(id, session);
-    return task ? [<CommandFollower key={id} client={client} session={session} task={task} />] : [];
-  });
+  const tasks = [...open].flatMap((id) => commandTaskOf(id, session) || []);
+  if (!tasks.length) return null;
+  return <OpenCommands client={client} session={session} tasks={tasks} />;
+}
+
+function OpenCommands({
+  client,
+  session,
+  tasks,
+}: {
+  client: Remote;
+  session: string;
+  tasks: string[];
+}) {
+  const row = useCollection(client, PROCESSES)?.find((r) => r.id === session);
+  const ports = useMemo(() => (row ? decodeAgentProcess(row.data).commandPorts : []), [row]);
+  return tasks.map((task) => (
+    <CommandFollower
+      key={commandPageId(session, task)}
+      client={client}
+      session={session}
+      task={task}
+      listeners={ports}
+    />
+  ));
+}
+
+function CommandPorts({ ports }: { ports: number[] }) {
+  if (ports.length < 2) return portLabel(ports);
+  return (
+    <Popover>
+      <PopoverTrigger render={<ViewerStatusButton />}>{portLabel(ports)}</PopoverTrigger>
+      <PopoverContent side="top" align="end" sheetTitle="TCP">
+        TCP {ports.join(", ")}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function StopCommand({
+  client,
+  session,
+  task,
+  run,
+}: {
+  client: Remote;
+  session: string;
+  task: string;
+  run: string;
+}) {
+  const [pending, setPending] = useState(false);
+  const stop = async () => {
+    setPending(true);
+    try {
+      await command(client, API.commandStop, { session, task, run });
+    } catch (err) {
+      toast.add({ title: String(err) });
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <ViewerStatusButton disabled={pending} onClick={stop}>
+      {pending ? t("messages.stop.pending") : t("session.stop")}
+    </ViewerStatusButton>
+  );
 }
 
 function CommandFollower({
   client,
   session,
   task,
+  listeners,
 }: {
   client: Remote;
   session: string;
   task: string;
+  listeners: CommandPort[];
 }) {
   const update = useUpdatePage();
   const [f, setFollowed] = useState<Followed>();
@@ -133,7 +209,26 @@ function CommandFollower({
   useEffect(() => {
     if (!update || (!f && !error)) return;
     const status = error ? t("command.lost", { error }) : f && statusOf(f, now);
-    update(commandPage(session, task, task, f, status));
-  }, [update, session, task, f, error, now]);
+    const ports = f && !f.ended && !error ? portsOf(listeners, task) : [];
+    const bar =
+      !error && f && (f.stopRun || ports.length) ? (
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <span className="truncate">{status}</span>
+          {ports.length > 0 && <CommandPorts ports={ports} />}
+          {f.stopRun && (
+            <StopCommand
+              key={f.stopRun}
+              client={client}
+              session={session}
+              task={task}
+              run={f.stopRun}
+            />
+          )}
+        </span>
+      ) : (
+        status
+      );
+    update(commandPage(session, task, task, f, bar));
+  }, [client, update, session, task, f, error, now, listeners]);
   return null;
 }

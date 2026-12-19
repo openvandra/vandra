@@ -133,6 +133,7 @@ import { useSessionRouter } from "./RouterSettings.tsx";
 import { callPlace } from "./revealCall.ts";
 import { navigate, routeHref } from "./route.ts";
 import { keepRows } from "./rowIdentity.ts";
+import type { RunningCommand } from "./runningCommands.ts";
 import { SecretRequest } from "./SecretRequest.tsx";
 import { useChangesPage } from "./SessionChanges.tsx";
 import {
@@ -194,9 +195,9 @@ interface Props {
   usage: SessionUsageRow | undefined;
   // menu is the conversation's own menu items, as the sidebar has them.
   menu?: ReactNode;
-  // open is an action the sidebar's menu asked of this conversation;
+  // open is a menu or background command action for this conversation;
   // onOpened says it was taken.
-  open?: SessionAction | undefined;
+  open?: SessionAction | RunningCommand | undefined;
   onOpened?: () => void;
   reach: Reach;
   shares: Share[];
@@ -476,9 +477,10 @@ export function SessionView({
     }),
     ...(openChanges && { changes: openChanges }),
   };
-  // An action asked for from the sidebar's menu opens once the page is
-  // here to open it.
-  const asked = open && actions[open];
+  const asked =
+    typeof open === "object"
+      ? () => show?.(commandPage(session.id, open.task, open.title))
+      : open && actions[open];
   useEffect(() => {
     if (!asked) return;
     asked();
