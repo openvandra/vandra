@@ -120,7 +120,9 @@ func readFrame(b []byte, at int, salt []byte) (h header, r rec, next int, ok boo
 // did not begin at start, where the write cut short began. Each offset
 // is tried, the length of the frame that failed at at never read, so a
 // frame is found whatever the damage before it; only the salt makes one
-// verify.
+// verify. The scan, a header CRC at every byte offset, runs only when a
+// damaged log is opened, over the newest file, whose size compaction
+// bounds.
 func scan(b []byte, at int, salt []byte, last uint64, start int) (seen uint64, later bool) {
 	for ; at+frameHead <= len(b); at++ {
 		h, ok := readHeader(b, at, salt)

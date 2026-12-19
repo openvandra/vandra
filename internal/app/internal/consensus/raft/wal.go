@@ -309,8 +309,12 @@ func openWAL(fs fsys) (w *wal, ms *etcdraft.MemoryStorage, m meta, ok bool, err 
 // header that does, past it, of a write after the last whole one that
 // began anywhere but where the write cut short began means a synced
 // write was damaged: corruption. Otherwise the write was cut short, and
-// is dropped. Damage to the last write synced, with nothing after it,
-// cannot be told from such a write: it is dropped as one. The checkpoint
+// is dropped. Damage confined to the tail of the file, with no header of
+// a later write verifying after it, cannot be told from a write a crash
+// cut short: it is dropped as one, and that can lose more than one
+// synced write, a vote or a hard state among them. Only damage to the
+// medium does this, never a crash alone; telling the two apart would
+// take a second synced pointer, a second sync per write. The checkpoint
 // was synced whole before the file was named, so damage in it is always
 // corruption.
 func replay(b []byte) (ms *etcdraft.MemoryStorage, m meta, end int, salt []byte, next uint64, err error) {
