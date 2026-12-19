@@ -304,6 +304,7 @@ func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 		}
 	}
 	a.terminals.stop(s.GetId())
+	a.plans.archived(s.GetId())
 	a.releaseBridges(s.GetId(), true)
 	if err := tx.Drop(secretRefs(s.GetId())); err != nil {
 		return err

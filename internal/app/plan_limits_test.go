@@ -118,9 +118,12 @@ type slowPlanGate struct {
 	planGate
 	let     chan struct{}
 	waiting atomic.Bool
+	// asked counts the reads begun, let through or not.
+	asked atomic.Int32
 }
 
 func (g *slowPlanGate) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	g.asked.Add(1)
 	g.waiting.Store(true)
 	select {
 	case <-g.let:
@@ -149,5 +152,41 @@ func TestATurnEndingReadsThePlanBehindIt(t *testing.T) {
 	f.eventually("the plan read after the turn to be kept", func() bool { return f.rows(limits)["home:gate"] != nil })
 	if plan.afterTurns.Load() != 1 {
 		t.Fatalf("asked %d times as a turn ended", plan.afterTurns.Load())
+	}
+}
+
+// TestAReadAfterATurnWaitsAloneAndEndsWithItsSession: a read after a turn
+// that waits keeps neither the session's next turn from running nor its
+// end, is the only one to wait, and archiving the session ends it.
+func TestAReadAfterATurnWaitsAloneAndEndsWithItsSession(t *testing.T) {
+	var plan *slowPlanGate
+	f := newFixtureWith(t, func(g *gate) Agent {
+		plan = &slowPlanGate{planGate: planGate{gate: g, windows: []*apppb.LimitWindow{groupWindow("gemini-weekly", "Gemini Models")}}, let: make(chan struct{})}
+		return plan
+	})
+	create(f)
+	for _, prompt := range []string{"hello", "again"} {
+		f.must("session.send", send(prompt))
+		f.started(prompt)
+		f.agent.release <- nil
+		f.waitIdle(sid)
+		if f.lastTurn(sid) != apppb.TurnStatus_TURN_STATUS_COMPLETED.String() {
+			t.Fatalf("turn %q ended %s", prompt, f.lastTurn(sid))
+		}
+		f.eventually("the read after the first turn to wait", plan.waiting.Load)
+	}
+	if plan.asked.Load() != 1 {
+		t.Fatalf("%d reads began, want the one waiting", plan.asked.Load())
+	}
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	f.eventually("the read to end", func() bool {
+		if !f.app.plans.start("gate") {
+			return false
+		}
+		f.app.plans.done("gate")
+		return true
+	})
+	if f.rows(limits)["home:gate"] != nil {
+		t.Fatal("kept the read of an archived session")
 	}
 }

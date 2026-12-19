@@ -16,6 +16,9 @@ import (
 const (
 	// planReadTimeout bounds one agent's plan read, its program's run included.
 	planReadTimeout = 30 * time.Second
+	// planAfterTurnTimeout bounds a read after a turn, which an agent may
+	// begin only once its own pacing allows: an hour later at most.
+	planAfterTurnTimeout = time.Hour + planReadTimeout
 	// planFresh is how long a plan read is good for a person asking.
 	planFresh = 5 * time.Minute
 )
@@ -23,7 +26,8 @@ const (
 // PlanReader reads the plan of the agent's own sign-in on request, for an
 // agent that does not say it with its turns: when asked for, or after a
 // turn of that sign-in ended, afterTurn. It decides itself whether a read
-// is due and bounds how often it asks the agent, and returns windows only
+// is due and bounds how often it asks the agent, after a turn waiting if
+// need be until it may ask again, and returns windows only
 // when it has read them anew: none when it has not, or when the agent has
 // none to say.
 type PlanReader interface {
@@ -35,6 +39,36 @@ type PlanReader interface {
 type planReads struct {
 	mu   sync.Mutex
 	busy map[string]bool
+	// after holds the reads after a turn, by the session of the turn,
+	// which archiving that session ends.
+	after map[*context.CancelFunc]string
+}
+
+func (p *planReads) afterTurn(session string, cancel *context.CancelFunc) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.after == nil {
+		p.after = map[*context.CancelFunc]string{}
+	}
+	p.after[cancel] = session
+}
+
+func (p *planReads) afterTurnDone(cancel *context.CancelFunc) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.after, cancel)
+}
+
+// archived ends the reads after the turns of session.
+func (p *planReads) archived(session string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for cancel, of := range p.after {
+		if of == session {
+			(*cancel)()
+			delete(p.after, cancel)
+		}
+	}
 }
 
 func (p *planReads) start(agent string) bool {
@@ -134,12 +168,19 @@ func planIsFreshTx(tx state.Tx, agent string) (bool, error) {
 }
 
 // readPlanAfterTurn lets agent's plugin read its plan, in the background,
-// after a turn of its own sign-in ended: never holding up or failing it.
-func (a *App) readPlanAfterTurn(ctx context.Context, id string, agent Agent) {
+// after a turn of its own sign-in in session ended: never holding up or
+// failing it, nor the session's next. Archiving the session ends it.
+func (a *App) readPlanAfterTurn(ctx context.Context, session, id string, agent Agent) {
 	if _, ok := as[PlanReader](agent); !ok {
 		return
 	}
-	go a.readPlan(ctx, id, agent, true)
+	ctx, cancel := context.WithCancel(ctx)
+	a.plans.afterTurn(session, &cancel)
+	go func() {
+		defer a.plans.afterTurnDone(&cancel)
+		defer cancel()
+		a.readPlan(ctx, id, agent, true)
+	}()
 }
 
 // readPlan keeps what agent says anew of its plan. One agent failing
@@ -154,8 +195,15 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 	if err != nil {
 		return
 	}
-	since := time.Now().UnixMilli()
-	read, cancel := context.WithTimeout(ctx, planReadTimeout)
+	before, err := planWindows(ctx, a.srv, "home:"+id)
+	if err != nil {
+		return
+	}
+	limit := planReadTimeout
+	if afterTurn {
+		limit = planAfterTurnTimeout
+	}
+	read, cancel := context.WithTimeout(ctx, limit)
 	windows, err := reader.PlanLimits(read, afterTurn)
 	cancel()
 	if ctx.Err() != nil || err == nil && len(windows) == 0 {
@@ -164,11 +212,11 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 	failed := err != nil || !validLimits(windows)
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
 		if !failed {
-			newer, err := notSeenSince(tx, "home:"+id, windows, since)
-			if err != nil || len(newer) == 0 {
+			room, err := notChangedSince(tx, "home:"+id, windows, before)
+			if err != nil || len(room) == 0 {
 				return err
 			}
-			return observeLimits(tx, id, nil, string(version.Data), newer)
+			return observeLimits(tx, id, nil, string(version.Data), room)
 		}
 		if ok, err := currentHomePlan(tx, id, string(version.Data)); err != nil || !ok {
 			return err
@@ -189,10 +237,30 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 	}
 }
 
-// notSeenSince leaves out of a read's windows those the plan has kept an
-// observation of since the read began: an event that came while it ran
-// says more lately what the read would say.
-func notSeenSince(tx state.Tx, plan string, windows []*apppb.LimitWindow, since int64) ([]*apppb.LimitWindow, error) {
+// planWindows are the windows kept of plan, by id.
+func planWindows(ctx context.Context, srv *state.State, plan string) (map[string]*apppb.LimitWindow, error) {
+	b, ok, err := srv.Get(ctx, limits, plan)
+	if err != nil || !ok {
+		return nil, err
+	}
+	row := &apppb.ProviderLimits{}
+	if err := proto.Unmarshal(b.Data, row); err != nil {
+		return nil, err
+	}
+	kept := map[string]*apppb.LimitWindow{}
+	for _, w := range row.GetWindows() {
+		kept[w.GetId()] = w
+	}
+	return kept, nil
+}
+
+// notChangedSince is what of a read's windows the plan has room for: the
+// windows kept since the read began, as they were not before, came later
+// than what it read, and stay; of its own windows, those not among them,
+// in its order, fill what room is left. Windows are compared whole, their
+// observation time with them, so no clock orders them; both are in the
+// store, and a read does not outlive the Node that began it.
+func notChangedSince(tx state.Tx, plan string, windows []*apppb.LimitWindow, before map[string]*apppb.LimitWindow) ([]*apppb.LimitWindow, error) {
 	data, ok, err := tx.Get(limits, plan)
 	if err != nil || !ok {
 		return windows, err
@@ -203,11 +271,12 @@ func notSeenSince(tx state.Tx, plan string, windows []*apppb.LimitWindow, since 
 	}
 	later := map[string]bool{}
 	for _, w := range row.GetWindows() {
-		if w.GetObservedAtMs() >= since {
+		if !proto.Equal(w, before[w.GetId()]) {
 			later[w.GetId()] = true
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(windows), func(w *apppb.LimitWindow) bool {
+	room := slices.DeleteFunc(slices.Clone(windows), func(w *apppb.LimitWindow) bool {
 		return later[w.GetId()]
-	}), nil
+	})
+	return room[:min(len(room), MaxLimitWindows-len(later))], nil
 }

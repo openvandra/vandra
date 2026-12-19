@@ -284,39 +284,62 @@ func TestHomePlanRejectsLateRead(t *testing.T) {
 	}
 }
 
-// TestPlanReadKeepsWindowsSeenSince: a plan read that answers after an
-// event of the same sign-in does not put back what the event replaced.
-func TestPlanReadKeepsWindowsSeenSince(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctx := t.Context()
-		read := &slowPlanGate{planGate: planGate{gate: &gate{}, windows: []*apppb.LimitWindow{testWindow("five"), testWindow("week")}}, let: make(chan struct{})}
-		a := New(Offered{ID: "gate", Agent: read})
-		srv := openState(a, memStore())
-		defer func() { _ = srv.Close() }()
-		limitsMust(t, a.publishAgents(ctx))
-		limitsMust(t, srv.Update(ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil) }))
-		done := make(chan struct{})
-		go func() { defer close(done); a.readPlan(ctx, "gate", read, true) }()
-		synctest.Wait()
-		time.Sleep(time.Second)
-		later := testWindow("five")
-		later.UsedFraction = proto.Float64(.9)
-		limitsMust(t, a.bridgeLimits("gate", nil)(ctx, []*apppb.LimitWindow{later}))
-		time.Sleep(time.Second)
-		close(read.let)
-		<-done
-		var row apppb.ProviderLimits
-		b, _, err := srv.Get(ctx, limits, "home:gate")
-		limitsMust(t, err)
-		limitsMust(t, proto.Unmarshal(b.Data, &row))
-		got := map[string]float64{}
-		for _, w := range row.Windows {
-			got[w.Id] = w.GetUsedFraction()
-		}
-		if len(got) != 2 || got["five"] != .9 || got["week"] != .4 {
-			t.Fatalf("plan after a late read: %v", &row)
-		}
-	})
+// TestPlanReadKeepsWindowsChangedSince: a plan read that answers after
+// an event of the same sign-in neither puts back what the event replaced
+// nor crowds out what it added; what no event changed, it replaces.
+func TestPlanReadKeepsWindowsChangedSince(t *testing.T) {
+	used := func(id string, fraction float64) *apppb.LimitWindow {
+		w := testWindow(id)
+		w.UsedFraction = proto.Float64(fraction)
+		return w
+	}
+	var full []*apppb.LimitWindow
+	for i := range MaxLimitWindows {
+		full = append(full, testWindow(fmt.Sprintf("w%d", i)))
+	}
+	cases := []struct {
+		name       string
+		kept, read []*apppb.LimitWindow
+		event      *apppb.LimitWindow
+		want       map[string]float64
+	}{
+		{"same window", nil, []*apppb.LimitWindow{testWindow("five"), testWindow("week")}, used("five", .9), map[string]float64{"five": .9, "week": .4}},
+		{"full read", nil, full, used("five", .9), map[string]float64{"five": .9, "w0": .4, "w1": .4, "w2": .4, "w3": .4, "w4": .4, "w5": .4, "w6": .4}},
+		{"unchanged window", []*apppb.LimitWindow{used("five", .1), used("week", .1)}, []*apppb.LimitWindow{testWindow("five"), testWindow("week")}, used("week", .9), map[string]float64{"five": .4, "week": .9}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				read := &slowPlanGate{planGate: planGate{gate: &gate{}, windows: c.read}, let: make(chan struct{})}
+				a := New(Offered{ID: "gate", Agent: read})
+				srv := openState(a, memStore())
+				defer func() { _ = srv.Close() }()
+				limitsMust(t, a.publishAgents(ctx))
+				limitsMust(t, srv.Update(ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil) }))
+				if c.kept != nil {
+					limitsMust(t, a.bridgeLimits("gate", nil)(ctx, c.kept))
+				}
+				done := make(chan struct{})
+				go func() { defer close(done); a.readPlan(ctx, "gate", read, true) }()
+				synctest.Wait()
+				limitsMust(t, a.bridgeLimits("gate", nil)(ctx, []*apppb.LimitWindow{c.event}))
+				close(read.let)
+				<-done
+				var row apppb.ProviderLimits
+				b, _, err := srv.Get(ctx, limits, "home:gate")
+				limitsMust(t, err)
+				limitsMust(t, proto.Unmarshal(b.Data, &row))
+				got := map[string]float64{}
+				for _, w := range row.Windows {
+					got[w.Id] = w.GetUsedFraction()
+				}
+				if fmt.Sprint(got) != fmt.Sprint(c.want) {
+					t.Fatalf("plan after a late read: %v, want %v", got, c.want)
+				}
+			})
+		})
+	}
 }
 
 // lockedBuffer takes the Node's log while its goroutines go on writing.
