@@ -41,6 +41,7 @@ type recorder struct {
 	skipWrites int
 	msg        *line // the message being written
 	tools      map[string]*line
+	running    map[string]bool
 	order      []string
 	window     int64
 	used       int64
@@ -80,7 +81,7 @@ func (r *recorder) setLevel(level string) {
 }
 
 func newRecorder(a *Agent, w io.Writer, out app.Output) *recorder {
-	return &recorder{a: a, w: w, out: out, tools: map[string]*line{}}
+	return &recorder{a: a, w: w, out: out, tools: map[string]*line{}, running: map[string]bool{}}
 }
 
 func now() int64 { return time.Now().UnixMilli() }
@@ -110,9 +111,22 @@ func (r *recorder) live(l line) {
 	}
 	// Running output belongs only to the live log. The final result
 	// replaces it under the same id, including after reattachment.
-	if l.Tool != nil && deref(l.Tool.Status) == acp.ToolInProgress {
-		items = append(items, &apppb.Item{Id: l.ID + ":result", AtMs: l.At,
-			Kind: &apppb.Item_ToolResult{ToolResult: runningResult(*l.Tool)}})
+	if l.Tool != nil {
+		var progress *apppb.ToolResult
+		if deref(l.Tool.Status) == acp.ToolInProgress {
+			progress = runningResult(*l.Tool)
+		}
+		switch {
+		case progress != nil:
+			items = append(items, &apppb.Item{Id: l.ID + ":result", AtMs: l.At,
+				Kind: &apppb.Item_ToolResult{ToolResult: progress}})
+			r.running[l.ID] = true
+		case len(items) > 1:
+			delete(r.running, l.ID)
+		default:
+			// The agent can clear the output or pause for permission.
+			r.withdraw(l.ID)
+		}
 	}
 	for _, it := range items {
 		if err := r.out.Live(app.Live{Item: it}); err != nil && r.err == nil {
@@ -235,17 +249,20 @@ func (r *recorder) tool(u acp.SessionUpdate) {
 		r.tools[u.ToolCallID] = l
 		r.order = append(r.order, u.ToolCallID)
 	}
-	wasRunning := deref(l.Tool.Status) == acp.ToolInProgress
 	merge(l.Tool, u)
-	if wasRunning && deref(l.Tool.Status) == acp.ToolPending && r.out != nil && r.skipWrites == 0 {
-		// Antigravity can pause an announced command for permission.
-		if err := r.out.Live(app.Live{Replaces: l.ID + ":result"}); err != nil && r.err == nil {
-			r.err = err
-		}
-	}
 	r.live(*l)
 	if s := deref(l.Tool.Status); s == acp.ToolCompleted || s == acp.ToolFailed {
 		r.endTool(u.ToolCallID)
+	}
+}
+
+func (r *recorder) withdraw(id string) {
+	if !r.running[id] {
+		return
+	}
+	delete(r.running, id)
+	if err := r.out.Live(app.Live{Replaces: id + ":result"}); err != nil && r.err == nil {
+		r.err = err
 	}
 }
 
@@ -254,6 +271,7 @@ func (r *recorder) endTool(id string) {
 	if l == nil {
 		return
 	}
+	r.withdraw(l.ID)
 	delete(r.tools, id)
 	for i, k := range r.order {
 		if k == id {

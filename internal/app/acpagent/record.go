@@ -247,7 +247,10 @@ func runningResult(t acp.SessionUpdate) *apppb.ToolResult {
 			wrote = true
 		}
 	}
-	if !wrote && len(t.RawOutput) > 0 && string(t.RawOutput) != "null" {
+	if !wrote {
+		if len(t.RawOutput) == 0 || string(t.RawOutput) == "null" {
+			return nil
+		}
 		out.Add(string(t.RawOutput))
 	}
 	return out.Result(t.ToolCallID)

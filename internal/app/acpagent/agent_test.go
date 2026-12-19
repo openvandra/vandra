@@ -74,18 +74,22 @@ func ctx(t *testing.T) context.Context {
 
 // output records what a turn reports.
 type output struct {
-	mu       sync.Mutex
-	bound    string
-	applied  bool
-	live     []*apppb.Item
-	commands []*apppb.Command
-	asked    chan *apppb.Request
-	answer   func(*apppb.Request) app.Answer
+	mu        sync.Mutex
+	bound     string
+	applied   bool
+	live      []*apppb.Item
+	withdrawn []string
+	commands  []*apppb.Command
+	asked     chan *apppb.Request
+	answer    func(*apppb.Request) app.Answer
 }
 
 func (o *output) Live(l app.Live) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if l.Replaces != "" {
+		o.withdrawn = append(o.withdrawn, l.Replaces)
+	}
 	o.live = append(o.live, l.Item)
 	return nil
 }

@@ -53,10 +53,24 @@ func TestRunningToolOutputIsLiveOnlyAndReplacedByItsResult(t *testing.T) {
 		content, _ := json.Marshal([]acp.ToolCallContent{{Type: "content", Content: &acp.ContentBlock{Type: "text", Text: text}}})
 		r.update(acp.SessionUpdate{SessionUpdate: acp.UpdateToolCallDelta, ToolCallID: "task", Content: content})
 	}
+	if len(out.live) != 1 || out.live[0].GetToolCall() == nil {
+		t.Fatal("published a result without output")
+	}
 	progress("step one")
 	first := out.live[len(out.live)-1]
 	if got := first.GetToolResult(); !got.GetRunning() || got.GetOutput() != "step one" || got.GetCallId() != "task" {
 		t.Fatalf("running output %v", first)
+	}
+	setStatus := func(status string) {
+		r.update(acp.SessionUpdate{SessionUpdate: acp.UpdateToolCallDelta, ToolCallID: "task", Status: &status})
+	}
+	setStatus(acp.ToolPending)
+	if len(out.withdrawn) != 1 || out.withdrawn[0] != first.Id || out.live[len(out.live)-1].GetToolResult() != nil {
+		t.Fatalf("paused with stale progress: %v", out.withdrawn)
+	}
+	setStatus(acp.ToolInProgress)
+	if resumed := out.live[len(out.live)-1]; resumed.GetId() != first.Id || resumed.GetToolResult().GetOutput() != "step one" {
+		t.Fatalf("resumed with %v", resumed)
 	}
 	progress(strings.Repeat("a", 70000) + "tail")
 	if got := out.live[len(out.live)-1].GetToolResult(); !got.GetOutputHeadCut() || !strings.HasSuffix(got.GetOutput(), "tail") {
@@ -69,7 +83,7 @@ func TestRunningToolOutputIsLiveOnlyAndReplacedByItsResult(t *testing.T) {
 	r.update(acp.SessionUpdate{SessionUpdate: acp.UpdateToolCallDelta, ToolCallID: "task", Status: &done,
 		Content: json.RawMessage("[]"), RawOutput: json.RawMessage(`{"error":"stopped"}`)})
 	last := out.live[len(out.live)-1]
-	if last.GetId() != first.GetId() || last.GetToolResult().GetRunning() || !last.GetToolResult().GetError() {
+	if len(out.withdrawn) != 1 || last.GetId() != first.GetId() || last.GetToolResult().GetRunning() || !last.GetToolResult().GetError() {
 		t.Fatalf("final result %v", last)
 	}
 	items, err := ProjectLine(saved.Bytes())
