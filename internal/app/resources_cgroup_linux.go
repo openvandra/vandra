@@ -17,7 +17,7 @@ func readCgroup(r *apppb.MachineResources) {
 	if err != nil {
 		return
 	}
-	defer memberships.Close()
+	defer func() { _ = memberships.Close() }()
 	groupMemory(r, memberships, os.DirFS("/sys/fs/cgroup"))
 }
 
@@ -88,7 +88,7 @@ func groupValue(root fs.FS, name, key string) string {
 	if err != nil {
 		return ""
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	lines := bufio.NewScanner(io.LimitReader(f, 64<<10))
 	for lines.Scan() {
 		value := lines.Text()

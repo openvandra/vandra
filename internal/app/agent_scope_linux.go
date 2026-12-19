@@ -17,7 +17,7 @@ func CheckAgentMemoryScope(high, limit uint64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer memberships.Close()
+	defer func() { _ = memberships.Close() }()
 	return checkMemoryLeaf(memberships, os.DirFS("/sys/fs/cgroup"), high, limit)
 }
 

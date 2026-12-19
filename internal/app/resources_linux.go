@@ -15,11 +15,11 @@ import (
 func readHost(r *apppb.MachineResources) {
 	if f, err := os.Open("/proc/meminfo"); err == nil {
 		readMeminfo(f, r)
-		f.Close()
+		_ = f.Close()
 	}
 	readCgroup(r)
 	if f, err := os.Open("/proc/loadavg"); err == nil {
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		var load float64
 		if _, err := fmt.Fscan(io.LimitReader(f, 128), &load); err == nil && load >= 0 && !math.IsInf(load, 1) {
 			r.LoadOneMinute = &load
