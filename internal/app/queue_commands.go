@@ -2,12 +2,13 @@ package app
 
 import (
 	"context"
-	"google.golang.org/protobuf/proto"
 	"slices"
+	"strings"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) error {
@@ -29,8 +30,13 @@ func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) er
 	if q == nil {
 		return &state.Rejection{Code: "not_found", Message: "no such queued message"}
 	}
-	if queue.flowEntry(q.Id) && !device(peer) {
-		return forbidden()
+	if queue.flowEntry(q.Id) {
+		if !device(peer) {
+			return forbidden()
+		}
+		if strings.TrimSpace(m.Text) == "" || strings.ContainsRune(m.Text, 0) {
+			return invalid("a flow step needs nonblank text without NUL")
+		}
 	}
 	if q.GetCommand() != nil {
 		return invalid("a queued command has no text")

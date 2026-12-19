@@ -16,6 +16,9 @@ func TestFlowDecisionStartsTheCheckedPromptOnlyOnce(t *testing.T) {
 	f.reject("busy", "queue.remove", run)
 	f.agent.release <- nil
 	f.waitIdle(sid)
+	for _, text := range []string{" \t", "bad\x00prompt"} {
+		f.reject("invalid", "queue.edit", &apppb.EditQueued{SessionId: sid, Id: entry, Text: text})
+	}
 	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: entry, Text: "apply the plan"})
 	f.reject("invalid", "queue.remove", run)
 	run.Decision.Prompt = "apply the plan"
