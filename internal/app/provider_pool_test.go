@@ -21,6 +21,25 @@ type poolGate struct {
 func (g poolGate) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
 	g.calls.Add(1)
 	if s.Provider != nil {
+		if g.first == nil {
+			switch p.Text {
+			case "bind":
+				if err := out.Bind("native-test"); err != nil {
+					return err
+				}
+			case "limits":
+				if err := out.Limits(nil); err != nil {
+					return err
+				}
+			}
+			g.started <- p.Text
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case err := <-g.release:
+				return err
+			}
+		}
 		if g.submitted {
 			out.Submitted()
 		}
@@ -29,12 +48,17 @@ func (g poolGate) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) 
 	return g.gate.Turn(ctx, s, p, out)
 }
 
+func (g poolGate) Reattach(context.Context, SessionRef, Output) error {
+	g.started <- "reattached"
+	return errors.New("429 on reattach")
+}
+
 func poolFixture(t *testing.T, first error, submitted bool) (*fixture, *atomic.Int32) {
 	calls := new(atomic.Int32)
 	path := filepath.Join(t.TempDir(), "keys")
 	f := waitModels(t, newFixtureWith(t, func(g *gate) Agent { return poolGate{providedGate{modeledGate{g}}, calls, first, submitted} }, func(a *App) { a.Secrets = path }))
 	f.must("provider.save", endpoint("big"))
-	create(f)
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Cwd: t.TempDir(), Provider: pid, Model: "big"})
 	for _, q := range []string{
 		`{"action":"set","pool":"work","agent":"gate","members":["` + pid + `","own"],"policy":"ordered"}`,
 		`{"action":"bind","pool":"work","session":"` + sid + `","model":"Big"}`,

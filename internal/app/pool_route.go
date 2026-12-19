@@ -10,8 +10,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// These errors attest rejection before any execution. Never infer this from
-// a status code, diagnostic text, a lost connection or missing output.
+// Only explicit adapter rejection or a local pre-dispatch decision qualifies.
+// A status code, diagnostic text, disconnect or silence cannot establish it.
 var (
 	ErrBeforeNoBalance = errors.New("rejected before execution: no balance")
 	ErrBeforeRevoked   = errors.New("rejected before execution: credential revoked")
@@ -35,7 +35,7 @@ func (a *App) startPool(tx state.Tx, s *apppb.Session, use apppb.AgentUse) (*poo
 		return nil, nil
 	}
 	p := db.Pools[b.Pool]
-	if p.Agent != s.GetAgent() || s.GetRouter() != "" || s.GetElsewhere() != nil {
+	if b.Revision == 0 || p.Agent != s.GetAgent() || s.GetRouter() != "" || s.GetElsewhere() != nil || s.GetNativeTerminal() {
 		return nil, invalid("pool binding no longer matches session")
 	}
 	attempt := &poolAttempt{b, p, make(map[string]bool), time.Now().Add(30 * time.Second)}
@@ -105,8 +105,8 @@ func (a *App) nextMember(id string, t *turn) error {
 			return err
 		}
 		current := db.Pools[p.binding.Pool]
-		changed := db.Sessions[id] != p.binding || !slices.Equal(current.Members, p.pool.Members) || current.Policy != p.pool.Policy
-		if changed || s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING || s.GetProvider() != providerID(t.ref.Provider) || s.GetModel() != t.ref.Model || s.GetEffort() != t.ref.Effort || s.GetRouter() != "" || s.GetElsewhere() != nil {
+		changed := db.Sessions[id] != p.binding || current.Revision != p.pool.Revision
+		if changed || s.GetState() != apppb.SessionState_SESSION_STATE_RUNNING || s.GetProvider() != providerID(t.ref.Provider) || s.GetModel() != t.ref.Model || s.GetEffort() != t.ref.Effort || s.GetRouter() != "" || s.GetElsewhere() != nil || s.GetNativeTerminal() {
 			return errors.New("session or policy changed, paused")
 		}
 		if err := a.selectMember(tx, s, t.use, p); err != nil {
@@ -155,7 +155,7 @@ func (a *App) nextMember(id string, t *turn) error {
 	return err
 }
 
-// RejectedBeforeExecution recognizes only explicit agent attestations.
+// RejectedBeforeExecution recognizes only the three typed admission failures.
 func RejectedBeforeExecution(err error) bool {
 	return errors.Is(err, ErrBeforeNoBalance) || errors.Is(err, ErrBeforeRevoked) || errors.Is(err, ErrBeforeLimited)
 }

@@ -78,6 +78,8 @@ const usage = `usage:
   vandra providers pools [list]
   vandra providers pools set --pool NAME --agent ID --members ID,own,... [--policy ordered|remaining]
   vandra providers pools bind --session ID --pool NAME [--model ID]
+                                     use only the current provider and own sign-in
+                                     unbind all sessions before adding destinations
   vandra providers pools unbind --session ID
   vandra providers pools remove --pool NAME
   vandra providers status [--pool NAME]

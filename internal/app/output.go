@@ -30,6 +30,9 @@ type NativeTurnBinder interface {
 }
 
 func (o *output) BindTurn(native string) error {
+	if o.t.pool != nil {
+		o.Submitted()
+	}
 	if native == "" || len(native) > maxNative {
 		return errors.New("app: invalid native turn id")
 	}
@@ -83,6 +86,9 @@ func (o *output) Live(l Live) error {
 const maxNative = 256
 
 func (o *output) Bind(native string) error {
+	if o.t.pool != nil {
+		o.Submitted()
+	}
 	if native == "" || len(native) > maxNative {
 		return errors.New("app: agent bound an invalid native id")
 	}

@@ -15,6 +15,8 @@ import (
 func (a *App) runRecovering(id string, t *turn) error {
 	out := &output{a: a, id: id, t: t}
 	if t.reattach {
+		// Losing the Node also loses any proof the turn never ran.
+		out.Submitted()
 		a.liveLogs.adopt(id, t)
 		return t.agent.(Reattacher).Reattach(t.ctx, t.ref, out)
 	}

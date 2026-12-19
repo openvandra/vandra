@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -14,18 +16,44 @@ const poolStoreKey = "provider-pools"
 
 // Policies are local to the Node. A binding survives replacement of a member.
 type providerPool struct {
-	Name    string   `json:"name"`
-	Agent   string   `json:"agent"`
-	Members []string `json:"members"`
-	Policy  string   `json:"policy"`
+	Revision uint64   `json:"revision"`
+	Name     string   `json:"name"`
+	Agent    string   `json:"agent"`
+	Members  []string `json:"members"`
+	Policy   string   `json:"policy"`
 }
 type poolBinding struct {
-	Pool  string `json:"pool"`
-	Model string `json:"model"`
+	Pool     string `json:"pool"`
+	Model    string `json:"model"`
+	Revision uint64 `json:"revision"`
 }
 type poolStore struct {
+	Revision uint64                  `json:"revision"`
 	Pools    map[string]providerPool `json:"pools"`
 	Sessions map[string]poolBinding  `json:"sessions"`
+}
+
+// The control socket authenticates the local OS user, not an individual
+// process running as that user. No caller-supplied identity is trusted.
+type poolChange struct {
+	At       int64    `json:"at_ms"`
+	UID      int      `json:"control_uid"`
+	Action   string   `json:"action"`
+	Pool     string   `json:"pool"`
+	Policy   string   `json:"policy"`
+	Members  []string `json:"members"`
+	Sessions []string `json:"sessions"`
+}
+
+func (db poolStore) auditChange(tx state.Tx, action string, p providerPool, sessions []string) error {
+	slices.Sort(sessions)
+	event := poolChange{time.Now().UnixMilli(), os.Geteuid(), action, p.Name, p.Policy, p.Members, sessions}
+	b, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	// Keep the last 128 local changes, atomically with the policy.
+	return tx.Put(sharePrivate, "pool-change/"+turnID(int64(db.Revision%128)), b)
 }
 
 func readPools(tx state.Tx) (poolStore, error) {
@@ -35,7 +63,7 @@ func readPools(tx state.Tx) (poolStore, error) {
 		return db, err
 	}
 	if !ok {
-		return poolStore{make(map[string]providerPool), make(map[string]poolBinding)}, nil
+		return poolStore{Pools: make(map[string]providerPool), Sessions: make(map[string]poolBinding)}, nil
 	}
 	err = json.Unmarshal(b, &db)
 	return db, err
@@ -56,6 +84,8 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 			return err
 		}
 		p, exists := db.Pools[req.Pool]
+		var affected []string
+		next := db.Revision + 1
 		switch req.Action {
 		case "list":
 			result = db
@@ -70,7 +100,15 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 			if exists && p.Agent != req.Agent {
 				return errors.New("a pool cannot change agent")
 			}
+			for id, binding := range db.Sessions {
+				if binding.Pool == req.Pool {
+					affected = append(affected, id)
+				}
+			}
 			for i, id := range req.Members {
+				if len(affected) > 0 && !slices.Contains(p.Members, id) {
+					return errors.New("unbind sessions before adding a pool destination")
+				}
 				if slices.Contains(req.Members[:i], id) {
 					return errors.New("duplicate pool member")
 				}
@@ -84,8 +122,9 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 					}
 				}
 			}
-			db.Pools[req.Pool] = providerPool{req.Pool, req.Agent, req.Members, req.Policy}
-			result = db.Pools[req.Pool]
+			p = providerPool{next, req.Pool, req.Agent, req.Members, req.Policy}
+			db.Pools[req.Pool] = p
+			result = p
 		case "remove":
 			if !exists {
 				return errors.New("unknown pool")
@@ -98,6 +137,12 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 			delete(db.Pools, req.Pool)
 			result = req.Pool
 		case "unbind":
+			binding, ok := db.Sessions[req.Session]
+			if !ok {
+				return errors.New("session has no pool binding")
+			}
+			p = db.Pools[binding.Pool]
+			affected = []string{req.Session}
 			delete(db.Sessions, req.Session)
 			result = req.Session
 		case "bind":
@@ -110,6 +155,11 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 			}
 			if s.GetAgent() != p.Agent || s.GetRouter() != "" || s.GetElsewhere() != nil || s.GetNativeTerminal() {
 				return errors.New("pool requires a local session of the same agent without a router")
+			}
+			for _, member := range p.Members {
+				if member != "own" && member != s.GetProvider() {
+					return errors.New("pool can only use the current provider and native sign-in")
+				}
 			}
 			if s.GetProvider() != "" {
 				row, err := loadProvider(tx, s.GetProvider())
@@ -135,7 +185,8 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 			if err != nil {
 				return err
 			}
-			db.Sessions[req.Session] = poolBinding{req.Pool, canonical}
+			affected = []string{req.Session}
+			db.Sessions[req.Session] = poolBinding{req.Pool, canonical, next}
 			result = db.Sessions[req.Session]
 		case "status":
 			if req.Pool == "" {
@@ -160,6 +211,10 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 			return err
 		default:
 			return errors.New("unknown pool action")
+		}
+		db.Revision = next
+		if err := db.auditChange(tx, req.Action, p, affected); err != nil {
+			return err
 		}
 		b, err := json.Marshal(db)
 		if err != nil {

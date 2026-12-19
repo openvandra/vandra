@@ -501,7 +501,19 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	cancelRead()
 	code := failureCode(err)
 	if t.pool != nil && status == apppb.TurnStatus_TURN_STATUS_FAILED {
-		msg += " (pool paused, no further automatic attempts)"
+		msg = "Execution uncertain, pool paused without replay"
+		if !t.submitted.Load() {
+			switch {
+			case errors.Is(err, ErrBeforeNoBalance):
+				msg = "Insufficient balance, pool paused with no eligible retry"
+			case errors.Is(err, ErrBeforeRevoked):
+				msg = "Credential revoked, pool paused with no eligible retry"
+			case errors.Is(err, ErrBeforeLimited):
+				msg = "Rate limited, pool paused with no eligible retry"
+			case code != "":
+				msg = code + ", pool paused"
+			}
+		}
 	}
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
