@@ -32,6 +32,7 @@ import { AntigravitySettings } from "./AntigravitySettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
 import { ExitSettings } from "./ExitSettings.tsx";
+import { Manuals } from "./Manuals.tsx";
 import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
@@ -174,6 +175,10 @@ function DevicePreferences() {
           <PairAgain />
         </Field>
       )}
+      <Field orientation="responsive">
+        <FieldTitle>{t("manual.help")}</FieldTitle>
+        <Manuals />
+      </Field>
     </FieldGroup>
   );
 }
