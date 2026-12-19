@@ -34,7 +34,7 @@ type WatchSession struct {
 	Source isWatchSession_Source `protobuf_oneof:"source"`
 	// Seconds from creation, default 86400, up to 604800.
 	ExpiresS uint32 `protobuf:"varint,5,opt,name=expires_s,json=expiresS,proto3" json:"expires_s,omitempty"`
-	// Command watches fire once unless repeat is true. At most 20 fires.
+	// Timers and poll watches fire once unless repeat is true. At most 20 fires.
 	Repeat   bool   `protobuf:"varint,6,opt,name=repeat,proto3" json:"repeat,omitempty"`
 	MaxFires uint32 `protobuf:"varint,7,opt,name=max_fires,json=maxFires,proto3" json:"max_fires,omitempty"`
 	// Show this session as running while the watch is live.
@@ -274,8 +274,18 @@ func (x *WatchCommand) GetFirstOutputS() uint32 {
 
 type WatchTimer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// When to wake, in Unix milliseconds.
-	AtMs          int64 `protobuf:"varint,1,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
+	// First wake, in Unix milliseconds.
+	AtMs int64 `protobuf:"varint,1,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
+	// For repeat only, seconds between scheduled wakes, from 15 to 86400.
+	EveryS uint32 `protobuf:"varint,2,opt,name=every_s,json=everyS,proto3" json:"every_s,omitempty"`
+	// Optional reminder included at each wake. At most 4096 bytes.
+	Prompt string `protobuf:"bytes,3,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// Instead of every_s, repeat at the local time of at_ms in this IANA
+	// time zone. Skip nonexistent times and fire once on a repeated hour.
+	DailyZone string `protobuf:"bytes,4,opt,name=daily_zone,json=dailyZone,proto3" json:"daily_zone,omitempty"`
+	// For repeat with a prompt, start each run in a new child session.
+	// Skip a run while the previous child is busy.
+	NewSession    bool `protobuf:"varint,5,opt,name=new_session,json=newSession,proto3" json:"new_session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -317,18 +327,49 @@ func (x *WatchTimer) GetAtMs() int64 {
 	return 0
 }
 
+func (x *WatchTimer) GetEveryS() uint32 {
+	if x != nil {
+		return x.EveryS
+	}
+	return 0
+}
+
+func (x *WatchTimer) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *WatchTimer) GetDailyZone() string {
+	if x != nil {
+		return x.DailyZone
+	}
+	return ""
+}
+
+func (x *WatchTimer) GetNewSession() bool {
+	if x != nil {
+		return x.NewSession
+	}
+	return false
+}
+
 type WatchView struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	CreatedMs     int64                  `protobuf:"varint,3,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
-	NextMs        int64                  `protobuf:"varint,4,opt,name=next_ms,json=nextMs,proto3" json:"next_ms,omitempty"`
-	LastMs        int64                  `protobuf:"varint,5,opt,name=last_ms,json=lastMs,proto3" json:"last_ms,omitempty"`
-	LastExit      *int32                 `protobuf:"varint,6,opt,name=last_exit,json=lastExit,proto3,oneof" json:"last_exit,omitempty"`
-	LastResult    string                 `protobuf:"bytes,7,opt,name=last_result,json=lastResult,proto3" json:"last_result,omitempty"`
-	Hold          bool                   `protobuf:"varint,8,opt,name=hold,proto3" json:"hold,omitempty"`
-	Attention     string                 `protobuf:"bytes,9,opt,name=attention,proto3" json:"attention,omitempty"`
-	Running       bool                   `protobuf:"varint,10,opt,name=running,proto3" json:"running,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name       string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	CreatedMs  int64                  `protobuf:"varint,3,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
+	NextMs     int64                  `protobuf:"varint,4,opt,name=next_ms,json=nextMs,proto3" json:"next_ms,omitempty"`
+	LastMs     int64                  `protobuf:"varint,5,opt,name=last_ms,json=lastMs,proto3" json:"last_ms,omitempty"`
+	LastExit   *int32                 `protobuf:"varint,6,opt,name=last_exit,json=lastExit,proto3,oneof" json:"last_exit,omitempty"`
+	LastResult string                 `protobuf:"bytes,7,opt,name=last_result,json=lastResult,proto3" json:"last_result,omitempty"`
+	Hold       bool                   `protobuf:"varint,8,opt,name=hold,proto3" json:"hold,omitempty"`
+	Attention  string                 `protobuf:"bytes,9,opt,name=attention,proto3" json:"attention,omitempty"`
+	Running    bool                   `protobuf:"varint,10,opt,name=running,proto3" json:"running,omitempty"`
+	NewSession bool                   `protobuf:"varint,11,opt,name=new_session,json=newSession,proto3" json:"new_session,omitempty"`
+	// Most recent child started by this schedule, if any.
+	LastSessionId string `protobuf:"bytes,12,opt,name=last_session_id,json=lastSessionId,proto3" json:"last_session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -431,6 +472,20 @@ func (x *WatchView) GetRunning() bool {
 		return x.Running
 	}
 	return false
+}
+
+func (x *WatchView) GetNewSession() bool {
+	if x != nil {
+		return x.NewSession
+	}
+	return false
+}
+
+func (x *WatchView) GetLastSessionId() string {
+	if x != nil {
+		return x.LastSessionId
+	}
+	return ""
 }
 
 type WatchCreated struct {
@@ -749,10 +804,16 @@ const file_vandra_app_v1_watch_proto_rawDesc = "" +
 	"\x0efirst_output_s\x18\b \x01(\rR\ffirstOutputS\x1a<\n" +
 	"\x0eSecretEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"'\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x98\x01\n" +
 	"\n" +
 	"WatchTimer\x12\x19\n" +
-	"\x05at_ms\x18\x01 \x01(\x03B\x04\xc8\xf3\x18\x01R\x04atMs\"\x9d\x02\n" +
+	"\x05at_ms\x18\x01 \x01(\x03B\x04\xc8\xf3\x18\x01R\x04atMs\x12\x17\n" +
+	"\aevery_s\x18\x02 \x01(\rR\x06everyS\x12\x16\n" +
+	"\x06prompt\x18\x03 \x01(\tR\x06prompt\x12\x1d\n" +
+	"\n" +
+	"daily_zone\x18\x04 \x01(\tR\tdailyZone\x12\x1f\n" +
+	"\vnew_session\x18\x05 \x01(\bR\n" +
+	"newSession\"\xe6\x02\n" +
 	"\tWatchView\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -766,7 +827,10 @@ const file_vandra_app_v1_watch_proto_rawDesc = "" +
 	"\x04hold\x18\b \x01(\bR\x04hold\x12\x1c\n" +
 	"\tattention\x18\t \x01(\tR\tattention\x12\x18\n" +
 	"\arunning\x18\n" +
-	" \x01(\bR\arunningB\f\n" +
+	" \x01(\bR\arunning\x12\x1f\n" +
+	"\vnew_session\x18\v \x01(\bR\n" +
+	"newSession\x12&\n" +
+	"\x0flast_session_id\x18\f \x01(\tR\rlastSessionIdB\f\n" +
 	"\n" +
 	"_last_exit\"\x8d\x01\n" +
 	"\fWatchCreated\x12.\n" +
