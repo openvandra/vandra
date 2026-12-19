@@ -23,7 +23,6 @@ import {
 } from "@vandra/app";
 import { useMemo, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
-import { CopyButton } from "@/components/copy-button";
 import { QrCode } from "@/components/qr-code";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -34,11 +33,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { SharePeople } from "./SharePeople.tsx";
 import { SharingChoice } from "./SharingChoice.tsx";
 import { sharePage } from "./shareAddress.ts";

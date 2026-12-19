@@ -6,7 +6,6 @@ import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { SearchHighlight } from "@/components/search-highlight";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -19,8 +18,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
-import { Masked, MaskedTitle } from "../shared/Masked.tsx";
+import { Masked, MaskedTitle, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import type { NodeModel } from "./nodeModels.ts";
@@ -51,6 +52,7 @@ export function SearchPage({
 }) {
   const [text, setText] = useState(initial);
   const [results, setResults] = useState<{ text: string; answers: Answer[] }>();
+  const masked = useMasking();
   const [error, setError] = useState("");
   const asked = text.trim();
   const terms = useMemo(() => [asked], [asked]);
@@ -63,7 +65,7 @@ export function SearchPage({
   );
   useEffect(() => {
     // The address keeps what is looked for, without a step back per key.
-    window.history.replaceState(null, "", routeHref({ kind: "search", text: asked }));
+    window.history.replaceState(null, "", routeHref({ kind: "search", text: masked ? "" : asked }));
     if (asked === "") return;
     let current = true;
     const timer = setTimeout(() => {
@@ -92,7 +94,7 @@ export function SearchPage({
       current = false;
       clearTimeout(timer);
     };
-  }, [clients, asked]);
+  }, [clients, asked, masked]);
   const answers = results && results.text === asked ? results.answers : undefined;
   const byKey = new Map(machines.map((m) => [m.key, m]));
   // This machine's first, then the others' as the sidebar has them.
@@ -120,7 +122,7 @@ export function SearchPage({
       <AgentAppHeader />
       <AgentAppPage title={t("search.title")}>
         <Input
-          type="text"
+          type={masked ? "password" : "text"}
           value={text}
           autoFocus={focusOnOpen()}
           maxLength={256}
@@ -183,7 +185,7 @@ export function SearchPage({
                     {f.hit && (
                       <ItemDescription>
                         <SearchHighlight terms={terms}>
-                          {f.hit.before + f.hit.match + f.hit.after}
+                          {privateText(f.hit.before + f.hit.match + f.hit.after, masked)}
                         </SearchHighlight>
                       </ItemDescription>
                     )}

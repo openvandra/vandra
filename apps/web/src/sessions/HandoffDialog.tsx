@@ -4,12 +4,12 @@ import { DEVICES, decodeDevice, type NodeIdentity, openHandoff } from "@vandra/a
 import { useEffect, useMemo, useState } from "react";
 import { QrCode } from "@/components/qr-code";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FieldError } from "@/components/ui/field";
 import { useCollection } from "../node/hooks.ts";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, InkDots, Tie } from "../shared/Doodle.tsx";
 import { t } from "../shared/messages.ts";
 import { nodeIcon } from "../shared/nodeIcon.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { useLetIn } from "../shared/useLetIn.ts";
 import { Critter } from "./Critter.tsx";
 import { sameOrigin } from "./devices.ts";

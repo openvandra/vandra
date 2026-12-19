@@ -7,7 +7,6 @@ import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import {
   Item,
   ItemActions,
@@ -20,7 +19,9 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rttText } from "../node/latency.ts";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { CloudflareConnectDialog } from "./CloudflareConnectDialog.tsx";
 import {
   cloudflareOffer,
@@ -42,6 +43,7 @@ import { useRelays } from "./useRelays.ts";
 // offered by an add-relay link waits in the address field until added by
 // hand, or is marked if already there.
 export function RelayPage({ client }: { client: Remote }) {
+  const masked = useMasking();
   const { relays, error, busy, save, connect, disconnect, cancel } = useRelays(client);
   const [connecting, setConnecting] = useState(false);
   const offer = cloudflareOffer(relays);
@@ -99,7 +101,8 @@ export function RelayPage({ client }: { client: Remote }) {
                         ]
                           .filter(Boolean)
                           .join(" · ")
-                      : state?.lastError || t("relay.connecting");
+                      : (masked && state?.lastError ? "***" : state?.lastError) ||
+                        t("relay.connecting");
               return (
                 <Item
                   key={url}
@@ -115,7 +118,7 @@ export function RelayPage({ client }: { client: Remote }) {
                     />
                   </ItemMedia>
                   <ItemContent className="min-w-0">
-                    <ItemTitle className="break-all font-mono">{url}</ItemTitle>
+                    <ItemTitle className="break-all font-mono">{masked ? "***" : url}</ItemTitle>
                     <ItemDescription className={failed ? "text-destructive" : undefined}>
                       {status}
                     </ItemDescription>

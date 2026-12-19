@@ -11,10 +11,11 @@ import { useId, useRef, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { useCollection } from "../node/hooks.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { AdmissionFields } from "./AdmissionFields.tsx";
 import {
   type ConfigForm,

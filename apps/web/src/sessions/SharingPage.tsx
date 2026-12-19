@@ -3,9 +3,10 @@ import { lazy, useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { GuestName } from "./GuestName.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import { PasteShare } from "./PasteShare.tsx";
@@ -64,10 +65,13 @@ export function SharingPage({
   const grantee = shares.find((s) => sharePersonKey(s.node, s.row) === person)?.row;
   const personName =
     grantee?.granteeName || theirs[0]?.shared.grant?.sharer || person?.slice(0, 12);
+  const masked = useMasking();
   const title = (node: string, id: string) =>
-    models.get(node)?.sessions.find((s) => s.id === id)?.title ||
-    shares.find((s) => s.node === node && s.row.session === id)?.row.title ||
-    id;
+    masked
+      ? "***"
+      : models.get(node)?.sessions.find((s) => s.id === id)?.title ||
+        shares.find((s) => s.node === node && s.row.session === id)?.row.title ||
+        id;
   const act = async (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);

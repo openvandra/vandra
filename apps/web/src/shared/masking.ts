@@ -72,3 +72,20 @@ export function maskFolder(name: string, path: string): string {
   }
   return maskText(name);
 }
+
+// Arbitrary output can be truncated, split across writes or contain images.
+// Never infer that it is safe just because it lacks an email or path.
+export function privateText(value: string, enabled = masking.get().enabled) {
+  return enabled && value ? placeholder : value;
+}
+
+export function copyPrivateText(value: string) {
+  return navigator.clipboard.writeText(privateText(value));
+}
+
+export function maskSelection(event: ClipboardEvent) {
+  if (!masking.get().enabled) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  event.clipboardData?.setData("text/plain", placeholder);
+}

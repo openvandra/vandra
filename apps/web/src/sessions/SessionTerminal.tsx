@@ -2,11 +2,11 @@ import { PlayIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { openWorkspaceTerminal } from "@vandra/app";
 import type { Terminal } from "@xterm/xterm";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { StatusMark } from "@/components/status-mark";
-import { Button } from "@/components/ui/button";
 import { ViewerStatusBar, ViewerStatusButton, ViewerStatusText } from "@/components/viewer";
-import { MaskedText, useReveal } from "../shared/Masked.tsx";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { TerminalSurface } from "../shared/TerminalSurface.tsx";
 
@@ -22,8 +22,7 @@ export default function SessionTerminal({
   onScreen?: (screen: Awaited<ReturnType<Connection["next"]>>) => void;
 }) {
   const [retry, setRetry] = useState(0);
-  const scope = useMemo(() => ({ connect, retry }), [connect, retry]);
-  const { enabled, hidden, toggle } = useReveal(scope);
+  const hidden = useMasking();
   const [state, setState] = useState<"connecting" | "running" | "closed" | "error">("connecting");
   const [error, setError] = useState("");
   const [shell, setShell] = useState("");
@@ -102,7 +101,7 @@ export default function SessionTerminal({
   );
   const status =
     state === "error"
-      ? error
+      ? privateText(error, hidden)
       : state === "running"
         ? t("command.running")
         : state === "connecting"
@@ -121,37 +120,21 @@ export default function SessionTerminal({
             onReady={attach}
           />
         </div>
-        {hidden && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Button variant="outline" onClick={toggle}>
-              *** {t("mask.terminal")}
-            </Button>
-          </div>
-        )}
+        {hidden && <div className="absolute inset-0 flex items-center justify-center">***</div>}
       </div>
       <ViewerStatusBar>
         <span className="flex min-w-0 items-center gap-2 ps-1" role="status">
           <span aria-hidden="true">
             <StatusMark
-              label={hidden && state === "error" ? "***" : status}
+              label={status}
               busy={state === "connecting"}
               tone={state === "running" ? "success" : state === "error" ? "destructive" : "neutral"}
             />
           </span>
-          {shell && (
-            <span className="font-mono text-foreground">
-              <MaskedText value={shell} />
-            </span>
-          )}
-          <ViewerStatusText className="px-0">
-            {hidden && state === "error" ? "***" : status}
-          </ViewerStatusText>
+          {shell && <span className="font-mono text-foreground">{privateText(shell, hidden)}</span>}
+          <ViewerStatusText className="px-0">{status}</ViewerStatusText>
         </span>
-        {enabled && !hidden && (
-          <ViewerStatusButton className="ms-auto" onClick={toggle}>
-            {t("mask.hideTerminal")}
-          </ViewerStatusButton>
-        )}
+
         {(state === "error" || (native && state === "closed")) && (
           <ViewerStatusButton className="ms-auto" onClick={() => setRetry((n) => n + 1)}>
             <HugeiconsIcon icon={PlayIcon} strokeWidth={2} />

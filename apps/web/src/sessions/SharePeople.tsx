@@ -3,7 +3,6 @@ import { useState } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import {
   Item,
   ItemActions,
@@ -15,6 +14,7 @@ import {
 } from "@/components/ui/item";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { GuestName } from "./GuestName.tsx";
 import { expiryLabel, levelLabel, stateLabel } from "./shareLabels.ts";
 import { shareHex } from "./sharing.ts";

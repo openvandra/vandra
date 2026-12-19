@@ -18,7 +18,7 @@ import {
 } from "@/components/agent-turn-footer";
 import type { BrowserPage } from "@/components/browser";
 import { ChipList, chipVariants } from "@/components/chip";
-import { CopyButton, type CopyButtonLabels } from "@/components/copy-button";
+import type { CopyButtonLabels } from "@/components/copy-button";
 import { MessageError } from "@/components/message-error";
 import { ToolCallData, type ToolCallDataLabels } from "@/components/tool-call-data";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -29,6 +29,7 @@ import type { LinkLoss } from "../node/retries.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { type MessageKey, t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
 import { callState, type Tasks, TasksContext } from "./backgroundTasks.ts";

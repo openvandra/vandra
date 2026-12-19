@@ -27,13 +27,14 @@ import {
   ComposerSelectValue,
 } from "@/components/composer-select";
 import { Button } from "@/components/ui/button";
-import { FieldDescription, FieldError } from "@/components/ui/field";
+import { FieldDescription } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeEntry } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { draftReason } from "./draftChoices.ts";
 import { FlowDialog } from "./FlowDialog.tsx";
 import { inNewWorktree, lastChoices } from "./lastChoices.ts";

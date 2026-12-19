@@ -12,10 +12,12 @@ import {
   type FolderPickerLabels,
   FolderPickerPanel,
 } from "@/components/folder-picker";
+import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { readColumnWidths, rememberColumnWidths } from "./columnWidths.ts";
 import { crumbs, folderPath } from "./folders.ts";
@@ -47,6 +49,12 @@ export function ProjectFolders({
     return navigation.close;
   }, [navigation, start]);
   const id = useId();
+  if (useMasking())
+    return (
+      <Button variant="outline" onClick={onCancel ?? onClose}>
+        {t("dialog.cancel")}
+      </Button>
+    );
   const picker = {
     status: (
       <>

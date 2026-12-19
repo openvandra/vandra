@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { SkeletonLines } from "@/components/skeleton-layouts";
 import { StatusMark, type StatusTone } from "@/components/status-mark";
 import { Item, ItemContent, ItemMedia, ItemMeta, ItemTitle } from "@/components/ui/item";
+import { useMasking } from "../shared/Masked.tsx";
 import { Pending } from "../shared/Pending.tsx";
 import { type Route, routeHref } from "./route.ts";
 
@@ -23,6 +24,7 @@ export function AccessRow({
   status?: string | undefined;
   route: (Extract<Route, { kind: "devices" }> & { page: "lan" | "https" }) | { kind: "relays" };
 }) {
+  const masked = useMasking();
   const heading = `${route.kind === "relays" ? "relays" : route.page}-heading`;
   return (
     <Item size="compact" render={<a href={routeHref(route)} aria-labelledby={heading} />}>
@@ -39,9 +41,9 @@ export function AccessRow({
           </Pending>
         ) : (
           <>
-            <StatusMark tone={tone} label={status ?? value} />
+            <StatusMark tone={tone} label={masked ? "***" : (status ?? value)} />
             <span role="status" className="truncate">
-              {value}
+              {masked ? "***" : value}
             </span>
           </>
         )}

@@ -27,7 +27,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -40,6 +40,7 @@ import { Switch } from "@/components/ui/switch";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { PlanLimitsList } from "./PlanLimits.tsx";
 import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
@@ -220,7 +221,7 @@ export function ProviderForm({
             {[
               providerReach(keptOn?.name, masked),
               users.length > 0 ? agentNames(users) : t("providers.unused"),
-              address,
+              masked && address ? "***" : address,
             ]
               .filter(Boolean)
               .join(" · ")}

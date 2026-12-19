@@ -10,8 +10,8 @@ import {
 } from "@vandra/app";
 import { useState } from "react";
 import { ComposerQueue, type ComposerQueueLabels } from "@/components/composer-queue";
-import { FieldError } from "@/components/ui/field";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { compactText } from "./compact.ts";
 import { useImageSources } from "./images.tsx";

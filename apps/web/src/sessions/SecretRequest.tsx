@@ -12,7 +12,7 @@ import {
   AgentRequestTitle,
 } from "@/components/agent-request";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
@@ -21,6 +21,7 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { secretIcon } from "./Requests.tsx";
 import { secretPage, secretProblem, secretsReady } from "./secretRequest.ts";

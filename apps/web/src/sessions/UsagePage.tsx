@@ -59,6 +59,7 @@ export function UsagePage({
   // own for one, and the home directory.
   loose: Set<string>;
 }) {
+  const masked = useMasking();
   const prices = usePrices(client);
   const rows = useCollection(client, USAGE_HOURS);
   const hours = useMemo(() => rows?.map((r) => decodeHourUsage(r.data)), [rows]);
@@ -75,7 +76,7 @@ export function UsagePage({
       alert={
         prices?.error && (
           <Alert variant="destructive">
-            <AlertDescription>{pricesLine(prices, now)}</AlertDescription>
+            <AlertDescription>{masked ? "***" : pricesLine(prices, now)}</AlertDescription>
           </Alert>
         )
       }

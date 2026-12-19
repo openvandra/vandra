@@ -32,7 +32,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FieldError } from "@/components/ui/field";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
   MessageScroller,
@@ -47,8 +46,10 @@ import { noRows, useCollection } from "../node/hooks.ts";
 import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { contentLang } from "../shared/contentLang.ts";
-import { MaskedText } from "../shared/Masked.tsx";
+import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { ArchiveDialog } from "./ArchiveDialog.tsx";
 import { observeStopped, stopAndArchive } from "./archive.ts";
 import { uploader } from "./attachments.ts";
@@ -357,6 +358,13 @@ function GuestContent({
         : {})}
     />
   );
+  if (useMasking())
+    return (
+      <>
+        <AgentAppHeader />
+        <EmptyNote label="***" />
+      </>
+    );
   return (
     <ImagesContext value={cache}>
       <TasksContext value={taskIndex}>

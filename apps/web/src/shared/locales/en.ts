@@ -110,10 +110,8 @@ export const en = {
   "scheme.dark": "Theme: dark",
   "mask.title": "Mask identifiers",
   "mask.description":
-    "Hide device and Node names on Network, account emails in agent details and home usernames in project paths. Click a masked value to reveal it. Terminals are covered until revealed. Messages, dialogs and other pages may still show private information. Check before sharing.",
+    "Hide identifiers, messages, drafts, search excerpts, errors, previews and terminal output. Copy actions use ***. Click individual identifiers to reveal them. Turn masking off to resume editing.",
   "mask.reveal": "Reveal identifier",
-  "mask.hideTerminal": "Hide terminal output",
-  "mask.terminal": "Show terminal output",
   "scheme.title": "Theme",
   "scheme.option.system": "System",
   "scheme.option.light": "Light",

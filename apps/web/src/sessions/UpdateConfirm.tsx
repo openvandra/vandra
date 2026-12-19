@@ -21,6 +21,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import type { NodeClient } from "../node/nodes.ts";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { useMachineAgents } from "./useMachineAgents.ts";
 
@@ -37,13 +38,16 @@ export function UpdateConfirm({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const masked = useMasking();
   return (
     <AlertDialog open={nodes.length > 0} onOpenChange={(open) => !open && !busy && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("update.runningTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("update.runningHint", { name: nodes.map((n) => n.entry.name).join(", ") })}
+            {t("update.runningHint", {
+              name: masked ? "***" : nodes.map((n) => n.entry.name).join(", "),
+            })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ItemGroup>
@@ -65,6 +69,7 @@ export function UpdateConfirm({
 // Installs are node's agent installs and updates under way: the Node
 // ends one canceled, and its row goes.
 function Installs({ node, named }: { node: NodeClient; named: boolean }) {
+  const masked = useMasking();
   const managed = useMachineAgents(node.client);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const stop = async (operation: string) => {
@@ -87,15 +92,15 @@ function Installs({ node, named }: { node: NodeClient; named: boolean }) {
         <ItemContent className="min-w-0">
           <ItemTitle className="font-normal">
             <span className="min-w-0 truncate">
-              {named ? `${node.entry.name} · ${line.name}` : line.name}
+              {named ? `${masked ? "***" : node.entry.name} · ${line.name}` : line.name}
             </span>
           </ItemTitle>
           {errors[op.id] ? (
             <ItemDescription role="alert" className="text-destructive">
-              {errors[op.id]}
+              {masked ? "***" : errors[op.id]}
             </ItemDescription>
           ) : (
-            <ItemDescription>{line.status.label}</ItemDescription>
+            <ItemDescription>{masked ? "***" : line.status.label}</ItemDescription>
           )}
         </ItemContent>
         <ItemActions>
@@ -104,7 +109,11 @@ function Installs({ node, named }: { node: NodeClient; named: boolean }) {
               {t("update.stopInstall")}
             </Button>
           )}
-          <StatusMark tone={line.status.tone} busy={line.status.busy} label={line.status.label} />
+          <StatusMark
+            tone={line.status.tone}
+            busy={line.status.busy}
+            label={masked ? "***" : line.status.label}
+          />
         </ItemActions>
       </Item>
     );

@@ -11,7 +11,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { Masked, MaskedFolder, MaskedTitle } from "../shared/Masked.tsx";
+import { Masked, MaskedFolder, MaskedTitle, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { looksAbsolute } from "./folders.ts";
@@ -115,6 +115,7 @@ export function SearchDialog({
   onAddPath: (path: string) => void;
   onMessages: (text: string) => void;
 }) {
+  const masked = useMasking();
   const [text, setText] = useState("");
   const found = searchFound(
     rows,
@@ -142,6 +143,10 @@ export function SearchDialog({
     >
       <Command shouldFilter={false}>
         <CommandInput
+          // cmdk fixes the type to text and exposes the underlying input by ref.
+          ref={(input) => {
+            if (input) input.type = masked ? "password" : "text";
+          }}
           value={text}
           onValueChange={setText}
           placeholder={t("search.dialog")}
@@ -160,7 +165,7 @@ export function SearchDialog({
               >
                 <HugeiconsIcon icon={FolderAddIcon} strokeWidth={2} />
                 <span className="min-w-0 flex-1 truncate">
-                  {t("search.addFolder", { path: found.path })}
+                  {t("search.addFolder", { path: masked ? "***" : found.path })}
                 </span>
               </CommandItem>
             </CommandGroup>
@@ -222,7 +227,7 @@ export function SearchDialog({
               >
                 <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
                 <span className="min-w-0 flex-1 truncate">
-                  {t("search.inMessages", { text: text.trim() })}
+                  {t("search.inMessages", { text: masked ? "***" : text.trim() })}
                 </span>
               </CommandItem>
             </CommandGroup>

@@ -2,7 +2,7 @@ import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
@@ -17,6 +17,7 @@ import styles from "../shared/Doodle.module.css";
 import { brandPalette } from "../shared/Doodle.tsx";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { Critter } from "./Critter.tsx";
 import { Manuals } from "./Manuals.tsx";

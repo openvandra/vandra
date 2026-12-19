@@ -1,6 +1,7 @@
 import type { ErrorSource } from "./diagnosticErrors.ts";
 import { pageDiagnostics } from "./diagnostics.ts";
 import { isImportFailure, recoverImport } from "./importRecovery.ts";
+import { privateText } from "./masking.ts";
 import { type WebView, webviewBridge } from "./webviewBridge.ts";
 
 // The macOS or Windows app's bridge to what only the OS can do. Absent in
@@ -245,6 +246,8 @@ export async function deviceKey(): Promise<unknown> {
 // macOS app's or the browser's if allowed; clicked, it opens target, a
 // route of the app.
 export function notify(title: string, body: string, target: string) {
+  title = privateText(title);
+  body = privateText(body);
   const b = bridge();
   if (b) {
     void b.postMessage({ kind: "notify", title, body, target }).catch(() => {});

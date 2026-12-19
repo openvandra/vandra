@@ -13,7 +13,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import type { NodeClient } from "../node/nodes.ts";
-import { Masked } from "../shared/Masked.tsx";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { useAppUpdate } from "./AppUpdateSettings.tsx";
 import { bulkCheck } from "./bulkCheck.ts";
@@ -99,6 +99,7 @@ export type Updates = ReturnType<typeof useUpdates>;
 // where it is, each to check now.
 export function UpdateList({ state, pending }: { state: Updates; pending?: boolean }) {
   const { app, update: appUpdate, updates, errors, busy, install } = state;
+  const masked = useMasking();
   const listed = pending ? state.pending : state.connected;
   return (
     <ItemGroup>
@@ -145,14 +146,18 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                   <StatusMark
                     tone={error ? "destructive" : status.tone}
                     busy={!error && status.busy}
-                    label={error ?? status.text}
+                    label={masked ? "***" : (error ?? status.text)}
                   />
                 )}
                 <span
                   role="status"
                   className={`min-w-0 ${pending && !error ? "truncate" : "break-words"}`}
                 >
-                  {error ?? status?.text ?? t("updates.from", { from: u.version, to: u.available })}
+                  {masked
+                    ? "***"
+                    : (error ??
+                      status?.text ??
+                      t("updates.from", { from: u.version, to: u.available }))}
                 </span>
               </ItemDescription>
               <ReleaseNotes client={n.client} version={u.available || u.version} />

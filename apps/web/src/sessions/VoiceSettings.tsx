@@ -3,11 +3,12 @@ import { removeVoice, saveVoice, type Voice } from "@vandra/app";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeClient } from "../node/nodes.ts";
 import { type MessageKey, t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { useVoice } from "./ComposerDictation.tsx";
 import { VoiceAddresses, VoiceMachines } from "./VoiceAddresses.tsx";
 import {

@@ -18,7 +18,6 @@ import {
 } from "@vandra/app";
 import { useEffect, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
-import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -32,7 +31,6 @@ import {
   Field,
   FieldContent,
   FieldDescription,
-  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
@@ -49,7 +47,10 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCollection } from "../node/hooks.ts";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { CacheRewrite } from "./CacheRewrite.tsx";
 import { cacheSum } from "./cacheRate.ts";
@@ -72,6 +73,7 @@ export function LendingSettings({ client }: { client: Remote }) {
   const [never, setNever] = useState(false);
   // The grant whose end is being changed, by its id's hex.
   const [editing, setEditing] = useState<string>();
+  const masked = useMasking();
   const [offer, setOffer] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -112,7 +114,7 @@ export function LendingSettings({ client }: { client: Remote }) {
       : []),
     ...e.providers.map((p) => ({
       key: `${e.agent}/${p.id}`,
-      label: `${e.name} · ${p.name}`,
+      label: masked ? "***" : `${e.name} · ${p.name}`,
       agent: e.agent,
       provider: p.id,
       global: e.bridgeGlobalInstructions,
@@ -200,7 +202,9 @@ export function LendingSettings({ client }: { client: Remote }) {
           return (
             <Item key={Array.from(g.id).join("-")}>
               <ItemContent>
-                <ItemTitle>{g.label}</ItemTitle>
+                <ItemTitle>
+                  <Masked value={g.label} />
+                </ItemTitle>
                 <ItemDescription>
                   {g.entries
                     .map(
@@ -325,6 +329,7 @@ export function LendingSettings({ client }: { client: Remote }) {
                   <FieldLabel htmlFor="lending-label">{t("lending.label")}</FieldLabel>
                   <Input
                     id="lending-label"
+                    type={masked ? "password" : "text"}
                     value={label}
                     maxLength={64}
                     placeholder={t("lending.labelPlaceholder")}
@@ -381,7 +386,7 @@ export function LendingSettings({ client }: { client: Remote }) {
                 {offer && (
                   <Field>
                     <FieldLabel htmlFor="lending-offer">{t("exits.offer")}</FieldLabel>
-                    <Input id="lending-offer" value={offer} readOnly />
+                    <Input id="lending-offer" value={masked ? "***" : offer} readOnly />
                     <CopyButton value={offer} />
                   </Field>
                 )}

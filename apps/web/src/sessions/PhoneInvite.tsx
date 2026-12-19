@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { railItem } from "@/components/agent-app/agent-app-rail";
 import { QrCode } from "@/components/qr-code";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FieldError } from "@/components/ui/field";
 import {
   Popover,
   PopoverContent,
@@ -26,6 +25,7 @@ import { useCollection } from "../node/hooks.ts";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, InkDots } from "../shared/Doodle.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { DeviceArrivals } from "./DeviceArrivals.tsx";
 import { linkHost, phoneLinks } from "./devices.ts";
 import { clock } from "./turns.ts";

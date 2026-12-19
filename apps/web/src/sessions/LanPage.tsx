@@ -3,12 +3,10 @@ import { decodeLan, LAN, setLan, setLanApi } from "@vandra/app";
 import { useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
-import { CopyButton } from "@/components/copy-button";
 import {
   Field,
   FieldContent,
   FieldDescription,
-  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
@@ -16,7 +14,10 @@ import { Item, ItemActions, ItemContent, ItemGroup, ItemLink } from "@/component
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCollection } from "../node/hooks.ts";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { FieldsSkeleton } from "../shared/Skeletons.tsx";
 import { devicesBack } from "./devicesBack.ts";
 import type { Route } from "./route.ts";
@@ -30,6 +31,7 @@ export function LanPage({
   back: Route;
   backLabel?: string | undefined;
 }) {
+  const masked = useMasking();
   const rows = useCollection(client, LAN);
   const row = rows?.find((r) => r.id === LAN);
   const lan = row && decodeLan(row.data);
@@ -116,14 +118,18 @@ export function LanPage({
                   {/* Not a title, which is one line: an IPv6 address
                       ran past a phone's edge. It breaks anywhere. */}
                   <ItemContent className="min-w-0 py-2">
-                    <ItemLink
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="break-all font-mono text-xs"
-                    >
-                      {url}
-                    </ItemLink>
+                    {masked ? (
+                      <Masked value={url} />
+                    ) : (
+                      <ItemLink
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="break-all font-mono text-xs"
+                      >
+                        {url}
+                      </ItemLink>
+                    )}
                   </ItemContent>
                   <ItemActions>
                     <CopyButton

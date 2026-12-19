@@ -33,6 +33,7 @@ import { PictureInPicture } from "@/components/picture-in-picture";
 import { toast } from "@/components/ui/toast";
 import { useTouchFirst } from "@/hooks/use-touch-first";
 import { formatNumber, formatPercent } from "../shared/format.ts";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { showLocalPath } from "../shared/shell.ts";
 import { useMessageLocale } from "../shared/useMessages.ts";
@@ -224,7 +225,8 @@ export function PreviewPanels({
         })),
     };
   }, [places, terminal, here.visits, openIds, locale]);
-  const open = here.open;
+  const masked = useMasking();
+  const open = !masked && here.open;
   const setOpen = useCallback((open: boolean) => keep((p) => ({ ...p, open })), [keep]);
   const everywhere = useMemo(
     () =>
@@ -248,7 +250,7 @@ export function PreviewPanels({
   // button, and it opens at the one the agent acted in last, as the small
   // window's expand does.
   const touchFirst = useTouchFirst();
-  const pip = remote.pip;
+  const pip = masked ? undefined : remote.pip;
   const callout = pagesCallout(
     touchFirst,
     pip?.pages.map(({ page }) => asks(page)),
@@ -424,7 +426,7 @@ export function PreviewPanels({
                     collapse: t("preview.collapse"),
                   } satisfies AgentAppPanelsLabels
                 }
-                panel={
+                panel={masked ? "***" : (
                   <PreviewBrowser
                     browser={{ ...browser, close: (id) => closePanelTab(browser, id) }}
                     start={start}
@@ -440,7 +442,7 @@ export function PreviewPanels({
                     onWebViewChange={remote.onWebViewChange}
                     copyRemoteSelection={remote.copyRemoteSelection}
                   />
-                }
+                )}
               >
                 <div className="relative flex min-h-0 flex-1 flex-col">
                   {children}

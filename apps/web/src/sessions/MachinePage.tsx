@@ -35,6 +35,7 @@ import type { NodeClient } from "../node/nodes.ts";
 import { outOfReach } from "../node/outOfReach.ts";
 import { formatNumber } from "../shared/format.ts";
 import { Masked, MaskedFolder, MaskedText, MaskedTitle, useMasking } from "../shared/Masked.tsx";
+import { copyPrivateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PairAgain } from "../shared/PairAgain.tsx";
@@ -271,7 +272,7 @@ export function MachinePage({
                 <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" sheetTitle={masked ? "***" : project.name}>
-                <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(project.path)}>
+                <DropdownMenuItem onClick={() => void copyPrivateText(project.path)}>
                   <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
                   {t("projects.copy")}
                 </DropdownMenuItem>

@@ -29,6 +29,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Latency, rttText, useRtt } from "../node/latency.ts";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { relayOrigin } from "./cloudflare.ts";
@@ -176,6 +177,7 @@ export function RelayRows({
   manage: string;
   onRemove: (url: string) => void;
 }) {
+  const masked = useMasking();
   if (graph.relays.length === 0)
     return <p className="text-muted-foreground text-sm">{t("network.noRelays")}</p>;
   return (
@@ -186,14 +188,19 @@ export function RelayRows({
         const rtt = relays?.states.find((s) => s.url === r.url && s.connected)?.rttMs ?? 0;
         const word = t(up ? "relay.connected" : "devices.offline");
         return (
-          <Item key={r.url} role="listitem" aria-label={host(r.url)} size="compact">
+          <Item
+            key={r.url}
+            role="listitem"
+            aria-label={masked ? undefined : host(r.url)}
+            size="compact"
+          >
             <ItemMedia variant="icon" className="text-muted-foreground">
               <HugeiconsIcon icon={GlobeIcon} strokeWidth={2} />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>
-                <span className="min-w-0 truncate" title={r.url}>
-                  {host(r.url)}
+                <span className="min-w-0 truncate" title={masked ? undefined : r.url}>
+                  <Masked value={host(r.url)} />
                 </span>
               </ItemTitle>
             </ItemContent>
@@ -218,7 +225,7 @@ export function RelayRows({
                 >
                   <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" sheetTitle={host(r.url)}>
+                <DropdownMenuContent align="end" sheetTitle={masked ? "***" : host(r.url)}>
                   <DropdownMenuItem render={<a href={manage} />}>
                     <HugeiconsIcon icon={Settings02Icon} strokeWidth={2} />
                     {t("network.manage")}

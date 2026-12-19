@@ -1,7 +1,6 @@
 import { Link01Icon, QrCodeScanIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
@@ -9,6 +8,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import type { PairInputControl } from "./usePairInput.ts";
 

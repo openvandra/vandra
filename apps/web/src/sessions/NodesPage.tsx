@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ItemGroup, ItemGroupLabel } from "@/components/ui/item";
 import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
-import { Masked } from "../shared/Masked.tsx";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { NodeConnectionMark, NodePathLabel } from "./ConnectionMark.tsx";
@@ -124,6 +124,7 @@ function MachineFacts({
     update?.state === UpdateState.READY ||
     update?.state === UpdateState.ERROR;
   const os = machineOS(node.entry.os, update?.osVersion);
+  const masked = useMasking();
   const error = errors[node.entry.key];
   return (
     <>
@@ -165,8 +166,12 @@ function MachineFacts({
             : status && working
               ? [
                   <span key="status" className="flex min-w-0 items-center gap-2" role="status">
-                    <StatusMark tone={status.tone} busy={status.busy} label={status.text} />
-                    <span className="truncate">{status.text}</span>
+                    <StatusMark
+                      tone={status.tone}
+                      busy={status.busy}
+                      label={masked ? "***" : status.text}
+                    />
+                    <span className="truncate">{masked ? "***" : status.text}</span>
                   </span>,
                 ]
               : update?.available && update.unsupported
@@ -190,7 +195,7 @@ function MachineFacts({
           ...(error
             ? [
                 <span key="error" role="status" className="text-destructive">
-                  {error}
+                  {masked ? "***" : error}
                 </span>,
               ]
             : []),

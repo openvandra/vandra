@@ -1,9 +1,21 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { identifierParts, maskFolder, maskingPreference, maskText } from "./masking.ts";
+import {
+  copyPrivateText,
+  identifierParts,
+  maskFolder,
+  masking,
+  maskingPreference,
+  maskSelection,
+  maskText,
+  privateText,
+} from "./masking.ts";
 
 const home = (user: string) => `/home/${user}`;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  masking.set(false);
+  vi.unstubAllGlobals();
+});
 
 it("starts off, remembers the choice and invalidates earlier reveals", () => {
   const values = new Map<string, string>();
@@ -40,7 +52,9 @@ it("masks home segments, including a home used as the project itself", () => {
   expect(maskText("home//short/work")).toBe("home//***/work");
   expect(maskText(`${home("short")}/work`)).toBe("/home/***/work");
   expect(maskText(["", "Users", "Test User", "work"].join("/"))).toBe("/Users/***/work");
-  expect(maskText(["C:", "Users", "Test User", "work"].join("\\"))).toBe(String.raw`C:\Users\***\work`);
+  expect(maskText(["C:", "Users", "Test User", "work"].join("\\"))).toBe(
+    String.raw`C:\Users\***\work`,
+  );
   expect(maskFolder("short", `${home("short")}/`)).toBe("***");
   expect(maskFolder("project", `${home("short")}/project`)).toBe("project");
   expect(maskText("/work/homestead/project")).toBe("/work/homestead/project");
@@ -48,7 +62,9 @@ it("masks home segments, including a home used as the project itself", () => {
 
 it("masks home usernames in abbreviated paths that distinguish duplicate project names", () => {
   expect(maskFolder("alex/app", `${home("alex")}/app`)).toBe("***/app");
-  expect(maskFolder("Test User/app", ["C:", "Users", "Test User", "app"].join("\\"))).toBe("***/app");
+  expect(maskFolder("Test User/app", ["C:", "Users", "Test User", "app"].join("\\"))).toBe(
+    "***/app",
+  );
   expect(maskFolder("app", `${home("app")}/app`)).toBe("app");
   expect(maskFolder("alex/app", "/work/alex/app")).toBe("alex/app");
 });
@@ -80,4 +96,41 @@ it("keeps a home name and adjacent title identifiers separate", () => {
       "b@example.invalid",
     ]);
   }
+});
+
+it("conceals arbitrary output even when the identifier is fragmented or styled", () => {
+  for (const text of [
+    "unknown host orchard",
+    "…ample.invalid",
+    "prefix\nraw reply",
+    "\x1b[31muser",
+  ]) {
+    expect(privateText(text, true)).toBe("***");
+    expect(privateText(text, false)).toBe(text);
+  }
+  expect(privateText("", true)).toBe("");
+});
+
+it("checks the current mode on every clipboard write and blocks rich selections", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const event = {
+    preventDefault: vi.fn(),
+    stopImmediatePropagation: vi.fn(),
+    clipboardData: { setData: vi.fn() },
+  };
+  const copy = () => maskSelection(event as unknown as ClipboardEvent);
+  const path = home("orchard");
+  masking.set(true);
+  await copyPrivateText(path);
+  expect(writeText.mock.calls).toEqual([["***"]]);
+  copy();
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(event.stopImmediatePropagation).toHaveBeenCalledOnce();
+  expect(event.clipboardData.setData).toHaveBeenCalledWith("text/plain", "***");
+  masking.set(false);
+  await copyPrivateText(path);
+  expect(writeText).toHaveBeenLastCalledWith(path);
+  copy();
+  expect(event.preventDefault).toHaveBeenCalledOnce();
 });

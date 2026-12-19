@@ -88,7 +88,12 @@ export function RouteName({
       </Fragment>
     ));
   }
-  return <Masked value={routeText(label, machine)} replacement={routeText(label, () => "***")} />;
+  if (label.kind !== "route" || label.route.kind === "direct") return routeText(label, machine);
+  const replacement =
+    label.count < 2
+      ? t("network.via", { name: "***" })
+      : t("network.viaCount", { name: "***", n: label.count });
+  return <Masked value={routeText(label, machine)} replacement={replacement} />;
 }
 
 // RouteText says how something connects, after the glyph of its edge.

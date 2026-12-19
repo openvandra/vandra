@@ -91,7 +91,7 @@ export function ConversationLines({
           ...(place
             ? [<MaskedFolder key="project" name={place(row)} path={projectDir(row.session)} />]
             : []),
-          worktreeLabel(row.session) || null,
+          worktreeLabel(row.session) ? (masked ? "***" : worktreeLabel(row.session)) : null,
           row.spent ? money(row.spent.cost) : null,
           relative(row.active, now),
         ],

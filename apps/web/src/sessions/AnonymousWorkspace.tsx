@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { FoldProvider } from "@/hooks/use-fold";
 import type { NearbyNode } from "../node/nearby.ts";
 import styles from "../shared/BrandMark.module.css";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { SidebarEdge } from "../shared/SidebarEdge.tsx";
 import {
@@ -102,6 +103,7 @@ export function AnonymousWorkspace({
       <Spinner />
     </Empty>
   );
+  const masked = useMasking();
   if (!loaded) return loading;
   if (!error && !id && !shares.length)
     return (
@@ -129,7 +131,7 @@ export function AnonymousWorkspace({
                       id: "shares",
                       items: shares.map(({ shared }) => ({
                         id: shareId(shared.id),
-                        label: shared.grant?.title || t("guest.shared"),
+                        label: masked ? "***" : shared.grant?.title || t("guest.shared"),
                         current: shareId(shared.id) === id,
                         href: routeHref({ kind: "shared", id: shareId(shared.id) }),
                       })),
@@ -140,7 +142,7 @@ export function AnonymousWorkspace({
             >
               {error && (
                 <Alert variant="destructive">
-                  <AlertDescription>{error}</AlertDescription>
+                  <AlertDescription>{masked ? "***" : error}</AlertDescription>
                 </Alert>
               )}
               {opened ? (
@@ -164,7 +166,7 @@ export function AnonymousWorkspace({
                           {shares.length
                             ? t("guest.choose")
                             : pairingError
-                              ? t("pair.failed", { error: pairingError })
+                              ? t("pair.failed", { error: masked ? "***" : pairingError })
                               : t("pair.needed")}
                         </EmptyDescription>
                       </EmptyHeader>

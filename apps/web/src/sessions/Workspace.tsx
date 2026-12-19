@@ -824,7 +824,7 @@ export function Workspace({
   } else if (route.kind === "devices") {
     // How a machine is reached is set on its page.
     const machine: Route = { kind: "nodes", ...routeNode };
-    const backLabel = selected.entry.name;
+    const backLabel = masked ? placeholder : selected.entry.name;
     main =
       route.page === "pair" ? (
         <PairPage key={selected.entry.key} client={selected.client} />
@@ -963,7 +963,7 @@ export function Workspace({
   return (
     <ProjectLabelContext value={masked ? privateLabels : undefined}>
       <FoldProvider>
-        <Toaster />
+        {!masked && <Toaster />}
         <SidebarEdge />
         <AgentApp
           // A foldable's inner screen (~700px CSS) keeps the sidebar docked
@@ -1139,7 +1139,7 @@ export function Workspace({
                   >
                     {error && (
                       <Alert variant="destructive">
-                        <AlertDescription>{error}</AlertDescription>
+                        <AlertDescription>{masked ? "***" : error}</AlertDescription>
                       </Alert>
                     )}
                     <ConnectionGate

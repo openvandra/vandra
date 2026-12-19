@@ -107,10 +107,8 @@ export const zhHans = {
   "scheme.dark": "主题：深色",
   "mask.title": "隐藏身份信息",
   "mask.description":
-    "隐藏网络页的设备和节点名称、智能体详情中的账号邮箱及项目路径中的主目录用户名。点击遮挡处可单独查看。终端默认遮挡。消息、对话框和其他页面仍可能显示隐私信息，分享前请检查。",
+    "隐藏标识符、会话正文、草稿、搜索片段、错误、预览和终端输出。复制时使用 ***。点击可单独显示标识符，关闭打码可继续编辑。",
   "mask.reveal": "显示此项",
-  "mask.hideTerminal": "隐藏终端输出",
-  "mask.terminal": "显示终端输出",
   "scheme.title": "主题",
   "scheme.option.system": "系统",
   "scheme.option.light": "浅色",

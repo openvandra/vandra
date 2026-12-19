@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/select";
 import { useCollection } from "../node/hooks.ts";
 import { formatNumber } from "../shared/format.ts";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { relative } from "./PastSessions.tsx";
 
@@ -50,6 +51,7 @@ export function PriceSource({
     { value: "catalog", label: t("prices.catalog") },
     { value: "models.dev", label: t("prices.withModelsDev") },
   ];
+  const masked = useMasking();
   const [error, setError] = useState("");
   return (
     <Select
@@ -65,7 +67,7 @@ export function PriceSource({
       <SelectTrigger
         size="sm"
         aria-label={t("prices.label")}
-        title={error || pricesLine(prices) || undefined}
+        title={masked ? undefined : error || pricesLine(prices) || undefined}
       >
         <span className="text-muted-foreground">{t("prices.label")}</span>
         <SelectValue />

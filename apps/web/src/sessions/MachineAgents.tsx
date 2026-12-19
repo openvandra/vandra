@@ -24,7 +24,6 @@ import {
 } from "@vandra/app";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { CodeReadout } from "@/components/code-readout";
-import { CopyButton } from "@/components/copy-button";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +35,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FieldError } from "@/components/ui/field";
 import {
   Item,
   ItemActions,
@@ -52,7 +50,10 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { Masked, MaskedText, useMasking } from "../shared/Masked.tsx";
+import { copyPrivateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { CustomAgentDialog, ProgramPathDialog } from "./AgentDialogs.tsx";
 import { AntigravityMode } from "./AntigravitySettings.tsx";
@@ -286,9 +287,11 @@ function AgentRow({
   // The account, or else what stands in the agent's way.
   const said =
     line.account ||
-    (line.status.tone === "destructive" || line.status.tone === "neutral"
-      ? line.status.label
-      : line.note);
+    (masked
+      ? "***"
+      : line.status.tone === "destructive" || line.status.tone === "neutral"
+        ? line.status.label
+        : line.note);
   // A phone's second line: under a progress bar, the version alone.
   const phoneSaid = operation ? "" : said;
   const versioned = !!(line.version || line.latest);
@@ -310,13 +313,13 @@ function AgentRow({
           </ItemTitle>
           {operation?.phase === AgentPhase.WAITING && operation.wait && (
             <ItemDescription className="line-clamp-none wrap-anywhere">
-              {line.status.label}
+              {masked ? "***" : line.status.label}
             </ItemDescription>
           )}
           {operation && (
             <Progress
               value={phaseProgress(operation.phase)}
-              aria-label={line.status.label}
+              aria-label={masked ? "***" : line.status.label}
               className="w-full"
             />
           )}
@@ -357,7 +360,11 @@ function AgentRow({
               {actionLabel(action)}
             </Button>
           )}
-          <StatusMark tone={line.status.tone} busy={line.status.busy} label={line.status.label} />
+          <StatusMark
+            tone={line.status.tone}
+            busy={line.status.busy}
+            label={masked ? "***" : line.status.label}
+          />
           <AgentMenu
             line={line}
             onSignIn={
@@ -423,7 +430,7 @@ function AgentMenu({
           {t("agents.check")}
         </DropdownMenuItem>
         {path && (
-          <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(path)}>
+          <DropdownMenuItem onClick={() => void copyPrivateText(path)}>
             <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} />
             {t("agents.copyPath")}
           </DropdownMenuItem>
@@ -471,12 +478,15 @@ function SignInPanel({
   onCancel: () => void;
 }) {
   const now = useNow();
+  const masked = useMasking();
   const c = state.challenge;
   return (
     <div className="col-span-full my-2 flex flex-wrap items-end gap-4 rounded-lg bg-muted p-4">
       <div className="flex min-w-0 flex-col gap-2">
         {state.problem !== undefined ? (
           <FieldError>{t("agents.signInFailed", { problem: state.problem })}</FieldError>
+        ) : masked ? (
+          "***"
         ) : c ? (
           <>
             <span className="flex items-center gap-2 text-muted-foreground text-sm tabular-nums">

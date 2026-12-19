@@ -22,7 +22,6 @@ interface Shown {
   online: boolean;
   here: boolean;
   tile: "round" | "pill" | "tall";
-  relay?: boolean;
   // outside marks an Exit: lent across Networks, not one of this one's.
   outside?: boolean;
 }
@@ -59,7 +58,6 @@ function shownNodes(graph: NetworkGraph, appName: (key: string) => string | unde
       online: r.registered.length > 0,
       here: false,
       tile: "pill",
-      relay: true,
     });
   for (const m of graph.machines)
     shown.set(m.key, {
@@ -250,7 +248,7 @@ function MapNode({
   onPoint: (on: boolean) => void;
   children: ReactNode;
 }) {
-  const masked = useMasking() && !shown.relay;
+  const masked = useMasking();
   return (
     <Popover open={open} onOpenChange={onOpen}>
       <PopoverTrigger

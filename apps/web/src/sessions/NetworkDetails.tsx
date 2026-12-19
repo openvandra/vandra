@@ -135,7 +135,9 @@ export function NetworkDetails({
     return (
       <>
         <PopoverHeader>
-          <PopoverTitle className="break-all">{host(relay.url)}</PopoverTitle>
+          <PopoverTitle className="break-all">
+            <Masked value={host(relay.url)} />
+          </PopoverTitle>
           <PopoverDescription>{t("network.relay")}</PopoverDescription>
         </PopoverHeader>
         <Facts

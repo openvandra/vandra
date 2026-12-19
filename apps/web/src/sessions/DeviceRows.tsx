@@ -35,6 +35,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import styles from "../shared/BrandMark.module.css";
 import { BrandMark } from "../shared/BrandMark.tsx";
 import { Masked, useMasking } from "../shared/Masked.tsx";
+import { copyPrivateText } from "../shared/masking.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { relative } from "./PastSessions.tsx";
@@ -178,7 +179,7 @@ export function DeviceRows({
                       {t("devices.renameMenu")}
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(d.key)}>
+                  <DropdownMenuItem onClick={() => void copyPrivateText(d.key)}>
                     <HugeiconsIcon icon={Key01Icon} strokeWidth={2} />
                     {t("devices.copyKey")}
                   </DropdownMenuItem>

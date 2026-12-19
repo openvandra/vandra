@@ -2,10 +2,11 @@ import type { Remote } from "@bowl42/keywire/state";
 import { decodePassword, PASSWORD, setPassword } from "@vandra/app";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useCollection } from "../node/hooks.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { FieldsSkeleton } from "../shared/Skeletons.tsx";
 import { passwordProblem } from "./password.ts";
 

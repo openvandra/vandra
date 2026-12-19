@@ -88,7 +88,7 @@ export function conversationOf(s: Session, waiting: Set<string>, masked = false)
     // Its agent's mark, in the column of the projects' folders.
     icon: agentIcon(s.agent),
     ...(status ? { status } : {}),
-    ...(where ? { description: where } : {}),
+    ...(where ? { description: masked ? "***" : where } : {}),
   };
 }
 

@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   InputGroup,
@@ -23,7 +23,9 @@ import { inviteOf, invitePeer } from "../node/invite.ts";
 import { BrandWait } from "../shared/BrandWait.tsx";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, DrawnMark, StepDots } from "../shared/Doodle.tsx";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { computer, type Found, firstLaunch, LocalNetworkDenied } from "../shared/shell.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
@@ -295,7 +297,9 @@ export function FirstLaunch() {
                   <DoodleBox width={128} height={84} seed={i + 7} draw className={styles.wiggle}>
                     <HugeiconsIcon icon={ComputerIcon} size={28} strokeWidth={2} />
                   </DoodleBox>
-                  <span className="max-w-full truncate text-sm">{n.name}</span>
+                  <span className="max-w-full truncate text-sm">
+                    <Masked value={n.name} />
+                  </span>
                 </button>
               </li>
             ))}

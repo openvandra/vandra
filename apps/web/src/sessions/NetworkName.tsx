@@ -3,11 +3,12 @@ import { renameNetwork } from "@vandra/app";
 import { useId, useState } from "react";
 import { AgentAppSidebarTitle } from "@/components/agent-app/agent-app-sidebar";
 import { FieldDialog } from "@/components/field-dialog";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useMasking } from "../shared/Masked.tsx";
 import { placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { validateNetworkName } from "./networkName.ts";
 
 // NetworkName is the Network's name atop the sidebar, which renames it.
@@ -57,6 +58,7 @@ export function NetworkName({ name, client }: { name: string | undefined; client
         <Field data-invalid={!!error}>
           <FieldLabel htmlFor={id}>{t("network.name")}</FieldLabel>
           <Input
+            type={masked ? "password" : "text"}
             id={id}
             value={value}
             autoComplete="name"

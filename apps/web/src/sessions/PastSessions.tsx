@@ -11,7 +11,6 @@ import { useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { ConversationStatusMark } from "@/components/agent-app/conversation-status";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import {
   Item,
   ItemActions,
@@ -23,8 +22,9 @@ import {
   ItemMeta,
   ItemTitle,
 } from "@/components/ui/item";
-import { MaskedText } from "../shared/Masked.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale, t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { navigate } from "./route.ts";
 import { UnarchiveButton } from "./UnarchiveButton.tsx";
@@ -73,6 +73,7 @@ export function PastSessions({
   commands: AppCommands;
   usage: Map<string, SessionUsage>;
 }) {
+  const masked = useMasking();
   const [error, setError] = useState("");
   // starting is the entry being opened, so a second click makes no second
   // conversation of it.
@@ -139,7 +140,7 @@ export function PastSessions({
                           strokeWidth={2}
                           className="size-3 shrink-0"
                         />
-                        <span className="truncate">{branch}</span>
+                        <span className="truncate">{masked ? "***" : branch}</span>
                       </span>
                     )}
                     {h.removed && (
@@ -166,7 +167,7 @@ export function PastSessions({
                   <Button
                     variant="ghost"
                     size="xs"
-                    aria-label={t("past.forkTitle", { title })}
+                    aria-label={t("past.forkTitle", { title: masked ? "***" : title })}
                     onClick={() => void start(h, true)}
                   >
                     {t("past.fork")}

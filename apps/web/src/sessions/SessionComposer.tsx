@@ -32,10 +32,11 @@ import {
   ComposerToolbar,
   type ComposerValue,
 } from "@/components/composer";
-import { FieldError } from "@/components/ui/field";
 import { failedCode, type MessageFile } from "../node/keptCommands.ts";
 import { contentLang } from "../shared/contentLang.ts";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { askToNotify, desktopWindow } from "../shared/shell.ts";
 import {
   attachmentsOf,
@@ -325,6 +326,7 @@ function SessionComposerBox({
       }
     });
   };
+  if (useMasking()) return <>***</>;
   return (
     <div className="grid grid-cols-1 gap-2">
       {error && <FieldError id={errorId}>{error}</FieldError>}

@@ -10,8 +10,8 @@ import {
 import { useState } from "react";
 import { FieldDialog } from "@/components/field-dialog";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { ChildDefaultsRows } from "./ChildDefaultsRows.tsx";
 import { factOf, formOf, initOf } from "./childDefaults.ts";
 

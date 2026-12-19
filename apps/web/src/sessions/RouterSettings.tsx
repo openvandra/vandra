@@ -14,7 +14,7 @@ import {
 import { useState } from "react";
 import { ComposerAttachItem, ComposerPinned } from "@/components/composer";
 import { ComposerModePicker } from "@/components/composer-select";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { InputGroupSheetContext } from "@/components/ui/input-group";
 import {
   Select,
@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { noRows, useCollection } from "../node/hooks.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 
 const follow = "\u0000";
 function routerLabel(info: RouterInfo) {

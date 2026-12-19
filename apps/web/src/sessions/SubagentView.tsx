@@ -11,7 +11,8 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { contentLang } from "../shared/contentLang.ts";
-import { MaskedText } from "../shared/Masked.tsx";
+import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { sessionTitle } from "./projects.ts";
 import { SubagentSteps, SubagentsContext } from "./Subagent.tsx";
@@ -44,6 +45,13 @@ export function SubagentView({
   const modelLabel = subagentModelLabel(session, sub?.model ?? "", agent, providers);
   const running = sub?.state === SubagentState.RUNNING;
   const ctx = useMemo(() => ({ client, session: session.id }), [client, session.id]);
+  if (useMasking())
+    return (
+      <>
+        <AgentAppHeader />
+        <EmptyNote label="***" />
+      </>
+    );
   return (
     <>
       <AgentAppHeader

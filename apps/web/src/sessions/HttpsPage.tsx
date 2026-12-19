@@ -4,10 +4,12 @@ import { type FormEvent, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useCollection } from "../node/hooks.ts";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { FieldsSkeleton } from "../shared/Skeletons.tsx";
 import { devicesBack } from "./devicesBack.ts";
 import { type HttpsErrors, type HttpsForm, listenOf, portOf, validateHttps } from "./https.ts";
@@ -22,6 +24,7 @@ export function HttpsPage({
   back: Route;
   backLabel?: string | undefined;
 }) {
+  const masked = useMasking();
   const rows = useCollection(client, HTTPS);
   const https = useMemo(() => {
     const row = rows?.find((r) => r.id === HTTPS);
@@ -76,7 +79,7 @@ export function HttpsPage({
                   <FieldLabel htmlFor={`https-${field}`}>{t(`https.${field}`)}</FieldLabel>
                   <Input
                     id={`https-${field}`}
-                    type={field === "port" ? "number" : "text"}
+                    type={field === "port" ? "number" : masked ? "password" : "text"}
                     min={field === "port" ? 1 : undefined}
                     max={field === "port" ? 65535 : undefined}
                     step={field === "port" ? 1 : undefined}

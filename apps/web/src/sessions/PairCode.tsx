@@ -1,10 +1,8 @@
 import type { Invite } from "@vandra/app";
 import { useState } from "react";
 import { CodeReadout } from "@/components/code-readout";
-import { CopyButton } from "@/components/copy-button";
 import { QrCode } from "@/components/qr-code";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -14,7 +12,10 @@ import {
 } from "@/components/ui/select";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, InkDots } from "../shared/Doodle.tsx";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
+import { PrivateError as FieldError } from "../shared/PrivateError.tsx";
 import { linkHost, scannable } from "./devices.ts";
 import { clock } from "./turns.ts";
 import { useExpiry } from "./useExpiry.ts";
@@ -30,6 +31,7 @@ export function PairCode({
 }) {
   const [chosen, setChosen] = useState<string>();
   useExpiry(invite?.expiresMs);
+  if (useMasking()) return <>***</>;
   const expired = invite && Number(invite.expiresMs) <= Date.now();
   const links = invite?.links ?? [];
   const shown = chosen && links.includes(chosen) ? chosen : (scannable(links) ?? links[0]);

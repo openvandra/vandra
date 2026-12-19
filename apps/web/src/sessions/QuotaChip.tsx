@@ -2,6 +2,7 @@ import { useDraggable } from "@dnd-kit/core";
 import { cn } from "cn";
 import { ChipDetail, chipVariants } from "@/components/chip";
 import { StatusMark } from "@/components/status-mark";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import type { QuotaSession } from "./quotaSources.ts";
 
@@ -36,7 +37,8 @@ export function QuotaChip({
   });
   // A link still, not the button dnd-kit would make it.
   const { role: _, ...drag } = attributes;
-  const title = session.title || session.id;
+  const masked = useMasking();
+  const title = masked ? "***" : session.title || session.id;
   return (
     <li className="flex min-w-0">
       <a
