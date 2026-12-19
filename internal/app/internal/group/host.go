@@ -109,12 +109,7 @@ func (n *Node) committed(ents []consensus.Entry) {
 // fetch makes sure the snapshot ref names is here and is the state it
 // names. A blob not yet here is fetched in the background and the
 // snapshot refused for now: raft sends it again, and by then it is.
-// One at or behind the applied state, which a kernel ahead of its log
-// after a crash may be sent, is already contained in that state.
 func (n *Node) fetch(from uint64, ref consensus.SnapshotRef) error {
-	if n.contains(ref) {
-		return nil
-	}
 	body, ok := n.snaps.get(ref.Digest)
 	if !ok {
 		n.snaps.download(n, from, ref.Digest)
@@ -148,11 +143,10 @@ func (n *Node) contains(ref consensus.SnapshotRef) bool {
 }
 
 // install makes a fetched snapshot the applied state, with its index, in
-// one transaction; one the state contains leaves it as it is.
+// one transaction. One the state contains, which a kernel ahead of its
+// log after a crash may be sent, is checked and kept like any other, as
+// the log will name it, and leaves the state as it is.
 func (n *Node) install(ref consensus.SnapshotRef) error {
-	if n.contains(ref) {
-		return nil
-	}
 	body, ok := n.snaps.get(ref.Digest)
 	if !ok {
 		return errNotYet
@@ -167,6 +161,9 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 	if err := n.snaps.keep(ref.Digest); err != nil {
 		n.failed = err
 		return err
+	}
+	if n.contains(ref) {
+		return nil
 	}
 	if err := n.cfg.Store.Update(context.Background(), m.Save); err != nil {
 		n.failed = err
