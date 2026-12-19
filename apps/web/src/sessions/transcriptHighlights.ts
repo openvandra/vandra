@@ -1,5 +1,6 @@
-const selector =
-  "[data-slot=user-message-text], [data-slot=agent-turn-answer], [data-slot=agent-turn-content], [data-slot=agent-turn-steer]";
+const userText =
+  ":is([data-slot=user-message-text], [data-slot=user-message-command], [data-received-body])";
+const selector = `${userText}, [data-slot=message-outline-content], [data-slot=agent-turn-steer]`;
 
 // Syntax coloring can split one mention across several text nodes.
 function textCursor(content: Element) {
@@ -21,7 +22,10 @@ function textCursor(content: Element) {
 }
 
 function* mentions(message: Element, pattern: RegExp, only?: number, viewport?: DOMRect) {
-  const content = message.querySelector("[data-slot=clamp-content]") ?? message;
+  const content =
+    message.querySelector("[data-slot=message-outline-content]") ??
+    message.querySelector("[data-slot=clamp-content]") ??
+    message;
   const text = content.textContent ?? "";
   const cursor = textCursor(content);
   // Locate the visible lines without measuring every hit in a long reply.
@@ -74,7 +78,7 @@ export function highlightTranscript(
 ) {
   const id = CSS.escape(item);
   const target = root.querySelector(
-    `[data-message-id="${id}"] [data-slot=user-message-text], [data-part-id="${id}"]`,
+    `[data-message-id="${id}"] ${userText}, [data-part-id="${id}"]`,
   );
   if (!CSS.highlights) {
     if (jump) target?.scrollIntoView({ block: "center" });
