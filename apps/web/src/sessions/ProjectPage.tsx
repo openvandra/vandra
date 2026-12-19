@@ -155,7 +155,6 @@ export function ProjectPage({
         history={past}
         commands={commands}
         {...(node ? { node } : {})}
-        href={href}
       >
         {project.unavailable !== undefined && (
           <Alert>

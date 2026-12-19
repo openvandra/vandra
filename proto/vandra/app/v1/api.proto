@@ -2894,4 +2894,14 @@ service Vandra {
         "Reads the Markdown for a Vandra release tag."
     };
   }
+
+  rpc TranscriptFind(.vandra.app.v1.TranscriptFind) returns (.vandra.app.v1.TranscriptMatch) {
+    option (method) = {
+      name: "transcript.find"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Counts mentions in a conversation and locates one by index."
+    };
+  }
 }

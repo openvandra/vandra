@@ -23,7 +23,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		listSessionsQuery,
 		readSessionQuery,
 		transcriptFromQuery,
-		transcriptBackQuery,
+		transcriptBackQuery, transcriptFindQuery,
 		partyQuery,
 		actQuery,
 		searchQuery,

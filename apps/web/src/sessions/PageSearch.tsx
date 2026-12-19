@@ -21,8 +21,8 @@ import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { relative } from "./PastSessions.tsx";
-import { navigate } from "./route.ts";
-import { type Found, hitsFound } from "./search.ts";
+import { navigate, routeHref } from "./route.ts";
+import { type Found, hitsFound, searchRoute } from "./search.ts";
 import { useMentions } from "./useMentions.ts";
 
 // PageSearch is a page's search box over its lists, which the page keeps
@@ -38,7 +38,6 @@ export function PageSearch({
   history,
   commands,
   node,
-  href,
   children,
 }: {
   text: string;
@@ -52,7 +51,6 @@ export function PageSearch({
   commands: AppCommands;
   // node is the route's, where it is not the entry Node.
   node?: string;
-  href: (session: string) => string;
   children: ReactNode;
 }) {
   const query = text.trim();
@@ -74,7 +72,7 @@ export function PageSearch({
     const id = newId();
     const out = await commands.viewPast(id, f.open.past);
     if (!out.accepted) return setError(t("command.rejected", { message: out.message }));
-    navigate({ kind: "conversation", id, ...(node ? { node } : {}) });
+    navigate(searchRoute(id, query, f, node));
   };
   return (
     <>
@@ -113,7 +111,9 @@ export function PageSearch({
                   <ItemContent className="min-w-0">
                     <ItemTitle>
                       {target ? (
-                        <ItemLink href={href(target)}>{title}</ItemLink>
+                        <ItemLink href={routeHref(searchRoute(target, query, f, node))}>
+                          {title}
+                        </ItemLink>
                       ) : (
                         <ItemLink render={<button type="button" />} onClick={() => void open(f)}>
                           {title}

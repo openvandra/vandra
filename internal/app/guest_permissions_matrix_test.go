@@ -356,7 +356,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 
 	// 5. EVERY disallowed query across the entire public contract is refused to MANAGE guest!
 	refusedQueries := []string{
-		listSessionsQuery, readSessionQuery, transcriptFromQuery, transcriptBackQuery,
+		listSessionsQuery, readSessionQuery, transcriptFromQuery, transcriptBackQuery, transcriptFindQuery,
 		partyQuery, actQuery, searchQuery, "relay.list",
 		browserListQuery, browserOutlineQuery, browserScreenshotQuery, browserClipboardQuery, browserFrameableQuery,
 		dirsQuery, worktreesQuery, branchQuery,

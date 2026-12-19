@@ -4508,3 +4508,29 @@ message CommandPort {
   string task = 1;
   uint32 port = 2;
 }
+
+// Query "transcript.find" counts mentions in user and agent messages.
+// Index is zero-based in transcript order.
+message TranscriptFind {
+  string session = 1;
+  string text = 2;
+  uint64 index = 3;
+  // Prefer a mention in this item (at most 256 bytes). Fall back to
+  // index if the mention is gone.
+  string item = 4;
+  // Zero-based within item. A link to a search result selects its first.
+  uint32 occurrence = 5;
+}
+
+message TranscriptMatch {
+  bytes epoch = 1;
+  uint64 total = 2;
+  // The item and its log offset, absent when no result is selected.
+  // Live replies follow the recorded items at the transcript head.
+  string item = 3;
+  uint64 offset = 4;
+  // The zero-based mention within that item.
+  uint32 occurrence = 5;
+  // The zero-based position across the conversation.
+  uint64 index = 6;
+}

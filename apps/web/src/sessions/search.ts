@@ -1,5 +1,6 @@
 import { type PastSession, type SearchHit, type Session, usageId } from "@vandra/app";
 import { sessionTitle } from "./projects.ts";
+import type { Route } from "./route.ts";
 
 // Found is one session a search found: the conversation to open, or the
 // agent's own session to go on with, and where it mentions what was
@@ -60,4 +61,13 @@ export function found(
     });
   }
   return out;
+}
+
+export function searchRoute(id: string, query: string, result: Found, node?: string): Route {
+  return {
+    kind: "conversation",
+    id,
+    ...(result.hit && { find: query, findItem: result.hit.item }),
+    ...(node && { node }),
+  };
 }
