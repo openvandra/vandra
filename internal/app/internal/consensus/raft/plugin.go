@@ -54,7 +54,17 @@ type Plugin struct {
 	// change, in its term; it is forgotten when this member stops
 	// leading, as another leader may overwrite the entry.
 	pendingConf consensus.Proposed
+	// reads counts the read-index requests this leader took in
+	// readsTerm and has not answered: raft keeps each until a quorum
+	// answers a heartbeat, and expires none.
+	reads     int
+	readsTerm uint64
 }
+
+// maxReads bounds the read-index requests a leader holds, its own and
+// those its members forward: heartbeat answers lost while appends flow
+// would otherwise grow raft's queue for as long as the term lasts.
+const maxReads = 1024
 
 // New returns a stopped plugin.
 func New(host consensus.Host, timing Timing) *Plugin {
@@ -191,6 +201,9 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 	if proto.Unmarshal(msg[16:], m) != nil || m.GetFrom() != from || !p.allowed(m) {
 		return
 	}
+	if m.GetType() == pb.MsgReadIndex && !p.takeRead() {
+		return
+	}
 	if m.GetType() == pb.MsgSnap {
 		ref, err := consensus.UnmarshalRef(m.GetSnapshot().GetData())
 		if err != nil || ref.Epoch != p.st.epoch || !matches(ref, m.GetSnapshot().GetMetadata()) {
@@ -248,10 +261,35 @@ func (p *Plugin) ReadIndex(ctx []byte) error {
 	if p.rn.BasicStatus().Lead == etcdraft.None {
 		return consensus.ErrNoQuorum
 	}
+	if !p.takeRead() {
+		return consensus.ErrBusy
+	}
 	p.rn.ReadIndex(ctx)
 	p.process()
 	return nil
 }
+
+// takeRead counts a read-index request a leader is to take, refusing
+// one past maxReads, and one before it committed an entry in its term:
+// raft holds those apart, past any term, until it does. A follower
+// forwards the request and holds nothing.
+func (p *Plugin) takeRead() bool {
+	bs := p.rn.BasicStatus()
+	if bs.RaftState != etcdraft.StateLeader {
+		return true
+	}
+	if bs.GetTerm() != p.readsTerm {
+		p.reads, p.readsTerm = 0, bs.GetTerm()
+	}
+	if t, err := p.st.Term(bs.GetCommit()); err != nil || t != bs.GetTerm() || p.reads >= maxReads {
+		return false
+	}
+	p.reads++
+	return true
+}
+
+// answeredRead counts down a read-index request answered.
+func (p *Plugin) answeredRead() { p.reads = max(p.reads-1, 0) }
 
 func (p *Plugin) Transfer(to uint64) error {
 	if !p.running() {
@@ -423,12 +461,16 @@ func (p *Plugin) process() {
 			_ = st.SetHardState(rd.HardState)
 		}
 		for _, m := range rd.Messages {
+			if m.GetType() == pb.MsgReadIndexResp {
+				p.answeredRead()
+			}
 			p.send(m)
 		}
 		if !p.commit(rd.CommittedEntries) {
 			return
 		}
 		for _, rs := range rd.ReadStates {
+			p.answeredRead()
 			p.host.ReadIndex(rs.RequestCtx, rs.Index)
 		}
 		if rd.SoftState != nil && rd.RaftState != etcdraft.StateLeader {
