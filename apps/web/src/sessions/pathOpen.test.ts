@@ -1,12 +1,19 @@
 import { PathKind } from "@vandra/app";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   buildDirectoryPage,
   looksBinary,
   maxMediaPreviewBytes,
   maxTextPreviewBytes,
+  ObjectUrlPool,
+  pageBlobUrls,
   previewKind,
+  readBlobBytes,
 } from "./pathOpen.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 it("classifies file types and size limits for preview vs download", () => {
   expect(previewKind({ kind: PathKind.DIRECTORY, name: "src", mediaType: "", size: 0n })).toBe(
@@ -110,5 +117,74 @@ it("builds a directory page with parent navigation and file metadata", () => {
       "/work/src/main.ts",
     ]);
     expect(page.content.files[2]?.size).toBe(42);
+    expect(page.content.details).toBeUndefined();
   }
+});
+
+it("shows truncation details on a partial directory listing", () => {
+  const page = buildDirectoryPage(
+    {
+      $typeName: "vandra.app.v1.PathInfo",
+      path: "/work/huge",
+      name: "huge",
+      kind: PathKind.DIRECTORY,
+      size: 0n,
+      mediaType: "",
+      modifiedMs: 0n,
+      blob: "",
+      width: 0,
+      height: 0,
+      parent: "/work",
+      partial: true,
+      entries: [
+        {
+          $typeName: "vandra.app.v1.PathEntry",
+          name: "a.txt",
+          path: "/work/huge/a.txt",
+          kind: PathKind.FILE,
+          size: 1n,
+          modifiedMs: 0n,
+        },
+      ],
+    },
+    { partialLabel: (n) => `First ${n} entries` },
+  );
+  expect(page.content.type).toBe("files");
+  if (page.content.type === "files") {
+    expect(page.content.details).toEqual(["First 1 entries"]);
+  }
+});
+
+it("retains blob URLs referenced by open pages and revokes unreferenced ones", () => {
+  let seq = 0;
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:item-${++seq}`);
+  const revoked: string[] = [];
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation((u) => void revoked.push(u));
+
+  const pool = new ObjectUrlPool();
+  const u1 = pool.create(new Blob(["a"]));
+  const u2 = pool.create(new Blob(["b"]));
+  // Creating a second URL does not revoke the first while it may still be open.
+  expect(revoked).toEqual([]);
+
+  const livePage = {
+    id: "path:/a.png",
+    title: "a.png",
+    content: { type: "image" as const, src: u2, alt: "a.png", download: u2 },
+  };
+  pool.retain(new Set(pageBlobUrls(livePage)));
+  expect(revoked).toEqual([u1]);
+
+  pool.clear();
+  expect(revoked).toEqual([u1, u2]);
+});
+
+it("cancels readBlobBytes when the abort signal fires", async () => {
+  const ac = new AbortController();
+  ac.abort();
+  const client = {
+    readBlob: vi.fn(),
+  };
+  await expect(readBlobBytes(client, "file/1", 10, 100, ac.signal)).rejects.toThrow(/aborted/i);
+  expect(client.readBlob).not.toHaveBeenCalled();
 });

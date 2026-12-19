@@ -15,8 +15,24 @@ function parse(raw: string | null | undefined): LocalPathAction {
   return raw === "finder" ? "finder" : "preview";
 }
 
+function readStored(store?: Pick<Storage, "getItem">): string | null | undefined {
+  try {
+    return store?.getItem(key);
+  } catch {
+    return undefined;
+  }
+}
+
+function defaultStorage(): Pick<Storage, "getItem" | "setItem"> | undefined {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createLocalPathClick(store?: Pick<Storage, "getItem" | "setItem">): LocalPathClick {
-  let action = parse(store?.getItem(key));
+  let action = parse(readStored(store));
   const listeners = new Set<() => void>();
   return {
     get action() {
@@ -38,4 +54,4 @@ export function createLocalPathClick(store?: Pick<Storage, "getItem" | "setItem"
   };
 }
 
-export const localPathClick = createLocalPathClick(globalThis.localStorage);
+export const localPathClick = createLocalPathClick(defaultStorage());

@@ -38,10 +38,17 @@ import { useMessageLocale } from "../shared/useMessages.ts";
 import { browserLabels } from "./browserLabels.ts";
 import { fileGlyph } from "./fileGlyph.ts";
 import { fileViewerLabels, tableViewerLabels } from "./fileViewerLabels.ts";
+import { normalizeNodePath } from "./localLinkPath.ts";
 import { relative } from "./PastSessions.tsx";
 import { pagesCallout } from "./pagesCallout.ts";
 import { kept, type Visit, visited } from "./panels.ts";
-import { buildPreviewPage, downloadNodeFile, downloadNodePath, ObjectUrlPool } from "./pathOpen.ts";
+import {
+  buildPreviewPage,
+  downloadNodeFile,
+  downloadNodePath,
+  ObjectUrlPool,
+  pageBlobUrls,
+} from "./pathOpen.ts";
 import { closePanelTab, useTerminalStart } from "./terminalPage.tsx";
 import { type SmallWindow, useRemotePages } from "./useRemotePages.tsx";
 import { codeViewerLabels, viewerLabels } from "./viewerLabels.ts";
@@ -56,10 +63,12 @@ const ShowContext = createContext<Show | undefined>(undefined);
 export const useShow = () => useContext(ShowContext);
 
 // NodePathActions opens or downloads a path on the selected Node; undefined
-// where the viewer may not read the Node's files (e.g. a shared guest view).
+// where the viewer may not read the Node's files (e.g. a shared guest view
+// or a temporarily paired device).
 export interface NodePathActions {
   open(path: string, opts?: { inPlace?: boolean }): Promise<void>;
   download(path: string): Promise<void>;
+  inspect(path: string): Promise<PathKind | undefined>;
   canReveal: boolean;
 }
 
@@ -145,6 +154,7 @@ export function PreviewPanels({
   client,
   session,
   allowTerminal,
+  allowNodePath = true,
   onNodeMachine,
   children,
 }: {
@@ -152,6 +162,9 @@ export function PreviewPanels({
   // session is the conversation shown, whose agent's pages open here.
   session?: string | undefined;
   allowTerminal: boolean;
+  // allowNodePath is false for temporarily paired devices that may not read
+  // Node paths via file.read / file/.
+  allowNodePath?: boolean;
   // onNodeMachine says this device is client's Node's own machine.
   onNodeMachine: boolean;
   children: ReactNode;
@@ -272,6 +285,27 @@ export function PreviewPanels({
     return new ObjectUrlPool();
   }, [client]);
   useEffect(() => () => urls.clear(), [urls]);
+  useEffect(() => {
+    const referenced = new Set<string>();
+    for (const panel of panels.values()) {
+      for (const tab of panel.state.tabs) {
+        for (const page of tab.pages) {
+          for (const url of pageBlobUrls(page)) referenced.add(url);
+        }
+      }
+      for (const visit of panel.visits) {
+        for (const url of pageBlobUrls(visit.page)) referenced.add(url);
+      }
+    }
+    urls.retain(referenced);
+  }, [panels, urls]);
+
+  const scopeAbort = useMemo(() => {
+    void client;
+    void session;
+    return new AbortController();
+  }, [client, session]);
+  useEffect(() => () => scopeAbort.abort(), [scopeAbort]);
 
   const iconForEntry = useCallback((entry: PathEntry) => {
     const glyph = entry.kind === PathKind.DIRECTORY ? Folder01Icon : fileGlyph(entry.name, "");
@@ -281,18 +315,30 @@ export function PreviewPanels({
   const parentIcon = useMemo(() => <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />, []);
 
   const openPath = useCallback(
-    async (path: string, opts?: { inPlace?: boolean }) => {
+    async (rawPath: string, opts?: { inPlace?: boolean }) => {
+      const path = normalizeNodePath(rawPath);
+      const { signal } = scopeAbort;
       try {
         const info = await readPath(client, path);
+        if (signal.aborted) return;
         const page = await buildPreviewPage(client, info, urls, {
           iconForEntry,
           parentIcon,
+          partialLabel: (n) => t("session.pathDirPartial", { n }),
+          signal,
         });
+        if (signal.aborted) {
+          if (page) {
+            for (const url of pageBlobUrls(page)) urls.revoke(url);
+          }
+          return;
+        }
         if (page) {
           if (opts?.inPlace) {
             browser.navigate(page);
             openPanel(true);
           } else {
+            browser.update(page);
             show(page);
           }
           return;
@@ -303,19 +349,20 @@ export function PreviewPanels({
           await downloadNodeFile(client, info);
         }
       } catch (e: unknown) {
+        if (signal.aborted) return;
         toast.add({
           title: t("session.openPathFailed"),
           description: e instanceof Error ? e.message : String(e),
         });
       }
     },
-    [client, urls, iconForEntry, parentIcon, browser, openPanel, show, onNodeMachine],
+    [client, urls, scopeAbort, iconForEntry, parentIcon, browser, openPanel, show, onNodeMachine],
   );
 
   const downloadPath = useCallback(
-    async (path: string) => {
+    async (rawPath: string) => {
       try {
-        await downloadNodePath(client, path);
+        await downloadNodePath(client, normalizeNodePath(rawPath));
       } catch (e: unknown) {
         toast.add({
           title: t("session.downloadPathFailed"),
@@ -326,9 +373,29 @@ export function PreviewPanels({
     [client],
   );
 
-  const nodePath = useMemo<NodePathActions>(
-    () => ({ open: openPath, download: downloadPath, canReveal: onNodeMachine }),
-    [openPath, downloadPath, onNodeMachine],
+  const inspectPath = useCallback(
+    async (rawPath: string): Promise<PathKind | undefined> => {
+      try {
+        const info = await readPath(client, normalizeNodePath(rawPath));
+        return info.kind;
+      } catch {
+        return undefined;
+      }
+    },
+    [client],
+  );
+
+  const nodePath = useMemo<NodePathActions | undefined>(
+    () =>
+      allowNodePath
+        ? {
+            open: openPath,
+            download: downloadPath,
+            inspect: inspectPath,
+            canReveal: onNodeMachine,
+          }
+        : undefined,
+    [allowNodePath, openPath, downloadPath, inspectPath, onNodeMachine],
   );
 
   return (

@@ -782,6 +782,7 @@ export const zhHans = {
   "session.showPathFailed": "无法在访达中显示",
   "session.openPath": "打开",
   "session.openPathFailed": "无法打开路径",
+  "session.pathDirPartial": "仅显示前 {n} 项，其余已省略",
   "session.downloadPath": "下载",
   "session.downloadPathFailed": "无法下载文件",
   "session.copyPath": "复制路径",

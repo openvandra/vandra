@@ -1,6 +1,14 @@
 import { AppWindowMacIcon, Folder01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { createContext, type ReactNode, useSyncExternalStore } from "react";
+import { PathKind } from "@vandra/app";
+import {
+  createContext,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -15,7 +23,7 @@ import { t } from "../shared/messages.ts";
 import { showLocalPath } from "../shared/shell.ts";
 import { fileGlyph } from "./fileGlyph.ts";
 import { localPathKind } from "./localLinkPath.ts";
-import { useNodePath } from "./preview.tsx";
+import { type NodePathActions, useNodePath } from "./preview.tsx";
 
 // Whether a press on a path link opens it on the Node (preview, download, or
 // Finder on the local Mac), given by the workspace and agent reply.
@@ -39,6 +47,20 @@ export function LocalPathLink({
   const nodePath = useNodePath();
   const localAction = useSyncExternalStore(localPathClick.subscribe, () => localPathClick.action);
   const kind = localPathKind(path);
+  const [inspected, setInspected] = useState<{
+    path: string;
+    nodePath: NodePathActions;
+    kind: PathKind;
+  } | null>(null);
+  const actualKind =
+    inspected && inspected.path === path && inspected.nodePath === nodePath ? inspected.kind : null;
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const glyph =
     kind === "app"
       ? AppWindowMacIcon
@@ -83,14 +105,24 @@ export function LocalPathLink({
     </Tooltip>
   );
   if (!interactive) return tip;
+  const onMenuOpenChange = (isOpen: boolean) => {
+    if (!isOpen || !nodePath || actualKind !== null) return;
+    const reqPath = path;
+    const reqNodePath = nodePath;
+    void reqNodePath.inspect(reqPath).then((resolved) => {
+      if (mounted.current && resolved !== undefined) {
+        setInspected({ path: reqPath, nodePath: reqNodePath, kind: resolved });
+      }
+    });
+  };
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={onMenuOpenChange}>
       <ContextMenuTrigger render={<span className="inline-flex max-w-full align-baseline" />}>
         {tip}
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={open}>{t("session.openPath")}</ContextMenuItem>
-        {kind === "file" && (
+        {actualKind === PathKind.FILE && (
           <ContextMenuItem onClick={download}>{t("session.downloadPath")}</ContextMenuItem>
         )}
         {canReveal && <ContextMenuItem onClick={reveal}>{t("session.showPath")}</ContextMenuItem>}

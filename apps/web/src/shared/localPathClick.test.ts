@@ -29,3 +29,17 @@ it("falls back to preview on unknown stored values", () => {
   });
   expect(pref.action).toBe("preview");
 });
+
+it("falls back to preview when storage throws", () => {
+  const pref = createLocalPathClick({
+    getItem: () => {
+      throw new Error("storage disabled");
+    },
+    setItem: () => {
+      throw new Error("storage disabled");
+    },
+  });
+  expect(pref.action).toBe("preview");
+  pref.set("finder");
+  expect(pref.action).toBe("finder");
+});

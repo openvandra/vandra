@@ -794,6 +794,7 @@ export const en = {
   "session.showPathFailed": "Could not show it in Finder",
   "session.openPath": "Open",
   "session.openPathFailed": "Could not open path",
+  "session.pathDirPartial": "Showing first {n} entries; some items are omitted",
   "session.downloadPath": "Download",
   "session.downloadPathFailed": "Could not download file",
   "session.copyPath": "Copy path",

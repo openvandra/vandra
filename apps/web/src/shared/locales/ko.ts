@@ -796,6 +796,7 @@ export const ko = {
   "session.showPathFailed": "Finder에서 표시할 수 없습니다",
   "session.openPath": "열기",
   "session.openPathFailed": "경로를 열 수 없습니다",
+  "session.pathDirPartial": "처음 {n}개 항목만 표시됨(일부 생략)",
   "session.downloadPath": "다운로드",
   "session.downloadPathFailed": "파일을 다운로드할 수 없습니다",
   "session.copyPath": "경로 복사",

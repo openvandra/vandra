@@ -806,6 +806,7 @@ export const ja = {
   "session.showPathFailed": "Finder で表示できませんでした",
   "session.openPath": "開く",
   "session.openPathFailed": "パスを開けませんでした",
+  "session.pathDirPartial": "最初の {n} 件のみ表示中（一部省略）",
   "session.downloadPath": "ダウンロード",
   "session.downloadPathFailed": "ファイルをダウンロードできませんでした",
   "session.copyPath": "パスをコピー",

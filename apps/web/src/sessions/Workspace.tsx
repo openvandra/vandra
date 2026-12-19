@@ -1126,6 +1126,7 @@ export function Workspace({
                   client={client}
                   session={session?.id}
                   allowTerminal={!temporary}
+                  allowNodePath={!temporary}
                   onNodeMachine={desktopWindow() && selected.entry.key === entryKey}
                 >
                   {error && (

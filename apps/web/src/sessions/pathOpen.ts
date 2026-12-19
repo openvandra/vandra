@@ -5,6 +5,7 @@ import type { BrowserFile, BrowserPage } from "@/components/browser";
 import { fileSize } from "./attachments.ts";
 import { type BlobReads, download } from "./fileDownload.ts";
 import { saveFile } from "./fileSave.ts";
+import { normalizeNodePath } from "./localLinkPath.ts";
 
 export const maxMediaPreviewBytes = 32 << 20;
 export const maxTextPreviewBytes = 2 << 20;
@@ -190,14 +191,21 @@ export async function readBlobBytes(
   blob: string,
   size: number,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
+  if (signal?.aborted) throw new DOMException("aborted", "AbortError");
   const limit = Math.min(Math.max(size, 1), maxBytes);
   const read = await client.readBlob(blob, { maxSize: limit });
   const reader = read.stream.getReader();
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     for (;;) {
+      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
@@ -208,8 +216,10 @@ export async function readBlobBytes(
       chunks.push(value);
     }
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     reader.releaseLock();
   }
+  if (signal?.aborted) throw new DOMException("aborted", "AbortError");
   const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
@@ -219,36 +229,55 @@ export async function readBlobBytes(
   return out;
 }
 
-// ObjectUrlPool keeps at most cap blob: URLs alive, revoking the oldest when
-// full so opening many previews never leaks memory.
-export class ObjectUrlPool {
-  readonly #cap: number;
-  readonly #urls = new Map<string, string>();
-
-  constructor(cap = 32) {
-    this.#cap = cap;
+// pageBlobUrls returns the blob: URLs referenced by a BrowserPage.
+export function pageBlobUrls(page: BrowserPage): string[] {
+  const urls: string[] = [];
+  const add = (value: string | undefined) => {
+    if (value?.startsWith("blob:")) urls.push(value);
+  };
+  const { content } = page;
+  switch (content.type) {
+    case "image":
+    case "video":
+    case "audio":
+    case "pdf":
+      add(content.src);
+      add(content.download);
+      break;
+    case "table":
+      add(content.download);
+      break;
   }
+  return urls;
+}
 
-  put(key: string, blob: Blob): string {
-    const prev = this.#urls.get(key);
-    if (prev) {
-      URL.revokeObjectURL(prev);
-      this.#urls.delete(key);
-    }
+// ObjectUrlPool tracks live blob: URLs created for preview pages and revokes
+// any URL that is no longer referenced by an open tab or visit.
+export class ObjectUrlPool {
+  readonly #urls = new Set<string>();
+
+  create(blob: Blob): string {
     const url = URL.createObjectURL(blob);
-    this.#urls.set(key, url);
-    while (this.#urls.size > this.#cap) {
-      const oldest = this.#urls.keys().next().value;
-      if (oldest === undefined) break;
-      const oldUrl = this.#urls.get(oldest);
-      if (oldUrl) URL.revokeObjectURL(oldUrl);
-      this.#urls.delete(oldest);
-    }
+    this.#urls.add(url);
     return url;
   }
 
+  revoke(url: string) {
+    if (!this.#urls.delete(url)) return;
+    URL.revokeObjectURL(url);
+  }
+
+  retain(referenced: ReadonlySet<string>) {
+    for (const url of [...this.#urls]) {
+      if (!referenced.has(url)) {
+        this.#urls.delete(url);
+        URL.revokeObjectURL(url);
+      }
+    }
+  }
+
   clear() {
-    for (const url of this.#urls.values()) URL.revokeObjectURL(url);
+    for (const url of this.#urls) URL.revokeObjectURL(url);
     this.#urls.clear();
   }
 }
@@ -259,6 +288,8 @@ export interface BuildPathPageOptions {
   iconForEntry?: (entry: PathEntry) => ReactNode;
   parentIcon?: ReactNode;
   parentLabel?: string;
+  partialLabel?: (count: number) => string;
+  signal?: AbortSignal;
 }
 
 // buildDirectoryPage converts a directory PathInfo into a BrowserPage.
@@ -281,6 +312,8 @@ export function buildDirectoryPage(info: PathInfo, opts: BuildPathPageOptions = 
       ...(entry.modifiedMs ? { modified: Number(entry.modifiedMs) } : {}),
     });
   }
+  const details =
+    info.partial && opts.partialLabel ? [opts.partialLabel(info.entries.length)] : undefined;
   return {
     id: `path:${info.path}`,
     title: info.name || info.path,
@@ -288,6 +321,7 @@ export function buildDirectoryPage(info: PathInfo, opts: BuildPathPageOptions = 
     content: {
       type: "files",
       files,
+      ...(details ? { details } : {}),
     },
   };
 }
@@ -310,11 +344,11 @@ export async function buildPreviewPage(
   const mime = baseMime(info.mediaType);
 
   if (kind === "image" || kind === "video" || kind === "audio" || kind === "pdf") {
-    const bytes = await readBlobBytes(client, info.blob, size, maxMediaPreviewBytes);
+    const bytes = await readBlobBytes(client, info.blob, size, maxMediaPreviewBytes, opts.signal);
     const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], {
       type: mime || "application/octet-stream",
     });
-    const src = urls.put(info.path, blob);
+    const src = urls.create(blob);
     if (kind === "image") {
       return {
         id: `path:${info.path}`,
@@ -357,12 +391,12 @@ export async function buildPreviewPage(
     };
   }
 
-  const bytes = await readBlobBytes(client, info.blob, size, maxTextPreviewBytes);
+  const bytes = await readBlobBytes(client, info.blob, size, maxTextPreviewBytes, opts.signal);
   if (looksBinary(bytes)) return null;
   const text = new TextDecoder("utf-8").decode(bytes);
   if (kind === "table") {
     const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime || "text/csv" });
-    const src = urls.put(info.path, blob);
+    const src = urls.create(blob);
     return {
       id: `path:${info.path}`,
       title: info.name,
@@ -402,6 +436,6 @@ export async function downloadNodeFile(client: BlobReads, info: PathInfo): Promi
 
 // downloadNodePath inspects path on the Node and streams it to disk.
 export async function downloadNodePath(client: PathClient, path: string): Promise<void> {
-  const info = await readPath(client, path);
+  const info = await readPath(client, normalizeNodePath(path));
   await downloadNodeFile(client, info);
 }
