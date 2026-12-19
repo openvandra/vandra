@@ -41,16 +41,19 @@ export function TranscriptFind(props: Props) {
         e.defaultPrevented ||
         e.isComposing ||
         !(e.target instanceof Node) ||
-        !container.current?.contains(e.target) ||
+        (e.target !== document.body && !container.current?.contains(e.target)) ||
         !(e.metaKey || e.ctrlKey) ||
         e.altKey ||
         e.shiftKey ||
         e.key.toLowerCase() !== "f" ||
-        document.querySelector('[role="dialog"]')
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], dialog[open], [data-phone-sheet][data-open]',
+        )
       )
         return;
       e.preventDefault();
       if (initial === undefined) setOpen(true);
+      input.current?.focus();
       input.current?.select();
     }
     window.addEventListener("keydown", key);
@@ -227,6 +230,7 @@ function FindBar({
       aria-label={t("find.label")}
       className="flex items-center gap-1 px-3 py-1"
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
