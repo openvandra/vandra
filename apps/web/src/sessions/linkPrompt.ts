@@ -3,7 +3,7 @@ import { type Prompt, PromptOutcome } from "@vandra/app";
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
 // openedBy says whether the device whose key is own won opening p.
-export function openedBy(p: Prompt, own: string): boolean {
+function openedBy(p: Prompt, own: string): boolean {
   const c = p.closed;
   return (
     !!c &&
@@ -52,4 +52,12 @@ export function openable(url: string, host: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+// A command response alone cannot authorize navigation. Only the Node's
+// recorded winner can use the URL, even if another device answered first.
+export function wonLink(prompt: Prompt, own: string): string | undefined {
+  if (prompt.kind.case !== "link" || !openedBy(prompt, own)) return;
+  const link = prompt.kind.value;
+  return openable(link.url, link.host);
 }

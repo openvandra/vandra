@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { LinkPromptSchema, PromptClosingSchema, PromptOutcome, PromptSchema } from "@vandra/app";
 import { expect, it } from "vitest";
-import { openable, shownLink, timeLeft } from "./linkPrompt.ts";
+import { openable, shownLink, timeLeft, wonLink } from "./linkPrompt.ts";
 
 const me = "0a0b";
 const link = (id: string, session: string, expiresMs: number, by?: number[], atMs = 0) =>
@@ -9,7 +9,10 @@ const link = (id: string, session: string, expiresMs: number, by?: number[], atM
     id,
     sessionId: session,
     expiresMs: BigInt(expiresMs),
-    kind: { case: "link", value: create(LinkPromptSchema, { url: "https://example.com" }) },
+    kind: {
+      case: "link",
+      value: create(LinkPromptSchema, { url: "https://example.com", host: "example.com" }),
+    },
     ...(by
       ? {
           closed: create(PromptClosingSchema, {
@@ -62,4 +65,17 @@ it("opens only web addresses on the host shown", () => {
   expect(openable("http://[::1]:8080/", "::1")).toBeUndefined();
   expect(openable("javascript:alert(1)", "")).toBeUndefined();
   expect(openable("not a url", "")).toBeUndefined();
+});
+
+it("withholds the destination after a rejected or withdrawn answer", () => {
+  const offered = link("a", "s1", 1000);
+  expect(wonLink(offered, me)).toBeUndefined();
+  expect(wonLink(link("a", "s1", 1000, [1]), me)).toBeUndefined();
+  const mine = link("a", "s1", 1000, [10, 11]);
+  expect(wonLink(mine, me)).toBe("https://example.com/");
+  mine.closed!.action = "dismiss";
+  expect(wonLink(mine, me)).toBeUndefined();
+  mine.closed!.action = "open";
+  mine.closed!.outcome = PromptOutcome.EXPIRED;
+  expect(wonLink(mine, me)).toBeUndefined();
 });

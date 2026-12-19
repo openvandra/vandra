@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "../shared/messages.ts";
 import { useNow } from "./BackgroundWorkButton.tsx";
-import { openable, timeLeft } from "./linkPrompt.ts";
+import { openable, timeLeft, wonLink } from "./linkPrompt.ts";
 
 // LinkPrompt shows, outside the composer, a link the agent offers without
 // waiting: its title, its real host apart, why, and how long it stays.
@@ -24,16 +24,16 @@ import { openable, timeLeft } from "./linkPrompt.ts";
 // with a tap of its own, and put away after.
 export function LinkPrompt({
   prompt,
-  opened,
+  ownKey,
   client,
   onPutAway,
 }: {
   prompt: Prompt;
-  opened: boolean;
+  ownKey: string;
   client: Pick<Remote, "command">;
   onPutAway: () => void;
 }) {
-  const now = useNow(!opened);
+  const now = useNow(!prompt.closed);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   if (prompt.kind.case !== "link") return null;
@@ -41,7 +41,7 @@ export function LinkPrompt({
   // A link the browser would not open as shown is not answered "open":
   // that would use it up.
   const usable = openable(link.url, link.host);
-  const won = opened ? usable : undefined;
+  const won = wonLink(prompt, ownKey);
   const answer = async (action: "open" | "dismiss") => {
     setSending(true);
     setError("");
@@ -59,7 +59,9 @@ export function LinkPrompt({
     <AgentRequest collapsible={false} icon={<HugeiconsIcon icon={Link01Icon} strokeWidth={2} />}>
       <AgentRequestTitle className="flex flex-wrap items-center gap-2">
         {link.title}
-        <Badge variant="outline">{link.host}</Badge>
+        <Badge variant="outline">
+          {usable?.startsWith("http://") ? `http://${link.host}` : link.host}
+        </Badge>
       </AgentRequestTitle>
       {link.reason && (
         <AgentRequestDescription className="whitespace-pre-wrap">
@@ -68,7 +70,7 @@ export function LinkPrompt({
       )}
       {error && <AgentRequestError>{error}</AgentRequestError>}
       <AgentRequestFooter>
-        {opened ? (
+        {prompt.closed ? (
           <>
             <Button size="sm" variant="ghost" onClick={onPutAway}>
               {t("prompt.done")}

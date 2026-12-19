@@ -98,7 +98,7 @@ import { useHandoffWelcome } from "./handoffWelcome.ts";
 import { ImageOverlay } from "./ImageOverlay.tsx";
 import { LinkPrompt } from "./LinkPrompt.tsx";
 import { commandsWaitForNextMessage } from "./levelNotice.ts";
-import { openedBy, shownLink } from "./linkPrompt.ts";
+import { shownLink } from "./linkPrompt.ts";
 import { MentionHere } from "./MentionLook.tsx";
 import { MentionSuggestions } from "./MentionSuggestions.tsx";
 import {
@@ -621,7 +621,7 @@ export function SessionView({
               <LinkPrompt
                 key={offered.id}
                 prompt={offered}
-                opened={openedBy(offered, ownKey)}
+                ownKey={ownKey}
                 client={client}
                 onPutAway={() => setPutAway((s) => new Set(s).add(offered.id))}
               />
