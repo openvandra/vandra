@@ -25,7 +25,7 @@ func TestASoleVotersChangeIsAnsweredOnceMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.lead()
-	if err := k.p.Change([]consensus.Change{{Node: 3, Role: consensus.Learner}}); err != nil {
+	if err := k.p.Change([]consensus.Change{{Node: 3, Raft: 3, Role: consensus.Learner}}); err != nil {
 		t.Fatalf("a change the sole voter made: %v", err)
 	}
 	if len(k.p.Members()) != 3 {

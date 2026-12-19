@@ -48,7 +48,7 @@ func (h *pairHost) Committed(ents []consensus.Entry) {
 func newPair(t *testing.T) *pair {
 	n := &pair{t: t, ps: map[uint64]*Plugin{}, drop: func(*pb.Message) bool { return false }, answered: map[uint64]int{},
 		delivered: map[uint64]uint64{}, hosts: map[uint64]*pairHost{}}
-	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Voter}}
+	members := []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Voter}}
 	for _, id := range []uint64{1, 2} {
 		h := &pairHost{kernel: kernel{t: t, fs: newMemFS()}, n: n, id: id}
 		p := New(h, LAN)

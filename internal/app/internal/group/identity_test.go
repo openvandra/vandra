@@ -87,7 +87,7 @@ func TestNoMemberBypassesMembershipChecks(t *testing.T) {
 		ld.Recv(from, raftFrom(t, ld, prop))
 	}
 	n.add(10)
-	if err := n.nodes[10].Join(ld.Status().Epoch, append(ld.Members(), consensus.Member{ID: 10, Role: consensus.Learner})); err != nil {
+	if err := n.nodes[10].Join(ld.Status().Epoch, append(ld.Members(), consensus.Member{ID: 10, Raft: 10, Role: consensus.Learner})); err != nil {
 		t.Fatal(err)
 	}
 	n.run(5 * time.Second)

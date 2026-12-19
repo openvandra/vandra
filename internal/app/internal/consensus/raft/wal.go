@@ -55,6 +55,9 @@ type meta struct {
 	epoch consensus.Epoch
 	// join is the join the log was formatted for, if any.
 	join uint64
+	// self is this member's raft id: the one its join drew, or the one
+	// the configuration it formed gave it.
+	self uint64
 	// roles and nodes are each member's role and Node, by raft id.
 	roles map[uint64]consensus.Role
 	nodes map[uint64]uint64
@@ -65,9 +68,11 @@ type meta struct {
 }
 
 func encodeMeta(m meta) []byte {
-	b := binary.BigEndian.AppendUint64(nil, m.epoch.N)
+	b := []byte{metaFormat}
+	b = binary.BigEndian.AppendUint64(b, m.epoch.N)
 	b = binary.BigEndian.AppendUint64(b, m.epoch.Node)
 	b = binary.BigEndian.AppendUint64(b, m.join)
+	b = binary.BigEndian.AppendUint64(b, m.self)
 	for _, id := range slices.Sorted(maps.Keys(m.roles)) {
 		b = binary.BigEndian.AppendUint64(b, id)
 		b = binary.BigEndian.AppendUint64(b, m.nodes[id])
@@ -76,15 +81,33 @@ func encodeMeta(m meta) []byte {
 	return b
 }
 
+// metaFormat leads the metadata: one written before members carried
+// their raft ids starts with the high byte of its epoch, zero.
+const metaFormat = 1
+
+// errMetaFormat is metadata of another format, such as one written
+// before members carried their raft ids: the log is not read.
+var errMetaFormat = errors.New("raft: write-ahead log metadata of another format, without raft ids")
+
 func decodeMeta(b []byte, m *meta) error {
-	if len(b) < 24 || (len(b)-24)%17 != 0 {
+	if len(b) > 0 && b[0] != metaFormat {
+		return errMetaFormat
+	}
+	if len(b) < 33 || (len(b)-33)%17 != 0 {
 		return errCorrupt
 	}
+	b = b[1:]
 	m.epoch = consensus.Epoch{N: binary.BigEndian.Uint64(b), Node: binary.BigEndian.Uint64(b[8:])}
-	m.join = binary.BigEndian.Uint64(b[16:])
+	m.join, m.self = binary.BigEndian.Uint64(b[16:]), binary.BigEndian.Uint64(b[24:])
+	if m.self == 0 {
+		return consensus.ErrNoRaftID
+	}
 	m.roles, m.nodes = map[uint64]consensus.Role{}, map[uint64]uint64{}
-	for b = b[24:]; len(b) > 0; b = b[17:] {
+	for b = b[32:]; len(b) > 0; b = b[17:] {
 		id := binary.BigEndian.Uint64(b)
+		if id == 0 {
+			return consensus.ErrNoRaftID
+		}
 		m.roles[id], m.nodes[id] = consensus.Role(b[16]), binary.BigEndian.Uint64(b[8:])
 	}
 	return nil

@@ -60,9 +60,9 @@ func newCluster(t *testing.T, members ...consensus.Member) *cluster {
 // threeMembers is two Nodes and a witness, plus a laptop as learner when
 // asked.
 func threeMembers(t *testing.T, withLaptop bool) *cluster {
-	ms := []consensus.Member{{ID: nodeA, Role: consensus.Voter}, {ID: nodeB, Role: consensus.Voter}, {ID: witness, Role: consensus.Witness}}
+	ms := []consensus.Member{{ID: nodeA, Raft: nodeA, Role: consensus.Voter}, {ID: nodeB, Raft: nodeB, Role: consensus.Voter}, {ID: witness, Raft: witness, Role: consensus.Witness}}
 	if withLaptop {
-		ms = append(ms, consensus.Member{ID: laptop, Role: consensus.Learner})
+		ms = append(ms, consensus.Member{ID: laptop, Raft: laptop, Role: consensus.Learner})
 	}
 	c := newCluster(t, ms...)
 	c.electAny()
@@ -275,4 +275,6 @@ func (c *cluster) grant(id uint64, perm, risk string, after map[string]uint64) {
 	}
 }
 
-func member(id uint64, r consensus.Role) consensus.Member { return consensus.Member{ID: id, Role: r} }
+func member(id uint64, r consensus.Role) consensus.Member {
+	return consensus.Member{ID: id, Raft: id, Role: r}
+}

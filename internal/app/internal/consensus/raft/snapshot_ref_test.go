@@ -14,13 +14,13 @@ import (
 // raft's metadata is refused before raft or the kernel installs it.
 func TestASnapshotRefMustMatchRaftsMetadata(t *testing.T) {
 	ep := consensus.Epoch{N: 1, Node: 1}
-	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
+	members := []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Learner}}
 	good := consensus.SnapshotRef{Epoch: ep, Index: 10, Term: 2, Members: members}
 	for name, bad := range map[string]func(*consensus.SnapshotRef, *pb.ConfState){
 		"another index": func(r *consensus.SnapshotRef, _ *pb.ConfState) { r.Index++ },
 		"another term":  func(r *consensus.SnapshotRef, _ *pb.ConfState) { r.Term++ },
 		"another configuration": func(r *consensus.SnapshotRef, _ *pb.ConfState) {
-			r.Members = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Voter}}
+			r.Members = []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Voter}}
 		},
 		"a member twice": func(_ *consensus.SnapshotRef, cs *pb.ConfState) { cs.Learners = []uint64{2, 2} },
 		"leaving a joint configuration it is not in": func(_ *consensus.SnapshotRef, cs *pb.ConfState) {

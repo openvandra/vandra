@@ -107,7 +107,7 @@ func (p *Plugin) Start(s consensus.Start) error {
 	// raft starts at the commit and the kernel skips what it applied.
 	first, _ := st.FirstIndex()
 	applied := min(max(s.Applied, first-1), hs.GetCommit())
-	self := selfID(st.join, s.Self)
+	self := st.self
 	rn, err := etcdraft.NewRawNode(&etcdraft.Config{
 		ID:                        self,
 		ElectionTick:              p.timing.Election,
@@ -133,25 +133,24 @@ func (p *Plugin) Start(s consensus.Start) error {
 	return nil
 }
 
-// selfID is a member's raft id: the one its join drew, or its Node's
-// for a configuration it formed.
-func selfID(join, node uint64) uint64 {
-	if join != 0 {
-		return join
-	}
-	return node
-}
-
 // format discards the log and starts from the snapshot with exactly the
 // members given, this Node under the raft id of this start.
 func (p *Plugin) format(s consensus.Start) error {
 	ref := s.Snapshot
-	self := selfID(s.Join, s.Self)
+	self := s.Join
 	ref.Members = slices.Clone(s.Members)
 	for i, m := range ref.Members {
-		if m.ID == s.Self {
+		switch {
+		case m.ID == s.Self && s.Join != 0:
 			ref.Members[i].Raft = self
+		case m.ID == s.Self:
+			self = m.Raft
+		case m.Raft == 0:
+			return consensus.ErrNoRaftID
 		}
+	}
+	if self == 0 {
+		return consensus.ErrNoRaftID
 	}
 	ref.Epoch = s.Epoch
 	if ref.Term == 0 && ref.Index > 0 {
@@ -161,7 +160,7 @@ func (p *Plugin) format(s consensus.Start) error {
 	cs := &pb.ConfState{}
 	roles, nodes := map[uint64]consensus.Role{}, map[uint64]uint64{}
 	for _, m := range ref.Members {
-		id := m.RaftID()
+		id := m.Raft
 		roles[id], nodes[id] = m.Role, m.ID
 		if m.Role.Votes() {
 			cs.Voters = append(cs.Voters, id)
@@ -181,7 +180,7 @@ func (p *Plugin) format(s consensus.Start) error {
 	// formed again in its own epoch keeps this Node's raft id, and then
 	// its term never goes back, nor its vote in that term.
 	hs := &pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}
-	if p.st.MemoryStorage != nil && p.st.epoch == s.Epoch && selfID(p.st.join, s.Self) == self {
+	if p.st.MemoryStorage != nil && p.st.epoch == s.Epoch && p.st.self == self {
 		if old, _, err := p.st.MemoryStorage.InitialState(); err == nil && old.GetTerm() >= ref.Term {
 			hs.Term = new(old.GetTerm())
 			if old.GetVote() != 0 {
@@ -192,7 +191,7 @@ func (p *Plugin) format(s consensus.Start) error {
 	if err := st.SetHardState(hs); err != nil {
 		return err
 	}
-	m := meta{epoch: s.Epoch, join: s.Join, roles: roles, nodes: nodes, conf: cs, confIndex: ref.Index}
+	m := meta{epoch: s.Epoch, join: s.Join, self: self, roles: roles, nodes: nodes, conf: cs, confIndex: ref.Index}
 	if err := p.st.wal.checkpoint(st, m); err != nil {
 		return err
 	}
@@ -596,10 +595,10 @@ func (p *Plugin) install(snap *pb.Snapshot) ([]rec, bool) {
 		p.fail(err)
 		return nil, false
 	}
-	m := meta{epoch: p.st.epoch, join: p.st.join, roles: map[uint64]consensus.Role{}, nodes: map[uint64]uint64{},
+	m := meta{epoch: p.st.epoch, join: p.st.join, self: p.st.self, roles: map[uint64]consensus.Role{}, nodes: map[uint64]uint64{},
 		conf: snap.GetMetadata().GetConfState(), confIndex: snap.GetMetadata().GetIndex()}
 	for _, mem := range ref.Members {
-		m.roles[mem.RaftID()], m.nodes[mem.RaftID()] = mem.Role, mem.ID
+		m.roles[mem.Raft], m.nodes[mem.Raft] = mem.Role, mem.ID
 	}
 	p.st.meta = m
 	p.delivered = max(p.delivered, snap.GetMetadata().GetIndex())

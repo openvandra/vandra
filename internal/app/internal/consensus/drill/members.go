@@ -59,10 +59,10 @@ func Recommend(cands []Candidate) Plan {
 		if i < voters {
 			role = consensus.Voter
 		}
-		p.Members = append(p.Members, consensus.Member{ID: c.ID, Role: role})
+		p.Members = append(p.Members, consensus.Member{ID: c.ID, Raft: c.ID, Role: role})
 	}
 	if len(nodes) == 2 && len(witnesses) > 0 {
-		p.Members = append(p.Members, consensus.Member{ID: witnesses[0].ID, Role: consensus.Witness})
+		p.Members = append(p.Members, consensus.Member{ID: witnesses[0].ID, Raft: witnesses[0].ID, Role: consensus.Witness})
 	}
 	if len(nodes) == 2 && len(witnesses) == 0 {
 		p.AddWitness, p.Warning = true, NoWitnessCost
@@ -101,9 +101,13 @@ func Validate(ms []consensus.Member) error {
 }
 
 func applyChange(ms []consensus.Member, c consensus.Change) []consensus.Member {
+	raft := c.Raft
+	if i := slices.IndexFunc(ms, func(m consensus.Member) bool { return m.ID == c.Node }); i >= 0 {
+		raft = ms[i].Raft
+	}
 	out := slices.DeleteFunc(slices.Clone(ms), func(m consensus.Member) bool { return m.ID == c.Node })
 	if !c.Remove {
-		out = append(out, consensus.Member{ID: c.Node, Role: c.Role})
+		out = append(out, consensus.Member{ID: c.Node, Raft: raft, Role: c.Role})
 	}
 	return out
 }

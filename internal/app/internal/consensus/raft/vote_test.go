@@ -27,7 +27,7 @@ func (v *voter) Send(_ uint64, msg []byte) {
 // candidate, even across a crash that loses all that was not synced.
 func TestAVoteIsNeverGivenTwiceInATermAcrossACrash(t *testing.T) {
 	ep := consensus.Epoch{N: 1, Node: 1}
-	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Voter}, {ID: 3, Role: consensus.Voter}}
+	members := []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Voter}, {ID: 3, Raft: 3, Role: consensus.Voter}}
 	v := &voter{kernel: kernel{t: t, fs: newMemFS()}}
 	start := func(force bool) {
 		v.p = New(v, LAN)

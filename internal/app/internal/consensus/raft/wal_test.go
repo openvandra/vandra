@@ -69,7 +69,7 @@ func (k *kernel) Failed(error)                      { k.failed = true }
 func (k *kernel) Leads(uint64, uint64, uint64) bool { return false }
 
 // A voter and a learner that never answers, so the voter sends.
-var walMembers = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
+var walMembers = []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Learner}}
 
 func (k *kernel) start(force bool) error {
 	k.p = New(k, LAN)
@@ -100,7 +100,7 @@ func (k *kernel) run(n int) {
 	}
 	for i := range n {
 		if i == 5 && k.confAt == 0 {
-			if k.p.Change([]consensus.Change{{Node: 3, Role: consensus.Learner}}) != nil || !k.p.running() {
+			if k.p.Change([]consensus.Change{{Node: 3, Raft: 3, Role: consensus.Learner}}) != nil || !k.p.running() {
 				return
 			}
 			k.confAt = k.p.appended.Index

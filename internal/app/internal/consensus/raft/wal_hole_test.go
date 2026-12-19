@@ -10,7 +10,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
-var holeMeta = meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1}},
+var holeMeta = meta{epoch: consensus.Epoch{N: 1, Node: 1}, self: 1, conf: &pb.ConfState{Voters: []uint64{1}},
 	roles: map[uint64]consensus.Role{1: consensus.Voter}}
 
 // checkpointed is a log whose checkpoint holds a hard state of term.

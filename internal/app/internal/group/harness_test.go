@@ -144,16 +144,20 @@ func (n *net) form(members ...consensus.Member) {
 	}
 }
 
-func voter(id uint64) consensus.Member { return consensus.Member{ID: id, Role: consensus.Voter} }
+func voter(id uint64) consensus.Member {
+	return consensus.Member{ID: id, Raft: id, Role: consensus.Voter}
+}
 
-func member(id uint64, r consensus.Role) consensus.Member { return consensus.Member{ID: id, Role: r} }
+func member(id uint64, r consensus.Role) consensus.Member {
+	return consensus.Member{ID: id, Raft: id, Role: r}
+}
 
 // roles is a configuration as voter and member write it: each Node's
-// role, without the raft id it holds.
+// role, under its own id in place of the raft id it holds.
 func roles(ms []consensus.Member) []consensus.Member {
 	out := slices.Clone(ms)
 	for i := range out {
-		out[i].Raft = 0
+		out[i].Raft = out[i].ID
 	}
 	return out
 }

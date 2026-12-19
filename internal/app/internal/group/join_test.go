@@ -54,3 +54,23 @@ func TestJoinDropsTheOldMachineAndSurvivesARestart(t *testing.T) {
 	n.mustPut(nodeB, "k", "new")
 	n.until(time.Minute, "the joiner catches up", func() bool { return n.value(nodeA, "k") == "new" })
 }
+
+// A join whose list names a member without its raft id is refused
+// before anything is dropped: no member stands for its Node's own id.
+func TestAJoinListWithoutARaftIDIsRefused(t *testing.T) {
+	n := newNet(t, nodeA, nodeB)
+	a := n.nodes[nodeA]
+	if err := a.Form(context.Background(), consensus.Epoch{N: 1, Node: nodeA}, []consensus.Member{voter(nodeA)}); err != nil {
+		t.Fatal(err)
+	}
+	n.until(time.Minute, "it leads", func() bool { return a.Ready() })
+	n.mustPut(nodeA, "k", "kept")
+
+	unnamed := []consensus.Member{{ID: nodeB, Role: consensus.Voter}, member(nodeA, consensus.Learner)}
+	if err := a.Join(consensus.Epoch{N: 2, Node: nodeB}, unnamed); !errors.Is(err, ErrBadMember) {
+		t.Fatalf("a join list without a raft id: %v", err)
+	}
+	if !a.Ready() || n.value(nodeA, "k") != "kept" {
+		t.Fatal("a refused join changed the Node")
+	}
+}

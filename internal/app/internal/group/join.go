@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,9 +25,8 @@ var ErrNotInConfiguration = errors.New("group: the configuration to join does no
 type joinState struct {
 	Epoch   consensus.Epoch    `json:"epoch"`
 	Members []consensus.Member `json:"members"`
-	// Nonce names this join in the log formatted for it: a Node
-	// joining again the epoch it was removed from tells that log from
-	// the one it left.
+	// Nonce is the raft id this join drew for this Node, and names the
+	// join in the log formatted for it.
 	Nonce uint64 `json:"nonce"`
 }
 
@@ -37,14 +37,27 @@ type joinState struct {
 func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if !slices.ContainsFunc(members, func(m consensus.Member) bool { return m.ID == n.cfg.Self }) {
+		return ErrNotInConfiguration
+	}
+	// This Node joins under a raft id never used: the one its join draws,
+	// whatever the list says. Every other member is named by its own.
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	raft := binary.BigEndian.Uint64(nonce[:]) | 1
+	members = slices.Clone(members)
+	for i := range members {
+		if members[i].ID == n.cfg.Self {
+			members[i].Raft = raft
+		}
+	}
 	if err := Validate(members); err != nil {
 		return err
 	}
 	if err := asked(members); err != nil {
 		return err
-	}
-	if !slices.ContainsFunc(members, func(m consensus.Member) bool { return m.ID == n.cfg.Self }) {
-		return ErrNotInConfiguration
 	}
 	if err := n.asWitness(members, false); err != nil {
 		return err
@@ -64,11 +77,7 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	if err := n.forgetHashes(); err != nil {
 		return err
 	}
-	var nonce [8]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return err
-	}
-	js := joinState{Epoch: epoch, Members: members, Nonce: binary.BigEndian.Uint64(nonce[:]) | 1}
+	js := joinState{Epoch: epoch, Members: members, Nonce: raft}
 	b, err := json.Marshal(js)
 	if err != nil {
 		return err
@@ -107,6 +116,9 @@ func (n *Node) loadJoin() error {
 	var js joinState
 	if err := json.Unmarshal(b, &js); err != nil {
 		return err
+	}
+	if err := Validate(js.Members); err != nil {
+		return fmt.Errorf("group: the join recorded: %w", err)
 	}
 	n.join = &js
 	return nil

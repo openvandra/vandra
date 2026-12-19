@@ -45,17 +45,10 @@ type Member struct {
 	// membership: a Node admitted by Form takes its ID, one admitted
 	// after a join the id its join drew, so a Node that left and joins
 	// again is a member raft never knew, and nothing it said under its
-	// old id counts for it. Zero means ID.
+	// old id counts for it. Never zero: every list of members names each
+	// one's.
 	Raft uint64
 	Role Role
-}
-
-// RaftID is the member's id in the consensus log.
-func (m Member) RaftID() uint64 {
-	if m.Raft == 0 {
-		return m.ID
-	}
-	return m.Raft
 }
 
 // Epoch orders configurations across forced recoveries and switches:

@@ -13,7 +13,7 @@ func TestRelayedElectionsComeWithinTheirWindow(t *testing.T) {
 		k := &kernel{t: t, fs: newMemFS()}
 		k.p = New(k, Relayed)
 		k.p.openFS = func(string) fsys { return k.fs }
-		if err := k.p.Start(consensus.Start{Self: 1, Epoch: consensus.Epoch{N: 1, Node: 1}, Members: []consensus.Member{{ID: 1, Role: consensus.Voter}}, Force: true}); err != nil {
+		if err := k.p.Start(consensus.Start{Self: 1, Epoch: consensus.Epoch{N: 1, Node: 1}, Members: []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}}, Force: true}); err != nil {
 			t.Fatal(err)
 		}
 		ticks := 0

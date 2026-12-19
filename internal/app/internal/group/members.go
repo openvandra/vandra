@@ -59,10 +59,10 @@ func Recommend(cands []Candidate) Plan {
 		if i < voters {
 			role = consensus.Voter
 		}
-		p.Members = append(p.Members, consensus.Member{ID: c.ID, Role: role})
+		p.Members = append(p.Members, consensus.Member{ID: c.ID, Raft: c.ID, Role: role})
 	}
 	if len(nodes) == 2 && len(witnesses) > 0 {
-		p.Members = append(p.Members, consensus.Member{ID: witnesses[0].ID, Role: consensus.Witness})
+		p.Members = append(p.Members, consensus.Member{ID: witnesses[0].ID, Raft: witnesses[0].ID, Role: consensus.Witness})
 	}
 	if len(nodes) == 2 && len(witnesses) == 0 {
 		p.AddWitness, p.Warning = true, NoWitnessCost
@@ -76,7 +76,7 @@ var (
 	ErrTooManyVotes = errors.New("at most 5 voters, at most one of them a witness")
 	ErrNoVoter      = errors.New("a group needs a voter")
 	ErrNoMajority   = errors.New("the reachable voters would not be a majority of the new configuration")
-	ErrBadMember    = errors.New("a member is listed twice, has no known role, or joins without the raft id its join drew")
+	ErrBadMember    = errors.New("a member is listed twice, has no known role, or has no raft id")
 	// ErrWitnessRole gives a Node run as a witness, or a witness being
 	// staged, a role but Witness.
 	ErrWitnessRole = errors.New("a Node run as a witness may only be a witness member")
@@ -89,10 +89,10 @@ func Validate(ms []consensus.Member) error {
 	voters, witnesses, staged := 0, 0, 0
 	seen, rafts := map[uint64]bool{}, map[uint64]bool{}
 	for _, m := range ms {
-		if seen[m.ID] || rafts[m.RaftID()] || m.ID == 0 {
+		if seen[m.ID] || rafts[m.Raft] || m.ID == 0 || m.Raft == 0 {
 			return ErrBadMember
 		}
-		seen[m.ID], rafts[m.RaftID()] = true, true
+		seen[m.ID], rafts[m.Raft] = true, true
 		switch m.Role {
 		case consensus.Voter:
 			voters++

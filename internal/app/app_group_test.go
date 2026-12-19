@@ -32,7 +32,7 @@ func TestGroupRunsBetweenNodesOverKeywire(t *testing.T) {
 	}
 	oneID, twoID := consensusID(oneNodes.self), consensusID(twoNodes.self)
 	ep := consensus.Epoch{N: 1, Node: oneID}
-	members := []consensus.Member{{ID: oneID, Role: consensus.Voter}, {ID: twoID, Role: consensus.Learner}}
+	members := []consensus.Member{{ID: oneID, Raft: oneID, Role: consensus.Voter}, {ID: twoID, Raft: twoID, Role: consensus.Learner}}
 	if err := g2.Join(ep, members); err != nil {
 		t.Fatal(err)
 	}

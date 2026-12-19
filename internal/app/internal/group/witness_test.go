@@ -183,7 +183,7 @@ func TestAStagedWitnessIsKnownAfterARestart(t *testing.T) {
 	if _, err := a.ChangeMembers(n.joining(consensus.Change{Node: witness, Role: consensus.Voter}, consensus.Change{Node: nodeA, Remove: true})...); !errors.Is(err, ErrWitnessRole) {
 		t.Fatalf("a staged witness made a voter: %v", err)
 	}
-	if _, err := a.ChangeMembers(n.joining(consensus.Change{Node: laptop, Role: consensus.Witness})...); !errors.Is(err, ErrTooManyVotes) {
+	if _, err := a.ChangeMembers(consensus.Change{Node: laptop, Raft: laptop, Role: consensus.Witness}); !errors.Is(err, ErrTooManyVotes) {
 		t.Fatalf("a second witness added beside a staged one: %v", err)
 	}
 	n.changed(consensus.Change{Node: witness, Role: consensus.Witness})

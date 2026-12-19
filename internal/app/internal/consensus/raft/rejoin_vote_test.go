@@ -12,7 +12,7 @@ import (
 
 var rejoinEpoch = consensus.Epoch{N: 1, Node: 1}
 
-var rejoinMembers = []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Voter}, {ID: 3, Role: consensus.Voter}}
+var rejoinMembers = []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Voter}, {ID: 3, Raft: 3, Role: consensus.Voter}}
 
 // rejoinHost is member 2 of rejoinMembers, whose messages a test reads.
 func rejoinHost(t *testing.T) (*pair, *pairHost) {
@@ -83,7 +83,7 @@ func TestJoiningAnotherEpochAtAHigherOldTermCompletes(t *testing.T) {
 	}
 	p.Stop()
 	other := consensus.Epoch{N: 2, Node: 1}
-	members := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Raft: 7, Role: consensus.Learner}}
+	members := []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}, {ID: 2, Raft: 7, Role: consensus.Learner}}
 	n.ps, n.hosts = map[uint64]*Plugin{}, map[uint64]*pairHost{2: h}
 	n.hosts[1] = &pairHost{kernel: kernel{t: t, fs: newMemFS()}, n: n, id: 1}
 	for id, join := range map[uint64]uint64{1: 0, 2: 7} {

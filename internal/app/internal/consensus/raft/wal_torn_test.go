@@ -15,7 +15,7 @@ import (
 func TestATornWriteIsReplayedWholeOrNotAtAll(t *testing.T) {
 	snap := &pb.Snapshot{Metadata: &pb.SnapshotMetadata{Index: new(uint64(10)), Term: new(uint64(2)),
 		ConfState: &pb.ConfState{Voters: []uint64{1}}}}
-	two := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1, 2}}, confIndex: 5,
+	two := meta{epoch: consensus.Epoch{N: 1, Node: 1}, self: 1, conf: &pb.ConfState{Voters: []uint64{1, 2}}, confIndex: 5,
 		roles: map[uint64]consensus.Role{1: consensus.Voter, 2: consensus.Voter}}
 	for name, recs := range map[string][]rec{
 		"snapshot, then its hard state": {{recSnap, mustMarshal(snap)},
@@ -25,7 +25,7 @@ func TestATornWriteIsReplayedWholeOrNotAtAll(t *testing.T) {
 		fs := newMemFS()
 		fs.createDurable = true
 		w := &wal{fs: fs}
-		one := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1}},
+		one := meta{epoch: consensus.Epoch{N: 1, Node: 1}, self: 1, conf: &pb.ConfState{Voters: []uint64{1}},
 			roles: map[uint64]consensus.Role{1: consensus.Voter}}
 		if err := w.checkpoint(etcdraft.NewMemoryStorage(), one); err != nil {
 			t.Fatal(err)
@@ -71,7 +71,7 @@ func TestATornWritesFramesDoNotJoinTheNextOne(t *testing.T) {
 		m.confIndex = i
 		return rec{recConf, encodeConf(m)}
 	}
-	two := meta{epoch: consensus.Epoch{N: 1, Node: 1}, conf: &pb.ConfState{Voters: []uint64{1, 2}},
+	two := meta{epoch: consensus.Epoch{N: 1, Node: 1}, self: 1, conf: &pb.ConfState{Voters: []uint64{1, 2}},
 		roles: map[uint64]consensus.Role{1: consensus.Voter, 2: consensus.Voter}}
 	torn := appendWrite(nil, w.salt, w.next, []rec{conf(5), {recMeta, encodeMeta(two)}, {t: recCommit}})
 	f.synced = append(f.synced, torn...)

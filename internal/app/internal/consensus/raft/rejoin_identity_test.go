@@ -30,7 +30,7 @@ func TestARejoinedNodeIsNotItsOldRaftID(t *testing.T) {
 			voteAt5(t, n, h)
 			p := New(h, LAN)
 			p.openFS = func(string) fsys { return h.fs }
-			ms := []consensus.Member{{ID: 9, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}}
+			ms := []consensus.Member{{ID: 9, Raft: 9, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Learner}}
 			if err := p.Start(consensus.Start{Self: 2, Epoch: other, Members: ms, Force: true, Join: 11}); err != nil {
 				t.Fatal(err)
 			}
@@ -47,7 +47,7 @@ func TestARejoinedNodeIsNotItsOldRaftID(t *testing.T) {
 			tc.before(t, n, h)
 			p := New(h, LAN)
 			p.openFS = func(string) fsys { return h.fs }
-			ms := []consensus.Member{{ID: 1, Role: consensus.Voter}, {ID: 2, Role: consensus.Learner}, {ID: 3, Role: consensus.Voter}}
+			ms := []consensus.Member{{ID: 1, Raft: 1, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Learner}, {ID: 3, Raft: 3, Role: consensus.Voter}}
 			if err := p.Start(consensus.Start{Self: 2, Epoch: rejoinEpoch, Members: ms, Force: true, Join: 13}); err != nil {
 				t.Fatal(err)
 			}

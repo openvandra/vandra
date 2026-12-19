@@ -15,8 +15,10 @@ import (
 // Change proposes cs as one configuration change; each change's role
 // and Node travel in the context so every member knows which voter is
 // the witness, and which Node each raft id is. A member keeps its raft
-// id; a Node joining is added under the one its join drew. Raft enters a joint configuration when more than one voter
-// changes, and leaves it by itself.
+// id; a Node joining is added under the one its join drew, which the
+// change names: ErrNoRaftID if it does not. Raft enters a joint
+// configuration when more than one voter changes, and leaves it by
+// itself.
 func (p *Plugin) Change(cs []consensus.Change) error {
 	if !p.running() {
 		return consensus.ErrStopped
@@ -38,7 +40,10 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 		}
 		id, ok := p.raftID(c.Node)
 		if !ok {
-			id = consensus.Member{ID: c.Node, Raft: c.Raft}.RaftID()
+			if c.Raft == 0 {
+				return consensus.ErrNoRaftID
+			}
+			id = c.Raft
 		}
 		cc.Changes = append(cc.Changes, &pb.ConfChangeSingle{Type: typ.Enum(), NodeId: new(id)})
 		cc.Context = binary.BigEndian.AppendUint64(append(cc.Context, byte(c.Role)), c.Node)
