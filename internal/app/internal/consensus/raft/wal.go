@@ -54,8 +54,10 @@ var errCorrupt = errors.New("raft: write-ahead log corrupt")
 type meta struct {
 	epoch consensus.Epoch
 	// join is the join the log was formatted for, if any.
-	join  uint64
+	join uint64
+	// roles and nodes are each member's role and Node, by raft id.
 	roles map[uint64]consensus.Role
+	nodes map[uint64]uint64
 	conf  *pb.ConfState
 	// confIndex is the index of the last configuration change applied:
 	// one delivered again after a restart is not applied twice.
@@ -68,20 +70,22 @@ func encodeMeta(m meta) []byte {
 	b = binary.BigEndian.AppendUint64(b, m.join)
 	for _, id := range slices.Sorted(maps.Keys(m.roles)) {
 		b = binary.BigEndian.AppendUint64(b, id)
+		b = binary.BigEndian.AppendUint64(b, m.nodes[id])
 		b = append(b, byte(m.roles[id]))
 	}
 	return b
 }
 
 func decodeMeta(b []byte, m *meta) error {
-	if len(b) < 24 || (len(b)-24)%9 != 0 {
+	if len(b) < 24 || (len(b)-24)%17 != 0 {
 		return errCorrupt
 	}
 	m.epoch = consensus.Epoch{N: binary.BigEndian.Uint64(b), Node: binary.BigEndian.Uint64(b[8:])}
 	m.join = binary.BigEndian.Uint64(b[16:])
-	m.roles = map[uint64]consensus.Role{}
-	for b = b[24:]; len(b) > 0; b = b[9:] {
-		m.roles[binary.BigEndian.Uint64(b)] = consensus.Role(b[8])
+	m.roles, m.nodes = map[uint64]consensus.Role{}, map[uint64]uint64{}
+	for b = b[24:]; len(b) > 0; b = b[17:] {
+		id := binary.BigEndian.Uint64(b)
+		m.roles[id], m.nodes[id] = consensus.Role(b[16]), binary.BigEndian.Uint64(b[8:])
 	}
 	return nil
 }

@@ -48,7 +48,7 @@ func TestAJointChangeIsNotDoneBeforeItIsLeft(t *testing.T) {
 	for _, id := range others(n, l) {
 		cs = append(cs, consensus.Change{Node: id, Remove: true})
 	}
-	c, err := ld.ChangeMembers(cs...)
+	c, err := ld.ChangeMembers(n.joining(cs...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,8 +6,10 @@ import (
 	pb "go.etcd.io/raft/v3/raftpb"
 )
 
-// allowed reports whether m's sender may send it, by the role this
-// member's configuration gives it.
+// allowed reports whether m's sender, Node from, may send it, by the
+// role this member's configuration gives it. A member is the raft id
+// its configuration binds to from: a Node speaking under a raft id it
+// does not hold there is no member.
 //
 // A leader's messages come from a voter of the configuration this member
 // knows, either half of a joint one. One from any other Node, a stranger
@@ -16,9 +18,10 @@ import (
 // member that slept through the leader's promotion still follows it,
 // while a Node that only claims a higher term never leads. Term orders
 // messages; it makes no one a member.
-func (p *Plugin) allowed(m *pb.Message) bool {
+func (p *Plugin) allowed(m *pb.Message, node uint64) bool {
 	from := m.GetFrom()
-	_, member := p.st.roles[from]
+	bound, member := p.st.nodes[from]
+	member = member && bound == node
 	switch t := m.GetType(); {
 	case (t == pb.MsgProp || t == pb.MsgReadIndex) && m.GetTerm() != 0:
 		// Raft attaches no term to these, and steps down for one higher
@@ -40,7 +43,14 @@ func (p *Plugin) allowed(m *pb.Message) bool {
 		}
 		return member
 	case leaderOnly(t):
-		return p.votes(from) || p.host.Leads(from, m.GetTerm())
+		if member && p.votes(from) {
+			return true
+		}
+		if !p.host.Leads(node, from, m.GetTerm()) {
+			return false
+		}
+		p.lead.raft, p.lead.node = from, node
+		return true
 	case !member:
 		return false
 	case !p.votes(from):

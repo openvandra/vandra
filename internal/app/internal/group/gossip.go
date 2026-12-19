@@ -39,16 +39,17 @@ type status struct {
 	Hashes  map[uint64][32]byte `json:"hashes"`
 	// Witness says the Node runs as a witness.
 	Witness bool `json:"witness,omitempty"`
-	// Leader is the leader the Node follows, in Term, under the
-	// configuration applied at Conf.
-	Leader uint64 `json:"leader,omitempty"`
-	Term   uint64 `json:"term,omitempty"`
-	Conf   uint64 `json:"conf,omitempty"`
+	// Leader is the leader the Node follows, under raft id LeaderRaft,
+	// in Term, under the configuration applied at Conf.
+	Leader     uint64 `json:"leader,omitempty"`
+	LeaderRaft uint64 `json:"leader_raft,omitempty"`
+	Term       uint64 `json:"term,omitempty"`
+	Conf       uint64 `json:"conf,omitempty"`
 }
 
-// said is the leader a member last said it follows, at term, under the
-// configuration it had applied at conf.
-type said struct{ leader, term, conf uint64 }
+// said is the leader a member last said it follows, under raft id raft,
+// at term, under the configuration it had applied at conf.
+type said struct{ leader, raft, term, conf uint64 }
 
 func (n *Node) recv(from uint64, msg []byte) {
 	if len(msg) == 0 || n.failed != nil {
@@ -68,7 +69,7 @@ func (n *Node) recv(from uint64, msg []byte) {
 				delete(n.witnesses, from)
 			}
 			if s.Epoch == n.cons.Status().Epoch && n.votes(from) {
-				n.leaders[from] = said{s.Leader, s.Term, s.Conf}
+				n.leaders[from] = said{s.Leader, s.LeaderRaft, s.Term, s.Conf}
 			} else {
 				delete(n.leaders, from)
 			}
@@ -122,7 +123,7 @@ func (n *Node) sendStatus(s status) {
 	// next election: only one that votes in the configuration applied is
 	// named.
 	if st := n.cons.Status(); st.Leader != 0 && n.votes(st.Leader) {
-		s.Leader, s.Term, s.Conf = st.Leader, st.Term, st.Conf
+		s.Leader, s.LeaderRaft, s.Term, s.Conf = st.Leader, st.LeaderRaft, st.Term, st.Conf
 	}
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -167,10 +168,10 @@ func (n *Node) compare(from uint64, s status) {
 // slept while every other voter it knows was replaced, or removed, so
 // that it is the only one left of them, follows no one, and needs
 // recovering.
-func (n *Node) vouched(id, term uint64) bool {
+func (n *Node) vouched(id, raft, term uint64) bool {
 	st := n.cons.Status()
 	for _, m := range n.cons.Members() {
-		if s, ok := n.leaders[m.ID]; ok && m.ID != id && m.Role.Votes() && s.leader == id && s.term == term && term >= st.Term && s.conf >= st.Conf {
+		if s, ok := n.leaders[m.ID]; ok && m.ID != id && m.Role.Votes() && s.leader == id && s.raft == raft && s.term == term && term >= st.Term && s.conf >= st.Conf {
 			return true
 		}
 	}

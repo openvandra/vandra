@@ -14,7 +14,7 @@ func TestALeaderMakesChangesAgainAfterItsChangeWasOverwritten(t *testing.T) {
 	n.lead(nodeA)
 	a := n.nodes[nodeA]
 	n.partition(nodeA)
-	if _, err := a.ChangeMembers(consensus.Change{Node: laptop, Remove: true}); err != nil {
+	if _, err := a.ChangeMembers(n.joining(consensus.Change{Node: laptop, Remove: true})...); err != nil {
 		t.Fatal(err)
 	}
 	n.run(10 * time.Second)
