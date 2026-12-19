@@ -109,7 +109,12 @@ func (n *Node) committed(ents []consensus.Entry) {
 // fetch makes sure the snapshot ref names is here and is the state it
 // names. A blob not yet here is fetched in the background and the
 // snapshot refused for now: raft sends it again, and by then it is.
+// One behind the applied state, which a kernel ahead of its log after a
+// crash may be sent, is refused: the state never goes back.
 func (n *Node) fetch(from uint64, ref consensus.SnapshotRef) error {
+	if n.m != nil && ref.Index < n.m.Applied {
+		return errBehind
+	}
 	body, ok := n.snaps.get(ref.Digest)
 	if !ok {
 		n.snaps.download(n, from, ref.Digest)
