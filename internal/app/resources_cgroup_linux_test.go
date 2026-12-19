@@ -83,7 +83,11 @@ func TestAgentScopeChecksTheLeafBeforeStarting(t *testing.T) {
 		"slice/agent/memory.max":  {Data: []byte("100\n")},
 	}
 	check := func(name string, high, limit uint64) error {
-		return checkMemoryLeaf(strings.NewReader("0::/slice/"+name+"\n"), root, high, limit)
+		parent, err := checkMemoryLeaf(strings.NewReader("0::/slice/"+name+"\n"), root, high, limit)
+		if err == nil && parent != "slice" {
+			t.Fatal(parent)
+		}
+		return err
 	}
 	if err := check("node", 0, 0); err != nil {
 		t.Fatal(err)

@@ -27,3 +27,9 @@ func TestAgentMemoryIsOptInAndLeavesOtherHoldersAlone(t *testing.T) {
 		t.Fatalf("non-agent holder changed: %q, %v", other, err)
 	}
 }
+
+func TestMemoryScopePreservesParentLimit(t *testing.T) {
+	if sameMemoryParent("system.slice", "user.slice/app.slice") == nil || sameMemoryParent("user.slice/app.slice", "user.slice/app.slice") != nil {
+		t.Fatal("unexpected scope placement")
+	}
+}
