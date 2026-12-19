@@ -3330,9 +3330,10 @@ message SessionActed {
 //   MANAGE   also what a device of the sharer's own Network may do to this
 //            session alone: change its permission level, model, effort and
 //            provider (among those configured; never their settings or
-//            secrets), rename, compact and close it, edit, reorder and take
-//            back anyone's queued messages, see its changes in git and find
-//            files under its directory.
+//            secrets), rename, compact and close it, edit and take back
+//            anyone's queued messages except flow steps, see its changes in
+//            git and find files under its directory. Only devices may
+//            reorder a queue or manage flow steps.
 //
 // APPROVE and MANAGE expire within 7 days. No guest ever forks the
 // session, browses directories, or reaches any other session, project,
