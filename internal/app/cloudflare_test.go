@@ -491,3 +491,15 @@ func TestCloudflareHealthDetailEndsWithTheFailure(t *testing.T) {
 		t.Fatalf("stale detail: %v", row)
 	}
 }
+
+func TestWorkerLogsOnlyTheRelayHost(t *testing.T) {
+	var logs bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	a := cloudflareNode(t, &testRelays{}, &fakeDeployer{})
+	a.deployCloudflare(t.Context(), cloudflareJob{add: true, token: testToken, account: testAccount, script: "vandra-relay"})
+	a.deployEnded(t.Context(), t.Context(), fmt.Errorf("%w: Get %q: timeout", ErrCloudflareUnhealthy, "https://relay.example.test/private"))
+	if !strings.Contains(logs.String(), "vandra-relay.example.workers.dev") || strings.Contains(logs.String(), "://") || strings.Contains(logs.String(), "private") {
+		t.Fatalf("Worker logs: %s", logs.String())
+	}
+}
