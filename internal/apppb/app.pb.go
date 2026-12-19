@@ -12485,6 +12485,9 @@ type ListSessions struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// limit is at most 500; 0 means 500.
 	Limit uint32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	// cursor resumes the first page's snapshot. Pass nextCursor unchanged
+	// to the same Node with the same token; omit it to start a new list.
+	Cursor string `protobuf:"bytes,4,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	// scope, for a session's agent: "project" (default) lists sessions in a
 	// project of the same name as its own, "node" this machine's,
 	// "network" every machine's.
@@ -12531,6 +12534,13 @@ func (x *ListSessions) GetLimit() uint32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListSessions) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
 }
 
 func (x *ListSessions) GetScope() string {
@@ -13234,8 +13244,14 @@ func (x *ProviderAgent) GetModels() []*ListedModel {
 }
 
 type ListedSessions struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Sessions []*ListedSession       `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A Node's position before this page, for merging a partially consumed page.
+	PageCursor string `protobuf:"bytes,5,opt,name=page_cursor,json=pageCursor,proto3" json:"page_cursor,omitempty"`
+	// The snapshot reached the safety ceiling; only its first 100000 ranks are available.
+	Truncated bool `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// next_cursor is absent on the last page.
+	NextCursor string           `protobuf:"bytes,4,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	Sessions   []*ListedSession `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
 	// partial says the limit, or the size of an answer, left some out.
 	Partial bool `protobuf:"varint,2,opt,name=partial,proto3" json:"partial,omitempty"`
 	// unreachable names, for a token, the Nodes its scope reaches that did
@@ -13273,6 +13289,27 @@ func (x *ListedSessions) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListedSessions.ProtoReflect.Descriptor instead.
 func (*ListedSessions) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_app_proto_rawDescGZIP(), []int{129}
+}
+
+func (x *ListedSessions) GetPageCursor() string {
+	if x != nil {
+		return x.PageCursor
+	}
+	return ""
+}
+
+func (x *ListedSessions) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *ListedSessions) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
 }
 
 func (x *ListedSessions) GetSessions() []*ListedSession {
@@ -26315,9 +26352,10 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06values\x18\x02 \x03(\v2\x1a.vandra.app.v1.SecretValueR\x06values\"7\n" +
 	"\vSecretValue\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\\\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"t\n" +
 	"\fListSessions\x12\x14\n" +
-	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x1a\n" +
+	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x16\n" +
+	"\x06cursor\x18\x04 \x01(\tR\x06cursor\x12\x1a\n" +
 	"\x05scope\x18\x02 \x01(\tB\x04\xd0\xf3\x18\x01R\x05scope\x12\x1a\n" +
 	"\x05query\x18\x03 \x01(\tB\x04\xd0\xf3\x18\x01R\x05query\" \n" +
 	"\n" +
@@ -26368,8 +26406,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x06agents\x18\x03 \x03(\v2\x1c.vandra.app.v1.ProviderAgentR\x06agents\"Y\n" +
 	"\rProviderAgent\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x122\n" +
-	"\x06models\x18\x02 \x03(\v2\x1a.vandra.app.v1.ListedModelR\x06models\"\x86\x01\n" +
-	"\x0eListedSessions\x128\n" +
+	"\x06models\x18\x02 \x03(\v2\x1a.vandra.app.v1.ListedModelR\x06models\"\xec\x01\n" +
+	"\x0eListedSessions\x12%\n" +
+	"\vpage_cursor\x18\x05 \x01(\tB\x04\xd0\xf3\x18\x01R\n" +
+	"pageCursor\x12\x1c\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\x12\x1f\n" +
+	"\vnext_cursor\x18\x04 \x01(\tR\n" +
+	"nextCursor\x128\n" +
 	"\bsessions\x18\x01 \x03(\v2\x1c.vandra.app.v1.ListedSessionR\bsessions\x12\x18\n" +
 	"\apartial\x18\x02 \x01(\bR\apartial\x12 \n" +
 	"\vunreachable\x18\x03 \x03(\tR\vunreachable\"F\n" +

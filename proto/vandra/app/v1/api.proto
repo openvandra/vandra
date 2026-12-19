@@ -742,13 +742,13 @@ service Vandra {
         "compactions gives pending count, positions, priorities, sources and compactedBefore. "
         "Each row has the session's uri (use it as \"to\"), title, project and "
         "its directory (cwd), agent, model, node and state (idle or working), "
-        "the most recently changed first; \"self\" marks your own session. Its "
+        "the most recently active first; \"self\" marks your own session. Its "
         "ref is how to mention it in what you write for the user: paste the "
         "ref unchanged where you name that session, as text and not in "
         "backticks or a code block, and the user sees it as a link to it.\n"
         "scope: \"project\" (default) lists sessions in a project with the same "
         "name as yours, \"node\" this machine's, \"network\" every machine's. "
-        "query filters by title or project.\n"
+        "query filters by title or project. Pass nextCursor as cursor with the same scope and query for more.\n"
         "If no session clearly matches what you need, do not message the "
         "closest-looking one: tell the user, or ask them which one."
       token_description:
@@ -759,7 +759,10 @@ service Vandra {
         "contextWindow and contextPercent. compactions lists count and pending entries "
         "with queueId, one-based position, priority and triggerSource, plus compactedBefore "
         "and the effective urgent policy. unreachable names the Nodes "
-        "that did not answer. Name a session by its uri: an id alone is of "
+        "that did not answer. limit is at most 500; 0 means 500. Pass nextCursor "
+        "as cursor on the same Node with the same token until absent. The first "
+        "page fixes membership and order; start over if the cursor expires. Truncated means a Node reached its 100000-session ceiling. "
+        "Name a session by its uri: an id alone is of "
         "the token's Node, or else of the Node called."
     };
   }

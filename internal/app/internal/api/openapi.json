@@ -2771,7 +2771,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. limit is at most 500; 0 means 500. Pass nextCursor as cursor on the same Node with the same token until absent. The first page fixes membership and order; start over if the cursor expires. Truncated means a Node reached its 100000-session ceiling. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -2779,6 +2779,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "cursor": {
+                    "description": "cursor resumes the first page's snapshot. Pass nextCursor unchanged to the same Node with the same token; omit it to start a new list.",
+                    "type": "string"
+                  },
                   "limit": {
                     "description": "limit is at most 500; 0 means 500.",
                     "type": "integer"
@@ -2797,6 +2801,14 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "nextCursor": {
+                      "description": "next_cursor is absent on the last page.",
+                      "type": "string"
+                    },
+                    "pageCursor": {
+                      "description": "A Node's position before this page, for merging a partially consumed page.",
+                      "type": "string"
+                    },
                     "partial": {
                       "description": "partial says the limit, or the size of an answer, left some out.",
                       "type": "boolean"
@@ -2923,6 +2935,10 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "truncated": {
+                      "description": "The snapshot reached the safety ceiling; only its first 100000 ranks are available.",
+                      "type": "boolean"
                     },
                     "unreachable": {
                       "description": "unreachable names, for a token, the Nodes its scope reaches that did not answer: their sessions are not listed.",

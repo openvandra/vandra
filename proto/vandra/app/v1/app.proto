@@ -2098,6 +2098,9 @@ message SecretValue {
 message ListSessions {
   // limit is at most 500; 0 means 500.
   uint32 limit = 1;
+  // cursor resumes the first page's snapshot. Pass nextCursor unchanged
+  // to the same Node with the same token; omit it to start a new list.
+  string cursor = 4;
   // scope, for a session's agent: "project" (default) lists sessions in a
   // project of the same name as its own, "node" this machine's,
   // "network" every machine's.
@@ -2211,6 +2214,12 @@ message ProviderAgent {
 }
 
 message ListedSessions {
+  // A Node's position before this page, for merging a partially consumed page.
+  string page_cursor = 5 [(token_omit) = true];
+  // The snapshot reached the safety ceiling; only its first 100000 ranks are available.
+  bool truncated = 6;
+  // next_cursor is absent on the last page.
+  string next_cursor = 4;
   repeated ListedSession sessions = 1;
   // partial says the limit, or the size of an answer, left some out.
   bool partial = 2;

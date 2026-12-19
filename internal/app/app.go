@@ -438,11 +438,12 @@ type App struct {
 	// uploadUse is what of the uploads is in use.
 	uploadUse storeUse
 	// prep hashes the files shown by reference clients ask for.
-	prep       preparer
-	follower   *follower
-	tokenCalls *tokenCalls
-	tokenSync  tokenSync
-	badTokens  *badTokens
+	prep                    preparer
+	follower                *follower
+	tokenCalls              *tokenCalls
+	localLists, mergedLists sessionCursors
+	tokenSync               tokenSync
+	badTokens               *badTokens
 	// apiBodies bounds the request bodies the API holds at once.
 	apiBodies bodyBudget
 	// ManageAgents, set before Register, has the App manage the agents it
