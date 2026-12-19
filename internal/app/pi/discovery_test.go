@@ -40,3 +40,13 @@ func TestPickerCanStopWaitingForAnotherDiscovery(t *testing.T) {
 		t.Fatalf("canceled discovery: %v", err)
 	}
 }
+
+func TestTypedModelCannotBeAnOption(t *testing.T) {
+	a := &Agent{}
+	for _, model := range []string{"--no-extensions", "-e"} {
+		err := a.Turn(t.Context(), app.SessionRef{Model: model}, app.Prompt{}, &recorder{})
+		if err == nil || !strings.Contains(err.Error(), "model ID") {
+			t.Fatalf("model %q: %v", model, err)
+		}
+	}
+}

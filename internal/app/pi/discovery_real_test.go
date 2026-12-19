@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 )
@@ -78,7 +79,32 @@ func TestRealExtensionProviderDiscovery(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := discover.DiscoverModels(ctx); err != nil {
+	if local, ok := a.(*Agent); ok {
+		local.mu.Lock()
+		local.extensionsUntil = time.Time{}
+		local.mu.Unlock()
+		// With no explicit rediscovery, losing an extension must still
+		// invalidate sign-in. A failed probe may keep the old list only.
+		cmd := local.Command
+		local.Command = filepath.Join(home, "probe")
+		if err := os.WriteFile(local.Command, []byte(`#!/bin/sh
+case " $* " in
+    *" --no-extensions "*) exec "$REAL_PI" "$@" ;;
+    *) exit 1 ;;
+esac
+`), 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("REAL_PI", cmd)
+		if account, _, err := a.Account(ctx); err == nil || account != nil {
+			t.Fatalf("stale account on failed probe: %v, %v", account, err)
+		}
+		models("demo-ext/one")
+		local.Command = cmd
+		if _, _, err := a.Account(ctx); !errors.Is(err, app.ErrSignedOut) {
+			t.Fatalf("stale account without manual refresh: %v", err)
+		}
+	} else if err := discover.DiscoverModels(ctx); err != nil {
 		t.Fatal(err)
 	}
 	models()

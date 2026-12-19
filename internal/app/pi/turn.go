@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,6 +96,9 @@ func (a *Agent) run(ctx context.Context, s app.SessionRef, out app.Output, act f
 	lvl := level(s)
 	if !slices.ContainsFunc(a.Permissions(), func(l *apppb.PermissionLevel) bool { return l.GetId() == lvl }) {
 		return fmt.Errorf("pi: no permission level %q", lvl)
+	}
+	if strings.HasPrefix(s.Model, "-") {
+		return errors.New("pi: a model ID cannot start with a dash")
 	}
 	config := newTurnConfig(lvl, s.Tools)
 	var model string

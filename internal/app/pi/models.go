@@ -36,7 +36,11 @@ func (a *Agent) ModelCatalog(ctx context.Context) (*apppb.PluginModels, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.catalog(append(base, withoutModels(a.extensionModels(), base)...)), nil
+	extensions, _ := a.extensionModels(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return a.catalog(append(base, withoutModels(extensions, base)...)), nil
 }
 
 // A truncated id could name a different model when Pi receives the selection.

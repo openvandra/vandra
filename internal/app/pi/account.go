@@ -34,7 +34,14 @@ func (a *Agent) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.AgentR
 	if len(providers) > 0 {
 		names = append(names, accountLabel(providers, a.signIns()))
 	}
-	for _, m := range a.extensionModels() {
+	extensions, err := a.extensionModels(ctx)
+	if err != nil {
+		if len(providers) == 0 {
+			return nil, nil, err
+		}
+		extensions = nil
+	}
+	for _, m := range extensions {
 		if len(providers) < maxProviders && !slices.Contains(providers, m.Provider) {
 			providers = append(providers, m.Provider)
 			names = append(names, m.Provider+" (extension)")

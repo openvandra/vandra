@@ -47,7 +47,8 @@ type Agent struct {
 	mu          sync.Mutex
 	discovering *discovery
 	// extensions is an immutable snapshot from the most recent picker probe.
-	extensions []availableModel
+	extensions      []availableModel
+	extensionsUntil time.Time
 	// paths caches session files by native id.
 	paths map[string]string
 	// live are the turns running, by session id, to steer.

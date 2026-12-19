@@ -3,6 +3,7 @@ package pi
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 type discovery struct {
@@ -10,36 +11,45 @@ type discovery struct {
 	err  error
 }
 
-// DiscoverModels runs only when someone asks for models. Loading Pi's
-// extensions can start slow MCP servers. Neither the regular model probe
-// nor the account probe should wait for them.
-func (a *Agent) DiscoverModels(ctx context.Context) error {
-	a.mu.Lock()
-	if d := a.discovering; d != nil {
-		a.mu.Unlock()
-		select {
-		case <-d.done:
-			return d.err
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	d := &discovery{done: make(chan struct{})}
-	a.discovering = d
-	a.mu.Unlock()
+// An extension can be removed or signed out without changing Pi's files.
+const extensionLifetime = 5 * time.Minute
 
-	ctx, cancel := context.WithTimeout(ctx, askWait)
-	defer cancel()
+// DiscoverModels shares a pair of bounded probes. Each caller can leave
+// without cutting short a probe another picker is waiting on.
+func (a *Agent) DiscoverModels(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	d := a.discovering
+	if d == nil {
+		d = &discovery{done: make(chan struct{})}
+		a.discovering = d
+		go a.runDiscovery(context.WithoutCancel(ctx), d)
+	}
+	a.mu.Unlock()
+	select {
+	case <-d.done:
+		return d.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (a *Agent) runDiscovery(ctx context.Context, d *discovery) {
 	models, err := a.discover(ctx)
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	if err == nil {
 		a.extensions = models
+		a.extensionsUntil = time.Now().Add(extensionLifetime)
+	} else {
+		// Keep the old list for display, never as proof of sign-in.
+		a.extensionsUntil = time.Time{}
 	}
 	a.discovering = nil
 	d.err = err
 	close(d.done)
-	a.mu.Unlock()
-	return err
 }
 
 func (a *Agent) discover(ctx context.Context) ([]availableModel, error) {
@@ -60,10 +70,17 @@ func (a *Agent) discover(ctx context.Context) ([]availableModel, error) {
 	return extra, nil
 }
 
-func (a *Agent) extensionModels() []availableModel {
+func (a *Agent) extensionModels(ctx context.Context) ([]availableModel, error) {
+	a.mu.Lock()
+	expired := len(a.extensions) > 0 && !time.Now().Before(a.extensionsUntil)
+	a.mu.Unlock()
+	var err error
+	if expired {
+		err = a.DiscoverModels(ctx)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.extensions
+	return a.extensions, err
 }
 
 // A model can move from an extension into Pi's own configuration.
