@@ -139,6 +139,11 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 		if next.GetEntry() != e.Id {
 			return invalid("run the preceding flow steps first")
 		}
+		// A pending resume would run after the new step, and cancellation
+		// would drop that resume instead of stopping the running step.
+		if s.GetRetry() != nil {
+			return &state.Rejection{Code: "busy", Message: "wait for or cancel the pending retry before continuing this flow"}
+		}
 		if next.PauseBefore && s.State != apppb.SessionState_SESSION_STATE_IDLE {
 			return &state.Rejection{Code: "busy", Message: "wait for the current turn before continuing this flow"}
 		}

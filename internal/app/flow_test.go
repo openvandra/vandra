@@ -137,3 +137,20 @@ func TestFlowDistinguishesDroppedStepsFromUnrelatedTurns(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(sid)
 }
+
+func TestFlowCannotContinueOverPendingRetry(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return &caller{gate: g} })
+	f.must("session.startFlow", &apppb.StartFlow{Id: sid, Agent: "gate", Cwd: t.TempDir(), Prompts: []string{"fail once", "apply"}})
+	f.waitIdle(sid)
+	if f.session(sid).GetRetry() == nil {
+		t.Fatal("missing pending retry")
+	}
+	run := &apppb.Unqueue{SessionId: sid, Id: f.flow()[1].Entry, Run: true}
+	f.reject("busy", "queue.remove", run)
+	f.must("session.retry", &apppb.RetrySession{SessionId: sid, Drop: true})
+	f.must("queue.remove", run)
+	f.waitIdle(sid)
+	if f.turn(2).GetPrompt() != "apply" {
+		t.Fatal("the step did not run after the retry was dropped")
+	}
+}
