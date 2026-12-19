@@ -164,6 +164,12 @@ type AppSidebarProject = AppProject & {
    */
   meta?: React.ReactNode
   /**
+   * A small mark of the app's beside its name: e.g. which machine it
+   * lives on. 16px, in grey; named by the app (an icon with `aria-label`,
+   * or text).
+   */
+  mark?: React.ReactNode
+  /**
    * Its conversations' most pressing status, where not all are given:
    * else it is found from those given.
    */
@@ -904,6 +910,14 @@ function ProjectListRow({
           hint={hint}
           labels={labels}
         />
+        {project.mark !== undefined && project.mark !== null && (
+          <span
+            data-slot="project-mark"
+            className="flex shrink-0 text-muted-foreground [&_svg]:size-4"
+          >
+            {project.mark}
+          </span>
+        )}
         <ConversationStatusMark
           status={status}
           label={labels.status[status ?? "unread"]}
@@ -1056,6 +1070,14 @@ function ProjectRow({
             hint={hint}
             labels={labels}
           />
+          {project.mark !== undefined && project.mark !== null && (
+            <span
+              data-slot="project-mark"
+              className="flex shrink-0 text-muted-foreground [&_svg]:size-4"
+            >
+              {project.mark}
+            </span>
+          )}
           {/* While it is closed, its conversations' most pressing status. */}
           {!open && status && (
             <ConversationStatusMark
