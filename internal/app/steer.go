@@ -19,7 +19,7 @@ const steerWait = 10 * time.Second
 // which the agent takes between its steps without stopping the turn.
 type Steerer interface {
 	// Steer gives prompt to the turn of s the agent runs now; ErrNoTurn if
-	// it runs none that can take it.
+	// it definitely did not accept it. Other errors are ambiguous.
 	Steer(ctx context.Context, s SessionRef, prompt Prompt) error
 }
 
@@ -58,23 +58,22 @@ func (a *App) steer(q *sessionQueue, s *apppb.Session, m *apppb.QueuedMessage) e
 	return q.save()
 }
 
-// takeSteering hands what waits for t, the running turn of session id, to
-// its agent.
-func (a *App) takeSteering(tx state.Tx, id string, t *turn) error {
+var ErrSteerUnconfirmed = errors.New("steering delivery unconfirmed, queue paused. Check the transcript before resending")
+
+// takeSteering reserves one message. The caller starts delivery only after
+// the unconfirmed receipt and removal from the runnable queue commit.
+func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) {
 	q, err := loadQueue(tx, id)
 	if err != nil || len(q.index.GetSteering()) == 0 {
-		return err
+		return nil, err
 	}
 	a.mu.Lock()
-	if t.steeringClosed || t.steeringDone != nil {
+	if t.steeringClosed || t.steeringDone != nil || t.record.GetUnconfirmedSteer() != 0 {
 		a.mu.Unlock()
-		return nil
+		return nil, nil
 	}
 	done := make(chan struct{})
-	if t.pool != nil {
-		// A steer may already be executing when the original call returns.
-		t.submitted.Store(true)
-	}
+	t.submitted.Store(true)
 	delivery, cancel := context.WithCancel(t.ctx)
 	t.steeringDone, t.steeringCancel = done, cancel
 	a.mu.Unlock()
@@ -85,25 +84,32 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) error {
 		close(done)
 		a.mu.Unlock()
 	}
-	given := q.index.GetSteering()
-	q.index.Steering = nil
-	for _, m := range given {
-		q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_STEERED, t.record.GetId())
-	}
+	m := q.index.Steering[0]
+	q.index.Steering = q.index.Steering[1:]
+	q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_UNCONFIRMED, t.record.Id)
 	if err := q.save(); err != nil {
 		finish()
-		return err
+		return nil, err
 	}
-	if err := a.noteTokenSteers(tx, id, t, given); err != nil {
-		finish()
-		return err
+	r := t.record
+	before := r.TokenSteers
+	r.UnconfirmedSteer = m.Id
+	if v := m.GetViaToken(); v != nil && len(before) < maxTokenSteers {
+		r.TokenSteers = append(before, &apppb.TokenSteer{Text: m.Text, ViaToken: v})
 	}
-	a.turns.Go(func() {
-		a.giveSteering(delivery, id, t, given)
-		finish()
-		a.touch(id)
-	})
-	return nil
+	after := func(committed bool) {
+		if !committed {
+			r.UnconfirmedSteer, r.TokenSteers = 0, before
+			finish()
+			return
+		}
+		a.turns.Go(func() {
+			a.giveSteering(delivery, id, t, m)
+			finish()
+			a.touch(id)
+		})
+	}
+	return after, t.saveRecord(tx, id)
 }
 
 func (a *App) finishSteering(t *turn) {
@@ -117,58 +123,57 @@ func (a *App) finishSteering(t *turn) {
 	}
 }
 
-// noteTokenSteers keeps on t's record which of given came with a token,
-// for people to see; the agent is given them as any other.
-func (a *App) noteTokenSteers(tx state.Tx, id string, t *turn, given []*apppb.QueuedMessage) error {
-	r := t.record
-	before := r.TokenSteers
-	for _, m := range given {
-		if v := m.GetViaToken(); v != nil && len(r.TokenSteers) < maxTokenSteers {
-			r.TokenSteers = append(r.TokenSteers, &apppb.TokenSteer{Text: m.GetText(), ViaToken: v})
-		}
-	}
-	if len(r.TokenSteers) == len(before) {
-		return nil
-	}
-	if err := saveTurn(tx, id, r); err != nil {
-		r.TokenSteers = before
-		return err
-	}
-	return nil
-}
-
 // maxTokenSteers bounds the token-sent messages a turn's record keeps.
 const maxTokenSteers = 64
 
-// giveSteering gives each of given to t's agent in order, putting those it
-// will not take back first in the queue.
-func (a *App) giveSteering(ctx context.Context, id string, t *turn, given []*apppb.QueuedMessage) {
-	for i, m := range given {
-		files, err := a.up().files(m.GetText(), m.GetAttachments())
-		if err == nil {
-			err = a.steerInto(ctx, t, Prompt{Text: m.GetText(), Files: placed(t.agent, files)})
+func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.QueuedMessage) {
+	files, err := a.up().files(m.GetText(), m.GetAttachments())
+	if err == nil {
+		err = a.steerInto(ctx, t, Prompt{Text: m.Text, Files: placed(t.agent, files)})
+		if err != nil && err != ErrNoTurn {
+			t.cancel(ErrSteerUnconfirmed)
+			return
 		}
-		if err == nil {
-			continue
+	}
+	accepted := err == nil
+	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	defer cancel()
+	err = a.srv.Update(end, func(tx state.Tx) error {
+		q, err := loadQueue(tx, id)
+		if err != nil {
+			return err
 		}
-		if !errors.Is(err, ErrNoTurn) && ctx.Err() == nil {
-			slog.Warn("a message was not given to the running turn", "error", err)
+		t.record.UnconfirmedSteer = 0
+		if err := t.saveRecord(tx, id); err != nil {
+			return err
 		}
-		a.unsteer(ctx, id, given[i:])
-		return
+		if !accepted {
+			return q.restore([]*apppb.QueuedMessage{m})
+		}
+		q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_STEERED, t.record.Id)
+		return q.save()
+	})
+	if err != nil {
+		t.record.UnconfirmedSteer = m.Id
+		slog.Warn("could not record steering acknowledgement")
+		t.cancel(ErrSteerUnconfirmed)
 	}
 }
 
 // steerInto gives t's agent prompt, waiting a little for a turn that has
 // not reached the agent yet.
 func (a *App) steerInto(ctx context.Context, t *turn, prompt Prompt) error {
-	deadline := time.Now().Add(steerWait)
+	ctx, cancel := context.WithTimeout(ctx, steerWait)
+	defer cancel()
 	for {
+		if ctx.Err() != nil {
+			return ErrNoTurn
+		}
 		a.mu.Lock()
 		session := t.ref
 		a.mu.Unlock()
 		err := t.agent.(Steerer).Steer(ctx, session, prompt)
-		if !errors.Is(err, ErrNoTurn) || ctx.Err() != nil || time.Now().After(deadline) || !a.isActive(t) {
+		if err != ErrNoTurn || ctx.Err() != nil || !a.isActive(t) {
 			return err
 		}
 		select {
@@ -188,25 +193,6 @@ func (a *App) isActive(t *turn) bool {
 		}
 	}
 	return false
-}
-
-// unsteer puts back first in the queue what a turn did not take.
-func (a *App) unsteer(ctx context.Context, id string, back []*apppb.QueuedMessage) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
-	defer cancel()
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
-		q, err := loadQueue(tx, id)
-		if err != nil {
-			return err
-		}
-		return q.restore(back)
-	})
-	if err != nil {
-		slog.Warn("a message for the running turn was lost", "error", err)
-		return
-	}
-	// Whatever ended the turn may have found the queue without them.
-	a.touch(id)
 }
 
 // Restore relative to surviving predecessors, including when a later

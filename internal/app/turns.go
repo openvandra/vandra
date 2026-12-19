@@ -108,6 +108,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	}
 	defer func() { a.mu.Lock(); a.stepping = false; a.mu.Unlock() }()
 	var waitingForMemory bool
+	var deliver func(bool)
 	var start, running *turn
 	var version string
 	var seen *apppb.Session
@@ -179,7 +180,8 @@ func (a *App) step(ctx context.Context, id string) error {
 				t.cancel(nil)
 				return nil
 			}
-			return a.takeSteering(tx, id, t)
+			deliver, err = a.takeSteering(tx, id, t)
+			return err
 		case q != nil && held != nil && useOf(q) != apppb.AgentUse_AGENT_USE_PERSON && onOwnAccount(s) && a.gens.unreported(held.generation):
 			// A person's own turn is allowed on every account; any other
 			// may not be, so it starts once the account has first said
@@ -359,6 +361,9 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 		return saveSession(tx, s)
 	})
+	if deliver != nil {
+		deliver(err == nil)
+	}
 	if err == nil && !waitingForMemory {
 		a.mu.Lock()
 		delete(a.gated[memoryPressureGate], id)
@@ -397,6 +402,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	start.ctx, start.cancel = context.WithCancelCause(ctx)
 	start.alive.Store(time.Now().UnixNano())
 	a.mu.Lock()
+	start.steeringClosed = true
 	a.active[id] = start
 	start.stall = a.stall
 	a.mu.Unlock()
@@ -527,6 +533,10 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			}
 		}
 	}
+	unconfirmed := t.record.GetUnconfirmedSteer() != 0
+	if unconfirmed {
+		status, msg, code = apppb.TurnStatus_TURN_STATUS_FAILED, ErrSteerUnconfirmed.Error(), ""
+	}
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	var agentID string
@@ -537,7 +547,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		agentID = s.GetAgent()
 		cancelling := s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING
-		paused := t.record.GetKeepQueuePaused()
+		paused := unconfirmed || t.record.GetKeepQueuePaused()
 		stopped(s)
 		s.LastTurn = outcome(status, msg)
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
@@ -560,7 +570,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if t.pool == nil && !t.followingPool && status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
 			carried = nil
-		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED {
+		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED && !unconfirmed {
 			markLimited(s.LastTurn, t)
 		}
 		if err := t.saveRecord(tx, id); err != nil {

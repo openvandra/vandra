@@ -140,7 +140,15 @@ func (t *turn) checkPoolPolicy(tx state.Tx, s *apppb.Session) error {
 	return nil
 }
 
-func (a *App) nextMember(id string, t *turn) error {
+// Keep steering closed across the store commit and the in-memory switch.
+// Only admission to the new attempt reopens it.
+func (a *App) nextMember(id string, t *turn) (func(), error) {
+	a.mu.Lock()
+	t.steeringClosed = true
+	a.mu.Unlock()
+	if t.submitted.Load() {
+		return nil, errors.New("pool retry blocked by activity")
+	}
 	p := t.pool
 	var apply func()
 	err := a.srv.Update(t.ctx, func(tx state.Tx) error {
@@ -194,11 +202,7 @@ func (a *App) nextMember(id string, t *turn) error {
 		}
 		return nil
 	})
-	if err == nil {
-		t.notePoolAttempt("rejected_before_execution")
-		apply()
-	}
-	return err
+	return apply, err
 }
 
 // RejectedBeforeExecution recognizes only the three typed admission failures.

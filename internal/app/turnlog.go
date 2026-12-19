@@ -115,6 +115,12 @@ func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error
 	} else if pooled && o.GetStatus() == apppb.TurnStatus_TURN_STATUS_INTERRUPTED {
 		o.Error = poolRecoveryPaused
 	}
+	if r.GetUnconfirmedSteer() != 0 {
+		o.Error = ErrSteerUnconfirmed.Error()
+		if err := a.finishQueue(tx, s, true, false); err != nil {
+			return err
+		}
+	}
 	r.CompactInstructions = ""
 	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o
 	if err := saveTurn(tx, s.GetId(), r); err != nil {

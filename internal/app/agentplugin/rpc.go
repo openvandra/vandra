@@ -49,6 +49,7 @@ var kinds = []struct {
 	{"before_limited", app.ErrBeforeLimited},
 	{"transient", app.ErrTransient},
 	{"no_turn", app.ErrNoTurn},
+	{"steer_refused", errSteerRefused},
 	{"lost_track", app.ErrLostTrack},
 	{"fork_point", app.ErrForkPoint},
 	{"canceled", context.Canceled},
@@ -247,6 +248,9 @@ func (c *conn) serve(m *message) {
 	go func() {
 		defer c.finished.Done()
 		res, err := c.handle(ctx, m.Method, m.Params)
+		if m.Method == "steer" {
+			err = steeringReply(err)
+		}
 		if m.ID == nil {
 			cancel(nil)
 			return
@@ -384,6 +388,10 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	case <-ctx.Done():
 		detached := errors.Is(context.Cause(ctx), app.ErrDetached)
 		c.notify(cancelMethod, &apppb.PluginCancel{Id: id, Detached: detached})
+		if method == "steer" {
+			c.forget(id)
+			return app.ErrSteerUnconfirmed
+		}
 		if detached {
 			if method == "compact" {
 				<-ch
@@ -400,6 +408,9 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 		return c.err
 	}
 	if m.Error != nil {
+		if method == "steer" {
+			return steeringFromWire(m.Error)
+		}
 		return fromWire(m.Error)
 	}
 	if out == nil {
@@ -420,6 +431,27 @@ func (c *conn) notify(method string, in proto.Message) {
 		return
 	}
 	_ = c.write(&message{JSONRPC: "2.0", Method: method, Params: params})
+}
+
+// Older plugins also reported lost replies as no_turn. Only an explicit
+// pre-delivery refusal may authorize another attempt.
+var errSteerRefused = errors.New("steering not accepted")
+
+func steeringFromWire(e *wireError) error {
+	if e.Code == codeFailed && e.Data != nil && e.Data.Kind == "steer_refused" {
+		return app.ErrNoTurn
+	}
+	return app.ErrSteerUnconfirmed
+}
+
+func steeringReply(err error) error {
+	if err == nil {
+		return nil
+	}
+	if err == app.ErrNoTurn {
+		return errSteerRefused
+	}
+	return app.ErrSteerUnconfirmed
 }
 
 func toWire(err error) *wireError {

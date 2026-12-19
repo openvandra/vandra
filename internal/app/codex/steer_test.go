@@ -11,6 +11,19 @@ import (
 	"github.com/Bowl42/vandra/internal/app"
 )
 
+func TestSteerLostReplyIsNotARefusal(t *testing.T) {
+	p := &pipe{in: make(chan []byte), out: make(chan []byte), done: make(chan struct{})}
+	a := &Agent{}
+	defer a.running(session.ID, &turn{r: newRPC(p), thread: "thread", id: "turn"})()
+	go func() {
+		<-p.out
+		_ = p.close()
+	}()
+	if err := a.Steer(ctx(t), session, app.Prompt{Text: "once"}); err != app.ErrSteerUnconfirmed {
+		t.Fatalf("lost receipt classified as %v", err)
+	}
+}
+
 // Words given to a running turn go to Codex as a steer of that turn, and
 // none are taken once it has ended.
 func TestSteeringGivesTheRunningTurnMoreWords(t *testing.T) {

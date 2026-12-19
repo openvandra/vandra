@@ -18,10 +18,12 @@ func (a *App) runRecovering(id string, t *turn) error {
 	if t.reattach {
 		// Losing the Node also loses any proof the turn never ran.
 		out.Submitted()
+		a.admitAttempt(id, t, false)
 		a.liveLogs.adopt(id, t)
 		return t.agent.(Reattacher).Reattach(t.ctx, t.ref, out)
 	}
 	if t.woken {
+		a.admitAttempt(id, t, false)
 		return t.agent.(Waker).FollowWoken(t.ctx, t.ref, out)
 	}
 	wait, poll := a.workWait, a.workPoll
@@ -32,10 +34,14 @@ func (a *App) runRecovering(id string, t *turn) error {
 		poll = time.Second
 	}
 	var until time.Time
+	var retryCause error
 	retried := t.retry > 0
 	for {
 		if err := t.ctx.Err(); err != nil {
 			return err
+		}
+		if retryCause != nil && t.pool != nil && !a.poolQuiet(id, t) {
+			return retryCause
 		}
 		err := a.checkTurnChoice(t.ctx, id, t)
 		if err != nil && (t.pool == nil || !RejectedBeforeExecution(err)) {
@@ -43,6 +49,9 @@ func (a *App) runRecovering(id string, t *turn) error {
 		}
 		if t.pool != nil && len(t.pool.tried) > 1 && !time.Now().Before(t.pool.until) {
 			return errors.New("pool retry deadline reached")
+		}
+		if err == nil && !a.admitAttempt(id, t, retryCause != nil) {
+			return retryCause
 		}
 		switch {
 		case err != nil:
@@ -57,15 +66,9 @@ func (a *App) runRecovering(id string, t *turn) error {
 		if err == nil || t.ctx.Err() != nil {
 			return err
 		}
-		if t.pool != nil && !t.submitted.Load() && (RejectedBeforeExecution(err) || errors.Is(err, ErrEarlierWork)) {
-			// A receipt or response may have reached the native transcript
-			// before its live callback. A failed refresh also leaves doubt.
-			refreshErr := a.publish(t.ctx, id, t)
-			epoch, head := a.transcripts.head(id)
-			if refreshErr != nil || head != t.record.GetStart() || !bytes.Equal(epoch, t.record.GetEpoch()) {
-				out.Submitted()
-				return err
-			}
+		retryCause = err
+		if t.pool != nil && (RejectedBeforeExecution(err) || errors.Is(err, ErrEarlierWork)) && !a.poolQuiet(id, t) {
+			return err
 		}
 		if errors.Is(err, ErrEarlierWork) {
 			if t.pool != nil && t.submitted.Load() {
@@ -77,6 +80,8 @@ func (a *App) runRecovering(id string, t *turn) error {
 			if !time.Now().Before(until) {
 				return err
 			}
+			// Waiting for an earlier process is expected silence, not a stall.
+			out.Alive()
 			timer := time.NewTimer(min(poll, time.Until(until)))
 			select {
 			case <-t.ctx.Done():
@@ -84,17 +89,18 @@ func (a *App) runRecovering(id string, t *turn) error {
 				return t.ctx.Err()
 			case <-timer.C:
 			}
-			// Waiting for an earlier process is expected silence, not a stall.
-			out.Alive()
 			continue
 		}
 		if t.pool != nil {
 			if !RejectedBeforeExecution(err) || t.submitted.Load() || t.record.GetCompaction() || !time.Now().Before(t.pool.until) {
 				return err
 			}
-			if next := a.nextMember(id, t); next != nil {
+			apply, next := a.nextMember(id, t)
+			if next != nil {
 				return errors.Join(err, next)
 			}
+			t.notePoolAttempt("rejected_before_execution")
+			apply()
 			continue
 		}
 		if !t.submitted.Load() && !retried && errors.Is(err, ErrTransient) {
@@ -104,6 +110,35 @@ func (a *App) runRecovering(id string, t *turn) error {
 		}
 		return err
 	}
+}
+
+// Check again after waiting: a receipt can land before its live callback.
+func (a *App) poolQuiet(id string, t *turn) bool {
+	if t.submitted.Load() {
+		return false
+	}
+	err := a.publish(t.ctx, id, t)
+	epoch, head := a.transcripts.head(id)
+	if err != nil || head != t.record.GetStart() || !bytes.Equal(epoch, t.record.GetEpoch()) {
+		t.submitted.Store(true)
+	}
+	return !t.submitted.Load()
+}
+
+// Order a retry against takeSteering without holding a lock across agent I/O.
+func (a *App) admitAttempt(id string, t *turn, retry bool) bool {
+	a.mu.Lock()
+	if retry && t.submitted.Load() {
+		a.mu.Unlock()
+		return false
+	}
+	closed := t.steeringClosed
+	t.steeringClosed = false
+	a.mu.Unlock()
+	if closed {
+		a.touch(id)
+	}
+	return true
 }
 
 func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {

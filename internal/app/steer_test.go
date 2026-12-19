@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -11,7 +10,11 @@ import (
 
 func (g *gate) Steer(_ context.Context, _ SessionRef, p Prompt) error {
 	if g.refuseSteers.Load() {
-		return errors.New("gate: not now")
+		select {
+		case g.steered <- "refused":
+		default:
+		}
+		return ErrNoTurn
 	}
 	g.steered <- p.Told(nil)
 	return nil
@@ -63,21 +66,15 @@ func TestASteerTheTurnRefusesWaitsFirst(t *testing.T) {
 	f.started("a")
 	f.must("session.send", send("b"))
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "now", Steer: true, SentId: sentNext})
-	deadline := time.Now().Add(5 * time.Second)
-	for queueOf(f.queue(sid)) != "now,b" {
-		if time.Now().After(deadline) {
-			t.Fatalf("queue %q", queueOf(f.queue(sid)))
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	f.steered("refused")
+	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+	f.waitIdle(sid)
 	if q := f.queue(sid); q[0].GetSentId() != sentNext {
 		t.Fatalf("steering lost its sent id: %v", q)
 	}
 	if sent := f.sentMessages(); len(sent) != 1 || sent[0].GetState() != apppb.SentMessage_STATE_QUEUED || sent[0].GetTurn() != "" {
 		t.Fatalf("restored steering outcome %v", sent)
 	}
-	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
-	f.waitIdle(sid)
 	if q := queueOf(f.queue(sid)); q != "now,b" {
 		t.Fatalf("queue %q", q)
 	}

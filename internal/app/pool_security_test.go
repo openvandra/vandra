@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -183,6 +186,116 @@ func TestPoolChangeOrActivityStopsReplay(t *testing.T) {
 				t.Fatal("missing pause reason")
 			}
 		})
+	}
+}
+
+func (g poolGate) Steer(ctx context.Context, s SessionRef, p Prompt) error {
+	switch p.Text {
+	case "lost receipt":
+		g.steered <- p.Text
+		return errors.New("private plugin diagnostic")
+	case "detach":
+		g.steered <- p.Text
+		<-ctx.Done()
+		return ctx.Err()
+	case "destination":
+		g.steered <- providerID(s.Provider)
+		return nil
+	default:
+		return g.gate.Steer(ctx, s, p)
+	}
+}
+
+func TestPoolLostSteeringReceiptPauses(t *testing.T) {
+	f, calls := poolFixture(t, nil, false)
+	f.must("session.send", send("original"))
+	f.started("original")
+	f.must("session.send", send("later"))
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "lost receipt", Steer: true, SentId: sentNext})
+	f.steered("lost receipt")
+	f.waitIdle(sid)
+	s := f.session(sid)
+	if calls.Load() != 1 || len(f.agent.steered) != 0 || s.GetRetry() != nil || s.GetLastTurn().GetError() != ErrSteerUnconfirmed.Error() {
+		t.Fatal("lost receipt retried or exposed diagnostics")
+	}
+	if queueOf(f.queue(sid)) != "later" || f.turn(1).GetUnconfirmedSteer() == 0 {
+		t.Fatal("ambiguous steer became runnable or lost its pending receipt")
+	}
+	if sent := f.sentMessages(); len(sent) != 1 || sent[0].State != apppb.SentMessage_STATE_UNCONFIRMED || sent[0].Turn != turnID(1) {
+		t.Fatal("lost the unconfirmed sender outcome")
+	}
+}
+
+func TestPoolUnconfirmedSteerSurvivesRestart(t *testing.T) {
+	f, calls := poolFixture(t, nil, false)
+	f.must("session.send", send("original"))
+	f.started("original")
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "detach", Steer: true, SentId: sentNext})
+	f.steered("detach")
+	if f.turn(1).GetUnconfirmedSteer() == 0 {
+		t.Fatal("steering reached agent before durable receipt reservation")
+	}
+	f.stopWith(ErrDetached)
+	f.restart()
+	f.started("reattached")
+	f.waitIdle(sid)
+	if calls.Load() != 1 || len(f.agent.steered) != 0 || len(f.queue(sid)) != 0 || f.session(sid).GetLastTurn().GetError() != ErrSteerUnconfirmed.Error() {
+		t.Fatal("restart replayed or forgot an unresolved steer")
+	}
+}
+
+func TestPoolSteeringDuringMemberCommit(t *testing.T) {
+	f, _ := poolFixture(t, nil, false)
+	f.must("session.send", send("original"))
+	f.started("original")
+	a := f.app
+	a.mu.Lock()
+	active := a.active[sid]
+	a.mu.Unlock()
+	apply, err := a.nextMember(sid, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.session(sid).Provider != "" || providerID(active.ref.Provider) != pid {
+		t.Fatal("expected committed fallback before in-memory handoff")
+	}
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "destination", Steer: true})
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		deliver, err := a.takeSteering(tx, sid, active)
+		if deliver != nil {
+			deliver(false)
+			return errors.New("steering admitted through stale provider")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	apply()
+	if !a.admitAttempt(sid, active, true) {
+		t.Fatal("steering reached the previous member")
+	}
+	f.steered("")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
+func TestPoolSteeringWhileWaitingForEarlierWork(t *testing.T) {
+	f, calls := poolFixture(t, nil, false)
+	f.app.workPoll = time.Second
+	f.must("session.send", send("original"))
+	f.started("original")
+	f.app.mu.Lock()
+	active := f.app.active[sid]
+	f.app.mu.Unlock()
+	before := active.alive.Load()
+	f.agent.release <- ErrEarlierWork
+	f.eventually("earlier work wait", func() bool { return active.alive.Load() > before })
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "extra", Steer: true})
+	f.steered("extra")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	if calls.Load() != 1 || !strings.Contains(f.session(sid).GetLastTurn().GetError(), "paused") {
+		t.Fatal("reissued original prompt after steering while waiting")
 	}
 }
 

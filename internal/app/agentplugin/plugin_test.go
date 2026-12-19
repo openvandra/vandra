@@ -19,6 +19,29 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+func TestSteeringWireRefusalAndRedaction(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want error
+	}{
+		{app.ErrNoTurn, app.ErrNoTurn},
+		{fmt.Errorf("diagnostic: %w", app.ErrNoTurn), app.ErrSteerUnconfirmed},
+		{errors.New("diagnostic"), app.ErrSteerUnconfirmed},
+	} {
+		e := toWire(steeringReply(tc.err))
+		if strings.Contains(e.Message, "diagnostic") {
+			t.Fatal("steering diagnostic sent to the Node")
+		}
+		if tc.want == app.ErrSteerUnconfirmed {
+			// Also exercise an older peer that sent the diagnostic verbatim.
+			e = toWire(tc.err)
+		}
+		if err := steeringFromWire(e); err != tc.want {
+			t.Fatalf("steering error = %v, want %v", err, tc.want)
+		}
+	}
+}
+
 // The test binary, run with this set, is the plugin.
 const asPlugin = "AGENTPLUGIN_TEST_PLUGIN"
 
