@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -200,6 +202,10 @@ func TestLimitsOutlastARestartButNotTheirReset(t *testing.T) {
 }
 
 func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
+	// What became of each event is logged, by plan and reason, never by usage.
+	var logged lockedBuffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	f := newFixture(t)
 	create(f)
 	change := func(label string) {
@@ -229,6 +235,11 @@ func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
 	if f.rows(limits)["home:gate"] != nil {
 		t.Fatal("previous account repopulated the plan")
 	}
+	log := logged.String()
+	if !strings.Contains(log, `msg="limits event" session=`+sid+` agent=gate plan=home:gate kept=1`) ||
+		strings.Count(log, `msg="limits event not kept"`) != 2 || strings.Count(log, `reason="sign-in replaced or signed out"`) != 2 {
+		t.Fatalf("log:\n%s", log)
+	}
 	f.agent.release <- nil
 	f.waitIdle(sid)
 }
@@ -254,4 +265,22 @@ func TestHomePlanRejectsLateRead(t *testing.T) {
 			t.Fatalf("late read failed=%v: %v", failed, &row)
 		}
 	}
+}
+
+// lockedBuffer takes the Node's log while its goroutines go on writing.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }

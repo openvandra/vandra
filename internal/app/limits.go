@@ -53,13 +53,36 @@ func (o *output) Limits(windows []*apppb.LimitWindow) error {
 	}
 	kept, dropped := usableLimits("session", o.id, windows)
 	o.t.noteLimits(kept)
-	return o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
+	var agent string
+	var got limitsOutcome
+	err := o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, o.id)
 		if err != nil {
 			return err
 		}
-		return observeLimitsEvent(tx, s.GetAgent(), o.t.ref.Provider, o.t.homeVersion, kept, dropped)
+		agent = s.GetAgent()
+		got, err = observeLimitsEvent(tx, agent, o.t.ref.Provider, o.t.homeVersion, kept, dropped)
+		return err
 	})
+	logLimitsEvent("session", o.id, agent, len(kept), dropped, got, err)
+	return err
+}
+
+// limitsOutcome says where a limits event was kept, or why it was not.
+type limitsOutcome struct{ plan, skipped string }
+
+// logLimitsEvent notes, in the Node's log, each limits event and what
+// became of it, so a plan whose readings stop can be told from one whose
+// agent stopped reporting. Only counts and ids, never usage.
+func logLimitsEvent(key, value, agent string, kept int, dropped bool, got limitsOutcome, err error) {
+	switch {
+	case err != nil:
+		slog.Warn("limits event not kept", key, value, "agent", agent, "kept", kept, "err", err)
+	case got.plan == "":
+		slog.Info("limits event not kept", key, value, "agent", agent, "kept", kept, "reason", got.skipped)
+	default:
+		slog.Info("limits event", key, value, "agent", agent, "plan", got.plan, "kept", kept, "dropped", dropped)
+	}
 }
 
 // usableLimits keeps, of an observation, each valid window the first time
@@ -127,24 +150,25 @@ func currentHomePlan(tx state.Tx, agent, version string) (bool, error) {
 // observeLimits keeps windows as agent saw them through p, nil for its
 // own sign-in: only an account's plan, or the sign-in's, has limits.
 func observeLimits(tx state.Tx, agent string, p *Provider, version string, windows []*apppb.LimitWindow) error {
-	return observeLimitsEvent(tx, agent, p, version, windows, false)
+	_, err := observeLimitsEvent(tx, agent, p, version, windows, false)
+	return err
 }
 
 // observeLimitsEvent keeps windows as observeLimits does and notes, on
 // the plan, the event and whether it dropped windows.
-func observeLimitsEvent(tx state.Tx, agent string, p *Provider, version string, windows []*apppb.LimitWindow, dropped bool) error {
-	id, err := currentPlanID(tx, agent, p, version)
+func observeLimitsEvent(tx state.Tx, agent string, p *Provider, version string, windows []*apppb.LimitWindow, dropped bool) (limitsOutcome, error) {
+	id, skipped, err := currentPlanID(tx, agent, p, version)
 	if err != nil || id == "" {
-		return err
+		return limitsOutcome{skipped: skipped}, err
 	}
 	row := &apppb.ProviderLimits{Provider: id}
 	b, ok, err := tx.Get(limits, id)
 	if err != nil {
-		return err
+		return limitsOutcome{}, err
 	}
 	if ok {
 		if err := proto.Unmarshal(b, row); err != nil {
-			return err
+			return limitsOutcome{}, err
 		}
 	}
 	seen := map[string]bool{}
@@ -182,9 +206,9 @@ func observeLimitsEvent(tx state.Tx, agent string, p *Provider, version string, 
 	row.Windows = fresh[:min(len(fresh), MaxLimitWindows)]
 	b, err = proto.Marshal(row)
 	if err != nil {
-		return err
+		return limitsOutcome{}, err
 	}
-	return tx.Put(limits, id, b)
+	return limitsOutcome{plan: id}, tx.Put(limits, id, b)
 }
 
 // bridgeLimits keeps what agent, answering a bridge here with p, saw of
@@ -200,7 +224,14 @@ func (a *App) bridgeLimits(agent string, p *Provider) func(context.Context, []*a
 	}
 	return func(ctx context.Context, windows []*apppb.LimitWindow) error {
 		kept, dropped := usableLimits("agent", agent, windows)
-		return a.srv.Update(ctx, func(tx state.Tx) error { return observeLimitsEvent(tx, agent, p, version, kept, dropped) })
+		var got limitsOutcome
+		err := a.srv.Update(ctx, func(tx state.Tx) error {
+			var err error
+			got, err = observeLimitsEvent(tx, agent, p, version, kept, dropped)
+			return err
+		})
+		logLimitsEvent("bridge", providerID(p), agent, len(kept), dropped, got, err)
+		return err
 	}
 }
 
@@ -250,28 +281,28 @@ func windowReset(w *apppb.LimitWindow, now int64) bool {
 	return w.GetResetsAtMs() > 0 && w.GetResetsAtMs() <= now
 }
 
-func currentPlanID(tx state.Tx, agent string, p *Provider, version string) (string, error) {
-	id := "home:" + agent
+// currentPlanID names the plan agent's observation through p belongs to,
+// or, when it is none now, says why.
+func currentPlanID(tx state.Tx, agent string, p *Provider, version string) (id, skipped string, _ error) {
 	if p == nil {
 		if ok, err := currentHomePlan(tx, agent, version); err != nil || !ok {
-			return "", err
+			return "", "sign-in replaced or signed out", err
 		}
-	} else {
-		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
-			return "", nil
-		}
-		// A late turn cannot repopulate a removed or rekeyed account.
-		current, err := loadProvider(tx, p.ID)
-		if isNotFound(err) {
-			return "", nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT || p.SecretFile != "" && filepath.Base(p.SecretFile) != providerKeyName(current) {
-			return "", nil
-		}
-		id = p.ID
+		return "home:" + agent, "", nil
 	}
-	return id, nil
+	if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+		return "", "not an account", nil
+	}
+	// A late turn cannot repopulate a removed or rekeyed account.
+	current, err := loadProvider(tx, p.ID)
+	if isNotFound(err) {
+		return "", "account removed", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT || p.SecretFile != "" && filepath.Base(p.SecretFile) != providerKeyName(current) {
+		return "", "account replaced", nil
+	}
+	return p.ID, "", nil
 }
