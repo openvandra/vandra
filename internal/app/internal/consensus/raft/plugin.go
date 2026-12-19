@@ -153,7 +153,19 @@ func (p *Plugin) format(s consensus.Start) error {
 	if err := st.ApplySnapshot(snap); err != nil {
 		return err
 	}
-	if err := st.SetHardState(&pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}); err != nil {
+	// A Node joining again keeps its raft id, so its term never goes
+	// back, nor does its vote in that term: peers of the configuration
+	// it left could otherwise have its vote twice.
+	hs := &pb.HardState{Term: new(ref.Term), Commit: new(ref.Index)}
+	if p.st.MemoryStorage != nil {
+		if old, _, err := p.st.MemoryStorage.InitialState(); err == nil && old.GetTerm() >= ref.Term {
+			hs.Term = new(old.GetTerm())
+			if old.GetVote() != 0 {
+				hs.Vote = new(old.GetVote())
+			}
+		}
+	}
+	if err := st.SetHardState(hs); err != nil {
 		return err
 	}
 	m := meta{epoch: s.Epoch, join: s.Join, roles: roles, conf: cs, confIndex: ref.Index}
