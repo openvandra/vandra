@@ -150,6 +150,7 @@ func newApp() (*app, error) {
 	a := &app{logs: logs, exe: exe}
 	a.log = pageLog(logs)
 	a.node = &node{
+		log:     a.log,
 		binary:  filepath.Join(home, "bin", "vandra.exe"),
 		dir:     env("VANDRA_DIR", filepath.Join(config, "vandra")),
 		scratch: os.Getenv("VANDRA_SCRATCH"),
@@ -194,7 +195,7 @@ func (a *app) run(link string, background bool) {
 	} else if !background {
 		a.w.show()
 	}
-	a.updates = watchUpdates(a.exe, func() { a.w.do(a.relaunch) })
+	a.updates = watchUpdates(a.exe, func(next os.FileInfo) { a.w.do(func() { a.relaunch(next) }) })
 	a.w.run()
 }
 
@@ -284,26 +285,52 @@ func (a *app) stopForRestart() bool {
 	if a.node.detach() {
 		return true
 	}
-	a.quitting = true
-	messageBox(a.w.hwnd, "The Node is still shutting down. Reopen Vandra after it stops.", "Vandra", mbOK|mbIconError)
-	a.w.destroy()
-	return false
+	a.log.Warn("Node handoff timed out")
+	a.releaseInstance()
+	messageBox(a.w.hwnd, "The Node is still shutting down. Vandra will check again when you click OK.", "Vandra", mbOK|mbIconError)
+	if a.quitting {
+		return false
+	}
+	m, err := claimInstance(instance)
+	if err != nil {
+		a.log.Warn("lost instance during shutdown", "error", err)
+		a.quit()
+		return false
+	}
+	a.mutex = m
+	if !a.node.detach() {
+		a.quit()
+		return false
+	}
+	return true
+}
+
+func (a *app) releaseInstance() {
+	_ = windows.ReleaseMutex(a.mutex)
+	_ = windows.CloseHandle(a.mutex)
+	a.mutex = 0
 }
 
 // relaunch starts the version installed in place of this one, leaving the
 // agents' turns running for its Node to follow.
-func (a *app) relaunch() {
+func (a *app) relaunch(next os.FileInfo) {
 	if a.quitting {
 		return
 	}
-	a.quitting = true
 	shown := a.w.visible()
 	if !a.stopForRestart() {
 		return
 	}
-	// The next one holds the instance's mutex once this one has let go.
-	_ = windows.ReleaseMutex(a.mutex)
-	_ = windows.CloseHandle(a.mutex)
+	// Setup may have replaced the files while a dialog was open.
+	err := a.updates.validate(a.exe, next)
+	a.releaseInstance()
+	if err != nil {
+		a.log.Error("refused automatic restart", "error", err)
+		messageBox(a.w.hwnd, "Vandra cannot restart automatically: "+err.Error()+". Install a newer release and reopen Vandra.", "Vandra", mbOK|mbIconError)
+		a.quit()
+		return
+	}
+	a.quitting = true
 	args := []string{}
 	if !shown {
 		args = append(args, backgroundFlag)

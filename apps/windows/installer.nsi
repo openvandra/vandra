@@ -45,20 +45,25 @@ Section
   ; web client are in place. Otherwise the background app can relaunch
   ; as soon as Vandra.exe is copied, before its Node exists.
   retry:
+    IfFileExists "$INSTDIR\Vandra.exe" 0 +2
+      ExecWait '"$INSTDIR\Vandra.exe" --quit'
+    StrCpy $2 20
+  probe:
     System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Vandra.App") p .r0 ?e'
     Pop $1
     StrCmp $0 0 unavailable
     StrCmp $1 ${ERROR_ALREADY_EXISTS} 0 acquired
     System::Call 'kernel32::CloseHandle(p r0)'
-    Goto blocked
+    IntOp $2 $2 - 1
+    IntCmp $2 0 blocked
+    Sleep 100
+    Goto probe
   unavailable:
     MessageBox MB_OK|MB_ICONSTOP "Setup could not check whether Vandra is running (Windows error $1)." /SD IDOK
-    SetErrorLevel 1
-    Abort
+    Goto failed
   blocked:
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Choose $\"Quit Vandra$\" in the system tray and close any other Vandra installer, then retry." /SD IDCANCEL IDRETRY retry
-    SetErrorLevel 1
-    Abort
+    Goto failed
   acquired:
     StrCpy $appMutex $0
 
@@ -71,6 +76,11 @@ Section
   StrCpy $0 $appMutex
   System::Call 'kernel32::CloseHandle(p r0)'
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Vandra's Node is still shutting down. Retry after it stops." /SD IDCANCEL IDRETRY retry
+  failed:
+  FileOpen $0 "$TEMP\Vandra-Setup.log" a
+  FileSeek $0 0 END
+  FileWrite $0 "Setup stopped before replacing files. Check for a running app, Node or installer (Windows error $1).$\r$\n"
+  FileClose $0
   SetErrorLevel 1
   Abort
   checkNodeError:
@@ -79,6 +89,7 @@ Section
     System::Call 'kernel32::CloseHandle(p r0)'
     Goto unavailable
   installing:
+  ; A separately managed Node or agent service may still hold an old file.
 
   Delete "$INSTDIR\Vandra.exe.old"
   Delete "$INSTDIR\bin\vandra.exe.old"

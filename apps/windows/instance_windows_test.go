@@ -78,3 +78,19 @@ func TestSetupWaitsForBundledNode(t *testing.T) {
 		t.Fatalf("setup remained blocked after Node exit: %v", err)
 	}
 }
+
+func TestGuardFailureStopsNodeBeforeReleasingApp(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSetupWaitsForBundledNode$")
+	cmd.Env = append(os.Environ(), "VANDRA_TEST_NODE_HOLD=1")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	err = protectNode(cmd, in, func(*os.Process, string) error { return windows.ERROR_ACCESS_DENIED })
+	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) || cmd.ProcessState == nil {
+		t.Fatalf("guard failure %v returned with a live child", err)
+	}
+}

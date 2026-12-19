@@ -41,3 +41,14 @@ func TestNodeHandoffRequiresConfirmedExit(t *testing.T) {
 		}
 	})
 }
+
+func TestRejectUnverifiedOrOlderReplacement(t *testing.T) {
+	for _, next := range []uint64{0, 2, 3} {
+		if checkVersion(3, next) == nil {
+			t.Errorf("accepted version %d", next)
+		}
+	}
+	if checkVersion(3, 4) != nil {
+		t.Fatal("new release rejected")
+	}
+}

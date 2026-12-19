@@ -26,6 +26,7 @@ const createNoWindow = 0x08000000
 // other goroutines.
 type node struct {
 	binary, dir, scratch, logs, listen, agents string
+	log                                        *slog.Logger
 	onLink                                     func(appKey)
 	onFailure                                  func(string)
 
@@ -100,8 +101,13 @@ func (n *node) spawn() {
 		go n.onFailure(err.Error())
 		return
 	}
-	if err := guardSetup(cmd.Process, `Local\Vandra.BundledNode`); err != nil {
-		slog.Warn("could not mark the bundled Node as running for Setup", "error", err)
+	if err := protectNode(cmd, tether, guardSetup); err != nil {
+		if f, ok := cmd.Stderr.(*os.File); ok {
+			_ = f.Close()
+		}
+		n.log.Error("could not mark the bundled Node as running for Setup", "error", err)
+		go n.onFailure("Could not protect the Node from Setup: " + err.Error())
+		return
 	}
 	done := make(chan struct{})
 	n.cmd, n.tether, n.done = cmd, tether, done
@@ -117,6 +123,18 @@ func (n *node) spawn() {
 	if !n.linked {
 		go n.waitForLink(cmd)
 	}
+}
+
+// The app mutex must stay held until either the child owns the guard
+// or Wait confirms that Setup can safely replace its executable.
+func protectNode(cmd *exec.Cmd, tether io.Closer, guard func(*os.Process, string) error) error {
+	err := guard(cmd.Process, `Local\Vandra.BundledNode`)
+	if err != nil {
+		_ = tether.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+	return err
 }
 
 // Setup checks this mutex after the tray app has quit. Give only the
