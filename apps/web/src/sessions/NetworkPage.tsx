@@ -34,6 +34,7 @@ import {
   type Tell,
 } from "./network.ts";
 import { RenameDeviceDialog } from "./RenameDeviceDialog.tsx";
+import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
 import { RevokeDeviceDialog } from "./RevokeDeviceDialog.tsx";
 import { type Route, routeHref } from "./route.ts";
 import { ownTemporary } from "./temporary.ts";
@@ -106,6 +107,7 @@ export function NetworkPage({
   const statuses = useExitStatuses(clients);
   const { relays, save } = useRelays(client);
   const [revoking, setRevoking] = useState<string>();
+  const [renamingMachine, setRenamingMachine] = useState<string>();
   const [renaming, setRenaming] = useState<string>();
   const devices = useMemo(
     () => byDevice((deviceRows ?? []).map((r) => decodeDevice(r.data))),
@@ -174,6 +176,7 @@ export function NetworkPage({
     if (relays) void save(relays.urls.filter((saved) => saved !== url));
   };
   const revoked = devices.find((d) => d.key === revoking);
+  const target = nodes.find((n) => n.entry.key === renamingMachine);
   const renamed = devices.find((d) => d.key === renaming);
   const route = (d: { key: string }) => (
     <RouteText label={deviceRoute(graph, d.key)} machine={machineName} />
@@ -231,6 +234,10 @@ export function NetworkPage({
               action={add(t("nodes.add"), { kind: "nodes", add: true })}
             >
               <MachineRows
+                onRename={temporary ? undefined : setRenamingMachine}
+                connected={(key) =>
+                  nodes.some((n) => n.entry.key === key && n.entry.state === "connected")
+                }
                 graph={graph}
                 latency={nodes[0]?.latency}
                 machine={machineName}
@@ -281,6 +288,13 @@ export function NetworkPage({
           </>
         )}
       </AgentAppPage>
+      {target && (
+        <RenameMachineDialog
+          node={target}
+          key={target.entry.key}
+          onClose={() => setRenamingMachine(undefined)}
+        />
+      )}
       {renamed && (
         <RenameDeviceDialog
           key={renamed.key}

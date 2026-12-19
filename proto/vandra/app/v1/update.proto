@@ -38,6 +38,9 @@ message Update {
   // distribution's name and version such as "Ubuntu 24.04.1 LTS"; empty
   // if not known.
   string os_version = 11;
+  // The host and architecture of this running build.
+  string hostname = 12;
+  string arch = 13;
 }
 
 enum UpdateState {

@@ -3,6 +3,7 @@ import {
   Cancel01Icon,
   GlobeIcon,
   MoreHorizontalIcon,
+  PencilEdit02Icon,
   Settings02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -22,6 +23,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemGroup,
+  ItemLink,
   ItemMedia,
   ItemMeta,
   ItemTitle,
@@ -83,6 +85,8 @@ export function MachineRows({
   machine,
   appName,
   open,
+  onRename,
+  connected,
 }: {
   graph: NetworkGraph;
   // latency holds this device's round trip to each machine it reaches.
@@ -90,23 +94,19 @@ export function MachineRows({
   machine: (key: string) => string;
   appName: (key: string) => string;
   open: (key: string) => string;
+  onRename: ((key: string) => void) | undefined;
+  connected: (key: string) => boolean;
 }) {
   return (
     <ItemGroup columns={3}>
       {graph.machines.map((m) => (
-        <Item
-          key={m.key}
-          role="listitem"
-          aria-label={m.name}
-          size="compact"
-          render={<a href={open(m.key)} />}
-        >
+        <Item key={m.key} role="listitem" aria-label={m.name} size="compact">
           <ItemMedia variant="icon" className="text-muted-foreground">
             <NodeIcon os={m.os} />
           </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle>
-              <span className="min-w-0 truncate">{m.name}</span>
+              <ItemLink href={open(m.key)}>{m.name}</ItemLink>
               {m.here && (
                 <Badge variant="outline" className="shrink-0">
                   {t("devices.this")}
@@ -126,10 +126,35 @@ export function MachineRows({
               here={m.here}
             />
           </ItemMeta>
-          {/* The way to the machine's page, its agents first: a row that
-              did not look like one went untapped. */}
           <ItemActions className="text-muted-foreground">
-            <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="size-4" />
+            {onRename && connected(m.key) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="touch-target relative"
+                      aria-label={t("devices.more")}
+                    />
+                  }
+                >
+                  <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sheetTitle={m.name}>
+                  <DropdownMenuItem onClick={() => onRename(m.key)}>
+                    <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
+                    {t("devices.renameMenu")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            <HugeiconsIcon
+              icon={ArrowRight01Icon}
+              strokeWidth={2}
+              className="size-4"
+              aria-hidden="true"
+            />
           </ItemActions>
         </Item>
       ))}

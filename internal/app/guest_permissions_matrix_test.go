@@ -336,7 +336,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	refusedCommands := []string{
 		deliverCommand, sendCommand, waitCommand, fileShowCommand,
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
-		"network.rename", lanQuery, lanAPIQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
+		"network.rename", "node.rename", lanQuery, lanAPIQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
 		"command.stop", "agent.discoverModels", "agent.refreshLimits",

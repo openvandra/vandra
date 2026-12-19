@@ -883,6 +883,10 @@ export const en = {
   "machine.noAsking": "Without asking",
   "machine.invite": "Invite a device",
   "machine.inviteCode": "Code",
+  "machine.invalidName":
+    "Use a machine name of up to 64 bytes without control characters or a .local suffix.",
+  "machine.rename": "Rename machine",
+  "machine.lastSeen": "Last seen here {when}",
   "machine.vandra": "Vandra {version}",
   "machine.updateTo": "Update to {version}",
   "machine.available": "{version} available",

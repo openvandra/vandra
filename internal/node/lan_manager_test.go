@@ -249,3 +249,65 @@ func TestLANManagerConcurrentSets(t *testing.T) {
 		t.Fatalf("saved final state: %v, %v", saved, err)
 	}
 }
+
+func TestRenameWhileLANChanges(t *testing.T) {
+	for _, change := range []string{"disable", "remove address"} {
+		t.Run(change, func(t *testing.T) {
+			p := testEndpointPublisher(t)
+			pub := &lanPublications{}
+			lan, n := testLANManager(t, p.dir, func(info app.LANInfo) {
+				pub.publish(info)
+				p.setLAN(info)
+			})
+			if _, err := lan.SetLAN(true); err != nil {
+				t.Fatal(err)
+			}
+			read := p.id
+			lan.publishMu.Lock()
+			renamed := make(chan error, 1)
+			go func() { renamed <- p.renameAndAdvertise("Builder", lan) }()
+			// Delay publication until both the new name and the updated LAN
+			// state are visible. Neither publisher may use an earlier snapshot.
+			waitFor := func(ready func() bool) {
+				deadline := time.Now().Add(10 * time.Second)
+				for !ready() {
+					if time.Now().After(deadline) {
+						lan.publishMu.Unlock()
+						t.Fatal("state did not change before publication")
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
+			waitFor(func() bool { return read.publishedName() == "Builder" })
+			updated := make(chan error, 1)
+			go func() {
+				if change == "disable" {
+					_, err := lan.SetLAN(false)
+					updated <- err
+					return
+				}
+				n.set()
+				lan.rescan()
+				updated <- nil
+			}()
+			waitFor(func() bool { return len(lan.Info().URLs) == 0 })
+			lan.publishMu.Unlock()
+			if err := <-renamed; err != nil {
+				t.Fatal(err)
+			}
+			if err := <-updated; err != nil {
+				t.Fatal(err)
+			}
+			info, count := pub.snapshot()
+			if count != 3 || len(info.URLs) != 0 || info.Enabled != (change != "disable") {
+				t.Fatalf("stale LAN publication after %s: %+v (%d)", change, info, count)
+			}
+			if err := p.flush(); err != nil {
+				t.Fatal(err)
+			}
+			if got := p.id.Roster.Owners()[0]; got.Name != "Builder" || len(got.Endpoints) != 0 {
+				t.Fatalf("stale roster: %+v", got)
+			}
+		})
+	}
+}

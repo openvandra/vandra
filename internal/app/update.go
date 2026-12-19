@@ -70,6 +70,7 @@ type UpdateInfo struct {
 	Unsupported      string
 	Restarts         bool
 	OSVersion        string
+	Hostname, Arch   string
 }
 
 // SetUpdateInfo replaces the "update" collection's row with info.
@@ -116,6 +117,7 @@ func updateRow(info UpdateInfo) *apppb.Update {
 		AutoCheck: info.AutoCheck, CheckedMs: checked,
 		Unsupported: truncate(info.Unsupported, maxUpdateText), Restarts: info.Restarts,
 		OsVersion: truncate(info.OSVersion, maxUpdateText),
+		Hostname:  truncate(info.Hostname, maxUpdateText), Arch: truncate(info.Arch, maxUpdateText),
 	}
 }
 

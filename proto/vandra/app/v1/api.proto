@@ -1780,6 +1780,17 @@ service Vandra {
     };
   }
 
+  rpc NodeRename(.vandra.app.v1.RenameNode) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.rename"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Renames this machine across the Network without changing its hostname."
+    };
+  }
+
   rpc NodeSetLan(.vandra.app.v1.SetLan) returns (.vandra.app.v1.Lan) {
     option (method) = {
       name: "node.setLan"

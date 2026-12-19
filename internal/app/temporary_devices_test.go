@@ -107,6 +107,9 @@ func TestTemporaryDeviceManagesOnlyItself(t *testing.T) {
 	if err := f.app.SetPairings(f.ctx, []PairingInfo{{ID: "p1"}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := asKeywire(f.app, phone, state.KindCommand, "node.rename", func() error { return nil }); rejected(err) != "forbidden" {
+		t.Errorf("rename this Node: %v", err)
+	}
 	if got := rejected(f.doAs(phone, "device.revoke", &apppb.RevokeDevice{Key: full.Key.String()})); got != "forbidden" {
 		t.Errorf("revoke another: %q", got)
 	}

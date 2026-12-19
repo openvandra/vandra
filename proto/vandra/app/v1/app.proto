@@ -2649,6 +2649,11 @@ message SetHttps {
   string key_file = 3;
 }
 
+// Command "node.rename" changes this Node's signed roster name.
+message RenameNode {
+  string name = 1;
+}
+
 // Query "network.rename" names the Network: the Node signs a network record
 // with name, 1 to 64 bytes of UTF-8 without control characters, and answers
 // once it is in the roster, which carries it to every Node and device. It

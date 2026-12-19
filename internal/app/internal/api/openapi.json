@@ -1222,6 +1222,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "arch": {
+                      "type": "string"
+                    },
                     "autoCheck": {
                       "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
                       "type": "boolean"
@@ -1241,6 +1244,10 @@
                     },
                     "error": {
                       "description": "error says why the last check or install failed.",
+                      "type": "string"
+                    },
+                    "hostname": {
+                      "description": "The host and architecture of this running build.",
                       "type": "string"
                     },
                     "notes": {
@@ -1373,6 +1380,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "arch": {
+                      "type": "string"
+                    },
                     "autoCheck": {
                       "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
                       "type": "boolean"
@@ -1392,6 +1402,10 @@
                     },
                     "error": {
                       "description": "error says why the last check or install failed.",
+                      "type": "string"
+                    },
+                    "hostname": {
+                      "description": "The host and architecture of this running build.",
                       "type": "string"
                     },
                     "notes": {
@@ -1492,6 +1506,9 @@
                           "update": {
                             "additionalProperties": false,
                             "properties": {
+                              "arch": {
+                                "type": "string"
+                              },
                               "autoCheck": {
                                 "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
                                 "type": "boolean"
@@ -1511,6 +1528,10 @@
                               },
                               "error": {
                                 "description": "error says why the last check or install failed.",
+                                "type": "string"
+                              },
+                              "hostname": {
+                                "description": "The host and architecture of this running build.",
                                 "type": "string"
                               },
                               "notes": {

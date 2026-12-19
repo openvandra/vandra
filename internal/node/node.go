@@ -575,7 +575,7 @@ func Run(ctx context.Context, cfg Config) error {
 	lanMux.Handle("/mcp", lanAPI)
 	lanMux.Handle("/", mux)
 	adv := &advertiser{
-		name: id.name(), network: id.Network, key: id.Keypair.Public, log: cfg.Log,
+		name: id.publishedName, network: id.Network, key: id.Keypair.Public, log: cfg.Log,
 		networkName: func() string { name, _ := id.Roster.NetworkName(); return name },
 	}
 	defer adv.close()
@@ -594,6 +594,20 @@ func Run(ctx context.Context, cfg Config) error {
 	})
 	lan.networkChanged = network.NetworkChanged
 	application.LAN = lan
+	application.RenameNode = func(name string) error {
+		if err := endpoints.renameAndAdvertise(name, lan); err != nil {
+			return err
+		}
+		host.mu.Lock()
+		enabled := host.cancel != nil
+		host.mu.Unlock()
+		if enabled {
+			if err := host.syncPolicy(ctx); err != nil {
+				cfg.Log.Warn("refreshing Exit name failed", "err", err)
+			}
+		}
+		return nil
+	}
 	defer lan.Close()
 	if cfg.hooks != nil && cfg.hooks.lanSetup != nil {
 		cfg.hooks.lanSetup(lan)
