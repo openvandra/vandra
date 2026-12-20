@@ -237,18 +237,7 @@ func (a *App) answerBridgeTarget(ctx context.Context, p *apppb.Provider, session
 				if e.GetStop() == nil {
 					return next(e)
 				}
-				if target != (keywire.NodeID{}) {
-					a.renewAnswerOffer(ctx, session, use, target)
-				}
-				err := next(e)
-				if err == nil && ctx.Err() == nil {
-					a.mu.Lock()
-					if a.bridgeUsers[session] == use {
-						use.answered = target
-					}
-					a.mu.Unlock()
-				}
-				return err
+				return a.deliverBridgeStop(ctx, session, use, target, e, next)
 			}
 		}
 	}

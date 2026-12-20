@@ -70,6 +70,21 @@ func (a *App) finishBridge(use *bridgeUse, target keywire.NodeID) {
 	}
 }
 
+func (a *App) deliverBridgeStop(ctx context.Context, session string, use *bridgeUse, target keywire.NodeID, event *apppb.BridgeEvent, send func(*apppb.BridgeEvent) error) error {
+	if target != (keywire.NodeID{}) {
+		a.renewAnswerOffer(ctx, session, use, target)
+	}
+	err := send(event)
+	if err == nil && ctx.Err() == nil {
+		a.mu.Lock()
+		if a.bridgeUsers[session] == use {
+			use.answered = target
+		}
+		a.mu.Unlock()
+	}
+	return err
+}
+
 // releaseBridges tells the engines session used that a turn of it was
 // stopped or failed, ending the runs it left answering or waiting on
 // calls; or, where forget, that it was archived, ending them all, and

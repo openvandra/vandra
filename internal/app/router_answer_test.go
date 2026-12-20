@@ -61,6 +61,8 @@ func TestRouterAnswerRefreshBounds(t *testing.T) {
 	one, _, _, remote := newNodeFixtures(t, withBridges(t), delayDiscovery)
 	one.stop()
 	a := one.app
+	// Supply a live discovery lifetime without the periodic maintenance pass.
+	a.runCtx = context.WithValue(one.ctx, discoveryKey{}, func(call context.Context) { <-call.Done() })
 	id := remote.self
 	use := a.usedBridge(sidA, id.String(), "gate", id)
 	other := a.usedBridge(sidA, id.String(), "gate", id)
@@ -85,8 +87,7 @@ func TestRouterAnswerRefreshBounds(t *testing.T) {
 		t.Fatal("renewal bypassed the refresh limit")
 	}
 	clear(a.offers.refreshing)
-	ctx := context.WithValue(one.ctx, discoveryKey{}, func(call context.Context) { <-call.Done() })
-	a.renewAnswerOffer(ctx, sidA, use, id)
+	a.renewAnswerOffer(one.ctx, sidA, use, id)
 	a.turns.Wait()
 	if o := a.offers.of[id]; o.err != context.DeadlineExceeded || len(a.offers.refreshing) != 0 {
 		t.Fatalf("timed out renewal kept a slot or stale listing: %v", o.err)

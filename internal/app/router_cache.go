@@ -73,7 +73,7 @@ func (a *App) startOfferRefresh(parent context.Context, node keywire.NodeID) <-c
 	c.refreshing[node] = done
 	started := time.Now()
 	a.turns.Go(func() {
-		ctx, cancel := context.WithTimeout(parent, routerOfferTimeout)
+		ctx, cancel := context.WithDeadline(parent, started.Add(routerOfferTimeout))
 		defer cancel()
 		engines, err := a.enginesOf(ctx, node)
 		c.mu.Lock()
@@ -90,31 +90,38 @@ func (a *App) startOfferRefresh(parent context.Context, node keywire.NodeID) <-c
 }
 
 // A short first answer can straddle expiry between maintenance passes.
-// Join one bounded refresh before handing Stop to a caller that may
-// immediately start another turn. Never extend an unverified listing.
+// Wait only if the listing could expire before a bounded refresh ends.
+// Never extend an unverified listing.
 func (a *App) renewAnswerOffer(ctx context.Context, session string, use *bridgeUse, node keywire.NodeID) {
+	deadline := time.Now().Add(routerOfferTimeout)
 	a.mu.Lock()
 	active := a.bridgeUsers[session] == use
+	run := a.runCtx
 	a.mu.Unlock()
-	if !active || ctx.Err() != nil {
+	if !active || ctx.Err() != nil || run == nil || run.Err() != nil {
 		return
 	}
 	c := &a.offers
 	c.mu.Lock()
-	if o, ok := c.of[node]; !ok || o.err != nil || time.Since(o.at) < candidatesFresh/3 {
+	o, ok := c.of[node]
+	if !ok || o.err != nil || time.Since(o.at) < candidatesFresh/3 {
 		c.mu.Unlock()
 		return
 	}
-	done := a.startOfferRefresh(ctx, node)
+	// The first HTTP caller owns only its wait. Other sessions and
+	// maintenance may still need the listing after that caller leaves.
+	done := a.startOfferRefresh(run, node)
 	c.mu.Unlock()
-	if done != nil {
-		timer := time.NewTimer(routerOfferTimeout)
-		defer timer.Stop()
-		select {
-		case <-done:
-		case <-ctx.Done():
-		case <-timer.C:
-		}
+	if done == nil || time.Until(o.at.Add(candidatesFresh)) > routerOfferTimeout {
+		return
+	}
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	case <-run.Done():
+	case <-timer.C:
 	}
 }
 
