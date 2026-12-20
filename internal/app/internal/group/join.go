@@ -161,7 +161,7 @@ func (n *Node) joined() error {
 	was := n.join != nil
 	n.join = nil
 	if err == nil || was {
-		return syncDir(n.cfg.Dir)
+		return n.syncJoinDir(n.cfg.Dir)
 	}
 	return nil
 }

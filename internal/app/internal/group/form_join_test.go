@@ -197,16 +197,6 @@ func TestFormingAbortsBeforeOverwritingWALWhenRetiringJoinFails(t *testing.T) {
 			baseStore := cfg.Store
 			joinPath := filepath.Join(cfg.Dir, joinFile)
 			var savedJoin []byte
-			failNextSync := false
-			origSyncDir := syncDir
-			t.Cleanup(func() { syncDir = origSyncDir })
-			syncDir = func(dir string) error {
-				if failNextSync && dir == cfg.Dir {
-					failNextSync = false
-					return errors.New("dir: sync failed")
-				}
-				return origSyncDir(dir)
-			}
 			fs := &failSaveStore{
 				inner: baseStore,
 				on: func(call int) {
@@ -219,9 +209,6 @@ func TestFormingAbortsBeforeOverwritingWALWhenRetiringJoinFails(t *testing.T) {
 					}
 					savedJoin = b
 					if tc.failSync {
-						// Drop runs after takeFormRaftID's syncDir and right
-						// before n.joined() calls syncDir(cfg.Dir).
-						failNextSync = true
 						return
 					}
 					// Replace join.json with a non-empty directory right after
@@ -259,7 +246,11 @@ func TestFormingAbortsBeforeOverwritingWALWhenRetiringJoinFails(t *testing.T) {
 				t.Fatal(err)
 			}
 			fs.calls, armed = 0, true
+			if tc.failSync {
+				node.syncJoinDir = func(string) error { return errors.New("dir: sync failed") }
+			}
 			err = node.Form(context.Background(), epF, []consensus.Member{{ID: nodeB, Raft: formY, Role: consensus.Voter}})
+			node.syncJoinDir = syncDir
 			armed = false
 			if err == nil {
 				t.Fatal("Form succeeded though retiring join.json failed")
