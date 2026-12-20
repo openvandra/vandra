@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -355,6 +356,24 @@ func (m *message) encode() ([]byte, error) {
 	return append(b, "}\n"...), nil
 }
 
+// Both the request and its cancellation can block behind a full stdin
+// pipe. Give a responsive plugin time to take the cancellation before
+// breaking the connection, without depending on the writer lock.
+func (c *conn) boundSteering(ctx context.Context) func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-done:
+		case <-time.After(100 * time.Millisecond):
+			c.abort()
+		}
+	})
+	return func() {
+		stop()
+		close(done)
+	}
+}
+
 // call calls method with in, filling out with its result. Cancelling ctx
 // tells the other side to give the call up; the call still waits for its
 // answer, unless ctx ended as the Node detaches. A compaction can still
@@ -378,6 +397,15 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	}
 	c.pending[id] = ch
 	c.mu.Unlock()
+	if method == "steer" {
+		if ctx.Err() != nil {
+			c.forget(id)
+			return app.ErrSteerUnconfirmed
+		}
+		if c.abort != nil {
+			defer c.boundSteering(ctx)()
+		}
+	}
 	if err := c.write(&message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
 		c.forget(id)
 		return err
@@ -407,10 +435,18 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 		defer c.mu.Unlock()
 		return c.err
 	}
-	if m.Error != nil {
-		if method == "steer" {
+	if method == "steer" {
+		if m.Error != nil && len(m.Result) == 0 {
 			return steeringFromWire(m.Error)
 		}
+		// A missing or malformed receipt must never clear the durable
+		// reservation. PluginEmpty is an object with no fields.
+		if m.Error != nil || out == nil || len(m.Result) == 0 || m.Result[0] != '{' || protojson.Unmarshal(m.Result, out) != nil {
+			return app.ErrSteerUnconfirmed
+		}
+		return nil
+	}
+	if m.Error != nil {
 		return fromWire(m.Error)
 	}
 	if out == nil {

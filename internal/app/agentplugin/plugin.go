@@ -498,7 +498,7 @@ func (p *Plugin) SignIn(ctx context.Context, challenge func(app.SignInChallenge)
 }
 
 func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) error {
-	err := p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err := p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, &apppb.PluginEmpty{})
 	if err != nil && err != app.ErrNoTurn {
 		return app.ErrSteerUnconfirmed
 	}
