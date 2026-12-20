@@ -565,7 +565,8 @@ func (t *transcripts) page(ctx context.Context, x *index, session string, from u
 							turns, turnsRead = x.turns.under(x.epoch), true
 							x.turnsMu.Unlock()
 						}
-						priceUsage(it.GetUsage(), u, t.prices(), t.pricing().request(priceAt(turns, i), u))
+						book := t.pricing()
+						priceUsage(it.GetUsage(), u, t.prices(), book.request(book.priceAt(turns, i), u))
 					}
 				}
 				b, err := proto.Marshal(it)

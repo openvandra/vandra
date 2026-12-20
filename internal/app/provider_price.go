@@ -16,28 +16,41 @@ import (
 // own configuration gives a provider, the reference it is priced at.
 type priceBook struct {
 	byID map[string]turnPrice
-	refs map[string]turnPrice
-	sum  [32]byte
+	// unknown are the providers it is not known how to price.
+	unknown map[string]bool
+	refs    map[string]turnPrice
+	sum     [32]byte
 }
 
 // providerPrice is how what is used through p is priced, as it is
-// configured now; find finds another provider by id, nil if none. A
-// bridge's answering agent uses its own sign-in, priced as this Node's
-// is, by each model's publisher; or an endpoint of the Network, priced as
-// that endpoint is.
-func providerPrice(p *apppb.Provider, find func(string) *apppb.Provider) turnPrice {
+// configured now; find finds another provider by id, nil if none. False
+// says it is not known how. A bridge's answering agent uses its own
+// sign-in, priced as this Node's is, by each model's publisher; or a
+// provider of the Network, priced as that provider is, not known while
+// this Node does not hold it, as one deleted or not yet synced. An
+// Exit's provider, of another Network, is never seen: what is used
+// through it is priced by publisher as an estimate.
+func providerPrice(p *apppb.Provider, find func(string) *apppb.Provider) (turnPrice, bool) {
 	switch p.GetKind() {
 	case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
-		return endpointPrice(p.GetTarget())
+		return endpointPrice(p.GetTarget()), true
 	case apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
-		if id := p.GetEngineProvider(); id != "" && p.GetExitId() == "" {
-			if e := find(id); e.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
-				return endpointPrice(e.GetTarget())
-			}
+		id := p.GetEngineProvider()
+		switch {
+		case id == "":
+			return turnPrice{publisher: true}, true
+		case p.GetExitId() != "":
+			return turnPrice{publisher: true, estimate: true}, true
 		}
-		return turnPrice{publisher: true}
+		switch e := find(id); e.GetKind() {
+		case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
+			return endpointPrice(e.GetTarget()), true
+		case apppb.ProviderKind_PROVIDER_KIND_ACCOUNT:
+			return turnPrice{publisher: true}, true
+		}
+		return turnPrice{}, false
 	}
-	return turnPrice{}
+	return turnPrice{}, true
 }
 
 // endpointPrice is how what is used through an endpoint at t is priced:
@@ -71,8 +84,28 @@ func priceThrough(tx state.Tx, p *Provider) (turnPrice, error) {
 	if q == nil {
 		return turnPrice{}, failed
 	}
-	tp := providerPrice(q, find)
-	return tp, failed
+	tp, known := providerPrice(q, find)
+	if known || failed != nil {
+		return tp, failed
+	}
+	kind, err := bridgedKind(tx, q)
+	return unseenPrice(kind), err
+}
+
+// unseenPrice is how a turn through a bridge is priced whose answering
+// provider, of kind as its Node listed it, this Node does not hold: an
+// account as this Node's own sign-in is; an endpoint, whose prices are
+// not seen, by publisher as an estimate; anything else not at all. It is
+// recorded on the turn as it starts, and what a turn recorded stands
+// while the provider is not held.
+func unseenPrice(kind apppb.ProviderKind) turnPrice {
+	switch kind {
+	case apppb.ProviderKind_PROVIDER_KIND_ACCOUNT:
+		return turnPrice{publisher: true}
+	case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
+		return turnPrice{publisher: true, estimate: true}
+	}
+	return turnPrice{unpriced: true}
 }
 
 // loadPriceBook reads how each provider is priced now.
@@ -97,11 +130,16 @@ func (a *App) loadPriceBook(ctx context.Context) (*priceBook, error) {
 }
 
 func newPriceBook(all map[string]*apppb.Provider, refs map[string]*apppb.PriceReference) *priceBook {
-	b := &priceBook{byID: map[string]turnPrice{}, refs: map[string]turnPrice{}}
+	b := &priceBook{byID: map[string]turnPrice{}, unknown: map[string]bool{}, refs: map[string]turnPrice{}}
 	find := func(id string) *apppb.Provider { return all[id] }
 	h := sha256.New()
 	for _, id := range slices.Sorted(maps.Keys(all)) {
-		tp := providerPrice(all[id], find)
+		tp, known := providerPrice(all[id], find)
+		if !known {
+			b.unknown[id] = true
+			h.Write(turnPrice{}.key("u", id))
+			continue
+		}
 		b.byID[id] = tp
 		h.Write(tp.key("p", id))
 	}
@@ -129,14 +167,26 @@ func (tp turnPrice) key(kind, whom string) []byte {
 }
 
 // turn is how what turn r used is priced: as its provider is configured
-// now, else, the provider gone, as its record says.
+// now, else as its record says.
 func (b *priceBook) turn(r *apppb.Turn) turnPrice {
-	if id := r.GetProvider(); id != "" && b != nil {
-		if tp, ok := b.byID[id]; ok {
-			return tp
-		}
+	return b.through(r.GetProvider(), priceOf(r))
+}
+
+// through is how what a turn through provider id, priced as recorded
+// when it started, is priced: as the provider is configured now; as
+// recorded where it is gone, or it is not known how to price it now,
+// and then not at all where nothing was recorded.
+func (b *priceBook) through(id string, recorded turnPrice) turnPrice {
+	if id == "" || b == nil {
+		return recorded
 	}
-	return priceOf(r)
+	if tp, ok := b.byID[id]; ok {
+		return tp
+	}
+	if b.unknown[id] && recorded == (turnPrice{}) {
+		return turnPrice{unpriced: true}
+	}
+	return recorded
 }
 
 // request is how request u is priced, its turn priced as span says: as

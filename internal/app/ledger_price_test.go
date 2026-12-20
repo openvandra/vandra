@@ -117,3 +117,78 @@ func TestLedgerSaysACacheLifetimeIsMissing(t *testing.T) {
 		t.Fatalf("models: %v", m)
 	}
 }
+
+// A bridge to a relay of the Network is not priced; once the relay is
+// deleted, or before it is synced, how to price it is not known, and its
+// turns stay as recorded, never priced at public prices instead.
+func TestLedgerKeepsABridgesTurnsAsRecordedOnceItsProviderIsGone(t *testing.T) {
+	f := newLedgerFixture(t)
+	bridge := &apppb.Provider{Id: "bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Engine: "pi", EngineProvider: "relay"}
+	f.putPriced([]*apppb.Provider{bridge, relayAt(nil)}, "bridge")
+	f.write("s1", meterLine{ID: "a", At: now + 1, Model: priced, In: 1e6})
+	f.pass()
+	if m := f.session("s1").GetModels()[0]; m.GetUnpriced() != 1 || m.GetWhy().GetEndpoint() != 1 {
+		t.Fatalf("models: %v", m)
+	}
+	if err := f.app.srv.Update(context.Background(), func(tx state.Tx) error { return tx.Delete(providers, "relay") }); err != nil {
+		t.Fatal(err)
+	}
+	f.pass()
+	if m := f.session("s1").GetModels()[0]; m.GetUnpriced() != 1 || m.GetCost() != 0 {
+		t.Fatalf("with the relay gone: %v", m)
+	}
+
+	// With nothing recorded, a turn through it is not priced either.
+	book := newPriceBook(map[string]*apppb.Provider{"bridge": bridge}, nil)
+	if got := book.turn(&apppb.Turn{Provider: proto.String("bridge")}); got != (turnPrice{unpriced: true}) {
+		t.Fatalf("an unrecorded turn is priced %+v", got)
+	}
+	if got := book.turn(&apppb.Turn{Provider: proto.String("bridge"), Priced: &apppb.Turn_PricedAt{PricedAt: "deepseek"}}); got != (turnPrice{at: "deepseek"}) {
+		t.Fatalf("a recorded turn is priced %+v", got)
+	}
+}
+
+// A turn through a bridge to a provider of its Network this Node does not
+// hold is recorded as its answering Node lists it: an endpoint, whose
+// prices are not seen, by publisher as an estimate; an account by
+// publisher; one not listed not at all.
+func TestABridgesTurnToAnEndpointNotHeldIsAnEstimate(t *testing.T) {
+	f := newLedgerFixture(t)
+	bridge := func(id, provider string) *apppb.Provider {
+		return &apppb.Provider{Id: id, Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: "n", Engine: "pi", EngineProvider: provider}
+	}
+	ps := []*apppb.Provider{bridge("to-endpoint", "remote-endpoint"), bridge("to-account", "remote-account"), bridge("to-gone", "gone")}
+	f.putPriced(ps)
+	cases := map[string]turnPrice{
+		"to-endpoint": {publisher: true, estimate: true},
+		"to-account":  {publisher: true},
+		"to-gone":     {unpriced: true},
+	}
+	if err := f.app.srv.Update(context.Background(), func(tx state.Tx) error {
+		if err := putMessage(tx, bridgeOffers, "n", &apppb.Engines{Engines: []*apppb.Engine{{Agent: "pi", Providers: []*apppb.EngineProvider{
+			{Id: "remote-endpoint", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT},
+			{Id: "remote-account", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT},
+		}}}}); err != nil {
+			return err
+		}
+		for id, want := range cases {
+			got, err := priceThrough(tx, &Provider{ID: id})
+			if err != nil {
+				return err
+			}
+			if got != want {
+				t.Errorf("a turn through %s is recorded %+v, want %+v", id, got, want)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// What it recorded stands while the provider is not held.
+	book := newPriceBook(map[string]*apppb.Provider{"to-endpoint": ps[0]}, nil)
+	est := &apppb.Turn{Provider: proto.String("to-endpoint")}
+	turnPrice{publisher: true, estimate: true}.record(est)
+	if got := book.turn(est); got != (turnPrice{publisher: true, estimate: true}) {
+		t.Fatalf("a recorded estimate is priced %+v", got)
+	}
+}

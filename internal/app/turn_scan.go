@@ -40,7 +40,10 @@ type nodeTurn struct {
 	start      uint64
 	end        *uint64
 	unfinished bool
-	price      turnPrice
+	// provider is the one it ran through and recorded how it was priced
+	// as it started: how it is priced is resolved as it is read.
+	provider string
+	recorded turnPrice
 }
 
 // nodeTurnLog is what is known of the turns this Node ran of a session,
@@ -192,11 +195,11 @@ func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, kept m
 	return nil
 }
 
-// priceAt is how the usage at offset o is priced: as the turn this Node
-// ran that it is of says, else as the agent reports.
-func priceAt(nodes []nodeTurn, o uint64) turnPrice {
+// priceAt is how the usage at offset o is priced, as b says: as the turn
+// this Node ran that it is of is priced, else as the agent reports.
+func (b *priceBook) priceAt(nodes []nodeTurn, o uint64) turnPrice {
 	if i := lastStarting(nodes, o); i >= 0 && (nodes[i].end == nil || o < *nodes[i].end) {
-		return nodes[i].price
+		return b.through(nodes[i].provider, nodes[i].recorded)
 	}
 	return turnPrice{}
 }
@@ -342,7 +345,7 @@ func (a *App) readNodeTurns(ctx context.Context, id string, l *nodeTurnLog) erro
 			if proto.Unmarshal(e.Data, r) != nil || r.GetExternal() {
 				continue
 			}
-			l.node[r.GetId()] = nodeTurn{id: r.GetId(), epoch: r.GetEpoch(), start: r.GetStart(), end: r.End, unfinished: r.GetOutcome() == nil, price: a.priceBook.Load().turn(r)}
+			l.node[r.GetId()] = nodeTurn{id: r.GetId(), epoch: r.GetEpoch(), start: r.GetStart(), end: r.End, unfinished: r.GetOutcome() == nil, provider: r.GetProvider(), recorded: priceOf(r)}
 		}
 		if !page.More {
 			return nil
