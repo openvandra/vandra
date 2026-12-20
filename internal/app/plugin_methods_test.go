@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -337,5 +339,28 @@ func TestPluginGrantRequiresDurableAudit(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type unavailableWriter struct{ registrar.Registrar }
+
+func (unavailableWriter) Commit(context.Context, registrar.Command) (registrar.Revision, error) {
+	return registrar.Revision{}, registrar.ErrUnavailable
+}
+
+func TestPluginDisableRequiresOneDurableWrite(t *testing.T) {
+	f, cli := pluginFixture(t)
+	p := loadedPlugins(t, f)
+	p.grants.Registrar = unavailableWriter{p.reg}
+	p.grants.Keep = func(plugin.Held) error { return errors.New("disk full") }
+	_, err := f.app.CallAsDevice(WithOp(f.ctx, "stop"), cli, pluginDisable, []byte(`{"instance":"sticky"}`))
+	if err == nil || !strings.Contains(err.Error(), "in memory only") {
+		t.Fatal(err)
+	}
+	if _, err := p.grants.Enabled(f.ctx, "sticky"); !errors.Is(err, plugin.ErrDisabled) || f.rows(routersName)["sticky"] != nil {
+		t.Fatal("disable fence lost", err)
+	}
+	if out, code := asCLI(t, f, cli, pluginOpQuery, `{"op":"stop"}`); code != "" || out["status"] != "rejected" {
+		t.Fatal(code, out)
 	}
 }

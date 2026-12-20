@@ -14,7 +14,10 @@ import (
 // with another write of the same entry.
 const maxWriteTries = 3
 
-// ErrDisabled is a use of an instance that is disabled.
+// ErrDisableUnkept means neither store recorded the restriction.
+var ErrDisableUnkept = errors.New("plugin: disabled in memory only; the disable will be lost on restart")
+
+// ErrDisabled reports a disabled instance.
 var ErrDisabled = errors.New("plugin: instance disabled")
 
 // Instances answers the instances the document holds, removed ones
@@ -151,8 +154,7 @@ type Disabling struct {
 
 // Disable is a person or a token disabling instance id: it stops on this
 // Node at once, as a revoke does, whatever the document says, and the
-// disable is then written to the document. An error is a disable not
-// taken at all.
+// disable is then written to the document. ErrDisableUnkept leaves the local fence in place.
 func (g *Grants) Disable(ctx context.Context, id string, by Caller) (Disabling, []Record, error) {
 	rec := Record{Kind: RecordDisabled, Instance: id, By: by.String()}
 	refuse := func(err error) (Disabling, []Record, error) {
@@ -179,11 +181,14 @@ func (g *Grants) Disable(ctx context.Context, id string, by Caller) (Disabling, 
 	g.disabled[id] = in.Generation
 	var d Disabling
 	if d.Unkept = g.keep(""); d.Unkept != nil {
-		rec.Reason = "held until this Node restarts: " + d.Unkept.Error()
+		rec.Reason = "local restriction store unavailable"
 	}
 	g.mu.Unlock()
 	if _, d.Err = g.setDisabled(ctx, id, true); d.Err != nil {
 		rec.Reason = strings.TrimPrefix(rec.Reason+"; not written to the document: "+d.Err.Error(), "; ")
+		if d.Unkept != nil {
+			return d, []Record{rec}, ErrDisableUnkept
+		}
 		return d, []Record{rec}, nil
 	}
 	d.Committed = true

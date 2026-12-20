@@ -72,6 +72,8 @@ func pluginError(err error) error {
 		return nil
 	case errors.As(err, &rej):
 		return err
+	case errors.Is(err, plugin.ErrDisableUnkept):
+		return &state.Rejection{Code: "unavailable", Message: err.Error()}
 	case errors.Is(err, plugin.ErrNotPerson):
 		return &state.Rejection{Code: "forbidden", Message: err.Error()}
 	case errors.Is(err, registrar.ErrUnavailable):
@@ -273,8 +275,10 @@ func (a *App) disablePlugin(ctx context.Context, peer keywire.Peer, args []byte)
 	if d.Err != nil {
 		out.NotWritten = pluginError(d.Err).Error()
 	}
-	if err == nil {
-		err = a.publishRoutersLocked(context.WithoutCancel(ctx))
+	if err == nil || errors.Is(err, plugin.ErrDisableUnkept) {
+		if publishErr := a.publishRoutersLocked(context.WithoutCancel(ctx)); err == nil {
+			err = publishErr
+		}
 	}
 	a.routerMu.Unlock()
 	return a.pluginAct(ctx, recs, err, out)
