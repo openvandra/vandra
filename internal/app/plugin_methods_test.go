@@ -217,29 +217,40 @@ func TestPluginGrantBindsConfirmation(t *testing.T) {
 
 func TestPluginOpReadsOnlyOwnOutcome(t *testing.T) {
 	f, cli := pluginFixture(t)
-	if _, err := f.app.CallAsDevice(WithOp(f.ctx, "run1"), cli, pluginRestart, []byte(`{"instance":"sticky"}`)); err != nil {
+	if _, err := f.app.CallAsDevice(WithOp(f.ctx, "run.1"), cli, pluginRestart, []byte(`{"instance":"sticky"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if out, code := asCLI(t, f, cli, pluginOpQuery, `{"op":"run1"}`); code != "" || out["method"] != pluginRestart || out["status"] != "accepted" {
+	if out, code := asCLI(t, f, cli, pluginOpQuery, `{"op":"run.1"}`); code != "" || out["method"] != pluginRestart || out["status"] != "accepted" {
 		t.Fatal(code, out)
 	}
-	if _, code := asCLI(t, f, keywire.Key{}, pluginOpQuery, `{"op":"run1"}`); code != "not_found" {
+	if _, code := asCLI(t, f, keywire.Key{}, pluginOpQuery, `{"op":"run.1"}`); code != "not_found" {
 		t.Fatal(code)
 	}
 	for _, arg := range []string{`"ack":true`, `"node":"remote"`, `"principal":"other"`} {
-		if _, code := asCLI(t, f, cli, pluginOpQuery, `{"op":"run1",`+arg+`}`); code == "" {
+		if _, code := asCLI(t, f, cli, pluginOpQuery, `{"op":"run.1",`+arg+`}`); code == "" {
 			t.Fatal(arg)
 		}
 	}
 	tok, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope(), time.Hour)
 	other, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
-	if code, out := f.api(loopback, tok, pluginRestart, `{"instance":"sticky"}`, "Idempotency-Key", "run1"); code != 200 {
+	for _, key := range []string{"run/1", strings.Repeat("a", 65)} {
+		if code, _ := f.api(loopback, tok, pluginRestart, `{"instance":"sticky"}`, "Idempotency-Key", key); code != 400 {
+			t.Fatal(code)
+		}
+		if code, _ := f.api(loopback, tok, pluginOpQuery, pluginJSON(map[string]any{"op": key})); code != 400 {
+			t.Fatal(code)
+		}
+		if _, err := f.app.CallAsDevice(WithOp(f.ctx, key), cli, pluginRestart, []byte(`{"instance":"sticky"}`)); err == nil {
+			t.Fatal(key)
+		}
+	}
+	if code, out := f.api(loopback, tok, pluginRestart, `{"instance":"sticky"}`, "Idempotency-Key", "run.1"); code != 200 {
 		t.Fatal(code, out)
 	}
-	if code, out := f.api(loopback, tok, pluginOpQuery, `{"op":"run1"}`); code != 200 {
+	if code, out := f.api(loopback, tok, pluginOpQuery, `{"op":"run.1"}`); code != 200 {
 		t.Fatal(code, out)
 	}
-	if code, _ := f.api(loopback, other, pluginOpQuery, `{"op":"run1"}`); code != 404 {
+	if code, _ := f.api(loopback, other, pluginOpQuery, `{"op":"run.1"}`); code != 404 {
 		t.Fatal(code)
 	}
 }
