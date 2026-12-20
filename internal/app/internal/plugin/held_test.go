@@ -50,3 +50,30 @@ func TestRevokesAndDisablesOutliveARestart(t *testing.T) {
 	}
 
 }
+
+func TestRevokeInFlightCannotBeSuperseded(t *testing.T) {
+	w := newWorld(t)
+	in := w.input("api.read")
+	if err := w.grant(in); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	w.grants.Keep = func(Held) error { close(entered); <-release; return errors.New("disk full") }
+	done := make(chan error, 1)
+	go func() { _, _, err := w.grants.Revoke(w.ctx, inst, w.gen, in.Permission, dev(w.cli)); done <- err }()
+	<-entered
+	in.After = map[string]uint64{"n1": 1}
+	err := w.grant(in)
+	close(release)
+	if fail := <-done; fail == nil || !errors.Is(err, ErrAfter) {
+		t.Fatalf("revoke %v, grant %v", fail, err)
+	}
+	if err := w.use(in.Permission); err != nil {
+		t.Fatal(err)
+	}
+	w.grants.Keep = func(Held) error { return nil }
+	r, _, err := w.grants.Revoke(w.ctx, inst, w.gen, in.Permission, dev(w.cli))
+	if err != nil || r.N <= 1 || !errors.Is(w.use(in.Permission), ErrRevoked) {
+		t.Fatal(r, err)
+	}
+}

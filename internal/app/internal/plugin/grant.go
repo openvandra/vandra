@@ -99,10 +99,12 @@ type Grants struct {
 	// across its restarts. Only one write runs at a time.
 	Keep func(Held) error
 
-	mu        sync.Mutex
-	saving    chan struct{}
-	revokes   revokes
-	proposals proposals
+	mu                     sync.Mutex
+	saving                 chan struct{}
+	revokes                revokes
+	pending                *revokeKey
+	previous, failedNumber uint64
+	proposals              proposals
 	// disabled are the generations disabled here, by instance: stopped at
 	// once, whatever the document says yet.
 	disabled map[string]Generation

@@ -31,9 +31,15 @@ type revokes map[revokeKey]map[string]uint64
 func (g *Grants) seen(in GrantInput) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	held := g.revokes[revokeKey{in.Instance, in.Generation, in.Permission}]
+	key := revokeKey{in.Instance, in.Generation, in.Permission}
+	held := g.revokes[key]
 	for origin, n := range in.After {
-		if h, ok := held[origin]; !ok || n == 0 || n > h {
+		h := held[origin]
+		// Uses are fenced immediately, but grants may acknowledge only durable revokes.
+		if origin == g.Node && g.pending != nil && *g.pending == key {
+			h = g.previous
+		}
+		if n == 0 || n > h {
 			return ErrAfter
 		}
 	}
@@ -111,16 +117,26 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 	if g.revokes[k] == nil {
 		g.revokes[k] = map[string]uint64{}
 	}
-	g.revokes[k][g.Node]++
-	r := Revocation{N: g.revokes[k][g.Node]}
-	if err := g.keep(""); err != nil {
-		if r.N == 1 {
+	// One writer at a time. A single floor skips failed numbers without
+	// retaining a map of failed attempts for retired generations.
+	g.previous = g.revokes[k][g.Node]
+	r := Revocation{N: max(g.previous, g.failedNumber) + 1}
+	if r.N == 0 {
+		return refuse(errors.New("plugin: revoke numbers exhausted"))
+	}
+	g.pending = &k
+	g.revokes[k][g.Node] = r.N
+	err = g.keep("")
+	g.pending = nil
+	if err != nil {
+		g.failedNumber = r.N
+		if g.previous == 0 {
 			delete(g.revokes[k], g.Node)
 			if len(g.revokes[k]) == 0 {
 				delete(g.revokes, k)
 			}
 		} else {
-			g.revokes[k][g.Node]--
+			g.revokes[k][g.Node] = g.previous
 		}
 		return refuse(err)
 	}
