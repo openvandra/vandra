@@ -57,6 +57,11 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	if err != nil {
 		return nil, err
 	}
+	if entry.Guest != nil || entry.ViaToken != nil {
+		if err := refuseArchived(s); err != nil {
+			return nil, err
+		}
+	}
 	if len(m.GetInstructions()) > maxPrompt {
 		return nil, invalid("instructions must be at most 65536 bytes")
 	}

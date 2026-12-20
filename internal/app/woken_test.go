@@ -19,6 +19,8 @@ type wakes struct {
 	*gate
 	mu    sync.Mutex
 	awake bool
+	// only, when set, is the one session awake.
+	only string
 	// stuck fails following and leaves the agent awake.
 	stuck bool
 	woke  func(string)
@@ -30,10 +32,10 @@ func (w *wakes) Woken(woke func(string)) {
 	w.woke = woke
 }
 
-func (w *wakes) Awake(SessionRef) bool {
+func (w *wakes) Awake(s SessionRef) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.awake
+	return w.awake && (w.only == "" || s.ID == w.only)
 }
 
 func (w *wakes) FollowWoken(ctx context.Context, s SessionRef, out Output) error {

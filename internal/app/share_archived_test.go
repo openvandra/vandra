@@ -44,3 +44,14 @@ func TestAGuestCannotWakeAnArchivedSession(t *testing.T) {
 		t.Fatalf("held %d messages for review", len(rows))
 	}
 }
+
+// A guest is told a session is archived before that its agent is gone.
+func TestAGuestIsToldArchivedFirst(t *testing.T) {
+	f := sharing(t)
+	_, p := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MESSAGE))
+	s := &apppb.Session{}
+	must(t, f.Get(f.ctx, "sessions", sessionID, s))
+	s.Unlisted, s.Agent = true, "gone"
+	must(t, f.Put(f.ctx, "sessions", sessionID, s))
+	refused(t, "archived", f.command(p, "session.send", &apppb.SendMessage{Text: "hello"}))
+}

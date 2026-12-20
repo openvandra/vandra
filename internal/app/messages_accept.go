@@ -79,9 +79,12 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	}
 	// A reply to an archived session's ask stays with the ask, settled;
 	// it starts no turn, which would list the session again. Any other
-	// message is refused (submit).
-	if in.GetReplyTo() != "" && s.GetUnlisted() {
-		return nil
+	// message is refused, before anything else is said of the session.
+	if s.GetUnlisted() {
+		if in.GetReplyTo() != "" {
+			return nil
+		}
+		return refuseArchived(s)
 	}
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on that Node"}

@@ -190,7 +190,7 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, reaches func(*
 			}
 		}
 	}
-	if err := archivable(tx, s); err != nil {
+	if err := a.archivable(tx, s); err != nil {
 		return err
 	}
 	return a.unlistAll(tx, s, started)
@@ -199,18 +199,22 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, reaches func(*
 // archivable refuses to archive s while it works or has work about to
 // start: a queued message would start a turn after the archive, and the
 // archive would not hold. A paused queue waits for the person.
-func archivable(tx state.Tx, s *apppb.Session) error {
-	busy, err := working(tx, s)
+func (a *App) archivable(tx state.Tx, s *apppb.Session) error {
+	busy, err := a.working(tx, s)
 	if err != nil || !busy {
 		return err
 	}
 	return &state.Rejection{Code: codeNotIdle, Message: "the session is working; cancel its turn (turn_cancel) and let its queue settle, then archive it"}
 }
 
-// working says whether s runs, or has work the Node would start by
+// working says whether s runs, its agent included, awake on its own
+// before the Node has followed it; or has work the Node would start by
 // itself: a resume, a starting entry, one waiting for a slot or memory,
 // or a queue not paused.
-func working(tx state.Tx, s *apppb.Session) (bool, error) {
+func (a *App) working(tx state.Tx, s *apppb.Session) (bool, error) {
+	if agentAwake(a.agent(s.GetAgent()), s) {
+		return true, nil
+	}
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil {
 		return false, err
@@ -249,7 +253,7 @@ func (a *App) restingDescendants(tx state.Tx, s *apppb.Session) ([]*apppb.Sessio
 		if c.GetUnlisted() {
 			continue
 		}
-		busy, err := working(tx, c)
+		busy, err := a.working(tx, c)
 		if err != nil {
 			return nil, err
 		}

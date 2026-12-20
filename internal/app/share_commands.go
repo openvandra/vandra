@@ -194,6 +194,9 @@ func (a *App) sendGuest(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) e
 	if err != nil {
 		return err
 	}
+	if err := refuseArchived(before); err != nil {
+		return err
+	}
 	agent := a.agent(before.GetAgent())
 	if agent == nil {
 		return &state.Rejection{Code: "unavailable", Message: "the agent is unavailable"}

@@ -10,6 +10,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // startedChild starts a child of sidA on prompt and returns its id.
@@ -392,5 +393,45 @@ func TestAnArchivedSessionsWokenTurnIsNotFollowed(t *testing.T) {
 	}
 	if s := f.session(sid); !s.GetUnlisted() || s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
 		t.Fatalf("woken: unlisted %v, %v", s.GetUnlisted(), s.GetState())
+	}
+}
+
+// A session whose agent began a turn on its own, before the Node has
+// followed it, is at work: it is not archived, alone or with its parent.
+func TestAnAwakeSessionIsNotArchived(t *testing.T) {
+	w := &wakes{}
+	f := newFixtureWith(t, func(g *gate) Agent { w.gate = g; return w })
+	create(f)
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: otherSid, Title: "child", Cwd: f.t.TempDir()})
+	f.must("session.update", &apppb.UpdateSession{SessionId: otherSid, Parent: proto.String(f.app.sessionURI(sid))})
+	w.mu.Lock()
+	w.awake, w.only = true, otherSid
+	w.mu.Unlock()
+	f.reject(codeNotIdle, "session.archive", &apppb.ArchiveSession{SessionId: otherSid})
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	if !f.session(sid).GetUnlisted() || f.session(otherSid).GetUnlisted() {
+		t.Fatal("an awake child was archived with its parent")
+	}
+}
+
+// An archived session is refused as archived before anything else is
+// said of it: not that its agent is gone, nor that it cannot compact.
+func TestArchivedIsSaidFirst(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	f.edit(sidB, func(s *apppb.Session) {
+		s.Unlisted = true
+		s.Agent = "gone"
+	})
+	if said := f.tried(sidA, "message_send", map[string]any{"to": f.app.sessionURI(sidB), "text": "again"}); !strings.Contains(said, codeArchived) {
+		t.Fatalf("message: %q", said)
+	}
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	for _, c := range []struct{ method, body string }{
+		{"session.send", `{"session":"` + sidB + `","text":"again"}`},
+		{"session.compact", `{"session":"` + sidB + `"}`},
+	} {
+		if code, got := f.api(loopback, token, c.method, c.body); got["code"] != codeArchived {
+			t.Fatalf("%s: %d %v", c.method, code, got)
+		}
 	}
 }
