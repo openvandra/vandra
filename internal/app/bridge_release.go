@@ -24,22 +24,30 @@ const (
 // usedEngine is an engine a session's agent used through a bridge.
 type usedEngine struct{ node, agent string }
 
+// Each tracked session contributes at most one target to offer refresh,
+// even if it has asked many engines since it started.
+type bridgeUse struct {
+	engines  map[usedEngine]struct{}
+	answered keywire.NodeID
+}
+
 // usedBridge remembers that session asked node's agent through a bridge.
-func (a *App) usedBridge(session, node, agent string) {
+func (a *App) usedBridge(session, node, agent string) *bridgeUse {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.bridgeUsers == nil {
-		a.bridgeUsers = map[string]map[usedEngine]struct{}{}
+		a.bridgeUsers = map[string]*bridgeUse{}
 	}
 	used := a.bridgeUsers[session]
 	if used == nil {
 		if len(a.bridgeUsers) >= maxBridgeUsers {
-			return
+			return nil
 		}
-		used = map[usedEngine]struct{}{}
+		used = &bridgeUse{engines: map[usedEngine]struct{}{}}
 		a.bridgeUsers[session] = used
 	}
-	used[usedEngine{node, agent}] = struct{}{}
+	used.engines[usedEngine{node, agent}] = struct{}{}
+	return used
 }
 
 // releaseBridges tells the engines session used that a turn of it was
@@ -54,12 +62,12 @@ func (a *App) releaseBridges(session string, forget bool) {
 	used := a.bridgeUsers[session]
 	delete(a.bridgeUsers, session)
 	a.mu.Unlock()
-	if len(used) == 0 {
+	if used == nil {
 		return
 	}
 	at := a.sessionURI(session)
 	_, self := a.self()
-	for e := range used {
+	for e := range used.engines {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
 			defer cancel()

@@ -590,7 +590,7 @@ type App struct {
 	bridging sync.Mutex
 	// bridgeUsers are, by session id, the engines its agent used through
 	// bridges; guarded by mu.
-	bridgeUsers map[string]map[usedEngine]struct{}
+	bridgeUsers map[string]*bridgeUse
 	// bridgeWindows are, by bridge and model, the context window its
 	// engine said the model has.
 	bridgeWindows map[string]int64

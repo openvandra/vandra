@@ -129,6 +129,19 @@ func (a *App) routerOfferLoop(ctx context.Context) {
 func (a *App) refreshBridges(ctx context.Context) {
 	_, self := a.self()
 	targets := map[keywire.NodeID]bool{}
+	// A router may have dispatched directly from an advertised offer.
+	// Give answering Nodes priority over idle saved bridges. Release the
+	// session lock before reading providers or starting network work.
+	a.mu.Lock()
+	for _, use := range a.bridgeUsers {
+		if id := use.answered; id != self && id != (keywire.NodeID{}) {
+			targets[id] = true
+			if len(targets) == maxCachedNodes {
+				break
+			}
+		}
+	}
+	a.mu.Unlock()
 	_ = a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
 		if proto.Unmarshal(b, p) != nil || p.Kind != apppb.ProviderKind_PROVIDER_KIND_BRIDGE || p.ExitId != "" {
