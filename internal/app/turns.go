@@ -529,7 +529,11 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		msg = poolRecoveryPaused
 	}
 	if t.pool != nil {
-		t.notePoolAttempt(status.String())
+		if unconfirmed {
+			t.notePoolAttempt("steering_unconfirmed")
+		} else {
+			t.notePoolAttempt(status.String())
+		}
 	}
 	if t.pool != nil && status == apppb.TurnStatus_TURN_STATUS_FAILED {
 		msg = "Execution uncertain, pool paused without replay"

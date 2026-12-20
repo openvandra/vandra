@@ -99,6 +99,8 @@ var commandDeadline = 30 * time.Second
 type Transcript struct {
 	Copied []Part
 	Path   string
+	// Unavailable means lookup failed. A successful lookup may have no path.
+	Unavailable bool
 }
 
 // Part is the first Size bytes of a file, ending after a newline.

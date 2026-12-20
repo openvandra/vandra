@@ -4,12 +4,49 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
+
+func TestTranscriptLookupTimeoutIsUnavailable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &Plugin{c: newConn(nil, io.Discard, nil), log: slog.Default()}
+		if !p.Transcript(app.SessionRef{}).Unavailable {
+			t.Fatal("timed out transcript lookup reported a valid empty path")
+		}
+	})
+}
+
+func TestFinalReplyClosesStreamBeforeLateChunk(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newConn(nil, io.Discard, nil)
+		release := make(chan struct{})
+		done := make(chan error, 1)
+		var chunks int
+		go func() {
+			done <- c.stream(t.Context(), "stream", &apppb.PluginEmpty{}, 2, time.Minute, func(*apppb.PluginChunk) error {
+				chunks++
+				<-release
+				return nil
+			})
+		}()
+		synctest.Wait()
+		id := c.next.Load()
+		c.chunk([]byte(`{"stream":"1"}`))
+		synctest.Wait()
+		c.dispatch(&message{ID: &id, Result: []byte("{}")})
+		c.chunk([]byte(`{"stream":"1"}`))
+		close(release)
+		if err := <-done; err != nil || chunks != 1 {
+			t.Fatalf("received %d chunks across final reply: %v", chunks, err)
+		}
+	})
+}
 
 func TestSilentReadForgetsLateReplies(t *testing.T) {
 	for _, method := range []string{"transcript", "read", "stream", "stalled stream"} {

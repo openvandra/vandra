@@ -296,10 +296,15 @@ func (t *transcripts) index(ctx context.Context, session string) (*index, error)
 			continue
 		}
 		if x = t.indexes[session]; x == nil {
+			source := agent.Transcript(r)
+			if source.Unavailable {
+				t.mu.Unlock()
+				return nil, errors.New("agent transcript unavailable")
+			}
 			if len(t.indexes) >= maxIndexed {
 				t.evictLocked()
 			}
-			x = newIndex(agent, agent.Transcript(r), cache)
+			x = newIndex(agent, source, cache)
 			x.source = sourceOf(r)
 			x.notify = t.tasksChanged
 			x.started = t.loadStarted

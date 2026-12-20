@@ -384,7 +384,7 @@ func (p *Plugin) Transcript(s app.SessionRef) app.Transcript {
 	var got apppb.PluginTranscript
 	if err := p.quick("transcript", sessionOut(s), &got); err != nil {
 		p.log.Warn("agent plugin transcript", "cause", bridge.ParseCause(err.Error()).Class)
-		return app.Transcript{}
+		return app.Transcript{Unavailable: true}
 	}
 	return transcriptIn(&got)
 }
