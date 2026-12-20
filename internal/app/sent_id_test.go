@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -49,5 +51,31 @@ func TestATurnNotYetBegunKeepsItsPromptUnrecorded(t *testing.T) {
 	}
 	if !next.record.GetUnrecorded() {
 		t.Fatal("an earlier prompt was taken for this turn's")
+	}
+}
+
+func TestACancelledPromptRecordingCanBeRetried(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	current := &turn{record: &apppb.Turn{Id: turnID(1), Prompt: "hello"}}
+	if err := f.app.begin(f.ctx, sid, current); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.agent.write(ref(f.session(sid)), "user", "first", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.transcripts.refresh(f.ctx, sid); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	if err := f.app.markRecorded(ctx, sid, current); !errors.Is(err, context.Canceled) {
+		t.Fatalf("recording after cancellation: %v", err)
+	}
+	if err := f.app.markRecorded(f.ctx, sid, current); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.turn(1); r == nil || r.GetUnrecorded() {
+		t.Fatalf("retry left the prompt unrecorded: %v", r)
 	}
 }

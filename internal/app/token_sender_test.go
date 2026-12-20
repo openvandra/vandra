@@ -50,7 +50,8 @@ func TestAMessageSentWithATokenIsMarkedForPeopleAlone(t *testing.T) {
 	f.steered("now from outside")
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "now from a device", Steer: true})
 	f.steered("now from a device")
-	steers := f.turn(1).GetTokenSteers()
+	// Read after the transaction that gave the steer to the agent.
+	steers := f.turnAt(sid, turnID(1)).GetTokenSteers()
 	if len(steers) != 1 || steers[0].GetText() != "now from outside" {
 		t.Fatalf("token steers %v", steers)
 	}
