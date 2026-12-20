@@ -38,8 +38,22 @@ func (a *App) routerCoverage(ctx context.Context, binding string) (*apppb.Router
 		}
 	}
 	if !c.Enabled {
-		if err := a.eachEntity(ctx, sessions, func([]byte) { c.Sessions = true }); err != nil {
-			return nil, err
+		var after uint64
+		for {
+			page, err := a.srv.Read(ctx, sessions, after, sessionPage, 4<<20)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range page.Rows {
+				if !row.Deleted {
+					c.Sessions = true
+					return c, nil
+				}
+				after = row.Version
+			}
+			if !page.More || len(page.Rows) == 0 {
+				break
+			}
 		}
 	}
 	return c, nil
@@ -67,7 +81,7 @@ func (a *App) coverageAt(ctx context.Context, node keywire.NodeID, binding strin
 
 func (a *App) checkRouterDefault(ctx context.Context, m *apppb.SaveRouter) error {
 	table := len(m.Nodes) > 0
-	if table && (m.Router != "" || !m.Confirm) {
+	if table && (m.Router != "" || !m.Confirm || len(m.Nodes) > maxRouterBindings) {
 		return invalid("confirm the complete per-Node router table alone")
 	}
 	if !table && (m.Router == "" || m.Router == "manual") {

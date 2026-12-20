@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"strings"
 	"testing"
 
@@ -121,5 +123,55 @@ func TestRouterDefaultEqualTimeConvergesAcrossRestart(t *testing.T) {
 	v, _, err := f.app.loadRouterDefault(f.ctx, loadedPlugins(t, f).reg)
 	if err != nil || v.Hash != routerHash(winner) || (v.Instance == "sticky") != (winner.Router == "sticky") {
 		t.Fatal(v, err)
+	}
+}
+
+func TestRouterSyncRejectsInvalidOrUncommittedTables(t *testing.T) {
+	f := newFixture(t)
+	p := loadedPlugins(t, f)
+	f.must("router.save", &apppb.SaveRouter{Router: "sticky"})
+	original, _, err := f.app.loadRouterDefault(f.ctx, p.reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := f.app.selfID(), uri.NewID().String()
+	large := map[string]string{}
+	for range maxRouterBindings {
+		node := uri.NewID().String()
+		large[node] = strings.Repeat("a", 64) + "@" + node
+	}
+	receive := func(rows map[string]string) error {
+		return f.app.receiveRouter(f.ctx, mustMarshal(&apppb.RouterSettings{ChangedMs: original.ChangedMs + 1, ExplicitDefault: true, Nodes: rows}))
+	}
+	for _, rows := range []map[string]string{{a: "cost@" + b}, {"bad": "sticky"}, {a: "cost"}, {a: strings.Repeat("a", 32<<10) + "@" + a}, large} {
+		if err := receive(rows); err == nil {
+			t.Fatal("accepted malformed table", len(rows))
+		}
+	}
+	valid := map[string]string{a: "sticky"}
+	f.app.plugins.Store(&plugins{reg: unavailableWriter{p.reg}, grants: p.grants})
+	for range 2 {
+		if err := receive(valid); err == nil {
+			t.Fatal("acknowledged failed import")
+		}
+	}
+	if err := f.app.loadPlugins(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, _, err := f.app.loadRouterDefault(f.ctx, loadedPlugins(t, f).reg)
+	if err != nil || v.Hash != original.Hash {
+		t.Fatal(v, err)
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		d, err := loadRouterSettings(tx)
+		if err == nil && routerHash(d) != original.Hash {
+			t.Fatal("published a rejected setting")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := receive(valid); err != nil {
+		t.Fatal(err)
 	}
 }

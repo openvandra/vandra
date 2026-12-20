@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/router"
 )
@@ -63,28 +64,51 @@ func (a *App) importRouterDefault(ctx context.Context, d *apppb.RouterSettings) 
 	return registrar.ErrConflict
 }
 
-func (a *App) commitRouter(ctx context.Context, p *plugins, rev registrar.Revision, d *apppb.RouterSettings) error {
+const maxRouterBindings = 256
+
+// Measure the actual entry, including the encoded settings and the key.
+func routerEntry(d *apppb.RouterSettings, self string, internal, fresh bool) ([]byte, error) {
+	if cleanRouter(d.Router) != nil || len(d.Nodes) > maxRouterBindings || len(d.Nodes) > 0 && (!d.ExplicitDefault || d.Router != "") {
+		return nil, invalid("malformed router default")
+	}
+	for node, binding := range d.Nodes {
+		id, owner, bound := strings.Cut(binding, "@")
+		if !uri.ValidID(node) || !router.ValidID(id) || id == "manual" || bound && (owner != node || id == "sticky") || !bound && id != "sticky" {
+			return nil, invalid("invalid router binding")
+		}
+	}
+	if d.ExplicitDefault && d.Router != "" && d.Router != "manual" && d.Router != "sticky" {
+		return nil, invalid("external routers require a Node binding")
+	}
 	v := routerDefault{ChangedMs: d.ChangedMs, Hash: routerHash(d)}
-	if d.ExplicitDefault {
+	if d.ChangedMs > 0 {
 		b, err := deterministic.Marshal(d)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		v.Shared = b
 	}
-	self := a.selfID()
 	switch id := d.Router; {
 	case len(d.Nodes) > 0:
 		v.Nodes = d.Nodes
 	case id == "" || id == "manual":
-	case d.ExplicitDefault || a.inproc[id] != nil && p.reg.Fresh():
+	case d.ExplicitDefault || internal && fresh:
 		v.Instance = id
-	case a.inproc[id] != nil:
+	case internal:
 		v.Nodes = map[string]string{self: id}
 	default:
 		v.Nodes = map[string]string{self: id + "@" + self}
 	}
 	b, err := json.Marshal(v)
+	if len(b)+len(routerDefaultKey) > registrar.MaxEntry {
+		return nil, invalid("router default too large")
+	}
+	return b, err
+}
+
+func (a *App) commitRouter(ctx context.Context, p *plugins, rev registrar.Revision, d *apppb.RouterSettings) error {
+	internal := a.inproc[d.Router] != nil
+	b, err := routerEntry(d, a.selfID(), internal, !d.ExplicitDefault && internal && p.reg.Fresh())
 	if err != nil {
 		return err
 	}
