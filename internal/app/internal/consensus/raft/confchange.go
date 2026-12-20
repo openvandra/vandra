@@ -86,16 +86,34 @@ func (p *Plugin) joint() bool {
 	return len(p.st.conf.GetVotersOutgoing()) > 0
 }
 
+// errChangeContext is a configuration change that does not name the role
+// and Node of each member it adds.
+var errChangeContext = errors.New("raft: a configuration change without its members' roles and Nodes")
+
+// named reports whether cc's context names the role and Node of each
+// member it adds, as Change writes it.
+func named(cc *pb.ConfChangeV2) bool {
+	ctx := cc.GetContext()
+	if len(ctx) != 9*len(cc.GetChanges()) {
+		return false
+	}
+	for i, c := range cc.GetChanges() {
+		role := consensus.Role(ctx[9*i])
+		if c.GetType() != pb.ConfChangeRemoveNode && (role < consensus.Voter || role > consensus.StagedWitness ||
+			binary.BigEndian.Uint64(ctx[9*i+1:]) == 0 || !consensus.ValidRaftID(c.GetNodeId())) {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
 	ctx := cc.GetContext()
 	for i, c := range cc.GetChanges() {
 		if c.GetType() == pb.ConfChangeRemoveNode {
 			continue
 		}
-		role, node := consensus.Voter, c.GetNodeId()
-		if len(ctx) == 9*len(cc.GetChanges()) {
-			role, node = consensus.Role(ctx[9*i]), binary.BigEndian.Uint64(ctx[9*i+1:])
-		}
+		role, node := consensus.Role(ctx[9*i]), binary.BigEndian.Uint64(ctx[9*i+1:])
 		p.st.nodes[c.GetNodeId()] = node
 		// A voter demoted in a joint change votes until raft leaves it:
 		// its role changes then.

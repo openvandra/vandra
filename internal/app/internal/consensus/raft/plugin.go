@@ -664,7 +664,10 @@ func (p *Plugin) commit(ents []*pb.Entry) bool {
 			data = e.GetData()
 		case pb.EntryConfChangeV2, pb.EntryConfChange:
 			if e.GetIndex() > p.st.confIndex {
-				p.applyConfChange(e)
+				if err := p.applyConfChange(e); err != nil {
+					p.fail(err)
+					return false
+				}
 				p.st.confIndex, changed = e.GetIndex(), true
 			}
 		}
@@ -681,17 +684,15 @@ func (p *Plugin) commit(ents []*pb.Entry) bool {
 	return p.running()
 }
 
-func (p *Plugin) applyConfChange(e *pb.Entry) {
-	if e.GetType() == pb.EntryConfChange {
-		cc := &pb.ConfChange{}
-		if proto.Unmarshal(e.GetData(), cc) == nil {
-			p.st.conf = p.rn.ApplyConfChange(cc)
-		}
-		return
-	}
+// applyConfChange applies a committed configuration change, which names
+// the role and Node of each member it adds: one that does not, written
+// by no leader of this plugin, stops it rather than be guessed at.
+func (p *Plugin) applyConfChange(e *pb.Entry) error {
 	cc := &pb.ConfChangeV2{}
-	if proto.Unmarshal(e.GetData(), cc) == nil {
-		p.st.conf = p.rn.ApplyConfChange(cc)
-		p.applyRoles(cc)
+	if e.GetType() != pb.EntryConfChangeV2 || proto.Unmarshal(e.GetData(), cc) != nil || !named(cc) {
+		return errChangeContext
 	}
+	p.st.conf = p.rn.ApplyConfChange(cc)
+	p.applyRoles(cc)
+	return nil
 }
