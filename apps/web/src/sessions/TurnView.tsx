@@ -60,6 +60,7 @@ import { turnLabels } from "./turnLabels.ts";
 import { callName, clock, duration, forkPoint, type Row, tokens } from "./turns.ts";
 import type { ViaName } from "./turnVia.ts";
 import { keyedFiles, SentActions, ShareMessageMenu } from "./UserMessage.tsx";
+import { whyText } from "./unpriced.ts";
 import { money } from "./usage.ts";
 import { outputPage } from "./viewers.tsx";
 
@@ -658,10 +659,12 @@ function TurnDetails({ row, via }: { row: Row & { kind: "turn" }; via: ViaName |
             label={t("usage.cost")}
             note={
               u.unpriced === u.requests
-                ? undefined
+                ? whyText(u.why)
                 : u.unpriced > 0
-                  ? t("turn.partlyPriced", { n: formatNumber(u.unpriced) })
-                  : t("turn.estimate")
+                  ? t("usage.unpricedCount", { n: formatNumber(u.unpriced), why: whyText(u.why) })
+                  : u.estimated > 0
+                    ? t("usage.estimatedPart", { amount: money(u.estimated) })
+                    : t("turn.estimate")
             }
           >
             {u.unpriced === u.requests ? t("turn.unpriced") : money(u.cost)}

@@ -20,8 +20,10 @@ import { CacheRewrite } from "./CacheRewrite.tsx";
 import type { ExitCache } from "./cacheRate.ts";
 import { DayChart } from "./DayChart.tsx";
 import { modelLabel } from "./modelLabel.ts";
+import { PriceReferences } from "./PriceReferences.tsx";
 import { PriceSource, pricesLine, usePrices } from "./PriceSource.tsx";
 import { Stats } from "./Stats.tsx";
+import { whyText } from "./unpriced.ts";
 import {
   by,
   byDay,
@@ -72,7 +74,12 @@ export function UsagePage({
       sources={[{ key: "", name: "", hours, loose }]}
       exits={exits}
       now={now}
-      actions={<PriceSource prices={prices} commands={commands} />}
+      actions={
+        <>
+          <PriceReferences client={client} prices={prices} />
+          <PriceSource prices={prices} commands={commands} />
+        </>
+      }
       alert={
         prices?.error && (
           <Alert variant="destructive">
@@ -180,7 +187,7 @@ function UsageBody({
     }))
     .filter((n) => n.spent.requests > 0)
     .sort((a, b) => b.spent.cost - a.spent.cost || tokens(b.spent) - tokens(a.spent));
-  const unpriced = periods[2]?.[1].unpriced ?? 0;
+  const lastMonth = periods[2]?.[1];
 
   return (
     <>
@@ -219,14 +226,22 @@ function UsageBody({
                         tokens: compact(tokens(s)),
                         requests: formatNumber(s.requests),
                       })}
+                      {s.estimated > 0 && (
+                        <span className="block">
+                          {t("usage.estimatedPart", { amount: money(s.estimated) })}
+                        </span>
+                      )}
                       {note && <span className="block">{note}</span>}
                     </>
                   ),
                 }))}
               />
-              {unpriced > 0 && (
+              {lastMonth && lastMonth.unpriced > 0 && (
                 <p className="text-muted-foreground text-sm">
-                  {t("usage.unpriced", { n: formatNumber(unpriced) })}
+                  {t("usage.unpriced", {
+                    n: formatNumber(lastMonth.unpriced),
+                    why: whyText(lastMonth.why),
+                  })}
                 </p>
               )}
             </div>

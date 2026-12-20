@@ -20,6 +20,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { t } from "../shared/messages.ts";
 import { PrivateError } from "../shared/PrivateError.tsx";
+import { referenceItems, referenceOf, referenceValue } from "./priceReference.ts";
 import { agentNames, agentsOf } from "./providers.ts";
 import {
   type Choice,
@@ -42,6 +43,7 @@ export function ProviderTargetFields({
   wanted,
   dialects,
   resolution,
+  catalogs,
   catalogName,
   onChange,
 }: {
@@ -51,6 +53,8 @@ export function ProviderTargetFields({
   wanted: string[];
   dialects: string[];
   resolution: ProviderResolution | undefined;
+  // catalogs are the catalogued providers a relay can be priced as.
+  catalogs: CatalogProvider[];
   catalogName: (id: string) => string;
   onChange: (draft: TargetDraft) => void;
 }) {
@@ -107,6 +111,17 @@ export function ProviderTargetFields({
               </div>
             </Field>
           )}
+          <ChoiceField
+            id="provider-price-reference"
+            label={t("prices.reference")}
+            value={referenceValue(draft.priceReference)}
+            items={referenceItems(catalogs, referenceValue(draft.priceReference))}
+            onChange={(v) => {
+              const { priceReference: _, ...rest } = draft;
+              const ref = referenceOf(v);
+              onChange(ref ? { ...rest, priceReference: ref } : rest);
+            }}
+          />
         </>
       ) : (
         <CatalogFields draft={draft} catalog={catalog} choices={choices} onChange={onChange} />

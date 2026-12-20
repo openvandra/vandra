@@ -13,6 +13,7 @@ import { mcpToolName } from "@/components/tool-call-data";
 import { formatNumber, numberFormat } from "../shared/format.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { type Entry, runningTurnStart } from "./model.ts";
+import { countReason, noUnpriced, type Unpriced, unpricedOf } from "./unpriced.ts";
 
 // unmarkedSteers are the agents whose steers look like prompts.
 const unmarkedSteers = new Set(["codex", "pi"]);
@@ -53,7 +54,8 @@ export type Row =
 
 // TurnUsage is what a turn's requests used: the prompt read uncached,
 // read from the cache and written to it, the output, the models asked in
-// the order first asked, and what the priced requests cost in dollars.
+// the order first asked, and what the priced requests cost in dollars,
+// estimated the part at a reference's public prices; the others by why.
 type TurnUsage = {
   requests: number;
   input: number;
@@ -62,7 +64,9 @@ type TurnUsage = {
   output: number;
   models: string[];
   cost: number;
+  estimated: number;
   unpriced: number;
+  why: Unpriced;
 };
 
 // addUsage counts a request's usage into what came before it.
@@ -75,7 +79,9 @@ function addUsage(before: TurnUsage | undefined, e: Entry & { kind: "usage" }): 
     output: 0,
     models: [],
     cost: 0,
+    estimated: 0,
     unpriced: 0,
+    why: noUnpriced,
   };
   return {
     requests: sum.requests + 1,
@@ -85,7 +91,9 @@ function addUsage(before: TurnUsage | undefined, e: Entry & { kind: "usage" }): 
     output: sum.output + e.output,
     models: e.model && !sum.models.includes(e.model) ? [...sum.models, e.model] : sum.models,
     cost: sum.cost + (e.cost ?? 0),
+    estimated: sum.estimated + (e.estimated ? (e.cost ?? 0) : 0),
     unpriced: sum.unpriced + (e.cost === undefined ? 1 : 0),
+    why: e.cost === undefined ? countReason(sum.why, e.unpriced) : sum.why,
   };
 }
 
@@ -101,7 +109,9 @@ const recordedUsage = (u: NonNullable<Turn["usage"]>): TurnUsage | undefined =>
         output: Number(u.output),
         models: u.models,
         cost: u.cost,
+        estimated: u.estimated,
         unpriced: Number(u.unpriced),
+        why: unpricedOf(u.unpriced, u.why),
       };
 
 const ended = (status: TurnStatus | undefined): TurnState | undefined => {

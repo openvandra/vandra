@@ -33,6 +33,7 @@ import { ceiling } from "./DayChart.tsx";
 import { type Call, cacheShare, callsOf, peak } from "./modelCalls.ts";
 import { modelLabel } from "./modelLabel.ts";
 import { Stats } from "./Stats.tsx";
+import { reasonText, unpricedOf, whyText } from "./unpriced.ts";
 import { compact, money, percent } from "./usage.ts";
 
 const signed = numberFormat({
@@ -110,6 +111,18 @@ function Totals({ sum }: { sum: NonNullable<ReturnType<typeof callsOf>["sum"]> }
   const prompt = Number((u?.input ?? 0n) + (u?.cacheRead ?? 0n) + (u?.cacheWrite ?? 0n));
   const output = Number(u?.output ?? 0n);
   const unpriced = Number(u?.unpriced ?? 0n);
+  const estimated = u?.estimated ?? 0;
+  const costNotes = [
+    ...(estimated > 0 ? [t("usage.estimatedPart", { amount: money(estimated) })] : []),
+    ...(unpriced > 0
+      ? [
+          t("usage.unpricedCount", {
+            n: formatNumber(unpriced),
+            why: whyText(unpricedOf(u?.unpriced ?? 0n, u?.why)),
+          }),
+        ]
+      : []),
+  ];
   const hits = cacheShare(sum);
   return (
     <Stats
@@ -122,8 +135,12 @@ function Totals({ sum }: { sum: NonNullable<ReturnType<typeof callsOf>["sum"]> }
         {
           label: t("usage.cost"),
           value: money(u?.cost ?? 0),
-          ...(unpriced > 0 && {
-            detail: t("usage.unpricedCount", { n: formatNumber(unpriced) }),
+          ...(costNotes.length > 0 && {
+            detail: costNotes.map((n) => (
+              <span key={n} className="block">
+                {n}
+              </span>
+            )),
           }),
         },
         {
@@ -271,7 +288,14 @@ function Request({
   const rows: [string, string][] = [
     [t("usage.when"), time(call.at)],
     [t("usage.model"), call.model ? modelLabel(call.model) : "–"],
-    [t("usage.cost"), call.cost === undefined ? t("usage.notPriced") : money(call.cost)],
+    [
+      t("usage.cost"),
+      call.cost === undefined
+        ? reasonText(call.unpriced)
+        : call.estimated
+          ? t("usage.estimatedCost", { amount: money(call.cost) })
+          : money(call.cost),
+    ],
     [t("usage.cacheHits"), share === undefined ? "–" : percent(share)],
     [
       t("usage.context"),

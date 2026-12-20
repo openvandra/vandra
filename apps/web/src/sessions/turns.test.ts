@@ -9,6 +9,7 @@ import {
   TurnUsageSchema,
   TurnViaSchema,
   turnId,
+  UnpricedReason,
 } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import type { Entry } from "./model.ts";
@@ -348,7 +349,14 @@ describe("startsTurn", () => {
 });
 
 describe("a turn's usage", () => {
-  const used = (id: string, input: number, output: number, model = "", cost?: number): Entry => ({
+  const used = (
+    id: string,
+    input: number,
+    output: number,
+    model = "",
+    cost?: number,
+    more: { estimated?: true; unpriced?: UnpricedReason } = {},
+  ): Entry => ({
     kind: "usage",
     id,
     live: false,
@@ -358,6 +366,7 @@ describe("a turn's usage", () => {
     output,
     model,
     ...(cost === undefined ? {} : { cost }),
+    ...more,
   });
   it("sums its requests', shown with no entry of their own", () => {
     const got = rows(
@@ -388,7 +397,9 @@ describe("a turn's usage", () => {
           output: 30,
           models: ["claude-x", "claude-y"],
           cost: 1.5,
+          estimated: 0,
           unpriced: 1,
+          why: { endpoint: 0, cacheLifetime: 0, speed: 0, model: 1 },
         },
       ],
       [["a3"], undefined],
@@ -412,7 +423,9 @@ describe("a turn's usage", () => {
           output: 4n,
           models: ["claude-x"],
           cost: 0.5,
-          unpriced: 1n,
+          estimated: 0.25,
+          unpriced: 3n,
+          why: { endpoint: 1n, speed: 1n },
         }),
       },
     ];
@@ -432,7 +445,34 @@ describe("a turn's usage", () => {
       output: 4,
       models: ["claude-x"],
       cost: 0.5,
-      unpriced: 1,
+      estimated: 0.25,
+      unpriced: 3,
+      // Those of no reason given are the model's.
+      why: { endpoint: 1, cacheLifetime: 0, speed: 1, model: 1 },
+    });
+  });
+
+  it("counts each request not priced by why, and the estimated part of the cost", () => {
+    const [, turn] = rows(
+      [
+        user("u1", 0),
+        agent("a1", 1),
+        used("r1", 1, 1, "m", 2, { estimated: true }),
+        used("r2", 1, 1, "m", 1),
+        used("r3", 1, 1, "m", undefined, { unpriced: UnpricedReason.ENDPOINT }),
+        used("r4", 1, 1, "m", undefined, { unpriced: UnpricedReason.ENDPOINT }),
+        used("r5", 1, 1, "m", undefined, { unpriced: UnpricedReason.CACHE_LIFETIME }),
+      ],
+      idle(),
+      [],
+      0n,
+      epoch,
+    );
+    expect(turn?.kind === "turn" && turn.usage).toMatchObject({
+      cost: 3,
+      estimated: 2,
+      unpriced: 3,
+      why: { endpoint: 2, cacheLifetime: 1, speed: 0, model: 0 },
     });
   });
 });
