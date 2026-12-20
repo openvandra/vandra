@@ -4,17 +4,21 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   decodeRouter,
   decodeRouterSettings,
+  effectiveRouter,
   ROUTER_SETTINGS,
   ROUTERS,
   type RouterInfo,
   type Session,
+  routerBindings,
   saveRouter,
   setRouter,
+  uriNodeId,
 } from "@vandra/app";
 import { useState } from "react";
 import { ComposerAttachItem, ComposerPinned } from "@/components/composer";
 import { ComposerModePicker } from "@/components/composer-select";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { InputGroupSheetContext } from "@/components/ui/input-group";
 import {
   Select,
@@ -30,14 +34,15 @@ const follow = "\u0000";
 function routerLabel(info: RouterInfo) {
   return info.capabilities.includes("content") ? `${info.name} · Reads turn content` : info.name;
 }
-function useRouters(client: Remote) {
+function useRouters(client: Remote, node: string | undefined) {
   const rows = useCollection(client, ROUTERS);
   const settings = useCollection(client, ROUTER_SETTINGS);
   const routers = (rows ?? noRows).map((r) => decodeRouter(r.data));
   const held = settings?.[0] && decodeRouterSettings(settings[0].data);
   return {
     routers,
-    value: held?.router || "manual",
+    held,
+    value: effectiveRouter(held, node ? uriNodeId(node) : ""),
     ready: rows !== undefined && settings !== undefined,
   };
 }
@@ -54,10 +59,33 @@ function itemsOf(routers: RouterInfo[], value: string) {
     items.push({ value, label: `${value} · Unavailable here`, description: "uses Manual" });
   return items;
 }
-export function RouterSettings({ client }: { client: Remote }) {
-  const { routers, value, ready } = useRouters(client);
+export function RouterSettings({
+  client,
+  node,
+  peers,
+}: {
+  client: Remote;
+  node: string | undefined;
+  peers: string[];
+}) {
+  const { routers, value, ready, held } = useRouters(client, node);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState("");
+  const table =
+    pending && node
+      ? routerBindings(held, uriNodeId(node), peers.map(uriNodeId), pending)
+      : undefined;
+  function submit(choice: string | Record<string, string>) {
+    setSaving(true);
+    void saveRouter(client, choice)
+      .then((out) => {
+        if (!out.accepted) setError(out.message);
+        else setPending("");
+      })
+      .catch(() => setError("Could not save router. Try again."))
+      .finally(() => setSaving(false));
+  }
   const items = itemsOf(routers, value);
   return (
     <FieldGroup>
@@ -70,13 +98,11 @@ export function RouterSettings({ client }: { client: Remote }) {
           onValueChange={(v) => {
             if (typeof v !== "string") return;
             setError("");
-            setSaving(true);
-            void saveRouter(client, v)
-              .then((out) => {
-                if (!out.accepted) setError(out.message);
-              })
-              .catch(() => setError("Could not save router. Try again."))
-              .finally(() => setSaving(false));
+            if (v === "manual" || v === "sticky") {
+              setPending("");
+              submit(v);
+            } else if (node) setPending(v);
+            else setError("Connect to this Node to confirm its router binding.");
           }}
         >
           <SelectTrigger id="network-router" className="w-full">
@@ -90,14 +116,38 @@ export function RouterSettings({ client }: { client: Remote }) {
             ))}
           </SelectContent>
         </Select>
+        {table && (
+          <>
+            <FieldDescription>
+              Review all Node bindings before saving. New peers default to Sticky.{" "}
+              {items.find((i) => i.value === pending)?.label}
+            </FieldDescription>
+            {Object.entries(table).map(([id, binding]) => (
+              <FieldDescription key={id}>
+                {id} → {binding}
+              </FieldDescription>
+            ))}
+            <Button disabled={saving} onClick={() => submit(table)}>
+              Confirm all bindings
+            </Button>
+            <Button variant="outline" disabled={saving} onClick={() => setPending("")}>
+              Cancel
+            </Button>
+          </>
+        )}
         {error && <PrivateError>{error}</PrivateError>}
       </Field>
     </FieldGroup>
   );
 }
 // The + menu always offers the choice; only a differing override gets a chip.
-export function useSessionRouter(client: Remote, session: Session, canBridge: boolean) {
-  const { routers, value, ready } = useRouters(client);
+export function useSessionRouter(
+  client: Remote,
+  node: string | undefined,
+  session: Session,
+  canBridge: boolean,
+) {
+  const { routers, value, ready } = useRouters(client, node);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const overridden = ready && session.router !== "" && session.router !== value;
