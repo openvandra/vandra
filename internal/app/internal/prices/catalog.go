@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"runtime/debug"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -148,6 +147,9 @@ func (p *Prices) Count() int {
 // dated is a model name's release date suffix, as in "claude-x-20250101".
 var dated = regexp.MustCompile(`-\d{8}$`)
 
+// aliases are the names agents record for a family's latest model.
+var aliases = []string{"opus", "sonnet", "haiku"}
+
 // Lookup finds provider's model, by its name or the name without a date:
 // as the catalog lists it, by id, alias or retired id, under the provider
 // that serves it, else as models.dev does. Under no provider, it is its
@@ -245,15 +247,15 @@ func over(n int64) Clause { return Clause{Attr: ContextTokens, Op: ">", Num: n} 
 
 // publisher is the provider that publishes the model name, or short,
 // names: as the catalog says, else the one of the catalog's publishers
-// models.dev lists it under; "" for none or several, and for an alias of
-// no version, as "opus", which names whichever model is latest.
+// models.dev lists it under; "" for none or several, and for an alias,
+// as "opus", which names whichever model is latest.
 func (p *Prices) publisher(name, short string) string {
 	for _, n := range []string{name, short} {
 		if k := listedPublisher(n); k != "" {
 			return k
 		}
 	}
-	if !strings.ContainsAny(name, "0123456789") {
+	if slices.Contains(aliases, short) {
 		return ""
 	}
 	found := ""
