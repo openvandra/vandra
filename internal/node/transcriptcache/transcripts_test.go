@@ -178,7 +178,8 @@ func TestTranscriptUsageKeepsThroughAndWindow(t *testing.T) {
 func TestUsageAfterCacheUpgrade(t *testing.T) {
 	x, path := open(t)
 	save(t, x, 0, app.TranscriptHead{Items: 1, Segments: []app.TranscriptSegment{{Size: 10}}}, nil, map[int]app.Usage{0: usageOf("old", 1)})
-	x = upgradeCache(t, x, path)
+	downgradeCache(t, x)
+	x = reopenCache(t, x, path)
 	h, ok, err := x.Head("k")
 	if err != nil || !ok || !h.Reindex {
 		t.Fatalf("missing replay marker: %+v %v", h, err)
@@ -197,5 +198,27 @@ func TestUsageAfterCacheUpgrade(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got[1], want) {
 		t.Fatalf("usage after v16 rebuild: got %+v, want %+v", got[1], want)
+	}
+}
+
+func TestV16OriginWithoutUsage(t *testing.T) {
+	x, path := open(t)
+	h := app.TranscriptHead{Epoch: []byte{1}, Begun: true, Items: 2, Tailed: true, Cut: 10, Start: 9,
+		Segments: []app.TranscriptSegment{{Size: 20, Probe: []byte{2}}}}
+	save(t, x, 0, h, nil, nil)
+	if err := x.Save("unknown", 0, h, nil, map[int]app.Usage{1: usageOf("old", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	downgradeCache(t, x)
+	if _, err := x.w.Exec("UPDATE transcripts SET format = 99 WHERE key = 'unknown'"); err != nil {
+		t.Fatal(err)
+	}
+	x = reopenCache(t, x, path)
+	if _, ok, err := x.Head("unknown"); err != nil || ok {
+		t.Fatalf("unknown format accepted: %v %v", ok, err)
+	}
+	h.Items, h.Reindex = 0, true
+	if got, ok, err := x.Head("k"); err != nil || !ok || !reflect.DeepEqual(got, h) {
+		t.Fatalf("lost origin without usage: %+v %v", got, err)
 	}
 }

@@ -21,10 +21,11 @@ import (
 // version covers both the schema and how text is indexed.
 const version = 17
 
-// The old usage lacks the route and context window. Keep the file probes
-// and offset origin, marking affected indexes for replay on first use.
+// Format 5 shares format 6's offset origin, but its usage lacks the route
+// and context window. Replay even indexes without usage: their turns may
+// already depend on the origin. The app verifies file probes before reuse.
 const upgrade16 = `
-UPDATE transcripts SET items = -1 WHERE key IN (SELECT key FROM transcript_usage);
+UPDATE transcripts SET format = 6, items = -1 WHERE format IN (5, 6);
 DROP TABLE transcript_usage;
 ` + usageSchema
 
