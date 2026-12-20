@@ -54,7 +54,10 @@ func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
 		t.Fatalf("concurrent routing was queued: %v", busy)
 	}
 	in := &apppb.BridgeTurn{Model: "synthetic-model"}
-	ctx := context.WithValue(one.ctx, discoveryKey{}, func() { time.Sleep(20 * time.Millisecond) })
+	warmOffer(one, twoNodes.self)
+	slow := func() { time.Sleep(20 * time.Millisecond) }
+	one.app.Nodes.(*delayedNodes).onList.Store(&slow)
+	ctx := one.ctx
 	selected, err := one.app.routeBridge(ctx, picked, sidA, in)
 	if err != nil || selected == nil || selected.provider.GetNode() != picked.GetNode() {
 		t.Fatalf("first selection %+v: %v", selected, err)
@@ -81,6 +84,7 @@ func TestRouterCandidatesDistinguishAnUnavailableEngineFromItsNode(t *testing.T)
 	one, _, oneNodes, twoNodes := newNodeFixtures(t, withBridges(t))
 	id, _ := bridgeTo(t, one, twoNodes.self, "missing", "")
 	pick := one.storedProvider(id)
+	warmOffer(one, twoNodes.self)
 	previous := &apppb.TurnVia{Node: twoNodes.self.String(), Agent: "gate", Model: "custom-model"}
 	candidates, _ := one.app.routerCandidates(one.ctx, pick, "picked-model", previous)
 	sawPick, sawPrevious := false, false
@@ -176,6 +180,7 @@ func TestStickyUsesHealthyPreviousWhenPickIsNotAdvertised(t *testing.T) {
 	one, two, _, nodes := newNodeFixtures(t, withBridges(t))
 	id, _ := bridgeTo(t, one, nodes.self, "missing", "")
 	pick := one.storedProvider(id)
+	warmOffer(one, nodes.self)
 	previous := &apppb.TurnVia{Node: nodes.self.String(), Agent: "gate"}
 	candidates, choices := one.app.routerCandidates(one.ctx, pick, "", previous)
 	request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(pick, "").ID, Previous: viaCandidate(previous)}
@@ -203,14 +208,15 @@ func TestRouterDisableDuringDiscovery(t *testing.T) {
 	one.send(sidA, "hold")
 	defer func() { one.app.agent("gate").(*caller).hold <- struct{}{} }()
 	one.eventually("active turn", func() bool { one.app.mu.Lock(); defer one.app.mu.Unlock(); return one.app.active[sidA] != nil })
-	ctx := context.WithValue(one.ctx, discoveryKey{}, func() {
+	disable := func() {
 		_, err := one.app.disablePlugin(one.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.DisablePlugin{Instance: "sticky"}))
 		if err != nil {
 			t.Fatal(err)
 		}
-	})
-	u, err := one.app.routeBridge(ctx, pick, sidA, &apppb.BridgeTurn{})
-	if err != nil || u == nil || u.provider != pick || u.router != "sticky" || u.fallback != routeDisabled {
+	}
+	one.app.Nodes.(*delayedNodes).onList.Store(&disable)
+	u, err := one.app.routeBridge(one.ctx, pick, sidA, &apppb.BridgeTurn{})
+	if err != nil || u == nil || u.provider != pick || u.router != "sticky" || u.decidedUs == 0 || u.fallback != routeDisabled {
 		t.Fatalf("late disable: %+v %v", u, err)
 	}
 	if one.rows(routersName)["sticky"] != nil || loadedPlugins(t, one).stats.get("sticky").proto("sticky").Calls != 0 {

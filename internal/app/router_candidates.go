@@ -96,9 +96,7 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 		if ctx.Err() != nil {
 			break
 		}
-		queryCtx, queryCancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		engines, err := a.cachedEnginesOf(queryCtx, n.ID)
-		queryCancel()
+		engines, err := a.cachedEnginesOf(ctx, n.ID)
 		reachable := err == nil
 		// A canceled query says nothing about the remote Node's health.
 		if ctx.Err() == nil || err == nil {

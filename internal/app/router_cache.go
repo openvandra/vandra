@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -27,32 +28,49 @@ type cachedOffer struct {
 
 // offerCache keeps what each Node last said it offers.
 type offerCache struct {
-	mu     sync.Mutex
-	of     map[keywire.NodeID]cachedOffer
-	misses int
+	mu         sync.Mutex
+	of         map[keywire.NodeID]cachedOffer
+	refreshing map[keywire.NodeID]bool
 }
 
-// cachedEnginesOf is enginesOf, answered from what node said lately.
+var errOfferPending = errors.New("router: no current offer")
+
+// A turn never waits for remote discovery. Expired offers cannot authorize
+// a provider while a refresh is pending.
 func (a *App) cachedEnginesOf(ctx context.Context, node keywire.NodeID) (*apppb.Engines, error) {
 	if _, self := a.self(); node == self {
 		return a.engines(ctx), nil
 	}
 	c := &a.offers
-	now := time.Now()
-	c.mu.Lock()
-	o, ok := c.of[node]
-	c.mu.Unlock()
-	if ok && (o.err == nil && now.Sub(o.at) < candidatesFresh || o.err != nil && now.Sub(o.at) < candidatesFailed) {
-		return o.engines, o.err
-	}
-	engines, err := a.enginesOf(ctx, node)
-	// Cache the discovery budget expiring, never a caller abandoning a turn.
-	if err != nil && ctx.Err() == context.Canceled {
-		return engines, err
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.misses++
+	if o, ok := c.of[node]; ok {
+		ttl := candidatesFresh
+		if o.err != nil {
+			ttl = candidatesFailed
+		}
+		if time.Since(o.at) < ttl {
+			return o.engines, o.err
+		}
+	}
+	if !c.refreshing[node] && len(c.refreshing) < maxCachedNodes {
+		if c.refreshing == nil {
+			c.refreshing = make(map[keywire.NodeID]bool)
+		}
+		c.refreshing[node] = true
+		a.turns.Go(func() { a.refreshOffer(context.WithoutCancel(ctx), node) })
+	}
+	return nil, errOfferPending
+}
+
+func (a *App) refreshOffer(parent context.Context, node keywire.NodeID) {
+	ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
+	defer cancel()
+	engines, err := a.enginesOf(ctx, node)
+	c := &a.offers
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.refreshing, node)
 	if c.of == nil {
 		c.of = map[keywire.NodeID]cachedOffer{}
 	}
@@ -67,5 +85,4 @@ func (a *App) cachedEnginesOf(ctx context.Context, node keywire.NodeID) (*apppb.
 		delete(c.of, oldest)
 	}
 	c.of[node] = cachedOffer{at: time.Now(), engines: engines, err: err}
-	return engines, err
 }

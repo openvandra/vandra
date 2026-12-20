@@ -47,6 +47,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		t.routed = true
 		return t.upstream, nil
 	}
+	began := time.Now()
 	var id string
 	var settings *apppb.RouterSettings
 	var previous *apppb.TurnVia
@@ -77,8 +78,8 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	if settings != nil {
 		rt, instance, why, id = a.defaultRouter(ctx, settings)
 	}
-	manual := func(why string, elapsed time.Duration) (*routedUpstream, error) {
-		selected := &routedUpstream{provider: p, model: in.GetModel(), fallback: why, decidedUs: uint64(elapsed.Microseconds())}
+	manual := func(why string) (*routedUpstream, error) {
+		selected := &routedUpstream{provider: p, model: in.GetModel(), fallback: why, decidedUs: uint64(max(1, time.Since(began).Microseconds()))}
 		if why != "" {
 			selected.router = id
 		}
@@ -90,18 +91,16 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		return selected, nil
 	}
 	if rt == nil {
-		return manual(why, 0)
+		return manual(why)
 	}
-	began := time.Now()
 	candidates, choices := a.routerCandidates(ctx, p, in.GetModel(), previous)
-	// Discovery may have waited on other Nodes. Order this short
-	// in-process decision and publication with enable and disable.
+	// Order the final instance check, decision and publication with lifecycle changes.
 	if instance {
 		a.routerMu.Lock()
 		defer a.routerMu.Unlock()
 		rt, _, why = a.routerFor(ctx, id)
 		if rt == nil {
-			return manual(why, time.Since(began))
+			return manual(why)
 		}
 	}
 	request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(p, in.GetModel()).ID, Previous: viaCandidate(previous)}
@@ -119,10 +118,6 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		}
 	}
 	decision, err := rt.Decide(ctx, request)
-	elapsed := time.Since(began)
-	if instance {
-		a.routeCounted(id, elapsed, err)
-	}
 	fallback := ""
 	if err != nil {
 		fallback = routerFailure(err)
@@ -159,13 +154,18 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			return nil, forbidden()
 		}
 	}
-	selected = &routedUpstream{provider: selected.provider, model: selected.model, router: id, fallback: fallback, decidedUs: uint64(max(1, elapsed.Microseconds()))}
+	selected = &routedUpstream{provider: selected.provider, model: selected.model, router: id, fallback: fallback}
 	seen := map[string]bool{candidateOf(selected.provider, selected.model).ID: true}
 	for _, id := range decision.Fallbacks {
 		if u := choices[id]; u != nil && !seen[id] {
 			selected.fallbacks = append(selected.fallbacks, u)
 			seen[id] = true
 		}
+	}
+	elapsed := max(time.Microsecond, time.Since(began))
+	selected.decidedUs = uint64(elapsed.Microseconds())
+	if instance {
+		a.routeCounted(id, elapsed, err)
 	}
 	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		return a.recordRouterVia(tx, session, t, selected)
