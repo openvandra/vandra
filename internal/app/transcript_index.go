@@ -16,7 +16,7 @@ type TranscriptIndex interface {
 	Mark(key string, item int) (m TranscriptMark, ok bool, err error)
 	// Usage returns what the requests of transcript key's usage items in
 	// [from, to) used, by item. Of each, what prices it is kept: Provider,
-	// Model, Tokens and Unpriced.
+	// Through, Model, At, Tokens, Unpriced and Window.
 	Usage(key string, from, to int) (map[int]Usage, error)
 	// Save drops what was kept of transcript key's items from on, then
 	// keeps marks and usage, of items below h.Items, and h, all at once.
@@ -29,7 +29,7 @@ type TranscriptIndex interface {
 // their lines. A change to any of them makes it another format;
 // TestTranscriptFormat fails until this and the digest the test records
 // are both changed.
-const TranscriptFormat = 5
+const TranscriptFormat = 6
 
 // TranscriptHead is how far a transcript is indexed: its first Items items,
 // read from Segments, one per file.

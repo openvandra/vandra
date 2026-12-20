@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/node/sqlitedb"
@@ -124,5 +125,93 @@ func TestTranscriptIndexOfAnEarlierRunIsTakenUp(t *testing.T) {
 	x.format++
 	if _, ok, err := x.Head("k"); err != nil || ok {
 		t.Fatalf("head of another format taken up: %v %v", ok, err)
+	}
+}
+
+// Cached usage preserves every field pricing reads, including Through and
+// Window, both before and after reopening the cache.
+func TestTranscriptUsageKeepsThroughAndWindow(t *testing.T) {
+	x, path := open(t)
+	at := time.UnixMilli(1797775200000)
+	want := app.Usage{
+		At:       at,
+		Provider: "vandra-relay1",
+		Through:  "relay1",
+		Model:    "gpt-5.3-codex",
+		Tokens: app.Tokens{
+			Input:              1000,
+			CacheRead:          200,
+			CacheWrite:         30,
+			CacheWriteHour:     40,
+			CacheWriteUnstated: 50,
+			Output:             60,
+		},
+		Unpriced: true,
+		Window:   258400,
+	}
+	save(t, x, 0, app.TranscriptHead{Items: 2, Segments: []app.TranscriptSegment{{Size: 10}}},
+		[]app.TranscriptMark{{Item: 0}}, map[int]app.Usage{1: want})
+
+	check := func(c *Cache) {
+		t.Helper()
+		got, err := c.Usage("k", 0, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got[1], want) {
+			t.Fatalf("usage got %+v, want %+v", got[1], want)
+		}
+	}
+	check(x)
+
+	if err := x.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	check(reopened)
+}
+
+// A v16 cache created before transcript_usage stored through and window is
+// discarded and rebuilt cleanly on open.
+func TestCacheOfVersion16WithoutThroughIsRebuilt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.db")
+	old, err := sqlitedb.OpenCache(path, `CREATE TABLE transcript_usage (
+		key TEXT NOT NULL,
+		item INTEGER NOT NULL,
+		provider TEXT NOT NULL,
+		model TEXT NOT NULL,
+		unpriced INTEGER NOT NULL,
+		at_ms INTEGER NOT NULL,
+		input INTEGER NOT NULL,
+		cache_read INTEGER NOT NULL,
+		cache_write INTEGER NOT NULL,
+		cache_write_hour INTEGER NOT NULL,
+		cache_write_unstated INTEGER NOT NULL,
+		output INTEGER NOT NULL,
+		PRIMARY KEY (key, item)
+	) WITHOUT ROWID`, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = old.Close()
+
+	x, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = x.Close() }()
+	want := app.Usage{Provider: "vandra-relay1", Through: "relay1", Model: "gpt-5.3-codex", Tokens: app.Tokens{Input: 100, Output: 10}, Window: 200000}
+	save(t, x, 0, app.TranscriptHead{Items: 2, Segments: []app.TranscriptSegment{{Size: 10}}},
+		[]app.TranscriptMark{{Item: 0}}, map[int]app.Usage{1: want})
+	got, err := x.Usage("k", 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got[1], want) {
+		t.Fatalf("usage after v16 rebuild: got %+v, want %+v", got[1], want)
 	}
 }

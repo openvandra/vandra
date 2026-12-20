@@ -20,7 +20,7 @@ import (
 
 // version is the schema's, and of how text is indexed; a cache of
 // another is made again.
-const version = 16
+const version = 17
 
 const schema = `
 CREATE TABLE files (
@@ -86,6 +86,7 @@ CREATE TABLE transcript_usage (
 	key TEXT NOT NULL,
 	item INTEGER NOT NULL,
 	provider TEXT NOT NULL,
+	through TEXT NOT NULL,
 	model TEXT NOT NULL,
 	unpriced INTEGER NOT NULL,
 	at_ms INTEGER NOT NULL,
@@ -95,6 +96,7 @@ CREATE TABLE transcript_usage (
 	cache_write_hour INTEGER NOT NULL,
 	cache_write_unstated INTEGER NOT NULL,
 	output INTEGER NOT NULL,
+	window INTEGER NOT NULL,
 	PRIMARY KEY (key, item)
 ) WITHOUT ROWID;
 `

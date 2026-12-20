@@ -65,7 +65,7 @@ func (x *Cache) Mark(key string, item int) (app.TranscriptMark, bool, error) {
 // Usage returns what the requests of transcript key's usage items in
 // [from, to) used, by item.
 func (x *Cache) Usage(key string, from, to int) (map[int]app.Usage, error) {
-	rows, err := x.r.Query(`SELECT item, provider, model, unpriced, at_ms, input, cache_read, cache_write, cache_write_hour, cache_write_unstated, output
+	rows, err := x.r.Query(`SELECT item, provider, through, model, unpriced, at_ms, input, cache_read, cache_write, cache_write_hour, cache_write_unstated, output, window
 		FROM transcript_usage WHERE key = ? AND item >= ? AND item < ?`, key, from, to)
 	if err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func (x *Cache) Usage(key string, from, to int) (map[int]app.Usage, error) {
 		var at int64
 		var u app.Usage
 		t := &u.Tokens
-		if err := rows.Scan(&item, &u.Provider, &u.Model, &u.Unpriced, &at, &t.Input, &t.CacheRead, &t.CacheWrite, &t.CacheWriteHour, &t.CacheWriteUnstated, &t.Output); err != nil {
+		if err := rows.Scan(&item, &u.Provider, &u.Through, &u.Model, &u.Unpriced, &at, &t.Input, &t.CacheRead, &t.CacheWrite, &t.CacheWriteHour, &t.CacheWriteUnstated, &t.Output, &u.Window); err != nil {
 			return nil, err
 		}
 		if at != 0 {
@@ -118,8 +118,8 @@ func (x *Cache) Save(key string, from int, h app.TranscriptHead, marks []app.Tra
 		}
 	}
 	if len(usage) > 0 {
-		st, err := tx.Prepare(`INSERT INTO transcript_usage (key, item, provider, model, unpriced, at_ms, input, cache_read, cache_write, cache_write_hour, cache_write_unstated, output)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		st, err := tx.Prepare(`INSERT INTO transcript_usage (key, item, provider, through, model, unpriced, at_ms, input, cache_read, cache_write, cache_write_hour, cache_write_unstated, output, window)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func (x *Cache) Save(key string, from int, h app.TranscriptHead, marks []app.Tra
 			if !u.At.IsZero() {
 				at = u.At.UnixMilli()
 			}
-			if _, err := st.Exec(key, item, u.Provider, u.Model, u.Unpriced, at, t.Input, t.CacheRead, t.CacheWrite, t.CacheWriteHour, t.CacheWriteUnstated, t.Output); err != nil {
+			if _, err := st.Exec(key, item, u.Provider, u.Through, u.Model, u.Unpriced, at, t.Input, t.CacheRead, t.CacheWrite, t.CacheWriteHour, t.CacheWriteUnstated, t.Output, u.Window); err != nil {
 				return err
 			}
 		}
