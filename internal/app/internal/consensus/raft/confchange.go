@@ -7,7 +7,9 @@ import (
 	"slices"
 
 	etcdraft "go.etcd.io/raft/v3"
+	"go.etcd.io/raft/v3/confchange"
 	pb "go.etcd.io/raft/v3/raftpb"
+	"go.etcd.io/raft/v3/tracker"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
@@ -161,7 +163,37 @@ func (p *Plugin) validateConfChange(cc *pb.ConfChangeV2) error {
 		}
 		byRaft[id], byNode[node] = node, id
 	}
-	return nil
+	return p.checkTransition(cc)
+}
+
+// checkTransition dry-runs cc against the current ConfState using etcd
+// raft's own confchange engine so any invalid transition (unknown
+// transition enum, leaving a non-joint config, entering or applying a
+// change while already joint, removing the last voter) fails cleanly
+// via p.fail before RawNode.ApplyConfChange can panic on it.
+func (p *Plugin) checkTransition(cc *pb.ConfChangeV2) error {
+	switch cc.GetTransition() {
+	case pb.ConfChangeTransitionAuto, pb.ConfChangeTransitionJointImplicit, pb.ConfChangeTransitionJointExplicit:
+	default:
+		return errChangeContext
+	}
+	chg := confchange.Changer{Tracker: tracker.MakeProgressTracker(1, 0)}
+	cfg, trk, err := confchange.Restore(chg, p.st.conf)
+	if err != nil {
+		return err
+	}
+	chg.Tracker.Config, chg.Tracker.Progress = cfg, trk
+	switch {
+	case cc.LeaveJoint():
+		_, _, err = chg.LeaveJoint()
+	default:
+		if autoLeave, ok := cc.EnterJoint(); ok {
+			_, _, err = chg.EnterJoint(autoLeave, cc.GetChanges()...)
+		} else {
+			_, _, err = chg.Simple(cc.GetChanges()...)
+		}
+	}
+	return err
 }
 
 func (p *Plugin) applyRoles(cc *pb.ConfChangeV2) {
