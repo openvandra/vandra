@@ -16,6 +16,7 @@ import type { Phase } from "../node/setup.ts";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette } from "../shared/Doodle.tsx";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { PrivateError } from "../shared/PrivateError.tsx";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
@@ -79,7 +80,9 @@ export function PasswordEntry({
         onSubmit={(e) => void submit(e)}
       >
         <Critter id="here" mood={wrong ? "sad" : "looking"} size={104} icon={icon} />
-        <h1 className="font-heading font-medium text-lg">{node.name}</h1>
+        <h1 className="font-heading font-medium text-lg">
+          <Masked value={node.name} />
+        </h1>
         <Field
           key={tries}
           data-invalid={wrong || !!error || undefined}

@@ -142,7 +142,8 @@ const maxNearby = 16;
 // NearbyChoice is a Node nearby to knock on, by the name it is shown by.
 export interface NearbyChoice {
   node: NearbyNode;
-  label: string;
+  // Separate so revealing one identifier never reveals the other.
+  tag?: string;
 }
 
 // nearbyChoices is each Node nearby, this computer's first, named by its
@@ -154,10 +155,10 @@ export function nearbyChoices(nodes: NearbyNode[]): NearbyChoice[] {
   const named = (n: NearbyNode) => ordered.filter((m) => m.name === n.name);
   return ordered.map((node) => {
     const same = named(node);
-    if (same.length === 1) return { node, label: node.name };
+    if (same.length === 1) return { node };
     const byNetwork = same.filter((m) => m.networkName === node.networkName).length === 1;
     const tag = byNetwork && node.networkName ? node.networkName : keyHex(node.key).slice(0, 6);
-    return { node, label: `${node.name} · ${tag}` };
+    return { node, tag };
   });
 }
 
