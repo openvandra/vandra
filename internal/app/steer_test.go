@@ -65,6 +65,16 @@ func (g endingSteerer) Steer(ctx context.Context, _ SessionRef, p Prompt) error 
 }
 
 func TestRejectedSteeringKeepsOrderAtTurnEnd(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		name := "closing first"
+		if early {
+			name = "refusal first"
+		}
+		t.Run(name, func(t *testing.T) { checkSteeringOrder(t, early) })
+	}
+}
+
+func checkSteeringOrder(t *testing.T, early bool) {
 	f := newFixtureWith(t, func(g *gate) Agent { return endingSteerer{g} })
 	create(f)
 	f.must("session.send", send("original"))
@@ -77,7 +87,13 @@ func TestRejectedSteeringKeepsOrderAtTurnEnd(t *testing.T) {
 	// committed between the refusal and the final queue transition.
 	f.app.mu.Lock()
 	active := f.app.active[sid]
+	cancel, done := active.steeringCancel, active.steeringDone
 	f.app.mu.Unlock()
+	if early {
+		// Simulate expiry of the delivery before the turn starts closing.
+		cancel()
+		<-done
+	}
 	f.app.finishSteering(active)
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "last", Steer: true})
 	f.agent.release <- nil

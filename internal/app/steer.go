@@ -158,19 +158,15 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.Que
 		}
 		if !accepted {
 			a.mu.Lock()
-			closing := t.steeringClosed
+			// Once delivery has failed, later steers must wait behind this
+			// one even if the turn has not begun closing yet. Restore the
+			// entire batch in the turn-end transaction.
+			t.steeringClosed = true
 			t.steeringPending = false
 			a.mu.Unlock()
-			back := append([]*apppb.QueuedMessage{m}, q.index.Steering...)
-			if closing {
-				// More steers can arrive before the turn end commits. Let
-				// unsteerAll restore them at the same position in one pass.
-				q.index.Steering = back
-				q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_QUEUED, "")
-				return q.save()
-			}
-			q.index.Steering = nil
-			return q.restore(back)
+			q.index.Steering = append([]*apppb.QueuedMessage{m}, q.index.Steering...)
+			q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_QUEUED, "")
+			return q.save()
 		}
 		q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_STEERED, t.record.Id)
 		return q.save()
