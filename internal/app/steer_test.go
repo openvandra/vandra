@@ -73,8 +73,15 @@ func TestRejectedSteeringKeepsOrderAtTurnEnd(t *testing.T) {
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "first", Steer: true})
 	f.steered("first")
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "second", Steer: true})
+	// Stop delivery, but hold the turn open until another steer has
+	// committed between the refusal and the final queue transition.
+	f.app.mu.Lock()
+	active := f.app.active[sid]
+	f.app.mu.Unlock()
+	f.app.finishSteering(active)
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "last", Steer: true})
 	f.agent.release <- nil
-	for _, text := range []string{"first", "second", "later"} {
+	for _, text := range []string{"first", "second", "last", "later"} {
 		f.started(text)
 		f.agent.release <- nil
 	}

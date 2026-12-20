@@ -157,13 +157,19 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.Que
 			return err
 		}
 		if !accepted {
-			// Restore the rejected head and its waiting successors in one
-			// pass. Separate insertions at the same position reverse them.
-			back := append([]*apppb.QueuedMessage{m}, q.index.Steering...)
-			q.index.Steering = nil
 			a.mu.Lock()
+			closing := t.steeringClosed
 			t.steeringPending = false
 			a.mu.Unlock()
+			back := append([]*apppb.QueuedMessage{m}, q.index.Steering...)
+			if closing {
+				// More steers can arrive before the turn end commits. Let
+				// unsteerAll restore them at the same position in one pass.
+				q.index.Steering = back
+				q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_QUEUED, "")
+				return q.save()
+			}
+			q.index.Steering = nil
 			return q.restore(back)
 		}
 		q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_STEERED, t.record.Id)
