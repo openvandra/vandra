@@ -452,17 +452,17 @@ func epoch16(b []byte) (e [16]byte) {
 // Nodes alike; the log is the same for every peer, so it ignores it. A
 // transcript shown from its tail is served from it while it is indexed.
 func (t *transcripts) ReadLog(ctx context.Context, _ keywire.Peer, log string, from uint64, limit, maxBytes int) (state.LogPage, error) {
-	return t.read(ctx, log, from, limit, maxBytes, false)
+	return t.read(ctx, log, from, limit, maxBytes, false, t.snapshot())
 }
 
 // readLog reads a transcript's log as ReadLog does, once it is indexed
 // whole: what the Node reads of a log itself, for turns and usage, counts
 // on all of it.
 func (t *transcripts) readLog(ctx context.Context, log string, from uint64, limit, maxBytes int) (state.LogPage, error) {
-	return t.read(ctx, log, from, limit, maxBytes, true)
+	return t.read(ctx, log, from, limit, maxBytes, true, t.snapshot())
 }
 
-func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, maxBytes int, whole bool) (state.LogPage, error) {
+func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, maxBytes int, whole bool, prices priceSnapshot) (state.LogPage, error) {
 	if err := ctx.Err(); err != nil {
 		return state.LogPage{}, err
 	}
@@ -493,7 +493,7 @@ func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, 
 		}
 		if !whole || x.tail == nil {
 			defer unlock()
-			return t.page(ctx, x, session, from, limit, maxBytes)
+			return t.page(ctx, x, session, from, limit, maxBytes, prices)
 		}
 		caught := x.caught
 		unlock()
@@ -516,7 +516,7 @@ func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, 
 
 // page reads x's items from offset from, reading back to it first where
 // the index has yet to reach it.
-func (t *transcripts) page(ctx context.Context, x *index, session string, from uint64, limit, maxBytes int) (state.LogPage, error) {
+func (t *transcripts) page(ctx context.Context, x *index, session string, from uint64, limit, maxBytes int, prices priceSnapshot) (state.LogPage, error) {
 	if x.back != nil && from < x.cutOffset() && (!x.based || from >= x.base+uint64(x.items)) {
 		// Short of the start known, a read near what was read back reads
 		// back to it within a bound, and one further, as a subscription's
@@ -573,8 +573,8 @@ func (t *transcripts) page(ctx context.Context, x *index, session string, from u
 							turns, turnsRead = x.turns.under(x.epoch), true
 							x.turnsMu.Unlock()
 						}
-						book := t.pricing()
-						priceUsage(it.GetUsage(), u, t.prices(), book.request(book.priceAt(turns, i), u))
+						book := prices.book
+						priceUsage(it.GetUsage(), u, prices.catalog, book.request(book.priceAt(turns, i), u))
 					}
 				}
 				b, err := proto.Marshal(it)
@@ -1104,10 +1104,10 @@ func priceUsage(item *apppb.Usage, u Usage, p *prices.Prices, tp turnPrice) {
 	}
 }
 
-// pricing is how the providers are priced now; nil before it is known.
-func (t *transcripts) pricing() *priceBook {
-	if t.book == nil {
-		return nil
+func (t *transcripts) snapshot() priceSnapshot {
+	s := priceSnapshot{catalog: t.prices()}
+	if t.book != nil {
+		s.book = t.book()
 	}
-	return t.book()
+	return s
 }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -526,48 +527,68 @@ func TestHistoricalModelCallsRebuildOnUpgrade(t *testing.T) {
 // maxModelCalls rows without duplicates or stale rows, and finishes scanning.
 func TestModelCallsRepriceRespectsBoundAndPartialScan(t *testing.T) {
 	startsProcesses(t)
-	secrets := filepath.Join(t.TempDir(), "secrets")
-	cache := newMemTranscripts()
-	projected := &atomic.Int64{}
-	otherProjected := &atomic.Int64{}
-	f := newFixtureWith(t, func(g *gate) Agent {
-		return &meteredGate{gate: g, projected: projected, otherProjected: otherProjected}
-	}, func(a *App) {
-		a.Secrets = secrets
-		a.TranscriptIndex = cache
-	})
-	f.must("provider.save", manualRelaySave(nil))
+	f := newFixtureWith(t, func(g *gate) Agent { return &meteredGate{gate: g} })
 	create(f)
+	f.stop()
+	tr := f.app.transcripts
 	ref := SessionRef{ID: sid}
 	if err := f.agent.write(ref, "user", "u0", "start"); err != nil {
 		t.Fatal(err)
 	}
-	totalFirst := maxModelCalls + 8
-	for i := range totalFirst {
-		writeGateUse(t, f.agent, ref, fmt.Sprintf("r-%04d", i), "vandra-"+repriceRelayID, repriceRelayID, "gpt-5.3-codex", 1000, 200000)
+	const totalFirst = scanPages*scanPage + 8
+	const extra = 5
+	appendUses := func(start, count int) {
+		for i := range count {
+			writeGateUse(t, f.agent, ref, fmt.Sprintf("r-%04d", start+i), "vandra-relay", "relay", "claude-x", 1000, 200000)
+		}
+		if err := tr.warm(f.ctx, sid); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := f.app.transcripts.ReadLog(f.ctx, keywire.Peer{}, transcript(sid), 0, 10, 1<<20); err != nil {
+	kept := map[string]*scanning{}
+	pass := func(snapshot priceSnapshot) {
+		t.Helper()
+		if err := f.app.scanTurns(f.ctx, sid, tr.heads()[sid], snapshot, kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := prices.FromModelsDev([]byte(`{"anthropic":{"models":{"claude-x":{"cost":{"input":2,"output":1}}}}}`))
+	if err != nil {
 		t.Fatal(err)
 	}
-	awaitModelCalls(t, f, sid, func(s *apppb.ModelCalls, r map[int64]*apppb.ModelCall) bool {
-		return s.GetUsage().GetRequests() == int64(totalFirst) && len(r) == maxModelCalls && s.GetUsage().GetUnpriced() == int64(totalFirst)
-	})
+	catalog := prices.New(c)
+	old := priceSnapshot{catalog: catalog, book: newPriceBook(map[string]*apppb.Provider{"relay": relayAt(nil)}, nil)}
+	reference := &apppb.PriceReference{By: &apppb.PriceReference_Catalog{Catalog: "anthropic"}}
+	next := priceSnapshot{catalog: catalog, book: newPriceBook(map[string]*apppb.Provider{"relay": relayAt(reference)}, nil)}
 
-	// Append 5 more requests AND set manual reference price at the same time.
-	extra := 5
-	for i := range extra {
-		writeGateUse(t, f.agent, ref, fmt.Sprintf("r-%04d", totalFirst+i), "vandra-"+repriceRelayID, repriceRelayID, "gpt-5.3-codex", 1000, 200000)
-	}
-	f.must("provider.save", manualRelaySave(&apppb.PriceReference{By: &apppb.PriceReference_Publisher{Publisher: true}}))
-	if _, err := f.app.transcripts.refresh(f.ctx, sid); err != nil {
-		t.Fatal(err)
+	// A concurrent refresh published different prices after the scan took its snapshot.
+	appendUses(0, totalFirst)
+	f.app.prices.Store(catalog)
+	f.app.priceBook.Store(next.book)
+	pass(old)
+	pass(old)
+	before, _ := readModelCallsState(t, f, sid)
+	if before.GetUsage().GetWhy().GetEndpoint() != totalFirst {
+		t.Fatalf("initial prices mixed: %v", before)
 	}
 
+	appendUses(totalFirst, extra)
+	f.app.priceBook.Store(old.book)
+	pass(next)
+	partial, _ := readModelCallsState(t, f, sid)
+	if !proto.Equal(partial, before) || !bytes.Equal(readTurnScanState(t, f, sid).GetPricing(), old.sum()) {
+		t.Fatal("published a partial reprice")
+	}
+	f.app.priceBook.Store(next.book)
+	f.app.prices.Store(prices.Embedded)
+	pass(next)
 	wantN := int64(totalFirst + extra)
-	oneCost := expectedCost(t, "openai", "gpt-5.3-codex", 1000)
-	sum, rows := awaitModelCalls(t, f, sid, func(s *apppb.ModelCalls, r map[int64]*apppb.ModelCall) bool {
-		return s.GetUsage().GetRequests() == wantN && s.GetUsage().GetUnpriced() == 0 && len(r) == maxModelCalls
-	})
+	const oneCost = 0.003
+	sum, rows := readModelCallsState(t, f, sid)
+	if sum.GetUsage().GetRequests() != wantN || sum.GetUsage().GetUnpriced() != 0 || len(rows) != maxModelCalls ||
+		!bytes.Equal(readTurnScanState(t, f, sid).GetPricing(), next.sum()) {
+		t.Fatalf("incomplete reprice: %v (%d rows)", sum, len(rows))
+	}
 	if u := sum.GetUsage(); math.Abs(u.GetCost()-float64(wantN)*oneCost) > 1e-6 || math.Abs(u.GetEstimated()-float64(wantN)*oneCost) > 1e-6 {
 		t.Fatalf("bounded reprice sum = %v, want %.6f", u, float64(wantN)*oneCost)
 	}

@@ -133,8 +133,14 @@ func (a *App) loadPriceBook(ctx context.Context) (*priceBook, error) {
 	return newPriceBook(all, row.GetReferences()), nil
 }
 
-// pricingSum digests the prices and provider pricing used to price requests.
-func pricingSum(p *prices.Prices, b *priceBook) []byte {
+// A scan prices every page with the same immutable inputs it fingerprints.
+type priceSnapshot struct {
+	catalog *prices.Prices
+	book    *priceBook
+}
+
+func (s priceSnapshot) sum() []byte {
+	p, b := s.catalog, s.book
 	h := sha256.New()
 	h.Write([]byte("v1\x00"))
 	if p != nil {
