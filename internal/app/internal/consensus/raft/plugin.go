@@ -94,8 +94,9 @@ func (p *Plugin) Start(s consensus.Start) error {
 	p.st = st
 	// A member asked to resume a log it does not hold lost the term and
 	// vote it had: formatting one would let it vote again in a term it
-	// voted in.
-	if !ok && !s.Force && s.Join == 0 {
+	// voted in. So did one resuming a join, under the raft id the join
+	// drew.
+	if !ok && !s.Force {
 		st.wal.close()
 		return consensus.ErrLostState
 	}

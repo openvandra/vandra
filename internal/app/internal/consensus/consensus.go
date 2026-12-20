@@ -115,8 +115,9 @@ type Start struct {
 	Snapshot SnapshotRef
 	Force    bool
 	// Join, when not zero, names the join the log is for: Force formats
-	// the log for it, and a log formatted for another join, or none, is
-	// formatted again.
+	// the log for it, and a log formatted for another join is formatted
+	// again. None is ErrLostState, as for any member: the join's raft id
+	// may have voted with the log lost.
 	Join uint64
 }
 
