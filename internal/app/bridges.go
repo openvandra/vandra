@@ -224,18 +224,27 @@ func (a *App) answerBridgeTarget(ctx context.Context, p *apppb.Provider, session
 	node, _ := parseNodeID(p.GetNode())
 	if session != "" {
 		open.Session = a.sessionURI(session)
-		if use := a.usedBridge(session, p.GetNode(), p.GetEngine()); use != nil {
-			// A refused request can return nil after delivering its error. Only
-			// a completed answer establishes the upstream Sticky should retain.
+		target := node
+		if _, self := a.self(); p.GetExitId() != "" || node == self {
+			target = keywire.NodeID{}
+		}
+		if use := a.usedBridge(session, p.GetNode(), p.GetEngine(), target); use != nil {
+			if target != (keywire.NodeID{}) {
+				defer a.finishBridge(use, target)
+			}
 			next := send
 			send = func(e *apppb.BridgeEvent) error {
+				if e.GetStop() == nil {
+					return next(e)
+				}
+				if target != (keywire.NodeID{}) {
+					a.renewAnswerOffer(ctx, session, use, target)
+				}
 				err := next(e)
-				if err == nil && e.GetStop() != nil {
+				if err == nil && ctx.Err() == nil {
 					a.mu.Lock()
-					if p.GetExitId() == "" {
-						use.answered = node
-					} else {
-						use.answered = keywire.NodeID{}
+					if a.bridgeUsers[session] == use {
+						use.answered = target
 					}
 					a.mu.Unlock()
 				}

@@ -28,6 +28,12 @@ func (r alternateRouter) Decide(_ context.Context, q router.RouteRequest) (route
 }
 
 func TestRouterStickyRetainsUnsavedAnsweringNode(t *testing.T) {
+	for _, scenario := range []string{"idle", "long", "expiring"} {
+		t.Run(scenario, func(t *testing.T) { checkUnsavedAnswer(t, scenario) })
+	}
+}
+
+func checkUnsavedAnswer(t *testing.T, scenario string) {
 	startsProcesses(t)
 	// A is the middle of the chain. It can dispatch to B and C.
 	b, a, c, toB, _, members := newNodeChain(t, func(nodes Nodes) *fixture {
@@ -59,13 +65,50 @@ func TestRouterStickyRetainsUnsavedAnsweringNode(t *testing.T) {
 		})
 		in := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: prompt}}}}
 		stopped := false
-		err := a.app.answerBridge(a.ctx, pick, sidA, in, func(e *apppb.BridgeEvent) error {
+		send := func(e *apppb.BridgeEvent) error {
 			if e.GetError() != nil {
 				t.Errorf("bridge refused: %v", e.GetError())
 			}
+			if prompt == "expiring" && e.GetText() != "" {
+				// Cross expiry between the first response and Stop, without
+				// waiting for (or initiating) another discovery.
+				cache := &a.app.offers
+				cache.mu.Lock()
+				o := cache.of[bID]
+				o.at = time.Now().Add(-candidatesFresh)
+				cache.of[bID] = o
+				cache.mu.Unlock()
+			}
 			stopped = e.GetStop() != nil
+			if stopped && (prompt == "expiring" || prompt == "hold") {
+				checkLiveOffer(t, a.app, bID)
+			}
 			return nil
-		})
+		}
+		var err error
+		if prompt == "hold" {
+			done := make(chan error, 1)
+			go func() { done <- a.app.answerBridge(a.ctx, pick, sidA, in, send) }()
+			a.eventually("B serving its first request", func() bool { return served.Load() > before })
+			time.Sleep(candidatesFresh + 100*time.Millisecond)
+			// Maintenance must already cover B while C remains the last answer.
+			checkLiveOffer(t, a.app, bID)
+			a.app.mu.Lock()
+			use := a.app.bridgeUsers[sidA]
+			previous := use != nil && use.answered == cID
+			a.app.mu.Unlock()
+			if !previous {
+				t.Error("unfinished answer displaced C")
+			}
+			select {
+			case engine.app.agent("gate").(*caller).hold <- struct{}{}:
+			case <-a.ctx.Done():
+				t.Fatal(a.ctx.Err())
+			}
+			err = <-done
+		} else {
+			err = a.app.answerBridge(a.ctx, pick, sidA, in, send)
+		}
 		select {
 		case a.app.agent("gate").(*caller).hold <- struct{}{}:
 		case <-a.ctx.Done():
@@ -81,13 +124,22 @@ func TestRouterStickyRetainsUnsavedAnsweringNode(t *testing.T) {
 	answer(cID, c, "discover")
 	// Only observe discovery initiated by the first turn.
 	awaitOffer(a, bID)
-	answer(bID, b, "choose alternate")
+	if scenario == "long" {
+		answer(bID, b, "hold")
+	} else {
+		answer(bID, b, scenario)
+	}
 	if rows := a.rows(providers); len(rows) != 1 || rows[id] == nil {
 		t.Fatal("only C should have a saved bridge")
 	}
 	set("sticky")
-	time.Sleep(candidatesFresh + 100*time.Millisecond)
+	if scenario == "idle" {
+		time.Sleep(candidatesFresh + 100*time.Millisecond)
+	}
 	answer(bID, b, "keep previous")
+	if scenario != "idle" {
+		return
+	}
 	// Drop B's transport while keeping it in A's roster.
 	b.stop()
 	link := b.app.Nodes.(*testNodes)
@@ -104,4 +156,14 @@ func TestRouterStickyRetainsUnsavedAnsweringNode(t *testing.T) {
 		return cache.of[bID].err != nil
 	})
 	answer(cID, c, "recover")
+}
+
+func checkLiveOffer(t *testing.T, a *App, node keywire.NodeID) {
+	t.Helper()
+	a.offers.mu.Lock()
+	o := a.offers.of[node]
+	a.offers.mu.Unlock()
+	if o.err != nil || o.engines == nil || time.Since(o.at) >= candidatesFresh {
+		t.Errorf("no current offer for %s, age %v, error %v", node.String(), time.Since(o.at), o.err)
+	}
 }

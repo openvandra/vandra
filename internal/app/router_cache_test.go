@@ -41,7 +41,7 @@ func awaitOffer(f *fixture, node keywire.NodeID) {
 	f.eventually("remote offer", func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		return c.of[node].engines != nil && !c.refreshing[node]
+		return c.of[node].engines != nil && c.refreshing[node] == nil
 	})
 }
 

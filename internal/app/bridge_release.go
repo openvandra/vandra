@@ -24,15 +24,16 @@ const (
 // usedEngine is an engine a session's agent used through a bridge.
 type usedEngine struct{ node, agent string }
 
-// Each tracked session contributes at most one target to offer refresh,
-// even if it has asked many engines since it started.
+// Overlapping calls can share a target. Only a delivered Stop replaces
+// the last successful Node.
 type bridgeUse struct {
 	engines  map[usedEngine]struct{}
 	answered keywire.NodeID
+	pending  map[keywire.NodeID]int
 }
 
 // usedBridge remembers that session asked node's agent through a bridge.
-func (a *App) usedBridge(session, node, agent string) *bridgeUse {
+func (a *App) usedBridge(session, node, agent string, target keywire.NodeID) *bridgeUse {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.bridgeUsers == nil {
@@ -47,7 +48,26 @@ func (a *App) usedBridge(session, node, agent string) *bridgeUse {
 		a.bridgeUsers[session] = used
 	}
 	used.engines[usedEngine{node, agent}] = struct{}{}
+	if target != (keywire.NodeID{}) {
+		if used.pending == nil {
+			used.pending = make(map[keywire.NodeID]int)
+		}
+		if used.pending[target] == 0 && len(used.pending) >= maxCachedNodes {
+			return nil
+		}
+		used.pending[target]++
+	}
 	return used
+}
+
+func (a *App) finishBridge(use *bridgeUse, target keywire.NodeID) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if use.pending[target] <= 1 {
+		delete(use.pending, target)
+	} else {
+		use.pending[target]--
+	}
 }
 
 // releaseBridges tells the engines session used that a turn of it was

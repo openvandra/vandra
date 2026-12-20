@@ -14,8 +14,9 @@ import (
 // A router is asked within a turn, which must not wait on every Node of
 // the Network each time: what each Node offers is kept for a while.
 const (
-	candidatesFresh  = 5 * time.Second
-	candidatesFailed = 5 * time.Second
+	routerOfferTimeout = 500 * time.Millisecond
+	candidatesFresh    = 5 * time.Second
+	candidatesFailed   = 5 * time.Second
 	// maxCachedNodes bounds the Nodes whose offer is kept; past it the
 	// oldest is dropped.
 	maxCachedNodes = 256
@@ -31,12 +32,12 @@ type cachedOffer struct {
 type offerCache struct {
 	mu         sync.Mutex
 	of         map[keywire.NodeID]cachedOffer
-	refreshing map[keywire.NodeID]bool
+	refreshing map[keywire.NodeID]chan struct{}
 }
 
 var errOfferPending = errors.New("router: no current offer")
 
-// A turn never waits for remote discovery. Expired offers cannot authorize
+// Routing never waits for remote discovery. Expired offers cannot authorize
 // a provider while a refresh is pending.
 func (a *App) cachedEnginesOf(ctx context.Context, node keywire.NodeID) (*apppb.Engines, error) {
 	if _, self := a.self(); node == self {
@@ -60,22 +61,24 @@ func (a *App) cachedEnginesOf(ctx context.Context, node keywire.NodeID) (*apppb.
 
 // The caller holds offers.mu. Turns and background maintenance share one
 // outstanding request per Node and the same global limit.
-func (a *App) startOfferRefresh(parent context.Context, node keywire.NodeID) {
+func (a *App) startOfferRefresh(parent context.Context, node keywire.NodeID) <-chan struct{} {
 	c := &a.offers
-	if c.refreshing[node] || len(c.refreshing) >= maxCachedNodes {
-		return
+	if done := c.refreshing[node]; done != nil || len(c.refreshing) >= maxCachedNodes {
+		return done
 	}
 	if c.refreshing == nil {
-		c.refreshing = make(map[keywire.NodeID]bool)
+		c.refreshing = make(map[keywire.NodeID]chan struct{})
 	}
-	c.refreshing[node] = true
+	done := make(chan struct{})
+	c.refreshing[node] = done
 	started := time.Now()
 	a.turns.Go(func() {
-		ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
+		ctx, cancel := context.WithTimeout(parent, routerOfferTimeout)
 		defer cancel()
 		engines, err := a.enginesOf(ctx, node)
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		defer close(done)
 		delete(c.refreshing, node)
 		// Opening a bridge may have supplied a newer, verified listing.
 		if c.of[node].at.After(started) || parent.Err() != nil {
@@ -83,6 +86,36 @@ func (a *App) startOfferRefresh(parent context.Context, node keywire.NodeID) {
 		}
 		c.store(node, cachedOffer{at: time.Now(), engines: engines, err: err})
 	})
+	return done
+}
+
+// A short first answer can straddle expiry between maintenance passes.
+// Join one bounded refresh before handing Stop to a caller that may
+// immediately start another turn. Never extend an unverified listing.
+func (a *App) renewAnswerOffer(ctx context.Context, session string, use *bridgeUse, node keywire.NodeID) {
+	a.mu.Lock()
+	active := a.bridgeUsers[session] == use
+	a.mu.Unlock()
+	if !active || ctx.Err() != nil {
+		return
+	}
+	c := &a.offers
+	c.mu.Lock()
+	if o, ok := c.of[node]; !ok || o.err != nil || time.Since(o.at) < candidatesFresh/3 {
+		c.mu.Unlock()
+		return
+	}
+	done := a.startOfferRefresh(ctx, node)
+	c.mu.Unlock()
+	if done != nil {
+		timer := time.NewTimer(routerOfferTimeout)
+		defer timer.Stop()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		case <-timer.C:
+		}
+	}
 }
 
 func (c *offerCache) remember(node keywire.NodeID, o cachedOffer) {
@@ -134,11 +167,22 @@ func (a *App) refreshBridges(ctx context.Context) {
 	// session lock before reading providers or starting network work.
 	a.mu.Lock()
 	for _, use := range a.bridgeUsers {
-		if id := use.answered; id != self && id != (keywire.NodeID{}) {
+		for id := range use.pending {
 			targets[id] = true
 			if len(targets) == maxCachedNodes {
 				break
 			}
+		}
+		if len(targets) == maxCachedNodes {
+			break
+		}
+	}
+	for _, use := range a.bridgeUsers {
+		if len(targets) == maxCachedNodes {
+			break
+		}
+		if id := use.answered; id != self && id != (keywire.NodeID{}) {
+			targets[id] = true
 		}
 	}
 	a.mu.Unlock()
