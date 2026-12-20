@@ -57,6 +57,7 @@ var kinds = []struct {
 }
 
 type message struct {
+	frame   []byte
 	JSONRPC string          `json:"jsonrpc"`
 	ID      *int64          `json:"id,omitempty"`
 	Method  string          `json:"method,omitempty"`
@@ -104,8 +105,8 @@ type conn struct {
 	r      *bufio.Reader
 	handle handler
 
-	wmu sync.Mutex
-	w   io.Writer
+	writing chan struct{}
+	w       io.Writer
 
 	next atomic.Int64
 
@@ -125,6 +126,7 @@ type conn struct {
 func newConn(r io.Reader, w io.Writer, handle handler) *conn {
 	return &conn{
 		r:        bufio.NewReaderSize(r, 64<<10),
+		writing:  make(chan struct{}, 1),
 		w:        w,
 		handle:   handle,
 		pending:  map[int64]chan *message{},
@@ -153,8 +155,11 @@ func (c *conn) run() error {
 		}
 		var m message
 		if json.Unmarshal(line, &m) != nil || m.JSONRPC != "2.0" {
-			err = fmt.Errorf("agentplugin: not a JSON-RPC message: %.80q", line)
+			err = errors.New("agentplugin: not a JSON-RPC message")
 			break
+		}
+		if m.Method == "" {
+			m.frame = line
 		}
 		if m.Method == "serve" {
 			clear(line)
@@ -287,6 +292,10 @@ func (c *conn) reply(id int64, res proto.Message, err error) {
 }
 
 func (c *conn) write(m *message) error {
+	return c.writeContext(context.Background(), m)
+}
+
+func (c *conn) writeContext(ctx context.Context, m *message) error {
 	b, err := m.encode()
 	if m.Method == "serve" {
 		defer clear(b)
@@ -297,10 +306,44 @@ func (c *conn) write(m *message) error {
 	if len(b) > maxLine {
 		return errTooLong
 	}
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	_, err = c.w.Write(b)
-	return err
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case c.writing <- struct{}{}:
+	}
+	defer func() { <-c.writing }()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c.abort == nil {
+		_, err = c.w.Write(b)
+		return err
+	}
+	return c.writePipe(b)
+}
+
+// A partially written frame cannot be withdrawn. Time only the active
+// pipe write, renewing the deadline after each completed chunk. A caller
+// cancelling while queued must never abort another session's write.
+func (c *conn) writePipe(b []byte) error {
+	for len(b) != 0 {
+		part := b[:min(len(b), 64<<10)]
+		timer := time.AfterFunc(10*time.Second, c.abort)
+		n, err := c.w.Write(part)
+		if !timer.Stop() {
+			c.abort()
+			return ErrStopped
+		}
+		if err != nil || n != len(part) {
+			c.abort()
+			if err == nil {
+				return io.ErrShortWrite
+			}
+			return err
+		}
+		b = b[n:]
+	}
+	return nil
 }
 
 // encode is m as a line of JSON. Its params and result go in as they are:
@@ -356,24 +399,6 @@ func (m *message) encode() ([]byte, error) {
 	return append(b, "}\n"...), nil
 }
 
-// Both the request and its cancellation can block behind a full stdin
-// pipe. Give a responsive plugin time to take the cancellation before
-// breaking the connection, without depending on the writer lock.
-func (c *conn) boundSteering(ctx context.Context) func() {
-	done := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		select {
-		case <-done:
-		case <-time.After(100 * time.Millisecond):
-			c.abort()
-		}
-	})
-	return func() {
-		stop()
-		close(done)
-	}
-}
-
 // call calls method with in, filling out with its result. Cancelling ctx
 // tells the other side to give the call up; the call still waits for its
 // answer, unless ctx ended as the Node detaches. A compaction can still
@@ -397,16 +422,11 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	}
 	c.pending[id] = ch
 	c.mu.Unlock()
+	writeCtx := context.Background()
 	if method == "steer" {
-		if ctx.Err() != nil {
-			c.forget(id)
-			return app.ErrSteerUnconfirmed
-		}
-		if c.abort != nil {
-			defer c.boundSteering(ctx)()
-		}
+		writeCtx = ctx
 	}
-	if err := c.write(&message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
+	if err := c.writeContext(writeCtx, &message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
 		c.forget(id)
 		return err
 	}
@@ -415,11 +435,17 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	case m = <-ch:
 	case <-ctx.Done():
 		detached := errors.Is(context.Cause(ctx), app.ErrDetached)
-		c.notify(cancelMethod, &apppb.PluginCancel{Id: id, Detached: detached})
+		cancel := &apppb.PluginCancel{Id: id, Detached: detached}
 		if method == "steer" {
 			c.forget(id)
+			// Cancellation is advisory. Never kill the current writer to
+			// send it or make the turn wait for a backlog of other calls.
+			notify, stop := context.WithTimeout(context.Background(), time.Second)
+			defer stop()
+			c.notifyContext(notify, cancelMethod, cancel)
 			return app.ErrSteerUnconfirmed
 		}
+		c.notify(cancelMethod, cancel)
 		if detached {
 			if method == "compact" {
 				<-ch
@@ -436,15 +462,7 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 		return c.err
 	}
 	if method == "steer" {
-		if m.Error != nil && len(m.Result) == 0 {
-			return steeringFromWire(m.Error)
-		}
-		// A missing or malformed receipt must never clear the durable
-		// reservation. PluginEmpty is an object with no fields.
-		if m.Error != nil || out == nil || len(m.Result) == 0 || m.Result[0] != '{' || protojson.Unmarshal(m.Result, out) != nil {
-			return app.ErrSteerUnconfirmed
-		}
-		return nil
+		return m.steeringReceipt(out)
 	}
 	if m.Error != nil {
 		return fromWire(m.Error)
@@ -462,11 +480,15 @@ func (c *conn) forget(id int64) {
 }
 
 func (c *conn) notify(method string, in proto.Message) {
+	c.notifyContext(context.Background(), method, in)
+}
+
+func (c *conn) notifyContext(ctx context.Context, method string, in proto.Message) {
 	params, err := protojson.Marshal(in)
 	if err != nil {
 		return
 	}
-	_ = c.write(&message{JSONRPC: "2.0", Method: method, Params: params})
+	_ = c.writeContext(ctx, &message{JSONRPC: "2.0", Method: method, Params: params})
 }
 
 // Older plugins also reported lost replies as no_turn. Only an explicit
