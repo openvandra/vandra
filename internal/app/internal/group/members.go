@@ -77,6 +77,9 @@ var (
 	ErrNoVoter      = errors.New("a group needs a voter")
 	ErrNoMajority   = errors.New("the reachable voters would not be a majority of the new configuration")
 	ErrBadMember    = errors.New("a member is listed twice, has no known role, or has no valid raft id")
+	// ErrRaftIDBound gives a Node a raft id the configuration binds to
+	// another Node.
+	ErrRaftIDBound = errors.New("the configuration binds that raft id to another Node: a Node is added under the raft id its own join drew")
 	// ErrWitnessRole gives a Node run as a witness, or a witness being
 	// staged, a role but Witness.
 	ErrWitnessRole = errors.New("a Node run as a witness may only be a witness member")

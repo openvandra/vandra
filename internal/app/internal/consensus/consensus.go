@@ -144,6 +144,9 @@ var (
 	ErrNoQuorum  = errors.New("no_quorum")
 	ErrStopped   = errors.New("consensus stopped")
 	ErrBusy      = errors.New("membership change in progress")
+	// ErrRaftIDBound is a change giving a Node a raft id the
+	// configuration binds to another.
+	ErrRaftIDBound = errors.New("consensus: the raft id is another Node's")
 	// ErrLostState is a member that lost the log it voted with: it votes
 	// no more, and is to be removed by a person.
 	ErrLostState = errors.New("member_lost_its_state")
