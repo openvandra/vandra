@@ -34,7 +34,7 @@ func TestNormalCompactBarriers(t *testing.T) {
 		}
 	}
 	code, out := f.api(loopback, token, "queue.reorder", fmt.Sprintf(`{"session":"%s","ids":[%d,%d,%d,%d,%d,%d]}`, sid, q[1].Id, q[0].Id, q[2].Id, q[3].Id, q[4].Id, q[5].Id))
-	if code != 200 || out["deferred"] != true {
+	if code != 404 {
 		t.Fatalf("reorder %d %v", code, out)
 	}
 	runQueued(f, token, q[0].Id)

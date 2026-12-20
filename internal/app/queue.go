@@ -13,6 +13,11 @@ import (
 // submit accepts a message or command under the session transaction.
 // A submission cannot pass any waiting compaction.
 func (a *App) submit(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage, ahead bool) (bool, error) {
+	// New work for an archived session would list it again unasked: the
+	// person's own takes it back first (writeIn).
+	if err := refuseArchived(s); err != nil {
+		return false, err
+	}
 	if err := a.mayRun(tx, s, useOf(m)); err != nil {
 		return false, err
 	}
@@ -106,6 +111,20 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 	if err != nil {
 		return err
 	}
+	// Running what an archived session queued lists it again: the
+	// person's to do on a device, as writing in it is; anyone else must
+	// unarchive it first, which takes more than running its queue.
+	if m.GetRun() && s.GetUnlisted() {
+		if !owner {
+			return refuseArchived(s)
+		}
+		if err := a.unarchive(tx, &apppb.UnarchiveSession{SessionId: s.GetId()}); err != nil {
+			return err
+		}
+		if s, err = loadSession(tx, s.GetId()); err != nil {
+			return err
+		}
+	}
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil {
 		return err
@@ -126,6 +145,41 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 			}
 		}
 		return &state.Rejection{Code: "not_found", Message: "no such queued message"}
+	}
+	flow := q.flowEntry(e.Id)
+	if flow && !owner {
+		return forbidden()
+	}
+	if m.Decision != nil && (!m.Run || !e.FlowStep) {
+		return invalid("a decision requires a paused flow step")
+	}
+	if flow && m.Run {
+		next := nextFlowStep(q.index.Flow)
+		if next.GetEntry() != e.Id {
+			return invalid("run the preceding flow steps first")
+		}
+		// A pending resume would run after the new step, and cancellation
+		// would drop that resume instead of stopping the running step.
+		if s.GetRetry() != nil {
+			return &state.Rejection{Code: "busy", Message: "wait for or cancel the pending retry before continuing this flow"}
+		}
+		if next.PauseBefore && s.State != apppb.SessionState_SESSION_STATE_IDLE {
+			return &state.Rejection{Code: "busy", Message: "wait for the current turn before continuing this flow"}
+		}
+		if m.Decision != nil {
+			if err := checkFlowDecision(next, e.Text, m.Decision); err != nil {
+				return err
+			}
+			answer := "\n\n" + m.Decision.Text
+			if q.held()+int64(len(answer)) > a.queueRoom().bytes {
+				return &state.Rejection{Code: "busy", Message: "the queue is full"}
+			}
+			q.index.Bytes += int64(len(answer))
+			e.Text += answer
+		}
+		// Admission or earlier work can put the approved entry back in
+		// the queue. Its next dispatch must not ask for the answer again.
+		next.PauseBefore = false
 	}
 	if !m.GetRun() {
 		// Dropped: an ask it carried will not be answered.
@@ -162,7 +216,7 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 		if err != nil {
 			return err
 		}
-		if active == nil && !c.crosses && e.DecisionId == "" && a.steerable(s, e) {
+		if active == nil && !c.crosses && e.DecisionId == "" && !flow && a.steerable(s, e) {
 			return a.steer(q, s, e)
 		}
 		if active != nil {

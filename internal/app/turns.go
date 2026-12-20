@@ -105,6 +105,7 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 	}
 	defer func() { a.mu.Lock(); a.stepping = false; a.mu.Unlock() }()
+	var waitingForMemory bool
 	var start, running *turn
 	var version string
 	var seen *apppb.Session
@@ -112,6 +113,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	// start on, for the turn to keep.
 	var held *lease
 	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
+		waitingForMemory = false
 		start, running, seen = nil, nil, nil
 		if held != nil {
 			held.release()
@@ -131,6 +133,19 @@ func (a *App) step(ctx context.Context, id string) error {
 		if t == nil && a.stopBusy(id) {
 			// Looked at again once its process has stopped or started.
 			return nil
+		}
+		var queue *sessionQueue
+		var q *apppb.QueuedMessage
+		if t == nil && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
+			if queue, err = loadQueue(tx, id); err != nil {
+				return err
+			}
+			q = queue.starting()
+			if q != nil {
+				if waitingForMemory, err = a.holdForMemory(queue); err != nil || waitingForMemory {
+					return err
+				}
+			}
 		}
 		var agent Agent
 		if t == nil {
@@ -155,14 +170,6 @@ func (a *App) step(ctx context.Context, id string) error {
 			if held = l; l != nil {
 				agent = l.Agent
 			}
-		}
-		var queue *sessionQueue
-		var q *apppb.QueuedMessage
-		if t == nil && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
-			if queue, err = loadQueue(tx, id); err != nil {
-				return err
-			}
-			q = queue.starting()
 		}
 		switch {
 		case t != nil:
@@ -196,7 +203,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				}
 				return err
 			}
-			if err := queue.clearStarting(); err != nil {
+			if err := queue.clearStarting(turnID(s.GetTurns() + 1)); err != nil {
 				return err
 			}
 			prompt := Prompt{Text: q.GetText()}
@@ -322,6 +329,11 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 		return saveSession(tx, s)
 	})
+	if err == nil && !waitingForMemory {
+		a.mu.Lock()
+		delete(a.gated[memoryPressureGate], id)
+		a.mu.Unlock()
+	}
 	if err == nil && seen != nil {
 		// Its transcript may be another's now, as after it was taken back.
 		a.transcripts.moved(id, sourceOf(transcriptRef(seen)))
@@ -530,7 +542,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 				return err
 			}
 		}
-		if err := a.turnEnded(tx, s, t.record); err != nil {
+		if err := a.finishTurn(tx, s, t.record); err != nil {
 			return err
 		}
 		if t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {

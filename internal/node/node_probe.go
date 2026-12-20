@@ -47,7 +47,7 @@ func nodeProbe(id identity, password *entry, lanMayKnock func(*http.Request) boo
 				name, _ := id.Roster.NetworkName()
 				answer.Node = &localNode{
 					Network: hex.EncodeToString(id.Network[:]), Key: hex.EncodeToString(id.Keypair.Public[:]),
-					Name: id.name(), NetworkName: name, Password: password.enabled(),
+					Name: id.publishedName(), NetworkName: name, Password: password.enabled(),
 				}
 				if challenge := r.URL.Query().Get("enrollment"); challenge != "" && settings != nil && from == "" {
 					answer.Enrollment = id.advertiseEnrollment(challenge, settings.oidcOrigin())

@@ -22,7 +22,7 @@ type identity struct {
 	Signer  keywire.Signer
 	Network keywire.NetworkID
 	Roster  *keywire.Roster
-	// Name is the name chosen for the Node when it joined; without one it
+	// Name is the name chosen on joining or later; without one it
 	// goes by its machine's.
 	Name string
 }
@@ -33,6 +33,16 @@ func (id identity) name() string {
 		return id.Name
 	}
 	return nodeName()
+}
+
+// publishedName follows renames after discovery started.
+func (id identity) publishedName() string {
+	for _, owner := range id.Roster.Owners() {
+		if owner.NoiseKey == id.Keypair.Public && owner.Name != "" {
+			return owner.Name
+		}
+	}
+	return id.name()
 }
 
 func loadIdentity(dir string) (identity, error) {

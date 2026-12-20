@@ -1,8 +1,15 @@
 import { expect, it } from "vitest";
-import { localLinkPath, localPathKind } from "./localLinkPath.ts";
+import { localLinkPath, localPathKind, normalizeNodePath } from "./localLinkPath.ts";
 
 it("copies a bundle path as a filesystem path, including escaped characters", () => {
   expect(localLinkPath("/work/dist/My%20App%231.app")).toBe("/work/dist/My App#1.app");
+});
+
+it("strips trailing separators on directory links while keeping root paths", () => {
+  expect(localLinkPath("/work/src/")).toBe("/work/src");
+  expect(normalizeNodePath("/work/src///")).toBe("/work/src");
+  expect(normalizeNodePath("/")).toBe("/");
+  expect(normalizeNodePath("C:\\")).toBe("C:\\");
 });
 
 it("copies the path a line link names, not its line", () => {

@@ -77,7 +77,9 @@ message Session {
   reserved 27;
   // unlisted keeps it out of the lists of conversations, where its agent's
   // past session stands for it: one opened to read, or closed with
-  // "session.archive". Asking a turn of it lists it again. The Node
+  // "session.archive". The person writing in it on a device lists it
+  // again, as "session.unarchive" does; anyone else's message is refused
+  // as "archived". The Node
   // archives by itself one that another session started, that no one has
   // sent a message to through a client, once it has been at rest with
   // nothing pending for 24 hours.
@@ -158,6 +160,8 @@ message Session {
   bool exit_swap_warning = 58;
   // prompt_count counts its pending prompts, in the prompts collection.
   uint32 prompt_count = 59;
+  // A prompt flow started this session. Its queue holds the step references.
+  bool prompt_flow = 60;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -252,6 +256,8 @@ message CommandOutput {
   bool truncated = 10;
   // recorded is set where the agent keeps what it prints.
   bool recorded = 11;
+  // stop_run identifies this live run only where its agent can stop it.
+  string stop_run = 12;
 }
 
 message Elsewhere {
@@ -321,6 +327,10 @@ message QueueIndex {
   // carries: its turn would run with other settings than that process's.
   // It starts once the work has ended, or the process is stopped.
   bool waiting_for_earlier_work = 10;
+  // Original flow order, kept when its queue entries leave. At most 16.
+  repeated FlowStep flow = 11;
+  // The Node is holding the starting entry until memory recovers.
+  bool waiting_for_memory = 12;
 }
 
 message SentMessage {
@@ -372,6 +382,8 @@ message QueuedMessage {
   TriggerSource trigger_source = 16;
   string decision_id = 17;
   repeated int64 steer_after = 18;
+  // A follow-up prompt that the Node runs automatically in a flow.
+  bool flow_step = 19;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -1712,7 +1724,7 @@ message ArchiveSession {
 
 // Command "session.unarchive" restores an archived session to the lists.
 message UnarchiveSession {
-  // session is the id of the session.
+  // session is the id or uri of the session.
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }
 
@@ -1910,6 +1922,8 @@ message Unqueue {
   int64 id = 2;
   // run sends it now instead of dropping it.
   bool run = 3;
+  // When running a paused flow step, include a decision in its prompt.
+  FlowDecision decision = 4;
 }
 
 // Command "queue.edit" changes a queued message's text, keeping
@@ -2098,6 +2112,9 @@ message SecretValue {
 message ListSessions {
   // limit is at most 500; 0 means 500.
   uint32 limit = 1;
+  // cursor resumes the first page's snapshot. Pass nextCursor unchanged
+  // to the same Node with the same token; omit it to start a new list.
+  string cursor = 4;
   // scope, for a session's agent: "project" (default) lists sessions in a
   // project of the same name as its own, "node" this machine's,
   // "network" every machine's.
@@ -2211,6 +2228,12 @@ message ProviderAgent {
 }
 
 message ListedSessions {
+  // A Node's position before this page, for merging a partially consumed page.
+  string page_cursor = 5 [(token_omit) = true];
+  // The snapshot reached the safety ceiling; only its first 100000 ranks are available.
+  bool truncated = 6;
+  // next_cursor is absent on the last page.
+  string next_cursor = 4;
   repeated ListedSession sessions = 1;
   // partial says the limit, or the size of an answer, left some out.
   bool partial = 2;
@@ -2630,6 +2653,11 @@ message SetHttps {
   string key_file = 3;
 }
 
+// Command "node.rename" changes this Node's signed roster name.
+message RenameNode {
+  string name = 1;
+}
+
 // Query "network.rename" names the Network: the Node signs a network record
 // with name, 1 to 64 bytes of UTF-8 without control characters, and answers
 // once it is in the roster, which carries it to every Node and device. It
@@ -2682,6 +2710,8 @@ message CloudflareRelay {
   // host is where the Worker answers besides workers.dev, deployed or
   // being deployed; empty for workers.dev alone.
   string host = 10;
+  // Failed probe endpoints and safe error categories, never raw errors.
+  string health_detail = 11;
 }
 
 enum CloudflareStage {
@@ -2894,6 +2924,11 @@ message AgentProcess {
   // still be going on: turns run on it, with its provider, until it is
   // done, when the session's settings apply.
   bool carries = 5;
+  reserved 6; // Formerly waiting.
+  // Present when physical footprint is available for the entire tree.
+  optional uint64 footprint_bytes = 7;
+  // TCP listeners the agent attributed to live background commands.
+  repeated CommandPort command_ports = 8;
 }
 
 // Query "password.set" sets the Node's password, 8 to 128 bytes, or with
@@ -2955,6 +2990,52 @@ message Directories {
   repeated DirectoryEntry dirs = 4;
   // partial says the limit cut the listing short.
   bool partial = 5;
+}
+
+// Query "file.read" inspects a path on the Node's machine: for a regular
+// file, its metadata and a blob name under "file/" to stream it; for a
+// directory, its entries (subdirectories and regular files), bounded.
+// It fails as "invalid" for a path that is not absolute and clean, and
+// "not_found" for one that does not exist or is neither a regular file
+// nor a directory.
+message ReadPath {
+  // path is the file or directory to inspect, absolute and clean.
+  string path = 1;
+  // hidden includes entries starting with a dot when path is a directory.
+  bool hidden = 2;
+}
+
+enum PathKind {
+  PATH_KIND_UNSPECIFIED = 0;
+  PATH_KIND_FILE = 1;
+  PATH_KIND_DIRECTORY = 2;
+}
+
+message PathEntry {
+  string name = 1;
+  string path = 2;
+  PathKind kind = 3;
+  uint64 size = 4;
+  int64 modified_ms = 5;
+}
+
+message PathInfo {
+  string path = 1;
+  string name = 2;
+  PathKind kind = 3;
+  uint64 size = 4;
+  string media_type = 5;
+  int64 modified_ms = 6;
+  // blob is the name under "file/" to stream a regular file.
+  string blob = 7;
+  uint32 width = 8;
+  uint32 height = 9;
+  // parent is the directory above a directory; empty at a root.
+  string parent = 10;
+  // entries are a directory's subdirectories and regular files, at most 500.
+  repeated PathEntry entries = 11;
+  // partial says the limit cut a directory listing short.
+  bool partial = 12;
 }
 
 // Query "worktrees" lists the checkouts of the git repository a directory
@@ -3313,9 +3394,10 @@ message SessionActed {
 //   MANAGE   also what a device of the sharer's own Network may do to this
 //            session alone: change its permission level, model, effort and
 //            provider (among those configured; never their settings or
-//            secrets), rename, compact and close it, edit, reorder and take
-//            back anyone's queued messages, see its changes in git and find
-//            files under its directory.
+//            secrets), rename, compact and close it, edit and take back
+//            anyone's queued messages except flow steps, see its changes in
+//            git and find files under its directory. Only devices may
+//            reorder a queue or manage flow steps.
 //
 // APPROVE and MANAGE expire within 7 days. No guest ever forks the
 // session, browses directories, or reaches any other session, project,
@@ -3640,8 +3722,8 @@ message Shared {
 // forced to the share's), "queue.remove" and "queue.edit" (its own queued
 // messages only, below MANAGE), "turn.cancel" and "request.answer" as the
 // level allows; for MANAGE also "session.update" (without router,
-// claude_auto_memory or dangerous permission), "session.compact", "session.archive" and
-// "queue.reorder". Guests send the same payloads as Members, authorized
+// claude_auto_memory or dangerous permission), "session.compact" and
+// "session.archive". Guests send the same payloads as Members, authorized
 // via the authenticated peer's share.
 // Queries for MANAGE: "file.find" and "git.changes", confined to the
 // session's directory.
@@ -4387,4 +4469,112 @@ message GetCompactPolicy {
 // SessionCapabilities are session settings supported by this Node and plugin.
 message SessionCapabilities {
   bool claude_auto_memory = 1;
+}
+
+// StartFlow runs a person's ordered prompts in one new session.
+message StartFlow {
+  string id = 1;
+  string title = 2;
+  string cwd = 3;
+  string agent = 4;
+  string permission = 5;
+  string provider = 6;
+  string model = 7;
+  string effort = 8;
+  repeated string prompts = 9;
+  // One-based step numbers, starting at 2. Wait for a device to run
+  // the queued prompt instead of starting it automatically.
+  repeated uint32 pause_before = 10;
+}
+
+message FlowDecision {
+  // The queued prompt the person saw. Reject the decision after an edit.
+  string prompt = 1;
+  // The person's answer for this run only.
+  string text = 2;
+}
+
+// A step follows its queue entry to the actual turn, independently of
+// later edits, reordering or other turns. The prompt and reply stay in
+// their original records.
+message FlowStep {
+  int64 entry = 1;
+  string turn = 2;
+  // removed means the entry was dropped before it got a turn.
+  bool removed = 3;
+  bool pause_before = 4;
+}
+
+message StopCommand {
+  string session = 1;
+  string task = 2;
+  string run = 3;
+}
+
+message CommandPort {
+  string task = 1;
+  uint32 port = 2;
+}
+
+// Query "transcript.find" counts mentions in user and agent messages.
+// Index is zero-based in transcript order.
+message TranscriptFind {
+  string session = 1;
+  string text = 2;
+  uint64 index = 3;
+  // Prefer a mention in this item (at most 256 bytes). Fall back to
+  // index if the mention is gone.
+  string item = 4;
+  // Zero-based within item. A link to a search result selects its first.
+  uint32 occurrence = 5;
+}
+
+message TranscriptMatch {
+  bytes epoch = 1;
+  uint64 total = 2;
+  // The item and its log offset, absent when no result is selected.
+  // Live replies follow the recorded items at the transcript head.
+  string item = 3;
+  uint64 offset = 4;
+  // The zero-based mention within that item.
+  uint32 occurrence = 5;
+  // The zero-based position across the conversation.
+  uint64 index = 6;
+}
+
+// Collection "resources", row "machine", holds the latest host sample.
+// Missing counters are unavailable on this host.
+message MachineResources {
+  int64 sampled_ms = 1;
+  optional uint64 total_bytes = 2;
+  optional uint64 available_bytes = 3;
+  optional uint64 compressed_bytes = 4;
+  optional uint64 swap_used_bytes = 5;
+  optional double load_one_minute = 6;
+  uint32 cores = 7;
+  optional uint64 disk_free_bytes = 8;
+  repeated MemorySample history = 9;
+  // On Linux, the least hard limit and headroom across visible cgroup v2
+  // ancestors. Headroom includes inactive file cache.
+  optional uint64 cgroup_limit_bytes = 10;
+  optional uint64 cgroup_available_bytes = 11;
+  // A shared ancestor can be closer to its limit even if more bytes
+  // remain there than in the Node's own group.
+  optional double cgroup_available_fraction = 12;
+  // Increase from the lowest sampled swap use in the last minute.
+  // Present only when the increase reaches 5% of host memory.
+  optional uint64 rapid_swap_growth_bytes = 13;
+}
+
+// The least available memory observed in one minute of the last hour.
+message MemorySample {
+  int64 minute_ms = 1;
+  uint64 available_bytes = 2;
+}
+
+// Collection "memory-policy", row "machine". When enabled, the Node
+// holds new turns below 5% available host or cgroup memory, or during
+// rapid swap growth. Missing readings alone never prevent a start.
+message MemoryPolicy {
+  bool hold_turns = 1;
 }

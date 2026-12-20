@@ -11,6 +11,8 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type AgentToolCall, AgentTurnResult, AgentTurnTarget } from "@/components/agent-turn";
 import { StatusMark, type StatusTone } from "@/components/status-mark";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import type { AskNow } from "./backgroundTasks.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -63,6 +65,7 @@ function Title({ view, active }: { view: NodeToolView; active: boolean }) {
   );
 }
 function Result({ result }: { result: MessageResult }) {
+  const masked = useMasking();
   return (
     <div className="grid min-w-0 gap-2">
       {result.target && (
@@ -78,13 +81,14 @@ function Result({ result }: { result: MessageResult }) {
       )}
       {result.reason && (
         <AgentTurnResult lines={false} label={t("messages.reason")}>
-          <Markdown text={result.reason} streaming={false} />
+          <Markdown text={privateText(result.reason, masked)} streaming={false} />
         </AgentTurnResult>
       )}
     </div>
   );
 }
 function Details({ view }: { view: NodeToolView }) {
+  const masked = useMasking();
   return (
     <div className="grid min-w-0 gap-3">
       {view.watchNames?.length ? (
@@ -105,7 +109,7 @@ function Details({ view }: { view: NodeToolView }) {
       )}
       {view.reason && (
         <AgentTurnResult lines={false} label={t("messages.reason")}>
-          <Markdown text={view.reason} streaming={false} />
+          <Markdown text={privateText(view.reason, masked)} streaming={false} />
         </AgentTurnResult>
       )}
       {view.tool === "wait" &&
@@ -184,7 +188,7 @@ export function nodeToolStep(
     title: <Title view={view} active={active} />,
     ...(outcome ? { outcome } : {}),
     ...(view.reply || view.reason
-      ? { progress: (view.reply || view.reason).replace(/\s+/g, " ") }
+      ? { progress: privateText((view.reply || view.reason).replace(/\s+/g, " ")) }
       : {}),
     ...(view.text ||
     view.reply ||

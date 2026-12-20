@@ -50,7 +50,7 @@ func (a *App) SetConnections(ctx context.Context, list []ConnectionInfo) error {
 	}
 	for _, c := range list {
 		if (c.Peer == "") == (c.Relay == "") || !validKey(c.Peer) {
-			return fmt.Errorf("a connection names a peer or a relay: %q, %q", c.Peer, c.Relay)
+			return fmt.Errorf("a connection names a peer or a relay: %q, %q", c.Peer, RelayHost(c.Relay))
 		}
 		if len(c.Relay) > maxRelayURL || len(c.Via) > maxRelayURL {
 			return fmt.Errorf("a connection's relay URL is longer than %d bytes", maxRelayURL)

@@ -1,3 +1,7 @@
+import type { ErrorSource } from "./diagnosticErrors.ts";
+import { pageDiagnostics } from "./diagnostics.ts";
+import { isImportFailure, recoverImport } from "./importRecovery.ts";
+import { privateText } from "./masking.ts";
 import { type WebView, webviewBridge } from "./webviewBridge.ts";
 
 // The macOS or Windows app's bridge to what only the OS can do. Absent in
@@ -206,17 +210,31 @@ export function shellPairing(): ((how: "scan" | "paste") => void) | undefined {
 
 // reportError keeps what went wrong in the page in the macOS app's log,
 // as the page has none of its own there.
-export function reportError(error: string) {
+export function reportError(
+  error: unknown,
+  source: ErrorSource,
+  componentStack = "",
+  recover = recoverImport,
+) {
+  pageDiagnostics.error(error, source, componentStack);
+  if (source === "render" && isImportFailure(error) && recover()) return;
   void bridge()
-    ?.postMessage({ kind: "pageError", error: error.slice(0, 4000) })
+    ?.postMessage({
+      kind: "pageError",
+      error: (describeError(error) + componentStack).slice(0, 4000),
+    })
     .catch(() => {});
 }
 
 // describeError is an error's name, message and stack, for a log.
-export function describeError(error: unknown): string {
-  return error instanceof Error
-    ? `${error.name}: ${error.message}\n${error.stack ?? ""}`
-    : String(error);
+function describeError(error: unknown): string {
+  try {
+    return error instanceof Error
+      ? `${error.name}: ${error.message}\n${error.stack ?? ""}`
+      : String(error);
+  } catch {
+    return "Error";
+  }
 }
 
 // deviceKey is the Node-owned app identity, used only while the page is open.
@@ -228,6 +246,8 @@ export async function deviceKey(): Promise<unknown> {
 // macOS app's or the browser's if allowed; clicked, it opens target, a
 // route of the app.
 export function notify(title: string, body: string, target: string) {
+  title = privateText(title);
+  body = privateText(body);
   const b = bridge();
   if (b) {
     void b.postMessage({ kind: "notify", title, body, target }).catch(() => {});

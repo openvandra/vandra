@@ -181,7 +181,7 @@ func main() {
 	case "service":
 		err = runService(os.Args[2:])
 	case holdCommand:
-		err = runHold()
+		err = runHold(os.Args[2:])
 	case browserPipeCommand:
 		err = runBrowserPipe(os.Args[2:])
 	case "router-plugin":

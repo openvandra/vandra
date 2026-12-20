@@ -4,7 +4,6 @@ import { useState } from "react";
 import {
   AgentRequest,
   AgentRequestContent,
-  AgentRequestError,
   AgentRequestFooter,
   AgentRequestTitle,
 } from "@/components/agent-request";
@@ -12,6 +11,7 @@ import { Chip, ChipList } from "@/components/chip";
 import { Button } from "@/components/ui/button";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import { t } from "../shared/messages.ts";
+import { PrivateRequestError } from "../shared/PrivateError.tsx";
 import { GuestName } from "./GuestName.tsx";
 import { permissionIcon } from "./Requests.tsx";
 export function ReviewWaiting({ review }: { review: Review }) {
@@ -68,7 +68,7 @@ export function ReviewRequest({ review, client }: { review: Review; client: Remo
           </ChipList>
         )}
       </AgentRequestContent>
-      {error && <AgentRequestError>{error}</AgentRequestError>}
+      {error && <PrivateRequestError>{error}</PrivateRequestError>}
       <AgentRequestFooter>
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => void answer(false)}>
           {t("sharing.refuse")}

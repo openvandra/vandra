@@ -6,7 +6,6 @@ import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { SearchHighlight } from "@/components/search-highlight";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -19,13 +18,16 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
+import { Masked, MaskedTitle, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import { relative } from "./PastSessions.tsx";
 import { navigate, type Route, routeHref } from "./route.ts";
-import { type Found, found } from "./search.ts";
+import { type Found, found, searchRoute } from "./search.ts";
 
 // wait is how long typing pauses before the Node is asked.
 const wait = 250;
@@ -50,6 +52,7 @@ export function SearchPage({
 }) {
   const [text, setText] = useState(initial);
   const [results, setResults] = useState<{ text: string; answers: Answer[] }>();
+  const masked = useMasking();
   const [error, setError] = useState("");
   const asked = text.trim();
   const terms = useMemo(() => [asked], [asked]);
@@ -62,7 +65,7 @@ export function SearchPage({
   );
   useEffect(() => {
     // The address keeps what is looked for, without a step back per key.
-    window.history.replaceState(null, "", routeHref({ kind: "search", text: asked }));
+    window.history.replaceState(null, "", routeHref({ kind: "search", text: masked ? "" : asked }));
     if (asked === "") return;
     let current = true;
     const timer = setTimeout(() => {
@@ -91,7 +94,7 @@ export function SearchPage({
       current = false;
       clearTimeout(timer);
     };
-  }, [clients, asked]);
+  }, [clients, asked, masked]);
   const answers = results && results.text === asked ? results.answers : undefined;
   const byKey = new Map(machines.map((m) => [m.key, m]));
   // This machine's first, then the others' as the sidebar has them.
@@ -105,24 +108,21 @@ export function SearchPage({
           return found(asked, out.hits, sessions, history).map((f) => ({ machine, f }));
         });
   const partial = answers?.some((a) => a.out?.partial || a.error) ?? false;
-  const routeOn = (machine: Machine, id: string): Route => ({
-    kind: "conversation",
-    id,
-    ...(machine.key === here ? {} : { node: machine.key }),
-  });
+  const routeOn = (machine: Machine, id: string, result: Found): Route =>
+    searchRoute(id, asked, result, machine.key === here ? undefined : machine.key);
   const go = async (machine: Machine, f: Found) => {
     if (!f.open || "session" in f.open) return;
     const id = newId();
     const out = await machine.model.commands.viewPast(id, f.open.past);
     if (!out.accepted) return setError(t("command.rejected", { message: out.message }));
-    navigate(routeOn(machine, id));
+    navigate(routeOn(machine, id, f));
   };
   return (
     <>
       <AgentAppHeader />
       <AgentAppPage title={t("search.title")}>
         <Input
-          type="text"
+          type={masked ? "password" : "text"}
           value={text}
           autoFocus={focusOnOpen()}
           maxLength={256}
@@ -136,7 +136,7 @@ export function SearchPage({
             }
           }}
         />
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
         {asked !== "" && !answers && !error && <ItemsSkeleton />}
         {partial && !error && (
           <Alert>
@@ -153,7 +153,9 @@ export function SearchPage({
         {rows.length > 0 && (
           <ItemGroup columns={2}>
             {rows.map(({ machine, f }) => {
-              const title = f.title || t("session.untitled");
+              const title = (
+                <MaskedTitle maskedTitle={f.maskedTitle} title={f.title || t("session.untitled")} />
+              );
               return (
                 <Item key={`${machine.key}:${f.key}`} role="listitem" size="compact">
                   <ItemMedia
@@ -168,7 +170,7 @@ export function SearchPage({
                       {!f.open ? (
                         title
                       ) : "session" in f.open ? (
-                        <ItemLink href={routeHref(routeOn(machine, f.open.session))}>
+                        <ItemLink href={routeHref(routeOn(machine, f.open.session, f))}>
                           {title}
                         </ItemLink>
                       ) : (
@@ -183,13 +185,15 @@ export function SearchPage({
                     {f.hit && (
                       <ItemDescription>
                         <SearchHighlight terms={terms}>
-                          {f.hit.before + f.hit.match + f.hit.after}
+                          {privateText(f.hit.before + f.hit.match + f.hit.after, masked)}
                         </SearchHighlight>
                       </ItemDescription>
                     )}
                   </ItemContent>
                   {machines.length > 1 && (
-                    <ItemMeta className="max-sm:hidden">{machine.name}</ItemMeta>
+                    <ItemMeta className="max-sm:hidden">
+                      <Masked value={machine.name} />
+                    </ItemMeta>
                   )}
                   <ItemMeta className="max-sm:hidden">
                     {f.hit && f.hit.matches > 1 ? t("search.matches", { n: f.hit.matches }) : ""}

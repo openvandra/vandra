@@ -13,6 +13,7 @@ lint:
 	pnpm exec biome check .
 	pnpm typecheck
 	pnpm --filter @vandra/web check:grid
+	node apps/web/scripts/check-private-errors.mjs
 
 # fmt formats TypeScript, JSON and CSS and applies safe lint fixes.
 fmt:

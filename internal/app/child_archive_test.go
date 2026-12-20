@@ -209,19 +209,3 @@ func TestSweepReadsBounded(t *testing.T) {
 		}
 	}
 }
-
-// A session left archived while it runs, as one recovered may be, is
-// listed again when another session asks it something.
-func TestRunningArchivedAskedIsListed(t *testing.T) {
-	f, _ := newMessagingFixture(t)
-	// Keep B running so its reply cannot start another turn in A before
-	// call reads A's tool result.
-	f.send(sidB, "hold")
-	f.edit(sidB, func(s *apppb.Session) {
-		s.Unlisted = true
-	})
-	f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "later?", "wait_seconds": 0})
-	if f.session(sidB).GetUnlisted() {
-		t.Fatal("an asked session stayed archived")
-	}
-}

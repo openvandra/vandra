@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/drawer";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, Tie } from "../shared/Doodle.tsx";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { nodeIcon } from "../shared/nodeIcon.ts";
 import { Critter } from "./Critter.tsx";
@@ -43,7 +44,7 @@ export function HandoffWelcome({
               </div>
             </div>
             <span className="line-clamp-2 min-h-10 max-w-full text-balance break-words text-center font-medium text-sm">
-              {device.name}
+              <Masked value={device.name} />
             </span>
           </div>
           <div className="mb-12">
@@ -59,7 +60,7 @@ export function HandoffWelcome({
                 icon={nodeIcon(machine.os, ComputerIcon)}
               />
               <span className="line-clamp-2 min-h-10 max-w-full text-balance break-words text-center font-medium text-sm">
-                {machine.name}
+                <Masked value={machine.name} />
               </span>
             </div>
           )}

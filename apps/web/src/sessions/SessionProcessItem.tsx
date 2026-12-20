@@ -5,12 +5,14 @@ import { type Agent, type AppCommands, PROCESSES, type Session, SessionState } f
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
 import { useCollection } from "../node/hooks.ts";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 
 // said shows why the Node refused a stop or start.
 async function said(sent: Promise<CommandOutcome>) {
   const out = await sent;
-  if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
+  if (!out.accepted)
+    toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
 }
 
 // SessionProcessItem stops a conversation's agent process while the Node

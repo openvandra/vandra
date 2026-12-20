@@ -136,8 +136,9 @@ type process struct {
 	// running, until that turn is followed again; under mu.
 	recovered *sent
 
-	mu   sync.Mutex
-	sink *listener
+	mu           sync.Mutex
+	sink         *listener
+	commandsLive liveCommands
 	// idle holds frames read while no turn listened, from the first of a
 	// turn Claude Code began on its own; woke is told as it begins.
 	idle  []frame
@@ -341,6 +342,7 @@ func (p *process) read(out io.Reader) {
 			p.heard.Store(time.Now().UnixNano())
 		}
 		if errors.Is(err, errLongFrame) {
+			p.setLiveCommands(liveCommands{})
 			continue
 		}
 		if err != nil {
@@ -348,6 +350,13 @@ func (p *process) read(out io.Reader) {
 		}
 		var f frame
 		if json.Unmarshal(line, &f) != nil {
+			continue
+		}
+		if f.Type == "system" && f.Subtype == "background_tasks_changed" {
+			// A holder may replay old snapshots. Only a live one authorizes control.
+			if p.caughtUpNow() {
+				p.setLiveCommands(decodeLiveCommands(line))
+			}
 			continue
 		}
 		if f.Type == "control_response" {
@@ -692,6 +701,10 @@ func (p *process) control(ctx context.Context, request map[string]any) (controlR
 
 // controlWithin is control, waiting for the reply up to timeout.
 func (p *process) controlWithin(ctx context.Context, timeout time.Duration, request map[string]any) (controlReply, error) {
+	return p.checkedControl(ctx, timeout, request, nil)
+}
+
+func (p *process) checkedControl(ctx context.Context, timeout time.Duration, request map[string]any, check func() error) (controlReply, error) {
 	id := newID()
 	ch := make(chan controlReply, 1)
 	p.mu.Lock()
@@ -706,7 +719,19 @@ func (p *process) controlWithin(ctx context.Context, timeout time.Duration, requ
 		delete(p.replies, id)
 		p.mu.Unlock()
 	}()
-	if err := p.send(map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
+	// A stop request identifies only the task on the wire. Keep its
+	// snapshot stable through the write, never while awaiting the reply.
+	send := func() error {
+		if check != nil {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if err := check(); err != nil {
+				return err
+			}
+		}
+		return p.send(map[string]any{"type": "control_request", "request_id": id, "request": request})
+	}
+	if err := send(); err != nil {
 		return controlReply{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

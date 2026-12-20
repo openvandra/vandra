@@ -84,7 +84,7 @@ func TestAppNodes(t *testing.T) {
 		t.Fatalf("private command: %v", err)
 	}
 	// Only devices name the Network or change how it is joined.
-	for i, name := range []string{"network.rename", "admission.configure", "admission.setPassword"} {
+	for i, name := range []string{"network.rename", "node.rename", "admission.configure", "admission.setPassword"} {
 		if _, err := cl.CommandResult(ctx(t), [16]byte{byte(i + 3)}, name, nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
 			t.Fatalf("Node changed joining settings: %s %v", name, err)
 		}

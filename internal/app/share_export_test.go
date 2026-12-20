@@ -326,3 +326,12 @@ func (h ShareTest) NoteChild(ctx context.Context, parent string, child *apppb.Se
 		return putMessage(tx, sessions, child.Id, child)
 	})
 }
+
+func (h ShareTest) StopCommand(ctx context.Context, m *apppb.StopCommand) error {
+	b, err := proto.Marshal(m)
+	if err != nil {
+		return err
+	}
+	_, err = h.App.stopCommand(ctx, keywire.Peer{}, b)
+	return err
+}

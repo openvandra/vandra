@@ -35,7 +35,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		names   string
 		allowed string
 	}{
-		{state.KindCommand, "node.checkUpdate node.installUpdate node.updateAll session.create agent.update relay.connectCloudflare request.secret agent.refreshLimits message.send browser.open", anyDevice},
+		{state.KindCommand, "node.checkUpdate node.installUpdate node.updateAll session.create agent.update relay.connectCloudflare request.secret agent.refreshLimits message.send browser.open command.stop", anyDevice},
 		{state.KindQuery, "browser.list transcript.from", anyDevice},
 		{state.KindOpenChannel, "agent.signIn browser.view", anyDevice},
 		{state.KindCommand, "session.send turn.cancel request.answer", anyDevice + " guest"},
@@ -47,7 +47,8 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		// Only a device the Network keeps changes how it is joined, lends
 		// its engines or pairs devices.
 		{state.KindCommand, "admission.configure admission.setPassword exit.offer exit.revoke exit.setExpiry exit.setParticipation exit.setErrors device.invite device.handoff pairing.answer router.save token.create token.revoke session.watch", "device"},
-		{state.KindQuery, "exit.hostEngines", "device"},
+		{state.KindQuery, "exit.hostEngines file.read", "device"},
+		{state.KindReadBlob, "file/00", "device"},
 		{state.KindOpenChannel, "terminal.view", "device"},
 		{state.KindQuery, "session.list session.read session.follow bridge.engines", anyDevice + " node"},
 		{state.KindCommand, "session.follow", anyDevice + " node"},
@@ -56,7 +57,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindCommand, "node.applyUpdate message.deliver bridge.release token.call", "node"},
 		{state.KindOpenChannel, "bridge.turn bridge.resume", "node"},
 		{state.KindOpenChannel, "voice.dictate", anyDevice + " node"},
-		{state.KindQuery, "no.such session.create", ""},
+		{state.KindQuery, "no.such session.create token.self", ""},
 		{state.KindSubscribe, "sessions turns/abc requests tokens", anyDevice},
 		{state.KindSubscribe, "token-hashes", ""},
 		{state.KindSubscribe, "messages share-state inbox", ""},

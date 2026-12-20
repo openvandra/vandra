@@ -4,11 +4,18 @@ import { AgentProcessSchema } from "@vandra/app";
 import { expect, test } from "vitest";
 import { heaviestFirst, memoryText, runningElsewhere } from "./agentProcess.ts";
 
-const row = (id: string, rss: bigint): Row => ({
+const row = (id: string, rss: bigint, footprintBytes?: bigint): Row => ({
   id,
   version: 1n,
   deleted: false,
-  data: toBinary(AgentProcessSchema, create(AgentProcessSchema, { rssBytes: rss, startedMs: 1n })),
+  data: toBinary(
+    AgentProcessSchema,
+    create(AgentProcessSchema, {
+      rssBytes: rss,
+      ...(footprintBytes !== undefined ? { footprintBytes } : {}),
+      startedMs: 1n,
+    }),
+  ),
 });
 
 test("the heaviest processes come first, past the range of a number", () => {
@@ -29,4 +36,9 @@ test("a process still on another provider than chosen says which it runs with", 
   expect(runningElsewhere(create(AgentProcessSchema, { provider: "py" }), "py")).toBeUndefined();
   expect(runningElsewhere(create(AgentProcessSchema, {}), "py")).toBeUndefined();
   expect(runningElsewhere(undefined, "py")).toBeUndefined();
+});
+
+test("tree footprint takes precedence over RSS when available", () => {
+  const got = heaviestFirst([row("rss", 20n), row("compressed", 5n, 30n), row("small", 40n, 0n)]);
+  expect(got.map((r) => r.session)).toEqual(["compressed", "rss", "small"]);
 });

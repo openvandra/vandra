@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
-import { CopyButton } from "@/components/copy-button";
 import { MessageOutline, type MessageOutlineLabels } from "@/components/message-outline";
 import { MessageReader, type MessageReaderLabels } from "@/components/message-reader";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { Markdown } from "./Markdown.tsx";
 

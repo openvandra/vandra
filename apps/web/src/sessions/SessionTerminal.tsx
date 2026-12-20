@@ -5,6 +5,8 @@ import type { Terminal } from "@xterm/xterm";
 import { useCallback, useState } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { ViewerStatusBar, ViewerStatusButton, ViewerStatusText } from "@/components/viewer";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { TerminalSurface } from "../shared/TerminalSurface.tsx";
 
@@ -20,6 +22,7 @@ export default function SessionTerminal({
   onScreen?: (screen: Awaited<ReturnType<Connection["next"]>>) => void;
 }) {
   const [retry, setRetry] = useState(0);
+  const hidden = useMasking();
   const [state, setState] = useState<"connecting" | "running" | "closed" | "error">("connecting");
   const [error, setError] = useState("");
   const [shell, setShell] = useState("");
@@ -98,7 +101,7 @@ export default function SessionTerminal({
   );
   const status =
     state === "error"
-      ? error
+      ? privateText(error, hidden)
       : state === "running"
         ? t("command.running")
         : state === "connecting"
@@ -106,14 +109,18 @@ export default function SessionTerminal({
           : t(native ? "command.exited" : "terminal.closed");
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <TerminalSurface
-          key={retry}
-          scrollback={native ? 0 : 1500}
-          maxCols={native ? 320 : 1000}
-          maxRows={native ? 120 : 1000}
-          onReady={attach}
-        />
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {/* Preserve xterm and its dimensions while blocking both display and input. */}
+        <div inert={hidden} className={hidden ? "invisible h-full" : "h-full"}>
+          <TerminalSurface
+            key={retry}
+            scrollback={native ? 0 : 1500}
+            maxCols={native ? 320 : 1000}
+            maxRows={native ? 120 : 1000}
+            onReady={attach}
+          />
+        </div>
+        {hidden && <div className="absolute inset-0 flex items-center justify-center">***</div>}
       </div>
       <ViewerStatusBar>
         <span className="flex min-w-0 items-center gap-2 ps-1" role="status">
@@ -124,9 +131,10 @@ export default function SessionTerminal({
               tone={state === "running" ? "success" : state === "error" ? "destructive" : "neutral"}
             />
           </span>
-          {shell && <span className="font-mono text-foreground">{shell}</span>}
+          {shell && <span className="font-mono text-foreground">{privateText(shell, hidden)}</span>}
           <ViewerStatusText className="px-0">{status}</ViewerStatusText>
         </span>
+
         {(state === "error" || (native && state === "closed")) && (
           <ViewerStatusButton className="ms-auto" onClick={() => setRetry((n) => n + 1)}>
             <HugeiconsIcon icon={PlayIcon} strokeWidth={2} />

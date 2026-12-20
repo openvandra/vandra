@@ -15,7 +15,7 @@ import {
   statusLabels,
   type ConversationStatus,
 } from "./conversation-status"
-import { projectNames, type AppProject } from "./project-picker"
+import { ProjectLabelContext, projectNames, type AppProject } from "./project-picker"
 import type { AppConversation, AppTarget } from "./agent-app-sidebar"
 import { opensElsewhere } from "./agent-app"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -493,7 +493,8 @@ function AgentAppProject({
   const labels = { ...defaultLabels, ...labelsProp }
   // The app's sections under the list: an empty list leaves them the page.
   const more = React.Children.toArray(children).length > 0
-  const name = projectNames([project]).get(project.id)!.name
+  const format = React.useContext(ProjectLabelContext)
+  const name = projectNames([project], format).get(project.id)!.name
   const usable = project.unavailable === undefined
   const start =
     onNewConversation && usable
@@ -689,7 +690,7 @@ function ConversationItem({
                   onSelect?.({ conversation: conversation.id }, event)
                 }}
               >
-                {conversation.title}
+                {conversation.titleContent ?? conversation.title}
               </ItemLink>
             ) : (
               <ItemLink
@@ -698,11 +699,11 @@ function ConversationItem({
                   onSelect?.({ conversation: conversation.id }, event)
                 }
               >
-                {conversation.title}
+                {conversation.titleContent ?? conversation.title}
               </ItemLink>
             )
           ) : (
-            conversation.title
+            conversation.titleContent ?? conversation.title
           )}
         </ItemTitle>
         {conversation.description && (

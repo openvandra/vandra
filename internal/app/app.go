@@ -44,7 +44,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
+var Volatile = []string{loadingName, processesName, resourcesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
 
 func transcript(session string) string { return transcriptPrefix + session }
 
@@ -428,21 +428,23 @@ type App struct {
 	accountProbesPending map[string]chan struct{}
 	accountProbesAhead   []string
 	accountsPoke         chan struct{}
-	// gated are the sessions waiting on each gated agent, by agent id;
+	// gated holds sessions waiting on an agent or the memory gate,
 	// under mu.
 	gated       map[string]map[string]struct{}
 	replacing   map[string]bool
 	transcripts *transcripts
 	liveLogs    *liveLogs
+	findCache   findCache
 	imageFit    *imageFit
 	// uploadUse is what of the uploads is in use.
 	uploadUse storeUse
 	// prep hashes the files shown by reference clients ask for.
-	prep       preparer
-	follower   *follower
-	tokenCalls *tokenCalls
-	tokenSync  tokenSync
-	badTokens  *badTokens
+	prep                    preparer
+	follower                *follower
+	tokenCalls              *tokenCalls
+	localLists, mergedLists sessionCursors
+	tokenSync               tokenSync
+	badTokens               *badTokens
 	// apiBodies bounds the request bodies the API holds at once.
 	apiBodies bodyBudget
 	// ManageAgents, set before Register, has the App manage the agents it
@@ -546,9 +548,15 @@ type App struct {
 	// earlierUnanswered is, by session, since when its agent has not said
 	// whether earlier work holds its waiting queue; guarded by mu.
 	earlierUnanswered map[string]time.Time
+	// StateDir is the Node's own state directory, holding identity keys and
+	// private state; file.read refuses paths inside it other than Scratch
+	// and Worktrees. Set it before the Node serves.
+	StateDir string
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string
+	// DataDir is the Node storage volume to measure.
+	DataDir string
 	// Worktrees holds linked worktrees; without it the Node cannot add
 	// them. Set it before the Node serves.
 	Worktrees string
@@ -608,6 +616,8 @@ type App struct {
 	Relays Relays
 	// Network names the Network through this Node's owner signer.
 	Network Network
+	// RenameNode changes this Node's own name in the roster.
+	RenameNode func(string) error
 	// LAN is whether the Node serves devices on its local network; without
 	// it clients cannot change it. Set it before the Node serves.
 	LAN LAN
@@ -863,6 +873,8 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleBlobWrites(uploadPrefix, uploadSink{a})
 	r.HandleBlobs(subagentPrefix, wholeBlobs{subagents{a}})
 	r.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })})
+	pf := newPathFiles()
+	r.HandleBlobs(filePrefix, fileBlobs{a, pf})
 	r.HandleQuery(catalogueQuery, catalogue{a})
 	r.HandleQuery(listSessionsQuery, sessionLister{a})
 	r.HandleQuery("session.watches", watchLister{a})
@@ -870,6 +882,7 @@ func (a *App) Register(srv *state.State) error {
 	r.registerFollow(a)
 	r.HandleQuery(transcriptFromQuery, transcriptFrom{a})
 	r.HandleQuery(transcriptBackQuery, transcriptBack{a})
+	r.HandleQuery(transcriptFindQuery, transcriptFind{a})
 	r.HandleQuery(partyQuery, partyLookup{a})
 	r.HandleUnlocked(deliverCommand, a.deliverHandler)
 	r.HandleUnlocked(sendCommand, a.sendHandler)
@@ -895,6 +908,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked(connectCloudflareQuery, unlockedCommand(cloudflareConnector{a}.Query))
 	r.HandleUnlocked(disconnectCloudflareQuery, unlockedCommand(cloudflareDisconnector{a}.Query))
 	r.HandleUnlocked(cancelCloudflareQuery, unlockedCommand(cloudflareCanceller{a}.Query))
+	r.HandleUnlocked("node.rename", unlockedCommand(a.renameNode))
 	r.Handle("network.rename", resultCommand(networkRename{a}.Query))
 	r.Handle(lanQuery, resultCommand(lanSetter{a}.Query))
 	r.Handle(lanAPIQuery, resultCommand(lanAPISetter{a}.Query))
@@ -920,9 +934,11 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel(browserViewChannel, a.browse.viewBrowser)
 	r.HandleChannel("terminal.view", a.viewTerminal)
 	r.HandleChannel(commandOutputChannel, a.followCommand)
+	r.HandleUnlocked("command.stop", unlockedCommand(a.stopCommand), state.WithDeadline(commandDeadline))
 	r.Handle(passwordQuery, resultCommand(passwordSetter{a}.Query))
 	r.HandleUnlocked("admission.configure", unlockedCommand(admissionSetter{a}.Query))
 	r.HandleQuery(dirsQuery, dirLister{a})
+	r.HandleQuery(fileReadQuery, fileReader{a, pf})
 	r.HandleQuery(worktreesQuery, worktreeLister{})
 	r.HandleQuery(branchQuery, branchReader{})
 	r.HandleQuery(changesQuery, changeLister{a})
@@ -943,6 +959,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel("agent.signIn", a.signIn)
 	r.HandleLogs(operationLogPrefix, operationLogSource{a})
 	r.HandleQuery(sharedVoiceQuery, voiceSharer{a})
+	r.HandleQuery(tokenSelfQuery, tokenSelf{})
 	r.HandleQuery(tokenStampsQuery, tokenStamper{a})
 	r.HandleQuery(tokenPullQuery, tokenPuller{a})
 	r.HandleQuery(tokenChangedQuery, tokensTold{a})
@@ -1087,6 +1104,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.taskReadLoop(ctx) })
 	a.turns.Go(func() { a.loadingLoop(ctx) })
 	a.turns.Go(func() { a.processesLoop(ctx) })
+	if a.DataDir != "" {
+		a.startResources(ctx)
+	}
 	a.turns.Go(func() { a.turnScanLoop(ctx) })
 	a.turns.Go(func() { a.ledgerLoop(ctx) })
 	a.turns.Go(func() { a.followLoop(ctx) })

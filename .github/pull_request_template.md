@@ -9,6 +9,7 @@
 ## Validation
 
 <!-- List the checks you ran and their results. -->
+<!-- For changes to user steps or the API, update the affected manuals in apps/web/src/manuals and verify their examples and version. -->
 
 ## Screenshots
 
