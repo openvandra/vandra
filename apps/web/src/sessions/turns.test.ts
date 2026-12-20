@@ -399,7 +399,9 @@ describe("a turn's usage", () => {
           cost: 1.5,
           estimated: 0,
           unpriced: 1,
-          why: { endpoint: 0, cacheLifetime: 0, speed: 0, model: 1 },
+          // A request of no reason given, as from an older Node.
+          why: { endpoint: 0, cacheLifetime: 0, speed: 0, model: 0, unknown: 1 },
+          snapshot: false,
         },
       ],
       [["a3"], undefined],
@@ -447,8 +449,20 @@ describe("a turn's usage", () => {
       cost: 0.5,
       estimated: 0.25,
       unpriced: 3,
-      // Those of no reason given are the model's.
-      why: { endpoint: 1, cacheLifetime: 0, speed: 1, model: 1 },
+      // Those of no other reason are the model's.
+      why: { endpoint: 1, cacheLifetime: 0, speed: 1, model: 1, unknown: 0 },
+      snapshot: true,
+    });
+    // A record older than reasons gives none: unknown, not the model's.
+    const old = record(0, TurnStatus.COMPLETED, 5);
+    old.usage = create(TurnUsageSchema, { requests: 2n, unpriced: 2n });
+    const [, before] = rows([user("u1", 0), agent("a1", 1)], idle(), [old], 0n, epoch);
+    expect(before?.kind === "turn" && before.usage && before.usage.why).toEqual({
+      endpoint: 0,
+      cacheLifetime: 0,
+      speed: 0,
+      model: 0,
+      unknown: 2,
     });
   });
 
@@ -472,7 +486,8 @@ describe("a turn's usage", () => {
       cost: 3,
       estimated: 2,
       unpriced: 3,
-      why: { endpoint: 2, cacheLifetime: 1, speed: 0, model: 0 },
+      why: { endpoint: 2, cacheLifetime: 1, speed: 0, model: 0, unknown: 0 },
+      snapshot: false,
     });
   });
 });

@@ -56,7 +56,7 @@ export type Row =
 // read from the cache and written to it, the output, the models asked in
 // the order first asked, and what the priced requests cost in dollars,
 // estimated the part at a reference's public prices; the others by why.
-type TurnUsage = {
+export type TurnUsage = {
   requests: number;
   input: number;
   cacheRead: number;
@@ -67,6 +67,10 @@ type TurnUsage = {
   estimated: number;
   unpriced: number;
   why: Unpriced;
+  // snapshot says it is the Node's sum as the turn ended, priced as the
+  // providers were then; else it is summed from the requests, priced as
+  // they are configured now.
+  snapshot: boolean;
 };
 
 // addUsage counts a request's usage into what came before it.
@@ -82,6 +86,7 @@ function addUsage(before: TurnUsage | undefined, e: Entry & { kind: "usage" }): 
     estimated: 0,
     unpriced: 0,
     why: noUnpriced,
+    snapshot: false,
   };
   return {
     requests: sum.requests + 1,
@@ -94,6 +99,7 @@ function addUsage(before: TurnUsage | undefined, e: Entry & { kind: "usage" }): 
     estimated: sum.estimated + (e.estimated ? (e.cost ?? 0) : 0),
     unpriced: sum.unpriced + (e.cost === undefined ? 1 : 0),
     why: e.cost === undefined ? countReason(sum.why, e.unpriced) : sum.why,
+    snapshot: false,
   };
 }
 
@@ -112,6 +118,7 @@ const recordedUsage = (u: NonNullable<Turn["usage"]>): TurnUsage | undefined =>
         estimated: u.estimated,
         unpriced: Number(u.unpriced),
         why: unpricedOf(u.unpriced, u.why),
+        snapshot: true,
       };
 
 const ended = (status: TurnStatus | undefined): TurnState | undefined => {

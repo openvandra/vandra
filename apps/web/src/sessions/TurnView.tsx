@@ -57,7 +57,7 @@ import { TurnFailure } from "./TurnFailure.tsx";
 import { TurnRoute } from "./TurnRoute.tsx";
 import { toolMedia } from "./toolMedia.ts";
 import { turnLabels } from "./turnLabels.ts";
-import { callName, clock, duration, forkPoint, type Row, tokens } from "./turns.ts";
+import { callName, clock, duration, forkPoint, type Row, type TurnUsage, tokens } from "./turns.ts";
 import type { ViaName } from "./turnVia.ts";
 import { keyedFiles, SentActions, ShareMessageMenu } from "./UserMessage.tsx";
 import { whyText } from "./unpriced.ts";
@@ -655,18 +655,7 @@ function TurnDetails({ row, via }: { row: Row & { kind: "turn" }; via: ViaName |
             <AgentTurnDetail label={t("usage.cacheWrite")}>{tokens(u.cacheWrite)}</AgentTurnDetail>
           )}
           <AgentTurnDetail label={t("usage.output")}>{tokens(u.output)}</AgentTurnDetail>
-          <AgentTurnDetail
-            label={t("usage.cost")}
-            note={
-              u.unpriced === u.requests
-                ? whyText(u.why)
-                : u.unpriced > 0
-                  ? t("usage.unpricedCount", { n: formatNumber(u.unpriced), why: whyText(u.why) })
-                  : u.estimated > 0
-                    ? t("usage.estimatedPart", { amount: money(u.estimated) })
-                    : t("turn.estimate")
-            }
-          >
+          <AgentTurnDetail label={t("usage.cost")} note={costNote(u)}>
             {u.unpriced === u.requests ? t("turn.unpriced") : money(u.cost)}
           </AgentTurnDetail>
         </AgentTurnDetails>
@@ -712,4 +701,19 @@ function RouteFact({ via }: { via: ViaName }) {
       <Masked value={via.short} replacement={via.masked.short} />
     </AgentTurnFact>
   );
+}
+
+// costNote says what a turn's cost leaves out and why, what of it is
+// estimated, and whether it is as priced when the turn ended.
+function costNote(u: TurnUsage): string {
+  const parts = [
+    u.unpriced === u.requests
+      ? whyText(u.why)
+      : u.unpriced > 0
+        ? t("usage.unpricedCount", { n: formatNumber(u.unpriced), why: whyText(u.why) })
+        : "",
+    u.estimated > 0 ? t("usage.estimatedPart", { amount: money(u.estimated) }) : "",
+    u.snapshot ? t("turn.pricedAtEnd") : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : t("turn.estimate");
 }

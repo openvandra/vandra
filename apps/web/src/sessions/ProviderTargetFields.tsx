@@ -1,6 +1,6 @@
 import { type Agent, BaseMode, type CatalogProvider, type ProviderResolution } from "@vandra/app";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -114,6 +114,7 @@ export function ProviderTargetFields({
           <ChoiceField
             id="provider-price-reference"
             label={t("prices.reference")}
+            description={t("prices.referenceHistory")}
             value={referenceValue(draft.priceReference)}
             items={referenceItems(catalogs, referenceValue(draft.priceReference))}
             onChange={(v) => {
@@ -289,11 +290,13 @@ function ChoiceField({
   label,
   value,
   items,
+  description,
   invalid = false,
   onChange,
 }: {
   id: string;
   label: string;
+  description?: string;
   value: string;
   items: { value: string; label: string }[];
   invalid?: boolean;
@@ -301,7 +304,10 @@ function ChoiceField({
 }) {
   return (
     <Field orientation="responsive" data-invalid={invalid || undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldContent>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        {description && <FieldDescription>{description}</FieldDescription>}
+      </FieldContent>
       <Select
         items={items}
         value={value}

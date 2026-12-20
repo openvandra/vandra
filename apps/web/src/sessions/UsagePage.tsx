@@ -338,7 +338,24 @@ function Ranked({
           >
             <Progress value={top > 0 ? (r.spent.cost / top) * 100 : 0}>
               <ProgressLabel className="min-w-0 truncate">{r.label}</ProgressLabel>
-              <ProgressValue>{() => money(r.spent.cost)}</ProgressValue>
+              <ProgressValue>
+                {() =>
+                  [
+                    money(r.spent.cost),
+                    r.spent.estimated > 0
+                      ? t("usage.estimatedPart", { amount: money(r.spent.estimated) })
+                      : "",
+                    r.spent.unpriced > 0
+                      ? t("usage.unpricedCount", {
+                          n: formatNumber(r.spent.unpriced),
+                          why: whyText(r.spent.why),
+                        })
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                }
+              </ProgressValue>
             </Progress>
           </li>
         ))}

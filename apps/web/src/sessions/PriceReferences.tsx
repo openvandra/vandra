@@ -82,6 +82,7 @@ export function PriceReferences({
         {references.length}
       </PopoverTrigger>
       <PopoverContent align="end" sheetTitle={t("prices.reference")} className="w-96">
+        <p className="text-muted-foreground text-sm">{t("prices.referenceHistory")}</p>
         {references.length > 0 && (
           <ItemGroup>
             {references.map(([name, ref]) => (

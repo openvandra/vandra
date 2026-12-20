@@ -75,15 +75,18 @@ describe("usage", () => {
     expect([t.cost, t.input, t.requests]).toEqual([15, 4, 4]);
   });
 
-  it("sums the requests not priced by why, those of no reason given as the model's", () => {
-    const hourOf = (why: { endpoint?: bigint; speed?: bigint }, unpriced: bigint) =>
+  it("sums the requests not priced by why, unknown where an hour gives none", () => {
+    const hourOf = (why: { endpoint?: bigint; speed?: bigint } | undefined, unpriced: bigint) =>
       create(HourUsageSchema, {
         hourMs: BigInt(today.getTime()),
         usage: { model: "m", requests: 4n, cost: 2, estimated: 1.5, unpriced, why },
       });
-    const s = since([hourOf({ endpoint: 2n }, 3n), hourOf({ speed: 1n }, 1n)], 0);
-    expect([s.unpriced, s.estimated]).toEqual([4, 3]);
-    expect(s.why).toEqual({ endpoint: 2, cacheLifetime: 0, speed: 1, model: 1 });
+    const s = since(
+      [hourOf({ endpoint: 2n }, 3n), hourOf({ speed: 1n }, 1n), hourOf(undefined, 2n)],
+      0,
+    );
+    expect([s.unpriced, s.estimated]).toEqual([6, 4.5]);
+    expect(s.why).toEqual({ endpoint: 2, cacheLifetime: 0, speed: 1, model: 1, unknown: 2 });
   });
 
   it("says how full a context is, if its window is known", () => {
