@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
+	"github.com/Bowl42/vandra/internal/apiclient"
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/node"
 )
@@ -33,14 +32,23 @@ func runJoin(args []string) error {
 		// With no link, it joins a Node found on the local network.
 		found, err := node.Discover(ctx, discoverWait)
 		if err != nil {
-			return err
+			return apiclient.LocalNetworkError(err, true)
 		}
 		if link, err = chooseFound(found, os.Stdin, os.Stdout); err != nil {
 			return err
 		}
 	}
 	err := node.Join(ctx, node.JoinConfig{Dir: *dir, Name: *name, Force: *force, Out: os.Stdout}, link)
-	if errors.Is(err, syscall.EHOSTUNREACH) && onLocalNetwork(link) {
+	return joinError(link, err)
+}
+
+func joinError(link string, err error) error {
+	if err == nil {
+		return nil
+	}
+	local := onLocalNetwork(link)
+	err = apiclient.LocalNetworkError(err, local)
+	if errors.Is(err, syscall.EHOSTUNREACH) && local {
 		return &exitError{status: exitLocalNetwork, err: err}
 	}
 	return err
@@ -65,10 +73,5 @@ func onLocalNetwork(link string) bool {
 	if err != nil {
 		return false
 	}
-	host := u.Hostname()
-	if strings.HasSuffix(host, ".local") {
-		return true
-	}
-	ip, err := netip.ParseAddr(host)
-	return err == nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast())
+	return apiclient.LocalNetworkHost(u.Hostname())
 }

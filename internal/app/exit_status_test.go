@@ -31,8 +31,20 @@ func TestExitCallerStatusTracksOnlyItsUsageAndVerifiedReachability(t *testing.T)
 		}
 		return got.Exits[0]
 	}
-	if got := status(); got.Reachability != "reachable" || got.Turns != 0 {
+	if got := status(); got.Reachability != "reachable" || got.Turns != 0 || got.PlaintextFallback {
 		t.Fatalf("new caller: %v", got)
+	}
+	// An Exit listing an agent without its protected storage is shown so.
+	fallback := proto.CloneOf(caller.app.cachedExitEngines(caller.ctx, p.ExitId))
+	if len(fallback.GetEngines()) == 0 {
+		t.Fatal("no listing")
+	}
+	fallback.Engines[0].PlaintextFallback = true
+	if err := caller.app.keepExitOffer(caller.ctx, p.ExitId, fallback, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); got.Reachability != "reachable" || !got.PlaintextFallback {
+		t.Fatalf("fallback not shown: %v", got)
 	}
 	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{{Kind: &apppb.BridgeItem_User{User: "hello"}}}}
 	if err := caller.app.answerBridge(caller.ctx, p, "", turn, func(*apppb.BridgeEvent) error { return nil }); err != nil {

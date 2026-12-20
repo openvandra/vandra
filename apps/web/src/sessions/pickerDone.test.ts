@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settle } from "./pickerDone.ts";
+import { effortOnly, settle, touchSessionBase } from "./pickerDone.ts";
 
 describe("what a touch page's Done says", () => {
   const now = { agent: "a", choice: { provider: "p", model: "big", effort: "low" } };
@@ -27,5 +27,37 @@ describe("what a touch page's Done says", () => {
       said: { ...now, choice: { ...now.choice, effort: "high" } },
     });
     expect(settle(now, {}, fresh, keep)).toBeUndefined();
+  });
+});
+
+describe("session effort changes", () => {
+  it("leaves the model to the Node for a slider change, including a reset", () => {
+    const latest = { provider: "new", model: "big", effort: "low" };
+    expect({ ...latest, ...effortOnly({ effort: "high" }) }).toEqual({ ...latest, effort: "high" });
+    expect({ ...latest, ...effortOnly({ effort: "" }) }).toEqual({ ...latest, effort: "" });
+  });
+
+  it("keeps a touch page's model and effort together", () => {
+    const pick = { agent: "a", choice: { provider: "p", model: "new", effort: "" } };
+    expect(effortOnly({ pick, effort: "high" })).toBeUndefined();
+    expect(effortOnly({ agent: "b", effort: "high" })).toBeUndefined();
+  });
+});
+
+describe("a session update while editing on touch", () => {
+  const old = { agent: "a", choice: { provider: "", model: "neon", effort: "low" } };
+  const next = { agent: "a", choice: { provider: "p", model: "pro", effort: "fast" } };
+
+  it("compares Done with the original route and effort until the sheet closes", () => {
+    const opened = touchSessionBase(undefined, old);
+    const synced = touchSessionBase(opened, next);
+    expect(synced?.choice).toEqual(old.choice);
+    const closed = touchSessionBase(synced, undefined);
+    expect(touchSessionBase(closed, next)?.choice).toEqual(next.choice);
+  });
+
+  it("does not carry a draft into a different agent", () => {
+    const other = { ...next, agent: "b" };
+    expect(touchSessionBase(old, other)?.choice).toEqual(other.choice);
   });
 });

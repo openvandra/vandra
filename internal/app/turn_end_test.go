@@ -152,7 +152,7 @@ func (g *finishAfterStop) Turn(ctx context.Context, s SessionRef, p Prompt, out 
 	}
 }
 
-func TestAQueuedMessageStartsAfterAStoppedTurnsEndCommitIsRetried(t *testing.T) {
+func TestAQueuedMessageWaitsAfterAStoppedTurnsEndCommitIsRetried(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	store := memStore()
@@ -171,6 +171,11 @@ func TestAQueuedMessageStartsAfterAStoppedTurnsEndCommitIsRetried(t *testing.T) 
 		t.Fatalf("session before the agent finishes: %v", s)
 	}
 	g.release <- nil
+	f.waitIdle(sid)
+	if got := queueOf(f.queue(sid)); got != "next" || f.lastTurn(sid) != "TURN_STATUS_COMPLETED" {
+		t.Fatalf("queue %q after %s", got, f.lastTurn(sid))
+	}
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].Id, Run: true})
 	f.started("next")
 	if !failing.failed.Load() {
 		t.Fatal("end commit was not rejected")

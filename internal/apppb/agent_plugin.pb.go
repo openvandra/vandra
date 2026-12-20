@@ -39,7 +39,8 @@ type PluginInitialize struct {
 	Path []string `protobuf:"bytes,4,rep,name=path,proto3" json:"path,omitempty"`
 	// version is the program's version as the Node found it, empty if it
 	// found none.
-	Version       string `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	Version       string   `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	LegacyIds     []string `protobuf:"bytes,6,rep,name=legacy_ids,json=legacyIds,proto3" json:"legacy_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -109,6 +110,13 @@ func (x *PluginInitialize) GetVersion() string {
 	return ""
 }
 
+func (x *PluginInitialize) GetLegacyIds() []string {
+	if x != nil {
+		return x.LegacyIds
+	}
+	return nil
+}
+
 // PluginInfo is what the plugin is and can do.
 type PluginInfo struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -138,6 +146,8 @@ type PluginInfo struct {
 	TerminalPromptFlag string `protobuf:"bytes,11,opt,name=terminal_prompt_flag,json=terminalPromptFlag,proto3" json:"terminal_prompt_flag,omitempty"`
 	// Optional CLI flag accepting a conversation id as --flag=id.
 	TerminalResumeFlag string `protobuf:"bytes,12,opt,name=terminal_resume_flag,json=terminalResumeFlag,proto3" json:"terminal_resume_flag,omitempty"`
+	PluginGen          []byte `protobuf:"bytes,13,opt,name=plugin_gen,json=pluginGen,proto3" json:"plugin_gen,omitempty"`
+	EngineRoot         string `protobuf:"bytes,14,opt,name=engine_root,json=engineRoot,proto3" json:"engine_root,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -249,6 +259,20 @@ func (x *PluginInfo) GetTerminalResumeFlag() string {
 	return ""
 }
 
+func (x *PluginInfo) GetPluginGen() []byte {
+	if x != nil {
+		return x.PluginGen
+	}
+	return nil
+}
+
+func (x *PluginInfo) GetEngineRoot() string {
+	if x != nil {
+		return x.EngineRoot
+	}
+	return ""
+}
+
 type PluginEmpty struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -306,9 +330,10 @@ type PluginSessionRef struct {
 	// names a new session after id names the one it starts then anew.
 	Rewinds uint32 `protobuf:"varint,12,opt,name=rewinds,proto3" json:"rewinds,omitempty"`
 	// The agent's own turn id, if bound before reattachment.
-	NativeTurn    string `protobuf:"bytes,13,opt,name=native_turn,json=nativeTurn,proto3" json:"native_turn,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NativeTurn       string `protobuf:"bytes,13,opt,name=native_turn,json=nativeTurn,proto3" json:"native_turn,omitempty"`
+	ClaudeAutoMemory string `protobuf:"bytes,14,opt,name=claude_auto_memory,json=claudeAutoMemory,proto3" json:"claude_auto_memory,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PluginSessionRef) Reset() {
@@ -428,6 +453,13 @@ func (x *PluginSessionRef) GetRewinds() uint32 {
 func (x *PluginSessionRef) GetNativeTurn() string {
 	if x != nil {
 		return x.NativeTurn
+	}
+	return ""
+}
+
+func (x *PluginSessionRef) GetClaudeAutoMemory() string {
+	if x != nil {
+		return x.ClaudeAutoMemory
 	}
 	return ""
 }
@@ -2797,6 +2829,8 @@ func (x *PluginPlanRead) GetAfterTurn() bool {
 	return false
 }
 
+// PluginLimits is one limits event. A window the agent saw but could not
+// read is sent with only its id; the Node counts it as dropped.
 type PluginLimits struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Out           string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
@@ -3229,6 +3263,8 @@ type PluginServe struct {
 	Provider      *PluginProvider        `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
 	Turn          *BridgeTurn            `protobuf:"bytes,4,opt,name=turn,proto3" json:"turn,omitempty"`
 	Session       string                 `protobuf:"bytes,5,opt,name=session,proto3" json:"session,omitempty"`
+	GrantId       string                 `protobuf:"bytes,6,opt,name=grant_id,json=grantId,proto3" json:"grant_id,omitempty"`
+	Attest        *ExitAttestation       `protobuf:"bytes,7,opt,name=attest,proto3" json:"attest,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3296,6 +3332,20 @@ func (x *PluginServe) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+func (x *PluginServe) GetGrantId() string {
+	if x != nil {
+		return x.GrantId
+	}
+	return ""
+}
+
+func (x *PluginServe) GetAttest() *ExitAttestation {
+	if x != nil {
+		return x.Attest
+	}
+	return nil
 }
 
 // PluginRelease ends the runs answering session's conversations: all of
@@ -3732,11 +3782,13 @@ func (x *PluginCommandOutputRequest) GetMax() int32 {
 // PluginCommandOutput is what was read: data, from byte at of a record
 // size bytes long now; ok is false where the agent keeps none of it.
 type PluginCommandOutput struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
-	At            int64                  `protobuf:"varint,2,opt,name=at,proto3" json:"at,omitempty"`
-	Size          int64                  `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
-	Ok            bool                   `protobuf:"varint,4,opt,name=ok,proto3" json:"ok,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Data  []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	At    int64                  `protobuf:"varint,2,opt,name=at,proto3" json:"at,omitempty"`
+	Size  int64                  `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
+	Ok    bool                   `protobuf:"varint,4,opt,name=ok,proto3" json:"ok,omitempty"`
+	// stop_run is independent of whether output was recorded.
+	StopRun       string `protobuf:"bytes,5,opt,name=stop_run,json=stopRun,proto3" json:"stop_run,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3799,6 +3851,13 @@ func (x *PluginCommandOutput) GetOk() bool {
 	return false
 }
 
+func (x *PluginCommandOutput) GetStopRun() string {
+	if x != nil {
+		return x.StopRun
+	}
+	return ""
+}
+
 // PluginLiveSessions lists the sessions some process runs now, on this
 // Node or outside it.
 type PluginLiveSessions struct {
@@ -3847,10 +3906,17 @@ func (x *PluginLiveSessions) GetSessions() []*PluginLiveSession {
 
 // PluginProcess is a process the agent runs for a session now: pid is the
 // root of its process tree.
+// provider is the provider it runs with, as it was started, which may not
+// be the session's now: empty for the agent's own configuration; unset
+// where the plugin does not say. carries
+// says it was left by an earlier Node and may still be working: a turn
+// with other settings than it runs with waits until it is done.
 type PluginProcess struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Pid           int64                  `protobuf:"varint,2,opt,name=pid,proto3" json:"pid,omitempty"`
+	Provider      *string                `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	Carries       bool                   `protobuf:"varint,4,opt,name=carries,proto3" json:"carries,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3899,6 +3965,112 @@ func (x *PluginProcess) GetPid() int64 {
 	return 0
 }
 
+func (x *PluginProcess) GetProvider() string {
+	if x != nil && x.Provider != nil {
+		return *x.Provider
+	}
+	return ""
+}
+
+func (x *PluginProcess) GetCarries() bool {
+	if x != nil {
+		return x.Carries
+	}
+	return false
+}
+
+// PluginSettled names a session whose process an earlier Node left has
+// ended or is known done with its work.
+type PluginSettled struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginSettled) Reset() {
+	*x = PluginSettled{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginSettled) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginSettled) ProtoMessage() {}
+
+func (x *PluginSettled) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginSettled.ProtoReflect.Descriptor instead.
+func (*PluginSettled) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *PluginSettled) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// PluginHolds says whether a turn of a session starting now would be
+// refused for the work a process an earlier Node left carries.
+type PluginHolds struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Holds         bool                   `protobuf:"varint,1,opt,name=holds,proto3" json:"holds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginHolds) Reset() {
+	*x = PluginHolds{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginHolds) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginHolds) ProtoMessage() {}
+
+func (x *PluginHolds) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginHolds.ProtoReflect.Descriptor instead.
+func (*PluginHolds) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *PluginHolds) GetHolds() bool {
+	if x != nil {
+		return x.Holds
+	}
+	return false
+}
+
 // PluginProcesses lists the processes the agent runs for its sessions now.
 type PluginProcesses struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3909,7 +4081,7 @@ type PluginProcesses struct {
 
 func (x *PluginProcesses) Reset() {
 	*x = PluginProcesses{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[61]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3921,7 +4093,7 @@ func (x *PluginProcesses) String() string {
 func (*PluginProcesses) ProtoMessage() {}
 
 func (x *PluginProcesses) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[61]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3934,7 +4106,7 @@ func (x *PluginProcesses) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginProcesses.ProtoReflect.Descriptor instead.
 func (*PluginProcesses) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{61}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *PluginProcesses) GetProcesses() []*PluginProcess {
@@ -3955,7 +4127,7 @@ type PluginAwake struct {
 
 func (x *PluginAwake) Reset() {
 	*x = PluginAwake{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[62]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3967,7 +4139,7 @@ func (x *PluginAwake) String() string {
 func (*PluginAwake) ProtoMessage() {}
 
 func (x *PluginAwake) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[62]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3980,7 +4152,7 @@ func (x *PluginAwake) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginAwake.ProtoReflect.Descriptor instead.
 func (*PluginAwake) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{62}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *PluginAwake) GetAwake() bool {
@@ -4003,7 +4175,7 @@ type PluginFollowWoken struct {
 
 func (x *PluginFollowWoken) Reset() {
 	*x = PluginFollowWoken{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[63]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4015,7 +4187,7 @@ func (x *PluginFollowWoken) String() string {
 func (*PluginFollowWoken) ProtoMessage() {}
 
 func (x *PluginFollowWoken) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[63]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4028,7 +4200,7 @@ func (x *PluginFollowWoken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginFollowWoken.ProtoReflect.Descriptor instead.
 func (*PluginFollowWoken) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{63}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *PluginFollowWoken) GetOut() string {
@@ -4055,7 +4227,7 @@ type PluginWoke struct {
 
 func (x *PluginWoke) Reset() {
 	*x = PluginWoke{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[64]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4067,7 +4239,7 @@ func (x *PluginWoke) String() string {
 func (*PluginWoke) ProtoMessage() {}
 
 func (x *PluginWoke) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[64]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4080,7 +4252,7 @@ func (x *PluginWoke) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginWoke.ProtoReflect.Descriptor instead.
 func (*PluginWoke) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{64}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *PluginWoke) GetId() string {
@@ -4100,7 +4272,7 @@ type PluginPruneQuery struct {
 
 func (x *PluginPruneQuery) Reset() {
 	*x = PluginPruneQuery{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[65]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4112,7 +4284,7 @@ func (x *PluginPruneQuery) String() string {
 func (*PluginPruneQuery) ProtoMessage() {}
 
 func (x *PluginPruneQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[65]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4125,7 +4297,7 @@ func (x *PluginPruneQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginPruneQuery.ProtoReflect.Descriptor instead.
 func (*PluginPruneQuery) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{65}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *PluginPruneQuery) GetId() string {
@@ -4148,7 +4320,7 @@ type PluginTasked struct {
 
 func (x *PluginTasked) Reset() {
 	*x = PluginTasked{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[66]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4160,7 +4332,7 @@ func (x *PluginTasked) String() string {
 func (*PluginTasked) ProtoMessage() {}
 
 func (x *PluginTasked) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[66]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4173,7 +4345,7 @@ func (x *PluginTasked) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginTasked.ProtoReflect.Descriptor instead.
 func (*PluginTasked) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{66}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *PluginTasked) GetTasked() bool {
@@ -4208,7 +4380,7 @@ type PluginSignIn struct {
 
 func (x *PluginSignIn) Reset() {
 	*x = PluginSignIn{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[67]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4220,7 +4392,7 @@ func (x *PluginSignIn) String() string {
 func (*PluginSignIn) ProtoMessage() {}
 
 func (x *PluginSignIn) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[67]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4233,7 +4405,7 @@ func (x *PluginSignIn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginSignIn.ProtoReflect.Descriptor instead.
 func (*PluginSignIn) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{67}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *PluginSignIn) GetOut() string {
@@ -4260,7 +4432,7 @@ type PluginSignInChallenge struct {
 
 func (x *PluginSignInChallenge) Reset() {
 	*x = PluginSignInChallenge{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[68]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4272,7 +4444,7 @@ func (x *PluginSignInChallenge) String() string {
 func (*PluginSignInChallenge) ProtoMessage() {}
 
 func (x *PluginSignInChallenge) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[68]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4285,7 +4457,7 @@ func (x *PluginSignInChallenge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginSignInChallenge.ProtoReflect.Descriptor instead.
 func (*PluginSignInChallenge) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{68}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *PluginSignInChallenge) GetOut() string {
@@ -4329,7 +4501,7 @@ type PluginSignInResult struct {
 
 func (x *PluginSignInResult) Reset() {
 	*x = PluginSignInResult{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[69]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4341,7 +4513,7 @@ func (x *PluginSignInResult) String() string {
 func (*PluginSignInResult) ProtoMessage() {}
 
 func (x *PluginSignInResult) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[69]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4354,7 +4526,7 @@ func (x *PluginSignInResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginSignInResult.ProtoReflect.Descriptor instead.
 func (*PluginSignInResult) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{69}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *PluginSignInResult) GetSignedIn() bool {
@@ -4382,7 +4554,7 @@ type PluginTerminalTitleRequest struct {
 
 func (x *PluginTerminalTitleRequest) Reset() {
 	*x = PluginTerminalTitleRequest{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[70]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4394,7 +4566,7 @@ func (x *PluginTerminalTitleRequest) String() string {
 func (*PluginTerminalTitleRequest) ProtoMessage() {}
 
 func (x *PluginTerminalTitleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[70]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4407,7 +4579,7 @@ func (x *PluginTerminalTitleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginTerminalTitleRequest.ProtoReflect.Descriptor instead.
 func (*PluginTerminalTitleRequest) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{70}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *PluginTerminalTitleRequest) GetPid() int64 {
@@ -4434,7 +4606,7 @@ type PluginTerminalTitle struct {
 
 func (x *PluginTerminalTitle) Reset() {
 	*x = PluginTerminalTitle{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[71]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4446,7 +4618,7 @@ func (x *PluginTerminalTitle) String() string {
 func (*PluginTerminalTitle) ProtoMessage() {}
 
 func (x *PluginTerminalTitle) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[71]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4459,7 +4631,7 @@ func (x *PluginTerminalTitle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginTerminalTitle.ProtoReflect.Descriptor instead.
 func (*PluginTerminalTitle) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{71}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *PluginTerminalTitle) GetConversation() string {
@@ -4476,17 +4648,323 @@ func (x *PluginTerminalTitle) GetTitle() string {
 	return ""
 }
 
+// The Node asks once per list, in session order. The agent returns the
+// effective window for each entry in the same order, zero if unknown.
+type PluginContextWindows struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*PluginContextWindow `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	Windows       []int64                `protobuf:"varint,2,rep,packed,name=windows,proto3" json:"windows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginContextWindows) Reset() {
+	*x = PluginContextWindows{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginContextWindows) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginContextWindows) ProtoMessage() {}
+
+func (x *PluginContextWindows) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginContextWindows.ProtoReflect.Descriptor instead.
+func (*PluginContextWindows) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{74}
+}
+
+func (x *PluginContextWindows) GetEntries() []*PluginContextWindow {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *PluginContextWindows) GetWindows() []int64 {
+	if x != nil {
+		return x.Windows
+	}
+	return nil
+}
+
+type PluginContextWindow struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Provider       string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model          string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	ReportedModel  string                 `protobuf:"bytes,3,opt,name=reported_model,json=reportedModel,proto3" json:"reported_model,omitempty"`
+	ProviderWindow int64                  `protobuf:"varint,4,opt,name=provider_window,json=providerWindow,proto3" json:"provider_window,omitempty"`
+	ReportedWindow int64                  `protobuf:"varint,5,opt,name=reported_window,json=reportedWindow,proto3" json:"reported_window,omitempty"`
+	CatalogWindow  int64                  `protobuf:"varint,6,opt,name=catalog_window,json=catalogWindow,proto3" json:"catalog_window,omitempty"`
+	SessionId      string                 `protobuf:"bytes,7,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PluginContextWindow) Reset() {
+	*x = PluginContextWindow{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[75]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginContextWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginContextWindow) ProtoMessage() {}
+
+func (x *PluginContextWindow) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[75]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginContextWindow.ProtoReflect.Descriptor instead.
+func (*PluginContextWindow) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{75}
+}
+
+func (x *PluginContextWindow) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *PluginContextWindow) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *PluginContextWindow) GetReportedModel() string {
+	if x != nil {
+		return x.ReportedModel
+	}
+	return ""
+}
+
+func (x *PluginContextWindow) GetProviderWindow() int64 {
+	if x != nil {
+		return x.ProviderWindow
+	}
+	return 0
+}
+
+func (x *PluginContextWindow) GetReportedWindow() int64 {
+	if x != nil {
+		return x.ReportedWindow
+	}
+	return 0
+}
+
+func (x *PluginContextWindow) GetCatalogWindow() int64 {
+	if x != nil {
+		return x.CatalogWindow
+	}
+	return 0
+}
+
+func (x *PluginContextWindow) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+type PluginStopCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Session       *PluginSessionRef      `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Task          string                 `protobuf:"bytes,2,opt,name=task,proto3" json:"task,omitempty"`
+	Run           string                 `protobuf:"bytes,3,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginStopCommand) Reset() {
+	*x = PluginStopCommand{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginStopCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginStopCommand) ProtoMessage() {}
+
+func (x *PluginStopCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginStopCommand.ProtoReflect.Descriptor instead.
+func (*PluginStopCommand) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *PluginStopCommand) GetSession() *PluginSessionRef {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *PluginStopCommand) GetTask() string {
+	if x != nil {
+		return x.Task
+	}
+	return ""
+}
+
+func (x *PluginStopCommand) GetRun() string {
+	if x != nil {
+		return x.Run
+	}
+	return ""
+}
+
+// Command ports are sampled with the agent process. Only include TCP
+// listeners that belong to the named commands in this session.
+type PluginCommandPortsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Session       *PluginSessionRef      `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Tasks         []string               `protobuf:"bytes,2,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginCommandPortsRequest) Reset() {
+	*x = PluginCommandPortsRequest{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginCommandPortsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginCommandPortsRequest) ProtoMessage() {}
+
+func (x *PluginCommandPortsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginCommandPortsRequest.ProtoReflect.Descriptor instead.
+func (*PluginCommandPortsRequest) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *PluginCommandPortsRequest) GetSession() *PluginSessionRef {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *PluginCommandPortsRequest) GetTasks() []string {
+	if x != nil {
+		return x.Tasks
+	}
+	return nil
+}
+
+type PluginCommandPorts struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ports         []*CommandPort         `protobuf:"bytes,1,rep,name=ports,proto3" json:"ports,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginCommandPorts) Reset() {
+	*x = PluginCommandPorts{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginCommandPorts) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginCommandPorts) ProtoMessage() {}
+
+func (x *PluginCommandPorts) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginCommandPorts.ProtoReflect.Descriptor instead.
+func (*PluginCommandPorts) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{78}
+}
+
+func (x *PluginCommandPorts) GetPorts() []*CommandPort {
+	if x != nil {
+		return x.Ports
+	}
+	return nil
+}
+
 var File_vandra_app_v1_agent_plugin_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\n" +
-	" vandra/app/v1/agent_plugin.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\"\x88\x01\n" +
+	" vandra/app/v1/agent_plugin.proto\x12\rvandra.app.v1\x1a vandra/app/v1/agent_manage.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\"\xa7\x01\n" +
 	"\x10PluginInitialize\x12\x1a\n" +
 	"\bprotocol\x18\x01 \x01(\rR\bprotocol\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x18\n" +
 	"\aprogram\x18\x03 \x01(\tR\aprogram\x12\x12\n" +
 	"\x04path\x18\x04 \x03(\tR\x04path\x12\x18\n" +
-	"\aversion\x18\x05 \x01(\tR\aversion\"\xf0\x03\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\x12\x1d\n" +
+	"\n" +
+	"legacy_ids\x18\x06 \x03(\tR\tlegacyIds\"\xb0\x04\n" +
 	"\n" +
 	"PluginInfo\x12\x1a\n" +
 	"\bprotocol\x18\x01 \x01(\rR\bprotocol\x12\"\n" +
@@ -4500,8 +4978,12 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x10terminal_program\x18\n" +
 	" \x01(\tR\x0fterminalProgram\x120\n" +
 	"\x14terminal_prompt_flag\x18\v \x01(\tR\x12terminalPromptFlag\x120\n" +
-	"\x14terminal_resume_flag\x18\f \x01(\tR\x12terminalResumeFlagJ\x04\b\x05\x10\x06\"\r\n" +
-	"\vPluginEmpty\"\x8b\x03\n" +
+	"\x14terminal_resume_flag\x18\f \x01(\tR\x12terminalResumeFlag\x12\x1d\n" +
+	"\n" +
+	"plugin_gen\x18\r \x01(\fR\tpluginGen\x12\x1f\n" +
+	"\vengine_root\x18\x0e \x01(\tR\n" +
+	"engineRootJ\x04\b\x05\x10\x06\"\r\n" +
+	"\vPluginEmpty\"\xb9\x03\n" +
 	"\x10PluginSessionRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x16\n" +
@@ -4519,7 +5001,8 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x05tools\x18\v \x03(\v2\x19.vandra.app.v1.PluginToolR\x05tools\x12\x18\n" +
 	"\arewinds\x18\f \x01(\rR\arewinds\x12\x1f\n" +
 	"\vnative_turn\x18\r \x01(\tR\n" +
-	"nativeTurn\"\x9a\x02\n" +
+	"nativeTurn\x12,\n" +
+	"\x12claude_auto_memory\x18\x0e \x01(\tR\x10claudeAutoMemory\"\x9a\x02\n" +
 	"\x0ePluginProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -4714,13 +5197,15 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x13.vandra.app.v1.ItemR\x05items\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x122\n" +
 	"\x05state\x18\x03 \x01(\x0e2\x1c.vandra.app.v1.SubagentStateR\x05state\x12\x14\n" +
-	"\x05model\x18\x04 \x01(\tR\x05model\"\xbb\x01\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\"\x8e\x02\n" +
 	"\vPluginServe\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x16\n" +
 	"\x06caller\x18\x02 \x01(\tR\x06caller\x129\n" +
 	"\bprovider\x18\x03 \x01(\v2\x1d.vandra.app.v1.PluginProviderR\bprovider\x12-\n" +
 	"\x04turn\x18\x04 \x01(\v2\x19.vandra.app.v1.BridgeTurnR\x04turn\x12\x18\n" +
-	"\asession\x18\x05 \x01(\tR\asession\"?\n" +
+	"\asession\x18\x05 \x01(\tR\asession\x12\x19\n" +
+	"\bgrant_id\x18\x06 \x01(\tR\agrantId\x126\n" +
+	"\x06attest\x18\a \x01(\v2\x1e.vandra.app.v1.ExitAttestationR\x06attest\"?\n" +
 	"\rPluginRelease\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x14\n" +
 	"\x05ended\x18\x02 \x01(\bR\x05ended\"W\n" +
@@ -4744,17 +5229,25 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\asession\x18\x01 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x0e\n" +
 	"\x02at\x18\x03 \x01(\x03R\x02at\x12\x10\n" +
-	"\x03max\x18\x04 \x01(\x05R\x03max\"]\n" +
+	"\x03max\x18\x04 \x01(\x05R\x03max\"x\n" +
 	"\x13PluginCommandOutput\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x0e\n" +
 	"\x02at\x18\x02 \x01(\x03R\x02at\x12\x12\n" +
 	"\x04size\x18\x03 \x01(\x03R\x04size\x12\x0e\n" +
-	"\x02ok\x18\x04 \x01(\bR\x02ok\"R\n" +
+	"\x02ok\x18\x04 \x01(\bR\x02ok\x12\x19\n" +
+	"\bstop_run\x18\x05 \x01(\tR\astopRun\"R\n" +
 	"\x12PluginLiveSessions\x12<\n" +
-	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"1\n" +
+	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"y\n" +
 	"\rPluginProcess\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03pid\x18\x02 \x01(\x03R\x03pid\"M\n" +
+	"\x03pid\x18\x02 \x01(\x03R\x03pid\x12\x1f\n" +
+	"\bprovider\x18\x03 \x01(\tH\x00R\bprovider\x88\x01\x01\x12\x18\n" +
+	"\acarries\x18\x04 \x01(\bR\acarriesB\v\n" +
+	"\t_provider\"\x1f\n" +
+	"\rPluginSettled\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"#\n" +
+	"\vPluginHolds\x12\x14\n" +
+	"\x05holds\x18\x01 \x01(\bR\x05holds\"M\n" +
 	"\x0fPluginProcesses\x12:\n" +
 	"\tprocesses\x18\x01 \x03(\v2\x1c.vandra.app.v1.PluginProcessR\tprocesses\"#\n" +
 	"\vPluginAwake\x12\x14\n" +
@@ -4786,7 +5279,28 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\fconversation\x18\x02 \x01(\tR\fconversation\"O\n" +
 	"\x13PluginTerminalTitle\x12\"\n" +
 	"\fconversation\x18\x01 \x01(\tR\fconversation\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05titleB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x05title\x18\x02 \x01(\tR\x05title\"n\n" +
+	"\x14PluginContextWindows\x12<\n" +
+	"\aentries\x18\x01 \x03(\v2\".vandra.app.v1.PluginContextWindowR\aentries\x12\x18\n" +
+	"\awindows\x18\x02 \x03(\x03R\awindows\"\x86\x02\n" +
+	"\x13PluginContextWindow\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\x12%\n" +
+	"\x0ereported_model\x18\x03 \x01(\tR\rreportedModel\x12'\n" +
+	"\x0fprovider_window\x18\x04 \x01(\x03R\x0eproviderWindow\x12'\n" +
+	"\x0freported_window\x18\x05 \x01(\x03R\x0ereportedWindow\x12%\n" +
+	"\x0ecatalog_window\x18\x06 \x01(\x03R\rcatalogWindow\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\a \x01(\tR\tsessionId\"t\n" +
+	"\x11PluginStopCommand\x129\n" +
+	"\asession\x18\x01 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\x12\x12\n" +
+	"\x04task\x18\x02 \x01(\tR\x04task\x12\x10\n" +
+	"\x03run\x18\x03 \x01(\tR\x03run\"l\n" +
+	"\x19PluginCommandPortsRequest\x129\n" +
+	"\asession\x18\x01 \x01(\v2\x1f.vandra.app.v1.PluginSessionRefR\asession\x12\x14\n" +
+	"\x05tasks\x18\x02 \x03(\tR\x05tasks\"F\n" +
+	"\x12PluginCommandPorts\x120\n" +
+	"\x05ports\x18\x01 \x03(\v2\x1a.vandra.app.v1.CommandPortR\x05portsB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_agent_plugin_proto_rawDescOnce sync.Once
@@ -4800,7 +5314,7 @@ func file_vandra_app_v1_agent_plugin_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_agent_plugin_proto_rawDescData
 }
 
-var file_vandra_app_v1_agent_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 72)
+var file_vandra_app_v1_agent_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 79)
 var file_vandra_app_v1_agent_plugin_proto_goTypes = []any{
 	(*PluginInitialize)(nil),           // 0: vandra.app.v1.PluginInitialize
 	(*PluginInfo)(nil),                 // 1: vandra.app.v1.PluginInfo
@@ -4863,37 +5377,46 @@ var file_vandra_app_v1_agent_plugin_proto_goTypes = []any{
 	(*PluginCommandOutput)(nil),        // 58: vandra.app.v1.PluginCommandOutput
 	(*PluginLiveSessions)(nil),         // 59: vandra.app.v1.PluginLiveSessions
 	(*PluginProcess)(nil),              // 60: vandra.app.v1.PluginProcess
-	(*PluginProcesses)(nil),            // 61: vandra.app.v1.PluginProcesses
-	(*PluginAwake)(nil),                // 62: vandra.app.v1.PluginAwake
-	(*PluginFollowWoken)(nil),          // 63: vandra.app.v1.PluginFollowWoken
-	(*PluginWoke)(nil),                 // 64: vandra.app.v1.PluginWoke
-	(*PluginPruneQuery)(nil),           // 65: vandra.app.v1.PluginPruneQuery
-	(*PluginTasked)(nil),               // 66: vandra.app.v1.PluginTasked
-	(*PluginSignIn)(nil),               // 67: vandra.app.v1.PluginSignIn
-	(*PluginSignInChallenge)(nil),      // 68: vandra.app.v1.PluginSignInChallenge
-	(*PluginSignInResult)(nil),         // 69: vandra.app.v1.PluginSignInResult
-	(*PluginTerminalTitleRequest)(nil), // 70: vandra.app.v1.PluginTerminalTitleRequest
-	(*PluginTerminalTitle)(nil),        // 71: vandra.app.v1.PluginTerminalTitle
-	(*PermissionLevel)(nil),            // 72: vandra.app.v1.PermissionLevel
-	(ProviderKind)(0),                  // 73: vandra.app.v1.ProviderKind
-	(*Item)(nil),                       // 74: vandra.app.v1.Item
-	(*Model)(nil),                      // 75: vandra.app.v1.Model
-	(*AgentOwnProvider)(nil),           // 76: vandra.app.v1.AgentOwnProvider
-	(*Command)(nil),                    // 77: vandra.app.v1.Command
-	(*AgentAccount)(nil),               // 78: vandra.app.v1.AgentAccount
-	(*AgentRestrictions)(nil),          // 79: vandra.app.v1.AgentRestrictions
-	(*Request)(nil),                    // 80: vandra.app.v1.Request
-	(*QuestionAnswer)(nil),             // 81: vandra.app.v1.QuestionAnswer
-	(*LimitWindow)(nil),                // 82: vandra.app.v1.LimitWindow
-	(SubagentState)(0),                 // 83: vandra.app.v1.SubagentState
-	(*BridgeTurn)(nil),                 // 84: vandra.app.v1.BridgeTurn
-	(*BridgeEvent)(nil),                // 85: vandra.app.v1.BridgeEvent
+	(*PluginSettled)(nil),              // 61: vandra.app.v1.PluginSettled
+	(*PluginHolds)(nil),                // 62: vandra.app.v1.PluginHolds
+	(*PluginProcesses)(nil),            // 63: vandra.app.v1.PluginProcesses
+	(*PluginAwake)(nil),                // 64: vandra.app.v1.PluginAwake
+	(*PluginFollowWoken)(nil),          // 65: vandra.app.v1.PluginFollowWoken
+	(*PluginWoke)(nil),                 // 66: vandra.app.v1.PluginWoke
+	(*PluginPruneQuery)(nil),           // 67: vandra.app.v1.PluginPruneQuery
+	(*PluginTasked)(nil),               // 68: vandra.app.v1.PluginTasked
+	(*PluginSignIn)(nil),               // 69: vandra.app.v1.PluginSignIn
+	(*PluginSignInChallenge)(nil),      // 70: vandra.app.v1.PluginSignInChallenge
+	(*PluginSignInResult)(nil),         // 71: vandra.app.v1.PluginSignInResult
+	(*PluginTerminalTitleRequest)(nil), // 72: vandra.app.v1.PluginTerminalTitleRequest
+	(*PluginTerminalTitle)(nil),        // 73: vandra.app.v1.PluginTerminalTitle
+	(*PluginContextWindows)(nil),       // 74: vandra.app.v1.PluginContextWindows
+	(*PluginContextWindow)(nil),        // 75: vandra.app.v1.PluginContextWindow
+	(*PluginStopCommand)(nil),          // 76: vandra.app.v1.PluginStopCommand
+	(*PluginCommandPortsRequest)(nil),  // 77: vandra.app.v1.PluginCommandPortsRequest
+	(*PluginCommandPorts)(nil),         // 78: vandra.app.v1.PluginCommandPorts
+	(*PermissionLevel)(nil),            // 79: vandra.app.v1.PermissionLevel
+	(ProviderKind)(0),                  // 80: vandra.app.v1.ProviderKind
+	(*Item)(nil),                       // 81: vandra.app.v1.Item
+	(*Model)(nil),                      // 82: vandra.app.v1.Model
+	(*AgentOwnProvider)(nil),           // 83: vandra.app.v1.AgentOwnProvider
+	(*Command)(nil),                    // 84: vandra.app.v1.Command
+	(*AgentAccount)(nil),               // 85: vandra.app.v1.AgentAccount
+	(*AgentRestrictions)(nil),          // 86: vandra.app.v1.AgentRestrictions
+	(*Request)(nil),                    // 87: vandra.app.v1.Request
+	(*QuestionAnswer)(nil),             // 88: vandra.app.v1.QuestionAnswer
+	(*LimitWindow)(nil),                // 89: vandra.app.v1.LimitWindow
+	(SubagentState)(0),                 // 90: vandra.app.v1.SubagentState
+	(*BridgeTurn)(nil),                 // 91: vandra.app.v1.BridgeTurn
+	(*ExitAttestation)(nil),            // 92: vandra.app.v1.ExitAttestation
+	(*BridgeEvent)(nil),                // 93: vandra.app.v1.BridgeEvent
+	(*CommandPort)(nil),                // 94: vandra.app.v1.CommandPort
 }
 var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
-	72, // 0: vandra.app.v1.PluginInfo.permissions:type_name -> vandra.app.v1.PermissionLevel
+	79, // 0: vandra.app.v1.PluginInfo.permissions:type_name -> vandra.app.v1.PermissionLevel
 	4,  // 1: vandra.app.v1.PluginSessionRef.provider:type_name -> vandra.app.v1.PluginProvider
 	5,  // 2: vandra.app.v1.PluginSessionRef.tools:type_name -> vandra.app.v1.PluginTool
-	73, // 3: vandra.app.v1.PluginProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	80, // 3: vandra.app.v1.PluginProvider.kind:type_name -> vandra.app.v1.ProviderKind
 	6,  // 4: vandra.app.v1.PluginPrompt.files:type_name -> vandra.app.v1.PluginFile
 	3,  // 5: vandra.app.v1.PluginTurn.session:type_name -> vandra.app.v1.PluginSessionRef
 	7,  // 6: vandra.app.v1.PluginTurn.prompt:type_name -> vandra.app.v1.PluginPrompt
@@ -4904,43 +5427,48 @@ var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
 	12, // 11: vandra.app.v1.PluginStream.range:type_name -> vandra.app.v1.PluginRange
 	14, // 12: vandra.app.v1.PluginStream.meter:type_name -> vandra.app.v1.PluginMeterState
 	20, // 13: vandra.app.v1.PluginLinesRead.lines:type_name -> vandra.app.v1.PluginLineRead
-	74, // 14: vandra.app.v1.PluginLineRead.items:type_name -> vandra.app.v1.Item
+	81, // 14: vandra.app.v1.PluginLineRead.items:type_name -> vandra.app.v1.Item
 	32, // 15: vandra.app.v1.PluginLineRead.usage:type_name -> vandra.app.v1.PluginUsage
 	22, // 16: vandra.app.v1.PluginHistory.sessions:type_name -> vandra.app.v1.PluginPast
-	75, // 17: vandra.app.v1.PluginModels.models:type_name -> vandra.app.v1.Model
-	76, // 18: vandra.app.v1.PluginModels.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
-	77, // 19: vandra.app.v1.PluginCommands.commands:type_name -> vandra.app.v1.Command
-	78, // 20: vandra.app.v1.PluginAccount.account:type_name -> vandra.app.v1.AgentAccount
-	79, // 21: vandra.app.v1.PluginAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	82, // 17: vandra.app.v1.PluginModels.models:type_name -> vandra.app.v1.Model
+	83, // 18: vandra.app.v1.PluginModels.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
+	84, // 19: vandra.app.v1.PluginCommands.commands:type_name -> vandra.app.v1.Command
+	85, // 20: vandra.app.v1.PluginAccount.account:type_name -> vandra.app.v1.AgentAccount
+	86, // 21: vandra.app.v1.PluginAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
 	3,  // 22: vandra.app.v1.PluginSteer.session:type_name -> vandra.app.v1.PluginSessionRef
 	7,  // 23: vandra.app.v1.PluginSteer.prompt:type_name -> vandra.app.v1.PluginPrompt
 	3,  // 24: vandra.app.v1.PluginCompact.session:type_name -> vandra.app.v1.PluginSessionRef
 	29, // 25: vandra.app.v1.PluginLedger.files:type_name -> vandra.app.v1.PluginLedgerFile
 	31, // 26: vandra.app.v1.PluginUsage.tokens:type_name -> vandra.app.v1.PluginTokens
-	74, // 27: vandra.app.v1.PluginLive.item:type_name -> vandra.app.v1.Item
-	80, // 28: vandra.app.v1.PluginAsk.request:type_name -> vandra.app.v1.Request
-	81, // 29: vandra.app.v1.PluginAnswer.answers:type_name -> vandra.app.v1.QuestionAnswer
-	77, // 30: vandra.app.v1.PluginOutCommands.commands:type_name -> vandra.app.v1.Command
-	78, // 31: vandra.app.v1.PluginOutAccount.account:type_name -> vandra.app.v1.AgentAccount
-	79, // 32: vandra.app.v1.PluginOutAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
-	82, // 33: vandra.app.v1.PluginLimits.windows:type_name -> vandra.app.v1.LimitWindow
+	81, // 27: vandra.app.v1.PluginLive.item:type_name -> vandra.app.v1.Item
+	87, // 28: vandra.app.v1.PluginAsk.request:type_name -> vandra.app.v1.Request
+	88, // 29: vandra.app.v1.PluginAnswer.answers:type_name -> vandra.app.v1.QuestionAnswer
+	84, // 30: vandra.app.v1.PluginOutCommands.commands:type_name -> vandra.app.v1.Command
+	85, // 31: vandra.app.v1.PluginOutAccount.account:type_name -> vandra.app.v1.AgentAccount
+	86, // 32: vandra.app.v1.PluginOutAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	89, // 33: vandra.app.v1.PluginLimits.windows:type_name -> vandra.app.v1.LimitWindow
 	3,  // 34: vandra.app.v1.PluginReattach.session:type_name -> vandra.app.v1.PluginSessionRef
 	3,  // 35: vandra.app.v1.PluginSubagentRequest.session:type_name -> vandra.app.v1.PluginSessionRef
-	74, // 36: vandra.app.v1.PluginSubagentResult.items:type_name -> vandra.app.v1.Item
-	83, // 37: vandra.app.v1.PluginSubagentResult.state:type_name -> vandra.app.v1.SubagentState
+	81, // 36: vandra.app.v1.PluginSubagentResult.items:type_name -> vandra.app.v1.Item
+	90, // 37: vandra.app.v1.PluginSubagentResult.state:type_name -> vandra.app.v1.SubagentState
 	4,  // 38: vandra.app.v1.PluginServe.provider:type_name -> vandra.app.v1.PluginProvider
-	84, // 39: vandra.app.v1.PluginServe.turn:type_name -> vandra.app.v1.BridgeTurn
-	85, // 40: vandra.app.v1.PluginBridgeEvent.event:type_name -> vandra.app.v1.BridgeEvent
-	53, // 41: vandra.app.v1.PluginOutside.sessions:type_name -> vandra.app.v1.PluginOutsideSession
-	3,  // 42: vandra.app.v1.PluginCommandOutputRequest.session:type_name -> vandra.app.v1.PluginSessionRef
-	56, // 43: vandra.app.v1.PluginLiveSessions.sessions:type_name -> vandra.app.v1.PluginLiveSession
-	60, // 44: vandra.app.v1.PluginProcesses.processes:type_name -> vandra.app.v1.PluginProcess
-	3,  // 45: vandra.app.v1.PluginFollowWoken.session:type_name -> vandra.app.v1.PluginSessionRef
-	46, // [46:46] is the sub-list for method output_type
-	46, // [46:46] is the sub-list for method input_type
-	46, // [46:46] is the sub-list for extension type_name
-	46, // [46:46] is the sub-list for extension extendee
-	0,  // [0:46] is the sub-list for field type_name
+	91, // 39: vandra.app.v1.PluginServe.turn:type_name -> vandra.app.v1.BridgeTurn
+	92, // 40: vandra.app.v1.PluginServe.attest:type_name -> vandra.app.v1.ExitAttestation
+	93, // 41: vandra.app.v1.PluginBridgeEvent.event:type_name -> vandra.app.v1.BridgeEvent
+	53, // 42: vandra.app.v1.PluginOutside.sessions:type_name -> vandra.app.v1.PluginOutsideSession
+	3,  // 43: vandra.app.v1.PluginCommandOutputRequest.session:type_name -> vandra.app.v1.PluginSessionRef
+	56, // 44: vandra.app.v1.PluginLiveSessions.sessions:type_name -> vandra.app.v1.PluginLiveSession
+	60, // 45: vandra.app.v1.PluginProcesses.processes:type_name -> vandra.app.v1.PluginProcess
+	3,  // 46: vandra.app.v1.PluginFollowWoken.session:type_name -> vandra.app.v1.PluginSessionRef
+	75, // 47: vandra.app.v1.PluginContextWindows.entries:type_name -> vandra.app.v1.PluginContextWindow
+	3,  // 48: vandra.app.v1.PluginStopCommand.session:type_name -> vandra.app.v1.PluginSessionRef
+	3,  // 49: vandra.app.v1.PluginCommandPortsRequest.session:type_name -> vandra.app.v1.PluginSessionRef
+	94, // 50: vandra.app.v1.PluginCommandPorts.ports:type_name -> vandra.app.v1.CommandPort
+	51, // [51:51] is the sub-list for method output_type
+	51, // [51:51] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_agent_plugin_proto_init() }
@@ -4955,13 +5483,14 @@ func file_vandra_app_v1_agent_plugin_proto_init() {
 		(*PluginRead_Range)(nil),
 		(*PluginRead_Lines)(nil),
 	}
+	file_vandra_app_v1_agent_plugin_proto_msgTypes[60].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_agent_plugin_proto_rawDesc), len(file_vandra_app_v1_agent_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   72,
+			NumMessages:   79,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

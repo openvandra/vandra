@@ -40,6 +40,18 @@ func (a *App) actOn(ctx context.Context, node keywire.NodeID, c starter, tool st
 	cl, err := a.Nodes.Client(ctx, node)
 	var got []byte
 	if err == nil {
+		var memory *string
+		switch in := args.(type) {
+		case startArgs:
+			memory = in.ClaudeAutoMemory
+		case updateArgs:
+			memory = in.ClaudeAutoMemory
+		}
+		if memory != nil {
+			if err := requireClaudeMemory(ctx, cl); err != nil {
+				return "", err
+			}
+		}
 		got, err = cl.Query(ctx, actQuery, payload)
 	}
 	var failure *state.Failure
@@ -127,6 +139,19 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 			return nil, err
 		}
 		out = map[string]string{"status": "archived"}
+	case "session_unarchive":
+		var in stopArgs
+		if err := json.Unmarshal(m.GetArgs(), &in); err != nil {
+			return nil, invalid("arguments: " + err.Error())
+		}
+		id, err := a.ownSession(in.Session)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.unarchiveSession(ctx, c, id); err != nil {
+			return nil, err
+		}
+		out = map[string]string{"status": "listed"}
 	case "session_update":
 		var in updateArgs
 		if err := json.Unmarshal(m.GetArgs(), &in); err != nil {

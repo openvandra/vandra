@@ -18,18 +18,14 @@ export function UpdatesSettings({ nodes, entryKey }: { nodes: NodeClient[]; entr
       {app && (
         <AgentAppProjectSection title={t("settings.device")}>
           <ItemGroup>
-            <AppUpdateItem app={app} update={update} />
+            <AppUpdateItem client={state.client} app={app} update={update} />
           </ItemGroup>
         </AgentAppProjectSection>
       )}
       <AgentAppProjectSection
         title={t("settings.machines")}
         action={
-          waiting > 1 ? (
-            <Button size="sm" disabled={busy} onClick={() => void state.installAll()}>
-              {t("updates.all")}
-            </Button>
-          ) : (
+          <span className="flex items-center gap-2">
             <Button
               size="sm"
               variant="ghost"
@@ -38,7 +34,12 @@ export function UpdatesSettings({ nodes, entryKey }: { nodes: NodeClient[]; entr
             >
               {checking ? t("update.checking") : t("machine.checkAll")}
             </Button>
-          )
+            {waiting > 1 && (
+              <Button size="sm" disabled={busy} onClick={() => void state.installAll()}>
+                {t("updates.all")}
+              </Button>
+            )}
+          </span>
         }
       >
         <UpdateList state={state} />

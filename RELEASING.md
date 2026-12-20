@@ -18,7 +18,10 @@ themselves; vandra.live links to the same files. Nothing else hosts them.
 | `vandra-windows-amd64.zip`, `vandra-windows-arm64.zip`   | Windows without the app, each holding the one file `vandra.exe`, unsigned    |
 | `Vandra.apk`                                             | the Android app (Android 11 or later), signed with the Android release key   |
 | `stable.json`                                            | the update manifest Nodes check                                              |
-| `SHA256SUMS`                                             | every file's digest                                                          |
+| `SHA256SUMS`                                             | digests of all payloads, SOURCE and stable.json                              |
+| `SOURCE`                                                 | version, commit, tree, input digest and acceptance record digest             |
+| `RELEASE.sig`                                            | Ed25519 signature binding SOURCE and SHA256SUMS                              |
+| `NOTES.md`                                               | public release notes, editable after signing                                 |
 
 These names are fixed. Nodes fetch
 `https://github.com/Bowl42/vandra-releases/releases/latest/download/stable.json`,
@@ -31,6 +34,52 @@ for each `GOOS-GOARCH` (and the Windows app's `windows-<arch>-app` and
 `android`), the file's URL, size and SHA-256; the signature is
 Ed25519 over the manifest's bytes with the release key, whose public half is
 `selfupdate.ReleaseKey` in `internal/node/selfupdate/release.go`.
+
+## Source acceptance and publishing
+
+Build only from a clean checkout at the newly fetched tip of origin/main.
+The release script runs checkgates on that commit. With Exit protection
+disabled, no acceptance record is needed. Enabling it requires a separate
+approval and a passing fleet acceptance run with the switch enabled.
+
+For the enabled tree, the pipeline reads the digest with
+`go run ./scripts/checkgates -inputs`. After all required tests pass on
+the hosted macOS and Linux configurations and both Docker configurations,
+it pipes private JSON evidence into `go run ./scripts/checkgates -generate`.
+The evidence supplies Digest, Enabled, Platforms, Versions (claude and codex),
+Passed (test numbers mapped to successful run IDs), and Approval (the
+approval message ID). Commit only the generated `gates/exit-protection.json`.
+It contains hashes of the private identifiers. Keep the original evidence
+private.
+
+The record counts only once the release key signs it. With the record
+committed, its owner runs, at the repository root,
+
+```sh
+security find-generic-password -s vandra-release-key -w | go run ./scripts/releasesign -acceptance
+```
+
+which signs `vandra-exit-acceptance-v1`, a newline and the record's bytes
+into `gates/exit-protection.sig`, and commits that file. checkgates
+refuses an enabled tree whose record is unsigned or signed with another key.
+
+Any change to tracked inputs other than the record, its signature,
+Markdown at the root or the root LICENSE requires fresh
+acceptance. checkgates refuses code that embeds one of those files.
+
+The release script checks binary stamps before signing and at publish.
+It checks the Node in each archive, mounted disk image and extracted
+installer against SOURCE. The release signature covers the bytes of
+`vandra-release-attest-v1` followed by a newline, SOURCE, another newline
+and SHA256SUMS. The public verifier checks both signatures, every asset,
+the repository URL and version, main ancestry, tree and acceptance.
+Docker images (`deploy/*/Dockerfile`) are not release assets: they are
+outside the release gate, RELEASE.sig and the binary stamp checks, and
+their builds carry no VCS stamp. Publishing an image would need source
+checks of its own first.
+
+Publish only with the release script and separate release approval.
+A tag or a manual upload cannot produce a valid update signature.
 
 ## Once per Mac
 
@@ -52,7 +101,7 @@ Ed25519 over the manifest's bytes with the release key, whose public half is
    with, which must equal `selfupdate.ReleaseKey`.
 4. **GitHub.** `gh` signed in with permission to create releases in
    `Bowl42/vandra-releases`.
-5. **Windows installer.** `makensis`, from `brew install makensis`.
+5. **Windows installer.** `makensis`, from `brew install makensis`, and `7zz` from `brew install sevenzip`.
 6. **Android release key.** A PKCS12 keystore at
    `~/.config/vandra-signing/android-release.p12` (or
    `VANDRA_ANDROID_KEYSTORE`), mode 600, with its password as the generic
@@ -209,7 +258,8 @@ release key. To try a real update without any Node seeing it:
 1. From a clean checkout newer than the last release, build a test version:
    `VANDRA_NOTARY_PROFILE=vandra-notary scripts/release.sh 0.2.0-test`.
 2. Upload only what a Mac needs, as a prerelease, which never becomes the
-   latest release:
+   latest release. `scripts/release.sh VERSION publish` refuses a test
+   version, which Nodes would take as the latest release:
 
    ```sh
    cd bin/release/v0.2.0-test

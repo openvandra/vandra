@@ -112,7 +112,10 @@ type Update struct {
 	// version such as "26.1", Windows' such as "11 (26100)", or a Linux
 	// distribution's name and version such as "Ubuntu 24.04.1 LTS"; empty
 	// if not known.
-	OsVersion     string `protobuf:"bytes,11,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	OsVersion string `protobuf:"bytes,11,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	// The host and architecture of this running build.
+	Hostname      string `protobuf:"bytes,12,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Arch          string `protobuf:"bytes,13,opt,name=arch,proto3" json:"arch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -224,10 +227,28 @@ func (x *Update) GetOsVersion() string {
 	return ""
 }
 
+func (x *Update) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *Update) GetArch() string {
+	if x != nil {
+		return x.Arch
+	}
+	return ""
+}
+
 // Query "update.check" has the Node look for a release now and answers
 // with the Update as the check starts; the collection tells how it ends.
 type CheckUpdate struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required for tokens. Reuse the same ID only for retries of this operation.
+	OperationId string `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// Node name, ID or URI. Defaults to the token's Node or the receiving Node.
+	Node          string `protobuf:"bytes,3,opt,name=node,proto3" json:"node,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -262,6 +283,20 @@ func (*CheckUpdate) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{1}
 }
 
+func (x *CheckUpdate) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *CheckUpdate) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
 // Query "update.install" has the Node download, check and install the
 // available release, answering with the Update as it starts. It fails as
 // "running" while agent turns run on the Node unless force is set, since
@@ -271,8 +306,13 @@ func (*CheckUpdate) Descriptor() ([]byte, []int) {
 // restart would cut its installer off; forced, it first cancels those
 // not ended, and fails so only if one has still not ended 20 s later.
 type InstallUpdate struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Force         bool                   `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Update anyway. Restarting may interrupt active turns.
+	Force bool `protobuf:"varint,1,opt,name=force,proto3" json:"force,omitempty"`
+	// Required for tokens. Reuse the same ID only for retries of this operation.
+	OperationId string `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// Node name, ID or URI. Defaults to the token's Node or the receiving Node.
+	Node          string `protobuf:"bytes,3,opt,name=node,proto3" json:"node,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -312,6 +352,20 @@ func (x *InstallUpdate) GetForce() bool {
 		return x.Force
 	}
 	return false
+}
+
+func (x *InstallUpdate) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *InstallUpdate) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
 }
 
 // Query "update.set" turns the Node's own checks on or off and answers
@@ -360,11 +414,465 @@ func (x *SetUpdate) GetAutoCheck() bool {
 	return false
 }
 
+// Owner inspection never schedules an automatic update.
+type InspectUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Check         bool                   `protobuf:"varint,1,opt,name=check,proto3" json:"check,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InspectUpdate) Reset() {
+	*x = InspectUpdate{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InspectUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InspectUpdate) ProtoMessage() {}
+
+func (x *InspectUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InspectUpdate.ProtoReflect.Descriptor instead.
+func (*InspectUpdate) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *InspectUpdate) GetCheck() bool {
+	if x != nil {
+		return x.Check
+	}
+	return false
+}
+
+// The exact signed release selected during inspection.
+type PlannedUpdate struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	Built   int64                  `protobuf:"varint,2,opt,name=built,proto3" json:"built,omitempty"`
+	Sha256  string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// The caller explicitly confirmed restarting over active turns.
+	Force         bool `protobuf:"varint,4,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlannedUpdate) Reset() {
+	*x = PlannedUpdate{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlannedUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlannedUpdate) ProtoMessage() {}
+
+func (x *PlannedUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlannedUpdate.ProtoReflect.Descriptor instead.
+func (*PlannedUpdate) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *PlannedUpdate) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *PlannedUpdate) GetBuilt() int64 {
+	if x != nil {
+		return x.Built
+	}
+	return 0
+}
+
+func (x *PlannedUpdate) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *PlannedUpdate) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type UpdateInspection struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Current       *Update                `protobuf:"bytes,1,opt,name=current,proto3" json:"current,omitempty"`
+	Platform      string                 `protobuf:"bytes,2,opt,name=platform,proto3" json:"platform,omitempty"`
+	Target        *PlannedUpdate         `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"`
+	Running       []string               `protobuf:"bytes,4,rep,name=running,proto3" json:"running,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateInspection) Reset() {
+	*x = UpdateInspection{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateInspection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateInspection) ProtoMessage() {}
+
+func (x *UpdateInspection) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateInspection.ProtoReflect.Descriptor instead.
+func (*UpdateInspection) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *UpdateInspection) GetCurrent() *Update {
+	if x != nil {
+		return x.Current
+	}
+	return nil
+}
+
+func (x *UpdateInspection) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *UpdateInspection) GetTarget() *PlannedUpdate {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *UpdateInspection) GetRunning() []string {
+	if x != nil {
+		return x.Running
+	}
+	return nil
+}
+
+// The desktop client may submit just the machines ready after agent updates.
+type UpdateAll struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required for tokens. Reuse the same ID only for retries of this operation.
+	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// Update anyway. Restarting may interrupt active turns.
+	Force         bool     `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	Nodes         []string `protobuf:"bytes,3,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateAll) Reset() {
+	*x = UpdateAll{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateAll) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateAll) ProtoMessage() {}
+
+func (x *UpdateAll) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateAll.ProtoReflect.Descriptor instead.
+func (*UpdateAll) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *UpdateAll) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *UpdateAll) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+func (x *UpdateAll) GetNodes() []string {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+type NodeUpdateResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Node          string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Code          string                 `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
+	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	Update        *Update                `protobuf:"bytes,5,opt,name=update,proto3" json:"update,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeUpdateResult) Reset() {
+	*x = NodeUpdateResult{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeUpdateResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeUpdateResult) ProtoMessage() {}
+
+func (x *NodeUpdateResult) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeUpdateResult.ProtoReflect.Descriptor instead.
+func (*NodeUpdateResult) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *NodeUpdateResult) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *NodeUpdateResult) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *NodeUpdateResult) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *NodeUpdateResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *NodeUpdateResult) GetUpdate() *Update {
+	if x != nil {
+		return x.Update
+	}
+	return nil
+}
+
+type UpdateAllResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Results       []*NodeUpdateResult    `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateAllResult) Reset() {
+	*x = UpdateAllResult{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateAllResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateAllResult) ProtoMessage() {}
+
+func (x *UpdateAllResult) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateAllResult.ProtoReflect.Descriptor instead.
+func (*UpdateAllResult) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *UpdateAllResult) GetResults() []*NodeUpdateResult {
+	if x != nil {
+		return x.Results
+	}
+	return nil
+}
+
+type ReadReleaseNotes struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tag           string                 `protobuf:"bytes,1,opt,name=tag,proto3" json:"tag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadReleaseNotes) Reset() {
+	*x = ReadReleaseNotes{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadReleaseNotes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadReleaseNotes) ProtoMessage() {}
+
+func (x *ReadReleaseNotes) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadReleaseNotes.ProtoReflect.Descriptor instead.
+func (*ReadReleaseNotes) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ReadReleaseNotes) GetTag() string {
+	if x != nil {
+		return x.Tag
+	}
+	return ""
+}
+
+type ReleaseNotes struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Body          string                 `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseNotes) Reset() {
+	*x = ReleaseNotes{}
+	mi := &file_vandra_app_v1_update_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseNotes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseNotes) ProtoMessage() {}
+
+func (x *ReleaseNotes) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_update_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseNotes.ProtoReflect.Descriptor instead.
+func (*ReleaseNotes) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_update_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ReleaseNotes) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
 var File_vandra_app_v1_update_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/update.proto\x12\rvandra.app.v1\"\xcf\x02\n" +
+	"\x1avandra/app/v1/update.proto\x12\rvandra.app.v1\x1a\x1evandra/app/v1/api_fields.proto\"\xff\x02\n" +
 	"\x06Update\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
 	"\x05built\x18\x02 \x01(\x03R\x05built\x12\x1c\n" +
@@ -380,13 +888,47 @@ const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\brestarts\x18\n" +
 	" \x01(\bR\brestarts\x12\x1d\n" +
 	"\n" +
-	"os_version\x18\v \x01(\tR\tosVersion\"\r\n" +
-	"\vCheckUpdate\"%\n" +
+	"os_version\x18\v \x01(\tR\tosVersion\x12\x1a\n" +
+	"\bhostname\x18\f \x01(\tR\bhostname\x12\x12\n" +
+	"\x04arch\x18\r \x01(\tR\x04arch\"J\n" +
+	"\vCheckUpdate\x12'\n" +
+	"\foperation_id\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\voperationId\x12\x12\n" +
+	"\x04node\x18\x03 \x01(\tR\x04node\"b\n" +
 	"\rInstallUpdate\x12\x14\n" +
-	"\x05force\x18\x01 \x01(\bR\x05force\"*\n" +
+	"\x05force\x18\x01 \x01(\bR\x05force\x12'\n" +
+	"\foperation_id\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\voperationId\x12\x12\n" +
+	"\x04node\x18\x03 \x01(\tR\x04node\"*\n" +
 	"\tSetUpdate\x12\x1d\n" +
 	"\n" +
-	"auto_check\x18\x01 \x01(\bR\tautoCheck*\xab\x01\n" +
+	"auto_check\x18\x01 \x01(\bR\tautoCheck\"%\n" +
+	"\rInspectUpdate\x12\x14\n" +
+	"\x05check\x18\x01 \x01(\bR\x05check\"m\n" +
+	"\rPlannedUpdate\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
+	"\x05built\x18\x02 \x01(\x03R\x05built\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12\x14\n" +
+	"\x05force\x18\x04 \x01(\bR\x05force\"\xaf\x01\n" +
+	"\x10UpdateInspection\x12/\n" +
+	"\acurrent\x18\x01 \x01(\v2\x15.vandra.app.v1.UpdateR\acurrent\x12\x1a\n" +
+	"\bplatform\x18\x02 \x01(\tR\bplatform\x124\n" +
+	"\x06target\x18\x03 \x01(\v2\x1c.vandra.app.v1.PlannedUpdateR\x06target\x12\x18\n" +
+	"\arunning\x18\x04 \x03(\tR\arunning\"f\n" +
+	"\tUpdateAll\x12'\n" +
+	"\foperation_id\x18\x01 \x01(\tB\x04\xc8\xf3\x18\x01R\voperationId\x12\x14\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\x12\x1a\n" +
+	"\x05nodes\x18\x03 \x03(\tB\x04\xd0\xf3\x18\x01R\x05nodes\"\x93\x01\n" +
+	"\x10NodeUpdateResult\x12\x12\n" +
+	"\x04node\x18\x01 \x01(\tR\x04node\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\x12-\n" +
+	"\x06update\x18\x05 \x01(\v2\x15.vandra.app.v1.UpdateR\x06update\"L\n" +
+	"\x0fUpdateAllResult\x129\n" +
+	"\aresults\x18\x01 \x03(\v2\x1f.vandra.app.v1.NodeUpdateResultR\aresults\"$\n" +
+	"\x10ReadReleaseNotes\x12\x10\n" +
+	"\x03tag\x18\x01 \x01(\tR\x03tag\"\"\n" +
+	"\fReleaseNotes\x12\x12\n" +
+	"\x04body\x18\x01 \x01(\tR\x04body*\xab\x01\n" +
 	"\vUpdateState\x12\x1c\n" +
 	"\x18UPDATE_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11UPDATE_STATE_IDLE\x10\x01\x12\x19\n" +
@@ -408,21 +950,33 @@ func file_vandra_app_v1_update_proto_rawDescGZIP() []byte {
 }
 
 var file_vandra_app_v1_update_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_vandra_app_v1_update_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_vandra_app_v1_update_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_vandra_app_v1_update_proto_goTypes = []any{
-	(UpdateState)(0),      // 0: vandra.app.v1.UpdateState
-	(*Update)(nil),        // 1: vandra.app.v1.Update
-	(*CheckUpdate)(nil),   // 2: vandra.app.v1.CheckUpdate
-	(*InstallUpdate)(nil), // 3: vandra.app.v1.InstallUpdate
-	(*SetUpdate)(nil),     // 4: vandra.app.v1.SetUpdate
+	(UpdateState)(0),         // 0: vandra.app.v1.UpdateState
+	(*Update)(nil),           // 1: vandra.app.v1.Update
+	(*CheckUpdate)(nil),      // 2: vandra.app.v1.CheckUpdate
+	(*InstallUpdate)(nil),    // 3: vandra.app.v1.InstallUpdate
+	(*SetUpdate)(nil),        // 4: vandra.app.v1.SetUpdate
+	(*InspectUpdate)(nil),    // 5: vandra.app.v1.InspectUpdate
+	(*PlannedUpdate)(nil),    // 6: vandra.app.v1.PlannedUpdate
+	(*UpdateInspection)(nil), // 7: vandra.app.v1.UpdateInspection
+	(*UpdateAll)(nil),        // 8: vandra.app.v1.UpdateAll
+	(*NodeUpdateResult)(nil), // 9: vandra.app.v1.NodeUpdateResult
+	(*UpdateAllResult)(nil),  // 10: vandra.app.v1.UpdateAllResult
+	(*ReadReleaseNotes)(nil), // 11: vandra.app.v1.ReadReleaseNotes
+	(*ReleaseNotes)(nil),     // 12: vandra.app.v1.ReleaseNotes
 }
 var file_vandra_app_v1_update_proto_depIdxs = []int32{
 	0, // 0: vandra.app.v1.Update.state:type_name -> vandra.app.v1.UpdateState
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	1, // 1: vandra.app.v1.UpdateInspection.current:type_name -> vandra.app.v1.Update
+	6, // 2: vandra.app.v1.UpdateInspection.target:type_name -> vandra.app.v1.PlannedUpdate
+	1, // 3: vandra.app.v1.NodeUpdateResult.update:type_name -> vandra.app.v1.Update
+	9, // 4: vandra.app.v1.UpdateAllResult.results:type_name -> vandra.app.v1.NodeUpdateResult
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_update_proto_init() }
@@ -430,13 +984,14 @@ func file_vandra_app_v1_update_proto_init() {
 	if File_vandra_app_v1_update_proto != nil {
 		return
 	}
+	file_vandra_app_v1_api_fields_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_update_proto_rawDesc), len(file_vandra_app_v1_update_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

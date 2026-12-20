@@ -5,13 +5,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 
-// engineLister answers "bridges.engines": this Node's agents that answer
+// Lister answers "bridge.engines": this Node's agents that answer
 // bridges, each with its models and the providers it can answer with. The
 // Network's other Nodes, which may bridge to them, may list them too.
 type Lister struct{ Server Server }
@@ -35,6 +35,12 @@ func (q Lister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]by
 			e.Providers = slices.DeleteFunc(e.Providers, func(p *apppb.EngineProvider) bool {
 				return q.Server.Grants.Open(peer, &apppb.EngineOpen{Agent: e.Agent, Provider: p.Id}) != nil
 			})
+			// Account display names can include the lender's email.
+			for _, p := range e.Providers {
+				if p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+					p.Name = "Account"
+				}
+			}
 			if !e.Own && len(e.Providers) == 0 {
 				e.Catalog = nil
 			}
@@ -49,6 +55,7 @@ func (q Lister) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]by
 		out.Engines = slices.DeleteFunc(out.Engines, func(e *apppb.Engine) bool { return !e.Own && len(e.Providers) == 0 })
 		// Who borrows sees the plans of what it borrows, as a Node of the
 		// Network sees them in its mirrors.
+		out.ReportsLimits = true
 		out.Limits = q.Server.lentLimits(ctx, out)
 	}
 	return proto.Marshal(out)
@@ -69,7 +76,7 @@ func (h Server) List(ctx context.Context) *apppb.Engines {
 		if !allowed {
 			continue
 		}
-		e := &apppb.Engine{Agent: o.ID, Name: o.Name, Own: own, Catalog: models[o.ID], BridgeGlobalInstructions: o.GlobalInstructions, Windows: h.Windows.of(o.ID)}
+		e := &apppb.Engine{Protection: o.Protection, Agent: o.ID, Name: o.Name, Own: own, Catalog: models[o.ID], BridgeGlobalInstructions: o.GlobalInstructions, PlaintextFallback: o.PlaintextFallback}
 		if own {
 			e.Models = models[o.ID]
 		}
@@ -78,6 +85,7 @@ func (h Server) List(ctx context.Context) *apppb.Engines {
 				e.Providers = append(e.Providers, &apppb.EngineProvider{Id: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Models: with.Models})
 			}
 		}
+		e.Windows = h.Windows.listed(e)
 		if own || len(e.Providers) > 0 {
 			out.Engines = append(out.Engines, e)
 		}

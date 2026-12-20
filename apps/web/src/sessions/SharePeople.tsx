@@ -3,7 +3,6 @@ import { useState } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import {
   Item,
   ItemActions,
@@ -15,6 +14,7 @@ import {
 } from "@/components/ui/item";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { GuestName } from "./GuestName.tsx";
 import { expiryLabel, levelLabel, stateLabel } from "./shareLabels.ts";
 import { shareHex } from "./sharing.ts";
@@ -43,7 +43,7 @@ export function SharePeople({
   );
   return (
     <div className="grid gap-3">
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
       {visible.length === 0 && <EmptyNote label={t("share.empty")} />}
       {visible.length > 0 && (
         <ItemGroup columns={3}>

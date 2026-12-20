@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -192,6 +193,37 @@ func (o *realOutput) Ask(ctx context.Context, r *apppb.Request) (app.Answer, err
 		}
 	}
 	return app.Answer{}, nil
+}
+
+func TestRealOmpRejectedSelection(t *testing.T) {
+	cfg, fake := realConfig(t)
+	a := realOmp(t, cfg)
+	out := &realOutput{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fake/retired"}
+	prompt := app.Prompt{Text: "hello"}
+	rejected := func(selection string) {
+		t.Helper()
+		err := a.Turn(realCtx(t), s, prompt, out)
+		var rpc *acp.RPCError
+		if !errors.As(err, &rpc) || !strings.Contains(err.Error(), selection) {
+			t.Fatalf("expected rejection of %s, got %v", selection, err)
+		}
+		if fake.sawModel("fake-1") || fake.sawModel("fake-2") {
+			t.Fatal("sent the prompt despite a rejected selection")
+		}
+	}
+	rejected(`model "fake/retired"`)
+	s.Native = out.bound
+	s.Model = "fake/fake-2"
+	s.Effort = "unknown"
+	rejected(`effort "unknown"`)
+	s.Effort = "low"
+	if err := a.Turn(realCtx(t), s, prompt, out); err != nil {
+		t.Fatal(err)
+	}
+	if !fake.sawModel("fake-2") {
+		t.Fatal("correcting the selection did not reach the chosen model")
+	}
 }
 
 func TestRealOmp(t *testing.T) {

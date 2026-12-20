@@ -168,7 +168,7 @@ function agentLine(config: AgentConfig, input: MachineAgentsInput): AgentLine {
   if (operation) {
     line.status = {
       tone: "info",
-      label: t(`agents.phase.${AgentPhase[operation.phase]}` as MessageKey),
+      label: operationLabel(operation),
       busy: true,
     };
     // The Node cancels an operation only before it verifies.
@@ -232,10 +232,22 @@ function installationNote(
   return current.latest?.version ? problem : t("agents.checkFailed", { problem });
 }
 
-// addable are the catalog's agents not added to the Node, to add.
-export function addable(catalog: AgentRecipe[], configs: AgentConfig[]): AgentRecipe[] {
-  const added = new Set(configs.filter((c) => !c.removed).map((c) => c.id));
-  return catalog.filter((r) => !added.has(r.id));
+export type AddableRecipe = { id: string; name: string; agentId: string };
+
+// A session keeps its agent id after removal. Only the same recipe can
+// reclaim it, even if a custom agent once used the recipe's default id.
+export function addable(catalog: AgentRecipe[], configs: AgentConfig[]): AddableRecipe[] {
+  const taken = [...configs.map((c) => c.id), ...catalog.map((r) => r.id)];
+  const options: AddableRecipe[] = [];
+  for (const { id, name } of catalog) {
+    const matches = configs.filter((c) => c.source.case === "recipe" && c.source.value === id);
+    if (matches.some((c) => !c.removed)) continue;
+    const previous = configs.find((c) => c.id === id);
+    const agentId =
+      previous && !matches.includes(previous) ? (matches[0]?.id ?? customAgentId(id, taken)) : id;
+    options.push({ id, name, agentId });
+  }
+  return options;
 }
 
 // customAgentId is an id for an agent the person names, unlike any the
@@ -261,4 +273,18 @@ export function customAgentId(name: string, taken: Iterable<string>): string {
 // is; an empty line is none.
 export function argLines(text: string): string[] {
   return text.split(/\r?\n/).filter((line) => line !== "");
+}
+
+function operationLabel(operation: AgentOperation): string {
+  const wait = operation.wait;
+  if (operation.phase !== AgentPhase.WAITING || !wait)
+    return t(`agents.phase.${AgentPhase[operation.phase]}` as MessageKey);
+  const reason = wait.refreshing
+    ? t("agents.checkingWork")
+    : wait.phase === AgentPhase.WAITING
+      ? t("agents.waitingForWork", { sessions: wait.backgroundSessions, leases: wait.activeLeases })
+      : t(`agents.phase.${AgentPhase[wait.phase]}` as MessageKey);
+  return wait.operation === operation.id
+    ? reason
+    : t("agents.queuedBehind", { agent: wait.agent, operation: wait.operation, reason });
 }

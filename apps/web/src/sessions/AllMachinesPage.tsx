@@ -10,34 +10,35 @@ import {
   decodeAgentOperation,
   decodeAgentRecipe,
   decodeUpdate,
-  installUpdate,
   newOperationId,
   UPDATE,
   type Update,
   updateAgent,
+  updateAllNodes,
+  uriNodeId,
 } from "@vandra/app";
 import { useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { StatusMark } from "@/components/status-mark";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Item, ItemContent, ItemGroup, ItemMedia, ItemMeta, ItemTitle } from "@/components/ui/item";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemMeta,
+  ItemTitle,
+} from "@/components/ui/item";
 import { useCollections } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
-import { bulkCheck } from "./bulkCheck.ts";
+import { bulkCheck, bulkRefreshAgents } from "./bulkCheck.ts";
 import {
   advance,
   answered,
@@ -45,13 +46,17 @@ import {
   bulkUpdate,
   confirm,
   confirming,
+  dropGone,
   underway,
+  updateScope,
 } from "./bulkUpdate.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { type AgentLine, machineAgents } from "./machineAgents.ts";
+import { MachineLink } from "./NodeLabel.tsx";
 import { relative } from "./PastSessions.tsx";
 import { routeHref } from "./route.ts";
-import { forceable, updateError, updateOffered, updateStatus } from "./update.ts";
+import { UpdateConfirm } from "./UpdateConfirm.tsx";
+import { updateError, updateOffered, updateStatus } from "./update.ts";
 
 // AllMachinesPage is every machine's Vandra and agents: a section each
 // machine, a row each agent, and updating every one that has a newer
@@ -67,13 +72,23 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
+  const masked = useMasking();
+  const [agentErrors, setAgentErrors] = useState<Record<string, string>>({});
+  // checkAll has every machine look for its Vandra's and its agents'
+  // releases now.
   const checkAll = async () => {
     setChecking(true);
     setCheckErrors({});
+    setAgentErrors({});
     try {
-      await bulkCheck(nodes, (key, answer) => {
-        if ("error" in answer) setCheckErrors((errors) => ({ ...errors, [key]: answer.error }));
-      });
+      await Promise.all([
+        bulkCheck(nodes, (key, answer) => {
+          if ("error" in answer) setCheckErrors((errors) => ({ ...errors, [key]: answer.error }));
+        }),
+        bulkRefreshAgents(nodes, (key, why) =>
+          setAgentErrors((errors) => ({ ...errors, [key]: why })),
+        ),
+      ]);
     } finally {
       setChecking(false);
     }
@@ -115,7 +130,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
   // once its agents' updates ended, the entry Node last.
   useEffect(() => {
     const { plan: next, ask } = advance(
-      plan,
+      dropGone(plan, (key) => nodes.some((n) => n.entry.key === key), t("devices.offline")),
       (key) => machines.find((m) => m.node.entry.key === key && m.lines)?.ops,
     );
     if (ask.length === 0) {
@@ -123,25 +138,42 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
       return;
     }
     setPlan(next);
-    for (const { key, force } of ask) {
-      const node = nodes.find((n) => n.entry.key === key);
-      if (!node) {
-        setPlan((p) => answered(p, key, { kind: "failed", error: t("devices.offline") }));
-        continue;
+    const entry =
+      nodes.find((n) => n.entry.key === entryKey && n.entry.state === "connected") ??
+      nodes.find((n) => n.entry.state === "connected");
+    for (const force of [false, true]) {
+      const targets = new Map<string, string>();
+      for (const item of ask) {
+        if (item.force !== force) continue;
+        const id = nodes.find((n) => n.entry.key === item.key)?.entry.node;
+        if (entry && id) targets.set(uriNodeId(id), item.key);
+        else setPlan((p) => answered(p, item.key, { kind: "failed", error: t("devices.offline") }));
       }
-      installUpdate(node.client, force).then(
-        () => setPlan((p) => answered(p, key, { kind: "taken" })),
-        (e) =>
-          setPlan((p) =>
-            answered(
-              p,
-              key,
-              forceable(e) ? { kind: "running" } : { kind: "failed", error: updateError(e) },
-            ),
-          ),
+      if (!entry || !targets.size) continue;
+      void updateAllNodes(entry.client, newOperationId(), [...targets.keys()], force).then(
+        (rows) => {
+          for (const [id, key] of targets) {
+            const row = rows.find((r) => r.node === id);
+            setPlan((p) =>
+              answered(
+                p,
+                key,
+                row?.update
+                  ? { kind: "taken" }
+                  : !force && (row?.code === "running" || row?.code === "installing")
+                    ? { kind: "running" }
+                    : { kind: "failed", error: row?.error || t("devices.offline") },
+              ),
+            );
+          }
+        },
+        (e) => {
+          for (const key of targets.values())
+            setPlan((p) => answered(p, key, { kind: "failed", error: updateError(e) }));
+        },
       );
     }
-  }, [plan, machines, nodes]);
+  }, [plan, machines, nodes, entryKey]);
   const vandra = machines.filter(
     (m) =>
       m.node.entry.state === "connected" &&
@@ -156,7 +188,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
         : [],
     ),
   );
-  const count = vandra.length + agentUpdates.length;
+  const { count, scope } = updateScope(vandra.length, agentUpdates.length);
   const updateAll = async () => {
     setCheckErrors({});
     setSending(true);
@@ -198,73 +230,56 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
     }));
   };
   const asking = confirming(plan);
-  const dialog = (
-    <AlertDialog
-      open={asking.length > 0}
-      onOpenChange={(open) => !open && setPlan((p) => confirm(p, asking, false))}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("update.runningTitle")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("update.runningHint", {
-              name: nodes
-                .filter((n) => asking.includes(n.entry.key))
-                .map((n) => n.entry.name)
-                .join(", "),
-            })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("dialog.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={() => setPlan((p) => confirm(p, asking, true))}
-          >
-            {t("update.anyway")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
   return (
     <>
       <AgentAppHeader />
       <AgentAppPage title={t("machine.allTitle")}>
         <section className="flex flex-col gap-2">
-          <div className="flex min-h-8 items-center gap-2 px-3">
+          <div className="flex min-h-8 flex-wrap items-center gap-2 px-3">
             <h2 className="font-medium text-muted-foreground text-xs">{t("machine.versions")}</h2>
             <Button
               size="xs"
-              variant="outline"
+              variant="ghost"
               className="ms-auto"
               disabled={underway(plan) || sending || checking}
-              onClick={() => void (count > 0 ? updateAll() : checkAll())}
+              onClick={() => void checkAll()}
             >
-              {checking
-                ? t("update.checking")
-                : count > 0
-                  ? t("machine.updateAll", { n: count })
-                  : t("machine.checkAll")}
+              {checking ? t("update.checking") : t("machine.checkAll")}
             </Button>
+            {count > 0 && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={underway(plan) || sending || checking}
+                onClick={() => void updateAll()}
+              >
+                {t(scope, { n: count })}
+              </Button>
+            )}
           </div>
           {/* A section each machine, its agents under it: a table of a
               column each agent scrolled sideways, on a phone and wider. */}
           <div className="flex flex-col gap-4">
-            {machines.map(({ node, update, lines }) => (
+            {machines.map(({ node, update, lines }, index) => (
               <ItemGroup key={node.entry.key} className="tabular-nums">
-                <Item
-                  size="compact"
-                  render={<a href={routeHref({ kind: "nodes", node: node.entry.key }, entryKey)} />}
-                >
+                <Item size="compact">
                   <ItemMedia variant="icon" className="text-muted-foreground">
                     <NodeIcon os={node.entry.os} />
                   </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>
-                      <span className="min-w-0 truncate">{node.entry.name}</span>
+                      <MachineLink
+                        name={node.entry.name}
+                        index={index}
+                        href={routeHref({ kind: "nodes", node: node.entry.key }, entryKey)}
+                      />
                       <NodeConnectionMark node={node} />
                     </ItemTitle>
+                    {agentErrors[node.entry.key] && (
+                      <ItemDescription role="alert" className="text-destructive">
+                        {privateText(agentErrors[node.entry.key]!, masked)}
+                      </ItemDescription>
+                    )}
                   </ItemContent>
                   <ItemMeta>
                     <VandraCell
@@ -292,7 +307,11 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
           </div>
         </section>
       </AgentAppPage>
-      {dialog}
+      <UpdateConfirm
+        nodes={nodes.filter((n) => asking.includes(n.entry.key))}
+        onCancel={() => setPlan((p) => confirm(p, asking, false))}
+        onConfirm={() => setPlan((p) => confirm(p, asking, true))}
+      />
     </>
   );
 }
@@ -306,10 +325,11 @@ function VandraCell({
   waiting: boolean;
   error: string | undefined;
 }) {
+  const masked = useMasking();
   if (!update)
     return error ? (
       <span className="inline-flex items-center gap-2">
-        <StatusMark tone="destructive" label={error} />
+        <StatusMark tone="destructive" label={privateText(error, masked)} />
         <span className="text-destructive">{t("agents.failed")}</span>
       </span>
     ) : (
@@ -319,9 +339,13 @@ function VandraCell({
   return (
     <span className="inline-flex items-center gap-2">
       {error ? (
-        <StatusMark tone="destructive" label={error} />
+        <StatusMark tone="destructive" label={privateText(error, masked)} />
       ) : (
-        <StatusMark tone={status.tone} busy={status.busy || waiting} label={status.text} />
+        <StatusMark
+          tone={status.tone}
+          busy={status.busy || waiting}
+          label={privateText(status.text, masked)}
+        />
       )}
       <span className={update.available ? "text-foreground" : "text-muted-foreground"}>
         {t("machine.vandraColumn")} {update.version}
@@ -332,13 +356,18 @@ function VandraCell({
 }
 
 function VersionCell({ line, error }: { line: AgentLine | undefined; error: string | undefined }) {
+  const masked = useMasking();
   if (!line?.version) return <span className="text-muted-foreground">—</span>;
   return (
     <span className="inline-flex items-center gap-2">
       {error ? (
-        <StatusMark tone="destructive" label={error} />
+        <StatusMark tone="destructive" label={privateText(error, masked)} />
       ) : (
-        <StatusMark tone={line.status.tone} busy={line.status.busy} label={line.status.label} />
+        <StatusMark
+          tone={line.status.tone}
+          busy={line.status.busy}
+          label={privateText(line.status.label, masked)}
+        />
       )}
       <span className={line.latest ? "text-foreground" : "text-muted-foreground"}>
         {line.version}

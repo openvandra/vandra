@@ -11,6 +11,9 @@ import (
 // still be working. Stopping the session process permits a fresh start.
 var ErrEarlierWork = errors.New("earlier work is still using different settings")
 
+// ErrTurnStopped ends a turn as requested, without attesting model success.
+var ErrTurnStopped = errors.New("the user stopped the turn")
+
 var ErrTransient = errors.New("agent process ended unexpectedly")
 var errProviderUnavailable = errors.New("the chosen provider is unavailable")
 var errModelUnavailable = errors.New("the chosen model is no longer available")

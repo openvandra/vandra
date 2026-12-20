@@ -349,33 +349,30 @@ export function turnPrompts(
     }
     // A turn row can arrive before the transcript it says was recorded.
     // Use its prompt until the corresponding user item is here, then show it once.
+    // Inspect only this turn's range. A full scan per turn makes editing
+    // in a long transcript quadratic on every session update.
+    const users: Item[] = [];
+    if (begun) {
+      const until =
+        end === undefined ? transcript.length : Math.min(Number(end - base), transcript.length);
+      for (let i = at; i < until; i++) {
+        const it = transcript[i]!;
+        if (it.kind.case !== "user" || it.kind.value.attachedTo) continue;
+        users.push(it);
+        if (!t.tokenSteers.length) break;
+      }
+    }
     const recorded =
-      (begun &&
-        transcript.find(
-          (it, i) =>
-            it.kind.case === "user" &&
-            !it.kind.value.attachedTo &&
-            base + BigInt(i) >= t.start &&
-            (end === undefined || base + BigInt(i) < end),
-        )) ||
+      users[0] ??
       (running &&
         live.find(
           (it) =>
             it.kind.case === "user" &&
             (!t.watch || (!it.kind.value.attachedTo && it.kind.value.text === t.prompt)),
         ));
-    const users = [
-      ...(begun
-        ? transcript.filter(
-            (it, i) =>
-              it.kind.case === "user" &&
-              !it.kind.value.attachedTo &&
-              base + BigInt(i) >= t.start &&
-              (end === undefined || base + BigInt(i) < end),
-          )
-        : []),
-      ...(running ? live.filter((it) => it.kind.case === "user") : []),
-    ];
+    if (running && t.tokenSteers.length) {
+      for (const it of live) if (it.kind.case === "user") users.push(it);
+    }
     for (const [id, viaToken] of tokenSteers(t, users, recorded || undefined)) {
       prompts.push({
         kind: "message",
@@ -607,15 +604,11 @@ export function composerStatus(s: Session): ComposerStatus {
   }
 }
 
-// maxQueued is how many messages the Node keeps for after a turn.
-export const maxQueued = 16;
-
-// A message sent while a turn runs waits in the Node's queue, while it has
-// room. None goes while a process outside the Node runs the session.
-export const canSend = (s: Session, queued: number, text: string, files = 0) =>
-  (text.trim() !== "" || files > 0) &&
-  !s.elsewhere &&
-  (s.state === SessionState.IDLE || queued < maxQueued);
+// A message sent while a turn runs waits in the Node's queue; the Node
+// alone says when it has no room. None goes while a process outside the
+// Node runs the session.
+export const canSend = (s: Session, text: string, files = 0) =>
+  (text.trim() !== "" || files > 0) && !s.elsewhere;
 export const canCancel = (s: Session) => s.state === SessionState.RUNNING || !!s.retry;
 
 // runningTurnStart finds where in a log view starting at base, under epoch,

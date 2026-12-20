@@ -12,7 +12,7 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-var nodeEnv = []string{"PATH=/bin", "ANTHROPIC_API_KEY=node-key", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDECODE=1", "ANTHROPIC_MODEL=m"}
+var nodeEnv = []string{"PATH=/bin", "ANTHROPIC_API_KEY=node-key", "CLAUDE_CODE_USE_BEDROCK=1", "ANTHROPIC_MODEL=m"}
 
 func secretProvider(t *testing.T, kind apppb.ProviderKind, secret string) *app.Provider {
 	// A directory with a space and a quote, as a path may have.
@@ -32,7 +32,7 @@ func TestWithoutAProviderTheNodesSignInStays(t *testing.T) {
 	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "ANTHROPIC_API_KEY=node-key", "CLAUDE_CODE_USE_BEDROCK=1", "ANTHROPIC_MODEL=m"}) {
 		t.Fatalf("env %v %v", env, err)
 	}
-	if providerArgs(nil) != nil {
+	if mustSettings(t, nil, "") != nil {
 		t.Fatal("settings without a provider")
 	}
 }
@@ -43,7 +43,7 @@ func TestEndpointKeyIsReadFromItsFile(t *testing.T) {
 	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "ANTHROPIC_MODEL=m"}) {
 		t.Fatalf("env %v %v", env, err)
 	}
-	args := providerArgs(p)
+	args := mustSettings(t, p, "")
 	if len(args) != 2 || args[0] != "--settings" || strings.Contains(args[1], "sk-provider") {
 		t.Fatalf("args %v", args)
 	}
@@ -67,10 +67,10 @@ func TestEndpointKeyIsReadFromItsFile(t *testing.T) {
 func TestAccountTokenGoesInTheEnvironment(t *testing.T) {
 	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, "oat-token")
 	env, err := providerEnv(nodeEnv, p)
-	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "ANTHROPIC_MODEL=m", "CLAUDE_CODE_OAUTH_TOKEN=oat-token"}) {
+	if err != nil || !slices.Equal(env, []string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=oat-token"}) {
 		t.Fatalf("env %v %v", env, err)
 	}
-	args := providerArgs(p)
+	args := mustSettings(t, p, "")
 	if strings.Contains(args[1], "oat-token") || strings.Contains(args[1], "CLAUDE_CODE_OAUTH_TOKEN") || strings.Contains(args[1], "apiKeyHelper") {
 		t.Fatalf("args %v", args)
 	}
@@ -89,7 +89,7 @@ func TestABridgedClaudeCodeSendsNoTelemetryFromThisNode(t *testing.T) {
 		var settings struct {
 			Env map[string]string `json:"env"`
 		}
-		if err := json.Unmarshal([]byte(providerArgs(p)[1]), &settings); err != nil {
+		if err := json.Unmarshal([]byte(mustSettings(t, p, "")[1]), &settings); err != nil {
 			t.Fatal(err)
 		}
 		return settings.Env
@@ -124,7 +124,7 @@ func TestABridgedClaudeCodeSendsItsAliasesAsPicked(t *testing.T) {
 		var settings struct {
 			Env map[string]string `json:"env"`
 		}
-		if err := json.Unmarshal([]byte(providerArgs(p)[1]), &settings); err != nil {
+		if err := json.Unmarshal([]byte(mustSettings(t, p, "")[1]), &settings); err != nil {
 			t.Fatal(err)
 		}
 		return settings.Env
@@ -178,8 +178,12 @@ func TestABridgedClaudeCodeCompactsWithinTheAnsweringModelsWindow(t *testing.T) 
 	}
 	unknown := providerKey(p)
 	p.ContextWindow = 200000
-	if env, err = providerEnv(nodeEnv, p); err != nil {
+	inherited := append(nodeEnv, "CLAUDE_CODE_AUTO_COMPACT_WINDOW=10", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=20", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=30")
+	if env, err = providerEnv(inherited, p); err != nil {
 		t.Fatal(err)
+	}
+	if slices.ContainsFunc(env, func(e string) bool { return slices.Contains(inherited[len(nodeEnv):], e) }) {
+		t.Fatalf("inherited window retained: %v", env)
 	}
 	for _, want := range []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000", "CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000"} {
 		if !slices.Contains(env, want) {
@@ -188,5 +192,24 @@ func TestABridgedClaudeCodeCompactsWithinTheAnsweringModelsWindow(t *testing.T) 
 	}
 	if providerKey(p) == unknown {
 		t.Fatal("a process started without the window would be used with it")
+	}
+}
+
+func TestChildEnvAccountAliases(t *testing.T) {
+	p := secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, "synthetic")
+	keys := []string{"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"}
+	env := []string{"anthropic_base_url=https://example.invalid"}
+	for _, k := range keys {
+		env = append(env, strings.ToLower(k)+"=wrong")
+	}
+	got, err := providerEnv(env, p)
+	if err != nil || !slices.Equal(got, []string{"CLAUDE_CODE_OAUTH_TOKEN=synthetic"}) {
+		t.Error("account inherited routing or model overrides")
+	}
+	settings := providerSettings(p)["env"].(map[string]string)
+	for _, k := range keys {
+		if v, ok := settings[k]; !ok || v != "" {
+			t.Errorf("missing reset for %s", k)
+		}
 	}
 }

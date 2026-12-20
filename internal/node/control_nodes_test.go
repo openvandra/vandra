@@ -145,7 +145,7 @@ func TestOwnerPrefixRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manager := &nodeOwners{roster: id.Roster, signer: id.Signer}
+	manager := &nodeOwners{roster: id.Roster, networkID: id.Network, signer: id.Signer}
 	for _, tc := range []struct{ prefix, want string }{
 		{prefix, "matches 2 owners"},
 		{"not-hex", "only hex"},

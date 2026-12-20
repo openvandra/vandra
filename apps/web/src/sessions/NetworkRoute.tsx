@@ -1,5 +1,7 @@
+import { Fragment } from "react";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
-import type { Route, RouteLabel } from "./network.ts";
+import { type Route, type RouteLabel, routeKey } from "./network.ts";
 import type { EdgeStyle } from "./networkLayout.ts";
 import { urlHost } from "./relays.ts";
 
@@ -50,7 +52,10 @@ function through(r: Route, machine: (key: string) => string): string {
 const routeName = (r: Route, machine: (key: string) => string) =>
   r.kind === "direct" ? t("network.direct") : t("network.via", { name: through(r, machine) });
 
-export function routeText(label: RouteLabel, machine: (key: string) => string): string {
+function routeText(
+  label: Exclude<RouteLabel, { kind: "mixed" }>,
+  machine: (key: string) => string,
+): string {
   switch (label.kind) {
     case "here":
       return t("network.here");
@@ -58,8 +63,6 @@ export function routeText(label: RouteLabel, machine: (key: string) => string): 
       return t("network.noRoute");
     case "relay":
       return t("network.registered", { n: label.machines });
-    case "mixed":
-      return label.routes.map((r) => routeName(r, machine)).join(", ");
     case "route": {
       const n = label.count;
       if (label.count < 2) return routeName(label.route, machine);
@@ -68,6 +71,29 @@ export function routeText(label: RouteLabel, machine: (key: string) => string): 
         : t("network.viaCount", { name: through(label.route, machine), n });
     }
   }
+}
+
+export function RouteName({
+  label,
+  machine,
+}: {
+  label: RouteLabel;
+  machine: (key: string) => string;
+}) {
+  if (label.kind === "mixed") {
+    return label.routes.map((route, index) => (
+      <Fragment key={routeKey(route)}>
+        {index > 0 && ", "}
+        <RouteName label={{ kind: "route", route, count: 1 }} machine={machine} />
+      </Fragment>
+    ));
+  }
+  if (label.kind !== "route" || label.route.kind === "direct") return routeText(label, machine);
+  const replacement =
+    label.count < 2
+      ? t("network.via", { name: "***" })
+      : t("network.viaCount", { name: "***", n: label.count });
+  return <Masked value={routeText(label, machine)} replacement={replacement} />;
 }
 
 // RouteText says how something connects, after the glyph of its edge.
@@ -89,7 +115,9 @@ export function RouteText({
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
       {style && <RouteGlyph style={style} />}
-      <span className="truncate">{routeText(label, machine)}</span>
+      <span className="truncate">
+        <RouteName label={label} machine={machine} />
+      </span>
     </span>
   );
 }

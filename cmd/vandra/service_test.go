@@ -179,3 +179,10 @@ func TestLaunchdInstallMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestChildEnvService(t *testing.T) {
+	got := serviceEnv(env{"PATH": "/bin", "HOME": "/home", "CLAUDE_CONFIG_DIR": "/other", "CODEX_HOME": "/other"}.get)
+	if !slices.Equal(got, [][2]string{{"PATH", "/bin"}, {"HOME", "/home"}}) {
+		t.Fatal("installer pinned agent homes")
+	}
+}

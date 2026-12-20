@@ -13,6 +13,12 @@ type Commanded interface {
 	Commands(ctx context.Context) ([]*apppb.Command, error)
 }
 
+// ClaudeMemory is a Claude Code plugin that accepts per-session auto memory settings.
+type ClaudeMemory interface {
+	Agent
+	SupportsClaudeMemory()
+}
+
 // Forking is an agent that, on a session's first turn, continues a copy
 // of its session ForkFrom cut through item ForkAt (all of it, if empty),
 // binding the copy. A session is copied, or taken back, only on one.

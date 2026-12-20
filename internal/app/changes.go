@@ -1,18 +1,22 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/safegit"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -101,23 +105,25 @@ func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path stri
 		return out, nil // nothing to compare the branch with
 	}
 
-	env, done, err := newFilesIndex(ctx, top)
+	r, done, err := newFilesIndex(ctx, top)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	diff := []string{"diff", "--no-color", "--no-ext-diff", "-M", from}
+	// Never into submodules: their configuration is theirs, and git
+	// passes them none of the overrides.
+	diff := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "-M", from}
 	if path != "" {
 		diff = append(diff, "--", path)
 	}
-	numstat, partial, err := gitWith(ctx, top, env, slices.Insert(slices.Clone(diff), 1, "--numstat", "-z")...)
+	numstat, partial, err := runGit(ctx, r, slices.Insert(slices.Clone(diff), 1, "--numstat", "-z")...)
 	if err != nil {
 		return nil, err
 	}
 	out.Files, out.Partial = parseNumstat(numstat)
 	slices.SortFunc(out.Files, func(x, y *apppb.ChangedFile) int { return strings.Compare(x.GetPath(), y.GetPath()) })
 	out.Partial = out.Partial || partial
-	text, partial, err := gitWith(ctx, top, env, diff...)
+	text, partial, err := runGit(ctx, r, diff...)
 	if err != nil {
 		return nil, err
 	}
@@ -132,10 +138,14 @@ func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path stri
 	return out, nil
 }
 
-// newFilesIndex returns the environment for git to use a copy of top's
-// index in which every new file is meant to be added, so that a diff shows
-// new files as well, without the repository's own index changing.
-func newFilesIndex(ctx context.Context, top string) ([]string, func(), error) {
+// newFilesIndex returns git for top using a copy of its index in which
+// every new file is meant to be added, so that a diff shows new files as
+// well, without the repository's own index changing.
+func newFilesIndex(ctx context.Context, top string) (*safegit.Repo, func(), error) {
+	r, err := safegit.Open(ctx, top)
+	if err != nil {
+		return nil, nil, err
+	}
 	tmp, err := os.CreateTemp("", "vandra-index-")
 	if err != nil {
 		return nil, nil, err
@@ -146,26 +156,118 @@ func newFilesIndex(ctx context.Context, top string) ([]string, func(), error) {
 		if !filepath.IsAbs(index) {
 			index = filepath.Join(top, index)
 		}
-		if src, err := os.Open(index); err == nil {
+		// Not a pipe or device the repository put there: one would hold this.
+		src, info, err := openRegular(index)
+		if err == nil {
 			_, err = io.Copy(tmp, io.LimitReader(src, 1<<30))
 			_ = src.Close()
-			if err != nil {
-				_ = tmp.Close()
-				done()
-				return nil, nil, err
+			// Git rechecks same-size edits at or after the index timestamp.
+			if err == nil {
+				err = os.Chtimes(tmp.Name(), info.ModTime(), info.ModTime())
 			}
+		} else if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		if err != nil {
+			_ = tmp.Close()
+			done()
+			return nil, nil, err
 		}
 	}
 	if err := tmp.Close(); err != nil {
 		done()
 		return nil, nil, err
 	}
-	env := []string{"GIT_INDEX_FILE=" + tmp.Name(), "GIT_OPTIONAL_LOCKS=0"}
-	if _, _, err := gitWith(ctx, top, env, "add", "--intent-to-add", "--all", "--", "."); err != nil {
+	r = r.WithIndex(tmp.Name())
+	// Adding looks into submodules, which run their own configuration:
+	// leave them out.
+	links, err := gitlinks(ctx, r)
+	if err != nil {
 		done()
 		return nil, nil, err
 	}
-	return env, done, nil
+	if err := addIntents(ctx, r, links); err != nil {
+		done()
+		return nil, nil, err
+	}
+	return r, done, nil
+}
+
+// addIntents adds every file but the submodules at links to r's index as
+// intended, the pathspecs on standard input, which, unlike arguments,
+// has no length limit.
+func addIntents(ctx context.Context, r *safegit.Repo, links []string) error {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	var specs bytes.Buffer
+	specs.WriteString(".\x00")
+	for _, path := range links {
+		specs.WriteString(":(exclude,literal)" + path + "\x00")
+	}
+	cmd := r.Command(ctx, "add", "--intent-to-add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul")
+	cmd.Stdin = &specs
+	cmd.WaitDelay = time.Second
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git add: %w", err)
+	}
+	return nil
+}
+
+const (
+	// maxGitlinks bounds the submodules a listing of changes leaves out.
+	maxGitlinks = 4096
+	// maxIndexListing bounds the index read to find them.
+	maxIndexListing = 256 << 20
+)
+
+// gitlinks are the paths of the submodules in r's index, read as a
+// stream: an index lists every file.
+func gitlinks(ctx context.Context, r *safegit.Repo) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	cmd := r.Command(ctx, "ls-files", "--stage", "-z")
+	cmd.WaitDelay = time.Second
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	links, err := readGitlinks(bufio.NewReaderSize(io.LimitReader(stdout, maxIndexListing+1), 64<<10))
+	if err != nil {
+		_ = cmd.Process.Kill()
+	}
+	waitErr := cmd.Wait()
+	if err != nil {
+		return nil, err
+	}
+	return links, waitErr
+}
+
+func readGitlinks(r *bufio.Reader) ([]string, error) {
+	var links []string
+	read := 0
+	for {
+		entry, err := r.ReadSlice(0)
+		read += len(entry)
+		if read > maxIndexListing {
+			return nil, errors.New("the repository's index exceeds the listing limit")
+		}
+		if errors.Is(err, io.EOF) && len(entry) == 0 {
+			return links, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading the index listing: %w", err)
+		}
+		meta, path, ok := bytes.Cut(entry[:len(entry)-1], []byte{'\t'})
+		if ok && bytes.HasPrefix(meta, []byte("160000 ")) {
+			if len(links) == maxGitlinks {
+				return nil, errors.New("the repository has too many submodules to leave out")
+			}
+			links = append(links, string(path))
+		}
+	}
 }
 
 // baseOf is what branch is compared with: the remote's default branch,

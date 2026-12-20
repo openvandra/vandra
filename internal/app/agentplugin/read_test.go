@@ -405,3 +405,22 @@ func TestPluginTitlesAreBoundedAndDeclared(t *testing.T) {
 		t.Fatalf("undeclared title: %v, %v", got, err)
 	}
 }
+
+func (readingAgent) ContextWindows(_ context.Context, entries []*apppb.PluginContextWindow) ([]int64, error) {
+	windows := make([]int64, len(entries))
+	for i, e := range entries {
+		windows[i] = e.GetCatalogWindow()
+	}
+	return windows, nil
+}
+
+func TestContextWindowsCrossThePluginBoundaryInOrder(t *testing.T) {
+	p := startAs(t, "reading")
+	if !p.Declares(reflect.TypeFor[app.ContextWindowResolver]()) {
+		t.Fatal("missing context-windows capability")
+	}
+	got, err := p.ContextWindows(t.Context(), []*apppb.PluginContextWindow{{CatalogWindow: 200_000}, {}, {CatalogWindow: 1_000_000}})
+	if err != nil || !slices.Equal(got, []int64{200_000, 0, 1_000_000}) {
+		t.Fatalf("windows %v, %v", got, err)
+	}
+}

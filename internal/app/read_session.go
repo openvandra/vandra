@@ -27,7 +27,8 @@ func staleRead() error {
 	return &state.Rejection{Code: "stale", Message: "the session's conversation changed since that cursor; read it again without before"}
 }
 
-func (r sessionReader) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+	_, token := tokenFrom(ctx, peer)
 	var req apppb.ReadSession
 	if proto.Unmarshal(args, &req) != nil {
 		return nil, invalid("malformed read query")
@@ -38,7 +39,10 @@ func (r sessionReader) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 	out := &apppb.SessionRead{}
 	if err := r.a.srv.Update(ctx, func(tx state.Tx) error {
 		var err error
-		out.Session, err = r.a.party(tx, req.GetId())
+		if out.Session, err = r.a.party(tx, req.GetId()); err != nil {
+			return err
+		}
+		out.WaitingForEarlierWork, err = earlierWorkWait(tx, req.GetId())
 		return err
 	}); err != nil {
 		return nil, err
@@ -85,6 +89,9 @@ func (r sessionReader) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 				return nil, err
 			}
 			from++
+			if token {
+				hideLink(&it)
+			}
 			if turn, ok := readTurn(&it); ok {
 				out.Turns = append(out.Turns, turn)
 				offsets = append(offsets, from)

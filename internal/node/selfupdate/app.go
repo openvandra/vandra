@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -67,7 +66,10 @@ func (u *Updater) installApp(ctx context.Context, f File, bundle string) error {
 	if err := sign.Verify(ctx, next, want); err != nil {
 		return fmt.Errorf("release app's signature: %w", err)
 	}
-	resume := u.ready(ctx)
+	resume, err := u.ready(ctx)
+	if err != nil {
+		return err
+	}
 	if err := swap(bundle, next, filepath.Join(dir, "old.app")); err != nil {
 		resume()
 		return err
@@ -91,7 +93,7 @@ func swap(bundle, next, old string) error {
 }
 
 func ditto(ctx context.Context, zip, dir string) error {
-	if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", "-x", "-k", zip, dir).CombinedOutput(); err != nil {
+	if out, err := updateTool(ctx, "/usr/bin/ditto", "-x", "-k", zip, dir).CombinedOutput(); err != nil {
 		return fmt.Errorf("ditto: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil

@@ -1,0 +1,13 @@
+{
+  "manifest": 1,
+  "id": "dangerous",
+  "name": "Dangerous self-approval",
+  "version": "0.1.0",
+  "vandra": ">=0.0.0",
+  "driver": "inproc/1",
+  "data_version": 0,
+  "start": "eager",
+  "placement": "every",
+  "contributes": { "approvals": {} },
+  "permissions": ["approvals.decide"]
+}

@@ -1,7 +1,9 @@
 package node
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -96,24 +98,27 @@ func TestHostedExitWaitsForAStartingChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
-	ready := time.Now().Add(controlTimeout + time.Second)
 	go func() {
-		for {
+		for attempt := 0; attempt < 2; attempt++ {
 			c, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			go func() {
-				defer func() { _ = c.Close() }()
-				if time.Now().Before(ready) {
-					time.Sleep(time.Until(ready))
-					return
-				}
-				_, _ = c.Write([]byte("ok\n"))
-			}()
+			defer func() { _ = c.Close() }()
+			_ = c.SetDeadline(time.Now().Add(2 * controlTimeout))
+			r := bufio.NewReader(io.LimitReader(c, maxControlLine))
+			if _, err := r.ReadString('\n'); err != nil {
+				return
+			}
+			if attempt == 0 {
+				// Let the client time out and close before answering its retry.
+				_, _ = r.ReadByte()
+				continue
+			}
+			_, _ = c.Write([]byte("ok\n"))
 		}
 	}()
-	h := &hostedExit{dir: dir, cancel: func() {}}
+	h := &hostedExit{dir: dir, cancel: func(error) {}}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if answer, err := h.ask(ctx, ExitRequest{Command: "name", Name: "Synthetic Node"}); err != nil || answer != "ok" {

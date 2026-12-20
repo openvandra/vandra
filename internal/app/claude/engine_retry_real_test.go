@@ -75,6 +75,7 @@ func retryHistory(t *testing.T, modelName string) {
 	turn.Items = append(turn.Items, thinking("kept reasoning", "sig"), assistant("ok"), user("after restart"))
 	nativeServe(t, a, callerA, turn)
 	afterRestart := modelReads(t, model, "RETRY_HISTORY")
+	// The borrower's native transcript still preserves the model prefix.
 	assertCachedPrefix(t, live[2], afterRestart[len(afterRestart)-1], len(live[2].messages))
 	// Neither another caller nor edited input inherits the first run's nudge.
 	serveAs(t, a, callerB, turn)

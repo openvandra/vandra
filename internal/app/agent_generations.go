@@ -45,7 +45,8 @@ type generation struct {
 	// reported says its account has said, once, the uses it permits.
 	reported bool
 
-	leases int
+	leases     int
+	turnStarts uint64
 	// retired is set once another generation replaced it or the agent was
 	// retired; done closes when it is retired and leased by nothing.
 	retired bool
@@ -111,9 +112,7 @@ func (g *generations) acquire(ctx context.Context, id string) (*lease, error) {
 		if !gated {
 			return nil, &state.Rejection{Code: "unavailable", Message: "no agent " + id + " on this Node"}
 		}
-		g.mu.Lock()
-		gate := g.gates[id]
-		g.mu.Unlock()
+		gate := g.gateOf(id)
 		if gate == nil {
 			continue
 		}
@@ -123,6 +122,12 @@ func (g *generations) acquire(ctx context.Context, id string) (*lease, error) {
 			return nil, context.Cause(ctx)
 		}
 	}
+}
+
+func (g *generations) gateOf(id string) <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.gates[id]
 }
 
 // tryAcquire leases agent id's current generation without waiting: nil if
@@ -191,20 +196,30 @@ func (g *generations) refresh(id string) {
 // leasedWhere counts the leases held of the generations, current or
 // retired, that match says are wanted.
 func (g *generations) leasedWhere(match func(*generation) bool) int {
+	n, _ := g.leaseActivity(match)
+	return n
+}
+
+// leaseActivity also remembers turns that start and end during an
+// ungated background refresh, even when both samples see zero leases.
+func (g *generations) leaseActivity(match func(*generation) bool) (int, map[*generation]uint64) {
+	starts := make(map[*generation]uint64)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	n := 0
 	for _, cur := range g.current {
 		if match(cur) {
 			n += cur.leases
+			starts[cur] = cur.turnStarts
 		}
 	}
 	for old := range g.draining {
 		if match(old) {
 			n += old.leases
+			starts[old] = old.turnStarts
 		}
 	}
-	return n
+	return n, starts
 }
 
 // report notes that gen's account said the uses it permits; it says
@@ -264,6 +279,14 @@ func (g *generations) running() []*generation {
 }
 
 // release ends the lease; later calls do nothing.
+// Only dispatched turns can leave new background work. A title poll
+// still holds a lease but does not invalidate a refresh once it finishes.
+func (l *lease) startTurn() {
+	l.g.mu.Lock()
+	l.turnStarts++
+	l.g.mu.Unlock()
+}
+
 func (l *lease) release() {
 	l.once.Do(func() {
 		l.g.mu.Lock()

@@ -1,4 +1,4 @@
-import { formatRelay, hashLink, parseLink, scheme } from "@vandra/app";
+import { formatRelay, hashLink, newId, parseLink, scheme } from "@vandra/app";
 import { useMemo, useSyncExternalStore } from "react";
 import { type SettingsSubpage, settingsSubpages } from "./settingsPages.ts";
 
@@ -16,7 +16,7 @@ type PageRoute =
   | { kind: "home" }
   | { kind: "shared"; id: string }
   // subagent: the call of one of its agent's subagents, opened to read.
-  | { kind: "conversation"; id: string; subagent?: string }
+  | { kind: "conversation"; id: string; subagent?: string; find?: string; findItem?: string }
   | { kind: "project"; path: string }
   // all: every Node's together; quota: the Network's plans and who uses
   // each.
@@ -108,6 +108,17 @@ export function linkOfHash(hash: string): string | undefined {
   return hashLink(hash);
 }
 
+// A find URL can be copied or kept in history. Its text stays in this
+// page, with the last few searches available to Back and Forward.
+const searches = new Map<string, string>();
+function searchKey(text: string) {
+  for (const [key, value] of searches) if (value === text) return key;
+  const key = newId();
+  if (searches.size === 16) searches.delete(searches.keys().next().value!);
+  if (new TextEncoder().encode(text).length <= 256) searches.set(key, text);
+  return key;
+}
+
 function parsePageRoute(hash: string): PageRoute {
   const link = linkOfHash(hash);
   if (link !== undefined) {
@@ -125,6 +136,14 @@ function parsePageRoute(hash: string): PageRoute {
     case "shared":
       return /^[0-9a-f]{32}$/.test(arg) ? { kind: "shared", id: arg } : { kind: "home" };
     case "c": {
+      const find = /^([^/]+)\/find\/([^/]+)(?:\/([^/]+))?$/s.exec(rest);
+      if (find)
+        return {
+          kind: "conversation",
+          id: decodeURIComponent(find[1]!),
+          find: searches.get(find[2]!) ?? "",
+          ...(find[3] && { findItem: decodeURIComponent(find[3]) }),
+        };
       // Each part is encoded, so "/a/" only ever separates them.
       const [id = "", call] = rest.split(/\/a\/(.*)/s).map(decodeURIComponent);
       if (!id || call === "") return { kind: "home" };
@@ -196,6 +215,8 @@ function pageHref(r: PageRoute): string {
     case "shared":
       return `#/shared/${r.id}`;
     case "conversation":
+      if (r.find !== undefined)
+        return `#/c/${encodeURIComponent(r.id)}/find/${searchKey(r.find)}${r.findItem ? `/${encodeURIComponent(r.findItem)}` : ""}`;
       return `#/c/${encodeURIComponent(r.id)}${r.subagent === undefined ? "" : `/a/${encodeURIComponent(r.subagent)}`}`;
     case "project":
       return `#/p/${encodeURIComponent(r.path)}`;

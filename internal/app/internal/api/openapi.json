@@ -222,6 +222,113 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/agent.operations": {
+      "post": {
+        "description": "Lists recent agent installs and updates on a Node in queue order. For waiting operations, wait identifies the operation holding the queue and its background sessions, active leases or current phase. Requires Node or Network scope.",
+        "operationId": "agent_operations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node whose agents to list, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "operations": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "errorCode": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "phase": {
+                            "enum": [
+                              "AGENT_PHASE_WAITING",
+                              "AGENT_PHASE_RUNNING",
+                              "AGENT_PHASE_VERIFYING",
+                              "AGENT_PHASE_SUCCEEDED",
+                              "AGENT_PHASE_FAILED",
+                              "AGENT_PHASE_CANCELED",
+                              "AGENT_PHASE_INTERRUPTED"
+                            ],
+                            "type": "string"
+                          },
+                          "wait": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "activeLeases": {
+                                "type": "integer"
+                              },
+                              "agent": {
+                                "type": "string"
+                              },
+                              "backgroundSessions": {
+                                "type": "integer"
+                              },
+                              "operation": {
+                                "type": "string"
+                              },
+                              "phase": {
+                                "enum": [
+                                  "AGENT_PHASE_WAITING",
+                                  "AGENT_PHASE_RUNNING",
+                                  "AGENT_PHASE_VERIFYING",
+                                  "AGENT_PHASE_SUCCEEDED",
+                                  "AGENT_PHASE_FAILED",
+                                  "AGENT_PHASE_CANCELED",
+                                  "AGENT_PHASE_INTERRUPTED"
+                                ],
+                                "type": "string"
+                              },
+                              "refreshing": {
+                                "description": "With no work counted, a waiting head is checking for background work.",
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists recent agent installs and updates on a Node in queue order.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/api.catalogue": {
       "post": {
         "description": "Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.",
@@ -490,6 +597,73 @@
                           "project": {
                             "type": "string"
                           },
+                          "promptClosed": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "action": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "PROMPT_OUTCOME_ANSWERED",
+                                  "PROMPT_OUTCOME_EXPIRED",
+                                  "PROMPT_OUTCOME_WITHDRAWN"
+                                ],
+                                "type": "string"
+                              },
+                              "prompt": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "enum": [
+                                  "PROMPT_WITHDRAWAL_SUPERSEDED",
+                                  "PROMPT_WITHDRAWAL_ARCHIVED"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "promptOpened": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "prompt": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "queueDecision": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "decisionId": {
+                                "type": "string"
+                              },
+                              "entry": {
+                                "type": "string"
+                              },
+                              "originalPosition": {
+                                "type": "integer"
+                              },
+                              "queueId": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "triggerSource": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "requestClosed": {
                             "additionalProperties": false,
                             "properties": {
@@ -598,6 +772,47 @@
                                 },
                                 "type": "array"
                               },
+                              "compactions": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "compactedBefore": {
+                                    "description": "The turn immediately before the current or latest turn compacted successfully.",
+                                    "type": "boolean"
+                                  },
+                                  "count": {
+                                    "type": "integer"
+                                  },
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "mode": {
+                                    "type": "string"
+                                  },
+                                  "pending": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "position": {
+                                          "type": "integer"
+                                        },
+                                        "priority": {
+                                          "type": "string"
+                                        },
+                                        "queueId": {
+                                          "format": "int64",
+                                          "type": "string"
+                                        },
+                                        "triggerSource": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
+                              },
                               "elsewhere": {
                                 "type": "boolean"
                               },
@@ -627,6 +842,9 @@
                                 },
                                 "type": "array"
                               },
+                              "parent": {
+                                "type": "string"
+                              },
                               "title": {
                                 "type": "string"
                               }
@@ -645,6 +863,9 @@
                               "continues": {
                                 "type": "boolean"
                               },
+                              "decisionId": {
+                                "type": "string"
+                              },
                               "error": {
                                 "type": "string"
                               },
@@ -658,12 +879,29 @@
                                 ],
                                 "type": "string"
                               },
+                              "priority": {
+                                "type": "string"
+                              },
                               "resetsAtMs": {
                                 "format": "int64",
                                 "type": "string"
                               },
                               "retryAtMs": {
                                 "format": "int64",
+                                "type": "string"
+                              },
+                              "startReason": {
+                                "enum": [
+                                  "START_REASON_DIRECT",
+                                  "START_REASON_QUEUE",
+                                  "START_REASON_RUN",
+                                  "START_REASON_CANCEL_COMPACT",
+                                  "START_REASON_IDLE_COMPACT",
+                                  "START_REASON_WOKEN"
+                                ],
+                                "type": "string"
+                              },
+                              "triggerSource": {
                                 "type": "string"
                               },
                               "turn": {
@@ -714,11 +952,31 @@
                           "turnStarted": {
                             "additionalProperties": false,
                             "properties": {
+                              "decisionId": {
+                                "type": "string"
+                              },
                               "messages": {
                                 "items": {
                                   "type": "string"
                                 },
                                 "type": "array"
+                              },
+                              "priority": {
+                                "type": "string"
+                              },
+                              "startReason": {
+                                "enum": [
+                                  "START_REASON_DIRECT",
+                                  "START_REASON_QUEUE",
+                                  "START_REASON_RUN",
+                                  "START_REASON_CANCEL_COMPACT",
+                                  "START_REASON_IDLE_COMPACT",
+                                  "START_REASON_WOKEN"
+                                ],
+                                "type": "string"
+                              },
+                              "triggerSource": {
+                                "type": "string"
                               },
                               "turn": {
                                 "type": "string"
@@ -771,6 +1029,896 @@
           }
         },
         "summary": "Reads what happened on the Node.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/limits.list": {
+      "post": {
+        "description": "Lists observed plan windows by local provider id, name and isExit. loginStatus is valid for ten minutes after a successful model call, expired or revoked on explicit OAuth failures, or unknown without evidence (including Exits). Only valid indicates a usable login. Availability is available, offline (Exit unreachable), unsupported (older Exit without limit reporting) or unknown (no observation). Window freshness is fresh or stale. Observations over one hour old, missing a valid time or past reset are stale. Times are Unix millisecond strings. usedFraction can exceed 1 and is absent when unknown. lastRefreshError and lastAttemptAtMs appear together only after a failed collection (collection_failed, cached windows) or Exit listing (exit_unreachable), until success. Skipped reads are not attempts. eventAtMs is when the plan's agent last reported a limits event, with or without windows; droppedAtMs is when one last had a window that could not be read or kept. Windows older than droppedAtMs were reported but dropped; no recent eventAtMs means the agent reported none. observedAtMs is the source Node observation time. group is display text (a stable key on Exits). groupId identifies agy families gemini and 3p (Claude/GPT). Both are empty if ungrouped. Use kind for the period. Window status describes observed usage, not request admission: LIMIT_STATUS_OK (normal), LIMIT_STATUS_WARNING (near limit), LIMIT_STATUS_REACHED (limit reached or exceeded), LIMIT_STATUS_UNSPECIFIED (usage state unknown).",
+        "operationId": "limits_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "node, for a token, is the Node whose agents to list, by its name, id or URI: default the Node the token's scope names, else the one it calls.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "providers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "availability": {
+                            "enum": [
+                              "available",
+                              "offline",
+                              "unsupported",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "droppedAtMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "eventAtMs": {
+                            "description": "When the plan's agent last reported a limits event, and when one last had a window that could not be kept. Absent if never.",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "isExit": {
+                            "type": "boolean"
+                          },
+                          "lastAttemptAtMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "lastRefreshError": {
+                            "description": "Only present when the last attempt failed. Never includes error text.",
+                            "type": "string"
+                          },
+                          "loginStatus": {
+                            "enum": [
+                              "valid",
+                              "expired",
+                              "revoked",
+                              "unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "windows": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "freshness": {
+                                  "enum": [
+                                    "fresh",
+                                    "stale"
+                                  ],
+                                  "type": "string"
+                                },
+                                "group": {
+                                  "description": "Display name locally, opaque key for a lent group, empty if ungrouped.",
+                                  "type": "string"
+                                },
+                                "groupId": {
+                                  "description": "Stable across resets and display changes for agy's named bucket families.",
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "LIMIT_KIND_FIVE_HOUR",
+                                    "LIMIT_KIND_WEEK",
+                                    "LIMIT_KIND_MODEL_WEEK",
+                                    "LIMIT_KIND_OTHER"
+                                  ],
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "observedAtMs": {
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "resetsAtMs": {
+                                  "format": "int64",
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "enum": [
+                                    "LIMIT_STATUS_UNSPECIFIED",
+                                    "LIMIT_STATUS_OK",
+                                    "LIMIT_STATUS_WARNING",
+                                    "LIMIT_STATUS_REACHED"
+                                  ],
+                                  "type": "string"
+                                },
+                                "usedFraction": {
+                                  "type": "number"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists observed plan windows by local provider id, name and isExit.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/node.checkUpdate": {
+      "post": {
+        "description": "Check the signed release for one Node without installing. Requires a Node or Network MANAGE token and operationId.",
+        "operationId": "node_checkUpdate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "node": {
+                    "description": "Node name, ID or URI. Defaults to the token's Node or the receiving Node.",
+                    "type": "string"
+                  },
+                  "operationId": {
+                    "description": "Required for tokens. Reuse the same ID only for retries of this operation.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "operationId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "arch": {
+                      "type": "string"
+                    },
+                    "autoCheck": {
+                      "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
+                      "type": "boolean"
+                    },
+                    "available": {
+                      "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
+                      "type": "string"
+                    },
+                    "built": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "checkedMs": {
+                      "description": "checked_ms is when the Node last heard from the release server, 0 if never.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "error": {
+                      "description": "error says why the last check or install failed.",
+                      "type": "string"
+                    },
+                    "hostname": {
+                      "description": "The host and architecture of this running build.",
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "osVersion": {
+                      "description": "os_version is the release of the system the Node runs on: macOS's version such as \"26.1\", Windows' such as \"11 (26100)\", or a Linux distribution's name and version such as \"Ubuntu 24.04.1 LTS\"; empty if not known.",
+                      "type": "string"
+                    },
+                    "restarts": {
+                      "description": "restarts says the Node starts the new build itself once installed; otherwise it is ready once the Node is restarted.",
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "enum": [
+                        "UPDATE_STATE_IDLE",
+                        "UPDATE_STATE_CHECKING",
+                        "UPDATE_STATE_DOWNLOADING",
+                        "UPDATE_STATE_READY",
+                        "UPDATE_STATE_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "unsupported": {
+                      "description": "unsupported says why this Node cannot install releases itself, empty when it can.",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "version names the running build; built is when it was committed, in unix seconds, 0 for a development build, which is never offered one.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Check the signed release for one Node without installing.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/node.compactPolicy": {
+      "post": {
+        "description": "Reads or sets urgent compaction promotion on this Node (default enabled). Requires whole-Node management. Omit enabled to read.",
+        "operationId": "node_compactPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "description": "Omit to read the Node default. Only a device or a whole-Node manager can change it.",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {
+                      "description": "Omit to read the Node default. Only a device or a whole-Node manager can change it.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads or sets urgent compaction promotion on this Node (default enabled).",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/node.installUpdate": {
+      "post": {
+        "description": "Start a signed update on one Node. Requires a Node or Network MANAGE token and operationId. Active turns block installation unless force is true.",
+        "operationId": "node_installUpdate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "force": {
+                    "description": "Update anyway. Restarting may interrupt active turns.",
+                    "type": "boolean"
+                  },
+                  "node": {
+                    "description": "Node name, ID or URI. Defaults to the token's Node or the receiving Node.",
+                    "type": "string"
+                  },
+                  "operationId": {
+                    "description": "Required for tokens. Reuse the same ID only for retries of this operation.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "operationId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "arch": {
+                      "type": "string"
+                    },
+                    "autoCheck": {
+                      "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
+                      "type": "boolean"
+                    },
+                    "available": {
+                      "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
+                      "type": "string"
+                    },
+                    "built": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "checkedMs": {
+                      "description": "checked_ms is when the Node last heard from the release server, 0 if never.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "error": {
+                      "description": "error says why the last check or install failed.",
+                      "type": "string"
+                    },
+                    "hostname": {
+                      "description": "The host and architecture of this running build.",
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "osVersion": {
+                      "description": "os_version is the release of the system the Node runs on: macOS's version such as \"26.1\", Windows' such as \"11 (26100)\", or a Linux distribution's name and version such as \"Ubuntu 24.04.1 LTS\"; empty if not known.",
+                      "type": "string"
+                    },
+                    "restarts": {
+                      "description": "restarts says the Node starts the new build itself once installed; otherwise it is ready once the Node is restarted.",
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "enum": [
+                        "UPDATE_STATE_IDLE",
+                        "UPDATE_STATE_CHECKING",
+                        "UPDATE_STATE_DOWNLOADING",
+                        "UPDATE_STATE_READY",
+                        "UPDATE_STATE_ERROR"
+                      ],
+                      "type": "string"
+                    },
+                    "unsupported": {
+                      "description": "unsupported says why this Node cannot install releases itself, empty when it can.",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "version names the running build; built is when it was committed, in unix seconds, 0 for a development build, which is never offered one.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Start a signed update on one Node.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/node.updateAll": {
+      "post": {
+        "description": "Start signed Vandra updates on the Network's owner Nodes, entry last. Borrowed Exits are excluded. Tokens require Network MANAGE scope and operationId. Inspect each result for refusals. Force may interrupt running turns.",
+        "operationId": "node_updateAll",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "force": {
+                    "description": "Update anyway. Restarting may interrupt active turns.",
+                    "type": "boolean"
+                  },
+                  "operationId": {
+                    "description": "Required for tokens. Reuse the same ID only for retries of this operation.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "operationId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "results": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "error": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "node": {
+                            "type": "string"
+                          },
+                          "update": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "arch": {
+                                "type": "string"
+                              },
+                              "autoCheck": {
+                                "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
+                                "type": "boolean"
+                              },
+                              "available": {
+                                "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
+                                "type": "string"
+                              },
+                              "built": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "checkedMs": {
+                                "description": "checked_ms is when the Node last heard from the release server, 0 if never.",
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "error": {
+                                "description": "error says why the last check or install failed.",
+                                "type": "string"
+                              },
+                              "hostname": {
+                                "description": "The host and architecture of this running build.",
+                                "type": "string"
+                              },
+                              "notes": {
+                                "type": "string"
+                              },
+                              "osVersion": {
+                                "description": "os_version is the release of the system the Node runs on: macOS's version such as \"26.1\", Windows' such as \"11 (26100)\", or a Linux distribution's name and version such as \"Ubuntu 24.04.1 LTS\"; empty if not known.",
+                                "type": "string"
+                              },
+                              "restarts": {
+                                "description": "restarts says the Node starts the new build itself once installed; otherwise it is ready once the Node is restarted.",
+                                "type": "boolean"
+                              },
+                              "state": {
+                                "enum": [
+                                  "UPDATE_STATE_IDLE",
+                                  "UPDATE_STATE_CHECKING",
+                                  "UPDATE_STATE_DOWNLOADING",
+                                  "UPDATE_STATE_READY",
+                                  "UPDATE_STATE_ERROR"
+                                ],
+                                "type": "string"
+                              },
+                              "unsupported": {
+                                "description": "unsupported says why this Node cannot install releases itself, empty when it can.",
+                                "type": "string"
+                              },
+                              "version": {
+                                "description": "version names the running build; built is when it was committed, in unix seconds, 0 for a development build, which is never offered one.",
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Start signed Vandra updates on the Network's owner Nodes, entry last.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/process.list": {
+      "post": {
+        "description": "List sessions with an agent process in the latest snapshot of each Node you reach. Each row gives the id, uri, title, agent and state. The flags queued, pending, background, subagents and retry indicate queued messages, unanswered turn requests, background commands, running subagents and a scheduled retry. Use the uri across Nodes. Unreachable Nodes are named and partial marks a truncated list.",
+        "operationId": "process_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "type": "boolean"
+                    },
+                    "processes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent": {
+                            "type": "string"
+                          },
+                          "background": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "pending": {
+                            "type": "boolean"
+                          },
+                          "queued": {
+                            "type": "boolean"
+                          },
+                          "retry": {
+                            "type": "boolean"
+                          },
+                          "state": {
+                            "enum": [
+                              "SESSION_STATE_IDLE",
+                              "SESSION_STATE_RUNNING",
+                              "SESSION_STATE_CANCELLING"
+                            ],
+                            "type": "string"
+                          },
+                          "subagents": {
+                            "type": "boolean"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "uri": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List sessions with an agent process in the latest snapshot of each Node you reach.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/process.start": {
+      "post": {
+        "description": "Ask to resume an idle session's agent process without starting a turn. Requires an existing conversation and an available provider. The next turn also starts the process automatically.",
+        "operationId": "process_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Ask to resume an idle session's agent process without starting a turn.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/process.stop": {
+      "post": {
+        "description": "Ask to stop the agent process, keeping the session and history. The next turn starts it again. Refuses queued messages, unanswered turn requests and pending retries even with force. By default a turn, background command or running subagent also prevents stopping. Setting force to true cancels the turn and ends background commands and running subagents. To cancel only the turn, use turn_cancel.",
+        "operationId": "process_stop",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "force": {
+                    "description": "For tokens only, allow cancelling a turn and ending background commands and running subagents. Queued messages, unanswered turn requests and pending retries still prevent a stop.",
+                    "type": "boolean"
+                  },
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Ask to stop the agent process, keeping the session and history.",
+        "x-vandra-level": "control"
+      }
+    },
+    "/api/prompt.list": {
+      "post": {
+        "description": "Lists the prompts of the sessions you reach, pending and recently closed, oldest first: each prompt's id, kind, session, expiry and outcome, without what it says or links to. A prompt.opened event says when one opens.",
+        "operationId": "prompt_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "description": "session_id, if set, lists only that session's prompts. A token's caller lists what its scope reaches.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "partial": {
+                      "description": "partial says the size of an answer left some out.",
+                      "type": "boolean"
+                    },
+                    "prompts": {
+                      "description": "prompts are the pending first, then the closed, each oldest first. A token's caller gets them without their links' title, reason and url.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "node": {
+                            "type": "string"
+                          },
+                          "prompt": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "call": {
+                                "type": "string"
+                              },
+                              "closed": {
+                                "additionalProperties": false,
+                                "description": "closed is set once it ended; a closed prompt never opens again.",
+                                "properties": {
+                                  "action": {
+                                    "description": "action is the answer: \"open\" or \"dismiss\" for a link.",
+                                    "type": "string"
+                                  },
+                                  "atMs": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "by": {
+                                    "contentEncoding": "base64",
+                                    "description": "by is the key of the device that answered.",
+                                    "type": "string"
+                                  },
+                                  "outcome": {
+                                    "enum": [
+                                      "PROMPT_OUTCOME_ANSWERED",
+                                      "PROMPT_OUTCOME_EXPIRED",
+                                      "PROMPT_OUTCOME_WITHDRAWN"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "enum": [
+                                      "PROMPT_WITHDRAWAL_SUPERSEDED",
+                                      "PROMPT_WITHDRAWAL_ARCHIVED"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "createdMs": {
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "expiresMs": {
+                                "description": "expires_ms is when it expires, in Unix milliseconds, however often the Node restarts meanwhile.",
+                                "format": "int64",
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "link": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "host": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "description": "url is http or https; host is its host, which clients show apart.",
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "session": {
+                                "type": "string"
+                              },
+                              "turn": {
+                                "description": "turn and call are the turn and the agent's tool call that opened it.",
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "session": {
+                            "description": "session and node are the URIs of its session and of the Node that holds it.",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unreachable": {
+                      "description": "unreachable names the Nodes a token's scope reaches that did not answer: their prompts are not listed.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists the prompts of the sessions you reach, pending and recently closed, oldest first: each prompt's id, kind, session, expiry and outcome, without what it says or links to.",
         "x-vandra-level": "read"
       }
     },
@@ -829,7 +1977,7 @@
     },
     "/api/queue.remove": {
       "post": {
-        "description": "Takes a message waiting in a session's queue back out, or with run sends it now, into the running turn or as a new one; answers nothing.",
+        "description": "Takes a message waiting in a session's queue back out, or with run requests immediate delivery. Only devices may override compaction order. For other callers, deferred=true means it did not run, position counts waiting entries from 1. Running the head compaction itself starts it when idle. alreadyStarted=true identifies a compaction already selected. Running a compaction keeps a cancelled queue paused on success or failure. Complete a message turn to resume the queue.",
         "operationId": "queue_remove",
         "requestBody": {
           "content": {
@@ -837,6 +1985,21 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "decision": {
+                    "additionalProperties": false,
+                    "description": "When running a paused flow step, include a decision in its prompt.",
+                    "properties": {
+                      "prompt": {
+                        "description": "The queued prompt the person saw. Reject the decision after an edit.",
+                        "type": "string"
+                      },
+                      "text": {
+                        "description": "The person's answer for this run only.",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "id": {
                     "description": "id is the queued message's, as the session's queue names it.",
                     "type": "integer"
@@ -865,59 +2028,26 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": false,
-                  "properties": {},
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Done."
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "summary": "Takes a message waiting in a session's queue back out, or with run sends it now, into the running turn or as a new one; answers nothing.",
-        "x-vandra-level": "message"
-      }
-    },
-    "/api/queue.reorder": {
-      "post": {
-        "description": "Sets the order of the messages waiting in a session's queue; answers nothing.",
-        "operationId": "queue_reorder",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "ids": {
-                    "description": "ids is the full new order, at most 16 messages.",
-                    "items": {
+                  "properties": {
+                    "alreadyStarted": {
+                      "description": "The requested compaction was already selected.",
+                      "type": "boolean"
+                    },
+                    "deferred": {
+                      "description": "A compaction takes precedence. The requested entry did not run.",
+                      "type": "boolean"
+                    },
+                    "originalPosition": {
                       "type": "integer"
                     },
-                    "type": "array"
+                    "position": {
+                      "description": "One-based position among waiting entries at commit, if deferred.",
+                      "type": "integer"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
                   },
-                  "session": {
-                    "description": "session is the id of the session.",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "session"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {},
                   "type": "object"
                 }
               }
@@ -928,8 +2058,8 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Sets the order of the messages waiting in a session's queue; answers nothing.",
-        "x-vandra-level": "control"
+        "summary": "Takes a message waiting in a session's queue back out, or with run requests immediate delivery.",
+        "x-vandra-level": "message"
       }
     },
     "/api/request.answer": {
@@ -1013,7 +2143,7 @@
     },
     "/api/request.list": {
       "post": {
-        "description": "Lists what the sessions you reach wait for you to answer with request_answer: each permission (its tool, title, detail and options by id) and each set of questions (each question's id, header and text, its choices by label and description, and whether it takes several choices or a typed answer), with the request's id and its session. A request.opened event says when one opens.",
+        "description": "Lists what the sessions you reach wait for you to answer with request_answer: each permission (its tool, title, detail and options by id) and each set of questions (each question's id, header and text, its choices by label and description, and whether it takes several choices or a typed answer), with the request's id and its session. With CONTROL or higher, local permissions include input and inputTruncated. Raw arguments may contain secrets. A request.opened event says when one opens.",
         "operationId": "request_list",
         "requestBody": {
           "content": {
@@ -1060,6 +2190,14 @@
                               "detail": {
                                 "description": "detail is Markdown the agent gave with it: a plan, or why it asks.",
                                 "type": "string"
+                              },
+                              "input": {
+                                "description": "Only on the Node receiving the token. Raw tool arguments may contain secrets and are visible only to in-scope CONTROL or higher tokens.",
+                                "type": "string"
+                              },
+                              "inputTruncated": {
+                                "description": "Present even when false whenever input is included. A truncated input may be empty.",
+                                "type": "boolean"
                               },
                               "options": {
                                 "items": {
@@ -1223,7 +2361,7 @@
     },
     "/api/session.compact": {
       "post": {
-        "description": "Compacts the session's context. Returns state started or queued, with a one-based position when queued. joined is true when the call joined an existing compaction. Follow session.compacted for success.",
+        "description": "Compacts context in queue order (priority normal). Only devices and control tokens may request urgent priority, which runs first when enabled. Matching urgent requests or adjacent matching normal requests can join. Returns started or queued with one-based position, joined for duplicates and reusedId for a selected match. Compaction preserves cancellation pauses even across restarts. Follow session.compacted for success.",
         "operationId": "session_compact",
         "requestBody": {
           "content": {
@@ -1233,6 +2371,10 @@
                 "properties": {
                   "instructions": {
                     "description": "Optional guidance for agents that accept it, at most 65536 bytes.",
+                    "type": "string"
+                  },
+                  "priority": {
+                    "description": "normal (default) keeps FIFO order. urgent requires control and may run first.",
                     "type": "string"
                   },
                   "session": {
@@ -1264,6 +2406,11 @@
                       "description": "One-based, only while queued.",
                       "type": "integer"
                     },
+                    "reusedId": {
+                      "description": "Original queue entry started by this idle request, if any.",
+                      "format": "int64",
+                      "type": "string"
+                    },
                     "state": {
                       "description": "\"started\" or \"queued\".",
                       "type": "string"
@@ -1279,8 +2426,88 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Compacts the session's context.",
+        "summary": "Compacts context in queue order (priority normal).",
         "x-vandra-level": "control"
+      }
+    },
+    "/api/session.compactPolicy": {
+      "post": {
+        "description": "Reads pending compactions and the effective urgent policy. Set compactPriority through session.update.",
+        "operationId": "session_compactPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "session": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "compactedBefore": {
+                      "description": "The turn immediately before the current or latest turn compacted successfully.",
+                      "type": "boolean"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "pending": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "position": {
+                            "type": "integer"
+                          },
+                          "priority": {
+                            "type": "string"
+                          },
+                          "queueId": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "triggerSource": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads pending compactions and the effective urgent policy.",
+        "x-vandra-level": "read"
       }
     },
     "/api/session.create": {
@@ -1297,8 +2524,12 @@
                     "description": "agent is the id of one of the Node's agents, as \"claude\" or \"codex\"; agent.list lists them, with the ids the fields below take.",
                     "type": "string"
                   },
+                  "claude_auto_memory": {
+                    "description": "claude_auto_memory controls automatic reading and writing of Claude Code memory from the next turn. Only claude accepts \"default\" (inherit), \"on\" or \"off\".",
+                    "type": "string"
+                  },
                   "copy": {
-                    "description": "copy is the id of a session of this Node to continue from, as a copy, with its agent and directory: agent and cwd are then left empty. Its agent must have made its transcript. A session's agent passes a session's uri, on node, its own to fork its conversation.",
+                    "description": "copy is the id of a session of this Node to continue from, as a copy, with its agent and directory: agent and cwd are then left empty. Its agent must have made its transcript. Copies inherit claude_auto_memory unless explicitly overridden. A session's agent passes a session's uri, on node, its own to fork its conversation.",
                     "type": "string"
                   },
                   "cwd": {
@@ -1318,7 +2549,7 @@
                     "type": "string"
                   },
                   "parent": {
-                    "description": "parent is the URI of a session of this Node to keep the new one under, as one it started, if any; it then needs a prompt.",
+                    "description": "parent is the URI of a session of this Node to keep the new one under. Requires a prompt. An agent may name only its own session.",
                     "type": "string"
                   },
                   "permission": {
@@ -1505,7 +2736,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. limit is at most 500; 0 means 500. Pass nextCursor as cursor on the same Node with the same token until absent. The first page fixes membership and order; start over if the cursor expires. Truncated means a Node reached its 100000-session ceiling. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -1513,6 +2744,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "cursor": {
+                    "description": "cursor resumes the first page's snapshot. Pass nextCursor unchanged to the same Node with the same token; omit it to start a new list.",
+                    "type": "string"
+                  },
                   "limit": {
                     "description": "limit is at most 500; 0 means 500.",
                     "type": "integer"
@@ -1531,6 +2766,14 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "nextCursor": {
+                      "description": "next_cursor is absent on the last page.",
+                      "type": "string"
+                    },
+                    "pageCursor": {
+                      "description": "A Node's position before this page, for merging a partially consumed page.",
+                      "type": "string"
+                    },
                     "partial": {
                       "description": "partial says the limit, or the size of an answer, left some out.",
                       "type": "boolean"
@@ -1546,6 +2789,51 @@
                           },
                           "agent": {
                             "type": "string"
+                          },
+                          "claude_auto_memory": {
+                            "description": "claude_auto_memory controls automatic reading and writing of Claude Code memory from the next turn. Only claude accepts \"default\" (inherit), \"on\" or \"off\".",
+                            "type": "string"
+                          },
+                          "compactions": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "compactedBefore": {
+                                "description": "The turn immediately before the current or latest turn compacted successfully.",
+                                "type": "boolean"
+                              },
+                              "count": {
+                                "type": "integer"
+                              },
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "mode": {
+                                "type": "string"
+                              },
+                              "pending": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "position": {
+                                      "type": "integer"
+                                    },
+                                    "priority": {
+                                      "type": "string"
+                                    },
+                                    "queueId": {
+                                      "format": "int64",
+                                      "type": "string"
+                                    },
+                                    "triggerSource": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
                           },
                           "contextPercent": {
                             "type": "number"
@@ -1566,6 +2854,9 @@
                           "cwd": {
                             "type": "string"
                           },
+                          "depth": {
+                            "type": "integer"
+                          },
                           "effort": {
                             "type": "string"
                           },
@@ -1573,6 +2864,9 @@
                             "type": "string"
                           },
                           "model": {
+                            "type": "string"
+                          },
+                          "parent": {
                             "type": "string"
                           },
                           "permission": {
@@ -1607,6 +2901,10 @@
                       },
                       "type": "array"
                     },
+                    "truncated": {
+                      "description": "The snapshot reached the safety ceiling; only its first 100000 ranks are available.",
+                      "type": "boolean"
+                    },
                     "unreachable": {
                       "description": "unreachable names, for a token, the Nodes its scope reaches that did not answer: their sessions are not listed.",
                       "items": {
@@ -1625,7 +2923,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent.",
+        "summary": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent.",
         "x-vandra-level": "read"
       }
     },
@@ -1709,6 +3007,17 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "waitingForEarlierWork": {
+                      "additionalProperties": false,
+                      "description": "waiting_for_earlier_work, when set, says the session's first queued message waits for work its process, left by an earlier Node, carries to end.",
+                      "properties": {
+                        "stillOn": {
+                          "description": "still_on names the provider the process runs with, or the agent for its own configuration; empty where it is not known.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     }
                   },
                   "type": "object"
@@ -1835,7 +3144,7 @@
     },
     "/api/session.send": {
       "post": {
-        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. It answers nothing: what the session says is read with session.follow, until \"idle\" waiting for the turn to end.",
+        "description": "Sends a message to a session: it runs as the session's next turn, waits in its queue while a turn runs, or with steer is given to the running turn. A queued or running compaction takes precedence even over steering. It answers nothing: what the session says is read with session.follow, until \"idle\" waiting for the turn to end.",
         "operationId": "session_send",
         "requestBody": {
           "content": {
@@ -1897,7 +3206,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "session": {
-                    "description": "session is the id of the session.",
+                    "description": "session is the id or uri of the session.",
                     "type": "string"
                   }
                 },
@@ -1933,7 +3242,7 @@
     },
     "/api/session.update": {
       "post": {
-        "description": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
+        "description": "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers. It answers nothing.",
         "operationId": "session_update",
         "requestBody": {
           "content": {
@@ -1941,12 +3250,24 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "claude_auto_memory": {
+                    "description": "claude_auto_memory controls automatic reading and writing of Claude Code memory from the next turn. Only claude accepts \"default\" (inherit), \"on\" or \"off\".",
+                    "type": "string"
+                  },
+                  "compactPriority": {
+                    "description": "inherit (default), on or off. Controls urgent promotion only.",
+                    "type": "string"
+                  },
                   "effort": {
                     "description": "effort is the model's id of how hard to think; \"\" for its default.",
                     "type": "string"
                   },
                   "model": {
                     "description": "model is the agent's id of the model to run; \"\" for its default.",
+                    "type": "string"
+                  },
+                  "parent": {
+                    "description": "parent is a session URI on the same Node. An empty string detaches the subtree.",
                     "type": "string"
                   },
                   "permission": {
@@ -1993,13 +3314,121 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Changes a session's title, provider, model, effort or permission, only those given, a change of provider, model or effort from its next turn on; a permission goes with the permission_revision session_list answers.",
+        "summary": "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers.",
         "x-vandra-level": "control"
+      }
+    },
+    "/api/token.self": {
+      "post": {
+        "description": "Answers the calling token's own metadata: its name, scope, level, expiry, and previous last-used time.",
+        "operationId": "token_self",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "createdMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "expiresMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "lastUsedMs": {
+                      "description": "last_used_ms is when a non-introspection call last presented this token, to the minute; 0 if never used before.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "level": {
+                      "enum": [
+                        "TOKEN_LEVEL_READ",
+                        "TOKEN_LEVEL_MESSAGE",
+                        "TOKEN_LEVEL_CONTROL",
+                        "TOKEN_LEVEL_MANAGE"
+                      ],
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "network": {
+                          "additionalProperties": false,
+                          "description": "network is every session of every Node of the Network.",
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "node": {
+                          "additionalProperties": false,
+                          "description": "node is the sessions of one Node.",
+                          "properties": {
+                            "node": {
+                              "description": "node is the Node's id, as its URIs carry it. token.create fills it with the Node that keeps the token.",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "project": {
+                          "additionalProperties": false,
+                          "description": "project is the sessions of the project in a directory of one Node: those whose directory it is or holds.",
+                          "properties": {
+                            "dir": {
+                              "description": "dir is the project's absolute directory on that Node.",
+                              "type": "string"
+                            },
+                            "node": {
+                              "description": "node is the Node's id, as its URIs carry it. token.create fills it with the Node that keeps the token.",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "session": {
+                          "description": "session is the one session with this vandra: URI.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Answers the calling token's own metadata: its name, scope, level, expiry, and previous last-used time.",
+        "x-vandra-level": "read"
       }
     },
     "/api/turn.cancel": {
       "post": {
-        "description": "Stops the turn a session is running; answers nothing.",
+        "description": "Cancels only the running turn. Use process_stop to end the agent process. Only an enabled urgent compaction may start on cancellation. Waiting messages remain paused. turn.started and turn.ended report start_reason (JSON startReason): START_REASON_UNKNOWN (also when absent), START_REASON_DIRECT, START_REASON_QUEUE, START_REASON_RUN, START_REASON_CANCEL_COMPACT, START_REASON_IDLE_COMPACT or START_REASON_WOKEN. decisionId links a promotion or owner override to queue.decision.",
         "operationId": "turn_cancel",
         "requestBody": {
           "content": {
@@ -2038,7 +3467,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Stops the turn a session is running; answers nothing.",
+        "summary": "Cancels only the running turn.",
         "x-vandra-level": "message"
       }
     }

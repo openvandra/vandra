@@ -4,6 +4,7 @@ package vandra.app.v1;
 
 import "vandra/app/v1/agent_manage.proto";
 import "vandra/app/v1/app.proto";
+import "vandra/app/v1/prompts.proto";
 
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
@@ -17,10 +18,11 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 // Event is one thing that happened. type names its payload:
 // "session.created", "session.archived", "session.unarchived",
 // "session.updated", "session.status", "session.rewound",
-// "session.compacted", "turn.started", "turn.ended", "request.opened",
+// "session.compacted", "queue.decision", "turn.started", "turn.ended", "request.opened",
 // "request.closed", "message.received", "message.settled",
 // "pairing.requested", "pairing.answered", "device.revoked",
-// "device.renamed", "agent.updated", "node.updated", "watch.attention".
+// "device.renamed", "agent.updated", "node.updated", "watch.attention",
+// "prompt.opened", "prompt.closed".
 message Event {
   // seq and at_ms are the feed entry's, not stored in the event.
   uint64 seq = 1;
@@ -63,6 +65,9 @@ message Event {
     AgentUpdated agent_updated = 27;
     NodeUpdated node_updated = 28;
     WatchAttention watch_attention = 29;
+    QueueDecision queue_decision = 30;
+    PromptOpened prompt_opened = 31;
+    PromptClosed prompt_closed = 32;
   }
 }
 
@@ -92,7 +97,7 @@ message SessionArchived {}
 message SessionUnarchived {}
 
 // SessionStatus reports a session's operational status when any of
-// running, quiet, retry, elsewhere or background changes.
+// running, quiet, retry, elsewhere, background or compaction status changes.
 message SessionStatus {
   bool running = 1;
   bool quiet = 2;
@@ -102,6 +107,7 @@ message SessionStatus {
   // changed names which of those changed: "running", "quiet", "retry",
   // "elsewhere" or "background".
   repeated string changed = 6;
+  CompactStatus compactions = 7;
 }
 
 // WatchAttention says what the session needs someone to do.
@@ -126,10 +132,11 @@ message SessionCompacted {
 }
 
 // SessionUpdated names the fields that changed: "title", "permission",
-// "model", "effort", "provider" or "router".
+// "model", "effort", "provider", "claude_auto_memory", "router" or "parent".
 message SessionUpdated {
   repeated string fields = 1;
   string title = 2;
+  string parent = 3;
 }
 
 message TurnStarted {
@@ -139,6 +146,10 @@ message TurnStarted {
   bool woken = 2;
   // messages are the URIs of the messages it carries.
   repeated string messages = 3;
+  StartReason start_reason = 4;
+  string decision_id = 5;
+  string priority = 6;
+  string trigger_source = 7;
 }
 
 enum TurnEnd {
@@ -165,6 +176,10 @@ message TurnEnded {
   int64 retry_at_ms = 7;
   // continues: another turn follows at once, from the session's queue.
   bool continues = 8;
+  StartReason start_reason = 9;
+  string decision_id = 10;
+  string priority = 11;
+  string trigger_source = 12;
 }
 
 enum RequestKind {
@@ -192,6 +207,22 @@ enum RequestOutcome {
 message RequestClosed {
   string request = 1;
   RequestOutcome outcome = 2;
+}
+
+// PromptOpened and PromptClosed name a prompt by its id in the prompts
+// collection and its kind, as "link"; never what it says or links to.
+message PromptOpened {
+  string prompt = 1;
+  string kind = 2;
+}
+
+message PromptClosed {
+  string prompt = 1;
+  string kind = 2;
+  PromptOutcome outcome = 3;
+  // action is the answer, for ANSWERED; reason, for WITHDRAWN.
+  string action = 4;
+  PromptWithdrawal reason = 5;
 }
 
 // MessageReceived: the subject session was sent a message, by its user or
@@ -267,4 +298,13 @@ message NodeUpdated {
   NodeUpdateKind kind = 1;
   // version is the available release, set for NODE_UPDATE_KIND_UPDATE_AVAILABLE.
   string version = 2;
+}
+
+message QueueDecision {
+  string decision_id = 1;
+  int64 queue_id = 2;
+  uint32 original_position = 3;
+  string trigger_source = 4;
+  string entry = 5;
+  string reason = 6;
 }

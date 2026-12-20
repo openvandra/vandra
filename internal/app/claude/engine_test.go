@@ -27,6 +27,13 @@ import (
 const fakeEngineEnv = "VANDRA_FAKE_ENGINE"
 
 func fakeEngine() {
+	if base := os.Getenv("SYNTHETIC_ENGINE_ROOT"); base != "" {
+		checkQuietChild()
+		cwd, _ := os.Getwd()
+		if !strings.HasPrefix(cwd, base+string(filepath.Separator)) || os.TempDir() != cwd {
+			os.Exit(23)
+		}
+	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(nil, 16<<20)
 	out := bufio.NewWriter(os.Stdout)
@@ -97,6 +104,7 @@ func fakeEngine() {
 	type text struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
+		ID   string `json:"id,omitempty"`
 	}
 	type message struct {
 		ID      string `json:"id,omitempty"`
@@ -133,13 +141,17 @@ func fakeEngine() {
 			parent = &m.UUID
 		}
 	}
+	var toolID string
 	record := func(m string) {
 		history = append(history, m)
-		l := line{Type: "user", UUID: newID(), Parent: parent, SessionID: session, Cwd: cwd, Message: message{Role: "user", Content: []text{{"text", m}}}}
+		l := line{Type: "user", UUID: newID(), Parent: parent, SessionID: session, Cwd: cwd, Message: message{Role: "user", Content: []text{{Type: "text", Text: m}}}}
 		if strings.HasPrefix(m, "assistant: ") {
 			// As Claude Code writes a message's block, the last here.
 			block := 1
 			l.Type, l.Message, l.Block = "assistant", message{ID: said, Role: "assistant", Type: "message", Content: l.Message.Content}, &block
+		}
+		if toolID != "" {
+			l.Message.Content = append(l.Message.Content, text{Type: "tool_use", ID: toolID})
 		}
 		parent = &l.UUID
 		if t, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
@@ -160,7 +172,10 @@ func fakeEngine() {
 	answer := func(text, stop, tool string) {
 		ask()
 		say(text, stop, tool)
+		toolID = tool
 		record("assistant: " + text + " " + tool)
+		toolID = ""
+		emit(map[string]any{"type": "assistant", "uuid": *parent})
 	}
 	for in.Scan() {
 		var f struct {
@@ -305,7 +320,7 @@ func newEngine(t *testing.T) *Agent {
 	t.Setenv(fakeEngineEnv, "1")
 	projects := t.TempDir()
 	t.Setenv(fakeProjectsEnv, projects)
-	a := &Agent{Command: os.Args[0], Projects: projects, Engine: t.TempDir()}
+	a := &Agent{Command: os.Args[0], Projects: projects, Engine: filepath.Join(t.TempDir(), "engine")}
 	t.Cleanup(a.Close)
 	return a
 }
@@ -757,5 +772,105 @@ func TestEngineRunsTheModelAskedOrRefusesIt(t *testing.T) {
 	got := serve(t, newEngine(t), &apppb.BridgeTurn{Model: "-x", Items: []*apppb.BridgeItem{user("hello")}})
 	if got.err.GetKind() != apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED || !strings.Contains(got.err.GetMessage(), "does not list model -x") || got.text != "" {
 		t.Fatalf("answer %+v", got)
+	}
+}
+
+func TestExitOverridesInChildAndSettings(t *testing.T) {
+	a := newEngine(t)
+	a.EngineOnly = true
+	root, err := engineRoot(a.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SYNTHETIC_ENGINE_ROOT", root)
+	for _, entry := range exitQuiet {
+		k, _, _ := strings.Cut(entry, "=")
+		t.Setenv(k, "conflict")
+	}
+	for _, provider := range []*app.Provider{nil, {Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Models: []string{"claude-fake"}}} {
+		turn := &apppb.BridgeTurn{Model: "claude-fake", Items: []*apppb.BridgeItem{user("hello"), assistant("message 1"), user("next")}}
+		stopped := false
+		err = a.Serve(t.Context(), callerA, provider, turn, func(ev *apppb.BridgeEvent) error { stopped = stopped || ev.GetStop() != nil; return nil })
+		if err != nil || !stopped {
+			t.Fatalf("child did not finish: %v", err)
+		}
+		if err = a.Release(t.Context(), callerA.Session, true); err != nil {
+			t.Fatal(err)
+		}
+		if dirs, _ := os.ReadDir(filepath.Join(root, "work")); len(dirs) != 0 {
+			t.Fatal("work retained")
+		}
+		if dirs, _ := os.ReadDir(a.Projects); len(dirs) != 0 {
+			t.Fatal("project link retained")
+		}
+	}
+}
+
+func TestEngineLiveRunsDoNotCrossGrants(t *testing.T) {
+	a := newEngine(t)
+	caller := callerA
+	caller.GrantID = "first"
+	turn := &apppb.BridgeTurn{Conversation: "synthetic", Items: []*apppb.BridgeItem{user("hello")}}
+	first := serveAs(t, a, caller, turn)
+	turn.Items = append(turn.Items, assistant(first.text), user("continue"))
+	caller.GrantID = "second"
+	if got := serveAs(t, a, caller, turn); got.text != "message 1" {
+		t.Fatal("another grant resumed the live process")
+	}
+}
+
+func checkQuietChild() {
+	i := slices.Index(os.Args, "--settings")
+	var config struct{ Env map[string]string }
+	if i < 0 || json.Unmarshal([]byte(os.Args[i+1]), &config) != nil {
+		os.Exit(21)
+	}
+	for k, v := range map[string]string{"DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_ENABLE_TELEMETRY": "0", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"} {
+		if os.Getenv(k) != v || config.Env[k] != v {
+			os.Exit(22)
+		}
+	}
+}
+
+func TestEngineSweepsProjectsThroughSymlink(t *testing.T) {
+	a := newEngine(t)
+	parent := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	a.Engine = filepath.Join(alias, "engine")
+	physical, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(physical, "engine")
+	// Both spellings can outlive their targets after an interrupted cleanup.
+	for name, target := range map[string]string{
+		"prime":  filepath.Join(a.Engine, "vandra-prime-old", "project"),
+		"bridge": filepath.Join(root, "projects", "bridge"),
+		"other":  filepath.Join(root+"-other", "projects", "other"),
+	} {
+		if err := os.Symlink(target, filepath.Join(a.Projects, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("hello")}}
+	r, _, err := a.startRun(t.Context(), nil, turn, "claude-fake", newID(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.close()
+	for _, name := range []string{"prime", "bridge"} {
+		if _, err := os.Lstat(filepath.Join(a.Projects, name)); !os.IsNotExist(err) {
+			t.Fatalf("stale project %s: %v", name, err)
+		}
+	}
+	if _, err := os.Readlink(filepath.Join(a.Projects, "other")); err != nil {
+		t.Fatal("unrelated link removed")
+	}
+	target, err := os.Readlink(r.project)
+	if err != nil || target != filepath.Join(root, "projects", filepath.Base(r.project)) || filepath.Dir(r.dir) != root {
+		t.Fatalf("noncanonical project or scratch path: %v", err)
 	}
 }

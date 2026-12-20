@@ -493,8 +493,8 @@ func TestContractPlanSentBack(t *testing.T) {
 func TestContractDenyAndStop(t *testing.T) {
 	h, mock := contractHarness(t)
 	h.answer = func(*apppb.Request) app.Answer { return app.Answer{Option: optionStop} }
-	if _, err := h.turn(contractCtx(t), "P:please use a tool"); err != nil {
-		t.Fatalf("a turn the user stopped failed: %v", err)
+	if _, err := h.turn(contractCtx(t), "P:please use a tool"); !errors.Is(err, app.ErrTurnStopped) {
+		t.Fatalf("expected a user stop, got %v", err)
 	}
 	mock.mu.Lock()
 	asked := len(mock.paths)

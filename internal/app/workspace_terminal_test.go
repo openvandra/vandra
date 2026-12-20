@@ -17,6 +17,14 @@ import (
 )
 
 func TestSessionTerminal(t *testing.T) {
+	start := time.Now()
+	shellStarted, firstOutput, markerSeen := "not observed", "not observed", "not observed"
+	defer func() {
+		if t.Failed() {
+			t.Logf("elapsed since test start: shell running=%s, first output=%s, marker=%s", shellStarted, firstOutput, markerSeen)
+		}
+	}()
+
 	devices := newFakeDevices()
 	member := peerOf(1, keywire.RoleMember)
 	temporary := peerOf(2, keywire.RoleMember)
@@ -25,8 +33,19 @@ func TestSessionTerminal(t *testing.T) {
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Devices = devices })
 	dir := t.TempDir()
 	if runtime.GOOS != "windows" {
-		t.Setenv("HOME", dir)
-		t.Setenv("ZDOTDIR", dir)
+		home := t.TempDir()
+		// Keep zsh's first-run wizard from reading the test's commands.
+		for _, name := range []string{".zshenv", ".zshrc"} {
+			if err := os.WriteFile(filepath.Join(home, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("HOME", home)
+		t.Setenv("ZDOTDIR", home)
+		t.Setenv("ENV", "")
+		t.Setenv("BASH_ENV", "")
+		t.Setenv("PROMPT_COMMAND", "")
+		t.Setenv("PS1", "$ ")
 	}
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Cwd: dir})
 	payload := func(session, id string, start bool) []byte {
@@ -95,6 +114,15 @@ func TestSessionTerminal(t *testing.T) {
 	if !screen.Running || screen.Shell == "" {
 		t.Fatalf("expected a running shell with its name: %v", screen)
 	}
+	shellStarted = time.Since(start).String()
+	// The first screen can report a running PTY before the shell writes its prompt.
+	for len(screen.Data) == 0 {
+		screen = next(ch)
+		if !screen.Running {
+			t.Fatal("shell exited before its first output")
+		}
+	}
+	firstOutput = time.Since(start).String()
 	send := func(in *apppb.TerminalInput) {
 		b, err := proto.Marshal(in)
 		if err != nil {
@@ -104,12 +132,22 @@ func TestSessionTerminal(t *testing.T) {
 	}
 	command := "echo first > marker\r"
 	if runtime.GOOS != "windows" {
+		// Only the shell's output, not the PTY echo, contains the joined word.
+		send(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte("echo shell-''ready\r")}})
+		var output string
+		for !strings.Contains(output, "shell-ready") {
+			output += string(next(ch).Data)
+			if len(output) > 64<<10 {
+				t.Fatal("shell did not answer the readiness probe")
+			}
+		}
 		command = "echo \"$SHELL\" > marker\r"
 	}
 	send(&apppb.TerminalInput{Action: &apppb.TerminalInput_Data{Data: []byte(command)}})
 	// The file proves the command ran in this conversation's working directory.
 	for {
 		if b, err := os.ReadFile(filepath.Join(dir, "marker")); err == nil && len(b) > 0 {
+			markerSeen = time.Since(start).String()
 			if got := filepath.Base(strings.TrimSpace(string(b))); runtime.GOOS != "windows" && got != screen.Shell {
 				t.Fatalf("shell environment names %q, terminal reports %q", got, screen.Shell)
 			}

@@ -2,7 +2,8 @@ package app
 
 import (
 	"bytes"
-	"cmp"
+	"errors"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -51,11 +52,15 @@ type Provider = bridge.Provider
 // it had, and the file an agent is given never changes under it. A row
 // naming none keeps its key in a file named for it alone.
 func (a *App) keyFile(p *apppb.Provider) string {
+	return filepath.Join(a.Secrets, providerKeyName(p))
+}
+
+func providerKeyName(p *apppb.Provider) string {
 	name := p.GetId()
 	if v := p.GetKeyVersion(); v != "" {
 		name += "." + v
 	}
-	return filepath.Join(a.Secrets, name)
+	return name
 }
 
 func loadProvider(tx state.Tx, id string) (*apppb.Provider, error) {
@@ -82,6 +87,64 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 		return nil, false, err
 	}
 	s.Provider = id
+	return a.providerByID(tx, s, id)
+}
+
+// providerID is p's id, empty for the agent's own configuration.
+func providerID(p *Provider) string {
+	if p == nil {
+		return ""
+	}
+	return p.ID
+}
+
+// processProvider resolves the provider s's agent process runs with, as
+// the agent says it was started: what the process does on its own is that
+// plan's, whatever s uses now. It is s's own where the agent does not say.
+// Until *procs holds the agent's answer it notes there what to ask and
+// returns errAskProcess, to be returned from the transaction.
+func (a *App) processProvider(tx state.Tx, s *apppb.Session, agent Agent, procs **processAsk) (_ *Provider, planless, gone bool, _ error) {
+	if _, ok := as[Running](agent); ok {
+		k := *procs
+		if k == nil || k.id != s.GetId() || k.agent != agent {
+			*procs = &processAsk{id: s.GetId(), agent: agent}
+			return nil, false, false, errAskProcess
+		}
+		if k.known {
+			return a.startedOn(tx, s, k.provider)
+		}
+	}
+	p, gone, err := a.provider(tx, s)
+	return p, false, gone, err
+}
+
+// startedOn resolves id, the provider a process of s was started with.
+// One no longer usable, deleted or reached through Exits now off, is
+// planless: the process is still followed, through a provider that names
+// only id, and nothing it says of a plan is recorded.
+func (a *App) startedOn(tx state.Tx, s *apppb.Session, id string) (_ *Provider, planless, gone bool, _ error) {
+	if id == s.GetProvider() {
+		p, gone, err := a.provider(tx, s)
+		return p, false, gone, err
+	}
+	if id == "" {
+		return nil, false, false, nil
+	}
+	id, err := movedProvider(tx, id)
+	if err != nil {
+		return nil, false, false, err
+	}
+	p, gone, err := a.providerByID(tx, s, id)
+	var refused *state.Rejection
+	if gone || errors.As(err, &refused) {
+		slog.Info("a process's provider is no longer usable; its plan is not recorded", "session", s.GetId(), "provider", id, "err", err)
+		return &Provider{ID: id}, true, false, nil
+	}
+	return p, false, false, err
+}
+
+// providerByID resolves provider id as session s's agent uses it.
+func (a *App) providerByID(tx state.Tx, s *apppb.Session, id string) (_ *Provider, gone bool, _ error) {
 	p, err := loadProvider(tx, id)
 	if isNotFound(err) {
 		return nil, true, nil
@@ -106,16 +169,9 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 		if err != nil {
 			return nil, false, err
 		}
-		// The window of the model picked, as the Exit lists it before any
-		// turn, else as an answer said: the agent compacts within it from
-		// the start. Unknown, the agent is told nothing.
-		window := a.bridgeWindow(p.GetId(), s.GetModel())
-		if p.GetExitId() != "" {
-			n, err := exitWindow(tx, p, s.GetModel())
-			if err != nil {
-				return nil, false, err
-			}
-			window = cmp.Or(n, window)
+		window, err := a.providerWindow(tx, p, s.GetModel())
+		if err != nil {
+			return nil, false, err
 		}
 		// To the agent, a bridge is an endpoint on this Node.
 		return &Provider{ID: p.GetId(), Name: p.GetName(), Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Dialect: d, BaseURL: base, SecretFile: key,
@@ -365,8 +421,8 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	if err != nil {
 		return err
 	}
-	if m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
-		if err := tx.Delete(limits, m.GetId()); err != nil {
+	if keyChanged || m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+		if err := clearLocalPlan(tx, m.GetId()); err != nil {
 			return err
 		}
 	}
@@ -428,7 +484,7 @@ func (a *App) removeProvider(tx state.Tx, id string) error {
 	if err := a.dropKeys(id); err != nil {
 		return err
 	}
-	if err := tx.Delete(limits, id); err != nil {
+	if err := clearLocalPlan(tx, id); err != nil {
 		return err
 	}
 	return tx.Delete(providers, id)
@@ -475,3 +531,17 @@ func modelRune(r rune) bool {
 }
 
 func printable(s string) bool { return !strings.ContainsFunc(s, unicode.IsControl) }
+
+// providerWindow is the same limit for listing and for auto-compaction.
+// An Exit's advertised window takes precedence over an earlier answer.
+func (a *App) providerWindow(tx state.Tx, p *apppb.Provider, model string) (int64, error) {
+	if p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		return 0, nil
+	}
+	if p.GetExitId() != "" {
+		if n, err := exitWindow(tx, p, model); err != nil || n > 0 {
+			return n, err
+		}
+	}
+	return a.bridgeWindow(p.GetId(), model), nil
+}

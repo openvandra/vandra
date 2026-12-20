@@ -62,9 +62,9 @@ func (a *Agent) openingFor(ctx context.Context, p *app.Provider, turn *apppb.Bri
 // whose every connection is refused: it asks no model.
 func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, root string) (*opening, error) {
 	session := newID()
-	work := filepath.Join(root, session)
+	work := filepath.Join(root, "work", session)
 	project := filepath.Join(a.Projects, projectFolder(work))
-	dir, err := os.MkdirTemp(a.Engine, "vandra-prime-")
+	dir, err := os.MkdirTemp(root, "vandra-prime-")
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTu
 	a.engineSessions[session] = true
 	a.mu.Unlock()
 	defer func() {
-		for _, d := range []string{dir, work, project} {
+		for _, d := range []string{dir, work} {
 			_ = os.RemoveAll(d)
 		}
 		a.mu.Lock()
@@ -87,11 +87,16 @@ func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTu
 		}
 		a.mu.Unlock()
 	}()
-	for _, d := range []string{work, project} {
+	physical := filepath.Join(dir, "project")
+	for _, d := range []string{work, physical, a.Projects} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
 	}
+	if err := os.Symlink(physical, project); err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.Remove(project) }()
 	// A port nothing listens on.
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -110,7 +115,7 @@ func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTu
 	if err != nil {
 		return nil, err
 	}
-	env, err := providerEnv(os.Environ(), p)
+	env, err := providerEnv(settingsEnv(os.Environ()), p)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +123,7 @@ func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTu
 	if p != nil && p.BaseURL != "" {
 		unreached["ANTHROPIC_BASE_URL"] = refused
 	}
-	env = append(append(settingsEnv(env), engineVars...), "CLAUDE_CODE_TMPDIR="+work)
+	env = engineEnv(env, work)
 	for k, v := range unreached {
 		env = append(env, k+"="+v)
 	}

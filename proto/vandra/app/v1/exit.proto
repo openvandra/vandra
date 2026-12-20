@@ -127,6 +127,7 @@ message SharedExit {
   // engines is what the Network last learned the Exit lends; absent
   // until a Node has asked it.
   ExitEngines engines = 3;
+  bytes seal_root = 4;
 }
 
 // ExitEngines is what an Exit lends, as one of the borrowing Network's
@@ -163,6 +164,10 @@ message ExitStatus {
   // cache is this Node's requests to the Exit over the last 24 hours, by
   // ten minutes, oldest first; at most 145 slots.
   repeated CacheSlot cache = 9;
+  // plaintext_fallback says, while reachable, that the Exit runs one of
+  // its agents without its protected storage: turns may persist in
+  // plaintext on its disk.
+  bool plaintext_fallback = 10;
 }
 
 message ExitStatuses {

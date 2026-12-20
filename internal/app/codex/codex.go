@@ -30,7 +30,8 @@ type Agent struct {
 	Home string
 	// EngineState is Vandra's directory for the state DB of engine
 	// processes, never Home.
-	EngineState string
+	EngineState  string
+	engineRootID []byte
 	// Private runs app-server as the Node's own process rather than the
 	// shared daemon, which Codex will not start with administrator rights.
 	Private bool
@@ -50,8 +51,10 @@ type Agent struct {
 	live map[string]*turn
 	// runs are the threads answering bridged conversations; closing is
 	// set while Close ends them.
-	runs     *bridgeconv.Runs[*run]
-	runsOnce sync.Once
+	runs        *bridgeconv.Runs[*run]
+	runsOnce    sync.Once
+	scratchOnce sync.Once
+	scratchErr  error
 	// windows are the engine's models' context windows, as Codex said.
 	windows      bridgeconv.Windows
 	closing      bool
@@ -86,7 +89,7 @@ func New(command string) (*Agent, error) {
 }
 
 func (a *Agent) env() []string {
-	return append(os.Environ(), "CODEX_HOME="+a.Home)
+	return append(app.CleanAgentEnv(os.Environ()), "CODEX_HOME="+a.Home)
 }
 
 // Close ends bridged runs and drops the adapter's connection; its daemon
@@ -218,3 +221,5 @@ func (a *Agent) remember(thread, path string) {
 }
 
 var errPolicy = errors.New("codex: thread does not have the policy Vandra asked for")
+
+func (a *Agent) ExitStorage() (string, string) { return a.EngineState, "" }

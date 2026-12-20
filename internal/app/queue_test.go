@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -65,10 +66,23 @@ func TestQueueIsBounded(t *testing.T) {
 	create(f)
 	f.must("session.send", send("a"))
 	f.started("a")
-	for range maxQueued {
+	for range testQueueRoom.entries {
 		f.must("session.send", send("more"))
 	}
 	f.reject("busy", "session.send", send("one too many"))
+	// Steering held in the index counts against the same bytes.
+	last := f.queue(sid)[0].GetId()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		q, err := loadQueue(tx, sid)
+		if err != nil {
+			return err
+		}
+		q.index.Steering = append(q.index.Steering, &apppb.QueuedMessage{Text: strings.Repeat("s", int(testQueueRoom.bytes)-100)})
+		return q.save()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.reject("busy", "queue.edit", &apppb.EditQueued{SessionId: sid, Id: last, Text: strings.Repeat("e", 200)})
 	f.agent.release <- nil
 }
 

@@ -37,7 +37,7 @@ function PreviewLink(props: ComponentProps<typeof Link>) {
   const canShow = useContext(LocalPathShowing);
   if (typeof props.href === "string" && props.href.startsWith(`${refLinkProtocol}:`)) {
     const span = refLink(props.href);
-    return span ? <SentMention id={span.source} /> : <>{props.children}</>;
+    return span ? <SentMention id={span.source} /> : props.children;
   }
   if (typeof props.href === "string" && props.href.startsWith("vandra://")) {
     return <SentMention id={props.href} label={linkText(props.children)} />;

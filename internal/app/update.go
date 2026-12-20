@@ -32,6 +32,11 @@ var ErrUpdateReserved = errors.New("an update of this Node is under way")
 // Updates finds and installs releases of the Node, which clients see in
 // the "update" collection and drive with the "update.*" queries.
 type Updates interface {
+	// Owner inspection never triggers automatic updates. Applying a plan
+	// requires the exact signed release and explicit consent to interrupt turns.
+	InspectUpdate(context.Context, bool) (UpdateInfo, string, *apppb.PlannedUpdate, error)
+	ApplyUpdate(context.Context, *apppb.PlannedUpdate) (UpdateInfo, error)
+
 	// CheckUpdate starts looking for a release now.
 	CheckUpdate() UpdateInfo
 	// InstallUpdate starts installing the available release; ErrNoUpdate
@@ -65,6 +70,7 @@ type UpdateInfo struct {
 	Unsupported      string
 	Restarts         bool
 	OSVersion        string
+	Hostname, Arch   string
 }
 
 // SetUpdateInfo replaces the "update" collection's row with info.
@@ -111,6 +117,7 @@ func updateRow(info UpdateInfo) *apppb.Update {
 		AutoCheck: info.AutoCheck, CheckedMs: checked,
 		Unsupported: truncate(info.Unsupported, maxUpdateText), Restarts: info.Restarts,
 		OsVersion: truncate(info.OSVersion, maxUpdateText),
+		Hostname:  truncate(info.Hostname, maxUpdateText), Arch: truncate(info.Arch, maxUpdateText),
 	}
 }
 

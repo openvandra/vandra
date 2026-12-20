@@ -60,8 +60,7 @@ enum TokenLevel {
   // CONTROL starts, changes and archives sessions, and answers what their
   // agents ask, approving what they run.
   TOKEN_LEVEL_CONTROL = 3;
-  // MANAGE is above CONTROL, for what changes the Node itself; no method
-  // needs it yet.
+  // MANAGE is above CONTROL, for operations such as updating the Node itself.
   TOKEN_LEVEL_MANAGE = 4;
 }
 
@@ -120,6 +119,8 @@ message Surface {
   string row = 4;
   repeated CallerKind callers = 5;
   string description = 6;
+  // permanent refuses a device paired only for a while.
+  bool permanent = 7;
 }
 
 extend google.protobuf.MethodOptions {

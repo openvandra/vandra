@@ -128,6 +128,7 @@ func saveOperation(tx state.Tx, op *apppb.AgentOperation) error {
 	cutoff := time.Now().Add(-agentops.Kept).UnixMilli()
 	ended := 0
 	var kept []string
+	var pending []*apppb.AgentOperation
 	for i := len(ids) - 1; i >= 0; i-- {
 		cur, err := loadOperation(tx, ids[i])
 		if err != nil {
@@ -143,8 +144,13 @@ func saveOperation(tx state.Tx, op *apppb.AgentOperation) error {
 				}
 				continue
 			}
+		} else {
+			pending = append(pending, cur)
 		}
 		kept = append(kept, ids[i])
+	}
+	if err := publishQueue(tx, pending); err != nil {
+		return err
 	}
 	slices.Reverse(kept)
 	return saveIndex(tx, "operations", kept)

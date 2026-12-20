@@ -88,6 +88,10 @@ type frame struct {
 	RetryDelayMs int64           `json:"retry_delay_ms"`
 	ErrorStatus  *uint32         `json:"error_status"`
 	RetryError   json.RawMessage `json:"error"`
+	// A replay or command completion identifies the input Claude Code took.
+	IsReplay    bool   `json:"isReplay"`
+	CommandUUID string `json:"command_uuid"`
+	State       string `json:"state"`
 	// steered is the user's message given to the running turn, passed to
 	// it by the Node rather than read from Claude Code.
 	steered *apppb.Item
@@ -132,8 +136,9 @@ type process struct {
 	// running, until that turn is followed again; under mu.
 	recovered *sent
 
-	mu   sync.Mutex
-	sink *listener
+	mu           sync.Mutex
+	sink         *listener
+	commandsLive liveCommands
 	// idle holds frames read while no turn listened, from the first of a
 	// turn Claude Code began on its own; woke is told as it begins.
 	idle  []frame
@@ -150,8 +155,9 @@ type process struct {
 	// mode is the permission mode Claude Code runs in, as far as we know;
 	// pending one being switched to.
 	mode, pending string
-	// model, effort and provider are the ones it was started with.
-	model, effort, provider string
+	// model, effort, provider and memory are the ones it was started with.
+	model, effort, provider, memory string
+	environment                     string
 	// native is Claude Code's session it runs, as started or moved on to;
 	// empty when the holder did not record it.
 	native string
@@ -172,18 +178,20 @@ type process struct {
 
 // kept is what the holder keeps of a process for the next Node.
 type kept struct {
-	Mode     string          `json:"mode"`
-	Model    string          `json:"model,omitempty"`
-	Effort   string          `json:"effort,omitempty"`
-	Provider string          `json:"provider,omitempty"`
-	Init     json.RawMessage `json:"init,omitempty"`
-	Commands json.RawMessage `json:"commands,omitempty"`
-	Tools    []app.Tool      `json:"tools,omitempty"`
-	ToolsKey string          `json:"tools_key,omitempty"`
-	Woken    bool            `json:"woken,omitempty"`
-	Session  string          `json:"session,omitempty"`
-	Native   string          `json:"native,omitempty"`
-	Resting  bool            `json:"resting,omitempty"`
+	Environment string          `json:"environment,omitempty"`
+	Mode        string          `json:"mode"`
+	Model       string          `json:"model,omitempty"`
+	Memory      string          `json:"claude_auto_memory,omitempty"`
+	Effort      string          `json:"effort,omitempty"`
+	Provider    string          `json:"provider,omitempty"`
+	Init        json.RawMessage `json:"init,omitempty"`
+	Commands    json.RawMessage `json:"commands,omitempty"`
+	Tools       []app.Tool      `json:"tools,omitempty"`
+	ToolsKey    string          `json:"tools_key,omitempty"`
+	Woken       bool            `json:"woken,omitempty"`
+	Session     string          `json:"session,omitempty"`
+	Native      string          `json:"native,omitempty"`
+	Resting     bool            `json:"resting,omitempty"`
 	// Installed is the program it runs, as Installed named it.
 	Installed string `json:"installed,omitempty"`
 }
@@ -206,7 +214,7 @@ func start(ctx context.Context, holder []string, socket, name string, args, env 
 	// exec sets PWD to Dir only for an environment it builds itself; keep
 	// that, so that nothing started there sees the Node's directory.
 	h, err := agentprocess.Hold(ctx, holder, agentprocess.Spec{
-		Socket: socket, Name: name, Args: args, Env: append(env, "PWD="+dir), Dir: dir, WriteTimeout: writeTimeout, MaxOutput: heldOutput,
+		DiscardStderr: engine, Socket: socket, Name: name, Args: args, Env: append(env, "PWD="+dir), Dir: dir, WriteTimeout: writeTimeout, MaxOutput: heldOutput,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claude: start: %w", err)
@@ -288,8 +296,10 @@ func adopt(h *agentprocess.Held) *process {
 	p := newProcess(h)
 	var k kept
 	_ = json.Unmarshal(h.Tag, &k)
+	p.memory = k.Memory
 	p.mode, p.model, p.effort, p.provider, p.init = k.Mode, k.Model, k.Effort, k.Provider, k.Init
 	p.installed = k.Installed
+	p.environment = k.Environment
 	p.commands, p.nativeCommands = decodeCommands(k.Commands), k.Commands
 	p.mcp.tools, p.mcp.key = k.Tools, k.ToolsKey
 	p.woken, p.session, p.resting, p.native = k.Woken, k.Session, k.Resting, k.Native
@@ -306,7 +316,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Mode: p.mode, Model: p.model, Effort: p.effort, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Installed: p.installed})
+	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Installed: p.installed})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)
@@ -332,6 +342,7 @@ func (p *process) read(out io.Reader) {
 			p.heard.Store(time.Now().UnixNano())
 		}
 		if errors.Is(err, errLongFrame) {
+			p.setLiveCommands(liveCommands{})
 			continue
 		}
 		if err != nil {
@@ -339,6 +350,13 @@ func (p *process) read(out io.Reader) {
 		}
 		var f frame
 		if json.Unmarshal(line, &f) != nil {
+			continue
+		}
+		if f.Type == "system" && f.Subtype == "background_tasks_changed" {
+			// A holder may replay old snapshots. Only a live one authorizes control.
+			if p.caughtUpNow() {
+				p.setLiveCommands(decodeLiveCommands(line))
+			}
 			continue
 		}
 		if f.Type == "control_response" {
@@ -683,6 +701,10 @@ func (p *process) control(ctx context.Context, request map[string]any) (controlR
 
 // controlWithin is control, waiting for the reply up to timeout.
 func (p *process) controlWithin(ctx context.Context, timeout time.Duration, request map[string]any) (controlReply, error) {
+	return p.checkedControl(ctx, timeout, request, nil)
+}
+
+func (p *process) checkedControl(ctx context.Context, timeout time.Duration, request map[string]any, check func() error) (controlReply, error) {
 	id := newID()
 	ch := make(chan controlReply, 1)
 	p.mu.Lock()
@@ -697,7 +719,19 @@ func (p *process) controlWithin(ctx context.Context, timeout time.Duration, requ
 		delete(p.replies, id)
 		p.mu.Unlock()
 	}()
-	if err := p.send(map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
+	// A stop request identifies only the task on the wire. Keep its
+	// snapshot stable through the write, never while awaiting the reply.
+	send := func() error {
+		if check != nil {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if err := check(); err != nil {
+				return err
+			}
+		}
+		return p.send(map[string]any{"type": "control_request", "request_id": id, "request": request})
+	}
+	if err := send(); err != nil {
 		return controlReply{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

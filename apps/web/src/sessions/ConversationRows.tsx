@@ -1,9 +1,17 @@
 import { type Request, type Session, type SessionUsage, usageId } from "@vandra/app";
 import { AgentAppConversationList } from "@/components/agent-app/agent-app-project";
+import { MaskedFolder, MaskedTitle, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { relative } from "./PastSessions.tsx";
-import { sessionStatus, sessionTitle, waitingSessions, worktreeLabel } from "./projects.ts";
+import {
+  listedTitle,
+  projectDir,
+  sessionHeading,
+  sessionStatus,
+  waitingSessions,
+  worktreeLabel,
+} from "./projects.ts";
 import { dayOf, money, type Spent, total } from "./usage.ts";
 
 export type ConversationRow = {
@@ -64,6 +72,7 @@ export function ConversationLines({
   // place names where a conversation is, on a page of more than one place.
   place?: (row: ConversationRow) => string;
 }) {
+  const masked = useMasking();
   return (
     <AgentAppConversationList
       quiet
@@ -74,12 +83,15 @@ export function ConversationLines({
       metaHideBelow={[...(place ? ["2xl" as const] : []), "3xl", "xl", undefined]}
       conversations={rows.map((row) => ({
         id: row.session.id,
-        title: sessionTitle(row.session),
+        title: listedTitle(row.session, masked),
+        titleContent: masked ? <MaskedTitle {...sessionHeading(row.session)} /> : undefined,
         icon: agentIcon(row.session.agent),
         ...(row.status ? { status: row.status } : {}),
         meta: [
-          ...(place ? [place(row)] : []),
-          worktreeLabel(row.session) || null,
+          ...(place
+            ? [<MaskedFolder key="project" name={place(row)} path={projectDir(row.session)} />]
+            : []),
+          worktreeLabel(row.session) ? (masked ? "***" : worktreeLabel(row.session)) : null,
           row.spent ? money(row.spent.cost) : null,
           relative(row.active, now),
         ],

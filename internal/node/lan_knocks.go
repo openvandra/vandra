@@ -59,6 +59,10 @@ func lanHost(r *http.Request, names func() []string) bool {
 	return false
 }
 
+// Both phone apps serve their WebView from this fixed origin. It may
+// knock on LAN listeners, with the usual pairing approval.
+const phoneOrigin = "http://127.0.0.1:47878"
+
 // lanMayKnock says whether r may knock at the Node's LAN listener: from a
 // device's app, or from the Node's own page or one elsewhere that may, at
 // a Host that is the Node's own. A site whose name is rebound to the Node
@@ -68,7 +72,7 @@ func lanMayKnock(r *http.Request, pages func() []discovery.RelayPage, names func
 	if from == "" {
 		return true
 	}
-	return (from == "http://"+r.Host || mayKnockFrom(from, pages)) && lanHost(r, names)
+	return (from == "http://"+r.Host || from == phoneOrigin || mayKnockFrom(from, pages)) && lanHost(r, names)
 }
 
 // lanNames are the .local names among a LAN listener's URLs.

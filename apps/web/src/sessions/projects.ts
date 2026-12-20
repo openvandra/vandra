@@ -9,9 +9,12 @@ import {
   TurnStatus,
 } from "@vandra/app";
 import type { AppConversation, AppSidebarProject } from "@/components/agent-app/agent-app-sidebar";
+import { childSummary } from "@/components/agent-app/child-fold";
 import type { ConversationStatus } from "@/components/agent-app/conversation-status";
+import { maskFolder, maskText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
+import { listedParents, mapTree } from "./conversationTree.ts";
 import { subagentOfRow } from "./subagents.ts";
 
 // A project is the directory sessions run in: Vandra's own notion, so
@@ -36,11 +39,20 @@ export const sessionRunning = (s: Session) =>
   Boolean(s.elsewhere?.busy);
 
 export function sessionTitle(s: Session): string {
+  return sessionHeading(s).title;
+}
+
+// Keep the directory context until the terminal's generated title can be
+// masked. The last component alone might be a home directory username.
+export function sessionHeading(s: Session): { title: string; maskedTitle?: string } {
   if (s.nativeTerminal && !s.named && !s.native) {
-    const checkout = s.branch || s.cwd.split(/[\\/]/).filter(Boolean).at(-1);
-    return `${checkout || t("session.untitled")} · ${s.id.slice(0, 6)}`;
+    const checkout =
+      s.branch || s.cwd.split(/[\\/]/).filter(Boolean).at(-1) || t("session.untitled");
+    const suffix = ` · ${s.id.slice(0, 6)}`;
+    const title = checkout + suffix;
+    return s.branch ? { title } : { title, maskedTitle: maskFolder(checkout, s.cwd) + suffix };
   }
-  return s.title || t("session.untitled");
+  return { title: s.title || t("session.untitled") };
 }
 
 // waitingSessions is the sessions with a request no one has answered.
@@ -61,16 +73,22 @@ export const worktreeLabel = (x: Placed & { branch: string }) =>
     ? ""
     : x.branch || t("worktree.label", { name: x.cwd.split(/[/\\]/).at(-1) ?? x.cwd });
 
-export function conversationOf(s: Session, waiting: Set<string>): AppConversation {
+export function listedTitle(s: Session, masked: boolean) {
+  const { title, maskedTitle } = sessionHeading(s);
+  return masked ? (maskedTitle ?? maskText(title)) : title;
+}
+
+export function conversationOf(s: Session, waiting: Set<string>, masked = false): AppConversation {
   const status = sessionStatus(s, waiting);
   const where = worktreeLabel(s);
   return {
     id: s.id,
-    title: sessionTitle(s),
+    title: listedTitle(s, masked),
+    running: sessionRunning(s),
     // Its agent's mark, in the column of the projects' folders.
     icon: agentIcon(s.agent),
     ...(status ? { status } : {}),
-    ...(where ? { description: where } : {}),
+    ...(where ? { description: masked ? "***" : where } : {}),
   };
 }
 
@@ -87,11 +105,12 @@ export function nestUnder(
   const byId = new Map(
     lists.flat().map((r) => [r.id, { ...r, children: [] as AppConversation[] }]),
   );
+  const parents = listedParents(new Set(byId.keys()), parentOf);
   const tops = lists.map((rows) =>
     rows.flatMap((r) => {
       const row = byId.get(r.id)!;
-      const id = parentOf(r.id);
-      const parent = id === undefined || id === r.id ? undefined : byId.get(id);
+      const id = parents.get(r.id);
+      const parent = id === undefined ? undefined : byId.get(id);
       if (!parent) return [row];
       parent.children.push(row);
       return [];
@@ -103,6 +122,27 @@ export function nestUnder(
   return tops;
 }
 
+// placeChildren marks each row nested under a row of another place (a
+// project, or none) with its own: under its starter it is out of its
+// project's list, so its row has to say where it runs.
+export function placeChildren(
+  rows: AppConversation[],
+  placeOf: (id: string) => string,
+  mark: (row: AppConversation, place: string) => AppConversation,
+): AppConversation[] {
+  return mapTree(rows, (row, children) => {
+    if (!children.length) return row;
+    const here = placeOf(row.id);
+    return {
+      ...row,
+      children: children.map((child) => {
+        const place = placeOf(child.id);
+        return place === here ? child : mark(child, place);
+      }),
+    };
+  });
+}
+
 // emptiedByNesting says whether a project not added is left with none of
 // the conversations it was listed for, each now under the one it was
 // started from: it stands for nothing of its own.
@@ -112,17 +152,18 @@ export const emptiedByNesting = (
   added: boolean,
 ) => !added && before.length > 0 && after.length === 0;
 
-// fewerChildren lets the subagents that ended go from under each row,
-// but the one open; the sidebar folds the other conversations a row
-// started that do not want the reader.
+// Keep active and selected native subagents separate from session counts.
 export function fewerChildren(rows: AppConversation[], current?: string): AppConversation[] {
-  const holds = (r: AppConversation): boolean => r.id === current || (r.children ?? []).some(holds);
-  return rows.map((r) => {
-    if (!r.children) return r;
-    const kept = fewerChildren(r.children, current).filter(
-      (c) => c.status !== undefined || holds(c) || subagentOfRow(c.id) === undefined,
-    );
-    return { ...r, children: kept };
+  return mapTree(rows, (row, children) => {
+    if (!children.length) return row;
+    const kept = children.flatMap((child) => {
+      if (!subagentOfRow(child.id)) return [child];
+      return child.status !== undefined || child.id === current ? [{ ...child, inline: true }] : [];
+    });
+    // Open the selected conversation itself by default, as well as its ancestors.
+    const summary = childSummary(kept, current);
+    summary.current ||= row.id === current;
+    return { ...row, children: kept, summary };
   });
 }
 
@@ -195,8 +236,13 @@ export function projectsOf(
   const offSidebar = (s: Session) => {
     const at = past ? undefined : removedAt.get(projectDir(s));
     const busy = sessionStatus(s, waiting);
-    const active = s.activeMs > s.createdMs ? s.activeMs : s.createdMs;
-    return at !== undefined && active <= at && busy !== "running" && busy !== "waiting";
+    return (
+      at !== undefined &&
+      s.activeMs <= at &&
+      s.createdMs <= at &&
+      busy !== "running" &&
+      busy !== "waiting"
+    );
   };
   for (const s of newestFirst(
     sessions.filter((s) => !inNoProject(s) && inLists(s) && !offSidebar(s)),

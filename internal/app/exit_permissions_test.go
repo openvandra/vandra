@@ -47,6 +47,11 @@ type exitFixture struct {
 
 func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	t.Helper()
+	return exitHostWithRelays(t, nil, entries...)
+}
+
+func exitHostWithRelays(t *testing.T, extra []string, entries ...*apppb.ExitEntry) *exitFixture {
+	t.Helper()
 	f, _ := newMessagingFixture(t, withBridges(t))
 	f.app.mu.Lock()
 	f.app.models["gate"] = []*apppb.Model{{Id: "synthetic-model", Name: "Synthetic Model"}, {Id: "claude-x", Name: "Synthetic Messages Model"}}
@@ -120,7 +125,7 @@ func exitHost(t *testing.T, entries ...*apppb.ExitEntry) *exitFixture {
 	relayServer := httptest.NewServer(r)
 	relayURL := "ws" + strings.TrimPrefix(relayServer.URL, "http")
 	t.Cleanup(func() { _ = r.Close(); relayServer.Close() })
-	net, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: pair.network, Keypair: pair.k1, Signer: pair.s1, Roster: pair.roster, Relays: func() []string { return []string{relayURL} }, Guests: host, AnonymousGuestsOnly: true, Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{ext}})
+	net, err := keywire.New(keywire.Config{Domain: Domain, App: "vandra", Network: pair.network, Keypair: pair.k1, Signer: pair.s1, Roster: pair.roster, Relays: func() []string { return append([]string{relayURL}, extra...) }, Guests: host, AnonymousGuestsOnly: true, Limits: keywire.DefaultLimits(), Extensions: []keywire.Extension{ext}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,6 +591,10 @@ func TestExitConfigSyncAndRemovalStayWithinCallerNetwork(t *testing.T) {
 	if err := two.app.mergeExit(two.ctx, saved); err != nil {
 		t.Fatal(err)
 	}
+	root, err := two.app.readSealRoot(saved.Exit.Id)
+	if err != nil || len(saved.SealRoot) != 32 || !bytes.Equal(root, saved.SealRoot) || bytes.Equal(root, saved.PrivateKey) {
+		t.Fatal("independent seal root not shared")
+	}
 	kp1, err := one.app.exitKey(saved.Exit.Id)
 	if err != nil {
 		t.Fatal(err)
@@ -617,7 +626,7 @@ func TestExitConfigSyncAndRemovalStayWithinCallerNetwork(t *testing.T) {
 	if err := proto.Unmarshal(b, all); err != nil {
 		t.Fatal(err)
 	}
-	if !all.Exits[0].Exit.Removed || len(all.Exits[0].PrivateKey) != 0 {
+	if !all.Exits[0].Exit.Removed || len(all.Exits[0].PrivateKey) != 0 || len(all.Exits[0].SealRoot) != 0 {
 		t.Fatal("removal retained an identity")
 	}
 	if err := two.app.mergeExit(two.ctx, all.Exits[0]); err != nil {

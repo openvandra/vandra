@@ -17,7 +17,10 @@ import (
 	"github.com/Bowl42/vandra/internal/exit"
 )
 
-func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, policy func([]exit.LendingPolicy) error, endpointsChanged func()) {
+// Up to 34 plans with eight windows and JSON-escaped 128-byte keys.
+const maxExitControlLine = 320 << 10
+
+func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, policy func([]exit.LendingPolicy) error, endpointsChanged func(), relays func([]string) error) {
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -34,7 +37,7 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			defer func() { <-busy }()
 			defer func() { _ = c.Close() }()
 			_ = c.SetDeadline(time.Now().Add(controlTimeout))
-			line, err := bufio.NewReader(io.LimitReader(c, maxControlLine)).ReadString('\n')
+			line, err := bufio.NewReader(io.LimitReader(c, maxExitControlLine)).ReadString('\n')
 			if err != nil {
 				return
 			}
@@ -99,6 +102,13 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 					err = policy(q.Policy)
 				}
 				answer = "ok"
+			case "relays":
+				if relays == nil {
+					err = errors.New("only a Node's Exit follows its relays")
+				} else {
+					err = relays(q.Relays)
+				}
+				answer = "ok"
 			case "name":
 				err = host.SetName(q.Name)
 				answer = "ok"
@@ -129,4 +139,6 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 }
 
 // AskExit permits the bounded grant listing, which can exceed a Node's roster.
-func AskExit(dir, request string) (string, error) { return ask(dir, request, 4<<20) }
+func AskExit(dir, request string) (string, error) {
+	return ask(dir, request, maxExitControlLine, 4<<20)
+}

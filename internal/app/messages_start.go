@@ -15,10 +15,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// maxDepth bounds how deep sessions start sessions: the user's may start
-// one, which may start one more.
-const maxDepth = 2
-
 // started is what session_start says.
 type started struct {
 	Session string `json:"session"`
@@ -29,6 +25,7 @@ type started struct {
 
 // startArgs is what session_start is given.
 type startArgs struct {
+	ClaudeAutoMemory                                                           *string `json:"claude_auto_memory,omitempty"`
 	Prompt, Title, Node, Agent, Provider, Model, Effort, From, Permission, Cwd string
 	// Child is true unless given false.
 	Child       *bool    `json:",omitempty"`
@@ -44,6 +41,8 @@ type startArgs struct {
 	// fitEffort says Effort is a default's, which its model may not
 	// offer: then the model's own default.
 	fitEffort bool
+	// reserve holds a local slot until the first ask is posted.
+	reserve bool
 }
 
 func (a *App) startTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
@@ -54,12 +53,15 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 	if q.GetFrom() != "" {
 		return "", errors.New("session_create takes no from: to copy a session, pass its uri as copy")
 	}
-	if q.GetId() != "" || q.GetFork() || q.GetForkAt() != "" || q.GetView() || q.GetNativeTerminal() || q.GetTerminalPrompt() != "" || q.GetParent() != "" {
-		return "", errors.New("id, fork, fork_at, view, native_terminal, terminal_prompt and parent are chosen by the Node for a session's agent")
+	if q.GetId() != "" || q.GetFork() || q.GetForkAt() != "" || q.GetView() || q.GetNativeTerminal() || q.GetTerminalPrompt() != "" {
+		return "", errors.New("id, fork, fork_at, view, native_terminal, terminal_prompt are chosen by the Node for a session's agent")
+	}
+	if q.Parent != "" && (q.Parent != a.sessionURI(session) || !q.GetChild() && q.Child != nil) {
+		return "", errors.New("parent must name the calling session and requires child")
 	}
 	in := startArgs{Prompt: q.GetPrompt(), Title: q.GetTitle(), Node: q.GetNode(), Agent: q.GetAgent(), Provider: q.GetProvider(),
 		Model: q.GetModel(), Effort: q.GetEffort(), From: q.GetCopy(), Permission: q.GetPermission(), Cwd: q.GetCwd(),
-		Child: q.Child, WaitSeconds: q.WaitSeconds}
+		ClaudeAutoMemory: q.ClaudeAutoMemory, Child: q.Child, WaitSeconds: q.WaitSeconds}
 	if v := q.GetVia(); v != nil {
 		in.Via = &viaArgs{Node: v.GetNode(), Agent: v.GetAgent(), Provider: v.GetProvider()}
 	}
@@ -109,18 +111,27 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 	if node, err = a.nodeNamed(in.Node); err != nil {
 		return "", err
 	}
-	var to, agent string
+	var to, agent, reserved string
 	if node == self {
 		agent = cmp.Or(in.Agent, c.agent)
 		if withKept(&in, agent) {
 			in.chosen = true
 		}
+		in.reserve = true
 		id, err := a.startSession(ctx, c, in)
 		if err != nil {
 			return "", asRefusal(err)
 		}
+		reserved = id
 		to = a.sessionURI(id)
 	} else {
+		if q.Parent != "" || q.GetChild() {
+			return "", refused("unsupported", "parent must be on this Node")
+		}
+		// Another Node would not know to protect its Exit turns.
+		if private, err := a.exitPrivacyOf(ctx, session); err != nil || private != "" {
+			return "", cmp.Or(err, error(refused("unsupported", "a session with Exit privacy starts sessions on this Node only")))
+		}
 		in.Node = ""
 		got, err := a.actOn(ctx, node, c, "session_create", in)
 		if err != nil {
@@ -132,7 +143,7 @@ func (a *App) startTool(ctx context.Context, session string, ask asker, args jso
 		}
 		to, agent = s.Session, s.Agent
 	}
-	got, err := a.ask(ctx, session, sendArgs{To: to, Text: in.Prompt, Reply: true, WaitSeconds: in.WaitSeconds, started: true})
+	got, err := a.ask(ctx, session, sendArgs{To: to, Text: in.Prompt, Reply: true, WaitSeconds: in.WaitSeconds, started: true, reserved: reserved})
 	if err != nil {
 		return "", err
 	}
@@ -195,16 +206,17 @@ func (a *App) startSession(ctx context.Context, c starter, in startArgs) (string
 		in.Model, in.Effort = a.lastModelOn(ctx, cmp.Or(in.Agent, c.agent), in.Provider, in.Effort)
 	}
 	id := uri.NewID().String()
-	return id, a.updateFrom(ctx, c.uri, func(tx state.Tx) error { return a.startFor(tx, c, id, in) })
+	err := a.updateFrom(ctx, c.uri, func(tx state.Tx) error { return a.startFor(tx, c, id, in) })
+	if err != nil && in.reserve {
+		a.slots.posted(id)
+	}
+	return id, err
 }
 
 // startFor makes session id as c's agent asks: within its bounds, at a
 // level no riskier than c's.
 func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
-	if c.depth >= maxDepth {
-		return &state.Rejection{Code: "too_deep", Message: "a session started by another cannot start more"}
-	}
-	m := &apppb.CreateSession{Id: id, Title: titleOf(in.Title, in.Prompt), Agent: in.Agent, Cwd: in.Cwd, Model: in.Model, Effort: in.Effort, Provider: in.Provider}
+	m := &apppb.CreateSession{ClaudeAutoMemory: in.ClaudeAutoMemory, Id: id, Title: titleOf(in.Title, in.Prompt), Agent: in.Agent, Cwd: in.Cwd, Model: in.Model, Effort: in.Effort, Provider: in.Provider}
 	if in.From != "" {
 		from, here, err := a.sessionOn(in.From)
 		if err != nil {
@@ -252,9 +264,31 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 		// for sessions outside projects.
 		m.Cwd = c.cwd
 	}
+	// Whatever starts it, child or not, it protects its Exit turns as
+	// much as the session that started it.
+	if from, here, err := a.sessionOn(c.uri); err == nil && here {
+		starter, err := loadSession(tx, from.Session.String())
+		if err != nil {
+			return err
+		}
+		if starter.ExitPrivacy != "" {
+			m.ExitPrivacy = &starter.ExitPrivacy
+		}
+	}
 	parent := ""
 	if in.Child == nil || *in.Child {
-		parent = c.uri
+		_, here, err := a.sessionOn(c.uri)
+		if err != nil {
+			return err
+		}
+		if here {
+			parent = c.uri
+		} else if in.Child != nil {
+			return &state.Rejection{Code: "unsupported", Message: "parent must be on this Node"}
+		}
+	}
+	if err := a.activeSlot(tx, id, in.reserve); err != nil {
+		return err
 	}
 	if err := a.createChild(tx, m, parent); err != nil {
 		return err
@@ -263,11 +297,12 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	if err != nil {
 		return err
 	}
-	// Unless a child, a started session still counts toward how deep its
-	// starter's sessions go.
-	s.Depth = c.depth + 1
+	// Depth records starts even when the new session is independent.
+	s.Depth = childDepth(c.depth)
 	if parent != "" {
 		a.children.note(c.uri, id)
+	} else if err := a.writeStarter(tx, id, c); err != nil {
+		return err
 	}
 	return saveSession(tx, s)
 }
@@ -425,7 +460,7 @@ func (a *App) archiveTool(ctx context.Context, session string, ask asker, args j
 	if err := toolRequest("session_archive", args, &q); err != nil {
 		return "", err
 	}
-	in := stopArgs{Session: q.GetSessionId()}
+	in := stopArgs{Session: a.ownURI(q.GetSessionId())}
 	target, here, err := a.sessionOn(in.Session)
 	if err != nil {
 		return "", err
@@ -445,6 +480,15 @@ func (a *App) archiveTool(ctx context.Context, session string, ask asker, args j
 	})
 }
 
+// ownURI is u, a session's URI or the bare id of one of this Node's
+// sessions, as a URI.
+func (a *App) ownURI(u string) string {
+	if validID(u) {
+		return a.sessionURI(u)
+	}
+	return u
+}
+
 // archiveSession archives session id of this Node, and those it started,
 // for c.
 func (a *App) archiveSession(ctx context.Context, c starter, id string) error {
@@ -453,10 +497,62 @@ func (a *App) archiveSession(ctx context.Context, c starter, id string) error {
 		if err != nil {
 			return err
 		}
-		if !a.mayActOn(tx, c, s) {
+		if a.mayActOn(tx, c, s) {
+			return a.archive(tx, &apppb.ArchiveSession{SessionId: id})
+		}
+		if !a.startedRemotely(tx, c, s) {
 			return notStartedRefusal("archives only those it started")
 		}
+		// Archiving takes the sessions s started too: those its
+		// starter has no say over.
+		started, err := a.restingDescendants(tx, s)
+		if err != nil {
+			return err
+		}
+		if len(started) > 0 {
+			return notStartedRefusal("archives others' sessions only with nothing under them")
+		}
 		return a.archive(tx, &apppb.ArchiveSession{SessionId: id})
+	})
+}
+
+func (a *App) unarchiveTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
+	var q apppb.UnarchiveSession
+	if err := toolRequest("session_unarchive", args, &q); err != nil {
+		return "", err
+	}
+	in := stopArgs{Session: a.ownURI(q.GetSessionId())}
+	target, here, err := a.sessionOn(in.Session)
+	if err != nil {
+		return "", err
+	}
+	c, err := a.callerOf(ctx, session)
+	if err != nil {
+		return "", err
+	}
+	return a.withConsent(ctx, ask, c, "session_unarchive", target, "unarchive", "", in, func(c starter) (string, error) {
+		if !here {
+			return a.actOn(ctx, keywire.NodeID(target.Node), c, "session_unarchive", in)
+		}
+		if err := a.unarchiveSession(ctx, c, target.Session.String()); err != nil {
+			return "", err
+		}
+		return result(map[string]string{"status": "listed"})
+	})
+}
+
+// unarchiveSession lists session id of this Node again for c: one c
+// started, or one started under it, or any the user let it.
+func (a *App) unarchiveSession(ctx context.Context, c starter, id string) error {
+	return a.updateFrom(ctx, c.uri, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		if !a.mayActOn(tx, c, s) && !a.startedRemotely(tx, c, s) {
+			return notStartedRefusal("unarchives only those it started")
+		}
+		return a.unarchive(tx, &apppb.UnarchiveSession{SessionId: id})
 	})
 }
 
@@ -469,7 +565,7 @@ func (a *App) stopSession(ctx context.Context, c starter, id string) (string, er
 		if err != nil {
 			return err
 		}
-		if !a.mayActOn(tx, c, s) {
+		if !a.mayActOn(tx, c, s) && !a.startedRemotely(tx, c, s) {
 			return notStartedRefusal("stops only those it started")
 		}
 		was = "idle"
@@ -480,24 +576,4 @@ func (a *App) stopSession(ctx context.Context, c starter, id string) (string, er
 		return nil
 	})
 	return was, err
-}
-
-// startedBy says whether s was started by the session named me, or by one
-// it started.
-func (a *App) startedBy(tx state.Tx, s *apppb.Session, me string) bool {
-	for range maxDepth {
-		if s.GetParent() == me {
-			return true
-		}
-		p, err := a.parseIn(s.GetParent(), uri.KindSession)
-		if err != nil || !a.local(p) {
-			return false
-		}
-		next, err := loadSession(tx, p.Session.String())
-		if err != nil {
-			return false
-		}
-		s = next
-	}
-	return false
 }

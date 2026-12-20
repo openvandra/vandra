@@ -1,4 +1,5 @@
-import type { CommandOutcome, Mirror, Remote } from "@bowl42/keywire/state";
+import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import { type SharedMirror as Mirror, streamsOf } from "../node/streams.ts";
 
 // Observe a fresh Node mirror, never a cached row or a command ack.
 export function observeStopped(
@@ -13,7 +14,7 @@ export function observeStopped(
   const ready = new Promise<void>((done) => {
     resolve = done;
   });
-  mirror = client.mirror(collection, () => {
+  mirror = streamsOf(client).mirror(collection, () => {
     if (!mirror.synced) return;
     const row = mirror.get(id);
     if (!row || stopped(row.data)) resolve();

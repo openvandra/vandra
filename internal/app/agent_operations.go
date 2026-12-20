@@ -220,6 +220,7 @@ func (m *manager) Cancel(tx state.Tx, _ Origin, cancel *apppb.CancelAgentOperati
 // endOperation moves op to final phase p, failing as code if p is not success.
 func endOperation(op *apppb.AgentOperation, p apppb.AgentPhase, code, msg string) {
 	op.Phase = p
+	op.Wait, op.WaitingFor = nil, 0
 	op.EndedMs = time.Now().UnixMilli()
 	if code != "" {
 		op.Error = &apppb.AgentOperationError{Code: code, Message: truncate(msg, maxModelText)}
@@ -320,6 +321,7 @@ func (m *manager) move(ctx context.Context, op *apppb.AgentOperation, p apppb.Ag
 			endOperation(next, p, code, msg)
 		} else {
 			next.Phase = p
+			next.Wait, next.WaitingFor = nil, 0
 			if p == apppb.AgentPhase_AGENT_PHASE_RUNNING {
 				next.StartedMs = time.Now().UnixMilli()
 			}
@@ -341,7 +343,7 @@ func (m *manager) move(ctx context.Context, op *apppb.AgentOperation, p apppb.Ag
 }
 
 // operate runs op: once its requester is still a member and its agent
-// unchanged, it holds the agent, waits for its turns to end, runs the
+// unchanged, it waits for background work, drains turns, runs the
 // installer, looks for the program it installed, and lets the agent go,
 // to run as a new generation if its program changed.
 func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
@@ -367,6 +369,13 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		return
 	}
 	c, r, method, before, err := m.subject(ctx, op)
+	if errors.Is(err, errOperationEnded) {
+		return
+	}
+	if err != nil && ctx.Err() != nil {
+		fail("canceled", "canceled before it started")
+		return
+	}
 	if err != nil {
 		fail("conflict", err.Error())
 		return
@@ -385,10 +394,20 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 	}
 	done := m.changing(agents, op.GetInstallation())
 	m.reconciling.Unlock()
-	curs, release, err := m.a.holdAgents(agents)
+	curs, err := m.drain(ctx, op, agents, uses)
 	if err != nil {
 		done()
-		fail("conflict", err.Error())
+		if ctx.Err() != nil {
+			slog.Info("agent operation canceled while waiting", "operation", op.GetId(), "agent", op.GetAgent())
+			fail("canceled", "canceled while it waited")
+			m.reconcile(context.WithoutCancel(ctx))
+		} else if errors.Is(err, errBackgroundInit) {
+			fail("background_init_failed", err.Error())
+		} else if errors.Is(err, errBackground) {
+			fail("background_check_failed", err.Error())
+		} else {
+			fail("conflict", err.Error())
+		}
 		return
 	}
 	// The new program runs before the turns that waited start, and
@@ -399,12 +418,16 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		if !reconciled {
 			m.reconcile(context.WithoutCancel(ctx))
 		}
-		release()
+		for _, cur := range curs {
+			if !cur.owned {
+				continue
+			}
+			m.a.mu.Lock()
+			delete(m.a.replacing, cur.ID)
+			m.a.mu.Unlock()
+			m.a.lifted(cur.ID)
+		}
 	}()
-	if err := m.drain(ctx, op, agents, uses); err != nil {
-		fail("canceled", "canceled while it waited")
-		return
-	}
 	for _, cur := range curs {
 		m.rest(ctx, cur)
 	}
@@ -481,14 +504,26 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 	slog.Info("agent operation succeeded", "agent", op.GetAgent(), "action", op.GetAction().String())
 }
 
+// errOperationEnded is an operation that ended before its runner took it.
+var errOperationEnded = errors.New("the operation has ended")
+
 // subject is what op acts on, as it is now: its agent's row, recipe and
 // method, and the program an update replaces, none for an install. It
-// fails if the agent changed since op was asked.
+// fails if the agent changed since op was asked, and with
+// errOperationEnded if op ended since the runner read it.
 func (m *manager) subject(ctx context.Context, op *apppb.AgentOperation) (*apppb.AgentConfig, agentcatalog.Recipe, agentcatalog.Method, agentfind.Observation, error) {
 	var c *apppb.AgentConfig
 	var none agentfind.Observation
 	err := m.a.srv.Update(ctx, func(tx state.Tx) error {
-		var err error
+		// A cancel between reading the queue and registering op's stop
+		// function ended it with no runner to stop; one after finds it.
+		cur, err := loadOperation(tx, op.GetId())
+		if err != nil {
+			return err
+		}
+		if cur == nil || cur.GetPhase() != apppb.AgentPhase_AGENT_PHASE_WAITING {
+			return errOperationEnded
+		}
 		c, err = changeable(tx, op.GetAgent(), op.GetRevision())
 		return err
 	})
@@ -510,39 +545,6 @@ func (m *manager) subject(ctx context.Context, op *apppb.AgentOperation) (*apppb
 	return c, r, method, *o, nil
 }
 
-// drain waits, op showing how many it waits on, until no turn holds a
-// generation uses matches, current or retired, and no session of agents
-// has background tasks running.
-func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []string, uses func(*generation) bool) error {
-	t := time.NewTicker(drainEvery)
-	defer t.Stop()
-	for {
-		n := m.a.gens.leasedWhere(uses)
-		for _, id := range agents {
-			n += m.tasks(ctx, id)
-		}
-		if n == 0 {
-			return nil
-		}
-		if op.GetWaitingFor() != uint32(n) {
-			op.WaitingFor = uint32(n)
-			_ = m.a.srv.Update(ctx, func(tx state.Tx) error {
-				cur, err := loadOperation(tx, op.GetId())
-				if err != nil || cur == nil || cur.GetPhase() != apppb.AgentPhase_AGENT_PHASE_WAITING {
-					return err
-				}
-				cur.WaitingFor = op.GetWaitingFor()
-				return saveOperation(tx, cur)
-			})
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-t.C:
-		}
-	}
-}
-
 // rest ends gen, drained, before its program is replaced: its plugin
 // stops the processes it keeps between turns, none running one, as a
 // program running may not be replaced (Windows refuses to). The next turn
@@ -562,7 +564,9 @@ func (m *manager) rest(ctx context.Context, gen *generation) {
 	m.mu.Lock()
 	delete(m.launched, gen.ID)
 	m.mu.Unlock()
-	m.a.withdrawAgent(ctx, gen.ID)
+	m.a.gens.stopped(gen)
+	m.a.transcripts.forgetAgent(gen.Agent)
+	m.a.removeGeneration(ctx, gen)
 	if c, ok := gen.Agent.(interface{ Close() }); ok {
 		c.Close()
 	}
@@ -673,34 +677,6 @@ func (a *App) ReserveUpdate(ctx context.Context) (release func(), err error) {
 // it is waited for.
 func (a *App) cancelOperations(ctx context.Context) error {
 	if a.mgr == nil {
-		return nil
-	}
-	if tx, ok := txFrom(ctx); ok {
-		ops, err := loadOperations(tx)
-		if err != nil {
-			return err
-		}
-		for _, o := range ops {
-			if agentops.Final(o.GetPhase()) || o.GetPhase() == apppb.AgentPhase_AGENT_PHASE_VERIFYING {
-				continue
-			}
-			if err := a.mgr.Cancel(tx, Origin{}, &apppb.CancelAgentOperation{Id: o.GetId()}); err != nil {
-				return err
-			}
-			cur, err := loadOperation(tx, o.GetId())
-			if err != nil {
-				return err
-			}
-			if cur != nil && !agentops.Final(cur.GetPhase()) {
-				endOperation(cur, apppb.AgentPhase_AGENT_PHASE_CANCELED, "canceled", "canceled for Node update")
-				if err := saveOperation(tx, cur); err != nil {
-					return err
-				}
-				if err := a.agentOperationFinished(tx, cur); err != nil {
-					return err
-				}
-			}
-		}
 		return nil
 	}
 	t := time.NewTicker(drainEvery)

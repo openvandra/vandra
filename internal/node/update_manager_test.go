@@ -19,9 +19,11 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 func TestUpdateAutoCheckSurvivesRestart(t *testing.T) {
@@ -100,6 +102,94 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		return string(b)
 	}
 
+	for _, force := range []bool{false, true} {
+		name := "concurrent owner installs"
+		if force {
+			name = "forced device install during owner install"
+		}
+		t.Run(name, func(t *testing.T) {
+			publish(200, "2.0.0", "/a")
+			m, exe := start()
+			_, _, plan, err := m.InspectUpdate(t.Context(), true)
+			if err != nil || plan == nil {
+				t.Fatalf("inspect: %v, %v", plan, err)
+			}
+			raceOwnerInstall(t, m, plan, force)
+			if info := settled(m); info.State != app.UpdateError || installed(exe) != "old" {
+				t.Fatalf("competing install bypassed the active turn: %+v", info)
+			}
+		})
+	}
+	for _, mode := range []string{"success", "changed", "drain timeout", "late turn", "no pause hook"} {
+		t.Run("owner "+mode, func(t *testing.T) {
+			publish(200, "2.0.0", "/a", true)
+			m, exe := start()
+			dir := shortDir(t)
+			id, err := loadIdentity(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := &app.App{Nodes: newAppNodes(id, nil), Updates: m}
+			ln, err := listenControl(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ln.Close() }()
+			owners := &nodeOwners{application: a, roster: id.Roster, signer: id.Signer}
+			go serveControl(t.Context(), ln, nil, nil, nil, nil, owners, m.log, nil, nil, nil)
+			paused := false
+			m.pauseTurns = func(bool) (func(), error) {
+				if mode == "late turn" {
+					return nil, errors.New("agent started")
+				}
+				paused = true
+				return func() { paused = false }, nil
+			}
+			if mode == "no pause hook" {
+				m.pauseTurns = nil
+			}
+			m.drain = func(context.Context) (func(), error) {
+				if mode == "changed" {
+					publish(300, "3.0.0", "/b")
+				}
+				if mode == "drain timeout" {
+					return func() {}, context.DeadlineExceeded
+				}
+				return func() {}, nil
+			}
+			answer, err := Ask(dir, "update nodes")
+			var list []UpdateNode
+			if err != nil || json.Unmarshal([]byte(answer), &list) != nil || len(list) != 1 || !list[0].Local {
+				t.Fatalf("owners: %s %v", answer, err)
+			}
+			request := func(check bool, plan *apppb.PlannedUpdate) *apppb.UpdateInspection {
+				b, _ := json.Marshal(UpdateRequest{Key: list[0].Key, Check: check, Install: plan})
+				s, err := Ask(dir, "update "+string(b))
+				var v apppb.UpdateInspection
+				if err != nil || json.Unmarshal([]byte(s), &v) != nil {
+					t.Fatalf("status: %s %v", s, err)
+				}
+				return &v
+			}
+			plan := request(true, nil)
+			if plan.GetTarget().GetVersion() != "2.0.0" || plan.Platform != "linux-amd64" || settled(m).State != app.UpdateIdle || installed(exe) != "old" {
+				t.Fatalf("inspection started required install or wrong plan: %v", plan)
+			}
+			request(false, plan.Target)
+			info := settled(m)
+			status := request(false, nil)
+			if paused {
+				t.Fatal("admission not restored")
+			}
+			if mode == "success" {
+				if status.Current.State != apppb.UpdateState_UPDATE_STATE_READY || installed(exe) != "a" {
+					t.Fatalf("install: %v", status)
+				}
+			} else if info.State != app.UpdateError || installed(exe) != "old" {
+				t.Fatalf("unsafe replacement: %v", status)
+			}
+		})
+	}
 	publish(200, "2.0.0", "/a")
 	m, exe := start()
 	m.CheckUpdate()
@@ -255,4 +345,37 @@ func tarred(t *testing.T, content string) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// stalledManifest answers no request until it is given up.
+type stalledManifest struct{}
+
+func (stalledManifest) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// An install looks again for the release published before it takes it:
+// a manifest that never comes holds the Node's update reservation only
+// as long as a check would wait, not the install's limit.
+func TestAnInstallsStalledRecheckLetsTheReservationGo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newUpdateManager(t.Context(), t.TempDir(), 100, UpdateConfig{Version: "1.0.0"}, slog.New(slog.DiscardHandler), func(app.UpdateInfo) {})
+		m.updater.Client = &http.Client{Transport: stalledManifest{}}
+		m.info.Unsupported, m.info.Available = "", "2.0.0"
+		var released atomic.Bool
+		m.reserve = func(context.Context) (func(), error) { return func() { released.Store(true) }, nil }
+		if _, err := m.InstallUpdate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(updateCheckTimeout)
+		synctest.Wait()
+		if !released.Load() {
+			t.Fatal("a stalled recheck still holds the reservation")
+		}
+		m.Close()
+		if m.info.State != app.UpdateError {
+			t.Fatalf("after a stalled recheck: %+v", m.info)
+		}
+	})
 }

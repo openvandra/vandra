@@ -681,9 +681,27 @@ describe("rewinding", () => {
     expect(rewindPoint(shown, 2, 20n)).toEqual({ at: "a1", turn: turnId(2n) });
   });
 
+  it("keeps the discarded suffix hidden when the new native id arrives before its log", () => {
+    const s = create(SessionSchema, {
+      native: "new",
+      forkFrom: "original",
+      forkAt: "a1",
+      rewinds: 1,
+    });
+    const old = create(TurnSchema, { id: turnId(2n), rewound: true, epoch });
+    const rows = [{ data: toBinary(TurnSchema, old) }];
+    const before = ["u1", "a1", "u2", "a2"].map((id) => ({ id }));
+    const after = ["u1", "a1", "edited", "new-answer"].map((id) => ({ id }));
+    const previous = turnRecords(rows, epoch.slice()).rewoundLog;
+    expect(keptByFork(before, s, previous)).toEqual(before.slice(0, 2));
+    expect(keptByFork(after, s, turnRecords(rows, new Uint8Array([2])).rewoundLog)).toEqual(after);
+    const first = create(SessionSchema, { native: "new", rewinds: 1 });
+    expect(keptByFork(before, first, previous)).toEqual([]);
+  });
+
   it("leaves out the records of turns taken back", () => {
     const rewound = create(TurnSchema, { id: turnId(3n), rewound: true });
-    const kept = turnRecords(
+    const { records: kept } = turnRecords(
       [records[0]!, rewound].map((r) => ({ data: toBinary(TurnSchema, r) })),
     );
     expect(kept.map((r) => r.id)).toEqual([turnId(1n)]);

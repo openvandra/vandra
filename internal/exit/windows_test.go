@@ -97,3 +97,24 @@ func keepWindows(t *testing.T, w *Windows, path string) {
 		t.Fatal(err)
 	}
 }
+
+func TestCatalogScopesLearnedWindows(t *testing.T) {
+	w := &Windows{}
+	for _, name := range []string{"", "alias", "canonical", privateTurnText} {
+		w.Learn("agent", "", name, 100)
+	}
+	w.Learn("agent", "provider", "alias", 100)
+	e := &apppb.Engine{Agent: "agent"}
+	if len(w.listed(e)) != 1 || len(w.of("agent")) != 5 {
+		t.Fatal("pruned before discovery")
+	}
+	e.Catalog = []*apppb.Model{{Id: "alias", Resolved: "canonical"}}
+	e.Providers = []*apppb.EngineProvider{{Id: "provider"}}
+	if len(w.listed(e)) != 3 || len(w.of("agent")) != 4 {
+		t.Fatal("used personal models before the provider listed its own")
+	}
+	e.Providers[0].Models = []string{"other"}
+	if len(w.listed(e)) != 3 || len(w.of("agent")) != 3 {
+		t.Fatal("wrong catalog")
+	}
+}

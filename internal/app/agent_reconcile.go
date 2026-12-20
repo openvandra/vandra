@@ -307,7 +307,9 @@ func (m *manager) run(ctx context.Context, c *apppb.AgentConfig, found []agentfi
 	if c.GetPath() != "" && c.GetInstallation() != pick.Installation.GetId() {
 		m.holdChosen(ctx, c, pick.Installation.GetId())
 	}
-	if gen := m.a.gens.currentOf(id); running && gen != nil && was.fingerprint == pick.Fingerprint {
+	// Different installation paths can resolve to the same program file.
+	if gen := m.a.gens.currentOf(id); running && gen != nil &&
+		was.installation == pick.Installation.GetId() && was.fingerprint == pick.Fingerprint {
 		if gen.Name != c.GetName() {
 			m.a.gens.rename(id, c.GetName())
 			_ = m.a.publishAgents(ctx)

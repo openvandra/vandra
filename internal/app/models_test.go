@@ -60,6 +60,17 @@ func TestSessionsUseTheModelChosen(t *testing.T) {
 	equal(t, f.agent.models, "big/high", "/")
 }
 
+func TestEffortOnlyUsesLatestSessionModel(t *testing.T) {
+	f := newModeledFixture(t)
+	create(f)
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("big")})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("high")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("max")})
+	if s := f.session(sid); s.GetModel() != "big" || s.GetEffort() != "high" {
+		t.Fatalf("session uses %q/%q", s.GetModel(), s.GetEffort())
+	}
+}
+
 func TestModelsNotOfferedAreTheUsersToName(t *testing.T) {
 	f := newModeledFixture(t)
 	create(f)

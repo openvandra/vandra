@@ -13,10 +13,11 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/nodekit"
-	"github.com/Bowl42/keywire/go/observe"
+
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/exit"
 )
 
@@ -30,10 +31,14 @@ type ExitConfig struct {
 	// its own words; a supervising Node may change it over the socket.
 	HideEngineErrors bool
 	LAN              bool
-	HTTPS            *HTTPSConfig
-	Relays           *[]string
-	Start            func(context.Context) (ExitServices, error)
-	Log              *slog.Logger
+	// NodeHosted is an Exit a Node supervises and lends from. It serves
+	// without a LAN address until one appears, and its relays are the
+	// Node's, which change over the control socket.
+	NodeHosted bool
+	HTTPS      *HTTPSConfig
+	Relays     *[]string
+	Start      func(context.Context) (ExitServices, error)
+	Log        *slog.Logger
 }
 
 // ExitServices are started only once the process owns its state directory.
@@ -57,6 +62,8 @@ type ExitRequest struct {
 	Name     string
 	// HideEngineErrors is the "errors" command's choice.
 	HideEngineErrors bool
+	// Relays is the "relays" command's list.
+	Relays []string `json:",omitempty"`
 }
 
 // RunExit reuses the Node's identity and reachability managers, with only
@@ -120,6 +127,10 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	if err = srv.HandleQuery("exit.renew", exit.ShareQuery{Host: host}, state.Guests); err != nil {
 		return err
 	}
+	if cfg.NodeHosted && cfg.Relays == nil {
+		// None from the Node is none, not a standalone Exit's saved list.
+		cfg.Relays = &[]string{}
+	}
 	relays, err := newRelaysManager(cfg.Dir, cfg.Relays)
 	if err != nil {
 		return err
@@ -137,6 +148,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	lan := newLANManager(ctx, cfg.Dir, port, mux, cfg.Log, endpoints.setLAN)
 	defer lan.Close()
+	lan.waitForAddress = cfg.NodeHosted
 	host.Reach = func() (*apppb.ExitOffer, error) {
 		if err := endpoints.flush(); err != nil {
 			return nil, err
@@ -157,7 +169,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		bases, offeredRelays := exitOfferAddresses(bases, relays.URLs())
 		return &apppb.ExitOffer{Network: id.Network[:], HostKey: id.Keypair.Public[:], Endpoints: bases, Relays: offeredRelays}, nil
 	}
-	network, err := keywire.New(keywire.Config{Domain: app.Domain, App: appName, Network: id.Network, Keypair: id.Keypair, Signer: id.Signer, Roster: id.Roster, Guests: host, AnonymousGuestsOnly: true, MapPorts: true, STUN: publicSTUN, Relays: relays.URLs, Observer: observe.Log(slog.Default()), Extensions: []keywire.Extension{srv.Extension()}})
+	network, err := keywire.New(keywire.Config{Domain: app.Domain, App: appName, Network: id.Network, Keypair: id.Keypair, Signer: id.Signer, Roster: id.Roster, Guests: host, AnonymousGuestsOnly: true, MapPorts: true, STUN: publicSTUN, Relays: relays.URLs, Extensions: []keywire.Extension{srv.Extension()}})
 	if err != nil {
 		return err
 	}
@@ -173,10 +185,10 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 		}
 	}()
 	mux.Handle("/ws", network)
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
+	server := &http.Server{ErrorLog: bridge.PrivateHTTPLog, Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
 	lan.networkChanged = network.NetworkChanged
 	if err = https.start(cfg.HTTPS); err != nil {
-		return err
+		return ErrExitTLS
 	}
 	if err = lan.start(cfg.LAN); err != nil {
 		return err
@@ -191,7 +203,15 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 			}
 		}
 	}()
-	go serveExitControl(ctx, control, host, exitReachStatus(cfg.Dir, host, relays.URLs, services.Status), services.Reload, services.Policy, endpoints.notify)
+	var followRelays func([]string) error
+	if cfg.NodeHosted {
+		relays.changed = func(urls []string) {
+			endpoints.setRelays(urls)
+			network.NetworkChanged()
+		}
+		followRelays = relays.follow
+	}
+	go serveExitControl(ctx, control, host, exitReachStatus(cfg.Dir, host, relays.URLs, services.Status), services.Reload, services.Policy, endpoints.notify, followRelays)
 	go endpoints.run(ctx)
 	cfg.Log.Info("Exit is serving", "address", ln.Addr().String())
 	select {

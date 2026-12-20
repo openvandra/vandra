@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +128,125 @@ func TestALevelChosenMidTurnAllowsWhatItAllows(t *testing.T) {
 	r.setLevel("ask")
 	if got := ask("edit"); got != "deny" || len(out.asked) != 3 {
 		t.Fatalf("an edit after ask was chosen again: %q, asked %d", got, len(out.asked))
+	}
+}
+
+// A model that offers its levels under an option ID of its own is set to
+// a level by that ID, not the one the session's first model used.
+func TestALevelIsSetByTheChosenModelsOwnOption(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:         []string{"fast", "planner"},
+		ModelEffortIDs: map[string]string{"planner": "planner_reasoning"},
+		ModelEfforts:   map[string][]string{"planner": {"low", "medium", "high"}},
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner", Effort: "medium"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if id, cur := a.cur.Load().open.optionID(out.bound, "thought_level"); id != "planner_reasoning" || cur != "medium" {
+		t.Fatalf("effort option %q at %q", id, cur)
+	}
+}
+
+// A session choosing no model after another is returned to the model a
+// new session starts on, and a level is set for that one.
+func TestChoosingNoModelReturnsToTheDefault(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:       []string{"fast", "planner"},
+		ModelEfforts: map[string][]string{"fast": {"low", "medium"}, "planner": {}},
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+	a.Setup, a.DefaultModel = kept.Keep, kept.DefaultModel
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+		t.Fatal(err)
+	}
+	s.Native, s.Model, s.Effort = out.bound, "", "medium"
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	open := a.cur.Load().open
+	if _, model := open.optionID(s.Native, "model"); model != "fast" {
+		t.Errorf("model after choosing the default: %q", model)
+	}
+	if _, effort := open.optionID(s.Native, "thought_level"); effort != "medium" {
+		t.Errorf("effort after choosing the default: %q", effort)
+	}
+}
+
+// A session resumed by a program that has not yet seen a new session,
+// as after agy is upgraded, may be on any model: choosing no model, it is
+// returned to the one a new session says is the default, or, where none
+// says, the turn ends before any prompt is sent.
+func TestAResumedSessionChoosingNoModelRunsNoOtherModel(t *testing.T) {
+	for _, learns := range []bool{true, false} {
+		o := fakeacp.Options{Dir: t.TempDir(), Modes: []string{"default"}, Models: []string{"fast", "planner"}}
+		first := fake(t, o)
+		first.ModelOption = "model"
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner"}
+		out := &output{}
+		if err := first.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+			t.Fatal(err)
+		}
+		first.Close()
+
+		a := fake(t, o)
+		a.ModelOption = "model"
+		kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+		a.Setup, a.DefaultModel = kept.Keep, kept.DefaultModel
+		if !learns {
+			a.Setup = func(acp.SessionSetup, bool) {}
+		}
+		s.Native = out.bound
+		// Chosen again, planner is not set, the session being on it.
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+			t.Fatal(err)
+		}
+		s.Model = ""
+		err := a.Turn(ctx(t), s, app.Prompt{Text: "three"}, &output{})
+		got := summary(items(t, a, s))
+		if !learns {
+			if err == nil || !strings.Contains(err.Error(), "default") {
+				t.Errorf("no default known: %v", err)
+			}
+			if strings.Contains(got, "three") {
+				t.Errorf("prompt sent with no default known: %s", got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The reply names the model the prompt ran on.
+		if _, ran, _ := strings.Cut(got, "Heard: three ["); !strings.HasPrefix(ran, " fast]") {
+			t.Errorf("transcript %s", got)
+		}
+	}
+}
+
+// A session offering no choice of model is not asked to run the default
+// a session before said.
+func TestASessionOfferingNoModelIsNotMovedToTheDefault(t *testing.T) {
+	a := fake(t, fakeacp.Options{})
+	a.ModelOption = "model"
+	a.DefaultModel = func() string { return "fast" }
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A model the agent takes but does not run ends the turn: no level is
+// set, nor prompt sent, for another model.
+func TestATurnStopsWhenTheAgentRunsAnotherModel(t *testing.T) {
+	a := fake(t, fakeacp.Options{Models: []string{"fast", "planner"}, IgnoreModel: "planner"})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner", Effort: "low"}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, &output{}); err == nil || !strings.Contains(err.Error(), "planner") {
+		t.Fatalf("turn on the wrong model: %v", err)
 	}
 }

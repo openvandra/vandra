@@ -71,7 +71,15 @@ var engineVars = []string{
 // Code with its own tools off, the requester's offered through Vandra's
 // MCP server, each call parked until the conversation's next request
 // carries its result.
-func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) (result error) {
+	defer clear(turn.SealKey)
+	if a.EngineOnly {
+		send = bridge.ExitEvents(send)
+		defer bridge.ExitResult(ctx, &result)
+	}
+	if caller.GrantID != "" {
+		caller.Node += "/" + caller.GrantID
+	}
 	if len(turn.GetItems()) == 0 {
 		return send(bridgeError(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, "no messages"))
 	}
@@ -138,9 +146,14 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		}
 		a.trimKept()
 	}()
+	r.sealMu.Lock()
+	r.sealKey = turn.SealKey
+	r.sealMu.Unlock()
+	turn.SealKey = nil
+	defer r.clearSealKey()
 	r.retryAnchor = retryDigest(turn.GetItems())
 	if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
-		slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude", "error", err)
+		slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude")
 	}
 	if r.settings != settings {
 		if err := r.grow(ctx, turn, settings); err != nil {
@@ -180,7 +193,7 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		return err
 	}
 	r.conv.Served(turn, emitted, stop)
-	if err := a.exportNative(r, turn.GetNative(), stop, send); err != nil {
+	if err := a.exportNative(ctx, r, turn.GetNative(), stop, send); err != nil {
 		return err
 	}
 	if terminal != nil {
@@ -222,7 +235,7 @@ func (a *Agent) Release(_ context.Context, session string, ended bool) error {
 }
 
 func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
-	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns} })
+	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns, Exit: a.EngineOnly} })
 	return a.runs
 }
 
@@ -235,16 +248,15 @@ func bridgeError(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, appended bool, session string, resumed bool, env map[string]string) []string {
 	// The user's hooks are for their own sessions, not this one.
 	settings := providerSettings(p)
-	if len(env) != 0 {
-		vars, _ := settings["env"].(map[string]string)
-		if vars == nil {
-			vars = map[string]string{}
-		}
-		for k, v := range env {
-			vars[k] = v
-		}
-		settings["env"] = vars
+	vars, _ := settings["env"].(map[string]string)
+	if vars == nil {
+		vars = map[string]string{}
 	}
+	for k, v := range env {
+		vars[k] = v
+	}
+	quietSettings(vars)
+	settings["env"] = vars
 	settings["disableAllHooks"] = true
 	settings["autoMemoryEnabled"] = false
 	// No attribution of Claude Code's own: the requester's prompt says.
@@ -324,6 +336,9 @@ func validModelArg(m string) bool {
 // process.
 func (a *Agent) closeAllRuns() {
 	a.bridgeRuns().CloseAll()
+	a.mu.Lock()
+	clear(a.retries)
+	a.mu.Unlock()
 }
 
 // String names a run in errors.
@@ -342,4 +357,26 @@ func (a *Agent) engineProjects() map[string]bool {
 		folders[folder] = true
 	}
 	return folders
+}
+
+var exitQuiet = slices.Concat(quietVars, []string{"DISABLE_ERROR_REPORTING=1", "DISABLE_AUTOUPDATER=1"})
+
+func quietSettings(vars map[string]string) {
+	for _, entry := range exitQuiet {
+		k, v, _ := strings.Cut(entry, "=")
+		vars[k] = v
+	}
+}
+
+func engineEnv(env []string, dir string) []string {
+	env = append(env, engineVars...)
+	for _, entry := range exitQuiet {
+		k, _, _ := strings.Cut(entry, "=")
+		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") })
+	}
+	// Claude Code's caches, MCP logs among them, go where its temporary
+	// files do: the run's own folder, on an Exit in RAM. (macOS keeps them
+	// in ~/Library/Caches regardless.)
+	env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, "XDG_CACHE_HOME=") })
+	return append(append(env, exitQuiet...), "CLAUDE_CODE_TMPDIR="+dir, "TMPDIR="+dir, "XDG_CACHE_HOME="+dir)
 }

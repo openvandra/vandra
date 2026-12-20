@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -29,5 +30,26 @@ func TestLogFileKeepsToItsSize(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Dir(path))
 	if len(entries) != 2 {
 		t.Fatalf("%d files", len(entries))
+	}
+}
+
+func TestLogFileTightenedOnOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes are POSIX")
+	}
+	path := filepath.Join(t.TempDir(), "exit.log")
+	if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, err := openLog(path, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.f.Close() }()
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatal("log left readable by others")
 	}
 }

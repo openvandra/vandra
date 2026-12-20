@@ -361,6 +361,9 @@ func TestAProcessCarryingWorkIsKeptForTheTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.agent.Detach()
+	for _, key := range []string{"SHLVL", "OLDPWD", "_", "TERM_SESSION_ID", "XPC_SERVICE_NAME"} {
+		t.Setenv(key, "changed-at-restart")
+	}
 	next := h.nextNode()
 	next.PruneAround(func(string) (bool, bool) { return false, false })
 	next.Woken(func(string) {})
@@ -370,10 +373,16 @@ func TestAProcessCarryingWorkIsKeptForTheTurn(t *testing.T) {
 	next.mu.Unlock()
 	h.agent = next
 	other := h.ref
-	other.Effort = "high"
+	other.ClaudeAutoMemory = "off"
 	if err := next.Turn(ctx(t), other, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
-		t.Fatalf("with another effort: %v", err)
+		t.Fatalf("with other memory settings: %v", err)
 	}
+	t.Run("different environment", func(t *testing.T) {
+		t.Setenv("HTTPS_PROXY", "https://changed.invalid")
+		if err := next.Turn(ctx(t), h.ref, app.Prompt{Text: "hi"}, &recorder{h: h}); !errors.Is(err, errCarriesWork) {
+			t.Fatalf("with changed environment: %v", err)
+		}
+	})
 	changed := h.ref
 	changed.Tools = []app.Tool{{Name: "echo", Description: "Echoes.", Schema: json.RawMessage(`{"type":"object"}`)}}
 	r := &recorder{h: h}

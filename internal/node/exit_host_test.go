@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,8 +44,11 @@ func init() {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
 	e := standaloneEngine{Providers: fixtureExitProviders{dir: dir}, entered: make(chan struct{}), ended: make(chan struct{})}
-	err := RunExit(ctx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
+	err := RunExit(ctx, ExitConfig{Dir: dir, NodeHosted: true, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
 		return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) {
+			if os.Getenv("CLAUDE_CONFIG_DIR") != "/synthetic/claude" || os.Getenv("CODEX_HOME") != "/synthetic/codex" {
+				return "wrong native home", nil
+			}
 			return fmt.Sprintf(`{"nativeToken":%t}`, os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") == "synthetic-native-token"), nil
 		}, Policy: func([]exit.LendingPolicy) error { return nil }, Close: func() {}}, nil
 	}})
@@ -74,8 +78,20 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	if err := writeFile(filepath.Join(child, "providers.json"), []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
+	// A standalone Exit's relays, kept in the same directory, are not the Node's.
+	if err := saveRelays(child, app.SharedRelays{URLs: []string{"ws://127.0.0.1:1/standalone"}}); err != nil {
+		t.Fatal(err)
+	}
+	relays, err := newRelaysManager(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	exe, _ := os.Executable()
-	h := &hostedExit{dir: child, exe: exe, relays: func() []string { return nil }, name: func() string { return "Synthetic Node" }}
+	h := &hostedExit{
+		env: []string{"CLAUDE_CONFIG_DIR=/synthetic/claude", "CODEX_HOME=/synthetic/codex"},
+		dir: child, exe: exe, relays: relays.URLs, relaysMoved: make(chan struct{}, 1), name: func() string { return "Synthetic Node" },
+	}
+	relays.changed = func([]string) { h.relaysChanged() }
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	defer func() { _ = h.SetEnabled(context.Background(), false) }()
@@ -94,6 +110,9 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, err := h.ask(ctx, ExitRequest{Command: "status"})
+	if status == "wrong native home" {
+		t.Fatal(status)
+	}
 	if err != nil || status != `{"nativeToken":true}` {
 		t.Fatalf("native token did not reach child: %v", err)
 	}
@@ -106,6 +125,9 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := offer.Offer
+	if len(o.Relays) != 0 {
+		t.Fatalf("offer has relays the Node does not: %v", o.Relays)
+	}
 	// The borrower sees the lending Node, not the lender's label for them.
 	if o.Name != "Synthetic Node" {
 		t.Fatalf("offer name: %q", o.Name)
@@ -152,6 +174,27 @@ func TestHostedExitIsolationAndRestart(t *testing.T) {
 	}
 	if _, err := bridge.ReadChunked(ctx, ch, 4096); err != nil {
 		t.Fatal(err)
+	}
+	// The Node's relays changing reaches the child without restarting it:
+	// the borrower's connection stays and sees each list.
+	for _, urls := range [][]string{{"ws://127.0.0.1:1/a", "ws://127.0.0.1:1/b"}, {"ws://127.0.0.1:1/b"}, nil} {
+		if _, err := relays.SetRelays(app.SharedRelays{URLs: urls}); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			b, err := cl.Query(ctx, "exit.addresses", nil)
+			if err != nil {
+				t.Fatalf("a relay change disconnected the borrower: %v", err)
+			}
+			var got exit.Addresses
+			if err := json.Unmarshal(b, &got); err != nil {
+				t.Fatal(err)
+			}
+			if slices.Equal(got.Relays, urls) {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 	if err := h.SyncProviders(ctx, nil); err != nil {
 		t.Fatal(err)

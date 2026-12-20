@@ -2,10 +2,13 @@ package claude
 
 import (
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -62,41 +65,119 @@ func claudeWindow(id string, used *float64, reset int64, status string) *apppb.L
 	return w
 }
 
+var limitParseFailures atomic.Uint64
+
+// parseLimits keeps the usable windows of a rate_limit_event. A window
+// missing its usage or reset is dropped alone; the others still count.
+// What was dropped is reported as unread windows, so the Node can tell it
+// from an event of status alone. Failures are logged by the shape of the
+// event, never by its values.
 func parseLimits(raw json.RawMessage) []*apppb.LimitWindow {
+	windows, dropped, ok := decodeLimits(raw)
+	if !ok || len(dropped) > 0 {
+		slog.Warn("Claude rate_limit_event incomplete", "count", limitParseFailures.Add(1), "kept", len(windows), "dropped", dropped, "shape", limitShape(raw))
+	}
+	if !ok {
+		return []*apppb.LimitWindow{app.UnreadLimitWindow("event")}
+	}
+	for _, name := range dropped {
+		windows = append(windows, app.UnreadLimitWindow(name))
+	}
+	return windows
+}
+
+// A valid status alone reports no windows. ok is false for an event that
+// could not be read at all; dropped names the windows left out of one that
+// could.
+func decodeLimits(raw json.RawMessage) (out []*apppb.LimitWindow, dropped []string, ok bool) {
 	if len(raw) > 16<<10 {
-		return nil
+		return nil, nil, false
 	}
 	var n limitInfo
 	if json.Unmarshal(raw, &n) != nil || n.Status == "" || len(n.Windows) > app.MaxLimitWindows {
-		return nil
+		return nil, nil, false
 	}
 	if _, ok := limitStatus(n.Status); !ok {
-		return nil
+		return nil, nil, false
 	}
-	var out []*apppb.LimitWindow
+	out = make([]*apppb.LimitWindow, 0, len(n.Windows)+1)
 	// Stable order makes a multi-window observation deterministic.
 	for _, id := range slices.Sorted(maps.Keys(n.Windows)) {
 		v := n.Windows[id]
-		if v.Used == nil || v.Reset == nil {
-			return nil
+		var w *apppb.LimitWindow
+		if v.Used != nil && v.Reset != nil {
+			w = claudeWindow(id, v.Used, *v.Reset, v.Status)
 		}
-		w := claudeWindow(id, v.Used, *v.Reset, v.Status)
 		if w == nil {
-			return nil
+			dropped = append(dropped, windowName(id))
+			continue
 		}
 		out = append(out, w)
 	}
 	if n.Type != "" {
 		if _, ok := n.Windows[n.Type]; !ok {
-			w := claudeWindow(n.Type, n.Used, n.Reset, n.Status)
-			if w == nil {
-				return nil
+			if w := claudeWindow(n.Type, n.Used, n.Reset, n.Status); w != nil {
+				out = append(out, w)
+			} else {
+				dropped = append(dropped, windowName(n.Type))
 			}
-			out = append(out, w)
 		}
 	}
 	if len(out) > app.MaxLimitWindows {
-		return nil
+		dropped = append(dropped, windowName(out[len(out)-1].GetId()))
+		out = out[:app.MaxLimitWindows]
 	}
-	return out
+	return out, dropped, true
+}
+
+// windowName names a window in a log: its own name if Vandra knows it.
+func windowName(id string) string {
+	switch id {
+	case "five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_overage_included":
+		return id
+	}
+	return "other"
+}
+
+// limitShape describes which known fields an event and each of its
+// windows carry, for a log that must not hold their values.
+func limitShape(raw json.RawMessage) string {
+	if len(raw) > 16<<10 {
+		return "oversized"
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil {
+		return "unreadable"
+	}
+	shape := fields(top, "status", "rateLimitType", "utilization", "resetsAt", "unifiedWindows")
+	var windows map[string]map[string]json.RawMessage
+	if json.Unmarshal(top["unifiedWindows"], &windows) != nil {
+		return shape
+	}
+	for i, id := range slices.Sorted(maps.Keys(windows)) {
+		if i == app.MaxLimitWindows {
+			shape += fmt.Sprintf(" +%d", len(windows)-i)
+			break
+		}
+		shape += " " + windowName(id) + "{" + fields(windows[id], "utilization", "resetsAt", "status") + "}"
+	}
+	return shape
+}
+
+// fields lists which of known are set, and how many other keys there are.
+func fields(m map[string]json.RawMessage, known ...string) string {
+	var have []string
+	extra := len(m)
+	for _, k := range known {
+		if v, ok := m[k]; ok {
+			extra--
+			if string(v) != "null" {
+				have = append(have, k)
+			}
+		}
+	}
+	if extra > 0 {
+		have = append(have, fmt.Sprintf("+%d", extra))
+	}
+	return strings.Join(have, ",")
 }

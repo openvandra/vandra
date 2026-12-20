@@ -30,6 +30,14 @@ func (l *logFile) open() error {
 		return err
 	}
 	st, err := f.Stat()
+	if err == nil {
+		// One an earlier version made may be readable by others, and so
+		// may the one it rotated out.
+		err = f.Chmod(0o600)
+		if rotated := os.Chmod(l.path+".1", 0o600); err == nil && !os.IsNotExist(rotated) {
+			err = rotated
+		}
+	}
 	if err != nil {
 		_ = f.Close()
 		return err

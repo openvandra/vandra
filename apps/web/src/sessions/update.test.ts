@@ -2,7 +2,14 @@ import { Failure } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
 import { UpdateSchema, UpdateState } from "@vandra/app";
 import { expect, it } from "vitest";
-import { forceable, updateEach, updateOffered, updateOrder, updateStatus } from "./update.ts";
+import {
+  forceable,
+  statusShown,
+  updateEach,
+  updateOffered,
+  updateOrder,
+  updateStatus,
+} from "./update.ts";
 
 const update = (fields: Parameters<typeof create<typeof UpdateSchema>>[1]) =>
   create(UpdateSchema, { version: "1.0.0", state: UpdateState.IDLE, ...fields });
@@ -40,4 +47,29 @@ it("updates the Node it goes through last, and the others past one that refuses"
   expect(asked).toEqual(order);
   expect(running).toEqual(["a"]);
   expect([...failed.keys()]).toEqual(["b"]);
+});
+
+it("fails a forced update the Node still refuses, rather than asking again", async () => {
+  const { running, failed } = await updateEach(
+    ["a"],
+    async () => {
+      throw new Failure("installing", "agents");
+    },
+    true,
+  );
+  expect(running).toEqual([]);
+  expect([...failed.keys()]).toEqual(["a"]);
+});
+
+it("shows a check asked here that failed, even with a release found before", () => {
+  const failed = (available: string) =>
+    update({ available, state: UpdateState.ERROR, error: "timed out" });
+  // The rail: a failure the Node keeps with the release it had found.
+  expect(statusShown(failed("1.1.0"), true, true)).toBe(true);
+  expect(statusShown(failed(""), true, true)).toBe(true);
+  expect(statusShown(update({ state: UpdateState.CHECKING }), true, true)).toBe(true);
+  // Checked again and found: the release to install is said instead.
+  expect(statusShown(update({ available: "1.1.0" }), true, true)).toBe(false);
+  // Not asked here, an offer stays an offer.
+  expect(statusShown(failed("1.1.0"), true, false)).toBe(false);
 });

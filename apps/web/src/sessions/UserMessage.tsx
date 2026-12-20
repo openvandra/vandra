@@ -10,7 +10,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { parseRefs } from "@vandra/app";
 import { memo, type ReactNode, use } from "react";
-import { CopyButton } from "@/components/copy-button";
 import {
   Attachment,
   AttachmentContent,
@@ -36,6 +35,7 @@ import {
 } from "@/components/user-message";
 import { useFold } from "@/hooks/use-fold";
 import { t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { isCommand } from "./commands.ts";
 import { GuestAttribution } from "./GuestAttribution.tsx";
@@ -138,7 +138,6 @@ export const UserMessage = memo(function UserMessage({
               </AttachmentContent>
             </Attachment>
           ))}
-        {!e.text && <ShareMessageMenu id={e.id} live={e.live} />}
         {e.text && !e.images?.length && !e.files?.length && isCommand(e.text) ? (
           <UserMessageCommand>{e.text}</UserMessageCommand>
         ) : (
@@ -146,19 +145,6 @@ export const UserMessage = memo(function UserMessage({
             <UserMessageText
               open={open}
               onOpenChange={setOpen}
-              actions={
-                <>
-                  <CopyButton
-                    value={e.text}
-                    labels={{
-                      copy: t("start.copy"),
-                      copied: t("turn.copied"),
-                      failed: t("copy.failed"),
-                    }}
-                  />
-                  <ShareMessageMenu id={e.id} live={e.live} />
-                </>
-              }
               labels={
                 {
                   title: t("message.yours"),
@@ -179,20 +165,37 @@ export const UserMessage = memo(function UserMessage({
             <span>{t("message.viaToken", { name: e.viaToken })}</span>
           </UserMessageFooter>
         )}
-        {(footer || onEdit) && (
-          <UserMessageFooter {...(footerShown && { className: "opacity-100" })}>
-            {footer}
-            {onEdit && (
-              <UserMessageAction label={t("message.edit")} onClick={() => onEdit(e.id)}>
-                <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
-              </UserMessageAction>
-            )}
-          </UserMessageFooter>
-        )}
+        {/* Under it, as for any length or none: what it says of it, and
+            what can be done with it. */}
+        <UserMessageFooter {...(footerShown && { className: "opacity-100" })}>
+          {footer}
+          {onEdit && (
+            <UserMessageAction label={t("message.edit")} onClick={() => onEdit(e.id)}>
+              <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
+            </UserMessageAction>
+          )}
+          <SentActions id={e.id} text={e.text} live={e.live} />
+        </UserMessageFooter>
       </Message>
     </SelectionMessage>
   );
 });
+
+// SentActions are what can be done with a sent message: copy its text,
+// and share it with those after it.
+export function SentActions({ id, text, live }: { id: string; text: string; live: boolean }) {
+  return (
+    <>
+      {text && (
+        <CopyButton
+          value={text}
+          labels={{ copy: t("start.copy"), copied: t("turn.copied"), failed: t("copy.failed") }}
+        />
+      )}
+      <ShareMessageMenu id={id} live={live} />
+    </>
+  );
+}
 
 export function ShareMessageMenu({ id, live }: { id: string; live: boolean }) {
   const selection = use(ShareSelectionContext);

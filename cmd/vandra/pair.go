@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/apiclient"
 	"github.com/Bowl42/vandra/internal/node"
 )
 
@@ -44,7 +45,7 @@ func runPair(args []string) error {
 	}
 	answer, err := node.Ask(dir, request)
 	if err != nil {
-		return err
+		return apiclient.LocalNetworkError(err, false)
 	}
 	if request == "pair" {
 		return printInvite(os.Stdout, answer)

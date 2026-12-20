@@ -46,9 +46,13 @@ var pickedVars = []string{
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL=haiku", "ANTHROPIC_DEFAULT_FABLE_MODEL=fable",
 }
 
-// smallFastVar would name the background requests' model above
-// ANTHROPIC_DEFAULT_HAIKU_MODEL.
-const smallFastVar = "ANTHROPIC_SMALL_FAST_MODEL"
+// An account uses its own model names. A bridge sets its picks after
+// clearing all the ways a parent or the user's settings could override them.
+var modelVars = []string{
+	"ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL",
+	"ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+	"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL",
+}
 
 // providerEnv is the environment for a process of s: env without what a
 // parent Claude Code set, and with s's provider, without the Node's way to
@@ -60,12 +64,16 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 	}
 	env = slices.DeleteFunc(env, func(e string) bool {
 		k, _, _ := strings.Cut(e, "=")
-		return slices.Contains(authVars, k)
+		k = strings.ToUpper(k)
+		if (p.Bridged || p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT) && slices.Contains(modelVars, k) {
+			return true
+		}
+		return slices.Contains(authVars, k) || p.ContextWindow > 0 && (k == "CLAUDE_CODE_AUTO_COMPACT_WINDOW" || k == "CLAUDE_CODE_MAX_CONTEXT_TOKENS")
 	})
 	if p.Bridged {
-		for _, q := range slices.Concat(quietVars, pickedVars, []string{smallFastVar}) {
+		for _, q := range quietVars {
 			k, _, _ := strings.Cut(q, "=")
-			env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") })
+			env = slices.DeleteFunc(env, func(e string) bool { key, _, _ := strings.Cut(e, "="); return strings.EqualFold(key, k) })
 		}
 		env = slices.Concat(env, quietVars, pickedVars)
 	}
@@ -88,18 +96,38 @@ func providerEnv(env []string, p *app.Provider) ([]string, error) {
 	return env, nil
 }
 
-// providerArgs are the settings that point a process at p, above the
-// user's own: an endpoint's URL, and its key read by a command on its file
-// so that the key is in neither arguments nor environment.
-func providerArgs(p *app.Provider) []string {
-	if p == nil {
-		return nil
+func memoryEnv(env []string, memory string) []string {
+	if memory == "" || memory == "default" {
+		return env
 	}
-	b, _ := json.Marshal(providerSettings(p))
-	return []string{"--settings", string(b)}
+	const key = "CLAUDE_CODE_DISABLE_AUTO_MEMORY="
+	env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, key) })
+	if memory == "off" {
+		env = append(env, key+"1")
+	}
+	return env
 }
 
-// providerSettings are the settings providerArgs gives, none for nil.
+// sessionSettings are the settings that point a process at p, above the
+// user's own: an endpoint's URL, and its key read by a command on its file
+// so that the key is in neither arguments nor environment.
+func sessionSettings(p *app.Provider, memory string) ([]string, error) {
+	settings := providerSettings(p)
+	switch memory {
+	case "", "default":
+		if p == nil {
+			return nil, nil
+		}
+	case "on", "off":
+		settings["autoMemoryEnabled"] = memory == "on"
+	default:
+		return nil, fmt.Errorf("claude: invalid claude_auto_memory %q", memory)
+	}
+	b, _ := json.Marshal(settings)
+	return []string{"--settings", string(b)}, nil
+}
+
+// providerSettings are the settings sessionSettings gives, none for nil.
 func providerSettings(p *app.Provider) map[string]any {
 	if p == nil {
 		return map[string]any{}
@@ -107,6 +135,11 @@ func providerSettings(p *app.Provider) map[string]any {
 	env := map[string]string{}
 	for _, k := range authVars {
 		env[k] = ""
+	}
+	if p.Bridged || p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+		for _, k := range modelVars {
+			env[k] = ""
+		}
 	}
 	if p.Bridged {
 		// Above the user's own settings, which may turn them back on or

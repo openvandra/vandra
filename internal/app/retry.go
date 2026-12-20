@@ -76,9 +76,13 @@ func (a *App) takeRetry(s *apppb.Session, m *apppb.QueuedMessage) bool {
 	return true
 }
 
+// scheduleRetry has session id looked at by resumeFailed at at, or
+// sooner if it already is: each look schedules the next it needs.
 func (a *App) scheduleRetry(id string, at time.Time) {
 	a.mu.Lock()
-	a.retries[id] = at
+	if was, ok := a.retries[id]; !ok || at.Before(was) {
+		a.retries[id] = at
+	}
 	a.mu.Unlock()
 	select {
 	case a.retryPoke <- struct{}{}:
@@ -129,9 +133,10 @@ func (a *App) retryLoop(ctx context.Context) {
 }
 
 // resumeFailed sends session id the message that resumes its failed turn, once
-// due, if it still waits to be.
+// due, if it still waits to be, and starts its queue where it waited for
+// earlier work or a slot and no longer must.
 func (a *App) resumeFailed(ctx context.Context, id string) error {
-	return a.srv.Update(ctx, func(tx state.Tx) error {
+	return a.updateAsking(ctx, id, func(tx state.Tx, ask **heldAsk) error {
 		s, err := loadSession(tx, id)
 		if isNotFound(err) {
 			return nil
@@ -139,9 +144,12 @@ func (a *App) resumeFailed(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		if err := a.resumeEarlier(tx, s, ask); err != nil {
+			return err
+		}
 		r := s.GetRetry()
 		if r == nil {
-			return nil
+			return a.resumeReplies(tx, s)
 		}
 		if at := time.UnixMilli(r.GetAtMs()); time.Now().Before(at) {
 			a.scheduleRetry(id, at)
@@ -158,6 +166,10 @@ func (a *App) resumeFailed(ctx context.Context, id string) error {
 		}
 		s.Retry = nil
 		if _, err := a.submit(tx, s, &apppb.QueuedMessage{Text: retryText(r), Messages: r.GetMessages(), Retry: r.GetAttempt(), Limit: r.GetLimit()}, true); err != nil {
+			if admissionFull(err) {
+				a.scheduleRetry(id, time.Now().Add(time.Second))
+				return nil
+			}
 			return err
 		}
 		return saveSession(tx, s)

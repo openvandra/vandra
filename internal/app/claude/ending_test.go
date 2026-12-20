@@ -83,16 +83,22 @@ func TestATurnWaitsForItsEvictedProcess(t *testing.T) {
 	h := heldHarness(t)
 	h.agent.PruneAround(known(false))
 	for _, id := range []string{sid, otherSid} {
-		if err := <-h.turnOn(ctx(t), id, "hello"); err != nil {
+		if err := <-h.turnOn(ctx(t), id, "background-shell"); err != nil {
 			t.Fatal(err)
 		}
 		knownDone(t, h.agent, id)
+	}
+	if _, run := h.agent.commandRun(h.ref, "job"); run != "run2" {
+		t.Fatalf("before eviction, got run %q", run)
 	}
 	reached, release := holdEnding(t)
 	defer release()
 	third := h.turnOn(ctx(t), thirdSid, "hello")
 	if id := <-reached; id != sid {
 		t.Fatalf("evicted %q, not the longest at rest", id)
+	}
+	if err := h.agent.StopCommand(ctx(t), h.ref, "job", "run2"); err == nil {
+		t.Fatal("stopped a command on an evicted process")
 	}
 	first := h.turnOn(ctx(t), sid, "again")
 	waiting(t, first)

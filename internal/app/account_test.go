@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -303,6 +304,13 @@ func TestSessionReportTakesPrecedenceOverSlowerStartupProbe(t *testing.T) {
 			if !proto.Equal(agent.GetAccount(), account) {
 				t.Fatalf("startup replaced session account with %v", agent.GetAccount())
 			}
+			if account != nil {
+				limitsMust(t, out.Limits([]*apppb.LimitWindow{testWindow("weekly")}))
+				a.probeAccount(ctx, a.gens.currentOf("gate"))
+				if _, ok, err := a.srv.Get(ctx, limits, "home:gate"); err != nil || ok {
+					t.Fatalf("later probe retained previous plan: %v %v", ok, err)
+				}
+			}
 		})
 	}
 }
@@ -322,15 +330,51 @@ func (c countingTx) Put(collection, id string, data []byte) error {
 func TestATurnNotSignedInMarksTheAgent(t *testing.T) {
 	f := newFixture(t)
 	create(f)
+	limitsMust(t, f.app.bridgeLimits("gate", nil)(f.ctx, []*apppb.LimitWindow{testWindow("weekly")}))
+	if f.rows(limits)["home:gate"] == nil {
+		t.Fatal("missing initial plan")
+	}
 	f.must("session.send", send("signed-out"))
 	f.started("signed-out")
 	f.waitIdle(sid)
+	version := string(f.rows(sharePrivate)[homePlanVersion+"gate"])
+	if version == "" || f.rows(limits)["home:gate"] != nil {
+		t.Fatal("failed turn did not invalidate the plan")
+	}
+	limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return f.app.markAgentState(tx, "gate", apppb.AgentState_AGENT_STATE_SIGNED_OUT, "")
+	}))
+	if string(f.rows(sharePrivate)[homePlanVersion+"gate"]) != version {
+		t.Fatal("repeated sign-out changed the plan version")
+	}
 	agent := &apppb.Agent{}
 	if err := proto.Unmarshal(f.rows(agents)["gate"], agent); err != nil {
 		t.Fatal(err)
 	}
 	if agent.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT || !strings.HasPrefix(f.lastTurn(sid), "TURN_STATUS_FAILED") {
 		t.Fatalf("agent %v after %s", agent.GetState(), f.lastTurn(sid))
+	}
+}
+
+func TestHomeOAuthDenialSignsOutOnTheFailedTurn(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.send", send("home denial"))
+	f.started("home denial")
+	f.agent.release <- fmt.Errorf("%w: %w. Please run /login", ErrSignedOut, ErrOAuthRevoked)
+	f.waitIdle(sid)
+
+	// The gate has no account probe that could repair a missed sign-out.
+	last := f.session(sid).GetLastTurn()
+	if last.GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED || !strings.Contains(last.GetError(), "/login") {
+		t.Error("the failed turn lost the sign-in instruction")
+	}
+	agent := &apppb.Agent{}
+	if err := proto.Unmarshal(f.rows(agents)["gate"], agent); err != nil {
+		t.Fatal(err)
+	}
+	if agent.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+		t.Error("home account was not signed out when the turn ended")
 	}
 }
 

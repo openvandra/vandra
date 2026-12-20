@@ -3,7 +3,10 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
+	"strings"
+	"sync/atomic"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -23,7 +26,8 @@ type rateLimitSnapshot struct {
 	Secondary *rateLimitWindow `json:"secondary"`
 }
 
-func codexWindows(n rateLimitSnapshot) ([]*apppb.LimitWindow, bool) {
+// codexWindows keeps the usable windows of n; dropped names the others.
+func codexWindows(n rateLimitSnapshot) (out []*apppb.LimitWindow, dropped []string) {
 	id := n.ID
 	if id == "" {
 		id = "codex"
@@ -34,15 +38,15 @@ func codexWindows(n rateLimitSnapshot) ([]*apppb.LimitWindow, bool) {
 			atLimit = true
 		}
 	}
-	var out []*apppb.LimitWindow
 	for i, v := range []*rateLimitWindow{n.Primary, n.Secondary} {
 		if v == nil {
 			continue
 		}
-		if v.Used == nil || v.Reset < 0 || v.Reset > math.MaxInt64/1000 || v.Minutes != nil && *v.Minutes <= 0 {
-			return nil, false
-		}
 		suffix := []string{"primary", "secondary"}[i]
+		if v.Used == nil || v.Reset < 0 || v.Reset > math.MaxInt64/1000 || v.Minutes != nil && *v.Minutes <= 0 {
+			dropped = append(dropped, suffix)
+			continue
+		}
 		kind, label := apppb.LimitKind_LIMIT_KIND_OTHER, suffix
 		if v.Minutes != nil {
 			label = fmt.Sprintf("%d minutes", *v.Minutes)
@@ -80,24 +84,78 @@ func codexWindows(n rateLimitSnapshot) ([]*apppb.LimitWindow, bool) {
 		}
 		w := &apppb.LimitWindow{Id: id + ":" + suffix, Kind: kind, Label: label, UsedFraction: &used, ResetsAtMs: v.Reset * 1000, Status: status}
 		if !app.ValidLimitWindow(w) {
-			return nil, false
+			dropped = append(dropped, suffix)
+			continue
 		}
 		out = append(out, w)
 	}
-	return out, true
+	return out, dropped
 }
 
-// parseLimits accepts an account/rateLimits/updated notification.
+var limitParseFailures atomic.Uint64
+
+// parseLimits accepts an account/rateLimits/updated notification. A window
+// that cannot be read is dropped alone; failures are logged by the shape
+// of the notification, never by its values.
 func parseLimits(raw json.RawMessage) []*apppb.LimitWindow {
-	if len(raw) > 16<<10 {
-		return nil
-	}
 	var p struct {
 		Limits rateLimitSnapshot `json:"rateLimits"`
 	}
-	if json.Unmarshal(raw, &p) != nil {
-		return nil
+	if len(raw) > 16<<10 || json.Unmarshal(raw, &p) != nil {
+		slog.Warn("Codex rateLimits notification unreadable", "count", limitParseFailures.Add(1), "shape", limitShape(raw))
+		return []*apppb.LimitWindow{app.UnreadLimitWindow("event")}
 	}
-	windows, _ := codexWindows(p.Limits)
+	windows, dropped := codexWindows(p.Limits)
+	if len(dropped) > 0 {
+		slog.Warn("Codex rateLimits notification incomplete", "count", limitParseFailures.Add(1), "kept", len(windows), "dropped", dropped, "shape", limitShape(raw))
+	}
+	// What was dropped is reported as unread windows, so the Node can tell
+	// it from a notification without windows.
+	for _, name := range dropped {
+		windows = append(windows, app.UnreadLimitWindow(name))
+	}
 	return windows
+}
+
+// limitShape describes which known fields a notification's windows carry,
+// for a log that must not hold their values.
+func limitShape(raw json.RawMessage) string {
+	if len(raw) > 16<<10 {
+		return "oversized"
+	}
+	var p struct {
+		Limits map[string]json.RawMessage `json:"rateLimits"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return "unreadable"
+	}
+	if p.Limits == nil {
+		return "no rateLimits"
+	}
+	shape := fields(p.Limits, "limitId", "limitName", "rateLimitReachedType", "primary", "secondary")
+	for _, name := range []string{"primary", "secondary"} {
+		var w map[string]json.RawMessage
+		if json.Unmarshal(p.Limits[name], &w) == nil && w != nil {
+			shape += " " + name + "{" + fields(w, "usedPercent", "windowDurationMins", "resetsAt") + "}"
+		}
+	}
+	return shape
+}
+
+// fields lists which of known are set, and how many other keys there are.
+func fields(m map[string]json.RawMessage, known ...string) string {
+	var have []string
+	extra := len(m)
+	for _, k := range known {
+		if v, ok := m[k]; ok {
+			extra--
+			if string(v) != "null" {
+				have = append(have, k)
+			}
+		}
+	}
+	if extra > 0 {
+		have = append(have, fmt.Sprintf("+%d", extra))
+	}
+	return strings.Join(have, ",")
 }

@@ -56,6 +56,14 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 				}
 			}
 			if g.GetReview() {
+				// Refused now, as one sent at once is, not once reviewed.
+				session, err := loadSession(c.Tx, g.GetSession())
+				if err != nil {
+					return err
+				}
+				if err := refuseArchived(session); err != nil {
+					return err
+				}
 				list, err := ids(c.Tx, reviews)
 				if err != nil {
 					return err
@@ -112,7 +120,8 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			if err != nil {
 				return err
 			}
-			if q == nil || g.GetLevel() != apppb.ShareLevel_SHARE_LEVEL_MANAGE && !ownsGuest(q.GetGuest(), c.Peer) {
+			manage := g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE
+			if !manage && (q == nil || !ownsGuest(q.GetGuest(), c.Peer)) || q == nil && !unqueue.GetRun() {
 				return forbidden()
 			}
 			// Sent now into a running turn, as steering it.
@@ -126,9 +135,9 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 				}
 			}
 			if name == "queue.remove" {
-				err = a.unqueue(c.Tx, unqueue)
+				err = a.unqueueCall(c, unqueue)
 			} else {
-				err = a.editQueued(c.Tx, edit)
+				err = a.editQueued(c.Tx, c.Peer, edit)
 			}
 			if err != nil {
 				return err
@@ -183,6 +192,9 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 func (a *App) sendGuest(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) error {
 	before, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
+		return err
+	}
+	if err := refuseArchived(before); err != nil {
 		return err
 	}
 	agent := a.agent(before.GetAgent())

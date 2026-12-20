@@ -99,8 +99,8 @@ type answering struct {
 
 // learn keeps the context window a result says the model answering has.
 func (a *answering) learn(f frame) {
-	if u, ok := f.ModelUsage[a.model]; ok && a.r.windows != nil {
-		a.r.windows.Learn(a.r.model, u.ContextWindow)
+	if a.r.windows != nil {
+		a.r.windows.Learn(a.r.model, f.resultWindow(a.r.p, a.model))
 	}
 }
 
@@ -164,8 +164,10 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			// own for their notices, without asking the model.
 			return 0, nil
 		}
-		a.learn(f)
 		if a.ended != 0 && !f.IsError {
+			if a.model != "" {
+				a.learn(f)
+			}
 			return a.ended, a.stop(a.ended)
 		}
 		// A turn that ended without the model's stop. Not marked an error,
@@ -192,14 +194,15 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(tokens, window)}})
 		}
 		a.settled = true
-		low := strings.ToLower(msg)
 		switch {
-		case a.reset != 0 || strings.Contains(low, "limit"):
+		case a.reset != 0 || cause.Class == bridge.CauseUsageLimit:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA
 			cause.Class = bridge.CauseUsageLimit
-		case strings.Contains(low, "auth") || strings.Contains(low, "log in") || strings.Contains(low, "login"):
+		case cause.Class == bridge.CauseInvalidRequest:
+			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID
+		case cause.Class == bridge.CauseAuth:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH
-		case strings.Contains(low, "overloaded"):
+		case cause.Class == bridge.CauseOverloaded:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
 		}
 		return 0, a.fail(kind, msg, cause)
@@ -236,7 +239,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 				point.SignatureBytes, point.Signature = a.retrySignatureBytes, hex.EncodeToString(a.retrySignatureHash.Sum(nil))
 			}
 			if err := a.r.retryOwner.saveRetryPoint(a.r.retryKey, point); err != nil {
-				slog.Warn("bridge retry replay not retained", "agent", "claude", "error", err)
+				slog.Warn("bridge retry replay not retained", "agent", "claude")
 			}
 		}
 		// A thinking-only end_turn may be retried by Claude Code before
@@ -367,10 +370,9 @@ func (a *answering) observe(raw json.RawMessage) {
 	if a.limits == nil {
 		return
 	}
-	if windows := parseLimits(raw); len(windows) > 0 {
-		if err := a.limits(a.ctx, windows); err != nil {
-			slog.Warn("bridge plan limits not kept", "agent", "claude", "error", err)
-		}
+	// An event whose windows were all dropped still says one arrived.
+	if err := a.limits(a.ctx, parseLimits(raw)); err != nil {
+		slog.Warn("bridge plan limits not kept", "agent", "claude")
 	}
 }
 

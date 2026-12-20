@@ -11,15 +11,17 @@ import (
 	"github.com/Bowl42/vandra/internal/app/codex"
 )
 
-func openExitPlugin(id string, personal bool) (agentplugin.Open, error) {
+func openExitPlugin(id string, personal bool, vault string) (agentplugin.Open, error) {
 	switch id {
 	case "claude":
 		return func(ctx context.Context, init agentplugin.Init) (app.Agent, error) {
+			init.Vault = vault
 			agent, err := shipped[id](ctx, init)
 			if err != nil {
 				return nil, err
 			}
 			agent.(*claude.Agent).EngineOnly = true
+			agent.(*claude.Agent).LegacyIDs = init.LegacyIDs
 			return agent, nil
 		}, nil
 	case "codex":
@@ -40,6 +42,11 @@ func openExitPlugin(id string, personal bool) (agentplugin.Open, error) {
 			agent.Private = true
 			agent.EngineOnly = true
 			agent.EngineState = filepath.Join(init.Dir, "engine")
+			if vault != "" {
+				if err := agent.PinExitStorage(); err != nil {
+					return nil, err
+				}
+			}
 			if personal {
 				return agent, nil
 			}

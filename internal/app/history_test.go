@@ -321,3 +321,25 @@ func TestAPastSessionOpenedToReadIsUnlistedUntilATurn(t *testing.T) {
 		t.Fatalf("unlisted after a message: %v", s)
 	}
 }
+
+func TestArchivedScratchSessionAppearsInHomeHistory(t *testing.T) {
+	f := newScratchFixture(t, t.TempDir())
+	f.agent.bind = true
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid})
+	f.must("session.send", send("one"))
+	f.started("one")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	s := f.session(sid)
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	f.agent.setHistory([]Past{{Native: s.GetNative(), Cwd: s.GetCwd()}, {Native: "unbound", Cwd: s.GetCwd()}}, nil)
+	f.must("project.refreshHistory", &apppb.RefreshHistory{})
+	p := f.waitPast("gate:"+s.GetNative(), func(p *apppb.PastSession) bool { return p.GetSession() == sid })
+	if !p.GetHome() {
+		t.Fatal("archived scratch session missing from home history")
+	}
+	unbound := f.waitPast("gate:unbound", func(p *apppb.PastSession) bool { return p != nil })
+	if !unbound.GetHome() {
+		t.Fatal("unbound scratch session missing from home history")
+	}
+}

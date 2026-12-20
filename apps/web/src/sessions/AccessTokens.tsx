@@ -3,7 +3,6 @@ import { ArrowRight01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { createToken, decodeToken, revokeToken, TOKENS, type Token, TokenLevel } from "@vandra/app";
 import { useCallback, useEffect, useState } from "react";
-import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -34,7 +33,10 @@ import {
 import { noRows, useCollection } from "../node/hooks.ts";
 import type { NodeClient, NodeEntry } from "../node/nodes.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale, type MessageKey } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import {
   mergeTokens,
@@ -47,7 +49,12 @@ import {
 } from "./accessTokens.ts";
 import { relative } from "./PastSessions.tsx";
 
-const levels = [TokenLevel.READ, TokenLevel.MESSAGE, TokenLevel.CONTROL] as const;
+const levels = [
+  TokenLevel.READ,
+  TokenLevel.MESSAGE,
+  TokenLevel.CONTROL,
+  TokenLevel.MANAGE,
+] as const;
 const levelKeys: Record<number, MessageKey> = {
   [TokenLevel.READ]: "tokens.level.read",
   [TokenLevel.MESSAGE]: "tokens.level.message",
@@ -103,7 +110,7 @@ export function AccessTokens({ nodes }: { nodes: NodeClient[] }) {
         ))}
         <NewToken nodes={nodes} />
       </ItemGroup>
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
     </>
   );
 }
@@ -139,19 +146,20 @@ function TokenRow({
 }) {
   const t = useMessages();
   const { kind, target, node } = scopeOf(token.scope);
+  const masked = useMasking();
   const where = nodeName(nodes, node);
   const date = new Intl.DateTimeFormat(getMessageLocale(), { dateStyle: "medium" });
   return (
     <Item size="compact" role="listitem">
       <ItemContent className="min-w-0">
         <ItemTitle>
-          <span className="truncate">{token.name}</span>
+          <span className="truncate">{masked ? "***" : token.name}</span>
           <Badge variant="outline">{t(levelKeys[token.level] ?? "tokens.level.read")}</Badge>
         </ItemTitle>
         <ItemDescription className="truncate">
           {t(scopeKeys[kind])}
-          {where && ` · ${where}`}
-          {target && ` · ${target}`} ·{" "}
+          {where && ` · ${masked ? "***" : where}`}
+          {target && ` · ${masked ? "***" : target}`} ·{" "}
           {t("tokens.expires", { date: date.format(new Date(Number(token.expiresMs))) })} ·{" "}
           {token.lastUsedMs > 0n
             ? t("tokens.used", { when: relative(Number(token.lastUsedMs)) })
@@ -182,6 +190,7 @@ function NewToken({ nodes }: { nodes: NodeClient[] }) {
   const [kind, setKind] = useState<ScopeKind>("node");
   const [target, setTarget] = useState("");
   const [days, setDays] = useState("30");
+  const masked = useMasking();
   const [secret, setSecret] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -208,6 +217,7 @@ function NewToken({ nodes }: { nodes: NodeClient[] }) {
       setBusy(false);
     }
   };
+  if (masked) return <>***</>;
   return (
     <Dialog
       open={open}
@@ -347,7 +357,7 @@ function NewToken({ nodes }: { nodes: NodeClient[] }) {
                 {t("tokens.create")}
               </Button>
             </Field>
-            {error && <FieldError>{error}</FieldError>}
+            {error && <PrivateError>{error}</PrivateError>}
           </FieldGroup>
         )}
       </DialogContent>

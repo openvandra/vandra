@@ -21,6 +21,7 @@ export function ProjectView({
   model,
   models,
   machine,
+  onCommand,
   href,
   draft,
 }: {
@@ -29,6 +30,7 @@ export function ProjectView({
   model: NodeModel;
   models: Map<string, NodeModel>;
   machine: NodeIdentity | undefined;
+  onCommand: ComponentProps<typeof ProjectPage>["onCommand"];
   href: (session: string) => string;
   // draft is what a new conversation needs but its project.
   draft: Omit<ComponentProps<typeof NewConversation>, "project" | "chosen" | "header" | "children">;
@@ -71,6 +73,7 @@ export function ProjectView({
         }
         machine={machine}
         href={href}
+        onCommand={onCommand}
         past={pastIn(
           withArchived(model.history, model.sessions),
           project.path,

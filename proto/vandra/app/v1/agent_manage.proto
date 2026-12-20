@@ -281,16 +281,38 @@ message AgentOperation {
   // revision is the AgentConfig revision it was asked against.
   int64 revision = 9;
   AgentPhase phase = 10;
-  // waiting_for counts the turns, background tasks and processes of the
-  // agent it waits on to end, in AGENT_PHASE_WAITING. Waiting interrupts
-  // none of them; turns asked meanwhile wait too, and then run with the
-  // new program.
+  // Active leases and sessions with background work on this operation.
   uint32 waiting_for = 11;
   int64 created_ms = 12;
   int64 started_ms = 13;
   int64 ended_ms = 14;
   // error says why it failed, was canceled or interrupted.
   AgentOperationError error = 15;
+  // wait describes the queue head while this operation waits.
+  AgentWait wait = 16;
+}
+
+message AgentWait {
+  string operation = 1;
+  string agent = 2;
+  AgentPhase phase = 3;
+  uint32 background_sessions = 4;
+  uint32 active_leases = 5;
+  // With no work counted, a waiting head is checking for background work.
+  bool refreshing = 6;
+}
+
+// Read-only queue information for tokens scoped to the Node or Network.
+message ListedAgentOperations {
+  repeated ListedAgentOperation operations = 1;
+}
+
+message ListedAgentOperation {
+  string id = 1;
+  string agent = 2;
+  AgentPhase phase = 3;
+  AgentWait wait = 4;
+  string error_code = 5;
 }
 
 enum AgentAction {

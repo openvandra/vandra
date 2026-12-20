@@ -90,7 +90,7 @@ func TestSentOutcomesBoundHistoryAndFollowStartingAndCompaction(t *testing.T) {
 		}
 		for i := 0; i < 65; i++ {
 			m := &apppb.QueuedMessage{Text: "queued", SentId: fmt.Sprint(i), Sender: (keywire.Key{}).String()}
-			if err := q.add(m, false, false); err != nil {
+			if err := q.add(m, false, false, testQueueRoom); err != nil {
 				return err
 			}
 			if err := q.remove(m); err != nil {

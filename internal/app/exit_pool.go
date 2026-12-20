@@ -24,6 +24,8 @@ var exitConnIdle = 2 * time.Minute
 // the Exit's per-network guest connection limit.
 type exitPool struct {
 	mu      sync.Mutex
+	probing bool
+	quality map[[32]byte]*exitQuality
 	conns   map[string]*exitPoolEntry
 	dialing map[string]*exitDial
 	dials   map[*exitDial]struct{}
@@ -31,7 +33,12 @@ type exitPool struct {
 }
 
 type exitPoolEntry struct {
+	quality     *exitQuality
 	id          string
+	via         string
+	public      keywire.Key
+	idleUntil   time.Time
+	idleSince   time.Time
 	fp          [32]byte
 	policyFP    [32]byte
 	conn        *keywire.Conn
@@ -60,6 +67,9 @@ type exitDial struct {
 }
 
 type exitLease struct {
+	quality *exitQuality
+	via     string
+	public  keywire.Key
 	client  *state.Client
 	reused  bool
 	release func()
@@ -120,14 +130,8 @@ func exitDialFingerprints(e *apppb.Exit, kp keywire.Keypair, allowed []netip.Add
 	return fp, policyFP
 }
 
-func (a *App) acquireExit(ctx context.Context, id string) (*exitLease, error) {
-	callCtx, finish, err := a.beginExitCall(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var e *apppb.Exit
-	var addresses []string
-	err = a.update(callCtx, func(tx state.Tx) error {
+func (a *App) exitDestination(ctx context.Context, id string) (e *apppb.Exit, addresses []string, err error) {
+	err = a.update(ctx, func(tx state.Tx) error {
 		var err error
 		e, err = loadExit(tx, id)
 		if err != nil {
@@ -136,6 +140,15 @@ func (a *App) acquireExit(ctx context.Context, id string) (*exitLease, error) {
 		addresses, err = loadExitDialAddresses(tx, id)
 		return err
 	})
+	return e, addresses, err
+}
+
+func (a *App) acquireExit(ctx context.Context, id string) (*exitLease, error) {
+	callCtx, finish, err := a.beginExitCall(ctx)
+	if err != nil {
+		return nil, err
+	}
+	e, addresses, err := a.exitDestination(callCtx, id)
 	if err != nil {
 		finish()
 		return nil, err
@@ -296,19 +309,29 @@ func (a *App) acquireExit(ctx context.Context, id string) (*exitLease, error) {
 
 func (a *App) runExitDial(dialCtx context.Context, id string, d *exitDial, e *apppb.Exit, kp keywire.Keypair, addresses []string) {
 	defer d.cancel()
-	c, via, err := dialExitVia(dialCtx, e.Host, kp, e.Share, nil, addresses)
+	p := &a.exitPool
+	var quality *exitQuality
+	if len(e.Host.Relays) > 1 {
+		quality = p.qualityFor(d.fp)
+	}
+	c, path, err := dialExitRanked(dialCtx, e.Host, kp, e.Share, nil, addresses, quality)
 	if err != nil {
 		a.finishExitDialErr(id, d, err)
 		return
 	}
-	a.noteExitVia(id, via)
+
 	cl, err := state.NewClient(c, state.ClientOptions{})
 	if err != nil {
 		_ = c.Close()
 		a.finishExitDialErr(id, d, err)
 		return
 	}
-	a.refreshExitAddresses(dialCtx, cl, e)
+	via := path.via
+	if quality != nil && via != "" {
+		a.applyExitAddresses(dialCtx, e, path.reach)
+	} else {
+		a.refreshExitAddresses(dialCtx, cl, e)
+	}
 	if connDone(c) {
 		err := c.Err()
 		if err == nil {
@@ -323,7 +346,6 @@ func (a *App) runExitDial(dialCtx context.Context, id string, d *exitDial, e *ap
 		expires = tok.Expires
 	}
 
-	p := &a.exitPool
 	p.mu.Lock()
 	delete(p.dials, d)
 	if d.aborted || d.waiters == 0 || a.exitOff.Load() || dialCtx.Err() != nil {
@@ -346,7 +368,10 @@ func (a *App) runExitDial(dialCtx context.Context, id string, d *exitDial, e *ap
 	refreshCtx, stopRefresh := context.WithCancel(context.Background())
 	// Transfer one reference directly to each waiting caller before waking them.
 	entry := &exitPoolEntry{
+		quality:     quality,
 		id:          id,
+		via:         via,
+		public:      kp.Public,
 		fp:          d.fp,
 		policyFP:    d.policyFP,
 		conn:        c,
@@ -379,6 +404,7 @@ func (a *App) runExitDial(dialCtx context.Context, id string, d *exitDial, e *ap
 			}
 		}
 		p.conns[id] = entry
+		a.noteExitVia(id, via)
 	} else {
 		entry.retired = true
 	}
@@ -387,10 +413,17 @@ func (a *App) runExitDial(dialCtx context.Context, id string, d *exitDial, e *ap
 	p.mu.Unlock()
 
 	closeEntries(toClose)
-	go a.exitAddressesLoop(refreshCtx, cl, e)
+	a.watchExit(refreshCtx, entry, e)
+}
+
+func (a *App) watchExit(refreshCtx context.Context, entry *exitPoolEntry, e *apppb.Exit) {
+	go a.exitAddressesLoop(refreshCtx, entry.client, e)
+	if entry.quality != nil && entry.via != "" {
+		go a.monitorExit(refreshCtx, entry, e.Host.Relays, entry.quality)
+	}
 	go func() {
-		<-c.Done()
-		stopRefresh()
+		<-entry.conn.Done()
+		entry.stopRefresh()
 		a.exitPool.onConnClosed(entry)
 	}()
 }
@@ -413,8 +446,11 @@ func (a *App) finishExitDialErr(id string, d *exitDial, err error) {
 func (a *App) newExitLease(entry *exitPoolEntry, reused bool, finish func()) *exitLease {
 	var once sync.Once
 	return &exitLease{
-		client: entry.client,
-		reused: reused,
+		quality: entry.quality,
+		client:  entry.client,
+		via:     entry.via,
+		public:  entry.public,
+		reused:  reused,
 		release: func() {
 			once.Do(func() {
 				a.exitPool.releaseEntry(entry)
@@ -450,10 +486,16 @@ func (p *exitPool) releaseEntryLocked(entry *exitPoolEntry) *exitPoolEntry {
 		entry.retired = true
 		return p.markClosedLocked(entry)
 	}
+	entry.idleSince = time.Now()
+	entry.idleUntil = entry.idleSince.Add(exitConnIdle)
+	p.armIdleLocked(entry)
+	return nil
+}
+
+func (p *exitPool) armIdleLocked(entry *exitPoolEntry) {
 	entry.idleGen++
 	gen := entry.idleGen
-	entry.idleTimer = time.AfterFunc(exitConnIdle, func() { p.expireIdle(entry, gen) })
-	return nil
+	entry.idleTimer = time.AfterFunc(time.Until(entry.idleUntil), func() { p.expireIdle(entry, gen) })
 }
 
 // evictEntry retires this specific connection instance from the pool so the

@@ -8,6 +8,122 @@ drive them from any device, anywhere. No required server, no third-party account
 
 Status: early development.
 
+## Updating Nodes
+
+Use the desktop client once to upgrade older Nodes to a build supporting
+CLI and API updates. The CLI talks to the running Node in your account's
+directory. Use `--dir DIR` to select another local Node.
+
+```sh
+vandra update --all --dry-run --json
+vandra update
+vandra update --node studio --wait 5m
+vandra update --all
+```
+
+Only owner Nodes in the same Network participate. A borrowed Exit belongs
+to its lender's Network. It cannot be updated through the borrower's token,
+App or CLI. Each target verifies the signed release and its own platform
+package. The CLI installs serially, local last, and verifies the running
+build after reconnecting. A manually started Node may need a manual restart.
+
+The CLI preflights the entire batch. Without a wait, a busy Node needing
+an update blocks `--all` before any installation. A current Node with active
+turns does not block it. A dry run reports busy sessions without installing.
+Use `--wait 5m` to wait up to five minutes per Node. Only choose
+`--update-anyway` if you accept cancelling agent installations and
+interrupting active turns on the selected Nodes, as with **Update anyway** in the App. A borrowed run that cannot
+drain in time still stops the update.
+
+### HTTP and MCP
+
+Create a **Manage** token scoped to one Node or the Network. A Node token
+can check or install only on its Node. Updating all requires Network scope.
+Read, Message, Control, project and session tokens cannot update Nodes.
+
+Send a bearer-authenticated POST to `/mcp`. For example, to check one
+Node without installing, use the following JSON-RPC message.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "node_checkUpdate",
+    "arguments": { "node": "studio", "operationId": "check-001" }
+  }
+}
+```
+
+| MCP tool             | HTTP POST                 | Example arguments                               |
+| -------------------- | ------------------------- | ----------------------------------------------- |
+| `node_checkUpdate`   | `/api/node.checkUpdate`   | `{"operationId":"check-001","node":"studio"}`   |
+| `node_installUpdate` | `/api/node.installUpdate` | `{"operationId":"install-001","node":"studio"}` |
+| `node_updateAll`     | `/api/node.updateAll`     | `{"operationId":"fleet-001"}`                   |
+
+Omit `node` to use the token's Node or the receiving Node. Use a fresh
+`operationId` for each operation. Retry at the same endpoint with the same
+token, ID and arguments to retrieve the recorded outcome. A new check
+needs a new ID. Installation replies report acceptance. Check the running
+version after reconnecting. The App and API submit updates for eligible
+Nodes, entry last, and report individual refusals. Inspect each batch
+result. To confirm interruption after a refusal, retry the affected Node
+with a new ID and `"force":true`. Force can cancel agent installations
+and interrupt turns on every selected Node.
+
+## Claude Code auto memory
+
+Claude Code sessions in the same project share a memory directory. To keep
+one session from automatically using that directory, open **More → Advanced**
+in the conversation and choose **Off**. Other sessions keep their settings.
+
+For Claude Code chat sessions, set `claude_auto_memory` with the MCP tools
+`session_create` and `session_update` and read it with `session_list`. The
+HTTP API methods are `session.create`, `session.update` and `session.list`.
+Tokens need control access to change the setting. Guests cannot change it,
+even with manage access.
+
+| Value     | Effect from the next turn                                             |
+| --------- | --------------------------------------------------------------------- |
+| `default` | Inherit Claude Code settings and environment.                         |
+| `on`      | Set `autoMemoryEnabled` to true and clear the inherited disable flag. |
+| `off`     | Set `autoMemoryEnabled` to false and set the disable flag.            |
+
+Omitting the field keeps the current value on update and inherits the
+source value on copy. Pass `default` to reset it. Vandra lets the current
+turn finish and resumes the conversation with the new setting next turn.
+This does not erase earlier context.
+
+The menu requires a Node and Claude plugin that advertise support. Older
+Nodes can silently ignore unknown fields. When forwarding an explicit
+setting, Vandra checks the target's support first and refuses the request
+if it cannot confirm support.
+
+### Reading shared instructions with auto memory off
+
+Claude Code has one switch for automatic reads and writes. In our tests,
+`off` stopped automatic loading of `MEMORY.md`. To provide shared instructions,
+the project owner can explicitly import a file in the project's `CLAUDE.md`.
+For example, `@memory/MEMORY.md` works for a file inside the project.
+
+Claude Code normally stores memory outside the project. Its
+[external import instructions](https://code.claude.com/docs/en/memory)
+require approval in an interactive terminal in that project first. We
+verified that noninteractive sessions skipped unapproved external imports.
+We did not test loading after approval. Vandra leaves instruction files alone.
+
+**Off does not restrict file tools.** An authorized tool can still write
+to the memory directory. Also, `on` clears the disable flag inherited from
+the parent process, but a user setting under `env` can set it again.
+See the [Claude Code test notes](test/bridge/claude-memory.md) for measured
+results and limits.
+
+## Manuals
+
+- [User manual](apps/web/src/manuals/user.md) — run a Node, pair a device and start a conversation.
+- [Integration manual](apps/web/src/manuals/integration.md) — choose token permissions and connect a script or MCP client.
+
 ## Running a relay
 
 When a Node and a device cannot reach each other directly, they can meet at
@@ -59,6 +175,21 @@ nor uses cross-Network Exits; retained grants resume when it turns them back
 on. `vandra node --exit=false` fixes Exits off for that run; `--exit=true`
 fixes them on. Without the flag, Exits start on until changed in settings.
 The same flag is accepted by `vandra service install`.
+
+What a borrowed turn leaves on the lending machine is protected against
+reading the disk later: backups, Time Machine, a lost disk, or another user
+of the same machine. Live sessions stay in memory, and what is kept between
+turns is encrypted with a key only the borrower holds. It does not protect
+against the lender: whoever controls the lending machine can read a running
+turn's memory, including that turn's key, and with it the conversation's
+kept sessions. Lend only to, and borrow only from, people you trust.
+Unless its configuration is declared its own, as in the Exit image, an
+Exit's Claude Code shares the person's: a borrowed run's process records
+there, which hold its session id and working folder but nothing of the
+conversation, are removed as the run ends, and may remain if the Exit
+crashes. A private session can still send what it holds to a session that
+is not private, with `message_send`: privacy is per session, and that
+message is the sender's choice.
 
 ## Pairing through a trusted address
 
@@ -140,6 +271,35 @@ reverse proxy. The plugin keeps its random cookie key in its private state
 directory. A separate bounded replay set records successfully verified
 callbacks until their cookies expire; approved receipts and evidence have
 their own bounded capacity.
+
+## Agent memory limits on Linux
+
+To limit each new Claude Code, Pi or ACP process tree that Vandra keeps
+alive across restarts, set `VANDRA_AGENT_MEMORY_MIB` in the Node environment.
+For example, to allow 4 GiB per tree, run
+
+```sh
+VANDRA_AGENT_MEMORY_MIB=4096 vandra node
+```
+
+Leave the variable unset to disable this policy. The minimum is 128 MiB.
+A managed Node reads the setting from its service environment. Existing
+processes retain their limits when a Node takes them over.
+
+Each holder and its agent run in a [systemd user scope](https://man7.org/linux/man-pages/man1/systemd-run.1.html)
+with [MemoryHigh and MemoryMax](https://man7.org/linux/man-pages/man5/systemd.resource-control.5.html).
+Throttling starts at 80% of the limit, rounded down to whole MiB. At the
+hard limit Linux may terminate a process in the scope, including the agent.
+Allow room for the holder and all tools. ACP sessions that share one process
+share this budget. This setting leaves other launch paths, including Codex
+app servers, external plugins, browsers and terminals, unchanged.
+
+This requires a running user manager, `/usr/bin/systemd-run` with
+`--slice-inherit`, and a visible cgroup v2 memory controller. Since a new scope
+sits outside the Node service, Vandra refuses to move agents out of a leaf
+with its own memory high or hard limit. Place shared limits on the parent
+slice. A new holder checks both limits before starting its agent. If setup
+fails, that agent cannot start under this policy.
 
 ## License
 

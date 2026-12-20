@@ -1,6 +1,7 @@
 import { type Agent, type Provider, type Session, SubagentState } from "@vandra/app";
 import type { AppConversation } from "@/components/agent-app/agent-app-sidebar";
 import { t } from "../shared/messages.ts";
+import { mapTree } from "./conversationTree.ts";
 
 // A subagent's row in the sidebar is named after its conversation's:
 // "<conversation>/a/<call>". A conversation's own id never has a "/".
@@ -41,11 +42,10 @@ export function withSubagents(
   subagentsOf: (id: string) => AppConversation[],
   started: (id: string) => number,
 ): AppConversation[] {
-  return rows.map((r) => {
-    const children = [
-      ...withSubagents(r.children ?? [], subagentsOf, started),
-      ...subagentsOf(r.id),
-    ].sort((a, b) => started(b.id) - started(a.id));
+  return mapTree(rows, (r, nested) => {
+    const children = [...nested, ...subagentsOf(r.id)].sort(
+      (a, b) => started(b.id) - started(a.id),
+    );
     return children.length ? { ...r, children } : r;
   });
 }

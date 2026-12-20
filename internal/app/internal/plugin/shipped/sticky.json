@@ -1,0 +1,12 @@
+{
+  "manifest": 1,
+  "id": "sticky",
+  "name": "Sticky routing",
+  "version": "0.1.0",
+  "vandra": ">=0.0.0",
+  "driver": "inproc/1",
+  "data_version": 0,
+  "start": "eager",
+  "placement": "every",
+  "contributes": { "router": {} }
+}

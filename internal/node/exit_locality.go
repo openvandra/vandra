@@ -31,7 +31,7 @@ func startExitLocality(ctx context.Context, id identity, listener net.Listener, 
 				return
 			}
 			if !reported {
-				log.Warn("Exit LAN discovery is unavailable; existing paths remain enabled", "err", err)
+				log.Warn("Exit LAN discovery is unavailable; existing paths remain enabled")
 				reported = true
 			}
 			timer := time.NewTimer(2 * time.Second)

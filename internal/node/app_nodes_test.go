@@ -84,7 +84,7 @@ func TestAppNodes(t *testing.T) {
 		t.Fatalf("private command: %v", err)
 	}
 	// Only devices name the Network or change how it is joined.
-	for i, name := range []string{"network.rename", "admission.configure", "admission.setPassword"} {
+	for i, name := range []string{"network.rename", "node.rename", "admission.configure", "admission.setPassword"} {
 		if _, err := cl.CommandResult(ctx(t), [16]byte{byte(i + 3)}, name, nil); !errors.As(err, &failure) || failure.Code != "forbidden" {
 			t.Fatalf("Node changed joining settings: %s %v", name, err)
 		}
@@ -127,5 +127,17 @@ func TestAppNodesOthersExcludesConflicts(t *testing.T) {
 	nodes := &appNodes{id: id, roster: roster, key: keywire.Key{1}}
 	if got := nodes.Others(); len(got) != 1 || got[0] != (app.NodeInfo{ID: keywire.NodeID{2}, Name: "Node"}) {
 		t.Fatalf("Others() = %+v", got)
+	}
+}
+
+func TestClientBeforeNetworkReady(t *testing.T) {
+	id, err := loadIdentity(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := newAppNodes(id, nil)
+	_, self := nodes.Self()
+	if client, err := nodes.Client(t.Context(), self); err == nil || client != nil || len(nodes.clients) != 0 {
+		t.Fatal("cached a client before the Network was ready")
 	}
 }

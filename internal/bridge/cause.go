@@ -30,6 +30,7 @@ type Cause struct {
 // The classes of Cause.
 const (
 	CauseAPI             = "api_error"          // the model's API answered with an error
+	CauseInvalidRequest  = "invalid_request"    // the model rejected the request as invalid
 	CauseTooLong         = "prompt_too_long"    // the conversation is longer than the model's window
 	CauseOverloaded      = "overloaded"         // the model is overloaded
 	CauseUsageLimit      = "usage_limit"        // the plan or key is out of its limits
@@ -64,10 +65,11 @@ func (c Cause) Attrs() []any {
 	if c.Status != 0 {
 		attrs = append(attrs, "status", c.Status)
 	}
-	if c.Type != "" {
+	switch c.Type {
+	case "api_error", "overloaded_error", "rate_limit_error", "authentication_error", "invalid_request_error", "permission_error", "not_found_error":
 		attrs = append(attrs, "error_type", c.Type)
 	}
-	if c.Exit != "" {
+	if strings.HasPrefix(c.Exit, "exit status ") || c.Exit == "signal: killed" || c.Exit == "signal: terminated" {
 		attrs = append(attrs, "exit", c.Exit)
 	}
 	if c.Waited != 0 {
@@ -104,6 +106,14 @@ func ParseCause(msg string) Cause {
 		c.Class = CauseExitUnreachable
 	case tooLong.MatchString(msg):
 		c.Class = CauseTooLong
+	case c.Status == 400 || c.Type == "invalid_request_error":
+		// API keys can hit a spending cap or run out of credit under
+		// the same 400 as an invalid token limit.
+		if strings.Contains(low, "usage limit") || strings.Contains(low, "credit balance is too low") {
+			c.Class = CauseUsageLimit
+		} else {
+			c.Class = CauseInvalidRequest
+		}
 	case c.Status == 529 || c.Type == "overloaded_error" || strings.Contains(low, "overloaded"):
 		c.Class = CauseOverloaded
 	case c.Status == 429 || c.Type == "rate_limit_error" || strings.Contains(low, "limit"):

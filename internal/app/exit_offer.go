@@ -44,7 +44,7 @@ func checkExitEngines(in *apppb.Engines, now time.Time) (*apppb.Engines, error) 
 	if len(in.GetEngines()) > maxExitEntries {
 		return nil, invalid("invalid Exit engines")
 	}
-	out := &apppb.Engines{Engines: in.GetEngines()}
+	out := &apppb.Engines{Engines: in.GetEngines(), ReportsLimits: in.GetReportsLimits()}
 	lenders := map[string][]string{}
 	for _, e := range in.GetEngines() {
 		if !validAgentID(e.GetAgent()) || len(e.GetName()) > maxProviderName || !printable(e.GetName()) ||

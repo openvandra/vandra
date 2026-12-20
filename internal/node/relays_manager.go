@@ -76,12 +76,32 @@ func (m *relaysManager) SetRelays(shared app.SharedRelays) (app.RelaysInfo, erro
 		err = saveRelays(m.dir, shared)
 	}
 	if err == nil {
-		m.shared = shared
-		// Serialize publication with the setting so older lists cannot arrive last.
-		if m.changed != nil {
-			m.changed(slices.Clone(next))
-		}
+		m.publishLocked(shared)
 	}
 	m.mu.Unlock()
 	return m.RelaysInfo(), err
+}
+
+// follow takes the list of the Node supervising this Exit, which keeps it.
+func (m *relaysManager) follow(urls []string) error {
+	next, err := ValidateRelays(urls)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.publishLocked(app.SharedRelays{URLs: next})
+	return nil
+}
+
+// publishLocked tells changed only of a new list of addresses: a newer
+// revision may change no more than its metadata, and redialing for it
+// would drop the Node's and its Exit's connections for nothing. It runs
+// under mu so that an older list cannot arrive last.
+func (m *relaysManager) publishLocked(shared app.SharedRelays) {
+	same := slices.Equal(m.shared.URLs, shared.URLs)
+	m.shared = shared
+	if !same && m.changed != nil {
+		m.changed(slices.Clone(shared.URLs))
+	}
 }

@@ -30,7 +30,7 @@ it("finds every machine's projects, those only in history too, and conversations
     create(PastSessionSchema, { id: "p", cwd: "/work/garden", updatedMs: 2n }),
   ];
   models.get(second)!.projects = [create(ProjectSchema, { path: "/work/pears" })];
-  const rows = projectsList(nodes, models, new Map());
+  const rows = projectsList(nodes, models, new Map(), new Uint8Array(32));
   const sessions = [
     { id: `${first}:a`, row: create(SessionSchema, { id: "a", title: "Prune the orchard" }) },
     {

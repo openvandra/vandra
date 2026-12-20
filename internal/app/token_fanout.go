@@ -17,7 +17,7 @@ import (
 
 // fanned are the token methods asked of every Node a token's scope
 // reaches, their answers merged.
-var fanned = map[string]bool{"session.list": true, "session.search": true, "request.list": true}
+var fanned = map[string]bool{processListQuery: true, "session.list": true, "session.search": true, "request.list": true, promptListQuery: true}
 
 // The bounds of asking several Nodes: how many at once, and how long each.
 const (
@@ -52,6 +52,12 @@ type fanAnswer struct {
 // fanOutWidth at once and each within fanOutWait, and answers what each
 // answered, in nodes' order.
 func (a *App) fanOut(ctx context.Context, t *apppb.Token, m *api.Method, nodes []keywire.NodeID, payload []byte) []fanAnswer {
+	return queryNodes(ctx, nodes, payload, func(ctx context.Context, n keywire.NodeID, args []byte) ([]byte, error) {
+		return a.tokenCallAt(ctx, n, t, m, [16]byte{}, args, false)
+	})
+}
+
+func queryNodes(ctx context.Context, nodes []keywire.NodeID, payload []byte, fetch sessionFetch) []fanAnswer {
 	out := make([]fanAnswer, len(nodes))
 	slots := make(chan struct{}, fanOutWidth)
 	var wg sync.WaitGroup
@@ -66,7 +72,7 @@ func (a *App) fanOut(ctx context.Context, t *apppb.Token, m *api.Method, nodes [
 			defer func() { <-slots }()
 			ctx, cancel := context.WithTimeout(ctx, fanOutWait)
 			defer cancel()
-			b, err := a.tokenCallAt(ctx, n, t, m, [16]byte{}, payload)
+			b, err := fetch(ctx, n, payload)
 			out[i] = fanAnswer{node: n, answer: b, err: err}
 		})
 	}
@@ -74,12 +80,25 @@ func (a *App) fanOut(ctx context.Context, t *apppb.Token, m *api.Method, nodes [
 	return out
 }
 
-// fanOutTokenQuery asks a token's session.list or session.search of every
-// Node its scope reaches, and answers their answers merged: the latest
-// first, within the request's limit, naming the Nodes that did not
-// answer. A refusal of the token itself, as at its first Node, is the
-// answer's.
+// fanOutTokenQuery merges the answers of the Nodes the token reaches,
+// naming those that did not answer.
 func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Method, req *dynamicpb.Message) ([]byte, error) {
+	var list apppb.ListSessions
+	if m.Name == listSessionsQuery {
+		if err := remarshal(req, &list); err != nil {
+			return nil, err
+		}
+		if list.GetCursor() != "" {
+			saved, err := a.mergedLists.resume(list.GetCursor(), t.GetId())
+			if err != nil {
+				return nil, err
+			}
+			if !proto.Equal(saved.scope, t.GetScope()) {
+				return nil, invalid("session scope changed; start over")
+			}
+			return a.mergeListed(ctx, t, m, saved, list.GetLimit())
+		}
+	}
 	payload, err := deterministic.Marshal(req)
 	if err != nil {
 		return nil, tokenRefusal("invalid", "the request could not be encoded")
@@ -101,14 +120,25 @@ func (a *App) fanOutTokenQuery(ctx context.Context, t *apppb.Token, m *api.Metho
 		unreachable = append(unreachable, a.nodeLabel(ans.node))
 	}
 	switch m.Name {
-	case "request.list":
-		return proto.Marshal(mergeRequests(got, unreachable))
-	case "session.list":
-		var q apppb.ListSessions
-		if err := remarshal(req, &q); err != nil {
-			return nil, err
+	case processListQuery:
+		return proto.Marshal(mergeProcesses(got, unreachable))
+	case requestListQuery:
+		return proto.Marshal(a.mergeRequests(answers, unreachable))
+	case promptListQuery:
+		return proto.Marshal(mergePrompts(answers, unreachable))
+	case listSessionsQuery:
+		saved := sessionCursor{token: t.GetId(), scope: proto.CloneOf(t.GetScope()), unreachable: unreachable}
+		for _, ans := range answers {
+			if ans.err != nil {
+				continue
+			}
+			src := sessionSource{node: ans.node}
+			if err := src.read(ans.answer); err != nil {
+				return nil, err
+			}
+			saved.nodes = append(saved.nodes, src)
 		}
-		return proto.Marshal(mergeListed(got, int(q.GetLimit()), unreachable))
+		return a.mergeListed(ctx, t, m, saved, list.GetLimit())
 	default:
 		var q apppb.Search
 		if err := remarshal(req, &q); err != nil {
@@ -130,33 +160,36 @@ func unreachableErr(err error) bool {
 	return false
 }
 
-func mergeListed(answers [][]byte, limit int, unreachable []string) *apppb.ListedSessions {
-	if limit == 0 || limit > maxListed {
-		limit = maxListed
+func (a *App) mergeListed(ctx context.Context, t *apppb.Token, m *api.Method, saved sessionCursor, limit uint32) ([]byte, error) {
+	fetch := func(ctx context.Context, node keywire.NodeID, args []byte) ([]byte, error) {
+		return a.tokenCallAt(ctx, node, t, m, [16]byte{}, args, false)
 	}
-	out := &apppb.ListedSessions{Unreachable: unreachable}
-	for _, b := range answers {
-		var l apppb.ListedSessions
-		if proto.Unmarshal(b, &l) == nil {
-			out.Sessions = append(out.Sessions, l.GetSessions()...)
-			out.Partial = out.Partial || l.GetPartial()
-		}
+	out, err := a.mergeSessions(ctx, saved, limit, fetch, nil)
+	if err != nil {
+		return nil, err
 	}
-	slices.SortStableFunc(out.Sessions, func(x, y *apppb.ListedSession) int { return cmp.Compare(y.GetActiveMs(), x.GetActiveMs()) })
-	if len(out.Sessions) > limit {
-		out.Sessions, out.Partial = out.Sessions[:limit], true
-	}
-	return out
+	return proto.Marshal(out)
 }
 
 // mergeRequests is every Node's requests, oldest first, within the size
 // of an answer.
-func mergeRequests(answers [][]byte, unreachable []string) *apppb.ListedRequests {
+func (a *App) mergeRequests(answers []fanAnswer, unreachable []string) *apppb.ListedRequests {
 	var all []*apppb.ListedRequest
 	out := &apppb.ListedRequests{Requests: []*apppb.ListedRequest{}, Unreachable: unreachable}
-	for _, b := range answers {
+	for _, ans := range answers {
+		if ans.err != nil {
+			continue
+		}
 		var l apppb.ListedRequests
-		if proto.Unmarshal(b, &l) == nil {
+		if proto.Unmarshal(ans.answer, &l) == nil {
+			// Trust the transport destination, never a row's claimed Node.
+			if !a.isSelf(ans.node) {
+				for _, r := range l.GetRequests() {
+					if p := r.GetPermission(); p != nil {
+						p.Input, p.InputTruncated = nil, nil
+					}
+				}
+			}
 			all = append(all, l.GetRequests()...)
 			out.Partial = out.Partial || l.GetPartial()
 		}

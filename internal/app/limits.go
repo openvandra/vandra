@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"math"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -10,6 +12,9 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
+
+// MaxLimitClockSkew tolerates small clock differences between plan sources.
+const MaxLimitClockSkew = 2 * time.Minute
 
 // MaxLimitWindows bounds both an observation and a provider's stored windows.
 const MaxLimitWindows = 8
@@ -24,18 +29,59 @@ func ValidLimitWindow(w *apppb.LimitWindow) bool {
 		w.GetResetsAtMs() >= 0 && (w.UsedFraction == nil || !math.IsNaN(w.GetUsedFraction()) && !math.IsInf(w.GetUsedFraction(), 0) && w.GetUsedFraction() >= 0)
 }
 
+// UnreadLimitWindow stands, in an observation, for a window the agent saw
+// but could not read, or for a whole event it could not read. It is never
+// kept; the Node notes on the plan that a window was dropped.
+func UnreadLimitWindow(name string) *apppb.LimitWindow {
+	return &apppb.LimitWindow{Id: name}
+}
+
+func unread(w *apppb.LimitWindow) bool {
+	return w != nil && w.GetLabel() == "" && w.GetKind() == apppb.LimitKind_LIMIT_KIND_UNSPECIFIED
+}
+
+// Limits keeps the usable windows of a limits event and notes that the
+// event arrived, and whether any of its windows was dropped, so a plan
+// whose windows stop changing shows whether its agent stopped reporting,
+// reported none, or reported windows that could not be kept.
 func (o *output) Limits(windows []*apppb.LimitWindow) error {
-	if !validLimits(windows) {
+	if o.t.planless {
 		return nil
 	}
-	o.t.noteLimits(windows)
+	kept, dropped := usableLimits("session", o.id, windows)
+	o.t.noteLimits(kept)
 	return o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, o.id)
 		if err != nil {
 			return err
 		}
-		return observeLimits(tx, s.GetAgent(), o.t.ref.Provider, windows)
+		return observeLimitsEvent(tx, s.GetAgent(), o.t.ref.Provider, o.t.homeVersion, kept, dropped)
 	})
+}
+
+// usableLimits keeps, of an observation, each valid window the first time
+// it is named, up to MaxLimitWindows, and says whether any was left out.
+// The agent has already logged the windows it could not read; others are
+// logged here, by count only.
+func usableLimits(key, value string, windows []*apppb.LimitWindow) ([]*apppb.LimitWindow, bool) {
+	kept := make([]*apppb.LimitWindow, 0, min(len(windows), MaxLimitWindows))
+	seen := map[string]bool{}
+	invalid := 0
+	for _, w := range windows {
+		if unread(w) {
+			continue
+		}
+		if len(kept) == MaxLimitWindows || !ValidLimitWindow(w) || seen[w.GetId()] {
+			invalid++
+			continue
+		}
+		seen[w.GetId()] = true
+		kept = append(kept, w)
+	}
+	if invalid > 0 {
+		slog.Warn("limit windows dropped", key, value, "received", len(windows), "kept", len(kept), "invalid", invalid)
+	}
+	return kept, len(kept) < len(windows)
 }
 
 // validLimits checks an observation as a whole: a few windows, each valid
@@ -54,26 +100,39 @@ func validLimits(windows []*apppb.LimitWindow) bool {
 	return true
 }
 
+// Keep the reset marker across Node and Exit restarts. No account
+// identifier is needed by the child to invalidate its own bridge reports.
+const homePlanVersion = "home-plan-version/"
+
+func clearHomePlan(tx state.Tx, id string) error {
+	if err := clearLocalPlan(tx, "home:"+id); err != nil {
+		return err
+	}
+	return tx.Put(sharePrivate, homePlanVersion+id, []byte(newKeyVersion()))
+}
+
+// A read or turn can finish after its account has been replaced.
+func currentHomePlan(tx state.Tx, agent, version string) (bool, error) {
+	current, _, err := tx.Get(sharePrivate, homePlanVersion+agent)
+	if err != nil || string(current) != version {
+		return false, err
+	}
+	row, err := loadAgent(tx, agent)
+	return row.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT, err
+}
+
 // observeLimits keeps windows as agent saw them through p, nil for its
 // own sign-in: only an account's plan, or the sign-in's, has limits.
-func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.LimitWindow) error {
-	id := "home:" + agent
-	if p != nil {
-		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
-			return nil
-		}
-		// A turn finishing after its provider was removed cannot recreate its row.
-		current, err := loadProvider(tx, p.ID)
-		if isNotFound(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
-			return nil
-		}
-		id = p.ID
+func observeLimits(tx state.Tx, agent string, p *Provider, version string, windows []*apppb.LimitWindow) error {
+	return observeLimitsEvent(tx, agent, p, version, windows, false)
+}
+
+// observeLimitsEvent keeps windows as observeLimits does and notes, on
+// the plan, the event and whether it dropped windows.
+func observeLimitsEvent(tx state.Tx, agent string, p *Provider, version string, windows []*apppb.LimitWindow, dropped bool) error {
+	id, err := currentPlanID(tx, agent, p, version)
+	if err != nil || id == "" {
+		return err
 	}
 	row := &apppb.ProviderLimits{Provider: id}
 	b, ok, err := tx.Get(limits, id)
@@ -95,7 +154,9 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 		fresh = append(fresh, w)
 	}
 	for _, w := range row.GetWindows() {
-		if !seen[w.GetId()] {
+		// A window that has reset since it was seen no longer holds, and
+		// an agent may never report it again.
+		if !seen[w.GetId()] && !windowReset(w, now) {
 			fresh = append(fresh, w)
 		}
 	}
@@ -108,6 +169,13 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 		}
 		return 0
 	})
+	row.EventAtMs = now
+	if dropped {
+		row.DroppedAtMs = now
+	}
+	if len(windows) > 0 {
+		row.RefreshFailedAtMs = 0
+	}
 	row.Windows = fresh[:min(len(fresh), MaxLimitWindows)]
 	b, err = proto.Marshal(row)
 	if err != nil {
@@ -119,11 +187,17 @@ func observeLimits(tx state.Tx, agent string, p *Provider, windows []*apppb.Limi
 // bridgeLimits keeps what agent, answering a bridge here with p, saw of
 // its plan: this Node's to show, as its own turns' are.
 func (a *App) bridgeLimits(agent string, p *Provider) func(context.Context, []*apppb.LimitWindow) error {
-	return func(ctx context.Context, windows []*apppb.LimitWindow) error {
-		if !validLimits(windows) {
+	var version string
+	if p == nil {
+		b, _, err := a.srv.Get(context.Background(), sharePrivate, homePlanVersion+agent)
+		if err != nil {
 			return nil
 		}
-		return a.srv.Update(ctx, func(tx state.Tx) error { return observeLimits(tx, agent, p, windows) })
+		version = string(b.Data)
+	}
+	return func(ctx context.Context, windows []*apppb.LimitWindow) error {
+		kept, dropped := usableLimits("agent", agent, windows)
+		return a.srv.Update(ctx, func(tx state.Tx) error { return observeLimitsEvent(tx, agent, p, version, kept, dropped) })
 	}
 }
 
@@ -144,7 +218,7 @@ func (a *App) pruneLimits(ctx context.Context) error {
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		for _, row := range rows {
 			kept := slices.DeleteFunc(slices.Clone(row.GetWindows()), func(w *apppb.LimitWindow) bool {
-				return w.GetResetsAtMs() > 0 && w.GetResetsAtMs() <= now
+				return windowReset(w, now)
 			})
 			if len(kept) == len(row.GetWindows()) {
 				continue
@@ -155,7 +229,8 @@ func (a *App) pruneLimits(ctx context.Context) error {
 				}
 				continue
 			}
-			b, err := proto.Marshal(&apppb.ProviderLimits{Provider: row.GetProvider(), Windows: kept})
+			row.Windows = kept
+			b, err := proto.Marshal(row)
 			if err != nil {
 				return err
 			}
@@ -165,4 +240,35 @@ func (a *App) pruneLimits(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// windowReset says whether w has reset by now, in Unix milliseconds.
+func windowReset(w *apppb.LimitWindow, now int64) bool {
+	return w.GetResetsAtMs() > 0 && w.GetResetsAtMs() <= now
+}
+
+func currentPlanID(tx state.Tx, agent string, p *Provider, version string) (string, error) {
+	id := "home:" + agent
+	if p == nil {
+		if ok, err := currentHomePlan(tx, agent, version); err != nil || !ok {
+			return "", err
+		}
+	} else {
+		if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+			return "", nil
+		}
+		// A late turn cannot repopulate a removed or rekeyed account.
+		current, err := loadProvider(tx, p.ID)
+		if isNotFound(err) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if current.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT || p.SecretFile != "" && filepath.Base(p.SecretFile) != providerKeyName(current) {
+			return "", nil
+		}
+		id = p.ID
+	}
+	return id, nil
 }

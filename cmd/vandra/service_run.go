@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/Bowl42/vandra/apps/windows/relaunch"
 )
 
 // serviceRestart is how long a Node that failed waits to be started again.
@@ -74,7 +76,7 @@ func runSupervised(args []string) error {
 		// The path the update writes, not this process's: it may be the
 		// build before.
 		cmd := exec.Command(exe, args...)
-		cmd.Env = append(os.Environ(), serviceMarker+"=schtasks")
+		cmd.Env = append(relaunch.Environment(os.Getenv), serviceMarker+"=schtasks")
 		if out != nil {
 			cmd.Stdout, cmd.Stderr = out, out
 		}

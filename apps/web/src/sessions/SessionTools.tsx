@@ -10,10 +10,13 @@ import {
 } from "@/components/composer";
 import { InputGroupSheetContext } from "@/components/ui/input-group";
 import { UsageMeterGraphic } from "@/components/usage-meter";
+import { useTouchFirst } from "@/hooks/use-touch-first";
 import { t } from "../shared/messages.ts";
 import { bridgeModel, bridgeOf } from "./bridge.ts";
 import { effortName, type ModelChoice, ModelPicker } from "./ModelPicker.tsx";
+import type { ModelChange } from "./modelChoice.ts";
 import { levelIcon, levelName, PermissionPicker } from "./Permissions.tsx";
+import { type Said, touchSessionBase } from "./pickerDone.ts";
 import { noPlanLimits, type PlanLimits } from "./planLimits.ts";
 import { contextText, SessionUsage, shown } from "./SessionUsage.tsx";
 import { share } from "./usage.ts";
@@ -48,13 +51,21 @@ export function SessionTools({
   providers: Provider[];
   limits?: PlanLimits;
   choice: ModelChoice;
-  onChoiceChange: (choice: ModelChoice) => void;
+  onChoiceChange: (choice: ModelChange) => void;
   level: string;
   onLevelChange: (level: string) => void;
   // context is a session's usage, shown with a way to compact it.
   context?: { usage: Usage | undefined; session: Session; onCompact: () => void };
 }) {
   const [opened, setOpened] = useState<Opened | null>(null);
+  const touch = useTouchFirst();
+  const editing = touch && (modelOpen ?? opened === "model");
+  const [previous, setPrevious] = useState<Said>();
+  const base = touchSessionBase(
+    previous,
+    editing && agent ? { agent: agent.id, choice } : undefined,
+  );
+  if (base !== previous) setPrevious(base);
   const opener = (name: Opened) => ({
     open: opened === name,
     onOpenChange: (next: boolean) => setOpened((now) => (next ? name : now === name ? null : now)),
@@ -107,8 +118,9 @@ export function SessionTools({
           agent={agent}
           providers={providers}
           limits={limits}
-          value={choice}
+          value={base?.choice ?? choice}
           onValueChange={onChoiceChange}
+          onEffortOnly={onChoiceChange}
           {...opener("model")}
           {...(modelOpen !== undefined ? { open: modelOpen, onOpenChange: onModelOpenChange } : {})}
         />

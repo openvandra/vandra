@@ -9,6 +9,7 @@ const maxListed = 1 << 16
 // processes, how many they are, and when its root started.
 type Usage struct {
 	RSS       uint64
+	Footprint *uint64
 	Processes int
 	Started   time.Time
 }
@@ -62,6 +63,10 @@ func descendants(procs []listed, roots []int) []int {
 // twice, nor one started before its parent, whose id the parent's took
 // over after it ended.
 func trees(procs []listed, roots []int) map[int]Usage {
+	return measureTrees(procs, roots, footprint)
+}
+
+func measureTrees(procs []listed, roots []int, physical func(int) (uint64, bool)) map[int]Usage {
 	byPid := make(map[int]listed, len(procs))
 	children := map[int][]int{}
 	members := map[int][]int{}
@@ -81,6 +86,8 @@ func trees(procs []listed, roots []int) map[int]Usage {
 			continue
 		}
 		u := Usage{Started: r.started}
+		var sum uint64
+		complete := true
 		seen := map[int]bool{root: true}
 		queue := []int{root}
 		for len(queue) > 0 {
@@ -88,6 +95,11 @@ func trees(procs []listed, roots []int) map[int]Usage {
 			queue = queue[1:]
 			p := byPid[pid]
 			u.RSS += p.rss
+			if complete {
+				bytes, ok := physical(pid)
+				complete = ok
+				sum += bytes
+			}
 			u.Processes++
 			next := children[pid]
 			if pid == root {
@@ -101,6 +113,9 @@ func trees(procs []listed, roots []int) map[int]Usage {
 				seen[c] = true
 				queue = append(queue, c)
 			}
+		}
+		if complete {
+			u.Footprint = &sum
 		}
 		out[root] = u
 	}

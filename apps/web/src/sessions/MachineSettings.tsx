@@ -29,7 +29,6 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FieldError } from "@/components/ui/field";
 import {
   Item,
   ItemActions,
@@ -44,6 +43,7 @@ import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
 import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { updateError } from "./update.ts";
 
@@ -165,7 +165,7 @@ function UpdateRow({ client }: { client: Remote }) {
           <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} />
         </Button>
       </Choice>
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
     </>
   );
 }
@@ -222,7 +222,7 @@ function StartRows({ client }: { client: Remote }) {
           </ItemActions>
         </Item>
       ))}
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
     </>
   );
 }

@@ -270,8 +270,30 @@ func TestExitDevice(t *testing.T) {
 		fmt.Println("exit: refused unadvertised effort")
 		return
 	}
-	command("session.create", create)
+	minTurns := int64(1)
+	if prior := os.Getenv("EXIT_RESUME"); prior != "" {
+		data, err := os.ReadFile("/io/resume-id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid = string(data)
+		if prior == "sealed" {
+			minTurns = 2
+		} else {
+			minTurns = 3
+		}
+	} else {
+		command("session.create", create)
+		if os.Getenv("EXIT_SAVE") != "" {
+			if err := os.WriteFile("/io/resume-id", []byte(sid), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	prompt := borrowPrompt(os.Getenv("EXIT_MODEL"))
+	if mark := os.Getenv("EXIT_MARK"); mark != "" {
+		prompt += " " + mark
+	}
 	if os.Getenv("EXIT_EFFORT") != "" {
 		prompt += " [borrow-effort:" + os.Getenv("EXIT_EFFORT") + "]"
 	}
@@ -295,14 +317,15 @@ func TestExitDevice(t *testing.T) {
 		}
 		for _, row := range batch.Rows {
 			session := &apppb.Session{}
-			if row.Deleted || proto.Unmarshal(row.Data, session) != nil || session.Id != sid || session.Turns == 0 || session.State != apppb.SessionState_SESSION_STATE_IDLE {
+			if row.Deleted || proto.Unmarshal(row.Data, session) != nil || session.Id != sid || int64(session.Turns) < minTurns || session.State != apppb.SessionState_SESSION_STATE_IDLE {
 				continue
 			}
 			if action == "failed-session" {
-				if session.LastTurn == nil || session.LastTurn.Status != apppb.TurnStatus_TURN_STATUS_FAILED || !strings.Contains(session.LastTurn.Error, "synthetic lender rejection") {
-					t.Fatalf("borrow hid the lender's error: %v", session.LastTurn)
+				if session.LastTurn == nil || session.LastTurn.Status != apppb.TurnStatus_TURN_STATUS_FAILED ||
+					!strings.Contains(session.LastTurn.Error, "the Exit engine could not sign in") || strings.Contains(session.LastTurn.Error, "synthetic lender rejection") {
+					t.Fatal("expected a redacted lender failure")
 				}
-				fmt.Println("exit: lender error reached borrower")
+				fmt.Println("exit: borrower received redacted failure")
 				return
 			}
 			if action == "revoked-session" {

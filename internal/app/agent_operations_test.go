@@ -440,6 +440,32 @@ func TestAnOperationCanceledWhilePlannedEndsAndNeverRunsAgain(t *testing.T) {
 	}
 }
 
+// A cancel that lands after the runner read the queue, before it
+// registered a stop function, ends the operation with no runner to
+// stop: the runner's copy, still waiting, must not go on to hold the
+// agent's sessions and plan an installer.
+func TestARunnerTakingAnOperationCanceledSinceLeavesItEnded(t *testing.T) {
+	f, _, in := newInstalling(t, "true")
+	if err := f.manage("agent.add", member, &apppb.AddAgent{Id: "alpha", Source: &apppb.AddAgent_Recipe{Recipe: "alpha"}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	read := &apppb.AgentOperation{Id: op1, Agent: "alpha", Action: apppb.AgentAction_AGENT_ACTION_INSTALL, Method: apppb.InstallMethod_INSTALL_METHOD_NPM, Requester: member.Key[:], Revision: 1, Phase: apppb.AgentPhase_AGENT_PHASE_WAITING}
+	canceled := proto.Clone(read).(*apppb.AgentOperation)
+	endOperation(canceled, apppb.AgentPhase_AGENT_PHASE_CANCELED, "canceled", "canceled before it started")
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return saveOperation(tx, canceled) }); err != nil {
+		t.Fatal(err)
+	}
+	f.app.mgr.operate(f.ctx, read)
+	select {
+	case <-in.planned:
+		t.Fatal("an operation canceled before its runner took it was planned")
+	default:
+	}
+	if op := f.operation(op1); op.GetPhase() != apppb.AgentPhase_AGENT_PHASE_CANCELED || op.GetError().GetMessage() != "canceled before it started" {
+		t.Fatalf("operation became %v", op)
+	}
+}
+
 func TestANodeUpdateAndAnAgentInstallNeverRunTogether(t *testing.T) {
 	f, _, _ := newInstalling(t, "sleep 60")
 	if err := f.manage("agent.add", member, &apppb.AddAgent{Id: "alpha", Source: &apppb.AddAgent_Recipe{Recipe: "alpha"}, Enabled: true}); err != nil {
@@ -618,7 +644,27 @@ func (u *reservingUpdates) InstallUpdate(ctx context.Context) (UpdateInfo, error
 	return u.fakeUpdates.InstallUpdate(ctx)
 }
 
+func (u *reservingUpdates) ApplyUpdate(ctx context.Context, _ *apppb.PlannedUpdate) (UpdateInfo, error) {
+	return u.InstallUpdate(ctx)
+}
+
 func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {
+	t.Run("device", func(t *testing.T) {
+		testUpdateDuringInstall(t, func(f *fixture, force bool) error {
+			_, err := install(t, f, force)
+			return err
+		})
+	})
+	t.Run("owner", func(t *testing.T) {
+		testUpdateDuringInstall(t, func(f *fixture, force bool) error {
+			_, self := f.app.self()
+			_, err := f.app.inspectAndApply(f.ctx, self, true, force)
+			return err
+		})
+	})
+}
+
+func testUpdateDuringInstall(t *testing.T, update func(*fixture, bool) error) {
 	f, _, _ := newInstalling(t, "sleep 60")
 	f.app.Updates = &reservingUpdates{a: f.app}
 	if err := f.manage("agent.add", member, &apppb.AddAgent{Id: "alpha", Source: &apppb.AddAgent_Recipe{Recipe: "alpha"}, Enabled: true}); err != nil {
@@ -629,13 +675,13 @@ func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {
 	}
 	f.waitPhase(op1, apppb.AgentPhase_AGENT_PHASE_RUNNING)
 	var r *state.Rejection
-	if _, err := install(t, f, false); !errors.As(err, &r) || r.Code != "installing" {
+	if err := update(f, false); !errors.As(err, &r) || r.Code != "installing" {
 		t.Fatalf("unforced update while an agent installs = %v", err)
 	}
 	if p := f.operation(op1).GetPhase(); p != apppb.AgentPhase_AGENT_PHASE_RUNNING {
 		t.Fatalf("an unforced update left the install %v", p)
 	}
-	if _, err := install(t, f, true); err != nil {
+	if err := update(f, true); err != nil {
 		t.Fatalf("forced update = %v", err)
 	}
 	if p := f.operation(op1).GetPhase(); p != apppb.AgentPhase_AGENT_PHASE_CANCELED {

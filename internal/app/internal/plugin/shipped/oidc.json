@@ -1,0 +1,15 @@
+{
+  "manifest": 1,
+  "id": "oidc",
+  "name": "OpenID Connect",
+  "version": "0.1.0",
+  "vandra": ">=0.0.0",
+  "driver": "admission/1",
+  "data_version": 0,
+  "start": "eager",
+  "placement": "every",
+  "contributes": { "admission": {} },
+  "permissions": ["admission.vouch", "admission.http"],
+  "declares": ["network.outbound"],
+  "state": "admission/oidc"
+}

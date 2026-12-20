@@ -14,6 +14,20 @@ export function updateOffered(update: Update | undefined): boolean {
   );
 }
 
+// statusShown says whether a Node's list row says where it is, rather
+// than the release it offers: always in the full list; in the pending
+// one while it installs, and when this client just asked it to check,
+// unless that found a release, as a check that failed may leave the
+// one found before offered.
+export function statusShown(update: Update, pending: boolean, checked: boolean): boolean {
+  if (!pending || installing(update)) return true;
+  return checked && (update.state === UpdateState.ERROR || !updateOffered(update));
+}
+
+// installing says a Node is on its way to a release it was asked for.
+export const installing = (u: Update) =>
+  u.state === UpdateState.DOWNLOADING || u.state === UpdateState.READY;
+
 // updateStatus words where the Node is in finding and installing a
 // release, and the tone of its mark.
 export function updateStatus(
@@ -70,10 +84,12 @@ export function updateOrder<T>(nodes: T[], isEntry: (node: T) => boolean): T[] {
 
 // updateEach asks each target in turn to install, going on past one that
 // refuses or fails. It answers with those that refused for agents at
-// work, to ask again with force, and why the others failed.
+// work, to ask again with force, and why the others failed: asked with
+// force already, a refusal is a failure, not a question to ask again.
 export async function updateEach<T>(
   targets: T[],
   install: (target: T) => Promise<unknown>,
+  force = false,
 ): Promise<{ running: T[]; failed: Map<T, string> }> {
   const running: T[] = [];
   const failed = new Map<T, string>();
@@ -81,7 +97,7 @@ export async function updateEach<T>(
     try {
       await install(target);
     } catch (e) {
-      if (forceable(e)) running.push(target);
+      if (!force && forceable(e)) running.push(target);
       else failed.set(target, updateError(e));
     }
   }

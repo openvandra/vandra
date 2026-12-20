@@ -44,13 +44,64 @@ func TestListSessionsGivesTheLatestListedWithoutWhatWasSaid(t *testing.T) {
 		t.Fatalf("listed %v", got)
 	}
 	want := &apppb.ListedSession{Id: "c", Title: "Newer", Agent: "codex", Model: "m", Effort: "high", State: apppb.SessionState_SESSION_STATE_RUNNING, CreatedMs: 5,
-		Uri: a.sessionURI("c"), ActiveMs: 5}
+		Uri: a.sessionURI("c"), ActiveMs: 5,
+		// No policy overrides, compaction history or queue were stored for this session.
+		Compactions: &apppb.CompactStatus{
+			Mode: "inherit", Enabled: proto.Bool(true),
+			CompactedBefore: proto.Bool(false), Count: proto.Uint32(0),
+		},
+	}
 	if !proto.Equal(got.GetSessions()[0], want) || got.GetSessions()[1].GetId() != "a" {
 		t.Fatalf("listed %v", got)
 	}
-	// A change brings a session to the front.
+	// A title edit does not change activity.
 	put(&apppb.Session{Id: "a", Title: "Renamed"})
-	if got := listSessions(t, a, 1); !got.GetPartial() || len(got.GetSessions()) != 1 || got.GetSessions()[0].GetTitle() != "Renamed" {
+	if got := listSessions(t, a, 1); !got.GetPartial() || len(got.GetSessions()) != 1 || got.GetSessions()[0].GetTitle() != "Newer" {
 		t.Fatalf("limited %v", got)
+	}
+}
+
+type windowAgent struct{ listAgent }
+
+func (windowAgent) ContextWindows(_ context.Context, entries []*apppb.PluginContextWindow) ([]int64, error) {
+	windows := make([]int64, len(entries))
+	for i, e := range entries {
+		windows[i] = e.GetProviderWindow()
+		if windows[i] == 0 {
+			windows[i] = e.GetCatalogWindow()
+		}
+	}
+	return windows, nil
+}
+
+func TestListSessionsUsesAgentWindowsOnlyForCurrentPrompts(t *testing.T) {
+	a := New(Offered{ID: "m", Name: "M", Agent: windowAgent{}})
+	srv := openState(a, memStore())
+	a.learnBridgeWindow("bridge", "large", 400_000)
+	err := srv.Update(t.Context(), func(tx state.Tx) error {
+		if err := tx.Put(providers, "bridge", mustMarshal(&apppb.Provider{Id: "bridge", Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE})); err != nil {
+			return err
+		}
+		for _, s := range []*apppb.Session{
+			{Id: "a", Native: "a", Agent: "m", Model: "large", Provider: "bridge"},
+			{Id: "b", Native: "b", Agent: "m", Model: "small"},
+			{Id: "c", Native: "c", Agent: "m", Model: "small", CompactedMs: 5},
+		} {
+			if err := tx.Put(sessions, s.Id, mustMarshal(s)); err != nil {
+				return err
+			}
+			u := &apppb.SessionUsage{Context: 20_000, ContextMs: 5, Window: 200_000, EstimatedWindow: true}
+			if err := tx.Put(usage, pastID("m", s.Native), mustMarshal(u)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := listSessions(t, a, 0).GetSessions()
+	if len(got) != 3 || got[2].ContextTokens != nil || got[2].ContextWindow != nil || got[2].ContextPercent != nil || got[1].GetContextPercent() != 10 || got[0].GetContextWindow() != 400_000 || got[0].GetContextPercent() != 5 {
+		t.Fatalf("sessions: %v", got)
 	}
 }

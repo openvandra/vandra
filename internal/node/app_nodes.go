@@ -77,6 +77,9 @@ func (n *appNodes) Client(_ context.Context, node keywire.NodeID) (*state.Client
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.net == nil {
+		return nil, errors.New("node: network not ready")
+	}
 	cl := n.clients[key]
 	if cl == nil {
 		var err error
@@ -87,4 +90,20 @@ func (n *appNodes) Client(_ context.Context, node keywire.NodeID) (*state.Client
 		n.clients[key] = cl
 	}
 	return cl, nil
+}
+
+func (n *appNodes) pruneClients() {
+	alive := make(map[keywire.Key]struct{})
+	for _, owner := range n.roster.Owners() {
+		if !owner.Conflict {
+			alive[owner.NoiseKey] = struct{}{}
+		}
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for k := range n.clients {
+		if _, ok := alive[k]; !ok {
+			delete(n.clients, k)
+		}
+	}
 }

@@ -16,10 +16,12 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app/internal/api"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -51,6 +53,33 @@ func (f *fixture) tempProject() (string, string) {
 	id := uri.NewID().String()
 	f.must("session.create", &apppb.CreateSession{Id: id, Cwd: dir, Agent: "gate"})
 	return dir, id
+}
+
+func TestAnswerHidesRequestsOutsideTokenScope(t *testing.T) {
+	f := newFixture(t)
+	dir, in := f.tempProject()
+	_, out := f.tempProject()
+	project, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: dir}}}, time.Hour)
+	session, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}, time.Hour)
+	for id, token := range map[string]string{"project": project, "session": session} {
+		body := `{"request_id":"` + id + `"}`
+		status, response := f.api(loopback, token, "request.answer", body)
+		if status != 404 || response["code"] != "not_found" {
+			t.Fatalf("missing: %d %v", status, response)
+		}
+		for _, node := range []bool{false, true} {
+			if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+				return putMessage(tx, requests, id, &apppb.Request{Id: id, SessionId: out,
+					Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "test", Node: node}}})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			code, got := f.api(loopback, token, "request.answer", body)
+			if code != status || !reflect.DeepEqual(got, response) {
+				t.Errorf("outside scope (node %v): %d %v, want %d %v", node, code, got, status, response)
+			}
+		}
+	}
 }
 
 // A bearer token is never taken over plain HTTP from another machine, as
@@ -88,6 +117,7 @@ func TestTheAPIRefusesWhatATokenMayNotDo(t *testing.T) {
 	_, out := f.tempProject()
 	read, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: proj}}}, time.Hour)
 	message, msgTok := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}, time.Hour)
+	control, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
 	forged := message[:len(tokenPrefix)] + strings.Repeat("A", tokenBodyLen)
 	forged += toBase62(crc(forged), tokenCheckLen)
 	send := func(s string) string { return `{"session_id":"` + s + `","text":"hi"}` }
@@ -106,6 +136,7 @@ func TestTheAPIRefusesWhatATokenMayNotDo(t *testing.T) {
 		{"level too low", read, "session.send", send(in), 403, "forbidden"},
 		// What a token's schema leaves out it may not send over HTTP either.
 		{"field not a token's", message, "session.send", `{"session":"` + in + `","text":"hi","sentId":"bbbbbbbbbbbbbbbbbbbbbbbbba"}`, 400, "invalid"},
+		{"missing request", control, "request.answer", `{"request_id":"r"}`, 404, "not_found"},
 		{"level too low to approve", message, "request.answer", `{"request_id":"r"}`, 403, "forbidden"},
 		{"session out of scope", message, "session.send", send(out), 403, "forbidden"},
 		{"project out of scope", read, "session.read", `{"session":"` + out + `"}`, 403, "forbidden"},
@@ -859,5 +890,116 @@ func TestCompactShortcutRequiresControl(t *testing.T) {
 	f.waitIdle(sid)
 	if g.calls.Load() != 1 {
 		t.Fatalf("compactions: %d", g.calls.Load())
+	}
+}
+
+func TestOwnerCallsStayOffTheTokenAPI(t *testing.T) {
+	// Each MCP request rebuilds the tool catalogue, slow under the race detector.
+	was := fixtureLife
+	fixtureLife = time.Minute
+	t.Cleanup(func() { fixtureLife = was })
+	f := newFixture(t)
+	token, msg := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope(), time.Hour)
+	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
+		t.Fatalf("token control request: %d", code)
+	}
+	denied := func(method, tool string) {
+		t.Helper()
+		code, out := f.api(loopback, token, method, "{}")
+		if code != http.StatusNotFound || out["code"] != "not_found" || out["message"] != "no such method for tokens" {
+			t.Errorf("%s: %d %v", method, code, out)
+		}
+		w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":{}}}`)
+		var resp struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &resp) != nil || !resp.Result.IsError || len(resp.Result.Content) != 1 || resp.Result.Content[0].Text != "no tool "+tool+" for this token" {
+			t.Errorf("%s: unexpected MCP response %d", tool, w.Code)
+		}
+	}
+	// Keep owner operations pinned even if their catalogue entries change.
+	for _, name := range []string{"token.create", "token.revoke", "tokens", "network.rename", "device.invite", "exit.offer", "node.setLanApi", "call", "TOKEN.CREATE"} {
+		denied(name, api.ToolName(name))
+	}
+	for _, m := range api.Node.Methods() {
+		if !m.Callers.Has(api.ByToken) {
+			denied(m.Name, m.Tool())
+		}
+		if !m.Callers.Has(api.ByDevice) || methodPeers(m)&state.Local == 0 {
+			continue
+		}
+		kind := state.KindQuery
+		if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+			kind = state.KindCommand
+		}
+		req := state.AuthRequest{Name: m.Name, Kind: kind, Peer: peerOf(1, keywire.RoleMember)}
+		if err := f.app.Authorize(f.ctx, req); err != nil {
+			t.Errorf("device denied %s: %v", m.Name, err)
+		}
+		if !m.Callers.Has(api.ByToken) {
+			req.Peer = keywire.Peer{Key: tokenPeerKey(msg.GetId())}
+			if err := f.app.Authorize(withToken(f.ctx, msg), req); err == nil {
+				t.Errorf("token allowed %s", m.Name)
+			}
+		}
+		if !m.Callers.Has(api.ByGuest) {
+			req.Peer = peerOf(2, keywire.RoleGuest)
+			if err := f.app.Authorize(f.ctx, req); err == nil {
+				t.Errorf("guest allowed %s", m.Name)
+			}
+		}
+	}
+}
+
+func TestAPITokenSelf(t *testing.T) {
+	f := newFixture(t)
+	token, msg := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), 2*time.Hour)
+
+	code, out := f.api(loopback, token, "token.self", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("token.self: %d %v", code, out)
+	}
+	if out["id"] != msg.GetId() || out["name"] != msg.GetName() || out["level"] != "TOKEN_LEVEL_READ" {
+		t.Fatalf("unexpected token.self identity/level: %v", out)
+	}
+	if _, leaked := out["createdBy"]; leaked {
+		t.Fatalf("token.self must not expose createdBy: %v", out)
+	}
+	if out["expiresMs"] == nil || out["createdMs"] == nil || out["scope"] == nil {
+		t.Fatalf("token.self missing lifetime or scope: %v", out)
+	}
+	if _, used := out["lastUsedMs"]; used {
+		t.Fatalf("unused token should not report lastUsedMs: %v", out)
+	}
+
+	// Self-introspection is audited, but does not refresh lastUsedMs.
+	calls := f.tokenCalls()
+	if len(calls) != 1 || calls[0].GetMethod() != "token.self" || calls[0].GetOutcome() != "ok" {
+		t.Fatalf("token-calls after token.self = %v", calls)
+	}
+	code, second := f.api(loopback, token, "token.self", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("second token.self: %d %v", code, second)
+	}
+	if _, used := second["lastUsedMs"]; used {
+		t.Fatalf("token.self should not have updated lastUsedMs: %v", second)
+	}
+
+	// A real API call updates lastUsedMs, which a subsequent token.self reflects.
+	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
+		t.Fatalf("session.list: %d", code)
+	}
+	code, after := f.api(loopback, token, "token.self", "{}")
+	if code != http.StatusOK || after["lastUsedMs"] == nil {
+		t.Fatalf("token.self after business call: %d %v", code, after)
+	}
+
+	// Revoking the token immediately rejects token.self.
+	f.must("token.revoke", &apppb.RevokeToken{Id: msg.GetId()})
+	if code, _ := f.api(loopback, token, "token.self", "{}"); code != http.StatusUnauthorized {
+		t.Fatalf("token.self after revoke = %d, want 401", code)
 	}
 }

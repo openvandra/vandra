@@ -423,3 +423,19 @@ func TestATurnTheAgentGoesOnWithByItselfIsStopped(t *testing.T) {
 		}
 	})
 }
+
+func TestRejectedSelectionNamesOptionAndPreservesRPCError(t *testing.T) {
+	for _, tc := range []struct{ model, effort, want string }{
+		{"retired", "", `model "retired"`},
+		{"", "unknown", `effort "unknown"`},
+	} {
+		a := fake(t, fakeacp.Options{})
+		a.ModelOption, a.EffortOption = "removed_model", "removed_effort"
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: tc.model, Effort: tc.effort}
+		err := a.Turn(ctx(t), s, app.Prompt{Text: "hello"}, &output{})
+		var rpc *acp.RPCError
+		if !errors.As(err, &rpc) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("expected rejection of %s, got %v", tc.want, err)
+		}
+	}
+}

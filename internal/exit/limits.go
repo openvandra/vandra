@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 )
 
 // lentLimits are the current plan windows of what out lends: each lent
@@ -39,13 +38,16 @@ func (h Server) lentLimits(ctx context.Context, out *apppb.Engines) []*apppb.Pro
 	now := time.Now().UnixMilli()
 	var lent []*apppb.ProviderLimits
 	for _, row := range h.Limits.Plans(ctx, ids) {
-		kept := &apppb.ProviderLimits{Provider: row.GetProvider()}
+		kept := &apppb.ProviderLimits{Provider: row.GetProvider(), EventAtMs: row.GetEventAtMs(), DroppedAtMs: row.GetDroppedAtMs()}
 		for _, w := range row.GetWindows() {
 			if slices.Contains(agents[row.GetProvider()], w.GetAgent()) && (w.GetResetsAtMs() == 0 || w.GetResetsAtMs() > now) {
-				kept.Windows = append(kept.Windows, proto.CloneOf(w))
+				kept.Windows = append(kept.Windows, PlanWindow(w))
 			}
 		}
 		if len(kept.Windows) > 0 {
+			if kept.Provider == "home:"+kept.Windows[0].Agent {
+				kept.RefreshFailedAtMs = row.RefreshFailedAtMs
+			}
 			lent = append(lent, kept)
 		}
 	}

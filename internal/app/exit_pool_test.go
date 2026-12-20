@@ -229,7 +229,15 @@ func TestExitPoolEvictsBrokenConnectionAndRedials(t *testing.T) {
 		t.Fatalf("after-drop turn: %q failed=%v", text, failed)
 	}
 
-	// Mid-answer drop must evict the broken pooled conn inside redial and resume.
+	// Mid-answer drop must evict the broken pooled conn inside redial and
+	// resume, in the slot the dropped link held when all others are taken.
+	for range 127 {
+		_, finish, err := asking.app.beginExitCall(asking.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer finish()
+	}
 	engine := &gatedExitEngine{
 		caller:  f.app.agent("gate").(*caller),
 		gate:    make(chan struct{}),

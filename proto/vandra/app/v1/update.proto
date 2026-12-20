@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
+import "vandra/app/v1/api_fields.proto";
+
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
 // Collection "update" holds one row, "update": the build this Node runs
@@ -36,6 +38,9 @@ message Update {
   // distribution's name and version such as "Ubuntu 24.04.1 LTS"; empty
   // if not known.
   string os_version = 11;
+  // The host and architecture of this running build.
+  string hostname = 12;
+  string arch = 13;
 }
 
 enum UpdateState {
@@ -50,7 +55,12 @@ enum UpdateState {
 
 // Query "update.check" has the Node look for a release now and answers
 // with the Update as the check starts; the collection tells how it ends.
-message CheckUpdate {}
+message CheckUpdate {
+  // Required for tokens. Reuse the same ID only for retries of this operation.
+  string operation_id = 2 [json_name = "operationId", (required) = true];
+  // Node name, ID or URI. Defaults to the token's Node or the receiving Node.
+  string node = 3;
+}
 
 // Query "update.install" has the Node download, check and install the
 // available release, answering with the Update as it starts. It fails as
@@ -61,11 +71,66 @@ message CheckUpdate {}
 // restart would cut its installer off; forced, it first cancels those
 // not ended, and fails so only if one has still not ended 20 s later.
 message InstallUpdate {
+  // Update anyway. Restarting may interrupt active turns.
   bool force = 1;
+  // Required for tokens. Reuse the same ID only for retries of this operation.
+  string operation_id = 2 [json_name = "operationId", (required) = true];
+  // Node name, ID or URI. Defaults to the token's Node or the receiving Node.
+  string node = 3;
 }
 
 // Query "update.set" turns the Node's own checks on or off and answers
 // with the new Update.
 message SetUpdate {
   bool auto_check = 1;
+}
+
+// Owner inspection never schedules an automatic update.
+message InspectUpdate {
+  bool check = 1;
+}
+
+// The exact signed release selected during inspection.
+message PlannedUpdate {
+  string version = 1;
+  int64 built = 2;
+  string sha256 = 3;
+  // The caller explicitly confirmed restarting over active turns.
+  bool force = 4;
+}
+
+message UpdateInspection {
+  Update current = 1;
+  string platform = 2;
+  PlannedUpdate target = 3;
+  repeated string running = 4;
+}
+
+// The desktop client may submit just the machines ready after agent updates.
+message UpdateAll {
+  // Required for tokens. Reuse the same ID only for retries of this operation.
+  string operation_id = 1 [json_name = "operationId", (required) = true];
+  // Update anyway. Restarting may interrupt active turns.
+  bool force = 2;
+  repeated string nodes = 3 [(token_omit) = true];
+}
+
+message NodeUpdateResult {
+  string node = 1;
+  string name = 2;
+  string code = 3;
+  string error = 4;
+  Update update = 5;
+}
+
+message UpdateAllResult {
+  repeated NodeUpdateResult results = 1;
+}
+
+message ReadReleaseNotes {
+  string tag = 1;
+}
+
+message ReleaseNotes {
+  string body = 1;
 }

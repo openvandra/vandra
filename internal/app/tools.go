@@ -108,5 +108,5 @@ func (o *output) Call(ctx context.Context, name string, args json.RawMessage) (s
 		a.mu.Unlock()
 		o.Alive()
 	}()
-	return run(ctx, o.id, o.Ask, args)
+	return run(withTurn(ctx, o.t.record.GetId()), o.id, o.Ask, args)
 }

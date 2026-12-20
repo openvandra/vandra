@@ -20,12 +20,15 @@ import { pageRelay } from "../node/pageRelay.ts";
 import { BrandWait } from "../shared/BrandWait.tsx";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, DrawnMark } from "../shared/Doodle.tsx";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { shellDiscovery, shellPairing } from "../shared/shell.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
 import { AppUpdate } from "./AppUpdateSettings.tsx";
 import { site } from "./addMachine.ts";
+import { Manuals } from "./Manuals.tsx";
 import { OIDCPairing } from "./OIDCPairing.tsx";
 import { PairField } from "./PairField.tsx";
 import { type Knock, PasswordEntry } from "./PasswordEntry.tsx";
@@ -105,6 +108,7 @@ export function Unpaired({
   const choices = nearbyChoices(nearby);
   const only = choices.length === 1 && choices[0]!.node.password ? choices[0]!.node : undefined;
   const oidc = input.state.kind === "oidc" ? input.state.target : undefined;
+  const masked = useMasking();
   const entering = chosen ?? (!error && !refused && !oidc ? only : undefined);
   const lookingPhase = useWaitPhase(choices.length ? "idle" : "pending");
   if (entering)
@@ -145,7 +149,10 @@ export function Unpaired({
             <>
               <OutInTheRain icon={icon} />
               <p role="status" className="max-w-sm text-center">
-                {linkError ?? (error ? t("pair.failed", { error }) : t("pair.notApproved"))}
+                {privateText(
+                  linkError ?? (error ? t("pair.failed", { error }) : t("pair.notApproved")),
+                  masked,
+                )}
               </p>
               {read?.kind === "unsupported" && <AppUpdate />}
             </>
@@ -297,6 +304,7 @@ export function Unpaired({
             </>
           )}
         </div>
+        <Manuals />
       </div>
     </main>
   );

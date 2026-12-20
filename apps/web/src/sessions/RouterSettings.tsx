@@ -14,7 +14,7 @@ import {
 import { useState } from "react";
 import { ComposerAttachItem, ComposerPinned } from "@/components/composer";
 import { ComposerModePicker } from "@/components/composer-select";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { InputGroupSheetContext } from "@/components/ui/input-group";
 import {
   Select,
@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { noRows, useCollection } from "../node/hooks.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 
 const follow = "\u0000";
 function routerLabel(info: RouterInfo) {
@@ -89,7 +90,7 @@ export function RouterSettings({ client }: { client: Remote }) {
             ))}
           </SelectContent>
         </Select>
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </Field>
     </FieldGroup>
   );
@@ -136,7 +137,7 @@ export function useSessionRouter(client: Remote, session: Session, canBridge: bo
                 .catch(() => setError("Could not save router. Try again."));
             }}
           />
-          {error && <FieldError>{error}</FieldError>}
+          {error && <PrivateError>{error}</PrivateError>}
         </InputGroupSheetContext>
       </ComposerPinned>
     ) : undefined,

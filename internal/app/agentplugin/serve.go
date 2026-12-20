@@ -39,6 +39,7 @@ const (
 	capCompact        = "compact"
 	capCompactGuide   = "compactInstructions"
 	capUsage          = "usage"
+	capContextWindows = "context-windows"
 	capLinewise       = "usage-linewise"
 	capTitles         = "titles"
 	capReattach       = "reattach"
@@ -53,11 +54,16 @@ const (
 	capWaker          = "waker"
 	capPrune          = "prune"
 	capRecord         = "command-output"
+	capCommandStop    = "command-stop"
+	capCommandPorts   = "command-ports"
 	capSignIn         = "sign_in"
 	capResting        = "resting"
 	capRestrict       = "restricts"
 	capRunning        = "processes"
 	capStops          = "stops"
+	capSettles        = "settles"
+	capHolds          = "holds"
+	capClaudeMemory   = "claude_auto_memory"
 	capFork           = "fork"
 	capPlanLimits     = "plan_limits"
 	capForkPoints     = "fork_points"
@@ -93,8 +99,9 @@ func (s *server) closeAgent() {
 }
 
 type server struct {
-	open Open
-	c    *conn
+	generation []byte
+	open       Open
+	c          *conn
 
 	mu     sync.Mutex
 	agent  app.Agent
@@ -176,6 +183,15 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 	case "discoverModels":
 		if d, ok := a.(app.ModelDiscoverer); ok {
 			return &apppb.PluginEmpty{}, d.DiscoverModels(ctx)
+		}
+	case capContextWindows:
+		if w, ok := a.(app.ContextWindowResolver); ok {
+			var in apppb.PluginContextWindows
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			windows, err := w.ContextWindows(ctx, in.GetEntries())
+			return &apppb.PluginContextWindows{Windows: windows}, err
 		}
 	case "models":
 		if c, ok := a.(app.ModelCataloger); ok {
@@ -296,6 +312,23 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			})
 			return &apppb.PluginSignInResult{SignedIn: signedIn, Problem: problem}, err
 		}
+	case "command-ports":
+		if listener, ok := a.(app.CommandPortReporter); ok {
+			var in apppb.PluginCommandPortsRequest
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			ports, err := listener.CommandPorts(ctx, sessionIn(in.GetSession()), in.GetTasks())
+			return &apppb.PluginCommandPorts{Ports: ports}, err
+		}
+	case "command-stop":
+		if st, ok := a.(app.CommandStopping); ok {
+			var in apppb.PluginStopCommand
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, st.StopCommand(ctx, sessionIn(in.GetSession()), in.GetTask(), in.GetRun())
+		}
 	case "command-output":
 		if r, ok := a.(app.Recording); ok {
 			var in apppb.PluginCommandOutputRequest
@@ -303,18 +336,24 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			p, found, err := r.CommandOutput(ctx, sessionIn(in.GetSession()), in.GetTask(), in.GetAt(), int(in.GetMax()))
-			return &apppb.PluginCommandOutput{Data: p.Data, At: p.At, Size: p.Size, Ok: found}, err
+			return &apppb.PluginCommandOutput{Data: p.Data, At: p.At, Size: p.Size, Ok: found, StopRun: p.StopRun}, err
 		}
 	case "serve":
 		if e, ok := a.(app.Engine); ok {
 			var in apppb.PluginServe
-			if err := decode(params, &in); err != nil {
+			err := decode(params, &in)
+			clear(params)
+			defer clear(in.GetTurn().GetSealKey())
+			if err != nil {
 				return nil, err
 			}
 			send := func(ev *apppb.BridgeEvent) error {
 				return s.c.call(ctx, "output/bridge", &apppb.PluginBridgeEvent{Out: in.GetOut(), Event: ev}, nil)
 			}
-			caller := app.BridgeCaller{Node: in.GetCaller(), Session: in.GetSession(),
+			if !s.accepts(in.Attest) {
+				return nil, send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, Message: "protection changed"}}})
+			}
+			caller := app.BridgeCaller{Node: in.GetCaller(), GrantID: in.GetGrantId(), Session: in.GetSession(),
 				Limits: func(ctx context.Context, windows []*apppb.LimitWindow) error {
 					return s.c.call(ctx, "output/bridge-limits", &apppb.PluginLimits{Out: in.GetOut(), Windows: windows}, nil)
 				}}
@@ -379,6 +418,20 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			w.Woken(func(id string) { s.c.notify("woke", &apppb.PluginWoke{Id: id}) })
 			return &apppb.PluginEmpty{}, nil
 		}
+	case "holds":
+		if h, ok := a.(app.Holder); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			held, err := h.Held(ctx, sessionIn(&in))
+			return &apppb.PluginHolds{Holds: held}, err
+		}
+	case "settles":
+		if st, ok := a.(app.Settler); ok {
+			st.Settles(func(id string) { s.c.notify("settled", &apppb.PluginSettled{Id: id}) })
+			return &apppb.PluginEmpty{}, nil
+		}
 	case "prune":
 		if pr, ok := a.(app.Pruner); ok {
 			pr.PruneAround(func(id string) (bool, bool) {
@@ -399,8 +452,12 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		if r, ok := a.(app.Running); ok {
 			got, err := r.Processes(ctx)
 			out := &apppb.PluginProcesses{}
-			for id, pid := range got {
-				out.Processes = append(out.Processes, &apppb.PluginProcess{Id: id, Pid: int64(pid)})
+			for id, p := range got {
+				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries}
+				if p.ProviderKnown {
+					row.Provider = proto.String(p.Provider)
+				}
+				out.Processes = append(out.Processes, row)
 			}
 			return out, err
 		}
@@ -441,12 +498,14 @@ func (s *server) initialize(ctx context.Context, params json.RawMessage) (proto.
 		return nil, errors.New("agentplugin: already initialized")
 	}
 	searchPath(in.GetPath())
-	a, err := s.open(ctx, Init{Dir: in.GetDir(), Program: in.GetProgram(), Path: in.GetPath(), Version: in.GetVersion()})
+	a, err := s.open(ctx, Init{LegacyIDs: in.LegacyIds, Dir: in.GetDir(), Program: in.GetProgram(), Path: in.GetPath(), Version: in.GetVersion()})
 	if err != nil {
 		return nil, err
 	}
 	s.agent = a
-	return info(a), nil
+	out := info(a)
+	s.identify(out)
+	return out, nil
 }
 
 // info is what a says of itself.
@@ -484,6 +543,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(usage, capUsage)
 	_, linewise := a.(app.Linewise)
 	has(linewise, capLinewise)
+	_, windows := a.(app.ContextWindowResolver)
+	has(windows, capContextWindows)
 	_, titles := a.(app.Titled)
 	has(titles, capTitles)
 	_, reattach := a.(app.Reattacher)
@@ -510,14 +571,24 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(prune, capPrune)
 	_, record := a.(app.Recording)
 	has(record, capRecord)
+	_, commandStop := a.(app.CommandStopping)
+	has(record && commandStop, capCommandStop)
 	_, signIn := a.(app.SignIner)
 	has(signIn, capSignIn)
 	_, resting := a.(app.Resting)
 	has(resting, capResting)
 	_, running := a.(app.Running)
 	has(running, capRunning)
+	_, settler := a.(app.Settler)
+	has(settler, capSettles)
+	_, holder := a.(app.Holder)
+	has(holder, capHolds)
+	_, ports := a.(app.CommandPortReporter)
+	has(running && ports, capCommandPorts)
 	_, stops := a.(app.Stopping)
 	has(stops, capStops)
+	_, memory := a.(app.ClaudeMemory)
+	has(memory, capClaudeMemory)
 	_, forking := a.(app.Forking)
 	has(forking, capFork)
 	_, forkPoints := a.(app.ForkChecker)

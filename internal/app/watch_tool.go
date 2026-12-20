@@ -39,11 +39,26 @@ func watchSpec(q *apppb.WatchSession, now time.Time) (*sessionWatch, error) {
 	}
 	switch source := q.GetSource().(type) {
 	case *apppb.WatchSession_Timer:
-		w.Next = time.UnixMilli(source.Timer.GetAtMs())
-		if w.Next.Before(now) || w.Next.After(w.Expires) || q.GetRepeat() {
-			return nil, invalid("a timer must be in the future, at or before expiry, and cannot repeat")
+		timer := source.Timer
+		w.Mode, w.Next = "timer", time.UnixMilli(timer.GetAtMs())
+		w.Prompt = timer.GetPrompt()
+		switch {
+		case !w.Next.After(now) || w.Next.After(w.Expires):
+			return nil, invalid("a timer must be in the future, at or before expiry")
+		case len(w.Prompt) > watchOutputBytes || strings.ContainsRune(w.Prompt, 0):
+			return nil, invalid("timer prompt must fit in 4096 bytes with no NUL")
+		case timer.GetNewSession() && (!q.GetRepeat() || strings.TrimSpace(w.Prompt) == ""):
+			return nil, invalid("timer new_session requires repeat and a prompt")
+		case !q.GetRepeat() && (timer.GetEveryS() != 0 || timer.GetDailyZone() != ""):
+			return nil, invalid("timer every_s and daily_zone require repeat")
+		case q.GetRepeat():
+			if timer.GetNewSession() {
+				w.Child = &scheduledChild{}
+			}
+			if err := w.setSchedule(timer, q.GetMaxFires()); err != nil {
+				return nil, err
+			}
 		}
-		w.Mode = "timer"
 	case *apppb.WatchSession_Command:
 		if err := w.setCommand(source.Command, q.GetRepeat(), q.GetMaxFires()); err != nil {
 			return nil, err
@@ -139,7 +154,7 @@ func (a *App) watchWithFirstOutput(ctx context.Context, ask asker, q *apppb.Watc
 		})
 		return "", err
 	}
-	if w.Mode == "timer" {
+	if w.Mode == "timer" && w.Child == nil {
 		if _, err := create(starter{}); err != nil {
 			return "", err
 		}
@@ -152,8 +167,13 @@ func (a *App) watchWithFirstOutput(ctx context.Context, ask asker, q *apppb.Watc
 		if err != nil {
 			return "", err
 		}
-		consent := watchConsent{Command: w.Argv, Cwd: c.cwd, Every: int64(w.Every / time.Second), Expires: w.Expires.Format(time.RFC3339), Mode: w.Mode, Env: slices.Sorted(maps.Keys(q.GetCommand().GetSecretEnv()))}
-		if _, err := a.withConsentInput(ctx, ask, c, "session_watch", target, "run a command for", "", consent, 64<<10, create); err != nil {
+		what := "run a command for"
+		var consent any = watchConsent{Command: w.Argv, Cwd: c.cwd, Every: int64(w.Every / time.Second), Expires: w.Expires.Format(time.RFC3339), Mode: w.Mode, Env: slices.Sorted(maps.Keys(q.GetCommand().GetSecretEnv()))}
+		if w.Child != nil {
+			what = "schedule new child sessions for"
+			consent = childConsent{Child: w.Child, Name: w.Name, Timer: q.GetTimer(), MaxFires: w.MaxFires, Expires: w.Expires.Format(time.RFC3339)}
+		}
+		if _, err := a.withConsentInput(ctx, ask, c, "session_watch", target, what, "", consent, 64<<10, create); err != nil {
 			return "", err
 		}
 	}
@@ -213,6 +233,14 @@ func (a *App) createWatch(tx state.Tx, q *apppb.WatchSession, w *sessionWatch, a
 	if w.Mode == "wait" && a.TerminalHolds == "" {
 		return nil, refused("unavailable", "this Node does not hold commands")
 	}
+	if w.Child != nil {
+		if _, err := a.checkScheduledChild(tx, s, w.Child); err != nil {
+			return nil, err
+		}
+		if agentCall && !approved {
+			return nil, &state.Rejection{Code: notStarted, Message: "scheduling new child sessions needs consent"}
+		}
+	}
 	if agentCall && w.Mode != "timer" {
 		agent := a.agent(s.Agent)
 		if agent == nil {
@@ -234,8 +262,8 @@ func (a *App) createWatch(tx state.Tx, q *apppb.WatchSession, w *sessionWatch, a
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) >= watchLimit || len(s.Watches) >= sessionWatchLimit {
-		return nil, &state.Rejection{Code: "full", Message: "too many active watches"}
+	if len(ids) >= a.watchRoom() {
+		return nil, &state.Rejection{Code: "full", Message: "this Node keeps as many watches as it can"}
 	}
 	if !time.Now().Before(w.Expires) {
 		return nil, invalid("the watch expired before it was created")
@@ -259,7 +287,11 @@ func (a *App) createWatch(tx state.Tx, q *apppb.WatchSession, w *sessionWatch, a
 		}
 	}
 	a.pokeWatches()
-	return &apppb.WatchCreated{Watch: w.view(), Status: "watching", Next: watchNext}, nil
+	next := watchNext
+	if w.Child != nil {
+		next = "End your turn now. Each run starts a new child session. This session will not be woken."
+	}
+	return &apppb.WatchCreated{Watch: w.view(), Status: "watching", Next: next}, nil
 }
 
 // announceWatchAttention limits device notifications across all sessions.

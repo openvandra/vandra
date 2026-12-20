@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,5 +189,48 @@ func TestLANAPISettingKeptApartFromServing(t *testing.T) {
 	}
 	if _, err := fixed.SetLANAPI(false); !errors.Is(err, app.ErrLANAPIFixed) || !fixed.LANAPI() {
 		t.Fatalf("a fixed setting changed: %v", err)
+	}
+}
+
+// A Node's Exit started offline serves once an address appears; an
+// address it cannot bind still fails it, as with an explicit --lan.
+func TestNodeExitWaitsOfflineForALANAddress(t *testing.T) {
+	m, n := testLANManager(t, t.TempDir(), nil)
+	m.waitForAddress = true
+	n.set("127.0.0.1")
+	if err := m.start(true); err != nil {
+		t.Fatal(err)
+	}
+	n.set("fd00::1")
+	m.rescan()
+	if info := m.Info(); len(info.URLs) != 1 || info.Error != "" {
+		t.Fatalf("LAN did not follow the new address: %+v", info)
+	}
+
+	// The only address goes while it is being bound, as when a link
+	// drops just as the Exit starts: still offline, not a failure.
+	gone, n := testLANManager(t, t.TempDir(), nil)
+	gone.waitForAddress = true
+	n.set("fd00::1")
+	listen := gone.listen
+	gone.listen = func(network, addr string) (net.Listener, error) {
+		n.set()
+		return nil, errors.New("synthetic: address not available")
+	}
+	if err := gone.start(true); err != nil {
+		t.Fatalf("an address gone while binding failed the start: %v", err)
+	}
+	gone.listen = listen
+	n.set("fd00::1")
+	gone.rescan()
+	if info := gone.Info(); len(info.URLs) != 1 || info.Error != "" {
+		t.Fatalf("LAN did not take the address back: %+v", info)
+	}
+
+	bound, n := testLANManager(t, t.TempDir(), nil)
+	bound.waitForAddress = true
+	n.fail = true
+	if err := bound.start(true); err == nil {
+		t.Fatal("a LAN address that cannot be bound was accepted")
 	}
 }

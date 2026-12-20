@@ -2309,7 +2309,7 @@ function AgentAppPanelTrigger({
               panel.onOpenChange(!panel.open)
             }}
             {...props}
-            className={cn("touch-target relative", props.className)}
+            className={cn("touch-target relative focus-visible:ring-inset", props.className)}
           />
         }
       >
@@ -2317,7 +2317,7 @@ function AgentAppPanelTrigger({
         {count && (
           <Badge
             variant={count.attention ? "default" : "secondary"}
-            className="pointer-events-none absolute -top-1 -right-1 h-4 min-w-4 px-1 tabular-nums"
+            className="pointer-events-none absolute top-0 -right-1 h-4 min-w-4 px-1 tabular-nums"
           >
             {count.count}
           </Badge>

@@ -13,6 +13,7 @@ import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCollection, useCollections } from "../node/hooks.ts";
 import { formatNumber, numberFormat } from "../shared/format.ts";
+import { Masked, MaskedFolder, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { Pending } from "../shared/Pending.tsx";
 import { CacheRewrite } from "./CacheRewrite.tsx";
@@ -58,6 +59,7 @@ export function UsagePage({
   // own for one, and the home directory.
   loose: Set<string>;
 }) {
+  const masked = useMasking();
   const prices = usePrices(client);
   const rows = useCollection(client, USAGE_HOURS);
   const hours = useMemo(() => rows?.map((r) => decodeHourUsage(r.data)), [rows]);
@@ -74,7 +76,7 @@ export function UsagePage({
       alert={
         prices?.error && (
           <Alert variant="destructive">
-            <AlertDescription>{pricesLine(prices, now)}</AlertDescription>
+            <AlertDescription>{masked ? "***" : pricesLine(prices, now)}</AlertDescription>
           </Alert>
         )
       }
@@ -153,7 +155,17 @@ function UsageBody({
         const label = projectNames.get(p.key) ?? t("draft.none");
         return {
           key: `${source.key}:${p.key}`,
-          label: many ? t("usage.onNode", { project: label, node: source.name }) : label,
+          label: (
+            <>
+              <MaskedFolder name={label} path={p.key} />
+              {many && (
+                <>
+                  {" · "}
+                  <Masked value={source.name} />
+                </>
+              )}
+            </>
+          ),
           title: p.key,
           spent: p.spent,
         };
@@ -163,7 +175,7 @@ function UsageBody({
   const perNode = sources
     .map((source) => ({
       key: source.key,
-      label: source.name,
+      label: <Masked value={source.name} />,
       spent: since(source.hours ?? [], month),
     }))
     .filter((n) => n.spent.requests > 0)
@@ -258,7 +270,9 @@ function ByExit({ exits }: { exits: ExitCache[] }) {
               requests: formatNumber(e.day.requests),
             })}
           >
-            <span className="min-w-0 truncate">{e.name}</span>
+            <span className="min-w-0 truncate">
+              <Masked value={e.name} />
+            </span>
             <span className="shrink-0 text-muted-foreground tabular-nums">
               <CacheRewrite hour={e.hour} day={e.day} />
             </span>
@@ -277,10 +291,11 @@ function Ranked({
   folded = false,
 }: {
   title: string;
-  rows: { key: string; label: string; title?: string; spent: Spent }[];
+  rows: { key: string; label: ReactNode; title?: string; spent: Spent }[];
   // folded shows the first rows only, until asked for the rest.
   folded?: boolean;
 }) {
+  const masked = useMasking();
   const [all, setAll] = useState(false);
   const visible = folded && !all ? rows.slice(0, shown) : rows;
   const top = Math.max(0, ...rows.map((r) => r.spent.cost));
@@ -291,7 +306,7 @@ function Ranked({
           <li
             key={r.key}
             title={[
-              r.title,
+              masked ? undefined : r.title,
               t("usage.tokenParts", {
                 input: compact(r.spent.input),
                 cacheRead: compact(r.spent.cacheRead),

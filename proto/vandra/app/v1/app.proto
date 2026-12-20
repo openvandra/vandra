@@ -77,13 +77,16 @@ message Session {
   reserved 27;
   // unlisted keeps it out of the lists of conversations, where its agent's
   // past session stands for it: one opened to read, or closed with
-  // "session.archive". Asking a turn of it lists it again. The Node
+  // "session.archive". The person writing in it on a device lists it
+  // again, as "session.unarchive" does; anyone else's message is refused
+  // as "archived". The Node
   // archives by itself one that another session started, that no one has
   // sent a message to through a client, once it has been at rest with
   // nothing pending for 24 hours.
   bool unlisted = 30;
-  // parent is the URI of the session whose agent started this one, and
-  // depth how many such starts lead to it from a session the user started.
+  // parent projects the PARENT edge for clients. Depth counts starts for
+  // independent agent launches and resets to zero on detach. Moves
+  // refresh the whole subtree. Depth never restricts admission.
   string parent = 32;
   uint32 depth = 33;
   // elsewhere is set while a process outside this Node runs the session,
@@ -147,6 +150,18 @@ message Session {
   repeated WatchView watches = 51;
   // Context readings at or before this compaction are stale.
   int64 compacted_ms = 52;
+  string compact_priority = 53;
+  bool compacted_before = 54;
+  bool last_compacted = 55;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  string claude_auto_memory = 56;
+  string exit_privacy = 57;
+  bool exit_swap_warning = 58;
+  // prompt_count counts its pending prompts, in the prompts collection.
+  uint32 prompt_count = 59;
+  // A prompt flow started this session. Its queue holds the step references.
+  bool prompt_flow = 60;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -241,6 +256,8 @@ message CommandOutput {
   bool truncated = 10;
   // recorded is set where the agent keeps what it prints.
   bool recorded = 11;
+  // stop_run identifies this live run only where its agent can stop it.
+  string stop_run = 12;
 }
 
 message Elsewhere {
@@ -279,12 +296,11 @@ message Attachment {
 // Collection "queue/<session id>" holds what a session was sent and has
 // not handed to its agent yet: the queued entries, by id as 16 lowercase
 // hex digits, and in the row "index" their order and the entry about to
-// start. Every message and command goes through it; in an idle session an
-// entry starts at once.
+// start. Every message and command goes through it.
 message QueueIndex {
-  // order is the queue, oldest first, by entry id. The first starts the
-  // next turn once the running one completes; after a turn that did not,
-  // the queue waits for "session.unqueue".
+  // order is the queue, oldest first, by entry id. The first enabled urgent
+  // compaction can run ahead of this order. Only such a compaction
+  // starts on cancellation, leaving waiting messages paused.
   repeated int64 order = 1;
   // starting is the entry taken from the queue for the turn about to
   // start, until the Node hands it to the agent and keeps it in the turn's
@@ -300,6 +316,21 @@ message QueueIndex {
   repeated QueuedMessage steering = 5;
   // Recent authoritative outcomes survive queue removal and steering.
   repeated SentMessage sent = 6;
+  // Cancellation pauses waiting entries until the queue empties or a
+  // non-compaction turn completes successfully.
+  bool paused = 7;
+  CompactStatus compactions = 8;
+  // A late reply awaits admission before its turn can start.
+  bool waiting_for_slot = 9;
+  // waiting_for_earlier_work says the first entry waits, and every one
+  // behind it, for work the session's process, left by an earlier Node,
+  // carries: its turn would run with other settings than that process's.
+  // It starts once the work has ended, or the process is stopped.
+  bool waiting_for_earlier_work = 10;
+  // Original flow order, kept when its queue entries leave. At most 16.
+  repeated FlowStep flow = 11;
+  // The Node is holding the starting entry until memory recovers.
+  bool waiting_for_memory = 12;
 }
 
 message SentMessage {
@@ -343,6 +374,16 @@ message QueuedMessage {
   WatchWake watch = 11;
   // via_token is the token it was sent with, if it was.
   TokenSender via_token = 12;
+  // Set when selected as Starting, until recorded on the turn.
+  StartReason start_reason = 13;
+  // Snapshot taken when selecting a compaction, before handover.
+  bool keep_queue_paused = 14;
+  string priority = 15;
+  TriggerSource trigger_source = 16;
+  string decision_id = 17;
+  repeated int64 steer_after = 18;
+  // A follow-up prompt that the Node runs automatically in a flow.
+  bool flow_step = 19;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -483,6 +524,7 @@ message Agent {
   bool terminal = 28;
   // Retained for existing conversations, unavailable for new work.
   bool new_work_disabled = 29;
+  SessionCapabilities session_capabilities = 30;
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with
@@ -947,6 +989,19 @@ message Turn {
   optional int64 before_tokens = 31;
   string native_turn = 32;
   string compact_instructions = 33;
+  StartReason start_reason = 34;
+  // Original queue id for a compaction, to recognize a concurrent run request.
+  int64 compact_queue_id = 35;
+  // This turn must leave queued messages waiting even on success.
+  bool keep_queue_paused = 36;
+  string decision_id = 37;
+  string priority = 38;
+  TriggerSource trigger_source = 39;
+  // provider is the id of the provider the turn's process was started
+  // with, "" for the agent's own sign-in: the turn, followed again after
+  // the Node restarts, is that plan's whatever the session uses by then.
+  // Unset for a turn recorded without it.
+  optional string provider = 40;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
@@ -1574,7 +1629,8 @@ message CreateSession {
   string provider = 10;
   // copy is the id of a session of this Node to continue from, as a copy,
   // with its agent and directory: agent and cwd are then left empty. Its
-  // agent must have made its transcript. A session's agent passes a
+  // agent must have made its transcript. Copies inherit claude_auto_memory
+  // unless explicitly overridden. A session's agent passes a
   // session's uri, on node, its own to fork its conversation.
   string copy = 11;
   // fork_at, with fork or copy, is the item of the original's transcript
@@ -1586,7 +1642,7 @@ message CreateSession {
   bool native_terminal = 14 [(token_omit) = true];
   string terminal_prompt = 15 [(token_omit) = true];
   // parent is the URI of a session of this Node to keep the new one
-  // under, as one it started, if any; it then needs a prompt.
+  // under. Requires a prompt. An agent may name only its own session.
   string parent = 16;
   // prompt, if set, is sent to the new session as its first message, which
   // starts its first turn; a session's agent must give one.
@@ -1595,8 +1651,8 @@ message CreateSession {
   // id or URI too: for a session's agent default this one, for a token
   // the Node its scope names, else the one it calls.
   string node = 18;
-  // child, for a session's agent, keeps the new session under its own
-  // (default true), where it can stop and change it.
+  // child keeps a local start under the calling session (default true).
+  // Remote starts are independent and cannot set child to true.
   optional bool child = 19 [(token_omit) = true];
   // via, for a session's agent and instead of provider, has the model
   // answered by an agent of a machine of the Network.
@@ -1604,6 +1660,19 @@ message CreateSession {
   // wait_seconds, for a session's agent, is how long to wait for the new
   // session's first answer (default 120, at most 3600).
   optional double wait_seconds = 21 [(token_omit) = true];
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  optional string claude_auto_memory = 22 [json_name = "claude_auto_memory"];
+  optional string exit_privacy = 23 [(token_omit) = true];
+}
+
+// Command "session.createWithFiles" is "session.create" whose prompt goes
+// with files, as "session.send" takes them; the prompt may be empty. A
+// command of its own, so that a Node that cannot take them refuses it
+// rather than starting the prompt without them.
+message CreateSessionWithFiles {
+  CreateSession session = 1;
+  repeated Attachment attachments = 2;
 }
 
 // Result of command "session.create".
@@ -1634,6 +1703,14 @@ message UpdateSession {
   // since is not overwritten, but refused as "stale".
   optional int64 permission_revision = 7;
   optional string router = 8 [(token_omit) = true];
+  // inherit (default), on or off. Controls urgent promotion only.
+  optional string compact_priority = 9;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  optional string claude_auto_memory = 10 [json_name = "claude_auto_memory"];
+  // parent is a session URI on the same Node. An empty string detaches the subtree.
+  optional string parent = 11;
+  optional string exit_privacy = 12 [(token_omit) = true];
 }
 
 // Command "session.archive" unlists a session, and those it started at
@@ -1647,7 +1724,7 @@ message ArchiveSession {
 
 // Command "session.unarchive" restores an archived session to the lists.
 message UnarchiveSession {
-  // session is the id of the session.
+  // session is the id or uri of the session.
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }
 
@@ -1836,7 +1913,8 @@ message SendMessage {
 
 // Command "queue.remove" takes a message or command out of the queue:
 // dropping it, or with run sending it now: starting a turn with it, or
-// while one runs steering it as "session.send" does.
+// while one runs steering it as "session.send" does. An active or head
+// compaction defers other entries. See UnqueueResult.
 message Unqueue {
   // session is the id of the session.
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
@@ -1844,6 +1922,8 @@ message Unqueue {
   int64 id = 2;
   // run sends it now instead of dropping it.
   bool run = 3;
+  // When running a paused flow step, include a decision in its prompt.
+  FlowDecision decision = 4;
 }
 
 // Command "queue.edit" changes a queued message's text, keeping
@@ -1865,14 +1945,14 @@ message EditQueued {
 message ReorderQueue {
   // session is the id of the session.
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
-  // ids is the full new order, at most 16 messages.
+  // ids is the full new order of every queued message.
   repeated int64 ids = 2;
 }
 
 // Command "session.compact" has the agent replace a session's context with
 // a summary of it, as a turn of its own, which "turn.cancel" stops.
-// While a turn runs it joins the queue, after the messages already there,
-// unless the queue's last entry is a compaction already; a full queue
+// Matching normal requests join only at the tail without independent
+// receipts. Matching urgent requests share a waiting entry. A full queue
 // rejects it as "busy". One whose agent cannot compact is rejected as
 // "unsupported"; one with no context yet, as "invalid".
 message CompactSession {
@@ -1880,6 +1960,8 @@ message CompactSession {
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
   // Optional guidance for agents that accept it, at most 65536 bytes.
   string instructions = 2;
+  // normal (default) keeps FIFO order. urgent requires control and may run first.
+  string priority = 3;
 }
 
 // Command "session.rewind" takes an idle session back to before one of
@@ -1904,13 +1986,39 @@ message CancelTurn {
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }
 
+// Query "process.list" reads the latest process snapshots in token scope.
+message ListProcesses {}
+
+message ListedProcesses {
+  repeated ListedProcess processes = 1;
+  bool partial = 2;
+  repeated string unreachable = 3;
+}
+
+message ListedProcess {
+  string id = 1;
+  string uri = 2;
+  string title = 3;
+  string agent = 4;
+  SessionState state = 5;
+  optional bool queued = 6;
+  optional bool pending = 7;
+  optional bool background = 8;
+  optional bool subagents = 9;
+  optional bool retry = 10;
+}
+
 // Command "process.stop" ends the session's agent process, cancelling the
 // turn it runs first, as "turn.cancel" does; the conversation stays.
 // Its row in "processes" goes once the process has ended. One whose agent
 // keeps no process of its own for a session (Agent.stops) is rejected as
 // "unavailable"; too many stops and starts under way, as "busy".
 message StopSession {
-  string session_id = 1;
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  // For tokens only, allow cancelling a turn and ending background commands
+  // and running subagents. Queued messages, unanswered turn requests and
+  // pending retries still prevent a stop.
+  bool force = 2;
 }
 
 // Command "process.start" starts the agent process of a session at rest,
@@ -1922,7 +2030,7 @@ message StopSession {
 // or failing once taken, the session's last_turn says why, as a failed
 // turn's does.
 message StartSession {
-  string session_id = 1;
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }
 
 // Command "session.takeOver" ends the process outside this Node running a
@@ -2004,6 +2112,9 @@ message SecretValue {
 message ListSessions {
   // limit is at most 500; 0 means 500.
   uint32 limit = 1;
+  // cursor resumes the first page's snapshot. Pass nextCursor unchanged
+  // to the same Node with the same token; omit it to start a new list.
+  string cursor = 4;
   // scope, for a session's agent: "project" (default) lists sessions in a
   // project of the same name as its own, "node" this machine's,
   // "network" every machine's.
@@ -2066,6 +2177,11 @@ message ListedPermission {
   // detail is Markdown the agent gave with it: a plan, or why it asks.
   string detail = 3;
   repeated Option options = 4;
+  // Only on the Node receiving the token. Raw tool arguments may contain
+  // secrets and are visible only to in-scope CONTROL or higher tokens.
+  optional string input = 5;
+  // Present even when false whenever input is included. A truncated input may be empty.
+  optional bool input_truncated = 6;
 }
 
 message ListedAgents {
@@ -2112,6 +2228,12 @@ message ProviderAgent {
 }
 
 message ListedSessions {
+  // A Node's position before this page, for merging a partially consumed page.
+  string page_cursor = 5 [(token_omit) = true];
+  // The snapshot reached the safety ceiling; only its first 100000 ranks are available.
+  bool truncated = 6;
+  // next_cursor is absent on the last page.
+  string next_cursor = 4;
   repeated ListedSession sessions = 1;
   // partial says the limit, or the size of an answer, left some out.
   bool partial = 2;
@@ -2172,12 +2294,24 @@ message SessionRead {
   // before is the cursor to read the turns just earlier with; empty when
   // there are none.
   string before = 5;
+  // waiting_for_earlier_work, when set, says the session's first queued
+  // message waits for work its process, left by an earlier Node, carries
+  // to end.
+  EarlierWorkWait waiting_for_earlier_work = 6;
   reserved 3, 4;
   reserved "epoch", "start";
 }
 
 
-// FollowSession asks command "session.follow" for what a session did
+// EarlierWorkWait is a session's queue waiting for earlier work to end.
+message EarlierWorkWait {
+  // still_on names the provider the process runs with, or the agent for
+  // its own configuration; empty where it is not known.
+  string still_on = 1;
+}
+
+
+// FollowSession asks query "session.follow" for what a session did
 // since a cursor: its transcript past it and the items being written now.
 // Members and the Network's Nodes may send it, as they may read the
 // transcript.
@@ -2257,6 +2391,12 @@ message ListedSession {
   optional int64 context_tokens = 14;
   optional int64 context_window = 15;
   optional double context_percent = 16;
+  CompactStatus compactions = 17;
+  // claude_auto_memory controls automatic reading and writing of Claude Code
+  // memory from the next turn. Only claude accepts "default" (inherit), "on" or "off".
+  string claude_auto_memory = 18 [json_name = "claude_auto_memory"];
+  string parent = 19;
+  uint32 depth = 20;
 }
 
 // Query "search" finds the sessions whose messages, the user's or the
@@ -2513,6 +2653,11 @@ message SetHttps {
   string key_file = 3;
 }
 
+// Command "node.rename" changes this Node's signed roster name.
+message RenameNode {
+  string name = 1;
+}
+
 // Query "network.rename" names the Network: the Node signs a network record
 // with name, 1 to 64 bytes of UTF-8 without control characters, and answers
 // once it is in the roster, which carries it to every Node and device. It
@@ -2565,6 +2710,8 @@ message CloudflareRelay {
   // host is where the Worker answers besides workers.dev, deployed or
   // being deployed; empty for workers.dev alone.
   string host = 10;
+  // Failed probe endpoints and safe error categories, never raw errors.
+  string health_detail = 11;
 }
 
 enum CloudflareStage {
@@ -2760,7 +2907,7 @@ message TranscriptLoad {
 // Collection "processes" holds a row for each session an agent process
 // runs for on this Node now, by session id; the row goes with the process.
 // Sampled every few seconds, a row changes only when its memory has
-// changed by more than a little.
+// changed by more than a little, or what it runs with or waits on has.
 message AgentProcess {
   // Resident memory of the process and all it started, in bytes.
   uint64 rss_bytes = 1;
@@ -2768,6 +2915,20 @@ message AgentProcess {
   int64 started_ms = 2;
   // How many processes its tree holds: the agent and what it started.
   uint32 processes = 3;
+  // provider is the provider the process runs with, as it was started:
+  // empty for the agent's own configuration, unset where neither the
+  // agent nor the Node knows. Where it is not the session's, the
+  // session's applies once the process's work has ended.
+  optional string provider = 4;
+  // carries says an earlier Node left the process with work that may
+  // still be going on: turns run on it, with its provider, until it is
+  // done, when the session's settings apply.
+  bool carries = 5;
+  reserved 6; // Formerly waiting.
+  // Present when physical footprint is available for the entire tree.
+  optional uint64 footprint_bytes = 7;
+  // TCP listeners the agent attributed to live background commands.
+  repeated CommandPort command_ports = 8;
 }
 
 // Query "password.set" sets the Node's password, 8 to 128 bytes, or with
@@ -2829,6 +2990,52 @@ message Directories {
   repeated DirectoryEntry dirs = 4;
   // partial says the limit cut the listing short.
   bool partial = 5;
+}
+
+// Query "file.read" inspects a path on the Node's machine: for a regular
+// file, its metadata and a blob name under "file/" to stream it; for a
+// directory, its entries (subdirectories and regular files), bounded.
+// It fails as "invalid" for a path that is not absolute and clean, and
+// "not_found" for one that does not exist or is neither a regular file
+// nor a directory.
+message ReadPath {
+  // path is the file or directory to inspect, absolute and clean.
+  string path = 1;
+  // hidden includes entries starting with a dot when path is a directory.
+  bool hidden = 2;
+}
+
+enum PathKind {
+  PATH_KIND_UNSPECIFIED = 0;
+  PATH_KIND_FILE = 1;
+  PATH_KIND_DIRECTORY = 2;
+}
+
+message PathEntry {
+  string name = 1;
+  string path = 2;
+  PathKind kind = 3;
+  uint64 size = 4;
+  int64 modified_ms = 5;
+}
+
+message PathInfo {
+  string path = 1;
+  string name = 2;
+  PathKind kind = 3;
+  uint64 size = 4;
+  string media_type = 5;
+  int64 modified_ms = 6;
+  // blob is the name under "file/" to stream a regular file.
+  string blob = 7;
+  uint32 width = 8;
+  uint32 height = 9;
+  // parent is the directory above a directory; empty at a root.
+  string parent = 10;
+  // entries are a directory's subdirectories and regular files, at most 500.
+  repeated PathEntry entries = 11;
+  // partial says the limit cut a directory listing short.
+  bool partial = 12;
 }
 
 // Query "worktrees" lists the checkouts of the git repository a directory
@@ -3187,9 +3394,10 @@ message SessionActed {
 //   MANAGE   also what a device of the sharer's own Network may do to this
 //            session alone: change its permission level, model, effort and
 //            provider (among those configured; never their settings or
-//            secrets), rename, compact and close it, edit, reorder and take
-//            back anyone's queued messages, see its changes in git and find
-//            files under its directory.
+//            secrets), rename, compact and close it, edit and take back
+//            anyone's queued messages except flow steps, see its changes in
+//            git and find files under its directory. Only devices may
+//            reorder a queue or manage flow steps.
 //
 // APPROVE and MANAGE expire within 7 days. No guest ever forks the
 // session, browses directories, or reaches any other session, project,
@@ -3405,9 +3613,48 @@ enum AuditKind {
   // approved itself, the session being at the Dangerous level: reason is
   // the agent's name for the tool.
   AUDIT_KIND_AUTO_APPROVED = 17;
+  // The PLUGIN_ kinds are grants of plugin permissions; plugin says which.
+  AUDIT_KIND_PLUGIN_GRANTED = 18;
+  // PLUGIN_PROPOSED is a critical grant asked for, waiting for its
+  // confirmation.
+  AUDIT_KIND_PLUGIN_PROPOSED = 19;
+  AUDIT_KIND_PLUGIN_REVOKED = 20;
+  // PLUGIN_USED is one use of a permission audited at every use: every
+  // critical one, calls.retry and commands.to_agent.
+  AUDIT_KIND_PLUGIN_USED = 21;
+  // PLUGIN_REFUSED is a grant, confirmation or revoke turned away: reason
+  // says why.
+  AUDIT_KIND_PLUGIN_REFUSED = 22;
+  // PROMPT_ANSWERED is a device answering a prompt: reason is the action
+  // and, for a link, its host, as "open example.com"; never its URL.
+  AUDIT_KIND_PROMPT_ANSWERED = 23;
 }
 
-// Collection "audit" holds, by id, this Node's share, auto-approval and required-update events,
+// PluginGrantAudit is the grant a PLUGIN_ audit event is about.
+message PluginGrantAudit {
+  string instance = 1;
+  // generation is the instance's install generation.
+  bytes generation = 2;
+  string permission = 3;
+  // tier is "standard", "elevated" or "critical".
+  string tier = 4;
+  // scope_kind is "network" or a narrower kind, scope_id its target.
+  string scope_kind = 5;
+  string scope_id = 6;
+  // token is the token that acted, where no device did (the event's by).
+  string token = 7;
+  // expires_ms is when the grant ends; 0 if never or not known.
+  int64 expires_ms = 8;
+  // permanent is a critical grant the person typed permanent.
+  bool permanent = 9;
+  // max_age_ms bounds a stale grant.
+  int64 max_age_ms = 10;
+  // proposal is the critical proposal made, confirmed or refused.
+  string proposal = 11;
+}
+
+// Collection "audit" holds, by id, this Node's share, auto-approval,
+// prompt-answer and required-update events,
 // newest kept: at most 10000 events and 90 days.
 message AuditEvent {
   string id = 1;
@@ -3424,6 +3671,7 @@ message AuditEvent {
   // by is the key of this Network's device that answered a review or a
   // request, or revoked.
   bytes by = 9;
+  PluginGrantAudit plugin = 10;
 }
 
 // Query "shared.add" keeps, on a Node of the guest's own Network, a share
@@ -3473,9 +3721,9 @@ message Shared {
 // Commands, for the levels above: "session.send" (SendMessage, its session
 // forced to the share's), "queue.remove" and "queue.edit" (its own queued
 // messages only, below MANAGE), "turn.cancel" and "request.answer" as the
-// level allows; for MANAGE also "session.update" (without router or
-// dangerous permission), "session.compact", "session.archive" and
-// "queue.reorder". Guests send the same payloads as Members, authorized
+// level allows; for MANAGE also "session.update" (without router,
+// claude_auto_memory or dangerous permission), "session.compact" and
+// "session.archive". Guests send the same payloads as Members, authorized
 // via the authenticated peer's share.
 // Queries for MANAGE: "file.find" and "git.changes", confined to the
 // session's directory.
@@ -3516,6 +3764,14 @@ message ProviderLimits {
   string provider = 1;
   // windows contains at most eight windows, newest observations first.
   repeated LimitWindow windows = 2;
+  // Failed collection of this home plan, cleared by the next observation.
+  int64 refresh_failed_at_ms = 3;
+  // When an agent last reported a limits event for this plan, with or
+  // without windows. No recent event means the agent sent none.
+  int64 event_at_ms = 4;
+  // When an event last had a window that could not be read or kept. An
+  // event of status alone, without windows, does not set it.
+  int64 dropped_at_ms = 5;
 }
 
 // LimitKind describes the period a plan window meters.
@@ -4140,4 +4396,185 @@ message CompactResult {
   optional uint32 position = 2;
   // True when this call joined a matching queued or running compaction.
   bool joined = 3;
+  // Original queue entry started by this idle request, if any.
+  optional int64 reused_id = 4;
+}
+
+// StartReason records how a turn was selected, independent of its sender.
+enum StartReason {
+  // Older records have no known source.
+  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+  START_REASON_UNKNOWN = 0;
+  // A submission started immediately.
+  START_REASON_DIRECT = 1;
+  // Normal queue advancement.
+  START_REASON_QUEUE = 2;
+  // Explicit queue.remove with run started the entry immediately.
+  START_REASON_RUN = 3;
+  // Cancellation started an urgent compaction and left the rest paused.
+  START_REASON_CANCEL_COMPACT = 4;
+  // An idle request started a queued compaction.
+  START_REASON_IDLE_COMPACT = 5;
+  // The agent began a turn on its own.
+  START_REASON_WOKEN = 6;
+}
+
+// UnqueueResult is empty for an ordinary removal or immediate dispatch.
+message UnqueueResult {
+  // A compaction takes precedence. The requested entry did not run.
+  bool deferred = 1;
+  // One-based position among waiting entries at commit, if deferred.
+  uint32 position = 2;
+  // The requested compaction was already selected.
+  bool already_started = 3;
+  string reason = 4;
+  uint32 original_position = 5;
+}
+
+enum TriggerSource {
+  TRIGGER_SOURCE_UNSPECIFIED = 0;
+  TRIGGER_SOURCE_USER = 1;
+  TRIGGER_SOURCE_TOKEN = 2;
+  TRIGGER_SOURCE_CONTROLLER = 3;
+  TRIGGER_SOURCE_SENTINEL = 4;
+  TRIGGER_SOURCE_NODE_THRESHOLD = 5;
+  TRIGGER_SOURCE_AGENT_NATIVE = 6;
+}
+
+message PendingCompact {
+  int64 queue_id = 1;
+  uint32 position = 2;
+  string priority = 3;
+  string trigger_source = 4;
+}
+
+message CompactStatus {
+  optional uint32 count = 1;
+  repeated PendingCompact pending = 2;
+  // The turn immediately before the current or latest turn compacted successfully.
+  optional bool compacted_before = 3;
+  string mode = 4;
+  optional bool enabled = 5;
+}
+
+message CompactPolicy {
+  // Omit to read the Node default. Only a device or a whole-Node manager can change it.
+  optional bool enabled = 1;
+}
+
+message GetCompactPolicy {
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+}
+
+// SessionCapabilities are session settings supported by this Node and plugin.
+message SessionCapabilities {
+  bool claude_auto_memory = 1;
+}
+
+// StartFlow runs a person's ordered prompts in one new session.
+message StartFlow {
+  string id = 1;
+  string title = 2;
+  string cwd = 3;
+  string agent = 4;
+  string permission = 5;
+  string provider = 6;
+  string model = 7;
+  string effort = 8;
+  repeated string prompts = 9;
+  // One-based step numbers, starting at 2. Wait for a device to run
+  // the queued prompt instead of starting it automatically.
+  repeated uint32 pause_before = 10;
+}
+
+message FlowDecision {
+  // The queued prompt the person saw. Reject the decision after an edit.
+  string prompt = 1;
+  // The person's answer for this run only.
+  string text = 2;
+}
+
+// A step follows its queue entry to the actual turn, independently of
+// later edits, reordering or other turns. The prompt and reply stay in
+// their original records.
+message FlowStep {
+  int64 entry = 1;
+  string turn = 2;
+  // removed means the entry was dropped before it got a turn.
+  bool removed = 3;
+  bool pause_before = 4;
+}
+
+message StopCommand {
+  string session = 1;
+  string task = 2;
+  string run = 3;
+}
+
+message CommandPort {
+  string task = 1;
+  uint32 port = 2;
+}
+
+// Query "transcript.find" counts mentions in user and agent messages.
+// Index is zero-based in transcript order.
+message TranscriptFind {
+  string session = 1;
+  string text = 2;
+  uint64 index = 3;
+  // Prefer a mention in this item (at most 256 bytes). Fall back to
+  // index if the mention is gone.
+  string item = 4;
+  // Zero-based within item. A link to a search result selects its first.
+  uint32 occurrence = 5;
+}
+
+message TranscriptMatch {
+  bytes epoch = 1;
+  uint64 total = 2;
+  // The item and its log offset, absent when no result is selected.
+  // Live replies follow the recorded items at the transcript head.
+  string item = 3;
+  uint64 offset = 4;
+  // The zero-based mention within that item.
+  uint32 occurrence = 5;
+  // The zero-based position across the conversation.
+  uint64 index = 6;
+}
+
+// Collection "resources", row "machine", holds the latest host sample.
+// Missing counters are unavailable on this host.
+message MachineResources {
+  int64 sampled_ms = 1;
+  optional uint64 total_bytes = 2;
+  optional uint64 available_bytes = 3;
+  optional uint64 compressed_bytes = 4;
+  optional uint64 swap_used_bytes = 5;
+  optional double load_one_minute = 6;
+  uint32 cores = 7;
+  optional uint64 disk_free_bytes = 8;
+  repeated MemorySample history = 9;
+  // On Linux, the least hard limit and headroom across visible cgroup v2
+  // ancestors. Headroom includes inactive file cache.
+  optional uint64 cgroup_limit_bytes = 10;
+  optional uint64 cgroup_available_bytes = 11;
+  // A shared ancestor can be closer to its limit even if more bytes
+  // remain there than in the Node's own group.
+  optional double cgroup_available_fraction = 12;
+  // Increase from the lowest sampled swap use in the last minute.
+  // Present only when the increase reaches 5% of host memory.
+  optional uint64 rapid_swap_growth_bytes = 13;
+}
+
+// The least available memory observed in one minute of the last hour.
+message MemorySample {
+  int64 minute_ms = 1;
+  uint64 available_bytes = 2;
+}
+
+// Collection "memory-policy", row "machine". When enabled, the Node
+// holds new turns below 5% available host or cgroup memory, or during
+// rapid swap growth. Missing readings alone never prevent a start.
+message MemoryPolicy {
+  bool hold_turns = 1;
 }

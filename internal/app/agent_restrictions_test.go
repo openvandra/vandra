@@ -156,6 +156,10 @@ func TestAnAccountChangedAfterATurnReportedOneRestrictsTheAgent(t *testing.T) {
 	if err := o.Account(&apppb.AgentAccount{Label: "API key"}, nil); err != nil {
 		t.Fatal(err)
 	}
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("weekly")}))
+	if f.rows(limits)["home:gate"] == nil {
+		t.Fatal("turn did not report a plan")
+	}
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	// Signed in with a personal account outside Vandra since.
@@ -169,8 +173,11 @@ func TestAnAccountChangedAfterATurnReportedOneRestrictsTheAgent(t *testing.T) {
 	if err := f.submitAs(&apppb.QueuedMessage{Text: "x", Messages: []string{"m1"}}); !errors.As(err, &rej) || rej.Code != "forbidden" {
 		t.Fatalf("another agent's turn on a personal account: %v", err)
 	}
-	if label := f.agentRow("gate").GetAccount().GetLabel(); label != "API key" {
-		t.Fatalf("the probe replaced the account the turn reported with %q", label)
+	if f.rows(limits)["home:gate"] != nil {
+		t.Fatal("later probe retained the turn's plan")
+	}
+	if label := f.agentRow("gate").GetAccount().GetLabel(); label != "Probed" {
+		t.Fatalf("the later probe left the displayed account at %q", label)
 	}
 }
 

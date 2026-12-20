@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // binaryName is the one file a Linux release's .tar.gz holds, and
@@ -66,7 +68,10 @@ func (u *Updater) installBinary(ctx context.Context, f File) error {
 	if err != nil {
 		return err
 	}
-	resume := u.ready(ctx)
+	resume, err := u.ready(ctx)
+	if err != nil {
+		return err
+	}
 	if _, err = replace(next, u.Exe); err != nil {
 		resume()
 	}
@@ -80,7 +85,10 @@ func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app strin
 	if err := unpackZip(archive, u.limit(), map[string]string{windowsApp: nextApp, windowsAppNode: nextNode}); err != nil {
 		return err
 	}
-	resume := u.ready(ctx)
+	resume, err := u.ready(ctx)
+	if err != nil {
+		return err
+	}
 	aside, err := replace(nextApp, app)
 	if err != nil {
 		resume()
@@ -109,15 +117,32 @@ func replace(next, exe string) (aside string, err error) {
 	}
 	aside = f.Name()
 	_ = f.Close()
-	if err := os.Rename(exe, aside); err != nil {
+	if err := whenShared(func() error { return os.Rename(exe, aside) }); err != nil {
 		_ = os.Remove(aside)
 		return "", err
 	}
-	if err := os.Rename(next, exe); err != nil {
-		_ = os.Rename(aside, exe)
+	if err := whenShared(func() error { return os.Rename(next, exe) }); err != nil {
+		_ = whenShared(func() error { return os.Rename(aside, exe) })
 		return "", err
 	}
 	return aside, nil
+}
+
+// errSharingViolation is Windows' ERROR_SHARING_VIOLATION: another
+// process has the file open without letting it be moved.
+const errSharingViolation = syscall.Errno(32)
+
+// whenShared runs move again while Windows refuses it for a reader
+// holding the file a moment, under a second in all; a file held longer
+// still fails as it did.
+func whenShared(move func() error) error {
+	for wait := 25 * time.Millisecond; ; wait *= 2 {
+		err := move()
+		if !errors.Is(err, errSharingViolation) || wait > 400*time.Millisecond {
+			return err
+		}
+		time.Sleep(wait)
+	}
 }
 
 // asideMark follows the name of an executable an update moved aside.

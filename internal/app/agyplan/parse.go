@@ -73,7 +73,7 @@ func parse(b []byte) ([]*apppb.LimitWindow, error) {
 			if k.Remaining == nil || seen[k.ID] || err != nil {
 				continue
 			}
-			used := min(1, max(0, 1-*k.Remaining))
+			used := max(0, 1-*k.Remaining)
 			w := &apppb.LimitWindow{Id: k.ID, Kind: kind, Label: label, Group: g.Name,
 				UsedFraction: &used, ResetsAtMs: reset, Status: status(used)}
 			if !app.ValidLimitWindow(w) {

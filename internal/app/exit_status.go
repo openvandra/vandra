@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -43,7 +44,7 @@ func (a *App) recordExitUsage(id string, usage *apppb.BridgeUsage) {
 		return putMessage(tx, sharePrivate, "exit-usage/"+id, row)
 	})
 	if err != nil {
-		slog.Error("recording Exit usage failed", "err", err)
+		slog.Error("recording Exit usage failed")
 	}
 }
 
@@ -75,7 +76,7 @@ func (a *App) recordExitGrantState(ctx context.Context, e *apppb.Exit, probeErr 
 		row.CheckedMs = time.Now().UnixMilli()
 		return putMessage(tx, sharePrivate, "exit-usage/"+e.Id, row)
 	}); err != nil {
-		slog.Error("recording Exit grant state failed", "err", err)
+		slog.Error("recording Exit grant state failed")
 	}
 }
 
@@ -135,6 +136,7 @@ func (a *App) exitRows(ctx context.Context) ([]exitRow, error) {
 			switch {
 			case rec.GetEngines() != nil && time.Since(fetched) < exitDiscoveryTTL && fetched.After(entry.invalid):
 				row.Reachability, row.CheckedMs, row.Via = "reachable", rec.FetchedMs, entry.via
+				row.PlaintextFallback = slices.ContainsFunc(rec.Engines.GetEngines(), (*apppb.Engine).GetPlaintextFallback)
 			case !entry.invalid.IsZero() || rec.GetTriedMs() > 0:
 				row.Reachability, row.CheckedMs = "unreachable", max(entry.invalid.UnixMilli(), rec.GetTriedMs())
 			default:

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,7 +34,8 @@ func testFinder(t *testing.T, path []string, shell string) (*Finder, string) {
 	env := map[string]string{"PATH": strings.Join(path, string(os.PathListSeparator))}
 	f := newFinder(system{}, home, func(k string) string { return env[k] })
 	f.shell = shell
-	f.loginTimeout, f.probeTimeout = 300*time.Millisecond, 2*time.Second
+	// Leave the normal probe budget for macOS to assess newly written executables.
+	f.loginTimeout = 300 * time.Millisecond
 	return f, home
 }
 
@@ -138,7 +140,12 @@ func TestALoginShellThatHangsOrFloodsIsCutOffAndNotAskedAgain(t *testing.T) {
 			shell := filepath.Join(tmp, "shell")
 			script(t, shell, "echo >> "+asked+"\n"+body)
 			bin := filepath.Join(tmp, "bin")
-			script(t, filepath.Join(bin, "fake-agent"), "echo 2.0.0")
+			agent := filepath.Join(bin, "fake-agent")
+			script(t, agent, "echo 2.0.0")
+			// Exclude first-launch assessment from the login shell deadline.
+			if err := exec.CommandContext(t.Context(), agent, "--version").Run(); err != nil {
+				t.Fatal(err)
+			}
 			f, _ := testFinder(t, []string{bin}, shell)
 			for range 2 {
 				start := time.Now()

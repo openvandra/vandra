@@ -48,7 +48,7 @@ type exitCodex struct{ *codex.Agent }
 
 func (a *exitCodex) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	if err := checkExitCodexHome(a.Home); err != nil {
-		return err
+		return fmt.Errorf("standalone Codex unavailable")
 	}
 	return a.Agent.Serve(ctx, caller, p, turn, send)
 }

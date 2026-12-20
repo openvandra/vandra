@@ -32,7 +32,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FieldError } from "@/components/ui/field";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
   MessageScroller,
@@ -47,7 +46,10 @@ import { noRows, useCollection } from "../node/hooks.ts";
 import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { contentLang } from "../shared/contentLang.ts";
+import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ArchiveDialog } from "./ArchiveDialog.tsx";
 import { observeStopped, stopAndArchive } from "./archive.ts";
 import { uploader } from "./attachments.ts";
@@ -148,10 +150,10 @@ function ConnectedGuest({
       failure={
         <>
           <AgentAppHeader
-            title={shared.grant!.title}
+            title={<MaskedText value={shared.grant!.title} />}
             actions={<GuestMenu onRemove={onRemove} onError={setNotice} />}
           />
-          {notice && <FieldError role="alert">{notice}</FieldError>}
+          {notice && <PrivateError role="alert">{notice}</PrivateError>}
           <ShareEnded />
         </>
       }
@@ -187,7 +189,7 @@ function GuestContent({
   const namespace = `share/${shareId(shared.id)}`;
   const requestsRows = useCollection(client, `${namespace}/requests`) ?? noRows;
   const turnRows = useCollection(client, `${namespace}/turns`) ?? noRows;
-  const records = useMemo(() => turnRecords(turnRows), [turnRows]);
+  const { records } = useMemo(() => turnRecords(turnRows), [turnRows]);
   const frozen = shared.grant!.scope?.kind.case === "snapshot";
   const { entries, base, epoch, loading, loadEarlier } = useGuestTranscript(
     client,
@@ -300,7 +302,7 @@ function GuestContent({
       state={composerState}
       history={composerHistory}
       status={view.running && stoppable ? "running" : "ready"}
-      canSend={(text, files) => ready && canSend(session, view.queued.length, text, files)}
+      canSend={(text, files) => ready && canSend(session, text, files)}
       onSend={(text, attachments, steer) =>
         commands.send(session.id, text, attachments, steer && stoppable)
       }
@@ -326,7 +328,7 @@ function GuestContent({
                   model: session.model,
                   effort: session.effort,
                 }}
-                onChoiceChange={(choice) => void act(commands.setModel(session.id, choice))}
+                onChoiceChange={(choice) => void act(commands.updateSession(session.id, choice))}
                 level={session.permission}
                 onLevelChange={(level) =>
                   void act(commands.setPermission(session.id, level, session.permissionRevision))
@@ -356,11 +358,18 @@ function GuestContent({
         : {})}
     />
   );
+  if (useMasking())
+    return (
+      <>
+        <AgentAppHeader />
+        <EmptyNote label="***" />
+      </>
+    );
   return (
     <ImagesContext value={cache}>
       <TasksContext value={taskIndex}>
         <AgentAppHeader
-          title={view.title}
+          title={<MaskedText value={view.title} />}
           actions={
             <>
               <GuestLabels sharer={view.sharer} level={view.level} expiresMs={view.expiresMs} />
@@ -501,14 +510,14 @@ function GuestContent({
                   session={session}
                   queue={view.queued}
                   commands={commands}
-                  canReorder={actions.manage}
+                  canReorder={false}
                   canSteer={stoppable}
                   onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                 />
                 {composerBox(true)}
               </AgentAppDock>
             )}
-            {!actions.send && notice && <FieldError>{notice}</FieldError>}
+            {!actions.send && notice && <PrivateError>{notice}</PrivateError>}
           </div>
         </ImageOverlay>
         <ArchiveDialog

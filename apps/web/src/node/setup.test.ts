@@ -226,6 +226,23 @@ it("does not report a busy or cancelled pairing as refusal", async () => {
   expect(await setUp(vi.fn())).toEqual({ kind: "unpaired", error: "Cancelled" });
 });
 
+it("keeps the saved Network and drafts while pairing again is refused", async () => {
+  vi.stubGlobal("location", { hash: "" });
+  const { device } = await paired();
+  vi.spyOn(device, "standing").mockReturnValue("ok");
+  vi.spyOn(devices, "loadDevice").mockResolvedValue(device);
+  const forget = vi.spyOn(device, "forget");
+  const save = vi.spyOn(devices.deviceStore, "save");
+  vi.mocked(kit.pairDevice).mockRejectedValue(new KeywireError("refused"));
+  const elsewhere = { ...target, key: new Uint8Array(32).fill(8) };
+  expect((await knock(elsewhere, vi.fn())).kind).toBe("unpaired");
+  // Reloading goes back to it.
+  expect(await setUp(vi.fn())).toEqual({ kind: "ready", device });
+  expect(forget).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+  expect(devices.clearDeviceCaches).not.toHaveBeenCalled();
+});
+
 it("uses the stored device's standing and forgets revoked keys", async () => {
   vi.stubGlobal("location", { hash: "" });
   const f = await paired();

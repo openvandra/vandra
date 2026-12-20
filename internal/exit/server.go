@@ -3,8 +3,9 @@ package exit
 
 import (
 	"context"
+	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
 )
@@ -23,6 +24,8 @@ type Engines interface {
 type Offered struct {
 	ID, Name           string
 	GlobalInstructions bool
+	Protection         apppb.EngineProtection
+	PlaintextFallback  bool
 }
 type Providers interface {
 	Resolve(context.Context, string, string) (*bridge.Provider, error)
@@ -38,11 +41,16 @@ type Catalog interface {
 	Models(context.Context) map[string][]*apppb.Model
 }
 type Server struct {
+	Attest    func(bridge.Engine, *apppb.ExitAttestation)
 	Grants    Grants
 	Engines   Engines
 	Providers Providers
 	Limits    Limits
 	Catalog   Catalog
+	// CatalogBy is when Catalog has read its agents' models, as an Exit
+	// starting expects to: until then, a turn naming a model of an agent
+	// it lists none for waits for them. Zero waits for none.
+	CatalogBy time.Time
 	// Windows, when set, keeps the windows its engines report.
 	Windows *Windows
 	// Answers keeps the answers given, as a requester's link drops; when
@@ -50,9 +58,6 @@ type Server struct {
 	Answers *Answers
 	// Database, when set, records bridge metadata without content.
 	Database *Database
-	// HideEngineErrors, when set and true, tells borrowers a failure only
-	// in the Exit's own words; otherwise they see the engine's.
+	// HideEngineErrors also hides the sign-in failure category.
 	HideEngineErrors func() bool
 }
-
-func (h Server) hides() bool { return h.HideEngineErrors != nil && h.HideEngineErrors() }

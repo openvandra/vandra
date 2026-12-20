@@ -9,6 +9,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 type accountReply struct {
@@ -60,7 +61,7 @@ func reportAccount(ctx context.Context, r *rpc, out app.Output) error {
 		account, err = nil, nil
 	}
 	if err != nil {
-		slog.Warn("agent account read failed", "agent", "codex", "error", err)
+		slog.Warn("agent account read failed", "agent", "codex", "cause", bridge.ParseCause(err.Error()).Class)
 		return nil
 	}
 	return out.Account(account, nil)

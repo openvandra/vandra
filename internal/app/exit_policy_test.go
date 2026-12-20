@@ -5,6 +5,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/exit"
 )
 
 func TestExitPolicyReflectsNodeRestrictionsAndOwnConfiguration(t *testing.T) {
@@ -33,5 +34,27 @@ func TestExitPolicyReflectsNodeRestrictionsAndOwnConfiguration(t *testing.T) {
 	}
 	if policy[1].Bridges || policy[1].Own {
 		t.Fatal("absent agent lent")
+	}
+}
+
+func TestExitPolicyRotatesHomeVersionOnlyOnAccountChange(t *testing.T) {
+	a := New(Offered{ID: "codex", Name: "Synthetic", Agent: &gate{}})
+	srv := openState(a, memStore())
+	defer func() { _ = srv.Close() }()
+	save := func(label string) string {
+		t.Helper()
+		limitsMust(t, srv.Update(t.Context(), func(tx state.Tx) error {
+			return saveAccount(tx, "codex", &apppb.AgentAccount{Label: label}, nil)
+		}))
+		policy := a.ExitPolicy(t.Context())[1]
+		if policy.HomeAccount != exit.AccountDigest(&apppb.AgentAccount{Label: label}) {
+			t.Fatal("policy omitted account identity")
+		}
+		return policy.HomeVersion
+	}
+	first := save("first")
+	second := save("second")
+	if first == second || save("second") != second {
+		t.Fatal("home version did not track account changes")
 	}
 }

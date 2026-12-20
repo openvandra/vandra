@@ -37,7 +37,7 @@ function scroller() {
     items: items.length,
     inView: inView.length,
     unrendered: inView.filter((i) => !i.checkVisibility({ contentVisibilityAuto: true })).length,
-    text: inView.reduce((n, i) => n + i.innerText.length, 0),
+    text: inView.reduce((n, i) => n + (i.textContent ?? "").length, 0),
   };
 }
 

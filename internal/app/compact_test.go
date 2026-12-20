@@ -133,9 +133,9 @@ func TestCompactionRejections(t *testing.T) {
 	setCompactSession(full, func(s *apppb.Session) { s.State = apppb.SessionState_SESSION_STATE_RUNNING })
 	if err := full.srv.Update(full.ctx, func(tx state.Tx) error {
 		q, err := loadQueue(tx, sid)
-		for range maxQueued {
+		for range testQueueRoom.entries {
 			if err == nil {
-				err = q.add(&apppb.QueuedMessage{Text: "queued"}, false, false)
+				err = q.add(&apppb.QueuedMessage{Text: "queued"}, false, false, testQueueRoom)
 			}
 		}
 		return err
@@ -143,7 +143,7 @@ func TestCompactionRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	full.reject("busy", "session.compact", &apppb.CompactSession{SessionId: sid})
-	if len(full.queue(sid)) != maxQueued {
+	if len(full.queue(sid)) != testQueueRoom.entries {
 		t.Fatal("rejected compaction changed the queue")
 	}
 	f := newFixture(t)
@@ -228,10 +228,10 @@ func TestASentCompactionIsNotSilentlyCoalesced(t *testing.T) {
 	f.stop()
 	setCompactSession(f, func(s *apppb.Session) { s.State = apppb.SessionState_SESSION_STATE_RUNNING })
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentFirst})
-	f.reject("busy", "session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentNext})
-	// Commands without a device's message keep their existing coalescing behavior.
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "/compact", SentId: sentNext})
+	// Neither delivery receipt can be consumed by a later command.
 	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
-	if q := f.queue(sid); len(q) != 1 || q[0].GetSentId() != sentFirst {
+	if q := f.queue(sid); len(q) != 3 || q[1].SentId != sentNext || q[0].GetSentId() != sentFirst {
 		t.Fatalf("compaction queue %v", q)
 	}
 }

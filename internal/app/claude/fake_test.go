@@ -77,6 +77,13 @@ type fake struct {
 }
 
 func fakeClaude() {
+	if root := os.Getenv("SYNTHETIC_PROBE_ROOT"); root != "" {
+		checkQuietChild()
+		cwd, err := os.Getwd()
+		if err != nil || filepath.Dir(cwd) != root {
+			os.Exit(23)
+		}
+	}
 	trace := func(event string) {
 		if path := os.Getenv("VANDRA_FAKE_ACCOUNT_TRACE"); path != "" {
 			f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -191,9 +198,13 @@ func fakeClaude() {
 		switch msg.Type {
 		case "control_request":
 			var req struct {
-				Subtype string `json:"subtype"`
-				Mode    string `json:"mode"`
-				Model   string `json:"model"`
+				Subtype  string `json:"subtype"`
+				Mode     string `json:"mode"`
+				Model    string `json:"model"`
+				Settings struct {
+					EffortLevel *string `json:"effortLevel"`
+				} `json:"settings"`
+				Task string `json:"task_id"`
 			}
 			_ = json.Unmarshal(msg.Request, &req)
 			switch req.Subtype {
@@ -201,10 +212,22 @@ func fakeClaude() {
 				trace("initialize")
 				go f.initialize(msg.RequestID, msg.Request)
 				continue
+			case "stop_task":
+				f.log("stop task " + req.Task)
+				f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{}})
 			case "change_commands":
 				f.changeCommands()
 			case "set_model":
 				f.model, f.effort = req.Model, "low"
+			case "apply_flag_settings":
+				if req.Settings.EffortLevel != nil && *req.Settings.EffortLevel == "refused" {
+					f.write(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": msg.RequestID, "error": "invalid effort"}})
+					continue
+				}
+				f.effort = ""
+				if req.Settings.EffortLevel != nil {
+					f.effort = *req.Settings.EffortLevel
+				}
 			case "interrupt":
 				f.interrupt <- struct{}{}
 			case "get_settings":
@@ -352,12 +375,21 @@ func (f *fake) result(subtype string, isError bool, text string) {
 
 func (f *fake) turn(userUUID, prompt string) {
 	fakeTelemetry()
+	if prompt == "after-background" {
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": userUUID, "state": "queued"})
+		f.write(map[string]any{"type": "system", "subtype": "init", "permissionMode": f.currentMode()})
+		f.write(map[string]any{"type": "result", "subtype": "success", "num_turns": 0})
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": userUUID, "state": "started"})
+	}
 	f.record(map[string]any{"type": "user", "uuid": userUUID, "sessionId": f.session, "message": map[string]any{"role": "user", "content": prompt}})
 	f.mu.Lock()
 	m := f.mode
 	previous := f.prompt
 	f.prompt = prompt
 	f.mu.Unlock()
+	if previous == "wake-pending" && f.finishWake(userUUID, prompt) {
+		return
+	}
 	switch prompt {
 	case "managed":
 		m = "bypassPermissions" // as if managed settings chose it
@@ -380,6 +412,20 @@ func (f *fake) turn(userUUID, prompt string) {
 		return
 	}
 	switch prompt {
+	case "window-small", "window-large":
+		n := 128_000
+		if prompt == "window-large" {
+			n = 1_000_000
+		}
+		f.write(map[string]any{"type": "assistant", "uuid": newID(), "session_id": f.session, "message": map[string]any{"id": msg, "model": "fake-model"}})
+		f.write(map[string]any{"type": "result", "subtype": "success", "session_id": f.session, "modelUsage": map[string]any{"fake-model": map[string]any{"contextWindow": n}}})
+	case "background-shell":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{
+			map[string]any{"task_type": "local_bash", "task_id": "job", "run_id": "run2"},
+			map[string]any{"task_type": "local_agent", "task_id": "helper", "run_id": "run3"},
+			map[string]any{"task_type": "local_bash", "task_id": "legacy"},
+		}})
+		f.result("success", false, "")
 	case "flaky":
 		// Retries a request, then compacts, before the request goes through.
 		f.write(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500,
@@ -408,15 +454,22 @@ func (f *fake) turn(userUUID, prompt string) {
 	case "change-commands":
 		f.changeCommands()
 		f.result("success", false, "")
-	case "wake", "wake-now":
-		// Begins a turn on its own after this one, as on news that a
-		// background task ended.
+	case "notify-only", "wake-pending", "wake", "wake-now":
 		f.result("success", false, "")
+		f.write(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "job", "status": "completed"})
+		switch prompt {
+		case "notify-only":
+			f.log("notified")
+			return
+		case "wake-pending":
+			f.write(map[string]any{"type": "system", "subtype": "init", "permissionMode": m, "session_id": f.session})
+			return
+		}
 		if prompt == "wake" {
 			time.Sleep(100 * time.Millisecond)
 		}
 		f.turn(newID(), "news")
-	case "wake-long", "wake-mcp":
+	case "wake-long", "wake-mcp", "wake-denial":
 		// Begins a turn on its own after this one: a long one, or one
 		// that calls a Node tool before anyone can have followed it.
 		f.result("success", false, "")
@@ -468,12 +521,21 @@ func (f *fake) turn(userUUID, prompt string) {
 			f.write(map[string]any{"type": "system", "subtype": "hook_started", "session_id": f.session, "uuid": newID()})
 		}
 		f.result("success", false, "")
+	case "tool-denial":
+		f.ask("Bash", map[string]any{"command": "ls"}, nil)
+		fallthrough
+	case "news-denial", "denial":
+		f.result("success", true, `API Error: 401 {"error":{"type":"authentication_error","message":"OAuth token has been revoked. Please run /login for account@private.invalid"}}`)
 	case "fail":
 		f.result("success", true, "Not logged in · Please run /login")
-	case "hang":
+	case "hang", "interrupt-denial":
 		f.event(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
 		f.event(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "partial"}})
 		<-f.interrupt
+		if prompt == "interrupt-denial" {
+			f.result("error_during_execution", true, "API Error: 401 OAuth token revoked. Please run /login for account@private.invalid")
+			return
+		}
 		f.result("error_during_execution", true, "")
 	case "tool", "tool-chatty":
 		f.assistant(newID(), msg, map[string]any{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": map[string]any{"command": "ls"}})
@@ -578,4 +640,25 @@ func (f *fake) turn(userUUID, prompt string) {
 		f.event(map[string]any{"type": "message_stop"})
 		f.result("success", false, reply)
 	}
+}
+
+// finishWake finishes the pending turn, taking the new input into it
+// unless Claude Code left that input queued for a separate turn.
+func (f *fake) finishWake(id, prompt string) bool {
+	replay := func(uuid string) {
+		f.write(map[string]any{"type": "user", "uuid": uuid, "isReplay": true, "message": map[string]any{"role": "user", "content": prompt}})
+	}
+	switch prompt {
+	case "merged":
+		replay(id)
+	case "no-replay":
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": id, "state": "completed"})
+	case "separate":
+		replay(newID())
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": id, "state": "queued"})
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": newID(), "state": "completed"})
+	}
+	f.assistant("final-news", "msg_news", map[string]any{"type": "text", "text": "You said: news"})
+	f.result("success", false, "done")
+	return prompt != "separate"
 }

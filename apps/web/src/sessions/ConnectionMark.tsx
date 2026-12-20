@@ -10,6 +10,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { StatusMark, type StatusTone } from "@/components/status-mark";
 import { useRtt } from "../node/latency.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 
 type ConnectionState = RemoteState | "connecting" | "disconnected";
@@ -80,15 +81,29 @@ export function NodePathLabel({ node, icon = false }: { node: NodeClient; icon?:
   const { entry } = node;
   const rtt = useRtt(node.latency, entry.key);
   if (entry.state !== "connected" || !entry.path) return null;
-  let path = t(`nodes.${entry.path}`);
-  if (entry.via) path = t("nodes.via", { path, via: entry.via });
-  const text = rtt > 0 ? t("nodes.latency", { path, rtt: Math.max(1, Math.round(rtt)) }) : path;
+  const method = t(`nodes.${entry.path}`);
+  const describe = (via?: string) => {
+    const path = via ? t("nodes.via", { path: method, via }) : method;
+    return rtt > 0 ? t("nodes.latency", { path, rtt: Math.max(1, Math.round(rtt)) }) : path;
+  };
+  let label: React.ReactNode = describe(entry.via);
+  if (entry.path === "forwarded" && entry.via) {
+    // Only the forwarder's name owns the reveal. Latency changes independently.
+    const [before, after] = describe("{via}").split("{via}");
+    label = (
+      <>
+        {before}
+        <Masked value={entry.via} />
+        {after}
+      </>
+    );
+  }
   return icon ? (
     <span className="inline-flex min-w-0 items-center gap-1">
       <HugeiconsIcon icon={carriers[entry.path]} strokeWidth={2} className="size-4 shrink-0" />
-      <span className="break-all">{text}</span>
+      <span className="break-all">{label}</span>
     </span>
   ) : (
-    <span className="break-all">{text}</span>
+    <span className="break-all">{label}</span>
   );
 }

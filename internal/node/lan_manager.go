@@ -39,6 +39,9 @@ type lanManager struct {
 	enabled          bool
 	fixed            bool
 	byDefault        bool // served before the owner chooses
+	// waitForAddress starts a fixed LAN with no address to serve, as a
+	// Node's Exit does offline, rather than failing; serving follows.
+	waitForAddress bool
 	// api is whether the API answers plain HTTP from the local network;
 	// apiFixed, that it was set at startup.
 	api      atomic.Bool

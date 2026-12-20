@@ -55,7 +55,7 @@ func (a *App) followTool(ctx context.Context, session string, args json.RawMessa
 		var cl *state.Client
 		cl, err = a.Nodes.Client(ctx, node)
 		if err == nil {
-			b, err = cl.CommandResult(ctx, [16]byte(uri.NewID()), followSessionCommand, b)
+			b, err = remoteFollow(ctx, cl, followSessionQuery, b)
 		}
 		var failure *state.Failure
 		if errors.As(err, &failure) && failure.Code != "timeout" {

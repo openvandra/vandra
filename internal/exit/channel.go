@@ -2,12 +2,14 @@ package exit
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
@@ -49,9 +51,6 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	if err := proto.Unmarshal(payload, open); err != nil {
 		return &state.Rejection{Code: "invalid", Message: "malformed bridge"}
 	}
-	if record != nil {
-		record.agent, record.provider = open.GetAgent(), open.GetProvider()
-	}
 	if err := h.Grants.Open(peer, open); err != nil {
 		return err
 	}
@@ -59,20 +58,34 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	if err != nil {
 		return err
 	}
-	if record != nil && engine != nil {
-		record.providerKind = engine.Kind
+	attest, err := h.announce(ctx, ch, open, e, engine)
+	if err != nil {
+		return err
 	}
 	b, err := bridge.ReadChunked(ctx, ch, 64<<20)
 	if err != nil {
 		return err
 	}
-	turn := &apppb.BridgeTurn{}
-	if err := proto.Unmarshal(b, turn); err != nil {
-		return &state.Rejection{Code: "invalid", Message: "malformed turn"}
+	receivedAt := time.Now()
+	key, err := AnswerKey(peer.Key, open, b)
+	if err != nil {
+		clear(b)
+		return err
 	}
-	if record != nil {
-		record.model = turn.GetModel()
+	turn, err := decodeTurn(b, attest.Agent)
+	if err != nil {
+		return err
 	}
+	if open.Session == "" || turn.Conversation == "" {
+		clear(turn.SealKey)
+		turn.SealKey = nil
+	}
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			clear(turn.SealKey)
+		}
+	}()
 	// A grantee may name only an advertised model. An unknown or empty
 	// catalog grants no model authority, including for endpoint providers.
 	if peer.Role == keywire.RoleGuest && turn.Model != "" {
@@ -86,9 +99,7 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 			if record != nil {
 				record.event(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: failure}})
 			}
-			if h.hides() {
-				failure = bridge.GuestFailure(failure)
-			}
+			failure = bridge.GuestFailure(failure)
 			b, err := proto.Marshal(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: failure}})
 			if err != nil {
 				return err
@@ -100,15 +111,21 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 	if answers == nil {
 		answers = &Answers{}
 	}
-	key, err := answerKey(peer, open, b)
-	if err != nil {
-		return err
+	if open.RequireProtection != 0 && !proto.Equal(attest, h.attestation(e, engine)) {
+		return protectionChanged
+	}
+	if peer.Role == keywire.RoleGuest {
+		if peer.Guest == nil {
+			return &state.Rejection{Code: "forbidden", Message: "missing grant"}
+		}
+		key = sha256.Sum256(append(key[:], peer.Guest.Share[:]...))
+		slog.Info("exit request received", "request", hex.EncodeToString(key[:12]), "read_ms", time.Since(began).Milliseconds(), "resume", resume, "seal_key", len(turn.GetSealKey()) == 32)
 	}
 	from := int(open.GetResumeFrom())
 	if !resume {
 		from = 0
 	}
-	a, start, err := answers.join(key, from, resume)
+	a, start, err := answers.join(key, from, resume, attest, open.RequireProtection)
 	if err != nil {
 		return err
 	}
@@ -119,12 +136,13 @@ func (h Server) serve(ctx context.Context, peer keywire.Peer, payload []byte, ch
 			answers.leave(a, false, true)
 			return err
 		}
-		go h.run(runCtx, finish, answers, a, peer, open, e, engine, turn, record, began)
+		handedOff = true
+		go h.run(runCtx, finish, answers, a, peer, open, e, engine, turn, record, began, receivedAt)
 	} else {
 		slog.Info("exit answer followed again", "from", from, "resume", resume)
 	}
 	record = nil
-	return h.follow(ctx, ch, answers, a, from)
+	return h.follow(ctx, ch, answers, a, from, peer.Role == keywire.RoleGuest)
 }
 
 // errFollowed marks a turn's failure told by its run, not again by each
@@ -134,7 +152,8 @@ var errFollowed = errors.New("exit: followed")
 // run answers turn into a, on ctx, which the requester's link dropping
 // does not end: its asking to stop, a grant's end or KeepAnswersFor do.
 func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answers *Answers, a *answer, peer keywire.Peer,
-	open *apppb.EngineOpen, e bridge.Engine, engine *bridge.Provider, turn *apppb.BridgeTurn, record *turnRecord, began time.Time) {
+	open *apppb.EngineOpen, e bridge.Engine, engine *bridge.Provider, turn *apppb.BridgeTurn, record *turnRecord, began, receivedAt time.Time) {
+	defer clear(turn.SealKey)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	answers.mu.Lock()
@@ -148,20 +167,29 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 	caller := bridge.BridgeCaller{Node: peer.Node.String(), Session: open.GetSession(),
 		Limits: h.Limits.BridgeLimits(open.GetAgent(), engine)}
 	if peer.Role == keywire.RoleGuest {
+		caller.GrantID = hex.EncodeToString(peer.Guest.Share[:])
 		caller.Node = peer.Key.String()
 		if caller.Session != "" {
 			caller.Session = "exit:" + peer.Key.String() + ":" + caller.Session
 		}
 	}
+	if open.RequireProtection != 0 {
+		caller.Attest = a.attest
+	}
 	err := e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
 		if record != nil {
 			record.event(ev)
 		}
-		if n := reportedWindow(ev); n > 0 {
+		if n := reportedWindow(ev); n > 0 && h.Windows != nil && h.windowAllowed(ctx, open.GetAgent(), engine, turn.GetModel()) {
 			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), n)
 		}
+		terminal := ev.GetStop() != nil || ev.GetError() != nil || ev.GetNativeNeeded() != nil
 		if peer.Role == keywire.RoleGuest {
-			ev = guestEngineEvent(ev, h.hides())
+			ev = guestEngineEvent(ev, h.HideEngineErrors != nil && h.HideEngineErrors())
+			ev.ExitProcessingUs = 0
+			if terminal {
+				ev.ExitProcessingUs = time.Since(receivedAt).Microseconds()
+			}
 		}
 		if ev.GetUsage() != nil {
 			usage = proto.CloneOf(ev.GetUsage())
@@ -173,7 +201,7 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		if err != nil {
 			return err
 		}
-		if err := answers.add(a, b); err != nil {
+		if err := answers.add(a, b, terminal); err != nil {
 			return err
 		}
 		whole = ev.GetStop() != nil
@@ -191,11 +219,7 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 	}
 	told := err
 	if err != nil && peer.Role == keywire.RoleGuest {
-		message := "the Exit engine could not answer this turn"
-		if !h.hides() {
-			message = bridge.Bound(err.Error(), bridge.MaxFailureMessage)
-		}
-		told = &state.Rejection{Code: "failed", Message: message}
+		told = &state.Rejection{Code: "failed", Message: "the Exit engine could not answer this turn"}
 	}
 	if told != nil {
 		told = followedError{told}
@@ -209,24 +233,30 @@ type followedError struct{ error }
 
 func (f followedError) Unwrap() []error { return []error{f.error, errFollowed} }
 
-// givenWait bounds the wait, once all of an answer is sent, for its
+// GivenWait bounds the wait, once all of an answer is sent, for its
 // requester to end its side, which tells it has it all.
-const givenWait = 10 * time.Second
+const GivenWait = 10 * time.Second
 
 // follow sends a's events from from on to ch until a ends, and ends with
 // what a did. The requester sending a message asks it to stop; its link
 // dropping, or its side ending before a does, leaves a running, kept.
-func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, a *answer, from int) error {
+func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, a *answer, from int, guest bool) error {
 	asked := make(chan error, 1)
 	go func() { asked <- requesterLeft(ctx, ch) }()
 	sent := from
 	for {
-		events, done, more, err := answers.next(a, sent)
+		events, terminal, done, more, err := answers.next(a, sent)
 		for _, b := range events {
 			if werr := bridge.WriteChunked(ctx, ch, b); werr != nil {
 				return h.left(answers, a, sent, <-asked)
 			}
+			if guest && sent == from {
+				slog.Info("exit first event sent", "request", hex.EncodeToString(a.key[:12]), "from", from)
+			}
 			sent++
+			if guest && sent == terminal {
+				slog.Info("exit answer sent", "request", hex.EncodeToString(a.key[:12]), "events", sent)
+			}
 		}
 		if done {
 			given := err != nil
@@ -234,7 +264,7 @@ func (h Server) follow(ctx context.Context, ch state.Channel, answers *Answers, 
 				select {
 				case r := <-asked:
 					given = r == nil || errors.Is(r, io.EOF)
-				case <-time.After(givenWait):
+				case <-time.After(GivenWait):
 				}
 			}
 			if !given {
@@ -286,14 +316,22 @@ func (Server) left(answers *Answers, a *answer, sent int, asked error) error {
 		answers.leave(a, true, false)
 		return nil
 	}
+	// The borrower closes its write side on the terminal event. That EOF
+	// can beat engine accounting and answers.end, even on a healthy link.
+	if errors.Is(asked, io.EOF) {
+		answers.mu.Lock()
+		delivered := a.terminal != 0 && sent >= a.terminal
+		answers.mu.Unlock()
+		if delivered {
+			answers.leave(a, false, true)
+			return nil
+		}
+	}
 	slog.Info("exit answer kept", "reason", "link_lost", "events", sent)
 	answers.leave(a, false, false)
 	return nil
 }
 
-// guestEngineEvent is event as a grantee sees it: only its declared
-// fields, and a failure as bridge.LentFailure passes it on or, when the
-// lender hides its engine's words, as bridge.GuestFailure words it.
 func guestEngineEvent(event *apppb.BridgeEvent, hide bool) *apppb.BridgeEvent {
 	event = proto.CloneOf(event)
 	event.ProtoReflect().SetUnknown(nil)
@@ -301,10 +339,10 @@ func guestEngineEvent(event *apppb.BridgeEvent, hide bool) *apppb.BridgeEvent {
 		usage.ProtoReflect().SetUnknown(nil)
 	}
 	if failure := event.GetError(); failure != nil {
-		if hide {
-			failure = bridge.GuestFailure(failure)
-		} else {
-			failure = bridge.LentFailure(failure)
+		auth := failure.Kind == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH
+		failure = bridge.GuestFailure(failure)
+		if auth && !hide {
+			failure.Message = bridge.SignInFailure
 		}
 		event.Kind = &apppb.BridgeEvent_Error{Error: failure}
 	}

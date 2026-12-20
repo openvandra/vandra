@@ -9,6 +9,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 type lanServer struct {
@@ -25,7 +27,7 @@ func (m *lanManager) listenAt(addr netip.Addr) (*lanServer, error) {
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	return &lanServer{
-		Server: &http.Server{Handler: lanGuard(m.handler), ReadHeaderTimeout: readHeaderTimeout,
+		Server: &http.Server{ErrorLog: bridge.PrivateHTTPLog, Handler: lanGuard(m.handler), ReadHeaderTimeout: readHeaderTimeout,
 			BaseContext: func(net.Listener) context.Context { return ctx }},
 		listener: ln, done: make(chan struct{}), cancel: cancel,
 	}, nil

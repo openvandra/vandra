@@ -22,6 +22,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { copyPrivateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { RelayAddressForm } from "./RelayAddressForm.tsx";
 import { type RelayWay, relayWays, SERVER_COMMAND } from "./relayWays.ts";
@@ -187,9 +188,7 @@ function ServerCommand() {
               variant="ghost"
               size="icon-sm"
               aria-label={t("relay.copy")}
-              onClick={() =>
-                void navigator.clipboard.writeText(SERVER_COMMAND).then(() => setCopied(true))
-              }
+              onClick={() => void copyPrivateText(SERVER_COMMAND).then(() => setCopied(true))}
             />
           }
         >

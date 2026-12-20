@@ -35,24 +35,29 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		names   string
 		allowed string
 	}{
-		{state.KindCommand, "session.create agent.update relay.connectCloudflare request.secret agent.refreshLimits message.send browser.open", anyDevice},
+		{state.KindCommand, "node.checkUpdate node.installUpdate node.updateAll session.create agent.update relay.connectCloudflare request.secret agent.refreshLimits message.send browser.open command.stop", anyDevice},
 		{state.KindQuery, "browser.list transcript.from", anyDevice},
 		{state.KindOpenChannel, "agent.signIn browser.view", anyDevice},
 		{state.KindCommand, "session.send turn.cancel request.answer", anyDevice + " guest"},
 		{state.KindQuery, "file.find git.changes", anyDevice + " guest"},
+		// Prompts are a kept device's to read and answer; never a guest's.
+		{state.KindCommand, "prompt.answer", "device"},
+		{state.KindQuery, "prompt.list", "device"},
+		{state.KindSubscribe, "prompts", "device"},
 		// Only a device the Network keeps changes how it is joined, lends
 		// its engines or pairs devices.
 		{state.KindCommand, "admission.configure admission.setPassword exit.offer exit.revoke exit.setExpiry exit.setParticipation exit.setErrors device.invite device.handoff pairing.answer router.save token.create token.revoke session.watch", "device"},
-		{state.KindQuery, "exit.hostEngines", "device"},
+		{state.KindQuery, "exit.hostEngines file.read", "device"},
+		{state.KindReadBlob, "file/00", "device"},
 		{state.KindOpenChannel, "terminal.view", "device"},
-		{state.KindQuery, "session.list session.read bridge.engines", anyDevice + " node"},
+		{state.KindQuery, "session.list session.read session.follow bridge.engines", anyDevice + " node"},
 		{state.KindCommand, "session.follow", anyDevice + " node"},
-		{state.KindQuery, "provider.pull provider.stamps provider.changed provider.cleanup cloudflare.shared node.build antigravity.shared childDefaults.shared exit.shared session.act message.party voice.route", "node"},
-		{state.KindQuery, "token.stamps token.pull token.changed token.query", "node"},
-		{state.KindCommand, "message.deliver bridge.release token.call", "node"},
+		{state.KindQuery, "node.inspectUpdate provider.pull provider.stamps provider.changed provider.cleanup cloudflare.shared node.build antigravity.shared childDefaults.shared exit.shared session.act message.party voice.route", "node"},
+		{state.KindQuery, "token.stamps token.pull token.changed token.query token.follow", "node"},
+		{state.KindCommand, "node.applyUpdate message.deliver bridge.release token.call", "node"},
 		{state.KindOpenChannel, "bridge.turn bridge.resume", "node"},
 		{state.KindOpenChannel, "voice.dictate", anyDevice + " node"},
-		{state.KindQuery, "no.such session.create", ""},
+		{state.KindQuery, "no.such session.create token.self", ""},
 		{state.KindSubscribe, "sessions turns/abc requests tokens", anyDevice},
 		{state.KindSubscribe, "token-hashes", ""},
 		{state.KindSubscribe, "messages share-state inbox", ""},

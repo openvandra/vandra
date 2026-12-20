@@ -6,11 +6,14 @@ import {
   AGENT_COMMANDS,
   type Agent,
   type AppCommands,
+  decodeAgentProcess,
   decodeItem,
   decodeSessionCommands,
   earlierCount,
   newId,
   openingPlace,
+  PROCESSES,
+  type Prompt,
   type Provider,
   type Reach,
   type Request,
@@ -47,6 +50,12 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Marker, MarkerContent } from "@/components/ui/marker";
@@ -66,14 +75,21 @@ import { noRows, useCollection, useLog } from "../node/hooks.ts";
 import type { KeptCommands, MessageFile, Unsent } from "../node/keptCommands.ts";
 import type { LinkLoss } from "../node/retries.ts";
 import { contentLang } from "../shared/contentLang.ts";
+import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
+import { pageDiagnostics } from "../shared/diagnostics.ts";
+import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
 import { useMessages } from "../shared/useMessages.ts";
+import { runningElsewhere } from "./agentProcess.ts";
 import { uploader } from "./attachments.ts";
 import { BackgroundWorkButton } from "./BackgroundWorkButton.tsx";
 import { TasksContext, useTasks } from "./backgroundTasks.ts";
 import { backgroundWork } from "./backgroundWork.ts";
 import { CatchingUp } from "./CatchingUp.tsx";
+import { ClaudeMemoryMenu } from "./ClaudeMemoryMenu.tsx";
 import { CommandFollowers, commandPage } from "./CommandPages.tsx";
 import { CommandSuggestions } from "./CommandSuggestions.tsx";
 import { Compaction } from "./Compaction.tsx";
@@ -83,13 +99,15 @@ import { compactAction } from "./compact.ts";
 import { sentMessageHistory } from "./composerHistory.ts";
 import { ElsewhereTakeOver } from "./ElsewhereTakeOver.tsx";
 import { SentFollow } from "./endOnSend.ts";
+import { FlowProgressButton } from "./FlowProgressButton.tsx";
 import { HandoffDialog } from "./HandoffDialog.tsx";
 import { useHandoffWelcome } from "./handoffWelcome.ts";
 import { ImageOverlay } from "./ImageOverlay.tsx";
+import { LinkPrompt } from "./LinkPrompt.tsx";
 import { commandsWaitForNextMessage } from "./levelNotice.ts";
+import { shownLink } from "./linkPrompt.ts";
 import { MentionHere } from "./MentionLook.tsx";
 import { MentionSuggestions } from "./MentionSuggestions.tsx";
-import type { ModelChoice } from "./ModelPicker.tsx";
 import {
   approvals,
   canCancel,
@@ -101,8 +119,10 @@ import {
   turnNotice,
   turnPrompts,
 } from "./model.ts";
+import type { ModelChange } from "./modelChoice.ts";
 import { moment } from "./moment.ts";
 import { NameVia } from "./NameVia.ts";
+import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
 import { ProcessLabel } from "./ProcessLabel.tsx";
@@ -117,6 +137,7 @@ import { useSessionRouter } from "./RouterSettings.tsx";
 import { callPlace } from "./revealCall.ts";
 import { navigate, routeHref } from "./route.ts";
 import { keepRows } from "./rowIdentity.ts";
+import type { RunningCommand } from "./runningCommands.ts";
 import { SecretRequest } from "./SecretRequest.tsx";
 import { useChangesPage } from "./SessionChanges.tsx";
 import {
@@ -133,6 +154,7 @@ import { SubagentsContext } from "./Subagent.tsx";
 import { scrollerSummary } from "./scrollerSummary.ts";
 import { type SelectionScope, selectedIds, toggleShareSelection } from "./sharing.ts";
 import { HandoffWelcome } from "./TemporaryDevice.tsx";
+import { TranscriptFind } from "./TranscriptFind.tsx";
 import { TranscriptLoading } from "./TranscriptLoading.tsx";
 import { TranscriptReading } from "./TranscriptReading.tsx";
 import { TurnFailure } from "./TurnFailure.tsx";
@@ -148,6 +170,7 @@ import {
   turnRecords,
 } from "./turns.ts";
 import { viaName } from "./turnVia.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { UnsentMessages } from "./UnsentMessages.tsx";
 import { UserMessage } from "./UserMessage.tsx";
 import { pendingUnsent, settledSentIds, shownStarting } from "./unsent.ts";
@@ -172,12 +195,14 @@ interface Props {
   limits: PlanLimits;
   project: AppProject | undefined;
   requests: Request[];
+  // prompts are the Node's prompts, of every session.
+  prompts?: Prompt[];
   usage: SessionUsageRow | undefined;
   // menu is the conversation's own menu items, as the sidebar has them.
   menu?: ReactNode;
-  // open is an action the sidebar's menu asked of this conversation;
+  // open is a menu or background command action for this conversation;
   // onOpened says it was taken.
-  open?: SessionAction | undefined;
+  open?: SessionAction | RunningCommand | undefined;
   onOpened?: () => void;
   reach: Reach;
   shares: Share[];
@@ -210,6 +235,7 @@ export function SessionView({
   limits,
   project,
   requests: all,
+  prompts = [],
   usage,
   menu,
   open,
@@ -222,6 +248,7 @@ export function SessionView({
 }: Props) {
   const router = useSessionRouter(client, session, (agent?.providerDialects.length ?? 0) > 0);
   const commandRows = useCollection(client, AGENT_COMMANDS, nodeKey);
+  const processRows = useCollection(client, PROCESSES);
   const now = useMinute();
   const temporary = useOwnTemporary(client, ownKey, now);
   const welcome = useHandoffWelcome();
@@ -238,6 +265,7 @@ export function SessionView({
   const [selection, setSelection] = useState<string[]>([]);
   const [selectionMode, setSelectionMode] = useState<"range" | "pick">("pick");
   const composer = useRef<SessionComposerHandle>(null);
+  const transcriptRoot = useRef<HTMLDivElement>(null);
   // sends counts the messages this reader sent here.
   const [sends, setSends] = useState(0);
   const [permissionError, setPermissionError] = useState<string>();
@@ -250,12 +278,27 @@ export function SessionView({
     )
       toast.add({ title: t("permission.nextMessage") });
   };
+  const setExitPrivacy = async (exitPrivacy: string) => {
+    const out = await commands.updateSession(session.id, { exitPrivacy });
+    if (!out.accepted)
+      toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
+  };
+  const setMemory = async (claudeAutoMemory: string) => {
+    const out = await commands.updateSession(session.id, { claudeAutoMemory });
+    if (!out.accepted)
+      toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
+  };
+  const masked = useMasking();
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
   const setModel = useCallback(
-    async (choice: ModelChoice) => {
-      const out = await commands.setModel(session.id, choice);
-      setModelError(out.accepted ? undefined : out.message);
+    async (choice: ModelChange) => {
+      try {
+        const out = await commands.updateSession(session.id, choice);
+        setModelError(out.accepted ? undefined : out.message);
+      } catch (error) {
+        setModelError(String(error));
+      }
     },
     [commands, session.id],
   );
@@ -312,11 +355,12 @@ export function SessionView({
   const queue = useSessionQueue(client, session.id, nodeKey);
   const turnRows = useCollection(client, turnsCollection(session.id), nodeKey) ?? noRows;
   const nameVia = useNameVia(nodeKey, session.agent);
-  const records = useMemo(() => turnRecords(turnRows), [turnRows]);
-  // Decoded once per transcript change, not on every live update.
+  const { records, rewoundLog } = useMemo(() => turnRecords(turnRows, epoch), [turnRows, epoch]);
+  const decoded = useMemo(() => logEntries.map(decodeItem), [logEntries]);
+  const { native, forkFrom, forkAt, rewinds } = session;
   const items = useMemo(
-    () => keptByFork(logEntries.map(decodeItem), session),
-    [logEntries, session],
+    () => keptByFork(decoded, { native, forkFrom, forkAt, rewinds }, rewoundLog),
+    [decoded, native, forkFrom, forkAt, rewinds, rewoundLog],
   );
   const shownBefore = useRef<Row[]>([]);
   const shown = useMemo(() => {
@@ -410,6 +454,11 @@ export function SessionView({
     [all, session.id],
   );
   const current = shownFirst(requests);
+  const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
+  const offered = useMemo(
+    () => shownLink(prompts, session.id, ownKey, putAway),
+    [prompts, session.id, ownKey, putAway],
+  );
   const asking = useMemo(() => new Set(requests.map((r) => r.call).filter(Boolean)), [requests]);
   // The questions set aside, by their request: new ones show.
   const [aside, setAside] = useState("");
@@ -437,9 +486,10 @@ export function SessionView({
     }),
     ...(openChanges && { changes: openChanges }),
   };
-  // An action asked for from the sidebar's menu opens once the page is
-  // here to open it.
-  const asked = open && actions[open];
+  const asked =
+    typeof open === "object"
+      ? () => show?.(commandPage(session.id, open.task, open.title))
+      : open && actions[open];
   useEffect(() => {
     if (!asked) return;
     asked();
@@ -453,11 +503,39 @@ export function SessionView({
     try {
       const outcome = await commands.unwatch(session.id, id);
       if (outcome.accepted) return;
-      toast.add({ title: t("command.rejected", { message: outcome.message }) });
+      toast.add({ title: privateText(t("command.rejected", { message: outcome.message })) });
     } catch (err) {
-      toast.add({ title: t("command.rejected", { message: String(err) }) });
+      toast.add({ title: privateText(t("command.rejected", { message: String(err) })) });
     }
   };
+  const updates = useNodeUpdates();
+  const nodeVersion = nodeKey ? updates[nodeKey]?.version : undefined;
+  const nodeOS = machine?.os;
+  const agentVersion = agent?.version;
+  useEffect(() => {
+    pageDiagnostics.conversation(session, records, usage, requests.length, loading, {
+      nodeKey,
+      requestId: current?.id,
+      nodeOS,
+      nodeVersion,
+      agentVersion,
+      behind,
+      requestKind: current?.kind.case,
+    });
+  }, [
+    nodeKey,
+    current?.id,
+    current?.kind.case,
+    session,
+    records,
+    usage,
+    requests.length,
+    loading,
+    nodeOS,
+    nodeVersion,
+    agentVersion,
+    behind,
+  ]);
   const last = shown.at(-1);
   // The user's messages that can be edited, taking the conversation back:
   // at rest, on its agent's own interface, with nothing waiting.
@@ -529,6 +607,15 @@ export function SessionView({
   );
   const ownModelUnavailable =
     !!agent?.ownOff && session.provider === "" && !session.elsewhere && !session.removed;
+  const processRow = processRows?.find((r) => r.id === session.id);
+  const process = processRow && decodeAgentProcess(processRow.data);
+  const elsewhere = session.elsewhere ? undefined : runningElsewhere(process, session.provider);
+  const providerLabel = (id: string) =>
+    id === ""
+      ? t("model.own", { agent: agent?.name ?? session.agent })
+      : providers.find((p) => p.id === id)?.name || t("model.unknownProvider");
+  const earlier = !session.elsewhere && queue.waitingForEarlierWork;
+  const stillOn = process?.provider === undefined ? undefined : providerLabel(process.provider);
   const commandError = forkError ?? compactError ?? modelError ?? permissionError;
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
@@ -552,9 +639,7 @@ export function SessionView({
         </>
       }
       status={composerStatus(session)}
-      canSend={(text, files) =>
-        !ownModelUnavailable && canSend(session, queue.entries.length, text, files)
-      }
+      canSend={(text, files) => !ownModelUnavailable && canSend(session, text, files)}
       onSend={async (text, attachments, steer) => {
         const refused = await rewound();
         if (refused) return refused;
@@ -574,6 +659,19 @@ export function SessionView({
       upload={uploader(commands)}
       inlineFiles={agent?.inlineFiles ?? false}
       voice={client}
+      {...(offered
+        ? {
+            above: (
+              <LinkPrompt
+                key={offered.id}
+                prompt={offered}
+                ownKey={ownKey}
+                client={client}
+                onPutAway={() => setPutAway((s) => new Set(s).add(offered.id))}
+              />
+            ),
+          }
+        : {})}
       {...(session.removed
         ? {
             above: <Badge variant="outline">{t("removed.title")}</Badge>,
@@ -589,6 +687,37 @@ export function SessionView({
                     {t("model.chooseAnother")}
                   </Button>
                 </AlertAction>
+              </Alert>
+            ),
+          }
+        : {})}
+      {...(elsewhere || earlier
+        ? {
+            above: (
+              <Alert variant="info">
+                <AlertDescription>
+                  {elsewhere
+                    ? t(earlier ? "session.waitingElsewhere" : "session.runningElsewhere", {
+                        chosen: providerLabel(session.provider),
+                        running: providerLabel(elsewhere.running),
+                      })
+                    : t("session.waitingEarlier")}
+                </AlertDescription>
+                {(earlier || elsewhere?.carries) && (
+                  <AlertAction>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void commands
+                          .stopSession(session.id)
+                          .then((out) => setModelError(out.accepted ? undefined : out.message))
+                      }
+                    >
+                      {t("turn.stopEarlierWork")}
+                    </Button>
+                  </AlertAction>
+                )}
               </Alert>
             ),
           }
@@ -623,7 +752,9 @@ export function SessionView({
         </>
       }
       notice={
-        commandError === undefined ? applyError : t("command.rejected", { message: commandError })
+        commandError === undefined
+          ? privateText(applyError, masked)
+          : privateText(t("command.rejected", { message: commandError }), masked)
       }
       {...(review
         ? {
@@ -673,15 +804,44 @@ export function SessionView({
         : {})}
     />
   );
+  if (masked) {
+    return (
+      <>
+        <AgentAppHeader title={<MaskedText value={sessionTitle(session)} />} />
+        <EmptyNote label="***" />
+      </>
+    );
+  }
   return (
     <NameVia value={nameVia}>
       <MentionHere value={nodeKey}>
         <AgentAppHeader
-          title={sessionTitle(session)}
+          title={<MaskedText value={sessionTitle(session)} />}
           actions={
             <>
               {/* Out of reach, the sidebar says so; this says only a catch-up. */}
               {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+              {queue.flow.length > 0 && (
+                <FlowProgressButton
+                  loadEarlier={loadEarlier}
+                  loading={loading}
+                  queue={queue}
+                  records={records}
+                  items={items}
+                  base={base}
+                  epoch={epoch}
+                  idle={session.state === SessionState.IDLE}
+                  resume={(entry, decision) => commands.unqueue(session.id, entry, true, decision)}
+                  waitingTurn={requests.length > 0 ? turnId(session.turns) : ""}
+                />
+              )}
+              {session.unlisted && agent && !agent.terminal && (
+                <UnarchiveButton
+                  title={sessionTitle(session)}
+                  commands={commands}
+                  session={session.id}
+                />
+              )}
               <BackgroundWorkButton
                 work={work}
                 watches={session.watches}
@@ -707,6 +867,42 @@ export function SessionView({
                   <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" sheetTitle={sessionTitle(session)}>
+                  {session.agent === "claude" &&
+                    agent?.sessionCapabilities?.claudeAutoMemory &&
+                    !session.nativeTerminal && (
+                      <ClaudeMemoryMenu value={session.claudeAutoMemory} onChange={setMemory} />
+                    )}
+                  {!session.nativeTerminal && (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>{t("session.exitPrivacy")}</DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent sheetTitle={t("session.exitPrivacy")}>
+                        <DropdownMenuRadioGroup
+                          value={session.exitPrivacy || "off"}
+                          onValueChange={(value) => setExitPrivacy(value === "off" ? "" : value)}
+                        >
+                          {(
+                            ["off", "private", "sealed", "private-strict", "sealed-strict"] as const
+                          ).map((value) => (
+                            <DropdownMenuRadioItem key={value} value={value}>
+                              {t(`session.exitPrivacy.${value}`)}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  )}
+                  <DropdownMenuItem
+                    onClick={() =>
+                      navigate({
+                        kind: "conversation",
+                        id: session.id,
+                        find: "",
+                        ...(routeNode ? { node: routeNode } : {}),
+                      })
+                    }
+                  >
+                    {t("find.label")}
+                  </DropdownMenuItem>
                   <SessionMenuItems
                     session={session}
                     agent={agent}
@@ -764,7 +960,19 @@ export function SessionView({
         />
         <ShareSelectionContext value={selectionContext}>
           <ImageOverlay rows={shown} dock={agent?.terminal ? null : composerBox(false)}>
-            <div className="relative flex min-h-0 flex-1 flex-col">
+            <div ref={transcriptRoot} className="relative flex min-h-0 flex-1 flex-col">
+              <TranscriptFind
+                rows={shown}
+                container={transcriptRoot}
+                client={client}
+                session={session.id}
+                base={base}
+                epoch={epoch}
+                head={base + BigInt(logEntries.length)}
+                live={live}
+                loading={loading}
+                loadEarlier={loadEarlier}
+              />
               {epoch.length === 0 ? (
                 <TranscriptLoading
                   client={client}
@@ -837,11 +1045,22 @@ export function SessionView({
                           )}
                           {(working || (session.retry && !session.retry.limit)) && (
                             <MessageScrollerItem>
-                              {summarizing ? (
+                              {queue.waitingForMemory ? (
+                                <Marker role="status">
+                                  <MarkerContent>{t("resources.waiting")}</MarkerContent>
+                                </Marker>
+                              ) : summarizing ? (
                                 <MessageDivider running>{t("compaction.running")}</MessageDivider>
                               ) : (
                                 <PendingTurn since={since} />
                               )}
+                            </MessageScrollerItem>
+                          )}
+                          {session.exitSwapWarning && (
+                            <MessageScrollerItem>
+                              <Marker role="status">
+                                <MarkerContent>{t("session.exitSwapWarning")}</MarkerContent>
+                              </Marker>
                             </MessageScrollerItem>
                           )}
                           {session.retry?.limit && (
@@ -976,10 +1195,30 @@ export function SessionView({
                     }
                   />
                 )}
+                {(notice?.failed ||
+                  (session.state === SessionState.IDLE &&
+                    session.turns > 0n &&
+                    epoch.length > 0 &&
+                    !shown.length &&
+                    !behind &&
+                    !current &&
+                    !pending.length)) && (
+                  <div className="flex justify-center pb-2">
+                    <DiagnosticsButton />
+                  </div>
+                )}
                 <QueuedMessages
+                  canSteer={queue.entries.some((entry) => !entry.flowStep)}
                   session={session}
                   queue={queue.entries}
                   commands={commands}
+                  {...(earlier
+                    ? {
+                        waitingFor: stillOn
+                          ? t("queue.waitingEarlierOn", { running: stillOn })
+                          : t("queue.waitingEarlier"),
+                      }
+                    : {})}
                   onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                 />
                 {!agent?.terminal && composerBox(true)}

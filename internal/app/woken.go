@@ -7,6 +7,7 @@ import (
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // Waker is an Agent whose sessions may begin a turn on their own while the
@@ -33,20 +34,30 @@ func (a *App) listenWoken(agent Agent) {
 	if p, ok := as[Pruner](agent); ok {
 		p.PruneAround(a.taskState)
 	}
+	if s, ok := as[Settler](agent); ok {
+		s.Settles(a.earlierSettled)
+	}
+}
+
+func agentAwake(agent Agent, s *apppb.Session) bool {
+	w, ok := as[Waker](agent)
+	if !ok {
+		return false
+	}
+	awake := ref(s)
+	runAt(agent, &awake)
+	return w.Awake(awake)
 }
 
 // woken starts following the turn s's agent began on its own, if it did:
 // a turn with no prompt, recorded as any other.
-func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
-	w, ok := as[Waker](agent)
-	awake := ref(s)
-	runAt(agent, &awake)
-	if !ok || !w.Awake(awake) {
+func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processAsk) (*turn, error) {
+	if !agentAwake(agent, s) {
 		return nil, nil
 	}
 	if gen := a.gens.currentOf(s.GetAgent()); gen != nil && onOwnAccount(s) && a.gens.unreported(gen) {
 		// Followed once the account has said whether it allows it.
-		a.waitGate(s.GetAgent(), s.GetId())
+		a.waitAccount(gen, s.GetId())
 		return nil, nil
 	}
 	if err := a.mayRun(tx, s, apppb.AgentUse_AGENT_USE_SCHEDULED); err != nil {
@@ -57,14 +68,20 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 		}
 		return nil, err
 	}
-	provider, gone, err := a.provider(tx, s)
+	if err := a.admitSession(tx, s); err != nil {
+		var refused *state.Rejection
+		if errors.As(err, &refused) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	provider, planless, gone, err := a.processProvider(tx, s, agent, procs)
 	if err != nil || gone {
 		return nil, err
 	}
 	s.Turns++
 	s.State = apppb.SessionState_SESSION_STATE_RUNNING
 	s.ActiveMs = time.Now().UnixMilli()
-	s.Unlisted = false
 	r := ref(s)
 	r.Provider = provider
 	a.bridgeEffort(s.GetAgent(), &r)
@@ -72,10 +89,10 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent) (*turn, error) {
 	r.Tools = a.offeredTools(false)
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
-	t := &turn{level: level, agent: agent, ref: r, woken: true, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,
-		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true}}
+	t := &turn{level: level, agent: agent, ref: r, woken: true, planless: planless, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,
+		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true, StartReason: apppb.StartReason_START_REASON_WOKEN, Provider: proto.String(providerID(provider))}}
 	priceThrough(provider).record(t.record)
-	if t.record.Via, err = viaOf(tx, s); err != nil {
+	if t.record.Via, err = viaThrough(tx, s, providerID(provider)); err != nil {
 		return nil, err
 	}
 	if err := a.turnStarted(tx, s, t.record); err != nil {

@@ -1,0 +1,33 @@
+// Command releasecheck verifies a build without accessing the signing key.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/Bowl42/vandra/scripts/internal/release"
+)
+
+func main() {
+	version := flag.String("version", "", "release version")
+	repo := flag.String("repo", "", "release repository")
+	prepare := flag.Bool("prepare", false, "check binary provenance before signing")
+	flag.Parse()
+	stage := "publish"
+	if *prepare {
+		stage = "prepare"
+	}
+	dir := filepath.Join("bin", "release", "v"+*version)
+	names, _, err := release.Check(dir, *version, *repo, stage)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if !*prepare {
+		for _, name := range names {
+			fmt.Println(filepath.Join(dir, name))
+		}
+	}
+}

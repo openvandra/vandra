@@ -56,6 +56,10 @@ func exchangeBridge(ctx context.Context, c *state.Client, redial func(context.Co
 	if err != nil {
 		return err
 	}
+	b, err := proto.Marshal(turn)
+	if err != nil {
+		return err
+	}
 	ch, err := openAnswer(ctx, c, bridgeChannel, head)
 	if err != nil {
 		var failure *state.Failure
@@ -66,11 +70,11 @@ func exchangeBridge(ctx context.Context, c *state.Client, redial func(context.Co
 		slog.Info("bridge link failed", linkAttrs(ctx, "open", 0, time.Since(began), err)...)
 		return fail(err)
 	}
-	return exchangeBridgeChannel(ctx, ch, redial, open, turn, began, send, fail)
+	return exchangeBridgeChannel(ctx, ch, redial, open, b, began, send, fail, nil)
 }
 
 func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(context.Context) (*state.Client, func(), error),
-	open *apppb.EngineOpen, turn *apppb.BridgeTurn, began time.Time, send func(*apppb.BridgeEvent) error, fail func(error) error) error {
+	open *apppb.EngineOpen, b []byte, began time.Time, send func(*apppb.BridgeEvent) error, fail func(error) error, sent func()) error {
 	events := 0
 	// broke logs where the exchange with the answering Node broke, before
 	// fail tells the agent: the link, not the engine, as the agent sees
@@ -90,13 +94,12 @@ func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(co
 			close()
 		}
 	}()
-	b, err := proto.Marshal(turn)
-	if err != nil {
-		return err
-	}
-	if err := bridge.WriteChunked(ctx, ch, b); err != nil {
+	if err := writeBridgeTurn(ctx, ch, open, b); err != nil {
 		stop = false
 		return broke("send", err)
+	}
+	if sent != nil {
+		sent()
 	}
 	lost, err := answerOn(ctx, ch, &events, send)
 	if lost != nil && redial != nil && events > 0 && ctx.Err() == nil && !remoteFailure(lost) {
@@ -105,11 +108,18 @@ func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(co
 		for lost != nil && ctx.Err() == nil && !remoteFailure(lost) {
 			again, closeConn, rerr := reattach(ctx, redial, open, b, events, until)
 			if rerr != nil {
+				if rerr == unprotectedExit {
+					stop = false
+					return fail(rerr)
+				}
 				slog.Info("bridge answer not resumed", linkAttrs(ctx, "resume", events, time.Since(began), rerr)...)
 				break
 			}
 			_ = ch.Close()
 			ch = again
+			if sent != nil {
+				sent()
+			}
 			closers = append(closers, closeConn)
 			slog.Info("bridge answer resumed", "events", events)
 			lost, err = answerOn(ctx, ch, &events, send)
@@ -177,7 +187,7 @@ func reattach(ctx context.Context, redial func(context.Context) (*state.Client, 
 		if err == nil {
 			var ch state.Channel
 			if ch, err = openAnswer(ctx, c, resumeChannel, head); err == nil {
-				if err = bridge.WriteChunked(ctx, ch, turn); err == nil {
+				if err = writeBridgeTurn(ctx, ch, open, turn); err == nil {
 					return ch, closeConn, nil
 				}
 				_ = ch.Close()
@@ -235,13 +245,7 @@ func stopAnswer(ch state.Channel) {
 	_ = ch.Send(ctx, []byte{})
 }
 
-// maxLinkError bounds the transport's words a log line carries.
-const maxLinkError = 160
-
-// linkAttrs say where and how an exchange broke: the stage, the events
-// passed on before, how long it ran, and the transport's own words, as
-// "mux: stream reset by remote side"; of a failure the answering Node
-// sent, only its code, its message being the engine's.
+// linkAttrs records only locally classified failures.
 func linkAttrs(ctx context.Context, stage string, events int, took time.Duration, err error) []any {
 	attrs := []any{"stage", stage, "events", events, "took", took.Round(time.Millisecond).String()}
 	var failure *state.Failure
@@ -249,9 +253,13 @@ func linkAttrs(ctx context.Context, stage string, events int, took time.Duration
 	case ctx.Err() != nil:
 		attrs = append(attrs, "cause", bridge.CauseCancelled)
 	case errors.As(err, &failure):
-		attrs = append(attrs, "cause", "remote_failure", "code", failure.Code)
+		attrs = append(attrs, "cause", "remote_failure")
+		switch failure.Code {
+		case "failed", "invalid", "forbidden", "refused", "busy", "gone":
+			attrs = append(attrs, "code", failure.Code)
+		}
 	default:
-		attrs = append(attrs, "cause", bridge.CauseLinkLost, "error", bridge.Bound(err.Error(), maxLinkError))
+		attrs = append(attrs, "cause", bridge.CauseLinkLost)
 	}
 	return attrs
 }

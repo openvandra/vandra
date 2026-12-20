@@ -21,12 +21,20 @@ var noUpdates = &state.Rejection{Code: "unavailable", Message: "this Node manage
 // updateChecker answers the "update.check" query.
 type updateChecker struct{ a *App }
 
-func (h updateChecker) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h updateChecker) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	if err := proto.Unmarshal(args, &apppb.CheckUpdate{}); err != nil {
 		return nil, invalid("malformed update.check query")
 	}
 	if h.a.Updates == nil {
 		return nil, noUpdates
+	}
+	if _, token := tokenFrom(ctx, peer); token {
+		_, self := h.a.self()
+		u, err := h.a.inspectAndApply(ctx, self, false, false)
+		if err != nil {
+			return nil, err
+		}
+		return proto.Marshal(u)
 	}
 	info := h.a.Updates.CheckUpdate()
 	if h.a.srv != nil {
@@ -40,7 +48,7 @@ func (h updateChecker) Query(ctx context.Context, _ keywire.Peer, args []byte) (
 // updateInstaller answers the "update.install" command.
 type updateInstaller struct{ a *App }
 
-func (h updateInstaller) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h updateInstaller) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.InstallUpdate
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed update.install query")
@@ -48,20 +56,16 @@ func (h updateInstaller) Query(ctx context.Context, _ keywire.Peer, args []byte)
 	if h.a.Updates == nil {
 		return nil, noUpdates
 	}
-	// Turns running are cut off by the restart that finishes an update;
-	// those of agents that carry on are taken up again after it.
-	if !q.GetForce() && h.a.turnsRunning() {
-		return nil, &state.Rejection{Code: "running", Message: "agent turns are running on this Node"}
-	}
-	// Forced, it cancels the installs and updates of agents it would
-	// otherwise wait for; one that has not ended in time still refuses it.
-	if q.GetForce() {
-		wait, cancel := context.WithTimeout(ctx, forceCancelWait)
-		err := h.a.cancelOperations(wait)
-		cancel()
-		if err != nil && wait.Err() == nil {
+	if _, token := tokenFrom(ctx, peer); token {
+		_, self := h.a.self()
+		u, err := h.a.inspectAndApply(ctx, self, true, q.Force)
+		if err != nil {
 			return nil, err
 		}
+		return proto.Marshal(u)
+	}
+	if err := h.a.prepareNodeUpdate(ctx, q.Force); err != nil {
+		return nil, err
 	}
 	info, err := h.a.Updates.InstallUpdate(ctx)
 	if errors.Is(err, ErrAgentsInstalling) {
@@ -102,4 +106,25 @@ func (h updateSetter) Query(ctx context.Context, _ keywire.Peer, args []byte) ([
 		}
 	}
 	return proto.Marshal(updateRow(info))
+}
+
+// Only an explicit Update anyway may cancel agent installers. A verifying
+// installer cannot be cancelled, so the Node must still reserve the update.
+func (a *App) prepareNodeUpdate(ctx context.Context, force bool) error {
+	if !force {
+		if a.turnsRunning() {
+			return &state.Rejection{Code: "running", Message: "agent turns are running on this Node"}
+		}
+		return ctx.Err()
+	}
+	wait, cancel := context.WithTimeout(ctx, forceCancelWait)
+	defer cancel()
+	err := a.cancelOperations(wait)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if wait.Err() != nil {
+		return &state.Rejection{Code: "installing", Message: ErrAgentsInstalling.Error()}
+	}
+	return err
 }

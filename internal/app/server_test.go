@@ -20,6 +20,8 @@ func memStore() *state.MemStore {
 func openState(a *App, store state.Store) *state.State {
 	srv, err := state.Open(context.Background(), state.Options{
 		Store:        store,
+		Limits:       Limits(),
+		QueryTimeout: QueryTimeout,
 		Collections:  a.Collections(),
 		Feeds:        a.Feeds(),
 		OnRefused:    a.GuestRefused,

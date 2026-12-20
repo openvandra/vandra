@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,13 +46,13 @@ func apiClient(node, token string) (*apiclient.Client, error) {
 
 // runAPI is vandra api: one call of the HTTP API, its answer printed.
 //
-//	vandra api <method> ['<json>']
-//	vandra api events [--cursor C] [--limit N]
-func runAPI(args []string, stdout io.Writer) error {
+//	vandra api <method> ['<json>' | -]
+//	vandra api events|session.list [--cursor C] [--limit N]
+func runAPI(args []string, stdin io.Reader, stdout io.Writer) error {
 	fl := flag.NewFlagSet("api", flag.ContinueOnError)
 	node, token := apiFlags(fl)
-	cursor := fl.String("cursor", "", "for events: read after this cursor")
-	limit := fl.Int("limit", 0, "for events: at most this many")
+	cursor := fl.String("cursor", "", "for events or session.list: read after this cursor")
+	limit := fl.Int("limit", 0, "for events or session.list: at most this many")
 	// Flags may follow the method too, as the usage writes events' own.
 	var pos []string
 	for {
@@ -65,11 +66,28 @@ func runAPI(args []string, stdout io.Writer) error {
 		args = fl.Args()[1:]
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("usage: vandra api [--node URL] <method> ['<json>'], or vandra api events [--cursor C] [--limit N]")
+		return errors.New("usage: vandra api [--node URL] <method> ['<json>' | -], or vandra api events|session.list [--cursor C] [--limit N]")
 	}
 	var request json.RawMessage
+	if pos[0] == "session.list" && (*cursor != "" || *limit != 0) {
+		if len(pos) > 1 || *limit < 0 {
+			return errors.New("session.list takes a JSON body or --cursor and a non-negative --limit")
+		}
+		request, _ = json.Marshal(map[string]any{"cursor": *cursor, "limit": *limit})
+	}
 	if len(pos) == 2 {
-		request = json.RawMessage(pos[1])
+		if pos[0] == "events" {
+			return errors.New("api events takes no request body")
+		}
+		if pos[1] == "-" {
+			body, err := readAPIRequest(stdin)
+			if err != nil {
+				return err
+			}
+			request = body
+		} else {
+			request = json.RawMessage(pos[1])
+		}
 	}
 	cl, err := apiClient(*node, *token)
 	if err != nil {
@@ -111,4 +129,21 @@ func runMCP(args []string, stdin io.Reader, stdout io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	return cl.ServeMCP(ctx, stdin, stdout)
+}
+
+func readAPIRequest(stdin io.Reader) ([]byte, error) {
+	// Match the Node's HTTP request limit. One more byte distinguishes
+	// an oversized request from a complete one at the limit.
+	const limitBytes = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(stdin, limitBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > limitBytes {
+		return nil, errors.New("API request exceeds 1 MiB")
+	}
+	if !json.Valid(body) || bytes.TrimSpace(body)[0] != '{' {
+		return nil, errors.New("expected a JSON object on standard input")
+	}
+	return body, nil
 }

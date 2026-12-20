@@ -29,7 +29,7 @@ type harness struct {
 	log   string
 	// answer answers permission requests; nil leaves them waiting.
 	answer   func(*apppb.Request) app.Answer
-	askedMu  sync.Mutex
+	outputMu sync.Mutex
 	asked    []*apppb.Request
 	bound    []string
 	applied  int          // calls to Applied
@@ -68,6 +68,8 @@ func (r *recorder) Live(l app.Live) error {
 }
 
 func (r *recorder) Bind(native string) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.bound = append(r.h.bound, native)
 	return nil
 }
@@ -75,6 +77,8 @@ func (r *recorder) Bind(native string) error {
 func (r *recorder) Submitted() {}
 
 func (r *recorder) Applied() error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.applied++
 	return nil
 }
@@ -103,24 +107,30 @@ func (r *recorder) Call(ctx context.Context, tool string, args json.RawMessage) 
 }
 
 func (r *recorder) Account(a *apppb.AgentAccount, _ *apppb.AgentRestrictions) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.accounts = append(r.h.accounts, a)
 	return nil
 }
 
 func (r *recorder) Commands(list []*apppb.Command) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.commands = append(r.h.commands, list)
 	return nil
 }
 
 func (r *recorder) Moved(level string) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.moved = append(r.h.moved, level)
 	return nil
 }
 
 func (r *recorder) Ask(ctx context.Context, req *apppb.Request) (app.Answer, error) {
-	r.h.askedMu.Lock()
+	r.h.outputMu.Lock()
 	r.h.asked = append(r.h.asked, req)
-	r.h.askedMu.Unlock()
+	r.h.outputMu.Unlock()
 	if r.h.answer == nil {
 		<-ctx.Done()
 		return app.Answer{}, ctx.Err()
@@ -150,8 +160,8 @@ func newHarness(t *testing.T) *harness {
 
 // askedYet says whether the turn has asked anything.
 func (h *harness) askedYet() bool {
-	h.askedMu.Lock()
-	defer h.askedMu.Unlock()
+	h.outputMu.Lock()
+	defer h.outputMu.Unlock()
 	return len(h.asked) > 0
 }
 
@@ -398,8 +408,8 @@ func TestQuestionsAskUser(t *testing.T) {
 func TestDenyAndStopEndsTheTurn(t *testing.T) {
 	h := newHarness(t)
 	h.answer = func(*apppb.Request) app.Answer { return app.Answer{Option: optionStop} }
-	if _, err := h.turn(ctx(t), "stop"); err != nil {
-		t.Fatalf("a turn the user stopped failed: %v", err)
+	if _, err := h.turn(ctx(t), "stop"); !errors.Is(err, app.ErrTurnStopped) {
+		t.Fatalf("expected a user stop, got %v", err)
 	}
 	p := h.asked[0].GetPermission()
 	if p.GetDetail() != "rm deletes files" || p.GetOptions()[2].GetKind() != apppb.OptionKind_OPTION_KIND_REJECT_AND_STOP {
@@ -531,6 +541,7 @@ func (h *harness) child() int {
 // of that one; the user's own settings still apply.
 func TestParentClaudeCodeIsNotInherited(t *testing.T) {
 	h := newHarness(t)
+	t.Setenv("ANTHROPIC_BASE_URL", "")
 	for k, v := range map[string]string{
 		"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "parent", "CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/parent.sock",
 		"CLAUDE_CODE_USE_BEDROCK": "1",
@@ -546,7 +557,7 @@ func TestParentClaudeCodeIsNotInherited(t *testing.T) {
 			env = append(env, l)
 		}
 	}
-	if strings.Join(env, "|") != "env CLAUDE_CODE_USE_BEDROCK=1" {
+	if len(env) != 0 {
 		t.Fatalf("Claude Code got %q", env)
 	}
 }
@@ -560,6 +571,38 @@ func TestMissingCommandFailsTurn(t *testing.T) {
 }
 
 func (r *recorder) Limits(w []*apppb.LimitWindow) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.limits = append(r.h.limits, w)
 	return nil
+}
+
+func TestChildEnvReuse(t *testing.T) {
+	h := newHarness(t)
+	for _, value := range []string{"first", "first", "second"} {
+		t.Setenv("HTTPS_PROXY", "http://"+value+".invalid")
+		if _, err := h.turn(ctx(t), "hi"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.launches() != 2 {
+		t.Fatal("expected one restart after environment change")
+	}
+}
+
+func TestChildEnvReuseAfterTokenRotation(t *testing.T) {
+	h := newHarness(t)
+	h.ref.Provider = secretProvider(t, apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, "synthetic-first")
+	if _, err := h.turn(ctx(t), "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.ref.Provider.SecretFile, []byte("synthetic-second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.turn(ctx(t), "second"); err != nil {
+		t.Fatal(err)
+	}
+	if h.launches() != 2 {
+		t.Fatal("reused a process with the previous account token")
+	}
 }

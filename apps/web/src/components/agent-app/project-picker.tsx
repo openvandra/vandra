@@ -71,7 +71,15 @@ type ProjectPickerGroup = {
  * The names projects are shown by: their directory's, and where two have
  * the same, the directories above it that tell them apart (`hint`).
  */
-function projectNames(projects: AppProject[]) {
+type ProjectLabels = {
+  name: (name: string, path: string) => string
+  path: (path: string) => string
+  hint: (hint: string) => string
+}
+
+export const ProjectLabelContext = React.createContext<ProjectLabels | undefined>(undefined)
+
+function projectNames(projects: AppProject[], format?: ProjectLabels) {
   const segments = (path: string) => path.split(/[\\/]+/).filter(Boolean)
   const names = new Map<string, { name: string; hint?: string }>()
   const byName = new Map<string, AppProject[]>()
@@ -102,6 +110,13 @@ function projectNames(projects: AppProject[]) {
         name: names.get(project.id)!.name,
         hint: project.hint,
       })
+  if (format) {
+    for (const project of projects) {
+      const row = names.get(project.id)!
+      row.name = format.name(row.name, project.path)
+      if (row.hint) row.hint = format.hint(row.hint)
+    }
+  }
   return names
 }
 
@@ -233,6 +248,7 @@ function ProjectPicker({
       }
   )) {
   const labels = { ...defaultLabels, ...labelsProp }
+  const format = React.useContext(ProjectLabelContext)
   const remote = onQueryChange !== undefined
   const [query, setQuery] = React.useState("")
   const searched = query.trim().toLowerCase()
@@ -244,9 +260,9 @@ function ProjectPicker({
   const names = React.useMemo(
     () =>
       groups
-        ? new Map(groups.flatMap((item) => [...projectNames(item.projects)]))
-        : projectNames(projects),
-    [groups, projects]
+        ? new Map(groups.flatMap((item) => [...projectNames(item.projects, format)]))
+        : projectNames(projects, format),
+    [groups, projects, format]
   )
   const byId = React.useMemo(
     () => new Map(allProjects.map((project) => [project.id, project])),
@@ -311,7 +327,7 @@ function ProjectPicker({
     pickedProject ??
     (!none ? null : pickedGroup ? noneOf(pickedGroup.id) : NONE)
   const shown = known
-    ? (names.get(known.id) ?? projectNames([known]).get(known.id)!).name
+    ? (names.get(known.id) ?? projectNames([known], format).get(known.id)!).name
     : labels.none
   const shownGroup = named ? pickedGroup : undefined
   const fullText =
@@ -326,6 +342,7 @@ function ProjectPicker({
     return `${text} ${place?.label ?? ""}`.toLowerCase().includes(query)
   }
   const row = (id: string) => {
+    const path = byId.get(id)?.path
     const item = special.get(id)
     const place = item?.group ?? groupOf.get(id)
     const isAdd = id === ADD || item?.add
@@ -377,7 +394,7 @@ function ProjectPicker({
           <span className="truncate text-xs text-muted-foreground">
             {byId.get(id)?.unavailable ??
               place?.unavailable ??
-              byId.get(id)?.path}
+              (format && path ? format.path(path) : path)}
           </span>
         </span>
         {byId.get(id)?.detail !== undefined &&
@@ -643,7 +660,9 @@ function ProjectName({
   icon?: boolean
   className?: string
 }) {
-  const name = projectNames([project]).get(project.id)!.name
+  const format = React.useContext(ProjectLabelContext)
+  const path = format?.path(project.path) ?? project.path
+  const name = projectNames([project], format).get(project.id)!.name
   return (
     <Tooltip>
       <TooltipTrigger
@@ -663,9 +682,9 @@ function ProjectName({
           />
         )}
         <span className="min-w-0 truncate">{name}</span>
-        <span className="sr-only">, {project.path}</span>
+        <span className="sr-only">, {path}</span>
       </TooltipTrigger>
-      <TooltipContent>{project.path}</TooltipContent>
+      <TooltipContent>{path}</TooltipContent>
     </Tooltip>
   )
 }

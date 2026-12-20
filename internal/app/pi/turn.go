@@ -419,16 +419,16 @@ func (a *Agent) CompactWithInstructions(ctx context.Context, s app.SessionRef, o
 
 // Processes gives the process id of each pi running a turn now, by
 // session id: pi runs one only for a turn.
-func (a *Agent) Processes(context.Context) (map[string]int, error) {
+func (a *Agent) Processes(context.Context) (map[string]app.Process, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := map[string]int{}
+	out := map[string]app.Process{}
 	for id, p := range a.live {
 		switch {
 		case p.h != nil:
-			out[id] = p.h.Pid
+			out[id] = app.Process{Pid: p.h.Pid}
 		case p.cmd != nil && p.cmd.Process != nil:
-			out[id] = p.cmd.Process.Pid
+			out[id] = app.Process{Pid: p.cmd.Process.Pid}
 		}
 	}
 	return out, nil

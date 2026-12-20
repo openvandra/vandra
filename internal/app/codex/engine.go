@@ -7,6 +7,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 // maxRuns bounds the Codex threads kept answering bridged conversations;
@@ -15,7 +16,14 @@ const maxRuns = 8
 
 // Serve answers through this user's Codex sign-in, parking the requester's
 // tool calls until the next bridged turn carries their results.
-func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) (result error) {
+	if a.EngineOnly {
+		send = bridge.ExitEvents(send)
+		defer bridge.ExitResult(ctx, &result)
+	}
+	if caller.GrantID != "" {
+		caller.Node += "/" + caller.GrantID
+	}
 	if len(turn.GetItems()) == 0 {
 		return send(bridgeError(apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, "no messages"))
 	}
@@ -57,7 +65,7 @@ func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provi
 	if err := r.give(ctx, input); err != nil {
 		return err
 	}
-	emitted, stop, err := r.answer(ctx, send)
+	emitted, stop, err := r.answer(ctx, send, caller.Limits)
 	if err != nil || stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED {
 		return err
 	}
@@ -74,7 +82,7 @@ func (a *Agent) Release(_ context.Context, session string, ended bool) error {
 }
 
 func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
-	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns} })
+	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns, Exit: a.EngineOnly} })
 	return a.runs
 }
 

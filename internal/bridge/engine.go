@@ -25,8 +25,11 @@ type Engine interface {
 
 // BridgeCaller is who a bridged turn comes from.
 type BridgeCaller struct {
+	Attest *apppb.ExitAttestation
 	// Node is the id of the Node the turn comes from.
 	Node string
+	// GrantID comes only from the authenticated guest share.
+	GrantID string
 	// Session is the uri of that Node's session asking; empty for a caller
 	// outside a session, told apart by what it asks.
 	Session string

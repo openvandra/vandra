@@ -52,6 +52,17 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 	if err := tokenSets(m, req); err != nil {
 		return nil, err
 	}
+	switch m.Name {
+	case updateCheckQuery, updateInstallQuery, updateAllCommand:
+		if t.GetLevel() < m.TokenLevel {
+			return nil, errTokenLevel
+		}
+		operation := req.Get(m.Input.Fields().ByName("operation_id")).String()
+		if !validUpdateID(operation) {
+			return nil, invalid("operationId must be 1 to 128 printable bytes")
+		}
+		id = updateCommandID(t.GetId(), m.Name, operation)
+	}
 	var answer []byte
 	if fanned[m.Name] {
 		var err error
@@ -70,7 +81,8 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 		if !a.isSelf(node) {
 			call.Node = uri.ID(node).String()
 		}
-		if answer, err = a.tokenCallAt(ctx, node, t, m, id, payload); err != nil {
+		field := m.Input.Fields().ByName("claude_auto_memory")
+		if answer, err = a.tokenCallAt(ctx, node, t, m, id, payload, field != nil && req.Has(field)); err != nil {
 			return nil, err
 		}
 	}
@@ -78,7 +90,8 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 	if err := proto.Unmarshal(answer, res); err != nil {
 		return nil, tokenRefusal("internal", "the answer could not be read")
 	}
-	out, err := protojson.Marshal(res)
+	// Preserve empty windows and isExit=false for quota monitors.
+	out, err := (protojson.MarshalOptions{EmitDefaultValues: m.Name == limitsListQuery}).Marshal(res)
 	if err != nil {
 		return nil, tokenRefusal("internal", "the answer could not be encoded")
 	}
@@ -113,8 +126,11 @@ func (a *App) tokenCallNode(t *apppb.Token, m *api.Method, req *dynamicpb.Messag
 }
 
 // tokenCallAt makes a token's call at node: here, or there for this Node.
-func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Token, m *api.Method, id [16]byte, payload []byte) ([]byte, error) {
+func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Token, m *api.Method, id [16]byte, payload []byte, memory bool) ([]byte, error) {
 	if a.isSelf(node) {
+		if m.Name == requestListQuery {
+			ctx = context.WithValue(ctx, localRequestListKey{}, true)
+		}
 		return a.makeTokenCall(ctx, t, m, id, payload)
 	}
 	if a.Nodes == nil {
@@ -128,10 +144,21 @@ func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Tok
 	if err != nil {
 		return nil, &state.Rejection{Code: "unavailable", Message: "the Node " + a.nodeLabel(node) + " cannot be reached"}
 	}
+	if memory {
+		if t.GetLevel() < m.TokenLevel {
+			return nil, errTokenLevel
+		}
+		if err := requireClaudeMemory(ctx, cl); err != nil {
+			return nil, err
+		}
+	}
 	var b []byte
-	if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+	switch tokenRoute(m) {
+	case tokenForwardCommand:
 		b, err = cl.CommandResult(ctx, id, tokenForwardCommand, args)
-	} else {
+	case tokenFollowQuery:
+		b, err = remoteFollow(ctx, cl, tokenFollowQuery, args)
+	default:
 		b, err = cl.Query(ctx, tokenForwardQuery, args)
 	}
 	var f *state.Failure
@@ -172,14 +199,28 @@ func (a *App) makeTokenCall(ctx context.Context, t *apppb.Token, m *api.Method, 
 
 const (
 	tokenForwardQuery   = "token.query"
+	tokenFollowQuery    = "token.follow"
 	tokenForwardCommand = "token.call"
 )
+
+func tokenRoute(m *api.Method) string {
+	if m.Name == followSessionQuery {
+		return tokenFollowQuery
+	}
+	if m.Kind == apppb.MethodKind_METHOD_KIND_COMMAND {
+		return tokenForwardCommand
+	}
+	return tokenForwardQuery
+}
 
 // tokenForwarder makes here a call a token made at another Node of the
 // Network, which proved its secret: for the token as this Node holds it,
 // so one revoked or expired here is refused, and within its call slots
 // here, so its revocation ends it.
-type tokenForwarder struct{ a *App }
+type tokenForwarder struct {
+	a     *App
+	route string
+}
 
 func (q tokenForwarder) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	a := q.a
@@ -195,12 +236,23 @@ func (q tokenForwarder) Query(ctx context.Context, _ keywire.Peer, args []byte) 
 	if !ok {
 		return nil, invalid("no such method for tokens")
 	}
+	route := tokenRoute(m)
+	if q.route != route {
+		if route == tokenFollowQuery {
+			return nil, followUpgrade()
+		}
+		return nil, invalid("wrong route for this token method")
+	}
 	ctx, end, ok := a.beginTokenCall(ctx, t)
 	defer end()
 	if !ok {
 		return nil, &state.Rejection{Code: "busy", Message: "the token has as many calls under way as it may"}
 	}
 	answer, err := a.makeTokenCall(ctx, t, m, [16]byte(f.GetCommandId()), f.GetPayload())
+	// Keep temporary update failures out of the forwarding ledger too.
+	if (m.Name == updateCheckQuery || m.Name == updateInstallQuery) && transientUpdateFailure(err) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, asRejection(err)
 	}

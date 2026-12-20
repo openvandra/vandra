@@ -14,7 +14,7 @@ import (
 // download writes f to path, failing unless it is exactly the size and
 // sha256 the signed manifest gives.
 func (u *Updater) download(ctx context.Context, f File, path string) error {
-	resp, err := u.get(ctx, f.URL)
+	resp, err := u.get(ctx, f.URL, nil)
 	if err != nil {
 		return err
 	}

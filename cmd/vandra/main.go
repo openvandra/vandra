@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/node"
 	"github.com/Bowl42/vandra/internal/webui"
 )
@@ -21,7 +23,16 @@ const usage = `usage:
   vandra relay [--listen :8443] [--tls-cert FILE --tls-key FILE] [--network HEX] [--key-file FILE]
                [--page URL] [--client-ip-header NAME]
   vandra exit [flags]                 run a standalone Exit
-  vandra exit offer|grants|revoke|signin|status
+  vandra exit offer [--dir DIR] --for LABEL --entry AGENT[:PROVIDER] ... [--days N | --no-expiry]
+  vandra exit expiry [--dir DIR] [--days N | --no-expiry] <label|id>
+                                     offer and expiry default to 30 days from now
+                                     (1 to 366 days). New web offers default to 7 days.
+  vandra exit grants [--dir DIR] [--json] [--id HEX]
+                                     list grants or select one by its full 32-digit hex id
+  vandra exit status [--dir DIR] [--json]
+                                     show engines and cache use across all grants
+  vandra exit revoke [--dir DIR] <label|id>
+  vandra exit signin <claude|codex>
   vandra exits [--dir DIR]            list the Exits this Network borrows
   vandra exits add [--dir DIR] [--address IP:PORT ...] <offer code or ->
                                      add an Exit from a lender's offer code, read from
@@ -37,6 +48,7 @@ const usage = `usage:
                                      on the local network
   vandra discover [--json] [--wait DURATION]
                                      list Nodes on the local network
+  vandra update [flags]               check or install signed Node updates
   vandra nodes [--dir DIR]            list owner Nodes
   vandra nodes remove [--dir DIR] <key prefix>
                                      remove an owner Node
@@ -49,11 +61,15 @@ const usage = `usage:
   vandra devices [--dir DIR]          list paired devices
   vandra devices revoke [--dir DIR] <key prefix>
                                      revoke a paired device and close its connections
+  vandra devices revoke [--dir DIR] --plugin <id>
+                                     revoke all devices admitted by this plugin
   vandra endpoint add|remove <url> | list [--dir DIR]
                                      manage addresses other Nodes can reach
   vandra relays [--dir DIR]           list the Network's relays
   vandra relays add|remove [--dir DIR] <url>
                                      change the Network's relays, as Settings does
+  vandra relays allow|disallow [--dir DIR] <url> <network>
+                                     change which other Networks may use this relay
   vandra bridges [--dir DIR]           list the bridges this Node's agents can use
   vandra bridges add [--dir DIR] <node> <agent> [<provider id>]
                                      let this Node's agents use <agent> on <node>, with its own
@@ -64,21 +80,68 @@ const usage = `usage:
                      [--models M,...] [--account] <name>
                                      add a catalogued provider, a relay, or a Claude
                                      account; read the key or token from standard input unless --no-key
-  vandra api [--node URL] <method> ['<json>']
+  vandra session-parent [--node URL] SESSION PARENT_URI|root
+  vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
+  vandra compact-policy [--session SESSION] [on|off|inherit]
+  vandra call [--dir DIR] [--op OP] <method or collection> ['<json>' | -]
+                                     call a device query or command on this machine's Node
+                                     or read a collection. Use api.catalogue to list methods.
+                                     A command sent again with the same --op runs once.
+  vandra prompts [--dir DIR]          list what agents offer you, on this machine's Node only
+  vandra prompts answer [--dir DIR] [--op OP] <id> open|dismiss
+                                     answer a prompt; open prints the link. Without --op one
+                                     is drawn and printed first, to send it again with.
+  vandra tokens list [--dir DIR]      list token metadata on this machine's Node
+  vandra tokens create [--dir DIR] --name N [--level read|message|control]
+                     [--scope network|node|project=DIR|session=ID] [--expires 720h]
+                                     print a new token once (default: node, read, 30 days)
+  vandra tokens revoke [--dir DIR] <id>
+  vandra api [--node URL] <method> ['<json>' | -]
+                                     - reads one JSON object from standard input (up to 1 MiB)
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events
   vandra mcp [--node URL]             serve the token's methods as MCP tools on standard input and output
   vandra service install [flags]      run the Node at login, with the node flags
   vandra service uninstall|status`
+
+var diagnostics = os.Stderr
 
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
+	// Only an Exit and the plugins it runs handle others' turns; a Node's
+	// own plugins log as before.
+	exitPlugin := os.Args[1] == pluginCommand && len(os.Args) > 2 && (os.Args[2] == "exit" || os.Args[2] == "exit-personal")
+	private := exitPlugin || (os.Args[1] == "exit" && (len(os.Args) == 2 || strings.HasPrefix(os.Args[2], "-")))
+	if private {
+		if privateProcess(os.Args[1] == "exit") != nil {
+			fmt.Fprintln(os.Stderr, "private process setup failed")
+			os.Exit(1)
+		}
+		diagnostics = diagnosticSink()
+		defer func() {
+			if recover() != nil {
+				_, _ = fmt.Fprintln(diagnostics, "panic: internal failure")
+				os.Exit(1)
+			}
+		}()
+	}
+	dropCredentials(os.Args[1])
 	var err error
 	switch os.Args[1] {
+	case "session-parent":
+		err = runSessionParent(os.Args[2:], os.Stdout)
+	case "compact", "compact-policy":
+		err = runCompact(os.Args[1], os.Args[2:], os.Stdout)
+	case "call":
+		err = runCall(os.Args[2:], os.Stdin, os.Stdout)
+	case "prompts":
+		err = runPrompts(os.Args[2:], os.Stdout, os.Stderr)
+	case "tokens":
+		err = runTokens(os.Args[2:], os.Stdout)
 	case "api":
-		err = runAPI(os.Args[2:], os.Stdout)
+		err = runAPI(os.Args[2:], os.Stdin, os.Stdout)
 	case "mcp":
 		err = runMCP(os.Args[2:], os.Stdin, os.Stdout)
 	case "acp-mcp":
@@ -95,6 +158,8 @@ func main() {
 		err = runJoin(os.Args[2:])
 	case "discover":
 		err = runDiscover(os.Args[2:])
+	case "update":
+		err = runUpdate(os.Args[2:], os.Stdout)
 	case "nodes":
 		err = runNodes(os.Args[2:])
 	case "netcheck":
@@ -116,7 +181,7 @@ func main() {
 	case "service":
 		err = runService(os.Args[2:])
 	case holdCommand:
-		err = runHold()
+		err = runHold(os.Args[2:])
 	case browserPipeCommand:
 		err = runBrowserPipe(os.Args[2:])
 	case "router-plugin":
@@ -130,7 +195,15 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "vandra:", err)
+		if private {
+			msg := err.Error()
+			if !node.IsListenerFailure(msg) {
+				msg = bridge.ParseCause(msg).Class
+			}
+			_, _ = fmt.Fprintln(diagnostics, "vandra:", msg)
+		} else {
+			fmt.Fprintln(os.Stderr, "vandra:", err)
+		}
 		if e, ok := errors.AsType[*exitError](err); ok {
 			os.Exit(e.status)
 		}
@@ -199,10 +272,49 @@ func nodeFlags(fl *flag.FlagSet) nodeOptions {
 	}
 }
 
+// The hosted Exit starts in its own working directory. Resolve relative
+// homes once so both the Node's plugins and the Exit use the same paths.
+func nodeExitEnv(signIn app.NativeSignIn) ([]string, error) {
+	env := signIn.Env("claude")
+	for _, key := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+		home := os.Getenv(key)
+		if home == "" {
+			continue
+		}
+		if !filepath.IsAbs(home) {
+			abs, err := filepath.Abs(home)
+			if err != nil {
+				return nil, err
+			}
+			if err := os.Setenv(key, abs); err != nil {
+				return nil, err
+			}
+			home = abs
+		}
+		env = append(env, key+"="+home)
+	}
+	return env, nil
+}
+
+// sessionLimitFlags leaves a limit at 0 for the Node to size by the
+// host's CPU and memory.
+func sessionLimitFlags(fl *flag.FlagSet) func() app.SessionLimits {
+	maxChildren := fl.Uint("max-session-children", 0, "listed direct children per session (0 sizes by CPU and memory)")
+	maxActive := fl.Uint("max-active-sessions", 0, "active sessions on this Node (0 sizes by CPU and memory)")
+	return func() app.SessionLimits {
+		return app.SessionLimits{MaxChildren: *maxChildren, MaxActive: *maxActive}
+	}
+}
+
 func runNode(args []string) error {
+	if err := privateServiceLogs(); err != nil {
+		return err
+	}
+	signIn := app.ClearAgentEnv()
 	fl := flag.NewFlagSet("node", flag.ExitOnError)
 	opts := nodeFlags(fl)
 	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
+	sessionLimits := sessionLimitFlags(fl)
 	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
 	routers := new(stringFlags)
 	fl.Var(routers, "router-plugin", "a router command, as id=command (repeatable)")
@@ -236,9 +348,19 @@ func runNode(args []string) error {
 	log := slog.New(slog.NewTextHandler(logOut, nil))
 	// The layers log through the default logger: it goes to the same place.
 	slog.SetDefault(log)
+	// Pin git before any agent can put another on PATH.
+	if git, err := app.GitPath(); err != nil {
+		log.Warn("git unavailable to the Node", "err", err)
+	} else {
+		log.Info("git", "path", git)
+	}
 	ctx, stop := stopContext()
 	defer stop(nil)
-	manage, err := agentManagement(*agentNames, *plugins, *acps, *dir)
+	exitEnv, err := nodeExitEnv(signIn)
+	if err != nil {
+		return err
+	}
+	manage, err := agentManagement(*agentNames, *plugins, *acps, *dir, signIn)
 	if err != nil {
 		return err
 	}
@@ -254,6 +376,8 @@ func runNode(args []string) error {
 		go func() { stop(tether(os.Stdin, relaunching)) }()
 	}
 	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANAPI: *opts.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	cfg.ExitEnv = exitEnv
+	cfg.SessionLimits = sessionLimits()
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {
 		cfg.Out = os.Stdout

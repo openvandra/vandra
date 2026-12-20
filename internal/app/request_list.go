@@ -13,6 +13,10 @@ import (
 
 const requestListQuery = "request.list"
 
+// Only the local leg of a token query may expose raw tool arguments.
+// A forwarded call never inherits this process-local context value.
+type localRequestListKey struct{}
+
 // requestLister answers "request.list" for this Node: the requests a
 // token's caller may answer, of its sessions the token's scope reaches,
 // oldest first. The Node the token was presented at asks each its scope
@@ -25,6 +29,8 @@ func (l requestLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) (
 		return nil, forbidden()
 	}
 	node := l.a.nodeURI()
+	local, _ := ctx.Value(localRequestListKey{}).(bool)
+	includeInput := local && t.GetLevel() >= apppb.TokenLevel_TOKEN_LEVEL_CONTROL
 	var listed []*apppb.ListedRequest
 	reached := map[string]bool{}
 	err := l.a.eachEntity(ctx, requests, func(b []byte) {
@@ -43,6 +49,10 @@ func (l requestLister) Query(ctx context.Context, peer keywire.Peer, _ []byte) (
 			reached[r.GetSessionId()] = in
 		}
 		if in {
+			if p := item.GetPermission(); includeInput && p != nil {
+				p.Input = proto.String(r.GetPermission().GetInput())
+				p.InputTruncated = proto.Bool(r.GetPermission().GetInputTruncated())
+			}
 			item.Session, item.Node = l.a.sessionURI(r.GetSessionId()), node
 			listed = append(listed, item)
 		}

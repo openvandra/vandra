@@ -82,6 +82,17 @@ func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
 	}
 }
 
+// finishTurn applies the outcome to the flow and reports it in the same
+// transaction, including when a turn could not start or was abandoned.
+func (a *App) finishTurn(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
+	if s.GetPromptFlow() && r.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		if err := pauseFailedFlow(tx, s.GetId(), r.GetId()); err != nil {
+			return err
+		}
+	}
+	return a.turnEnded(tx, s, r)
+}
+
 // abandon ends the latest turn of s, which no agent is running any more,
 // without knowing where it ended.
 func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error {
@@ -97,7 +108,7 @@ func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
 		return err
 	}
-	return a.turnEnded(tx, s, r)
+	return a.finishTurn(tx, s, r)
 }
 
 // turnName names a turn among all the Node's, as SessionRef.Turn.
@@ -111,6 +122,7 @@ func (a *App) failStarting(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage
 func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.QueuedMessage, o *apppb.TurnOutcome) error {
 	msg := o.GetError()
 	stopped(s)
+	s.CompactedBefore, s.LastCompacted = s.LastCompacted, false
 	s.LastTurn = o
 	if err := a.settleCarried(tx, s.GetId(), q.GetMessages(), apppb.TurnStatus_TURN_STATUS_FAILED, "", msg); err != nil {
 		return err
@@ -120,7 +132,12 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	r := &apppb.Turn{Id: turnID(s.GetTurns()), Epoch: epoch, Start: head,
 		Prompt: q.GetText(), Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), q.GetAttachments()),
 		Messages: q.GetMessages(), Guest: q.GetGuest(), SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(),
-		Compaction: q.GetCommand().GetCompact() != nil, Unrecorded: true}
+		StartReason: q.GetStartReason(), DecisionId: q.GetDecisionId(), Priority: q.GetPriority(), TriggerSource: q.GetTriggerSource(), KeepQueuePaused: q.GetKeepQueuePaused(), Unrecorded: true}
+	if cmd := q.GetCommand().GetCompact(); cmd != nil {
+		r.Compaction = true
+		r.CompactQueueId = q.GetId()
+		r.CompactInstructions = cmd.GetInstructions()
+	}
 	via, err := viaOf(tx, s)
 	if err != nil {
 		return err
@@ -133,7 +150,7 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	if err := saveTurn(tx, s.GetId(), r); err != nil {
 		return err
 	}
-	if err := a.turnEnded(tx, s, r); err != nil {
+	if err := a.finishTurn(tx, s, r); err != nil {
 		return err
 	}
 	return saveSession(tx, s)

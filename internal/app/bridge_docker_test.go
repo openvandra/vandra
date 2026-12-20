@@ -25,7 +25,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -92,6 +94,14 @@ func TestBridgeModels(t *testing.T) {
 	}
 }
 
+// toolCalls numbers the calls the fake models make: a real model's call
+// ids are unique within a conversation, and engines rely on it.
+var toolCalls atomic.Uint64
+
+func toolCallID(prefix string) string {
+	return prefix + "_" + strconv.FormatUint(toolCalls.Add(1), 10)
+}
+
 // caller is the machine that sent a model request, as the proxy saw it.
 func caller(h http.Header) string { return h.Get("X-Forwarded-For") }
 
@@ -121,7 +131,7 @@ func anthropicAs(name, key string) func(fakemodel.AnthropicRequest) fakemodel.An
 		}
 		results := r.ToolResults()
 		if len(results) == 0 {
-			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.ToolUse("toolu_host", tool, shellArgs(tool))}, StopReason: "tool_use"}
+			return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.ToolUse(toolCallID("toolu_host"), tool, shellArgs(tool))}, StopReason: "tool_use"}
 		}
 		for _, res := range results {
 			if m := toolHost.FindSubmatch(res.Content); m != nil {
@@ -150,7 +160,7 @@ func codexAs(name string) func(fakemodel.ResponsesRequest) fakemodel.ResponsesRe
 		}
 		outputs := r.FunctionOutputs()
 		if len(outputs) == 0 {
-			return fakemodel.ResponsesReply{Items: []json.RawMessage{r.ToolCall("call_host", tool, shellArgs(tool))}}
+			return fakemodel.ResponsesReply{Items: []json.RawMessage{r.ToolCall(toolCallID("call_host"), tool, shellArgs(tool))}}
 		}
 		for _, o := range outputs {
 			if m := toolHost.FindStringSubmatch(o); m != nil {
@@ -179,6 +189,11 @@ func shellNamed(tools []string) string {
 }
 
 func shellArgs(tool string) map[string]string {
+	hostTool := hostTool
+	// A run's own marker, scanned for where the tool's output may persist.
+	if mark := os.Getenv("EXIT_MARK"); mark != "" {
+		hostTool += " " + mark
+	}
 	if tool == "exec" || strings.HasSuffix(tool, "_exec") || strings.HasSuffix(tool, "::exec") {
 		args, _ := json.Marshal(map[string]string{"cmd": hostTool})
 		return map[string]string{"input": "text(await tools.exec_command(" + string(args) + "))"}

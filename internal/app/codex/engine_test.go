@@ -468,7 +468,7 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 	if err := os.WriteFile(config, append([]byte(planted), b...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	before, err := filepath.Glob(filepath.Join(os.TempDir(), "vandra-codex-engine-*"))
+	before, err := filepath.Glob(filepath.Join(a.EngineState, "vandra-codex-engine-*"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,6 +486,17 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 		if strings.Contains(req.body, "HOST_ONLY") {
 			t.Fatalf("host configuration reached model: %s", req.body)
 		}
+		if strings.Contains(strings.Join(req.texts, "\n"), "sandbox_mode") {
+			t.Error("Exit sandbox mode reached model input")
+		}
+		for _, marker := range []string{
+			"<permissions instructions>", "`sandbox_mode` is `read-only`", "<environment_context>",
+			"vandra-bridge-", "<apps_instructions>", "<collaboration_mode>",
+		} {
+			if strings.Contains(req.body, marker) {
+				t.Errorf("Exit context reached model: %q", marker)
+			}
+		}
 		if len(req.tools) != len(engineEchoTools) {
 			t.Fatalf("host tools reached model: %v", req.tools)
 		}
@@ -499,7 +510,7 @@ func TestRealExitExcludesConfigAndRetainsGlobalInstructions(t *testing.T) {
 	if err := a.Release(context.Background(), "session-a", true); err != nil {
 		t.Fatal(err)
 	}
-	after, err := filepath.Glob(filepath.Join(os.TempDir(), "vandra-codex-engine-*"))
+	after, err := filepath.Glob(filepath.Join(a.EngineState, "vandra-codex-engine-*"))
 	if err != nil || !slices.Equal(before, after) {
 		t.Fatalf("engine state retained: before %v, after %v (%v)", before, after, err)
 	}

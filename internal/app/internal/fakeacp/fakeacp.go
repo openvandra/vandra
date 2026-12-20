@@ -43,6 +43,19 @@ type Options struct {
 	// EffortID overrides the config option ID for the "thought_level"
 	// category (defaulting to "thought_level").
 	EffortID string
+	// ModelEffortIDs, if set, overrides EffortID for a model, as an agent
+	// that offers a model's levels under an option of its own.
+	ModelEffortIDs map[string]string
+	// FailModel refuses the first choices of a model, as many as it says.
+	FailModel map[string]int
+	// IgnoreModel takes the choice of this model but runs the one before.
+	IgnoreModel string
+	// HangModel never answers the choice of this model.
+	HangModel string
+	// SwitchedModelID, if set, is the model option's ID once a model has
+	// been chosen, as an agent whose models each offer a selector of their
+	// own.
+	SwitchedModelID string
 	// Dir, if set, keeps the sessions it ran for the next program.
 	Dir string
 	// NoResume declares session/load but not session/resume.
@@ -64,12 +77,15 @@ type message struct {
 }
 
 type session struct {
-	Cwd    string
-	Title  string
-	mode   string
-	model  string
+	Cwd   string
+	Title string
+	mode  string
+	// Model is kept, so a session resumed by another program runs it.
+	Model  string
 	effort string
-	Turns  [][2]string // prompt, reply
+	// modelID is the model option's ID; empty, "model".
+	modelID string
+	Turns   [][2]string // prompt, reply
 	// Stopped says its last turn was cancelled.
 	Stopped bool
 	mcp     json.RawMessage
@@ -223,7 +239,7 @@ func (a *agent) handle(m message) {
 			s.mode = a.o.Modes[0]
 		}
 		if len(a.o.Models) > 0 {
-			s.model = a.o.Models[0]
+			s.Model = a.o.Models[0]
 			s.effort = "high"
 		}
 		a.sessions[sid] = s
@@ -274,14 +290,29 @@ func (a *agent) handle(m message) {
 		a.mu.Unlock()
 		a.reply(m.ID, map[string]any{})
 	case "session/set_config_option":
-		effortID := a.effortID()
 		a.mu.Lock()
 		s := a.sessions[p.SessionID]
 		if s != nil {
 			switch p.ConfigID {
-			case "model":
-				s.model = p.Value
-			case effortID:
+			case modelID(s):
+				if a.o.FailModel[p.Value] > 0 {
+					a.o.FailModel[p.Value]--
+					a.mu.Unlock()
+					a.fail(m.ID, "model unavailable for now")
+					return
+				}
+				if p.Value != "" && p.Value == a.o.HangModel {
+					a.mu.Unlock()
+					return
+				}
+				if p.Value == "" || p.Value != a.o.IgnoreModel {
+					s.Model = p.Value
+					a.keep()
+				}
+				if a.o.SwitchedModelID != "" {
+					s.modelID = a.o.SwitchedModelID
+				}
+			case a.effortID(s.Model):
 				s.effort = p.Value
 			default:
 				a.mu.Unlock()
@@ -311,7 +342,17 @@ func (a *agent) handle(m message) {
 	}
 }
 
-func (a *agent) effortID() string {
+func modelID(s *session) string {
+	if s.modelID != "" {
+		return s.modelID
+	}
+	return "model"
+}
+
+func (a *agent) effortID(model string) string {
+	if id := a.o.ModelEffortIDs[model]; id != "" {
+		return id
+	}
 	if a.o.EffortID != "" {
 		return a.o.EffortID
 	}
@@ -333,23 +374,23 @@ func (a *agent) setup(s *session) map[string]any {
 			opts = append(opts, map[string]any{"value": id, "name": strings.ToUpper(id)})
 		}
 		config := []any{
-			map[string]any{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": s.model, "options": opts},
+			map[string]any{"id": modelID(s), "name": "Model", "category": "model", "type": "select", "currentValue": s.Model, "options": opts},
 		}
 		if a.o.ModelEfforts != nil {
-			if list, ok := a.o.ModelEfforts[s.model]; ok {
+			if list, ok := a.o.ModelEfforts[s.Model]; ok {
 				if len(list) > 0 {
 					var eopts []any
 					for _, e := range list {
 						eopts = append(eopts, map[string]any{"value": e, "name": strings.ToUpper(e[:1]) + e[1:]})
 					}
-					config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort, "options": eopts})
+					config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort, "options": eopts})
 				}
 			} else {
-				config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
+				config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
 					"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}})
 			}
 		} else {
-			config = append(config, map[string]any{"id": a.effortID(), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
+			config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
 				"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}})
 		}
 		res["configOptions"] = config
@@ -485,7 +526,7 @@ func (a *agent) prompt(id json.RawMessage, sid string, blocks []json.RawMessage)
 	reply := fmt.Sprintf("Heard: %s", text)
 	if len(a.o.Modes) > 0 {
 		a.mu.Lock()
-		reply += fmt.Sprintf(" [%s %s]", s.mode, s.model)
+		reply += fmt.Sprintf(" [%s %s]", s.mode, s.Model)
 		a.mu.Unlock()
 	}
 	if images > 0 {

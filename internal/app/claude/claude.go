@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,7 +31,7 @@ var (
 	maxWorking   = 128
 )
 
-// errCarriesWork refuses a turn with another effort or provider than
+// errCarriesWork refuses a turn with different memory, effort or provider settings from
 // those of a Claude Code an earlier Node left with work not known done,
 // which runs the session until it is; another model it is switched to.
 // errNoRoom refuses a turn needing a Claude Code of its own while as many
@@ -58,6 +59,15 @@ var replayWait = 5 * time.Second
 var finishing func(id string)
 
 type Agent struct {
+	LegacyIDs    []string
+	sealing      map[string]bool
+	unknownSeals map[string]bool
+	// idLocks serialize vault reads by run ID, outside mu.
+	idLocks map[string]*idLock
+	// Per-agent fault injection for snapshot publication tests.
+	sealStep func(string)
+	sealSync func(*os.Root) error
+	retries  map[string]*retryEntry
 	// EngineOnly confines discovery probes as well as turns to the bridge sandbox.
 	EngineOnly   bool
 	subagentMu   sync.Mutex
@@ -79,8 +89,9 @@ type Agent struct {
 	// and end with it.
 	Holds  string
 	Holder []string
-	// Engine holds bridge runs, bounded native transcripts and retry metadata.
+	// Engine holds bridge runs, and bounded native transcripts.
 	Engine string
+	Vault  string
 	// engineFolders are the project folders of the folders runs work in,
 	// by how many runs work there: excluded from history before a CLI can
 	// write there. engineSessions are the runs' sessions.
@@ -91,6 +102,9 @@ type Agent struct {
 	openings map[string]*opening
 	// windows are the engine's models' context windows, as answers said.
 	windows bridgeconv.Windows
+	// Session defaults can resolve differently even on the same provider.
+	sessionWindows map[string]sessionWindow
+	windowOrder    []string
 
 	holdsOnce sync.Once
 	holdsDir  string
@@ -103,6 +117,9 @@ type Agent struct {
 	// known yet.
 	woke   func(id string)
 	tasked func(id string) (tasked, known bool)
+	// settles is told the sessions whose Claude Code an earlier Node left
+	// has ended, or is known done with its work.
+	settles func(id string)
 	// runs answer bridged conversations.
 	runs     *bridgeconv.Runs[*run]
 	runsOnce sync.Once
@@ -203,7 +220,38 @@ func native(s app.SessionRef) string {
 	return uuidString(hex.EncodeToString(sum[:16]))
 }
 
+func (*Agent) SupportsClaudeMemory() {}
+
 func (*Agent) Forks() {}
+
+type launchEnvironment struct {
+	vars   []string
+	digest string
+	err    error
+}
+
+// Read the account token outside the agent lock. Hash the effective settings
+// after provider overrides so in-place token rotations invalidate reuse.
+func environmentFor(p *app.Provider) launchEnvironment {
+	env, err := providerEnv(os.Environ(), p)
+	if err != nil {
+		return launchEnvironment{err: err}
+	}
+	// Shell and app launch metadata changes across Node restarts even when
+	// the provider, sign-in, network and Claude configuration are identical.
+	var relevant []string
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		key = strings.ToUpper(key)
+		if settingsKeys[key] || strings.HasPrefix(key, "ANTHROPIC_") || strings.HasPrefix(key, "CLAUDE_CODE_") ||
+			key == "CLAUDE_CONFIG_DIR" || key == "HOME" || key == "USERPROFILE" || key == "DISABLE_TELEMETRY" || key == "DISABLE_AUTOUPDATER" {
+			relevant = append(relevant, entry)
+		}
+	}
+	slices.Sort(relevant)
+	sum := sha256.Sum256([]byte(strings.Join(relevant, "\x00")))
+	return launchEnvironment{vars: env, digest: hex.EncodeToString(sum[:])}
+}
 
 // acquire returns s's process, starting one if needed, and marks it busy.
 // One being ended is waited for, and then replaced.
@@ -213,12 +261,13 @@ func (*Agent) Forks() {}
 // this one rather than taken for its own.
 func (a *Agent) acquire(ctx context.Context, s app.SessionRef) (*process, error) {
 	installed := a.Installed()
+	launch := environmentFor(s.Provider)
 	bound := time.NewTimer(replayWait)
 	defer bound.Stop()
 	waited := false
 	for {
 		a.mu.Lock()
-		p, wait, err := a.acquireLocked(ctx, s, installed, waited)
+		p, wait, err := a.acquireLocked(ctx, s, installed, waited, launch)
 		if wait == nil {
 			return p, err
 		}
@@ -237,7 +286,7 @@ func (a *Agent) acquire(ctx context.Context, s app.SessionRef) (*process, error)
 // waited says the turn has waited replayWait for the replay. Whether a
 // session has background tasks is as the retire loop last learnt it: no
 // turn waits on asking.
-func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed string, waited bool) (*process, <-chan struct{}, error) {
+func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed string, waited bool, launch launchEnvironment) (*process, <-chan struct{}, error) {
 	var stale *process
 	if a.closing {
 		a.mu.Unlock()
@@ -262,6 +311,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			return nil, nil, errReplayPending
 		}
 	}
+	key := providerKey(s.Provider)
 	if a.procs == nil {
 		a.procs = map[string]*session{}
 	}
@@ -277,37 +327,30 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Unlock()
 			return nil, nil, errTurnRunning
 		}
-		// Taken on from an earlier Node and not known done with its work, it
-		// is the session's one process until it is: what it carries is not
-		// ended, and no other writes beside it.
-		carries := cur.retire && alive && !settled(cur)
-		cur.proc.mu.Lock()
-		sameNative := cur.proc.native == "" || cur.proc.native == s.Native
-		cur.proc.mu.Unlock()
-		same := cur.proc.model == s.Model && cur.proc.effort == s.Effort && cur.proc.provider == providerKey(s.Provider) &&
-			sameNative
-		// One carrying work goes on with its provider whatever was saved to
-		// it since, and one an earlier Node started names it as that Node
-		// did. A different conversation cannot take the work it carries.
-		sameRun := cur.proc.model == s.Model && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider)) && sameNative
+		c := carryOf(cur, s, launch)
+		same := c.sameRun && cur.proc.provider == key && c.sameEnv
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
-		case carries && !sameRun && cur.proc.effort == s.Effort && providerOf(cur.proc.provider) == providerOf(providerKey(s.Provider)) && sameNative:
-			// Only its model differs: Claude Code switches a running
-			// session's model when asked, and goes on with the work it
+		case c.carries && !c.sameEnv:
+			// Leave outstanding work alone without sending it a new turn.
+			a.mu.Unlock()
+			return nil, nil, errCarriesWork
+		case c.carries && !c.sameRun && c.switchable:
+			// Only its model or effort differs: Claude Code switches a
+			// running session's when asked, and goes on with the work it
 			// carries.
 			cur.busy = true
 			p := cur.proc
 			a.mu.Unlock()
-			if err := switchModel(ctx, p, s); err != nil {
+			if err := switchSettings(ctx, p, s); err != nil {
 				a.release(s)
 				return nil, nil, fmt.Errorf("%w: %v", errCarriesWork, err)
 			}
 			return p, nil, nil
-		case carries && !sameRun:
+		case c.carries && !c.sameRun:
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case carries || alive && !cur.retire && same && current:
+		case c.carries || alive && !cur.retire && same && current:
 			// One that woke, or may be about to, carries the turn it begins;
 			// one carrying work, with the tools and program it has.
 			cur.busy = true
@@ -342,7 +385,11 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		stale.close()
 	}
 
-	env, err := providerEnv(os.Environ(), s.Provider)
+	err := launch.err
+	var settings []string
+	if err == nil {
+		settings, err = sessionSettings(s.Provider, s.ClaudeAutoMemory)
+	}
 	if _, ok := forkEntry(s.ForkAt); err == nil && !ok {
 		err = errors.New("claude: no transcript entry to fork at " + s.ForkAt)
 	}
@@ -366,6 +413,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Lock()
 			slot.proc, slot.retire, slot.busy, slot.used = p, true, false, time.Now()
 			a.watchWoken(s, p)
+			a.retireOnExit(p)
 			go p.read(p.h.Output())
 			a.mu.Unlock()
 			a.startRetiring()
@@ -376,7 +424,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		}
 	}
 	if err == nil {
-		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s), env, s.Cwd, s.Tools, false)
+		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
+		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s, settings), env, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
 		if err = checkSettings(ctx, p, s); err != nil {
@@ -386,9 +435,11 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	if err == nil {
 		p.mu.Lock()
 		p.mode = mode(s)
-		p.model, p.effort, p.provider = s.Model, s.Effort, providerKey(s.Provider)
+		p.memory = s.ClaudeAutoMemory
+		p.model, p.effort, p.provider = s.Model, s.Effort, key
 		p.native = s.Native
 		p.installed = installed
+		p.environment = launch.digest
 		p.session = s.ID
 		p.mu.Unlock()
 		p.keep()
@@ -448,8 +499,12 @@ func (a *Agent) finish(id string, cur *session) {
 	if a.procs[id] == cur {
 		delete(a.procs, id)
 	}
+	settles := a.settles
 	a.mu.Unlock()
 	close(cur.ending)
+	if cur.retire && settles != nil {
+		settles(id)
+	}
 }
 
 // PruneAround has room made first from sessions tasked says have no
@@ -478,7 +533,7 @@ func (a *Agent) idlest() string {
 	return id
 }
 
-func (a *Agent) args(s app.SessionRef) []string {
+func (a *Agent) args(s app.SessionRef, settings []string) []string {
 	args := []string{
 		"--print", "--verbose",
 		"--input-format", "stream-json", "--output-format", "stream-json",
@@ -489,7 +544,7 @@ func (a *Agent) args(s app.SessionRef) []string {
 		"--permission-mode", mode(s), "--allow-dangerously-skip-permissions",
 	}
 	args = append(args, settingsArgs(s)...)
-	args = append(args, providerArgs(s.Provider)...)
+	args = append(args, settings...)
 	if a.Files != "" {
 		args = append(args, "--add-dir", a.Files)
 	}
@@ -532,3 +587,5 @@ func forkEntry(at string) (string, bool) {
 // entryID is how a transcript entry is named: a usage item's id, which
 // names a request, is not one.
 var entryID = regexp.MustCompile(`^[0-9A-Za-z_-]+$`)
+
+func (a *Agent) ExitStorage() (string, string) { return a.Engine, a.Vault }

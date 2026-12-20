@@ -16,9 +16,10 @@ export function projectsList(
   nodes: NodeClient[],
   models: Map<string, NodeModel>,
   hours: Map<string, HourUsage[]>,
+  network: Uint8Array,
 ) {
-  const projects = nodeProjects(nodes, models, { withHistory: true }).projects;
-  const listed = new Set(nodeProjects(nodes, models).projects.map((p) => p.id));
+  const projects = nodeProjects(nodes, models, { network, withHistory: true }).projects;
+  const listed = new Set(nodeProjects(nodes, models, { network }).projects.map((p) => p.id));
   const names = projectNames(projects);
   const metadata = new Map(
     nodes.flatMap(({ entry }) => {

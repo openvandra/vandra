@@ -5,7 +5,6 @@ import { DEVICES, decodeDevice } from "@vandra/app";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { QrCode } from "@/components/qr-code";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
@@ -20,11 +19,14 @@ import {
   ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
+import { streamsOf } from "../node/streams.ts";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, InkDots, StepDots } from "../shared/Doodle.tsx";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { nodeIcon } from "../shared/nodeIcon.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { computer } from "../shared/shell.ts";
 import { type Arrival, arrived, present } from "./arrivals.ts";
 import { Critter } from "./Critter.tsx";
@@ -48,6 +50,7 @@ export function DevicesStep({
   onDone: () => void;
 }) {
   const phone = usePhoneInvite(client, true);
+  const masked = useMasking();
   const joined = useJoined(client, machines);
   return (
     <div
@@ -63,7 +66,7 @@ export function DevicesStep({
               <Critter id="here" mood="happy" size={80} umbrella icon={ComputerIcon} />
             </div>
             <span className="font-semibold text-sm">
-              {t("devices.here", { computer: computer() })}
+              {t("devices.here", { computer: masked ? "***" : computer() })}
             </span>
           </li>
           {joined.map((d) => (
@@ -78,7 +81,7 @@ export function DevicesStep({
                 />
               </div>
               <span className={`${styles.tick} max-w-full truncate font-semibold text-sm`}>
-                {d.name}
+                <Masked value={d.name} />
               </span>
             </li>
           ))}
@@ -94,14 +97,16 @@ export function DevicesStep({
         </ul>
         <div className="flex flex-col items-center gap-2">
           <DoodleBox width={176} height={176} radius={22} seed={6} draw>
-            {phone.links?.[0] ? (
+            {masked ? (
+              "***"
+            ) : phone.links?.[0] ? (
               <div className={styles.fade} style={{ animationDelay: "500ms" }}>
                 <QrCode value={phone.links[0]} size={136} label={t("devices.qr")} />
               </div>
             ) : phone.problem || phone.links ? (
-              <FieldError className="px-4 text-center">
+              <PrivateError className="px-4 text-center">
                 {phone.problem || t("devices.unreachable")}
-              </FieldError>
+              </PrivateError>
             ) : (
               <InkDots />
             )}
@@ -187,7 +192,7 @@ function Relay({ client }: { client: Remote }) {
       )}
       {(invalid || error) && (
         <ItemFooter>
-          <FieldError>{invalid ? t(invalid) : error}</FieldError>
+          <PrivateError>{invalid ? t(invalid) : error}</PrivateError>
         </ItemFooter>
       )}
     </Item>
@@ -201,7 +206,7 @@ function useJoined(client: Remote, machines: { key: string; name: string }[]): A
   const [joined, setJoined] = useState<Arrival[]>([]);
   const known = useRef<Set<string>>(undefined);
   useEffect(() => {
-    const mirror = client.mirror(DEVICES, () => {
+    const mirror = streamsOf(client).mirror(DEVICES, () => {
       if (mirror.synced) setDevices([...mirror.rows()].map((r) => decodeDevice(r.data)));
     });
     return () => mirror.close();

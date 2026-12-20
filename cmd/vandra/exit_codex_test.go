@@ -50,7 +50,7 @@ func TestStandaloneCodexRechecksInstructionsBeforeServing(t *testing.T) {
 	if err := os.WriteFile(path, []byte("synthetic instructions added after startup"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := agent.Serve(t.Context(), app.BridgeCaller{}, nil, nil, nil); err == nil || !strings.Contains(err.Error(), path) {
+	if err := agent.Serve(t.Context(), app.BridgeCaller{}, nil, nil, nil); err == nil || err.Error() != "standalone Codex unavailable" {
 		t.Fatalf("serve: %v", err)
 	}
 }
@@ -65,12 +65,15 @@ func TestStandaloneCodexStartupReportsHomeRefusal(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("CODEX_HOME", "")
-	engines, err := openExitEngines(t.Context(), dir, "", false)
+	// A standalone Exit links Claude Code's sessions into its RAM area.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	engines, err := openExitEngines(t.Context(), dir, "", false, app.NativeSignIn{}, "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer engines.close()
-	if engines.plugins["codex"] != nil || !strings.Contains(engines.states["codex"].State, "CODEX_HOME") {
+	if engines.plugins["codex"] != nil || engines.states["codex"].State != "unavailable" {
 		t.Fatalf("startup status: %v", engines.states["codex"])
 	}
 }

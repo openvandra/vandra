@@ -88,6 +88,16 @@ func (w *Windows) Learn(agent, provider, model string, n int64) {
 	w.save()
 }
 
+// AccountDigest binds local observations to the native sign-in and plan
+// without putting an email or credential in the lending policy.
+func AccountDigest(account *apppb.AgentAccount) string {
+	if account.GetEmail() == "" && account.GetLabel() == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(account.GetLabel() + "\x00" + account.GetEmail()))
+	return hex.EncodeToString(sum[:])
+}
+
 // SignedIn notes the account agent is signed in with on this Exit: when
 // it differs from the one its windows were learned under, they are
 // dropped and learned again under the new plan.
@@ -95,8 +105,7 @@ func (w *Windows) SignedIn(agent string, account *apppb.AgentAccount) {
 	if w == nil {
 		return
 	}
-	sum := sha256.Sum256([]byte(account.GetLabel() + "\x00" + account.GetEmail()))
-	digest := hex.EncodeToString(sum[:])
+	digest := AccountDigest(account)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.accounts == nil {
@@ -123,7 +132,7 @@ func (w *Windows) save() {
 		return
 	}
 	if err := w.database.saveWindows(w.m, w.accounts); err != nil {
-		slog.Error("Exit model windows not kept", "err", err)
+		slog.Error("Exit model windows not kept")
 	}
 }
 

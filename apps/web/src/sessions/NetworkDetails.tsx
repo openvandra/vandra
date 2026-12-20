@@ -2,8 +2,9 @@ import type { Relays } from "@vandra/app";
 import type { ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PopoverDescription, PopoverHeader, PopoverTitle } from "@/components/ui/popover";
+import { Masked } from "../shared/Masked.tsx";
 import { getMessageLocale, t } from "../shared/messages.ts";
-import { routeText } from "./NetworkRoute.tsx";
+import { RouteName } from "./NetworkRoute.tsx";
 import { removable } from "./NetworkRows.tsx";
 import {
   deviceRoute,
@@ -63,7 +64,9 @@ export function NetworkDetails({
     return (
       <>
         <PopoverHeader>
-          <PopoverTitle>{m.name}</PopoverTitle>
+          <PopoverTitle>
+            <Masked value={m.name} />
+          </PopoverTitle>
           <PopoverDescription>
             {m.here ? `${t("network.here")} · ${t("network.machine")}` : t("network.machine")}
           </PopoverDescription>
@@ -71,7 +74,10 @@ export function NetworkDetails({
         <Facts
           facts={[
             [t("network.status"), t(m.online ? "devices.online" : "devices.offline")],
-            [t("network.connects"), routeText(machineRoute(graph, m.key), machine)],
+            [
+              t("network.connects"),
+              <RouteName key="route" label={machineRoute(graph, m.key)} machine={machine} />,
+            ],
             [t("network.app"), appName(m.key) ?? t("network.noApp")],
             ...(m.app && m.app.pairedMs > 0n
               ? [[t("network.pairedLabel"), date(m.app.pairedMs)] as [string, ReactNode]]
@@ -90,13 +96,18 @@ export function NetworkDetails({
     return (
       <>
         <PopoverHeader>
-          <PopoverTitle>{e.name}</PopoverTitle>
+          <PopoverTitle>
+            <Masked value={e.name} />
+          </PopoverTitle>
           <PopoverDescription>{t("network.borrowed")}</PopoverDescription>
         </PopoverHeader>
         <Facts
           facts={[
             [t("network.status"), t(e.online ? "exits.reachable" : "exits.unknown")],
-            [t("network.connects"), routeText(exitRoute(graph, e.id), machine)],
+            [
+              t("network.connects"),
+              <RouteName key="route" label={exitRoute(graph, e.id)} machine={machine} />,
+            ],
           ]}
         />
       </>
@@ -106,13 +117,15 @@ export function NetworkDetails({
     return (
       <>
         <PopoverHeader>
-          <PopoverTitle>{l.name}</PopoverTitle>
+          <PopoverTitle>
+            <Masked value={l.name} />
+          </PopoverTitle>
           <PopoverDescription>{t("network.lent")}</PopoverDescription>
         </PopoverHeader>
         <Facts
           facts={[
             [t("network.status"), t(l.redeemed ? "lending.active" : "lending.pending")],
-            [t("network.machine"), machine(l.machine)],
+            [t("network.machine"), <Masked key="machine" value={machine(l.machine)} />],
           ]}
         />
       </>
@@ -122,7 +135,9 @@ export function NetworkDetails({
     return (
       <>
         <PopoverHeader>
-          <PopoverTitle className="break-all">{host(relay.url)}</PopoverTitle>
+          <PopoverTitle className="break-all">
+            <Masked value={host(relay.url)} />
+          </PopoverTitle>
           <PopoverDescription>{t("network.relay")}</PopoverDescription>
         </PopoverHeader>
         <Facts
@@ -131,7 +146,10 @@ export function NetworkDetails({
               t("network.status"),
               t(relay.registered.length ? "relay.connected" : "devices.offline"),
             ],
-            [t("network.connects"), routeText(relayRoute(relay), machine)],
+            [
+              t("network.connects"),
+              <RouteName key="route" label={relayRoute(relay)} machine={machine} />,
+            ],
           ]}
         />
         {removable(relays, relay.url) && (
@@ -149,7 +167,9 @@ export function NetworkDetails({
   return (
     <>
       <PopoverHeader>
-        <PopoverTitle>{d.device.name || d.device.key.slice(0, 12)}</PopoverTitle>
+        <PopoverTitle>
+          <Masked value={d.device.name || d.device.key.slice(0, 12)} />
+        </PopoverTitle>
         <PopoverDescription>{d.here ? `${t("network.here")} · ${kind}` : kind}</PopoverDescription>
       </PopoverHeader>
       <Facts
@@ -162,7 +182,10 @@ export function NetworkDetails({
                 ? relative(Number(d.device.lastSeenMs))
                 : t("devices.offline"),
           ],
-          [t("network.connects"), routeText(deviceRoute(graph, d.device.key), machine)],
+          [
+            t("network.connects"),
+            <RouteName key="route" label={deviceRoute(graph, d.device.key)} machine={machine} />,
+          ],
           ...(d.device.pairedMs > 0n
             ? [[t("network.pairedLabel"), date(d.device.pairedMs)] as [string, ReactNode]]
             : []),

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -89,6 +90,33 @@ func (a *App) pickedEffort(ctx context.Context, session string, turn *apppb.Brid
 		}
 		return nil
 	})
+}
+
+// fitBridgeEffort keeps the session's effort for a turn a router moved,
+// its first pick or an Exit's fallback, only where that route offers it
+// for the model picked: the session's effort was checked against its own
+// route and model, not these. An offer not yet known is the answering
+// Node's to judge.
+func fitBridgeEffort(tx state.Tx, p *apppb.Provider, turn *apppb.BridgeTurn) error {
+	if turn.GetEffort() == "" {
+		return nil
+	}
+	var offered []*apppb.Model
+	var known bool
+	var err error
+	if p.GetExitId() != "" {
+		offered, known, err = exitOffered(tx, p)
+	} else {
+		offered, known, err = bridgeOffered(tx, p)
+	}
+	if err != nil || !known {
+		return err
+	}
+	i := slices.IndexFunc(offered, func(m *apppb.Model) bool { return m.GetId() == turn.GetModel() })
+	if i < 0 || !slices.ContainsFunc(offered[i].GetEfforts(), func(e *apppb.Effort) bool { return e.GetId() == turn.GetEffort() }) {
+		turn.Effort = ""
+	}
+	return nil
 }
 
 // bridgeEffort passes only ids the borrowing agent declares it can express.
