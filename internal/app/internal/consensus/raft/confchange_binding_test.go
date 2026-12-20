@@ -273,6 +273,9 @@ func TestCommittedConfChangeAcceptsLegitimateChanges(t *testing.T) {
 			}{consensus.Learner, 4},
 		),
 	})
+	if _, bound := k.p.st.nodes[40]; bound || k.p.st.nodes[41] != 4 || k.p.st.roles[41] != consensus.Learner {
+		t.Fatalf("wrong learner bindings during joint restaging: %v", k.p.Members())
+	}
 	step("leave joint after restage", &pb.ConfChangeV2{})
 	if !slices.Contains(k.p.Members(), consensus.Member{ID: 4, Raft: 41, Role: consensus.Learner}) {
 		t.Fatalf("learner not restaged: %v", k.p.Members())
