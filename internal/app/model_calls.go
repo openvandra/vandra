@@ -31,9 +31,16 @@ func countUsage(sum *apppb.TurnUsage, u *apppb.Usage, priced bool) {
 	}
 	if priced {
 		sum.Cost += u.GetCost()
-	} else {
-		sum.Unpriced++
+		if u.GetEstimated() {
+			sum.Estimated += u.GetCost()
+		}
+		return
 	}
+	sum.Unpriced++
+	if sum.Why == nil {
+		sum.Why = &apppb.UnpricedCounts{}
+	}
+	countWhy(sum.Why, u.GetUnpriced())
 }
 
 // modelCalls is what the scan keeps of a session's "model-calls" between

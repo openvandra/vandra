@@ -1941,6 +1941,16 @@ service Vandra {
     };
   }
 
+  rpc NodeSetPriceReference(.vandra.app.v1.SetPriceReference) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.setPriceReference"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets whose public prices estimate what this Node's agents use through a provider of their own configuration."
+    };
+  }
+
   rpc NodeSetScratch(.vandra.app.v1.SetScratch) returns (.google.protobuf.Empty) {
     option (method) = {
       name: "node.setScratch"

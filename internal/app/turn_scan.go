@@ -342,7 +342,7 @@ func (a *App) readNodeTurns(ctx context.Context, id string, l *nodeTurnLog) erro
 			if proto.Unmarshal(e.Data, r) != nil || r.GetExternal() {
 				continue
 			}
-			l.node[r.GetId()] = nodeTurn{id: r.GetId(), epoch: r.GetEpoch(), start: r.GetStart(), end: r.End, unfinished: r.GetOutcome() == nil, price: priceOf(r)}
+			l.node[r.GetId()] = nodeTurn{id: r.GetId(), epoch: r.GetEpoch(), start: r.GetStart(), end: r.End, unfinished: r.GetOutcome() == nil, price: a.priceBook.Load().turn(r)}
 		}
 		if !page.More {
 			return nil

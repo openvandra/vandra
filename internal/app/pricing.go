@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/prices"
@@ -54,6 +56,46 @@ func (a *App) setPriceSource(tx state.Tx, m *apppb.SetPriceSource) error {
 	case a.pricesPoke <- struct{}{}:
 	default:
 	}
+	return nil
+}
+
+// maxPriceReferences bounds the references set; maxReferenceName the
+// provider name each is set for.
+const (
+	maxPriceReferences = 64
+	maxReferenceName   = 128
+)
+
+// setPriceReference sets, or clears, the reference what the agents' own
+// configurations send to provider m.Provider is priced at.
+func (a *App) setPriceReference(tx state.Tx, m *apppb.SetPriceReference) error {
+	name := m.GetProvider()
+	if name == "" || len(name) > maxReferenceName || strings.ContainsFunc(name, unicode.IsControl) {
+		return invalid("a provider is named in one line of at most 128 bytes")
+	}
+	ref, err := checkReference(m.GetReference())
+	if err != nil {
+		return err
+	}
+	row, err := pricesRow(tx)
+	if err != nil {
+		return err
+	}
+	if ref == nil {
+		delete(row.References, name)
+	} else {
+		if _, ok := row.References[name]; !ok && len(row.References) >= maxPriceReferences {
+			return invalid("at most 64 price references")
+		}
+		if row.References == nil {
+			row.References = map[string]*apppb.PriceReference{}
+		}
+		row.References[name] = ref
+	}
+	if err := putPrices(tx, row); err != nil {
+		return err
+	}
+	a.pokeLedger()
 	return nil
 }
 
@@ -139,6 +181,8 @@ func (a *App) pricesLoop(ctx context.Context) {
 			if err != nil || now.GetSource() != row.GetSource() {
 				return err
 			}
+			// References set meanwhile stay.
+			row.References = now.GetReferences()
 			return putPrices(tx, row)
 		}); err != nil {
 			return

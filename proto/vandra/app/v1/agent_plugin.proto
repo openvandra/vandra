@@ -490,6 +490,8 @@ message PluginUsage {
   string model = 4;
   string cwd = 5;
   PluginTokens tokens = 6;
+  // unpriced marks a request billed in a way the prices do not cover,
+  // such as at a faster speed.
   bool unpriced = 7;
   bool subagent = 8;
   // window is the most tokens the model's context held; 0 if not known.
@@ -498,6 +500,9 @@ message PluginUsage {
   // apart from tokens; 0 is their prompt, below 0 unknown.
   int64 context = 10;
   bool compacted = 11;
+  // through is the id of the Vandra provider the request went through,
+  // where the agent's record names it.
+  string through = 12;
 }
 
 message PluginOut {

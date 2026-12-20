@@ -635,6 +635,20 @@ message ManualTarget {
   // bases are, by dialect, the bases of dialects served elsewhere, as at
   // another path or host.
   map<string, DialectBase> bases = 3;
+  // price_reference, where set, prices what is used through it at public
+  // prices, as an estimate: its own are not known.
+  PriceReference price_reference = 4;
+}
+
+// PriceReference is whose public prices estimate what is used through a
+// provider whose own prices are not known.
+message PriceReference {
+  oneof by {
+    // catalog is a catalog provider's id, such as "openai".
+    string catalog = 1;
+    // publisher prices each model at its publisher's prices.
+    bool publisher = 2;
+  }
 }
 
 // DialectBase is a dialect's own base: its URL, empty for the target's,
@@ -802,9 +816,36 @@ message ModelUsage {
   int64 requests = 2;
   Tokens tokens = 3;
   // cost is in US dollars, of the requests priced; unpriced counts those
-  // the prices do not cover, such as an unknown model's.
+  // the prices do not cover, such as an unknown model's, and why counts
+  // them by why.
   double cost = 4;
   int64 unpriced = 5;
+  UnpricedCounts why = 6;
+  // estimated is the part of cost priced at a reference's public prices,
+  // an endpoint's own being unknown.
+  double estimated = 7;
+}
+
+// UnpricedCounts counts requests not priced, by why; those of none of
+// these are of a model or a use the prices do not cover.
+message UnpricedCounts {
+  // endpoint: through an endpoint whose prices are not known.
+  int64 endpoint = 1;
+  // cache_lifetime: written to the cache for a lifetime the record does
+  // not say, where the model's prices differ by lifetime.
+  int64 cache_lifetime = 2;
+  // speed: at a speed or tier the prices do not cover.
+  int64 speed = 3;
+}
+
+// UnpricedReason is why a request is not priced.
+enum UnpricedReason {
+  UNPRICED_REASON_UNSPECIFIED = 0;
+  // The prices know no model of its name, or do not cover what it used.
+  UNPRICED_REASON_MODEL = 1;
+  UNPRICED_REASON_ENDPOINT = 2;
+  UNPRICED_REASON_CACHE_LIFETIME = 3;
+  UNPRICED_REASON_SPEED = 4;
 }
 
 message Tokens {
@@ -918,6 +959,12 @@ message Turn {
     // unpriced marks a turn through an endpoint whose prices are not
     // known: what it used counts without a cost.
     bool unpriced = 8;
+    // by_publisher prices each request at its model's publisher's
+    // prices, as through a bridge: another agent's own sign-in.
+    bool by_publisher = 41;
+    // estimated prices them as the reference of the endpoint the turn
+    // went through says, its own prices not known: an estimate.
+    PriceReference estimated = 42;
   }
   // prompt and attachments are what the user sent to start the turn, kept
   // by the Node so a client can show them before the agent's transcript
@@ -1073,6 +1120,9 @@ message TurnUsage {
   repeated string models = 6;
   double cost = 7;
   int64 unpriced = 8;
+  UnpricedCounts why = 9;
+  // estimated is the part of cost priced at a reference's public prices.
+  double estimated = 10;
 }
 
 // Collection "model-calls/<session id>" holds the requests to the model
@@ -1291,6 +1341,11 @@ message Usage {
   double saved = 8;
   // window is the most tokens the model's context holds, if known.
   int64 window = 9;
+  // unpriced is why it is not priced, where it is not.
+  UnpricedReason unpriced = 10;
+  // estimated says cost is at a reference's public prices, the
+  // endpoint's own not known.
+  bool estimated = 11;
 }
 
 message UserMessage {
@@ -3169,6 +3224,19 @@ message Prices {
   int64 models = 3;
   // error says why the last read failed.
   string error = 4;
+  // references estimate, by the provider name an agent's own
+  // configuration records, such as a provider of Codex's config.toml,
+  // what is used through providers the prices do not know.
+  map<string, PriceReference> references = 5;
+}
+
+// Command "node.setPriceReference" sets, or with none clears, the
+// reference provider's requests are priced at. It is rejected as
+// "invalid" for an empty or long provider, or a reference to no catalog
+// provider.
+message SetPriceReference {
+  string provider = 1;
+  PriceReference reference = 2;
 }
 
 // Command "prices.source" chooses where the Node reads its prices, and

@@ -245,3 +245,24 @@ func TestAProviderOfSeveralCurrenciesIsPricedInDollars(t *testing.T) {
 		t.Fatalf("cost %v", usd)
 	}
 }
+
+// Under no provider, a model is priced at its publisher's prices, where
+// only one of the catalog's publishers has a model of its name.
+func TestAModelOfNoProviderIsPricedByItsOnePublisher(t *testing.T) {
+	p := dev(t, `{
+		"openai":{"models":{"gpt-zz":{"cost":{"input":3,"output":6}},"shared-x":{"cost":{"input":1,"output":1}}}},
+		"some-relay":{"models":{"gpt-zz":{"cost":{"input":9,"output":9}}}},
+		"anthropic":{"models":{"shared-x":{"cost":{"input":1,"output":1}}}}}`)
+	listed := priced(t, Embedded, "anthropic", "claude-opus-5-5", Tokens{Input: 1e6})
+	if got := priced(t, p, "", "claude-opus-5-5", Tokens{Input: 1e6}); !near(got, listed) {
+		t.Fatalf("catalog model by publisher %v, want %v", got, listed)
+	}
+	if got := priced(t, p, "", "gpt-zz-20260101", Tokens{Input: 1e6}); !near(got, 3) {
+		t.Fatalf("models.dev model by publisher %v", got)
+	}
+	for _, name := range []string{"shared-x", "nobody-publishes-this"} {
+		if _, ok := p.Lookup("", name); ok {
+			t.Errorf("%s priced without one publisher", name)
+		}
+	}
+}

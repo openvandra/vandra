@@ -66,6 +66,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"project.add":              handler(a.addProject),
 		"project.remove":           handler(a.removeProject),
 		"node.setPriceSource":      handler(a.setPriceSource),
+		"node.setPriceReference":   handler(a.setPriceReference),
 		"node.setScratch":          handler(a.setScratch),
 		"agent.setOwn":             handler(a.setAgentOwn),
 		"node.setMemoryPolicy":     handler(a.setMemoryPolicy),

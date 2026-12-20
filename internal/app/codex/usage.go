@@ -182,7 +182,7 @@ func (m *meter) Line(b []byte) []app.Usage {
 
 func (m *meter) usage(id string, at time.Time, u tokenUsage) app.Usage {
 	return app.Usage{
-		ID: id, At: at, Provider: m.provider, Model: m.model, Cwd: m.cwd,
+		ID: id, At: at, Provider: m.provider, Through: throughOf(m.provider), Model: m.model, Cwd: m.cwd,
 		Tokens: u.tokens(), Window: m.window,
 	}
 }

@@ -61,6 +61,8 @@ type transcripts struct {
 	lookup func(ctx context.Context, id string) (SessionRef, Agent, bool, error)
 	// prices are those a request's usage is priced at as it is read.
 	prices func() *prices.Prices
+	// book, if set, says how each provider is priced now.
+	book func() *priceBook
 	// turns, if set, takes up into l the turns this Node ran of a session,
 	// which say at whose prices the usage within them is priced.
 	turns func(ctx context.Context, session string, l *nodeTurnLog) error
@@ -563,7 +565,7 @@ func (t *transcripts) page(ctx context.Context, x *index, session string, from u
 							turns, turnsRead = x.turns.under(x.epoch), true
 							x.turnsMu.Unlock()
 						}
-						priceUsage(it.GetUsage(), u, t.prices(), priceAt(turns, i))
+						priceUsage(it.GetUsage(), u, t.prices(), t.pricing().request(priceAt(turns, i), u))
 					}
 				}
 				b, err := proto.Marshal(it)
@@ -1076,16 +1078,21 @@ func readLine(r *bufio.Reader) ([]byte, int64, error) {
 func priceUsage(item *apppb.Usage, u Usage, p *prices.Prices, tp turnPrice) {
 	item.Model = truncate(u.Model, maxTitle)
 	item.Window = u.Window
-	provider, priced := tp.provider(u.Provider)
-	m, known := p.Lookup(provider, u.Model)
-	if !known {
-		return
+	c := priceRequest(p, tp, u)
+	if c.model != nil {
+		item.Window = cmp.Or(u.Window, c.model.Window)
 	}
-	item.Window = cmp.Or(u.Window, m.Window)
-	if u.Unpriced || !priced {
-		return
+	item.Unpriced = c.why
+	item.Priced = c.why == apppb.UnpricedReason_UNPRICED_REASON_UNSPECIFIED
+	if item.Priced {
+		item.Cost, item.Saved, item.Estimated = c.cost.USD, c.cost.Saved, c.estimate
 	}
-	var c prices.Cost
-	c, item.Priced = m.Cost(prices.Tokens(u.Tokens), u.At)
-	item.Cost, item.Saved = c.USD, c.Saved
+}
+
+// pricing is how the providers are priced now; nil before it is known.
+func (t *transcripts) pricing() *priceBook {
+	if t.book == nil {
+		return nil
+	}
+	return t.book()
 }

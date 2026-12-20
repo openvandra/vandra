@@ -921,6 +921,10 @@
                                   "cost": {
                                     "type": "number"
                                   },
+                                  "estimated": {
+                                    "description": "estimated is the part of cost priced at a reference's public prices.",
+                                    "type": "number"
+                                  },
                                   "input": {
                                     "format": "int64",
                                     "type": "string"
@@ -942,6 +946,27 @@
                                   "unpriced": {
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "why": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "cacheLifetime": {
+                                        "description": "cache_lifetime: written to the cache for a lifetime the record does not say, where the model's prices differ by lifetime.",
+                                        "format": "int64",
+                                        "type": "string"
+                                      },
+                                      "endpoint": {
+                                        "description": "endpoint: through an endpoint whose prices are not known.",
+                                        "format": "int64",
+                                        "type": "string"
+                                      },
+                                      "speed": {
+                                        "description": "speed: at a speed or tier the prices do not cover.",
+                                        "format": "int64",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
                                   }
                                 },
                                 "type": "object"

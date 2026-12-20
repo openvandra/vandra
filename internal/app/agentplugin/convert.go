@@ -109,7 +109,7 @@ func usageOut(u app.Usage) *apppb.PluginUsage {
 	}
 	t := u.Tokens
 	return &apppb.PluginUsage{
-		Id: u.ID, AtMs: ms, Provider: u.Provider, Model: u.Model, Cwd: u.Cwd,
+		Id: u.ID, AtMs: ms, Provider: u.Provider, Through: u.Through, Model: u.Model, Cwd: u.Cwd,
 		Tokens: &apppb.PluginTokens{
 			Input: t.Input, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite,
 			CacheWriteHour: t.CacheWriteHour, CacheWriteUnstated: t.CacheWriteUnstated, Output: t.Output,
@@ -125,7 +125,7 @@ func usageIn(u *apppb.PluginUsage) app.Usage {
 	}
 	t := u.GetTokens()
 	return app.Usage{
-		ID: u.GetId(), At: at, Provider: u.GetProvider(), Model: u.GetModel(), Cwd: u.GetCwd(),
+		ID: u.GetId(), At: at, Provider: u.GetProvider(), Through: u.GetThrough(), Model: u.GetModel(), Cwd: u.GetCwd(),
 		Tokens: app.Tokens{
 			Input: t.GetInput(), CacheRead: t.GetCacheRead(), CacheWrite: t.GetCacheWrite(),
 			CacheWriteHour: t.GetCacheWriteHour(), CacheWriteUnstated: t.GetCacheWriteUnstated(), Output: t.GetOutput(),

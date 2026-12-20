@@ -323,8 +323,11 @@ type Usage struct {
 	At time.Time
 	// Provider and Model name the model, as the prices know it.
 	Provider, Model string
-	Cwd             string
-	Tokens          Tokens
+	// Through is the id of the Vandra provider the request went through,
+	// where the agent's record names it.
+	Through string
+	Cwd     string
+	Tokens  Tokens
 	// Unpriced marks a request billed in a way the prices do not cover,
 	// such as at a faster speed.
 	Unpriced bool
@@ -666,6 +669,8 @@ type App struct {
 	ledgerPoke chan struct{}
 	// prices are those spending is estimated with.
 	prices atomic.Pointer[prices.Prices]
+	// priceBook is how each provider is priced, as the ledger last read.
+	priceBook atomic.Pointer[priceBook]
 	// LedgerCache is where the ledger keeps how far it has read the
 	// agents' records, so that starting again it reads only what they
 	// gained; without it every record is read on starting.
@@ -839,6 +844,7 @@ func New(offered ...Offered) *App {
 	a.badTokens = newBadTokens()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)
+	a.transcripts.book = a.priceBook.Load
 	a.liveLogs = newLiveLogs()
 	a.transcripts.cache = func() TranscriptIndex { return a.TranscriptIndex }
 	a.transcripts.turns = a.readNodeTurns

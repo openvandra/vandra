@@ -59,6 +59,11 @@ type ledger struct {
 	prices      *prices.Prices
 	pricesSum   [32]byte
 	pricesKnown bool
+	// book is how each provider is priced, and bookSum how it was when
+	// the sums were made, once known.
+	book      *priceBook
+	bookSum   [32]byte
+	bookKnown bool
 	// read marks that a pass changed the sums since the last snapshot.
 	read bool
 	// passed marks that a pass has listed the files once.
@@ -156,6 +161,16 @@ func (l *ledger) pass(ctx context.Context, a *App) error {
 		}
 		l.prices, l.pricesSum, l.pricesKnown = c, sum, true
 	}
+	// So does another way of pricing a provider.
+	book, err := a.loadPriceBook(ctx)
+	if err != nil {
+		return err
+	}
+	a.priceBook.Store(book)
+	if l.bookKnown && book.sum != l.bookSum {
+		l.reset()
+	}
+	l.book, l.bookSum, l.bookKnown = book, book.sum, true
 	var listed []listedFile
 	failed := map[string]bool{}
 	for _, o := range a.offeredNow() {
@@ -330,15 +345,8 @@ func (l *ledger) add(f *ledgerFile, u Usage, now time.Time) {
 		}
 	}
 	id := pastID(f.agent, f.Native)
-	provider, priced := l.spans[id].at(u.At.UnixMilli()).provider(u.Provider)
-	model, known := l.prices.Lookup(provider, u.Model)
-	priced = priced && known && !u.Unpriced
-	cost := 0.0
-	if priced {
-		var c prices.Cost
-		c, priced = model.Cost(prices.Tokens(u.Tokens), u.At)
-		cost = c.USD
-	}
+	c := priceRequest(l.prices, l.book.request(l.spans[id].at(u.At.UnixMilli()), u), u)
+	model := c.model
 
 	s := l.sessions[id]
 	if s == nil {
@@ -363,7 +371,7 @@ func (l *ledger) add(f *ledgerFile, u Usage, now time.Time) {
 	}
 	s.UpdatedMs = max(s.UpdatedMs, u.At.UnixMilli())
 	if m := modelOf(s, u.Model); m != nil {
-		count(m, u.Tokens, cost, priced)
+		count(m, u.Tokens, c)
 	}
 	l.dirty[usage+"\x00"+id] = struct{}{}
 
@@ -378,7 +386,7 @@ func (l *ledger) add(f *ledgerFile, u Usage, now time.Time) {
 		h = &apppb.HourUsage{HourMs: hour, Agent: f.agent, Cwd: s.Cwd, Usage: &apppb.ModelUsage{Model: u.Model, Tokens: &apppb.Tokens{}}}
 		l.hours[hid] = h
 	}
-	count(h.Usage, u.Tokens, cost, priced)
+	count(h.Usage, u.Tokens, c)
 	l.dirty[usageHours+"\x00"+hid] = struct{}{}
 }
 
@@ -401,17 +409,24 @@ func modelOf(s *apppb.SessionUsage, model string) *apppb.ModelUsage {
 	return m
 }
 
-func count(m *apppb.ModelUsage, t Tokens, cost float64, priced bool) {
+func count(m *apppb.ModelUsage, t Tokens, c charge) {
 	m.Requests++
 	m.Tokens.Input += t.Input
 	m.Tokens.CacheRead += t.CacheRead
 	m.Tokens.CacheWrite += t.CacheWrite + t.CacheWriteHour + t.CacheWriteUnstated
 	m.Tokens.Output += t.Output
-	if priced {
-		m.Cost += cost
-	} else {
-		m.Unpriced++
+	if c.why == apppb.UnpricedReason_UNPRICED_REASON_UNSPECIFIED {
+		m.Cost += c.cost.USD
+		if c.estimate {
+			m.Estimated += c.cost.USD
+		}
+		return
 	}
+	m.Unpriced++
+	if m.Why == nil {
+		m.Why = &apppb.UnpricedCounts{}
+	}
+	countWhy(m.Why, c.why)
 }
 
 // checkoutOf reads project ownership in the publishing transaction. A
