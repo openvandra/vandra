@@ -39,7 +39,7 @@ func (c *conn) writeCancellable(ctx context.Context, m *message, b []byte) error
 		return err
 	case <-ctx.Done():
 		cause := context.Cause(ctx)
-		if turnMethod(m.Method) && !errors.Is(cause, app.ErrSteerUnconfirmed) {
+		if followsTurn(m.Method) && !errors.Is(cause, app.ErrSteerUnconfirmed) {
 			// User cancellation normally waits for the native outcome.
 			select {
 			case err := <-done:

@@ -404,9 +404,9 @@ func (m *message) encode() ([]byte, error) {
 	return append(b, "}\n"...), nil
 }
 
-func turnMethod(method string) bool {
+func followsTurn(method string) bool {
 	switch method {
-	case "turn", "reattach", "follow-woken", "compact":
+	case "turn", "reattach", "follow-woken":
 		return true
 	}
 	return false
@@ -437,7 +437,11 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	c.mu.Unlock()
 	writeCtx := context.Background()
 	read := method == "transcript" || method == "read"
-	if read || method == "steer" || turnMethod(method) {
+	if method == "compact" {
+		// Already submitted, compaction must still bind its native turn
+		// during shutdown. Only an uncertain steer can abandon this write.
+		writeCtx = turnctx.SteeringFailure(ctx)
+	} else if read || method == "steer" || followsTurn(method) {
 		writeCtx = ctx
 	}
 	if err := c.writeContext(writeCtx, &message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
