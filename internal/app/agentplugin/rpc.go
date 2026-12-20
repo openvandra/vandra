@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/turnctx"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -403,6 +404,14 @@ func (m *message) encode() ([]byte, error) {
 	return append(b, "}\n"...), nil
 }
 
+func turnMethod(method string) bool {
+	switch method {
+	case "turn", "reattach", "follow-woken", "compact":
+		return true
+	}
+	return false
+}
+
 // call calls method with in, filling out with its result. Cancelling ctx
 // tells the other side to give the call up. Except for steering, its
 // failed turn and detach, the call waits for the answer. A compaction can still
@@ -427,8 +436,8 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	c.pending[id] = ch
 	c.mu.Unlock()
 	writeCtx := context.Background()
-	switch method {
-	case "steer", "turn", "reattach", "follow-woken", "compact":
+	read := method == "transcript" || method == "read"
+	if read || method == "steer" || turnMethod(method) {
 		writeCtx = ctx
 	}
 	if err := c.writeContext(writeCtx, &message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
@@ -441,25 +450,37 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	case <-ctx.Done():
 		detached := errors.Is(context.Cause(ctx), app.ErrDetached)
 		cancel := &apppb.PluginCancel{Id: id, Detached: detached}
-		if method == "steer" || errors.Is(context.Cause(ctx), app.ErrSteerUnconfirmed) {
+		failure := turnctx.SteeringFailure(ctx)
+		if read || method == "steer" || failure.Err() != nil || errors.Is(context.Cause(ctx), app.ErrSteerUnconfirmed) {
 			c.forget(id)
-			// Cancellation is advisory. Never kill the current writer to
-			// send it or make the turn wait for a backlog of other calls.
-			notify, stop := context.WithTimeout(context.Background(), time.Second)
-			defer stop()
-			c.notifyContext(notify, cancelMethod, cancel)
+			c.cancelCall(cancel)
+			if read {
+				return context.Cause(ctx)
+			}
 			return app.ErrSteerUnconfirmed
 		}
-		c.notify(cancelMethod, cancel)
+		c.cancelAwaited(failure, cancel)
 		if detached {
 			if method == "compact" {
-				<-ch
+				select {
+				case <-ch:
+				case <-failure.Done():
+					c.forget(id)
+				}
 			} else {
 				c.forget(id)
 			}
 			return context.Cause(ctx)
 		}
-		m = <-ch
+		select {
+		case m = <-ch:
+		case <-failure.Done():
+			c.forget(id)
+			return app.ErrSteerUnconfirmed
+		}
+	}
+	if read && ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 	if m == nil {
 		c.mu.Lock()
@@ -479,6 +500,28 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 		return nil
 	}
 	return protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(m.Result, out)
+}
+
+// A user stop normally waits for delivery. If steering fails meanwhile,
+// give the cancellation the same one-second grace as an advisory stop.
+func (c *conn) cancelAwaited(failure context.Context, cancel *apppb.PluginCancel) {
+	if failure.Done() == nil {
+		c.notify(cancelMethod, cancel)
+		return
+	}
+	notify, stop := context.WithCancel(context.Background())
+	defer stop()
+	defer context.AfterFunc(failure, func() {
+		time.AfterFunc(time.Second, stop)
+	})()
+	c.notifyContext(notify, cancelMethod, cancel)
+}
+
+// Advisory cancellation cannot hold up a caller behind another write.
+func (c *conn) cancelCall(cancel *apppb.PluginCancel) {
+	notify, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	c.notifyContext(notify, cancelMethod, cancel)
 }
 
 func (c *conn) forget(id int64) {

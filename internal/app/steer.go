@@ -141,6 +141,7 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.Que
 		err = a.steerInto(ctx, t, Prompt{Text: m.Text, Files: placed(t.agent, files)})
 		if err != nil && err != ErrNoTurn {
 			t.cancel(ErrSteerUnconfirmed)
+			t.failSteering()
 			return
 		}
 	}
@@ -175,6 +176,7 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.Que
 		t.record.UnconfirmedSteer = m.Id
 		slog.Warn("could not record steering acknowledgement")
 		t.cancel(ErrSteerUnconfirmed)
+		t.failSteering()
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/turnctx"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -24,6 +25,7 @@ type turn struct {
 	// Guarded by App.mu. Finish restoring rejected steering before dispatch.
 	steeringDone       chan struct{}
 	steeringCancel     context.CancelFunc
+	failSteering       context.CancelFunc
 	steeringClosed     bool
 	steeringPending    bool
 	routeVia           atomic.Pointer[apppb.TurnVia]
@@ -401,6 +403,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	start.lease = held
 	held.startTurn()
 	start.ctx, start.cancel = context.WithCancelCause(ctx)
+	start.ctx, start.failSteering = turnctx.WithSteeringFailure(start.ctx)
 	start.alive.Store(time.Now().UnixNano())
 	a.mu.Lock()
 	start.steeringClosed = true
@@ -502,16 +505,25 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// turn: what they wait on will not come.
 		a.releaseBridges(id, false)
 	}
-	readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
-	_ = a.publish(readCtx, id, t)
-	epoch, head := a.transcripts.head(id)
-	said := ""
-	if len(t.record.GetMessages()) > 0 {
-		said = a.lastSaid(readCtx, id, t.record, epoch, head)
+	unconfirmed := t.record.GetUnconfirmedSteer() != 0
+	var epoch []byte
+	var head uint64
+	var said string
+	var used *apppb.TurnUsage
+	var recorded bool
+	// A silent plugin can hold either transcript lock. Commit uncertainty
+	// without even consulting the cached head, leaving the end unknown.
+	if !unconfirmed {
+		readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+		_ = a.publish(readCtx, id, t)
+		epoch, head = a.transcripts.head(id)
+		if len(t.record.GetMessages()) > 0 {
+			said = a.lastSaid(readCtx, id, t.record, epoch, head)
+		}
+		used = a.turnUsage(readCtx, id, t.record, epoch, head)
+		recorded = t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
+		cancelRead()
 	}
-	used := a.turnUsage(readCtx, id, t.record, epoch, head)
-	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
-	cancelRead()
 	code := failureCode(err)
 	if t.followingPool && (status == apppb.TurnStatus_TURN_STATUS_FAILED || status == apppb.TurnStatus_TURN_STATUS_INTERRUPTED) {
 		msg = poolRecoveryPaused
@@ -534,9 +546,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			}
 		}
 	}
-	unconfirmed := t.record.GetUnconfirmedSteer() != 0
 	if unconfirmed {
-		status, msg, code = apppb.TurnStatus_TURN_STATUS_FAILED, ErrSteerUnconfirmed.Error(), ""
+		status, msg, code, err = apppb.TurnStatus_TURN_STATUS_FAILED, ErrSteerUnconfirmed.Error(), "", ErrSteerUnconfirmed
 	}
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
@@ -619,7 +630,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		a.liveChanged(id)
 	}
 	// What the turn used of its agent's own plan may be worth reading.
-	if agentID != "" && t.ref.Provider == nil {
+	if !unconfirmed && agentID != "" && t.ref.Provider == nil {
 		a.readPlanAfterTurn(ctx, agentID, t.agent)
 	}
 	if a.stopAsked(id) {

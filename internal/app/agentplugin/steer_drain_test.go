@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/turnctx"
 )
 
 // Even at full reads the steering frame takes longer than ten seconds.
@@ -120,9 +121,18 @@ func TestSteerCancellationOwnsBlockedWriter(t *testing.T) {
 	}
 }
 
-type trickleWriter struct{ stopped chan struct{} }
+type trickleWriter struct {
+	stopped chan struct{}
+	cancels int
+}
 
-func (w trickleWriter) Write(b []byte) (int, error) {
+func (w *trickleWriter) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte(cancelMethod)) {
+		w.cancels++
+	}
+	if len(b) < 1024 {
+		return len(b), nil
+	}
 	select {
 	case <-w.stopped:
 		return 0, io.ErrClosedPipe
@@ -131,12 +141,66 @@ func (w trickleWriter) Write(b []byte) (int, error) {
 	}
 }
 
-func TestSteerBoundsWholeDrain(t *testing.T) {
+func TestUnconfirmedSteerInterruptsCancelledTurnWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		w := trickleWriter{make(chan struct{})}
+		w := &trickleWriter{stopped: make(chan struct{})}
 		c := newConn(nil, w, nil)
 		c.abort = sync.OnceFunc(func() { close(w.stopped) })
+		defer c.abort()
 		p := &Plugin{c: c}
+		user, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ctx, fail := turnctx.WithSteeringFailure(user)
+		defer fail()
+		out := &recorded{}
+		done := make(chan error, 1)
+		go func() {
+			done <- p.Turn(ctx, app.SessionRef{ID: "first"}, app.Prompt{Text: strings.Repeat("x", 128<<10)}, out)
+		}()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		if len(done) != 0 {
+			t.Fatal("ordinary cancellation abandoned the turn")
+		}
+		fail()
+		synctest.Wait()
+		if len(done) != 1 || <-done != app.ErrSteerUnconfirmed || !out.submitted || len(c.pending) != 0 {
+			t.Fatal("later steering failure did not release the turn")
+		}
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if w.cancels != 1 || len(c.writing) != 0 {
+			t.Fatal("the frame did not drain with one cancellation")
+		}
+	})
+}
+
+func TestSteerBoundsWholeDrain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := &trickleWriter{stopped: make(chan struct{})}
+		reader, child := io.Pipe()
+		c := newConn(reader, w, nil)
+		c.abort = sync.OnceFunc(func() {
+			close(w.stopped)
+			_ = child.Close()
+		})
+		defer c.abort()
+		go func() { _ = c.run() }()
+		p := &Plugin{c: c}
+		out := &recorded{}
+		turn := make(chan error, 1)
+		go func() {
+			turn <- p.Turn(t.Context(), app.SessionRef{ID: "other"}, app.Prompt{Text: "other"}, out)
+		}()
+		synctest.Wait()
+		short, abandon := context.WithCancel(t.Context())
+		defer abandon()
+		queued := make(chan error, 1)
+		go func() {
+			queued <- p.Steer(short, app.SessionRef{ID: "other"}, app.Prompt{Text: "short"})
+		}()
+		synctest.Wait()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan error, 1)
@@ -148,12 +212,22 @@ func TestSteerBoundsWholeDrain(t *testing.T) {
 		if err := awaitSteer(t, done); err != app.ErrSteerUnconfirmed {
 			t.Fatalf("cancelled steering returned %v", err)
 		}
-		select {
-		case <-w.stopped:
-		case <-time.After(31 * time.Second):
-			t.Fatal("progress renewed the whole-frame deadline")
-		}
+		abandon()
+		time.Sleep(1100 * time.Millisecond)
 		synctest.Wait()
+		if len(queued) != 1 || <-queued != app.ErrSteerUnconfirmed || w.cancels != 0 || len(c.pending) != 1 {
+			t.Fatal("queued cancellation did not give up independently")
+		}
+		time.Sleep(28 * time.Second)
+		synctest.Wait()
+		if c.stopped() || len(turn) != 0 {
+			t.Fatal("aborted the shared turn before the drain deadline")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if !c.stopped() || len(turn) != 1 || <-turn == nil || !out.submitted || w.cancels != 0 {
+			t.Fatal("drain did not end the outstanding turn as submitted")
+		}
 		if len(c.writing) != 0 || len(c.pending) != 0 {
 			t.Fatal("aborted drain retained writer or pending call")
 		}

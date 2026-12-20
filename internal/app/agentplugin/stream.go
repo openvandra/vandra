@@ -114,64 +114,90 @@ func (c *conn) stream(ctx context.Context, method string, in proto.Message, wind
 	c.pending[id] = reply
 	c.inbound[id] = s
 	c.mu.Unlock()
-	defer func() {
+	// Drop both registrations before sending cancellation. A peer may
+	// ignore it or deliver the remaining window and reply much later.
+	unregister := func() {
 		c.mu.Lock()
+		delete(c.pending, id)
 		delete(c.inbound, id)
 		c.mu.Unlock()
-	}()
-	if err := c.write(&message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
-		c.forget(id)
+	}
+	write := func(m *message) error {
+		budget, stop := context.WithTimeoutCause(ctx, stall, errStalled)
+		defer stop()
+		err := c.writeContext(budget, m)
+		if err != nil && budget.Err() != nil {
+			return context.Cause(budget)
+		}
 		return err
 	}
-	var failed error
-	giveUp := func(err error) {
-		if failed == nil {
-			failed = err
-			c.notify(cancelMethod, &apppb.PluginCancel{Id: id})
-		}
+	if err := write(&message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
+		unregister()
+		return err
 	}
-	take := func(ch *apppb.PluginChunk) {
-		if failed != nil {
-			return
+	giveUp := func(err error) error {
+		unregister()
+		c.cancelCall(&apppb.PluginCancel{Id: id})
+		return err
+	}
+	take := func(ch *apppb.PluginChunk) error {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
-		if err := each(ch); err != nil {
-			giveUp(err)
-			return
+		select {
+		case <-s.over:
+			return errOverrun
+		default:
 		}
-		c.mu.Lock()
-		s.room++
-		c.mu.Unlock()
-		c.notify(creditMethod, &apppb.PluginCredit{Stream: id, Chunks: 1})
+		return each(ch)
 	}
 	timer := time.NewTimer(stall)
 	defer timer.Stop()
-	done, over := ctx.Done(), s.over
 	for {
 		select {
 		case ch := <-s.chunks:
-			take(ch)
-			timer.Reset(stall)
-		case <-over:
-			giveUp(errOverrun)
-			over = nil
-		case <-timer.C:
-			giveUp(errStalled)
-		case <-done:
-			giveUp(context.Cause(ctx))
-			done = nil
-		case m := <-reply:
-			// What was sent before the answer has come before it.
-			for len(s.chunks) > 0 {
-				take(<-s.chunks)
+			if err := take(ch); err != nil {
+				return giveUp(err)
 			}
-			switch {
-			case failed != nil:
-				return failed
-			case m == nil:
+			c.mu.Lock()
+			s.room++
+			c.mu.Unlock()
+			credit, err := protojson.Marshal(&apppb.PluginCredit{Stream: id, Chunks: 1})
+			if err != nil {
+				return giveUp(err)
+			}
+			if err := write(&message{JSONRPC: "2.0", Method: creditMethod, Params: credit}); err != nil {
+				return giveUp(err)
+			}
+			timer.Reset(stall)
+		case <-s.over:
+			return giveUp(errOverrun)
+		case <-timer.C:
+			return giveUp(errStalled)
+		case <-ctx.Done():
+			return giveUp(context.Cause(ctx))
+		case m := <-reply:
+			unregister()
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			select {
+			case <-s.over:
+				return errOverrun
+			default:
+			}
+			// Only chunks received before the reply remain. No more credits.
+			for len(s.chunks) > 0 {
+				if err := take(<-s.chunks); err != nil {
+					return err
+				}
+			}
+			if m == nil {
 				c.mu.Lock()
 				defer c.mu.Unlock()
 				return c.err
-			case m.Error != nil:
+			}
+			if m.Error != nil {
 				return fromWire(m.Error)
 			}
 			return nil

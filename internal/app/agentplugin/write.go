@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/turnctx"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -37,13 +38,19 @@ func (c *conn) writeCancellable(ctx context.Context, m *message, b []byte) error
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		if m.Method != "steer" && m.Method != cancelMethod && !errors.Is(context.Cause(ctx), app.ErrSteerUnconfirmed) {
-			// Ordinary cancellation still waits for the native outcome.
-			return <-done
+		cause := context.Cause(ctx)
+		if turnMethod(m.Method) && !errors.Is(cause, app.ErrSteerUnconfirmed) {
+			// User cancellation normally waits for the native outcome.
+			select {
+			case err := <-done:
+				return err
+			case <-turnctx.SteeringFailure(ctx).Done():
+				cause = app.ErrSteerUnconfirmed
+			}
 		}
 		// The per-chunk watchdog catches a stopped reader. Bound the
 		// entire remaining drain even if every chunk makes progress.
 		drain <- time.AfterFunc(30*time.Second, c.abort)
-		return context.Cause(ctx)
+		return cause
 	}
 }
