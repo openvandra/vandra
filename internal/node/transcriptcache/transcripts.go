@@ -146,6 +146,9 @@ func (x *Cache) Save(key string, from int, h app.TranscriptHead, marks []app.Tra
 			return err
 		}
 	}
+	if h.Reindex {
+		h.Items = -1
+	}
 	res, err := tx.Exec(`UPDATE transcripts SET epoch = ?, begun = ?, chained = ?, items = ?, meter = ?, tasks = ?, title = ?, tailed = ?, cut = ?, start = ?, prev = ?, prev_start = ?, used = ?, format = ? WHERE key = ?`,
 		h.Epoch, h.Begun, h.Chained, h.Items, h.Meter, h.Tasks, h.Title, h.Tailed, h.Cut, int64(h.Start), h.Prev, int64(h.PrevStart), x.stamp(), x.format, key)
 	if err != nil {

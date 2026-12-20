@@ -17,9 +17,8 @@ const (
 
 // load takes up what the cache kept of the index, if its files still hold
 // the bytes it was read from. Files changed since are indexed again, under
-// an epoch chained from the one kept. It reports whether the verified
-// files need replay from the start with their original offsets.
-func (x *index) load() (reindex bool) {
+// an epoch chained from the one kept.
+func (x *index) load() {
 	x.loaded = true
 	if x.cache == nil {
 		return
@@ -44,8 +43,9 @@ func (x *index) load() (reindex bool) {
 	}
 	if h.Reindex {
 		x.restoreOrigin(h)
+		x.replay = &h
 		x.based = !h.Tailed
-		return true
+		return
 	}
 	if x.meter != nil && x.meter.Resume(h.Meter) != nil || x.tasks.resume(h.Tasks) != nil {
 		x.newMeter()
@@ -74,7 +74,6 @@ func (x *index) load() (reindex bool) {
 	}
 	x.takenUp = true
 	x.based = !h.Tailed || x.segs[len(x.segs)-1].size >= h.Cut && x.copiedRead()
-	return false
 }
 
 func (x *index) restoreOrigin(h TranscriptHead) {
@@ -139,6 +138,11 @@ func (x *index) save() {
 			s.probe, s.probed = probe(s.path, s.size), s.size
 		}
 		h.Segments = append(h.Segments, TranscriptSegment{Size: s.size, Full: s.full, Probe: s.probe})
+	}
+	if x.replay != nil {
+		// A restart must verify the full original files, not just this chunk.
+		h = *x.replay
+		h.Items = x.items
 	}
 	if x.cache.Save(x.key, x.saved, h, x.marks, x.usage) != nil {
 		return

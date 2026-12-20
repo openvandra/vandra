@@ -179,6 +179,15 @@ func TestUsageAfterCacheUpgrade(t *testing.T) {
 	x, path := open(t)
 	save(t, x, 0, app.TranscriptHead{Items: 1, Segments: []app.TranscriptSegment{{Size: 10}}}, nil, map[int]app.Usage{0: usageOf("old", 1)})
 	x = upgradeCache(t, x, path)
+	h, ok, err := x.Head("k")
+	if err != nil || !ok || !h.Reindex {
+		t.Fatalf("missing replay marker: %+v %v", h, err)
+	}
+	h.Items = 1
+	save(t, x, 0, h, nil, map[int]app.Usage{0: usageOf("partial", 1)})
+	if got, ok, err := x.Head("k"); err != nil || !ok || !got.Reindex {
+		t.Fatalf("chunk published as complete: %+v %v", got, err)
+	}
 	want := app.Usage{Provider: "vandra-relay1", Through: "relay1", Model: "gpt-5.3-codex", Tokens: app.Tokens{Input: 100, Output: 10}, Window: 200000}
 	save(t, x, 0, app.TranscriptHead{Items: 2, Segments: []app.TranscriptSegment{{Size: 10}}},
 		[]app.TranscriptMark{{Item: 0}}, map[int]app.Usage{1: want})

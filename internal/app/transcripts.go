@@ -114,7 +114,11 @@ type index struct {
 	// only what grew while the Node did not watch is shown from a tail
 	// found again.
 	loaded, takenUp bool
-	epoch           []byte
+	// During a cache upgrade keep the verified origin and probes until
+	// every segment has been metered again, even across chunk saves.
+	replay      *TranscriptHead
+	interrupted bool
+	epoch       []byte
 	// begun marks that the first line has been read and the epoch derived
 	// from it.
 	begun bool
@@ -402,6 +406,9 @@ func (t *transcripts) head(session string) ([]byte, uint64) {
 		return nil, 0
 	}
 	defer x.lock("head")()
+	if x.interrupted {
+		return nil, 0
+	}
 	return x.epoch, x.head()
 }
 
@@ -416,7 +423,7 @@ type transcriptHead struct {
 	shift        uint64
 }
 
-func (x *index) isReady() bool { return x.epoch != nil && x.tail == nil && x.based }
+func (x *index) isReady() bool { return !x.interrupted && x.epoch != nil && x.tail == nil && x.based }
 
 // heads returns where each indexed transcript stands, of those indexed
 // whole since taken up.
@@ -429,17 +436,23 @@ func (t *transcripts) heads() map[string]transcriptHead {
 	t.mu.Unlock()
 	out := make(map[string]transcriptHead, len(indexes))
 	for id, x := range indexes {
-		unlock := x.lock("heads")
-		if x.isReady() {
-			h := transcriptHead{index: x, epoch: x.epoch, start: x.base, items: x.head()}
-			if x.prev != nil {
-				h.prev, h.shift = x.prev, x.base-x.prevBase
-			}
+		if h, ok := x.scanHead(); ok {
 			out[id] = h
 		}
-		unlock()
 	}
 	return out
+}
+
+func (x *index) scanHead() (transcriptHead, bool) {
+	defer x.lock("heads")()
+	if !x.isReady() {
+		return transcriptHead{}, false
+	}
+	h := transcriptHead{index: x, epoch: x.epoch, start: x.base, items: x.head()}
+	if x.prev != nil {
+		h.prev, h.shift = x.prev, x.base-x.prevBase
+	}
+	return h, true
 }
 
 // epoch16 is a store epoch as state carries it, from the Node's own
@@ -656,19 +669,22 @@ func (x *index) mark(item int) (TranscriptMark, error) {
 
 // refresh indexes lines appended since the last call. Each copied part is
 // indexed whole before the next segment.
-func (x *index) refresh(ctx context.Context) error {
+func (x *index) refresh(ctx context.Context) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	wasReady := x.isReady()
 	defer func() {
+		x.interrupted = err != nil
 		if !wasReady && x.isReady() && x.ready != nil {
 			x.ready()
 		}
 	}()
 	// Replay verified files in order, without choosing a new offset origin
 	// or loading an arbitrarily grown suffix from an old cut into memory.
-	reindex := !x.loaded && x.load()
+	if !x.loaded {
+		x.load()
+	}
 	defer func() { x.takenUp = false }()
 	if x.tail != nil {
 		return x.refreshTail(ctx)
@@ -697,7 +713,7 @@ func (x *index) refresh(ctx context.Context) error {
 	}
 	// A first opening with much to read, or one cut short, shows the
 	// tail; so does one that has much more to read than it had indexed.
-	if read := x.indexed(); !reindex && total-read >= tailFirst {
+	if read := x.indexed(); x.replay == nil && total-read >= tailFirst {
 		if st, err := os.Stat(x.growing()); err == nil {
 			shown := false
 			switch {
@@ -724,8 +740,6 @@ func (x *index) refresh(ctx context.Context) error {
 			x.started()
 		}
 	}
-	defer x.save()
-	defer x.takeTasks()
 	for i := range x.segs {
 		done, err := x.refreshSeg(ctx, i, -1, -1)
 		if err != nil || !done {
@@ -735,6 +749,11 @@ func (x *index) refresh(ctx context.Context) error {
 	if x.epoch == nil {
 		x.epoch, x.dirty = epochOf(x.desc, nil, nil), true
 	}
+	if x.replay != nil {
+		x.replay, x.dirty = nil, true
+	}
+	x.takeTasks()
+	x.save()
 	return nil
 }
 
@@ -749,6 +768,7 @@ func (x *index) indexed() (n int64) {
 // rewritten starts the index again under a new epoch, chained from the
 // last.
 func (x *index) rewritten() {
+	x.replay = nil
 	x.epoch, x.begun, x.chained = epochOf(x.desc, nil, x.epoch), false, true
 	x.items, x.saved, x.dirty, x.unsaved = 0, 0, true, 0
 	x.marks, x.last, x.marked, x.fresh = nil, TranscriptMark{}, false, nil

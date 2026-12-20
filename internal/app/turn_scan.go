@@ -200,6 +200,18 @@ func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, prices
 			return err
 		}
 	}
+	if h.items < k.state.GetScanned() {
+		// An interrupted replay can leave a prefix under the original
+		// epoch. Never stamp a full scan with prices for just that prefix.
+		if err := a.transcripts.warm(ctx, id); err != nil {
+			return err
+		}
+		fresh, ok := h.index.scanHead()
+		if !ok || !bytes.Equal(fresh.epoch, h.epoch) || fresh.items < k.state.GetScanned() {
+			return errStaleHead
+		}
+		h = fresh
+	}
 	if k.state.GetScanned() < h.start {
 		// Its offsets start further on.
 		k.state.Scanned = h.start
@@ -269,7 +281,7 @@ func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, prices
 // repriceCalls rebuilds session id's "model-calls" for the range already
 // scanned under pricing, leaving turns and turn ownership untouched.
 func (a *App) repriceCalls(ctx context.Context, id string, h transcriptHead, prices priceSnapshot, pricing []byte, k *scanning) error {
-	through := min(k.state.GetScanned(), h.items)
+	through := k.state.GetScanned()
 	if through <= h.start {
 		k.reprice = nil
 		k.state.Pricing = pricing

@@ -39,12 +39,17 @@ func upgradeCache(t *testing.T, x *Cache, path string) *Cache {
 // A cold rebuild after growth would choose another cut and lose the
 // endpoint turn covering a request reported simply as Anthropic.
 func TestLongTranscriptKeepsEndpointTurnAcrossV16Upgrade(t *testing.T) {
+	t.Run("alreadyTailed", func(t *testing.T) { testUpgradeGrowth(t, 550) })
+	t.Run("crossesThreshold", func(t *testing.T) { testUpgradeGrowth(t, 511) })
+}
+
+func testUpgradeGrowth(t *testing.T, lines int) {
 	const id = "sessionaaaaaaaaaaaaaaaaaaa"
 	agent := fakeagent.Agent{Dir: t.TempDir()}
 	path := agent.TranscriptPath(app.SessionRef{ID: id})
 	var data strings.Builder
 	padding := strings.Repeat("x", 32<<10)
-	for i := range 550 {
+	for i := range lines {
 		fmt.Fprintf(&data, "{\"role\":\"user\",\"id\":\"u%d\",\"padding\":\"%s\"}\n", i, padding)
 	}
 	data.WriteString(`{"role":"agent","id":"reply","usage":{"model":"claude-sonnet-5-5","input":1000000,"output":10,"at":"2026-12-01T00:00:00Z"}}` + "\n")
@@ -119,7 +124,7 @@ func TestLongTranscriptKeepsEndpointTurnAcrossV16Upgrade(t *testing.T) {
 		}
 	}
 	srv, scan, initial := run(1)
-	if initial.Cost <= 0 || scan.Scanned <= 552 {
+	if initial.Cost <= 0 || scan.Scanned < uint64(lines+2) || (scan.Scanned > uint64(lines+2)) != (data.Len() >= 16<<20) {
 		t.Fatalf("missing public price or tail: %v %v", initial, scan)
 	}
 	relay := &apppb.Provider{Id: "relay", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
@@ -154,6 +159,9 @@ func TestLongTranscriptKeepsEndpointTurnAcrossV16Upgrade(t *testing.T) {
 	data.WriteString(`{"role":"agent","id":"more","padding":"` + padding + `"}` + "\n")
 	if err := os.WriteFile(path, []byte(data.String()), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if data.Len() < 16<<20 {
+		t.Fatal("transcript did not cross the tail threshold")
 	}
 	_, after, usage := run(scan.Scanned + 1)
 	if !bytes.Equal(after.Epoch, scan.Epoch) || after.Scanned != scan.Scanned+1 || after.Owner != turn.Id ||
