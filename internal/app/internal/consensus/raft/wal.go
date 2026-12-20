@@ -246,15 +246,22 @@ func (w *wal) checkpoint(ms *etcdraft.MemoryStorage, m meta) error {
 		_ = w.fs.Remove(tmp)
 		return err
 	}
+	// Windows renames no file still open, so the file is closed first
+	// and opened again for appending once it has its name.
+	if err := f.Close(); err != nil {
+		_ = w.fs.Remove(tmp)
+		return err
+	}
 	if err := w.fs.Rename(tmp, walName(seq)); err != nil {
-		_ = f.Close()
 		return err
 	}
 	if err := w.fs.SyncDir(); err != nil {
-		_ = f.Close()
 		return err
 	}
 	w.close()
+	if f, err = w.fs.Append(walName(seq), int64(len(b))); err != nil {
+		return err
+	}
 	w.f, w.seq, w.salt, w.next = f, seq, salt, 1
 	return w.removeBefore(seq)
 }
