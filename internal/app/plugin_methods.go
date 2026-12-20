@@ -91,7 +91,8 @@ func pluginError(err error) error {
 
 // auditPlugin writes what the kernel recorded to the audit log.
 func (a *App) auditPlugin(ctx context.Context, recs []plugin.Record) error {
-	if len(recs) == 0 {
+	// Successful grants are audited by registrarStore in the grant transaction.
+	if len(recs) == 0 || len(recs) == 1 && recs[0].Kind == plugin.RecordGranted {
 		return nil
 	}
 	return a.srv.Update(context.WithoutCancel(ctx), func(tx state.Tx) error {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/plugin"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -296,5 +297,45 @@ func TestPluginFailedRevokeAcrossRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		p = loadedPlugins(t, f)
+	}
+}
+
+func TestPluginGrantRequiresDurableAudit(t *testing.T) {
+	f, cli := pluginFixture(t)
+	body := map[string]any{"instance": "sticky", "permission": "api.manage"}
+	grant := func() (map[string]any, string) { return asCLI(t, f, cli, pluginGrantCommand, pluginJSON(body)) }
+	out, code := grant()
+	if code != "" || out["proposal"] == nil {
+		t.Fatal(code, out)
+	}
+	body["proposal"], body["typed"] = out["proposal"], "sticky"
+	var prior []string
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		var err error
+		prior, err = ids(tx, audit)
+		if err != nil {
+			return err
+		}
+		return tx.Put(sharePrivate, audit, []byte("{"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, code := grant(); code == "" || granted(t, f, cli, "api.manage") {
+		t.Fatal("grant survived failed audit")
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return saveIDs(tx, audit, prior) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, code := grant(); code != "" || !granted(t, f, cli, "api.manage") {
+		t.Fatalf("retry: %s", code)
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		list, err := ids(tx, audit)
+		if len(list) != len(prior)+1 {
+			t.Errorf("audit records added: %d", len(list)-len(prior))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

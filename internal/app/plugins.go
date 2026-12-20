@@ -135,6 +135,19 @@ func (s registrarStore) Save(changed []registrar.Entry) error {
 			if err != nil {
 				return err
 			}
+			if e.IsGrant() {
+				var grant plugin.Grant
+				if err := json.Unmarshal(e.Value, &grant); err != nil {
+					return err
+				}
+				event, err := grant.GrantedRecord().Event()
+				if err != nil {
+					return err
+				}
+				if err := s.a.auditEvent(tx, event); err != nil {
+					return err
+				}
+			}
 			if err := tx.Put(pluginRegistrarName, rowID(e.Key), b); err != nil {
 				return err
 			}

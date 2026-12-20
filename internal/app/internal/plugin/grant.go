@@ -226,6 +226,9 @@ func (g *Grants) commit(ctx context.Context, gr Grant, revision registrar.Revisi
 	return err
 }
 
+// GrantedRecord lets the local store audit the exact grant it persists.
+func (gr Grant) GrantedRecord() Record { return gr.record(RecordGranted) }
+
 func (gr Grant) record(kind RecordKind) Record {
 	r := Record{Kind: kind, Instance: gr.Instance, Generation: gr.Generation, Permission: gr.Permission, Tier: gr.Tier, Scope: gr.Scope,
 		By: gr.GrantedBy, Permanent: gr.Permanent, MaxAge: time.Duration(gr.MaxAgeMs) * time.Millisecond, Proposal: gr.Proposal}
