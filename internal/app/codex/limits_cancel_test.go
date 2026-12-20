@@ -200,6 +200,35 @@ func TestArchiveDuringPlanWrite(t *testing.T) {
 	}
 }
 
+func TestCanceledPlanDiscardsDeliveredReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent, wire := planConnection()
+		conn := agent.rpc
+		defer conn.close()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan int, 1)
+		go func() {
+			windows, _ := conn.readPlanLimits(ctx)
+			done <- len(windows)
+		}()
+		var request message
+		if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != planReadMethod {
+			t.Fatalf("plan request: %v, %v", request, err)
+		}
+		synctest.Wait()
+		// Deliver directly to the waiting select and hold call's deferred
+		// cleanup until cancellation reaches the read.
+		conn.mu.Lock()
+		conn.calls[conn.plan.asked] <- message{ID: request.ID, Result: []byte(limitUpdate)}
+		cancel()
+		conn.mu.Unlock()
+		if count := <-done; count != 0 {
+			t.Fatalf("canceled read returned %d windows", count)
+		}
+	})
+}
+
 func TestBlockedFrameStillTimesOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		wire := newBlockedPlanWire()

@@ -2,10 +2,12 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -22,6 +24,44 @@ func TestSteerLostReplyIsNotARefusal(t *testing.T) {
 	if err := a.Steer(ctx(t), session, app.Prompt{Text: "once"}); err != app.ErrSteerUnconfirmed {
 		t.Fatalf("lost receipt classified as %v", err)
 	}
+}
+
+// Once the caller is waiting for a reply, hold any subsequent cancellation
+// check until the turn has ended, even if the caller resumes immediately.
+type endingTurnContext struct {
+	context.Context
+	waiting bool
+}
+
+func (ctx *endingTurnContext) Err() error {
+	if ctx.waiting {
+		<-ctx.Done()
+	}
+	return ctx.Context.Err()
+}
+
+func TestSteerKeepsAcknowledgmentAtTurnEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent, wire := planConnection()
+		defer agent.rpc.close()
+		defer agent.running(session.ID, &turn{r: agent.rpc, thread: "thread", id: "turn"})()
+		delivery, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ctx := &endingTurnContext{Context: delivery}
+		done := make(chan error, 1)
+		go func() { done <- agent.Steer(ctx, session, app.Prompt{Text: "more"}) }()
+		var request message
+		if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "turn/steer" {
+			t.Fatalf("steer request: %v, %v", request, err)
+		}
+		synctest.Wait() // The reply will go directly to the waiting select.
+		ctx.waiting = true
+		agent.rpc.reply(message{ID: request.ID, Result: []byte(`{}`)})
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("accepted steer would be requeued: %v", err)
+		}
+	})
 }
 
 // Words given to a running turn go to Codex as a steer of that turn, and

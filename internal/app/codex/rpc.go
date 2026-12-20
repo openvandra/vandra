@@ -344,9 +344,8 @@ func (r *rpc) call(ctx context.Context, method string, params, out any) error {
 	}
 	select {
 	case m := <-ch:
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+		// Acknowledged operations such as turn/steer must not be retried
+		// just because the turn ended after the reply won.
 		if m.Error != nil {
 			return m.Error
 		}

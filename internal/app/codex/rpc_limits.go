@@ -143,6 +143,9 @@ func (r *rpc) readPlanLimits(ctx context.Context) ([]*apppb.LimitWindow, string)
 	defer cancel()
 	var raw json.RawMessage
 	err := r.call(read, planReadMethod, struct{}{}, &raw)
+	if err == nil {
+		err = read.Err()
+	}
 	if err != nil {
 		var server *rpcError
 		switch {
