@@ -160,6 +160,11 @@ func (c *conn) stream(ctx context.Context, method string, in proto.Message, wind
 				return giveUp(err)
 			}
 			c.mu.Lock()
+			if c.inbound[id] == nil {
+				// The final reply arrived while each held this chunk.
+				c.mu.Unlock()
+				continue
+			}
 			s.room++
 			c.mu.Unlock()
 			credit, err := protojson.Marshal(&apppb.PluginCredit{Stream: id, Chunks: 1})
@@ -225,10 +230,14 @@ func (c *conn) send(ctx context.Context, window uint32, next func() (*apppb.Plug
 		c.mu.Unlock()
 	}()
 	for {
+		// The reader can give up without getting a cancellation through
+		// a busy writer. Bound each wait independently of connection life.
 		select {
 		case <-s.credit:
 		case <-ctx.Done():
 			return context.Cause(ctx)
+		case <-time.After(callTimeout):
+			return errStalled
 		}
 		ch, err := next()
 		if err != nil || ch == nil {

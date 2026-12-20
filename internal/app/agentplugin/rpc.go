@@ -230,6 +230,7 @@ func (c *conn) dispatch(m *message) {
 		c.mu.Lock()
 		ch := c.pending[*m.ID]
 		delete(c.pending, *m.ID)
+		delete(c.inbound, *m.ID)
 		c.mu.Unlock()
 		if ch != nil {
 			ch <- m
