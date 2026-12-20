@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -244,12 +245,16 @@ func over(n int64) Clause { return Clause{Attr: ContextTokens, Op: ">", Num: n} 
 
 // publisher is the provider that publishes the model name, or short,
 // names: as the catalog says, else the one of the catalog's publishers
-// models.dev lists it under; "" for none or several.
+// models.dev lists it under; "" for none or several, and for an alias of
+// no version, as "opus", which names whichever model is latest.
 func (p *Prices) publisher(name, short string) string {
 	for _, n := range []string{name, short} {
 		if k := listedPublisher(n); k != "" {
 			return k
 		}
+	}
+	if !strings.ContainsAny(name, "0123456789") {
+		return ""
 	}
 	found := ""
 	for _, k := range publishers() {

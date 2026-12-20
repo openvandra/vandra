@@ -269,11 +269,12 @@ func TestAModelOfNoProviderIsPricedByItsOnePublisher(t *testing.T) {
 
 // A model the catalog has is its publisher's whoever else models.dev
 // lists it under, and a short alias an agent records, as "opus", names
-// no model: it is not guessed.
+// no model: it is not guessed, even where one publisher alone lists it,
+// as "sonnet" here.
 func TestAModelOfNoProviderIsTheCatalogsAndAnAliasNone(t *testing.T) {
 	p := dev(t, `{
 		"openai":{"models":{"claude-opus-5-5":{"cost":{"input":1000,"output":1000}}}},
-		"anthropic":{"models":{"opus":{"cost":{"input":1,"output":1}}}},
+		"anthropic":{"models":{"opus":{"cost":{"input":1,"output":1}},"sonnet":{"cost":{"input":1,"output":1}}}},
 		"google":{"models":{"opus":{"cost":{"input":1,"output":1}}}}}`)
 	listed := priced(t, Embedded, "anthropic", "claude-opus-5-5", Tokens{Input: 1e6})
 	if got := priced(t, p, "", "claude-opus-5-5", Tokens{Input: 1e6}); !near(got, listed) {
