@@ -270,7 +270,8 @@ func TestHomePlanRejectsLateRead(t *testing.T) {
 		}
 		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil) }))
 		done := make(chan struct{})
-		go func() { defer close(done); f.app.readPlan(f.ctx, "gate", read, false) }()
+		f.app.gens.register(Offered{ID: "gate", Agent: read}, "")
+		go func() { defer close(done); f.app.readPlan(f.ctx, "gate", "", false) }()
 		f.eventually("read to start", func() bool { return read.waiting.Load() })
 		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "Second"}, nil) }))
 		limitsMust(t, f.app.bridgeLimits("gate", nil)(f.ctx, []*apppb.LimitWindow{testWindow("new")}))
@@ -321,7 +322,7 @@ func TestPlanReadKeepsWindowsChangedSince(t *testing.T) {
 					limitsMust(t, a.bridgeLimits("gate", nil)(ctx, c.kept))
 				}
 				done := make(chan struct{})
-				go func() { defer close(done); a.readPlan(ctx, "gate", read, true) }()
+				go func() { defer close(done); a.readPlan(ctx, "gate", "", true) }()
 				synctest.Wait()
 				limitsMust(t, a.bridgeLimits("gate", nil)(ctx, []*apppb.LimitWindow{c.event}))
 				close(read.let)

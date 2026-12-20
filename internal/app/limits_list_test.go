@@ -332,7 +332,9 @@ func TestLimitsListFailedReadPreservesObservation(t *testing.T) {
 	f, c := newMessagingFixture(t, withBridges(t))
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 	read := func(windows []*apppb.LimitWindow, err error) map[string]any {
-		f.app.readPlan(f.ctx, "gate", &planGate{gate: c.gate, windows: windows, err: err}, false)
+		reader := &planGate{gate: c.gate, windows: windows, err: err}
+		f.app.gens.register(Offered{ID: "gate", Agent: reader}, "")
+		f.app.readPlan(f.ctx, "gate", "", false)
 		return readPlans(t, f, token)["home:gate"]
 	}
 	windows := []*apppb.LimitWindow{testWindow("weekly")}

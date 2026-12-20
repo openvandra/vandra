@@ -635,7 +635,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	}
 	// What the turn used of its agent's own plan may be worth reading.
 	if committed && !unconfirmed && agentID != "" && t.ref.Provider == nil {
-		a.readPlanAfterTurn(ctx, id, agentID, t.agent)
+		a.readPlanAfterTurn(ctx, id, agentID, t.homeVersion)
 	}
 	if a.stopAsked(id) {
 		// Its process stops now the turn has ended.

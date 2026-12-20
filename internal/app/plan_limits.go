@@ -47,20 +47,25 @@ type planReads struct {
 }
 
 type planRead struct {
+	version string
+	manual  bool
 	current map[string]bool
 	pending map[string]bool
 	cancel  context.CancelFunc
 }
 
-func (p *planReads) start(agent, session string) bool {
+func (p *planReads) start(agent, version, session string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.agents == nil {
 		p.agents = map[string]*planRead{}
 	}
 	read, busy := p.agents[agent]
-	if !busy {
-		read = &planRead{}
+	if !busy || read.version != version {
+		if busy && read.cancel != nil {
+			read.cancel()
+		}
+		read = &planRead{version: version, manual: session == ""}
 		p.agents[agent] = read
 	}
 	if session != "" {
@@ -77,29 +82,33 @@ func (p *planReads) archived(session string) {
 	defer p.mu.Unlock()
 	for _, read := range p.agents {
 		delete(read.pending, session)
-		if read.current[session] {
-			delete(read.current, session)
-			if len(read.current) == 0 {
-				read.cancel()
-			}
+		delete(read.current, session)
+		if read.current != nil && len(read.current) == 0 && len(read.pending) == 0 {
+			read.cancel()
 		}
 	}
 }
 
-func (p *planReads) next(ctx context.Context, agent string) (context.Context, bool) {
+func (p *planReads) next(ctx context.Context, agent string) (context.Context, string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	read := p.agents[agent]
 	if read.cancel != nil {
 		read.cancel()
 	}
-	if len(read.pending) == 0 || ctx.Err() != nil {
+	if ctx.Err() != nil || !read.manual && len(read.pending) == 0 {
 		delete(p.agents, agent)
-		return nil, false
+		return nil, "", false
 	}
-	read.current, read.pending = read.pending, nil
-	ctx, read.cancel = context.WithTimeout(ctx, planLaterMax+planReadTimeout)
-	return ctx, true
+	afterTurn := !read.manual
+	timeout := planReadTimeout
+	if afterTurn {
+		read.current, read.pending = read.pending, nil
+		timeout += planLaterMax
+	}
+	read.manual = false
+	ctx, read.cancel = context.WithTimeout(ctx, timeout)
+	return ctx, read.version, afterTurn
 }
 
 // limitsReader answers "limits.read" at once, with what is kept: the
@@ -118,10 +127,6 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		return nil, nil
 	}
 	mode := &apppb.Antigravity{}
-	var toRead []struct {
-		id    string
-		agent Agent
-	}
 	if err := q.a.update(ctx, func(tx state.Tx) error {
 		b, ok, err := tx.Get(antigravity, antigravityID)
 		if err != nil {
@@ -144,17 +149,17 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 			if fresh, err := planIsFreshTx(tx, o.ID); err != nil || fresh {
 				continue
 			}
-			toRead = append(toRead, struct {
-				id    string
-				agent Agent
-			}{o.ID, gen.Agent})
+			version, _, err := tx.Get(sharePrivate, homePlanVersion+o.ID)
+			if err != nil {
+				return err
+			}
+			if q.a.plans.start(o.ID, string(version), "") {
+				go q.a.readPlansAsked(run, o.ID)
+			}
 		}
 		return nil
 	}); err != nil {
 		return nil, err
-	}
-	for _, r := range toRead {
-		go q.a.readPlanNow(run, r.id, r.agent)
 	}
 	return nil, nil
 }
@@ -179,15 +184,19 @@ func planIsFreshTx(tx state.Tx, agent string) (bool, error) {
 	return false, nil
 }
 
-func (a *App) readPlanAfterTurn(ctx context.Context, session, id string, agent Agent) {
-	if _, ok := as[PlanReader](agent); !ok {
+func (a *App) readPlanAfterTurn(ctx context.Context, session, id, version string) {
+	if _, ok := as[PlanReader](a.agent(id)); !ok {
 		return
 	}
 	var start bool
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, session)
-		if err == nil && !s.GetUnlisted() {
-			start = a.plans.start(id, session)
+		if err != nil || s.GetUnlisted() {
+			return err
+		}
+		current, err := currentHomePlan(tx, id, version)
+		if err == nil && current {
+			start = a.plans.start(id, version, session)
 		}
 		return err
 	})
@@ -195,49 +204,50 @@ func (a *App) readPlanAfterTurn(ctx context.Context, session, id string, agent A
 		slog.Warn("plan read registration failed", "agent", id, "reason", limitsFailure(err))
 	}
 	if start {
-		go a.readPlansAsked(ctx, id, agent)
+		go a.readPlansAsked(ctx, id)
 	}
 }
 
-func (a *App) readPlanNow(ctx context.Context, id string, agent Agent) {
-	if a.plans.start(id, "") {
-		a.readPlan(ctx, id, agent, false)
-		a.readPlansAsked(ctx, id, agent)
-	}
-}
-
-func (a *App) readPlansAsked(ctx context.Context, id string, agent Agent) {
+func (a *App) readPlansAsked(ctx context.Context, id string) {
 	for {
-		read, ok := a.plans.next(ctx, id)
-		if !ok {
+		read, version, afterTurn := a.plans.next(ctx, id)
+		if read == nil {
 			return
 		}
-		a.readPlan(read, id, agent, true)
+		a.readPlan(read, id, version, afterTurn)
 	}
 }
 
 // readPlan keeps what agent says anew of its plan, waiting, after a turn,
 // as long as it asks. One agent failing leaves the others, and what was
 // kept of it, as they were.
-func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bool) {
-	reader, ok := as[PlanReader](agent)
-	if !ok {
-		return
-	}
-	version, _, err := a.srv.Get(ctx, sharePrivate, homePlanVersion+id)
-	if err != nil {
-		return
-	}
+func (a *App) readPlan(ctx context.Context, id, version string, afterTurn bool) {
+	var err error
 	var before map[string]*apppb.LimitWindow
 	var windows []*apppb.LimitWindow
 	for {
-		// What is kept as the read is asked, not before a wait for it.
-		before, err = planWindows(ctx, a.srv, "home:"+id)
-		if err != nil {
+		read, cancel := context.WithTimeout(ctx, planReadTimeout)
+		held, errAcquire := a.gens.acquire(read, id)
+		if errAcquire != nil {
+			cancel()
 			return
 		}
-		read, cancel := context.WithTimeout(ctx, planReadTimeout)
+		reader, ok := as[PlanReader](held.Agent)
+		current, _, errVersion := a.srv.Get(read, sharePrivate, homePlanVersion+id)
+		if !ok || errVersion != nil || string(current.Data) != version {
+			held.release()
+			cancel()
+			return
+		}
+		// What is kept as the read is asked, not before a wait for it.
+		before, err = planWindows(read, a.srv, "home:"+id)
+		if err != nil {
+			held.release()
+			cancel()
+			return
+		}
 		windows, err = reader.PlanLimits(read, afterTurn)
+		held.release()
 		cancel()
 		var later *PlanLater
 		if !afterTurn || !errors.As(err, &later) {
@@ -246,6 +256,8 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 		wait := time.NewTimer(min(max(later.After, time.Second), planLaterMax))
 		select {
 		case <-wait.C:
+		case <-held.retiring:
+			wait.Stop()
 		case <-ctx.Done():
 			wait.Stop()
 			return
@@ -261,9 +273,9 @@ func (a *App) readPlan(ctx context.Context, id string, agent Agent, afterTurn bo
 			if err != nil || len(room) == 0 {
 				return err
 			}
-			return observeLimits(tx, id, nil, string(version.Data), room)
+			return observeLimits(tx, id, nil, version, room)
 		}
-		if ok, err := currentHomePlan(tx, id, string(version.Data)); err != nil || !ok {
+		if ok, err := currentHomePlan(tx, id, version); err != nil || !ok {
 			return err
 		}
 		key := "home:" + id
