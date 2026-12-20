@@ -29,8 +29,10 @@ func TestSteerRequiresPluginReceipt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			request, stdin := io.Pipe()
 			stdout, reply := io.Pipe()
-			defer request.Close()
-			defer reply.Close()
+			defer func() {
+				_ = request.Close()
+				_ = reply.Close()
+			}()
 			c := newConn(stdout, stdin, nil)
 			p := &Plugin{c: c}
 			go func() { _ = c.run() }()
