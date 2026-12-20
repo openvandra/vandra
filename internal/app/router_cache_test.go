@@ -106,11 +106,16 @@ func TestRouterCachesDiscoveryTimeout(t *testing.T) {
 }
 
 func TestRouterStickyKeepsIdleBridgeUntilItGoesOffline(t *testing.T) {
+	// The default fixture lifetime ends at the first listing expiry.
+	startsProcesses(t)
 	one, _, local, remote := newNodeFixtures(t, withBridges(t))
 	bridgeTo(t, one, remote.self, "gate", "")
 	pick := &apppb.Provider{Node: local.self.String(), Engine: "gate"}
 	previous := &apppb.TurnVia{Node: remote.self.String(), Agent: "gate"}
 	choose := func() string {
+		if err := one.ctx.Err(); err != nil {
+			t.Fatal(err)
+		}
 		candidates, choices := one.app.routerCandidates(one.ctx, pick, "", previous)
 		decision := router.Sticky(router.RouteRequest{Candidates: candidates, Pick: candidateOf(pick, "").ID, Previous: viaCandidate(previous)})
 		selected := choices[decision.Candidate]
