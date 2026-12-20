@@ -96,6 +96,7 @@ func (a *App) setPriceReference(tx state.Tx, m *apppb.SetPriceReference) error {
 		return err
 	}
 	a.pokeLedger()
+	a.pokeScan()
 	return nil
 }
 
@@ -188,6 +189,7 @@ func (a *App) pricesLoop(ctx context.Context) {
 			return
 		}
 		a.pokeLedger()
+		a.pokeScan()
 		var wait <-chan time.Time
 		switch {
 		case failed != "":

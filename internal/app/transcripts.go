@@ -78,6 +78,9 @@ type transcripts struct {
 	// loadStarted, if set, hears that a refresh has lines to read; it must
 	// not block.
 	loadStarted func()
+	// ready, if set, hears that an index became whole and ready to scan;
+	// it must not block.
+	ready func()
 
 	mu      sync.Mutex
 	indexes map[string]*index
@@ -160,8 +163,10 @@ type index struct {
 	// reading is how far the refresh running has read, nil between
 	// refreshes, read without the index's lock.
 	reading atomic.Pointer[loadProgress]
-	// started hears that a refresh has lines to read.
+	// started hears that a refresh has lines to read; ready that the index
+	// became whole and ready to scan.
 	started func()
+	ready   func()
 	// lastUser is the offset of the last user message indexed, if anyUser,
 	// since the index was taken up or begun again.
 	lastUser int
@@ -294,6 +299,7 @@ func (t *transcripts) index(ctx context.Context, session string) (*index, error)
 			x.source = sourceOf(r)
 			x.notify = t.tasksChanged
 			x.started = t.loadStarted
+			x.ready = t.ready
 			t.indexes[session] = x
 			t.follower.want(session, x.growing())
 		}
@@ -409,6 +415,8 @@ type transcriptHead struct {
 	shift        uint64
 }
 
+func (x *index) isReady() bool { return x.epoch != nil && x.tail == nil && x.based }
+
 // heads returns where each indexed transcript stands, of those indexed
 // whole since taken up.
 func (t *transcripts) heads() map[string]transcriptHead {
@@ -421,7 +429,7 @@ func (t *transcripts) heads() map[string]transcriptHead {
 	out := make(map[string]transcriptHead, len(indexes))
 	for id, x := range indexes {
 		unlock := x.lock("heads")
-		if x.epoch != nil && x.tail == nil && x.based {
+		if x.isReady() {
 			h := transcriptHead{epoch: x.epoch, start: x.base, items: x.head()}
 			if x.prev != nil {
 				h.prev, h.shift = x.prev, x.base-x.prevBase
@@ -651,6 +659,12 @@ func (x *index) refresh(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	wasReady := x.isReady()
+	defer func() {
+		if !wasReady && x.isReady() && x.ready != nil {
+			x.ready()
+		}
+	}()
 	if !x.loaded {
 		x.load()
 	}

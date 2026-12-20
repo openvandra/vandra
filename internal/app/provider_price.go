@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/prices"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -111,6 +112,15 @@ func unseenPrice(kind apppb.ProviderKind) turnPrice {
 
 // loadPriceBook reads how each provider is priced now.
 func (a *App) loadPriceBook(ctx context.Context) (*priceBook, error) {
+	// Read prices first in a write transaction so any committing provider or
+	// reference change is visible before providers are read.
+	var row *apppb.Prices
+	if err := a.srv.Update(ctx, func(tx state.Tx) (err error) {
+		row, err = pricesRow(tx)
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	all := map[string]*apppb.Provider{}
 	if err := a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
@@ -120,14 +130,21 @@ func (a *App) loadPriceBook(ctx context.Context) (*priceBook, error) {
 	}); err != nil {
 		return nil, err
 	}
-	var row *apppb.Prices
-	if err := a.srv.Update(ctx, func(tx state.Tx) (err error) {
-		row, err = pricesRow(tx)
-		return err
-	}); err != nil {
-		return nil, err
-	}
 	return newPriceBook(all, row.GetReferences()), nil
+}
+
+// pricingSum digests the prices and provider pricing used to price requests.
+func pricingSum(p *prices.Prices, b *priceBook) []byte {
+	h := sha256.New()
+	h.Write([]byte("v1\x00"))
+	if p != nil {
+		sum := p.Sum()
+		h.Write(sum[:])
+	}
+	if b != nil {
+		h.Write(b.sum[:])
+	}
+	return h.Sum(nil)
 }
 
 func newPriceBook(all map[string]*apppb.Provider, refs map[string]*apppb.PriceReference) *priceBook {

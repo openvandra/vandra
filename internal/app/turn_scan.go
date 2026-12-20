@@ -65,6 +65,19 @@ type scanning struct {
 	turns nodeTurnLog
 	// calls are the requests found so far, for "model-calls".
 	calls *modelCalls
+	// reprice holds an in-progress rebuild of calls under new pricing,
+	// without disturbing turn records or ownership.
+	reprice *repricing
+}
+
+// repricing rebuilds a session's "model-calls" over [from, through) under
+// pricing before replacing the saved rows atomically.
+type repricing struct {
+	epoch   []byte
+	pricing []byte
+	from    uint64
+	through uint64
+	calls   *modelCalls
 }
 
 // turnScanLoop keeps a record in turns/<session> of every turn of every
@@ -80,11 +93,22 @@ func (a *App) turnScanLoop(ctx context.Context) {
 				delete(kept, id)
 			}
 		}
-		for id, h := range heads {
-			if err := a.scanTurns(ctx, id, h, kept); err != nil {
-				delete(kept, id)
-				if ctx.Err() == nil && !isNotFound(err) {
-					slog.Warn("turns not found in a transcript", "error", err)
+		if len(heads) > 0 {
+			book, err := a.loadPriceBook(ctx)
+			if err != nil {
+				if ctx.Err() == nil {
+					slog.Warn("provider prices not read for turn scan", "error", err)
+				}
+			} else {
+				a.priceBook.Store(book)
+				pricing := pricingSum(a.prices.Load(), book)
+				for id, h := range heads {
+					if err := a.scanTurns(ctx, id, h, pricing, kept); err != nil {
+						delete(kept, id)
+						if ctx.Err() == nil && !isNotFound(err) {
+							slog.Warn("turns not found in a transcript", "error", err)
+						}
+					}
 				}
 			}
 		}
@@ -107,7 +131,7 @@ func (a *App) pokeScan() {
 
 // scanTurns finds the turns of session id's transcript, which stands at h,
 // from where the last pass left off.
-func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, kept map[string]*scanning) error {
+func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, pricing []byte, kept map[string]*scanning) error {
 	k := kept[id]
 	if k == nil {
 		var err error
@@ -120,13 +144,14 @@ func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, kept m
 		if err := a.rebaseTurns(ctx, id, h, k); err != nil {
 			return err
 		}
+		k.reprice = nil
 	}
 	if !bytes.Equal(k.state.GetEpoch(), h.epoch) {
 		// Rewritten: what was found no longer locates anything.
 		if err := a.dropExternal(ctx, id); err != nil {
 			return err
 		}
-		k.state, k.owner = &apppb.TurnScan{Epoch: h.epoch}, nil
+		k.state, k.owner, k.reprice = &apppb.TurnScan{Epoch: h.epoch, Pricing: pricing}, nil, nil
 		k.calls.reset()
 		if err := a.srv.Update(ctx, func(tx state.Tx) error {
 			if err := k.calls.save(tx, id); err != nil {
@@ -140,6 +165,14 @@ func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, kept m
 	if k.state.GetScanned() < h.start {
 		// Its offsets start further on.
 		k.state.Scanned = h.start
+	}
+	if !bytes.Equal(k.state.GetPricing(), pricing) {
+		if err := a.repriceCalls(ctx, id, h, pricing, k); err != nil {
+			return err
+		}
+		if !bytes.Equal(k.state.GetPricing(), pricing) {
+			return nil
+		}
 	}
 	if k.state.GetScanned() >= h.items {
 		return nil
@@ -192,6 +225,106 @@ func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, kept m
 			return err
 		}
 	}
+	return nil
+}
+
+// repriceCalls rebuilds session id's "model-calls" for the range already
+// scanned under pricing, leaving turns and turn ownership untouched.
+func (a *App) repriceCalls(ctx context.Context, id string, h transcriptHead, pricing []byte, k *scanning) error {
+	through := min(k.state.GetScanned(), h.items)
+	if through <= h.start {
+		k.reprice = nil
+		k.state.Pricing = pricing
+		return nil
+	}
+	if k.calls.sum.GetUsage().GetRequests() == 0 && len(k.calls.keys) == 0 {
+		k.reprice = nil
+		next := proto.CloneOf(k.state)
+		next.Pricing = pricing
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			return saveScan(tx, id, next)
+		}); err != nil {
+			return err
+		}
+		k.state = next
+		return nil
+	}
+	r := k.reprice
+	if r == nil || !bytes.Equal(r.epoch, h.epoch) || !bytes.Equal(r.pricing, pricing) || r.through != through || r.from < h.start {
+		r = &repricing{
+			epoch:   bytes.Clone(h.epoch),
+			pricing: bytes.Clone(pricing),
+			from:    h.start,
+			through: through,
+			calls:   newModelCalls(),
+		}
+		k.reprice = r
+	}
+	for range scanPages {
+		if r.from >= r.through {
+			break
+		}
+		limit := int(min(uint64(scanPage), r.through-r.from))
+		page, err := a.transcripts.readLog(ctx, transcript(id), r.from, limit, 4<<20)
+		if err != nil || !bytes.Equal(page.Epoch[:], h.epoch) {
+			k.reprice = nil
+			return err
+		}
+		if r.from < page.Start {
+			r.from = min(page.Start, r.through)
+			continue
+		}
+		if len(page.Entries) == 0 {
+			k.reprice = nil
+			return nil
+		}
+		for _, b := range page.Entries {
+			if r.from >= r.through {
+				break
+			}
+			it := &apppb.Item{}
+			if proto.Unmarshal(b, it) == nil && it.GetUsage() != nil {
+				r.calls.add(it)
+			}
+			r.from++
+		}
+	}
+	if r.from < r.through {
+		return nil
+	}
+	stale := r.calls.stale(k.calls)
+	r.calls.dirty = true
+	if len(stale)+len(r.calls.changed)+2 > scanBatch {
+		for batch := range slices.Chunk(stale, scanBatch) {
+			if err := a.srv.Update(ctx, func(tx state.Tx) error {
+				for _, n := range batch {
+					if err := tx.Delete(modelCallsOf(id), turnID(n)); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+	} else {
+		for _, n := range stale {
+			r.calls.changed[n] = nil
+		}
+	}
+	next := proto.CloneOf(k.state)
+	next.Pricing = r.pricing
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		if err := r.calls.save(tx, id); err != nil {
+			return err
+		}
+		return saveScan(tx, id, next)
+	}); err != nil {
+		return err
+	}
+	k.state = next
+	k.calls = r.calls
+	k.reprice = nil
 	return nil
 }
 

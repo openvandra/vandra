@@ -1105,6 +1105,8 @@ message TurnScan {
   string owner = 3;
   // seen are the ids of the latest usage items owner counted.
   repeated string seen = 4;
+  // pricing sums the prices and provider pricing model-calls was made with.
+  bytes pricing = 5;
 }
 
 // TurnUsage is what a turn's requests used: the prompt read uncached,

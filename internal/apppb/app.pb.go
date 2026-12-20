@@ -6925,7 +6925,9 @@ type TurnScan struct {
 	// the first.
 	Owner string `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`
 	// seen are the ids of the latest usage items owner counted.
-	Seen          []string `protobuf:"bytes,4,rep,name=seen,proto3" json:"seen,omitempty"`
+	Seen []string `protobuf:"bytes,4,rep,name=seen,proto3" json:"seen,omitempty"`
+	// pricing sums the prices and provider pricing model-calls was made with.
+	Pricing       []byte `protobuf:"bytes,5,opt,name=pricing,proto3" json:"pricing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6984,6 +6986,13 @@ func (x *TurnScan) GetOwner() string {
 func (x *TurnScan) GetSeen() []string {
 	if x != nil {
 		return x.Seen
+	}
+	return nil
+}
+
+func (x *TurnScan) GetPricing() []byte {
+	if x != nil {
+		return x.Pricing
 	}
 	return nil
 }
@@ -27473,12 +27482,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12\x17\n" +
 	"\aexit_id\x18\x05 \x01(\tR\x06exitId\x12\x1b\n" +
-	"\texit_name\x18\x06 \x01(\tR\bexitName\"d\n" +
+	"\texit_name\x18\x06 \x01(\tR\bexitName\"~\n" +
 	"\bTurnScan\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x18\n" +
 	"\ascanned\x18\x02 \x01(\x04R\ascanned\x12\x14\n" +
 	"\x05owner\x18\x03 \x01(\tR\x05owner\x12\x12\n" +
-	"\x04seen\x18\x04 \x03(\tR\x04seen\"\xac\x02\n" +
+	"\x04seen\x18\x04 \x03(\tR\x04seen\x12\x18\n" +
+	"\apricing\x18\x05 \x01(\fR\apricing\"\xac\x02\n" +
 	"\tTurnUsage\x12\x1a\n" +
 	"\brequests\x18\x01 \x01(\x03R\brequests\x12\x14\n" +
 	"\x05input\x18\x02 \x01(\x03R\x05input\x12\x1d\n" +

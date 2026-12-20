@@ -850,6 +850,7 @@ func New(offered ...Offered) *App {
 	a.transcripts.turns = a.readNodeTurns
 	a.transcripts.tasksChanged = a.pokeBackground
 	a.transcripts.loadStarted = a.pokeLoading
+	a.transcripts.ready = a.pokeScan
 	a.browse = newBrowsing(a)
 	return a
 }
@@ -1084,6 +1085,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { <-ctx.Done(); a.browse.shutdown(context.Cause(ctx)) })
 	if a.PriceCache != "" {
 		a.cachedPricesFirst(ctx)
+	}
+	if book, err := a.loadPriceBook(ctx); err == nil {
+		a.priceBook.Store(book)
 	}
 	if err := a.placeProjects(ctx); err != nil {
 		return err
