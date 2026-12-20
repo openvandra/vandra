@@ -398,6 +398,7 @@ func TestBridgesArePricedAsTheAnsweringSignIn(t *testing.T) {
 		{"a provider not held", &apppb.Provider{Engine: "codex", EngineProvider: "elsewhere"}, turnPrice{}, false},
 		// Of another Network, never seen: an estimate.
 		{"an Exit's provider", &apppb.Provider{Engine: "codex", ExitId: "e", EngineProvider: "ds"}, turnPrice{publisher: true, estimate: true}, true},
+		{"an Exit's own sign-in", &apppb.Provider{Engine: "claude", ExitId: "e"}, turnPrice{publisher: true, estimate: true}, true},
 	} {
 		tc.bridge.Kind = apppb.ProviderKind_PROVIDER_KIND_BRIDGE
 		if got, known := providerPrice(tc.bridge, find); got != tc.want || known != tc.known {

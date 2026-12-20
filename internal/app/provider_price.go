@@ -28,8 +28,9 @@ type priceBook struct {
 // sign-in, priced as this Node's is, by each model's publisher; or a
 // provider of the Network, priced as that provider is, not known while
 // this Node does not hold it, as one deleted or not yet synced. An
-// Exit's provider, of another Network, is never seen: what is used
-// through it is priced by publisher as an estimate.
+// Exit's provider, of another Network, its own sign-in included, is
+// never seen: what is used through it is priced by publisher as an
+// estimate.
 func providerPrice(p *apppb.Provider, find func(string) *apppb.Provider) (turnPrice, bool) {
 	switch p.GetKind() {
 	case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
@@ -37,10 +38,10 @@ func providerPrice(p *apppb.Provider, find func(string) *apppb.Provider) (turnPr
 	case apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		id := p.GetEngineProvider()
 		switch {
-		case id == "":
-			return turnPrice{publisher: true}, true
 		case p.GetExitId() != "":
 			return turnPrice{publisher: true, estimate: true}, true
+		case id == "":
+			return turnPrice{publisher: true}, true
 		}
 		switch e := find(id); e.GetKind() {
 		case apppb.ProviderKind_PROVIDER_KIND_ENDPOINT:
