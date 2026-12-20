@@ -10,6 +10,7 @@ import (
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/router"
 )
 
 type discoveryKey struct{}
@@ -35,8 +36,13 @@ func (n *delayedNodes) Client(ctx context.Context, id keywire.NodeID) (*state.Cl
 	return n.Nodes.Client(ctx, id)
 }
 
-func warmOffer(f *fixture, node keywire.NodeID) {
-	f.eventually("remote offer", func() bool { _, err := f.app.cachedEnginesOf(f.ctx, node); return err == nil })
+func awaitOffer(f *fixture, node keywire.NodeID) {
+	c := &f.app.offers
+	f.eventually("remote offer", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.of[node].engines != nil && !c.refreshing[node]
+	})
 }
 
 func TestRouterColdAndExpiredOffersNeverBlock(t *testing.T) {
@@ -69,7 +75,7 @@ func TestRouterColdAndExpiredOffersNeverBlock(t *testing.T) {
 		if elapsed > 100*time.Millisecond || len(candidates) == 0 || candidates[0].Reachable == nil || *candidates[0].Reachable {
 			t.Fatalf("cold pick after %v: %v", elapsed, candidates)
 		}
-		warmOffer(one, two.self)
+		awaitOffer(one, two.self)
 		if calls.Load() != 1 {
 			t.Fatalf("refreshes: %d", calls.Load())
 		}
@@ -95,5 +101,38 @@ func TestRouterCachesDiscoveryTimeout(t *testing.T) {
 	o.at = time.Now().Add(-candidatesFailed)
 	c.of[two.self] = o
 	c.mu.Unlock()
-	warmOffer(one, two.self)
+	_, _ = one.app.cachedEnginesOf(one.ctx, two.self)
+	awaitOffer(one, two.self)
+}
+
+func TestRouterStickyKeepsIdleBridgeUntilItGoesOffline(t *testing.T) {
+	one, _, local, remote := newNodeFixtures(t, withBridges(t))
+	bridgeTo(t, one, remote.self, "gate", "")
+	pick := &apppb.Provider{Node: local.self.String(), Engine: "gate"}
+	previous := &apppb.TurnVia{Node: remote.self.String(), Agent: "gate"}
+	choose := func() string {
+		candidates, choices := one.app.routerCandidates(one.ctx, pick, "", previous)
+		decision := router.Sticky(router.RouteRequest{Candidates: candidates, Pick: candidateOf(pick, "").ID, Previous: viaCandidate(previous)})
+		selected := choices[decision.Candidate]
+		if selected == nil {
+			t.Fatal("no upstream")
+		}
+		return selected.provider.Node
+	}
+	// No decisions or cache reads until the original listing has expired.
+	time.Sleep(candidatesFresh + 100*time.Millisecond)
+	if got := choose(); got != remote.self.String() {
+		t.Fatalf("healthy idle bridge lost to %s", got)
+	}
+	local.setDown(true)
+	defer local.setDown(false)
+	one.eventually("failed background refresh", func() bool {
+		c := &one.app.offers
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.of[remote.self].err != nil
+	})
+	if got := choose(); got != local.self.String() {
+		t.Fatalf("offline bridge retained: %s", got)
+	}
 }

@@ -8,6 +8,7 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // A router is asked within a turn, which must not wait on every Node of
@@ -53,24 +54,44 @@ func (a *App) cachedEnginesOf(ctx context.Context, node keywire.NodeID) (*apppb.
 			return o.engines, o.err
 		}
 	}
-	if !c.refreshing[node] && len(c.refreshing) < maxCachedNodes {
-		if c.refreshing == nil {
-			c.refreshing = make(map[keywire.NodeID]bool)
-		}
-		c.refreshing[node] = true
-		a.turns.Go(func() { a.refreshOffer(context.WithoutCancel(ctx), node) })
-	}
+	a.startOfferRefresh(context.WithoutCancel(ctx), node)
 	return nil, errOfferPending
 }
 
-func (a *App) refreshOffer(parent context.Context, node keywire.NodeID) {
-	ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
-	defer cancel()
-	engines, err := a.enginesOf(ctx, node)
+// The caller holds offers.mu. Turns and background maintenance share one
+// outstanding request per Node and the same global limit.
+func (a *App) startOfferRefresh(parent context.Context, node keywire.NodeID) {
 	c := &a.offers
+	if c.refreshing[node] || len(c.refreshing) >= maxCachedNodes {
+		return
+	}
+	if c.refreshing == nil {
+		c.refreshing = make(map[keywire.NodeID]bool)
+	}
+	c.refreshing[node] = true
+	started := time.Now()
+	a.turns.Go(func() {
+		ctx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
+		defer cancel()
+		engines, err := a.enginesOf(ctx, node)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.refreshing, node)
+		// Opening a bridge may have supplied a newer, verified listing.
+		if c.of[node].at.After(started) || parent.Err() != nil {
+			return
+		}
+		c.store(node, cachedOffer{at: time.Now(), engines: engines, err: err})
+	})
+}
+
+func (c *offerCache) remember(node keywire.NodeID, o cachedOffer) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.refreshing, node)
+	c.store(node, o)
+}
+
+func (c *offerCache) store(node keywire.NodeID, offer cachedOffer) {
 	if c.of == nil {
 		c.of = map[keywire.NodeID]cachedOffer{}
 	}
@@ -84,5 +105,51 @@ func (a *App) refreshOffer(parent context.Context, node keywire.NodeID) {
 		}
 		delete(c.of, oldest)
 	}
-	c.of[node] = cachedOffer{at: time.Now(), engines: engines, err: err}
+	c.of[node] = offer
+}
+
+// OpenBridge seeds new bridges. Also cover restored and shared bridges,
+// even when there are no turns between successive listing expirations.
+func (a *App) routerOfferLoop(ctx context.Context) {
+	if a.Nodes == nil {
+		return
+	}
+	tick := time.NewTicker(candidatesFresh / 3)
+	defer tick.Stop()
+	for {
+		a.refreshBridges(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (a *App) refreshBridges(ctx context.Context) {
+	_, self := a.self()
+	targets := map[keywire.NodeID]bool{}
+	_ = a.eachEntity(ctx, providers, func(b []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) != nil || p.Kind != apppb.ProviderKind_PROVIDER_KIND_BRIDGE || p.ExitId != "" {
+			return
+		}
+		if node, ok := parseNodeID(p.Node); ok && node != self && len(targets) < maxCachedNodes {
+			targets[node] = true
+		}
+	})
+	if len(targets) == 0 {
+		return
+	}
+	for _, peer := range a.Nodes.Others() {
+		if !targets[peer.ID] {
+			continue
+		}
+		c := &a.offers
+		c.mu.Lock()
+		if time.Since(c.of[peer.ID].at) >= candidatesFresh/3 {
+			a.startOfferRefresh(ctx, peer.ID)
+		}
+		c.mu.Unlock()
+	}
 }

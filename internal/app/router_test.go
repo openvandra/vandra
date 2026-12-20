@@ -54,7 +54,6 @@ func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
 		t.Fatalf("concurrent routing was queued: %v", busy)
 	}
 	in := &apppb.BridgeTurn{Model: "synthetic-model"}
-	warmOffer(one, twoNodes.self)
 	slow := func() { time.Sleep(20 * time.Millisecond) }
 	one.app.Nodes.(*delayedNodes).onList.Store(&slow)
 	ctx := one.ctx
@@ -84,7 +83,6 @@ func TestRouterCandidatesDistinguishAnUnavailableEngineFromItsNode(t *testing.T)
 	one, _, oneNodes, twoNodes := newNodeFixtures(t, withBridges(t))
 	id, _ := bridgeTo(t, one, twoNodes.self, "missing", "")
 	pick := one.storedProvider(id)
-	warmOffer(one, twoNodes.self)
 	previous := &apppb.TurnVia{Node: twoNodes.self.String(), Agent: "gate", Model: "custom-model"}
 	candidates, _ := one.app.routerCandidates(one.ctx, pick, "picked-model", previous)
 	sawPick, sawPrevious := false, false
@@ -180,7 +178,6 @@ func TestStickyUsesHealthyPreviousWhenPickIsNotAdvertised(t *testing.T) {
 	one, two, _, nodes := newNodeFixtures(t, withBridges(t))
 	id, _ := bridgeTo(t, one, nodes.self, "missing", "")
 	pick := one.storedProvider(id)
-	warmOffer(one, nodes.self)
 	previous := &apppb.TurnVia{Node: nodes.self.String(), Agent: "gate"}
 	candidates, choices := one.app.routerCandidates(one.ctx, pick, "", previous)
 	request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(pick, "").ID, Previous: viaCandidate(previous)}

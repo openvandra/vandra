@@ -1182,6 +1182,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.childDefaultsSyncLoop(ctx) })
 	a.turns.Go(func() { a.antigravitySyncLoop(ctx) })
 	a.turns.Go(func() { a.routerSyncLoop(ctx) })
+	a.turns.Go(func() { a.routerOfferLoop(ctx) })
 	a.turns.Go(func() { a.voiceRouteLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareSyncLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareLoop(ctx) })
