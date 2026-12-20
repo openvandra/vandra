@@ -344,6 +344,9 @@ func (r *rpc) call(ctx context.Context, method string, params, out any) error {
 	}
 	select {
 	case m := <-ch:
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if m.Error != nil {
 			return m.Error
 		}
@@ -377,16 +380,19 @@ func (r *rpc) send(ctx context.Context, v any) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case <-r.done:
 		return r.closedErr()
 	default:
 	}
-	return r.w.write(ctx, b)
+	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	return r.w.write(write, b)
 }
 
 func (r *rpc) closedErr() error {
