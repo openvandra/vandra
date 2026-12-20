@@ -35,6 +35,9 @@ const TranscriptFormat = 6
 // read from Segments, one per file.
 type TranscriptHead struct {
 	Epoch []byte
+	// Reindex keeps only the offset origin after verifying Segments.
+	// The usage must be metered again from the original files.
+	Reindex bool
 	// Begun marks an epoch derived from the first line; Chained, one
 	// derived from the epoch before a rewrite.
 	Begun, Chained bool

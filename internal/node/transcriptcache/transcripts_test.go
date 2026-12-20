@@ -59,7 +59,7 @@ func TestTranscriptIndexKeptInParts(t *testing.T) {
 // without their tables.
 func TestCacheOfAnEarlierVersionIsMadeAnew(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache.db")
-	old, err := sqlitedb.OpenCache(path, `CREATE TABLE files (path TEXT PRIMARY KEY)`, version-1)
+	old, err := sqlitedb.OpenCache(path, `CREATE TABLE files (path TEXT PRIMARY KEY)`, 15)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,35 +175,10 @@ func TestTranscriptUsageKeepsThroughAndWindow(t *testing.T) {
 	check(reopened)
 }
 
-// A v16 cache created before transcript_usage stored through and window is
-// discarded and rebuilt cleanly on open.
-func TestCacheOfVersion16WithoutThroughIsRebuilt(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cache.db")
-	old, err := sqlitedb.OpenCache(path, `CREATE TABLE transcript_usage (
-		key TEXT NOT NULL,
-		item INTEGER NOT NULL,
-		provider TEXT NOT NULL,
-		model TEXT NOT NULL,
-		unpriced INTEGER NOT NULL,
-		at_ms INTEGER NOT NULL,
-		input INTEGER NOT NULL,
-		cache_read INTEGER NOT NULL,
-		cache_write INTEGER NOT NULL,
-		cache_write_hour INTEGER NOT NULL,
-		cache_write_unstated INTEGER NOT NULL,
-		output INTEGER NOT NULL,
-		PRIMARY KEY (key, item)
-	) WITHOUT ROWID`, 16)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = old.Close()
-
-	x, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = x.Close() }()
+func TestUsageAfterCacheUpgrade(t *testing.T) {
+	x, path := open(t)
+	save(t, x, 0, app.TranscriptHead{Items: 1, Segments: []app.TranscriptSegment{{Size: 10}}}, nil, map[int]app.Usage{0: usageOf("old", 1)})
+	x = upgradeCache(t, x, path)
 	want := app.Usage{Provider: "vandra-relay1", Through: "relay1", Model: "gpt-5.3-codex", Tokens: app.Tokens{Input: 100, Output: 10}, Window: 200000}
 	save(t, x, 0, app.TranscriptHead{Items: 2, Segments: []app.TranscriptSegment{{Size: 10}}},
 		[]app.TranscriptMark{{Item: 0}}, map[int]app.Usage{1: want})

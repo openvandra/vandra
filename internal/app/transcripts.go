@@ -665,9 +665,9 @@ func (x *index) refresh(ctx context.Context) error {
 			x.ready()
 		}
 	}()
-	if !x.loaded {
-		x.load()
-	}
+	// Replay verified files in order, without choosing a new offset origin
+	// or loading an arbitrarily grown suffix from an old cut into memory.
+	reindex := !x.loaded && x.load()
 	defer func() { x.takenUp = false }()
 	if x.tail != nil {
 		return x.refreshTail(ctx)
@@ -696,7 +696,7 @@ func (x *index) refresh(ctx context.Context) error {
 	}
 	// A first opening with much to read, or one cut short, shows the
 	// tail; so does one that has much more to read than it had indexed.
-	if read := x.indexed(); total-read >= tailFirst {
+	if read := x.indexed(); !reindex && total-read >= tailFirst {
 		if st, err := os.Stat(x.growing()); err == nil {
 			shown := false
 			switch {

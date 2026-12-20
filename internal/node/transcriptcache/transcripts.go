@@ -30,6 +30,9 @@ func (x *Cache) Head(key string) (app.TranscriptHead, bool, error) {
 	if err != nil {
 		return h, false, err
 	}
+	if h.Items == -1 {
+		h.Reindex, h.Items = true, 0
+	}
 	if now := x.stamp(); now-used >= int64(touchEvery) {
 		if _, err := x.w.Exec(`UPDATE transcripts SET used = ? WHERE key = ?`, now, key); err != nil {
 			return h, false, err
