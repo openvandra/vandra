@@ -290,8 +290,11 @@ func writeSynced(path string, b []byte) error {
 }
 
 // syncDir makes creations, renames and removals in dir durable; Windows
-// makes them durable with the file and cannot sync a directory.
-func syncDir(dir string) error {
+// makes them durable with the file and cannot sync a directory. Tests
+// may replace it to inject directory-sync failures.
+var syncDir = syncDirOS
+
+func syncDirOS(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}

@@ -34,16 +34,20 @@ func (s *failSaveStore) Load(ctx context.Context) (map[string][]byte, error) {
 	return s.inner.Load(ctx)
 }
 
-// spyStartPlugin records whether Start was called while armed.
+// spyStartPlugin observes Start calls while armed.
 type spyStartPlugin struct {
 	consensus.Plugin
 	armed  *bool
 	called *bool
+	on     func(consensus.Start)
 }
 
 func (p spyStartPlugin) Start(s consensus.Start) error {
 	if *p.armed {
 		*p.called = true
+		if p.on != nil {
+			p.on(s)
+		}
 	}
 	return p.Plugin.Start(s)
 }
@@ -78,8 +82,30 @@ func TestFormingRetiresAPendingJoinBeforeReplacingTheLog(t *testing.T) {
 			fs := &failSaveStore{inner: baseStore}
 			cfg := n.cfgs[nodeB]
 			cfg.Store = fs
+			var node *Node
+			armed, forcedObserved := false, false
+			innerPlugin := cfg.Plugin
+			cfg.Plugin = func(h consensus.Host) consensus.Plugin {
+				return spyStartPlugin{
+					Plugin: innerPlugin(h),
+					armed:  &armed,
+					called: &forcedObserved,
+					on: func(s consensus.Start) {
+						if !s.Force || s.Join != 0 {
+							t.Fatalf("unexpected Start args at Form entry: force=%v join=%d", s.Force, s.Join)
+						}
+						if _, statErr := os.Stat(filepath.Join(cfg.Dir, joinFile)); !errors.Is(statErr, os.ErrNotExist) {
+							t.Fatalf("join.json still existed at entry to forced Start: %v", statErr)
+						}
+						if node.join != nil {
+							t.Fatalf("n.join was not cleared before forced Start: %+v", node.join)
+						}
+					},
+				}
+			}
 			n.cfgs[nodeB] = cfg
-			node, err := New(context.Background(), cfg)
+			var err error
+			node, err = New(context.Background(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,10 +129,14 @@ func TestFormingRetiresAPendingJoinBeforeReplacingTheLog(t *testing.T) {
 			// Form calls Store.Update twice: Drop first, then m.Save after
 			// the plugin formatted F's WAL checkpoint (join=0). Fail the
 			// second call to simulate a crash or store error before Save.
-			fs.calls, fs.fail = 0, 2
+			fs.calls, fs.fail, armed = 0, 2, true
 			err = node.Form(context.Background(), epF, []consensus.Member{{ID: nodeB, Raft: formY, Role: consensus.Voter}})
+			armed = false
 			if err == nil {
 				t.Fatal("Form succeeded though Save failed")
+			}
+			if !forcedObserved {
+				t.Fatal("Form did not reach forced Start")
 			}
 			if _, statErr := os.Stat(filepath.Join(cfg.Dir, joinFile)); !errors.Is(statErr, os.ErrNotExist) {
 				t.Fatalf("join.json survived Form's WAL replacement: %v", statErr)
@@ -116,6 +146,7 @@ func TestFormingRetiresAPendingJoinBeforeReplacingTheLog(t *testing.T) {
 				n.crash(nodeB)
 				delete(n.down, nodeB)
 				cfg.Store = baseStore
+				cfg.Plugin = innerPlugin
 				n.cfgs[nodeB] = cfg
 				node, err = New(context.Background(), cfg)
 				if err != nil {
@@ -133,9 +164,10 @@ func TestFormingRetiresAPendingJoinBeforeReplacingTheLog(t *testing.T) {
 	}
 }
 
-// If retiring the pending join fails during Form, Form must abort before
-// the consensus plugin can overwrite the WAL, leaving the pending join's
-// log and its term 5 vote intact for both same-process Start and restart.
+// If retiring the pending join fails during Form (either removing
+// join.json or syncing the directory), Form must abort before the
+// consensus plugin can overwrite the WAL, leaving the pending join's
+// log and its term 5 vote intact with no vote-loss window.
 func TestFormingAbortsBeforeOverwritingWALWhenRetiringJoinFails(t *testing.T) {
 	const term = 5
 	epE := consensus.Epoch{N: 1, Node: nodeA}
@@ -147,105 +179,149 @@ func TestFormingAbortsBeforeOverwritingWALWhenRetiringJoinFails(t *testing.T) {
 		member(nodeB, consensus.Learner),
 	}
 
-	n := newNet(t, nodeA, nodeB, witness, laptop)
-	cfg := n.cfgs[nodeB]
-	armed, startCalled := false, false
-	innerPlugin := cfg.Plugin
-	cfg.Plugin = func(h consensus.Host) consensus.Plugin {
-		return spyStartPlugin{Plugin: innerPlugin(h), armed: &armed, called: &startCalled}
-	}
-	baseStore := cfg.Store
-	joinPath := filepath.Join(cfg.Dir, joinFile)
-	var savedJoin []byte
-	fs := &failSaveStore{
-		inner: baseStore,
-		on: func(call int) {
-			if !armed || call != 1 {
-				return
+	for _, tc := range []struct {
+		name     string
+		failSync bool
+	}{
+		{"os.Remove fails", false},
+		{"syncDir fails", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := newNet(t, nodeA, nodeB, witness, laptop)
+			cfg := n.cfgs[nodeB]
+			armed, startCalled := false, false
+			innerPlugin := cfg.Plugin
+			cfg.Plugin = func(h consensus.Host) consensus.Plugin {
+				return spyStartPlugin{Plugin: innerPlugin(h), armed: &armed, called: &startCalled}
 			}
-			// Replace join.json with a non-empty directory right after
-			// takeFormRaftID and Drop so os.Remove(join.json) fails even
-			// under root.
-			b, err := os.ReadFile(joinPath)
+			baseStore := cfg.Store
+			joinPath := filepath.Join(cfg.Dir, joinFile)
+			var savedJoin []byte
+			failNextSync := false
+			origSyncDir := syncDir
+			t.Cleanup(func() { syncDir = origSyncDir })
+			syncDir = func(dir string) error {
+				if failNextSync && dir == cfg.Dir {
+					failNextSync = false
+					return errors.New("dir: sync failed")
+				}
+				return origSyncDir(dir)
+			}
+			fs := &failSaveStore{
+				inner: baseStore,
+				on: func(call int) {
+					if !armed || call != 1 {
+						return
+					}
+					b, err := os.ReadFile(joinPath)
+					if err != nil {
+						t.Fatalf("read join.json: %v", err)
+					}
+					savedJoin = b
+					if tc.failSync {
+						// Drop runs after takeFormRaftID's syncDir and right
+						// before n.joined() calls syncDir(cfg.Dir).
+						failNextSync = true
+						return
+					}
+					// Replace join.json with a non-empty directory right after
+					// takeFormRaftID and Drop so os.Remove(join.json) fails even
+					// under root.
+					if err := os.Remove(joinPath); err != nil {
+						t.Fatalf("remove join.json: %v", err)
+					}
+					if err := os.Mkdir(joinPath, 0o700); err != nil {
+						t.Fatalf("mkdir join.json: %v", err)
+					}
+					if err := os.WriteFile(filepath.Join(joinPath, "blocker"), []byte("x"), 0o600); err != nil {
+						t.Fatalf("write blocker: %v", err)
+					}
+				},
+			}
+			cfg.Store = fs
+			n.cfgs[nodeB] = cfg
+			node, err := New(context.Background(), cfg)
 			if err != nil {
-				t.Fatalf("read join.json: %v", err)
+				t.Fatal(err)
 			}
-			savedJoin = b
-			if err := os.Remove(joinPath); err != nil {
-				t.Fatalf("remove join.json: %v", err)
+			n.nodes[nodeB] = node
+
+			if err := node.Join(epE, joinList); err != nil {
+				t.Fatal(err)
 			}
-			if err := os.Mkdir(joinPath, 0o700); err != nil {
-				t.Fatalf("mkdir join.json: %v", err)
+			drewX := node.Status().Raft
+			if !n.askVote(epE, nodeA, 101, nodeB, drewX, term) {
+				t.Fatal("no vote for candidate A in term 5")
 			}
-			if err := os.WriteFile(filepath.Join(joinPath, "blocker"), []byte("x"), 0o600); err != nil {
-				t.Fatalf("write blocker: %v", err)
+
+			formY, err := node.FormRaftID()
+			if err != nil {
+				t.Fatal(err)
 			}
-		},
-	}
-	cfg.Store = fs
-	n.cfgs[nodeB] = cfg
-	node, err := New(context.Background(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n.nodes[nodeB] = node
+			fs.calls, armed = 0, true
+			err = node.Form(context.Background(), epF, []consensus.Member{{ID: nodeB, Raft: formY, Role: consensus.Voter}})
+			armed = false
+			if err == nil {
+				t.Fatal("Form succeeded though retiring join.json failed")
+			}
+			if startCalled {
+				t.Fatal("Form called consensus.Start and overwrote the WAL after failing to retire join.json")
+			}
 
-	if err := node.Join(epE, joinList); err != nil {
-		t.Fatal(err)
-	}
-	drewX := node.Status().Raft
-	if !n.askVote(epE, nodeA, 101, nodeB, drewX, term) {
-		t.Fatal("no vote for candidate A in term 5")
-	}
+			if tc.failSync {
+				// join.json was unlinked before syncDir failed, so same-process
+				// Start has no pending join and returns ErrNotMember.
+				if err := node.Start(); !errors.Is(err, ErrNotMember) {
+					t.Fatalf("same-process Start after syncDir failure returned %v; want ErrNotMember", err)
+				}
+				if n.askVote(epE, laptop, 104, nodeB, drewX, term) {
+					t.Fatalf("same-process Start after syncDir failure voted in term %d", term)
+				}
+				// Even if a power loss rolled back the unsynced unlink of
+				// join.json, the WAL was never overwritten so restart keeps the
+				// term 5 vote intact.
+				if err := os.WriteFile(joinPath, savedJoin, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				// Restore join.json and confirm same-process Start resumes the
+				// untouched WAL without losing the term 5 vote.
+				if err := os.RemoveAll(joinPath); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(joinPath, savedJoin, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := node.Start(); err != nil {
+					t.Fatalf("same-process Start after failed retire: %v", err)
+				}
+				if got := node.Status().Raft; got != drewX {
+					t.Fatalf("same-process Start raft id = %d; want %d", got, drewX)
+				}
+				if n.askVote(epE, laptop, 104, nodeB, drewX, term) {
+					t.Fatalf("same-process Start lost the term %d vote under raft id %d", term, drewX)
+				}
+			}
 
-	formY, err := node.FormRaftID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fs.calls, armed = 0, true
-	err = node.Form(context.Background(), epF, []consensus.Member{{ID: nodeB, Raft: formY, Role: consensus.Voter}})
-	armed = false
-	if err == nil {
-		t.Fatal("Form succeeded though retiring join.json failed")
-	}
-	if startCalled {
-		t.Fatal("Form called consensus.Start and overwrote the WAL after failing to retire join.json")
-	}
-
-	// Restore join.json and confirm both same-process Start and restart
-	// resume the untouched WAL without losing the term 5 vote.
-	if err := os.RemoveAll(joinPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(joinPath, savedJoin, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := node.Start(); err != nil {
-		t.Fatalf("same-process Start after failed retire: %v", err)
-	}
-	if got := node.Status().Raft; got != drewX {
-		t.Fatalf("same-process Start raft id = %d; want %d", got, drewX)
-	}
-	if n.askVote(epE, laptop, 104, nodeB, drewX, term) {
-		t.Fatalf("same-process Start lost the term %d vote under raft id %d", term, drewX)
-	}
-
-	n.crash(nodeB)
-	delete(n.down, nodeB)
-	cfg.Store = baseStore
-	n.cfgs[nodeB] = cfg
-	node, err = New(context.Background(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n.nodes[nodeB] = node
-	if err := node.Start(); err != nil {
-		t.Fatalf("restart Start after failed retire: %v", err)
-	}
-	if got := node.Status().Raft; got != drewX {
-		t.Fatalf("restart Start raft id = %d; want %d", got, drewX)
-	}
-	if n.askVote(epE, laptop, 104, nodeB, drewX, term) {
-		t.Fatalf("restart Start lost the term %d vote under raft id %d", term, drewX)
+			n.crash(nodeB)
+			delete(n.down, nodeB)
+			cfg.Store = baseStore
+			cfg.Plugin = innerPlugin
+			n.cfgs[nodeB] = cfg
+			node, err = New(context.Background(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n.nodes[nodeB] = node
+			if err := node.Start(); err != nil {
+				t.Fatalf("restart Start after failed retire: %v", err)
+			}
+			if got := node.Status().Raft; got != drewX {
+				t.Fatalf("restart Start raft id = %d; want %d", got, drewX)
+			}
+			if n.askVote(epE, laptop, 104, nodeB, drewX, term) {
+				t.Fatalf("restart Start lost the term %d vote under raft id %d", term, drewX)
+			}
+		})
 	}
 }
