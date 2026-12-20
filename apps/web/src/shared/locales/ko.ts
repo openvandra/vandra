@@ -765,6 +765,7 @@ export const ko = {
   "flow.invalidDecision": "답변을 입력하거나 입력란을 비우세요.",
   "flow.decisionTooLong": "프롬프트와 답변의 합계는 65,536바이트 이하여야 합니다.",
   "flow.resume": "흐름 계속하기",
+  "flow.capacity": "노드에 여유가 생길 때까지 대기열이 기다리고 있습니다.",
   "flow.starting": "시작 중",
   "flow.unavailable": "사용할 수 없음",
   "flow.progress":

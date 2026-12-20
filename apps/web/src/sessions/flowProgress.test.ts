@@ -8,7 +8,7 @@ import {
   TurnStatus,
 } from "@vandra/app";
 import { expect, it } from "vitest";
-import { decisionError, flowCheckpoint, flowProgress } from "./flowProgress.ts";
+import { decisionError, flowCheckpoint, flowProgress, flowQueueWait } from "./flowProgress.ts";
 
 const epoch = new Uint8Array([7]);
 const queue = decodeQueue([
@@ -61,7 +61,7 @@ it("does not present another transcript or a partial result as a step reply", ()
 
 it("only associates pending decisions with the active flow turn", () => {
   const running = create(TurnSchema, { id: "c", prompt: "review" });
-  expect(flowProgress(queue, [running], items, 10n, epoch, "c")[2]?.waiting).toBe(true);
+  expect(flowProgress(queue, [running], items, 10n, epoch, "c")[2]?.waiting).toBe("decision");
   expect(
     flowProgress(queue, [running], items, 10n, epoch, "unrelated").some((step) => step.waiting),
   ).toBe(false);
@@ -103,4 +103,44 @@ it("binds a checkpoint answer to the prompt reviewed and counts the combined UTF
   const text = `${"a".repeat(65536 - prompt.length - 2 - 3)}✓`;
   expect(decisionError(prompt, { prompt, text })).toBeUndefined();
   expect(decisionError(prompt, { prompt, text: `${text}a` })).toBe("flow.decisionTooLong");
+});
+
+it("keeps a memory hold on its starting entry without asking for a decision", () => {
+  const starting = create(QueuedMessageSchema, { id: 1n, text: "plan" });
+  const flow = create(QueueIndexSchema, { flow: [{ entry: 1n }, { entry: 2n }] }).flow;
+  const run = { ...queue, starting, flow, waitingForMemory: true };
+  const waits = () => flowProgress(run, [], [], 0n, epoch).map((s) => s.waiting);
+  expect(waits()).toEqual(["memory", undefined]);
+  run.waitingForMemory = false;
+  expect(waits()).toEqual([undefined, undefined]);
+});
+
+it("recovers a deferred flow from the Node queue without attributing unrelated work", () => {
+  const run = decodeQueue([
+    {
+      id: "index",
+      data: toBinary(
+        QueueIndexSchema,
+        create(QueueIndexSchema, {
+          order: [2n],
+          flow: [{ entry: 1n, turn: "a" }, { entry: 2n }],
+          waitingForSlot: true,
+        }),
+      ),
+    },
+    {
+      id: "2",
+      data: toBinary(
+        QueuedMessageSchema,
+        create(QueuedMessageSchema, { id: 2n, text: "apply", flowStep: true }),
+      ),
+    },
+  ]);
+  expect(flowQueueWait(run)).toBe("capacity");
+  run.waitingForSlot = false;
+  run.waitingForEarlierWork = true;
+  expect(flowQueueWait(run)).toBe("earlier");
+  run.flow[1]!.pauseBefore = true;
+  expect(flowQueueWait(run)).toBeUndefined();
+  expect(flowCheckpoint(run)).toBe(2n);
 });

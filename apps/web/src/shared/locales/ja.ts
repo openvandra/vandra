@@ -774,6 +774,7 @@ export const ja = {
   "flow.invalidDecision": "回答を入力するか、欄を空にしてください。",
   "flow.decisionTooLong": "プロンプトと回答は合計で 65,536 バイト以内にしてください。",
   "flow.resume": "フローを続ける",
+  "flow.capacity": "キューはノードに空きができるのを待っています。",
   "flow.starting": "開始中",
   "flow.unavailable": "表示できません",
   "flow.progress":

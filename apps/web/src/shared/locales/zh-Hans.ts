@@ -752,6 +752,7 @@ export const zhHans = {
   "flow.invalidDecision": "请输入回答或清空输入框。",
   "flow.decisionTooLong": "提示词和回答合计不能超过 65,536 字节。",
   "flow.resume": "继续流程",
+  "flow.capacity": "队列正在等待节点腾出运行名额。",
   "flow.starting": "正在启动",
   "flow.unavailable": "暂不可用",
   "flow.progress": "按原始顺序列出步骤。回合完整加载后，会显示该回合的最后一条回复。",
