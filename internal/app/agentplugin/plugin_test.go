@@ -48,7 +48,7 @@ const asPlugin = "AGENTPLUGIN_TEST_PLUGIN"
 func TestMain(m *testing.M) {
 	switch os.Getenv(asPlugin) {
 	case "":
-	case "slow-reader", "blocked-reader":
+	case "slow-reader", "blocked-reader", "drip-reader":
 		os.Exit(servePausedReader())
 	case "stuck":
 		var init message

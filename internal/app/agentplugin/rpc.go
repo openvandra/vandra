@@ -311,10 +311,14 @@ func (c *conn) writeContext(ctx context.Context, m *message) error {
 		return ctx.Err()
 	case c.writing <- struct{}{}:
 	}
-	defer func() { <-c.writing }()
 	if err := ctx.Err(); err != nil {
+		<-c.writing
 		return err
 	}
+	if c.abort != nil && ctx.Done() != nil {
+		return c.writeCancellable(ctx, m, b)
+	}
+	defer func() { <-c.writing }()
 	if c.abort == nil {
 		_, err = c.w.Write(b)
 		return err
@@ -400,8 +404,8 @@ func (m *message) encode() ([]byte, error) {
 }
 
 // call calls method with in, filling out with its result. Cancelling ctx
-// tells the other side to give the call up; the call still waits for its
-// answer, unless ctx ended as the Node detaches. A compaction can still
+// tells the other side to give the call up. Except for steering, its
+// failed turn and detach, the call waits for the answer. A compaction can still
 // bind its native turn id on the way out, before its reply releases out.
 func (c *conn) call(ctx context.Context, method string, in, out proto.Message) error {
 	params, err := protojson.Marshal(in)
@@ -423,7 +427,8 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	c.pending[id] = ch
 	c.mu.Unlock()
 	writeCtx := context.Background()
-	if method == "steer" {
+	switch method {
+	case "steer", "turn", "reattach", "follow-woken", "compact":
 		writeCtx = ctx
 	}
 	if err := c.writeContext(writeCtx, &message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
@@ -436,7 +441,7 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	case <-ctx.Done():
 		detached := errors.Is(context.Cause(ctx), app.ErrDetached)
 		cancel := &apppb.PluginCancel{Id: id, Detached: detached}
-		if method == "steer" {
+		if method == "steer" || errors.Is(context.Cause(ctx), app.ErrSteerUnconfirmed) {
 			c.forget(id)
 			// Cancellation is advisory. Never kill the current writer to
 			// send it or make the turn wait for a backlog of other calls.
@@ -462,6 +467,9 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 		return c.err
 	}
 	if method == "steer" {
+		if ctx.Err() != nil {
+			return app.ErrSteerUnconfirmed
+		}
 		return m.steeringReceipt(out)
 	}
 	if m.Error != nil {

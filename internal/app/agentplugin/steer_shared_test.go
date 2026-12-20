@@ -24,6 +24,9 @@ func servePausedReader() int {
 	}
 	c := newConn(os.Stdin, os.Stdout, nil)
 	c.reply(*init.ID, &apppb.PluginInfo{Protocol: Protocol}, nil)
+	if os.Getenv(asPlugin) == "drip-reader" {
+		dec = json.NewDecoder(&dripReader{})
+	}
 	if os.Getenv(asPlugin) == "blocked-reader" {
 		var m message
 		var turn apppb.PluginTurn
