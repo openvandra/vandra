@@ -73,6 +73,10 @@ func (a *App) routerKnown(ctx context.Context, id string) bool {
 func (a *App) publishRouters(ctx context.Context) error {
 	a.routerMu.Lock()
 	defer a.routerMu.Unlock()
+	return a.publishRoutersLocked(ctx)
+}
+
+func (a *App) publishRoutersLocked(ctx context.Context) error {
 	ready := map[string]router.Router{}
 	for id := range a.inproc {
 		ready[id], _, _ = a.routerFor(ctx, id)

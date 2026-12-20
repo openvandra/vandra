@@ -228,7 +228,13 @@ func (a *App) enablePlugin(ctx context.Context, peer keywire.Peer, args []byte) 
 	if !hosted(in) {
 		return nil, errNotHosted
 	}
-	recs, err := p.grants.Enable(ctx, in.ID, a.pluginCaller(ctx, peer))
+	caller := a.pluginCaller(ctx, peer)
+	a.routerMu.Lock()
+	recs, err := p.grants.Enable(ctx, in.ID, caller)
+	if err == nil {
+		err = a.publishRoutersLocked(context.WithoutCancel(ctx))
+	}
+	a.routerMu.Unlock()
 	return a.pluginAct(ctx, recs, err, nil)
 }
 
@@ -261,14 +267,16 @@ func (a *App) disablePlugin(ctx context.Context, peer keywire.Peer, args []byte)
 	if !hosted(in) {
 		return nil, errNotHosted
 	}
+	a.routerMu.Lock()
 	d, recs, err := p.grants.Disable(ctx, in.ID, caller)
 	out := &apppb.Disabled{}
 	if d.Err != nil {
 		out.NotWritten = pluginError(d.Err).Error()
 	}
 	if err == nil {
-		a.pluginChanged(in.ID)
+		err = a.publishRoutersLocked(context.WithoutCancel(ctx))
 	}
+	a.routerMu.Unlock()
 	return a.pluginAct(ctx, recs, err, out)
 }
 

@@ -73,8 +73,8 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			id = rt.Info().ID
 		}
 	}
-	if rt == nil {
-		selected := &routedUpstream{provider: p, model: in.GetModel(), fallback: why}
+	manual := func(why string, elapsed time.Duration) (*routedUpstream, error) {
+		selected := &routedUpstream{provider: p, model: in.GetModel(), fallback: why, decidedUs: uint64(elapsed.Microseconds())}
 		if why != "" {
 			selected.router = id
 		}
@@ -85,8 +85,21 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		t.upstream = selected
 		return selected, nil
 	}
+	if rt == nil {
+		return manual(why, 0)
+	}
 	began := time.Now()
 	candidates, choices := a.routerCandidates(ctx, p, in.GetModel(), previous)
+	// Discovery may have waited on other Nodes. Order this short
+	// in-process decision and publication with enable and disable.
+	if instance {
+		a.routerMu.Lock()
+		defer a.routerMu.Unlock()
+		rt, _, why = a.routerFor(ctx, id)
+		if rt == nil {
+			return manual(why, time.Since(began))
+		}
+	}
 	request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(p, in.GetModel()).ID, Previous: viaCandidate(previous)}
 	// Publish the exact capability snapshot used for this turn before sharing content.
 	var info router.RouterInfo

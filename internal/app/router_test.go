@@ -194,3 +194,58 @@ func TestStickyUsesHealthyPreviousWhenPickIsNotAdvertised(t *testing.T) {
 		t.Fatalf("selected upstream cannot dispatch: %v", err)
 	}
 }
+
+func TestRouterDisableDuringDiscovery(t *testing.T) {
+	one, _, _, nodes := newNodeFixtures(t, withBridges(t), delayDiscovery)
+	one.must("router.save", &apppb.SaveRouter{Router: "sticky"})
+	id, _ := bridgeTo(t, one, nodes.self, "gate", "")
+	pick := one.storedProvider(id)
+	one.send(sidA, "hold")
+	defer func() { one.app.agent("gate").(*caller).hold <- struct{}{} }()
+	one.eventually("active turn", func() bool { one.app.mu.Lock(); defer one.app.mu.Unlock(); return one.app.active[sidA] != nil })
+	ctx := context.WithValue(one.ctx, discoveryKey{}, func() {
+		_, err := one.app.disablePlugin(one.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.DisablePlugin{Instance: "sticky"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	u, err := one.app.routeBridge(ctx, pick, sidA, &apppb.BridgeTurn{})
+	if err != nil || u == nil || u.provider != pick || u.router != "sticky" || u.fallback != routeDisabled {
+		t.Fatalf("late disable: %+v %v", u, err)
+	}
+	if one.rows(routersName)["sticky"] != nil || loadedPlugins(t, one).stats.get("sticky").proto("sticky").Calls != 0 {
+		t.Fatal("disabled instance published or invoked")
+	}
+}
+
+func TestRouterSubscribersSeeReenabledSticky(t *testing.T) {
+	f, cli := pluginFixture(t)
+	ctx, cancel := context.WithTimeout(f.ctx, 3*time.Second)
+	defer cancel()
+	sub, err := f.srv.Watch(ctx, routersName, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sub.Close() }()
+	read := func(deleted bool) {
+		t.Helper()
+		for {
+			batch, err := sub.Next(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range batch.Rows {
+				if row.ID == "sticky" && row.Deleted == deleted {
+					return
+				}
+			}
+		}
+	}
+	read(false)
+	for _, method := range []string{pluginDisable, pluginEnableCommand} {
+		if _, code := asCLI(t, f, cli, method, `{"instance":"sticky"}`); code != "" {
+			t.Fatal(code)
+		}
+		read(method == pluginDisable)
+	}
+}
