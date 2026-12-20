@@ -231,14 +231,18 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 		return err
 	}
 	// Each step leaves a Node that is no member and forms again: the
-	// machine it held is dropped first, the log formatted before the new
-	// machine is stored, and the Network recorded last, so a machine of
-	// another Network, or one whose log names no members, is never taken
-	// for this one's.
+	// machine it held is dropped first, any pending join retired before
+	// the log is formatted, the new machine stored after it, and the
+	// Network recorded last, so a machine of another Network, one whose
+	// log names no members, or a join whose log was replaced is never
+	// resumed.
 	n.cons.Stop()
 	n.volatile()
 	n.m = nil
 	if err := n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Drop(registrar.Collection) }); err != nil {
+		return err
+	}
+	if err := n.joined(); err != nil {
 		return err
 	}
 	if err := n.forgetHashes(); err != nil {
