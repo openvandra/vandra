@@ -33,7 +33,7 @@ func (r *turnRecord) event(ev *apppb.BridgeEvent) {
 		r.checkpoint = true
 	}
 	if u := ev.GetUsage(); u != nil {
-		r.usage = &apppb.BridgeUsage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, ContextWindow: u.ContextWindow}
+		r.usage = &apppb.BridgeUsage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, ContextWindow: u.ContextWindow, CacheWrite_5M: u.CacheWrite_5M, CacheWrite_1H: u.CacheWrite_1H}
 	}
 	if stop := ev.GetStop(); stop != nil {
 		r.outcome = "completed"
