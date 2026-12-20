@@ -55,6 +55,9 @@ func (a *App) saveRouter(ctx context.Context, _ keywire.Peer, args []byte) ([]by
 		if err != nil {
 			return err
 		}
+		if len(held.Nodes) > 0 && len(m.Nodes) == 0 && !m.Confirm {
+			return invalid("confirm replacing all per-Node router bindings")
+		}
 		d = &apppb.RouterSettings{Router: m.Router, Nodes: m.Nodes, ExplicitDefault: true, ChangedMs: max(time.Now().UnixMilli(), held.ChangedMs+1, cur.ChangedMs+1)}
 		return nil
 	})

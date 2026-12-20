@@ -99,7 +99,26 @@ func TestRouterDefaultChecksEverySessionNode(t *testing.T) {
 	if _, _, err := q.grants.Disable(two.ctx, "sticky", plugin.Caller{Token: "manage"}); err != nil {
 		t.Fatal(err)
 	}
-	one.reject("invalid", "router.save", &apppb.SaveRouter{Router: "sticky"})
+	one.reject("invalid", "router.save", &apppb.SaveRouter{Router: "sticky", Confirm: true})
+}
+
+func TestRouterTableReplacementRequiresConfirmation(t *testing.T) {
+	f := newFixture(t)
+	loadedPlugins(t, f)
+	node := f.app.selfID()
+	for _, id := range []string{"sticky", "manual", ""} {
+		f.must("router.save", &apppb.SaveRouter{Nodes: map[string]string{node: "sticky"}, Confirm: true})
+		f.reject("invalid", "router.save", &apppb.SaveRouter{Router: id})
+		v, _, err := f.app.loadRouterDefault(f.ctx, loadedPlugins(t, f).reg)
+		if err != nil || v.Nodes[node] != "sticky" {
+			t.Fatal(v, err)
+		}
+		f.must("router.save", &apppb.SaveRouter{Router: id, Confirm: true})
+		v, _, err = f.app.loadRouterDefault(f.ctx, loadedPlugins(t, f).reg)
+		if err != nil || len(v.Nodes) != 0 {
+			t.Fatal(v, err)
+		}
+	}
 }
 
 func TestRouterDefaultEqualTimeConvergesAcrossRestart(t *testing.T) {
