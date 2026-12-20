@@ -16,7 +16,7 @@ type failingRouter struct{}
 
 func (failingRouter) Info() router.RouterInfo { return router.RouterInfo{ID: "broken", Name: "broken"} }
 func (failingRouter) Decide(context.Context, router.RouteRequest) (router.RouteDecision, error) {
-	return router.RouteDecision{}, errors.New("synthetic failure")
+	return router.RouteDecision{}, errors.Join(router.ErrStart, errors.New("synthetic/private/path"))
 }
 func (failingRouter) Close() {}
 
@@ -48,7 +48,7 @@ func TestRouterFallbackIsRecordedOnTheTurn(t *testing.T) {
 	one.app.agent("gate").(*caller).hold <- struct{}{}
 	one.waitIdle(sidA)
 	via := one.turnAt(sidA, turnID(one.session(sidA).GetTurns())).GetVia()
-	if via.GetRouter() != "broken" || via.GetFallback() == "" {
+	if via.GetRouter() != "broken" || via.GetFallback() != router.ErrStart.Error() {
 		t.Fatalf("fallback not recorded: %+v", via)
 	}
 }

@@ -85,7 +85,7 @@ func (p *Plugin) Decide(ctx context.Context, request RouteRequest) (RouteDecisio
 		child, err := startProcess(p.ctx, p.id, p.argv, os.Environ())
 		if err != nil {
 			p.failed()
-			return fallback, errors.Join(ErrStart, err)
+			return fallback, ErrStart
 		}
 		// A restarted process cannot gain permission to read content.
 		if info := p.info.Load(); info != nil && !sameInfo(child.identity, *info) {

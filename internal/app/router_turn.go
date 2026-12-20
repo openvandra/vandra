@@ -14,8 +14,15 @@ import (
 
 var errRouterBusy = errors.New("bridge routing is already in progress")
 
-// maxFallbackText bounds the reason a turn records for its fallback.
-const maxFallbackText = 200
+// Keep process paths and plugin-provided text out of turn and stats records.
+func routerFailure(err error) string {
+	for _, known := range []error{router.ErrStart, router.ErrBusy, router.ErrClosed, router.ErrBackoff, router.ErrChanged, router.ErrRequest, router.ErrDecision, context.DeadlineExceeded, context.Canceled} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	return "router failed"
+}
 
 // routeBridge chooses once per user turn. Tool continuations use the same
 // upstream; the existing seed and bridge conversation code handles switching.
@@ -68,10 +75,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	}
 	rt, instance, why := a.routerFor(ctx, id)
 	if settings != nil {
-		rt, instance, why = a.defaultRouter(ctx, settings)
-		if rt != nil {
-			id = rt.Info().ID
-		}
+		rt, instance, why, id = a.defaultRouter(ctx, settings)
 	}
 	manual := func(why string, elapsed time.Duration) (*routedUpstream, error) {
 		selected := &routedUpstream{provider: p, model: in.GetModel(), fallback: why, decidedUs: uint64(elapsed.Microseconds())}
@@ -121,7 +125,8 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	}
 	fallback := ""
 	if err != nil {
-		fallback = truncate("router failed: "+err.Error(), maxFallbackText)
+		fallback = routerFailure(err)
+		decision = router.RouteDecision{Candidate: request.Pick}
 	}
 	selected := choices[decision.Candidate]
 	if err == nil && selected == nil {
@@ -129,7 +134,9 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	}
 	// An explicitly unreachable choice can use only its ordered fallbacks.
 	for _, c := range candidates {
-		if c.ID == decision.Candidate && c.Reachable != nil && !*c.Reachable {
+		if err == nil && c.ID == decision.Candidate && c.Reachable != nil && !*c.Reachable {
+			fallback = "router choice unreachable"
+			selected = nil
 			for _, id := range decision.Fallbacks {
 				found := false
 				for _, fallback := range candidates {

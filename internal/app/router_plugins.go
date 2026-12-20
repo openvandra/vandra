@@ -115,7 +115,7 @@ func (a *App) routeCounted(id string, took time.Duration, err error) {
 	}
 	why := ""
 	if err != nil {
-		why = err.Error()
+		why = routerFailure(err)
 	}
 	timedOut := errors.Is(err, context.DeadlineExceeded)
 	p.stats.get(id).call(took, why, err != nil && !timedOut, timedOut)

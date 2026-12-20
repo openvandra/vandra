@@ -94,35 +94,40 @@ func (a *App) commitRouter(ctx context.Context, p *plugins, rev registrar.Revisi
 
 // defaultRouter answers the router the Network's default names on this
 // Node, as routerFor does.
-func (a *App) defaultRouter(ctx context.Context, d *apppb.RouterSettings) (r router.Router, instance bool, why string) {
-	p, err := a.pluginsLoaded()
-	if err != nil {
-		return nil, false, routeUnavailable
+func (a *App) defaultRouter(ctx context.Context, d *apppb.RouterSettings) (r router.Router, instance bool, why, id string) {
+	id = d.Router
+	if row := d.Nodes[a.selfID()]; row != "" {
+		id, _, _ = strings.Cut(row, "@")
 	}
-	if err := a.importRouterDefault(ctx, d); err != nil {
-		return nil, false, routeUnavailable
+	p, err := a.pluginsLoaded()
+	if err != nil || a.importRouterDefault(ctx, d) != nil {
+		return nil, false, routeUnavailable, id
 	}
 	v, _, err := a.loadRouterDefault(ctx, p.reg)
 	if err != nil {
-		return nil, false, routeUnavailable
-	}
-	if v.Instance != "" {
-		return a.routerFor(ctx, v.Instance)
+		return nil, false, routeUnavailable, id
 	}
 	self := a.selfID()
-	name, ok := v.Nodes[self]
-	if !ok {
-		return nil, false, ""
+	name := v.Instance
+	if name == "" {
+		name = v.Nodes[self]
 	}
-	// A router bound to a Node is never another Node's of the same id.
-	if id, at, local := strings.Cut(name, "@"); local {
-		if at != self || a.Routers[id] == nil {
-			return nil, false, routeMissing
+	if name == "" {
+		if len(v.Nodes) > 0 {
+			return nil, false, routeMissing, ""
 		}
-		return a.Routers[id], false, ""
+		return nil, false, "", ""
 	}
-	if a.inproc[name] == nil {
-		return nil, false, routeMissing
+	id, at, local := strings.Cut(name, "@")
+	if local {
+		if at != self || a.Routers[id] == nil {
+			return nil, false, routeMissing, id
+		}
+		return a.Routers[id], false, "", id
 	}
-	return a.routerFor(ctx, name)
+	if a.inproc[id] == nil {
+		return nil, false, routeMissing, id
+	}
+	r, instance, why = a.routerFor(ctx, id)
+	return r, instance, why, id
 }

@@ -25,7 +25,7 @@ func TestRouterDefaultResolvesOnEachNode(t *testing.T) {
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Routers = map[string]router.Router{"cost": boundRouter{"cost"}} })
 	p := loadedPlugins(t, f)
 	a := f.app
-	r, instance, why := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "sticky", ChangedMs: 10})
+	r, instance, why, _ := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "sticky", ChangedMs: 10})
 	if r == nil || !instance || why != "" {
 		t.Fatalf("sticky default: %v %v %q", r, instance, why)
 	}
@@ -33,21 +33,21 @@ func TestRouterDefaultResolvesOnEachNode(t *testing.T) {
 		t.Errorf("a single Node's default is not the Network instance: %+v", v)
 	}
 	// An older setting does not replace a newer default.
-	if r, _, _ := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "cost", ChangedMs: 5}); r == nil || r.Info().ID != "sticky" {
+	if r, _, _, _ := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "cost", ChangedMs: 5}); r == nil || r.Info().ID != "sticky" {
 		t.Errorf("older setting replaced the default: %v", r)
 	}
 	cli := plugin.Device{Key: "c1", Member: true}
 	if _, _, err := p.grants.Disable(f.ctx, "sticky", plugin.Caller{Device: &cli}); err != nil {
 		t.Fatal(err)
 	}
-	if r, _, why := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "sticky", ChangedMs: 10}); r != nil || why != routeDisabled {
+	if r, _, why, id := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "sticky", ChangedMs: 10}); r != nil || why != routeDisabled || id != "sticky" {
 		t.Errorf("disabled default answered: %v %q", r, why)
 	}
 	if err := a.checkRouterDefault(f.ctx, &apppb.SaveRouter{Router: "sticky"}); err == nil || !strings.Contains(err.Error(), a.selfID()) {
 		t.Errorf("a disabled default accepted, or the Node not named: %v", err)
 	}
 	// An external router is bound to its Node.
-	if r, instance, _ := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "cost", ChangedMs: 20}); r == nil || instance {
+	if r, instance, _, _ := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "cost", ChangedMs: 20}); r == nil || instance {
 		t.Fatalf("external default: %v %v", r, instance)
 	}
 	v, rev, _ := a.loadRouterDefault(f.ctx, p.reg)
@@ -59,7 +59,7 @@ func TestRouterDefaultResolvesOnEachNode(t *testing.T) {
 	if _, err := p.reg.Commit(f.ctx, registrar.Command{Kind: registrar.KindPut, Key: routerDefaultKey, IfRevision: rev, Value: b}); err != nil {
 		t.Fatal(err)
 	}
-	if r, _, why := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "cost", ChangedMs: 20}); r != nil || why != routeMissing {
+	if r, _, why, _ := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "cost", ChangedMs: 20}); r != nil || why != routeMissing {
 		t.Errorf("another Node's router taken by its id: %v %q", r, why)
 	}
 }
