@@ -49,7 +49,7 @@ func (a *App) waitForSlot(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage,
 }
 
 func (a *App) resumeReplies(tx state.Tx, s *apppb.Session) error {
-	if s.Elsewhere != nil {
+	if s.Elsewhere != nil || s.GetUnlisted() {
 		return nil
 	}
 	q, err := loadQueue(tx, s.Id)

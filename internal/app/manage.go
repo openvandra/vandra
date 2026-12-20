@@ -179,9 +179,6 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, reaches func(*
 	if err != nil {
 		return err
 	}
-	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-		return &state.Rejection{Code: "running", Message: "stop the running turn before archiving"}
-	}
 	started, err := a.restingDescendants(tx, s)
 	if err != nil {
 		return err
@@ -193,11 +190,59 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, reaches func(*
 			}
 		}
 	}
+	if err := a.archivable(tx, s); err != nil {
+		return err
+	}
 	return a.unlistAll(tx, s, started)
 }
 
+// archivable refuses to archive s while it works or has work about to
+// start: a queued message would start a turn after the archive, and the
+// archive would not hold. A paused queue waits for the person.
+func (a *App) archivable(tx state.Tx, s *apppb.Session) error {
+	busy, err := a.working(tx, s)
+	if err != nil || !busy {
+		return err
+	}
+	return &state.Rejection{Code: codeNotIdle, Message: "the session is working; cancel its turn (turn_cancel) and let its queue settle, then archive it"}
+}
+
+// working says whether s runs, its agent included, awake on its own
+// before the Node has followed it; or has work the Node would start by
+// itself: a resume, a starting entry, one waiting for a slot or memory,
+// or a queue not paused.
+func (a *App) working(tx state.Tx, s *apppb.Session) (bool, error) {
+	if agentAwake(a.agent(s.GetAgent()), s) {
+		return true, nil
+	}
+	q, err := loadQueue(tx, s.GetId())
+	if err != nil {
+		return false, err
+	}
+	return s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetRetry() != nil || q.starting() != nil ||
+		q.index.GetWaitingForSlot() || q.index.GetWaitingForMemory() || len(q.index.GetOrder()) > 0 && !q.index.GetPaused(), nil
+}
+
+const (
+	// codeNotIdle refuses to archive a session at work; codeArchived refuses to
+	// hand an archived session a message, which would take it back to
+	// the lists unasked.
+	codeNotIdle  = "not_idle"
+	codeArchived = "archived"
+)
+
+// refuseArchived refuses work handed to s, archived: only the person, on
+// a device, takes it back to the lists by writing in it, or unarchives it.
+func refuseArchived(s *apppb.Session) error {
+	if s.GetUnlisted() {
+		return &state.Rejection{Code: codeArchived, Message: "the session is archived; unarchive it first (session_unarchive)"}
+	}
+	return nil
+}
+
 // restingDescendants are the sessions s started, and theirs, that are
-// listed and at rest: those archiving s archives too.
+// listed and at rest, as archivable judges s itself: those archiving s
+// archives too. One with work about to start stays listed.
 func (a *App) restingDescendants(tx state.Tx, s *apppb.Session) ([]*apppb.Session, error) {
 	all, err := a.descendants(tx, s)
 	if err != nil {
@@ -205,7 +250,14 @@ func (a *App) restingDescendants(tx state.Tx, s *apppb.Session) ([]*apppb.Sessio
 	}
 	var out []*apppb.Session
 	for _, c := range all {
-		if !c.GetUnlisted() && c.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
+		if c.GetUnlisted() {
+			continue
+		}
+		busy, err := a.working(tx, c)
+		if err != nil {
+			return nil, err
+		}
+		if !busy {
 			out = append(out, c)
 		}
 	}

@@ -101,8 +101,20 @@ func (q *sessionQueue) occupiesSlot() bool {
 	return len(q.index.Order) > 0
 }
 
+// writeIn takes s back to the lists for the person writing in it on a
+// device, as they see it; anyone else is refused an archived session.
+func (a *App) writeIn(tx state.Tx, s *apppb.Session, person bool) error {
+	if person {
+		return a.relist(tx, s)
+	}
+	return refuseArchived(s)
+}
+
+// admitSession admits a turn of s, refusing one of s archived: nothing
+// starts it, its agent's own wake included, until the person lists it
+// again (writeIn, unarchive, a run of its queue on a device).
 func (a *App) admitSession(tx state.Tx, s *apppb.Session) error {
-	if err := a.relist(tx, s); err != nil {
+	if err := refuseArchived(s); err != nil {
 		return err
 	}
 	return a.activeSlot(tx, s.Id, false)

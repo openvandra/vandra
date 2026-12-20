@@ -1041,7 +1041,8 @@ service Vandra {
         "archived at once; any other only once the user allows it when asked, "
         "so archive one only when the user asked you to. A session that is "
         "working is not archived: stop it first with turn_cancel if you mean "
-        "to."
+        "to. An archived session takes no messages until it is brought back "
+        "with session_unarchive."
       token_description:
         "Archives an idle session and the sessions it started, taking them "
         "out of the session lists while keeping everything they hold; "
@@ -1054,9 +1055,15 @@ service Vandra {
       name: "session.unarchive"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_SESSION
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_CONTROL
       description:
+        "Bring an archived session back to the user's lists, so it takes "
+        "messages again: one you started (or one it started) at once; any "
+        "other only once the user allows it when asked. Only that session "
+        "comes back, not those it started."
+      token_description:
         "Brings an archived session back to the session lists; answers "
         "nothing."
     };

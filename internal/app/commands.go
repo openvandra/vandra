@@ -599,6 +599,11 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	if err != nil {
 		return err
 	}
+	if guest != nil || via != nil {
+		if err := refuseArchived(s); err != nil {
+			return err
+		}
+	}
 	if len(m.GetAttachments()) > 0 && a.Uploads == "" {
 		return invalid("this Node takes no files")
 	}
@@ -620,7 +625,7 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		}
 	}
 	dirty := s.GetUnlisted() || wrote || withdrew
-	if err := a.relist(tx, s); err != nil {
+	if err := a.writeIn(tx, s, guest == nil && via == nil); err != nil {
 		return err
 	}
 	if a.agent(s.GetAgent()) == nil {

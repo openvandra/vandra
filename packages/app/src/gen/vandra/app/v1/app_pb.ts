@@ -202,7 +202,9 @@ export type Session = Message$1<"vandra.app.v1.Session"> & {
   /**
    * unlisted keeps it out of the lists of conversations, where its agent's
    * past session stands for it: one opened to read, or closed with
-   * "session.archive". Asking a turn of it lists it again. The Node
+   * "session.archive". The person writing in it on a device lists it
+   * again, as "session.unarchive" does; anyone else's message is refused
+   * as "archived". The Node
    * archives by itself one that another session started, that no one has
    * sent a message to through a client, once it has been at rest with
    * nothing pending for 24 hours.
@@ -5001,7 +5003,7 @@ export const ArchiveSessionSchema: GenMessage<ArchiveSession> = /*@__PURE__*/
  */
 export type UnarchiveSession = Message$1<"vandra.app.v1.UnarchiveSession"> & {
   /**
-   * session is the id of the session.
+   * session is the id or uri of the session.
    *
    * @generated from field: string session_id = 1 [json_name = "session"];
    */
