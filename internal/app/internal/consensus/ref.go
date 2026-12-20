@@ -14,8 +14,8 @@ var (
 	// ErrRefFormat is a ref of another format, such as one written before
 	// members carried their raft ids: none is read.
 	ErrRefFormat = errors.New("consensus: snapshot ref of another format, without raft ids")
-	// ErrNoRaftID is a member named without its raft id.
-	ErrNoRaftID = errors.New("consensus: a member without its raft id")
+	// ErrNoRaftID is a member named without a valid raft id.
+	ErrNoRaftID = errors.New("consensus: a member without a valid raft id")
 )
 
 // MarshalRef encodes a snapshot ref for a consensus message.
@@ -59,7 +59,7 @@ func UnmarshalRef(b []byte) (SnapshotRef, error) {
 	}
 	for i := uint32(0); i < n; i++ {
 		m := Member{ID: binary.BigEndian.Uint64(b), Raft: binary.BigEndian.Uint64(b[8:]), Role: Role(b[16])}
-		if m.Raft == 0 {
+		if !ValidRaftID(m.Raft) {
 			return r, ErrNoRaftID
 		}
 		r.Members = append(r.Members, m)

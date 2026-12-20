@@ -152,11 +152,11 @@ func (p *Plugin) format(s consensus.Start) error {
 			ref.Members[i].Raft = self
 		case m.ID == s.Self:
 			self = m.Raft
-		case m.Raft == 0:
+		case !consensus.ValidRaftID(m.Raft):
 			return consensus.ErrNoRaftID
 		}
 	}
-	if self == 0 {
+	if !consensus.ValidRaftID(self) {
 		return consensus.ErrNoRaftID
 	}
 	ref.Epoch = s.Epoch

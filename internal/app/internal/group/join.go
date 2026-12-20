@@ -2,8 +2,6 @@ package group
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,11 +40,10 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	}
 	// This Node joins under a raft id never used: the one its join draws,
 	// whatever the list says. Every other member is named by its own.
-	var nonce [8]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
+	raft, err := consensus.NewRaftID()
+	if err != nil {
 		return err
 	}
-	raft := binary.BigEndian.Uint64(nonce[:]) | 1
 	members = slices.Clone(members)
 	for i := range members {
 		if members[i].ID == n.cfg.Self {
@@ -66,7 +63,7 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	n.volatile()
 	// Dropped before the join is recorded: a Node that stops between the
 	// two holds neither and joins again.
-	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return tx.Drop(registrar.Collection) })
+	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return tx.Drop(registrar.Collection) })
 	if err != nil {
 		return err
 	}

@@ -99,13 +99,13 @@ func decodeMeta(b []byte, m *meta) error {
 	b = b[1:]
 	m.epoch = consensus.Epoch{N: binary.BigEndian.Uint64(b), Node: binary.BigEndian.Uint64(b[8:])}
 	m.join, m.self = binary.BigEndian.Uint64(b[16:]), binary.BigEndian.Uint64(b[24:])
-	if m.self == 0 {
+	if !consensus.ValidRaftID(m.self) {
 		return consensus.ErrNoRaftID
 	}
 	m.roles, m.nodes = map[uint64]consensus.Role{}, map[uint64]uint64{}
 	for b = b[32:]; len(b) > 0; b = b[17:] {
 		id := binary.BigEndian.Uint64(b)
-		if id == 0 {
+		if !consensus.ValidRaftID(id) {
 			return consensus.ErrNoRaftID
 		}
 		m.roles[id], m.nodes[id] = consensus.Role(b[16]), binary.BigEndian.Uint64(b[8:])

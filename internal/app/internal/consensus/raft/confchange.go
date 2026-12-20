@@ -40,7 +40,7 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 		}
 		id, ok := p.raftID(c.Node)
 		if !ok {
-			if c.Raft == 0 {
+			if !consensus.ValidRaftID(c.Raft) {
 				return consensus.ErrNoRaftID
 			}
 			id = c.Raft

@@ -76,7 +76,7 @@ var (
 	ErrTooManyVotes = errors.New("at most 5 voters, at most one of them a witness")
 	ErrNoVoter      = errors.New("a group needs a voter")
 	ErrNoMajority   = errors.New("the reachable voters would not be a majority of the new configuration")
-	ErrBadMember    = errors.New("a member is listed twice, has no known role, or has no raft id")
+	ErrBadMember    = errors.New("a member is listed twice, has no known role, or has no valid raft id")
 	// ErrWitnessRole gives a Node run as a witness, or a witness being
 	// staged, a role but Witness.
 	ErrWitnessRole = errors.New("a Node run as a witness may only be a witness member")
@@ -89,7 +89,7 @@ func Validate(ms []consensus.Member) error {
 	voters, witnesses, staged := 0, 0, 0
 	seen, rafts := map[uint64]bool{}, map[uint64]bool{}
 	for _, m := range ms {
-		if seen[m.ID] || rafts[m.Raft] || m.ID == 0 || m.Raft == 0 {
+		if seen[m.ID] || rafts[m.Raft] || m.ID == 0 || !consensus.ValidRaftID(m.Raft) {
 			return ErrBadMember
 		}
 		seen[m.ID], rafts[m.Raft] = true, true
