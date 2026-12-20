@@ -80,6 +80,8 @@ var (
 	// ErrRaftIDBound gives a Node a raft id the configuration binds to
 	// another Node.
 	ErrRaftIDBound = errors.New("the configuration binds that raft id to another Node: a Node is added under the raft id its own join drew")
+	// ErrVoterRaftID gives a voter or a witness another raft id.
+	ErrVoterRaftID = errors.New("a voter keeps its raft id: remove it, and add its Node again under the raft id its new join drew")
 	// ErrWitnessRole gives a Node run as a witness, or a witness being
 	// staged, a role but Witness.
 	ErrWitnessRole = errors.New("a Node run as a witness may only be a witness member")
@@ -119,11 +121,11 @@ func Validate(ms []consensus.Member) error {
 	return nil
 }
 
-// applyChange gives c's Node its role: a member keeps its raft id, a
-// Node joining takes the one the change records.
+// applyChange gives c's Node its role and the raft id the change
+// records; a member the change names none for keeps its own.
 func applyChange(ms []consensus.Member, c consensus.Change) []consensus.Member {
 	raft := c.Raft
-	if i := slices.IndexFunc(ms, func(m consensus.Member) bool { return m.ID == c.Node }); i >= 0 {
+	if i := slices.IndexFunc(ms, func(m consensus.Member) bool { return m.ID == c.Node }); i >= 0 && raft == 0 {
 		raft = ms[i].Raft
 	}
 	out := slices.DeleteFunc(slices.Clone(ms), func(m consensus.Member) bool { return m.ID == c.Node })

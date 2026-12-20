@@ -131,7 +131,8 @@ type Proposed struct {
 type Change struct {
 	Node uint64
 	// Raft is, for a Node joining, the id its join drew, which the
-	// change records; a member keeps its own.
+	// change records; a member keeps its own, but one that votes for
+	// nothing may be given the id a later join of its Node drew.
 	Raft uint64
 	Role Role
 	// Remove takes Node out of the group; Role is ignored.
@@ -145,8 +146,9 @@ var (
 	ErrStopped   = errors.New("consensus stopped")
 	ErrBusy      = errors.New("membership change in progress")
 	// ErrRaftIDBound is a change giving a Node a raft id the
-	// configuration binds to another.
-	ErrRaftIDBound = errors.New("consensus: the raft id is another Node's")
+	// configuration binds to another, or a voter a raft id other than
+	// its own.
+	ErrRaftIDBound = errors.New("consensus: the raft id is another Node's, or the Node votes under another")
 	// ErrLostState is a member that lost the log it voted with: it votes
 	// no more, and is to be removed by a person.
 	ErrLostState = errors.New("member_lost_its_state")

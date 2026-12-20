@@ -17,7 +17,8 @@ import (
 // the witness, and which Node each raft id is. A member keeps its raft
 // id; a Node joining is added under the one its join drew, which the
 // change names: ErrNoRaftID if it does not, ErrRaftIDBound if another
-// member holds it. Raft enters a joint
+// member holds it. A member that votes for nothing may be staged again
+// under a new one in a change that also removes it. Raft enters a joint
 // configuration when more than one voter changes, and leaves it by
 // itself.
 func (p *Plugin) Change(cs []consensus.Change) error {
@@ -40,7 +41,16 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 			typ = pb.ConfChangeAddLearnerNode
 		}
 		id, ok := p.raftID(c.Node)
-		if !ok {
+		switch {
+		case ok && !c.Remove && c.Raft != 0 && c.Raft != id:
+			// A Node staged again under the raft id its new join drew:
+			// its old one, voting for nothing, leaves in this change.
+			again := slices.ContainsFunc(cs, func(x consensus.Change) bool { return x.Node == c.Node && x.Remove })
+			if _, bound := p.st.nodes[c.Raft]; bound || !again || p.st.roles[id].Votes() || !consensus.ValidRaftID(c.Raft) {
+				return consensus.ErrRaftIDBound
+			}
+			id = c.Raft
+		case !ok:
 			if !consensus.ValidRaftID(c.Raft) {
 				return consensus.ErrNoRaftID
 			}
