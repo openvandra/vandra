@@ -8,6 +8,7 @@ package group
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -206,7 +207,10 @@ func (n *Node) volatile() {
 }
 
 // Form starts the first configuration of a group with members: the end
-// of a person's init.
+// of a person's init. Each member is named under the raft id its Node
+// drew to form under (FormRaftID), as a joining Node is under the one
+// its join drew: this Node refuses any other with ErrFormRaftID, and
+// takes its own, so it forms under each raft id once.
 func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consensus.Member) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -217,6 +221,13 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 		return err
 	}
 	if err := n.asWitness(members, false); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(members, func(m consensus.Member) bool { return m.ID == n.cfg.Self })
+	if i < 0 {
+		return ErrNotInConfiguration
+	}
+	if err := n.takeFormRaftID(members[i]); err != nil {
 		return err
 	}
 	// Each step leaves a Node that is no member and forms again: the

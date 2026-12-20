@@ -17,8 +17,9 @@ import (
 // before it resumes the join.
 const joinFile = "join.json"
 
-// ErrNotInConfiguration is a join whose members do not include this Node.
-var ErrNotInConfiguration = errors.New("group: the configuration to join does not include this Node")
+// ErrNotInConfiguration is a join or a formation whose members do not
+// include this Node.
+var ErrNotInConfiguration = errors.New("group: the configuration does not include this Node")
 
 type joinState struct {
 	Epoch   consensus.Epoch    `json:"epoch"`

@@ -14,6 +14,8 @@ type Candidate struct {
 	// Online is how long the Node was online in the last week.
 	Online  float64
 	Witness bool
+	// Raft is the raft id the Node drew to form under (FormRaftID).
+	Raft uint64
 }
 
 // Plan is a recommended configuration and what it costs.
@@ -59,10 +61,10 @@ func Recommend(cands []Candidate) Plan {
 		if i < voters {
 			role = consensus.Voter
 		}
-		p.Members = append(p.Members, consensus.Member{ID: c.ID, Raft: c.ID, Role: role})
+		p.Members = append(p.Members, consensus.Member{ID: c.ID, Raft: c.Raft, Role: role})
 	}
 	if len(nodes) == 2 && len(witnesses) > 0 {
-		p.Members = append(p.Members, consensus.Member{ID: witnesses[0].ID, Raft: witnesses[0].ID, Role: consensus.Witness})
+		p.Members = append(p.Members, consensus.Member{ID: witnesses[0].ID, Raft: witnesses[0].Raft, Role: consensus.Witness})
 	}
 	if len(nodes) == 2 && len(witnesses) == 0 {
 		p.AddWitness, p.Warning = true, NoWitnessCost
