@@ -203,7 +203,7 @@ func TestATokenCommandRunsOncePerIdempotencyKey(t *testing.T) {
 	body := `{"cwd":"` + dir + `","agent":"gate","title":"once"}`
 	var ids []any
 	for range 2 {
-		code, got := f.api(loopback, token, "session.create", body, "Idempotency-Key", "k1")
+		code, got := f.api(loopback, token, "session.create", body, "Idempotency-Key", "session:create:1")
 		if code != http.StatusOK {
 			t.Fatalf("create: %d %v", code, got)
 		}
@@ -212,7 +212,7 @@ func TestATokenCommandRunsOncePerIdempotencyKey(t *testing.T) {
 	if ids[0] != ids[1] || ids[0] == nil {
 		t.Fatalf("a retried create made %v", ids)
 	}
-	if code, _ := f.api(loopback, token, "session.create", `{"cwd":"`+dir+`","agent":"gate","title":"other"}`, "Idempotency-Key", "k1"); code != http.StatusConflict {
+	if code, _ := f.api(loopback, token, "session.create", `{"cwd":"`+dir+`","agent":"gate","title":"other"}`, "Idempotency-Key", "session:create:1"); code != http.StatusConflict {
 		t.Fatalf("another command under the same key: %d", code)
 	}
 	created := 0

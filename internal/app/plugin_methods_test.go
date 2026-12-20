@@ -233,7 +233,7 @@ func TestPluginOpReadsOnlyOwnOutcome(t *testing.T) {
 	}
 	tok, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope(), time.Hour)
 	other, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
-	for _, key := range []string{"run/1", strings.Repeat("a", 65)} {
+	for _, key := range []string{"run/1", "run:1", strings.Repeat("a", 65)} {
 		if code, _ := f.api(loopback, tok, pluginRestart, `{"instance":"sticky"}`, "Idempotency-Key", key); code != 400 {
 			t.Fatal(code)
 		}

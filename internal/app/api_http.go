@@ -135,7 +135,7 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 		fail(http.StatusNotFound, "not_found", "no such method for tokens")
 		return
 	}
-	if keys := r.Header.Values("Idempotency-Key"); len(keys) > 1 || len(keys) == 1 && !ValidOp(keys[0]) {
+	if keys := r.Header.Values("Idempotency-Key"); strings.HasPrefix(m.Name, "plugin.") && (len(keys) > 1 || len(keys) == 1 && !ValidOp(keys[0])) {
 		fail(http.StatusBadRequest, "invalid", "invalid Idempotency-Key")
 		return
 	}
