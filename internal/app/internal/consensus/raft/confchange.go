@@ -66,6 +66,11 @@ func (p *Plugin) Change(cs []consensus.Change) error {
 		cc.Changes = append(cc.Changes, &pb.ConfChangeSingle{Type: typ.Enum(), NodeId: new(id)})
 		cc.Context = binary.BigEndian.AppendUint64(append(cc.Context, byte(c.Role)), c.Node)
 	}
+	// A sole voter can commit this entry before Change returns. Reject
+	// invalid batches before they can reach the log.
+	if err := p.validateConfChange(cc); err != nil {
+		return err
+	}
 	if err := p.rn.ProposeConfChange(cc); err != nil {
 		return p.dropped(err)
 	}
