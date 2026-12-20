@@ -45,8 +45,10 @@ type Plugin struct {
 	st *store
 	// self is this member's raft id: its Node's for a configuration it
 	// formed, the one its join drew otherwise.
-	self  uint64
-	group string
+	self uint64
+	// selfNode is this member's Node.
+	selfNode uint64
+	group    string
 	// lead binds a leader this member heard only on a voter's word,
 	// outside its configuration, to its Node, to answer it.
 	lead struct{ raft, node uint64 }
@@ -135,7 +137,7 @@ func (p *Plugin) Start(s consensus.Start) error {
 		st.wal.close()
 		return err
 	}
-	p.rn, p.self, p.group, p.delivered = rn, self, s.Group, applied
+	p.rn, p.self, p.selfNode, p.group, p.delivered = rn, self, s.Self, s.Group, applied
 	p.lead.raft, p.lead.node = 0, 0
 	p.publish()
 	return nil
@@ -258,7 +260,7 @@ func (p *Plugin) Recv(from uint64, msg []byte) {
 	}
 	if m.GetType() == pb.MsgSnap {
 		ref, err := consensus.UnmarshalRef(m.GetSnapshot().GetData())
-		if err != nil || ref.Epoch != p.st.epoch || !matches(ref, m.GetSnapshot().GetMetadata()) {
+		if err != nil || ref.Epoch != p.st.epoch || !matches(ref, m.GetSnapshot().GetMetadata()) || !p.keepsSelf(ref) {
 			return
 		}
 		if p.host.Fetch(from, ref) != nil {
