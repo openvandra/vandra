@@ -409,6 +409,7 @@ func (t *transcripts) head(session string) ([]byte, uint64) {
 // its first item and the offset after its last. Its items under prev, the
 // epoch before its tail was found again, stand shift further on.
 type transcriptHead struct {
+	index        *index
 	epoch        []byte
 	start, items uint64
 	prev         []byte
@@ -430,7 +431,7 @@ func (t *transcripts) heads() map[string]transcriptHead {
 	for id, x := range indexes {
 		unlock := x.lock("heads")
 		if x.isReady() {
-			h := transcriptHead{epoch: x.epoch, start: x.base, items: x.head()}
+			h := transcriptHead{index: x, epoch: x.epoch, start: x.base, items: x.head()}
 			if x.prev != nil {
 				h.prev, h.shift = x.prev, x.base-x.prevBase
 			}

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -106,7 +107,7 @@ func (a *App) turnScanLoop(ctx context.Context) {
 				for id, h := range heads {
 					if err := a.scanTurns(ctx, id, h, prices, kept); err != nil {
 						delete(kept, id)
-						if ctx.Err() == nil && !isNotFound(err) {
+						if ctx.Err() == nil && !isNotFound(err) && !errors.Is(err, errStaleHead) {
 							slog.Warn("turns not found in a transcript", "error", err)
 						}
 					}
@@ -130,6 +131,35 @@ func (a *App) pokeScan() {
 	}
 }
 
+var errStaleHead = errors.New("app: transcript changed during scan")
+
+// Binding commits before it forgets the old index. Check both the committed
+// source and the live index in each write, including batches before the first
+// page read, which would otherwise drop turns on a stale epoch mismatch.
+func (a *App) updateScan(ctx context.Context, id string, h transcriptHead, write func(state.Tx) error) error {
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return err
+		}
+		x := h.index
+		// A reader holding the index may itself be waiting for state.
+		// Leave a busy index to the next pass instead of blocking a writer.
+		if x.source != sourceOf(transcriptRef(s)) || !x.mu.TryLock() {
+			return errStaleHead
+		}
+		defer x.mu.Unlock()
+		t := a.transcripts
+		t.mu.Lock()
+		current := t.indexes[id] == x
+		t.mu.Unlock()
+		if !current || !x.isReady() || !bytes.Equal(x.epoch, h.epoch) {
+			return errStaleHead
+		}
+		return write(tx)
+	})
+}
+
 // scanTurns finds the turns of session id's transcript, which stands at h,
 // from where the last pass left off.
 func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, prices priceSnapshot, kept map[string]*scanning) error {
@@ -142,20 +172,26 @@ func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, prices
 		}
 		kept[id] = k
 	}
-	if !bytes.Equal(k.state.GetEpoch(), h.epoch) && h.prev != nil {
-		if err := a.rebaseTurns(ctx, id, h, k); err != nil {
+	if !bytes.Equal(k.state.GetEpoch(), h.epoch) {
+		// A shrink since heads may not have reached the follower yet.
+		if err := a.transcripts.warm(ctx, id); err != nil {
 			return err
 		}
-		k.reprice = nil
+		if h.prev != nil {
+			if err := a.rebaseTurns(ctx, id, h, k); err != nil {
+				return err
+			}
+			k.reprice = nil
+		}
 	}
 	if !bytes.Equal(k.state.GetEpoch(), h.epoch) {
 		// Rewritten: what was found no longer locates anything.
-		if err := a.dropExternal(ctx, id); err != nil {
+		if err := a.dropExternal(ctx, id, h); err != nil {
 			return err
 		}
 		k.state, k.owner, k.reprice = &apppb.TurnScan{Epoch: h.epoch, Pricing: pricing}, nil, nil
 		k.calls.reset()
-		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		if err := a.updateScan(ctx, id, h, func(tx state.Tx) error {
 			if err := k.calls.save(tx, id); err != nil {
 				return err
 			}
@@ -212,7 +248,7 @@ func (a *App) scanTurns(ctx context.Context, id string, h transcriptHead, prices
 			}
 			k.state.Scanned++
 		}
-		err = a.srv.Update(ctx, func(tx state.Tx) error {
+		err = a.updateScan(ctx, id, h, func(tx state.Tx) error {
 			for _, r := range save {
 				if err := saveTurn(tx, id, r); err != nil {
 					return err
@@ -243,7 +279,7 @@ func (a *App) repriceCalls(ctx context.Context, id string, h transcriptHead, pri
 		k.reprice = nil
 		next := proto.CloneOf(k.state)
 		next.Pricing = pricing
-		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		if err := a.updateScan(ctx, id, h, func(tx state.Tx) error {
 			return saveScan(tx, id, next)
 		}); err != nil {
 			return err
@@ -299,7 +335,7 @@ func (a *App) repriceCalls(ctx context.Context, id string, h transcriptHead, pri
 	r.calls.dirty = true
 	if len(stale)+len(r.calls.changed)+2 > scanBatch {
 		for batch := range slices.Chunk(stale, scanBatch) {
-			if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			if err := a.updateScan(ctx, id, h, func(tx state.Tx) error {
 				for _, n := range batch {
 					if err := tx.Delete(modelCallsOf(id), turnID(n)); err != nil {
 						return err
@@ -317,7 +353,7 @@ func (a *App) repriceCalls(ctx context.Context, id string, h transcriptHead, pri
 	}
 	next := proto.CloneOf(k.state)
 	next.Pricing = r.pricing
-	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+	if err := a.updateScan(ctx, id, h, func(tx state.Tx) error {
 		if err := r.calls.save(tx, id); err != nil {
 			return err
 		}
@@ -538,7 +574,7 @@ func saveScan(tx state.Tx, id string, s *apppb.TurnScan) error {
 }
 
 // dropExternal deletes the turns of session id found in its transcript.
-func (a *App) dropExternal(ctx context.Context, id string) error {
+func (a *App) dropExternal(ctx context.Context, id string, h transcriptHead) error {
 	var drop []string
 	for after := uint64(0); ; {
 		page, err := a.srv.Read(ctx, turnsOf(id), after, 256, 4<<20)
@@ -558,7 +594,7 @@ func (a *App) dropExternal(ctx context.Context, id string) error {
 	// A few at a time: a transaction writes at most so many rows, and
 	// what one leaves the next pass drops.
 	for batch := range slices.Chunk(drop, scanBatch) {
-		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		if err := a.updateScan(ctx, id, h, func(tx state.Tx) error {
 			for _, d := range batch {
 				if err := tx.Delete(turnsOf(id), d); err != nil {
 					return err

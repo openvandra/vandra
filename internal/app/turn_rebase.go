@@ -69,7 +69,7 @@ func (a *App) rebaseTurns(ctx context.Context, id string, h transcriptHead, k *s
 	for from := 0; ; from += scanBatch {
 		to := min(from+scanBatch, len(moved))
 		last := to == len(moved)
-		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		if err := a.updateScan(ctx, id, h, func(tx state.Tx) error {
 			for i := from; i < to; i++ {
 				if g, ok := gone[i]; ok {
 					if err := tx.Delete(turnsOf(id), g); err != nil {
