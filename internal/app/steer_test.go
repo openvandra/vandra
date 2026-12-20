@@ -56,6 +56,34 @@ func TestSteeringGivesTheRunningTurnTheMessage(t *testing.T) {
 	f.waitIdle(sid)
 }
 
+type endingSteerer struct{ *gate }
+
+func (g endingSteerer) Steer(ctx context.Context, _ SessionRef, p Prompt) error {
+	g.steered <- p.Text
+	<-ctx.Done()
+	return ErrNoTurn
+}
+
+func TestRejectedSteeringKeepsOrderAtTurnEnd(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return endingSteerer{g} })
+	create(f)
+	f.must("session.send", send("original"))
+	f.started("original")
+	f.must("session.send", send("later"))
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "first", Steer: true})
+	f.steered("first")
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "second", Steer: true})
+	f.agent.release <- nil
+	for _, text := range []string{"first", "second", "later"} {
+		f.started(text)
+		f.agent.release <- nil
+	}
+	f.waitIdle(sid)
+	if len(f.agent.steered) != 0 || len(f.queue(sid)) != 0 {
+		t.Fatal("unexpected extra steering or queued message")
+	}
+}
+
 // What the turn will not take waits first in the queue, and a turn that
 // was stopped leaves it there for the user.
 func TestASteerTheTurnRefusesWaitsFirst(t *testing.T) {

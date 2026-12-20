@@ -157,7 +157,14 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.Que
 			return err
 		}
 		if !accepted {
-			return q.restore([]*apppb.QueuedMessage{m})
+			// Restore the rejected head and its waiting successors in one
+			// pass. Separate insertions at the same position reverse them.
+			back := append([]*apppb.QueuedMessage{m}, q.index.Steering...)
+			q.index.Steering = nil
+			a.mu.Lock()
+			t.steeringPending = false
+			a.mu.Unlock()
+			return q.restore(back)
 		}
 		q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_STEERED, t.record.Id)
 		return q.save()
