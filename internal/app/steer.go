@@ -68,11 +68,17 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 		return nil, err
 	}
 	a.mu.Lock()
-	if t.steeringClosed || t.steeringDone != nil || t.record.GetUnconfirmedSteer() != 0 {
+	if t.steeringClosed || t.steeringDone != nil {
+		t.steeringPending = true
+		a.mu.Unlock()
+		return nil, nil
+	}
+	if t.record.GetUnconfirmedSteer() != 0 {
 		a.mu.Unlock()
 		return nil, nil
 	}
 	done := make(chan struct{})
+	t.steeringPending = len(q.index.Steering) > 1
 	t.submitted.Store(true)
 	delivery, cancel := context.WithCancel(t.ctx)
 	t.steeringDone, t.steeringCancel = done, cancel
@@ -81,8 +87,12 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 		cancel()
 		a.mu.Lock()
 		t.steeringDone, t.steeringCancel = nil, nil
+		more := t.steeringPending && !t.steeringClosed && t.record.GetUnconfirmedSteer() == 0
 		close(done)
 		a.mu.Unlock()
+		if more {
+			a.touch(id)
+		}
 	}
 	m := q.index.Steering[0]
 	q.index.Steering = q.index.Steering[1:]
@@ -106,7 +116,6 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 		a.turns.Go(func() {
 			a.giveSteering(delivery, id, t, m)
 			finish()
-			a.touch(id)
 		})
 	}
 	return after, t.saveRecord(tx, id)

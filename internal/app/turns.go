@@ -25,6 +25,7 @@ type turn struct {
 	steeringDone       chan struct{}
 	steeringCancel     context.CancelFunc
 	steeringClosed     bool
+	steeringPending    bool
 	routeVia           atomic.Pointer[apppb.TurnVia]
 	routeMu            sync.Mutex
 	routed             bool

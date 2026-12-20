@@ -132,10 +132,11 @@ func (a *App) admitAttempt(id string, t *turn, retry bool) bool {
 		a.mu.Unlock()
 		return false
 	}
-	closed := t.steeringClosed
-	t.steeringClosed = false
+	pending := t.steeringPending
+	t.steeringClosed, t.steeringPending = false, false
 	a.mu.Unlock()
-	if closed {
+	// A spurious touch could restart a failed agent-initiated turn.
+	if pending {
 		a.touch(id)
 	}
 	return true

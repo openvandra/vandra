@@ -261,6 +261,13 @@ func TestPoolSteeringDuringMemberCommit(t *testing.T) {
 	}
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "destination", Steer: true})
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		q, err := loadQueue(tx, sid)
+		if err != nil {
+			return err
+		}
+		if len(q.index.Steering) != 1 {
+			return errors.New("steering left the queue during handoff")
+		}
 		deliver, err := a.takeSteering(tx, sid, active)
 		if deliver != nil {
 			deliver(false)
