@@ -247,10 +247,10 @@ func TestFormingAbortsBeforeOverwritingWALWhenRetiringJoinFails(t *testing.T) {
 			}
 			fs.calls, armed = 0, true
 			if tc.failSync {
-				node.syncJoinDir = func(string) error { return errors.New("dir: sync failed") }
+				node.syncMembershipDir = func(string) error { return errors.New("dir: sync failed") }
 			}
 			err = node.Form(context.Background(), epF, []consensus.Member{{ID: nodeB, Raft: formY, Role: consensus.Voter}})
-			node.syncJoinDir = syncDir
+			node.syncMembershipDir = syncDir
 			armed = false
 			if err == nil {
 				t.Fatal("Form succeeded though retiring join.json failed")
