@@ -65,16 +65,12 @@ func (g endingSteerer) Steer(ctx context.Context, _ SessionRef, p Prompt) error 
 }
 
 func TestRejectedSteeringKeepsOrderAtTurnEnd(t *testing.T) {
-	for _, early := range []bool{false, true} {
-		name := "closing first"
-		if early {
-			name = "refusal first"
-		}
-		t.Run(name, func(t *testing.T) { checkSteeringOrder(t, early) })
+	for _, name := range []string{"closing first", "refusal first", "arrival before closing"} {
+		t.Run(name, func(t *testing.T) { checkSteeringOrder(t, name) })
 	}
 }
 
-func checkSteeringOrder(t *testing.T, early bool) {
+func checkSteeringOrder(t *testing.T, order string) {
 	f := newFixtureWith(t, func(g *gate) Agent { return endingSteerer{g} })
 	create(f)
 	f.must("session.send", send("original"))
@@ -89,13 +85,21 @@ func checkSteeringOrder(t *testing.T, early bool) {
 	active := f.app.active[sid]
 	cancel, done := active.steeringCancel, active.steeringDone
 	f.app.mu.Unlock()
-	if early {
+	if order != "closing first" {
 		// Simulate expiry of the delivery before the turn starts closing.
 		cancel()
 		<-done
 	}
-	f.app.finishSteering(active)
+	if order != "arrival before closing" {
+		f.app.finishSteering(active)
+	}
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "last", Steer: true})
+	if order == "arrival before closing" {
+		if err := f.app.step(f.ctx, sid); err != nil {
+			t.Fatal(err)
+		}
+		f.app.finishSteering(active)
+	}
 	f.agent.release <- nil
 	for _, text := range []string{"first", "second", "last", "later"} {
 		f.started(text)
