@@ -12,9 +12,21 @@ message RouterInfo {
 message RouterSettings {
  string router = 1;
  int64 changed_ms = 2;
+ map<string,string> nodes = 3;
+ bool explicit_default = 4;
 }
 // Command "router.save" sets the Network default. Empty means manual.
-message SaveRouter { string router = 1; }
+message SaveRouter {
+ string router = 1;
+ // Confirm the full table, qualifying each external id as id@node.
+ map<string,string> nodes = 2;
+ bool confirm = 3;
+}
+message CheckRouter { string binding = 1; }
+message RouterCoverage {
+ bool sessions = 1;
+ bool enabled = 2;
+}
 // Only Network Nodes may query or announce shared router settings.
 message GetSharedRouter {}
 message RouterChanged {}

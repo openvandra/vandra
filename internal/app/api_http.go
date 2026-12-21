@@ -135,6 +135,10 @@ func (a *App) serveCall(w http.ResponseWriter, r *http.Request, t *apppb.Token) 
 		fail(http.StatusNotFound, "not_found", "no such method for tokens")
 		return
 	}
+	if keys := r.Header.Values("Idempotency-Key"); strings.HasPrefix(m.Name, "plugin.") && (len(keys) > 1 || len(keys) == 1 && !ValidOp(keys[0])) {
+		fail(http.StatusBadRequest, "invalid", "invalid Idempotency-Key")
+		return
+	}
 	body, release, status, code, msg := a.readAPIBody(w, r)
 	if status != 0 {
 		fail(status, code, msg)
@@ -245,12 +249,15 @@ func (a *App) callAsToken(ctx context.Context, t *apppb.Token, m *api.Method, id
 
 // commandID is the id a command goes by: from the caller's
 // Idempotency-Key, so a retry runs it once, else a new one.
+func tokenCommandID(token, key string) [16]byte {
+	h := sha256.Sum256([]byte(token + "\x00" + key))
+	return [16]byte(h[:16])
+}
+
 func commandID(r *http.Request, t *apppb.Token) [16]byte {
 	var id [16]byte
 	if k := r.Header.Get("Idempotency-Key"); k != "" {
-		h := sha256.Sum256([]byte(t.GetId() + "\x00" + k))
-		copy(id[:], h[:])
-		return id
+		return tokenCommandID(t.GetId(), k)
 	}
 	_, _ = rand.Read(id[:])
 	return id

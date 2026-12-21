@@ -246,7 +246,15 @@ export function SessionView({
   machine,
   ownKey = "",
 }: Props) {
-  const router = useSessionRouter(client, session, (agent?.providerDialects.length ?? 0) > 0);
+  const routerNode = useContext(BridgeNodes).nodes.find(
+    (n) => n.entry.key === nodeKey || n.client === client,
+  )?.entry.node;
+  const router = useSessionRouter(
+    client,
+    routerNode,
+    session,
+    (agent?.providerDialects.length ?? 0) > 0,
+  );
   const commandRows = useCollection(client, AGENT_COMMANDS, nodeKey);
   const processRows = useCollection(client, PROCESSES);
   const now = useMinute();

@@ -1387,6 +1387,10 @@ const (
 	// PROMPT_ANSWERED is a device answering a prompt: reason is the action
 	// and, for a link, its host, as "open example.com"; never its URL.
 	AuditKind_AUDIT_KIND_PROMPT_ANSWERED AuditKind = 23
+	// PLUGIN_ENABLED and PLUGIN_DISABLED are an instance enabled or
+	// disabled as a whole: plugin names no permission.
+	AuditKind_AUDIT_KIND_PLUGIN_ENABLED  AuditKind = 24
+	AuditKind_AUDIT_KIND_PLUGIN_DISABLED AuditKind = 25
 )
 
 // Enum value maps for AuditKind.
@@ -1416,6 +1420,8 @@ var (
 		21: "AUDIT_KIND_PLUGIN_USED",
 		22: "AUDIT_KIND_PLUGIN_REFUSED",
 		23: "AUDIT_KIND_PROMPT_ANSWERED",
+		24: "AUDIT_KIND_PLUGIN_ENABLED",
+		25: "AUDIT_KIND_PLUGIN_DISABLED",
 	}
 	AuditKind_value = map[string]int32{
 		"AUDIT_KIND_UNSPECIFIED":        0,
@@ -1442,6 +1448,8 @@ var (
 		"AUDIT_KIND_PLUGIN_USED":        21,
 		"AUDIT_KIND_PLUGIN_REFUSED":     22,
 		"AUDIT_KIND_PROMPT_ANSWERED":    23,
+		"AUDIT_KIND_PLUGIN_ENABLED":     24,
+		"AUDIT_KIND_PLUGIN_DISABLED":    25,
 	}
 )
 
@@ -6850,7 +6858,14 @@ type TurnVia struct {
 	ExitId string `protobuf:"bytes,5,opt,name=exit_id,json=exitId,proto3" json:"exit_id,omitempty"`
 	// exit_name is the Exit's name, for an Exit answering: it is no machine
 	// of the Network, to be named by node.
-	ExitName      string `protobuf:"bytes,6,opt,name=exit_name,json=exitName,proto3" json:"exit_name,omitempty"`
+	ExitName string `protobuf:"bytes,6,opt,name=exit_name,json=exitName,proto3" json:"exit_name,omitempty"`
+	// router is the router that chose this upstream; fallback, why the
+	// person's pick was taken instead of a router's choice, or why a later
+	// upstream of the router's took over.
+	Router   string `protobuf:"bytes,7,opt,name=router,proto3" json:"router,omitempty"`
+	Fallback string `protobuf:"bytes,8,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	// Includes candidate discovery and router execution.
+	DecidedUs     uint64 `protobuf:"varint,9,opt,name=decided_us,json=decidedUs,proto3" json:"decided_us,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6925,6 +6940,27 @@ func (x *TurnVia) GetExitName() string {
 		return x.ExitName
 	}
 	return ""
+}
+
+func (x *TurnVia) GetRouter() string {
+	if x != nil {
+		return x.Router
+	}
+	return ""
+}
+
+func (x *TurnVia) GetFallback() string {
+	if x != nil {
+		return x.Fallback
+	}
+	return ""
+}
+
+func (x *TurnVia) GetDecidedUs() uint64 {
+	if x != nil {
+		return x.DecidedUs
+	}
+	return 0
 }
 
 // TurnScan is how far the Node has found the turns of a session's
@@ -27490,14 +27526,18 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04tool\x18\x02 \x01(\tR\x04tool\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x16\n" +
 	"\x06option\x18\x04 \x01(\tR\x06option\x12\x13\n" +
-	"\x05at_ms\x18\x05 \x01(\x03R\x04atMs\"\x9b\x01\n" +
+	"\x05at_ms\x18\x05 \x01(\x03R\x04atMs\"\xee\x01\n" +
 	"\aTurnVia\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1a\n" +
 	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12\x17\n" +
 	"\aexit_id\x18\x05 \x01(\tR\x06exitId\x12\x1b\n" +
-	"\texit_name\x18\x06 \x01(\tR\bexitName\"~\n" +
+	"\texit_name\x18\x06 \x01(\tR\bexitName\x12\x16\n" +
+	"\x06router\x18\a \x01(\tR\x06router\x12\x1a\n" +
+	"\bfallback\x18\b \x01(\tR\bfallback\x12\x1d\n" +
+	"\n" +
+	"decided_us\x18\t \x01(\x04R\tdecidedUs\"~\n" +
 	"\bTurnScan\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x18\n" +
 	"\ascanned\x18\x02 \x01(\x04R\ascanned\x12\x14\n" +
@@ -29241,7 +29281,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x13SHARE_STATE_PENDING\x10\x01\x12\x16\n" +
 	"\x12SHARE_STATE_ACTIVE\x10\x02\x12\x17\n" +
 	"\x13SHARE_STATE_REVOKED\x10\x03\x12\x17\n" +
-	"\x13SHARE_STATE_EXPIRED\x10\x04*\xea\x05\n" +
+	"\x13SHARE_STATE_EXPIRED\x10\x04*\xa9\x06\n" +
 	"\tAuditKind\x12\x1a\n" +
 	"\x16AUDIT_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19AUDIT_KIND_INVITE_CREATED\x10\x01\x12\x1e\n" +
@@ -29267,7 +29307,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x19AUDIT_KIND_PLUGIN_REVOKED\x10\x14\x12\x1a\n" +
 	"\x16AUDIT_KIND_PLUGIN_USED\x10\x15\x12\x1d\n" +
 	"\x19AUDIT_KIND_PLUGIN_REFUSED\x10\x16\x12\x1e\n" +
-	"\x1aAUDIT_KIND_PROMPT_ANSWERED\x10\x17*\x87\x01\n" +
+	"\x1aAUDIT_KIND_PROMPT_ANSWERED\x10\x17\x12\x1d\n" +
+	"\x19AUDIT_KIND_PLUGIN_ENABLED\x10\x18\x12\x1e\n" +
+	"\x1aAUDIT_KIND_PLUGIN_DISABLED\x10\x19*\x87\x01\n" +
 	"\tLimitKind\x12\x1a\n" +
 	"\x16LIMIT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LIMIT_KIND_FIVE_HOUR\x10\x01\x12\x13\n" +

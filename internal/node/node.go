@@ -183,6 +183,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.Updates != nil {
 		application.Version = cfg.Updates.Version
 	}
+	application.CommandResult = durable.OutcomeResult
 	application.SessionLimits = cfg.SessionLimits
 	application.ManageAgents = cfg.ManageAgents
 	srv, err := state.Open(ctx, state.Options{
@@ -257,11 +258,12 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if err := startRouters(ctx, application, cfg, exe); err != nil {
+	plan := shipped(cfg, exe)
+	cfg.RouterPlugins = plan.routers
+	if err := startRouters(ctx, application, cfg); err != nil {
 		return err
 	}
 	defer closeRouters(application)
-	plan := shipped(cfg, exe)
 	cfg.AdmissionPlugins = plan.admission
 	settings, err := loadAdmissionSettings(cfg.Dir)
 	if err != nil {

@@ -26,6 +26,9 @@ func (g *Grants) Use(ctx context.Context, instance string, gen Generation, permi
 	if err != nil {
 		return refuse(err)
 	}
+	if inst.Disabled {
+		return refuse(ErrDisabled)
+	}
 	p, ok := permissions[permission]
 	if !ok || !p.Offered {
 		return refuse(ErrNotOffered)
@@ -107,6 +110,8 @@ func (g *Grants) current(ctx context.Context, inst Instance, gr Grant) error {
 		return ErrNotGranted
 	case g.revoked(gr):
 		return ErrRevoked
+	case g.disabledHere(inst):
+		return ErrDisabled
 	}
 	return nil
 }

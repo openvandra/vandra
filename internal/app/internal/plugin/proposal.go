@@ -28,6 +28,7 @@ var ErrNoProposal = errors.New("plugin: no such proposal waiting")
 // names everything the grant will be, the manifest's constraints
 // included; a change to any of it is another proposal.
 type proposal struct {
+	confirming  bool
 	in          GrantInput
 	constraints map[string]json.RawMessage
 	by          string
@@ -70,6 +71,7 @@ func (g *Grants) propose(in GrantInput, c checked, by Caller) string {
 // Confirmation is a person confirming a critical proposal on a device:
 // the instance id typed, and permanence typed again if it was asked for.
 type Confirmation struct {
+	Expected  *GrantInput
 	Proposal  string
 	Typed     string
 	Permanent bool
@@ -77,14 +79,28 @@ type Confirmation struct {
 
 // Confirm commits a critical proposal confirmed on device by, any
 // permanent device, the Node's command line included. The proposal is
-// used up whatever the outcome but a refusal of the device.
+// consumed on validation failure or success. Storage failures can retry.
 func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Record, error) {
 	caller := Caller{Device: &by}
 	ok := canAct(caller) == nil
 	g.mu.Lock()
 	p, found := g.proposals[c.Proposal]
+	found = found && !p.confirming
+	retry := false
 	if found && ok {
-		delete(g.proposals, c.Proposal)
+		p.confirming = true
+		g.proposals[c.Proposal] = p
+		defer func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			// Never resurrect a proposal revoked or evicted while committing.
+			if _, present := g.proposals[c.Proposal]; retry && present {
+				p.confirming = false
+				g.proposals[c.Proposal] = p
+			} else {
+				delete(g.proposals, c.Proposal)
+			}
+		}()
 	}
 	g.mu.Unlock()
 	if !found || !g.now().Before(p.expires) {
@@ -98,6 +114,11 @@ func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Reco
 	}
 	if !ok {
 		return refuse(ErrNotPerson)
+	}
+	if e := c.Expected; e != nil && (e.Instance != in.Instance || e.Generation != in.Generation ||
+		e.Permission != in.Permission || e.Scope != in.Scope || e.For != in.For ||
+		e.MaxAge != in.MaxAge || !maps.Equal(e.After, in.After)) {
+		return refuse(ErrConfirmation)
 	}
 	if c.Typed != in.Instance || c.Permanent != in.Permanent {
 		return refuse(ErrConfirmation)
@@ -119,6 +140,7 @@ func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Reco
 		gr.ExpiresMs = g.now().Add(life).UnixMilli()
 	}
 	if err := g.commit(ctx, gr, p.revision); err != nil {
+		retry = !errors.Is(err, registrar.ErrStaleGeneration) && !errors.Is(err, registrar.ErrStaleInstance)
 		return refuse(err)
 	}
 	return []Record{gr.record(RecordGranted)}, nil

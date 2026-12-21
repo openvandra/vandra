@@ -1096,6 +1096,13 @@ message TurnVia {
   // exit_name is the Exit's name, for an Exit answering: it is no machine
   // of the Network, to be named by node.
   string exit_name = 6;
+  // router is the router that chose this upstream; fallback, why the
+  // person's pick was taken instead of a router's choice, or why a later
+  // upstream of the router's took over.
+  string router = 7;
+  string fallback = 8;
+  // Includes candidate discovery and router execution.
+  uint64 decided_us = 9;
 }
 
 // TurnScan is how far the Node has found the turns of a session's
@@ -3702,6 +3709,10 @@ enum AuditKind {
   // PROMPT_ANSWERED is a device answering a prompt: reason is the action
   // and, for a link, its host, as "open example.com"; never its URL.
   AUDIT_KIND_PROMPT_ANSWERED = 23;
+  // PLUGIN_ENABLED and PLUGIN_DISABLED are an instance enabled or
+  // disabled as a whole: plugin names no permission.
+  AUDIT_KIND_PLUGIN_ENABLED = 24;
+  AUDIT_KIND_PLUGIN_DISABLED = 25;
 }
 
 // PluginGrantAudit is the grant a PLUGIN_ audit event is about.

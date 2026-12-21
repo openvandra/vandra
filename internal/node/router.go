@@ -14,13 +14,14 @@ type RouterPlugin struct {
 	Argv []string
 }
 
-func startRouters(ctx context.Context, a *app.App, cfg Config, exe string) error {
+func startRouters(ctx context.Context, a *app.App, cfg Config) error {
 	if len(cfg.RouterPlugins) > 15 {
 		return fmt.Errorf("node: too many routers")
 	}
-	a.Routers = map[string]*router.Plugin{}
-	seen := map[string]bool{"manual": true}
-	specs := shipped(cfg, exe).routers
+	a.Routers = map[string]router.Router{}
+	// The shipped routers run in the Node, as plugin instances.
+	seen := map[string]bool{"manual": true, "sticky": true}
+	specs := cfg.RouterPlugins
 	for _, spec := range specs {
 		if seen[spec.ID] {
 			return fmt.Errorf("node: duplicate router %q", spec.ID)

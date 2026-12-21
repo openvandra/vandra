@@ -39,7 +39,7 @@ func CallOp(dir, name, op string, request []byte) ([]byte, error) {
 		return nil, errors.New("invalid method name or request too large")
 	}
 	if op != "" && !app.ValidOp(op) {
-		return nil, errors.New("an op is 1 to 64 letters, digits, '-' or '_'")
+		return nil, errors.New("an op is 1 to 64 letters, digits, '.', '-' or '_'")
 	}
 	if request == nil {
 		request = []byte("{}")

@@ -88,19 +88,26 @@ type GrantInput struct {
 // Grants grants, revokes and checks plugin permissions.
 //
 // A revoke takes effect on this Node at once and is kept here; a grant
-// overrides it only if it names it. Revokes are held in memory only:
-// keeping them is the restrictions', whose records replace these, and
-// until those land nothing wires this package into the Node, as a restart
-// would forget a revoke.
+// overrides it only if it names it. What is held is handed to Keep each
+// time it changes, until the restrictions' records replace it.
 type Grants struct {
 	Registrar registrar.Registrar
 	// Node is this Node's id, the origin of the revokes it takes.
 	Node string
 	Now  func() time.Time
+	// Keep, if set, keeps what the Node holds of revokes and disables
+	// across its restarts. Only one write runs at a time.
+	Keep func(Held) error
 
-	mu        sync.Mutex
-	revokes   revokes
-	proposals proposals
+	mu                     sync.Mutex
+	saving                 chan struct{}
+	revokes                revokes
+	pending                *revokeKey
+	previous, failedNumber uint64
+	proposals              proposals
+	// disabled are the generations disabled here, by instance: stopped at
+	// once, whatever the document says yet.
+	disabled map[string]Generation
 }
 
 func (g *Grants) now() time.Time {
@@ -126,7 +133,7 @@ func (g *Grants) check(ctx context.Context, in GrantInput) (checked, error) {
 	if !ok || !p.Offered {
 		return c, ErrNotOffered
 	}
-	if err := in.Scope.check(); err != nil {
+	if err := in.Scope.Validate(); err != nil {
 		return c, err
 	}
 	if p.MaxAge != (in.MaxAge != 0) || in.MaxAge < 0 || (in.MaxAge > 0 && in.MaxAge < time.Millisecond) || in.MaxAge > maxStaleAge {
@@ -220,6 +227,9 @@ func (g *Grants) commit(ctx context.Context, gr Grant, revision registrar.Revisi
 		Instance: gr.Instance, Generation: gr.Generation.String(), IfRevision: revision})
 	return err
 }
+
+// GrantedRecord lets the local store audit the exact grant it persists.
+func (gr Grant) GrantedRecord() Record { return gr.record(RecordGranted) }
 
 func (gr Grant) record(kind RecordKind) Record {
 	r := Record{Kind: kind, Instance: gr.Instance, Generation: gr.Generation, Permission: gr.Permission, Tier: gr.Tier, Scope: gr.Scope,

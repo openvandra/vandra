@@ -7,6 +7,7 @@ package registrar
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -56,6 +57,8 @@ type Entry struct {
 	Revision Revision
 	Value    []byte
 }
+
+func (e Entry) IsGrant() bool { return strings.HasPrefix(e.Key, grantPrefix) }
 
 // Kind is what a command does. Each kind's preconditions are checked when
 // the command is applied, on every Node alike, never only when it was

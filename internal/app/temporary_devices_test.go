@@ -26,6 +26,10 @@ func (f *fixture) doAs(peer keywire.Peer, name string, m proto.Message) error {
 		f.t.Fatal(err)
 	}
 	return asKeywire(f.app, peer, state.KindCommand, name, func() error {
+		if name == "router.save" {
+			_, err := f.app.saveRouter(f.ctx, peer, payload)
+			return err
+		}
 		return f.srv.Update(f.ctx, func(tx state.Tx) error {
 			return f.app.commands()[name](f.ctx, state.Call{Peer: peer, Payload: payload, Tx: tx})
 		})

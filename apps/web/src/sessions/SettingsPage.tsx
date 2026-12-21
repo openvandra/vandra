@@ -128,7 +128,12 @@ export function SettingsPage({
         )}
         {entry && (
           <div hidden={current !== "routing"}>
-            <RouterSettings client={entry.client} />
+            <RouterSettings
+              key={entryKey}
+              client={entry.client}
+              node={entry.entry.node}
+              peers={nodes.flatMap((n) => (n.entry.node ? [n.entry.node] : []))}
+            />
           </div>
         )}
         {current === "access-tokens" && <AccessTokens nodes={nodes} />}

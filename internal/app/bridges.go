@@ -224,7 +224,22 @@ func (a *App) answerBridgeTarget(ctx context.Context, p *apppb.Provider, session
 	node, _ := parseNodeID(p.GetNode())
 	if session != "" {
 		open.Session = a.sessionURI(session)
-		a.usedBridge(session, p.GetNode(), p.GetEngine())
+		target := node
+		if _, self := a.self(); p.GetExitId() != "" || node == self {
+			target = keywire.NodeID{}
+		}
+		if use := a.usedBridge(session, p.GetNode(), p.GetEngine(), target); use != nil {
+			if target != (keywire.NodeID{}) {
+				defer a.finishBridge(use, target)
+			}
+			next := send
+			send = func(e *apppb.BridgeEvent) error {
+				if e.GetStop() == nil {
+					return next(e)
+				}
+				return a.deliverBridgeStop(ctx, session, use, target, e, next)
+			}
+		}
 	}
 	caller := BridgeCaller{Session: open.GetSession()}
 	if p.GetExitId() != "" {

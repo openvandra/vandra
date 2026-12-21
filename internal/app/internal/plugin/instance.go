@@ -17,6 +17,9 @@ type Instance struct {
 	// none.
 	Generation Generation `json:"generation"`
 	Removed    bool       `json:"removed,omitempty"`
+	// Disabled says a person or a token stopped it: it does not run, and
+	// only a person enables it again.
+	Disabled bool `json:"disabled,omitempty"`
 	// Permissions are what its manifest asks for: no grant is wider.
 	Permissions []Request `json:"permissions,omitempty"`
 

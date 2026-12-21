@@ -390,7 +390,9 @@ type App struct {
 	watchLimit  int
 	nativeMu    sync.Mutex
 	// Routers are configured by the owning Node before Run.
-	Routers                   map[string]*router.Plugin
+	Routers map[string]router.Router
+	// inproc are the shipped routers, run here as plugin instances.
+	inproc                    map[string]router.Router
 	routerChanged, routerPull chan struct{}
 	terminals                 terminals
 	followers                 shareFollowers
@@ -427,7 +429,10 @@ type App struct {
 	afterExitRedeem func() error
 	ExitHost        ExitHost
 
-	srv *state.State
+	routerMu sync.Mutex
+	srv      *state.State
+	// CommandResult reads the same durable outcomes used for command replay.
+	CommandResult func(context.Context, state.CommandKey) (state.Outcome, []byte, bool, error)
 	// gens holds the agents registered now, each as its current
 	// generation; runCtx is Run's, set while it runs, under mu.
 	gens *generations
@@ -585,7 +590,7 @@ type App struct {
 	bridging sync.Mutex
 	// bridgeUsers are, by session id, the engines its agent used through
 	// bridges; guarded by mu.
-	bridgeUsers map[string]map[usedEngine]struct{}
+	bridgeUsers map[string]*bridgeUse
 	// bridgeWindows are, by bridge and model, the context window its
 	// engine said the model has.
 	bridgeWindows map[string]int64
@@ -750,6 +755,11 @@ type App struct {
 	// sessionAccounts keeps a slower startup probe from replacing a
 	// session's report. Only touched inside store transactions.
 	sessionAccounts map[string]uint64
+	// plugins are the Network's plugins as this Node knows them, once Run
+	// has loaded them.
+	plugins atomic.Pointer[plugins]
+	// offers are what the Nodes lately said they offer, for routers.
+	offers offerCache
 }
 
 func New(offered ...Offered) *App {
@@ -777,6 +787,7 @@ func New(offered ...Offered) *App {
 		providersPull:        make(chan struct{}, 1),
 		providerCleanup:      make(chan struct{}, 1),
 		routerChanged:        make(chan struct{}, 1),
+		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
@@ -988,6 +999,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked("agent.discoverModels", unlockedCommand(modelDiscoverer{a}.Query))
 	r.Handle("agent.refreshLimits", resultCommand(limitsReader{a}.Query))
 	r.HandleQuery(sharedDefaultsQuery, defaultsSharer{a})
+	r.HandleQuery(routerCheckQuery, pluginQuery(a.checkRouter))
 	r.HandleQuery(sharedRouterQuery, routerSharer{a})
 	r.HandleQuery(routerChangedQuery, routerTold{a})
 	r.HandleQuery(defaultsChangedQuery, defaultsTold{a})
@@ -1012,6 +1024,8 @@ func (a *App) Register(srv *state.State) error {
 		r.Handle(name, acted(h), state.WithDeadline(commandDeadline))
 	}
 	a.registerExitGrants(r)
+	r.HandleUnlocked("router.save", unlockedCommand(a.saveRouter))
+	r.registerPlugins(a)
 	a.registerSharing(r)
 	return r.done()
 }
@@ -1073,6 +1087,12 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	if err := a.pruneLimits(ctx); err != nil {
+		return err
+	}
+	if a.Witness {
+		a.inproc = nil
+	}
+	if err := a.loadPlugins(ctx); err != nil {
 		return err
 	}
 	if err := a.publishRouters(ctx); err != nil {
@@ -1162,6 +1182,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.childDefaultsSyncLoop(ctx) })
 	a.turns.Go(func() { a.antigravitySyncLoop(ctx) })
 	a.turns.Go(func() { a.routerSyncLoop(ctx) })
+	a.turns.Go(func() { a.routerOfferLoop(ctx) })
 	a.turns.Go(func() { a.voiceRouteLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareSyncLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareLoop(ctx) })
