@@ -19,7 +19,8 @@ type Instance struct {
 	Removed    bool       `json:"removed,omitempty"`
 	// Disabled says a person or a token stopped it: it does not run, and
 	// only a person enables it again.
-	Disabled bool `json:"disabled,omitempty"`
+	Disabled     bool              `json:"disabled,omitempty"`
+	EnabledAfter map[string]uint64 `json:"enabled_after,omitempty"`
 	// Permissions are what its manifest asks for: no grant is wider.
 	Permissions []Request `json:"permissions,omitempty"`
 
@@ -36,6 +37,10 @@ func loadInstance(ctx context.Context, r registrar.Registrar, id string) (Instan
 	if err != nil {
 		return Instance{}, err
 	}
+	return decodeInstance(e)
+}
+
+func decodeInstance(e registrar.Entry) (Instance, error) {
 	if e.Revision == (registrar.Revision{}) {
 		return Instance{}, ErrStaleGeneration
 	}

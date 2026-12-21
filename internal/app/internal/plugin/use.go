@@ -54,7 +54,7 @@ func (g *Grants) Use(ctx context.Context, instance string, gen Generation, permi
 		}
 		err := g.usable(gr, req, target)
 		if err == nil {
-			err = g.current(ctx, inst, gr)
+			err = g.current(ctx, inst, gr, e.Revision)
 		}
 		if err != nil {
 			if why == ErrNotGranted || err != ErrOutOfScope {
@@ -97,7 +97,13 @@ func (g *Grants) usable(gr Grant, req Request, target Target) error {
 // current checks gr against the revokes held, under the lock that
 // retires them, with the instance still as Use read it: a reinstall since
 // could have retired the revoke that refuses gr.
-func (g *Grants) current(ctx context.Context, inst Instance, gr Grant) error {
+func (g *Grants) current(ctx context.Context, inst Instance, gr Grant, rev registrar.Revision) error {
+	if g.Authority != nil {
+		if g.Authority.Policy(gr.key(), rev, inst.revision, false) != registrar.Allowed {
+			return ErrRevoked
+		}
+		return nil
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now, err := loadInstance(ctx, g.Registrar, inst.ID)

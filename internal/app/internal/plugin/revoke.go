@@ -35,6 +35,9 @@ func (g *Grants) seen(in GrantInput) error {
 	held := g.revokes[key]
 	for origin, n := range in.After {
 		h := held[origin]
+		if g.Authority != nil {
+			h = max(h, g.Authority.Watermark(in.Instance, in.Generation.String(), in.Permission, origin))
+		}
 		// Uses are fenced immediately, but grants may acknowledge only durable revokes.
 		if origin == g.Node && g.pending != nil && *g.pending == key {
 			h = g.previous
@@ -49,6 +52,9 @@ func (g *Grants) seen(in GrantInput) error {
 // revoked reports whether a revoke after those gr supersedes was taken.
 // The caller holds g.mu.
 func (g *Grants) revoked(gr Grant) bool {
+	if g.Authority != nil && g.Authority.Restricted(gr.Instance, gr.Generation.String(), gr.Permission, gr.After) {
+		return true
+	}
 	for origin, n := range g.revokes[revokeKey{gr.Instance, gr.Generation, gr.Permission}] {
 		if n > gr.After[origin] {
 			return true
@@ -79,6 +85,30 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 		return refuse(ErrUnknownPermission)
 	}
 	rec.Tier = p.Tier
+	if g.Authority != nil {
+		in, err := g.AppliedInstance(ctx, instance)
+		if err != nil {
+			return refuse(err)
+		}
+		if in.Generation != gen || in.Removed {
+			return refuse(ErrStaleGeneration)
+		}
+		if _, ok := in.request(permission); !ok {
+			return refuse(ErrNotAsked)
+		}
+		g.mu.Lock()
+		g.dropProposals(instance, gen, permission)
+		g.mu.Unlock()
+		r, err := g.take(in, "revoke", permission, by)
+		if err != nil {
+			return refuse(err)
+		}
+		if r.Effect == "isolate" {
+			rec.Reason = "generation isolated"
+			return Revocation{Ended: true}, []Record{rec}, nil
+		}
+		return Revocation{N: r.Hi}, []Record{rec}, nil
+	}
 	finish := g.beginWrite()
 	defer finish()
 	// Which generation is active is read under the lock that drops the
@@ -214,6 +244,9 @@ func (g *Grants) end(ctx context.Context, inst Instance, permission string) erro
 // named ended: the instance changed. It reads the instance anew under
 // g.mu, never trusting the read that found it ended.
 func (g *Grants) forget(ctx context.Context, instance string) {
+	if g.Authority != nil {
+		return
+	}
 	finish := g.beginWrite()
 	defer finish()
 	g.mu.Lock()
