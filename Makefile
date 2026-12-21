@@ -4,6 +4,7 @@ check: private layers generated lint test windows
 
 test:
 	VANDRA_TEST_REMOTE=1 go test -race ./...
+	go test -run '^$$' -bench '^BenchmarkBroker$$' -benchtime=100000x ./internal/app/internal/broker
 	pnpm test
 
 lint:

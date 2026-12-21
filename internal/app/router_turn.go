@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/broker"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/router"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -16,6 +17,9 @@ var errRouterBusy = errors.New("bridge routing is already in progress")
 
 // Keep process paths and plugin-provided text out of turn and stats records.
 func routerFailure(err error) string {
+	if errors.Is(err, broker.ErrOpen) || errors.Is(err, broker.ErrBusy) {
+		return err.Error()
+	}
 	for _, known := range []error{router.ErrStart, router.ErrBusy, router.ErrClosed, router.ErrBackoff, router.ErrChanged, router.ErrRequest, router.ErrDecision, context.DeadlineExceeded, context.Canceled} {
 		if errors.Is(err, known) {
 			return known.Error()
@@ -117,7 +121,19 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			request.Content, _ = protojson.Marshal(in)
 		}
 	}
-	decision, err := rt.Decide(ctx, request)
+	var decision router.RouteDecision
+	if instance {
+		stats := a.plugins.Load().stats.get(id)
+		decision, err = broker.Call(ctx, &stats.broker, broker.Invocation{Method: broker.Route, Start: began}, func(call context.Context) (router.RouteDecision, error) {
+			choice, err := rt.Decide(call, request)
+			if err == nil && choices[choice.Candidate] == nil {
+				return choice, broker.ErrInvalid
+			}
+			return choice, err
+		})
+	} else {
+		decision, err = rt.Decide(ctx, request)
+	}
 	fallback := ""
 	if err != nil {
 		fallback = routerFailure(err)
