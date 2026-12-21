@@ -16,11 +16,18 @@ import (
 type discoveryKey struct{}
 type delayedNodes struct {
 	Nodes
-	onList atomic.Pointer[func()]
+	onList      atomic.Pointer[func()]
+	listBlocked atomic.Pointer[chan struct{}]
 }
 
 func delayDiscovery(a *App) { a.Nodes = &delayedNodes{Nodes: a.Nodes} }
 func (n *delayedNodes) Others() []NodeInfo {
+	if release := n.listBlocked.Load(); release != nil {
+		select {
+		case <-*release:
+		case <-time.After(2 * time.Second):
+		}
+	}
 	if f := n.onList.Swap(nil); f != nil {
 		(*f)()
 	}

@@ -262,22 +262,13 @@ func TestRouterPreparationDeadline(t *testing.T) {
 			id, _ := bridgeTo(t, one, nodes.self, "gate", "")
 			pick := one.storedProvider(id)
 			one.send(sidA, "hold")
-			defer func() { one.app.agent("gate").(*caller).hold <- struct{}{} }()
-			one.eventually("active turn", func() bool {
-				one.app.mu.Lock()
-				defer one.app.mu.Unlock()
-				return one.app.active[sidA] != nil
-			})
+			agent := one.app.agent("gate").(*caller)
+			one.eventually("agent entered turn", func() bool { return agent.n.Load() > 0 })
+			defer close(agent.hold)
 			if blocked == "discovery" {
 				release := make(chan struct{})
 				defer close(release)
-				stall := func() {
-					select {
-					case <-release:
-					case <-time.After(2 * time.Second):
-					}
-				}
-				one.app.Nodes.(*delayedNodes).onList.Store(&stall)
+				one.app.Nodes.(*delayedNodes).listBlocked.Store(&release)
 			} else {
 				one.app.routerMu.Lock()
 				unlock := time.AfterFunc(2*time.Second, one.app.routerMu.Unlock)
@@ -291,6 +282,9 @@ func TestRouterPreparationDeadline(t *testing.T) {
 			selected, err := one.app.routeBridge(one.ctx, pick, sidA, &apppb.BridgeTurn{})
 			if err != nil || selected == nil || selected.provider != pick || selected.fallback == "" || time.Since(start) > time.Second {
 				t.Fatalf("blocked %s: %+v %v after %v", blocked, selected, err, time.Since(start))
+			}
+			if blocked == "discovery" && selected.fallback != context.DeadlineExceeded.Error() {
+				t.Fatalf("discovery fallback: %q", selected.fallback)
 			}
 		})
 	}
@@ -349,14 +343,11 @@ func TestRouterWriterDeadline(t *testing.T) {
 	id, _ := bridgeTo(t, one, nodes.self, "gate", "")
 	pick := one.storedProvider(id)
 	one.send(sidA, "hold")
-	var active *turn
-	one.eventually("active turn", func() bool {
-		one.app.mu.Lock()
-		defer one.app.mu.Unlock()
-		active = one.app.active[sidA]
-		return active != nil
-	})
+	agent := one.app.agent("gate").(*caller)
+	one.eventually("agent entered turn", func() bool { return agent.n.Load() > 0 })
+	recordID := turnID(one.session(sidA).GetTurns())
 	locked := make(chan struct{})
+	release := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
 		done <- one.srv.Update(one.ctx, func(tx state.Tx) error {
@@ -364,8 +355,12 @@ func TestRouterWriterDeadline(t *testing.T) {
 				return err
 			}
 			close(locked)
-			time.Sleep(650 * time.Millisecond)
-			return nil
+			select {
+			case <-release:
+				return nil
+			case <-time.After(2 * time.Second):
+				return errors.New("route did not fall back while the writer was locked")
+			}
 		})
 	}()
 	select {
@@ -375,6 +370,7 @@ func TestRouterWriterDeadline(t *testing.T) {
 	}
 	start := time.Now()
 	selected, err := one.app.routeBridge(one.ctx, pick, sidA, &apppb.BridgeTurn{})
+	close(release)
 	if err != nil || selected == nil || selected.provider != pick || selected.fallback != context.DeadlineExceeded.Error() || time.Since(start) > 450*time.Millisecond {
 		t.Fatalf("writer delayed fallback: %+v %v after %v", selected, err, time.Since(start))
 	}
@@ -382,12 +378,15 @@ func TestRouterWriterDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	one.eventually("writer drained", func() bool { return one.app.routerPreparing.Load() == 0 })
-	if one.rows(routersName)["sticky"] != nil || one.turnAt(sidA, active.record.GetId()).GetVia() != nil {
-		t.Fatal("abandoned routing published after the writer released")
+	if one.rows(routersName)["sticky"] != nil {
+		t.Fatal("abandoned routing published router info after the writer released")
 	}
-	one.app.agent("gate").(*caller).hold <- struct{}{}
+	if via := one.turnAt(sidA, recordID).GetVia(); via != nil {
+		t.Fatalf("abandoned routing published a turn route after the writer released: %v", via)
+	}
+	agent.hold <- struct{}{}
 	one.waitIdle(sidA)
-	completed := one.turnAt(sidA, active.record.GetId())
+	completed := one.turnAt(sidA, recordID)
 	via := completed.GetVia()
 	if completed.GetEndedMs() == 0 || via.GetNode() != pick.Node || via.GetAgent() != pick.Engine || via.GetFallback() != context.DeadlineExceeded.Error() {
 		t.Fatalf("completed turn lost the fallback: %v", via)
