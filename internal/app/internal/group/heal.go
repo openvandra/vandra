@@ -214,10 +214,18 @@ func (n *Node) reconcileInvitations() error {
 			next.Excluded[id] = true
 		}
 	}
-	if maps.Equal(d.Joined, next.Joined) && maps.Equal(d.Excluded, next.Excluded) {
+	next.Left = slices.DeleteFunc(slices.Clone(d.Left), func(id uint64) bool { return next.Excluded[id] })
+	if n.cfg.Peers != nil {
+		for _, id := range n.cfg.Peers() {
+			invite, ok := n.m.Invitation(id)
+			if ok && invite.Raft == 0 && invite.Removed == (registrar.Revision{}) && id != n.cfg.Self && !slices.Contains(next.Left, id) && len(next.Left) < maxPeers {
+				next.Left = append(next.Left, id)
+			}
+		}
+	}
+	if maps.Equal(d.Joined, next.Joined) && maps.Equal(d.Excluded, next.Excluded) && slices.Equal(next.Left, d.Left) {
 		return nil
 	}
-	next.Left = slices.DeleteFunc(slices.Clone(d.Left), func(id uint64) bool { return next.Excluded[id] })
 	return n.persistDecision(next)
 }
 
