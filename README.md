@@ -305,3 +305,6 @@ fails, that agent cannot start under this policy.
 
 [AGPL-3.0](LICENSE). Contributions require signing the contributor license
 agreement; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Run `vandra licenses` offline to read the [Vandra license and third-party
+notices](cmd/vandra/LICENSES.txt) for the Node's Go dependencies.

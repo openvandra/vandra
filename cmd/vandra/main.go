@@ -48,6 +48,7 @@ const usage = `usage:
                                      on the local network
   vandra discover [--json] [--wait DURATION]
                                      list Nodes on the local network
+  vandra licenses                     print the Vandra license and third-party notices
   vandra update [flags]               check or install signed Node updates
   vandra nodes [--dir DIR]            list owner Nodes
   vandra nodes remove [--dir DIR] <key prefix>
@@ -166,6 +167,8 @@ func main() {
 		err = runJoin(os.Args[2:])
 	case "discover":
 		err = runDiscover(os.Args[2:])
+	case "licenses":
+		err = runLicenses(os.Args[2:], os.Stdout)
 	case "update":
 		err = runUpdate(os.Args[2:], os.Stdout)
 	case "nodes":
