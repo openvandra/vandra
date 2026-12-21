@@ -68,36 +68,8 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 		if err != nil {
 			return err
 		}
-		n.local.mu.Lock()
-		defer n.local.mu.Unlock()
-		held, err := n.replacementHeld()
-		if err != nil {
-			return err
-		}
-		body := held.Encode()
-		if len(body) > 9<<20 {
-			return registrar.ErrFull
-		}
 		js := joinState{Epoch: epoch, Members: members, Nonce: raft}
-		err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
-			if err := tx.Drop(registrar.Collection); err != nil {
-				return err
-			}
-			if err := putHeld(tx, n.cfg.Network, body); err != nil {
-				return err
-			}
-			if err := tx.Delete(LocalCollection, "transition"); err != nil {
-				return err
-			}
-			if err := tx.Delete(LocalCollection, "adoption"); err != nil {
-				return err
-			}
-			if err := n.archiveResult(tx); err != nil {
-				return err
-			}
-			return n.putAuthority(tx, nil, &js, true)
-		})
-		if err != nil {
+		if err := n.persistJoin(&js); err != nil {
 			n.fail(err)
 			return err
 		}
@@ -110,10 +82,6 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 			n.repair.history[result.key()] = result
 		}
 		n.repair.installed, n.repair.fence = nil, nil
-		n.local.held = held
-		n.local.version++
-		n.local.provisional = true
-		n.local.view = nil
 		n.m, n.lastSnap, n.snapBytes, n.join = nil, 0, 0, &js
 		clear(n.hashes)
 		n.diverged = false
@@ -253,4 +221,45 @@ func (n *Node) replacementHeld() (registrar.Restrictions, error) {
 		}
 	}
 	return h, nil
+}
+
+func (n *Node) persistJoin(js *joinState) error {
+	n.local.mu.Lock()
+	defer n.local.mu.Unlock()
+	held, err := n.replacementHeld()
+	if err != nil {
+		return err
+	}
+	body := held.Encode()
+	if len(body) > 9<<20 {
+		return registrar.ErrFull
+	}
+
+	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+		if err := tx.Drop(registrar.Collection); err != nil {
+			return err
+		}
+		if err := putHeld(tx, n.cfg.Network, body); err != nil {
+			return err
+		}
+		if err := tx.Delete(LocalCollection, "transition"); err != nil {
+			return err
+		}
+		if err := tx.Delete(LocalCollection, "adoption"); err != nil {
+			return err
+		}
+		if err := n.archiveResult(tx); err != nil {
+			return err
+		}
+		return n.putAuthority(tx, nil, js, true)
+	})
+	if err != nil {
+		n.local.uncertain = true
+		return err
+	}
+	n.local.held = held
+	n.local.version++
+	n.local.provisional = true
+	n.local.view = nil
+	return nil
 }
