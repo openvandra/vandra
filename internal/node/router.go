@@ -20,7 +20,7 @@ func startRouters(ctx context.Context, a *app.App, cfg Config, exe string) error
 	}
 	a.Routers = map[string]*router.Plugin{}
 	seen := map[string]bool{"manual": true}
-	specs := append([]RouterPlugin{{ID: "sticky", Argv: []string{exe, "router-plugin", "sticky"}}}, cfg.RouterPlugins...)
+	specs := shipped(cfg, exe).routers
 	for _, spec := range specs {
 		if seen[spec.ID] {
 			return fmt.Errorf("node: duplicate router %q", spec.ID)

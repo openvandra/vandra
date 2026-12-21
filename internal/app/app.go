@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -44,7 +45,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{loadingName, processesName, resourcesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
+var Volatile = []string{consensusName, loadingName, processesName, resourcesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
 
 func transcript(session string) string { return transcriptPrefix + session }
 
@@ -374,7 +375,14 @@ type Missing struct {
 
 type App struct {
 	SessionLimits SessionLimits
-	slots         sessionSlots
+	// Consensus is the directory of this Node's consensus log, set before
+	// Run; empty runs no consensus group.
+	Consensus string
+	// Witness runs the Node for its consensus group only: it hosts no
+	// sessions.
+	Witness bool
+	group   appGroup
+	slots   sessionSlots
 	// queueLimit and outboxLimit, if set, take the place of what the
 	// host's memory allows.
 	queueLimit  queueRoom
@@ -988,6 +996,8 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(cloudflareChangedQuery, cloudflareTold{a})
 	r.HandleQuery(releaseNotesQuery, newReleaseNotesReader(a.Version))
 	r.HandleQuery(buildQuery, buildTeller{a})
+	r.HandleQuery(consensusRecvQuery, consensusReceiver{a})
+	r.HandleBlobs(consensusBlobs, wholeBlobs{consensusSnapshots{a}})
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {
 			memberHandler := h
@@ -1142,6 +1152,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.providerCleanupLoop(ctx) })
 	if a.ListModels {
 		a.turns.Go(func() { a.listingLoop(ctx) })
+	}
+	if err := a.startGroup(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("starting the consensus group failed", "err", err)
 	}
 	a.turns.Go(func() { a.relaySyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceSyncLoop(ctx) })

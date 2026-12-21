@@ -333,9 +333,15 @@ func runNode(args []string) error {
 	acps := new(stringFlags)
 	fl.Var(acps, "acp", "an agent speaking the Agent Client Protocol to offer, as id=command (repeatable)")
 	invite := fl.Bool("invite", true, "print a pairing link at startup")
+	witness := fl.Bool("witness", false, "run only for the Network's consensus group: no sessions, agents, Exit or plugins")
 	logPath := fl.String("log", "", "write the log to this file, kept to a bounded size, instead of stderr")
 	tethered := fl.Bool("stdin-tether", false, "stop when standard input closes, as when the app that started the Node exits, or says \"stop\"")
 	_ = fl.Parse(args)
+	if *witness {
+		if err := witnessOnly(fl); err != nil {
+			return err
+		}
+	}
 
 	https, err := opts.httpsConfig()
 	if err != nil {
@@ -368,9 +374,11 @@ func runNode(args []string) error {
 	if err != nil {
 		return err
 	}
-	manage, err := agentManagement(*agentNames, *plugins, *acps, *dir, signIn)
-	if err != nil {
-		return err
+	var manage *app.AgentManagement
+	if !*witness {
+		if manage, err = agentManagement(*agentNames, *plugins, *acps, *dir, signIn); err != nil {
+			return err
+		}
 	}
 	webFS := webui.FS()
 	if *web != "" {
@@ -385,6 +393,10 @@ func runNode(args []string) error {
 	}
 	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANAPI: *opts.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
 	cfg.ExitEnv = exitEnv
+	if *witness {
+		off := false
+		cfg.Witness, cfg.Exit, cfg.Prices, cfg.ListModels = true, &off, false, false
+	}
 	cfg.SessionLimits = sessionLimits()
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
 	if *invite {

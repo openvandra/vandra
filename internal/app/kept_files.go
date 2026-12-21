@@ -25,7 +25,8 @@ func Limits() state.Limits {
 	return state.Limits{
 		MaxBlob:            uint64(maxKept),
 		UnlockedCommanding: maxUnlockedCommands,
-		Querying:           querySlots() + 2*followSlots(),
+		Querying:           querySlots() + 2*followSlots() + consensusSlots,
+		MaxQueryArgs:       maxConsensusArgs,
 		MaxOutcomes:        200_000,
 		MaxOutcomeBytes:    128 << 20,
 		// Every request is authorized before its admission: a burst of
@@ -33,9 +34,13 @@ func Limits() state.Limits {
 		// forbidden while it waits for the check, nor the requests
 		// alongside it.
 		Authorizing:    querySlots(),
-		AuthorizeQueue: (querySlots()+2*followSlots())*(1+queuedPerSlot) + state.DefaultLimits().AuthorizeQueue,
+		AuthorizeQueue: (querySlots()+2*followSlots()+consensusSlots)*(1+queuedPerSlot) + state.DefaultLimits().AuthorizeQueue,
 	}
 }
+
+// ordinaryQueryArgs bounds every query's args but the consensus group's
+// batches, which alone raise the State's bound.
+var ordinaryQueryArgs = state.DefaultLimits().MaxQueryArgs
 
 // maxUnlockedCommands bounds the unlocked commands in flight at once.
 const maxUnlockedCommands = 128

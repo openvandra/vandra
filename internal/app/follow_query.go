@@ -15,11 +15,12 @@ const QueryTimeout = maxFollowWait + 30*time.Second
 
 // querySlots are the ordinary queries the Node answers at once, by its
 // CPUs: each reads the store.
-func querySlots() int { return min(256, max(8, 4*runtime.GOMAXPROCS(0))) }
+func querySlots() int { return min(240, max(8, 4*runtime.GOMAXPROCS(0))) }
 
 // followSlots are the follows of each route waiting at once, by the
 // Node's CPUs: each mostly waits, holding a goroutine and a watch. Both
-// routes and the ordinary queries fit the State's Querying, at most 1024.
+// routes, the ordinary queries and the consensus group's batches fit the
+// State's Querying, at most 1024.
 func followSlots() int { return min(384, max(64, 16*runtime.GOMAXPROCS(0))) }
 
 // queryWait is how long a query waits for a slot before it is told busy.

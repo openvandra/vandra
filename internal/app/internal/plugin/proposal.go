@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"maps"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
 const (
@@ -32,7 +34,7 @@ type proposal struct {
 	expires     time.Time
 	// revision is the instance entry's when the proposal was checked: a
 	// confirmation lands only if the instance has not changed since.
-	revision uint64
+	revision registrar.Revision
 }
 
 type proposals map[string]proposal

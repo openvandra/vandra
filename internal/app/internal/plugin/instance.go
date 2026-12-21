@@ -21,7 +21,7 @@ type Instance struct {
 	Permissions []Request `json:"permissions,omitempty"`
 
 	// revision is the entry's revision as read.
-	revision uint64
+	revision registrar.Revision
 }
 
 // ErrStaleGeneration is an operation naming a generation that is not the
@@ -33,7 +33,7 @@ func loadInstance(ctx context.Context, r registrar.Registrar, id string) (Instan
 	if err != nil {
 		return Instance{}, err
 	}
-	if e.Revision == 0 {
+	if e.Revision == (registrar.Revision{}) {
 		return Instance{}, ErrStaleGeneration
 	}
 	var in Instance

@@ -1,0 +1,113 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/Bowl42/vandra/internal/app/internal/groupnet"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+// Two Nodes of a Network carry the group's messages over keywire: a write
+// on the voter reaches the learner, and each Node's row says where it
+// stands.
+func TestGroupRunsBetweenNodesOverKeywire(t *testing.T) {
+	was := fixtureLife
+	fixtureLife = time.Minute
+	t.Cleanup(func() { fixtureLife = was })
+	one, two, oneNodes, twoNodes := newNodeFixtures(t, func(a *App) { a.Consensus = t.TempDir() })
+	for _, f := range []*fixture{one, two} {
+		f.eventually("the group is loaded", func() bool { return f.app.group.node.Load() != nil })
+	}
+	g1, g2 := one.app.group.node.Load(), two.app.group.node.Load()
+	if g1.Member() || g2.Member() {
+		t.Fatal("a Node with another in its Network formed a group of its own")
+	}
+	oneID, twoID := consensusID(oneNodes.self), consensusID(twoNodes.self)
+	ep := consensus.Epoch{N: 1, Node: oneID}
+	oneRaft, err := g1.FormRaftID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := []consensus.Member{{ID: oneID, Raft: oneRaft, Role: consensus.Voter}, {ID: twoID, Raft: twoID, Role: consensus.Learner}}
+	if err := g2.Join(ep, members); err != nil {
+		t.Fatal(err)
+	}
+	// The group is formed with the joiner under the raft id its join
+	// drew.
+	members[1].Raft = g2.Status().Raft
+	if err := g1.Form(context.Background(), ep, members); err != nil {
+		t.Fatal(err)
+	}
+	// Elections take 6–10 s on the timing for Nodes behind a relay.
+	for deadline := time.Now().Add(30 * time.Second); !g1.Ready(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the voter never led")
+		}
+	}
+	if _, err := g1.Commit(context.Background(), registrar.Command{Kind: registrar.KindPut, Key: "k", Value: []byte("v")}); err != nil {
+		t.Fatal(err)
+	}
+	two.eventually("the learner applies the write", func() bool {
+		e, _ := g2.Get(context.Background(), "k")
+		return string(e.Value) == "v"
+	})
+	// A batch at its bound crosses; one past it is refused unread.
+	big := append([]byte{0xff}, make([]byte, groupnet.MaxMessage-1)...)
+	if err := one.app.deliverConsensus(context.Background(), twoID, [][]byte{big}); err != nil {
+		t.Fatalf("a batch at its bound: %v", err)
+	}
+	if err := one.app.deliverConsensus(context.Background(), twoID, [][]byte{big, big}); err == nil {
+		t.Fatal("a batch past its bound was taken")
+	}
+	// Only the consensus batch is that large: any other query keeps the
+	// ordinary bound.
+	cl, err := one.app.Nodes.Client(context.Background(), twoNodes.self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f *state.Failure
+	if _, err := cl.Query(context.Background(), sharedRelaysQuery, make([]byte, ordinaryQueryArgs+1)); !errors.As(err, &f) || f.Code != "too_large" {
+		t.Fatalf("an ordinary query past its bound: %v", err)
+	}
+	two.eventually("the learner's row says it follows the voter", func() bool {
+		b, ok := two.rows(consensusName)["status"]
+		st := &apppb.ConsensusStatus{}
+		return ok && proto.Unmarshal(b, st) == nil && st.GetRole() == "learner" && st.GetLeader() == oneID
+	})
+}
+
+// loneNode is the only Node of its Network.
+type loneNode struct{}
+
+func (loneNode) Self() (keywire.NetworkID, keywire.NodeID) {
+	return keywire.NetworkID{1}, keywire.NodeID{1}
+}
+func (loneNode) SelfName() string   { return "lone" }
+func (loneNode) Others() []NodeInfo { return nil }
+func (loneNode) Client(context.Context, keywire.NodeID) (*state.Client, error) {
+	return nil, errors.New("no other Node")
+}
+
+// A Node alone in its Network forms no group of itself: a person forms
+// it.
+func TestALoneNodeFormsNoGroupOfItself(t *testing.T) {
+	f, _ := newMessagingFixture(t, func(a *App) { a.Nodes, a.Consensus = loneNode{}, t.TempDir() })
+	f.eventually("the group is loaded", func() bool { return f.app.group.node.Load() != nil })
+	if g := f.app.group.node.Load(); g.Member() || g.Fresh() {
+		t.Fatal("a lone Node formed a group without a person")
+	}
+}
+
+// A witness hosts no sessions.
+func TestAWitnessHostsNoSessions(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Witness = true })
+	f.reject("unavailable", "session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Title: "t", Cwd: t.TempDir()})
+}
