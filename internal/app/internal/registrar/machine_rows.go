@@ -87,7 +87,7 @@ func (m *Machine) Flush(tx Tx) error {
 			return err
 		}
 	}
-	if m.dirty.meta || len(eb) > 0 || len(m.dirty.ledger) > 0 {
+	if m.dirty.restrictions || m.dirty.meta || len(eb) > 0 || len(m.dirty.ledger) > 0 {
 		if err := m.putMeta(tx); err != nil {
 			return err
 		}
@@ -190,14 +190,50 @@ func putChunks(m *Machine, tx Tx, name string, data []byte) error {
 	return nil
 }
 
+func validateManifest(chunks map[string]int, rows map[string][]byte) error {
+	for name, count := range chunks {
+		switch name {
+		case "p00", "h00", "r00":
+			if count < 1 {
+				return ErrInvalid
+			}
+		default:
+			if len(name) != 3 || (name[0] != 'e' && name[0] != 'l') {
+				return ErrInvalid
+			}
+			bucket, err := strconv.ParseUint(name[1:], 16, 8)
+			if err != nil || bucket >= buckets || name != strings.ToLower(name) {
+				return ErrInvalid
+			}
+		}
+		if count < 0 || count > 2*snapshotLimit/chunkSize {
+			return ErrInvalid
+		}
+	}
+	for key, part := range rows {
+		name, suffix, chunk := strings.Cut(key, "/")
+		if !chunk {
+			continue
+		}
+		i, err := strconv.Atoi(suffix)
+		if err != nil || i < 0 || strconv.Itoa(i) != suffix || i >= chunks[name] || len(part) == 0 || len(part) > chunkSize || (i+1 < chunks[name] && len(part) != chunkSize) {
+			return ErrInvalid
+		}
+	}
+	return nil
+}
+
 // LoadMachine rebuilds a machine from its rows; false if there are none.
 func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 	mb, ok := rows[metaRow]
 	if !ok {
-		return nil, false, nil
+		return nil, false, validateManifest(nil, rows)
 	}
 	var st state
 	if err := json.Unmarshal(mb, &st); err != nil {
+		return nil, false, err
+	}
+	if err := validateManifest(st.Chunks, rows); err != nil {
 		return nil, false, err
 	}
 	m := NewMachine(st.Epoch)
@@ -247,6 +283,9 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 				return nil, false, err
 			}
 			for _, e := range es {
+				if _, duplicate := m.entries[e.Key]; duplicate || name != fmt.Sprintf("e%02x", bucketOf(e.Key)) {
+					return nil, false, ErrInvalid
+				}
 				m.entries[e.Key] = e.stored
 				m.total += len(e.Key) + len(e.Value)
 			}
