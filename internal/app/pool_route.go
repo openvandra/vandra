@@ -181,7 +181,11 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 		record.Provider = proto.String(s.GetProvider())
 		record.Via = via
 		record.Priced = nil
-		priceThrough(provider).record(record)
+		price, err := priceThrough(tx, provider)
+		if err != nil {
+			return err
+		}
+		price.record(record)
 		if err := saveTurn(tx, id, record); err != nil {
 			return err
 		}
