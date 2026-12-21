@@ -315,7 +315,7 @@ func (n *Node) Start() error {
 	}
 	if n.m == nil && n.join != nil {
 		n.local.mu.Lock()
-		n.local.provisional = true
+		n.local.provisional = n.cfg.LoadLocal != nil
 		n.local.mu.Unlock()
 		return n.resumeJoin()
 	}
