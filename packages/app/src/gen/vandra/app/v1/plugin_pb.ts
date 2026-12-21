@@ -628,4 +628,3 @@ export type PluginOutcome = Message<"vandra.app.v1.PluginOutcome"> & {
  */
 export const PluginOutcomeSchema: GenMessage<PluginOutcome> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_plugin, 16);
-

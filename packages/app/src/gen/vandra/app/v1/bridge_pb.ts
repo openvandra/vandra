@@ -1245,4 +1245,3 @@ export enum SwapStatus {
  */
 export const SwapStatusSchema: GenEnum<SwapStatus> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_bridge, 5);
-

@@ -2440,4 +2440,3 @@ export type PluginCommandPorts = Message<"vandra.app.v1.PluginCommandPorts"> & {
  */
 export const PluginCommandPortsSchema: GenMessage<PluginCommandPorts> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_agent_plugin, 78);
-

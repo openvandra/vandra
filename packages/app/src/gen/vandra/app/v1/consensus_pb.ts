@@ -133,4 +133,3 @@ export type ConsensusStatus = Message<"vandra.app.v1.ConsensusStatus"> & {
  */
 export const ConsensusStatusSchema: GenMessage<ConsensusStatus> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_consensus, 1);
-
