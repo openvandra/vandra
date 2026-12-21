@@ -18,7 +18,8 @@ function checkedSums(dir, source) {
   }
   const sums = read(`${dir}/SHA256SUMS`);
   const signature = Buffer.from(read(`${dir}/RELEASE.sig`).trim(), "base64");
-  const key = { kty: "OKP", crv: "Ed25519", x: read("release-key").trim() };
+  const x = Buffer.from(read("release-key").trim(), "base64").toString("base64url");
+  const key = { kty: "OKP", crv: "Ed25519", x };
   assert.ok(verify(null, Buffer.from(prefix + sums), { key, format: "jwk" }, signature));
   return sums;
 }
