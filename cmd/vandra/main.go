@@ -105,6 +105,9 @@ const usage = `usage:
                      [--scope network|node|project=DIR|session=ID] [--expires 720h]
                                      print a new token once (default: node, read, 30 days)
   vandra tokens revoke [--dir DIR] <id>
+  vandra plugin list|info|stats|enable|disable|grant|revoke|restart|retry [--dir DIR] ...
+                                     manage the Network's plugins from this machine's Node;
+                                     vandra plugin alone shows each command's flags
   vandra api [--node URL] <method> ['<json>' | -]
                                      - reads one JSON object from standard input (up to 1 MiB)
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events
@@ -149,6 +152,8 @@ func main() {
 		err = runPrompts(os.Args[2:], os.Stdout, os.Stderr)
 	case "tokens":
 		err = runTokens(os.Args[2:], os.Stdout)
+	case "plugin":
+		err = runPlugin(os.Args[2:], os.Stdin, os.Stdout)
 	case "api":
 		err = runAPI(os.Args[2:], os.Stdin, os.Stdout)
 	case "mcp":

@@ -1020,6 +1020,7 @@ func (a *App) Register(srv *state.State) error {
 		r.Handle(name, acted(h), state.WithDeadline(commandDeadline))
 	}
 	a.registerExitGrants(r)
+	r.registerPlugins(a)
 	a.registerSharing(r)
 	return r.done()
 }

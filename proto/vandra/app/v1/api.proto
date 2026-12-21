@@ -14,6 +14,7 @@ import "vandra/app/v1/consensus.proto";
 import "vandra/app/v1/election.proto";
 import "vandra/app/v1/exit.proto";
 import "vandra/app/v1/limits.proto";
+import "vandra/app/v1/plugin.proto";
 import "vandra/app/v1/prompts.proto";
 import "vandra/app/v1/provider_sync.proto";
 import "vandra/app/v1/relay_sync.proto";
@@ -2382,6 +2383,125 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       description:
         "Works out how to reach a provider from its address."
+    };
+  }
+
+  rpc PluginList(.vandra.app.v1.ListPlugins) returns (.vandra.app.v1.ListedPlugins) {
+    option (method) = {
+      name: "plugin.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists the Network's plugins as this Node knows them. Tokens "
+        "require Network or Node scope."
+    };
+  }
+
+  rpc PluginInfo(.vandra.app.v1.ReadPlugin) returns (.vandra.app.v1.PluginDetail) {
+    option (method) = {
+      name: "plugin.info"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Reads one plugin and the permissions granted to it. Tokens require "
+        "Network or Node scope."
+    };
+  }
+
+  rpc PluginStats(.vandra.app.v1.ReadPlugin) returns (.vandra.app.v1.PluginStats) {
+    option (method) = {
+      name: "plugin.stats"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Reads how one plugin has run on this Node since it started. Tokens "
+        "require Network or Node scope."
+    };
+  }
+
+  rpc PluginEnable(.vandra.app.v1.EnablePlugin) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "plugin.enable"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Enables a plugin in the Network: a person's act, taken only on a "
+        "Node holding the Network's current control document."
+    };
+  }
+
+  rpc PluginDisable(.vandra.app.v1.DisablePlugin) returns (.vandra.app.v1.Disabled) {
+    option (method) = {
+      name: "plugin.disable"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Disable a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\"."
+      description:
+        "Disables a plugin: it stops on this Node at once, and the control "
+        "document is written after."
+    };
+  }
+
+  rpc PluginGrant(.vandra.app.v1.GrantPlugin) returns (.vandra.app.v1.GrantedPlugin) {
+    option (method) = {
+      name: "plugin.grant"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Grants a plugin a permission its manifest asks for. An elevated "
+        "grant is confirmed by typing the instance id; a critical one is "
+        "proposed, then confirmed with the proposal and the id typed."
+    };
+  }
+
+  rpc PluginRevoke(.vandra.app.v1.RevokePlugin) returns (.vandra.app.v1.RevokedPlugin) {
+    option (method) = {
+      name: "plugin.revoke"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Revoke a permission from a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\"."
+      description:
+        "Revokes a permission from a plugin, every scope of it, at once on "
+        "this Node."
+    };
+  }
+
+  rpc PluginRestart(.vandra.app.v1.RestartPlugin) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "plugin.restart"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Restart a plugin on this Node. Requires Network or Node MANAGE scope."
+      description:
+        "Restarts a plugin on this Node, checking its generation and "
+        "whether it is enabled first."
+    };
+  }
+
+  rpc PluginRetry(.vandra.app.v1.RestartPlugin) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "plugin.retry"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Start a failed plugin again on this Node. Requires Network or Node MANAGE scope."
+      description:
+        "Starts again a plugin that failed on this Node."
     };
   }
 

@@ -1,8 +1,11 @@
 package app
 
 import (
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // statsWindow bounds the recent calls whose decision times stats keep.
@@ -57,4 +60,29 @@ func (s *pluginStats) call(took time.Duration, why string, failed, timedOut bool
 		s.fallbacks++
 		s.lastError, s.lastErrorAt = why, time.Now()
 	}
+}
+
+// reset forgets the last error, as a restart does.
+func (s *pluginStats) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastError, s.lastErrorAt = "", time.Time{}
+}
+
+func (s *pluginStats) proto(id string) *apppb.PluginStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := &apppb.PluginStats{Instance: id, Calls: s.calls, Failures: s.failures, Timeouts: s.timeouts, Fallbacks: s.fallbacks, LastError: s.lastError}
+	if !s.lastErrorAt.IsZero() {
+		out.LastErrorMs = s.lastErrorAt.UnixMilli()
+	}
+	n := min(s.n, statsWindow)
+	if n == 0 {
+		return out
+	}
+	sorted := slices.Clone(s.recent[:n])
+	slices.Sort(sorted)
+	out.P50Us = uint64(sorted[n/2].Microseconds())
+	out.P99Us = uint64(sorted[(n*99)/100].Microseconds())
+	return out
 }
