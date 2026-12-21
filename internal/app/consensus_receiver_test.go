@@ -10,6 +10,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 	"github.com/Bowl42/vandra/internal/app/internal/consensus/raft"
 	consgroup "github.com/Bowl42/vandra/internal/app/internal/group"
+	"github.com/Bowl42/vandra/internal/app/internal/groupnet"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
@@ -67,5 +68,10 @@ func TestConsensusBatchesOnlyFromTheNodeTheirIDNames(t *testing.T) {
 	}
 	if _, err := (consensusReceiver{a}).Query(context.Background(), keywire.Peer{Role: keywire.RoleOwner, Node: good}, args); err != nil {
 		t.Fatalf("the Node its id names: %v", err)
+	}
+	oversized := mustMarshal(&apppb.ConsensusMessages{Messages: [][]byte{make([]byte, groupnet.MaxMessage+1)}})
+	var rejection *state.Rejection
+	if _, err := (consensusReceiver{a}).Query(t.Context(), keywire.Peer{Role: keywire.RoleOwner, Node: good}, oversized); !errors.As(err, &rejection) || rejection.Code != "invalid" {
+		t.Fatalf("oversized message: %v", err)
 	}
 }

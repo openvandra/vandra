@@ -36,10 +36,14 @@ func TestStuckPeerIsBounded(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		for range 10 * consensus.QueuePerPeer {
-			s.Send(1, []byte("m"))
+			_ = s.Send(1, []byte("m"))
 		}
-		s.Send(2, make([]byte, MaxMessage))
-		s.Send(2, make([]byte, MaxMessage+1))
+		if err := s.Send(2, make([]byte, MaxMessage)); err != nil {
+			t.Error(err)
+		}
+		if err := s.Send(2, make([]byte, MaxMessage+1)); err == nil {
+			t.Error("accepted oversized message")
+		}
 		close(done)
 	}()
 	select {

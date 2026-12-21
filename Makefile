@@ -3,7 +3,7 @@
 check: private layers generated lint test windows
 
 test:
-	go test -race ./...
+	VANDRA_TEST_REMOTE=1 go test -race ./...
 	pnpm test
 
 lint:

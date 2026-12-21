@@ -229,7 +229,7 @@ type Host interface {
 // Limits on messages between members.
 const (
 	QueuePerPeer   = 256
-	MaxMessageSize = 1 << 20
+	MaxMessageSize = 448 << 10
 	// MaxEntrySize bounds a log entry: a document entry of 64 KiB as the
 	// kernel encodes it, with its op and principal.
 	MaxEntrySize = 96 << 10
