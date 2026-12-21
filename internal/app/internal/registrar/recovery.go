@@ -3,6 +3,7 @@ package registrar
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -25,8 +26,10 @@ func (m *Machine) FoldRestrictions(h Restrictions) error {
 		return (Result{Code: code}).Err()
 	}
 	m.cellEnds(Revision{Epoch: m.Epoch, Index: m.Applied}, old, h)
-	for _, r := range h.Rows {
-		if r.End && r.Hi > old.Watermark(r) && m.ActiveGeneration(r.Instance, r.Generation) {
+	m.restrictions.limitOrdinary()
+	for key, r := range m.restrictions.Rows {
+		prior := old.Rows[key]
+		if r.End && (!prior.End || r.Hi > prior.Hi) && m.ActiveGeneration(r.Instance, r.Generation) {
 			m.end(Revision{Epoch: m.Epoch, Index: m.Applied}, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})
 		}
 	}
@@ -198,4 +201,32 @@ func (m *Machine) DisableCoverage(i, g string) map[string]uint64 {
 
 func (m *Machine) RecoveryMatches(plan [32]byte) bool {
 	return m.recovery != nil && m.recovery.Plan == plan
+}
+
+// Select targets after collecting every survivor so arrival order cannot
+// choose which permissions require all-scope deletion.
+func (s Restrictions) limitOrdinary() {
+	if len(s.Rows) <= MaxOrdinary {
+		return
+	}
+	targets := map[string][]string{}
+	var keys []string
+	for key, r := range s.Rows {
+		if r.Effect != "revoke" || r.End {
+			continue
+		}
+		target := r.Instance + "/" + r.Generation + "/" + r.Permission
+		if targets[target] == nil {
+			keys = append(keys, target)
+		}
+		targets[target] = append(targets[target], key)
+	}
+	slices.Sort(keys)
+	for _, target := range keys[min(len(keys), MaxOrdinary):] {
+		for _, key := range targets[target] {
+			r := s.Rows[key]
+			r.End = true
+			s.Rows[key] = r
+		}
+	}
 }

@@ -495,13 +495,40 @@ func TestRecoveryRotatedPurge(t *testing.T) {
 	if m.Ended("x", "0") {
 		t.Fatal("history did not rotate")
 	}
-	before := m.Get("instance/x").Rev
+	before := m.Get("instance/x").Revision
 	r := Restriction{Instance: "x", Generation: "0", Origin: "peer", Effect: "purge", Hi: 1}
 	if got := m.Apply(m.Applied+1, restrictionProposal(t, "delayed", r, Evidence{})); got.Err() != nil {
 		t.Fatal(got)
 	}
 	restored, err := DecodeMachine(m.Encode())
-	if err != nil || restored.Restrictions().Watermark(r) != 1 || restored.Get("instance/x").Rev != before {
+	if err != nil || restored.Restrictions().Watermark(r) != 1 || restored.Get("instance/x").Revision != before {
 		t.Fatal("lost purge or changed replacement", err)
+	}
+}
+
+func TestRecoveryOrdinaryUnion(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Apply(1, Proposal{Principal: "person", Op: "install", Command: instanceCmd(m, "x", "g")})
+	m.Skip(2)
+	var sides [2]Restrictions
+	for i := range 6000 {
+		r := Restriction{Instance: "x", Generation: "g", Origin: fmt.Sprint(i / 3000), Effect: "revoke", Permission: fmt.Sprintf("p%04d", i), Hi: 1}
+		if sides[i/3000].Hold(r) != CodeOK {
+			t.Fatal(i)
+		}
+	}
+	key := GrantPrefix("x", "g") + "p5999/all/"
+	m.write(Revision{Epoch: epoch1, Index: 1}, key, []byte(`{"permission":"p5999"}`))
+	if sides[1].Merge(sides[0]) != CodeOK || m.FoldRestrictions(sides[1]) != nil {
+		t.Fatal("fold")
+	}
+	ordinary := 0
+	for _, r := range m.restrictions.Rows {
+		if !r.End {
+			ordinary++
+		}
+	}
+	if ordinary != MaxOrdinary || m.Get(key).Value != nil || m.Get("instance/x").Revision.Index != 2 {
+		t.Fatal(ordinary, m.Get(key))
 	}
 }
