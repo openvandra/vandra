@@ -28,7 +28,9 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 	if d.Retired {
 		return Result{Code: CodeInvalid}
 	}
-	if m.Ended(c.Instance, c.Generation) {
+	purge := r != nil && r.Effect == "purge"
+	ended := m.Ended(c.Instance, c.Generation)
+	if ended && !purge {
 		return Result{Code: CodeStaleGen}
 	}
 	if r == nil || r.Effect == "isolate" {
@@ -41,7 +43,7 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 	if !r.valid() || r.Instance != c.Instance || r.Generation != c.Generation || d.Evidence.Registrar != nil || d.Evidence.Overflow || len(d.Evidence.Ended) > 0 {
 		return Result{Code: CodeInvalid}
 	}
-	if m.active[c.Instance] != c.Generation {
+	if m.active[c.Instance] != c.Generation && !(ended && purge) {
 		return Result{Code: CodeStaleGen}
 	}
 	key := r.key()
@@ -69,6 +71,9 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 		s.Rows[key] = *r
 	}
 	m.dirty.restrictions = true
+	if ended {
+		return Result{Code: CodeOK, Revision: old}
+	}
 	if fallback {
 		return m.end(rev, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})
 	}
@@ -146,7 +151,7 @@ func (d Delta) Valid(i, g string) bool {
 func (m *Machine) PruneEnded(h *Restrictions) bool {
 	changed := false
 	for k, r := range h.Rows {
-		if m.Ended(r.Instance, r.Generation) {
+		if r.Effect != "purge" && m.Ended(r.Instance, r.Generation) {
 			delete(h.Rows, k)
 			changed = true
 		}

@@ -249,14 +249,6 @@ func (n *Node) sendRestriction() {
 	}
 	var records []outbound
 	committed := n.m.Restrictions()
-	retired := maps.Clone(h.Retired)
-	if retired == nil {
-		retired = map[string]bool{}
-	}
-	maps.Copy(retired, committed.Retired)
-	for _, key := range slices.Sorted(maps.Keys(retired)) {
-		records = append(records, outbound{key, registrar.Delta{Retired: true}})
-	}
 	// Include applied-only evidence after a snapshot or a change of epoch.
 	var heldStart int
 	for _, source := range []registrar.Restrictions{committed, h} {
@@ -267,7 +259,7 @@ func (n *Node) sendRestriction() {
 		}
 		for _, k := range slices.Sorted(maps.Keys(source.Cells)) {
 			c := source.Cells[k]
-			if retired[k] {
+			if h.Retired[k] || committed.Retired[k] {
 				continue
 			}
 			if len(c.Origins) == 0 && c.Registrar != nil {
@@ -302,14 +294,10 @@ func (n *Node) sendRestriction() {
 		}
 	}
 	r := d.Record
-	if index < heldStart && !d.Retired || n.repair.fence != nil || n.retired() || !n.ready() {
+	if index < heldStart || n.repair.fence != nil || n.retired() || !n.ready() {
 		return
 	}
-	if d.Retired {
-		if committed.Retired[item.key] {
-			return
-		}
-	} else if r == nil || r.Effect == "isolate" {
+	if r == nil || r.Effect == "isolate" {
 		if committed.Retired[item.key] || committed.Cells[item.key].Dominates(h.Cells[item.key]) {
 			return
 		}
@@ -349,7 +337,7 @@ func (n *Node) receiveRestriction(from uint64, b []byte) {
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !d.Valid(d.Instance, d.Generation) || !n.validOrigins(from, d) || l.uncertain || l.view != nil && l.view.Ended(d.Instance, d.Generation) {
+	if !d.Valid(d.Instance, d.Generation) || !n.validOrigins(from, d) || l.uncertain || (r == nil || r.Effect != "purge") && l.view != nil && l.view.Ended(d.Instance, d.Generation) {
 		return
 	}
 	h := l.held.Clone()
@@ -381,7 +369,7 @@ func (n *Node) receiveRestriction(from uint64, b []byte) {
 
 func (d restrictionMessage) merge(h *registrar.Restrictions) string {
 	key := d.Instance + "/" + d.Generation
-	if h.Retired[key] {
+	if h.Retired[key] && (d.Record == nil || d.Record.Effect != "purge") {
 		return registrar.CodeOK
 	}
 	if d.Retired {

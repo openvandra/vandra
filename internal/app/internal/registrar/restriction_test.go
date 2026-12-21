@@ -401,3 +401,21 @@ func TestRecoveryRetryFullAndPermanentCaller(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRecoveryRetiredPurge(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.restrictions.Retired = map[string]bool{"x/g": true}
+	r := Restriction{Instance: "x", Generation: "g", Origin: "peer", Effect: "purge", Hi: 1}
+	if got := m.Apply(1, restrictionProposal(t, "old-purge", r, Evidence{})); got.Err() != nil {
+		t.Fatal(got)
+	}
+	h := m.Restrictions()
+	m.PruneEnded(&h)
+	if h.Watermark(r) != 1 {
+		t.Fatal("lost pending purge")
+	}
+	r.Hi++
+	if h.Hold(r) != CodeOK || m.FoldRestrictions(h) != nil || m.Restrictions().Watermark(r) != 2 {
+		t.Fatal("purge did not advance")
+	}
+}
