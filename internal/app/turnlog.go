@@ -77,7 +77,7 @@ func wokenStart(tx state.Tx, id string, epoch []byte, head uint64) (uint64, erro
 func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
 	r.CompactInstructions = ""
 	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o
-	if bytes.Equal(r.GetEpoch(), epoch) || r.GetStart() == 0 {
+	if r.GetUnconfirmedSteer() == 0 && (bytes.Equal(r.GetEpoch(), epoch) || r.GetStart() == 0) {
 		r.Epoch, r.End = epoch, &head
 	}
 }
@@ -85,6 +85,13 @@ func ended(r *apppb.Turn, o *apppb.TurnOutcome, epoch []byte, head uint64) {
 // finishTurn applies the outcome to the flow and reports it in the same
 // transaction, including when a turn could not start or was abandoned.
 func (a *App) finishTurn(tx state.Tx, s *apppb.Session, r *apppb.Turn) error {
+	if _, pooled, err := activePoolTurn(tx, s.GetId(), r.GetId()); err != nil {
+		return err
+	} else if pooled {
+		if err := tx.Delete(sharePrivate, poolRunKey+s.GetId()); err != nil {
+			return err
+		}
+	}
 	if s.GetPromptFlow() && r.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
 		if err := pauseFailedFlow(tx, s.GetId(), r.GetId()); err != nil {
 			return err
@@ -102,6 +109,17 @@ func (a *App) abandon(tx state.Tx, s *apppb.Session, o *apppb.TurnOutcome) error
 	r, ok, err := loadTurn(tx, s.GetId(), turnID(s.GetTurns()))
 	if err != nil || !ok || r.GetOutcome() != nil {
 		return err
+	}
+	if _, pooled, err := activePoolTurn(tx, s.GetId(), r.GetId()); err != nil {
+		return err
+	} else if pooled && o.GetStatus() == apppb.TurnStatus_TURN_STATUS_INTERRUPTED {
+		o.Error = poolRecoveryPaused
+	}
+	if r.GetUnconfirmedSteer() != 0 {
+		o.Error = ErrSteerUnconfirmed.Error()
+		if err := a.finishQueue(tx, s, true, false); err != nil {
+			return err
+		}
 	}
 	r.CompactInstructions = ""
 	r.EndedMs, r.Outcome = time.Now().UnixMilli(), o

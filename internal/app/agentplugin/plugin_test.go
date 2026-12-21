@@ -19,12 +19,37 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+func TestSteeringWireRefusalAndRedaction(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want error
+	}{
+		{app.ErrNoTurn, app.ErrNoTurn},
+		{fmt.Errorf("diagnostic: %w", app.ErrNoTurn), app.ErrSteerUnconfirmed},
+		{errors.New("diagnostic"), app.ErrSteerUnconfirmed},
+	} {
+		e := toWire(steeringReply(tc.err))
+		if strings.Contains(e.Message, "diagnostic") {
+			t.Fatal("steering diagnostic sent to the Node")
+		}
+		if tc.want == app.ErrSteerUnconfirmed {
+			// Also exercise an older peer that sent the diagnostic verbatim.
+			e = toWire(tc.err)
+		}
+		if err := steeringFromWire(e); err != tc.want {
+			t.Fatalf("steering error = %v, want %v", err, tc.want)
+		}
+	}
+}
+
 // The test binary, run with this set, is the plugin.
 const asPlugin = "AGENTPLUGIN_TEST_PLUGIN"
 
 func TestMain(m *testing.M) {
 	switch os.Getenv(asPlugin) {
 	case "":
+	case "slow-reader", "blocked-reader", "drip-reader":
+		os.Exit(servePausedReader())
 	case "stuck":
 		var init message
 		if json.NewDecoder(os.Stdin).Decode(&init) != nil {
@@ -111,6 +136,11 @@ func (catalogAgent) ModelCatalog(context.Context) (*apppb.PluginModels, error) {
 
 func (testAgent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out app.Output) error {
 	switch p.Text {
+	case "reject":
+		return app.ErrBeforeNoBalance
+	case "late":
+		out.Submitted()
+		return app.ErrBeforeNoBalance
 	case "bridged":
 		if s.Provider == nil || !s.Provider.Bridged {
 			return errors.New("plugin would send telemetry for a bridged turn")
@@ -343,10 +373,11 @@ func (t testAgent) Close() { _ = os.WriteFile(filepath.Join(t.dir, "stopped"), [
 // output is what the Node's side records of a turn.
 type recorded struct {
 	app.Output
-	mu     sync.Mutex
-	native string
-	live   []string
-	call   string
+	submitted bool
+	mu        sync.Mutex
+	native    string
+	live      []string
+	call      string
 }
 
 func (o *recorded) Bind(native string) error {
@@ -391,6 +422,17 @@ func startAs(t *testing.T, kind string) *Plugin {
 	}
 	t.Cleanup(p.Close)
 	return p
+}
+
+func TestPoolSubmissionAcrossPlugin(t *testing.T) {
+	p := start(t)
+	for _, prompt := range []string{"reject", "late"} {
+		out := &recorded{}
+		err := p.Turn(t.Context(), app.SessionRef{ID: "s1"}, app.Prompt{Text: prompt}, out)
+		if err == nil || app.RejectedBeforeExecution(err) != (prompt == "reject") || out.submitted != (prompt == "late") {
+			t.Fatalf("%s: error %v, submitted %v", prompt, err, out.submitted)
+		}
+	}
 }
 
 func TestATurnRunsThroughThePlugin(t *testing.T) {
@@ -778,7 +820,7 @@ func TestTransientProcessFailureKeepsItsKind(t *testing.T) {
 	}
 }
 
-func (*recorded) Submitted() {}
+func (o *recorded) Submitted() { o.submitted = true }
 
 type instructionAgent struct{ testAgent }
 

@@ -1894,6 +1894,8 @@ const (
 	SentMessage_STATE_STEERED     SentMessage_State = 3
 	SentMessage_STATE_STARTED     SentMessage_State = 4
 	SentMessage_STATE_COMPACTED   SentMessage_State = 5
+	// A steer may have been accepted. Never enqueue it automatically.
+	SentMessage_STATE_UNCONFIRMED SentMessage_State = 6
 )
 
 // Enum value maps for SentMessage_State.
@@ -1905,6 +1907,7 @@ var (
 		3: "STATE_STEERED",
 		4: "STATE_STARTED",
 		5: "STATE_COMPACTED",
+		6: "STATE_UNCONFIRMED",
 	}
 	SentMessage_State_value = map[string]int32{
 		"STATE_UNSPECIFIED": 0,
@@ -1913,6 +1916,7 @@ var (
 		"STATE_STEERED":     3,
 		"STATE_STARTED":     4,
 		"STATE_COMPACTED":   5,
+		"STATE_UNCONFIRMED": 6,
 	}
 )
 
@@ -6268,9 +6272,11 @@ type Turn struct {
 	// with, "" for the agent's own sign-in: the turn, followed again after
 	// the Node restarts, is that plan's whatever the session uses by then.
 	// Unset for a turn recorded without it.
-	Provider      *string `protobuf:"bytes,40,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Provider *string `protobuf:"bytes,40,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	// Queue id of a steer awaiting acknowledgement, retained on lost receipt.
+	UnconfirmedSteer int64 `protobuf:"varint,43,opt,name=unconfirmed_steer,json=unconfirmedSteer,proto3" json:"unconfirmed_steer,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Turn) Reset() {
@@ -6596,6 +6602,13 @@ func (x *Turn) GetProvider() string {
 		return *x.Provider
 	}
 	return ""
+}
+
+func (x *Turn) GetUnconfirmedSteer() int64 {
+	if x != nil {
+		return x.UnconfirmedSteer
+	}
+	return 0
 }
 
 type isTurn_Priced interface {
@@ -27142,19 +27155,20 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x18waiting_for_earlier_work\x18\n" +
 	" \x01(\bR\x15waitingForEarlierWork\x12+\n" +
 	"\x04flow\x18\v \x03(\v2\x17.vandra.app.v1.FlowStepR\x04flow\x12,\n" +
-	"\x12waiting_for_memory\x18\f \x01(\bR\x10waitingForMemory\"\x8a\x02\n" +
+	"\x12waiting_for_memory\x18\f \x01(\bR\x10waitingForMemory\"\xa2\x02\n" +
 	"\vSentMessage\x12\x17\n" +
 	"\asent_id\x18\x01 \x01(\tR\x06sentId\x126\n" +
 	"\x05state\x18\x02 \x01(\x0e2 .vandra.app.v1.SentMessage.StateR\x05state\x12\x12\n" +
 	"\x04turn\x18\x03 \x01(\tR\x04turn\x12\x16\n" +
-	"\x06sender\x18\x04 \x01(\tR\x06sender\"~\n" +
+	"\x06sender\x18\x04 \x01(\tR\x06sender\"\x95\x01\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fSTATE_QUEUED\x10\x01\x12\x11\n" +
 	"\rSTATE_REMOVED\x10\x02\x12\x11\n" +
 	"\rSTATE_STEERED\x10\x03\x12\x11\n" +
 	"\rSTATE_STARTED\x10\x04\x12\x13\n" +
-	"\x0fSTATE_COMPACTED\x10\x05\"\xe1\x05\n" +
+	"\x0fSTATE_COMPACTED\x10\x05\x12\x15\n" +
+	"\x11STATE_UNCONFIRMED\x10\x06\"\xe1\x05\n" +
 	"\rQueuedMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12;\n" +
@@ -27409,7 +27423,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04code\x18\x03 \x01(\tR\x04code\x12#\n" +
 	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\x12\x1c\n" +
 	"\tcontinued\x18\x05 \x01(\bR\tcontinued\x12$\n" +
-	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\xc1\f\n" +
+	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\xee\f\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -27458,7 +27472,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"decisionId\x12\x1a\n" +
 	"\bpriority\x18& \x01(\tR\bpriority\x12C\n" +
 	"\x0etrigger_source\x18' \x01(\x0e2\x1c.vandra.app.v1.TriggerSourceR\rtriggerSource\x12\x1f\n" +
-	"\bprovider\x18( \x01(\tH\x03R\bprovider\x88\x01\x01B\b\n" +
+	"\bprovider\x18( \x01(\tH\x03R\bprovider\x88\x01\x01\x12+\n" +
+	"\x11unconfirmed_steer\x18+ \x01(\x03R\x10unconfirmedSteerB\b\n" +
 	"\x06pricedB\x06\n" +
 	"\x04_endB\x10\n" +
 	"\x0e_before_tokensB\v\n" +

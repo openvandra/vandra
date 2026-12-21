@@ -75,6 +75,14 @@ const usage = `usage:
                                      let this Node's agents use <agent> on <node>, with its own
                                      sign-in or that Node's provider
   vandra providers [--dir DIR]        list this Node's providers
+  vandra providers pools [list]
+  vandra providers pools set --pool NAME --agent ID --members ID,own,... [--policy ordered|remaining]
+  vandra providers pools bind --session ID --pool NAME [--model ID]
+                                     use only the current provider and own sign-in
+                                     unbind all sessions before adding destinations
+  vandra providers pools unbind --session ID
+  vandra providers pools remove --pool NAME
+  vandra providers status [--pool NAME]
   vandra providers add [--dir DIR] [--catalog ID [--site S] [--region R] |
                      --url URL [--mode M] [--base D=URL ...] [--no-key]] --dialects D,...
                      [--models M,...] [--account] <name>

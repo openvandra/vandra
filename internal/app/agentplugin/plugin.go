@@ -372,15 +372,19 @@ func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, 
 	if err != nil {
 		return errors.Join(app.ErrTransient, err)
 	}
-	out.Submitted()
-	return c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err = c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	// A lost RPC reply is still an uncertain submission.
+	if !app.RejectedBeforeExecution(err) && !errors.Is(err, app.ErrEarlierWork) {
+		out.Submitted()
+	}
+	return err
 }
 
 func (p *Plugin) Transcript(s app.SessionRef) app.Transcript {
 	var got apppb.PluginTranscript
 	if err := p.quick("transcript", sessionOut(s), &got); err != nil {
 		p.log.Warn("agent plugin transcript", "cause", bridge.ParseCause(err.Error()).Class)
-		return app.Transcript{}
+		return app.Transcript{Unavailable: true}
 	}
 	return transcriptIn(&got)
 }
@@ -494,7 +498,11 @@ func (p *Plugin) SignIn(ctx context.Context, challenge func(app.SignInChallenge)
 }
 
 func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) error {
-	return p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err := p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, &apppb.PluginEmpty{})
+	if err != nil && err != app.ErrNoTurn {
+		return app.ErrSteerUnconfirmed
+	}
+	return err
 }
 
 func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {

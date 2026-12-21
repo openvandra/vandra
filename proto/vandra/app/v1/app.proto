@@ -342,6 +342,8 @@ message SentMessage {
     STATE_STEERED = 3;
     STATE_STARTED = 4;
     STATE_COMPACTED = 5;
+    // A steer may have been accepted. Never enqueue it automatically.
+    STATE_UNCONFIRMED = 6;
   }
   State state = 2;
   string turn = 3;
@@ -1049,6 +1051,8 @@ message Turn {
   // the Node restarts, is that plan's whatever the session uses by then.
   // Unset for a turn recorded without it.
   optional string provider = 40;
+  // Queue id of a steer awaiting acknowledgement, retained on lost receipt.
+  int64 unconfirmed_steer = 43;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
