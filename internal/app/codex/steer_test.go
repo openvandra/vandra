@@ -56,10 +56,10 @@ func TestSteerKeepsAcknowledgmentAtTurnEnd(t *testing.T) {
 		}
 		synctest.Wait() // The reply will go directly to the waiting select.
 		ctx.waiting = true
-		agent.rpc.reply(message{ID: request.ID, Result: []byte(`{}`)})
+		agent.rpc.reply(message{ID: request.ID, Result: []byte(`{"turnId":"turn"}`)})
 		cancel()
 		if err := <-done; err != nil {
-			t.Fatalf("accepted steer would be requeued: %v", err)
+			t.Fatalf("lost steering acknowledgment: %v", err)
 		}
 	})
 }
