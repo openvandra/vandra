@@ -36,10 +36,17 @@ git fetch origin main:refs/remotes/origin/main
 tag="v$version"
 out="bin/release/$tag"
 
-handshake() {
+checked_handshake() {
+  set -- "$@" -version "$version" -repo "$repo"
+  go run ./scripts/releasecheck "$@" -receipt "$check/receipt" >"$check/uploads"
   previous=$(gh release view --repo "$repo" --json tagName --jq .tagName)
   scripts/test-release-handshake.sh "$version" "$out/Vandra.app.zip" \
     "${previous#v}" "${VANDRA_PREVIOUS_ZIP:-bin/release/$previous/Vandra.app.zip}" "$check/receipt"
+
+  # The release directory can change while the browser job is queued.
+  go run ./scripts/releasecheck "$@" -receipt "$check/after" >"$check/after-uploads"
+  cmp "$check/receipt" "$check/after"
+  cmp "$check/uploads" "$check/after-uploads"
 }
 
 check="$(mktemp -d "${TMPDIR:-/tmp}/vandra-release.XXXXXX")"
@@ -51,20 +58,21 @@ if [ "$action" = publish ]; then
   # The checker below runs from this tree: it must be the committed one.
   [ -z "$(git status --porcelain)" ] || { echo "release: the tree has uncommitted changes" >&2; exit 1; }
   [ -f "$out/stable.json" ] || { echo "release: nothing built in $out" >&2; exit 1; }
+  # These two files are outside the checksummed release statement.
+  cp "$out/NOTES.md" "$out/RELEASE.sig" "$check/"
   # The notes are public: nothing of this machine or of a person in them.
   if grep -nE -e "$HOME|/Users/|/home/" -e '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' \
-    -e '(^|[[:space:]])@[[:alnum:]_-]+' -e '([0-9]{1,3}\.){3}[0-9]{1,3}' -e '\.local\b' "$out/NOTES.md" >&2; then
+    -e '(^|[[:space:]])@[[:alnum:]_-]+' -e '([0-9]{1,3}\.){3}[0-9]{1,3}' -e '\.local\b' "$check/NOTES.md" >&2; then
     echo "release: NOTES.md holds what may not be published (see RELEASING.md, Release notes)" >&2
     exit 1
   fi
-  uploads=$(go run ./scripts/releasecheck -version "$version" -repo "$repo" -receipt "$check/receipt")
-  handshake
+  checked_handshake
+  cmp "$check/NOTES.md" "$out/NOTES.md"
+  cmp "$check/RELEASE.sig" "$out/RELEASE.sig"
   set --
   while IFS= read -r asset; do
     set -- "$@" "$asset"
-  done <<UPLOADS
-$uploads
-UPLOADS
+  done <"$check/uploads"
   gh release create "$tag" --repo "$repo" --title "Vandra $version" --notes-file "$out/NOTES.md" "$@"
   echo "published $tag at https://github.com/$repo/releases/tag/$tag"
   exit 0
@@ -134,8 +142,7 @@ for f in "$check/mac/Vandra.app/Contents/MacOS/Vandra" "$check/mac/Vandra.app/Co
 done
 
 printf '%s\n' "$source_record" >"$out/SOURCE"
-go run ./scripts/releasecheck -prepare -version "$version" -repo "$repo" -receipt "$check/receipt"
-handshake
+checked_handshake -prepare
 security find-generic-password -s vandra-release-key -w |
   go run ./scripts/releasesign -version "$version" -built "$BUILT" -required="$required" \
     -notes "https://github.com/$repo/releases/tag/$tag" \
