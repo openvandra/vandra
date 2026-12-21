@@ -85,6 +85,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		t.upstream = selected
 		return selected, nil
 	}
+	began := time.Now()
 	candidates, choices := a.routerCandidates(ctx, p, in.GetModel(), previous)
 	request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(p, in.GetModel()).ID, Previous: viaCandidate(previous)}
 	// Publish the exact capability snapshot used for this turn before sharing content.
@@ -100,10 +101,10 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			request.Content, _ = protojson.Marshal(in)
 		}
 	}
-	began := time.Now()
 	decision, err := rt.Decide(ctx, request)
+	elapsed := time.Since(began)
 	if instance {
-		a.routeCounted(id, time.Since(began), err)
+		a.routeCounted(id, elapsed, err)
 	}
 	fallback := ""
 	if err != nil {
@@ -138,7 +139,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			return nil, forbidden()
 		}
 	}
-	selected = &routedUpstream{provider: selected.provider, model: selected.model, router: id, fallback: fallback}
+	selected = &routedUpstream{provider: selected.provider, model: selected.model, router: id, fallback: fallback, decidedUs: uint64(max(1, elapsed.Microseconds()))}
 	seen := map[string]bool{candidateOf(selected.provider, selected.model).ID: true}
 	for _, id := range decision.Fallbacks {
 		if u := choices[id]; u != nil && !seen[id] {
@@ -158,7 +159,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 }
 func (a *App) recordRouterVia(tx state.Tx, session string, t *turn, u *routedUpstream) error {
 	via := &apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model,
-		Router: u.router, Fallback: u.fallback}
+		Router: u.router, Fallback: u.fallback, DecidedUs: u.decidedUs}
 	if err := nameExit(tx, via, u.provider.GetExitId()); err != nil {
 		return err
 	}
@@ -196,7 +197,7 @@ func (a *App) exitRouteFallback(ctx context.Context, session string, failed *app
 	for len(u.fallbacks) > 0 {
 		next := u.fallbacks[0]
 		rest := u.fallbacks[1:]
-		u = &routedUpstream{provider: next.provider, model: next.model, fallbacks: rest, router: u.router, fallback: "the router's earlier choice refused"}
+		u = &routedUpstream{provider: next.provider, model: next.model, fallbacks: rest, router: u.router, decidedUs: u.decidedUs, fallback: "the router's earlier choice refused"}
 		if u.provider.ExitId != "" && a.cachedExitEngines(ctx, u.provider.ExitId) == nil {
 			continue
 		}

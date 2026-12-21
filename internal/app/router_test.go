@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
-	one, two, _, twoNodes := newNodeFixtures(t, withBridges(t))
+	one, two, _, twoNodes := newNodeFixtures(t, withBridges(t), delayDiscovery)
 	// A shared default is a Network setting, rather than a picker mutation.
 	one.must("router.save", &apppb.SaveRouter{Router: "sticky"})
 	two.app.pullAllRouters(two.ctx)
@@ -53,7 +54,8 @@ func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
 		t.Fatalf("concurrent routing was queued: %v", busy)
 	}
 	in := &apppb.BridgeTurn{Model: "synthetic-model"}
-	selected, err := one.app.routeBridge(one.ctx, picked, sidA, in)
+	ctx := context.WithValue(one.ctx, discoveryKey{}, func() { time.Sleep(20 * time.Millisecond) })
+	selected, err := one.app.routeBridge(ctx, picked, sidA, in)
 	if err != nil || selected == nil || selected.provider.GetNode() != picked.GetNode() {
 		t.Fatalf("first selection %+v: %v", selected, err)
 	}
@@ -66,6 +68,10 @@ func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
 	one.app.agent("gate").(*caller).hold <- struct{}{}
 	one.waitIdle(sidA)
 	via := one.turnAt(sidA, turnID(one.session(sidA).GetTurns())).GetVia()
+	stats := loadedPlugins(t, one).stats.get("sticky").proto("sticky")
+	if via.GetDecidedUs() < 20000 || stats.P50Us != via.GetDecidedUs() {
+		t.Errorf("candidate delay missing: %v %v", via, stats)
+	}
 	if via.GetNode() != picked.GetNode() || via.GetAgent() != "gate" || via.GetModel() != "synthetic-model" {
 		t.Fatalf("answer not recorded: %+v", via)
 	}

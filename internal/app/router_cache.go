@@ -13,7 +13,7 @@ import (
 // the Network each time: what each Node offers is kept for a while.
 const (
 	candidatesFresh  = 5 * time.Second
-	candidatesFailed = 2 * time.Second
+	candidatesFailed = 5 * time.Second
 	// maxCachedNodes bounds the Nodes whose offer is kept; past it the
 	// oldest is dropped.
 	maxCachedNodes = 256
@@ -46,8 +46,8 @@ func (a *App) cachedEnginesOf(ctx context.Context, node keywire.NodeID) (*apppb.
 		return o.engines, o.err
 	}
 	engines, err := a.enginesOf(ctx, node)
-	// A query cut short says nothing of the Node.
-	if err != nil && ctx.Err() != nil {
+	// Cache the discovery budget expiring, never a caller abandoning a turn.
+	if err != nil && ctx.Err() == context.Canceled {
 		return engines, err
 	}
 	c.mu.Lock()
@@ -66,6 +66,6 @@ func (a *App) cachedEnginesOf(ctx context.Context, node keywire.NodeID) (*apppb.
 		}
 		delete(c.of, oldest)
 	}
-	c.of[node] = cachedOffer{at: now, engines: engines, err: err}
+	c.of[node] = cachedOffer{at: time.Now(), engines: engines, err: err}
 	return engines, err
 }

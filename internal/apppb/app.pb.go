@@ -6862,8 +6862,10 @@ type TurnVia struct {
 	// router is the router that chose this upstream; fallback, why the
 	// person's pick was taken instead of a router's choice, or why a later
 	// upstream of the router's took over.
-	Router        string `protobuf:"bytes,7,opt,name=router,proto3" json:"router,omitempty"`
-	Fallback      string `protobuf:"bytes,8,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	Router   string `protobuf:"bytes,7,opt,name=router,proto3" json:"router,omitempty"`
+	Fallback string `protobuf:"bytes,8,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	// Includes candidate discovery and router execution.
+	DecidedUs     uint64 `protobuf:"varint,9,opt,name=decided_us,json=decidedUs,proto3" json:"decided_us,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6952,6 +6954,13 @@ func (x *TurnVia) GetFallback() string {
 		return x.Fallback
 	}
 	return ""
+}
+
+func (x *TurnVia) GetDecidedUs() uint64 {
+	if x != nil {
+		return x.DecidedUs
+	}
+	return 0
 }
 
 // TurnScan is how far the Node has found the turns of a session's
@@ -27517,7 +27526,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04tool\x18\x02 \x01(\tR\x04tool\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x16\n" +
 	"\x06option\x18\x04 \x01(\tR\x06option\x12\x13\n" +
-	"\x05at_ms\x18\x05 \x01(\x03R\x04atMs\"\xcf\x01\n" +
+	"\x05at_ms\x18\x05 \x01(\x03R\x04atMs\"\xee\x01\n" +
 	"\aTurnVia\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1a\n" +
@@ -27526,7 +27535,9 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\aexit_id\x18\x05 \x01(\tR\x06exitId\x12\x1b\n" +
 	"\texit_name\x18\x06 \x01(\tR\bexitName\x12\x16\n" +
 	"\x06router\x18\a \x01(\tR\x06router\x12\x1a\n" +
-	"\bfallback\x18\b \x01(\tR\bfallback\"~\n" +
+	"\bfallback\x18\b \x01(\tR\bfallback\x12\x1d\n" +
+	"\n" +
+	"decided_us\x18\t \x01(\x04R\tdecidedUs\"~\n" +
 	"\bTurnScan\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x18\n" +
 	"\ascanned\x18\x02 \x01(\x04R\ascanned\x12\x14\n" +

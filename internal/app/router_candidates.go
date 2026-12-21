@@ -19,8 +19,9 @@ type routedUpstream struct {
 	provider  *apppb.Provider
 	model     string
 	// router chose it; fallback says why it is not the router's choice.
-	router   string
-	fallback string
+	router    string
+	fallback  string
+	decidedUs uint64
 }
 
 func upstreamID(node, agent, provider, model string) string {

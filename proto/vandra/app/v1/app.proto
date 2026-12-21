@@ -1101,6 +1101,8 @@ message TurnVia {
   // upstream of the router's took over.
   string router = 7;
   string fallback = 8;
+  // Includes candidate discovery and router execution.
+  uint64 decided_us = 9;
 }
 
 // TurnScan is how far the Node has found the turns of a session's
