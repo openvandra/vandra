@@ -147,6 +147,7 @@ func (n *Node) Take(r registrar.Restriction, rev registrar.Revision) (registrar.
 	h := l.held.Clone()
 	applied := l.view.Restrictions()
 	if r.Effect == "revoke" && (h.Blocked(r.Instance, r.Generation) || applied.Blocked(r.Instance, r.Generation)) {
+		r.End = false
 		r.Effect = "isolate"
 		return r, nil
 	}
@@ -161,10 +162,11 @@ func (n *Node) Take(r registrar.Restriction, rev registrar.Revision) (registrar.
 				count++
 			}
 		}
-		r.End = count >= registrar.MaxOrdinary && r.Hi == 1
+		r.End = count > registrar.MaxOrdinary || count == registrar.MaxOrdinary && r.Hi == 1
 	}
 	code := h.Hold(r)
 	if code == registrar.CodeFull && r.Effect == "revoke" {
+		r.End = false
 		r.Effect = "isolate"
 		r.PermissionHi = r.Hi
 		r.Hi = 1

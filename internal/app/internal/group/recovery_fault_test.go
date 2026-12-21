@@ -422,7 +422,7 @@ func TestSiblingLosingOnlyLearner(t *testing.T) {
 			t.Fatal("losing learner admitted")
 		}
 		var h registrar.Restrictions
-		if code := h.Hold(registrar.Restriction{Instance: "x", Generation: "g", Effect: "isolate", Origin: "learner", Hi: 1}); code != registrar.CodeOK {
+		if code := h.Hold(registrar.Restriction{Instance: "x", Generation: "g", Effect: "isolate", Origin: c.Origin(), Hi: 1}); code != registrar.CodeOK {
 			t.Fatal(code)
 		}
 		if err := c.persistHeld(h); err != nil {

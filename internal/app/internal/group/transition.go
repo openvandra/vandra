@@ -201,10 +201,10 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 		return err
 	}
 	err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error {
-		if err := n.putAuthority(tx, m, nil, true); err != nil {
+		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
 		}
-		if err := tx.Drop(registrar.Collection); err != nil {
+		if err := n.putAuthority(tx, m, nil, true); err != nil {
 			return err
 		}
 		for id, b := range prepared {

@@ -60,11 +60,11 @@ func (p *Pending) finish(res registrar.Result, err error) {
 func (n *Node) Submit(p registrar.Proposal) (*Pending, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.fenced() {
-		return nil, registrar.ErrUnavailable
-	}
 	if err := n.writable(); err != nil {
 		return nil, err
+	}
+	if n.fenced() {
+		return nil, registrar.ErrUnavailable
 	}
 	w := &Pending{key: opKey{p.Principal, p.Op}, digest: p.Command.Digest(), done: make(chan struct{}), deadline: n.cfg.Clock.Now() + writeWait}
 	if res, dig, ok := n.m.Op(p.Principal, p.Op, p.At); ok {

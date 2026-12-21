@@ -194,7 +194,7 @@ func TestPendingIsolationSurvivesRestart(t *testing.T) {
 	n.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
 	w.cfgs[nodeA] = n.cfg
 	var h registrar.Restrictions
-	r := registrar.Restriction{Instance: "x", Origin: "origin", Effect: "isolate", Hi: 1}
+	r := registrar.Restriction{Instance: "x", Origin: fmt.Sprintf("%x", nodeB), Effect: "isolate", Hi: 1}
 	for i := range registrar.MaxCells {
 		r.Generation = fmt.Sprint(i)
 		if code := h.Hold(r); code != registrar.CodeOK {
@@ -307,5 +307,46 @@ func TestTailRewriteRejectsCutAndAuditsNewOperation(t *testing.T) {
 	var lost lossRecord
 	if len(lines) != 2 || json.Unmarshal(lines[1], &lost) != nil || lost.Op != "second" || lost.Index != snapshot.cut.Applied+1 || bytes.Contains(snapshot.audit, []byte("sensitive-payload")) {
 		t.Fatal("incorrect loss record")
+	}
+}
+
+func TestRecoveryOfflineEndRestart(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	instance := registrar.Command{Kind: registrar.KindInstance, Key: "instance/x", Instance: "x", Generation: "g", Value: []byte(`{"id":"x","generation":"g"}`)}
+	rev := n.m.Apply(n.m.Applied+1, registrar.Proposal{Op: "install", Principal: "person", Command: instance}).Revision
+	key := registrar.GrantPrefix("x", "g") + "next/all/"
+	grant := registrar.Command{Kind: registrar.KindGrant, Key: key, Instance: "x", Generation: "g", IfRevision: rev, Value: []byte(`{"permission":"next"}`)}
+	if got := n.m.Apply(n.m.Applied+1, registrar.Proposal{Op: "grant", Principal: "person", Command: grant}); got.Err() != nil {
+		t.Fatal(got)
+	}
+	if err := n.cfg.Store.Update(context.Background(), n.m.Save); err != nil {
+		t.Fatal(err)
+	}
+	n.publishApplied()
+	var h registrar.Restrictions
+	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: n.Origin(), Effect: "revoke", Hi: 1}
+	for i := range registrar.MaxOrdinary {
+		r.Permission = fmt.Sprint(i)
+		if h.Hold(r) != registrar.CodeOK {
+			t.Fatal(i)
+		}
+	}
+	if err := n.persistHeld(h); err != nil {
+		t.Fatal(err)
+	}
+	r.Permission = "next"
+	if got, err := n.Take(r, rev); err != nil || !got.End {
+		t.Fatal(got, err)
+	}
+	n.Stop()
+	restored, err := New(context.Background(), n.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.AppliedEntry(key).Value != nil || restored.AppliedEntry(instance.Key).Revision == rev {
+		t.Fatal("offline end lost")
 	}
 }

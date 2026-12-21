@@ -52,7 +52,7 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 	if prev.Hi >= r.Hi || r.Effect == "revoke" && s.Blocked(r.Instance, r.Generation) {
 		return Result{Code: CodeOK, Revision: old}
 	}
-	fallback := r.Effect == "revoke" && (r.End || !exists && s.RevokeCount() >= MaxOrdinary)
+	fallback := r.Effect == "revoke" && (r.End || s.RevokeCount() > MaxOrdinary || !exists && s.RevokeCount() == MaxOrdinary)
 	if !exists && !s.roomFor(*r) {
 		fallback = true
 		if r.Effect != "revoke" {
