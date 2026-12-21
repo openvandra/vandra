@@ -1,0 +1,311 @@
+package registrar
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+func TestRecoveryPolicyBarrier(t *testing.T) {
+	m := NewMachine(epoch1)
+	apply := func(c Command) Result {
+		i := m.Applied + 1
+		return m.Apply(i, Proposal{Op: fmt.Sprint(i), Principal: "person", At: 100, Command: c})
+	}
+	inst := apply(instanceCmd(m, "x", "g"))
+	grants := map[string]Revision{}
+	for _, perm := range []string{"api.read", "content.read", "approvals.decide", "levels.raise"} {
+		key := GrantPrefix("x", "g") + perm + "/all/"
+		val := []byte(fmt.Sprintf(`{"permission":%q,"expires_ms":99}`, perm))
+		if perm != "levels.raise" {
+			val = []byte(fmt.Sprintf(`{"permission":%q}`, perm))
+		}
+		grants[key] = apply(Command{Kind: KindGrant, Instance: "x", Generation: "g", Key: key, Value: val, IfRevision: inst.Revision}).Revision
+	}
+	if err := m.Recover(consensus.Epoch{N: 2, Node: 1}, [32]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if apply(Command{Kind: KindPut, Key: "late", Value: []byte("value")}).Code != CodeReserved {
+		t.Fatal("late put")
+	}
+	var err error
+	m, err = DecodeMachine(m.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode := func(p string) GrantMode {
+		k := GrantPrefix("x", "g") + p + "/all/"
+		return m.GrantMode(k, grants[k], true)
+	}
+	if mode("api.read") != Denied || mode("approvals.decide") != NarrowOnly {
+		t.Fatal("lost recovery fence")
+	}
+	confirm := func(key string) Result {
+		b, err := json.Marshal(Confirmation{Epoch: m.Epoch, Document: m.DocumentDigest(), Permanent: true, MissingResolved: true, LossAccepted: true, Typed: "x", Expiry: 99})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return apply(Command{Kind: KindConfirm, Key: key, Value: b, Instance: "x", Generation: "g", IfRevision: grants[key]})
+	}
+	if confirm("recovery").Code != CodeOK || mode("api.read") != Allowed || mode("content.read") != Denied || mode("approvals.decide") != NarrowOnly {
+		t.Fatal("general confirmation")
+	}
+	if confirm("grant/x/g/levels.raise/all/").Code != CodeInvalid {
+		t.Fatal("expired confirmation")
+	}
+	if confirm("grant/x/g/content.read/all/").Code != CodeOK || mode("content.read") != Allowed {
+		t.Fatal("individual confirmation")
+	}
+	if err := m.Recover(consensus.Epoch{N: 3, Node: 1}, [32]byte{2}); err != nil || mode("content.read") != Denied {
+		t.Fatal("second recovery")
+	}
+}
+
+func restrictionProposal(t *testing.T, op string, record Restriction, e Evidence) Proposal {
+	t.Helper()
+	b, err := json.Marshal(Delta{Record: &record, Evidence: e})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Proposal{Op: op, Principal: "peer", At: 10, Command: Command{Kind: KindRestrict, Key: "instance/x", Instance: "x", Generation: "g", Value: b}}
+}
+
+func TestOverflowProofIndependentOfOrigin(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")})
+	r := Restriction{Instance: "x", Generation: "g", Origin: "one", Hi: 1, Effect: "revoke"}
+	m.restrictions.Rows = map[string]Restriction{}
+	for i := range MaxRestrictions {
+		r.Permission = fmt.Sprint("perm", i)
+		m.restrictions.Rows[r.key()] = r
+	}
+	r.Permission = "first"
+	if got := m.Apply(2, restrictionProposal(t, "first", r, Evidence{})); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	copy, err := DecodeMachine(m.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, replica := range []*Machine{m, copy} {
+		r.Permission = "second"
+		second := restrictionProposal(t, "second", r, Evidence{})
+		replica.Apply(3, second)
+		second.Op = "retry"
+		replica.Apply(4, second)
+		isolate := r
+		isolate.Effect = "isolate"
+		isolate.PermissionHi = 1
+		replica.Apply(5, restrictionProposal(t, "isolate", isolate, Evidence{}))
+		c := replica.restrictions.Cells["x/g"]
+		if c.Registrar == nil || c.Registrar.Permission != "first" || c.Origins["one"] != isolate || replica.Get("instance/x").Revision.Index != 2 {
+			t.Fatal(c)
+		}
+	}
+	if m.Hash() != copy.Hash() {
+		t.Fatal("divergent replicas")
+	}
+}
+
+func TestStickyRetirementCapacityAndReplay(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")})
+	r := Restriction{Instance: "x", Generation: "g", Origin: "one", Hi: 2, Effect: "isolate"}
+	for i := 1; i <= 8; i++ {
+		id := fmt.Sprint(i)
+		m.Apply(uint64(i+1), restrictionProposal(t, id, r, Evidence{Ended: []string{id}}))
+	}
+	cell := m.restrictions.Cells["x/g"]
+	if !cell.Overflow {
+		t.Fatal("missing overflow")
+	}
+	next := instanceCmd(m, "x", "k")
+	r.Hi = 1
+	m.Apply(10, restrictionProposal(t, "late", r, Evidence{Ended: []string{"9"}}))
+	if got := m.Apply(11, Proposal{Op: "stale", Principal: "person", Command: next}); got.Code != CodeReserved {
+		t.Fatal(got)
+	}
+	m.restrictions.Retired = map[string]bool{}
+	for i := range MaxRetired - 1 {
+		m.restrictions.Retired[fmt.Sprint("other/", i)] = true
+	}
+	branch := m.Restrictions()
+	if branch.MergeRetired(map[string]bool{"x/g": true, "y/g": true}) != CodeFull || len(branch.Retired) != MaxRetired-1 || !branch.Cells["x/g"].Overflow {
+		t.Fatal("partial sibling merge")
+	}
+	if branch.MergeRetired(map[string]bool{"x/g": true}) != CodeOK || !branch.Blocked("x", "g") {
+		t.Fatal("exact fit failed")
+	}
+	a := Retirement{Old: "g", Cell: cell.Digest(), Epoch: epoch1, Permanent: true, AllEvidence: true, Instance: next.Value, Ended: append(cell.Ended, "g")}
+	b, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Kind, next.Value = KindRetire, b
+	p := Proposal{Op: "retire", Principal: "person", Command: next}
+	m.restrictions.Retired["extra/g"] = true
+	if got := m.Apply(12, p); got.Code != CodeFull || m.active["x"] != "g" {
+		t.Fatal(got)
+	}
+	delete(m.restrictions.Retired, "extra/g")
+	p.Op = "exact"
+	res := m.Apply(13, p)
+	if res.Code != CodeOK {
+		t.Fatal(res)
+	}
+	store := rows{}
+	if err := m.Save(store); err != nil {
+		t.Fatal(err)
+	}
+	loaded, ok, err := LoadMachine(store)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if loaded.Apply(14, p) != res || loaded.Get("instance/x").Revision.Index != 13 || loaded.active["x"] != "k" || !loaded.restrictions.Retired["x/g"] {
+		t.Fatal("retirement replay changed state")
+	}
+}
+
+func TestIsolationCapacityAndGenerationHistory(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")})
+	for i := range MaxCells {
+		instance := fmt.Sprintf("node%d", i)
+		if i == 0 {
+			instance = "x"
+		}
+		r := Restriction{Instance: instance, Generation: "g", Origin: "source", Effect: "isolate", Hi: 1}
+		if got := m.restrictions.MergeIsolation(instance, "g", Evidence{Ended: []string{"conflict"}}, &r); got != CodeOK {
+			t.Fatal(got)
+		}
+	}
+	extra := Restriction{Instance: "extra", Generation: "g", Origin: "source", Effect: "isolate", Hi: 1}
+	if got := m.restrictions.Hold(extra); got != CodeFull {
+		t.Fatal(got)
+	}
+	result := m.Apply(2, Proposal{Op: "replace", Principal: "person", Command: instanceCmd(m, "x", "fresh")})
+	if result.Err() != nil || m.restrictions.Hold(extra) != CodeOK {
+		t.Fatal(result)
+	}
+	restored, err := DecodeMachine(m.Encode())
+	if err != nil || restored.Hash() != m.Hash() {
+		t.Fatal(err)
+	}
+	if ids := restored.ended["x"]; len(ids) != 2 || ids[0] != "conflict" || ids[1] != "g" {
+		t.Fatal(ids)
+	}
+	if restored.Apply(3, Proposal{Op: "revive", Principal: "person", Command: instanceCmd(restored, "x", "g")}).Code != CodeStaleGen {
+		t.Fatal("revived ended generation")
+	}
+	var overlay Restrictions
+	if err = restored.History().Compare(History{Active: map[string]string{"x": "g"}}, 1, &overlay); err != nil || overlay.Blocked("x", "fresh") {
+		t.Fatal(err)
+	}
+	if err = restored.History().Compare(History{Active: map[string]string{"x": "other"}}, 1, &overlay); err != nil || !overlay.Blocked("x", "fresh") {
+		t.Fatal(err)
+	}
+	b := overlay.Encode()
+	for _, bad := range [][]byte{b[:len(b)-1], append(b, 0), {255, 255}} {
+		if _, err := DecodeRestrictions(bad); err == nil {
+			t.Fatal("accepted corrupt evidence")
+		}
+	}
+}
+
+func TestRecoveryDisableCoverage(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")})
+	r := Restriction{Instance: "x", Generation: "g", Effect: "disable", Origin: "peer", Hi: 1}
+	m.Apply(2, restrictionProposal(t, "disable", r, Evidence{}))
+	enabled := instanceCmd(m, "x", "g")
+	enabled.Value = []byte(`{"id":"x","generation":"g","enabled_after":{"peer":2}}`)
+	if m.Apply(3, Proposal{Op: "future", Principal: "person", Command: enabled}).Code != CodeInvalid {
+		t.Fatal("future disable covered")
+	}
+	enabled.Value = []byte(`{"id":"x","generation":"g","enabled_after":{"peer":1}}`)
+	if m.Apply(4, Proposal{Op: "enable", Principal: "person", Command: enabled}).Err() != nil || m.Restricted(Restrictions{}, "x", "g", "", nil) {
+		t.Fatal("failed to cover known disable")
+	}
+	r.Hi++
+	m.Apply(5, restrictionProposal(t, "again", r, Evidence{}))
+	if !m.Restricted(Restrictions{}, "x", "g", "", nil) {
+		t.Fatal("later disable lost")
+	}
+}
+
+func TestOriginsSharedAcrossCellsAndRows(t *testing.T) {
+	var s Restrictions
+	r := Restriction{Instance: "x", Generation: "g", Effect: "revoke", Permission: "api.read", Hi: 1}
+	for i := range MaxOrigins {
+		r.Origin = fmt.Sprint(i)
+		if code := s.Hold(r); code != CodeOK {
+			t.Fatal(code)
+		}
+	}
+	r.Effect = "isolate"
+	r.Permission = ""
+	r.Origin = "new"
+	if s.Hold(r) != CodeFull || len(s.Cells) != 0 {
+		t.Fatal("unreserved origin")
+	}
+	r.Origin = "0"
+	if s.Hold(r) != CodeOK {
+		t.Fatal("existing origin refused")
+	}
+}
+
+func TestResentRevokeAfterRegistrarFills(t *testing.T) {
+	m := NewMachine(epoch1)
+	apply := func(c Command) Result {
+		index := m.Applied + 1
+		res := m.Apply(index, Proposal{Principal: "person", Op: fmt.Sprint(index), Command: c})
+		if res.Err() != nil {
+			t.Fatal(res)
+		}
+		return res
+	}
+	initial := apply(instanceCmd(m, "x", "g"))
+	grant := Command{Kind: KindGrant, Instance: "x", Generation: "g", IfRevision: initial.Revision, Value: []byte(`{"permission":"api.read"}`)}
+	prefix := GrantPrefix("x", "g") + "api.read/"
+	for _, scope := range []string{"all/", "project/one"} {
+		grant.Key = prefix + scope
+		apply(grant)
+	}
+	record := Restriction{Instance: "x", Generation: "g", Effect: "revoke", Permission: "api.read", Origin: "peer", Hi: 1}
+	var peer Restrictions
+	if peer.Hold(record) != CodeOK {
+		t.Fatal("origin refused")
+	}
+	cmd := restrictionProposal(t, "offline", record, Evidence{}).Command
+	cmd.IfRevision = initial.Revision
+	drift := apply(instanceCmd(m, "x", "g"))
+	for i := range MaxOrdinary {
+		other := record
+		other.Permission = fmt.Sprint("other", i)
+		if m.restrictions.Hold(other) != CodeOK {
+			t.Fatal(i)
+		}
+	}
+	ended := apply(cmd)
+	if len(m.List(prefix)) != 0 || ended.Revision.Index <= drift.Revision.Index || m.restrictions.Watermark(record) != 1 {
+		t.Fatal("missing all-scope end", ended)
+	}
+	restored, err := DecodeMachine(m.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = restored
+	grant.IfRevision = ended.Revision
+	grant.Value = []byte(`{"permission":"api.read","after":{"peer":1}}`)
+	fresh := apply(grant)
+	if apply(cmd).Revision != ended.Revision || m.Get(grant.Key).Revision != fresh.Revision {
+		t.Fatal("replay revoked reviewed grant")
+	}
+	record.Hi++
+	apply(restrictionProposal(t, "again", record, Evidence{}).Command)
+	if len(m.List(prefix)) != 0 {
+		t.Fatal("advancing revoke left grant")
+	}
+}

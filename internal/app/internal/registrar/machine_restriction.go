@@ -1,0 +1,135 @@
+package registrar
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"slices"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+type Delta struct {
+	Retired  bool         `json:",omitempty"`
+	Record   *Restriction `json:",omitempty"`
+	Evidence Evidence
+}
+
+func (m *Machine) Restrictions() Restrictions { return m.restrictions.Clone() }
+
+func (m *Machine) restrict(rev Revision, c Command) Result {
+	var d Delta
+	if c.Key != InstancePrefix+c.Instance || !field(c.Instance) || !field(c.Generation) || json.Unmarshal(c.Value, &d) != nil {
+		return Result{Code: CodeInvalid}
+	}
+	r := d.Record
+	s := &m.restrictions
+	old := m.entries[c.Key].Rev
+	if d.Retired {
+		if r != nil || d.Evidence.Registrar != nil || d.Evidence.Overflow || len(d.Evidence.Ended) > 0 {
+			return Result{Code: CodeInvalid}
+		}
+		code := s.MergeRetired(map[string]bool{c.Instance + "/" + c.Generation: true})
+		if code == CodeOK {
+			m.dirty.restrictions = true
+		}
+		return Result{Code: code, Revision: old}
+	}
+	if r == nil || r.Effect == "isolate" {
+		code := s.MergeIsolation(c.Instance, c.Generation, d.Evidence, r)
+		if code == CodeOK {
+			m.dirty.restrictions = true
+		}
+		return Result{Code: code, Revision: old}
+	}
+	if !r.valid() || r.Instance != c.Instance || r.Generation != c.Generation || d.Evidence.Registrar != nil || d.Evidence.Overflow || len(d.Evidence.Ended) > 0 {
+		return Result{Code: CodeInvalid}
+	}
+	if m.active[c.Instance] != c.Generation {
+		return Result{Code: CodeStaleGen}
+	}
+	key := r.key()
+	prev, exists := s.Rows[key]
+	if prev.Hi == r.Hi && prev != *r {
+		return Result{Code: CodeConflict}
+	}
+	if prev.Hi >= r.Hi || r.Effect == "revoke" && s.Blocked(r.Instance, r.Generation) {
+		return Result{Code: CodeOK, Revision: old}
+	}
+	if !exists && !s.roomFor(*r) {
+		if r.Effect != "revoke" {
+			return Result{Code: CodeFull}
+		}
+		proof := OverflowProof{Origin: r.Origin, Permission: r.Permission, Hi: r.Hi, At: rev}
+		if code := s.MergeIsolation(r.Instance, r.Generation, Evidence{Registrar: &proof}, nil); code != CodeOK {
+			return Result{Code: code}
+		}
+	} else {
+		if s.Rows == nil {
+			s.Rows = make(map[string]Restriction)
+		}
+		s.Rows[key] = *r
+	}
+	m.dirty.restrictions = true
+	if r.Effect == "revoke" && len(s.Rows) > MaxOrdinary {
+		return m.end(rev, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})
+	}
+	m.write(rev, c.Key, m.entries[c.Key].Value)
+	return Result{Code: CodeOK, Revision: rev}
+}
+
+// Retirement is a separate operation because a truncated list can never
+// prove complete coverage. It permanently denies the entire old generation.
+type Retirement struct {
+	Old         string
+	Cell        [32]byte
+	Epoch       consensus.Epoch
+	Permanent   bool
+	AllEvidence bool
+	Instance    json.RawMessage
+	Ended       []string
+}
+
+func (c Isolation) Digest() [32]byte {
+	b, _ := json.Marshal(c)
+	return sha256.Sum256(b)
+}
+
+func (m *Machine) retireOverflow(rev Revision, c Command) Result {
+	var a Retirement
+	if c.Key != InstancePrefix+c.Instance || !field(c.Instance) || !field(c.Generation) || json.Unmarshal(c.Value, &a) != nil || !field(a.Old) || !a.Permanent || !a.AllEvidence || a.Old == c.Generation {
+		return Result{Code: CodeInvalid}
+	}
+	s := &m.restrictions
+	k := c.Instance + "/" + a.Old
+	cell, ok := s.Cells[k]
+	if !ok || !cell.Overflow || a.Cell != cell.Digest() || a.Epoch != rev.Epoch || c.IfRevision != m.entries[c.Key].Rev || m.active[c.Instance] != a.Old {
+		return Result{Code: CodeConflict}
+	}
+	if s.Blocked(c.Instance, c.Generation) || slices.Contains(cell.Ended, c.Generation) || !slices.Equal(a.Ended, append(slices.Clone(cell.Ended), a.Old)) {
+		return Result{Code: CodeInvalid}
+	}
+	c.Value = a.Instance
+	if checkInstance(c) != nil {
+		return Result{Code: CodeInvalid}
+	}
+	if !fitsTombstone(k) || len(s.Retired) >= MaxRetired || !m.fits(c.Key, c.Value) {
+		return Result{Code: CodeFull}
+	}
+	ended, err := m.nextHistory(c.Instance, c.Generation, cell.Ended)
+	if err == ErrStaleGeneration {
+		return Result{Code: CodeStaleGen}
+	}
+	if err != nil {
+		return Result{Code: CodeFull}
+	}
+	m.keepHistory(c.Instance, ended)
+	if s.Retired == nil {
+		s.Retired = make(map[string]bool)
+	}
+	s.Retired[k] = true
+	delete(s.Cells, k)
+	m.dirty.restrictions = true
+	m.write(rev, c.Key, c.Value)
+	m.activate(rev, c)
+	return Result{Code: CodeOK, Revision: rev}
+}

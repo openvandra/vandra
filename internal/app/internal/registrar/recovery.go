@@ -1,0 +1,170 @@
+package registrar
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"strings"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+const KindConfirm Kind = "confirm"
+
+type Recovery struct {
+	Recovering bool
+	Suspended  map[string]Revision
+	Plan       [32]byte
+}
+
+type Confirmation struct {
+	Epoch           consensus.Epoch
+	Document        [32]byte
+	Permanent       bool
+	MissingResolved bool
+	LossAccepted    bool
+	Typed           string
+	Expiry          int64
+}
+
+type GrantMode uint8
+
+const (
+	Denied GrantMode = iota
+	NarrowOnly
+	Allowed
+)
+
+func ordinary(permission string) bool {
+	switch permission {
+	case "api.read", "api.message", "api.control", "tools.provide", "commands.provide", "views.post", "prompts.open", "approvals.stop", "notices.policy", "notices.deliver", "events.read", "events.own", "secrets.write", "config.write", "config.detailed_errors", "calls.retry", "ops.ack", "families.define", "drain.write", "cleanup.call", "audit.append":
+		return true
+	}
+	return false
+}
+
+func critical(permission string) bool {
+	switch permission {
+	case "content.write", "approvals.remember", "levels.raise", "approvals.allow_stale", "approvals.fail_open", "admission.vouch_stale", "admission.auto_admit", "api.manage", "transcripts.write", "exit.observe":
+		return true
+	}
+	return false
+}
+
+type grantDetails struct {
+	Permission string            `json:"permission"`
+	Expires    int64             `json:"expires_ms"`
+	After      map[string]uint64 `json:"after"`
+}
+
+func (m *Machine) Recover(epoch consensus.Epoch, plan [32]byte) error {
+	if epoch.N <= m.Epoch.N || epoch.N == ^uint64(0) || epoch.Node == 0 {
+		return ErrInvalid
+	}
+	m.Epoch = epoch
+	m.Applied = max(1, m.Applied)
+	m.recovery = &Recovery{Recovering: true, Plan: plan, Suspended: map[string]Revision{}}
+	for k, e := range m.entries {
+		if !strings.HasPrefix(k, grantPrefix) {
+			continue
+		}
+		var gr grantDetails
+		if json.Unmarshal(e.Value, &gr) != nil || !ordinary(gr.Permission) {
+			m.recovery.Suspended[k] = e.Rev
+		}
+	}
+	m.dirty.meta = true
+	m.dirty.restrictions = true
+	return nil
+}
+
+func (m *Machine) Recovering() bool { return m.recovery != nil && m.recovery.Recovering }
+
+// DocumentDigest excludes unrelated ledger churn and leader no-ops.
+func (m *Machine) DocumentDigest() [32]byte {
+	s := m.snapshot()
+	s.Ledger = nil
+	s.Clock = 0
+	s.Applied = 0
+	b, _ := json.Marshal(s)
+	return sha256.Sum256(b)
+}
+
+func (m *Machine) GrantMode(key string, rev Revision, enforcing bool) GrantMode {
+	e, ok := m.entries[key]
+	if !ok || e.Rev != rev || !strings.HasPrefix(key, grantPrefix) {
+		return Denied
+	}
+	parts := strings.SplitN(strings.TrimPrefix(key, grantPrefix), "/", 4)
+	var gr grantDetails
+	if len(parts) != 4 || json.Unmarshal(e.Value, &gr) != nil || gr.Permission != parts[2] || m.active[parts[0]] != parts[1] || m.restrictions.Blocked(parts[0], parts[1]) {
+		return Denied
+	}
+	if m.Restricted(Restrictions{}, parts[0], parts[1], gr.Permission, gr.After) {
+		return Denied
+	}
+	if m.Recovering() || m.recovery != nil && m.recovery.Suspended[key] == rev {
+		if enforcing && gr.Permission == "approvals.decide" {
+			return NarrowOnly
+		}
+		return Denied
+	}
+	return Allowed
+}
+
+func (m *Machine) confirm(rev Revision, c Command) Result {
+	var a Confirmation
+	if m.recovery == nil || json.Unmarshal(c.Value, &a) != nil || !a.Permanent || a.Epoch != m.Epoch || a.Document != m.DocumentDigest() {
+		return Result{Code: CodeConflict}
+	}
+	if m.Recovering() {
+		if c.Key != "recovery" || !a.MissingResolved || !a.LossAccepted {
+			return Result{Code: CodeInvalid}
+		}
+		m.recovery.Recovering = false
+	} else {
+		e, ok := m.entries[c.Key]
+		var g grantDetails
+		if !ok || c.IfRevision != e.Rev || m.recovery.Suspended[c.Key] != e.Rev || json.Unmarshal(e.Value, &g) != nil || !strings.HasPrefix(c.Key, GrantPrefix(c.Instance, c.Generation)+g.Permission+"/") {
+			return Result{Code: CodeConflict}
+		}
+		if g.Expires != 0 && g.Expires <= m.ledger.clock || critical(g.Permission) && (a.Typed != c.Instance || g.Expires == 0 || a.Expiry != g.Expires) {
+			return Result{Code: CodeInvalid}
+		}
+		delete(m.recovery.Suspended, c.Key)
+		if m.GrantMode(c.Key, e.Rev, false) != Allowed {
+			m.recovery.Suspended[c.Key] = e.Rev
+			return Result{Code: CodeReserved}
+		}
+	}
+	m.dirty.restrictions = true
+	return Result{Code: CodeOK, Revision: rev}
+}
+
+// Disable coverage belongs to the applied instance, independent of grant coverage.
+func (m *Machine) Restricted(held Restrictions, i, g, p string, after map[string]uint64) bool {
+	var instance struct {
+		Disabled bool
+		Enabled  map[string]uint64 `json:"enabled_after"`
+	}
+	if m.active[i] != g || json.Unmarshal(m.entries[InstancePrefix+i].Value, &instance) != nil || instance.Disabled {
+		return true
+	}
+	return held.Restricted(i, g, p, after, instance.Enabled) || m.restrictions.Restricted(i, g, p, after, instance.Enabled)
+}
+
+func (m *Machine) DisableCoverage(i, g string) map[string]uint64 {
+	var coverage map[string]uint64
+	for _, r := range m.restrictions.Rows {
+		if r.Instance == i && r.Generation == g && r.Effect == "disable" {
+			if coverage == nil {
+				coverage = map[string]uint64{}
+			}
+			coverage[r.Origin] = r.Hi
+		}
+	}
+	return coverage
+}
+
+func (m *Machine) RecoveryMatches(plan [32]byte) bool {
+	return m.recovery != nil && m.recovery.Plan == plan
+}

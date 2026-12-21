@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -115,10 +116,13 @@ type Machine struct {
 	Applied uint64
 	entries map[string]stored
 	// active is each instance's active generation.
-	active map[string]string
-	total  int
-	ledger ledger
-	term   uint64
+	active       map[string]string
+	ended        map[string][]string
+	total        int
+	ledger       ledger
+	term         uint64
+	restrictions Restrictions
+	recovery     *Recovery
 	// dirty are the rows changed since the last Flush; chunks is how
 	// many rows each bucket was written as.
 	dirty  dirty
@@ -137,6 +141,29 @@ func (m *Machine) Get(key string) Entry {
 		return Entry{Key: key}
 	}
 	return Entry{Key: key, Revision: e.Rev, Value: append([]byte(nil), e.Value...)}
+}
+
+// AppliedView shares immutable entry bytes but owns its maps.
+func (m *Machine) AppliedView() *Machine {
+	v := NewMachine(m.Epoch)
+	v.Applied = m.Applied
+	for k, e := range m.entries {
+		v.entries[k] = e
+	}
+	for k, g := range m.active {
+		v.active[k] = g
+	}
+	v.ended = m.History().Ended
+	v.restrictions = m.restrictions.Clone()
+	if m.recovery != nil {
+		r := *m.recovery
+		r.Suspended = make(map[string]Revision)
+		for k, rev := range m.recovery.Suspended {
+			r.Suspended[k] = rev
+		}
+		v.recovery = &r
+	}
+	return v
 }
 
 // List answers the entries under prefix, in key order.
@@ -198,7 +225,17 @@ func (m *Machine) run(rev Revision, c Command) Result {
 	if len(c.Key)+len(c.Value) > MaxEntry {
 		return Result{Code: CodeFull}
 	}
+	if c.Kind == KindConfirm {
+		return m.confirm(rev, c)
+	}
+	if m.Recovering() && c.Kind != KindEnd && c.Kind != KindRestrict && (c.Kind != KindGrant || c.Value != nil) {
+		return Result{Code: CodeReserved}
+	}
 	switch c.Kind {
+	case KindRestrict:
+		return m.restrict(rev, c)
+	case KindRetire:
+		return m.retireOverflow(rev, c)
 	case KindPut:
 		if strings.HasPrefix(c.Key, InstancePrefix) || strings.HasPrefix(c.Key, grantPrefix) {
 			return Result{Code: CodeReserved}
@@ -207,8 +244,18 @@ func (m *Machine) run(rev Revision, c Command) Result {
 			return Result{Code: CodeConflict, Revision: m.entries[c.Key].Rev}
 		}
 	case KindInstance:
+		old := m.active[c.Instance]
+		if m.restrictions.Blocked(c.Instance, c.Generation) || m.restrictions.Cells[c.Instance+"/"+old].Overflow {
+			return Result{Code: CodeReserved}
+		}
 		if c.Key != InstancePrefix+c.Instance {
 			return Result{Code: CodeReserved}
+		}
+		var instance struct {
+			Enabled map[string]uint64 `json:"enabled_after"`
+		}
+		if json.Unmarshal(c.Value, &instance) != nil || !maps.Equal(instance.Enabled, m.DisableCoverage(c.Instance, c.Generation)) {
+			return Result{Code: CodeInvalid}
 		}
 		if checkInstance(c) != nil {
 			return Result{Code: CodeInvalid}
@@ -226,11 +273,28 @@ func (m *Machine) run(rev Revision, c Command) Result {
 		if c.Kind == KindEnd {
 			return m.end(rev, c)
 		}
+		if c.Value != nil && m.restrictions.Blocked(c.Instance, c.Generation) {
+			return Result{Code: CodeReserved}
+		}
 	default:
 		return Result{Code: CodeInvalid}
 	}
 	if !m.fits(c.Key, c.Value) {
 		return Result{Code: CodeFull}
+	}
+	if c.Kind == KindInstance {
+		key := c.Instance + "/" + m.active[c.Instance]
+		ended, err := m.nextHistory(c.Instance, c.Generation, m.restrictions.Cells[key].Ended)
+		if err == ErrStaleGeneration {
+			return Result{Code: CodeStaleGen}
+		}
+		if err != nil {
+			return Result{Code: CodeFull}
+		}
+		m.keepHistory(c.Instance, ended)
+		if m.active[c.Instance] != c.Generation {
+			delete(m.restrictions.Cells, key)
+		}
 	}
 	m.write(rev, c.Key, c.Value)
 	if c.Kind == KindInstance {
@@ -281,6 +345,10 @@ func (m *Machine) fits(key string, value []byte) bool {
 }
 
 func (m *Machine) write(rev Revision, key string, value []byte) {
+	if m.recovery != nil && strings.HasPrefix(key, grantPrefix) {
+		delete(m.recovery.Suspended, key)
+		m.dirty.restrictions = true
+	}
 	if old, ok := m.entries[key]; ok {
 		m.total -= len(key) + len(old.Value)
 	}

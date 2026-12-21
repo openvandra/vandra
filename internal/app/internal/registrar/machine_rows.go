@@ -1,6 +1,8 @@
 package registrar
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -39,9 +41,10 @@ type Tx interface {
 }
 
 type dirty struct {
-	meta    bool
-	entries map[string]bool
-	ledger  map[int]bool
+	restrictions bool
+	meta         bool
+	entries      map[string]bool
+	ledger       map[int]bool
 }
 
 func newDirty() dirty { return dirty{entries: map[string]bool{}, ledger: map[int]bool{}} }
@@ -59,6 +62,17 @@ type state struct {
 
 // Flush writes what changed since the last Flush.
 func (m *Machine) Flush(tx Tx) error {
+	if m.dirty.restrictions {
+		if err := putBucket(m, tx, "h", 0, []map[string][]string{m.ended}); err != nil {
+			return err
+		}
+		if err := putBucket(m, tx, "p", 0, []*Recovery{m.recovery}); err != nil {
+			return err
+		}
+		if err := putChunks(m, tx, "r00", m.restrictions.Encode()); err != nil {
+			return err
+		}
+	}
 	eb := map[int]bool{}
 	for k := range m.dirty.entries {
 		eb[bucketOf(k)] = true
@@ -89,6 +103,15 @@ func (m *Machine) Save(tx Tx) error {
 		return err
 	}
 	m.chunks = map[string]int{}
+	if err := putBucket(m, tx, "h", 0, []map[string][]string{m.ended}); err != nil {
+		return err
+	}
+	if err := putBucket(m, tx, "p", 0, []*Recovery{m.recovery}); err != nil {
+		return err
+	}
+	if err := putChunks(m, tx, "r00", m.restrictions.Encode()); err != nil {
+		return err
+	}
 	for b := range buckets {
 		if err := putBucket(m, tx, "e", b, m.entryBucket(b)); err != nil {
 			return err
@@ -146,7 +169,10 @@ func putBucket[T any](m *Machine, tx Tx, kind string, b int, v []T) error {
 			return err
 		}
 	}
-	name := fmt.Sprintf("%s%02x", kind, b)
+	return putChunks(m, tx, fmt.Sprintf("%s%02x", kind, b), data)
+}
+
+func putChunks(m *Machine, tx Tx, name string, data []byte) error {
 	n := 0
 	for ; len(data) > 0; n++ {
 		c := data[:min(len(data), chunkSize)]
@@ -197,6 +223,24 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 			continue
 		}
 		switch {
+		case name == "h00":
+			var history []map[string][]string
+			if len(data) > 512<<10 || json.Unmarshal(data, &history) != nil || len(history) != 1 {
+				return nil, false, ErrInvalid
+			}
+			m.ended = history[0]
+		case name == "p00":
+			var policies []*Recovery
+			if len(data) > 2<<20 || json.Unmarshal(data, &policies) != nil || len(policies) != 1 {
+				return nil, false, ErrInvalid
+			}
+			m.recovery = policies[0]
+		case name == "r00":
+			rs, err := DecodeRestrictions(data)
+			if err != nil {
+				return nil, false, err
+			}
+			m.restrictions = rs
 		case strings.HasPrefix(name, "e"):
 			var es []keyed
 			if err := json.Unmarshal(data, &es); err != nil {
@@ -214,6 +258,9 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 			ledger = append(ledger, es...)
 		}
 	}
+	if !m.History().Valid() || m.total > MaxTotal {
+		return nil, false, ErrInvalid
+	}
 	m.ledger.load(ledger, st.Clock)
 	if err := m.validateLedger(); err != nil {
 		return nil, false, err
@@ -224,39 +271,91 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 // snapshot is the machine as one value: what a snapshot blob holds and
 // what its hash covers.
 type snapshot struct {
-	Term    uint64            `json:"term,omitempty"`
-	Epoch   consensus.Epoch   `json:"epoch"`
-	Applied uint64            `json:"applied"`
-	Clock   int64             `json:"clock"`
-	Active  map[string]string `json:"active"`
-	Entries map[string]stored `json:"entries"`
-	Ledger  []ledgerEntry     `json:"ledger"`
+	Ended        map[string][]string `json:"ended,omitempty"`
+	Recovery     *Recovery           `json:"recovery,omitempty"`
+	Restrictions *Restrictions       `json:"restrictions,omitempty"`
+	Term         uint64              `json:"term,omitempty"`
+	Epoch        consensus.Epoch     `json:"epoch"`
+	Applied      uint64              `json:"applied"`
+	Clock        int64               `json:"clock"`
+	Active       map[string]string   `json:"active"`
+	Entries      map[string]stored   `json:"entries"`
+	Ledger       []ledgerEntry       `json:"ledger"`
 }
 
 func (m *Machine) snapshot() snapshot {
-	return snapshot{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Entries: m.entries, Ledger: m.ledger.list()}
+	s := snapshot{Ended: m.ended, Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Entries: m.entries, Ledger: m.ledger.list()}
+	if len(m.restrictions.Rows)+len(m.restrictions.Cells)+len(m.restrictions.Retired) > 0 {
+		s.Restrictions = &m.restrictions
+	}
+	s.Recovery = m.recovery
+	return s
 }
 
 // Encode is the machine as a snapshot blob.
 func (m *Machine) Encode() []byte {
-	b, err := json.Marshal(m.snapshot())
+	s := m.snapshot()
+	s.Restrictions = nil
+	b, err := json.Marshal(s)
 	if err != nil {
 		panic(err)
 	}
-	return b
+	if m.snapshotRestrictionsEmpty() {
+		return b
+	}
+	out := binary.BigEndian.AppendUint32([]byte("M1"), uint32(len(b)))
+	out = append(out, b...)
+	return append(out, m.restrictions.Encode()...)
+}
+func (m *Machine) snapshotRestrictionsEmpty() bool {
+	return len(m.restrictions.Rows)+len(m.restrictions.Cells)+len(m.restrictions.Retired) == 0
 }
 
 // DecodeMachine reads a snapshot blob.
 func DecodeMachine(b []byte) (*Machine, error) {
+	if len(b) > 16<<20 {
+		return nil, ErrFull
+	}
 	var s snapshot
+	var restrictions *Restrictions
+	if bytes.HasPrefix(b, []byte("M1")) {
+		if len(b) < 6 {
+			return nil, ErrInvalid
+		}
+		n := int(binary.BigEndian.Uint32(b[2:6]))
+		if n < 0 || n > len(b)-6 {
+			return nil, ErrInvalid
+		}
+		rs, err := DecodeRestrictions(b[6+n:])
+		if err != nil {
+			return nil, err
+		}
+		restrictions = &rs
+		b = b[6 : 6+n]
+	}
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, err
 	}
+	if s.Restrictions != nil {
+		return nil, ErrInvalid
+	}
+	s.Restrictions = restrictions
 	m := NewMachine(s.Epoch)
 	m.term = s.Term
+	m.recovery = s.Recovery
+	if s.Restrictions != nil {
+		if !s.Restrictions.valid() {
+			return nil, ErrInvalid
+		}
+		m.restrictions = *s.Restrictions
+	}
 	m.Applied, m.ledger.clock = s.Applied, s.Clock
 	if s.Active != nil {
 		m.active = s.Active
+	}
+	m.ended = s.Ended
+	if !m.History().Valid() {
+		return nil, ErrInvalid
 	}
 	for k, e := range s.Entries {
 		m.entries[k] = e
