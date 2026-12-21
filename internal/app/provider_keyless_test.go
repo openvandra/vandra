@@ -59,3 +59,22 @@ func TestAKeylessEndpointCanBecomeABridgeWithoutSupplyingAKey(t *testing.T) {
 		t.Fatalf("bridge did not receive its generated key: %v", row)
 	}
 }
+
+func TestSwitchingToAKeyDoesNotListWithThePlaceholder(t *testing.T) {
+	f := newProvidedFixture(t)
+	srv, asked := modelsServer(t, secret)
+	saved := keyless()
+	saved.Target = rootOf(srv, "")
+	f.must("provider.save", saved)
+	ask := &apppb.ListProviderModels{Id: pid, Target: saved.Target, Dialects: []string{dResponses, "openai.chat_completions"}}
+	_, err := f.listModels(ask)
+	var rejection *state.Rejection
+	if !errors.As(err, &rejection) || rejection.Code != "invalid" || asked.Load() != 0 {
+		t.Fatalf("missing key: %v, requests %d", err, asked.Load())
+	}
+	ask.Secret = secret
+	got, err := f.listModels(ask)
+	if err != nil || len(got.GetListed()) != 2 || len(got.GetErrors()) != 0 || asked.Load() != 1 {
+		t.Fatalf("supplied key: %v, %v, requests %d", got, err, asked.Load())
+	}
+}

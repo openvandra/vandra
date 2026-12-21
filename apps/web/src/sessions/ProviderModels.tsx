@@ -93,7 +93,8 @@ export function ProviderModels({
   const named = (d: string) => agentNames(agentsOf(d, agents)) || d;
   const fetched =
     list && Object.fromEntries(Object.entries(list.listed).map(([d, m]) => [d, m.ids]));
-  const models = listedModels(fetched ?? (saved ? listed : undefined), chosen, served);
+  // A failed dialect keeps its last saved list. A successful empty list clears it.
+  const models = listedModels({ ...(saved && !ask.secret && listed), ...fetched }, chosen, served);
   const of = (d: string) => chosen[d] ?? [];
   const offersListed = served.every((d) => of(d).length === 0);
   const found = matching(models, filter);

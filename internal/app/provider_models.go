@@ -85,8 +85,8 @@ func (a *App) savedKey(ctx context.Context, id string, target *apppb.ProviderTar
 	if err != nil {
 		return "", err
 	}
-	if p == nil {
-		return "", invalid("listing models needs a key or a saved endpoint")
+	if p == nil || p.GetNoKey() {
+		return "", invalid("listing models needs a key or a saved endpoint with a key")
 	}
 	if !proto.Equal(p.GetTarget(), target) {
 		return "", invalid("a changed target needs the key")
@@ -141,7 +141,7 @@ func listDialects(ctx context.Context, u *upstream.Upstream, dialects []string, 
 			failed[d] = err
 			continue
 		}
-		ml := r.Models
+		ml := modelListing(r)
 		at := strings.Join([]string{strconv.Itoa(int(ml.How)), ml.Dialect, ml.BaseURL, ml.URL}, " ")
 		got, ok := asked[at]
 		if !ok {
@@ -155,6 +155,26 @@ func listDialects(ctx context.Context, u *upstream.Upstream, dialects []string, 
 		}
 	}
 	return listed, failed
+}
+
+// Some catalog endpoints serve a compatible API without a separate
+// listing entry. Try its usual list only at the resolved chat base,
+// with the same authentication. An explicit catalog decision wins.
+func modelListing(d *upstream.Dialect) upstream.ModelList {
+	if d.Models.How != upstream.ModelsUnknown {
+		return d.Models
+	}
+	var name string
+	switch d.Name {
+	case "anthropic.messages":
+		name = "anthropic.models"
+	case "openai.responses", "openai.chat_completions":
+		name = "openai.models"
+	default:
+		return d.Models
+	}
+	return upstream.ModelList{How: upstream.ModelsByConvention, Dialect: name,
+		BaseURL: d.BaseURL, Auth: d.Auth, Region: d.Region}
 }
 
 // listModels reads the models list ml says a target has, page by page
