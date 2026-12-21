@@ -149,6 +149,7 @@ func (m *Machine) Get(key string) Entry {
 func (m *Machine) AppliedView() *Machine {
 	v := NewMachine(m.Epoch)
 	v.Applied = m.Applied
+	v.total = m.total
 	for k, e := range m.entries {
 		v.entries[k] = e
 	}
@@ -377,4 +378,30 @@ func (m *Machine) Hash() [32]byte {
 		panic(err)
 	}
 	return sha256.Sum256(b)
+}
+
+// Ledger eviction enforces the reserved ledger charge independently. For
+// plain writes the only growing sections are payload and entry framing.
+func (m *Machine) preflight(index uint64, p Proposal) Result {
+	rev := Revision{Epoch: m.Epoch, Index: index}
+	if p.Command.Kind == KindPut {
+		if _, exists := m.entries[p.Command.Key]; !exists && p.Command.Value != nil && (len(m.entries)+1+ledgerEntries)*32+128 > 2<<20 {
+			return Result{Code: CodeFull}
+		}
+		return m.run(rev, p)
+	}
+	v := m.AppliedView()
+	v.ledger = m.ledger
+	v.chunks = m.chunks
+	v.dirty = m.dirty
+	v.dirty.entries = maps.Clone(m.dirty.entries)
+	result := v.run(rev, p)
+	if result.Code != CodeOK {
+		return result
+	}
+	if !v.fitsWire() {
+		return Result{Code: CodeFull}
+	}
+	*m = *v
+	return result
 }

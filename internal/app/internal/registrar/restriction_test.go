@@ -328,3 +328,14 @@ func TestRestrictionRejectionRetries(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRecoveryWireBudget(t *testing.T) {
+	if _, err := DecodeMachine(make([]byte, (16<<20)+1)); err != ErrFull {
+		t.Fatal(err)
+	}
+	m := NewMachine(epoch1)
+	m.recovery = &Recovery{Suspended: map[string]Revision{string(make([]byte, 400000)): {Index: 1}}}
+	if got := m.Apply(1, Proposal{Op: "install", Principal: "1", Command: instanceCmd(m, "x", "g")}); got.Code != CodeFull || m.ActiveGeneration("x", "g") || len(m.Encode()) != 0 {
+		t.Fatal(got)
+	}
+}

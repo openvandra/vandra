@@ -111,12 +111,13 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		return nil, ErrEvidence
 	}
 	history := n.m.History()
-	image := n.m.Encode()
+	frozen := n.m.Freeze()
 	committed := n.m.Restrictions()
 	n.repair.scanning = true
 	n.mu.Unlock()
 	defer func() { n.mu.Lock(); n.repair.scanning = false; n.mu.Unlock() }()
-	if len(image) > 16<<20 {
+	image := frozen.Encode()
+	if len(image) == 0 || len(image) > 16<<20 {
 		return nil, registrar.ErrFull
 	}
 	s := Survivor{Node: n.cfg.Self, Epoch: token.Epoch, Applied: token.Applied, Conf: token.Conf, Members: ms, Voters: voters, Outgoing: out, Image: sha256.Sum256(image)}

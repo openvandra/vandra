@@ -265,6 +265,9 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 	if err := m.validateLedger(); err != nil {
 		return nil, false, err
 	}
+	if !m.fitsWire() || len(m.ledger.entries) != len(ledger) {
+		return nil, false, ErrInvalid
+	}
 	return m, true, nil
 }
 
@@ -292,29 +295,13 @@ func (m *Machine) snapshot() snapshot {
 	return s
 }
 
-// Encode is the machine as a snapshot blob.
-func (m *Machine) Encode() []byte {
-	s := m.snapshot()
-	s.Restrictions = nil
-	b, err := json.Marshal(s)
-	if err != nil {
-		panic(err)
-	}
-	if m.snapshotRestrictionsEmpty() {
-		return b
-	}
-	out := binary.BigEndian.AppendUint32([]byte("M1"), uint32(len(b)))
-	out = append(out, b...)
-	return append(out, m.restrictions.Encode()...)
-}
-func (m *Machine) snapshotRestrictionsEmpty() bool {
-	return len(m.restrictions.Rows)+len(m.restrictions.Cells)+len(m.restrictions.Retired) == 0
-}
-
 // DecodeMachine reads a snapshot blob.
 func DecodeMachine(b []byte) (*Machine, error) {
 	if len(b) > 16<<20 {
 		return nil, ErrFull
+	}
+	if bytes.HasPrefix(b, []byte("M2")) {
+		return decodeWire(b[2:])
 	}
 	var s snapshot
 	var restrictions *Restrictions
@@ -367,6 +354,9 @@ func DecodeMachine(b []byte) (*Machine, error) {
 	m.ledger.load(s.Ledger, s.Clock)
 	if err := m.validateLedger(); err != nil {
 		return nil, err
+	}
+	if !m.fitsWire() || len(m.ledger.entries) != len(s.Ledger) {
+		return nil, ErrInvalid
 	}
 	return m, nil
 }

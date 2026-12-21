@@ -59,7 +59,7 @@ func (m *Machine) execute(entry ledgerEntry, p Proposal) Result {
 		return Result{Code: CodeLedgerFull}
 	}
 	if command.Kind != KindDispatch {
-		entry.Result = m.run(revision, p)
+		entry.Result = m.preflight(entry.Index, p)
 	}
 	if command.Kind == KindRestrict && (entry.Result.Code == CodeFull || entry.Result.Code == CodeStaleGen) {
 		return entry.Result

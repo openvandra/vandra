@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -257,7 +258,11 @@ func (n *Node) ServeSnapshot(from uint64, d [32]byte) ([]byte, bool) {
 // snapshot writes the applied state as one of this Node's blobs and
 // returns its ref.
 func (n *Node) snapshot() (consensus.SnapshotRef, error) {
-	d, err := n.snaps.put(n.m.Encode())
+	body := n.m.Encode()
+	if len(body) == 0 || len(body) > 16<<20 {
+		return consensus.SnapshotRef{}, registrar.ErrFull
+	}
+	d, err := n.snaps.put(body)
 	return consensus.SnapshotRef{Epoch: n.m.Epoch, Index: n.m.Applied, Digest: d}, err
 }
 
