@@ -172,4 +172,3 @@ export type RouterChanged = Message<"vandra.app.v1.RouterChanged"> & {
  */
 export const RouterChangedSchema: GenMessage<RouterChanged> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_router, 6);
-

@@ -408,4 +408,3 @@ export type WatchWake = Message<"vandra.app.v1.WatchWake"> & {
  */
 export const WatchWakeSchema: GenMessage<WatchWake> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_watch, 8);
-

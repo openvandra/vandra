@@ -1571,4 +1571,3 @@ export const Vandra: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_vandra_app_v1_api, 0);
-

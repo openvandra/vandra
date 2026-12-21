@@ -144,6 +144,7 @@ func TestRouterCannotExecuteADisabledStoredSignIn(t *testing.T) {
 
 func TestNetworkRouterRequiresPermanentDevice(t *testing.T) {
 	f, _ := newMessagingFixture(t)
+	loadedPlugins(t, f)
 	f.stop()
 	d := newFakeDevices()
 	f.app.Devices = d

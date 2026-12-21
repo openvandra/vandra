@@ -87,4 +87,3 @@ export type DiscoverAgentModels = Message<"vandra.app.v1.DiscoverAgentModels"> &
  */
 export const DiscoverAgentModelsSchema: GenMessage<DiscoverAgentModels> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_antigravity, 3);
-

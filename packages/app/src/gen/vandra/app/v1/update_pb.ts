@@ -462,4 +462,3 @@ export enum UpdateState {
  */
 export const UpdateStateSchema: GenEnum<UpdateState> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_update, 0);
-

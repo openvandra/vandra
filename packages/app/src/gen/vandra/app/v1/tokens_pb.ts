@@ -612,4 +612,3 @@ export type ForwardedAnswer = Message<"vandra.app.v1.ForwardedAnswer"> & {
  */
 export const ForwardedAnswerSchema: GenMessage<ForwardedAnswer> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_tokens, 18);
-
