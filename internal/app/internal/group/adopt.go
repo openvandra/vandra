@@ -198,6 +198,9 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 	if err != nil {
 		return
 	}
+	if old.auditFork(d.Plan) != nil {
+		return
+	}
 	held, err := registrar.DecodeRestrictions(old.held)
 	if err != nil || n.installOverlay(old.cut, held) != nil {
 		return

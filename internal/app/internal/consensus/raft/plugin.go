@@ -540,9 +540,11 @@ func readTail(st *etcdraft.MemoryStorage, from uint64, limit int) ([]consensus.E
 		if e.GetIndex() != lo+uint64(i) {
 			return nil, 0, errors.New("raft: tail gap")
 		}
-		if e.GetType() == pb.EntryNormal && len(e.GetData()) > 0 {
-			out = append(out, consensus.Entry{Index: e.GetIndex(), Term: e.GetTerm(), Data: e.GetData()})
+		data := e.GetData()
+		if e.GetType() != pb.EntryNormal {
+			data = append([]byte{0, byte(e.GetType())}, data...)
 		}
+		out = append(out, consensus.Entry{Index: e.GetIndex(), Term: e.GetTerm(), Data: data})
 	}
 	next := uint64(0)
 	if n := ents[len(ents)-1].GetIndex(); n < last {

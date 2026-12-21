@@ -198,6 +198,9 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		}
 		cursor = next
 	}
+	if err := json.NewEncoder(hash).Encode([2]uint64{token.Applied, max(token.Applied, s.UnknownThrough)}); err != nil {
+		return nil, err
+	}
 	historyBytes, err := json.Marshal(history)
 	if err != nil || len(historyBytes) > 512<<10 {
 		return nil, registrar.ErrFull

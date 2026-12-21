@@ -64,7 +64,7 @@ func (n *Node) loadTransition(ctx context.Context, m *registrar.Machine) error {
 		if strings.HasPrefix(k, "recovery-") {
 			var r RecoveryResult
 			historyBytes += len(k) + len(b)
-			if historyBytes > 4<<20 || len(n.repair.history) >= 16384 || json.Unmarshal(b, &r) != nil || r.row() != k || !r.Ready || r.Completed <= 0 {
+			if historyBytes > 4<<20 || len(n.repair.history) >= 16384 || json.Unmarshal(b, &r) != nil || r.row() != k || r.Completed <= 0 {
 				return ErrEvidence
 			}
 			n.repair.history[r.key()] = r
@@ -255,7 +255,7 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 	n.join = nil
 	n.hashes = map[uint64][32]byte{}
 	n.diverged, n.hashesDirty = false, false
-	if prior := n.repair.installed; prior != nil && prior.Ready && prior.Plan.Epoch.Node == n.cfg.Self {
+	if prior := n.repair.installed; prior != nil && prior.Plan.Epoch.Node == n.cfg.Self {
 		if n.repair.history == nil {
 			n.repair.history = map[opKey]RecoveryResult{}
 		}
@@ -265,7 +265,7 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 				delete(n.repair.history, key)
 			}
 		}
-		r := prior.result()
+		r := prior.archived()
 		n.repair.history[r.key()] = r
 	}
 	n.repair.installed = &d

@@ -393,3 +393,14 @@ func TestRecoveryProbeRejectionIsNotSilence(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestRecoveryForkReceipts(t *testing.T) {
+	e := consensus.Epoch{N: 2, Node: nodeA}
+	m := registrar.NewMachine(e)
+	m.Skip(8)
+	m.Apply(9, registrar.Proposal{Principal: "p", Op: "fork-only", Command: registrar.Command{Kind: registrar.KindPut, Key: "x", Value: []byte("value")}})
+	p := probeImage{source: Survivor{Node: nodeA, Epoch: e, Applied: 9, Lineage: []ancestor{{Epoch: e, Base: 5}}}, image: m.Encode()}
+	if err := p.auditFork(RecoveryPlan{Epoch: consensus.Epoch{N: 3, Node: nodeB}}); err != nil || !bytes.Contains(p.audit, []byte("fork-only")) || !bytes.Contains(p.audit, []byte(`"Through":8`)) {
+		t.Fatal(string(p.audit), err)
+	}
+}

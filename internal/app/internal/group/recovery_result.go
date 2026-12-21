@@ -42,10 +42,10 @@ func (n *Node) recoveryResult(k opKey) (RecoveryResult, bool) {
 // Move completed work into history in the same transaction as its successor.
 func (n *Node) archiveResult(tx registrar.Tx) error {
 	d := n.repair.installed
-	if d == nil || !d.Ready || d.Plan.Epoch.Node != n.cfg.Self {
+	if d == nil || d.Plan.Epoch.Node != n.cfg.Self {
 		return nil
 	}
-	r := d.result()
+	r := d.archived()
 	cutoff := time.Now().Add(-24 * time.Hour).UnixMilli()
 	count, total, size := 0, 0, 0
 	for _, old := range n.repair.history {
@@ -71,3 +71,11 @@ func (n *Node) archiveResult(tx registrar.Tx) error {
 	return tx.Put(LocalCollection, r.row(), b)
 }
 func (r RecoveryResult) size() int { b, _ := json.Marshal(r); return len(b) + len(r.row()) }
+
+func (d decision) archived() RecoveryResult {
+	r := d.result()
+	if !r.Ready {
+		r.Completed = time.Now().UnixMilli()
+	}
+	return r
+}
