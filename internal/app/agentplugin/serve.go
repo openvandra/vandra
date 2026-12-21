@@ -650,6 +650,14 @@ func (o *output) Bind(native string) error {
 	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
 }
 
+func (o *output) BindHandoff(native string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native, PreserveHistory: true}, nil)
+}
+
+func (o *output) RollbackHandoff(previous string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: previous, Rollback: true}, nil)
+}
+
 // Once submitted, even a typed denial cannot certify non-execution.
 func (o *output) Submitted() { o.submitted.Store(true) }
 

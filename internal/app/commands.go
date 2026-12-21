@@ -408,7 +408,7 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 	}
 	if s.GetNative() != "" {
-		if err := bindNative(tx, s); err != nil {
+		if err := a.bindNative(tx, s); err != nil {
 			return err
 		}
 	}
@@ -508,9 +508,13 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 }
 
 // bindNative records that s continues its agent's session s.Native, which
-// no other session may continue.
-func bindNative(tx state.Tx, s *apppb.Session) error {
+// no other session may continue (including one reserved in memory by an
+// unconfirmed provider handoff).
+func (a *App) bindNative(tx state.Tx, s *apppb.Session) error {
 	id := pastID(s.GetAgent(), s.GetNative())
+	if owner := a.handoffOwner(s.GetAgent(), s.GetNative()); owner != "" && owner != s.GetId() {
+		return &state.Rejection{Code: "bound", Message: "session " + owner + " already continues it"}
+	}
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil {
 		return err
@@ -538,6 +542,9 @@ func bindNative(tx state.Tx, s *apppb.Session) error {
 
 // unbindNative releases the agent's session that s continues.
 func unbindNative(tx state.Tx, s *apppb.Session) error {
+	if s.GetNative() == "" {
+		return nil
+	}
 	id := pastID(s.GetAgent(), s.GetNative())
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil || !ok || string(cur) != s.GetId() {

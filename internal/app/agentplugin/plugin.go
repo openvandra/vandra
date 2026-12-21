@@ -824,6 +824,20 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			}
 			return nil, nil
 		}
+		if in.GetPreserveHistory() && in.GetRollback() {
+			return nil, errors.New("agentplugin: invalid bind flags")
+		}
+		if in.GetRollback() {
+			if binder, ok := out.(app.HandoffBinder); ok {
+				return nil, binder.RollbackHandoff(in.GetNative())
+			}
+			return nil, errors.New("agentplugin: rollback unsupported")
+		}
+		if in.GetPreserveHistory() {
+			if binder, ok := out.(app.HandoffBinder); ok {
+				return nil, binder.BindHandoff(in.GetNative())
+			}
+		}
 		return nil, out.Bind(in.GetNative())
 	case "output/applied":
 		return nil, out.Applied()

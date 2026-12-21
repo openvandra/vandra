@@ -2578,9 +2578,15 @@ func (x *PluginAnswer) GetAnswers() []*QuestionAnswer {
 }
 
 type PluginBind struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Out           string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
-	Native        string                 `protobuf:"bytes,2,opt,name=native,proto3" json:"native,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Out    string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
+	Native string                 `protobuf:"bytes,2,opt,name=native,proto3" json:"native,omitempty"`
+	// preserve_history records the session's previous native transcript as a
+	// read-only prefix of this session's local history during a provider handoff.
+	PreserveHistory bool `protobuf:"varint,3,opt,name=preserve_history,json=preserveHistory,proto3" json:"preserve_history,omitempty"`
+	// rollback restores native after a handoff was rejected before starting a
+	// turn, reverting the prefix recorded by that handoff.
+	Rollback      bool `protobuf:"varint,4,opt,name=rollback,proto3" json:"rollback,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2627,6 +2633,20 @@ func (x *PluginBind) GetNative() string {
 		return x.Native
 	}
 	return ""
+}
+
+func (x *PluginBind) GetPreserveHistory() bool {
+	if x != nil {
+		return x.PreserveHistory
+	}
+	return false
+}
+
+func (x *PluginBind) GetRollback() bool {
+	if x != nil {
+		return x.Rollback
+	}
+	return false
 }
 
 type PluginMoved struct {
@@ -5174,11 +5194,13 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\fPluginAnswer\x12\x16\n" +
 	"\x06option\x18\x01 \x01(\tR\x06option\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x127\n" +
-	"\aanswers\x18\x03 \x03(\v2\x1d.vandra.app.v1.QuestionAnswerR\aanswers\"6\n" +
+	"\aanswers\x18\x03 \x03(\v2\x1d.vandra.app.v1.QuestionAnswerR\aanswers\"}\n" +
 	"\n" +
 	"PluginBind\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x16\n" +
-	"\x06native\x18\x02 \x01(\tR\x06native\"5\n" +
+	"\x06native\x18\x02 \x01(\tR\x06native\x12)\n" +
+	"\x10preserve_history\x18\x03 \x01(\bR\x0fpreserveHistory\x12\x1a\n" +
+	"\brollback\x18\x04 \x01(\bR\brollback\"5\n" +
 	"\vPluginMoved\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x14\n" +
 	"\x05level\x18\x02 \x01(\tR\x05level\"Y\n" +

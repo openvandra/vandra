@@ -125,7 +125,7 @@ import "vandra/app/v1/bridge.proto";
 //
 //   output/live      PluginLive, PluginEmpty
 //   output/ask       PluginAsk, PluginAnswer
-//   output/bind      PluginBind, PluginEmpty
+//   output/bind      PluginBind, PluginEmpty (optional preserve_history/rollback)
 //   output/bind-turn PluginBind, PluginEmpty
 //   output/applied   PluginOut, PluginEmpty
 //   output/alive     PluginOut, a notification
@@ -531,6 +531,12 @@ message PluginAnswer {
 message PluginBind {
   string out = 1;
   string native = 2;
+  // preserve_history records the session's previous native transcript as a
+  // read-only prefix of this session's local history during a provider handoff.
+  bool preserve_history = 3;
+  // rollback restores native after a handoff was rejected before starting a
+  // turn, reverting the prefix recorded by that handoff.
+  bool rollback = 4;
 }
 
 message PluginMoved {

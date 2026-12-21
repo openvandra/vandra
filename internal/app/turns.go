@@ -86,6 +86,14 @@ type turn struct {
 	startRevision int64
 	revision      int64
 	changing      bool
+	// handoff fields remember an in-flight provider handoff on this turn so
+	// an explicit pre-start rejection can roll both Native and PriorNatives back.
+	handoffMu      sync.Mutex
+	handoffAgent   string
+	handoffPrev    string
+	handoffBound   string
+	handoffSession string
+	handoffPrior   []*apppb.PriorNative
 }
 
 // step brings session id's agent in line with its state: it hands a pending
@@ -455,6 +463,7 @@ func (a *App) turnProvider(tx state.Tx, s *apppb.Session) (_ *Provider, refused 
 
 func (a *App) run(ctx context.Context, id string, t *turn) {
 	defer a.turns.Done()
+	defer a.releasePendingHandoff(t)
 	defer t.cancel(nil)
 	if t.lease != nil {
 		defer t.lease.release()

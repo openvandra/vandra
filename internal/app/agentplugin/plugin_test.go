@@ -75,6 +75,8 @@ func TestMain(m *testing.M) {
 				return planAgent{testAgent{dir: dir}, init.Version}, nil
 			case "compacting":
 				return compactingAgent{readingAgent{testAgent{dir: dir}}}, nil
+			case "handoff":
+				return handoffPluginAgent{testAgent{dir: dir}}, nil
 			case "reading":
 				return readingAgent{testAgent{dir: dir}}, nil
 			case "linewise":

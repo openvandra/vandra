@@ -162,6 +162,18 @@ message Session {
   uint32 prompt_count = 59;
   // A prompt flow started this session. Its queue holds the step references.
   bool prompt_flow = 60;
+  // prior_natives holds read-only native session segments left behind by
+  // earlier provider handoffs, oldest first (at most 16), so Vandra keeps
+  // showing prior conversation history locally after starting a fresh native
+  // thread on another provider without sending that history to it.
+  repeated PriorNative prior_natives = 61;
+}
+
+// PriorNative is a native session from an earlier provider handoff, read
+// through its complete-line byte cutoff so Vandra preserves local history.
+message PriorNative {
+  string native = 1;
+  int64 size = 2;
 }
 
 // Subagent is one that a session's agent ran within a tool call.

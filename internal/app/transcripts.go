@@ -296,7 +296,7 @@ func (t *transcripts) index(ctx context.Context, session string) (*index, error)
 			continue
 		}
 		if x = t.indexes[session]; x == nil {
-			source := agent.Transcript(r)
+			source := sessionTranscript(agent, r)
 			if source.Unavailable {
 				t.mu.Unlock()
 				return nil, errors.New("agent transcript unavailable")
@@ -341,8 +341,64 @@ func (t *transcripts) moved(session, source string) {
 }
 
 // sourceOf is what names the transcript a reader of r reads: the agent's
-// session it shows, and for a new one, how often it was taken back.
-func sourceOf(r SessionRef) string { return fmt.Sprintf("%s\x00%d", r.Native, r.Rewinds) }
+// session it shows, any prior handoff chain, and for a new one, how often
+// it was taken back.
+func sourceOf(r SessionRef) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\x00%d", r.Native, r.Rewinds)
+	for _, p := range r.PriorNatives {
+		fmt.Fprintf(&b, "\x00%s:%d", p.Native, p.Size)
+	}
+	return b.String()
+}
+
+// sessionTranscript resolves r's transcript and prepends any read-only prior
+// native segments left behind by earlier provider handoffs, oldest first,
+// without duplicating segments or exceeding maxCopied.
+func sessionTranscript(agent Agent, r SessionRef) Transcript {
+	cur := agent.Transcript(r)
+	if cur.Unavailable || len(r.PriorNatives) == 0 {
+		return cur
+	}
+	var copied []Part
+	seen := map[string]struct{}{}
+	add := func(p Part) {
+		if p.Path == "" || p.Size <= 0 {
+			return
+		}
+		key := fmt.Sprintf("%s\x00%d", p.Path, p.Size)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		copied = append(copied, p)
+	}
+	for _, prior := range r.PriorNatives {
+		if prior.Native == "" || prior.Native == r.Native {
+			continue
+		}
+		pr := r
+		pr.Native, pr.ForkFrom, pr.ForkAt, pr.PriorNatives = prior.Native, "", "", nil
+		pt := agent.Transcript(pr)
+		if pt.Unavailable {
+			continue
+		}
+		for _, cp := range pt.Copied {
+			add(cp)
+		}
+		if pt.Path != "" && pt.Path != cur.Path {
+			add(Part{Path: pt.Path, Size: prior.Size})
+		}
+	}
+	for _, cp := range cur.Copied {
+		add(cp)
+	}
+	if len(copied) > maxCopied {
+		copied = copied[len(copied)-maxCopied:]
+	}
+	cur.Copied = copied
+	return cur
+}
 
 // forget drops session's index, so the next read looks the session up
 // again.
