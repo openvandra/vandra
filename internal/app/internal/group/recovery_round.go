@@ -49,7 +49,11 @@ func (n *Node) PreviewRecovery(ctx context.Context, req RecoveryRequest) (Recove
 	if err != nil {
 		return RecoveryPlan{}, err
 	}
-	seed := RecoveryPlan{RecoveryRequest: req, Network: n.cfg.Network, Attempt: newIncarnation(), Public: pub}
+	serial, err := n.nextSerial(ctx)
+	if err != nil {
+		return RecoveryPlan{}, err
+	}
+	seed := RecoveryPlan{Serial: serial, RecoveryRequest: req, Network: n.cfg.Network, Attempt: newIncarnation(), Public: pub}
 	c, err := n.round(ctx, seed)
 	if err != nil {
 		return RecoveryPlan{}, err
@@ -80,6 +84,7 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 	n.mu.Unlock()
 	c := candidate{nonce: newIncarnation()}
 	p := &c.plan
+	p.Serial = seed.Serial
 	p.RecoveryRequest, p.Network, p.Attempt, p.Public = seed.RecoveryRequest, seed.Network, seed.Attempt, seed.Public
 	p.Missing = map[uint64]int64{}
 	peers := append(slices.Clone(n.cfg.Peers()), n.cfg.Self)
@@ -189,7 +194,7 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 		return c, err
 	}
 	c.image = m.Encode()
-	if len(c.image) > 16<<20 {
+	if len(c.image) == 0 || len(c.image) > 16<<20 {
 		return c, registrar.ErrFull
 	}
 	p.Image = sha256.Sum256(c.image)
@@ -204,6 +209,11 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 
 func (c *candidate) reserveMembers(ctx context.Context, n *Node, kind string) error {
 	p := &c.plan
+	if kind == "seal" {
+		if err := n.prepare(ctx, *p); err != nil {
+			return err
+		}
+	}
 	order := make([]int, 0, len(p.Members))
 	for i, m := range p.Members {
 		if m.ID == n.cfg.Self {
@@ -217,7 +227,7 @@ func (c *candidate) reserveMembers(ctx context.Context, n *Node, kind string) er
 	}
 	for _, i := range order {
 		m := p.Members[i]
-		r := reservation{Attempt: p.Attempt, Epoch: p.Epoch, Key: p.Public}
+		r := reservation{Serial: p.Serial, Attempt: p.Attempt, Epoch: p.Epoch, Key: p.Public}
 		if kind == "seal" {
 			r.Plan = p.Digest()
 			r.Raft = m.Raft
@@ -228,6 +238,9 @@ func (c *candidate) reserveMembers(ctx context.Context, n *Node, kind string) er
 		}
 		if kind == "seal" && out.Raft != m.Raft {
 			return ErrChanged
+		}
+		if kind == "seal" && m.ID == n.cfg.Self {
+			c.cut.Version++
 		}
 		p.Members[i].Raft = out.Raft
 	}
@@ -257,7 +270,7 @@ func (n *Node) probePeers(ctx context.Context, peers []uint64, nonce, attempt st
 			for i := range slots {
 				probe, stop := context.WithTimeout(ctx, 3*time.Second)
 				r, err := n.call(probe, peers[i], request{Nonce: nonce, Kind: "probe", Reservation: reservation{Attempt: attempt}})
-				results[i] = probeResult{r, err, errors.Is(probe.Err(), context.DeadlineExceeded)}
+				results[i] = probeResult{r, err, errors.Is(err, context.DeadlineExceeded) && errors.Is(probe.Err(), context.DeadlineExceeded)}
 				stop()
 			}
 		}()

@@ -217,6 +217,7 @@ func (n *Node) revalidate(conf uint64, members []consensus.Member, joint bool) {
 		return
 	}
 	n.local.mu.Lock()
+	n.repair.version++
 	n.local.conf = conf
 	n.local.provisional = true
 	n.local.mu.Unlock()

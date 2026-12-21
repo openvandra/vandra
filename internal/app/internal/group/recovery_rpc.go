@@ -113,6 +113,14 @@ func (n *Node) reserve(ctx context.Context, from uint64, q request) (reply, erro
 		n.repair.reservations = map[uint64]reservation{}
 	}
 	old, exists := n.repair.reservations[from]
+	if r.Serial == 0 || exists && (r.Serial < old.Serial || r.Serial == old.Serial && r.Attempt != old.Attempt) {
+		return reply{}, ErrChanged
+	}
+	for id, other := range n.repair.reservations {
+		if id != from && other.Epoch.N >= r.Epoch.N && (other.Plan != [32]byte{} || other.Expires > time.Now().UnixMilli()) {
+			return reply{}, ErrChanged
+		}
+	}
 	sealed := old.Plan != [32]byte{}
 	if exists && old.Attempt == r.Attempt {
 		if old.Aborted || old.Epoch != r.Epoch || !bytes.Equal(old.Key, r.Key) || !sealed && old.Expires <= time.Now().UnixMilli() {
@@ -157,6 +165,8 @@ func (n *Node) reserve(ctx context.Context, from uint64, q request) (reply, erro
 		return reply{}, err
 	}
 	n.repair.reservations[from] = r
+	n.repair.version++
+	n.repair.probe.cut.Version = n.repair.version
 	return reply{Raft: r.Raft}, nil
 }
 
@@ -173,7 +183,11 @@ func (n *Node) call(ctx context.Context, to uint64, q request) (reply, error) {
 		for delay := 250 * time.Millisecond; ; delay = min(delay*2, 2*time.Second) {
 			attempt, stop := context.WithTimeout(ctx, delay)
 			answer, err = n.cfg.Exchange(attempt, to, b)
-			expired := attempt.Err() != nil
+			expired := errors.Is(attempt.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded)
+			if q.Kind == "probe" && err != nil && !expired {
+				stop()
+				return reply{}, ErrEvidence
+			}
 			stop()
 			if errors.Is(err, ErrEvidence) || errors.Is(err, registrar.ErrFull) {
 				return reply{}, err
@@ -221,24 +235,4 @@ func (n *Node) pages(ctx context.Context, to uint64, q request, want [32]byte, l
 		return nil, ErrEvidence
 	}
 	return body.Bytes(), nil
-}
-
-// An abort is durable at the creator before any peer may discard its pin.
-func (n *Node) abortSeal(ctx context.Context, from uint64, r reservation) (reply, error) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	old, ok := n.repair.reservations[from]
-	if !ok || old.Attempt != r.Attempt || old.Plan != r.Plan || old.Plan == [32]byte{} || n.failed != nil || n.m == nil || n.m.Epoch.N >= old.Epoch.N {
-		return reply{}, ErrChanged
-	}
-	old.Aborted = true
-	b, err := json.Marshal(old)
-	if err != nil {
-		return reply{}, err
-	}
-	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(LocalCollection, fmt.Sprintf("reserve-%x", from), b) }); err != nil {
-		return reply{}, err
-	}
-	n.repair.reservations[from] = old
-	return reply{}, nil
 }

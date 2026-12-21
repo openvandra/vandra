@@ -44,6 +44,7 @@ func (n *Node) heal() {
 	if n.failed != nil || n.m == nil || n.cfg.LoadLocal == nil {
 		return
 	}
+	n.retryAbort()
 	if err := n.reconcileInvitations(); err != nil {
 		n.fail(err)
 		return

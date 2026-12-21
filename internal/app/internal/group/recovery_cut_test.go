@@ -350,3 +350,46 @@ func TestRecoveryOfflineEndRestart(t *testing.T) {
 		t.Fatal("offline end lost")
 	}
 }
+
+func TestRecoveryPreparingRestartAndDelayedSeal(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	ctx := context.Background()
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Peers = func() []uint64 { return nil }
+	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
+	p, err := n.PreviewRecovery(ctx, RecoveryRequest{Principal: "person", Op: "prepare", Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = n.prepare(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	n.Stop()
+	restored, err := New(ctx, n.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.repair.preparing == nil || !restored.repair.preparing.Aborting {
+		t.Fatal("missing abort")
+	}
+	restored.retryAbort()
+	if restored.repair.preparing != nil || !restored.repair.reservations[nodeA].Aborted {
+		t.Fatal("abort did not close pin")
+	}
+	r := restored.repair.reservations[nodeA]
+	r.Aborted = false
+	if _, err := restored.reserve(ctx, nodeA, request{Kind: "seal", Reservation: r}); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+}
+func TestRecoveryProbeRejectionIsNotSilence(t *testing.T) {
+	w := newNet(t, nodeA)
+	n := w.nodes[nodeA]
+	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, consensus.ErrBusy }
+	result := n.probePeers(context.Background(), []uint64{nodeB}, newIncarnation(), newIncarnation())[0]
+	if result.err == nil || result.silent {
+		t.Fatal(result)
+	}
+}

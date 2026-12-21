@@ -47,6 +47,9 @@ func (n *Node) loadTransition(ctx context.Context, m *registrar.Machine) error {
 	if err != nil {
 		return err
 	}
+	if err := n.restorePreparation(ctx, rows); err != nil {
+		return err
+	}
 	n.repair.reservations = map[uint64]reservation{}
 	if b, ok := rows["adoption"]; ok {
 		var a adoption
@@ -224,6 +227,12 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 				return err
 			}
 		}
+		if err := tx.Delete(LocalCollection, "preparing"); err != nil {
+			return err
+		}
+		if err := tx.Put(LocalCollection, "serial", []byte(fmt.Sprint(n.repair.serial))); err != nil {
+			return err
+		}
 		if err := n.archiveResult(tx); err != nil {
 			return err
 		}
@@ -241,6 +250,7 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 	n.cons.Stop()
 	n.volatile()
 	n.cfg.Dir, n.snaps, n.m, n.lastSnap = dir, snaps, m, m.Applied
+	n.repair.preparing = nil
 	n.repair.fence = nil
 	n.join = nil
 	n.hashes = map[uint64][32]byte{}
@@ -336,20 +346,6 @@ func (n *Node) awaitReady(ctx context.Context, e consensus.Epoch) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-		}
-	}
-}
-
-func (n *Node) abortAttempt(p RecoveryPlan) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	q := request{Kind: "abort", Nonce: newIncarnation(), Reservation: reservation{Attempt: p.Attempt, Plan: p.Digest()}}
-	if _, err := n.call(ctx, n.cfg.Self, q); err != nil {
-		return
-	}
-	for _, m := range p.Members {
-		if m.ID != n.cfg.Self {
-			_, _ = n.call(ctx, m.ID, q)
 		}
 	}
 }

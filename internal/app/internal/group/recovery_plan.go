@@ -26,6 +26,7 @@ type RecoveryRequest struct {
 }
 
 type RecoveryPlan struct {
+	Serial  uint64
 	Lineage []ancestor
 	RecoveryRequest
 	Network, Attempt   string

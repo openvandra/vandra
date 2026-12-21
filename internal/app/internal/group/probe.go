@@ -21,6 +21,8 @@ type tailSource interface {
 }
 
 type cut struct {
+	Version                   uint64
+	Roster                    [32]byte
 	Run                       string
 	Applied, Conf, Tail, Held uint64
 	Epoch                     consensus.Epoch
@@ -36,6 +38,7 @@ type probeImage struct {
 }
 
 type reservation struct {
+	Serial  uint64
 	Floor   uint64
 	Aborted bool
 	Attempt string
@@ -47,21 +50,24 @@ type reservation struct {
 }
 
 type recoveryState struct {
-	tailWorkers    int
-	checking       bool
-	history        map[opKey]RecoveryResult
-	fence          *adoption
-	installed      *decision
-	root           string
-	barrier        *read
-	barrierConf    uint64
-	contact        int
-	busy, scanning bool
-	probe          *probeImage
-	preview        *RecoveryPlan
-	key            ed25519.PrivateKey
-	until          time.Time
-	reservations   map[uint64]reservation
+	preparing       *preparation
+	serial, version uint64
+	aborting        bool
+	tailWorkers     int
+	checking        bool
+	history         map[opKey]RecoveryResult
+	fence           *adoption
+	installed       *decision
+	root            string
+	barrier         *read
+	barrierConf     uint64
+	contact         int
+	busy, scanning  bool
+	probe           *probeImage
+	preview         *RecoveryPlan
+	key             ed25519.PrivateKey
+	until           time.Time
+	reservations    map[uint64]reservation
 }
 
 func (n *Node) cutLocked() cut {
@@ -70,7 +76,12 @@ func (n *Node) cutLocked() cut {
 		return cut{}
 	}
 	version, _ := p.PinTail()
-	return cut{n.incarnation, n.m.Applied, n.cons.Status().Conf, version, n.local.version, n.m.Epoch}
+	var peers []uint64
+	if n.cfg.Peers != nil {
+		peers = slices.Clone(n.cfg.Peers())
+		slices.Sort(peers)
+	}
+	return cut{n.repair.version, digest(peers), n.incarnation, n.m.Applied, n.cons.Status().Conf, version, n.local.version, n.m.Epoch}
 }
 
 func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) (*probeImage, error) {
