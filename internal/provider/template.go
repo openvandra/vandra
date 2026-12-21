@@ -3,12 +3,17 @@ package provider
 import (
 	"crypto/sha256"
 	"encoding/json"
-	"github.com/Bowl42/modelwire/dialect"
-	_ "github.com/Bowl42/modelwire/dialect/all"
+	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/Bowl42/modelwire/dialect"
+	_ "github.com/Bowl42/modelwire/dialect/all"
+	"golang.org/x/net/idna"
 )
 
 var generating = sync.OnceValue(func() []*regexp.Regexp {
@@ -148,9 +153,36 @@ func (template Template) canonical(base string) (Template, error) {
 
 	return template, nil
 }
+
 func (template Template) Digest(destination string, local bool) ([32]byte, error) {
 	base, err := url.Parse(destination)
 	if err != nil || len(destination) > 512 || base.Host == "" || base.User != nil || base.Fragment != "" || base.RawQuery != "" || (base.Scheme != "https" && base.Scheme != "http") {
+		return [32]byte{}, ErrManifest
+	}
+	host := base.Hostname()
+	if host == "" || strings.HasSuffix(base.Host, ":") {
+		return [32]byte{}, ErrManifest
+	}
+	if _, err := netip.ParseAddr(host); err != nil {
+		host, err = idna.Lookup.ToASCII(host)
+		if err != nil {
+			return [32]byte{}, ErrManifest
+		}
+		host = strings.ToLower(host)
+	}
+	port := base.Port()
+	if port == "" {
+		port = "443"
+		if base.Scheme == "http" {
+			port = "80"
+		}
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 || strconv.FormatUint(number, 10) != port {
+		return [32]byte{}, ErrManifest
+	}
+	base.Host = net.JoinHostPort(host, port)
+	if len(base.String()) > 512 {
 		return [32]byte{}, ErrManifest
 	}
 	canonical, err := template.canonical(base.Path)

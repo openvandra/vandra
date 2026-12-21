@@ -9,6 +9,23 @@ import (
 	"github.com/Bowl42/vandra/internal/provider"
 )
 
+func TestInprocGrantDestination(t *testing.T) {
+	template := provider.EndpointModels()
+	for _, raw := range []string{"https://example.org", "https://example.org:443", "http://127.0.0.1", "http://127.0.0.1:80", "https://[2001:db8::1]", "http://[::1]:80", "https://EXAMPLE.org:8443/api"} {
+		dest, err := Parse(raw, true, false)
+		if err != nil {
+			t.Fatal(raw, err)
+		}
+		want, err := dest.Digest(template)
+		if err != nil {
+			t.Fatal(raw, err)
+		}
+		if got, err := template.Digest(raw, true); err != nil || got != want {
+			t.Error(raw, "grant mismatch", err)
+		}
+	}
+}
+
 func TestInproc(t *testing.T) {
 	host, entry, _, _ := fixture(t, func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Bearer "+fixtureKey {
