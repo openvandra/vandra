@@ -127,8 +127,9 @@ type Machine struct {
 	recovery     *Recovery
 	// dirty are the rows changed since the last Flush; chunks is how
 	// many rows each bucket was written as.
-	dirty  dirty
-	chunks map[string]int
+	dirty        dirty
+	chunks       map[string]int
+	policyDigest [32]byte
 }
 
 // NewMachine is an empty document in epoch.
@@ -396,6 +397,7 @@ func (m *Machine) preflight(index uint64, p Proposal) Result {
 	v := m.AppliedView()
 	v.ledger = m.ledger
 	v.chunks = m.chunks
+	v.policyDigest = m.policyDigest
 	v.dirty = m.dirty
 	v.dirty.entries = maps.Clone(m.dirty.entries)
 	result := v.run(rev, p)

@@ -622,7 +622,7 @@ func TestRecoveryNullPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.Stop()
-	if _, err := New(ctx, n.cfg); !errors.Is(err, ErrEvidence) {
+	if _, err := New(ctx, n.cfg); !errors.Is(err, registrar.ErrInvalid) {
 		t.Fatal("accepted transition without policy", err)
 	}
 }
@@ -658,5 +658,39 @@ func TestRecoveryFullOverlaySnapshot(t *testing.T) {
 	}
 	if err := n.saveReplacement(fresh); err != nil || len(n.local.held.Rows) != 1 || n.local.held.Watermark(purge) != 1 {
 		t.Fatal("ended rows did not free capacity", err)
+	}
+}
+
+func TestRecoverySnapshotJoinPolicy(t *testing.T) {
+	w := newNet(t, nodeA, nodeB)
+	n := w.nodes[nodeB]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Store = joinMachineStore{n.cfg.Store}
+	m := registrar.NewMachine(consensus.Epoch{N: 1, Node: nodeA})
+	epoch := consensus.Epoch{N: 2, Node: nodeA}
+	if err := m.Recover(epoch, digest("plan")); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Join(epoch, []consensus.Member{voter(nodeA), member(nodeB, consensus.Learner)}); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := n.snaps.put(m.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = n.install(consensus.SnapshotRef{Epoch: epoch, Term: 1, Index: m.Applied, Digest: hash, Members: n.join.Members}); err != nil {
+		t.Fatal(err)
+	}
+	n.Stop()
+	ctx := context.Background()
+	restored, err := New(ctx, n.cfg)
+	if err != nil || restored.repair.installed != nil || !restored.m.Recovering() {
+		t.Fatal("snapshot-only recovery", err)
+	}
+	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(registrar.Collection, "p00/0", []byte(`[null]`)) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = New(ctx, n.cfg); !errors.Is(err, registrar.ErrInvalid) {
+		t.Fatal("accepted null snapshot policy", err)
 	}
 }

@@ -2,6 +2,7 @@ package registrar
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -57,7 +58,8 @@ type state struct {
 	Clock   int64             `json:"clock"`
 	Active  map[string]string `json:"active"`
 	// Chunks is how many rows each bucket holds.
-	Chunks map[string]int `json:"chunks"`
+	Chunks       map[string]int `json:"chunks"`
+	PolicyDigest [32]byte       `json:"policy_digest"`
 }
 
 // Flush writes what changed since the last Flush.
@@ -128,7 +130,7 @@ func (m *Machine) Save(tx Tx) error {
 }
 
 func (m *Machine) putMeta(tx Tx) error {
-	b, err := json.Marshal(state{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Chunks: m.chunks})
+	b, err := json.Marshal(state{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Chunks: m.chunks, PolicyDigest: m.policyDigest})
 	if err != nil {
 		return err
 	}
@@ -176,6 +178,11 @@ func putBucket[T any](m *Machine, tx Tx, kind string, b int, v []T) error {
 }
 
 func putChunks(m *Machine, tx Tx, name string, data []byte) error {
+	// Snapshot-only members have no local creation decision. Bind the
+	// exact policy bytes in the same transaction as their applied index.
+	if name == "p00" {
+		m.policyDigest = sha256.Sum256(data)
+	}
 	n := 0
 	for ; len(data) > 0; n++ {
 		c := data[:min(len(data), chunkSize)]
@@ -272,6 +279,10 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 			}
 			m.ended = history[0]
 		case name == "p00":
+			m.policyDigest = sha256.Sum256(data)
+			if m.policyDigest != st.PolicyDigest {
+				return nil, false, ErrInvalid
+			}
 			var policies []*Recovery
 			if len(data) > 2<<20 || json.Unmarshal(data, &policies) != nil || len(policies) != 1 {
 				return nil, false, ErrInvalid
