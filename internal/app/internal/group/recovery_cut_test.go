@@ -368,6 +368,7 @@ func TestRecoveryPreparingRestartAndDelayedSeal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.Members = append(p.Members, member(nodeB, consensus.Learner))
 	if err = n.prepare(ctx, p); err != nil {
 		t.Fatal(err)
 	}
@@ -382,6 +383,13 @@ func TestRecoveryPreparingRestartAndDelayedSeal(t *testing.T) {
 	restored.retryAbort()
 	if restored.repair.preparing != nil || !restored.repair.reservations[nodeA].Aborted {
 		t.Fatal("abort did not close pin")
+	}
+	restored.retryAbort()
+	if len(restored.repair.abortQueue) != 1 {
+		t.Fatal("lost remote abort")
+	}
+	if _, err := restored.nextSerial(ctx); err != nil {
+		t.Fatal(err)
 	}
 	r := restored.repair.reservations[nodeA]
 	r.Aborted = false

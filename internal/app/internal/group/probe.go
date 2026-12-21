@@ -51,6 +51,7 @@ type reservation struct {
 
 type recoveryState struct {
 	preparing       *preparation
+	abortQueue      []abortTarget
 	serial, version uint64
 	aborting        bool
 	tailWorkers     int
