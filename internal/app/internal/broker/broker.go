@@ -108,7 +108,7 @@ func Call[T any](parent context.Context, instance *Instance, invocation Invocati
 		started := time.Now()
 		result := response[T]{err: ctx.Err()}
 		if result.err == nil {
-			result.value, result.err = run(ctx)
+			result.value, result.err = invoke(ctx, run)
 		}
 		result.elapsed = time.Since(started)
 		if invocation.wireTime != nil {
@@ -130,6 +130,15 @@ func Call[T any](parent context.Context, instance *Instance, invocation Invocati
 	case <-ctx.Done():
 		return value, ctx.Err()
 	}
+}
+
+func invoke[T any](ctx context.Context, run func(context.Context) (T, error)) (value T, err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrUnavailable
+		}
+	}()
+	return run(ctx)
 }
 
 func (instance *Instance) enter(method Method, hot bool) (uint64, error) {
@@ -182,7 +191,12 @@ func Decide(ctx context.Context, instance *Instance, invocation Invocation, conf
 			return "", err
 		}
 		switch decision {
-		case "allow", "deny", "ask", "abstain":
+		case "allow":
+			if !confirmed() {
+				return "abstain", nil
+			}
+			return decision, nil
+		case "deny", "ask", "abstain":
 			return decision, nil
 		default:
 			return "", ErrInvalid
@@ -190,9 +204,6 @@ func Decide(ctx context.Context, instance *Instance, invocation Invocation, conf
 	})
 	if err != nil {
 		return "ask"
-	}
-	if decision == "allow" && !confirmed() {
-		return "abstain"
 	}
 	return decision
 }

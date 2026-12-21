@@ -93,6 +93,24 @@ func TestHalfOpen(t *testing.T) {
 	}
 }
 
+func TestCrashesTripBreakerUntilRestart(t *testing.T) {
+	instance := new(Instance)
+	for range 3 {
+		_, err := Call(t.Context(), instance, Invocation{Method: Route, Start: time.Now()}, func(context.Context) (bool, error) { panic("synthetic crash") })
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatal(err)
+		}
+	}
+	run := func(context.Context) (bool, error) { return true, nil }
+	if _, err := Call(t.Context(), instance, Invocation{Method: Route, Start: time.Now()}, run); !errors.Is(err, ErrOpen) {
+		t.Fatal(err)
+	}
+	instance.Reset()
+	if ok, err := Call(t.Context(), instance, Invocation{Method: Route, Start: time.Now()}, run); !ok || err != nil {
+		t.Fatal(err)
+	}
+}
+
 type pipes struct {
 	reader, writer *os.File
 }
