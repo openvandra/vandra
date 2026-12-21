@@ -191,3 +191,27 @@ func (m *Machine) PruneEnded(h *Restrictions) bool {
 	}
 	return changed
 }
+
+// RemoveCovered keeps only obligations missing from the incoming snapshot.
+// Grant coverage alone never retires an origin's cumulative record.
+func (m *Machine) RemoveCovered(h *Restrictions) error {
+	m.PruneEnded(h)
+	for k, r := range h.Rows {
+		applied := m.restrictions.Rows[k]
+		if applied.Hi == r.Hi {
+			applied.End = r.End
+			if applied != r {
+				return ErrConflict
+			}
+		}
+		if applied.Hi >= r.Hi {
+			delete(h.Rows, k)
+		}
+	}
+	for k, c := range h.Cells {
+		if m.restrictions.Retired[k] || m.restrictions.Cells[k].Dominates(c) {
+			delete(h.Cells, k)
+		}
+	}
+	return nil
+}

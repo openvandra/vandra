@@ -511,6 +511,13 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 	n.cfg.Dir = n.epochDir(n.m.Epoch)
 	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: "a", Effect: "purge", Hi: 1}
 	applied := registrar.Restrictions{Retired: map[string]bool{"x/g": true}}
+	revoke := registrar.Restriction{Instance: "y", Generation: "g", Origin: "a", Effect: "revoke", Permission: "read", Hi: 1}
+	disable := registrar.Restriction{Instance: "z", Generation: "g", Origin: "a", Effect: "disable", Hi: 2}
+	isolation := registrar.Restriction{Instance: "w", Generation: "g", Origin: "a", Effect: "isolate", Hi: 1}
+	evidence := registrar.Evidence{Overflow: true, Ended: []string{"1", "2", "3", "4", "5", "6", "7"}}
+	if applied.Hold(revoke) != registrar.CodeOK || applied.Hold(disable) != registrar.CodeOK || applied.MergeIsolation("w", "g", evidence, &isolation) != registrar.CodeOK {
+		t.Fatal("seed denials")
+	}
 	if applied.Hold(r) != registrar.CodeOK || n.m.FoldRestrictions(applied) != nil {
 		t.Fatal("seed retirement")
 	}
@@ -539,6 +546,9 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 	restored, err := New(context.Background(), n.cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if restored.local.held.Watermark(revoke) != 1 || restored.local.held.Watermark(disable) != 2 || !restored.local.held.Cells["w/g"].Overflow {
+		t.Fatal("lost applied-only denial")
 	}
 	if !restored.local.held.Retired["x/g"] || restored.local.held.Watermark(r) != 1 {
 		t.Fatal("rejoin dropped applied obligations")
@@ -614,5 +624,39 @@ func TestRecoveryNullPolicy(t *testing.T) {
 	n.Stop()
 	if _, err := New(ctx, n.cfg); !errors.Is(err, ErrEvidence) {
 		t.Fatal("accepted transition without policy", err)
+	}
+}
+
+func TestRecoveryFullOverlaySnapshot(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	var h, applied registrar.Restrictions
+	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: "a", Effect: "revoke", Hi: 1}
+	for i := range registrar.MaxRestrictions {
+		r.Permission = fmt.Sprint(i)
+		if h.Hold(r) != registrar.CodeOK {
+			t.Fatal(i)
+		}
+	}
+	purge := registrar.Restriction{Instance: "y", Generation: "g", Origin: "a", Effect: "purge", Hi: 1}
+	if applied.Hold(purge) != registrar.CodeOK || n.m.FoldRestrictions(applied) != nil || n.persistHeld(h) != nil {
+		t.Fatal("seed")
+	}
+	incoming := n.m.AppliedView()
+	incoming.Skip(n.m.Applied + 1)
+	if err := n.saveReplacement(incoming); err != nil {
+		t.Fatal("covered purge", err)
+	}
+	fresh := registrar.NewMachine(n.m.Epoch)
+	for i, g := range []string{"g", "next"} {
+		cmd := registrar.Command{Kind: registrar.KindInstance, Instance: "x", Key: "instance/x", Generation: g, IfRevision: fresh.Get("instance/x").Revision, Value: []byte(fmt.Sprintf(`{"id":"x","generation":%q}`, g))}
+		if got := fresh.Apply(uint64(i+1), registrar.Proposal{Principal: "owner", Op: g, Command: cmd}); got.Err() != nil {
+			t.Fatal(got)
+		}
+	}
+	if err := n.saveReplacement(fresh); err != nil || len(n.local.held.Rows) != 1 || n.local.held.Watermark(purge) != 1 {
+		t.Fatal("ended rows did not free capacity", err)
 	}
 }

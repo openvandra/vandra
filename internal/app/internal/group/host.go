@@ -178,11 +178,6 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 	if err != nil {
 		return err
 	}
-	if !n.contains(ref) && n.cfg.LoadLocal != nil {
-		if err := n.retainForSnapshot(m); err != nil {
-			return err
-		}
-	}
 	if err := n.snaps.keep(ref.Digest); err != nil {
 		n.failed = err
 		return err
@@ -191,13 +186,7 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 	if n.contains(ref) {
 		return nil
 	}
-	if err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
-		if err := m.Save(tx); err != nil {
-			return err
-		}
-		return n.putAuthority(tx, m, nil, false)
-	}); err != nil {
-		n.failed = err
+	if err := n.saveReplacement(m); err != nil {
 		return err
 	}
 	if n.join != nil {
@@ -238,15 +227,65 @@ func (n *Node) revalidate(conf uint64, members []consensus.Member, joint bool) {
 	n.repair.barrier = nil
 }
 
-func (n *Node) retainForSnapshot(m *registrar.Machine) error {
-	n.local.mu.Lock()
-	defer n.local.mu.Unlock()
-	h, err := n.replacementHeld()
-	if err != nil {
+// Publish the reduced overlay only with its covering snapshot. A crash
+// before the transaction must leave every old denial in force.
+func (n *Node) saveReplacement(m *registrar.Machine) error {
+	prepared := preparedRows{}
+	if err := m.Save(prepared); err != nil {
 		return err
 	}
-	if !m.CoversRetirements(h) {
-		return ErrEvidence
+	var held registrar.Restrictions
+	var body []byte
+	if n.cfg.LoadLocal != nil {
+		l := &n.local
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		held = l.held.Clone()
+		if err := m.RemoveCovered(&held); err != nil {
+			return err
+		}
+		if n.m != nil {
+			applied := n.m.Restrictions()
+			if err := m.RemoveCovered(&applied); err != nil {
+				return err
+			}
+			if code := held.Merge(applied); code != registrar.CodeOK {
+				return (registrar.Result{Code: code}).Err()
+			}
+		}
+		if !m.CoversRetirements(held) {
+			return ErrEvidence
+		}
+		body = held.Encode()
+		if len(body) > 9<<20 {
+			return registrar.ErrFull
+		}
 	}
-	return n.persistHeld(h)
+	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+		if err := tx.Drop(registrar.Collection); err != nil {
+			return err
+		}
+		for key, b := range prepared {
+			if err := tx.Put(registrar.Collection, key, b); err != nil {
+				return err
+			}
+		}
+		if body != nil {
+			if err := putHeld(tx, n.cfg.Network, body); err != nil {
+				return err
+			}
+		}
+		return n.putAuthority(tx, m, nil, false)
+	})
+	if err != nil {
+		n.failed = err
+		return err
+	}
+	if body != nil {
+		n.local.held = held
+		n.local.version++
+		n.local.view = m.AppliedView()
+		n.local.view.Shadow(held)
+	}
+	return nil
 }

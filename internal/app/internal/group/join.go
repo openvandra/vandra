@@ -202,40 +202,22 @@ func (n *Node) joined() error {
 	return nil
 }
 
-// The replacement log cannot authorize retirement of a generation by
-// gossip. Keep the local proof until a snapshot covers it. Purges can
-// continue through ordinary restriction replication after a rejoin.
-func (n *Node) replacementHeld() (registrar.Restrictions, error) {
-	h := n.local.held.Clone()
-	if n.m != nil {
-		applied := n.m.Restrictions()
-		if code := h.MergeRetired(applied.Retired); code != registrar.CodeOK {
-			return h, (registrar.Result{Code: code}).Err()
-		}
-		for _, r := range applied.Rows {
-			if r.Effect == "purge" {
-				if code := h.Hold(r); code != registrar.CodeOK {
-					return h, (registrar.Result{Code: code}).Err()
-				}
-			}
-		}
-	}
-	return h, nil
-}
-
 func (n *Node) persistJoin(js *joinState) error {
 	n.local.mu.Lock()
 	defer n.local.mu.Unlock()
-	held, err := n.replacementHeld()
-	if err != nil {
-		return err
+	// The old machine may be the only durable copy of a denial.
+	held := n.local.held.Clone()
+	if n.m != nil {
+		if code := held.Merge(n.m.Restrictions()); code != registrar.CodeOK {
+			return (registrar.Result{Code: code}).Err()
+		}
 	}
 	body := held.Encode()
 	if len(body) > 9<<20 {
 		return registrar.ErrFull
 	}
 
-	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
 		}
