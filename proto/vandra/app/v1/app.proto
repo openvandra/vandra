@@ -1096,6 +1096,11 @@ message TurnVia {
   // exit_name is the Exit's name, for an Exit answering: it is no machine
   // of the Network, to be named by node.
   string exit_name = 6;
+  // router is the router that chose this upstream; fallback, why the
+  // person's pick was taken instead of a router's choice, or why a later
+  // upstream of the router's took over.
+  string router = 7;
+  string fallback = 8;
 }
 
 // TurnScan is how far the Node has found the turns of a session's

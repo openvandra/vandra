@@ -14,6 +14,9 @@ import (
 
 var errRouterBusy = errors.New("bridge routing is already in progress")
 
+// maxFallbackText bounds the reason a turn records for its fallback.
+const maxFallbackText = 200
+
 // routeBridge chooses once per user turn. Tool continuations use the same
 // upstream; the existing seed and bridge conversation code handles switching.
 func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string, in *apppb.BridgeTurn) (*routedUpstream, error) {
@@ -63,15 +66,18 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	if err != nil {
 		return nil, err
 	}
-	rt, instance, _ := a.routerFor(ctx, id)
+	rt, instance, why := a.routerFor(ctx, id)
 	if settings != nil {
-		rt, instance, _ = a.defaultRouter(ctx, settings)
+		rt, instance, why = a.defaultRouter(ctx, settings)
 		if rt != nil {
 			id = rt.Info().ID
 		}
 	}
 	if rt == nil {
-		selected := &routedUpstream{provider: p, model: in.GetModel()}
+		selected := &routedUpstream{provider: p, model: in.GetModel(), fallback: why}
+		if why != "" {
+			selected.router = id
+		}
 		if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.recordRouterVia(tx, session, t, selected) }); err != nil {
 			return nil, err
 		}
@@ -99,7 +105,14 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	if instance {
 		a.routeCounted(id, time.Since(began), err)
 	}
+	fallback := ""
+	if err != nil {
+		fallback = truncate("router failed: "+err.Error(), maxFallbackText)
+	}
 	selected := choices[decision.Candidate]
+	if err == nil && selected == nil {
+		fallback = "router chose no candidate"
+	}
 	// An explicitly unreachable choice can use only its ordered fallbacks.
 	for _, c := range candidates {
 		if c.ID == decision.Candidate && c.Reachable != nil && !*c.Reachable {
@@ -125,7 +138,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			return nil, forbidden()
 		}
 	}
-	selected = &routedUpstream{provider: selected.provider, model: selected.model}
+	selected = &routedUpstream{provider: selected.provider, model: selected.model, router: id, fallback: fallback}
 	seen := map[string]bool{candidateOf(selected.provider, selected.model).ID: true}
 	for _, id := range decision.Fallbacks {
 		if u := choices[id]; u != nil && !seen[id] {
@@ -144,7 +157,8 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	return selected, nil
 }
 func (a *App) recordRouterVia(tx state.Tx, session string, t *turn, u *routedUpstream) error {
-	via := &apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model}
+	via := &apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model,
+		Router: u.router, Fallback: u.fallback}
 	if err := nameExit(tx, via, u.provider.GetExitId()); err != nil {
 		return err
 	}
@@ -182,7 +196,7 @@ func (a *App) exitRouteFallback(ctx context.Context, session string, failed *app
 	for len(u.fallbacks) > 0 {
 		next := u.fallbacks[0]
 		rest := u.fallbacks[1:]
-		u = &routedUpstream{provider: next.provider, model: next.model, fallbacks: rest}
+		u = &routedUpstream{provider: next.provider, model: next.model, fallbacks: rest, router: u.router, fallback: "the router's earlier choice refused"}
 		if u.provider.ExitId != "" && a.cachedExitEngines(ctx, u.provider.ExitId) == nil {
 			continue
 		}

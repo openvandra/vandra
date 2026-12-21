@@ -6858,7 +6858,12 @@ type TurnVia struct {
 	ExitId string `protobuf:"bytes,5,opt,name=exit_id,json=exitId,proto3" json:"exit_id,omitempty"`
 	// exit_name is the Exit's name, for an Exit answering: it is no machine
 	// of the Network, to be named by node.
-	ExitName      string `protobuf:"bytes,6,opt,name=exit_name,json=exitName,proto3" json:"exit_name,omitempty"`
+	ExitName string `protobuf:"bytes,6,opt,name=exit_name,json=exitName,proto3" json:"exit_name,omitempty"`
+	// router is the router that chose this upstream; fallback, why the
+	// person's pick was taken instead of a router's choice, or why a later
+	// upstream of the router's took over.
+	Router        string `protobuf:"bytes,7,opt,name=router,proto3" json:"router,omitempty"`
+	Fallback      string `protobuf:"bytes,8,opt,name=fallback,proto3" json:"fallback,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6931,6 +6936,20 @@ func (x *TurnVia) GetExitId() string {
 func (x *TurnVia) GetExitName() string {
 	if x != nil {
 		return x.ExitName
+	}
+	return ""
+}
+
+func (x *TurnVia) GetRouter() string {
+	if x != nil {
+		return x.Router
+	}
+	return ""
+}
+
+func (x *TurnVia) GetFallback() string {
+	if x != nil {
+		return x.Fallback
 	}
 	return ""
 }
@@ -27498,14 +27517,16 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04tool\x18\x02 \x01(\tR\x04tool\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x16\n" +
 	"\x06option\x18\x04 \x01(\tR\x06option\x12\x13\n" +
-	"\x05at_ms\x18\x05 \x01(\x03R\x04atMs\"\x9b\x01\n" +
+	"\x05at_ms\x18\x05 \x01(\x03R\x04atMs\"\xcf\x01\n" +
 	"\aTurnVia\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1a\n" +
 	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12\x17\n" +
 	"\aexit_id\x18\x05 \x01(\tR\x06exitId\x12\x1b\n" +
-	"\texit_name\x18\x06 \x01(\tR\bexitName\"~\n" +
+	"\texit_name\x18\x06 \x01(\tR\bexitName\x12\x16\n" +
+	"\x06router\x18\a \x01(\tR\x06router\x12\x1a\n" +
+	"\bfallback\x18\b \x01(\tR\bfallback\"~\n" +
 	"\bTurnScan\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\fR\x05epoch\x12\x18\n" +
 	"\ascanned\x18\x02 \x01(\x04R\ascanned\x12\x14\n" +
