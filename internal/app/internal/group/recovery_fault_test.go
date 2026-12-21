@@ -510,6 +510,11 @@ func TestRecoveryCurrentRemovalQuorum(t *testing.T) {
 }
 
 func TestRecoveryPromotedCreator(t *testing.T) {
+	for _, twice := range []bool{false, true} {
+		t.Run(fmt.Sprint(twice), func(t *testing.T) { promotedRecovery(t, twice) })
+	}
+}
+func promotedRecovery(t *testing.T, twice bool) {
 	w := newNet(t, nodeA, nodeB)
 	w.form(voter(nodeA), member(nodeB, consensus.Learner))
 	w.run(4 * time.Second)
@@ -524,6 +529,10 @@ func TestRecoveryPromotedCreator(t *testing.T) {
 	}
 	a.publishApplied()
 	d := recoverSide(t, w, nodeB, nodeA, jobs, false)
+	if twice {
+		w.run(3 * time.Second)
+		d = recoverSide(t, w, nodeB, nodeA, jobs, false)
+	}
 	w.run(5 * time.Second)
 	w.heal()
 	for range 500 {

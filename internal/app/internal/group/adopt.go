@@ -156,12 +156,23 @@ func (t *voteTally) observe(id uint64, members []consensus.Member, anchor bool) 
 }
 
 func (n *Node) promotedCreator(p RecoveryPlan) bool {
-	if p.Predecessor != n.m.Epoch || !sharedHistory(n.ancestry(), p) {
+	if !sharedHistory(n.ancestry(), p) {
 		return false
 	}
 	for _, m := range n.cons.Members() {
 		if m.ID != p.Epoch.Node || m.Role != consensus.Learner {
 			continue
+		}
+		// Anchor the first promotion at our exact local epoch. Later
+		// recoveries draw fresh Raft IDs, so the original learner is
+		// authenticated by Node identity and the creator's live vote.
+		if p.Predecessor != n.m.Epoch {
+			for i, a := range p.Lineage[:len(p.Lineage)-1] {
+				if a.Epoch == n.m.Epoch {
+					return p.Lineage[i+1].Epoch.Node == m.ID
+				}
+			}
+			return false
 		}
 		for _, s := range p.Survivors {
 			if s.Epoch == p.Predecessor && slices.Contains(s.Members, m) {
