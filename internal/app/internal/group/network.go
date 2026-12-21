@@ -8,6 +8,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // networkFile names the Network the group in this directory is of.
@@ -94,7 +95,7 @@ func (n *Node) restoreAuthority(ctx context.Context, m *registrar.Machine, rows 
 			return false, ErrEvidence
 		}
 		if m == nil {
-			if rows != 0 || a.Join == nil || Validate(a.Join.Members) != nil || !consensus.ValidRaftID(a.Join.Nonce) {
+			if rows != 0 || a.Join == nil || Validate(a.Join.Members) != nil || !consensus.ValidRaftID(a.Join.Nonce) || len(a.Hashes.Hashes) > 0 || a.Hashes.Diverged || a.Hashes.Epoch != (consensus.Epoch{}) || !slices.ContainsFunc(a.Join.Members, func(m consensus.Member) bool { return m.ID == n.cfg.Self && m.Raft == a.Join.Nonce }) {
 				return false, ErrEvidence
 			}
 			n.join = a.Join

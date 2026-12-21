@@ -373,3 +373,31 @@ func TestRecoveryInheritedInvitation(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestRecoveryRetryFullAndPermanentCaller(t *testing.T) {
+	m := NewMachine(epoch1)
+	r := Restriction{Instance: "x", Generation: "g", Effect: "isolate", Origin: "1", Hi: 1}
+	for i := range MaxCells {
+		r.Generation = fmt.Sprint(i)
+		if m.restrictions.Hold(r) != CodeOK {
+			t.Fatal(i)
+		}
+	}
+	r.Generation = "g"
+	p := restrictionProposal(t, "full", r, Evidence{})
+	if got := m.Apply(1, p); got.Code != CodeFull {
+		t.Fatal(got)
+	}
+	delete(m.restrictions.Cells, "x/0")
+	if got := m.Apply(2, p); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	if err := m.Recover(consensus.Epoch{N: 2, Node: 1}, [32]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(Confirmation{Epoch: m.Epoch, Document: m.DocumentDigest(), Permanent: true, MissingResolved: true, LossAccepted: true})
+	forged := Proposal{Principal: "guest", VerifiedDevice: "person", Op: "review", Command: Command{Kind: KindConfirm, Key: "recovery", Value: b}}
+	if got := m.Apply(3, forged); got.Code != CodeInvalid || !m.Recovering() {
+		t.Fatal(got)
+	}
+}

@@ -303,6 +303,7 @@ func (m *Machine) run(rev Revision, p Proposal) Result {
 		m.keepHistory(c.Instance, ended)
 		if m.active[c.Instance] != c.Generation {
 			delete(m.restrictions.Cells, key)
+			m.PruneEnded(&m.restrictions)
 		}
 	}
 	m.write(rev, c.Key, c.Value)

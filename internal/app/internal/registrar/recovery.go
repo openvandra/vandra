@@ -11,9 +11,23 @@ import (
 const KindConfirm Kind = "confirm"
 
 func (m *Machine) FoldRestrictions(h Restrictions) error {
+	h = h.Clone()
+	m.PruneEnded(&h)
+	for k := range h.Retired {
+		i, g, _ := strings.Cut(k, "/")
+		if m.ActiveGeneration(i, g) || m.restrictions.Cells[k].Overflow {
+			return ErrConflict
+		}
+	}
+	old := m.restrictions
 	code := m.restrictions.Merge(h)
 	if code != CodeOK {
 		return (Result{Code: code}).Err()
+	}
+	for _, r := range h.Rows {
+		if r.End && r.Hi > old.Watermark(r) && m.ActiveGeneration(r.Instance, r.Generation) {
+			m.end(Revision{Epoch: m.Epoch, Index: m.Applied}, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})
+		}
 	}
 	m.dirty.restrictions = true
 	return nil

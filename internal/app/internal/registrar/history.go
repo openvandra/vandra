@@ -57,7 +57,7 @@ func (h History) Compare(other History, origin uint64, held *Restrictions) error
 		if seen == "" && len(ended) > 0 {
 			seen = ended[len(ended)-1]
 		}
-		if seen == "" || !slices.Contains(ended, g) && slices.Contains(h.Ended[i], seen) {
+		if seen == "" {
 			continue
 		}
 		var evidence Evidence
@@ -65,6 +65,9 @@ func (h History) Compare(other History, origin uint64, held *Restrictions) error
 			if id != g && !slices.Contains(h.Ended[i], id) {
 				evidence = evidence.Join(Evidence{Ended: []string{id}})
 			}
+		}
+		if len(evidence.Ended) == 0 && !slices.Contains(ended, g) {
+			continue
 		}
 		r := Restriction{Instance: i, Generation: g, Effect: "isolate", Origin: strconv.FormatUint(origin, 16), Hi: 1}
 		if code := held.MergeIsolation(i, g, evidence, &r); code != CodeOK {

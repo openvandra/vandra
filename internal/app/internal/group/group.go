@@ -309,7 +309,14 @@ func (n *Node) Start() error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.failed = nil
+	if n.retired() {
+		n.cons.Stop()
+		return nil
+	}
 	if n.m == nil && n.join != nil {
+		n.local.mu.Lock()
+		n.local.provisional = true
+		n.local.mu.Unlock()
 		return n.resumeJoin()
 	}
 	if n.m == nil {

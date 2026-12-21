@@ -404,3 +404,24 @@ func TestRecoveryForkReceipts(t *testing.T) {
 		t.Fatal(string(p.audit), err)
 	}
 }
+
+func TestRecoveryPolicyAtUse(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	instance := registrar.Command{Kind: registrar.KindInstance, Key: "instance/x", Instance: "x", Generation: "g", Value: []byte(`{"id":"x","generation":"g"}`)}
+	rev := n.m.Apply(n.m.Applied+1, registrar.Proposal{Op: "install", Principal: "person", Command: instance}).Revision
+	key := registrar.GrantPrefix("x", "g") + "api.read/all/"
+	for i, expiry := range []int64{0, 1} {
+		grant := registrar.Command{Kind: registrar.KindGrant, Key: key, Instance: "x", Generation: "g", IfRevision: rev, Value: []byte(fmt.Sprintf(`{"permission":"api.read","expires_ms":%d}`, expiry))}
+		gr := n.m.Apply(n.m.Applied+1, registrar.Proposal{Op: fmt.Sprint(i), Principal: "person", Command: grant})
+		if gr.Err() != nil {
+			t.Fatal(gr)
+		}
+		n.publishApplied()
+		if got := n.Policy(key, gr.Revision, rev, false); (got == registrar.Allowed) != (expiry == 0) {
+			t.Fatal(got)
+		}
+	}
+}
