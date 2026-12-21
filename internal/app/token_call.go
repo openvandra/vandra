@@ -105,10 +105,6 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 // made at the Node its node field names, which it leaves empty, else at
 // the scope's Node, else here.
 func (a *App) tokenCallNode(t *apppb.Token, m *api.Method, req *dynamicpb.Message, call *apppb.TokenCall) (keywire.NodeID, error) {
-	if m.Name == pluginOpQuery {
-		_, self := a.self()
-		return self, nil
-	}
 	if m.Session != nil {
 		named := req.Get(m.Session).String()
 		call.Session = named
