@@ -224,6 +224,12 @@ func (s *Restrictions) Merge(other Restrictions) string {
 	return CodeOK
 }
 
+// A history comparison supplies a placeholder when only the origin is
+// known. A real isolation at the same watermark refines that evidence.
+func (r Restriction) historyOnly() bool {
+	return r == (Restriction{Instance: r.Instance, Generation: r.Generation, Origin: r.Origin, Effect: "isolate", Hi: 1})
+}
+
 // MergeIsolation accepts one origin at a time, or a registrar proof alone.
 func (s *Restrictions) MergeIsolation(instance, generation string, e Evidence, r *Restriction) string {
 	if !field(instance) || !field(generation) || !e.valid() || r == nil && e.Registrar == nil {
@@ -256,10 +262,10 @@ func (s *Restrictions) MergeIsolation(instance, generation string, e Evidence, r
 		if !found && len(c.Origins) >= MaxOrigins {
 			return CodeFull
 		}
-		if old.Hi == r.Hi && old != *r {
+		if old.Hi == r.Hi && old != *r && !old.historyOnly() && !r.historyOnly() {
 			return CodeConflict
 		}
-		if old.Hi < r.Hi {
+		if old.Hi < r.Hi || old.historyOnly() {
 			if c.Origins == nil {
 				c.Origins = make(map[string]Restriction)
 			}
@@ -357,7 +363,7 @@ func (c Isolation) Dominates(other Isolation) bool {
 	}
 	for id, want := range other.Origins {
 		have := c.Origins[id]
-		if have.Hi < want.Hi || have.Hi == want.Hi && have != want {
+		if have.Hi < want.Hi || have.Hi == want.Hi && have != want && !want.historyOnly() {
 			return false
 		}
 	}
@@ -487,7 +493,7 @@ func (m *Machine) endCell(rev Revision, i, g string, old, c Isolation) {
 		end(c.Registrar.Permission)
 	}
 	for id, r := range c.Origins {
-		if r.PermissionHi != 0 && old.Origins[id].Hi < r.Hi {
+		if r.PermissionHi != 0 && (old.Origins[id].Hi < r.Hi || old.Origins[id].historyOnly()) {
 			end(r.Permission)
 		}
 	}

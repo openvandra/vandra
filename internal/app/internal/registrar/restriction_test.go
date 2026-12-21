@@ -532,3 +532,25 @@ func TestRecoveryOrdinaryUnion(t *testing.T) {
 		t.Fatal(ordinary, m.Get(key))
 	}
 }
+
+func TestRecoveryHistoryRefinesIsolation(t *testing.T) {
+	proof := Restriction{Instance: "x", Generation: "g", Origin: "a", Effect: "isolate", Hi: 1, Permission: "read", PermissionHi: 3}
+	winner := History{Active: map[string]string{"x": "g"}}
+	other := History{Active: map[string]string{"x": "other"}}
+	for _, first := range []bool{true, false} {
+		var h Restrictions
+		if first && h.Hold(proof) != CodeOK {
+			t.Fatal("proof")
+		}
+		if err := winner.Compare(other, 10, &h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Hold(proof) != CodeOK {
+			t.Fatal("join")
+		}
+		cell := h.Cells["x/g"]
+		if cell.Origins["a"] != proof || len(cell.Ended) != 1 {
+			t.Fatal(cell)
+		}
+	}
+}
