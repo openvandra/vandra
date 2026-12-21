@@ -56,3 +56,35 @@ func TestAGuestIsNotToldWhereATurnsRequestsLeftFrom(t *testing.T) {
 		t.Fatalf("a guest is told %v", got.GetVia())
 	}
 }
+
+func TestRouterSteeringBeforeRoutePublication(t *testing.T) {
+	f := newFixture(t)
+	running := &turn{record: &apppb.Turn{Id: turnID(1)}}
+	save := func() {
+		t.Helper()
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			return running.saveRecord(tx, sidA)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	for _, via := range []*apppb.TurnVia{
+		{Router: "sticky", Agent: "first", ExitId: "one", DecidedUs: 8},
+		{Router: "sticky", Agent: "second", ExitId: "two", DecidedUs: 8, Fallback: "refused"},
+	} {
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			return recordRouterVia(tx, sidA, running, via)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// Schedule the steering write between the commit and pointer publication.
+		running.record.UnconfirmedSteer++
+		save()
+		got := f.turnAt(sidA, running.record.Id)
+		if got.GetUnconfirmedSteer() != running.record.UnconfirmedSteer || !proto.Equal(got.GetVia(), via) {
+			t.Fatalf("steering save lost the committed route: %v", got)
+		}
+		running.routeVia.Store(via)
+	}
+}

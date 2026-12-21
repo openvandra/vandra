@@ -216,6 +216,9 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	commitErr := a.routeUpdate(decisionCtx, func(tx state.Tx) error {
 		return recordRouterVia(tx, session, t, via)
 	})
+	if commitErr == nil {
+		t.routeVia.Store(via)
+	}
 	if instance {
 		if commitErr != nil {
 			elapsed, err = time.Since(began), commitErr
@@ -228,7 +231,6 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	if commitErr != nil {
 		return nil, commitErr
 	}
-	t.routeVia.Store(via)
 	t.upstream = selected
 	t.routed = true
 	return selected, nil
@@ -298,8 +300,17 @@ func recordRouterVia(tx state.Tx, session string, t *turn, via *apppb.TurnVia) e
 }
 
 func (t *turn) saveRecord(tx state.Tx, session string) error {
+	// A route can commit before its caller publishes routeVia. Read under
+	// the same writer lock as this save, including for exit replacements.
+	stored, _, err := loadTurn(tx, session, t.record.GetId())
+	if err != nil {
+		return err
+	}
 	r := proto.CloneOf(t.record)
-	if via := t.routeVia.Load(); via != nil {
+	if via := stored.GetVia(); via != nil && !proto.Equal(via, r.Via) {
+		r.Via = via
+	} else if via := t.routeVia.Load(); via != nil {
+		// A timed-out decision may still have only the initial provider on disk.
 		r.Via = proto.CloneOf(via)
 	}
 	return saveTurn(tx, session, r)
