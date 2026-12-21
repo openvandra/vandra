@@ -430,7 +430,7 @@ type App struct {
 	afterExitRedeem func() error
 	ExitHost        ExitHost
 
-	routerMu        sync.Mutex
+	routerMu        sync.RWMutex
 	routerPreparing atomic.Int32
 	srv             *state.State
 	// CommandResult reads the same durable outcomes used for command replay.

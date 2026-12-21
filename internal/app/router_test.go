@@ -295,3 +295,50 @@ func TestRouterPreparationDeadline(t *testing.T) {
 		})
 	}
 }
+
+type concurrentSticky struct {
+	router.Router
+	entered chan struct{}
+}
+
+func (r concurrentSticky) Decide(ctx context.Context, req router.RouteRequest) (router.RouteDecision, error) {
+	select {
+	case r.entered <- struct{}{}:
+	case <-r.entered:
+	case <-ctx.Done():
+		return router.RouteDecision{}, ctx.Err()
+	}
+	return r.Router.Decide(ctx, req)
+}
+
+func TestRouterConcurrentSessions(t *testing.T) {
+	one, _, _, nodes := newNodeFixtures(t, withBridges(t), func(a *App) {
+		a.inproc["sticky"] = concurrentSticky{a.inproc["sticky"], make(chan struct{})}
+	})
+	one.must("router.save", &apppb.SaveRouter{Router: "sticky"})
+	id, _ := bridgeTo(t, one, nodes.self, "gate", "")
+	pick := one.storedProvider(id)
+	results := make(chan error, 2)
+	for _, session := range []string{sidA, sidB} {
+		one.send(session, "hold")
+		one.eventually("active turn", func() bool {
+			one.app.mu.Lock()
+			defer one.app.mu.Unlock()
+			return one.app.active[session] != nil
+		})
+	}
+	for _, session := range []string{sidA, sidB} {
+		go func() {
+			selected, err := one.app.routeBridge(one.ctx, pick, session, &apppb.BridgeTurn{})
+			if err == nil && (selected == nil || selected.router != "sticky" || selected.fallback != "") {
+				err = errors.New("concurrent sticky decision fell back")
+			}
+			results <- err
+		}()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+}

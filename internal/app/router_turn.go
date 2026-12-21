@@ -118,13 +118,13 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	}
 	// Order the final instance check, decision and publication with lifecycle changes.
 	if instance {
-		if !a.routerMu.TryLock() {
+		if !a.routerMu.TryRLock() {
 			if choices[request.Pick] == nil {
 				return nil, forbidden()
 			}
 			return manual(routerFailure(broker.ErrBusy))
 		}
-		defer a.routerMu.Unlock()
+		defer a.routerMu.RUnlock()
 		rt, _, why = a.routerFor(decisionCtx, id)
 		if rt == nil {
 			return manual(why)
