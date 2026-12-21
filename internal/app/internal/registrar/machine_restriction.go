@@ -160,6 +160,16 @@ func (d Delta) Valid(i, g string) bool {
 	}
 	return r.valid() && r.Instance == i && r.Generation == g && (r.Effect == "isolate" || d.Evidence.Registrar == nil && !d.Evidence.Overflow && len(d.Evidence.Ended) == 0)
 }
+
+func (m *Machine) CoversRetirements(held Restrictions) bool {
+	for k := range held.Retired {
+		if !m.restrictions.Retired[k] {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *Machine) PruneEnded(h *Restrictions) bool {
 	changed := false
 	for k, r := range h.Rows {

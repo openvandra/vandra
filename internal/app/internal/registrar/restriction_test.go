@@ -404,7 +404,14 @@ func TestRecoveryRetryFullAndPermanentCaller(t *testing.T) {
 
 func TestRecoveryRetiredPurge(t *testing.T) {
 	m := NewMachine(epoch1)
+	held := Restrictions{Retired: map[string]bool{"x/g": true}}
+	if m.CoversRetirements(held) {
+		t.Fatal("accepted winner without tombstone")
+	}
 	m.restrictions.Retired = map[string]bool{"x/g": true}
+	if !m.CoversRetirements(held) {
+		t.Fatal("missing replicated tombstone")
+	}
 	r := Restriction{Instance: "x", Generation: "g", Origin: "peer", Effect: "purge", Hi: 1}
 	if got := m.Apply(1, restrictionProposal(t, "old-purge", r, Evidence{})); got.Err() != nil {
 		t.Fatal(got)

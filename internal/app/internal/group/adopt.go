@@ -317,13 +317,6 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 	if err != nil {
 		return
 	}
-	// Only replicated retirement evidence may replace a losing tombstone.
-	retired := winner.Restrictions().Retired
-	for key := range held.Retired {
-		if !retired[key] {
-			return
-		}
-	}
 	var history registrar.History
 	if json.Unmarshal(old.history, &history) != nil || winner.History().Compare(history, n.cfg.Self, &held) != nil {
 		return

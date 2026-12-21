@@ -124,6 +124,7 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 	}
 	n.mu.Lock()
 	n.local.mu.Lock()
+	held := n.local.held
 	valid := token == n.cutLocked() && !n.local.uncertain && n.m != nil && n.m.Epoch == token.Epoch && n.m.Epoch.Less(p.Epoch)
 	n.local.mu.Unlock()
 	if d.Added != nil {
@@ -135,6 +136,11 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 	n.mu.Unlock()
 	if !valid {
 		return ErrChanged
+	}
+	// Held state is copy-on-write and the final cut rechecks its version.
+	// Neither a sealed relay nor a sibling adoption may strand a tombstone.
+	if !m.CoversRetirements(held) {
+		return ErrEvidence
 	}
 	dir := n.epochDir(p.Epoch)
 	if err = os.MkdirAll(dir, 0700); err != nil {
@@ -178,6 +184,7 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 		return err
 	}
 	view := m.AppliedView()
+	view.Shadow(held)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	l := &n.local
