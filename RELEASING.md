@@ -128,6 +128,10 @@ script looks up the latest stable tag with `gh` and submits the two archives
 to a PL runner with `os=darwin`, `arch=arm64` and `chrome=true`. It needs
 Chrome, Go, Node 24 or newer and npm. Keep logs and run IDs private.
 
+Build signs the same private snapshot it checks and installs the complete
+signed directory atomically. Publish takes a new private copy, including the
+edited notes, and uploads directly from that checked copy.
+
 After `releasecheck -prepare`, the gate uses the checked source and ZIP
 digest before signing the manifest. Publish repeats the gate after verifying
 the signed release and before uploading. Both runs verify the predecessor's

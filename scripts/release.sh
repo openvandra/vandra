@@ -34,10 +34,16 @@ if ! printf '%s' "$version" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+(-test)?$' || [
 fi
 git fetch origin main:refs/remotes/origin/main
 tag="v$version"
-out="bin/release/$tag"
+destination="bin/release/$tag"
+# Keep the snapshot on the destination volume for atomic installation.
+mkdir -p bin/release
+check=$(mktemp -d bin/release/.stage.XXXXXX)
+trap 'rm -rf "$check"' EXIT
+chmod 700 "$check"
+out="$check/$tag"
 
 checked_handshake() {
-  set -- "$@" -version "$version" -repo "$repo"
+  set -- "$@" -dir "$out" -version "$version" -repo "$repo"
   go run ./scripts/releasecheck "$@" -receipt "$check/receipt" >"$check/uploads"
   previous=$(gh release view --repo "$repo" --json tagName --jq .tagName)
   scripts/test-release-handshake.sh "$version" "$out/Vandra.app.zip" \
@@ -49,26 +55,21 @@ checked_handshake() {
   cmp "$check/uploads" "$check/after-uploads"
 }
 
-check="$(mktemp -d "${TMPDIR:-/tmp}/vandra-release.XXXXXX")"
-trap 'rm -rf "$check"' EXIT
-
 if [ "$action" = publish ]; then
   # Nodes would take a test build as the latest release.
   case "$version" in *-test) echo "release: test builds are never published" >&2; exit 1 ;; esac
   # The checker below runs from this tree: it must be the committed one.
   [ -z "$(git status --porcelain)" ] || { echo "release: the tree has uncommitted changes" >&2; exit 1; }
-  [ -f "$out/stable.json" ] || { echo "release: nothing built in $out" >&2; exit 1; }
-  # These two files are outside the checksummed release statement.
-  cp "$out/NOTES.md" "$out/RELEASE.sig" "$check/"
+  [ -d "$destination" ] && [ ! -L "$destination" ] || { echo "release: missing release directory" >&2; exit 1; }
+  cp -RP "$destination" "$out"
+  [ ! -L "$out" ] && [ ! -L "$out/NOTES.md" ] && [ -f "$out/NOTES.md" ] || exit 1
   # The notes are public: nothing of this machine or of a person in them.
   if grep -nE -e "$HOME|/Users/|/home/" -e '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' \
-    -e '(^|[[:space:]])@[[:alnum:]_-]+' -e '([0-9]{1,3}\.){3}[0-9]{1,3}' -e '\.local\b' "$check/NOTES.md" >&2; then
+    -e '(^|[[:space:]])@[[:alnum:]_-]+' -e '([0-9]{1,3}\.){3}[0-9]{1,3}' -e '\.local\b' "$out/NOTES.md" >&2; then
     echo "release: NOTES.md holds what may not be published (see RELEASING.md, Release notes)" >&2
     exit 1
   fi
   checked_handshake
-  cmp "$check/NOTES.md" "$out/NOTES.md"
-  cmp "$check/RELEASE.sig" "$out/RELEASE.sig"
   set --
   while IFS= read -r asset; do
     set -- "$@" "$asset"
@@ -107,8 +108,7 @@ scripts/package-macos.sh
 make linux windows-zip windows-app
 VANDRA_VERSION="$version" VANDRA_BUILT="$BUILT" scripts/build-android.sh
 
-rm -rf "$out"
-mkdir -p "$out"
+mkdir "$out"
 cp bin/Vandra.dmg bin/Vandra.app.zip bin/linux/vandra-linux-amd64.tar.gz bin/linux/vandra-linux-arm64.tar.gz \
   bin/windows/vandra-windows-amd64.zip bin/windows/vandra-windows-arm64.zip \
   bin/windows/Vandra-Setup-amd64.exe bin/windows/Vandra-Setup-arm64.exe \
@@ -172,5 +172,6 @@ Vandra $version.
 NOTES
 (cd "$out" && LC_ALL=C && export LC_ALL && shasum -a 256 SOURCE Vandra* stable.json vandra-* > SHA256SUMS)
 security find-generic-password -s vandra-release-key -w |
-  go run ./scripts/releasesign -version "$version" -attest "$repo"
-echo "built $out; check it, then: $0 $version publish"
+  go run ./scripts/releasesign -version "$version" -attest "$repo" -dir "$out"
+go run ./scripts/installrelease "$out" "$destination"
+echo "built $destination; check it, then: $0 $version publish"
