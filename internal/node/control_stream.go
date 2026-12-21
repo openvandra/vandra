@@ -2,6 +2,7 @@ package node
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app"
 )
 
 type streamHandler func(context.Context, string, []byte, state.Channel) error
@@ -38,7 +40,7 @@ func (stream *socketStream) Send(ctx context.Context, data []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(data) >= maxCallAnswer || !json.Valid(data) {
+	if len(data) >= maxCallAnswer || bytes.ContainsAny(data, "\r\n") || !json.Valid(data) {
 		return errors.New("invalid or oversized stream output")
 	}
 	deadline := time.Now().Add(callTimeout)
@@ -73,7 +75,7 @@ func (stream *socketStream) Close() error {
 	return nil
 }
 
-func (stream *socketStream) receive(ctx context.Context, reader io.Reader) {
+func (stream *socketStream) receive(ctx context.Context, reader io.Reader, outputOnly bool) {
 	lines := bufio.NewScanner(reader)
 	lines.Buffer(nil, maxCallBody+1)
 	ended := false
@@ -86,12 +88,18 @@ func (stream *socketStream) receive(ctx context.Context, reader io.Reader) {
 			ended = true
 			continue
 		}
-		if !json.Valid(lines.Bytes()) {
+		if outputOnly || !json.Valid(lines.Bytes()) {
 			return
 		}
+		// A stalled consumer must not keep the only socket reader from EOF.
+		timer := time.NewTimer(250 * time.Millisecond)
 		select {
 		case stream.input <- []byte(lines.Text()):
+			timer.Stop()
 		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
 			return
 		}
 	}
@@ -108,8 +116,11 @@ func serveStream(parent context.Context, conn net.Conn, reader io.Reader, openin
 	_ = conn.SetDeadline(time.Time{})
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	stream := &socketStream{conn: conn, input: make(chan []byte)}
-	go func() { defer cancel(); stream.receive(ctx, reader) }()
+	stream := &socketStream{conn: conn, input: make(chan []byte, 1)}
+	go func() {
+		defer cancel()
+		stream.receive(ctx, reader, app.OutputOnlyStream(name))
+	}()
 	err := handle(ctx, name, []byte(body), stream)
 	_ = stream.Close()
 	_ = conn.SetWriteDeadline(time.Now().Add(controlTimeout))

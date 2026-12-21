@@ -13,6 +13,12 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
+// OutputOnlyStream reports whether the channel accepts only its opening request.
+func OutputOnlyStream(name string) bool {
+	method, ok := api.Node.Method(name)
+	return ok && method.Kind == apppb.MethodKind_METHOD_KIND_CHANNEL && method.Frames == nil && name != voiceDictateChannel
+}
+
 type localStream struct {
 	state.Channel
 	app    *App

@@ -77,6 +77,12 @@ func TestStreamRejectsOversizedOutput(t *testing.T) {
 	client, server := net.Pipe()
 	defer func() { _ = client.Close(); _ = server.Close() }()
 	stream := socketStream{conn: server}
+	go func() { _, _ = io.Copy(io.Discard, client) }()
+	for _, bad := range []string{"{\n}", "{\r}"} {
+		if err := stream.Send(t.Context(), []byte(bad)); err == nil {
+			t.Fatal("sent multiline frame")
+		}
+	}
 	if err := stream.Send(t.Context(), bytes.Repeat([]byte("1"), maxCallAnswer)); err == nil {
 		t.Fatal("sent oversized frame")
 	}
@@ -87,5 +93,39 @@ func TestControlStreamRejectsNodeChannel(t *testing.T) {
 	start(t, dir)
 	if err := Stream(t.Context(), dir, "bridge.turn", nil, strings.NewReader(""), io.Discard); err == nil {
 		t.Fatal("opened Node-only channel")
+	}
+}
+
+func TestStreamRejectsStalledInput(t *testing.T) {
+	for _, name := range []string{"command.output", "agent.signIn", "terminal.view"} {
+		t.Run(name, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer func() { _ = client.Close(); _ = server.Close() }()
+			stopped := make(chan struct{})
+			go serveStream(t.Context(), server, server, name+" {}", func(ctx context.Context, _ string, _ []byte, ch state.Channel) error {
+				defer close(stopped)
+				if err := ch.Send(ctx, []byte("{}")); err != nil {
+					return err
+				}
+				<-ctx.Done()
+				return ctx.Err()
+			})
+			_ = client.SetDeadline(time.Now().Add(time.Second))
+			if _, err := io.ReadFull(client, make([]byte, 3)); err != nil {
+				t.Fatal(err)
+			}
+			input := "{}\n"
+			if name == "terminal.view" {
+				input += "{}\n"
+			}
+			if _, err := io.WriteString(client, input); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-stopped:
+			case <-time.After(time.Second):
+				t.Fatal("unconsumed input stranded the handler")
+			}
+		})
 	}
 }
