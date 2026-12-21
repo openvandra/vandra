@@ -82,9 +82,6 @@ func TestHoldingFence(t *testing.T) {
 	if _, err = store.Settle(old); err == nil || store.Stage(old, value) == nil {
 		t.Fatal("stale generation")
 	}
-	if err = store.Purge(current.Entry); err != nil {
-		t.Fatal(err)
-	}
 	if _, err = os.Stat(store.staging(old)); !os.IsNotExist(err) {
 		t.Fatal("stage survived")
 	}
@@ -107,6 +104,35 @@ func TestHoldingFence(t *testing.T) {
 	}
 	if files, err := os.ReadDir(store.dir); err != nil || len(files) != 0 {
 		t.Fatal(files, err)
+	}
+}
+
+func TestCorruptStage(t *testing.T) {
+	value := []byte("synthetic")
+	meta, _ := Change(Metadata{}, Replace, value)
+	current := Holding{strings.Repeat("d", 26), randomID(), plugin.NewGeneration(), meta}
+	store, err := New(t.TempDir(), func(string) (Holding, bool) { return current, true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, startup := range []bool{true, false} {
+		if err := store.Stage(current, value); err != nil {
+			t.Fatal(err)
+		}
+		path := store.staging(current)
+		if err := os.WriteFile(path, []byte("corrupted"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if startup {
+			if _, err := store.Reconcile([]Holding{current}); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := store.Settle(current); err != ErrInvalid {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("corrupt stage survived", err)
+		}
 	}
 }
 

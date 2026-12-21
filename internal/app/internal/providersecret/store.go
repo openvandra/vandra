@@ -160,11 +160,28 @@ func (store *Store) versions(holding Holding) ([]string, error) {
 	return paths, nil
 }
 
+func (store *Store) rejectStage(holding Holding) error {
+	if !holding.valid() {
+		return ErrInvalid
+	}
+	err := os.Remove(store.staging(holding))
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrInvalid
+	}
+	if err == nil {
+		err = syncDir(store.dir)
+	}
+	if err != nil {
+		return errors.Join(ErrInvalid, err)
+	}
+	return ErrInvalid
+}
+
 func (store *Store) Settle(holding Holding) ([]string, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if !store.live(holding) {
-		return nil, ErrInvalid
+		return nil, store.rejectStage(holding)
 	}
 	path := store.path(holding)
 	versions, err := store.versions(holding)
@@ -176,13 +193,15 @@ func (store *Store) Settle(holding Holding) ([]string, error) {
 			continue
 		}
 		if previous > path || strings.HasSuffix(previous, "."+holding.KeyID) || strings.HasPrefix(filepath.Base(previous), fmt.Sprintf("%s%020d.", holding.prefix(), holding.Version)) {
-			return nil, ErrInvalid
+			return nil, store.rejectStage(holding)
 		}
 	}
 	value, err := readPrivate(store.staging(holding))
 	if errors.Is(err, os.ErrNotExist) {
 		value, err = readPrivate(path)
-	} else if err == nil && holding.Matches(value) {
+	} else if errors.Is(err, ErrInvalid) || (err == nil && !holding.Matches(value)) {
+		return nil, store.rejectStage(holding)
+	} else if err == nil {
 		err = os.Rename(store.staging(holding), path)
 	}
 	if err != nil {

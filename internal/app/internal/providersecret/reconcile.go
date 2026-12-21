@@ -1,6 +1,7 @@
 package providersecret
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,8 +31,17 @@ func (store *Store) purge(entry string) error {
 		if entryID.MatchString(id) {
 			current, ok := store.current(id)
 			if ok && current.valid() && current.Entry == id && strings.HasPrefix(name, current.prefix()) {
-				if !strings.HasSuffix(name, ".stage") || path == store.staging(current) {
+				if !strings.HasSuffix(name, ".stage") {
 					continue
+				}
+				if path == store.staging(current) {
+					value, err := readPrivate(path)
+					if err != nil && !errors.Is(err, ErrInvalid) {
+						return err
+					}
+					if err == nil && current.Matches(value) {
+						continue
+					}
 				}
 			}
 		}
