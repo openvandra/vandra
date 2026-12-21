@@ -38,9 +38,13 @@ func (dest Destination) Digest(template provider.Template) ([32]byte, error) {
 }
 
 func (call ModelsCall) Fetch(ctx context.Context, id string) ([]string, error) {
+	return call.fetch(ctx, id, net.DefaultResolver.LookupNetIP)
+}
+
+func (call ModelsCall) fetch(ctx context.Context, id string, lookup lookupFunc) ([]string, error) {
 	template := provider.EndpointModels()
 	digest, err := call.Entry.Digest(template)
-	if err != nil || id != template.ID || call.Authorize == nil || !call.Authorize(digest, false) {
+	if err != nil || id != template.ID || call.Authorize == nil || !call.Authorize(digest, call.Entry.local) {
 		return nil, ErrDenied
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -55,7 +59,7 @@ func (call ModelsCall) Fetch(ctx context.Context, id string) ([]string, error) {
 		DisableKeepAlives:      true,
 		MaxResponseHeaderBytes: 64 << 10,
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
-			ip, err := call.Entry.resolve(ctx, net.DefaultResolver.LookupNetIP, call.Entry.local)
+			ip, err := call.Entry.resolve(ctx, lookup, call.Entry.local)
 			if err != nil {
 				return nil, err
 			}

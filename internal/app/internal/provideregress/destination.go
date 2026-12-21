@@ -15,6 +15,8 @@ import (
 
 var ErrDestination = errors.New("invalid provider destination")
 
+var dnsProfile = idna.New(idna.MapForLookup(), idna.StrictDomainName(true), idna.BidiRule())
+
 type Destination struct {
 	base     url.URL
 	local    bool
@@ -23,6 +25,11 @@ type Destination struct {
 
 func Parse(raw string, local, cleartext bool) (Destination, error) {
 	if len(raw) > 512 || strings.ContainsAny(raw, "?#") || !utf8.ValidString(raw) || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
+		return Destination{}, ErrDestination
+	}
+	_, rest, ok := strings.Cut(raw, "://")
+	authority, _, _ := strings.Cut(rest, "/")
+	if !ok || strings.Contains(authority, "%") {
 		return Destination{}, ErrDestination
 	}
 	base, err := url.Parse(raw)
@@ -37,16 +44,11 @@ func Parse(raw string, local, cleartext bool) (Destination, error) {
 		}
 		loopback = ip.IsLoopback() && !ip.Is4In6()
 	} else {
-		ascii, err := idna.Lookup.ToASCII(host)
-		if err != nil || len(ascii) > 253 || strings.HasPrefix(base.Host, "[") || strings.Trim(ascii, "0123456789.") == "" {
+		ascii, err := dnsProfile.ToASCII(host)
+		host = strings.ToLower(ascii)
+		if err != nil || strings.HasPrefix(base.Host, "[") || !validDNSName(host) {
 			return Destination{}, ErrDestination
 		}
-		for _, label := range strings.Split(ascii, ".") {
-			if len(label) == 0 || len(label) > 63 {
-				return Destination{}, ErrDestination
-			}
-		}
-		host = strings.ToLower(ascii)
 		loopback = host == "localhost"
 	}
 	port := base.Port()
@@ -68,6 +70,25 @@ func Parse(raw string, local, cleartext bool) (Destination, error) {
 		return Destination{}, ErrDestination
 	}
 	return Destination{base: *base, local: local, loopback: loopback}, nil
+}
+
+func validDNSName(host string) bool {
+	if len(host) > 253 {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' ||
+			strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+			return false
+		}
+	}
+	// Reject alternate IPv4 spellings after IDNA mapping.
+	last := labels[len(labels)-1]
+	if hex, ok := strings.CutPrefix(last, "0x"); ok {
+		return strings.Trim(hex, "0123456789abcdef") != ""
+	}
+	return strings.Trim(last, "0123456789") != ""
 }
 
 func validPath(base *url.URL) bool {

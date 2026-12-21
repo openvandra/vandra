@@ -5,12 +5,16 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/provider"
 )
@@ -70,6 +74,95 @@ func TestModelsCall(t *testing.T) {
 	}
 	if _, err := provider.Models(t.Context(), call); err != ErrDenied {
 		t.Fatal("grant survived destination change")
+	}
+}
+
+func TestAuthorizationBeforeLookup(t *testing.T) {
+	dest, err := Parse("https://provider.example", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queries atomic.Int32
+	lookup := func(context.Context, string, string) ([]netip.Addr, error) {
+		queries.Add(1)
+		return nil, context.DeadlineExceeded
+	}
+	call := ModelsCall{Entry: dest, Authorize: func(_ [32]byte, private bool) bool { return !private }}
+	id := provider.EndpointModels().ID
+	if _, err := call.fetch(t.Context(), id, lookup); err != ErrDenied || queries.Load() != 0 {
+		t.Fatal("missing private grant must stop resolution")
+	}
+	call.Authorize = func([32]byte, bool) bool { return true }
+	if _, err := call.fetch(t.Context(), id, lookup); err != ErrUnreachable || queries.Load() != 1 {
+		t.Fatalf("DNS timeout: %v", err)
+	}
+}
+
+func TestIgnoresProxyEnvironment(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.RequestURI != "/v1/models" {
+			t.Error("received proxy request")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = io.WriteString(w, `{"object":"list","data":[]}`)
+	}))
+	defer server.Close()
+	t.Setenv("HTTP_PROXY", server.URL)
+	t.Setenv("HTTPS_PROXY", server.URL)
+	t.Setenv("NO_PROXY", "")
+	// A literal loopback URL would bypass even an enabled environment proxy.
+	lookup := func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+	}
+	_, port, err := net.SplitHostPort(server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scheme := range []string{"http", "https"} {
+		dest, err := Parse(scheme+"://provider.example:"+port, true, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call := ModelsCall{Entry: dest, Authorize: func([32]byte, bool) bool { return true }}
+		ctx, cancel := context.WithCancel(t.Context())
+		// Direct HTTPS starts TLS without first sending CONNECT.
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{TLSHandshakeStart: cancel})
+		_, err = call.fetch(ctx, provider.EndpointModels().ID, lookup)
+		cancel()
+		if scheme == "http" && err != nil || scheme == "https" && err != context.Canceled {
+			t.Fatalf("%s: %v", scheme, err)
+		}
+	}
+}
+
+func TestCancelStreamingModels(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started := make(chan struct{})
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: func() { close(started) }})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"object":"list","data":[`)
+		w.(http.Flusher).Flush()
+		select {
+		case <-started:
+			cancel()
+		case <-ctx.Done():
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+			t.Error("client left stream open")
+		}
+	}))
+	defer server.Close()
+	dest, err := Parse(server.URL, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := ModelsCall{Entry: dest, Authorize: func([32]byte, bool) bool { return true }}
+	if ids, err := provider.Models(ctx, call); err != context.Canceled || ids != nil {
+		t.Fatalf("stream cancellation: %v, %v", ids, err)
 	}
 }
 

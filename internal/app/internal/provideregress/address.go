@@ -25,14 +25,13 @@ func prefixes(list string) []netip.Prefix {
 
 var blocked = prefixes(`0.0.0.0/8 169.254.0.0/16 192.0.0.0/24 192.0.2.0/24 192.88.99.0/24
 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4
-::/128 fe80::/10 fec0::/10 ff00::/8 100::/64 2001:db8::/32`)
+::/128 fe80::/10 fec0::/10 ff00::/8 100::/64 2001:db8::/32 64:ff9b:1::/48`)
 
 var (
-	shared           = netip.MustParsePrefix("100.64.0.0/10")
-	nat64            = netip.MustParsePrefix("64:ff9b::/96")
-	localTranslation = netip.MustParsePrefix("64:ff9b:1::/48")
-	sixToFour        = netip.MustParsePrefix("2002::/16")
-	teredo           = netip.MustParsePrefix("2001::/32")
+	shared    = netip.MustParsePrefix("100.64.0.0/10")
+	nat64     = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour = netip.MustParsePrefix("2002::/16")
+	teredo    = netip.MustParsePrefix("2001::/32")
 )
 
 func classify(ip netip.Addr) addressClass {
@@ -55,11 +54,6 @@ func classify(ip netip.Addr) addressClass {
 	switch {
 	case nat64.Contains(ip):
 		return classify(netip.AddrFrom4([4]byte(octets[12:])))
-	case localTranslation.Contains(ip):
-		if octets[8] != 0 {
-			return forbidden
-		}
-		return classify(netip.AddrFrom4([4]byte{octets[6], octets[7], octets[9], octets[10]}))
 	case sixToFour.Contains(ip):
 		return classify(netip.AddrFrom4([4]byte(octets[2:6])))
 	case teredo.Contains(ip):
@@ -75,7 +69,9 @@ func (dest Destination) Check(ctx context.Context, allowPrivate bool) error {
 	return err
 }
 
-func (dest Destination) resolve(ctx context.Context, lookup func(context.Context, string, string) ([]netip.Addr, error), allowPrivate bool) (netip.Addr, error) {
+type lookupFunc func(context.Context, string, string) ([]netip.Addr, error)
+
+func (dest Destination) resolve(ctx context.Context, lookup lookupFunc, allowPrivate bool) (netip.Addr, error) {
 	if err := ctx.Err(); err != nil {
 		return netip.Addr{}, err
 	}
@@ -91,7 +87,13 @@ func (dest Destination) resolve(ctx context.Context, lookup func(context.Context
 			addresses = []netip.Addr{literal}
 		} else {
 			resolved, err := lookup(ctx, "ip", host)
-			if err != nil || len(resolved) == 0 || len(resolved) > 256 {
+			if ctx.Err() != nil {
+				return netip.Addr{}, ctx.Err()
+			}
+			if err != nil || len(resolved) == 0 {
+				return netip.Addr{}, ErrUnreachable
+			}
+			if len(resolved) > 256 {
 				return netip.Addr{}, ErrDestination
 			}
 			addresses = resolved
@@ -106,5 +108,5 @@ func (dest Destination) resolve(ctx context.Context, lookup func(context.Context
 			return netip.Addr{}, ErrDestination
 		}
 	}
-	return addresses[0], nil
+	return addresses[0].Unmap(), nil
 }
