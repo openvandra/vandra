@@ -311,6 +311,11 @@ func TestTailRewriteRejectsCutAndAuditsNewOperation(t *testing.T) {
 }
 
 func TestRecoveryOfflineEndRestart(t *testing.T) {
+	for _, limit := range []int{registrar.MaxOrdinary, registrar.MaxRestrictions} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) { offlineEndRestart(t, limit) })
+	}
+}
+func offlineEndRestart(t *testing.T, limit int) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
@@ -328,7 +333,7 @@ func TestRecoveryOfflineEndRestart(t *testing.T) {
 	n.publishApplied()
 	var h registrar.Restrictions
 	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: n.Origin(), Effect: "revoke", Hi: 1}
-	for i := range registrar.MaxOrdinary {
+	for i := range limit {
 		r.Permission = fmt.Sprint(i)
 		if h.Hold(r) != registrar.CodeOK {
 			t.Fatal(i)
@@ -338,7 +343,7 @@ func TestRecoveryOfflineEndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Permission = "next"
-	if got, err := n.Take(r, rev); err != nil || !got.End {
+	if got, err := n.Take(r, rev); err != nil || (!got.End && got.PermissionHi == 0) {
 		t.Fatal(got, err)
 	}
 	n.Stop()

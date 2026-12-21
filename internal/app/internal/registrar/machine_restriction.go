@@ -3,6 +3,7 @@ package registrar
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -34,9 +35,16 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 		return Result{Code: CodeStaleGen}
 	}
 	if r == nil || r.Effect == "isolate" {
+		key := c.Instance + "/" + c.Generation
+		before := s.Cells[key]
+		before.Origins = maps.Clone(before.Origins)
 		code := s.MergeIsolation(c.Instance, c.Generation, d.Evidence, r)
 		if code == CodeOK {
 			m.dirty.restrictions = true
+			if m.active[c.Instance] == c.Generation {
+				m.endCell(rev, c.Instance, c.Generation, before, s.Cells[key])
+				old = m.entries[c.Key].Rev
+			}
 		}
 		return Result{Code: code, Revision: old}
 	}
@@ -48,13 +56,16 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 	}
 	key := r.key()
 	prev, exists := s.Rows[key]
+	if prev.Hi == r.Hi && prev.End {
+		r.End = true
+	}
 	if prev.Hi == r.Hi && prev != *r {
 		return Result{Code: CodeConflict}
 	}
 	if prev.Hi >= r.Hi || r.Effect == "revoke" && s.Blocked(r.Instance, r.Generation) {
 		return Result{Code: CodeOK, Revision: old}
 	}
-	fallback := r.Effect == "revoke" && (r.End || s.RevokeCount() > MaxOrdinary || !exists && s.RevokeCount() == MaxOrdinary)
+	fallback := r.Effect == "revoke" && NeedsEnd(*r, *s)
 	if !exists && !s.roomFor(*r) {
 		fallback = true
 		if r.Effect != "revoke" {
@@ -68,6 +79,7 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 		if s.Rows == nil {
 			s.Rows = make(map[string]Restriction)
 		}
+		r.End = fallback
 		s.Rows[key] = *r
 	}
 	m.dirty.restrictions = true

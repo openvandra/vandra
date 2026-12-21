@@ -156,13 +156,7 @@ func (n *Node) Take(r registrar.Restriction, rev registrar.Revision) (registrar.
 		return r, registrar.ErrFull
 	}
 	if r.Effect == "revoke" {
-		count := applied.RevokeCount()
-		for _, old := range h.Rows {
-			if old.Effect == "revoke" && applied.Watermark(old) == 0 {
-				count++
-			}
-		}
-		r.End = count > registrar.MaxOrdinary || count == registrar.MaxOrdinary && r.Hi == 1
+		r.End = registrar.NeedsEnd(r, applied, h)
 	}
 	code := h.Hold(r)
 	if code == registrar.CodeFull && r.Effect == "revoke" {

@@ -419,3 +419,46 @@ func TestRecoveryRetiredPurge(t *testing.T) {
 		t.Fatal("purge did not advance")
 	}
 }
+
+func TestRestrictionOrdinaryTargets(t *testing.T) {
+	var s Restrictions
+	r := Restriction{Instance: "x", Generation: "g", Origin: "one", Hi: 1, Effect: "revoke"}
+	for i := range MaxOrdinary - 1 {
+		r.Permission = fmt.Sprint(i)
+		if s.Hold(r) != CodeOK {
+			t.Fatal(i)
+		}
+	}
+	r.Origin = "two"
+	if s.Hold(r) != CodeOK {
+		t.Fatal("second origin")
+	}
+	r.Permission = "last"
+	if NeedsEnd(r, s) || s.Hold(r) != CodeOK {
+		t.Fatal("origin consumed ordinary slot")
+	}
+	r.Permission = "fallback"
+	r.End = NeedsEnd(r, s)
+	if !r.End || s.Hold(r) != CodeOK {
+		t.Fatal("missing fallback")
+	}
+	r.End = false
+	r.Hi++
+	r.Permission = "last"
+	if NeedsEnd(r, s) {
+		t.Fatal("advancing ordinary key escalated")
+	}
+}
+
+func TestRestrictionCellEnd(t *testing.T) {
+	m := NewMachine(epoch1)
+	rev := m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")}).Revision
+	key := GrantPrefix("x", "g") + "read/all/"
+	m.write(rev, key, []byte(`{}`))
+	r := Restriction{Instance: "x", Generation: "g", Origin: "one", Hi: 1, Effect: "isolate", Permission: "read", PermissionHi: 1}
+	for _, op := range []string{"end", "repeat"} {
+		if got := m.Apply(m.Applied+1, restrictionProposal(t, op, r, Evidence{})); got.Revision.Index != 2 || m.Get(key).Value != nil {
+			t.Fatal(got)
+		}
+	}
+}

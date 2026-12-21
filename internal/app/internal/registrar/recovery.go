@@ -24,6 +24,7 @@ func (m *Machine) FoldRestrictions(h Restrictions) error {
 	if code != CodeOK {
 		return (Result{Code: code}).Err()
 	}
+	m.cellEnds(Revision{Epoch: m.Epoch, Index: m.Applied}, old, h)
 	for _, r := range h.Rows {
 		if r.End && r.Hi > old.Watermark(r) && m.ActiveGeneration(r.Instance, r.Generation) {
 			m.end(Revision{Epoch: m.Epoch, Index: m.Applied}, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})

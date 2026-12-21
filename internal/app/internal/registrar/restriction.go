@@ -172,6 +172,13 @@ func (s *Restrictions) Hold(r Restriction) string {
 	if !exists && !s.roomFor(r) {
 		return CodeFull
 	}
+	if old.Hi == r.Hi && old.End != r.End {
+		old.End, r.End = true, true
+		if old == r {
+			s.Rows[k] = r
+			return CodeOK
+		}
+	}
 	if old.Hi == r.Hi && old != r {
 		return CodeConflict
 	}
@@ -413,14 +420,28 @@ func (s Restrictions) admitsOrigins(first, second string) bool {
 	return len(ids) <= MaxOrigins
 }
 
-func (s Restrictions) RevokeCount() int {
-	count := 0
-	for _, r := range s.Rows {
-		if r.Effect == "revoke" {
-			count++
+// The ordinary table is keyed by permission target. The cumulative log
+// additionally distinguishes origins and retains fallback ends.
+func NeedsEnd(r Restriction, sources ...Restrictions) bool {
+	if r.End {
+		return true
+	}
+	type target struct{ instance, generation, permission string }
+	wanted := target{r.Instance, r.Generation, r.Permission}
+	keys := map[target]bool{}
+	for _, s := range sources {
+		for _, old := range s.Rows {
+			if old.Effect != "revoke" || old.End {
+				continue
+			}
+			key := target{old.Instance, old.Generation, old.Permission}
+			if key == wanted {
+				return false
+			}
+			keys[key] = true
 		}
 	}
-	return count
+	return len(keys) >= MaxOrdinary
 }
 
 func (m *Machine) Ended(i, g string) bool {
@@ -430,10 +451,44 @@ func (m *Machine) Ended(i, g string) bool {
 // Shadow the all-scope deletion until the replicated end has applied. Index
 // zero is never a committed revision, so a widening CAS cannot use it.
 func (m *Machine) Shadow(h Restrictions) {
+	m.cellEnds(Revision{Epoch: m.Epoch}, m.restrictions, h)
 	for _, r := range h.Rows {
 		if !r.End || !m.ActiveGeneration(r.Instance, r.Generation) || m.restrictions.Watermark(r) >= r.Hi {
 			continue
 		}
 		m.end(Revision{Epoch: m.Epoch}, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})
+	}
+}
+
+// A terminal permission proof outlives the ordinary table. Fence the first
+// end even when no grant exists, then only advance for actual deletions.
+func (m *Machine) cellEnds(rev Revision, before, incoming Restrictions) {
+	for k, c := range incoming.Cells {
+		i, g, _ := strings.Cut(k, "/")
+		if !m.ActiveGeneration(i, g) {
+			continue
+		}
+		m.endCell(rev, i, g, before.Cells[k], c)
+	}
+}
+func (m *Machine) endCell(rev Revision, i, g string, old, c Isolation) {
+	fenced := old.Registrar != nil
+	for _, r := range old.Origins {
+		fenced = fenced || r.PermissionHi != 0
+	}
+	end := func(permission string) {
+		prefix := GrantPrefix(i, g) + permission + "/"
+		if !fenced || len(m.List(prefix)) > 0 {
+			m.end(rev, Command{Instance: i, Key: prefix})
+			fenced = true
+		}
+	}
+	if c.Registrar != nil && old.Registrar == nil {
+		end(c.Registrar.Permission)
+	}
+	for id, r := range c.Origins {
+		if r.PermissionHi != 0 && old.Origins[id].Hi < r.Hi {
+			end(r.Permission)
+		}
 	}
 }
