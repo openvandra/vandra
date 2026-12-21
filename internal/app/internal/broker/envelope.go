@@ -50,7 +50,7 @@ func Connect(instance *Instance, conn io.ReadWriteCloser) *Envelope {
 }
 
 func ConnectHost(instance *Instance, conn io.ReadWriteCloser, host func(context.Context, Method, json.RawMessage, bool) (json.RawMessage, string)) *Envelope {
-	link := &Envelope{instance: instance, conn: conn, queue: make(chan *exchange, Slots), closed: make(chan struct{}), pending: map[uint64]*exchange{}}
+	link := &Envelope{instance: instance, conn: conn, queue: make(chan *exchange, 2*Slots), closed: make(chan struct{}), pending: map[uint64]*exchange{}}
 	link.ctx, link.cancel = context.WithCancel(context.Background())
 	link.host = host
 	link.workers = make(chan struct{}, Slots)
@@ -219,8 +219,7 @@ func (link *Envelope) serve(request frame) {
 	}
 	select {
 	case link.queue <- &exchange{line: append(line, '\n')}:
-	default:
-		link.Close()
+	case <-link.closed:
 	}
 }
 

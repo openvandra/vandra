@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -237,4 +238,49 @@ func TestHalfOpenIgnoresLateSuccess(t *testing.T) {
 			t.Fatal("failed probe did not reopen circuit")
 		}
 	}
+}
+
+func TestHostRepliesUnderBackpressure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, peer := net.Pipe()
+		defer func() { _ = peer.Close() }()
+		link := ConnectHost(new(Instance), client, func(context.Context, Method, json.RawMessage, bool) (json.RawMessage, string) {
+			return json.RawMessage(`true`), ""
+		})
+		defer link.Close()
+		done := make(chan error, Slots)
+		for range Slots {
+			go func() {
+				_, err := link.Invoke(t.Context(), Invocation{Method: Models, Start: time.Now()}, json.RawMessage(`{}`))
+				done <- err
+			}()
+		}
+		// Hold the writer while the plugin requests all its host replies.
+		synctest.Wait()
+		encoder, decoder := json.NewEncoder(peer), json.NewDecoder(peer)
+		for i := range Slots + 2 {
+			if err := encoder.Encode(frame{Version: "2.0", ID: uint64(i + 1), Method: "host/egress.fetch", Params: json.RawMessage(`{}`)}); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		for range 2*Slots + 2 {
+			var request frame
+			if err := decoder.Decode(&request); err != nil {
+				t.Fatal(err)
+			}
+			if request.Method == Models {
+				if err := encoder.Encode(frame{Version: "2.0", ID: request.ID, Result: json.RawMessage(`true`)}); err != nil {
+					t.Fatal(err)
+				}
+			} else if string(request.Result) != "true" {
+				t.Fatal("missing host reply")
+			}
+		}
+		for range Slots {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }
