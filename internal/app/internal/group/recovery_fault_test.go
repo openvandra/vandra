@@ -739,6 +739,7 @@ func TestRecoveryPendingLearnerWithoutAttestationMajority(t *testing.T) {
 			r.Raft = voter(nodeB).Raft
 			r.Ref = &consensus.SnapshotRef{Epoch: d.Plan.Epoch, Index: max(9, d.Plan.Base), Term: 2, Digest: digest("current"), Members: current}
 		case "removed":
+			r.Source.Node = 0 // removalStatus returns the shared configuration only.
 			r.Raft = a.Raft
 		default:
 			return nil, ErrEvidence
