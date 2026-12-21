@@ -73,6 +73,8 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 		return refuse(ErrUnknownPermission)
 	}
 	rec.Tier = p.Tier
+	finish := g.beginWrite()
+	defer finish()
 	// Which generation is active is read under the lock that drops the
 	// others' revokes: a revoke paused across a reinstall must not drop
 	// the new generation's.
@@ -97,7 +99,10 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 		}
 	}
 	if g.revokes[k] == nil && len(g.revokes) >= maxRevokes {
-		if err := g.end(ctx, inst, permission); err != nil {
+		g.mu.Unlock()
+		err := g.end(ctx, inst, permission)
+		g.mu.Lock()
+		if err != nil {
 			return refuse(err)
 		}
 		rec.Reason = "revokes full: grants ended"
@@ -108,8 +113,16 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 	}
 	g.revokes[k][g.Node]++
 	r := Revocation{N: g.revokes[k][g.Node]}
-	if r.Unkept = g.keep(); r.Unkept != nil {
-		rec.Reason = "held until this Node restarts: " + r.Unkept.Error()
+	if err := g.keep(""); err != nil {
+		if r.N == 1 {
+			delete(g.revokes[k], g.Node)
+			if len(g.revokes[k]) == 0 {
+				delete(g.revokes, k)
+			}
+		} else {
+			g.revokes[k][g.Node]--
+		}
+		return refuse(err)
 	}
 	return r, []Record{rec}, nil
 }
@@ -123,9 +136,6 @@ type Revocation struct {
 	// grants were ended instead, so a grant made later is not refused by
 	// it.
 	Ended bool
-	// Unkept is why the revoke, taken, could not be kept across a
-	// restart of this Node.
-	Unkept error
 }
 
 // dropProposals drops the proposals waiting for a grant of permission of
@@ -171,7 +181,7 @@ func (g *Grants) sweep(ctx context.Context) error {
 		}
 		g.retire(inst)
 	}
-	return g.keep()
+	return g.keep("")
 }
 
 // end deletes the grants of permission of inst's active generation, every
@@ -188,6 +198,8 @@ func (g *Grants) end(ctx context.Context, inst Instance, permission string) erro
 // named ended: the instance changed. It reads the instance anew under
 // g.mu, never trusting the read that found it ended.
 func (g *Grants) forget(ctx context.Context, instance string) {
+	finish := g.beginWrite()
+	defer finish()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	inst, err := loadInstance(ctx, g.Registrar, instance)
@@ -198,5 +210,5 @@ func (g *Grants) forget(ctx context.Context, instance string) {
 		return
 	}
 	g.retire(inst)
-	_ = g.keep()
+	_ = g.keep("")
 }

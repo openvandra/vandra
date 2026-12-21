@@ -96,10 +96,11 @@ type Grants struct {
 	Node string
 	Now  func() time.Time
 	// Keep, if set, keeps what the Node holds of revokes and disables
-	// across its restarts; it is called with g.mu held.
+	// across its restarts. Only one write runs at a time.
 	Keep func(Held) error
 
 	mu        sync.Mutex
+	saving    chan struct{}
 	revokes   revokes
 	proposals proposals
 	// disabled are the generations disabled here, by instance: stopped at

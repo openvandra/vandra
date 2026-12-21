@@ -27,7 +27,7 @@ type plugins struct {
 	reg    registrar.Registrar
 	grants *plugin.Grants
 	// held are the rows of what grants holds as last kept; only Keep,
-	// called under the grants' lock, touches them.
+	// serialized by the grants, touches them.
 	held  map[string][]byte
 	stats statsBook
 }

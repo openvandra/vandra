@@ -30,20 +30,26 @@ func loadRouterSettings(tx state.Tx) (*apppb.RouterSettings, error) {
 	}
 	return d, proto.Unmarshal(b, d)
 }
-func (a *App) saveRouter(tx state.Tx, peer keywire.Peer, m *apppb.SaveRouter) error {
-	if err := cleanRouter(m.GetRouter()); err != nil {
-		return err
-	}
-	if err := a.checkRouterDefault(context.Background(), m.GetRouter()); err != nil {
-		return err
-	}
-	held, err := loadRouterSettings(tx)
+func (a *App) saveRouter(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+	m, err := decodePlugin[apppb.SaveRouter](args)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	d := &apppb.RouterSettings{Router: m.GetRouter(), ChangedMs: max(time.Now().UnixMilli(), held.GetChangedMs()+1)}
-	signal(a.routerChanged)
-	return putMessage(tx, routerSettingsName, "network", d)
+	if err := cleanRouter(m.GetRouter()); err != nil {
+		return nil, err
+	}
+	if err := a.checkRouterDefault(ctx, m.GetRouter()); err != nil {
+		return nil, err
+	}
+	return nil, a.srv.Update(ctx, func(tx state.Tx) error {
+		held, err := loadRouterSettings(tx)
+		if err != nil {
+			return err
+		}
+		d := &apppb.RouterSettings{Router: m.GetRouter(), ChangedMs: max(time.Now().UnixMilli(), held.GetChangedMs()+1)}
+		signal(a.routerChanged)
+		return putMessage(tx, routerSettingsName, "network", d)
+	})
 }
 func takeRouterSettings(tx state.Tx, d *apppb.RouterSettings) (bool, error) {
 	held, err := loadRouterSettings(tx)

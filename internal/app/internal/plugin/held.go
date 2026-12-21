@@ -48,8 +48,23 @@ func (g *Grants) Restore(h Held) {
 	}
 }
 
+// beginWrite serializes restriction changes without excluding readers
+// while the store waits for a transaction.
+func (g *Grants) beginWrite() func() {
+	g.mu.Lock()
+	for g.saving != nil {
+		done := g.saving
+		g.mu.Unlock()
+		<-done
+		g.mu.Lock()
+	}
+	g.saving = make(chan struct{})
+	g.mu.Unlock()
+	return func() { g.mu.Lock(); close(g.saving); g.saving = nil; g.mu.Unlock() }
+}
+
 // keep hands what is held to Keep. The caller holds g.mu.
-func (g *Grants) keep() error {
+func (g *Grants) keep(clear string) error {
 	if g.Keep == nil {
 		return nil
 	}
@@ -60,11 +75,17 @@ func (g *Grants) keep() error {
 		}
 	}
 	for id, gen := range g.disabled {
+		if id == clear {
+			continue
+		}
 		h.Disabled = append(h.Disabled, HeldDisable{Instance: id, Generation: gen})
 	}
 	slices.SortFunc(h.Revokes, func(a, b HeldRevoke) int {
 		return cmp.Or(cmp.Compare(a.Instance, b.Instance), cmp.Compare(a.Permission, b.Permission), cmp.Compare(a.Origin, b.Origin))
 	})
 	slices.SortFunc(h.Disabled, func(a, b HeldDisable) int { return cmp.Compare(a.Instance, b.Instance) })
-	return g.Keep(h)
+	g.mu.Unlock()
+	err := g.Keep(h)
+	g.mu.Lock()
+	return err
 }

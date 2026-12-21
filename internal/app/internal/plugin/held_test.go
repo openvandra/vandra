@@ -32,10 +32,21 @@ func TestRevokesAndDisablesOutliveARestart(t *testing.T) {
 	if _, err := w.grants.Enabled(w.ctx, "second"); !errors.Is(err, ErrDisabled) {
 		t.Errorf("disable forgotten by a restart: %v", err)
 	}
-	// A revoke the Node could not keep is still taken.
+	// A failed write cannot acknowledge a revoke or clear a disable.
 	w.grants.Keep = func(Held) error { return errors.New("disk full") }
 	r, _, err := w.grants.Revoke(w.ctx, "second", installSecond, "api.read", dev(w.cli))
-	if err != nil || r.Unkept == nil {
+	if err == nil || r.N != 0 {
 		t.Fatalf("unkept revoke: %+v %v", r, err)
 	}
+	if _, err := w.grants.Enable(w.ctx, "second", dev(w.cli)); err == nil {
+		t.Fatal("enabled despite failed clear")
+	}
+	for range 2 {
+		if _, err := w.grants.Enabled(w.ctx, "second"); !errors.Is(err, ErrDisabled) {
+			t.Fatal(err)
+		}
+		w.grants = &Grants{Registrar: w.reg, Node: "n1"}
+		w.grants.Restore(kept)
+	}
+
 }

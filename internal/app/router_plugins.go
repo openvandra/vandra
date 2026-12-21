@@ -71,10 +71,15 @@ func (a *App) routerKnown(ctx context.Context, id string) bool {
 }
 
 func (a *App) publishRouters(ctx context.Context) error {
+	a.routerMu.Lock()
+	defer a.routerMu.Unlock()
+	ready := map[string]router.Router{}
+	for id := range a.inproc {
+		ready[id], _, _ = a.routerFor(ctx, id)
+	}
 	return a.srv.Update(ctx, func(tx state.Tx) error {
-		for id := range a.inproc {
-			r, _, why := a.routerFor(ctx, id)
-			if why != "" {
+		for id, r := range ready {
+			if r == nil {
 				if err := tx.Delete(routersName, id); err != nil {
 					return err
 				}

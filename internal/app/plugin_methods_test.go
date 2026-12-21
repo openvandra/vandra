@@ -240,3 +240,61 @@ func TestPluginOpReadsOnlyOwnOutcome(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+func TestPluginSaveDuringDisable(t *testing.T) {
+	f, cli := pluginFixture(t)
+	p := loadedPlugins(t, f)
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	keep := p.grants.Keep
+	p.grants.Keep = func(h plugin.Held) error { close(entered); <-release; return keep(h) }
+	go func() {
+		_, err := f.app.CallAsDevice(f.ctx, cli, pluginDisable, []byte(`{"instance":"sticky"}`))
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("disable did not reach storage")
+	}
+	save := make(chan error, 1)
+	go func() {
+		_, err := f.app.CallAsDevice(f.ctx, cli, "router.save", []byte(`{"router":"sticky"}`))
+		save <- err
+	}()
+	select {
+	case err := <-save:
+		close(release)
+		if err == nil || !strings.Contains(err.Error(), "invalid") {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("save waited for disable storage")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPluginFailedRevokeAcrossRestart(t *testing.T) {
+	f, cli := pluginFixture(t)
+	if _, code := asCLI(t, f, cli, pluginGrantCommand, `{"instance":"sticky","permission":"content.read"}`); code != "" {
+		t.Fatal(code)
+	}
+	p := loadedPlugins(t, f)
+	p.grants.Keep = func(plugin.Held) error { return errNoPlugins }
+	if _, code := asCLI(t, f, cli, pluginRevoke, `{"instance":"sticky","permission":"content.read"}`); code == "" {
+		t.Fatal("acknowledged failed revoke")
+	}
+	for range 2 {
+		grants, err := p.grants.GrantsOf(f.ctx, "sticky")
+		if err != nil || len(grants) != 1 || grants[0].Revoked {
+			t.Fatal(grants, err)
+		}
+		if err := f.app.loadPlugins(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		p = loadedPlugins(t, f)
+	}
+}

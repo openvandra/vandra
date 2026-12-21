@@ -18,9 +18,10 @@ import (
 // while its Node is the Network's only one, as a single-Node Network's
 // group is. It stands in until the consensus group replaces it.
 type Local struct {
-	mu   sync.Mutex
-	m    *Machine
-	next uint64
+	writers sync.Mutex
+	mu      sync.Mutex
+	m       *Machine
+	next    uint64
 	// store, if set, keeps what each commit changed before it is
 	// answered; alone, if set, says whether this Node is the Network's
 	// only one.
@@ -87,13 +88,16 @@ func (l *Local) List(_ context.Context, prefix string) ([]Entry, error) {
 }
 
 func (l *Local) Commit(_ context.Context, c Command) (Revision, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.writers.Lock()
+	defer l.writers.Unlock()
 	if l.store == nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
 		l.next++
 		return applyLocal(l.m, l.next, c)
 	}
-	// Stage the document and its operation ledger together until Save succeeds.
+	// Only writers replace the published machine. Stage privately so readers
+	// can still resolve the last committed generation while Save waits on State.
 	next := *l.m
 	next.entries = maps.Clone(l.m.entries)
 	next.active = maps.Clone(l.m.active)
@@ -111,7 +115,9 @@ func (l *Local) Commit(_ context.Context, c Command) (Revision, error) {
 	if err := l.store.Save(changed); err != nil {
 		return Revision{}, err
 	}
+	l.mu.Lock()
 	l.m, l.next = &next, next.Applied
+	l.mu.Unlock()
 	return rev, nil
 }
 

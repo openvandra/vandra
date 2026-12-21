@@ -114,17 +114,27 @@ func (g *Grants) Enable(ctx context.Context, id string, by Caller) ([]Record, er
 	if !g.Registrar.Fresh() {
 		return refuse(registrar.ErrUnavailable)
 	}
-	in, err := g.setDisabled(ctx, id, false)
+	finish := g.beginWrite()
+	defer finish()
+	in, err := loadInstance(ctx, g.Registrar, id)
 	rec.Generation = in.Generation
 	if err != nil {
 		return refuse(err)
 	}
 	g.mu.Lock()
 	if g.disabledHere(in) {
+		// A committed disable still fences the generation until the
+		// document is enabled. A local-only disable ends at this write.
+		if err := g.keep(id); err != nil {
+			g.mu.Unlock()
+			return refuse(err)
+		}
 		delete(g.disabled, id)
-		_ = g.keep()
 	}
 	g.mu.Unlock()
+	if _, err = g.setDisabled(ctx, id, false); err != nil {
+		return refuse(err)
+	}
 	return []Record{rec}, nil
 }
 
@@ -152,6 +162,8 @@ func (g *Grants) Disable(ctx context.Context, id string, by Caller) (Disabling, 
 	if by.Device != nil && !by.Device.permanent() || by.Device == nil && by.Token == "" {
 		return refuse(ErrNotPerson)
 	}
+	finish := g.beginWrite()
+	defer finish()
 	in, err := loadInstance(ctx, g.Registrar, id)
 	if err == nil && in.Removed {
 		err = ErrStaleGeneration
@@ -166,7 +178,7 @@ func (g *Grants) Disable(ctx context.Context, id string, by Caller) (Disabling, 
 	}
 	g.disabled[id] = in.Generation
 	var d Disabling
-	if d.Unkept = g.keep(); d.Unkept != nil {
+	if d.Unkept = g.keep(""); d.Unkept != nil {
 		rec.Reason = "held until this Node restarts: " + d.Unkept.Error()
 	}
 	g.mu.Unlock()
