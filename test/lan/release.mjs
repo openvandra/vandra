@@ -71,6 +71,53 @@ async function identity(page, cli) {
   return { ids, count };
 }
 
+async function watchInvitations(page, report) {
+  // Keep the verdict in the driver even if the offending document reloads.
+  const invite = /secret=|\/invites?(?:[/?#]|$)|\/pair(?:[/?#]|$)|%2finvites?%2f/i;
+  page.on("framenavigated", (frame) => {
+    if (invite.test(frame.url())) report();
+  });
+  await page.exposeFunction("reportInvitation", report);
+  await page.addInitScript(
+    ({ pattern, selector }) => {
+      const route = new RegExp(pattern, "i");
+      const checkURL = (url) => {
+        if (route.test(url)) void window.reportInvitation();
+      };
+      checkURL(location.href);
+      window.addEventListener("hashchange", (event) => checkURL(event.newURL));
+      const pairing = (button) => button.textContent.trim() === "Pair this browser instead";
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          const nodes = record.type === "attributes" ? [record.target] : record.addedNodes;
+          for (const node of nodes) {
+            if (!(node instanceof Element)) continue;
+            if (
+              node.matches(selector) ||
+              node.querySelector(selector) ||
+              (node.matches("button") && pairing(node)) ||
+              [...node.querySelectorAll("button")].some(pairing)
+            ) {
+              observer.disconnect();
+              void window.reportInvitation();
+              return;
+            }
+          }
+        }
+      });
+      observer.observe(document, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ["placeholder", "role", "aria-label"],
+      });
+    },
+    {
+      pattern: invite.source,
+      selector: `${codeSelector}, [placeholder="Paste an invite link or HTTPS Node address"]`,
+    },
+  );
+}
+
 async function pair(page, origin, cli, offline) {
   stage = "invite";
   const links = (await cli("pair")).split(/\s+/);
@@ -191,14 +238,12 @@ async function exercise(home, address, helper, prior, offline = false) {
   page.on("crash", () => {
     failed = true;
   });
+  let invited = false;
   if (prior) {
     stage = "restore profile";
-    await page.addInitScript((selector) => {
-      new MutationObserver(() => {
-        if (document.querySelector(selector) || location.hash.includes("secret="))
-          window.invited = true;
-      }).observe(document, { childList: true, subtree: true });
-    }, `${codeSelector}, [placeholder="Paste an invite link or HTTPS Node address"]`);
+    await watchInvitations(page, () => {
+      invited = true;
+    });
     await page.goto(origin);
     await pastFirstLook(page, page.getByText(prior.title, { exact: true }));
   } else {
@@ -216,9 +261,11 @@ async function exercise(home, address, helper, prior, offline = false) {
   if (!offline) await roundTrip(page, cli, result);
   stage = "identity after reply";
   assert.deepEqual(await identity(page, cli), ids);
-  stage = "browser health";
-  if (prior) assert.ok(!(await page.evaluate(() => window.invited)));
+  stage = "shutdown";
   await stop();
+  stage = "unexpected invitation";
+  assert.ok(!invited);
+  stage = "browser health";
   assert.ok(!failed);
   return { ...result, ids };
 }
