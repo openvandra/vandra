@@ -1,0 +1,124 @@
+package registrar
+
+import (
+	"context"
+	"fmt"
+	"testing"
+)
+
+func dispatch(op string) Proposal {
+	return Proposal{Principal: "device", Op: op, At: 1, Command: Command{Kind: KindDispatch, Method: "plugin.tool", Call: "call-" + op, Key: "tool", Generation: "v1", Value: []byte("input")}}
+}
+
+func TestReconcileAcrossLeadershipChange(t *testing.T) {
+	machine := NewMachine(localEpoch)
+	machine.Reconcile(3)
+	proposal := dispatch("run")
+	first := machine.Apply(1, proposal)
+	if first.Status != Pending || first.Call != "call-run" {
+		t.Fatal(first)
+	}
+	back, err := DecodeMachine(machine.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	back.Reconcile(3)
+	if got := back.Apply(2, proposal); got != first {
+		t.Fatal(got)
+	}
+	back.Reconcile(4)
+	if got := back.Apply(3, proposal); got.Status != Unknown {
+		t.Fatal(got)
+	}
+	finish := Proposal{Principal: "device", Op: "finish", At: 2, Command: Command{Kind: KindComplete, Key: "run", Call: first.Call, Generation: "v1", IfRevision: first.Revision, Outcome: Done}}
+	if got := back.Apply(4, finish); got.Code != CodeConflict {
+		t.Fatal(got)
+	}
+	finish.Command.Kind = KindAck
+	finish.Principal = "other"
+	if got := back.Apply(5, finish); got.Code != CodeConflict {
+		t.Fatal(got)
+	}
+	finish.Principal = "device"
+	if got := back.Apply(6, finish); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	if got := back.Apply(7, proposal); got.Status != Failed {
+		t.Fatal(got)
+	}
+}
+
+func TestPendingBoundAndCompletion(t *testing.T) {
+	machine := NewMachine(localEpoch)
+	for index := uint64(1); index <= 64; index++ {
+		if got := machine.Apply(index, dispatch(fmt.Sprint(index))); got.Status != Pending {
+			t.Fatal(got)
+		}
+	}
+	extra := dispatch("extra")
+	if got := machine.Apply(65, extra); got.Code != CodeLedgerFull {
+		t.Fatal(got)
+	}
+	extra.Principal = "other"
+	if got := machine.Apply(66, extra); got.Status != Pending {
+		t.Fatal(got)
+	}
+	first, _, ok := machine.Op("device", "1", 10*ledgerAge)
+	if !ok {
+		t.Fatal("pending operation expired")
+	}
+	finish := Proposal{Principal: "device", Op: "finish", At: 3, Command: Command{Kind: KindComplete, Key: "1", Call: first.Call, Generation: "v2", IfRevision: first.Revision, Outcome: Done, Value: make([]byte, 1025)}}
+	if got := machine.Apply(67, finish); got.Code != CodeConflict {
+		t.Fatal(got)
+	}
+	finish.Command.Generation = "v1"
+	if got := machine.Apply(68, finish); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	if got := machine.Apply(69, dispatch("1")); got.Status != Done || got.Data != "" {
+		t.Fatal(got)
+	}
+	if got := machine.Apply(70, dispatch("extra")); got.Status != Pending {
+		t.Fatal(got)
+	}
+}
+
+type operationStore map[string][]byte
+
+func (store operationStore) Save(_ []Entry, rows map[string][]byte) error {
+	for id, row := range rows {
+		if row == nil {
+			delete(store, id)
+		} else {
+			store[id] = row
+		}
+	}
+	return nil
+}
+
+func TestLostReplySurvivesRestart(t *testing.T) {
+	store := operationStore{}
+	ledger, err := NewLocalFrom(nil, store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ledger.Write(context.Background(), dispatch("run")); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		var rows [][]byte
+		for _, row := range store {
+			rows = append(rows, row)
+		}
+		back, err := NewLocalFrom(nil, store, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := back.RestoreLedger(rows); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := back.Write(context.Background(), dispatch("run")); err != nil || got.Status != Unknown {
+			t.Fatal(got, err)
+		}
+	}
+}

@@ -213,6 +213,9 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 		}
 	}
 	m.ledger.load(ledger, st.Clock)
+	if err := m.validateLedger(); err != nil {
+		return nil, false, err
+	}
 	return m, true, nil
 }
 
@@ -259,5 +262,8 @@ func DecodeMachine(b []byte) (*Machine, error) {
 		return nil, fmt.Errorf("registrar: snapshot over %d bytes", MaxTotal)
 	}
 	m.ledger.load(s.Ledger, s.Clock)
+	if err := m.validateLedger(); err != nil {
+		return nil, err
+	}
 	return m, nil
 }

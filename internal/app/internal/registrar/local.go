@@ -34,7 +34,7 @@ type Store interface {
 	// Save keeps the entries one commit changed, a nil Value one it
 	// deleted; until it returns nil the commit is not answered, and on an
 	// error it is undone.
-	Save(changed []Entry) error
+	Save(changed []Entry, rows map[string][]byte) error
 }
 
 // localEpoch is the one epoch a Local registrar commits in.
@@ -87,14 +87,26 @@ func (l *Local) List(_ context.Context, prefix string) ([]Entry, error) {
 	return l.m.List(prefix), nil
 }
 
-func (l *Local) Commit(_ context.Context, c Command) (Revision, error) {
+func (l *Local) Commit(ctx context.Context, c Command) (Revision, error) {
+	result, err := l.Write(ctx, Proposal{Command: c, At: time.Now().UnixMilli(), Principal: "local"})
+	return result.Revision, err
+}
+
+func (l *Local) Write(ctx context.Context, proposal Proposal) (Result, error) {
 	l.writers.Lock()
 	defer l.writers.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if proposal.Principal == "local" && proposal.Op == "" {
+		proposal.Op = strconv.FormatUint(l.next+1, 10)
+	}
 	if l.store == nil {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		l.next++
-		return applyLocal(l.m, l.next, c)
+		result := l.m.Apply(l.next, proposal)
+		return result, result.Err()
 	}
 	// Only writers replace the published machine. Stage privately so readers
 	// can still resolve the last committed generation while Save waits on State.
@@ -103,28 +115,76 @@ func (l *Local) Commit(_ context.Context, c Command) (Revision, error) {
 	next.active = maps.Clone(l.m.active)
 	next.ledger.load(l.m.ledger.list(), l.m.ledger.clock)
 	next.dirty = newDirty()
-	rev, err := applyLocal(&next, l.next+1, c)
-	if err != nil {
-		return rev, err
-	}
+	result := next.Apply(l.next+1, proposal)
 	changed := make([]Entry, 0, len(next.dirty.entries))
 	for key := range next.dirty.entries {
 		changed = append(changed, next.Get(key))
 	}
 	slices.SortFunc(changed, func(a, b Entry) int { return strings.Compare(a.Key, b.Key) })
-	if err := l.store.Save(changed); err != nil {
-		return Revision{}, err
+	if err := l.store.Save(changed, next.changedRows(l.m)); err != nil {
+		return Result{}, err
 	}
 	l.mu.Lock()
 	l.m, l.next = &next, next.Applied
 	l.mu.Unlock()
-	return rev, nil
+	return result, result.Err()
 }
 
-func applyLocal(m *Machine, index uint64, c Command) (Revision, error) {
-	op := strconv.FormatUint(index, 10)
-	res := m.Apply(index, Proposal{Op: op, Principal: "local", At: time.Now().UnixMilli(), Command: c})
-	return res.Revision, res.Err()
+func (m *Machine) changedRows(before *Machine) map[string][]byte {
+	rows := map[string][]byte{}
+	for key, old := range before.ledger.entries {
+		if _, ok := m.ledger.entries[key]; !ok {
+			rows[strconv.FormatUint(old.Index, 10)] = nil
+		}
+	}
+	for key, entry := range m.ledger.entries {
+		old := before.ledger.entries[key]
+		if entry == old {
+			continue
+		}
+		if old.Index != 0 {
+			rows[strconv.FormatUint(old.Index, 10)] = nil
+		}
+		rows[strconv.FormatUint(entry.Index, 10)], _ = json.Marshal(entry)
+	}
+	rows[metaRow], _ = json.Marshal(state{Applied: m.Applied, Clock: m.ledger.clock})
+	return rows
+}
+
+func (l *Local) RestoreLedger(rows [][]byte) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	var meta state
+	var entries []ledgerEntry
+	for _, row := range rows {
+		var entry ledgerEntry
+		if err := json.Unmarshal(row, &entry); err != nil {
+			return err
+		}
+		if entry.Index == 0 {
+			if meta.Applied != 0 || json.Unmarshal(row, &meta) != nil || meta.Applied == 0 {
+				return ErrInvalid
+			}
+			continue
+		}
+		entries = append(entries, entry)
+	}
+	if meta.Applied < l.next || meta.Applied == 0 {
+		return ErrInvalid
+	}
+	l.next, l.m.Applied = meta.Applied, meta.Applied
+	l.m.ledger.load(entries, meta.Clock)
+	if err := l.m.validateLedger(); err != nil {
+		return err
+	}
+	before := *l.m
+	before.ledger.entries = maps.Clone(l.m.ledger.entries)
+	l.m.Reconcile(0)
+	if len(l.m.dirty.ledger) > 0 && l.store != nil {
+		return l.store.Save(nil, l.m.changedRows(&before))
+	}
+	return nil
 }
 
 func (l *Local) Fresh() bool { return l.alone == nil || l.alone() }

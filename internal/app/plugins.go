@@ -18,6 +18,7 @@ import (
 // disables it took or received.
 const (
 	pluginRegistrarName = "plugin-registrar"
+	pluginLedgerName    = "plugin-ledger"
 	pluginHeldName      = "plugin-held"
 	pluginPage          = 1024
 )
@@ -64,6 +65,19 @@ func (a *App) loadPlugins(ctx context.Context) error {
 	}
 	reg, err := registrar.NewLocalFrom(entries, registrarStore{a}, a.alone)
 	if err != nil {
+		return err
+	}
+	var ledgerRows [][]byte
+	if err := a.readRows(ctx, pluginLedgerName, func(row []byte) error {
+		if len(ledgerRows) >= 16385 {
+			return registrar.ErrLedgerFull
+		}
+		ledgerRows = append(ledgerRows, row)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := reg.RestoreLedger(ledgerRows); err != nil {
 		return err
 	}
 	p := &plugins{reg: reg, held: map[string][]byte{}}
@@ -123,8 +137,17 @@ func rowID(key string) string {
 // registrarStore keeps the local registrar's entries in the Node's state.
 type registrarStore struct{ a *App }
 
-func (s registrarStore) Save(changed []registrar.Entry) error {
+func (s registrarStore) Save(changed []registrar.Entry, rows map[string][]byte) error {
 	return s.a.srv.Update(context.Background(), func(tx state.Tx) error {
+		for id, row := range rows {
+			if row == nil {
+				if err := tx.Delete(pluginLedgerName, id); err != nil {
+					return err
+				}
+			} else if err := tx.Put(pluginLedgerName, id, row); err != nil {
+				return err
+			}
+		}
 		for _, e := range changed {
 			if e.Value == nil {
 				if err := tx.Delete(pluginRegistrarName, rowID(e.Key)); err != nil {

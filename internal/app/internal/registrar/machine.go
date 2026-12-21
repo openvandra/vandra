@@ -57,6 +57,7 @@ const (
 	CodeFull       = "full"
 	CodeInvalid    = "invalid"
 	CodeOpConflict = "op_conflict"
+	CodeLedgerFull = "ledger_full"
 )
 
 // Result is the only answer a write gets: what the state machine made of
@@ -64,6 +65,9 @@ const (
 type Result struct {
 	Code     string   `json:"code"`
 	Revision Revision `json:"revision"`
+	Status   string   `json:"status,omitempty"`
+	Call     string   `json:"call,omitempty"`
+	Data     string   `json:"data,omitempty"`
 }
 
 // Err is the result as the error Commit answers.
@@ -83,6 +87,8 @@ func (r Result) Err() error {
 		return ErrFull
 	case CodeOpConflict:
 		return ErrOpConflict
+	case CodeLedgerFull:
+		return ErrLedgerFull
 	}
 	return ErrInvalid
 }
@@ -105,6 +111,7 @@ type Machine struct {
 	active map[string]string
 	total  int
 	ledger ledger
+	term   uint64
 	// dirty are the rows changed since the last Flush; chunks is how
 	// many rows each bucket was written as.
 	dirty  dirty
@@ -168,9 +175,8 @@ func (m *Machine) Apply(index uint64, p Proposal) Result {
 		}
 		return e.Result
 	}
-	res := m.run(Revision{Epoch: m.Epoch, Index: index}, p.Command)
-	m.ledger.add(ledgerEntry{Principal: p.Principal, Op: p.Op, Digest: dig, Kind: p.Command.Kind, Key: p.Command.Key, Index: index, At: p.At, Result: res}, &m.dirty)
-	return res
+	entry := ledgerEntry{Principal: p.Principal, Op: p.Op, Digest: dig, Kind: p.Command.Kind, Key: p.Command.Key, Index: index, At: p.At}
+	return m.execute(entry, p.Command)
 }
 
 // Skip moves the applied index past an entry that carries no proposal

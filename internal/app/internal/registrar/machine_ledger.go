@@ -2,6 +2,7 @@ package registrar
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"time"
 )
@@ -27,18 +28,32 @@ const (
 )
 
 type ledgerEntry struct {
-	Principal string `json:"principal"`
-	Op        string `json:"op"`
-	Digest    string `json:"digest"`
-	Kind      Kind   `json:"kind"`
-	Key       string `json:"key"`
-	Index     uint64 `json:"index"`
-	At        int64  `json:"at"`
-	Result    Result `json:"result"`
+	Method     string `json:"method,omitempty"`
+	Principal  string `json:"principal"`
+	Op         string `json:"op"`
+	Digest     string `json:"digest"`
+	Kind       Kind   `json:"kind"`
+	Key        string `json:"key"`
+	Index      uint64 `json:"index"`
+	At         int64  `json:"at"`
+	Result     Result `json:"result"`
+	Generation string `json:"generation,omitempty"`
+	Term       uint64 `json:"term,omitempty"`
 }
 
 func (e ledgerEntry) size() int {
-	return len(e.Principal) + len(e.Op) + len(e.Digest) + len(e.Kind) + len(e.Key) + 64
+	body, _ := json.Marshal(e)
+	if e.Result.Status == Pending {
+		return len(body) + 1536
+	}
+	if e.Result.Status == Unknown {
+		return len(body) + 128
+	}
+	return len(body)
+}
+
+func (e ledgerEntry) protected() bool {
+	return e.Result.Status == Pending || e.Result.Status == Unknown
 }
 
 type opKey struct{ principal, op string }
@@ -62,7 +77,14 @@ func newLedger() ledger {
 // applied out of time order nor an idle ledger replay an old result.
 func (l *ledger) get(principal, op string, at int64) (ledgerEntry, bool) {
 	e, ok := l.entries[opKey{principal, op}]
-	return e, ok && e.At >= max(l.clock, at)-ledgerAge
+	if !ok || e.Result.Status == Pending {
+		return e, ok
+	}
+	age := ledgerAge
+	if e.Result.Status == Unknown {
+		age *= 7
+	}
+	return e, e.At >= max(l.clock, at)-age
 }
 
 // advance moves the clock toward a proposal's time, by clockStep at
@@ -90,15 +112,15 @@ func (l *ledger) add(e ledgerEntry, d *dirty) {
 	l.bytes += e.size()
 	d.ledger[bucketOf(e.Principal+"\x00"+e.Op)] = true
 	if l.perPrinc[e.Principal] > ledgerPerPrincipal {
-		i := slices.IndexFunc(l.order, func(o opKey) bool { return o.principal == e.Principal })
+		i := slices.IndexFunc(l.order, func(o opKey) bool { return o.principal == e.Principal && !l.entries[o].protected() })
 		l.evict(i, d)
 	}
 	for len(l.order) > 0 {
-		first := l.entries[l.order[0]]
-		if len(l.order) <= ledgerEntries && l.bytes <= ledgerBytes && first.At >= l.clock-ledgerAge {
+		i := slices.IndexFunc(l.order, func(key opKey) bool { return !l.entries[key].protected() })
+		if i < 0 || len(l.order) <= ledgerEntries && l.bytes <= ledgerBytes && l.entries[l.order[i]].At >= l.clock-ledgerAge {
 			break
 		}
-		l.evict(0, d)
+		l.evict(i, d)
 	}
 }
 
