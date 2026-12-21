@@ -65,14 +65,15 @@ func (m *Machine) execute(entry ledgerEntry, command Command) Result {
 
 func (m *Machine) room(entry ledgerEntry) bool {
 	ledger := &m.ledger
-	if ledger.oldestUnknown < ledger.clock-7*ledgerAge && ledger.reserved != 0 {
-		ledger.oldestUnknown = ledger.clock
+	cutoff := ledger.unknownCutoff(entry.At)
+	if ledger.oldestUnknown < cutoff && ledger.reserved != 0 {
+		ledger.oldestUnknown = max(ledger.clock, entry.At)
 		for index := len(ledger.order) - 1; index >= 0; index-- {
 			old := ledger.entries[ledger.order[index]]
 			if old.Result.Status != Unknown {
 				continue
 			}
-			if old.At < ledger.clock-7*ledgerAge {
+			if old.At < cutoff {
 				ledger.evict(index, &m.dirty)
 			} else {
 				ledger.oldestUnknown = min(ledger.oldestUnknown, old.At)

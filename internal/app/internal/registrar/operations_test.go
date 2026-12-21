@@ -152,3 +152,30 @@ func TestLostReplySurvivesRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestLedgerIdleUnknownAdmission(t *testing.T) {
+	machine := NewMachine(localEpoch)
+	for index := uint64(1); index <= 64; index++ {
+		if got := machine.Apply(index, dispatch(fmt.Sprint(index))); got.Status != Pending {
+			t.Fatal(got)
+		}
+	}
+	machine.Reconcile(2)
+	back, err := DecodeMachine(machine.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := dispatch("next")
+	next.At = 8 * ledgerAge
+	if _, ok, err := machine.Lookup("device", "1", next.At); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	for _, replica := range []*Machine{machine, back} {
+		if got := replica.Apply(65, next); got.Status != Pending {
+			t.Fatal(got)
+		}
+	}
+	if machine.Hash() != back.Hash() {
+		t.Fatal("snapshot changed expiry")
+	}
+}

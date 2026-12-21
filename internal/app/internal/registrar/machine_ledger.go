@@ -92,6 +92,10 @@ func (l *ledger) account(entry ledgerEntry, delta int) {
 	}
 }
 
+func (l *ledger) unknownCutoff(at int64) int64 {
+	return max(l.clock, at) - 7*ledgerAge
+}
+
 // get answers op's entry unless it is older than a day, by the ledger's
 // clock or by at, the time of the proposal that asks: an entry past its
 // age answers nothing even before it is evicted, so neither entries
@@ -101,11 +105,10 @@ func (l *ledger) get(principal, op string, at int64) (ledgerEntry, bool) {
 	if !ok || e.Result.Status == Pending {
 		return e, ok
 	}
-	age := ledgerAge
 	if e.Result.Status == Unknown {
-		age *= 7
+		return e, e.At >= l.unknownCutoff(at)
 	}
-	return e, e.At >= max(l.clock, at)-age
+	return e, e.At >= max(l.clock, at)-ledgerAge
 }
 
 // advance moves the clock toward a proposal's time, by clockStep at
