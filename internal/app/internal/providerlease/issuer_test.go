@@ -168,7 +168,8 @@ func TestCapacity(t *testing.T) {
 
 func TestRestart(t *testing.T) {
 	issuer, binding, events := fixture(t)
-	record := openLease(t, issuer, binding).Record()
+	old := openLease(t, issuer, binding)
+	record := old.Record()
 	binding.Holder = "other"
 	orphan := issue(t, issuer, binding).Record()
 	if err := os.WriteFile(orphan.Path, []byte("stale"), 0600); err != nil {
@@ -186,10 +187,35 @@ func TestRestart(t *testing.T) {
 	if restored.Generation != record.Generation || restored.Tag == record.Tag {
 		t.Fatal("reattach")
 	}
+	if err = old.End(record.Generation); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = os.Stat(orphan.Path); !os.IsNotExist(err) {
 		t.Fatal("orphan file")
 	}
 	if _, err = os.Stat(record.Path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPolicyDenied(t *testing.T) {
+	issuer, binding, _ := fixture(t)
+	record := openLease(t, issuer, binding).Record()
+	hooks := issuer.hooks
+	denied := errors.New("restricted")
+	hooks.Check = func(Binding) error { return denied }
+	next, err := New(filepath.Dir(issuer.dir), binding.Node, hooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := next.Reconcile([]Record{record}, func(Record) bool { return true })
+	if err != nil || len(result.Live) != 0 || len(result.Finished) != 1 {
+		t.Fatal(result, err)
+	}
+	if _, err = os.Stat(record.Path); !os.IsNotExist(err) {
+		t.Fatal("restricted file kept")
+	}
+	if _, err = next.Issue(binding); err != denied {
 		t.Fatal(err)
 	}
 }

@@ -53,10 +53,15 @@ func (lease *Lease) finish(withdraw bool) error {
 	if shared.refs > 0 {
 		return nil
 	}
+	issuer.mu.Lock()
+	if len(issuer.groups) > 64 {
+		shared.retired = true
+	}
+	issuer.mu.Unlock()
 	if shared.retired {
 		issuer.hooks.Stop(*record)
 	}
-	err := remove(record.Path)
+	err := shared.remove()
 	if shared.retired && err == nil {
 		delete(group.files, key)
 	}
@@ -64,21 +69,26 @@ func (lease *Lease) finish(withdraw bool) error {
 }
 
 func (issuer *Issuer) WithdrawEntry(entry string) error {
-	return issuer.withdraw(func(record Record) bool { return record.Entry == entry })
+	return issuer.withdraw(entry, func(record Record) bool { return record.Entry == entry })
 }
 
 func (issuer *Issuer) WithdrawKeyID(entry, key string) error {
-	return issuer.withdraw(func(record Record) bool { return record.Entry == entry && record.Credential.KeyID == key })
+	return issuer.withdraw(entry, func(record Record) bool { return record.Entry == entry && record.Credential.KeyID == key })
 }
 
 func (issuer *Issuer) WithdrawInstance(instance string) error {
-	return issuer.withdraw(func(record Record) bool { return record.Instance == instance })
+	return issuer.withdraw("", func(record Record) bool { return record.Instance == instance })
 }
 
-func (issuer *Issuer) withdraw(matches func(Record) bool) error {
+func (issuer *Issuer) withdraw(entry string, matches func(Record) bool) error {
+	issuer.startup.Lock()
+	defer issuer.startup.Unlock()
 	issuer.mu.Lock()
 	groups := make(map[scope]*guard, len(issuer.groups))
 	for key, group := range issuer.groups {
+		if entry != "" && key.entry != entry {
+			continue
+		}
 		groups[key] = group
 	}
 	issuer.mu.Unlock()
@@ -93,7 +103,7 @@ func (issuer *Issuer) withdraw(matches func(Record) bool) error {
 		for id, shared := range group.files {
 			if matches(shared.record) && shared.refs == 0 {
 				issuer.hooks.Stop(shared.record)
-				err := remove(shared.record.Path)
+				err := shared.remove()
 				result = errors.Join(result, err)
 				if err == nil {
 					delete(group.files, id)

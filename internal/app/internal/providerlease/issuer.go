@@ -79,9 +79,10 @@ type guard struct {
 }
 
 type file struct {
-	record  Record
-	refs    int
-	retired bool
+	record   Record
+	identity os.FileInfo
+	refs     int
+	retired  bool
 }
 
 type Lease struct {
@@ -209,6 +210,7 @@ func (lease *Lease) attach() ([]byte, error) {
 		return nil, ErrNotDispatched
 	}
 	var env []byte
+	var identity os.FileInfo
 	if record.Delivery == Env || shared == nil || shared.refs == 0 {
 		value, err := lease.issuer.hooks.Read(record.Binding)
 		if err != nil {
@@ -224,12 +226,22 @@ func (lease *Lease) attach() ([]byte, error) {
 				return nil, errors.Join(err, remove(record.Path))
 			}
 			rand.Read(record.Tag[:])
+			identity, err = os.Lstat(record.Path)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	for id, other := range group.files {
 		if id != key {
 			other.retired = true
 			if other.refs == 0 {
+				if err := other.remove(); err != nil {
+					if identity != nil {
+						err = errors.Join(err, remove(record.Path))
+					}
+					return nil, err
+				}
 				lease.issuer.hooks.Stop(other.record)
 				delete(group.files, id)
 			}
@@ -237,13 +249,27 @@ func (lease *Lease) attach() ([]byte, error) {
 	}
 	if record.Delivery == File {
 		if shared == nil || shared.refs == 0 {
-			shared = &file{record: *record}
+			shared = &file{record: *record, identity: identity}
 			group.files[key] = shared
 		}
 		shared.refs++
 		record.Tag = shared.record.Tag
 	}
 	return env, nil
+}
+
+func (shared *file) remove() error {
+	info, err := os.Lstat(shared.record.Path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, shared.identity) {
+		return nil
+	}
+	return remove(shared.record.Path)
 }
 
 func remove(path string) error {
