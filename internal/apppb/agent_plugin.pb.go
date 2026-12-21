@@ -2228,14 +2228,19 @@ type PluginUsage struct {
 	Model    string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
 	Cwd      string                 `protobuf:"bytes,5,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	Tokens   *PluginTokens          `protobuf:"bytes,6,opt,name=tokens,proto3" json:"tokens,omitempty"`
-	Unpriced bool                   `protobuf:"varint,7,opt,name=unpriced,proto3" json:"unpriced,omitempty"`
-	Subagent bool                   `protobuf:"varint,8,opt,name=subagent,proto3" json:"subagent,omitempty"`
+	// unpriced marks a request billed in a way the prices do not cover,
+	// such as at a faster speed.
+	Unpriced bool `protobuf:"varint,7,opt,name=unpriced,proto3" json:"unpriced,omitempty"`
+	Subagent bool `protobuf:"varint,8,opt,name=subagent,proto3" json:"subagent,omitempty"`
 	// window is the most tokens the model's context held; 0 if not known.
 	Window int64 `protobuf:"varint,9,opt,name=window,proto3" json:"window,omitempty"`
 	// context is what the model's context held, where the agent says so
 	// apart from tokens; 0 is their prompt, below 0 unknown.
-	Context       int64 `protobuf:"varint,10,opt,name=context,proto3" json:"context,omitempty"`
-	Compacted     bool  `protobuf:"varint,11,opt,name=compacted,proto3" json:"compacted,omitempty"`
+	Context   int64 `protobuf:"varint,10,opt,name=context,proto3" json:"context,omitempty"`
+	Compacted bool  `protobuf:"varint,11,opt,name=compacted,proto3" json:"compacted,omitempty"`
+	// through is the id of the Vandra provider the request went through,
+	// where the agent's record names it.
+	Through       string `protobuf:"bytes,12,opt,name=through,proto3" json:"through,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2345,6 +2350,13 @@ func (x *PluginUsage) GetCompacted() bool {
 		return x.Compacted
 	}
 	return false
+}
+
+func (x *PluginUsage) GetThrough() string {
+	if x != nil {
+		return x.Through
+	}
+	return ""
 }
 
 type PluginOut struct {
@@ -5124,7 +5136,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"cacheWrite\x12(\n" +
 	"\x10cache_write_hour\x18\x04 \x01(\x03R\x0ecacheWriteHour\x12\x16\n" +
 	"\x06output\x18\x05 \x01(\x03R\x06output\x120\n" +
-	"\x14cache_write_unstated\x18\x06 \x01(\x03R\x12cacheWriteUnstated\"\xb3\x02\n" +
+	"\x14cache_write_unstated\x18\x06 \x01(\x03R\x12cacheWriteUnstated\"\xcd\x02\n" +
 	"\vPluginUsage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x1a\n" +
@@ -5137,7 +5149,8 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x06window\x18\t \x01(\x03R\x06window\x12\x18\n" +
 	"\acontext\x18\n" +
 	" \x01(\x03R\acontext\x12\x1c\n" +
-	"\tcompacted\x18\v \x01(\bR\tcompacted\"\x1d\n" +
+	"\tcompacted\x18\v \x01(\bR\tcompacted\x12\x18\n" +
+	"\athrough\x18\f \x01(\tR\athrough\"\x1d\n" +
 	"\tPluginOut\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\"c\n" +
 	"\n" +

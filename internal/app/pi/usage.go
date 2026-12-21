@@ -72,11 +72,22 @@ func (m *meter) Line(line []byte) []app.Usage {
 		ID:       requestID(*msg),
 		At:       time.UnixMilli(msg.Timestamp),
 		Provider: msg.Provider,
+		Through:  throughOf(msg.Provider),
 		Model:    msg.Model,
 		Cwd:      m.Cwd,
 		Tokens:   app.Tokens{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite - hour, CacheWriteHour: hour, Output: u.Output},
 		Window:   window,
 	}}
+}
+
+// throughOf is the id of the Vandra provider a turn given provider went
+// through; empty for one of pi's own.
+func throughOf(provider string) string {
+	id, _ := strings.CutPrefix(provider, providerPrefix)
+	if id == provider {
+		return ""
+	}
+	return id
 }
 
 // requestID names the request a reply answered, as its usage item does.

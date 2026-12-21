@@ -1141,6 +1141,10 @@ type BridgeUsage struct {
 	// context_window is the context window of the model answering, in
 	// tokens, where the engine knows it.
 	ContextWindow int64 `protobuf:"varint,6,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	// cache_write_5m and cache_write_1h split cache_write by how long it is
+	// kept, where the engine says: unset where it does not.
+	CacheWrite_5M *int64 `protobuf:"varint,7,opt,name=cache_write_5m,json=cacheWrite5m,proto3,oneof" json:"cache_write_5m,omitempty"`
+	CacheWrite_1H *int64 `protobuf:"varint,8,opt,name=cache_write_1h,json=cacheWrite1h,proto3,oneof" json:"cache_write_1h,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1213,6 +1217,20 @@ func (x *BridgeUsage) GetReasoning() int64 {
 func (x *BridgeUsage) GetContextWindow() int64 {
 	if x != nil {
 		return x.ContextWindow
+	}
+	return 0
+}
+
+func (x *BridgeUsage) GetCacheWrite_5M() int64 {
+	if x != nil && x.CacheWrite_5M != nil {
+		return *x.CacheWrite_5M
+	}
+	return 0
+}
+
+func (x *BridgeUsage) GetCacheWrite_1H() int64 {
+	if x != nil && x.CacheWrite_1H != nil {
+		return *x.CacheWrite_1H
 	}
 	return 0
 }
@@ -2368,7 +2386,7 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\rnative_needed\x18\t \x01(\v2!.vandra.app.v1.BridgeNativeNeededH\x00R\fnativeNeeded\x12,\n" +
 	"\x12exit_processing_us\x18\n" +
 	" \x01(\x03R\x10exitProcessingUsB\x06\n" +
-	"\x04kind\"\xd3\x01\n" +
+	"\x04kind\"\xcf\x02\n" +
 	"\vBridgeUsage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x03R\x05input\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\x03R\x06output\x12\x1d\n" +
@@ -2377,9 +2395,13 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\vcache_write\x18\x04 \x01(\x03R\n" +
 	"cacheWrite\x12!\n" +
 	"\treasoning\x18\x05 \x01(\x03H\x00R\treasoning\x88\x01\x01\x12%\n" +
-	"\x0econtext_window\x18\x06 \x01(\x03R\rcontextWindowB\f\n" +
+	"\x0econtext_window\x18\x06 \x01(\x03R\rcontextWindow\x12)\n" +
+	"\x0ecache_write_5m\x18\a \x01(\x03H\x01R\fcacheWrite5m\x88\x01\x01\x12)\n" +
+	"\x0ecache_write_1h\x18\b \x01(\x03H\x02R\fcacheWrite1h\x88\x01\x01B\f\n" +
 	"\n" +
-	"_reasoning\"E\n" +
+	"_reasoningB\x11\n" +
+	"\x0f_cache_write_5mB\x11\n" +
+	"\x0f_cache_write_1h\"E\n" +
 	"\n" +
 	"BridgeStop\x127\n" +
 	"\x06reason\x18\x01 \x01(\x0e2\x1f.vandra.app.v1.BridgeStopReasonR\x06reason\"\xe0\x01\n" +

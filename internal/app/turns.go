@@ -298,7 +298,11 @@ func (a *App) step(ctx context.Context, id string) error {
 			if err := recordSent(tx, id, q.GetSender(), q.GetSentId(), apppb.SentMessage_STATE_STARTED, start.record.GetId()); err != nil {
 				return err
 			}
-			priceThrough(provider).record(start.record)
+			price, err := priceThrough(tx, provider)
+			if err != nil {
+				return err
+			}
+			price.record(start.record)
 			start.record.Provider = proto.String(providerID(provider))
 			if start.record.Via, err = viaOf(tx, s); err != nil {
 				return err

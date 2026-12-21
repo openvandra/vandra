@@ -18,9 +18,16 @@ import (
 	"github.com/Bowl42/vandra/internal/node/sqlitedb"
 )
 
-// version is the schema's, and of how text is indexed; a cache of
-// another is made again.
-const version = 16
+// version covers both the schema and how text is indexed.
+const version = 17
+
+// Format 5 shares format 6's offset origin, but its usage lacks the route
+// and context window. Replay even indexes without usage: their turns may
+// already depend on the origin. The app verifies file probes before reuse.
+const upgrade16 = `
+UPDATE transcripts SET format = 6, items = -1 WHERE format IN (5, 6);
+DROP TABLE transcript_usage;
+` + usageSchema
 
 const schema = `
 CREATE TABLE files (
@@ -82,10 +89,14 @@ CREATE TABLE transcript_marks (
 	k INTEGER NOT NULL,
 	PRIMARY KEY (key, item)
 ) WITHOUT ROWID;
+` + usageSchema
+
+const usageSchema = `
 CREATE TABLE transcript_usage (
 	key TEXT NOT NULL,
 	item INTEGER NOT NULL,
 	provider TEXT NOT NULL,
+	through TEXT NOT NULL,
 	model TEXT NOT NULL,
 	unpriced INTEGER NOT NULL,
 	at_ms INTEGER NOT NULL,
@@ -95,6 +106,7 @@ CREATE TABLE transcript_usage (
 	cache_write_hour INTEGER NOT NULL,
 	cache_write_unstated INTEGER NOT NULL,
 	output INTEGER NOT NULL,
+	window INTEGER NOT NULL,
 	PRIMARY KEY (key, item)
 ) WITHOUT ROWID;
 `
@@ -131,10 +143,9 @@ var (
 	_ app.TranscriptIndex = (*Cache)(nil)
 )
 
-// Open opens the cache at path, making it anew if it is missing or of
-// another schema.
+// Open preserves transcript offsets from v16 and replaces older caches.
 func Open(path string) (*Cache, error) {
-	db, err := sqlitedb.OpenCache(path, schema, version)
+	db, err := sqlitedb.OpenCacheWithUpgrade(path, schema, version, 16, upgrade16)
 	if err != nil {
 		return nil, err
 	}

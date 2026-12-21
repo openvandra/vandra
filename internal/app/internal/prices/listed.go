@@ -109,6 +109,39 @@ func listedFamily(name string) string {
 	return m.Family
 }
 
+// listedPublisher is the key of the publisher of the model name names in
+// the catalog; "" if it has none.
+func listedPublisher(name string) string {
+	c := loaded()
+	if c == nil {
+		return ""
+	}
+	m, ok := c.Model(name)
+	if !ok {
+		m, _, ok = c.Legacy(name)
+	}
+	if !ok || m.Publisher == nil {
+		return ""
+	}
+	return m.Publisher.Key
+}
+
+// publishers are the keys of the catalog's models' publishers, sorted.
+var publishers = sync.OnceValue(func() []string {
+	c := loaded()
+	if c == nil {
+		return nil
+	}
+	var out []string
+	for _, m := range c.Models() {
+		if m.Publisher != nil && !slices.Contains(out, m.Publisher.Key) {
+			out = append(out, m.Publisher.Key)
+		}
+	}
+	slices.Sort(out)
+	return out
+})
+
 // listedCount is how many models the catalog prices.
 var listedCount = sync.OnceValue(func() int {
 	c := loaded()

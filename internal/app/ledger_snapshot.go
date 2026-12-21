@@ -21,7 +21,7 @@ import (
 const (
 	// snapshotVersion changes whenever a snapshot's meaning does; one of
 	// another version is read from scratch.
-	snapshotVersion = 2
+	snapshotVersion = 3
 	// maxSnapshot bounds a snapshot read back.
 	maxSnapshot = 256 << 20
 	// snapshotEvery spaces the snapshots taken while the Node runs.
@@ -31,7 +31,9 @@ const (
 type ledgerSnapshot struct {
 	Version int
 	// Prices sums the prices the costs were made with.
-	Prices   [32]byte
+	Prices [32]byte
+	// Book sums how each provider was priced.
+	Book     [32]byte
 	Files    []snapshotFile
 	Seen     []uint64
 	Sessions map[string][]byte
@@ -64,6 +66,7 @@ func (l *ledger) save(path string) error {
 	s := ledgerSnapshot{
 		Version:  snapshotVersion,
 		Prices:   l.pricesSum,
+		Book:     l.bookSum,
 		Seen:     make([]uint64, 0, len(l.seen)),
 		Sessions: make(map[string][]byte, len(l.sessions)),
 		Hours:    make(map[string][]byte, len(l.hours)),
@@ -176,6 +179,7 @@ func (l *ledger) restore(path string, a *App) (bool, error) {
 		r.dirty[usageHours+"\x00"+id] = struct{}{}
 	}
 	r.pricesSum, r.pricesKnown = s.Prices, true
+	r.bookSum, r.bookKnown = s.Book, true
 	*l = *r
 	return true, nil
 }

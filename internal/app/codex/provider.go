@@ -30,6 +30,20 @@ func providerID(p *app.Provider) string {
 	return providerPrefix + p.ID + "-" + hex.EncodeToString(h[:4])
 }
 
+// throughOf is the id of the Vandra provider a thread run with provider
+// went through, as providerID made it; empty for one of Codex's own.
+func throughOf(provider string) string {
+	rest, ok := strings.CutPrefix(provider, providerPrefix)
+	if !ok {
+		return ""
+	}
+	id, sum, ok := strings.Cut(rest, "-")
+	if _, err := hex.DecodeString(sum); !ok || err != nil || len(sum) != 8 {
+		return ""
+	}
+	return id
+}
+
 // fits says whether a thread running with provider got runs with want: a
 // thread for Codex's own may run with any of its settings', not Vandra's.
 func fits(got, want string) bool {

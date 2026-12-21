@@ -254,6 +254,7 @@ export function ProviderForm({
             wanted={wanted}
             dialects={dialects}
             resolution={resolution}
+            catalogs={catalogs}
             catalogName={catalogName}
             onChange={setDraft}
           />
