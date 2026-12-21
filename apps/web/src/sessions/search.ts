@@ -1,5 +1,6 @@
 import { type PastSession, type SearchHit, type Session, usageId } from "@vandra/app";
-import { sessionTitle } from "./projects.ts";
+import { sessionHeading, sessionTitle } from "./projects.ts";
+import type { Route } from "./route.ts";
 
 // Found is one session a search found: the conversation to open, or the
 // agent's own session to go on with, and where it mentions what was
@@ -7,6 +8,7 @@ import { sessionTitle } from "./projects.ts";
 export interface Found {
   key: string;
   title: string;
+  maskedTitle?: string;
   agent: string;
   atMs: number;
   open: { session: string } | { past: string } | null;
@@ -53,11 +55,20 @@ export function found(
     if (seen.has(key) || !titleHas(sessionTitle(s), text)) continue;
     out.push({
       key,
-      title: sessionTitle(s),
+      ...sessionHeading(s),
       agent: s.agent,
       atMs: Number(s.createdMs),
       open: { session: s.id },
     });
   }
   return out;
+}
+
+export function searchRoute(id: string, query: string, result: Found, node?: string): Route {
+  return {
+    kind: "conversation",
+    id,
+    ...(result.hit && { find: query, findItem: result.hit.item }),
+    ...(node && { node }),
+  };
 }

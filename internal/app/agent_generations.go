@@ -49,8 +49,9 @@ type generation struct {
 	turnStarts uint64
 	// retired is set once another generation replaced it or the agent was
 	// retired; done closes when it is retired and leased by nothing.
-	retired bool
-	done    chan struct{}
+	retired  bool
+	retiring chan struct{}
+	done     chan struct{}
 }
 
 // lease is a hold on a generation, released once.
@@ -70,7 +71,7 @@ func (g *generations) register(o Offered, installation string) (now, replaced *g
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	old := g.current[o.ID]
-	now = &generation{Offered: o, Installation: installation, N: 1, done: make(chan struct{}), modelPoke: newWaker(), commandPoke: newWaker()}
+	now = &generation{Offered: o, Installation: installation, N: 1, retiring: make(chan struct{}), done: make(chan struct{}), modelPoke: newWaker(), commandPoke: newWaker()}
 	if old != nil {
 		now.N = old.N + 1
 		g.retireLocked(old)
@@ -94,6 +95,7 @@ func (g *generations) retire(id string) *generation {
 
 func (g *generations) retireLocked(old *generation) {
 	old.retired = true
+	close(old.retiring)
 	if old.leases == 0 {
 		close(old.done)
 	} else {

@@ -38,6 +38,9 @@ func (e *localCallError) Error() string { return e.Code + ": " + e.Message }
 // as its rows. The catalogue and Authorize decide what device may call,
 // as for any device.
 func (a *App) CallAsDevice(ctx context.Context, device keywire.Key, name string, request []byte) ([]byte, error) {
+	if op, ok := ctx.Value(opKey{}).(string); ok && !ValidOp(op) {
+		return nil, &localCallError{Code: "invalid", Message: "invalid op"}
+	}
 	peer := keywire.Peer{Key: device, Role: keywire.RoleMember}
 	if a.Devices == nil || !a.pairedForGood(peer) {
 		return nil, &localCallError{Code: "forbidden", Message: "a permanent device is required"}
@@ -151,14 +154,14 @@ func WithOp(ctx context.Context, op string) context.Context {
 }
 
 // ValidOp says whether op may name a local call: 1 to 64 letters, digits,
-// '-' or '_'.
+// '.', '-' or '_'.
 func ValidOp(op string) bool {
 	if len(op) == 0 || len(op) > 64 {
 		return false
 	}
 	for _, c := range op {
 		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_':
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_':
 		default:
 			return false
 		}

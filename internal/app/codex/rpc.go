@@ -74,7 +74,10 @@ type rpc struct {
 	active  map[string]string
 	changed chan struct{}
 	// parents holds the thread that started each subagent's.
-	parents map[string]string
+	parents      map[string]string
+	plan         planRead
+	unattributed int
+	unloggedAt   time.Time
 }
 
 var errClosed = fmt.Errorf("codex: connection to app-server closed: %w", app.ErrTransient)
@@ -106,6 +109,7 @@ func (r *rpc) readLoop() {
 	}
 	r.mu.Lock()
 	r.err = fmt.Errorf("%w: %v", errClosed, err)
+	r.plan.due = false
 	r.mu.Unlock()
 	close(r.done)
 	_ = r.w.close()
@@ -119,6 +123,10 @@ func (r *rpc) reply(m message) {
 	r.mu.Lock()
 	ch := r.calls[id]
 	delete(r.calls, id)
+	// Updates from here on are not in the limits read's answer.
+	if ch != nil && id == r.plan.asked {
+		r.plan.reading = false
+	}
 	r.mu.Unlock()
 	if ch != nil {
 		ch <- m
@@ -138,19 +146,7 @@ func (r *rpc) route(m message) {
 	_ = json.Unmarshal(m.Params, &p)
 	r.mu.Lock()
 	if m.Method == "account/rateLimits/updated" && m.ID == nil {
-		var target, provider string
-		for thread, key := range r.providers {
-			if target != "" && key != provider {
-				r.mu.Unlock()
-				return
-			}
-			if target == "" || thread < target {
-				target, provider = thread, key
-			}
-		}
-		if target != "" {
-			r.deliverLocked(target, m)
-		}
+		r.routeLimitsLocked(m)
 		r.mu.Unlock()
 		return
 	}
@@ -332,6 +328,9 @@ func (r *rpc) call(ctx context.Context, method string, params, out any) error {
 	}
 	r.next++
 	id := r.next
+	if method == planReadMethod {
+		r.plan.asked = id
+	}
 	ch := make(chan message, 1)
 	r.calls[id] = ch
 	r.mu.Unlock()
@@ -345,6 +344,8 @@ func (r *rpc) call(ctx context.Context, method string, params, out any) error {
 	}
 	select {
 	case m := <-ch:
+		// Acknowledged operations such as turn/steer must not be retried
+		// just because the turn ended after the reply won.
 		if m.Error != nil {
 			return m.Error
 		}
@@ -378,16 +379,19 @@ func (r *rpc) send(ctx context.Context, v any) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case <-r.done:
 		return r.closedErr()
 	default:
 	}
-	return r.w.write(ctx, b)
+	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	return r.w.write(write, b)
 }
 
 func (r *rpc) closedErr() error {

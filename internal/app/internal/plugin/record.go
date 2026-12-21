@@ -21,6 +21,10 @@ const (
 	// RecordUsed is one use of a permission audited at every use.
 	RecordUsed    RecordKind = "used"
 	RecordRefused RecordKind = "refused"
+	// RecordEnabled and RecordDisabled are an instance started or stopped
+	// as a whole; they name no permission.
+	RecordEnabled  RecordKind = "enabled"
+	RecordDisabled RecordKind = "disabled"
 )
 
 // ByPlugin is a record's actor when the instance it names acted: a use.
@@ -32,6 +36,8 @@ var auditKinds = map[RecordKind]apppb.AuditKind{
 	RecordRevoked:  apppb.AuditKind_AUDIT_KIND_PLUGIN_REVOKED,
 	RecordUsed:     apppb.AuditKind_AUDIT_KIND_PLUGIN_USED,
 	RecordRefused:  apppb.AuditKind_AUDIT_KIND_PLUGIN_REFUSED,
+	RecordEnabled:  apppb.AuditKind_AUDIT_KIND_PLUGIN_ENABLED,
+	RecordDisabled: apppb.AuditKind_AUDIT_KIND_PLUGIN_DISABLED,
 }
 
 // Record is what the kernel audits of a grant. The

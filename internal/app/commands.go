@@ -28,6 +28,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
 		"session.createWithFiles":  a.createSessionWithFilesCmd,
+		"session.startFlow":        peerHandler(a.startFlow),
 		"session.send":             a.sendCmd,
 		"node.compactPolicy":       a.compactPolicyCmd,
 		"session.compactPolicy":    a.readCompactPolicy,
@@ -47,9 +48,8 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.takeOver":         handler(a.takeOver),
 		"project.refreshHistory":   handler(a.refreshHistory),
 		"session.update":           a.updateCmd,
-		"router.save":              peerHandler(a.saveRouter),
 		"queue.remove":             a.unqueueCmd,
-		"queue.edit":               handler(a.editQueued),
+		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
 		"session.archive":          a.archiveCmd,
 		"session.unarchive":        handler(a.unarchive),
@@ -65,8 +65,10 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"project.add":              handler(a.addProject),
 		"project.remove":           handler(a.removeProject),
 		"node.setPriceSource":      handler(a.setPriceSource),
+		"node.setPriceReference":   handler(a.setPriceReference),
 		"node.setScratch":          handler(a.setScratch),
 		"agent.setOwn":             handler(a.setAgentOwn),
+		"node.setMemoryPolicy":     handler(a.setMemoryPolicy),
 		"node.setStart":            handler(a.setStartSettings),
 		"childDefaults.save":       peerHandler(a.saveChildDefaults),
 		"project.setChildDefaults": peerHandler(a.setProjectDefaults),
@@ -251,6 +253,9 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 // createChild creates the session m asks for, started by the session
 // whose URI is parent, if one.
 func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) error {
+	if a.Witness {
+		return &state.Rejection{Code: "unavailable", Message: "this Node is a witness: it hosts no sessions"}
+	}
 	if parent != "" {
 		if _, err := a.walkParents(tx, m.GetId(), parent, ""); err != nil {
 			return err
@@ -597,6 +602,11 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	if err != nil {
 		return err
 	}
+	if guest != nil || via != nil {
+		if err := refuseArchived(s); err != nil {
+			return err
+		}
+	}
 	if len(m.GetAttachments()) > 0 && a.Uploads == "" {
 		return invalid("this Node takes no files")
 	}
@@ -618,7 +628,7 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		}
 	}
 	dirty := s.GetUnlisted() || wrote || withdrew
-	if err := a.relist(tx, s); err != nil {
+	if err := a.writeIn(tx, s, guest == nil && via == nil); err != nil {
 		return err
 	}
 	if a.agent(s.GetAgent()) == nil {
@@ -695,12 +705,16 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 	switch {
 	case starting != nil:
 		// Not yet handed to the agent, so it ends here.
+		if q.index.WaitingForMemory {
+			// The step observes the committed cancellation before retiring its waiter.
+			a.touch(s.Id)
+		}
 		stopped(s)
 		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
 			return err
 		}
 		q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
-		if err := q.clearStarting(); err != nil {
+		if err := q.clearStarting(""); err != nil {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")

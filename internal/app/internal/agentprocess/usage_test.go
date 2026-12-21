@@ -27,3 +27,21 @@ func TestDescendantsWalkParentsOnce(t *testing.T) {
 		t.Fatalf("tree %v", pids)
 	}
 }
+
+func TestTreeFootprintRequiresEveryProcess(t *testing.T) {
+	procs := []listed{{pid: 1, rss: 10}, {pid: 2, parent: 1, group: 1, rss: 20}, {pid: 3}}
+	bytes := map[int]uint64{1: 15, 2: 25}
+	measure := func() Usage {
+		return measureTrees(procs, []int{1}, func(pid int) (uint64, bool) {
+			b, ok := bytes[pid]
+			return b, ok
+		})[1]
+	}
+	if u := measure(); u.Footprint == nil || *u.Footprint != 40 || u.Processes != 2 {
+		t.Fatalf("full tree: %+v", u)
+	}
+	delete(bytes, 2)
+	if u := measure(); u.Footprint != nil || u.RSS != 30 {
+		t.Fatalf("partial tree: %+v", u)
+	}
+}

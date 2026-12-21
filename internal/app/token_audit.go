@@ -27,6 +27,11 @@ func (a *App) recordTokenCall(ctx context.Context, t *apppb.Token, call *apppb.T
 		if _, err := tx.Append(tokenCallsFeed, b); err != nil {
 			return err
 		}
+		// Self-introspection is audited, but does not count as business use
+		// so health checks do not mask when the token was actually used.
+		if call.GetMethod() == tokenSelfQuery {
+			return nil
+		}
 		row, ok, err := tx.Get(tokens, t.GetId())
 		if err != nil || !ok {
 			return err

@@ -24,22 +24,65 @@ const (
 // usedEngine is an engine a session's agent used through a bridge.
 type usedEngine struct{ node, agent string }
 
+// Overlapping calls can share a target. Only a delivered Stop replaces
+// the last successful Node.
+type bridgeUse struct {
+	engines  map[usedEngine]struct{}
+	answered keywire.NodeID
+	pending  map[keywire.NodeID]int
+}
+
 // usedBridge remembers that session asked node's agent through a bridge.
-func (a *App) usedBridge(session, node, agent string) {
+func (a *App) usedBridge(session, node, agent string, target keywire.NodeID) *bridgeUse {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.bridgeUsers == nil {
-		a.bridgeUsers = map[string]map[usedEngine]struct{}{}
+		a.bridgeUsers = map[string]*bridgeUse{}
 	}
 	used := a.bridgeUsers[session]
 	if used == nil {
 		if len(a.bridgeUsers) >= maxBridgeUsers {
-			return
+			return nil
 		}
-		used = map[usedEngine]struct{}{}
+		used = &bridgeUse{engines: map[usedEngine]struct{}{}}
 		a.bridgeUsers[session] = used
 	}
-	used[usedEngine{node, agent}] = struct{}{}
+	used.engines[usedEngine{node, agent}] = struct{}{}
+	if target != (keywire.NodeID{}) {
+		if used.pending == nil {
+			used.pending = make(map[keywire.NodeID]int)
+		}
+		if used.pending[target] == 0 && len(used.pending) >= maxCachedNodes {
+			return nil
+		}
+		used.pending[target]++
+	}
+	return used
+}
+
+func (a *App) finishBridge(use *bridgeUse, target keywire.NodeID) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if use.pending[target] <= 1 {
+		delete(use.pending, target)
+	} else {
+		use.pending[target]--
+	}
+}
+
+func (a *App) deliverBridgeStop(ctx context.Context, session string, use *bridgeUse, target keywire.NodeID, event *apppb.BridgeEvent, send func(*apppb.BridgeEvent) error) error {
+	if target != (keywire.NodeID{}) {
+		a.renewAnswerOffer(ctx, session, use, target)
+	}
+	err := send(event)
+	if err == nil && ctx.Err() == nil {
+		a.mu.Lock()
+		if a.bridgeUsers[session] == use {
+			use.answered = target
+		}
+		a.mu.Unlock()
+	}
+	return err
 }
 
 // releaseBridges tells the engines session used that a turn of it was
@@ -54,12 +97,12 @@ func (a *App) releaseBridges(session string, forget bool) {
 	used := a.bridgeUsers[session]
 	delete(a.bridgeUsers, session)
 	a.mu.Unlock()
-	if len(used) == 0 {
+	if used == nil {
 		return
 	}
 	at := a.sessionURI(session)
 	_, self := a.self()
-	for e := range used {
+	for e := range used.engines {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
 			defer cancel()

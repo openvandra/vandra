@@ -8,7 +8,6 @@ import {
   Field,
   FieldContent,
   FieldDescription,
-  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
@@ -22,8 +21,10 @@ import {
 } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
+import { Masked, MaskedText } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { type OwnNode, ownAgents, refreshOwnConfiguration } from "./providerPlaces.ts";
 
@@ -46,7 +47,9 @@ export function OwnConfigurations({
         <NodeIcon os={node.os} />
         <div className="flex min-w-0 flex-col">
           <h1 className="font-medium">{t("providers.own")}</h1>
-          <p className="break-words text-muted-foreground text-xs">{node.name}</p>
+          <p className="break-words text-muted-foreground text-xs">
+            <Masked value={node.name} />
+          </p>
         </div>
       </div>
       <FieldGroup>
@@ -60,7 +63,7 @@ export function OwnConfigurations({
           />
         ))}
       </FieldGroup>
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
     </div>
   );
 }
@@ -147,7 +150,9 @@ function OwnSwitch({
                   give each its own space rather than one run-on line. */}
               <span className="flex flex-wrap gap-x-3 gap-y-1">
                 {about.split(", ").map((part) => (
-                  <span key={part}>{part}</span>
+                  <span key={part}>
+                    <MaskedText value={part} />
+                  </span>
                 ))}
               </span>
             </FieldDescription>

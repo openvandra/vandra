@@ -119,6 +119,11 @@ the parent process, but a user setting under `env` can set it again.
 See the [Claude Code test notes](test/bridge/claude-memory.md) for measured
 results and limits.
 
+## Manuals
+
+- [User manual](apps/web/src/manuals/user.md) — run a Node, pair a device and start a conversation.
+- [Integration manual](apps/web/src/manuals/integration.md) — choose token permissions and connect a script or MCP client.
+
 ## Running a relay
 
 When a Node and a device cannot reach each other directly, they can meet at
@@ -267,7 +272,39 @@ directory. A separate bounded replay set records successfully verified
 callbacks until their cookies expire; approved receipts and evidence have
 their own bounded capacity.
 
+## Agent memory limits on Linux
+
+To limit each new Claude Code, Pi or ACP process tree that Vandra keeps
+alive across restarts, set `VANDRA_AGENT_MEMORY_MIB` in the Node environment.
+For example, to allow 4 GiB per tree, run
+
+```sh
+VANDRA_AGENT_MEMORY_MIB=4096 vandra node
+```
+
+Leave the variable unset to disable this policy. The minimum is 128 MiB.
+A managed Node reads the setting from its service environment. Existing
+processes retain their limits when a Node takes them over.
+
+Each holder and its agent run in a [systemd user scope](https://man7.org/linux/man-pages/man1/systemd-run.1.html)
+with [MemoryHigh and MemoryMax](https://man7.org/linux/man-pages/man5/systemd.resource-control.5.html).
+Throttling starts at 80% of the limit, rounded down to whole MiB. At the
+hard limit Linux may terminate a process in the scope, including the agent.
+Allow room for the holder and all tools. ACP sessions that share one process
+share this budget. This setting leaves other launch paths, including Codex
+app servers, external plugins, browsers and terminals, unchanged.
+
+This requires a running user manager, `/usr/bin/systemd-run` with
+`--slice-inherit`, and a visible cgroup v2 memory controller. Since a new scope
+sits outside the Node service, Vandra refuses to move agents out of a leaf
+with its own memory high or hard limit. Place shared limits on the parent
+slice. A new holder checks both limits before starting its agent. If setup
+fails, that agent cannot start under this policy.
+
 ## License
 
 [AGPL-3.0](LICENSE). Contributions require signing the contributor license
 agreement; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Run `vandra licenses` offline to read the [Vandra license and third-party
+notices](cmd/vandra/LICENSES.txt) for the Node's Go dependencies.

@@ -7,7 +7,10 @@ package registrar
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
 // Bounds of the control document.
@@ -32,15 +35,30 @@ var (
 	ErrUnavailable = errors.New("registrar: unavailable")
 	// ErrFull is a write past the document's bounds.
 	ErrFull = errors.New("registrar: control document full")
+	// ErrOpConflict is an op already used for another command.
+	ErrOpConflict = errors.New("registrar: op already used for another command")
+	// ErrInvalid is a command the document cannot hold: an unknown kind,
+	// an instance entry that does not match its command, an op too long.
+	ErrInvalid = errors.New("registrar: invalid command")
 )
 
-// Entry is one versioned entry of the document. Revision 0 is an entry
-// that does not exist.
+// Revision is where an entry last changed: the epoch and index of the
+// commit that wrote it. A leader change keeps it valid; a revision from
+// another epoch's branch never matches one of this. The zero Revision is
+// an entry that does not exist.
+type Revision struct {
+	Epoch consensus.Epoch
+	Index uint64
+}
+
+// Entry is one versioned entry of the document.
 type Entry struct {
 	Key      string
-	Revision uint64
+	Revision Revision
 	Value    []byte
 }
+
+func (e Entry) IsGrant() bool { return strings.HasPrefix(e.Key, grantPrefix) }
 
 // Kind is what a command does. Each kind's preconditions are checked when
 // the command is applied, on every Node alike, never only when it was
@@ -48,7 +66,7 @@ type Entry struct {
 type Kind string
 
 const (
-	// KindPut writes Value at Key if the entry is still at IfRevision (0:
+	// KindPut writes Value at Key if the entry is still at IfRevision (zero:
 	// absent); a nil Value deletes it.
 	KindPut Kind = "put"
 	// KindInstance writes an instance's entry at InstancePrefix+Instance,
@@ -82,7 +100,7 @@ const (
 type Command struct {
 	Kind       Kind
 	Key        string
-	IfRevision uint64
+	IfRevision Revision
 	Value      []byte
 	// Instance and Generation are what an instance or grant command is
 	// of, Generation in hex.
@@ -97,14 +115,14 @@ func GrantPrefix(instance, generation string) string {
 
 // Registrar commits and reads entries of the control document.
 type Registrar interface {
-	// Get answers the entry at key as this Node applied it; Revision 0 if
-	// there is none.
+	// Get answers the entry at key as this Node applied it; a zero
+	// Revision if there is none.
 	Get(ctx context.Context, key string) (Entry, error)
 	// List answers the entries whose key starts with prefix, in key order.
 	List(ctx context.Context, prefix string) ([]Entry, error)
 	// Commit applies c, answering the new revision once committed and
 	// applied here, or the precondition it failed.
-	Commit(ctx context.Context, c Command) (uint64, error)
+	Commit(ctx context.Context, c Command) (Revision, error)
 	// Fresh reports whether this Node holds the document recently enough
 	// to apply widening writes.
 	Fresh() bool

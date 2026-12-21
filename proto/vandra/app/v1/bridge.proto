@@ -114,6 +114,10 @@ message BridgeUsage {
   // context_window is the context window of the model answering, in
   // tokens, where the engine knows it.
   int64 context_window = 6;
+  // cache_write_5m and cache_write_1h split cache_write by how long it is
+  // kept, where the engine says: unset where it does not.
+  optional int64 cache_write_5m = 7;
+  optional int64 cache_write_1h = 8;
 }
 
 enum BridgeStopReason {

@@ -921,6 +921,10 @@
                                   "cost": {
                                     "type": "number"
                                   },
+                                  "estimated": {
+                                    "description": "estimated is the part of cost priced at a reference's public prices.",
+                                    "type": "number"
+                                  },
                                   "input": {
                                     "format": "int64",
                                     "type": "string"
@@ -942,6 +946,27 @@
                                   "unpriced": {
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "why": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "cacheLifetime": {
+                                        "description": "cache_lifetime: written to the cache for a lifetime the record does not say, where the model's prices differ by lifetime.",
+                                        "format": "int64",
+                                        "type": "string"
+                                      },
+                                      "endpoint": {
+                                        "description": "endpoint: through an endpoint whose prices are not known.",
+                                        "format": "int64",
+                                        "type": "string"
+                                      },
+                                      "speed": {
+                                        "description": "speed: at a speed or tier the prices do not cover.",
+                                        "format": "int64",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
                                   }
                                 },
                                 "type": "object"
@@ -1222,6 +1247,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "arch": {
+                      "type": "string"
+                    },
                     "autoCheck": {
                       "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
                       "type": "boolean"
@@ -1241,6 +1269,10 @@
                     },
                     "error": {
                       "description": "error says why the last check or install failed.",
+                      "type": "string"
+                    },
+                    "hostname": {
+                      "description": "The host and architecture of this running build.",
                       "type": "string"
                     },
                     "notes": {
@@ -1373,6 +1405,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "arch": {
+                      "type": "string"
+                    },
                     "autoCheck": {
                       "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
                       "type": "boolean"
@@ -1392,6 +1427,10 @@
                     },
                     "error": {
                       "description": "error says why the last check or install failed.",
+                      "type": "string"
+                    },
+                    "hostname": {
+                      "description": "The host and architecture of this running build.",
                       "type": "string"
                     },
                     "notes": {
@@ -1492,6 +1531,9 @@
                           "update": {
                             "additionalProperties": false,
                             "properties": {
+                              "arch": {
+                                "type": "string"
+                              },
                               "autoCheck": {
                                 "description": "auto_check has the Node look for releases on its own, on starting and once a day.",
                                 "type": "boolean"
@@ -1511,6 +1553,10 @@
                               },
                               "error": {
                                 "description": "error says why the last check or install failed.",
+                                "type": "string"
+                              },
+                              "hostname": {
+                                "description": "The host and architecture of this running build.",
                                 "type": "string"
                               },
                               "notes": {
@@ -1563,6 +1609,559 @@
         },
         "summary": "Start signed Vandra updates on the Network's owner Nodes, entry last.",
         "x-vandra-level": "manage"
+      }
+    },
+    "/api/plugin.disable": {
+      "post": {
+        "description": "Disable a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops \u003ckind\u003e\".",
+        "operationId": "plugin_disable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "confirm is \"stops \u003ckind\u003e\", required of a token disabling an agent or admission instance.",
+                    "type": "string"
+                  },
+                  "instance": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "notWritten": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Disable a plugin.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/plugin.info": {
+      "post": {
+        "description": "Reads one plugin and the permissions granted to it. Tokens require Network or Node scope.",
+        "operationId": "plugin_info",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "instance": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fresh": {
+                      "description": "fresh says this Node may make widening writes now: enable and grant.",
+                      "type": "boolean"
+                    },
+                    "grants": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "expiresMs": {
+                            "description": "expires_ms is when it ends; 0 never.",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "maxAgeMs": {
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          "permanent": {
+                            "type": "boolean"
+                          },
+                          "permission": {
+                            "type": "string"
+                          },
+                          "revoked": {
+                            "description": "revoked says a revoke it does not supersede holds here.",
+                            "type": "boolean"
+                          },
+                          "scopeId": {
+                            "type": "string"
+                          },
+                          "scopeKind": {
+                            "type": "string"
+                          },
+                          "tier": {
+                            "description": "tier is \"standard\", \"elevated\" or \"critical\".",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "plugin": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "asks": {
+                          "description": "asks are the permissions its manifest asks for.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "disabledHere": {
+                          "type": "boolean"
+                        },
+                        "driver": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "description": "enabled says it may run; disabled_here that this Node stopped it whatever the document says.",
+                          "type": "boolean"
+                        },
+                        "generation": {
+                          "description": "generation is its active install generation, in hex.",
+                          "type": "string"
+                        },
+                        "hosted": {
+                          "description": "hosted says this Node runs it as a plugin; one that is not still runs the way it did before plugins.",
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "description": "kind is the extension point it contributes to: \"router\", \"agent\", \"admission\", \"approvals\".",
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads one plugin and the permissions granted to it.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/plugin.list": {
+      "post": {
+        "description": "Lists the Network's plugins as this Node knows them. Tokens require Network or Node scope.",
+        "operationId": "plugin_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "plugins": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "asks": {
+                            "description": "asks are the permissions its manifest asks for.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "disabledHere": {
+                            "type": "boolean"
+                          },
+                          "driver": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "description": "enabled says it may run; disabled_here that this Node stopped it whatever the document says.",
+                            "type": "boolean"
+                          },
+                          "generation": {
+                            "description": "generation is its active install generation, in hex.",
+                            "type": "string"
+                          },
+                          "hosted": {
+                            "description": "hosted says this Node runs it as a plugin; one that is not still runs the way it did before plugins.",
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "description": "kind is the extension point it contributes to: \"router\", \"agent\", \"admission\", \"approvals\".",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Lists the Network's plugins as this Node knows them.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/plugin.op": {
+      "post": {
+        "description": "Reads the caller's retained local plugin command result by op or Idempotency-Key.",
+        "operationId": "plugin_op",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "ack": {
+                    "type": "boolean"
+                  },
+                  "node": {
+                    "type": "string"
+                  },
+                  "op": {
+                    "type": "string"
+                  },
+                  "principal": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "contentEncoding": "base64",
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads the caller's retained local plugin command result by op or Idempotency-Key.",
+        "x-vandra-level": "read"
+      }
+    },
+    "/api/plugin.restart": {
+      "post": {
+        "description": "Restart a plugin on this Node. Requires Network or Node MANAGE scope.",
+        "operationId": "plugin_restart",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "instance": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Restart a plugin on this Node.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/plugin.retry": {
+      "post": {
+        "description": "Start a failed plugin again on this Node. Requires Network or Node MANAGE scope.",
+        "operationId": "plugin_retry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "instance": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Start a failed plugin again on this Node.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/plugin.revoke": {
+      "post": {
+        "description": "Revoke a permission from a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops \u003ckind\u003e\".",
+        "operationId": "plugin_revoke",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "confirm is \"stops \u003ckind\u003e\", required of a token revoking from an agent or admission instance.",
+                    "type": "string"
+                  },
+                  "generation": {
+                    "type": "string"
+                  },
+                  "instance": {
+                    "type": "string"
+                  },
+                  "permission": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ended": {
+                      "description": "ended says the grants were ended instead, the revokes held being full.",
+                      "type": "boolean"
+                    },
+                    "n": {
+                      "description": "n is this Node's number for the revoke, which a grant superseding it names under this Node's id; 0 if ended.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "node": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Revoke a permission from a plugin.",
+        "x-vandra-level": "manage"
+      }
+    },
+    "/api/plugin.stats": {
+      "post": {
+        "description": "Reads how one plugin has run on this Node since it started. Tokens require Network or Node scope.",
+        "operationId": "plugin_stats",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "instance": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "calls": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "failures": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "fallbacks": {
+                      "description": "fallbacks are calls answered with the kernel's default instead.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "lastError": {
+                      "type": "string"
+                    },
+                    "lastErrorMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "p50Us": {
+                      "description": "p50_us and p99_us are of the recent calls' decision time.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "p99Us": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "timeouts": {
+                      "format": "int64",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads how one plugin has run on this Node since it started.",
+        "x-vandra-level": "read"
       }
     },
     "/api/process.list": {
@@ -1964,6 +2563,21 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "decision": {
+                    "additionalProperties": false,
+                    "description": "When running a paused flow step, include a decision in its prompt.",
+                    "properties": {
+                      "prompt": {
+                        "description": "The queued prompt the person saw. Reject the decision after an edit.",
+                        "type": "string"
+                      },
+                      "text": {
+                        "description": "The person's answer for this run only.",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "id": {
                     "description": "id is the queued message's, as the session's queue names it.",
                     "type": "integer"
@@ -2024,77 +2638,6 @@
         },
         "summary": "Takes a message waiting in a session's queue back out, or with run requests immediate delivery.",
         "x-vandra-level": "message"
-      }
-    },
-    "/api/queue.reorder": {
-      "post": {
-        "description": "Sets the order of the messages waiting in a session's queue. Only devices may cross a compaction. Other callers receive deferred with the original position.",
-        "operationId": "queue_reorder",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "ids": {
-                    "description": "ids is the full new order of every queued message.",
-                    "items": {
-                      "type": "integer"
-                    },
-                    "type": "array"
-                  },
-                  "session": {
-                    "description": "session is the id of the session.",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "session"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "alreadyStarted": {
-                      "description": "The requested compaction was already selected.",
-                      "type": "boolean"
-                    },
-                    "deferred": {
-                      "description": "A compaction takes precedence. The requested entry did not run.",
-                      "type": "boolean"
-                    },
-                    "originalPosition": {
-                      "type": "integer"
-                    },
-                    "position": {
-                      "description": "One-based position among waiting entries at commit, if deferred.",
-                      "type": "integer"
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Done."
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "summary": "Sets the order of the messages waiting in a session's queue.",
-        "x-vandra-level": "control"
       }
     },
     "/api/request.answer": {
@@ -2771,7 +3314,7 @@
     },
     "/api/session.list": {
       "post": {
-        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
+        "description": "Lists the sessions of every Node the token reaches, the most recently active first, each with its uri, id, title, agent, provider, model, effort, claude_auto_memory, permission and permission_revision, state (idle or working), directory (cwd) and, when measured, contextTokens, contextWindow and contextPercent. compactions lists count and pending entries with queueId, one-based position, priority and triggerSource, plus compactedBefore and the effective urgent policy. unreachable names the Nodes that did not answer. limit is at most 500; 0 means 500. Pass nextCursor as cursor on the same Node with the same token until absent. The first page fixes membership and order; start over if the cursor expires. Truncated means a Node reached its 100000-session ceiling. Name a session by its uri: an id alone is of the token's Node, or else of the Node called.",
         "operationId": "session_list",
         "requestBody": {
           "content": {
@@ -2779,6 +3322,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "cursor": {
+                    "description": "cursor resumes the first page's snapshot. Pass nextCursor unchanged to the same Node with the same token; omit it to start a new list.",
+                    "type": "string"
+                  },
                   "limit": {
                     "description": "limit is at most 500; 0 means 500.",
                     "type": "integer"
@@ -2797,6 +3344,14 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "nextCursor": {
+                      "description": "next_cursor is absent on the last page.",
+                      "type": "string"
+                    },
+                    "pageCursor": {
+                      "description": "A Node's position before this page, for merging a partially consumed page.",
+                      "type": "string"
+                    },
                     "partial": {
                       "description": "partial says the limit, or the size of an answer, left some out.",
                       "type": "boolean"
@@ -2923,6 +3478,10 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "truncated": {
+                      "description": "The snapshot reached the safety ceiling; only its first 100000 ranks are available.",
+                      "type": "boolean"
                     },
                     "unreachable": {
                       "description": "unreachable names, for a token, the Nodes its scope reaches that did not answer: their sessions are not listed.",
@@ -3225,7 +3784,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "session": {
-                    "description": "session is the id of the session.",
+                    "description": "session is the id or uri of the session.",
                     "type": "string"
                   }
                 },
@@ -3335,6 +3894,114 @@
         },
         "summary": "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, only those given, a change of provider, model, effort or Claude auto memory from its next turn on; a permission goes with the permission_revision session_list answers.",
         "x-vandra-level": "control"
+      }
+    },
+    "/api/token.self": {
+      "post": {
+        "description": "Answers the calling token's own metadata: its name, scope, level, expiry, and previous last-used time.",
+        "operationId": "token_self",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "createdMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "expiresMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "lastUsedMs": {
+                      "description": "last_used_ms is when a non-introspection call last presented this token, to the minute; 0 if never used before.",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "level": {
+                      "enum": [
+                        "TOKEN_LEVEL_READ",
+                        "TOKEN_LEVEL_MESSAGE",
+                        "TOKEN_LEVEL_CONTROL",
+                        "TOKEN_LEVEL_MANAGE"
+                      ],
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "network": {
+                          "additionalProperties": false,
+                          "description": "network is every session of every Node of the Network.",
+                          "properties": {},
+                          "type": "object"
+                        },
+                        "node": {
+                          "additionalProperties": false,
+                          "description": "node is the sessions of one Node.",
+                          "properties": {
+                            "node": {
+                              "description": "node is the Node's id, as its URIs carry it. token.create fills it with the Node that keeps the token.",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "project": {
+                          "additionalProperties": false,
+                          "description": "project is the sessions of the project in a directory of one Node: those whose directory it is or holds.",
+                          "properties": {
+                            "dir": {
+                              "description": "dir is the project's absolute directory on that Node.",
+                              "type": "string"
+                            },
+                            "node": {
+                              "description": "node is the Node's id, as its URIs carry it. token.create fills it with the Node that keeps the token.",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "session": {
+                          "description": "session is the one session with this vandra: URI.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Answers the calling token's own metadata: its name, scope, level, expiry, and previous last-used time.",
+        "x-vandra-level": "read"
       }
     },
     "/api/turn.cancel": {

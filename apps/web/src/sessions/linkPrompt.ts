@@ -1,9 +1,10 @@
-import { type Prompt, PromptOutcome } from "@vandra/app";
+import { Failure, type Remote } from "@bowl42/keywire/state";
+import { API, type Prompt, PromptOutcome, query } from "@vandra/app";
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
 // openedBy says whether the device whose key is own won opening p.
-export function openedBy(p: Prompt, own: string): boolean {
+function openedBy(p: Prompt, own: string): boolean {
   const c = p.closed;
   return (
     !!c &&
@@ -41,6 +42,24 @@ export function timeLeft(expiresMs: bigint, nowMs: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+// At zero, ask once. The device may be ahead of the Node. The list reads
+// even an unswept expiry as closed and cannot itself grant navigation.
+export async function stillOffered(
+  client: Pick<Remote, "query">,
+  sessionId: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const { prompts } = await query(
+    { query: (name, data) => client.query(name, data, { signal }) },
+    API.promptList,
+    { sessionId },
+  );
+  return prompts.some(
+    ({ prompt }) => prompt?.id === id && prompt.sessionId === sessionId && !prompt.closed,
+  );
+}
+
 // openable is url when it may be handed to the system to open: http or
 // https only, and only to host, the host the person was shown (written as
 // a browser writes it, by the Node), whatever the Node sent.
@@ -52,4 +71,18 @@ export function openable(url: string, host: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+// A command response alone cannot authorize navigation. Only the Node's
+// recorded winner can use the URL, even if another device answered first.
+export function wonLink(prompt: Prompt, own: string): string | undefined {
+  if (prompt.kind.case !== "link" || !openedBy(prompt, own)) return;
+  const link = prompt.kind.value;
+  return openable(link.url, link.host);
+}
+
+// The Node can refuse an answer before the mirror receives the closing row.
+// A transport failure or a device countdown reaching zero says nothing final.
+export function linkRefused(error: unknown): boolean {
+  return error instanceof Failure && ["closed", "expired", "not_found"].includes(error.code);
 }

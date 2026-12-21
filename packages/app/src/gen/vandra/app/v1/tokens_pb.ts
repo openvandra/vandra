@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/tokens.proto.
  */
 export const file_vandra_app_v1_tokens: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3Rva2Vucy5wcm90bxINdmFuZHJhLmFwcC52MSLHAQoFVG9rZW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIoCgVzY29wZRgDIAEoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TY29wZRIoCgVsZXZlbBgEIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbBISCgpjcmVhdGVkX21zGAUgASgDEhIKCmV4cGlyZXNfbXMYBiABKAMSFAoMbGFzdF91c2VkX21zGAcgASgDEhIKCmNyZWF0ZWRfYnkYCCABKAkisQEKClRva2VuU2NvcGUSLgoHbmV0d29yaxgBIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5OZXR3b3JrSAASKAoEbm9kZRgCIAEoCzIYLnZhbmRyYS5hcHAudjEuVG9rZW5Ob2RlSAASLgoHcHJvamVjdBgDIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5Qcm9qZWN0SAASEQoHc2Vzc2lvbhgEIAEoCUgAQgYKBGtpbmQiDgoMVG9rZW5OZXR3b3JrIhkKCVRva2VuTm9kZRIMCgRub2RlGAEgASgJIikKDFRva2VuUHJvamVjdBIMCgRub2RlGAEgASgJEgsKA2RpchgCIAEoCSKdAQoLQ3JlYXRlVG9rZW4SCgoCaWQYASABKAkSDAoEaGFzaBgCIAEoDBIMCgRuYW1lGAMgASgJEigKBXNjb3BlGAQgASgLMhkudmFuZHJhLmFwcC52MS5Ub2tlblNjb3BlEigKBWxldmVsGAUgASgOMhkudmFuZHJhLmFwcC52MS5Ub2tlbkxldmVsEhIKCmV4cGlyZXNfbXMYBiABKAMiGQoLUmV2b2tlVG9rZW4SCgoCaWQYASABKAkihwEKCVRva2VuQ2FsbBILCgNzZXEYASABKAQSDQoFYXRfbXMYAiABKAMSDQoFdG9rZW4YAyABKAkSDgoGbWV0aG9kGAQgASgJEg8KB3Nlc3Npb24YBSABKAkSDwoHb3V0Y29tZRgGIAEoCRIPCgdhZGRyZXNzGAcgASgJEgwKBG5vZGUYCCABKAkiEQoPTGlzdFRva2VuU3RhbXBzIjgKC1Rva2VuU3RhbXBzEikKBnN0YW1wcxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TdGFtcCJhCgpUb2tlblN0YW1wEgoKAmlkGAEgASgJEgwKBGhhc2gYAiABKAwSEgoKZXhwaXJlc19tcxgDIAEoAxIUCgxsYXN0X3VzZWRfbXMYBCABKAMSDwoHcmVtb3ZlZBgFIAEoCCIZCgpQdWxsVG9rZW5zEgsKA2lkcxgBIAMoCSI6CgxTaGFyZWRUb2tlbnMSKgoGdG9rZW5zGAEgAygLMhoudmFuZHJhLmFwcC52MS5TaGFyZWRUb2tlbiJACgtTaGFyZWRUb2tlbhIjCgV0b2tlbhgBIAEoCzIULnZhbmRyYS5hcHAudjEuVG9rZW4SDAoEaGFzaBgCIAEoDCIPCg1Ub2tlbnNDaGFuZ2VkIi4KDFRva2VuUmVtb3ZlZBIKCgJpZBgBIAEoCRISCgpleHBpcmVzX21zGAIgASgDIlYKEEZvcndhcmRUb2tlbkNhbGwSDQoFdG9rZW4YASABKAkSDgoGbWV0aG9kGAIgASgJEg8KB3BheWxvYWQYAyABKAwSEgoKY29tbWFuZF9pZBgEIAEoDCIhCg9Gb3J3YXJkZWRBbnN3ZXISDgoGYW5zd2VyGAEgASgMQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_api_options]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3Rva2Vucy5wcm90bxINdmFuZHJhLmFwcC52MSLHAQoFVG9rZW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIoCgVzY29wZRgDIAEoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TY29wZRIoCgVsZXZlbBgEIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbBISCgpjcmVhdGVkX21zGAUgASgDEhIKCmV4cGlyZXNfbXMYBiABKAMSFAoMbGFzdF91c2VkX21zGAcgASgDEhIKCmNyZWF0ZWRfYnkYCCABKAkitwEKCVRva2VuU2VsZhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEigKBXNjb3BlGAMgASgLMhkudmFuZHJhLmFwcC52MS5Ub2tlblNjb3BlEigKBWxldmVsGAQgASgOMhkudmFuZHJhLmFwcC52MS5Ub2tlbkxldmVsEhIKCmNyZWF0ZWRfbXMYBSABKAMSEgoKZXhwaXJlc19tcxgGIAEoAxIUCgxsYXN0X3VzZWRfbXMYByABKAMisQEKClRva2VuU2NvcGUSLgoHbmV0d29yaxgBIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5OZXR3b3JrSAASKAoEbm9kZRgCIAEoCzIYLnZhbmRyYS5hcHAudjEuVG9rZW5Ob2RlSAASLgoHcHJvamVjdBgDIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5Qcm9qZWN0SAASEQoHc2Vzc2lvbhgEIAEoCUgAQgYKBGtpbmQiDgoMVG9rZW5OZXR3b3JrIhkKCVRva2VuTm9kZRIMCgRub2RlGAEgASgJIikKDFRva2VuUHJvamVjdBIMCgRub2RlGAEgASgJEgsKA2RpchgCIAEoCSKdAQoLQ3JlYXRlVG9rZW4SCgoCaWQYASABKAkSDAoEaGFzaBgCIAEoDBIMCgRuYW1lGAMgASgJEigKBXNjb3BlGAQgASgLMhkudmFuZHJhLmFwcC52MS5Ub2tlblNjb3BlEigKBWxldmVsGAUgASgOMhkudmFuZHJhLmFwcC52MS5Ub2tlbkxldmVsEhIKCmV4cGlyZXNfbXMYBiABKAMiGQoLUmV2b2tlVG9rZW4SCgoCaWQYASABKAkihwEKCVRva2VuQ2FsbBILCgNzZXEYASABKAQSDQoFYXRfbXMYAiABKAMSDQoFdG9rZW4YAyABKAkSDgoGbWV0aG9kGAQgASgJEg8KB3Nlc3Npb24YBSABKAkSDwoHb3V0Y29tZRgGIAEoCRIPCgdhZGRyZXNzGAcgASgJEgwKBG5vZGUYCCABKAkiEQoPTGlzdFRva2VuU3RhbXBzIjgKC1Rva2VuU3RhbXBzEikKBnN0YW1wcxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TdGFtcCJhCgpUb2tlblN0YW1wEgoKAmlkGAEgASgJEgwKBGhhc2gYAiABKAwSEgoKZXhwaXJlc19tcxgDIAEoAxIUCgxsYXN0X3VzZWRfbXMYBCABKAMSDwoHcmVtb3ZlZBgFIAEoCCIZCgpQdWxsVG9rZW5zEgsKA2lkcxgBIAMoCSI6CgxTaGFyZWRUb2tlbnMSKgoGdG9rZW5zGAEgAygLMhoudmFuZHJhLmFwcC52MS5TaGFyZWRUb2tlbiJACgtTaGFyZWRUb2tlbhIjCgV0b2tlbhgBIAEoCzIULnZhbmRyYS5hcHAudjEuVG9rZW4SDAoEaGFzaBgCIAEoDCIPCg1Ub2tlbnNDaGFuZ2VkIi4KDFRva2VuUmVtb3ZlZBIKCgJpZBgBIAEoCRISCgpleHBpcmVzX21zGAIgASgDIlYKEEZvcndhcmRUb2tlbkNhbGwSDQoFdG9rZW4YASABKAkSDgoGbWV0aG9kGAIgASgJEg8KB3BheWxvYWQYAyABKAwSEgoKY29tbWFuZF9pZBgEIAEoDCIhCg9Gb3J3YXJkZWRBbnN3ZXISDgoGYW5zd2VyGAEgASgMQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_api_options]);
 
 /**
  * Token is what a Node keeps of a token, in collection "tokens" by id:
@@ -79,6 +79,60 @@ export const TokenSchema: GenMessage<Token> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_tokens, 0);
 
 /**
+ * TokenSelf is what a personal access token may read of itself via
+ * "token.self": its identity, permissions, lifetime, and prior use,
+ * without the creating device's key or any other token.
+ *
+ * @generated from message vandra.app.v1.TokenSelf
+ */
+export type TokenSelf = Message<"vandra.app.v1.TokenSelf"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: vandra.app.v1.TokenScope scope = 3;
+   */
+  scope?: TokenScope | undefined;
+
+  /**
+   * @generated from field: vandra.app.v1.TokenLevel level = 4;
+   */
+  level: TokenLevel;
+
+  /**
+   * @generated from field: int64 created_ms = 5;
+   */
+  createdMs: bigint;
+
+  /**
+   * @generated from field: int64 expires_ms = 6;
+   */
+  expiresMs: bigint;
+
+  /**
+   * last_used_ms is when a non-introspection call last presented this token,
+   * to the minute; 0 if never used before.
+   *
+   * @generated from field: int64 last_used_ms = 7;
+   */
+  lastUsedMs: bigint;
+};
+
+/**
+ * Describes the message vandra.app.v1.TokenSelf.
+ * Use `create(TokenSelfSchema)` to create a new message.
+ */
+export const TokenSelfSchema: GenMessage<TokenSelf> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_tokens, 1);
+
+/**
  * TokenScope is what a token reaches, wherever it is presented: a call is
  * made at the Node of the session it names, and refused there unless the
  * scope reaches it.
@@ -130,7 +184,7 @@ export type TokenScope = Message<"vandra.app.v1.TokenScope"> & {
  * Use `create(TokenScopeSchema)` to create a new message.
  */
 export const TokenScopeSchema: GenMessage<TokenScope> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 1);
+  messageDesc(file_vandra_app_v1_tokens, 2);
 
 /**
  * @generated from message vandra.app.v1.TokenNetwork
@@ -143,7 +197,7 @@ export type TokenNetwork = Message<"vandra.app.v1.TokenNetwork"> & {
  * Use `create(TokenNetworkSchema)` to create a new message.
  */
 export const TokenNetworkSchema: GenMessage<TokenNetwork> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 2);
+  messageDesc(file_vandra_app_v1_tokens, 3);
 
 /**
  * @generated from message vandra.app.v1.TokenNode
@@ -163,7 +217,7 @@ export type TokenNode = Message<"vandra.app.v1.TokenNode"> & {
  * Use `create(TokenNodeSchema)` to create a new message.
  */
 export const TokenNodeSchema: GenMessage<TokenNode> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 3);
+  messageDesc(file_vandra_app_v1_tokens, 4);
 
 /**
  * @generated from message vandra.app.v1.TokenProject
@@ -190,7 +244,7 @@ export type TokenProject = Message<"vandra.app.v1.TokenProject"> & {
  * Use `create(TokenProjectSchema)` to create a new message.
  */
 export const TokenProjectSchema: GenMessage<TokenProject> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 4);
+  messageDesc(file_vandra_app_v1_tokens, 5);
 
 /**
  * Command "token.create" keeps a token a device made, and shares it with
@@ -240,7 +294,7 @@ export type CreateToken = Message<"vandra.app.v1.CreateToken"> & {
  * Use `create(CreateTokenSchema)` to create a new message.
  */
 export const CreateTokenSchema: GenMessage<CreateToken> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 5);
+  messageDesc(file_vandra_app_v1_tokens, 6);
 
 /**
  * Command "token.revoke" ends a token at once, at any Node: its next call
@@ -261,7 +315,7 @@ export type RevokeToken = Message<"vandra.app.v1.RevokeToken"> & {
  * Use `create(RevokeTokenSchema)` to create a new message.
  */
 export const RevokeTokenSchema: GenMessage<RevokeToken> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 6);
+  messageDesc(file_vandra_app_v1_tokens, 7);
 
 /**
  * TokenCall is an entry of feed "token-calls": one call a token made at
@@ -330,7 +384,7 @@ export type TokenCall = Message<"vandra.app.v1.TokenCall"> & {
  * Use `create(TokenCallSchema)` to create a new message.
  */
 export const TokenCallSchema: GenMessage<TokenCall> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 7);
+  messageDesc(file_vandra_app_v1_tokens, 8);
 
 /**
  * Query "token.stamps" answers TokenStamps.
@@ -345,7 +399,7 @@ export type ListTokenStamps = Message<"vandra.app.v1.ListTokenStamps"> & {
  * Use `create(ListTokenStampsSchema)` to create a new message.
  */
 export const ListTokenStampsSchema: GenMessage<ListTokenStamps> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 8);
+  messageDesc(file_vandra_app_v1_tokens, 9);
 
 /**
  * @generated from message vandra.app.v1.TokenStamps
@@ -362,7 +416,7 @@ export type TokenStamps = Message<"vandra.app.v1.TokenStamps"> & {
  * Use `create(TokenStampsSchema)` to create a new message.
  */
 export const TokenStampsSchema: GenMessage<TokenStamps> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 9);
+  messageDesc(file_vandra_app_v1_tokens, 10);
 
 /**
  * @generated from message vandra.app.v1.TokenStamp
@@ -401,7 +455,7 @@ export type TokenStamp = Message<"vandra.app.v1.TokenStamp"> & {
  * Use `create(TokenStampSchema)` to create a new message.
  */
 export const TokenStampSchema: GenMessage<TokenStamp> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 10);
+  messageDesc(file_vandra_app_v1_tokens, 11);
 
 /**
  * Query "token.pull" answers the tokens named, of those the Node holds.
@@ -420,7 +474,7 @@ export type PullTokens = Message<"vandra.app.v1.PullTokens"> & {
  * Use `create(PullTokensSchema)` to create a new message.
  */
 export const PullTokensSchema: GenMessage<PullTokens> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 11);
+  messageDesc(file_vandra_app_v1_tokens, 12);
 
 /**
  * @generated from message vandra.app.v1.SharedTokens
@@ -437,7 +491,7 @@ export type SharedTokens = Message<"vandra.app.v1.SharedTokens"> & {
  * Use `create(SharedTokensSchema)` to create a new message.
  */
 export const SharedTokensSchema: GenMessage<SharedTokens> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 12);
+  messageDesc(file_vandra_app_v1_tokens, 13);
 
 /**
  * @generated from message vandra.app.v1.SharedToken
@@ -459,7 +513,7 @@ export type SharedToken = Message<"vandra.app.v1.SharedToken"> & {
  * Use `create(SharedTokenSchema)` to create a new message.
  */
 export const SharedTokenSchema: GenMessage<SharedToken> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 13);
+  messageDesc(file_vandra_app_v1_tokens, 14);
 
 /**
  * Query "token.changed" tells a Node that the asking one's tokens changed.
@@ -474,7 +528,7 @@ export type TokensChanged = Message<"vandra.app.v1.TokensChanged"> & {
  * Use `create(TokensChangedSchema)` to create a new message.
  */
 export const TokensChangedSchema: GenMessage<TokensChanged> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 14);
+  messageDesc(file_vandra_app_v1_tokens, 15);
 
 /**
  * TokenRemoved is a removal a Node keeps, private, until expires_ms.
@@ -498,7 +552,7 @@ export type TokenRemoved = Message<"vandra.app.v1.TokenRemoved"> & {
  * Use `create(TokenRemovedSchema)` to create a new message.
  */
 export const TokenRemovedSchema: GenMessage<TokenRemoved> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 15);
+  messageDesc(file_vandra_app_v1_tokens, 16);
 
 /**
  * ForwardTokenCall asks this Node to authorize and serve a token request
@@ -538,7 +592,7 @@ export type ForwardTokenCall = Message<"vandra.app.v1.ForwardTokenCall"> & {
  * Use `create(ForwardTokenCallSchema)` to create a new message.
  */
 export const ForwardTokenCallSchema: GenMessage<ForwardTokenCall> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 16);
+  messageDesc(file_vandra_app_v1_tokens, 17);
 
 /**
  * ForwardedAnswer is a forwarded call's answer: the method's response.
@@ -557,5 +611,4 @@ export type ForwardedAnswer = Message<"vandra.app.v1.ForwardedAnswer"> & {
  * Use `create(ForwardedAnswerSchema)` to create a new message.
  */
 export const ForwardedAnswerSchema: GenMessage<ForwardedAnswer> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_tokens, 17);
-
+  messageDesc(file_vandra_app_v1_tokens, 18);

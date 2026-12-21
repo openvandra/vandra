@@ -21,6 +21,7 @@ import {
   type useBrowser,
 } from "@/components/browser";
 import { useCollection } from "../node/hooks.ts";
+import { privateText } from "../shared/masking.ts";
 import { asksBeforeFraming } from "./deviceAddress.ts";
 import { GetBrowser } from "./GetBrowser.tsx";
 import { NotFramed } from "./NotFramed.tsx";
@@ -170,7 +171,7 @@ export function useRemotePages(
               remote,
               ...(agent ? { agent } : {}),
               ...(console ? { console } : {}),
-              ...(error ? { error } : {}),
+              ...(error ? { error: privateText(error) } : {}),
             },
           };
           latest.current(r.page);

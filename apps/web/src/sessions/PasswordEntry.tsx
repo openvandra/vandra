@@ -2,7 +2,7 @@ import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
@@ -17,8 +17,10 @@ import styles from "../shared/Doodle.module.css";
 import { brandPalette } from "../shared/Doodle.tsx";
 import { focusOnOpen } from "../shared/focusOnOpen.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { Critter } from "./Critter.tsx";
+import { Manuals } from "./Manuals.tsx";
 import { OIDCPairing } from "./OIDCPairing.tsx";
 
 // Knock asks node to let this browser in, with its password if given.
@@ -110,11 +112,14 @@ export function PasswordEntry({
               </InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
-          {wrong && <FieldError>{t("password.wrong")}</FieldError>}
-          {error && <FieldError>{error}</FieldError>}
+          {wrong && <PrivateError>{t("password.wrong")}</PrivateError>}
+          {error && <PrivateError>{error}</PrivateError>}
         </Field>
         <OIDCPairing target={oidc} />
       </form>
+      <div className="mt-6">
+        <Manuals />
+      </div>
     </main>
   );
 }

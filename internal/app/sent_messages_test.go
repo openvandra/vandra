@@ -54,6 +54,9 @@ func TestSentOutcomesSurviveUnobservedRemoteQueueChanges(t *testing.T) {
 			remote("queue.remove", &apppb.Unqueue{SessionId: sid, Id: 2, Run: steer})
 			if steer {
 				f.steered("edited remotely")
+				f.eventually("steer acknowledged", func() bool {
+					return f.sentMessages()[1].GetState() == apppb.SentMessage_STATE_STEERED
+				})
 			}
 
 			// A fresh snapshot alone contains the outcome: no observation

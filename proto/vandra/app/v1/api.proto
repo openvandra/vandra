@@ -10,9 +10,11 @@ import "vandra/app/v1/api_options.proto";
 import "vandra/app/v1/app.proto";
 import "vandra/app/v1/bridge.proto";
 import "vandra/app/v1/child_defaults.proto";
+import "vandra/app/v1/consensus.proto";
 import "vandra/app/v1/election.proto";
 import "vandra/app/v1/exit.proto";
 import "vandra/app/v1/limits.proto";
+import "vandra/app/v1/plugin.proto";
 import "vandra/app/v1/prompts.proto";
 import "vandra/app/v1/provider_sync.proto";
 import "vandra/app/v1/relay_sync.proto";
@@ -384,6 +386,24 @@ service Vandra {
   };
 
   option (surface) = {
+    name: "consensus"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.ConsensusStatus"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "The Node's place in the Network's consensus group."
+  };
+
+  option (surface) = {
+    name: "consensus/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB
+    callers: CALLER_KIND_NODE
+    description:
+      "Snapshots of the consensus group's state, in consensus/<sha256>."
+  };
+
+  option (surface) = {
     name: "lan"
     kind: SURFACE_KIND_COLLECTION
     row: "vandra.app.v1.Lan"
@@ -481,6 +501,24 @@ service Vandra {
     callers: CALLER_KIND_DEVICE
     description:
       "Sessions' agent processes."
+  };
+
+  option (surface) = {
+    name: "memory-policy"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.MemoryPolicy"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "How the Node handles new turns when memory is critical."
+  };
+
+  option (surface) = {
+    name: "resources"
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.MachineResources"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Memory, load and free disk space on the Node."
   };
 
   option (surface) = {
@@ -590,6 +628,16 @@ service Vandra {
     callers: CALLER_KIND_DEVICE
     description:
       "Website icons, in favicon/<host>."
+  };
+
+  option (surface) = {
+    name: "file/"
+    prefix: true
+    kind: SURFACE_KIND_BLOB
+    callers: CALLER_KIND_DEVICE
+    permanent: true
+    description:
+      "Files of this Node opened by path, via file.read."
   };
 
   option (surface) = {
@@ -742,13 +790,13 @@ service Vandra {
         "compactions gives pending count, positions, priorities, sources and compactedBefore. "
         "Each row has the session's uri (use it as \"to\"), title, project and "
         "its directory (cwd), agent, model, node and state (idle or working), "
-        "the most recently changed first; \"self\" marks your own session. Its "
+        "the most recently active first; \"self\" marks your own session. Its "
         "ref is how to mention it in what you write for the user: paste the "
         "ref unchanged where you name that session, as text and not in "
         "backticks or a code block, and the user sees it as a link to it.\n"
         "scope: \"project\" (default) lists sessions in a project with the same "
         "name as yours, \"node\" this machine's, \"network\" every machine's. "
-        "query filters by title or project.\n"
+        "query filters by title or project. Pass nextCursor as cursor with the same scope and query for more.\n"
         "If no session clearly matches what you need, do not message the "
         "closest-looking one: tell the user, or ask them which one."
       token_description:
@@ -759,7 +807,10 @@ service Vandra {
         "contextWindow and contextPercent. compactions lists count and pending entries "
         "with queueId, one-based position, priority and triggerSource, plus compactedBefore "
         "and the effective urgent policy. unreachable names the Nodes "
-        "that did not answer. Name a session by its uri: an id alone is of "
+        "that did not answer. limit is at most 500; 0 means 500. Pass nextCursor "
+        "as cursor on the same Node with the same token until absent. The first "
+        "page fixes membership and order; start over if the cursor expires. Truncated means a Node reached its 100000-session ceiling. "
+        "Name a session by its uri: an id alone is of "
         "the token's Node, or else of the Node called."
     };
   }
@@ -886,6 +937,20 @@ service Vandra {
     };
   }
 
+  rpc SessionStartFlow(.vandra.app.v1.StartFlow) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.startFlow"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Creates a session with two to sixteen prompts in one transaction. "
+        "The first starts when admitted. The rest wait in the session queue, "
+        "which advances after each completed turn. For optional checkpoints, "
+        "set pause_before to step numbers from 2 onward. A device resumes "
+        "the waiting step with queue.remove and run set to true."
+    };
+  }
+
   rpc SessionSend(.vandra.app.v1.SendMessage) returns (.google.protobuf.Empty) {
     option (method) = {
       name: "session.send"
@@ -996,7 +1061,8 @@ service Vandra {
         "archived at once; any other only once the user allows it when asked, "
         "so archive one only when the user asked you to. A session that is "
         "working is not archived: stop it first with turn_cancel if you mean "
-        "to."
+        "to. An archived session takes no messages until it is brought back "
+        "with session_unarchive."
       token_description:
         "Archives an idle session and the sessions it started, taking them "
         "out of the session lists while keeping everything they hold; "
@@ -1009,9 +1075,15 @@ service Vandra {
       name: "session.unarchive"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_SESSION
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_CONTROL
       description:
+        "Bring an archived session back to the user's lists, so it takes "
+        "messages again: one you started (or one it started) at once; any "
+        "other only once the user allows it when asked. Only that session "
+        "comes back, not those it started."
+      token_description:
         "Brings an archived session back to the session lists; answers "
         "nothing."
     };
@@ -1058,8 +1130,15 @@ service Vandra {
       permanent: true
       description:
         "Hold a wait in this session on the Node across restarts. Use a timer "
-        "with at_ms, a poll command that exits after checking, or a wait command "
-        "that blocks until done. For CI, bind checks to the exact pushed head SHA; "
+        "with at_ms (first wake in Unix milliseconds) and optional prompt. "
+        "For reminders set repeat:true with timer.every_s (15 to 86400) or "
+        "timer.daily_zone (IANA name, same local time as at_ms). Set expires_s "
+        "to cover the run. max_fires defaults to 20. Missed intervals merge into "
+        "one wake. To run a repeating prompt in a fresh child each time, set "
+        "timer.new_session:true. The user approves the schedule once. Busy "
+        "children skip the next run. Otherwise timers wake this session. "
+        "For commands use poll to check or wait to block until done. "
+        "For CI, bind checks to the exact pushed head SHA; "
         "use the check's exit code, without a trailing echo. Use wait with "
         "attention when the user needs to act. Never put secrets into a command: "
         "use references from request_secret in secret_env. The Node keeps these "
@@ -1176,12 +1255,7 @@ service Vandra {
       name: "queue.reorder"
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
-      callers: CALLER_KIND_GUEST
-      callers: CALLER_KIND_TOKEN
-      token_level: TOKEN_LEVEL_CONTROL
-      level: SHARE_LEVEL_MANAGE
-      description:
-        "Sets the order of the messages waiting in a session's queue. Only devices may cross a compaction. Other callers receive deferred with the original position."
+      description: "Sets the order of the messages waiting in a session's queue."
     };
   }
 
@@ -1511,6 +1585,18 @@ service Vandra {
     };
   }
 
+  rpc FileRead(.vandra.app.v1.ReadPath) returns (.vandra.app.v1.PathInfo) {
+    option (method) = {
+      name: "file.read"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Inspects a file or directory on this Node, returning its metadata, "
+        "directory entries, or a blob name under file/ to stream a file."
+    };
+  }
+
   rpc GitBranch(.vandra.app.v1.ReadBranch) returns (.vandra.app.v1.Branch) {
     option (method) = {
       name: "git.branch"
@@ -1768,6 +1854,17 @@ service Vandra {
     };
   }
 
+  rpc NodeRename(.vandra.app.v1.RenameNode) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.rename"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Renames this machine across the Network without changing its hostname."
+    };
+  }
+
   rpc NodeSetLan(.vandra.app.v1.SetLan) returns (.vandra.app.v1.Lan) {
     option (method) = {
       name: "node.setLan"
@@ -1864,6 +1961,16 @@ service Vandra {
     };
   }
 
+  rpc NodeSetPriceReference(.vandra.app.v1.SetPriceReference) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.setPriceReference"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Sets whose public prices estimate what this Node's agents use through a provider of their own configuration."
+    };
+  }
+
   rpc NodeSetScratch(.vandra.app.v1.SetScratch) returns (.google.protobuf.Empty) {
     option (method) = {
       name: "node.setScratch"
@@ -1871,6 +1978,16 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       description:
         "Sets the directory sessions outside projects run in."
+    };
+  }
+
+  rpc NodeSetMemoryPolicy(.vandra.app.v1.MemoryPolicy) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "node.setMemoryPolicy"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Hold new turns while the Node has less than 5% available memory."
     };
   }
 
@@ -1882,6 +1999,17 @@ service Vandra {
       description:
         "Sets whether sessions agents start run without asking, and with "
         "what."
+    };
+  }
+
+  rpc ConsensusRecv(.vandra.app.v1.ConsensusMessages) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "consensus.recv"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description:
+        "Hands this Node a batch of the consensus group's messages from the "
+        "asking Node."
     };
   }
 
@@ -2074,6 +2202,16 @@ service Vandra {
     };
   }
 
+  rpc CommandStop(.vandra.app.v1.StopCommand) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "command.stop"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Ask the agent to stop one live background command using the run identifier from command.output."
+    };
+  }
+
   rpc CommandOutput(.vandra.app.v1.CommandOutputOpen) returns (stream .vandra.app.v1.CommandOutput) {
     option (method) = {
       name: "command.output"
@@ -2245,6 +2383,144 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       description:
         "Works out how to reach a provider from its address."
+    };
+  }
+
+  rpc PluginOp(.vandra.app.v1.ReadPluginOp) returns (.vandra.app.v1.PluginOutcome) {
+    option (method) = {
+      name: "plugin.op"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_READ
+      description: "Reads the caller's retained local plugin command result by op or Idempotency-Key."
+    };
+  }
+
+  rpc PluginList(.vandra.app.v1.ListPlugins) returns (.vandra.app.v1.ListedPlugins) {
+    option (method) = {
+      name: "plugin.list"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Lists the Network's plugins as this Node knows them. Tokens "
+        "require Network or Node scope."
+    };
+  }
+
+  rpc PluginInfo(.vandra.app.v1.ReadPlugin) returns (.vandra.app.v1.PluginDetail) {
+    option (method) = {
+      name: "plugin.info"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Reads one plugin and the permissions granted to it. Tokens require "
+        "Network or Node scope."
+    };
+  }
+
+  rpc PluginStats(.vandra.app.v1.ReadPlugin) returns (.vandra.app.v1.PluginStats) {
+    option (method) = {
+      name: "plugin.stats"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Reads how one plugin has run on this Node since it started. Tokens "
+        "require Network or Node scope."
+    };
+  }
+
+  rpc PluginEnable(.vandra.app.v1.EnablePlugin) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "plugin.enable"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Enables a plugin in the Network: a person's act, taken only on a "
+        "Node holding the Network's current control document."
+    };
+  }
+
+  rpc PluginDisable(.vandra.app.v1.DisablePlugin) returns (.vandra.app.v1.Disabled) {
+    option (method) = {
+      name: "plugin.disable"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Disable a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\"."
+      description:
+        "Disables a plugin: it stops on this Node at once, and the control "
+        "document is written after."
+    };
+  }
+
+  rpc PluginGrant(.vandra.app.v1.GrantPlugin) returns (.vandra.app.v1.GrantedPlugin) {
+    option (method) = {
+      name: "plugin.grant"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      description:
+        "Grants a plugin a permission its manifest asks for. An elevated "
+        "grant is confirmed by typing the instance id; a critical one is "
+        "proposed, then confirmed with the proposal and the id typed."
+    };
+  }
+
+  rpc PluginRevoke(.vandra.app.v1.RevokePlugin) returns (.vandra.app.v1.RevokedPlugin) {
+    option (method) = {
+      name: "plugin.revoke"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Revoke a permission from a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\"."
+      description:
+        "Revokes a permission from a plugin, every scope of it, at once on "
+        "this Node."
+    };
+  }
+
+  rpc PluginRestart(.vandra.app.v1.RestartPlugin) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "plugin.restart"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Restart a plugin on this Node. Requires Network or Node MANAGE scope."
+      description:
+        "Restarts a plugin on this Node, checking its generation and "
+        "whether it is enabled first."
+    };
+  }
+
+  rpc PluginRetry(.vandra.app.v1.RestartPlugin) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "plugin.retry"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_MANAGE
+      token_description: "Start a failed plugin again on this Node. Requires Network or Node MANAGE scope."
+      description:
+        "Starts again a plugin that failed on this Node."
     };
   }
 
@@ -2476,6 +2752,18 @@ service Vandra {
       permanent: true
       description:
         "Ends a personal access token at once."
+    };
+  }
+
+  rpc TokenSelf(.google.protobuf.Empty) returns (.vandra.app.v1.TokenSelf) {
+    option (method) = {
+      name: "token.self"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_TOKEN
+      token_level: TOKEN_LEVEL_READ
+      description:
+        "Answers the calling token's own metadata: its name, scope, level, "
+        "expiry, and previous last-used time."
     };
   }
 
@@ -2724,6 +3012,15 @@ service Vandra {
     };
   }
 
+  rpc RouterCheck(.vandra.app.v1.CheckRouter) returns (.vandra.app.v1.RouterCoverage) {
+    option (method) = {
+      name: "router.check"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description: "Checks a proposed default against this Node's sessions and active routers."
+    };
+  }
+
   rpc RouterShared(.vandra.app.v1.GetSharedRouter) returns (.vandra.app.v1.RouterSettings) {
     option (method) = {
       name: "router.shared"
@@ -2818,6 +3115,16 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       description:
         "Reads the Markdown for a Vandra release tag."
+    };
+  }
+
+  rpc TranscriptFind(.vandra.app.v1.TranscriptFind) returns (.vandra.app.v1.TranscriptMatch) {
+    option (method) = {
+      name: "transcript.find"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      description:
+        "Counts mentions in a conversation and locates one by index."
     };
   }
 }

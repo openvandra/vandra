@@ -18,7 +18,7 @@ import {
 } from "@/components/agent-turn-footer";
 import type { BrowserPage } from "@/components/browser";
 import { ChipList, chipVariants } from "@/components/chip";
-import { CopyButton, type CopyButtonLabels } from "@/components/copy-button";
+import type { CopyButtonLabels } from "@/components/copy-button";
 import { MessageError } from "@/components/message-error";
 import { ToolCallData, type ToolCallDataLabels } from "@/components/tool-call-data";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -27,7 +27,10 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Message, MessageContent } from "@/components/ui/message";
 import type { LinkLoss } from "../node/retries.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
+import { Masked, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { type MessageKey, t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
 import { callState, type Tasks, TasksContext } from "./backgroundTasks.ts";
@@ -51,11 +54,13 @@ import { SubagentSteps } from "./Subagent.tsx";
 import { type Source, sources } from "./sources.ts";
 import { timedSteers } from "./steerTimes.ts";
 import { TurnFailure } from "./TurnFailure.tsx";
+import { TurnRoute } from "./TurnRoute.tsx";
 import { toolMedia } from "./toolMedia.ts";
 import { turnLabels } from "./turnLabels.ts";
-import { callName, clock, duration, forkPoint, type Row, tokens } from "./turns.ts";
+import { callName, clock, duration, forkPoint, type Row, type TurnUsage, tokens } from "./turns.ts";
 import type { ViaName } from "./turnVia.ts";
 import { keyedFiles, SentActions, ShareMessageMenu } from "./UserMessage.tsx";
+import { whyText } from "./unpriced.ts";
 import { money } from "./usage.ts";
 import { outputPage } from "./viewers.tsx";
 
@@ -563,11 +568,7 @@ export const TurnView = memo(function TurnView({
                   : {})}
               >
                 {stopped && row.byYou && t("turn.stoppedByYou")}
-                {via && (
-                  <AgentTurnFact tooltip={t("turn.viaTooltip", { where: via.full })}>
-                    {via.short}
-                  </AgentTurnFact>
-                )}
+                {via && <RouteFact via={via} />}
                 {/* Each fact says more on hover, as the time does: pressed,
                     they all open the details. */}
                 {models.length > 0 && (
@@ -627,7 +628,11 @@ function TurnDetails({ row, via }: { row: Row & { kind: "turn" }; via: ViaName |
   return (
     <>
       <AgentTurnDetails>
-        {via && <AgentTurnDetail label={t("turn.via")}>{via.full}</AgentTurnDetail>}
+        {via && (
+          <AgentTurnDetail label={t("turn.via")}>
+            <TurnRoute via={via} />
+          </AgentTurnDetail>
+        )}
         {models.length > 0 && (
           <AgentTurnDetail label={t("usage.model")}>{models.join(", ")}</AgentTurnDetail>
         )}
@@ -650,16 +655,7 @@ function TurnDetails({ row, via }: { row: Row & { kind: "turn" }; via: ViaName |
             <AgentTurnDetail label={t("usage.cacheWrite")}>{tokens(u.cacheWrite)}</AgentTurnDetail>
           )}
           <AgentTurnDetail label={t("usage.output")}>{tokens(u.output)}</AgentTurnDetail>
-          <AgentTurnDetail
-            label={t("usage.cost")}
-            note={
-              u.unpriced === u.requests
-                ? undefined
-                : u.unpriced > 0
-                  ? t("turn.partlyPriced", { n: formatNumber(u.unpriced) })
-                  : t("turn.estimate")
-            }
-          >
+          <AgentTurnDetail label={t("usage.cost")} note={costNote(u)}>
             {u.unpriced === u.requests ? t("turn.unpriced") : money(u.cost)}
           </AgentTurnDetail>
         </AgentTurnDetails>
@@ -671,7 +667,7 @@ function TurnDetails({ row, via }: { row: Row & { kind: "turn" }; via: ViaName |
 // NoticeError is an error the agent reported: its first line says what
 // went wrong, the rest what it means.
 function NoticeError({ text }: { text: string }) {
-  const [title = "", ...rest] = text.trim().split("\n");
+  const [title = "", ...rest] = privateText(text, useMasking()).trim().split("\n");
   const more = rest.join("\n").trim();
   return (
     <MessageError
@@ -696,4 +692,28 @@ export function PendingTurn({ since }: { since: number | undefined }) {
       </MessageContent>
     </Message>
   );
+}
+
+function RouteFact({ via }: { via: ViaName }) {
+  const where = useMasking() ? via.masked.full : via.full;
+  return (
+    <AgentTurnFact tooltip={t("turn.viaTooltip", { where })}>
+      <Masked value={via.short} replacement={via.masked.short} />
+    </AgentTurnFact>
+  );
+}
+
+// costNote says what a turn's cost leaves out and why, what of it is
+// estimated, and whether it is as priced when the turn ended.
+function costNote(u: TurnUsage): string {
+  const parts = [
+    u.unpriced === u.requests
+      ? whyText(u.why)
+      : u.unpriced > 0
+        ? t("usage.unpricedCount", { n: formatNumber(u.unpriced), why: whyText(u.why) })
+        : "",
+    u.estimated > 0 ? t("usage.estimatedPart", { amount: money(u.estimated) }) : "",
+    u.snapshot ? t("turn.pricedAtEnd") : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : t("turn.estimate");
 }

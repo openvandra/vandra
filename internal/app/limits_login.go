@@ -56,7 +56,7 @@ func readLogin(tx state.Tx, id string) (*apppb.PlanLogin, bool) {
 }
 
 func recordLogin(tx state.Tx, agent string, p *Provider, version string, started int64, status apppb.PlanLogin_Status) error {
-	id, err := currentPlanID(tx, agent, p, version)
+	id, _, err := currentPlanID(tx, agent, p, version)
 	if err != nil || id == "" {
 		return err
 	}

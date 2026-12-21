@@ -1,5 +1,7 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { GlobeIcon } from "@hugeicons/core-free-icons";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { AccessRow } from "./AccessRow.tsx";
 import { relayLinks } from "./relays.ts";
@@ -10,6 +12,7 @@ import { useRelays } from "./useRelays.ts";
 export function RelayServing({ client }: { client: Remote }) {
   const { relays, error } = useRelays(client);
   const { count, connected, tone } = relayLinks(relays, Boolean(error));
+  const masked = useMasking();
   return (
     <AccessRow
       icon={GlobeIcon}
@@ -23,9 +26,10 @@ export function RelayServing({ client }: { client: Remote }) {
       }
       tone={tone}
       status={
-        error ||
-        (!connected && relays?.states.find((state) => state.lastError)?.lastError) ||
-        undefined
+        privateText(
+          error || (!connected && relays?.states.find((state) => state.lastError)?.lastError) || "",
+          masked,
+        ) || undefined
       }
       route={{ kind: "relays" }}
     />

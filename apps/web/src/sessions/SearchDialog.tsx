@@ -11,11 +11,12 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { Masked, MaskedFolder, MaskedTitle, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { looksAbsolute } from "./folders.ts";
 import { NodeName } from "./NodeLabel.tsx";
-import { inLists, sessionTitle } from "./projects.ts";
+import { inLists, sessionHeading, sessionTitle } from "./projects.ts";
 import { type ProjectRow, visibleProjects } from "./projectsList.ts";
 import { titleHas } from "./search.ts";
 
@@ -114,6 +115,7 @@ export function SearchDialog({
   onAddPath: (path: string) => void;
   onMessages: (text: string) => void;
 }) {
+  const masked = useMasking();
   const [text, setText] = useState("");
   const found = searchFound(
     rows,
@@ -141,6 +143,10 @@ export function SearchDialog({
     >
       <Command shouldFilter={false}>
         <CommandInput
+          // cmdk fixes the type to text and exposes the underlying input by ref.
+          ref={(input) => {
+            if (input) input.type = masked ? "password" : "text";
+          }}
           value={text}
           onValueChange={setText}
           placeholder={t("search.dialog")}
@@ -159,7 +165,7 @@ export function SearchDialog({
               >
                 <HugeiconsIcon icon={FolderAddIcon} strokeWidth={2} />
                 <span className="min-w-0 flex-1 truncate">
-                  {t("search.addFolder", { path: found.path })}
+                  {t("search.addFolder", { path: masked ? "***" : found.path })}
                 </span>
               </CommandItem>
             </CommandGroup>
@@ -183,9 +189,13 @@ export function SearchDialog({
                   }}
                 >
                   <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
-                  <span className="min-w-0 truncate">{row.name}</span>
+                  <span className="min-w-0 truncate">
+                    <MaskedFolder name={row.name} path={row.path} />
+                  </span>
                   {row.hint && (
-                    <span className="min-w-0 truncate text-muted-foreground">{row.hint}</span>
+                    <span className="min-w-0 truncate text-muted-foreground">
+                      <Masked value={row.hint} />
+                    </span>
                   )}
                 </CommandItem>
               ))}
@@ -199,7 +209,9 @@ export function SearchDialog({
                   }}
                 >
                   {agentIcon(session.agent)}
-                  <span className="min-w-0 flex-1 truncate">{sessionTitle(session)}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    <MaskedTitle {...sessionHeading(session)} />
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -215,7 +227,7 @@ export function SearchDialog({
               >
                 <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
                 <span className="min-w-0 flex-1 truncate">
-                  {t("search.inMessages", { text: text.trim() })}
+                  {t("search.inMessages", { text: masked ? "***" : text.trim() })}
                 </span>
               </CommandItem>
             </CommandGroup>

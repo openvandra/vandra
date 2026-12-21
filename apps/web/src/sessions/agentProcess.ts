@@ -4,7 +4,7 @@ import { getMessageLocale } from "../shared/messages.ts";
 
 const mib = 2 ** 20;
 
-// memoryText words a process tree's resident memory: whole megabytes
+// memoryText words a byte count: whole megabytes
 // below a gigabyte, then gigabytes to a tenth.
 export function memoryText(bytes: bigint, locale: string = getMessageLocale()): string {
   const m = Number(bytes) / mib;
@@ -29,14 +29,18 @@ export interface RunningProcess {
   process: AgentProcess;
 }
 
+export function processBytes(p: AgentProcess): bigint {
+  return p.footprintBytes ?? p.rssBytes;
+}
+
 // heaviestFirst is the rows of "processes", the most memory first.
 export function heaviestFirst(rows: readonly Row[]): RunningProcess[] {
   return rows
     .map((r) => ({ session: r.id, process: decodeAgentProcess(r.data) }))
     .sort((a, b) =>
-      a.process.rssBytes === b.process.rssBytes
+      processBytes(a.process) === processBytes(b.process)
         ? a.session.localeCompare(b.session)
-        : a.process.rssBytes > b.process.rssBytes
+        : processBytes(a.process) > processBytes(b.process)
           ? -1
           : 1,
     );

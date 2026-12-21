@@ -21,6 +21,7 @@ const (
 	tokens          = "tokens"
 	tokenHashes     = "token-hashes"
 	tokenRemoved    = "token-removed"
+	tokenSelfQuery  = "token.self"
 	maxTokens       = 1000
 	maxTokenRemoved = 4096
 	maxTokenAge     = 366 * 24 * time.Hour
@@ -337,6 +338,26 @@ func (a *App) revokeTokensOf(tx state.Tx, key string) error {
 		}
 	}
 	return nil
+}
+
+// tokenSelf answers "token.self" with the calling token's own metadata,
+// leaving out the creating device's key.
+type tokenSelf struct{}
+
+func (tokenSelf) Query(ctx context.Context, peer keywire.Peer, _ []byte) ([]byte, error) {
+	t, ok := tokenFrom(ctx, peer)
+	if !ok {
+		return nil, forbidden()
+	}
+	return proto.Marshal(&apppb.TokenSelf{
+		Id:         t.GetId(),
+		Name:       t.GetName(),
+		Scope:      t.GetScope(),
+		Level:      t.GetLevel(),
+		CreatedMs:  t.GetCreatedMs(),
+		ExpiresMs:  t.GetExpiresMs(),
+		LastUsedMs: t.GetLastUsedMs(),
+	})
 }
 
 // tokenPeerKey is the key a token's calls go to the State as: the

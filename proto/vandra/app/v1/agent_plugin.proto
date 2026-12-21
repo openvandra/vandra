@@ -47,6 +47,9 @@ import "vandra/app/v1/bridge.proto";
 //   woken           PluginEmpty, PluginEmpty             capability "waker"
 //   prune           PluginEmpty, PluginEmpty             capability "prune"
 //   processes       PluginEmpty, PluginProcesses         capability "processes"
+//   command-output  PluginCommandOutputRequest, PluginCommandOutput    capability "command-output"
+//   command-stop    PluginStopCommand, PluginEmpty                     capability "command-stop"
+//   command-ports   PluginCommandPortsRequest, PluginCommandPorts      capability "command-ports"
 //   detach          PluginEmpty, PluginEmpty
 //   sign-in         PluginSignIn, PluginSignInResult     capability "sign_in"
 //   stop-resting    PluginEmpty, PluginEmpty             capability "resting"
@@ -487,6 +490,8 @@ message PluginUsage {
   string model = 4;
   string cwd = 5;
   PluginTokens tokens = 6;
+  // unpriced marks a request billed in a way the prices do not cover,
+  // such as at a faster speed.
   bool unpriced = 7;
   bool subagent = 8;
   // window is the most tokens the model's context held; 0 if not known.
@@ -495,6 +500,9 @@ message PluginUsage {
   // apart from tokens; 0 is their prompt, below 0 unknown.
   int64 context = 10;
   bool compacted = 11;
+  // through is the id of the Vandra provider the request went through,
+  // where the agent's record names it.
+  string through = 12;
 }
 
 message PluginOut {
@@ -550,10 +558,13 @@ message PluginPlanRead {
 }
 
 // PluginLimits is one limits event. A window the agent saw but could not
-// read is sent with only its id; the Node counts it as dropped.
+// read is sent with only its id; the Node counts it as dropped. Answering
+// a plan read after a turn, later_ms says a read is due that the agent may
+// not ask before that many milliseconds have passed.
 message PluginLimits {
   string out = 1;
   repeated LimitWindow windows = 2;
+  int64 later_ms = 3;
 }
 
 // PluginCall runs a tool; call is the agent's id for the tool call.
@@ -684,6 +695,8 @@ message PluginCommandOutput {
   int64 at = 2;
   int64 size = 3;
   bool ok = 4;
+  // stop_run is independent of whether output was recorded.
+  string stop_run = 5;
 }
 
 // PluginLiveSessions lists the sessions some process runs now, on this
@@ -814,4 +827,21 @@ message PluginContextWindow {
   int64 reported_window = 5;
   int64 catalog_window = 6;
   string session_id = 7;
+}
+
+message PluginStopCommand {
+  PluginSessionRef session = 1;
+  string task = 2;
+  string run = 3;
+}
+
+// Command ports are sampled with the agent process. Only include TCP
+// listeners that belong to the named commands in this session.
+message PluginCommandPortsRequest {
+  PluginSessionRef session = 1;
+  repeated string tasks = 2;
+}
+
+message PluginCommandPorts {
+  repeated CommandPort ports = 1;
 }

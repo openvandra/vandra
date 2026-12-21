@@ -34,6 +34,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import styles from "../shared/BrandMark.module.css";
 import { BrandMark } from "../shared/BrandMark.tsx";
+import { Masked, useMasking } from "../shared/Masked.tsx";
+import { copyPrivateText } from "../shared/masking.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { relative } from "./PastSessions.tsx";
@@ -80,6 +82,7 @@ export function DeviceRows({
   // told, for a device that shares its name, is what tells it apart.
   told?: (d: Device) => string | undefined;
 }) {
+  const masked = useMasking();
   if (devices.length === 0) return <p className="text-muted-foreground text-sm">{empty}</p>;
   // A date only where access ends: when each paired is not worth a column.
   const dated = devices.some((d) => d.temporary || lapsing(d, now));
@@ -89,14 +92,14 @@ export function DeviceRows({
         // A desktop app goes by its Node's name.
         const name = (d.app && d.node) || d.name || (d.app ? t("devices.app") : d.key.slice(0, 12));
         return (
-          <Item key={d.key} role="listitem" aria-label={name} size="compact">
+          <Item key={d.key} role="listitem" aria-label={masked ? undefined : name} size="compact">
             <ItemMedia variant="icon" className="text-muted-foreground">
               <NodeIcon os={d.os} fallback={d.app ? ComputerIcon : BrowserIcon} />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>
-                <span className="min-w-0 truncate" title={d.key}>
-                  {name}
+                <span className="min-w-0 truncate" title={masked ? undefined : d.key}>
+                  <Masked value={name} />
                 </span>
                 {d.key === ownKey && (
                   <Badge variant="outline" className="shrink-0">
@@ -160,7 +163,7 @@ export function DeviceRows({
                 >
                   <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" sheetTitle={name}>
+                <DropdownMenuContent align="end" sheetTitle={masked ? "***" : name}>
                   {d.temporary && onKeep && (
                     <>
                       <DropdownMenuItem onClick={() => onKeep(d.key)}>
@@ -176,7 +179,7 @@ export function DeviceRows({
                       {t("devices.renameMenu")}
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(d.key)}>
+                  <DropdownMenuItem onClick={() => void copyPrivateText(d.key)}>
                     <HugeiconsIcon icon={Key01Icon} strokeWidth={2} />
                     {t("devices.copyKey")}
                   </DropdownMenuItem>

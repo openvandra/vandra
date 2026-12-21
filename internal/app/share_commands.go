@@ -56,6 +56,14 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 				}
 			}
 			if g.GetReview() {
+				// Refused now, as one sent at once is, not once reviewed.
+				session, err := loadSession(c.Tx, g.GetSession())
+				if err != nil {
+					return err
+				}
+				if err := refuseArchived(session); err != nil {
+					return err
+				}
 				list, err := ids(c.Tx, reviews)
 				if err != nil {
 					return err
@@ -129,7 +137,7 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			if name == "queue.remove" {
 				err = a.unqueueCall(c, unqueue)
 			} else {
-				err = a.editQueued(c.Tx, edit)
+				err = a.editQueued(c.Tx, c.Peer, edit)
 			}
 			if err != nil {
 				return err
@@ -184,6 +192,9 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 func (a *App) sendGuest(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest) error {
 	before, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
+		return err
+	}
+	if err := refuseArchived(before); err != nil {
 		return err
 	}
 	agent := a.agent(before.GetAgent())

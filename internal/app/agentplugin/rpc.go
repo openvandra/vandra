@@ -14,8 +14,10 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/turnctx"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -44,14 +46,19 @@ var kinds = []struct {
 	{"oauth_revoked", app.ErrOAuthRevoked},
 	{"signed_out", app.ErrSignedOut},
 	{"earlier_work", app.ErrEarlierWork},
+	{"before_no_balance", app.ErrBeforeNoBalance},
+	{"before_revoked", app.ErrBeforeRevoked},
+	{"before_limited", app.ErrBeforeLimited},
 	{"transient", app.ErrTransient},
 	{"no_turn", app.ErrNoTurn},
+	{"steer_refused", errSteerRefused},
 	{"lost_track", app.ErrLostTrack},
 	{"fork_point", app.ErrForkPoint},
 	{"canceled", context.Canceled},
 }
 
 type message struct {
+	frame   []byte
 	JSONRPC string          `json:"jsonrpc"`
 	ID      *int64          `json:"id,omitempty"`
 	Method  string          `json:"method,omitempty"`
@@ -99,8 +106,8 @@ type conn struct {
 	r      *bufio.Reader
 	handle handler
 
-	wmu sync.Mutex
-	w   io.Writer
+	writing chan struct{}
+	w       io.Writer
 
 	next atomic.Int64
 
@@ -120,6 +127,7 @@ type conn struct {
 func newConn(r io.Reader, w io.Writer, handle handler) *conn {
 	return &conn{
 		r:        bufio.NewReaderSize(r, 64<<10),
+		writing:  make(chan struct{}, 1),
 		w:        w,
 		handle:   handle,
 		pending:  map[int64]chan *message{},
@@ -148,8 +156,11 @@ func (c *conn) run() error {
 		}
 		var m message
 		if json.Unmarshal(line, &m) != nil || m.JSONRPC != "2.0" {
-			err = fmt.Errorf("agentplugin: not a JSON-RPC message: %.80q", line)
+			err = errors.New("agentplugin: not a JSON-RPC message")
 			break
+		}
+		if m.Method == "" {
+			m.frame = line
 		}
 		if m.Method == "serve" {
 			clear(line)
@@ -219,6 +230,7 @@ func (c *conn) dispatch(m *message) {
 		c.mu.Lock()
 		ch := c.pending[*m.ID]
 		delete(c.pending, *m.ID)
+		delete(c.inbound, *m.ID)
 		c.mu.Unlock()
 		if ch != nil {
 			ch <- m
@@ -244,6 +256,9 @@ func (c *conn) serve(m *message) {
 	go func() {
 		defer c.finished.Done()
 		res, err := c.handle(ctx, m.Method, m.Params)
+		if m.Method == "steer" {
+			err = steeringReply(err)
+		}
 		if m.ID == nil {
 			cancel(nil)
 			return
@@ -279,6 +294,10 @@ func (c *conn) reply(id int64, res proto.Message, err error) {
 }
 
 func (c *conn) write(m *message) error {
+	return c.writeContext(context.Background(), m)
+}
+
+func (c *conn) writeContext(ctx context.Context, m *message) error {
 	b, err := m.encode()
 	if m.Method == "serve" {
 		defer clear(b)
@@ -289,10 +308,48 @@ func (c *conn) write(m *message) error {
 	if len(b) > maxLine {
 		return errTooLong
 	}
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	_, err = c.w.Write(b)
-	return err
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case c.writing <- struct{}{}:
+	}
+	if err := ctx.Err(); err != nil {
+		<-c.writing
+		return err
+	}
+	if c.abort != nil && ctx.Done() != nil {
+		return c.writeCancellable(ctx, m, b)
+	}
+	defer func() { <-c.writing }()
+	if c.abort == nil {
+		_, err = c.w.Write(b)
+		return err
+	}
+	return c.writePipe(b)
+}
+
+// A partially written frame cannot be withdrawn. Time only the active
+// pipe write, renewing the deadline after each completed chunk. A caller
+// cancelling while queued must never abort another session's write.
+func (c *conn) writePipe(b []byte) error {
+	for len(b) != 0 {
+		part := b[:min(len(b), 64<<10)]
+		timer := time.AfterFunc(10*time.Second, c.abort)
+		n, err := c.w.Write(part)
+		if !timer.Stop() {
+			c.abort()
+			return ErrStopped
+		}
+		if err != nil || n != len(part) {
+			c.abort()
+			if err == nil {
+				return io.ErrShortWrite
+			}
+			return err
+		}
+		b = b[n:]
+	}
+	return nil
 }
 
 // encode is m as a line of JSON. Its params and result go in as they are:
@@ -348,9 +405,17 @@ func (m *message) encode() ([]byte, error) {
 	return append(b, "}\n"...), nil
 }
 
+func followsTurn(method string) bool {
+	switch method {
+	case "turn", "reattach", "follow-woken":
+		return true
+	}
+	return false
+}
+
 // call calls method with in, filling out with its result. Cancelling ctx
-// tells the other side to give the call up; the call still waits for its
-// answer, unless ctx ended as the Node detaches. A compaction can still
+// tells the other side to give the call up. Except for steering, its
+// failed turn and detach, the call waits for the answer. A compaction can still
 // bind its native turn id on the way out, before its reply releases out.
 func (c *conn) call(ctx context.Context, method string, in, out proto.Message) error {
 	params, err := protojson.Marshal(in)
@@ -371,7 +436,16 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	}
 	c.pending[id] = ch
 	c.mu.Unlock()
-	if err := c.write(&message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
+	writeCtx := context.Background()
+	read := method == "transcript" || method == "read"
+	if method == "compact" {
+		// Already submitted, compaction must still bind its native turn
+		// during shutdown. Only an uncertain steer can abandon this write.
+		writeCtx = turnctx.SteeringFailure(ctx)
+	} else if read || method == "steer" || followsTurn(method) {
+		writeCtx = ctx
+	}
+	if err := c.writeContext(writeCtx, &message{JSONRPC: "2.0", ID: &id, Method: method, Params: params}); err != nil {
 		c.forget(id)
 		return err
 	}
@@ -380,21 +454,49 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	case m = <-ch:
 	case <-ctx.Done():
 		detached := errors.Is(context.Cause(ctx), app.ErrDetached)
-		c.notify(cancelMethod, &apppb.PluginCancel{Id: id, Detached: detached})
+		cancel := &apppb.PluginCancel{Id: id, Detached: detached}
+		failure := turnctx.SteeringFailure(ctx)
+		if read || method == "steer" || failure.Err() != nil || errors.Is(context.Cause(ctx), app.ErrSteerUnconfirmed) {
+			c.forget(id)
+			c.cancelCall(cancel)
+			if read {
+				return context.Cause(ctx)
+			}
+			return app.ErrSteerUnconfirmed
+		}
+		c.cancelAwaited(failure, cancel)
 		if detached {
 			if method == "compact" {
-				<-ch
+				select {
+				case <-ch:
+				case <-failure.Done():
+					c.forget(id)
+				}
 			} else {
 				c.forget(id)
 			}
 			return context.Cause(ctx)
 		}
-		m = <-ch
+		select {
+		case m = <-ch:
+		case <-failure.Done():
+			c.forget(id)
+			return app.ErrSteerUnconfirmed
+		}
+	}
+	if read && ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 	if m == nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		return c.err
+	}
+	if method == "steer" {
+		if ctx.Err() != nil {
+			return app.ErrSteerUnconfirmed
+		}
+		return m.steeringReceipt(out)
 	}
 	if m.Error != nil {
 		return fromWire(m.Error)
@@ -405,6 +507,28 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	return protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(m.Result, out)
 }
 
+// A user stop normally waits for delivery. If steering fails meanwhile,
+// give the cancellation the same one-second grace as an advisory stop.
+func (c *conn) cancelAwaited(failure context.Context, cancel *apppb.PluginCancel) {
+	if failure.Done() == nil {
+		c.notify(cancelMethod, cancel)
+		return
+	}
+	notify, stop := context.WithCancel(context.Background())
+	defer stop()
+	defer context.AfterFunc(failure, func() {
+		time.AfterFunc(time.Second, stop)
+	})()
+	c.notifyContext(notify, cancelMethod, cancel)
+}
+
+// Advisory cancellation cannot hold up a caller behind another write.
+func (c *conn) cancelCall(cancel *apppb.PluginCancel) {
+	notify, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	c.notifyContext(notify, cancelMethod, cancel)
+}
+
 func (c *conn) forget(id int64) {
 	c.mu.Lock()
 	delete(c.pending, id)
@@ -412,11 +536,36 @@ func (c *conn) forget(id int64) {
 }
 
 func (c *conn) notify(method string, in proto.Message) {
+	c.notifyContext(context.Background(), method, in)
+}
+
+func (c *conn) notifyContext(ctx context.Context, method string, in proto.Message) {
 	params, err := protojson.Marshal(in)
 	if err != nil {
 		return
 	}
-	_ = c.write(&message{JSONRPC: "2.0", Method: method, Params: params})
+	_ = c.writeContext(ctx, &message{JSONRPC: "2.0", Method: method, Params: params})
+}
+
+// Older plugins also reported lost replies as no_turn. Only an explicit
+// pre-delivery refusal may authorize another attempt.
+var errSteerRefused = errors.New("steering not accepted")
+
+func steeringFromWire(e *wireError) error {
+	if e.Code == codeFailed && e.Data != nil && e.Data.Kind == "steer_refused" {
+		return app.ErrNoTurn
+	}
+	return app.ErrSteerUnconfirmed
+}
+
+func steeringReply(err error) error {
+	if err == nil {
+		return nil
+	}
+	if err == app.ErrNoTurn {
+		return errSteerRefused
+	}
+	return app.ErrSteerUnconfirmed
 }
 
 func toWire(err error) *wireError {

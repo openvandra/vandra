@@ -112,7 +112,10 @@ type Update struct {
 	// version such as "26.1", Windows' such as "11 (26100)", or a Linux
 	// distribution's name and version such as "Ubuntu 24.04.1 LTS"; empty
 	// if not known.
-	OsVersion     string `protobuf:"bytes,11,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	OsVersion string `protobuf:"bytes,11,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	// The host and architecture of this running build.
+	Hostname      string `protobuf:"bytes,12,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Arch          string `protobuf:"bytes,13,opt,name=arch,proto3" json:"arch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -220,6 +223,20 @@ func (x *Update) GetRestarts() bool {
 func (x *Update) GetOsVersion() string {
 	if x != nil {
 		return x.OsVersion
+	}
+	return ""
+}
+
+func (x *Update) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *Update) GetArch() string {
+	if x != nil {
+		return x.Arch
 	}
 	return ""
 }
@@ -855,7 +872,7 @@ var File_vandra_app_v1_update_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/update.proto\x12\rvandra.app.v1\x1a\x1evandra/app/v1/api_fields.proto\"\xcf\x02\n" +
+	"\x1avandra/app/v1/update.proto\x12\rvandra.app.v1\x1a\x1evandra/app/v1/api_fields.proto\"\xff\x02\n" +
 	"\x06Update\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
 	"\x05built\x18\x02 \x01(\x03R\x05built\x12\x1c\n" +
@@ -871,7 +888,9 @@ const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\brestarts\x18\n" +
 	" \x01(\bR\brestarts\x12\x1d\n" +
 	"\n" +
-	"os_version\x18\v \x01(\tR\tosVersion\"J\n" +
+	"os_version\x18\v \x01(\tR\tosVersion\x12\x1a\n" +
+	"\bhostname\x18\f \x01(\tR\bhostname\x12\x12\n" +
+	"\x04arch\x18\r \x01(\tR\x04arch\"J\n" +
 	"\vCheckUpdate\x12'\n" +
 	"\foperation_id\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\voperationId\x12\x12\n" +
 	"\x04node\x18\x03 \x01(\tR\x04node\"b\n" +

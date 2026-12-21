@@ -47,3 +47,15 @@ func TestActiveThreadOnAnotherClientsProviderIsNotInterrupted(t *testing.T) {
 		}
 	}
 }
+
+// A thread's provider names the Vandra provider it went through, so that
+// what it used is priced as that provider is; one of Codex's own names
+// none.
+func TestAThreadsProviderNamesTheVandraProvider(t *testing.T) {
+	id := providerID(&app.Provider{ID: "p1", BaseURL: "https://relay.example/v1", SecretFile: "/k"})
+	for provider, want := range map[string]string{id: "p1", "openai": "", "my-relay": "", "vandra-p1": "", "vandra-p1-xyz": ""} {
+		if got := throughOf(provider); got != want {
+			t.Errorf("throughOf(%q) = %q, want %q", provider, got, want)
+		}
+	}
+}

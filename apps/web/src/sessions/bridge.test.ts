@@ -19,6 +19,7 @@ import {
   customTarget,
   fromBridgeValue,
 } from "./ModelPicker.tsx";
+import { maskedGroup } from "./modelPickerMask.tsx";
 import { modelsWith } from "./providers.ts";
 import { askEngines, exitMachine, exitProtection } from "./useBridging.ts";
 
@@ -390,4 +391,41 @@ it("expires per-engine reports without removing older offers", () => {
   expect(standard(now - 300_000)).toBe("unverified");
   expect(standard(now + 86_400_000)).toBe("standard");
   expect(standard(now + 86_400_001)).toBe("unverified");
+});
+
+it("keeps the plaintext fallback and process warnings when hiding an Exit", () => {
+  const now = 5000;
+  const [group] = bridgeGroups(
+    [
+      {
+        node: "exit:e",
+        name: "Sample",
+        engines: [
+          create(EngineSchema, {
+            agent: "lender",
+            protection: EngineProtection.AT_REST_SEALED,
+            plaintextFallback: true,
+            models: [{ id: "sample", name: "Model" }],
+          }),
+        ],
+        fetchedMs: now,
+        limits: new Map(),
+        known: true,
+      },
+    ],
+    undefined,
+    [],
+    "",
+    "",
+    now,
+  );
+  const masked = maskedGroup(group!, "Sample");
+  expect(masked.subtitle).toBe(String(group!.subtitle).replace("Sample", "***"));
+  expect(masked.subtitle).toContain("plaintext");
+});
+
+it("masks a machine even when its name is also part of the location prefix", () => {
+  const group = { id: "local", label: "Local", models: [], place: "here" };
+  const hidden = (name: string) => maskedGroup({ ...group, subtitle: `On ${name}` }, name).subtitle;
+  expect(hidden("On")).toBe(hidden("Sample"));
 });

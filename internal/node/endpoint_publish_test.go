@@ -109,3 +109,56 @@ func TestExitEndpointRefreshKeepsNeutralIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameNodeSurvivesPublicationAndRestart(t *testing.T) {
+	p := testEndpointPublisher(t)
+	discovery := p.id
+	p.setRelays([]string{"wss://relay.test/ws"})
+	p.setLAN(app.LANInfo{URLs: []string{"http://machine.local:7878/"}})
+	if err := p.rename("Build machine"); err != nil {
+		t.Fatal(err)
+	}
+	if got := discovery.publishedName(); got != "Build machine" {
+		t.Fatalf("discovery still shows %q", got)
+	}
+	owner := p.id.Roster.Owners()[0]
+	if owner.Name != "Build machine" || len(owner.Endpoints) != 1 || len(owner.Relays) != 1 || metaOS(owner.Meta) != nodeOS() {
+		t.Fatalf("lost machine details on rename: %+v", owner)
+	}
+	id, err := loadIdentity(p.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Keypair.Public != p.id.Keypair.Public || id.Network != p.id.Network {
+		t.Fatal("rename changed the Node identity")
+	}
+	restarted := newEndpointPublisher(p.dir, id, p.log)
+	if err := restarted.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := id.Roster.Owners()[0].Name; got != "Build machine" {
+		t.Fatalf("republished as %q", got)
+	}
+}
+
+func TestRenameRefusedRecordKeepsPreviousIdentity(t *testing.T) {
+	p := testEndpointPublisher(t)
+	if err := p.rename("Original"); err != nil {
+		t.Fatal(err)
+	}
+	p.relays = []string{"invalid"}
+	if err := p.rename("Rejected"); err == nil {
+		t.Fatal("accepted invalid record")
+	}
+	if p.id.Name != "Original" || p.id.publishedName() != "Original" {
+		t.Fatal("changed in-memory or roster name")
+	}
+	reset, err := loadIdentity(p.dir)
+	if err != nil || reset.Name != "Original" {
+		t.Fatalf("name after restart: %q, %v", reset.Name, err)
+	}
+	p.relays = nil
+	if err := p.flush(); err != nil || p.id.publishedName() != "Original" {
+		t.Fatal("refresh published the rejected name")
+	}
+}

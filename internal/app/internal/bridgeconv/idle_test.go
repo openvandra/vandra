@@ -1,6 +1,7 @@
 package bridgeconv
 
 import (
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -10,12 +11,13 @@ import (
 
 type idleRun struct {
 	Conversation
-	closed bool
+	// Advancing fake time does not synchronize the early check with Close.
+	closed atomic.Bool
 }
 
 func (r *idleRun) Conv() *Conversation { return &r.Conversation }
-func (r *idleRun) Close()              { r.closed = true }
-func (r *idleRun) Alive() bool         { return !r.closed }
+func (r *idleRun) Close()              { r.closed.Store(true) }
+func (r *idleRun) Alive() bool         { return !r.closed.Load() }
 
 func TestIdleExitRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -31,12 +33,12 @@ func TestIdleExitRuns(t *testing.T) {
 		pool.Release(runs[1], true)
 		time.Sleep(15*time.Minute - time.Second)
 		synctest.Wait()
-		if runs[0].closed || runs[1].closed {
+		if !runs[0].Alive() || !runs[1].Alive() {
 			t.Fatal("early eviction")
 		}
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if !runs[0].closed || !runs[1].closed || runs[2].closed {
+		if runs[0].Alive() || runs[1].Alive() || !runs[2].Alive() {
 			t.Fatal("wrong runs evicted")
 		}
 		pool.CloseAll()

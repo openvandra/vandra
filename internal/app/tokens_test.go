@@ -155,6 +155,7 @@ func TestAuthorizeATokenCall(t *testing.T) {
 		{state.KindCommand, "request.answer", false},
 		// Not open to tokens at all.
 		{state.KindCommand, "message.send", false},
+		{state.KindCommand, "command.stop", false},
 		{state.KindCommand, "token.create", false},
 		{state.KindCommand, "device.revoke", false},
 		{state.KindQuery, "browser.list", false},

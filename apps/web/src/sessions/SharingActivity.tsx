@@ -16,6 +16,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
+import { useMasking } from "../shared/Masked.tsx";
 import { type MessageKey, t } from "../shared/messages.ts";
 import { GuestName } from "./GuestName.tsx";
 import { routeHref } from "./route.ts";
@@ -42,6 +43,7 @@ export function SharingActivity({
   person?: string;
   title: (node: string, session: string) => string;
 }) {
+  const masked = useMasking();
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<AuditFilter>({});
   const people = new Map<string, { name: string; anonymous: boolean }>();
@@ -82,7 +84,7 @@ export function SharingActivity({
               { value: "all", label: t("sharing.allPeople") },
               ...[...people].map(([value, person]) => ({
                 value,
-                label: person.name,
+                label: masked ? "***" : person.name,
                 content: <GuestName name={person.name} anonymous={person.anonymous} />,
               })),
             ]}
@@ -157,7 +159,7 @@ export function SharingActivity({
                 </ItemDescription>
                 {(row.path || row.reason) && (
                   <ItemDescription className="line-clamp-none break-all text-xs">
-                    {[row.path, row.reason].filter(Boolean).join(" · ")}
+                    {masked ? "***" : [row.path, row.reason].filter(Boolean).join(" · ")}
                   </ItemDescription>
                 )}
               </ItemContent>

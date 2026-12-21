@@ -50,9 +50,10 @@ var ErrDropped = errors.New("drill: read dropped by a change of configuration")
 // Node is one member's kernel: it owns the document, its own restriction
 // store and the recovery ledger, and drives its consensus plugin.
 type Node struct {
-	ID   uint64
-	net  Net
-	disk *raft.Disk
+	ID  uint64
+	net Net
+	// dir is where the consensus plugin keeps its log.
+	dir  string
 	cons consensus.Plugin
 
 	// Persisted, as if on disk.
@@ -108,11 +109,11 @@ type Pending struct {
 }
 
 // NewNode returns a Node that has not joined a group.
-func NewNode(id uint64, net Net) *Node {
+func NewNode(id uint64, net Net, dir string) *Node {
 	n := &Node{
 		ID:        id,
 		net:       net,
-		disk:      raft.NewDisk(),
+		dir:       dir,
 		store:     map[string]Restriction{},
 		recovered: map[string]Recovery{},
 		blobs:     map[[32]byte][]byte{},
@@ -132,7 +133,7 @@ func (n *Node) volatile() {
 	for _, p := range n.pending {
 		p.Done, p.Err = true, ErrExpired
 	}
-	n.cons = raft.New(n, n.disk, raft.LAN)
+	n.cons = raft.New(n, raft.LAN)
 	n.pending = map[string]*Pending{}
 	n.reads = map[string]*Read{}
 	n.hashes = map[uint64][32]byte{}
@@ -144,7 +145,7 @@ func (n *Node) Form(epoch consensus.Epoch, members []consensus.Member) error {
 	n.doc = newDoc(epoch)
 	ref := n.snapshot()
 	n.pinned = ref.Digest
-	return n.cons.Start(consensus.Start{Epoch: epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
+	return n.cons.Start(consensus.Start{Dir: n.dir, Epoch: epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
 }
 
 // Crash drops everything not persisted; Restart resumes from the log.
@@ -155,9 +156,9 @@ func (n *Node) Crash() { n.cons.Stop(); n.volatile() }
 // nothing of its log.
 func (n *Node) Restart() error {
 	if n.joining != (consensus.Epoch{}) {
-		return n.cons.Start(consensus.Start{Epoch: n.joining, Self: n.ID})
+		return n.cons.Start(consensus.Start{Dir: n.dir, Epoch: n.joining, Self: n.ID})
 	}
-	return n.cons.Start(consensus.Start{Epoch: n.doc.Epoch, Self: n.ID, Applied: n.doc.Applied})
+	return n.cons.Start(consensus.Start{Dir: n.dir, Epoch: n.doc.Epoch, Self: n.ID, Applied: n.doc.Applied})
 }
 
 func (n *Node) isJoining() bool { return n.joining != (consensus.Epoch{}) }
@@ -251,7 +252,7 @@ func (n *Node) Write(c Command) (*Pending, error) {
 		p = &Pending{Op: c.Op, digest: dig, deadline: n.net.Now() + waitFor}
 		n.pending[key] = p
 	}
-	if err := n.cons.Propose(c.encode()); err != nil {
+	if _, err := n.cons.Propose(c.encode()); err != nil {
 		if !retry && !p.Done {
 			delete(n.pending, key)
 		}
@@ -276,12 +277,21 @@ func answer(won Result, digest string) Result {
 // Host side of consensus/1.
 
 func (n *Node) Fetch(from uint64, ref consensus.SnapshotRef) error {
-	if n.blobs[ref.Digest] != nil || n.staged[ref.Digest] != nil {
-		return nil
+	body, held := n.blobs[ref.Digest]
+	if !held {
+		body, held = n.staged[ref.Digest]
 	}
-	body, err := n.fetch(from, ref.Digest)
-	if err != nil {
+	if !held {
+		var err error
+		if body, err = n.fetch(from, ref.Digest); err != nil {
+			return err
+		}
+	}
+	if err := validSnapshot(body, ref); err != nil {
 		return err
+	}
+	if held {
+		return nil
 	}
 	// Staged apart: snapshots raft goes on to reject never evict this
 	// Node's own blobs. The plugin steps the message right after, so the
@@ -314,6 +324,12 @@ func keep(m map[[32]byte][]byte, order [][32]byte, d [32]byte, body []byte, pin 
 func (n *Node) Send(to uint64, msg []byte) { n.net.Send(n.ID, to, msg) }
 
 func (n *Node) Status(s consensus.Status) { n.status = s }
+
+// Failed needs nothing here: the drill never fails a disk.
+func (n *Node) Failed(error) {}
+
+// Leads vouches for no leader: the drill gossips no leader.
+func (n *Node) Leads(uint64, uint64, uint64) bool { return false }
 
 // Committed applies entries in order, skipping any index already applied.
 func (n *Node) Committed(entries []consensus.Entry) {
@@ -384,8 +400,29 @@ func (n *Node) snapshot() consensus.SnapshotRef {
 	return consensus.SnapshotRef{Epoch: n.doc.Epoch, Index: n.doc.Applied, Digest: d}
 }
 
-// Install makes a staged snapshot the document; the plugin calls it only
-// for a snapshot raft accepted.
+// validSnapshot decodes a fetched body and checks it is the state ref
+// names: its epoch and index, a valid configuration, and a lineage of
+// earlier epochs only, in order.
+func validSnapshot(body []byte, ref consensus.SnapshotRef) error {
+	d, err := decodeDoc(body)
+	if err != nil || d.Applied != ref.Index || d.Epoch != ref.Epoch {
+		return errors.New("drill: snapshot does not match its ref")
+	}
+	if err := Validate(ref.Members); err != nil {
+		return fmt.Errorf("drill: snapshot configuration: %w", err)
+	}
+	prev := consensus.Epoch{}
+	for _, f := range d.Lineage {
+		if !prev.Less(f.Epoch) && prev != (consensus.Epoch{}) || !f.Epoch.Less(d.Epoch) {
+			return errors.New("drill: snapshot lineage out of order")
+		}
+		prev = f.Epoch
+	}
+	return nil
+}
+
+// Install makes a fetched snapshot the document; the plugin calls it
+// only for a snapshot raft accepted. Fetch validated it.
 func (n *Node) Install(ref consensus.SnapshotRef) error {
 	body := n.staged[ref.Digest]
 	if body == nil {
@@ -395,8 +432,8 @@ func (n *Node) Install(ref consensus.SnapshotRef) error {
 		return errors.New("drill: snapshot not staged")
 	}
 	d, err := decodeDoc(body)
-	if err != nil || d.Applied != ref.Index || d.Epoch != ref.Epoch {
-		return errors.New("drill: snapshot does not match its ref")
+	if err != nil {
+		return err
 	}
 	n.pinned = ref.Digest
 	n.keepBlob(ref.Digest, body)

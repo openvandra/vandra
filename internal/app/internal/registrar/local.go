@@ -4,140 +4,139 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
-// Local is a registrar of one Node: it commits in memory, at once, and is
-// always fresh, as a single-Node Network's group is. It stands in until
-// the consensus group replaces it.
+// Local is a registrar of one Node: it commits at once, and is fresh
+// while its Node is the Network's only one, as a single-Node Network's
+// group is. It stands in until the consensus group replaces it.
 type Local struct {
+	writers sync.Mutex
 	mu      sync.Mutex
-	entries map[string]Entry
-	// active is each instance's active generation.
-	active map[string]string
-	total  int
-	next   uint64
+	m       *Machine
+	next    uint64
+	// store, if set, keeps what each commit changed before it is
+	// answered; alone, if set, says whether this Node is the Network's
+	// only one.
+	store Store
+	alone func() bool
 }
+
+// Store keeps a Local's entries across restarts.
+type Store interface {
+	// Save keeps the entries one commit changed, a nil Value one it
+	// deleted; until it returns nil the commit is not answered, and on an
+	// error it is undone.
+	Save(changed []Entry) error
+}
+
+// localEpoch is the one epoch a Local registrar commits in.
+var localEpoch = consensus.Epoch{N: 1}
 
 var _ Registrar = (*Local)(nil)
 
-func NewLocal() *Local { return &Local{entries: map[string]Entry{}, active: map[string]string{}} }
+func NewLocal() *Local { return &Local{m: NewMachine(localEpoch)} }
+
+// NewLocalFrom is a Local holding the entries store kept, keeping what it
+// commits in store. alone says whether this Node is the Network's only
+// one: while it is not, the Local is not fresh, as no Node is that cannot
+// reach the Network's group.
+func NewLocalFrom(entries []Entry, store Store, alone func() bool) (*Local, error) {
+	l := NewLocal()
+	l.store, l.alone = store, alone
+	for _, e := range entries {
+		if e.Revision.Epoch != localEpoch || e.Revision.Index == 0 || e.Value == nil {
+			return nil, fmt.Errorf("registrar: kept entry %q has no local revision or no value", e.Key)
+		}
+		l.m.entries[e.Key] = stored{Rev: e.Revision, Value: slices.Clone(e.Value)}
+		l.m.total += len(e.Key) + len(e.Value)
+		l.next = max(l.next, e.Revision.Index)
+		if id, ok := strings.CutPrefix(e.Key, InstancePrefix); ok {
+			var v struct {
+				Generation string `json:"generation"`
+				Removed    bool   `json:"removed"`
+			}
+			if err := json.Unmarshal(e.Value, &v); err != nil {
+				return nil, fmt.Errorf("registrar: kept instance %q: %w", id, err)
+			}
+			if !v.Removed {
+				l.m.active[id] = v.Generation
+			}
+		}
+	}
+	l.m.Applied = l.next
+	return l, nil
+}
 
 func (l *Local) Get(_ context.Context, key string) (Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e, ok := l.entries[key]
-	if !ok {
-		return Entry{Key: key}, nil
-	}
-	return Entry{Key: key, Revision: e.Revision, Value: slices.Clone(e.Value)}, nil
+	return l.m.Get(key), nil
 }
 
 func (l *Local) List(_ context.Context, prefix string) ([]Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	var out []Entry
-	for k, e := range l.entries {
-		if strings.HasPrefix(k, prefix) {
-			out = append(out, Entry{Key: k, Revision: e.Revision, Value: slices.Clone(e.Value)})
-		}
-	}
-	slices.SortFunc(out, func(a, b Entry) int { return strings.Compare(a.Key, b.Key) })
-	return out, nil
+	return l.m.List(prefix), nil
 }
 
-func (l *Local) Commit(_ context.Context, c Command) (uint64, error) {
-	if len(c.Key)+len(c.Value) > MaxEntry {
-		return 0, fmt.Errorf("%w: entry %q over %d bytes", ErrFull, c.Key, MaxEntry)
+func (l *Local) Commit(_ context.Context, c Command) (Revision, error) {
+	l.writers.Lock()
+	defer l.writers.Unlock()
+	if l.store == nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.next++
+		return applyLocal(l.m, l.next, c)
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	switch c.Kind {
-	case KindPut:
-		if strings.HasPrefix(c.Key, InstancePrefix) || strings.HasPrefix(c.Key, grantPrefix) {
-			return 0, ErrReserved
-		}
-		if l.entries[c.Key].Revision != c.IfRevision {
-			return 0, ErrConflict
-		}
-	case KindInstance:
-		if c.Key != InstancePrefix+c.Instance {
-			return 0, ErrReserved
-		}
-		if err := checkInstance(c); err != nil {
-			return 0, err
-		}
-		if l.entries[c.Key].Revision != c.IfRevision {
-			return 0, ErrConflict
-		}
-	case KindGrant, KindEnd:
-		if c.Generation == "" || l.active[c.Instance] != c.Generation || !strings.HasPrefix(c.Key, GrantPrefix(c.Instance, c.Generation)) {
-			return 0, ErrStaleGeneration
-		}
-		if l.entries[InstancePrefix+c.Instance].Revision != c.IfRevision {
-			return 0, ErrStaleInstance
-		}
-		if c.Kind == KindEnd {
-			return l.end(c)
-		}
-	default:
-		return 0, fmt.Errorf("registrar: unknown command %q", c.Kind)
-	}
-	rev, err := l.write(c.Key, c.Value)
-	if err != nil || c.Kind != KindInstance {
+	// Only writers replace the published machine. Stage privately so readers
+	// can still resolve the last committed generation while Save waits on State.
+	next := *l.m
+	next.entries = maps.Clone(l.m.entries)
+	next.active = maps.Clone(l.m.active)
+	next.ledger.load(l.m.ledger.list(), l.m.ledger.clock)
+	next.dirty = newDirty()
+	rev, err := applyLocal(&next, l.next+1, c)
+	if err != nil {
 		return rev, err
 	}
-	l.active[c.Instance] = c.Generation
-	if c.Generation == "" {
-		delete(l.active, c.Instance)
+	changed := make([]Entry, 0, len(next.dirty.entries))
+	for key := range next.dirty.entries {
+		changed = append(changed, next.Get(key))
 	}
-	keep := GrantPrefix(c.Instance, c.Generation)
-	for k := range l.entries {
-		if strings.HasPrefix(k, grantPrefix+c.Instance+"/") && (c.Generation == "" || !strings.HasPrefix(k, keep)) {
-			_, _ = l.write(k, nil)
-		}
+	slices.SortFunc(changed, func(a, b Entry) int { return strings.Compare(a.Key, b.Key) })
+	if err := l.store.Save(changed); err != nil {
+		return Revision{}, err
 	}
+	l.mu.Lock()
+	l.m, l.next = &next, next.Applied
+	l.mu.Unlock()
 	return rev, nil
 }
 
-// end applies a KindEnd whose preconditions held.
-func (l *Local) end(c Command) (uint64, error) {
-	if c.Value != nil {
-		return 0, fmt.Errorf("registrar: an end command carries no value")
-	}
-	for k := range l.entries {
-		if strings.HasPrefix(k, c.Key) {
-			_, _ = l.write(k, nil)
-		}
-	}
-	key := InstancePrefix + c.Instance
-	return l.write(key, l.entries[key].Value)
+func applyLocal(m *Machine, index uint64, c Command) (Revision, error) {
+	op := strconv.FormatUint(index, 10)
+	res := m.Apply(index, Proposal{Op: op, Principal: "local", At: time.Now().UnixMilli(), Command: c})
+	return res.Revision, res.Err()
 }
 
-func (l *Local) write(key string, value []byte) (uint64, error) {
-	old := l.entries[key]
-	size := l.total - len(old.Key) - len(old.Value)
-	if value == nil {
-		delete(l.entries, key)
-		l.total = size
-		return 0, nil
+func (l *Local) Fresh() bool { return l.alone == nil || l.alone() }
+
+// StampAge is 0 while this Node is the Network's only one, its own group,
+// always current; with others it holds no stamp.
+func (l *Local) StampAge() (time.Duration, bool) {
+	if !l.Fresh() {
+		return 0, false
 	}
-	if size+len(key)+len(value) > MaxTotal {
-		return 0, ErrFull
-	}
-	l.next++
-	l.entries[key] = Entry{Key: key, Revision: l.next, Value: slices.Clone(value)}
-	l.total = size + len(key) + len(value)
-	return l.next, nil
+	return 0, true
 }
-
-func (l *Local) Fresh() bool { return true }
-
-// StampAge is 0: a single Node is its own group, always current.
-func (l *Local) StampAge() (time.Duration, bool) { return 0, true }
 
 // checkInstance refuses an instance entry whose value names another
 // instance, or another generation than the command makes active: the

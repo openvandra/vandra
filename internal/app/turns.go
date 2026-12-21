@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/turnctx"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -19,10 +20,14 @@ import (
 const endTimeout = 5 * time.Second
 
 type turn struct {
+	pool          *poolAttempt
+	followingPool bool
 	// Guarded by App.mu. Finish restoring rejected steering before dispatch.
 	steeringDone       chan struct{}
 	steeringCancel     context.CancelFunc
+	failSteering       context.CancelFunc
 	steeringClosed     bool
+	steeringPending    bool
 	routeVia           atomic.Pointer[apppb.TurnVia]
 	routeMu            sync.Mutex
 	routed             bool
@@ -105,6 +110,8 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 	}
 	defer func() { a.mu.Lock(); a.stepping = false; a.mu.Unlock() }()
+	var waitingForMemory bool
+	var deliver func(bool)
 	var start, running *turn
 	var version string
 	var seen *apppb.Session
@@ -112,6 +119,7 @@ func (a *App) step(ctx context.Context, id string) error {
 	// start on, for the turn to keep.
 	var held *lease
 	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
+		waitingForMemory = false
 		start, running, seen = nil, nil, nil
 		if held != nil {
 			held.release()
@@ -131,6 +139,19 @@ func (a *App) step(ctx context.Context, id string) error {
 		if t == nil && a.stopBusy(id) {
 			// Looked at again once its process has stopped or started.
 			return nil
+		}
+		var queue *sessionQueue
+		var q *apppb.QueuedMessage
+		if t == nil && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
+			if queue, err = loadQueue(tx, id); err != nil {
+				return err
+			}
+			q = queue.starting()
+			if q != nil {
+				if waitingForMemory, err = a.holdForMemory(queue); err != nil || waitingForMemory {
+					return err
+				}
+			}
 		}
 		var agent Agent
 		if t == nil {
@@ -156,21 +177,14 @@ func (a *App) step(ctx context.Context, id string) error {
 				agent = l.Agent
 			}
 		}
-		var queue *sessionQueue
-		var q *apppb.QueuedMessage
-		if t == nil && s.GetState() == apppb.SessionState_SESSION_STATE_RUNNING {
-			if queue, err = loadQueue(tx, id); err != nil {
-				return err
-			}
-			q = queue.starting()
-		}
 		switch {
 		case t != nil:
 			if s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING {
 				t.cancel(nil)
 				return nil
 			}
-			return a.takeSteering(tx, id, t)
+			deliver, err = a.takeSteering(tx, id, t)
+			return err
 		case q != nil && held != nil && useOf(q) != apppb.AgentUse_AGENT_USE_PERSON && onOwnAccount(s) && a.gens.unreported(held.generation):
 			// A person's own turn is allowed on every account; any other
 			// may not be, so it starts once the account has first said
@@ -181,6 +195,24 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.waitAccount(gen, id)
 			return nil
 		case q != nil:
+			pool, err := a.startPool(tx, s, useOf(q))
+			if err != nil {
+				var rejection *state.Rejection
+				if !errors.As(err, &rejection) {
+					return err
+				}
+				if err := queue.clearStarting(turnID(s.GetTurns() + 1)); err != nil {
+					return err
+				}
+				return a.failStarting(tx, s, q, rejection.Message)
+			}
+			if pool != nil && onOwnAccount(s) {
+				b, _, err := tx.Get(sharePrivate, homePlanVersion+s.GetAgent())
+				if err != nil {
+					return err
+				}
+				version = string(b)
+			}
 			// One whose agent cannot say starts: the turn learns it, and
 			// waits within a bound.
 			if hold, _, err := a.holdsFor(tx, s, agent, q.GetId(), ask); err != nil || hold {
@@ -196,7 +228,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				}
 				return err
 			}
-			if err := queue.clearStarting(); err != nil {
+			if err := queue.clearStarting(turnID(s.GetTurns() + 1)); err != nil {
 				return err
 			}
 			prompt := Prompt{Text: q.GetText()}
@@ -275,6 +307,12 @@ func (a *App) step(ctx context.Context, id string) error {
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), DecisionId: q.GetDecisionId(), Priority: q.GetPriority(), TriggerSource: q.GetTriggerSource(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
+			start.pool = pool
+			if pool != nil {
+				if err := markPoolTurn(tx, id, start.record.GetId(), provider); err != nil {
+					return err
+				}
+			}
 			if compact {
 				start.record.CompactQueueId = q.GetId()
 				start.record.KeepQueuePaused = q.GetKeepQueuePaused()
@@ -291,7 +329,11 @@ func (a *App) step(ctx context.Context, id string) error {
 			if err := recordSent(tx, id, q.GetSender(), q.GetSentId(), apppb.SentMessage_STATE_STARTED, start.record.GetId()); err != nil {
 				return err
 			}
-			priceThrough(provider).record(start.record)
+			price, err := priceThrough(tx, provider)
+			if err != nil {
+				return err
+			}
+			price.record(start.record)
 			start.record.Provider = proto.String(providerID(provider))
 			if start.record.Via, err = viaOf(tx, s); err != nil {
 				return err
@@ -322,6 +364,14 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 		return saveSession(tx, s)
 	})
+	if deliver != nil {
+		deliver(err == nil)
+	}
+	if err == nil && !waitingForMemory {
+		a.mu.Lock()
+		delete(a.gated[memoryPressureGate], id)
+		a.mu.Unlock()
+	}
 	if err == nil && seen != nil {
 		// Its transcript may be another's now, as after it was taken back.
 		a.transcripts.moved(id, sourceOf(transcriptRef(seen)))
@@ -353,8 +403,10 @@ func (a *App) step(ctx context.Context, id string) error {
 	start.lease = held
 	held.startTurn()
 	start.ctx, start.cancel = context.WithCancelCause(ctx)
+	start.ctx, start.failSteering = turnctx.WithSteeringFailure(start.ctx)
 	start.alive.Store(time.Now().UnixNano())
 	a.mu.Lock()
+	start.steeringClosed = true
 	a.active[id] = start
 	start.stall = a.stall
 	a.mu.Unlock()
@@ -453,28 +505,65 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// turn: what they wait on will not come.
 		a.releaseBridges(id, false)
 	}
-	readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
-	_ = a.publish(readCtx, id, t)
-	epoch, head := a.transcripts.head(id)
-	said := ""
-	if len(t.record.GetMessages()) > 0 {
-		said = a.lastSaid(readCtx, id, t.record, epoch, head)
+	unconfirmed := t.record.GetUnconfirmedSteer() != 0
+	var epoch []byte
+	var head uint64
+	var said string
+	var used *apppb.TurnUsage
+	var recorded bool
+	// A silent plugin can hold either transcript lock. Commit uncertainty
+	// without even consulting the cached head, leaving the end unknown.
+	if !unconfirmed {
+		readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+		_ = a.publish(readCtx, id, t)
+		epoch, head = a.transcripts.head(id)
+		if len(t.record.GetMessages()) > 0 {
+			said = a.lastSaid(readCtx, id, t.record, epoch, head)
+		}
+		used = a.turnUsage(readCtx, id, t.record, epoch, head)
+		recorded = t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
+		cancelRead()
 	}
-	used := a.turnUsage(readCtx, id, t.record, epoch, head)
-	recorded := t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
-	cancelRead()
 	code := failureCode(err)
+	if t.followingPool && (status == apppb.TurnStatus_TURN_STATUS_FAILED || status == apppb.TurnStatus_TURN_STATUS_INTERRUPTED) {
+		msg = poolRecoveryPaused
+	}
+	if t.pool != nil {
+		if unconfirmed {
+			t.notePoolAttempt("steering_unconfirmed")
+		} else {
+			t.notePoolAttempt(status.String())
+		}
+	}
+	if t.pool != nil && status == apppb.TurnStatus_TURN_STATUS_FAILED {
+		msg = "Execution uncertain, pool paused without replay"
+		if !t.submitted.Load() {
+			switch {
+			case errors.Is(err, ErrBeforeNoBalance):
+				msg = "Insufficient balance, pool paused with no eligible retry"
+			case errors.Is(err, ErrBeforeRevoked):
+				msg = "Credential revoked, pool paused with no eligible retry"
+			case errors.Is(err, ErrBeforeLimited):
+				msg = "Rate limited, pool paused with no eligible retry"
+			case code != "":
+				msg = code + ", pool paused"
+			}
+		}
+	}
+	if unconfirmed {
+		status, msg, code, err = apppb.TurnStatus_TURN_STATUS_FAILED, ErrSteerUnconfirmed.Error(), "", ErrSteerUnconfirmed
+	}
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	var agentID string
-	a.recordEnd(ctx, id, t, func(tx state.Tx) error {
+	committed := a.recordEnd(ctx, id, t, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
 		}
 		agentID = s.GetAgent()
 		cancelling := s.GetState() == apppb.SessionState_SESSION_STATE_CANCELLING
-		paused := t.record.GetKeepQueuePaused()
+		paused := unconfirmed || t.record.GetKeepQueuePaused()
 		stopped(s)
 		s.LastTurn = outcome(status, msg)
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
@@ -494,10 +583,10 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// its asks; it is the user's to stop. One stopped at a plan limit
 		// goes on once it resets only if the user asks.
 		carried := t.record.GetMessages()
-		if status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
+		if t.pool == nil && !t.followingPool && status == apppb.TurnStatus_TURN_STATUS_FAILED && !t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient && !errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
 			carried = nil
-		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED {
+		} else if status == apppb.TurnStatus_TURN_STATUS_FAILED && !unconfirmed {
 			markLimited(s.LastTurn, t)
 		}
 		if err := t.saveRecord(tx, id); err != nil {
@@ -530,7 +619,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 				return err
 			}
 		}
-		if err := a.turnEnded(tx, s, t.record); err != nil {
+		if err := a.finishTurn(tx, s, t.record); err != nil {
 			return err
 		}
 		if t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED {
@@ -545,8 +634,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		a.liveChanged(id)
 	}
 	// What the turn used of its agent's own plan may be worth reading.
-	if agentID != "" && t.ref.Provider == nil {
-		a.readPlanAfterTurn(ctx, agentID, t.agent)
+	if committed && !unconfirmed && agentID != "" && t.ref.Provider == nil {
+		a.readPlanAfterTurn(ctx, id, agentID, t.homeVersion)
 	}
 	if a.stopAsked(id) {
 		// Its process stops now the turn has ended.
@@ -562,7 +651,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 
 // recordEnd removes the active turn with its end, restoring it if the
 // write fails. Each retry has its own budget, independent of the transcript.
-func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(state.Tx) error) {
+func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(state.Tx) error) bool {
 	for {
 		endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
 		err := a.srv.Update(endCtx, func(tx state.Tx) error {
@@ -576,7 +665,7 @@ func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(stat
 		})
 		cancel()
 		if err == nil {
-			break
+			return true
 		}
 		slog.Error("recording turn end failed", "session", id, "err", err)
 		a.mu.Lock()
@@ -587,11 +676,11 @@ func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(stat
 		a.mu.Unlock()
 		if current != nil && current != t {
 			// Another look has already taken over recovery of the turn.
-			return
+			return false
 		}
 		if ctx.Err() != nil {
 			// The next Node recovers the still-running record.
-			break
+			return false
 		}
 		timer := time.NewTimer(retrackAfter)
 		select {
@@ -600,7 +689,7 @@ func (a *App) recordEnd(ctx context.Context, id string, t *turn, write func(stat
 			timer.Stop()
 		}
 		if ctx.Err() != nil {
-			break
+			return false
 		}
 	}
 }

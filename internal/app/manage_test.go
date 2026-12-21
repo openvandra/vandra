@@ -37,7 +37,7 @@ func TestClosedSessionsAreListedAgainWhenSentTo(t *testing.T) {
 	f.must("session.send", send("one"))
 	f.started("one")
 	// Not while its turn runs.
-	f.reject("running", "session.archive", &apppb.ArchiveSession{SessionId: sid})
+	f.reject(codeNotIdle, "session.archive", &apppb.ArchiveSession{SessionId: sid})
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})

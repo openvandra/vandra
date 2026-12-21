@@ -306,6 +306,10 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capWaker)
 	case reflect.TypeFor[app.Pruner]():
 		return has(capPrune)
+	case reflect.TypeFor[app.CommandPortReporter]():
+		return has(capRunning) && has(capCommandPorts)
+	case reflect.TypeFor[app.CommandStopping]():
+		return has(capCommandStop) && has(capRecord)
 	case reflect.TypeFor[app.Recording]():
 		return has(capRecord)
 	case reflect.TypeFor[app.SignIner]():
@@ -368,15 +372,19 @@ func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, 
 	if err != nil {
 		return errors.Join(app.ErrTransient, err)
 	}
-	out.Submitted()
-	return c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err = c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	// A lost RPC reply is still an uncertain submission.
+	if !app.RejectedBeforeExecution(err) && !errors.Is(err, app.ErrEarlierWork) {
+		out.Submitted()
+	}
+	return err
 }
 
 func (p *Plugin) Transcript(s app.SessionRef) app.Transcript {
 	var got apppb.PluginTranscript
 	if err := p.quick("transcript", sessionOut(s), &got); err != nil {
 		p.log.Warn("agent plugin transcript", "cause", bridge.ParseCause(err.Error()).Class)
-		return app.Transcript{}
+		return app.Transcript{Unavailable: true}
 	}
 	return transcriptIn(&got)
 }
@@ -490,7 +498,11 @@ func (p *Plugin) SignIn(ctx context.Context, challenge func(app.SignInChallenge)
 }
 
 func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) error {
-	return p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err := p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, &apppb.PluginEmpty{})
+	if err != nil && err != app.ErrNoTurn {
+		return app.ErrSteerUnconfirmed
+	}
+	return err
 }
 
 func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
@@ -526,10 +538,20 @@ func (p *Plugin) SubagentState(ctx context.Context, s app.SessionRef, call strin
 	return got.GetState(), err
 }
 
+func (p *Plugin) CommandPorts(ctx context.Context, s app.SessionRef, tasks []string) ([]*apppb.CommandPort, error) {
+	var got apppb.PluginCommandPorts
+	err := p.call(ctx, "command-ports", &apppb.PluginCommandPortsRequest{Session: sessionOut(s), Tasks: tasks}, &got)
+	return got.GetPorts(), err
+}
+
+func (p *Plugin) StopCommand(ctx context.Context, s app.SessionRef, task, run string) error {
+	return p.call(ctx, "command-stop", &apppb.PluginStopCommand{Session: sessionOut(s), Task: task, Run: run}, nil)
+}
+
 func (p *Plugin) CommandOutput(ctx context.Context, s app.SessionRef, task string, at int64, max int) (app.Printed, bool, error) {
 	var got apppb.PluginCommandOutput
 	err := p.call(ctx, "command-output", &apppb.PluginCommandOutputRequest{Session: sessionOut(s), Task: task, At: at, Max: int32(min(max, 1<<30))}, &got)
-	return app.Printed{Data: got.GetData(), At: got.GetAt(), Size: got.GetSize()}, got.GetOk(), err
+	return app.Printed{Data: got.GetData(), At: got.GetAt(), Size: got.GetSize(), StopRun: got.GetStopRun()}, got.GetOk(), err
 }
 
 func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
@@ -860,6 +882,11 @@ func (p *Plugin) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 	var got apppb.PluginLimits
 	if err := p.call(ctx, "plan-limits", &apppb.PluginPlanRead{AfterTurn: afterTurn}, &got); err != nil {
 		return nil, err
+	}
+	if got.GetLaterMs() > 0 {
+		// The Node bounds the wait; bounded here first, so no count of
+		// milliseconds overflows it.
+		return nil, &app.PlanLater{After: time.Duration(min(got.GetLaterMs(), time.Hour.Milliseconds())) * time.Millisecond}
 	}
 	return got.GetWindows(), nil
 }

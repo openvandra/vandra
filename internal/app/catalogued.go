@@ -87,9 +87,11 @@ func (r *catalogued) HandleQuery(name string, src state.QuerySource, opts ...sta
 	if a, ok := r.method(name, apppb.MethodKind_METHOD_KIND_QUERY); ok {
 		switch name {
 		case followSessionQuery, tokenFollowQuery:
-			opts = append(opts, state.WithAdmit(queryAdmission(followSlots(), "too many concurrent follows")), state.WithDeadline(QueryTimeout))
+			opts = append(opts, state.WithAdmit(queryAdmission(followSlots(), "too many concurrent follows")), state.WithDeadline(QueryTimeout), state.WithMaxPayload(ordinaryQueryArgs))
+		case consensusRecvQuery:
+			opts = append(opts, state.WithAdmit(queryAdmission(consensusSlots, "too many consensus batches")), state.WithDeadline(deliverWait), state.WithMaxPayload(maxConsensusArgs))
 		default:
-			opts = append(opts, state.WithAdmit(r.ordinary), state.WithDeadline(10*time.Second))
+			opts = append(opts, state.WithAdmit(r.ordinary), state.WithDeadline(10*time.Second), state.WithMaxPayload(ordinaryQueryArgs))
 		}
 		r.add(r.srv.HandleQuery(name, src, a, opts...))
 	}

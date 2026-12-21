@@ -315,7 +315,7 @@ export type RouteLabel =
   | { kind: "mixed"; routes: Route[] }
   | { kind: "relay"; machines: number };
 
-const routeKey = (r: Route) =>
+export const routeKey = (r: Route) =>
   r.kind === "direct" ? "direct" : r.kind === "relayed" ? `relay ${r.relay}` : `via ${r.through}`;
 
 function summarize(links: Link[]): RouteLabel {

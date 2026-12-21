@@ -52,6 +52,7 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 	ctx, cancel := context.WithTimeout(ctx, processesAsk)
 	defer cancel()
 	roots := map[string]Process{}
+	agents := map[string]Agent{}
 	gens := a.gens.running()
 	// Older generations first, so that a session's row is its newest.
 	slices.SortFunc(gens, func(x, y *generation) int { return cmp.Compare(x.N, y.N) })
@@ -65,7 +66,8 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 			return nil, err
 		}
 		for _, s := range slices.Sorted(maps.Keys(got)) {
-			if len(roots) < maxProcessRows {
+			if _, exists := roots[s]; exists || len(roots) < maxProcessRows {
+				agents[s] = gen.Agent
 				roots[s] = got[s]
 			}
 		}
@@ -81,14 +83,18 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 	out := map[string]*apppb.AgentProcess{}
 	for s, p := range roots {
 		if u, ok := usage[p.Pid]; ok {
-			row := &apppb.AgentProcess{RssBytes: u.RSS, StartedMs: u.Started.UnixMilli(), Processes: uint32(u.Processes),
+			row := &apppb.AgentProcess{RssBytes: u.RSS, FootprintBytes: u.Footprint, StartedMs: u.Started.UnixMilli(), Processes: uint32(u.Processes),
 				Carries: p.Carries}
 			if p.ProviderKnown {
 				row.Provider = proto.String(p.Provider)
 			}
+
 			a.runningOn(s, row)
 			out[s] = row
 		}
+	}
+	if err := a.commandPorts(ctx, out, agents); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -167,7 +173,9 @@ func processChanges(shown, now map[string]*apppb.AgentProcess) (map[string]*appp
 	for s, p := range now {
 		if old := shown[s]; old == nil || old.GetStartedMs() != p.GetStartedMs() || old.GetProcesses() != p.GetProcesses() ||
 			old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
-			moved(old.GetRssBytes(), p.GetRssBytes()) {
+			!slices.EqualFunc(old.GetCommandPorts(), p.GetCommandPorts(), sameCommandPort) ||
+			moved(old.GetRssBytes(), p.GetRssBytes()) || (old.FootprintBytes == nil) != (p.FootprintBytes == nil) ||
+			moved(old.GetFootprintBytes(), p.GetFootprintBytes()) {
 			set[s] = p
 		}
 	}

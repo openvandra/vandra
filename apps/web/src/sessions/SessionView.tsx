@@ -50,6 +50,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSub,
@@ -74,6 +75,11 @@ import { noRows, useCollection, useLog } from "../node/hooks.ts";
 import type { KeptCommands, MessageFile, Unsent } from "../node/keptCommands.ts";
 import type { LinkLoss } from "../node/retries.ts";
 import { contentLang } from "../shared/contentLang.ts";
+import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
+import { pageDiagnostics } from "../shared/diagnostics.ts";
+import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { describePage } from "../shared/pageState.ts";
 import { useMessages } from "../shared/useMessages.ts";
@@ -93,12 +99,13 @@ import { compactAction } from "./compact.ts";
 import { sentMessageHistory } from "./composerHistory.ts";
 import { ElsewhereTakeOver } from "./ElsewhereTakeOver.tsx";
 import { SentFollow } from "./endOnSend.ts";
+import { FlowProgressButton } from "./FlowProgressButton.tsx";
 import { HandoffDialog } from "./HandoffDialog.tsx";
 import { useHandoffWelcome } from "./handoffWelcome.ts";
 import { ImageOverlay } from "./ImageOverlay.tsx";
 import { LinkPrompt } from "./LinkPrompt.tsx";
 import { commandsWaitForNextMessage } from "./levelNotice.ts";
-import { openedBy, shownLink } from "./linkPrompt.ts";
+import { shownLink } from "./linkPrompt.ts";
 import { MentionHere } from "./MentionLook.tsx";
 import { MentionSuggestions } from "./MentionSuggestions.tsx";
 import {
@@ -115,6 +122,7 @@ import {
 import type { ModelChange } from "./modelChoice.ts";
 import { moment } from "./moment.ts";
 import { NameVia } from "./NameVia.ts";
+import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
 import { ProcessLabel } from "./ProcessLabel.tsx";
@@ -129,6 +137,7 @@ import { useSessionRouter } from "./RouterSettings.tsx";
 import { callPlace } from "./revealCall.ts";
 import { navigate, routeHref } from "./route.ts";
 import { keepRows } from "./rowIdentity.ts";
+import type { RunningCommand } from "./runningCommands.ts";
 import { SecretRequest } from "./SecretRequest.tsx";
 import { useChangesPage } from "./SessionChanges.tsx";
 import {
@@ -145,6 +154,7 @@ import { SubagentsContext } from "./Subagent.tsx";
 import { scrollerSummary } from "./scrollerSummary.ts";
 import { type SelectionScope, selectedIds, toggleShareSelection } from "./sharing.ts";
 import { HandoffWelcome } from "./TemporaryDevice.tsx";
+import { TranscriptFind } from "./TranscriptFind.tsx";
 import { TranscriptLoading } from "./TranscriptLoading.tsx";
 import { TranscriptReading } from "./TranscriptReading.tsx";
 import { TurnFailure } from "./TurnFailure.tsx";
@@ -160,6 +170,7 @@ import {
   turnRecords,
 } from "./turns.ts";
 import { viaName } from "./turnVia.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { UnsentMessages } from "./UnsentMessages.tsx";
 import { UserMessage } from "./UserMessage.tsx";
 import { pendingUnsent, settledSentIds, shownStarting } from "./unsent.ts";
@@ -189,9 +200,9 @@ interface Props {
   usage: SessionUsageRow | undefined;
   // menu is the conversation's own menu items, as the sidebar has them.
   menu?: ReactNode;
-  // open is an action the sidebar's menu asked of this conversation;
+  // open is a menu or background command action for this conversation;
   // onOpened says it was taken.
-  open?: SessionAction | undefined;
+  open?: SessionAction | RunningCommand | undefined;
   onOpened?: () => void;
   reach: Reach;
   shares: Share[];
@@ -235,7 +246,15 @@ export function SessionView({
   machine,
   ownKey = "",
 }: Props) {
-  const router = useSessionRouter(client, session, (agent?.providerDialects.length ?? 0) > 0);
+  const routerNode = useContext(BridgeNodes).nodes.find(
+    (n) => n.entry.key === nodeKey || n.client === client,
+  )?.entry.node;
+  const router = useSessionRouter(
+    client,
+    routerNode,
+    session,
+    (agent?.providerDialects.length ?? 0) > 0,
+  );
   const commandRows = useCollection(client, AGENT_COMMANDS, nodeKey);
   const processRows = useCollection(client, PROCESSES);
   const now = useMinute();
@@ -254,6 +273,7 @@ export function SessionView({
   const [selection, setSelection] = useState<string[]>([]);
   const [selectionMode, setSelectionMode] = useState<"range" | "pick">("pick");
   const composer = useRef<SessionComposerHandle>(null);
+  const transcriptRoot = useRef<HTMLDivElement>(null);
   // sends counts the messages this reader sent here.
   const [sends, setSends] = useState(0);
   const [permissionError, setPermissionError] = useState<string>();
@@ -268,12 +288,15 @@ export function SessionView({
   };
   const setExitPrivacy = async (exitPrivacy: string) => {
     const out = await commands.updateSession(session.id, { exitPrivacy });
-    if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
+    if (!out.accepted)
+      toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
   };
   const setMemory = async (claudeAutoMemory: string) => {
     const out = await commands.updateSession(session.id, { claudeAutoMemory });
-    if (!out.accepted) toast.add({ title: t("command.rejected", { message: out.message }) });
+    if (!out.accepted)
+      toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
   };
+  const masked = useMasking();
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
   const setModel = useCallback(
@@ -471,9 +494,10 @@ export function SessionView({
     }),
     ...(openChanges && { changes: openChanges }),
   };
-  // An action asked for from the sidebar's menu opens once the page is
-  // here to open it.
-  const asked = open && actions[open];
+  const asked =
+    typeof open === "object"
+      ? () => show?.(commandPage(session.id, open.task, open.title))
+      : open && actions[open];
   useEffect(() => {
     if (!asked) return;
     asked();
@@ -487,11 +511,39 @@ export function SessionView({
     try {
       const outcome = await commands.unwatch(session.id, id);
       if (outcome.accepted) return;
-      toast.add({ title: t("command.rejected", { message: outcome.message }) });
+      toast.add({ title: privateText(t("command.rejected", { message: outcome.message })) });
     } catch (err) {
-      toast.add({ title: t("command.rejected", { message: String(err) }) });
+      toast.add({ title: privateText(t("command.rejected", { message: String(err) })) });
     }
   };
+  const updates = useNodeUpdates();
+  const nodeVersion = nodeKey ? updates[nodeKey]?.version : undefined;
+  const nodeOS = machine?.os;
+  const agentVersion = agent?.version;
+  useEffect(() => {
+    pageDiagnostics.conversation(session, records, usage, requests.length, loading, {
+      nodeKey,
+      requestId: current?.id,
+      nodeOS,
+      nodeVersion,
+      agentVersion,
+      behind,
+      requestKind: current?.kind.case,
+    });
+  }, [
+    nodeKey,
+    current?.id,
+    current?.kind.case,
+    session,
+    records,
+    usage,
+    requests.length,
+    loading,
+    nodeOS,
+    nodeVersion,
+    agentVersion,
+    behind,
+  ]);
   const last = shown.at(-1);
   // The user's messages that can be edited, taking the conversation back:
   // at rest, on its agent's own interface, with nothing waiting.
@@ -621,7 +673,7 @@ export function SessionView({
               <LinkPrompt
                 key={offered.id}
                 prompt={offered}
-                opened={openedBy(offered, ownKey)}
+                ownKey={ownKey}
                 client={client}
                 onPutAway={() => setPutAway((s) => new Set(s).add(offered.id))}
               />
@@ -708,7 +760,9 @@ export function SessionView({
         </>
       }
       notice={
-        commandError === undefined ? applyError : t("command.rejected", { message: commandError })
+        commandError === undefined
+          ? privateText(applyError, masked)
+          : privateText(t("command.rejected", { message: commandError }), masked)
       }
       {...(review
         ? {
@@ -758,15 +812,44 @@ export function SessionView({
         : {})}
     />
   );
+  if (masked) {
+    return (
+      <>
+        <AgentAppHeader title={<MaskedText value={sessionTitle(session)} />} />
+        <EmptyNote label="***" />
+      </>
+    );
+  }
   return (
     <NameVia value={nameVia}>
       <MentionHere value={nodeKey}>
         <AgentAppHeader
-          title={sessionTitle(session)}
+          title={<MaskedText value={sessionTitle(session)} />}
           actions={
             <>
               {/* Out of reach, the sidebar says so; this says only a catch-up. */}
               {behind && link === undefined && logEntries.length > 0 && <CatchingUp />}
+              {queue.flow.length > 0 && (
+                <FlowProgressButton
+                  loadEarlier={loadEarlier}
+                  loading={loading}
+                  queue={queue}
+                  records={records}
+                  items={items}
+                  base={base}
+                  epoch={epoch}
+                  idle={session.state === SessionState.IDLE}
+                  resume={(entry, decision) => commands.unqueue(session.id, entry, true, decision)}
+                  waitingTurn={requests.length > 0 ? turnId(session.turns) : ""}
+                />
+              )}
+              {session.unlisted && agent && !agent.terminal && (
+                <UnarchiveButton
+                  title={sessionTitle(session)}
+                  commands={commands}
+                  session={session.id}
+                />
+              )}
               <BackgroundWorkButton
                 work={work}
                 watches={session.watches}
@@ -816,6 +899,18 @@ export function SessionView({
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                   )}
+                  <DropdownMenuItem
+                    onClick={() =>
+                      navigate({
+                        kind: "conversation",
+                        id: session.id,
+                        find: "",
+                        ...(routeNode ? { node: routeNode } : {}),
+                      })
+                    }
+                  >
+                    {t("find.label")}
+                  </DropdownMenuItem>
                   <SessionMenuItems
                     session={session}
                     agent={agent}
@@ -873,7 +968,19 @@ export function SessionView({
         />
         <ShareSelectionContext value={selectionContext}>
           <ImageOverlay rows={shown} dock={agent?.terminal ? null : composerBox(false)}>
-            <div className="relative flex min-h-0 flex-1 flex-col">
+            <div ref={transcriptRoot} className="relative flex min-h-0 flex-1 flex-col">
+              <TranscriptFind
+                rows={shown}
+                container={transcriptRoot}
+                client={client}
+                session={session.id}
+                base={base}
+                epoch={epoch}
+                head={base + BigInt(logEntries.length)}
+                live={live}
+                loading={loading}
+                loadEarlier={loadEarlier}
+              />
               {epoch.length === 0 ? (
                 <TranscriptLoading
                   client={client}
@@ -946,7 +1053,11 @@ export function SessionView({
                           )}
                           {(working || (session.retry && !session.retry.limit)) && (
                             <MessageScrollerItem>
-                              {summarizing ? (
+                              {queue.waitingForMemory ? (
+                                <Marker role="status">
+                                  <MarkerContent>{t("resources.waiting")}</MarkerContent>
+                                </Marker>
+                              ) : summarizing ? (
                                 <MessageDivider running>{t("compaction.running")}</MessageDivider>
                               ) : (
                                 <PendingTurn since={since} />
@@ -1092,7 +1203,20 @@ export function SessionView({
                     }
                   />
                 )}
+                {(notice?.failed ||
+                  (session.state === SessionState.IDLE &&
+                    session.turns > 0n &&
+                    epoch.length > 0 &&
+                    !shown.length &&
+                    !behind &&
+                    !current &&
+                    !pending.length)) && (
+                  <div className="flex justify-center pb-2">
+                    <DiagnosticsButton />
+                  </div>
+                )}
                 <QueuedMessages
+                  canSteer={queue.entries.some((entry) => !entry.flowStep)}
                   session={session}
                   queue={queue.entries}
                   commands={commands}

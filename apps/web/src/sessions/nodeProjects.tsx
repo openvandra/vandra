@@ -1,8 +1,10 @@
 import { mergeSessions, scopedId, sessionUri } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
+import { MaskedText, MaskedTitle } from "../shared/Masked.tsx";
+import { maskFolder, maskText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
-import { NodeMark, NodeName } from "./NodeLabel.tsx";
+import { NodeMark } from "./NodeLabel.tsx";
 import type { NodeModel } from "./nodeModels.ts";
 import {
   conversationOf,
@@ -11,6 +13,7 @@ import {
   nestUnder,
   placeChildren,
   projectsOf,
+  sessionHeading,
   waitingSessions,
 } from "./projects.ts";
 import { type SessionEdge, sessionParents } from "./sessionEdges.ts";
@@ -18,8 +21,8 @@ import { subagentOfRow, subagentRows, withSubagents } from "./subagents.ts";
 
 // nodeProjects merges every Node's sessions and projects. Directories known
 // only from the agents' own history are left out unless withHistory. Where
-// there are several Nodes, a conversation on another than here is marked
-// with its machine.
+// there are several Nodes, a project on another than here, and any loose
+// conversation on it, is marked with its machine.
 export function nodeProjects(
   nodes: NodeClient[],
   models: Map<string, NodeModel>,
@@ -27,10 +30,12 @@ export function nodeProjects(
     network,
     here,
     withHistory = false,
+    masked = false,
   }: {
     network: Uint8Array;
     here?: string;
     withHistory?: boolean;
+    masked?: boolean;
   },
 ) {
   const sources = nodes.flatMap(({ entry }) => {
@@ -87,33 +92,25 @@ export function nodeProjects(
   const conversation = (key: string, id: string) => {
     const source = byId.get(scopedId(key, id))!;
     const waiting = waitingByNode.get(key)!;
-    const row = conversationOf(source.row, waiting);
+    const row = conversationOf(source.row, waiting, masked);
     return {
       ...row,
+      ...(masked ? { titleContent: <MaskedTitle {...sessionHeading(source.row)} /> } : {}),
       id: source.id,
       foldKey: uris.get(source.id),
-      ...(multi && source.node.key !== here
-        ? {
-            mark: <NodeMark node={source.node} />,
-            description: (
-              <>
-                <NodeName node={source.node} />
-                {row.description && <> · {row.description}</>}
-              </>
-            ),
-          }
-        : {}),
     };
   };
   const listed = sources
     .flatMap(({ node, rows, history, projects }) => {
       const waiting = waitingSessions(models.get(node.key)!.requests);
+      const remote = multi && node.key !== here;
       return projectsOf(rows, waiting, projects, withHistory ? history : undefined).map(
         (project) => {
           const row = projects.find((p) => p.path === project.path);
           return {
             ...project,
             id: scopedId(node.key, project.id),
+            ...(remote ? { mark: <NodeMark node={node} /> } : {}),
             added: row !== undefined && !row.hidden,
             conversations: inOrder(project.conversations.map((c) => conversation(node.key, c.id))),
           };
@@ -141,7 +138,9 @@ export function nodeProjects(
   // One nested under a starter in another project names its own, on the
   // second line the sidebar gives it, before where it runs.
   const placeOf = new Map(listed.flatMap((p) => p.conversations.map((c) => [c.id, p.id])));
-  const nameOf = new Map(listed.map((p) => [p.id, folderName(p.path)]));
+  const nameOf = new Map(
+    listed.map((p) => [p.id, masked ? maskFolder(folderName(p.path), p.path) : folderName(p.path)]),
+  );
   const placed = nested.map((rows) =>
     placeChildren(
       rows,
@@ -168,7 +167,14 @@ export function nodeProjects(
   // And under each its agent's own subagents, as its Node lists them.
   const subagentsOf = (id: string) => {
     const row = byId.get(id)?.row;
-    return row?.subagents.length ? subagentRows(row, id, agentIcon(row.agent)) : [];
+    if (!row?.subagents.length) return [];
+    const subs = subagentRows(row, id, agentIcon(row.agent));
+    if (!masked) return subs;
+    return subs.map((sub) => ({
+      ...sub,
+      title: maskText(sub.title),
+      titleContent: <MaskedText value={sub.title} />,
+    }));
   };
   // Children by the same key: a conversation by when it last stopped, a
   // subagent by when it started.
@@ -188,7 +194,13 @@ export function nodeProjects(
       ? [{ ...p, conversations: withOwn[i]! }]
       : [],
   );
-  return { sessions, projects, loose: withOwn.at(-1)! };
+  const loose = withOwn.at(-1)!.map((row) => {
+    const source = byId.get(row.id);
+    return source && multi && source.node.key !== here
+      ? { ...row, mark: <NodeMark node={source.node} /> }
+      : row;
+  });
+  return { sessions, projects, loose };
 }
 
 // folderName is a project's name: its directory's.

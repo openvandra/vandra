@@ -299,7 +299,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	// request.answer cannot answer a review even for MANAGE!
 	mustRefuse(t, "MANAGE request.answer on review", manageCl.Command(ctx, nextID(), "request.answer", mustMarshal(&apppb.AnswerRequest{RequestId: reviewID, Allow: true})))
 
-	// session.send, queue.edit, queue.reorder, queue.remove, turn.cancel, session.archive all work on canonical methods.
+	// session.send, queue.edit, queue.remove, turn.cancel, session.archive all work on canonical methods.
 	if err := msgCl.Command(ctx, nextID(), "session.send", mustMarshal(&apppb.SendMessage{SessionId: sidA, Text: "hold-1"})); err != nil {
 		t.Fatalf("MESSAGE session.send: %v", err)
 	}
@@ -313,9 +313,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	if err := manageCl.Command(ctx, nextID(), "queue.edit", mustMarshal(&apppb.EditQueued{SessionId: sidA, Id: 2, Text: "edited-1"})); err != nil {
 		t.Fatalf("MANAGE queue.edit: %v", err)
 	}
-	if err := manageCl.Command(ctx, nextID(), "queue.reorder", mustMarshal(&apppb.ReorderQueue{SessionId: sidA, Ids: []int64{3, 2}})); err != nil {
-		t.Fatalf("MANAGE queue.reorder: %v", err)
-	}
+	mustRefuse(t, "MANAGE queue.reorder", manageCl.Command(ctx, nextID(), "queue.reorder", mustMarshal(&apppb.ReorderQueue{SessionId: sidA, Ids: []int64{3, 2}})))
 	if err := manageCl.Command(ctx, nextID(), "queue.remove", mustMarshal(&apppb.Unqueue{SessionId: sidA, Id: 3})); err != nil {
 		t.Fatalf("MANAGE queue.remove 3: %v", err)
 	}
@@ -338,10 +336,10 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	refusedCommands := []string{
 		deliverCommand, sendCommand, waitCommand, fileShowCommand,
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
-		"network.rename", lanQuery, lanAPIQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
+		"network.rename", "node.rename", lanQuery, lanAPIQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
-		"agent.discoverModels", "agent.refreshLimits",
+		"command.stop", "agent.discoverModels", "agent.refreshLimits",
 		"exit.offer", "exit.revoke", "exit.setExpiry", "exit.add", "exit.remove", "exit.setParticipation", "exit.setErrors",
 		"share.invite", "share.revoke", "share.join", "share.leave",
 		// Removed legacy share.* mirrors must also never succeed.
@@ -358,7 +356,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 
 	// 5. EVERY disallowed query across the entire public contract is refused to MANAGE guest!
 	refusedQueries := []string{
-		listSessionsQuery, readSessionQuery, transcriptFromQuery, transcriptBackQuery,
+		listSessionsQuery, readSessionQuery, transcriptFromQuery, transcriptBackQuery, transcriptFindQuery,
 		partyQuery, actQuery, searchQuery, "relay.list",
 		browserListQuery, browserOutlineQuery, browserScreenshotQuery, browserClipboardQuery, browserFrameableQuery,
 		dirsQuery, worktreesQuery, branchQuery,

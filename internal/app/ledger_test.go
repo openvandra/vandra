@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/gob"
 	"encoding/json"
@@ -36,6 +37,12 @@ type meterLine struct {
 	Read  int64  `json:"read,omitempty"`
 	Out   int64  `json:"out,omitempty"`
 	Fast  bool   `json:"fast,omitempty"`
+	// Provider is the provider the agent names, "anthropic" if none;
+	// Through the Vandra provider its record names.
+	Provider string `json:"provider,omitempty"`
+	Through  string `json:"through,omitempty"`
+	// Unstated is written to the cache for a lifetime not said.
+	Unstated int64 `json:"unstated,omitempty"`
 	// Compacted is a compaction rather than a request.
 	Compacted bool `json:"compacted,omitempty"`
 }
@@ -71,8 +78,8 @@ func meterLineOf(b []byte) []Usage {
 		return []Usage{{At: time.Unix(l.At, 0), Compacted: true}}
 	}
 	return []Usage{{
-		ID: l.ID, At: time.Unix(l.At, 0), Provider: "anthropic", Model: l.Model, Cwd: l.Cwd,
-		Tokens: Tokens{Input: l.In, CacheRead: l.Read, Output: l.Out}, Unpriced: l.Fast,
+		ID: l.ID, At: time.Unix(l.At, 0), Provider: cmp.Or(l.Provider, "anthropic"), Through: l.Through, Model: l.Model, Cwd: l.Cwd,
+		Tokens: Tokens{Input: l.In, CacheRead: l.Read, Output: l.Out, CacheWriteUnstated: l.Unstated}, Unpriced: l.Fast,
 	}}
 }
 

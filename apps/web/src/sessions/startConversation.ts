@@ -51,10 +51,14 @@ export async function startConversation({
       files,
     );
   } catch (error) {
-    if (error instanceof Uncertain || error instanceof Stopped)
-      return { accepted: false, code: uncertainCode, message: error.message };
-    return refused(error);
+    return startError(error);
   }
+}
+
+function startError(error: unknown): CommandOutcome {
+  if (error instanceof Uncertain || error instanceof Stopped)
+    return { accepted: false, code: uncertainCode, message: error.message };
+  return refused(error);
 }
 
 function refused(error: unknown): CommandOutcome {
@@ -62,5 +66,39 @@ function refused(error: unknown): CommandOutcome {
     accepted: false,
     code: error instanceof Failure ? error.code : "internal",
     message: error instanceof Error ? error.message : String(error),
+  };
+}
+
+// One dialog represents one run. A lost answer must not give a retry a
+// second session id, or make another checkout of the selected branch.
+export function flowRun(id: string) {
+  let path: string | undefined;
+  return {
+    id,
+    async start(
+      commands: Pick<AppCommands, "startFlow">,
+      prepareCwd: () => Promise<string>,
+      choices: DraftChoices,
+      prompts: string[],
+      pauseBefore: number[],
+    ): Promise<CommandOutcome> {
+      try {
+        path ??= await prepareCwd();
+      } catch (error) {
+        return refused(error);
+      }
+      try {
+        return await commands.startFlow(
+          id,
+          draftTitle(prompts[0]!),
+          path,
+          prompts,
+          choices,
+          pauseBefore,
+        );
+      } catch (error) {
+        return startError(error);
+      }
+    },
   };
 }

@@ -1,7 +1,7 @@
 import { use, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { AgentAppHeader, useAgentAppLayout } from "@/components/agent-app/agent-app";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
-import { Field, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -14,11 +14,20 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeClient } from "../node/nodes.ts";
 import type { Scheme } from "../shared/colorScheme.ts";
+import { DiagnosticsButton } from "../shared/DiagnosticsButton.tsx";
 import { enterSends } from "../shared/enterKey.ts";
 import { isLanguagePreference, languageOptions, languagePreference } from "../shared/language.ts";
+import {
+  type LocalPathAction,
+  localPathActions,
+  localPathClick,
+} from "../shared/localPathClick.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { masking } from "../shared/masking.ts";
 import { chosenMicrophone, keepMicrophoneOpen } from "../shared/microphone.ts";
 import { PairAgain, PairAgainContext } from "../shared/PairAgain.tsx";
 import { pictureQuality, type Quality, qualities } from "../shared/pictureQuality.ts";
+import { desktopWindow } from "../shared/shell.ts";
 import { colorScheme } from "../shared/theme.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import {
@@ -31,6 +40,7 @@ import { AntigravitySettings } from "./AntigravitySettings.tsx";
 import { ChildDefaultsSettings } from "./ChildDefaultsSettings.tsx";
 import { networkChoices } from "./childDefaults.ts";
 import { ExitSettings } from "./ExitSettings.tsx";
+import { Manuals } from "./Manuals.tsx";
 import { type NodeModel, networkAntigravity } from "./nodeModels.ts";
 import { RouterSettings } from "./RouterSettings.tsx";
 import { type SettingsSubpage, settingsLabels } from "./settingsPages.ts";
@@ -74,7 +84,14 @@ export function SettingsPage({
           ) : undefined
         }
       >
-        {current === "general" && <DevicePreferences />}
+        {current === "general" && (
+          <>
+            <DevicePreferences />
+            <AgentAppProjectSection title={t("diagnostics.section")}>
+              <DiagnosticsButton />
+            </AgentAppProjectSection>
+          </>
+        )}
         {current === "exits" && entry && models.get(entryKey) && (
           <ExitSettings
             client={entry.client}
@@ -111,7 +128,12 @@ export function SettingsPage({
         )}
         {entry && (
           <div hidden={current !== "routing"}>
-            <RouterSettings client={entry.client} />
+            <RouterSettings
+              key={entryKey}
+              client={entry.client}
+              node={entry.entry.node}
+              peers={nodes.flatMap((n) => (n.entry.node ? [n.entry.node] : []))}
+            />
           </div>
         )}
         {current === "access-tokens" && <AccessTokens nodes={nodes} />}
@@ -126,6 +148,7 @@ function DevicePreferences() {
   const scheme = useSyncExternalStore(colorScheme.subscribe, () => colorScheme.scheme);
   const sends = useEnterSends();
   const pairs = use(PairAgainContext) !== undefined;
+  const masked = useMasking();
   return (
     <FieldGroup>
       <Field orientation="responsive">
@@ -148,7 +171,20 @@ function DevicePreferences() {
         </ToggleGroup>
       </Field>
       <LanguageField />
+      <Field orientation="responsive">
+        <FieldLabel htmlFor="settings-mask">{t("mask.title")}</FieldLabel>
+        <div className="flex">
+          <Switch
+            id="settings-mask"
+            checked={masked}
+            onCheckedChange={masking.set}
+            aria-describedby="mask-description"
+          />
+        </div>
+        <FieldDescription id="mask-description">{t("mask.description")}</FieldDescription>
+      </Field>
       <QualityField />
+      {desktopWindow() && <LocalPathClickField />}
       <TerminalFontFields />
       <Field orientation="responsive" className="pointer-fine:hidden">
         <FieldLabel htmlFor="settings-enter">{t("enter.sends")}</FieldLabel>
@@ -166,6 +202,10 @@ function DevicePreferences() {
           <PairAgain />
         </Field>
       )}
+      <Field orientation="responsive">
+        <FieldTitle>{t("manual.help")}</FieldTitle>
+        <Manuals />
+      </Field>
     </FieldGroup>
   );
 }
@@ -286,6 +326,34 @@ function QualityField() {
         {qualities.map((q) => (
           <ToggleGroupItem key={q} value={q}>
             {t(`quality.option.${q}`)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </Field>
+  );
+}
+
+// LocalPathClickField chooses what clicking a local Node's path link does in
+// the macOS desktop app.
+function LocalPathClickField() {
+  const t = useMessages();
+  const action = useSyncExternalStore(localPathClick.subscribe, () => localPathClick.action);
+  return (
+    <Field orientation="responsive">
+      <FieldTitle id="settings-local-path">{t("localPath.title")}</FieldTitle>
+      <ToggleGroup
+        size="sm"
+        variant="outline"
+        spacing={0}
+        aria-labelledby="settings-local-path"
+        value={[action]}
+        onValueChange={(v: string[]) => {
+          if (v[0]) localPathClick.set(v[0] as LocalPathAction);
+        }}
+      >
+        {localPathActions.map((a) => (
+          <ToggleGroupItem key={a} value={a}>
+            {t(`localPath.option.${a}`)}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>

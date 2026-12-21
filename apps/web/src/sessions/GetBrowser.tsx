@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { useCollection } from "../node/hooks.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { useMessages } from "../shared/useMessages.ts";
 
 // GetBrowser offers, for a page to open on a Node with no browser, to
@@ -56,13 +58,15 @@ export function GetBrowser({
     };
   }, [client]);
   const downloading = browser?.state === BrowserState.DOWNLOADING;
-  const failed = error || browser?.error;
+  const masked = useMasking();
   return (
     <Empty>
       <EmptyHeader>
         <EmptyTitle>{t("browser.missing")}</EmptyTitle>
         <EmptyDescription>
-          {downloading ? t("browser.downloading") : failed || t("browser.missingHint")}
+          {downloading
+            ? t("browser.downloading")
+            : privateText(error || browser?.error || "", masked) || t("browser.missingHint")}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent className="flex-row flex-wrap justify-center">

@@ -2,7 +2,6 @@ package codex
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/Bowl42/vandra/internal/app"
 )
@@ -33,14 +32,16 @@ func (a *Agent) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) 
 	if t == nil {
 		return app.ErrNoTurn
 	}
+	var receipt struct {
+		TurnID string `json:"turnId"`
+	}
 	err := t.r.call(ctx, "turn/steer", map[string]any{
 		"threadId":       t.thread,
 		"input":          input(prompt, t.skills),
 		"expectedTurnId": t.id,
-	}, nil)
-	if err != nil {
-		// Ended, or ending, meanwhile.
-		return fmt.Errorf("%w: %w", app.ErrNoTurn, err)
+	}, &receipt)
+	if err != nil || receipt.TurnID == "" || receipt.TurnID != t.id {
+		return app.ErrSteerUnconfirmed
 	}
 	return nil
 }

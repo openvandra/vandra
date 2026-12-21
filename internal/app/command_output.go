@@ -43,6 +43,8 @@ type Recording interface {
 type Printed struct {
 	Data     []byte
 	At, Size int64
+	// StopRun identifies a live run the agent can stop, even without output.
+	StopRun string
 }
 
 // commandFollows counts the commands followed now.
@@ -69,6 +71,7 @@ func (a *App) followCommand(ctx context.Context, _ keywire.Peer, payload []byte,
 	}
 	f := commandFollow{a: a, session: open.GetSession(), task: open.GetTask(), ref: r, at: -1}
 	f.rec, _ = as[Recording](agent)
+	_, f.stoppable = as[CommandStopping](agent)
 	f.tasking, _ = as[Tasking](agent)
 	facts, err := f.facts(ctx)
 	if err != nil {
@@ -116,6 +119,7 @@ type commandFollow struct {
 	session, task string
 	ref           SessionRef
 	rec           Recording
+	stoppable     bool
 	tasking       Tasking
 	// at is the byte of its record read next; -1 before the first read.
 	at int64
@@ -166,6 +170,9 @@ func (f *commandFollow) read(ctx context.Context, facts *apppb.CommandOutput) (*
 		return msg, nil
 	}
 	p, ok, err := f.rec.CommandOutput(ctx, f.ref, f.task, f.at, maxCommandTail)
+	if err == nil && f.stoppable && !facts.GetEnded() && len(p.StopRun) <= maxStopRun {
+		msg.StopRun = p.StopRun
+	}
 	if err != nil || !ok {
 		return msg, ctx.Err()
 	}

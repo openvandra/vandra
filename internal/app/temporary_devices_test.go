@@ -26,6 +26,10 @@ func (f *fixture) doAs(peer keywire.Peer, name string, m proto.Message) error {
 		f.t.Fatal(err)
 	}
 	return asKeywire(f.app, peer, state.KindCommand, name, func() error {
+		if name == "router.save" {
+			_, err := f.app.saveRouter(f.ctx, peer, payload)
+			return err
+		}
 		return f.srv.Update(f.ctx, func(tx state.Tx) error {
 			return f.app.commands()[name](f.ctx, state.Call{Peer: peer, Payload: payload, Tx: tx})
 		})
@@ -106,6 +110,9 @@ func TestTemporaryDeviceManagesOnlyItself(t *testing.T) {
 	}
 	if err := f.app.SetPairings(f.ctx, []PairingInfo{{ID: "p1"}}); err != nil {
 		t.Fatal(err)
+	}
+	if err := asKeywire(f.app, phone, state.KindCommand, "node.rename", func() error { return nil }); rejected(err) != "forbidden" {
+		t.Errorf("rename this Node: %v", err)
 	}
 	if got := rejected(f.doAs(phone, "device.revoke", &apppb.RevokeDevice{Key: full.Key.String()})); got != "forbidden" {
 		t.Errorf("revoke another: %q", got)

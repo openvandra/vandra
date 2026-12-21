@@ -10,13 +10,17 @@ import type {
   Session,
   SessionUsage,
 } from "@vandra/app";
+import { PROCESSES } from "@vandra/app";
 import { useEffect, useState } from "react";
 import { AgentAppPage, AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { projectNames } from "@/components/agent-app/project-picker";
 import { Fact, FactList } from "@/components/stat";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useCollection } from "../node/hooks.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
 import { formatNumber } from "../shared/format.ts";
+import { MaskedFolder, MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { ConversationLines, conversationDays, conversationRows } from "./ConversationRows.tsx";
 import { byTitle } from "./latestSearch.ts";
@@ -24,6 +28,8 @@ import { NodeName } from "./NodeLabel.tsx";
 import { PageSearch } from "./PageSearch.tsx";
 import { PastSessions } from "./PastSessions.tsx";
 import { inLists, type Project, projectDir, sessionTitle } from "./projects.ts";
+import { RunningCommandRows } from "./RunningCommandRows.tsx";
+import { type RunningCommand, runningCommands } from "./runningCommands.ts";
 import { compact, money, type Spent, tokens } from "./usage.ts";
 
 // ProjectPage is what a project holds, over the composer that starts a
@@ -39,6 +45,7 @@ export function ProjectPage({
   branch,
   startDefaults,
   machine,
+  onCommand,
   href,
   past,
   agents,
@@ -58,6 +65,7 @@ export function ProjectPage({
   startDefaults: React.ReactNode;
   // machine names the project's Node where there is more than one.
   machine: NodeIdentity | undefined;
+  onCommand: (command: RunningCommand) => void;
   href: (session: string) => string;
   past: PastSession[];
   agents: Agent[];
@@ -70,12 +78,15 @@ export function ProjectPage({
     void commands.refreshHistory();
   }, [commands]);
   const [now] = useState(() => Date.now());
+  const masked = useMasking();
   const [text, setText] = useState("");
-  const rows = conversationRows(
-    sessions.filter((s) => inLists(s) && !s.home && !s.scratch && projectDir(s) === project.path),
-    requests,
-    usage,
+  const listed = sessions.filter(
+    (s) => inLists(s) && !s.home && !s.scratch && projectDir(s) === project.path,
   );
+  const rows = conversationRows(listed, requests, usage);
+  const processes = useCollection(client, PROCESSES);
+  const background =
+    synced && client.state === "connected" ? runningCommands(listed, text, processes) : [];
   // What is shown of them, and of the history, while a search is typed.
   const shownRows = byTitle(rows, text, (r) => sessionTitle(r.session));
   const shownPast = byTitle(past, text, (p) => p.title || t("session.untitled"));
@@ -90,8 +101,8 @@ export function ProjectPage({
     {
       label: t("project.folder"),
       value: (
-        <span className="truncate" title={project.path}>
-          {folder || project.path}
+        <span className="truncate" title={masked ? undefined : project.path}>
+          <MaskedText value={folder || project.path} />
         </span>
       ),
     },
@@ -102,7 +113,7 @@ export function ProjectPage({
       value: (
         <span className="flex items-center gap-1">
           <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-3.5" />
-          {branch}
+          <MaskedText value={branch} />
         </span>
       ),
     });
@@ -128,7 +139,9 @@ export function ProjectPage({
   return (
     <AgentAppPage
       data-slot="project-overview"
-      title={projectNames([project]).get(project.id)!.name}
+      title={
+        <MaskedFolder name={projectNames([project]).get(project.id)!.name} path={project.path} />
+      }
     >
       <FactList>
         {facts.map(({ label, value }) => (
@@ -140,19 +153,18 @@ export function ProjectPage({
       <PageSearch
         text={text}
         onText={setText}
-        titles={shownRows.length + shownPast.length}
+        titles={shownRows.length + shownPast.length + background.length}
         client={client}
         project={project.path}
         sessions={sessions}
         history={past}
         commands={commands}
         {...(node ? { node } : {})}
-        href={href}
       >
         {project.unavailable !== undefined && (
           <Alert>
             <AlertTitle>{t("chats.unavailable")}</AlertTitle>
-            <AlertDescription>{project.unavailable}</AlertDescription>
+            <AlertDescription>{privateText(project.unavailable, masked)}</AlertDescription>
           </Alert>
         )}
         {pressing.length > 0 && (
@@ -160,6 +172,7 @@ export function ProjectPage({
             <ConversationLines rows={pressing} href={href} now={now} />
           </AgentAppProjectSection>
         )}
+        <RunningCommandRows rows={background} onOpen={onCommand} />
         {days.map((day) => (
           <AgentAppProjectSection key={day.title} title={day.title}>
             <ConversationLines rows={day.rows} href={href} now={now} />

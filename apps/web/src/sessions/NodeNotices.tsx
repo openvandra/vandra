@@ -5,13 +5,15 @@ export function NodeNotices({
   model,
   links,
   node,
+  primary,
   viewing,
 }: {
   model: NodeModel;
+  node: string;
+  primary: boolean;
   links: boolean;
-  node: string | undefined;
   viewing: string | undefined;
 }) {
-  useNotices(model.client, model.sessions, viewing, node, links);
+  useNotices(model.client, model.sessions, viewing, node, primary, links);
   return null;
 }

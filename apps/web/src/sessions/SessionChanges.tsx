@@ -14,6 +14,7 @@ import type { BrowserPage } from "@/components/browser";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "../shared/messages.ts";
+import { PrivateErrorText } from "../shared/PrivateError.tsx";
 import { LinesSkeleton } from "../shared/Skeletons.tsx";
 import { useMessageLocale } from "../shared/useMessages.ts";
 import { useOpenPages, useShow, useUpdatePage } from "./preview.tsx";
@@ -162,7 +163,13 @@ function changesPage(
       ...page,
       content: {
         type: "custom",
-        element: error ? <Message scope={null}>{error}</Message> : <LinesSkeleton />,
+        element: error ? (
+          <Message scope={null}>
+            <PrivateErrorText>{error}</PrivateErrorText>
+          </Message>
+        ) : (
+          <LinesSkeleton />
+        ),
       },
     };
   }

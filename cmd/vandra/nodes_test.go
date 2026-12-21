@@ -13,8 +13,8 @@ func TestPrintNodes(t *testing.T) {
 	err := printNodes(&out, []node.NodeOwner{
 		{SigningKey: strings.Repeat("ab", 32), Name: "Alpha", Endpoints: []string{"wss://alpha.example.test/ws"}, Path: "direct", RTTMs: 3},
 		{SigningKey: strings.Repeat("cd", 32), Name: "Beta"},
-		{SigningKey: strings.Repeat("ef", 32), Name: "Gamma", Path: "relayed", Via: "wss://relay.example.com/", RTTMs: 48},
-		{SigningKey: strings.Repeat("12", 32), Name: "Delta", Path: "forwarded", RTTMs: 12},
+		{SigningKey: strings.Repeat("ef", 32), Name: "Gamma", Path: "relayed", Via: "relay.example.test:443", RTTMs: 48},
+		{SigningKey: strings.Repeat("12", 32), Name: "Delta", Path: "forwarded", Via: "abababababab", RTTMs: 12},
 		{SigningKey: strings.Repeat("34", 32), Name: "Epsilon", Path: "direct"},
 	})
 	if err != nil {
@@ -25,8 +25,8 @@ func TestPrintNodes(t *testing.T) {
 		"KEY NAME ENDPOINTS STATUS",
 		"abababababab Alpha wss://alpha.example.test/ws online · 3 ms",
 		"cdcdcdcdcdcd Beta",
-		"efefefefefef Gamma relayed via wss://relay.example.com/ · 48 ms",
-		"121212121212 Delta forwarded · 12 ms",
+		"efefefefefef Gamma relayed via relay.example.test:443 · 48 ms",
+		"121212121212 Delta forwarded via abababababab · 12 ms",
 		"343434343434 Epsilon online",
 	}
 	if len(lines) != len(want) {

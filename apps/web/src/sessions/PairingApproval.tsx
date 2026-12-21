@@ -11,11 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FieldError } from "@/components/ui/field";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox } from "../shared/Doodle.tsx";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { nodeIcon } from "../shared/nodeIcon.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { notify } from "../shared/shell.ts";
 import { Critter } from "./Critter.tsx";
 import { NodeLabel } from "./NodeLabel.tsx";
@@ -88,6 +89,7 @@ function Approval({
       setBusy(false);
     }
   };
+  if (useMasking()) return null;
   const shown = <CodeReadout value={pairing.code} group={3} label={t("pairing.code")} />;
   const code = (
     <DoodleBox width={240} height={80} seed={9} draw boil className="mx-auto">
@@ -116,9 +118,9 @@ function Approval({
         </DialogHeader>
         {code}
         {error && (
-          <FieldError key={error} className={styles.nudge}>
+          <PrivateError key={error} className={styles.nudge}>
             {error}
-          </FieldError>
+          </PrivateError>
         )}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => void answer(false)}>
