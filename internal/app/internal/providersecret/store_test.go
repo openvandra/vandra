@@ -109,3 +109,35 @@ func TestHoldingFence(t *testing.T) {
 		t.Fatal(files, err)
 	}
 }
+
+func TestStageDoesNotRemovePreviousHolding(t *testing.T) {
+	value := []byte("synthetic")
+	meta, _ := Change(Metadata{}, Replace, value)
+	current := Holding{strings.Repeat("c", 26), randomID(), plugin.NewGeneration(), meta}
+	store, err := New(t.TempDir(), func(string) (Holding, bool) { return current, true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Stage(current, value); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Settle(current); err != nil {
+		t.Fatal(err)
+	}
+	old := current
+	current.HoldingID = randomID()
+	if err = store.Stage(current, value); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(store.path(old)); err != nil {
+		t.Fatal(err)
+	}
+	current.KeyID = randomID()
+	paused, err := store.Reconcile([]Holding{current})
+	if err != nil || !slices.Equal(paused, []string{current.Entry}) {
+		t.Fatal(paused, err)
+	}
+	if files, err := os.ReadDir(store.dir); err != nil || len(files) != 0 {
+		t.Fatal("staging survived restart", err)
+	}
+}

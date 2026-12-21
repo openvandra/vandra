@@ -23,7 +23,7 @@ func (store *Store) purge(entry string) error {
 	for _, file := range files {
 		name := file.Name()
 		id, _, _ := strings.Cut(name, ".")
-		if entry != "" && entry != id {
+		if entry != "" && (entry != id || !strings.HasSuffix(name, ".stage")) {
 			continue
 		}
 		path := filepath.Join(store.dir, name)
@@ -85,7 +85,7 @@ func (store *Store) Reconcile(expected []Holding) (paused []string, err error) {
 			return nil, err
 		}
 		value, err := readPrivate(store.path(holding))
-		if err != nil || !holding.Matches(value) {
+		if err != nil || !holding.Matches(value) || len(versions) == 0 || versions[len(versions)-1] != store.path(holding) {
 			paused = append(paused, holding.Entry)
 		}
 	}

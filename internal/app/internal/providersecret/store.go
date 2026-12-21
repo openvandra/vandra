@@ -43,8 +43,11 @@ func randomID() string {
 }
 
 func validID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
 	_, err := hex.DecodeString(id)
-	return len(id) == 32 && err == nil && strings.ToLower(id) == id
+	return err == nil && strings.ToLower(id) == id
 }
 
 func (meta Metadata) Valid() bool {
@@ -56,7 +59,7 @@ func (meta Metadata) Matches(value []byte) bool {
 }
 
 func Change(previous Metadata, mode Mode, value []byte) (Metadata, error) {
-	if previous != (Metadata{}) && !previous.Valid() {
+	if len(value) > 8192 || previous != (Metadata{}) && !previous.Valid() {
 		return Metadata{}, ErrInvalid
 	}
 	next := Metadata{previous.Version + 1, randomID(), previous.Lineage, sha256.Sum256(value)}
@@ -114,11 +117,11 @@ func (holding Holding) prefix() string {
 }
 
 func (store *Store) path(holding Holding) string {
-	return filepath.Join(store.dir, fmt.Sprintf("%s%020d.%s", holding.prefix(), holding.Version, holding.KeyID))
+	return filepath.Join(store.dir, fmt.Sprintf("%s%020d.%s.%x.%s", holding.prefix(), holding.Version, holding.Lineage, holding.Digest, holding.KeyID))
 }
 
 func (store *Store) staging(holding Holding) string {
-	return store.path(holding) + "." + hex.EncodeToString(holding.Digest[:]) + ".stage"
+	return store.path(holding) + ".stage"
 }
 
 func (store *Store) Stage(holding Holding, value []byte) error {
@@ -144,11 +147,11 @@ func (store *Store) versions(holding Holding) ([]string, error) {
 		path := filepath.Join(store.dir, file.Name())
 		if strings.HasPrefix(path, prefix) && !strings.HasSuffix(path, ".stage") {
 			suffix := strings.TrimPrefix(path, prefix)
-			version, key, _ := strings.Cut(suffix, ".")
-			if len(version) != 20 || !validID(key) {
+			parts := strings.Split(suffix, ".")
+			if len(parts) != 4 || len(parts[0]) != 20 || !validID(parts[1]) || len(parts[2]) != 64 || !validID(parts[3]) {
 				return nil, ErrInvalid
 			}
-			if _, err := strconv.ParseUint(version, 10, 64); err != nil {
+			if _, err := strconv.ParseUint(parts[0], 10, 64); err != nil {
 				return nil, ErrInvalid
 			}
 			paths = append(paths, path)
@@ -172,7 +175,7 @@ func (store *Store) Settle(holding Holding) ([]string, error) {
 		if previous == path {
 			continue
 		}
-		if previous > path || strings.HasSuffix(previous, "."+holding.KeyID) || strings.HasPrefix(previous, strings.TrimSuffix(path, holding.KeyID)) {
+		if previous > path || strings.HasSuffix(previous, "."+holding.KeyID) || strings.HasPrefix(filepath.Base(previous), fmt.Sprintf("%s%020d.", holding.prefix(), holding.Version)) {
 			return nil, ErrInvalid
 		}
 	}
@@ -194,7 +197,27 @@ func (store *Store) Settle(holding Holding) ([]string, error) {
 	if !slices.Contains(versions, path) {
 		versions = append(versions, path)
 	}
-	return store.trim(versions)
+	evicted, err := store.trim(versions)
+	if err != nil {
+		return evicted, err
+	}
+	files, err := os.ReadDir(store.dir)
+	if err != nil {
+		return evicted, err
+	}
+	for _, file := range files {
+		name := file.Name()
+		if !strings.HasPrefix(name, holding.Entry+".") || strings.HasPrefix(name, holding.prefix()) || strings.HasSuffix(name, ".stage") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(store.dir, name)); err != nil {
+			return evicted, err
+		}
+		if key := filepath.Ext(name); len(key) == 33 && key[1:] != holding.KeyID {
+			evicted = append(evicted, key[1:])
+		}
+	}
+	return evicted, syncDir(store.dir)
 }
 
 func (store *Store) trim(versions []string) ([]string, error) {
@@ -217,7 +240,7 @@ func (store *Store) Read(holding Holding) ([]byte, error) {
 		return nil, ErrInvalid
 	}
 	current, ok := store.current(holding.Entry)
-	if !ok || current.HoldingID != holding.HoldingID || current.Generation != holding.Generation || current.Version < holding.Version || current.Version == holding.Version && current != holding {
+	if !ok || !current.valid() || current.Entry != holding.Entry || current.HoldingID != holding.HoldingID || current.Generation != holding.Generation || current.Version < holding.Version || current.Version == holding.Version && current != holding {
 		return nil, ErrInvalid
 	}
 	value, err := readPrivate(store.path(holding))
