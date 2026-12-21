@@ -61,9 +61,8 @@ func (n *Node) removalQuorum(ctx context.Context, p RecoveryPlan, raft uint64, k
 	q := request{Kind: "removed", Nonce: newIncarnation(), Reservation: reservation{Plan: p.Digest(), Raft: raft}}
 	counts := map[[32]byte]voteTally{}
 	// Leave a second of the discovery window for scheduling and persistence.
-	const workers = 16
-	waves := max(1, (len(peers)+workers-1)/workers)
-	timeout := min(time.Second, 4*time.Second/time.Duration(waves))
+	const workers = 32
+	deadline := time.Now().Add(4 * time.Second)
 	slots := make(chan int, len(peers))
 	answers := make([]reply, len(peers))
 	for i, id := range peers {
@@ -81,6 +80,10 @@ func (n *Node) removalQuorum(ctx context.Context, p RecoveryPlan, raft uint64, k
 				if ctx.Err() != nil {
 					return
 				}
+				// Redistribute time saved by fast replies. Even a full
+				// roster of silent peers leaves about 500 ms per wave.
+				waves := 1 + len(slots)/workers
+				timeout := min(time.Second, time.Until(deadline)/time.Duration(waves))
 				short, stop := context.WithTimeout(ctx, timeout)
 				r, err := n.call(short, peers[i], q)
 				stop()

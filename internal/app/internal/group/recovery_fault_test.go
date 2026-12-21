@@ -761,3 +761,40 @@ func TestRecoveryPendingLearnerWithoutAttestationMajority(t *testing.T) {
 		t.Fatal("removed learner kept retrying")
 	}
 }
+
+func TestRecoveryRemovalLargeRoster(t *testing.T) {
+	w := newNet(t, laptop)
+	n := w.nodes[laptop]
+	voters := []consensus.Member{voter(nodeA), voter(nodeB), voter(5)}
+	p := RecoveryPlan{Epoch: consensus.Epoch{N: 2, Node: nodeA}, Members: voters}
+	peers := make([]uint64, 255)
+	for i := range peers {
+		peers[i] = uint64(i + 10)
+	}
+	peers[0], peers[254] = nodeA, nodeB
+	n.cfg.Peers = func() []uint64 { return peers }
+	n.cfg.Exchange = func(ctx context.Context, id uint64, b []byte) ([]byte, error) {
+		if id != nodeA && id != nodeB {
+			if id%8 != 0 {
+				return nil, ErrEvidence
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		var q request
+		if err := json.Unmarshal(b, &q); err != nil {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+		return json.Marshal(reply{Nonce: q.Nonce, Plan: q.Reservation.Plan, Raft: q.Reservation.Raft, Source: Survivor{Epoch: p.Epoch, Conf: 9, Members: voters}})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if !n.removalQuorum(ctx, p, voter(laptop).Raft, nil) || ctx.Err() != nil {
+		t.Fatal("slow majority starved")
+	}
+}

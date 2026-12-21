@@ -181,7 +181,13 @@ func (n *Node) call(ctx context.Context, to uint64, q request) (reply, error) {
 	if to == n.cfg.Self {
 		answer, err = n.RecoveryQuery(ctx, to, b)
 	} else {
-		for delay := 250 * time.Millisecond; ; delay = min(delay*2, 2*time.Second) {
+		delay := 250 * time.Millisecond
+		if q.Kind == "removed" {
+			// A status reply includes a live ReadIndex. Use the caller's
+			// discovery budget before retrying a slow quorum read.
+			delay = time.Second
+		}
+		for ; ; delay = min(delay*2, 2*time.Second) {
 			attempt, stop := context.WithTimeout(ctx, delay)
 			answer, err = n.cfg.Exchange(attempt, to, b)
 			expired := errors.Is(attempt.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded)
