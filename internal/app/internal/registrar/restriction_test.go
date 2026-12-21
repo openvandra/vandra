@@ -69,7 +69,7 @@ func restrictionProposal(t *testing.T, op string, record Restriction, e Evidence
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Proposal{Op: op, Principal: "peer", At: 10, Command: Command{Kind: KindRestrict, Key: "instance/x", Instance: "x", Generation: "g", Value: b}}
+	return Proposal{Op: op, Principal: "peer", At: 10, Command: Command{Kind: KindRestrict, Key: InstancePrefix + record.Instance, Instance: record.Instance, Generation: record.Generation, Value: b}}
 }
 
 func TestOverflowProofIndependentOfOrigin(t *testing.T) {
