@@ -132,16 +132,24 @@ export async function updateEach<T>(
   targets: T[],
   install: (target: T) => Promise<unknown>,
   force = false,
-): Promise<{ running: T[]; failed: Map<T, string> }> {
+): Promise<{ running: T[]; failed: Map<T, string>; uncertain: Map<T, string> }> {
   const running: T[] = [];
   const failed = new Map<T, string>();
+  const uncertain = new Map<T, string>();
   for (const target of targets) {
     try {
       await install(target);
     } catch (e) {
       if (!force && forceable(e)) running.push(target);
-      else failed.set(target, updateError(e));
+      else if (e instanceof Failure) failed.set(target, updateError(e));
+      else uncertain.set(target, t("update.unconfirmed"));
     }
   }
-  return { running, failed };
+  return { running, failed, uncertain };
+}
+
+export function installationUnconfirmed(update: Update | undefined): boolean {
+  return (
+    !update || (update.state === UpdateState.IDLE && !!update.available && !updateFailure(update))
+  );
 }

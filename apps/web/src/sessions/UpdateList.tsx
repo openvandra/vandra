@@ -16,12 +16,13 @@ import type { NodeClient } from "../node/nodes.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
-import { useAppUpdate } from "./AppUpdateSettings.tsx";
+import { AppUpdateItem, useAppUpdate } from "./AppUpdateSettings.tsx";
 import { bulkCheck } from "./bulkCheck.ts";
 import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { relative } from "./PastSessions.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import {
+  installationUnconfirmed,
   installing,
   statusShown,
   updateFailure,
@@ -43,14 +44,16 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
   // checked are the Nodes asked to check here last, listed with the rest
   // pending until settle, whatever they found.
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-  const connected = nodes.filter((n) => n.entry.state === "connected" && updates[n.entry.key]);
+  const connected = nodes.filter((n) => n.entry.state === "connected");
   // One that failed to start on a Node is tried again there alone.
   const offered = connected.filter((n) => {
     const u = updates[n.entry.key];
     return updateOffered(u) && !updateRefused(u);
   });
-  const pending = connected.filter((n) => {
-    const u = updates[n.entry.key]!;
+  const pending = nodes.filter((n) => {
+    if (n.entry.state !== "connected") return true;
+    const u = updates[n.entry.key];
+    if (!u) return true;
     return updateOffered(u) || installing(u) || checked.has(n.entry.key);
   });
   const appUpdate = appState.update;
@@ -83,59 +86,57 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
     setChecked((keys) => (keys.size ? new Set() : keys));
     setCheckErrors((all) => (Object.keys(all).length ? {} : all));
   }, []);
+  const uncertain = Object.fromEntries(
+    Object.entries(installer.uncertain).filter(([key]) => installationUnconfirmed(updates[key])),
+  );
   return {
     ...installer,
     ...appState,
-    client: nodes.find((n) => n.entry.state === "connected")?.client,
+    client: connected[0]?.client,
     updates,
     connected,
+    nodes,
     offered,
     pending,
     checked,
     settle,
-    appOffered,
-    appListed: appOffered || appUpdate?.state === "downloading" || appUpdate?.state === "ready",
     waiting: offered.length + (appOffered ? 1 : 0),
     installAll,
     check,
     checking,
-    errors: { ...checkErrors, ...installer.errors },
+    errors: { ...uncertain, ...checkErrors, ...installer.errors },
   };
 }
 
 export type Updates = ReturnType<typeof useUpdates>;
 
-// UpdateList lists the Nodes' releases, each to install alone. Pending,
-// as the rail shows it, it lists only the Nodes and the app with one to
-// install or on their way to it; otherwise every Node, its version and
-// where it is, each to check now.
+// The rail keeps offline and unsynced machines visible alongside pending
+// releases and manual check results. Settings lists every machine.
 export function UpdateList({ state, pending }: { state: Updates; pending?: boolean }) {
   const { app, update: appUpdate, updates, errors, busy, install } = state;
   const masked = useMasking();
-  const listed = pending ? state.pending : state.connected;
+  const listed = pending ? state.pending : state.nodes;
   return (
     <ItemGroup>
-      {pending && app && state.appListed && (
-        <Item size="sm">
-          <ItemContent className="min-w-0 cursor-default">
-            <ItemTitle>{t("updates.thisApp")}</ItemTitle>
-            <ItemDescription>
-              {t("updates.from", {
-                from: appUpdate?.installed ?? app.installed,
-                to: appUpdate?.available ?? "",
-              })}
-            </ItemDescription>
-            <ReleaseNotes client={state.client} version={appUpdate?.available || app.installed} />
-          </ItemContent>
-          <ItemActions>
-            <Button size="sm" disabled={!state.appOffered} onClick={() => app.install()}>
-              {t("updates.one")}
-            </Button>
-          </ItemActions>
-        </Item>
-      )}
+      {pending && <AppUpdateItem client={state.client} app={app} update={appUpdate} />}
       {listed.map((n) => {
-        const u = updates[n.entry.key]!;
+        const u = updates[n.entry.key];
+        const offline = n.entry.state !== "connected";
+        if (offline || !u)
+          return (
+            <Item key={n.entry.key} size="sm" variant={pending ? "default" : "outline"}>
+              <ItemContent>
+                <ItemTitle>
+                  <Masked value={n.entry.name} />
+                </ItemTitle>
+                <ItemDescription role="status">
+                  {offline
+                    ? t("update.offline")
+                    : privateText(errors[n.entry.key] ?? t("update.unchecked"), masked)}
+                </ItemDescription>
+              </ItemContent>
+            </Item>
+          );
         const status = statusShown(u, !!pending, state.checked.has(n.entry.key))
           ? updateStatus(u, (ms) => relative(ms))
           : undefined;

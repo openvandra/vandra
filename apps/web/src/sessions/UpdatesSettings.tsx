@@ -14,7 +14,7 @@ export function UpdatesSettings({ nodes, entryKey }: { nodes: NodeClient[]; entr
   const { app, update, waiting, busy, checking, connected } = state;
   return (
     <>
-      <UpdateWatches nodes={nodes.filter((n) => n.entry.state === "connected")} />
+      <UpdateWatches nodes={connected} />
       {app && (
         <AgentAppProjectSection title={t("settings.device")}>
           <ItemGroup>

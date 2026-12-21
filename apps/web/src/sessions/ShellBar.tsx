@@ -54,7 +54,7 @@ export function ShellBar({
       forward: backForward.forward,
       update: waiting > 0,
       dark: document.documentElement.classList.contains("dark"),
-      menu: barMenu({ scheme, sends, update: waiting > 0 }).map((item) => ({
+      menu: barMenu({ scheme, sends }).map((item) => ({
         ...item,
         label: item.id.startsWith("scheme.")
           ? t(`scheme.option.${item.id.slice("scheme.".length) as Scheme}`)

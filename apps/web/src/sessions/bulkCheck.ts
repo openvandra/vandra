@@ -1,3 +1,4 @@
+import type { Remote } from "@bowl42/keywire/state";
 import { checkUpdate, refreshAgents, type Update } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
 import { updateError } from "./update.ts";
@@ -16,7 +17,7 @@ export async function bulkCheck(
       .map(async (node) => {
         let answer: CheckAnswer;
         try {
-          answer = { update: await checkUpdate(node.client) };
+          answer = { update: await checkUpdate(checkClient(node.client)) };
         } catch (error) {
           answer = { error: updateError(error) };
         }
@@ -36,11 +37,16 @@ export async function bulkRefreshAgents(
       .filter((node) => node.entry.state === "connected")
       .map(async (node) => {
         try {
-          const out = await refreshAgents(node.client);
+          const out = await refreshAgents(checkClient(node.client));
           if (!out.accepted) refused(node.entry.key, out.message || out.code);
         } catch (error) {
           refused(node.entry.key, error instanceof Error ? error.message : String(error));
         }
       }),
   );
+}
+
+function checkClient(client: Remote): Pick<Remote, "command"> {
+  const signal = AbortSignal.timeout(30_000);
+  return { command: (name, payload) => client.command(name, payload, { signal }) };
 }

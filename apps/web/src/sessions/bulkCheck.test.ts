@@ -28,8 +28,12 @@ describe("bulkCheck", () => {
       [machine("slow", slow), machine("fast", fast), machine("offline", offline, "disconnected")],
       (key, answer) => answers.set(key, answer),
     );
-    expect(slow).toHaveBeenCalledWith("node.checkUpdate", expect.any(Uint8Array));
-    expect(fast).toHaveBeenCalledWith("node.checkUpdate", expect.any(Uint8Array));
+    expect(slow).toHaveBeenCalledWith("node.checkUpdate", expect.any(Uint8Array), {
+      signal: expect.any(AbortSignal),
+    });
+    expect(fast).toHaveBeenCalledWith("node.checkUpdate", expect.any(Uint8Array), {
+      signal: expect.any(AbortSignal),
+    });
     expect(offline).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(answers.get("fast")).toEqual({ update: release }));
     expect(answers.has("slow")).toBe(false);
@@ -74,8 +78,39 @@ describe("bulkCheck", () => {
       ],
       (key, why) => refused.set(key, why),
     );
-    expect(ok).toHaveBeenCalledWith("agent.refresh", expect.any(Uint8Array));
+    expect(ok).toHaveBeenCalledWith("agent.refresh", expect.any(Uint8Array), {
+      signal: expect.any(AbortSignal),
+    });
     expect(offline).not.toHaveBeenCalled();
     expect([...refused]).toEqual([["busy", "busy"]]);
   });
+});
+
+it("bounds disconnected checks and refreshes without dropping successful answers", async () => {
+  const abort = new AbortController();
+  const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValue(abort.signal);
+  const disconnected: Remote["command"] = (_name, _payload, options) =>
+    new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
+        once: true,
+      });
+    });
+  try {
+    const nodes = [machine("lost", disconnected), machine("ok", vi.fn().mockResolvedValue(ok))];
+    const answers = new Map<string, CheckAnswer>();
+    const refused = new Map<string, string>();
+    const pending = Promise.all([
+      bulkCheck(nodes, (key, answer) => answers.set(key, answer)),
+      bulkRefreshAgents(nodes, (key, why) => refused.set(key, why)),
+    ]);
+    await vi.waitFor(() => expect(answers.get("ok")).toEqual({ update: release }));
+    abort.abort(new DOMException("Check timed out", "TimeoutError"));
+    await pending;
+    expect(answers.get("ok")).toEqual({ update: release });
+    expect(answers.get("lost")).toEqual({ error: expect.stringContaining("Check timed out") });
+    expect(refused.get("lost")).toContain("Check timed out");
+    expect(deadline).toHaveBeenCalledWith(30_000);
+  } finally {
+    deadline.mockRestore();
+  }
 });

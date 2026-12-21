@@ -85,22 +85,20 @@ const schemes = ["system", "light", "dark"] as const;
 /**
  * barMenu is the bar's menu, its lines' words aside: the areas that have
  * no button of their own, the theme to choose, whether Enter sends, and
- * the updates while one waits.
+ * the manual updates action.
  */
 export function barMenu({
   scheme,
   sends,
-  update,
 }: {
   scheme: (typeof schemes)[number];
   sends: boolean;
-  update: boolean;
 }): Omit<BarMenuItem, "label">[] {
   return [
     { id: "providers" },
     { id: "sharing" },
     ...schemes.map((s) => ({ id: `scheme.${s}`, group: "scheme", checked: s === scheme })),
     { id: "enterSends", checked: sends },
-    ...(update ? [{ id: "update" }] : []),
+    { id: "update" },
   ];
 }

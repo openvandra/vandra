@@ -10,6 +10,7 @@ import { updateEach, updateOrder } from "./update.ts";
 // retry they try again a release they refuse since it failed there.
 export function useUpdateInstall(entryKey: string) {
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [uncertain, setUncertain] = useState<Record<string, string>>({});
   const [running, setRunning] = useState<NodeClient[]>([]);
   const [retrying, setRetrying] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,13 +18,27 @@ export function useUpdateInstall(entryKey: string) {
     setBusy(true);
     const result = await updateEach(
       updateOrder(targets, (n) => n.entry.key === entryKey),
-      (n) => installUpdate(n.client, force, retry),
+      (n) =>
+        installUpdate(
+          {
+            command: (name, payload) =>
+              n.client.command(name, payload, { signal: AbortSignal.timeout(30_000) }),
+          },
+          force,
+          retry,
+        ),
       force,
     );
     setErrors((all) => {
       const next = { ...all };
       for (const n of targets) delete next[n.entry.key];
       for (const [n, why] of result.failed) next[n.entry.key] = why;
+      return next;
+    });
+    setUncertain((all) => {
+      const next = { ...all };
+      for (const n of targets) delete next[n.entry.key];
+      for (const [n, why] of result.uncertain) next[n.entry.key] = why;
       return next;
     });
     setRunning(result.running);
@@ -40,11 +55,17 @@ export function useUpdateInstall(entryKey: string) {
     />
   );
   // forget drops why targets last failed, as they are asked again.
-  const forget = (targets: NodeClient[]) =>
+  const forget = (targets: NodeClient[]) => {
+    setUncertain((all) => {
+      const next = { ...all };
+      for (const n of targets) delete next[n.entry.key];
+      return next;
+    });
     setErrors((all) => {
       const next = { ...all };
       for (const n of targets) delete next[n.entry.key];
       return next;
     });
-  return { install, forget, errors, busy, dialog };
+  };
+  return { install, forget, errors, uncertain, busy, dialog };
 }

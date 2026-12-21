@@ -21,9 +21,8 @@ import { t } from "../shared/messages.ts";
 import { UpdateWatches } from "./nodeUpdates.tsx";
 import { UpdateList, useUpdates } from "./UpdateList.tsx";
 
-// RailUpdates, in the rail, shows only while a Node this client reaches,
-// or the app it runs in, has a release to install: a list of them, each
-// to update alone or all at once, the Node this client goes through last.
+// RailUpdates lets the user check for releases even before the first
+// automatic check finds one.
 // With dialog, the list is a dialog opened from elsewhere (the iOS app's
 // bar's menu), and onWaiting hears how many wait.
 export function RailUpdates({
@@ -42,26 +41,13 @@ export function RailUpdates({
   const state = useUpdates(nodes, entryKey);
   const { waiting, dialog, settle } = state;
   useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
-  // Open, the list stays while what it lists goes, as a Node checking
-  // stops offering its release: closed, it is gone.
   const [popover, setPopover] = useState(false);
   const open = shown ? shown.open : popover;
   useEffect(() => {
     if (!open) settle();
   }, [open, settle]);
 
-  const watch = <UpdateWatches nodes={nodes.filter((n) => n.entry.state === "connected")} />;
-  // The watches keep their place, first of the same three, whether or not
-  // anything is listed, so showing the list does not subscribe them again.
-  if (state.pending.length === 0 && !state.appListed && !open)
-    return (
-      <>
-        {watch}
-        {null}
-        {null}
-      </>
-    );
-
+  const watch = <UpdateWatches nodes={state.connected} />;
   const list: ReactNode = (
     <>
       <UpdateList state={state} pending />
