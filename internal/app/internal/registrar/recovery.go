@@ -20,9 +20,11 @@ func (m *Machine) FoldRestrictions(h Restrictions) error {
 }
 
 type Recovery struct {
-	Recovering bool
-	Suspended  map[string]Revision
-	Plan       [32]byte
+	Invitations map[uint64]Invitation `json:",omitempty"`
+	Anchors     []uint64              `json:",omitempty"`
+	Recovering  bool
+	Suspended   map[string]Revision
+	Plan        [32]byte
 }
 
 type Confirmation struct {
@@ -71,7 +73,12 @@ func (m *Machine) Recover(epoch consensus.Epoch, plan [32]byte) error {
 	}
 	m.Epoch = epoch
 	m.Applied = max(1, m.Applied)
+	prior := m.recovery
 	m.recovery = &Recovery{Recovering: true, Plan: plan, Suspended: map[string]Revision{}}
+	if prior != nil {
+		m.recovery.Invitations = prior.Invitations
+		m.recovery.Anchors = prior.Anchors
+	}
 	for k, e := range m.entries {
 		if !strings.HasPrefix(k, grantPrefix) {
 			continue

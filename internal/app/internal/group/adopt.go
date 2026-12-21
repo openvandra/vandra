@@ -95,7 +95,14 @@ func (n *Node) admit(from uint64, q request) (reply, error) {
 	if q.Kind == "attest" {
 		return reply{Plan: d.Plan.Digest()}, nil
 	}
-	if !n.ready() || !d.Plan.eligible(from) || d.Excluded[from] || !consensus.ValidRaftID(q.Reservation.Raft) {
+	invite, known := n.m.Invitation(from)
+	if !known || invite.Removed != (registrar.Revision{}) || invite.Raft != 0 && invite.Raft != q.Reservation.Raft || !consensus.ValidRaftID(q.Reservation.Raft) {
+		return reply{}, ErrEvidence
+	}
+	if !n.ready() && n.cons.Status().Leader != 0 {
+		return reply{Leader: n.cons.Status().Leader, Plan: d.Plan.Digest()}, nil
+	}
+	if !n.ready() {
 		return reply{}, ErrEvidence
 	}
 	for _, m := range n.cons.Members() {
@@ -206,10 +213,15 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 		return
 	}
 	old.cut.Held++
-	if a.Manual || a.Removed || !d.Plan.eligible(n.cfg.Self) {
+	if a.Manual || a.Removed {
 		return
 	}
-	res, err := n.call(ctx, from, request{Nonce: a.Nonce, Kind: "add", Reservation: reservation{Plan: a.Plan, Raft: a.Raft}})
+	q := request{Nonce: a.Nonce, Kind: "add", Reservation: reservation{Plan: a.Plan, Raft: a.Raft}}
+	res, err := n.call(ctx, from, q)
+	if err == nil && res.Plan == a.Plan && res.Leader != 0 && res.Leader != from && slices.Contains(n.cfg.Peers(), res.Leader) {
+		from = res.Leader
+		res, err = n.call(ctx, from, q)
+	}
 	if err != nil || res.Ref == nil || res.Plan != a.Plan {
 		return
 	}

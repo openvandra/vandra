@@ -710,6 +710,12 @@ func (p *Plugin) commit(ents []*pb.Entry) bool {
 	if len(ents) == 0 {
 		return true
 	}
+	// Publish each configuration before applying a later one in this batch.
+	for i, e := range ents[:len(ents)-1] {
+		if e.GetType() != pb.EntryNormal {
+			return p.commit(ents[:i+1]) && p.commit(ents[i+1:])
+		}
+	}
 	out := make([]consensus.Entry, 0, len(ents))
 	changed := false
 	for _, e := range ents {

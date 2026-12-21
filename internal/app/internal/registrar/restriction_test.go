@@ -339,3 +339,37 @@ func TestRecoveryWireBudget(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRecoveryInheritedInvitation(t *testing.T) {
+	m := NewMachine(epoch1)
+	one := consensus.Member{ID: 1, Raft: 11, Role: consensus.Voter}
+	two := consensus.Member{ID: 2, Raft: 12, Role: consensus.Learner}
+	previous := []consensus.Member{one, two}
+	for i := uint64(2); i <= 3; i++ {
+		if err := m.Recover(consensus.Epoch{N: i, Node: 1}, [32]byte{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.BeginMembership(previous, []consensus.Member{one}); err != nil {
+			t.Fatal(err)
+		}
+		previous = []consensus.Member{one}
+	}
+	if v, ok := m.Invitation(2); !ok || v.Raft != 0 || v.Removed != (Revision{}) {
+		t.Fatal(v)
+	}
+	two.Raft = 22
+	if err := m.CommitMembership(5, []consensus.Member{one, two}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CommitMembership(6, previous); err != nil {
+		t.Fatal(err)
+	}
+	m.Skip(6)
+	restored, err := DecodeMachine(m.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := restored.Invitation(2); !ok || v.Removed.Index != 6 || v.Raft != 22 {
+		t.Fatal(v)
+	}
+}

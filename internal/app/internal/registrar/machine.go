@@ -160,6 +160,8 @@ func (m *Machine) AppliedView() *Machine {
 	v.restrictions = m.restrictions.Clone()
 	if m.recovery != nil {
 		r := *m.recovery
+		r.Invitations = maps.Clone(r.Invitations)
+		r.Anchors = slices.Clone(r.Anchors)
 		r.Suspended = make(map[string]Revision)
 		for k, rev := range m.recovery.Suspended {
 			r.Suspended[k] = rev

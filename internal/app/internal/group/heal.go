@@ -200,8 +200,13 @@ func (n *Node) reconcileInvitations() error {
 		next.Joined[m.ID] = m.Raft
 	}
 	for id, raft := range current {
-		if d.Plan.eligible(id) && next.Joined[id] == 0 {
+		if invite, ok := n.m.Invitation(id); ok && invite.Raft == raft && next.Joined[id] == 0 {
 			next.Joined[id] = raft
+		}
+	}
+	for _, id := range d.Left {
+		if invite, ok := n.m.Invitation(id); ok && invite.Removed != (registrar.Revision{}) {
+			next.Excluded[id] = true
 		}
 	}
 	for id, raft := range next.Joined {

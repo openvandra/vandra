@@ -193,6 +193,14 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 	if err = m.Recover(p.Epoch, p.Digest()); err != nil {
 		return c, err
 	}
+	for _, s := range p.Survivors {
+		if s.Epoch == p.Predecessor && len(s.Members) > 0 {
+			if err = m.BeginMembership(s.Members, p.Members); err != nil {
+				return c, err
+			}
+			break
+		}
+	}
 	c.image = m.Encode()
 	if len(c.image) == 0 || len(c.image) > 16<<20 {
 		return c, registrar.ErrFull

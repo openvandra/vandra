@@ -16,7 +16,12 @@ func (n *Node) removalStatus(ctx context.Context, from uint64, q request) (reply
 	n.mu.Lock()
 	d := n.repair.installed
 	s := n.cons.Status()
-	eligible := d != nil && d.Excluded[from] && d.Joined[from] == q.Reservation.Raft && d.Plan.Digest() == q.Reservation.Plan && !n.local.provisional && !s.Joint && n.member()
+	if n.m == nil {
+		n.mu.Unlock()
+		return reply{}, ErrEvidence
+	}
+	invite, known := n.m.Invitation(from)
+	eligible := d != nil && known && invite.Removed != (registrar.Revision{}) && invite.Raft == q.Reservation.Raft && d.Plan.Digest() == q.Reservation.Plan && !n.local.provisional && !s.Joint && n.member()
 	n.mu.Unlock()
 	if !eligible {
 		return reply{}, ErrEvidence

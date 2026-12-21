@@ -22,6 +22,7 @@ type request struct {
 }
 
 type reply struct {
+	Leader uint64
 	Ref    *consensus.SnapshotRef
 	Plan   [32]byte
 	Nonce  string

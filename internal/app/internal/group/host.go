@@ -79,6 +79,11 @@ func (n *Node) committed(ents []consensus.Entry) {
 				res := n.m.Apply(e.Index, p)
 				done = append(done, applied{opKey{p.Principal, p.Op}, res, p.Command.Digest()})
 			}
+			if e.Index == s.Conf && !s.Joint {
+				if err := n.m.CommitMembership(e.Index, n.cons.Members()); err != nil {
+					return err
+				}
+			}
 			if e.Index%hashEvery == 0 {
 				n.remember()
 			}
