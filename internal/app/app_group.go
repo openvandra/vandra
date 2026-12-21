@@ -15,6 +15,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/consensus/raft"
 	consgroup "github.com/Bowl42/vandra/internal/app/internal/group"
 	"github.com/Bowl42/vandra/internal/app/internal/groupnet"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
 const (
@@ -56,11 +57,17 @@ func (a *App) consensusNode(id uint64) (keywire.NodeID, bool) {
 	return found, n == 1
 }
 
-// startGroup loads this Node's consensus group and runs it until ctx
-// ends. A Node that holds none for its Network waits: a group is formed
+// startGroup loads this Node's consensus group before plugin startup. A Node that holds none for its Network waits: a group is formed
 // only when a person asks.
 func (a *App) startGroup(ctx context.Context) error {
 	if a.Consensus == "" || a.Nodes == nil {
+		for _, collection := range []string{registrar.Collection, consgroup.LocalCollection} {
+			if err := a.readRows(ctx, collection, func([]byte) error {
+				return errors.New("app: group state requires an active Network and consensus directory")
+			}); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	network, self := a.Nodes.Self()
@@ -69,8 +76,24 @@ func (a *App) startGroup(ctx context.Context) error {
 		return errors.New("app: this Node's id cannot name it in a consensus group")
 	}
 	sender := groupnet.NewSender(ctx, a.deliverConsensus, a.turns.Go)
+	transport := groupTransport{a, sender}
 	g, err := consgroup.New(ctx, consgroup.Config{
-		Self: id, Network: hex.EncodeToString(network[:]), Witness: a.Witness, Dir: a.Consensus, Store: groupStore{a}, Transport: groupTransport{a, sender},
+		Self: id, Network: hex.EncodeToString(network[:]), Witness: a.Witness, Dir: a.Consensus, Store: groupStore{a}, Transport: transport,
+		LoadLocal: func(ctx context.Context) (map[string][]byte, error) {
+			return (groupStore{a}).load(ctx, consgroup.LocalCollection)
+		},
+		Exchange: transport.exchange,
+		Peers: func() []uint64 {
+			others := a.Nodes.Others()
+			if len(others) > 255 {
+				return []uint64{0}
+			}
+			ids := make([]uint64, 0, len(others))
+			for _, o := range others {
+				ids = append(ids, consensusID(o.ID))
+			}
+			return ids
+		},
 		Clock: consgroup.SystemClock(), Go: a.turns.Go,
 		Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.Relayed) },
 	})
@@ -81,7 +104,6 @@ func (a *App) startGroup(ctx context.Context) error {
 		return err
 	}
 	a.group.node.Store(g)
-	a.turns.Go(func() { a.groupLoop(ctx, g) })
 	return nil
 }
 

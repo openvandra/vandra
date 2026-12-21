@@ -6,7 +6,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -1126,8 +1125,16 @@ func (a *App) Run(ctx context.Context) error {
 	if a.Witness {
 		a.inproc = nil
 	}
+	groupCtx, stopGroup := context.WithCancel(ctx)
+	defer stopGroup()
+	if err := a.startGroup(groupCtx); err != nil {
+		return err
+	}
 	if err := a.loadPlugins(ctx); err != nil {
 		return err
+	}
+	if g := a.group.node.Load(); g != nil {
+		a.turns.Go(func() { a.groupLoop(groupCtx, g) })
 	}
 	if err := a.publishRouters(ctx); err != nil {
 		return err
@@ -1208,9 +1215,6 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.accountCleanupLoop(ctx) })
 	if a.ListModels {
 		a.turns.Go(func() { a.listingLoop(ctx) })
-	}
-	if err := a.startGroup(ctx); err != nil && ctx.Err() == nil {
-		slog.Error("starting the consensus group failed", "err", err)
 	}
 	a.turns.Go(func() { a.relaySyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceSyncLoop(ctx) })

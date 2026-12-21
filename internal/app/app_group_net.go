@@ -85,7 +85,7 @@ func (a *App) deliverConsensus(ctx context.Context, to uint64, batch [][]byte) e
 // group drops what a Node that is not a member sends it.
 type consensusReceiver struct{ a *App }
 
-func (r consensusReceiver) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+func (r consensusReceiver) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	g := r.a.group.node.Load()
 	if g == nil {
 		return nil, &state.Rejection{Code: "unavailable", Message: "this Node runs no consensus group"}
@@ -104,10 +104,31 @@ func (r consensusReceiver) Query(_ context.Context, peer keywire.Peer, args []by
 	if !groupnet.Check(m.GetMessages()) {
 		return nil, invalid("invalid or oversized consensus batch")
 	}
+	if len(m.Messages) == 1 && len(m.Messages[0]) > 0 && m.Messages[0][0] == recoveryQuery {
+		return g.RecoveryQuery(ctx, from, m.Messages[0][1:])
+	}
 	for _, b := range m.GetMessages() {
 		g.Recv(from, b)
 	}
 	return nil, nil
+}
+
+const recoveryQuery byte = 0xf0
+
+func (t groupTransport) exchange(ctx context.Context, id uint64, b []byte) ([]byte, error) {
+	node, ok := t.a.consensusNode(id)
+	if !ok {
+		return nil, errNoConsensusNode
+	}
+	client, err := t.a.Nodes.Client(ctx, node)
+	if err != nil {
+		return nil, err
+	}
+	batch := [][]byte{append([]byte{recoveryQuery}, b...)}
+	if !groupnet.Check(batch) {
+		return nil, registrar.ErrFull
+	}
+	return client.Query(ctx, consensusRecvQuery, mustMarshal(&apppb.ConsensusMessages{Messages: batch}))
 }
 
 // consensusSnapshots serves this Node's snapshots by digest.
@@ -135,14 +156,23 @@ func (s groupStore) Update(ctx context.Context, fn func(registrar.Tx) error) err
 }
 
 func (s groupStore) Load(ctx context.Context) (map[string][]byte, error) {
+	return s.load(ctx, registrar.Collection)
+}
+
+func (s groupStore) load(ctx context.Context, collection string) (map[string][]byte, error) {
 	rows := map[string][]byte{}
+	total := 0
 	var after uint64
 	for {
-		page, err := s.a.srv.Read(ctx, registrar.Collection, after, sessionPage, 4<<20)
+		page, err := s.a.srv.Read(ctx, collection, after, sessionPage, 4<<20)
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range page.Rows {
+			total += len(r.Data) + len(r.ID)
+			if total > 32<<20 || len(rows) >= 32768 {
+				return nil, registrar.ErrFull
+			}
 			after = r.Version
 			if r.Deleted {
 				delete(rows, r.ID)

@@ -54,6 +54,11 @@ func (a *App) alone() bool { return a.Nodes == nil || len(a.Nodes.Others()) == 0
 // loadPlugins reads what this Node kept of the control document and of
 // its revokes, and adds the shipped plugins the document lacks.
 func (a *App) loadPlugins(ctx context.Context) error {
+	if g := a.group.node.Load(); g != nil && g.Bound() {
+		p := &plugins{reg: g, grants: &plugin.Grants{Registrar: g, Authority: g, Node: a.selfID()}}
+		a.plugins.Store(p)
+		return nil
+	}
 	var entries []registrar.Entry
 	if err := a.readRows(ctx, pluginRegistrarName, func(b []byte) error {
 		var e registrar.Entry

@@ -183,7 +183,7 @@ func (a *App) loadPlugin(ctx context.Context, id string) (*plugins, plugin.Insta
 	if !plugin.ValidID(id) {
 		return nil, plugin.Instance{}, invalid("invalid plugin id")
 	}
-	in, err := plugin.LoadInstance(ctx, p.reg, id)
+	in, err := p.grants.AppliedInstance(ctx, id)
 	if err == nil && in.Removed {
 		err = plugin.ErrStaleGeneration
 	}
@@ -238,12 +238,10 @@ func (a *App) enablePlugin(ctx context.Context, peer keywire.Peer, args []byte) 
 		return nil, errNotHosted
 	}
 	caller := a.pluginCaller(ctx, peer)
-	a.routerMu.Lock()
 	recs, err := p.grants.Enable(ctx, in.ID, caller)
 	if err == nil {
-		err = a.publishRoutersLocked(context.WithoutCancel(ctx))
+		err = a.publishRouters(context.WithoutCancel(ctx))
 	}
-	a.routerMu.Unlock()
 	return a.pluginAct(ctx, recs, err, nil)
 }
 
@@ -276,18 +274,16 @@ func (a *App) disablePlugin(ctx context.Context, peer keywire.Peer, args []byte)
 	if !hosted(in) {
 		return nil, errNotHosted
 	}
-	a.routerMu.Lock()
 	d, recs, err := p.grants.Disable(ctx, in.ID, caller)
 	out := &apppb.Disabled{}
 	if d.Err != nil {
 		out.NotWritten = pluginError(d.Err).Error()
 	}
 	if err == nil || errors.Is(err, plugin.ErrDisableUnkept) {
-		if publishErr := a.publishRoutersLocked(context.WithoutCancel(ctx)); err == nil {
+		if publishErr := a.publishRouters(context.WithoutCancel(ctx)); err == nil {
 			err = publishErr
 		}
 	}
-	a.routerMu.Unlock()
 	return a.pluginAct(ctx, recs, err, out)
 }
 
