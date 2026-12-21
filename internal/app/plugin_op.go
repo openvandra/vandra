@@ -10,7 +10,9 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/plugin"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -39,6 +41,7 @@ func (a *App) pluginOp(ctx context.Context, peer keywire.Peer, args []byte) ([]b
 			if err != nil {
 				return nil, pluginError(registrar.ErrUnavailable)
 			}
+			m.Node = uri.ID(owner).String()
 			return client.Query(ctx, "plugin.forwardOp", mustMarshal(&apppb.ForwardPluginOp{Device: peer.Key[:], Request: m}))
 		}
 	}
@@ -50,7 +53,7 @@ func (a *App) forwardPluginOp(ctx context.Context, _ keywire.Peer, args []byte) 
 	if err != nil {
 		return nil, err
 	}
-	if len(forward.Device) != len(keywire.Key{}) || !ValidOp(forward.Request.GetOp()) || a.Devices == nil {
+	if len(forward.Device) != len(keywire.Key{}) || !ValidOp(forward.Request.GetOp()) || forward.Request.GetNode() != a.selfID() || a.Devices == nil {
 		return nil, forbidden()
 	}
 	device := keywire.Peer{Key: keywire.Key(forward.Device), Role: keywire.RoleMember}
@@ -65,7 +68,7 @@ func (a *App) readOperation(ctx context.Context, peer keywire.Peer, m *apppb.Rea
 	principal := caller.String()
 	other := m.Principal != "" && m.Principal != principal
 	if other {
-		if !m.Ack || caller.Device == nil || caller.Device.Temporary || len(m.Principal) > registrar.MaxOp {
+		if caller.Device == nil || !caller.Device.Member || caller.Device.Temporary || len(m.Principal) > registrar.MaxOp {
 			return nil, forbidden()
 		}
 		principal = m.Principal
@@ -90,6 +93,25 @@ func (a *App) readOperation(ctx context.Context, peer keywire.Peer, m *apppb.Rea
 	}
 	if found {
 		result := entry.Result
+		if other && result.Status != registrar.Unknown && (!m.Ack || result.Code != "acknowledged") {
+			return nil, forbidden()
+		}
+		if other && !m.Ack {
+			record := plugin.Record{By: caller.String(), Instance: entry.Target}
+			if err := record.Generation.UnmarshalText([]byte(entry.Generation)); err != nil {
+				return nil, err
+			}
+			event, err := record.Event()
+			if err != nil {
+				return nil, err
+			}
+			event.Kind = apppb.AuditKind_AUDIT_KIND_PLUGIN_OPERATION
+			event.Plugin.Method, event.Plugin.Op, event.Plugin.Principal = pluginOpQuery, op, principal
+			event.Plugin.Status, event.Plugin.Call = result.Status, result.Call
+			if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.auditEvent(tx, event) }); err != nil {
+				return nil, err
+			}
+		}
 		if m.Ack && result.Code != "acknowledged" {
 			if result.Status != registrar.Unknown {
 				return nil, invalid("only unknown outcomes can be acknowledged")
@@ -116,8 +138,11 @@ func (a *App) readOperation(ctx context.Context, peer keywire.Peer, m *apppb.Rea
 	if err != nil {
 		return nil, err
 	}
-	if !ok || !strings.HasPrefix(o.Name, "plugin.") {
+	if !ok || !strings.HasPrefix(o.Name, "plugin.") || m.Node != "" && o.Name != pluginRestart && o.Name != pluginRetry {
 		return nil, &state.Rejection{Code: "not_found", Message: "no retained local plugin outcome for this op"}
+	}
+	if len(b) > 1024 {
+		b = nil
 	}
 	out := &apppb.PluginOutcome{Op: m.Op, Method: o.Name, Status: "accepted", Result: b}
 	if o.Rejected {

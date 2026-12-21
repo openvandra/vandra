@@ -277,6 +277,12 @@ func TestPluginLostCallAcknowledgement(t *testing.T) {
 	if out, code := asCLI(t, f, cli, pluginOpQuery, pluginJSON(query)); code != "" || out["status"] != registrar.Unknown || out["call"] != "call" {
 		t.Fatal(out, code)
 	}
+	query["principal"] = principal
+	before := len(f.rows(audit))
+	if out, code := asCLI(t, f, keywire.Key{}, pluginOpQuery, pluginJSON(query)); code != "" || out["status"] != registrar.Unknown || len(f.rows(audit)) != before+1 {
+		t.Fatal(out, code)
+	}
+	delete(query, "principal")
 	query["ack"] = true
 	if _, code := asCLI(t, f, keywire.Key{}, pluginOpQuery, pluginJSON(query)); code != "not_found" {
 		t.Fatal(code)
@@ -288,6 +294,29 @@ func TestPluginLostCallAcknowledgement(t *testing.T) {
 	}
 	if _, err := f.app.forwardPluginOp(f.ctx, keywire.Peer{}, mustMarshal(&apppb.ForwardPluginOp{Device: []byte{1}, Request: &apppb.ReadPluginOp{Op: "lost"}})); err == nil {
 		t.Fatal("malformed device accepted")
+	}
+}
+
+func TestPluginOpAtOwner(t *testing.T) {
+	cli := peerOf(7, keywire.RoleMember).Key
+	one, two, _, _ := newNodeFixtures(t, func(a *App) {
+		devices := newFakeDevices()
+		devices.stand(cli.String(), "member")
+		devices.stand(keywire.Peer{}.Key.String(), "member")
+		a.Devices = devices
+	})
+	if _, err := two.app.CallAsDevice(WithOp(two.ctx, "remote"), cli, pluginRestart, []byte(`{"instance":"sticky"}`)); err != nil {
+		t.Fatal(err)
+	}
+	query := pluginJSON(map[string]any{"op": "remote", "node": two.app.selfID()})
+	if out, code := asCLI(t, one, cli, pluginOpQuery, query); code != "" || out["status"] != registrar.Done || out["method"] != pluginRestart {
+		t.Fatal(out, code)
+	}
+	if _, code := asCLI(t, one, keywire.Key{}, pluginOpQuery, query); code == "" {
+		t.Fatal("another device read the result")
+	}
+	if _, code := asCLI(t, one, cli, pluginOpQuery, `{"op":"remote"}`); code != "not_found" {
+		t.Fatal(code)
 	}
 }
 
