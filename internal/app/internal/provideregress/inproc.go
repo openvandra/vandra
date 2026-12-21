@@ -72,12 +72,14 @@ func (call *rpc) run(parent context.Context, plugin *provider.Plugin, request me
 		if recover() != nil || reply.Result == nil || !json.Valid(reply.Result) {
 			reply = message{Error: json.RawMessage(`{"code":-32000,"message":"bad_response"}`)}
 		}
-		if call.write(reply) != nil {
-			_ = call.conn.Close()
-		}
+		// The broker can replace this call as soon as it reads the reply.
 		select {
 		case finished <- call.id:
 		case <-parent.Done():
+			return
+		}
+		if call.write(reply) != nil {
+			_ = call.conn.Close()
 		}
 	}()
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)

@@ -1,9 +1,11 @@
 package provideregress
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/broker"
 	"github.com/Bowl42/vandra/internal/provider"
@@ -22,6 +24,62 @@ func TestInprocGrantDestination(t *testing.T) {
 		}
 		if got, err := template.Digest(raw, true); err != nil || got != want {
 			t.Error(raw, "grant mismatch", err)
+		}
+	}
+}
+
+func TestInprocReplaceAtCapacity(t *testing.T) {
+	host, entry, _, _ := fixture(t, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	entered := make(chan struct{}, broker.Slots)
+	release := make(chan struct{})
+	process, err := host.Inproc(provider.Endpoint, func(string, uint64) (provider.View, bool) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return provider.View{}, false
+		}
+		return provider.View{Destination: entry.Destination.base.String(), Credential: true}, true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Close()
+	const calls = 16 * broker.Slots
+	done := make(chan error, broker.Slots)
+	prepare := func() {
+		attempt := Attempt{ID: "try", Agent: "sample", Dialect: "openai.chat", Model: "sample"}
+		_, err := process.Prepare(ctx, entry, attempt, "session", []Destination{entry.Destination}, nil, 5*time.Second)
+		done <- err
+	}
+	// Hold all other calls in lookup while replacing each completed call.
+	for i := range calls {
+		go prepare()
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatal("premature completion", i, err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if i < broker.Slots-1 {
+			continue
+		}
+		select {
+		case release <- struct{}{}:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if err := <-done; err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	close(release)
+	for range broker.Slots - 1 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
 		}
 	}
 }
