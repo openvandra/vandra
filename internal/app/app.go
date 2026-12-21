@@ -374,6 +374,7 @@ type Missing struct {
 }
 
 type App struct {
+	localChannels map[string]state.ChannelHandler
 	SessionLimits SessionLimits
 	// Consensus is the directory of this Node's consensus log, set before
 	// Run; empty runs no consensus group.
@@ -1027,6 +1028,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked("router.save", unlockedCommand(a.saveRouter))
 	r.registerPlugins(a)
 	a.registerSharing(r)
+	a.localChannels = r.channels
 	return r.done()
 }
 

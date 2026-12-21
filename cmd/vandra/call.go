@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,11 +21,18 @@ func runCall(args []string, stdin io.Reader, stdout io.Writer) error {
 	fl := flag.NewFlagSet("call", flag.ContinueOnError)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
 	op := fl.String("op", "", "the command's id, the same when it is sent again")
+	stream := fl.Bool("stream", false, "open a channel with one JSON frame per line on stdin and stdout")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
 	if fl.NArg() < 1 || fl.NArg() > 2 {
-		return errors.New("usage: vandra call [--dir DIR] [--op OP] <method or collection> ['<json>' | -]")
+		return errors.New("usage: vandra call [--dir DIR] [--op OP | --stream] <method or collection> ['<json>' | -]")
+	}
+	if *stream {
+		if *op != "" || fl.Arg(1) == "-" {
+			return errors.New("a stream takes its opening request as an argument and frames on stdin")
+		}
+		return node.Stream(context.Background(), *dir, fl.Arg(0), []byte(fl.Arg(1)), stdin, stdout)
 	}
 	var request []byte
 	if fl.NArg() == 2 {
