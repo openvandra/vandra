@@ -86,28 +86,35 @@ async function watchInvitations(page, report) {
       };
       checkURL(location.href);
       window.addEventListener("hashchange", (event) => checkURL(event.newURL));
-      const pairing = (button) => button.textContent.trim() === "Pair this browser instead";
+      const label = "Pair this browser instead";
+      const pairing = (button) => button.textContent.trim() === label;
+      function invitation(record) {
+        const target = record.target;
+        const element = target instanceof Element ? target : target.parentElement;
+        const button = element?.closest("button");
+        // A second edit can replace the label before the observer runs.
+        if (button && (pairing(button) || record.oldValue?.trim() === label)) return true;
+        if (element?.matches(selector)) return true;
+        for (const node of record.addedNodes) {
+          if (node instanceof Text && button && node.data.trim() === label) return true;
+          if (!(node instanceof Element)) continue;
+          if (node.matches(selector) || node.querySelector(selector)) return true;
+          if (node.matches("button") && pairing(node)) return true;
+          if ([...node.querySelectorAll("button")].some(pairing)) return true;
+        }
+        return false;
+      }
       const observer = new MutationObserver((records) => {
-        for (const record of records) {
-          const nodes = record.type === "attributes" ? [record.target] : record.addedNodes;
-          for (const node of nodes) {
-            if (!(node instanceof Element)) continue;
-            if (
-              node.matches(selector) ||
-              node.querySelector(selector) ||
-              (node.matches("button") && pairing(node)) ||
-              [...node.querySelectorAll("button")].some(pairing)
-            ) {
-              observer.disconnect();
-              void window.reportInvitation();
-              return;
-            }
-          }
+        if (records.some(invitation)) {
+          observer.disconnect();
+          void window.reportInvitation();
         }
       });
       observer.observe(document, {
         childList: true,
         subtree: true,
+        characterData: true,
+        characterDataOldValue: true,
         attributeFilter: ["placeholder", "role", "aria-label"],
       });
     },
