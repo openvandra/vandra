@@ -51,7 +51,8 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 	if !r.valid() || r.Instance != c.Instance || r.Generation != c.Generation || d.Evidence.Registrar != nil || d.Evidence.Overflow || len(d.Evidence.Ended) > 0 {
 		return Result{Code: CodeInvalid}
 	}
-	if m.active[c.Instance] != c.Generation && !(ended && purge) {
+	// Only a placement purge can reach this point for an ended generation.
+	if !ended && m.active[c.Instance] != c.Generation {
 		return Result{Code: CodeStaleGen}
 	}
 	key := r.key()
