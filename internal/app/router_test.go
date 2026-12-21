@@ -382,7 +382,14 @@ func TestRouterWriterDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	one.eventually("writer drained", func() bool { return one.app.routerPreparing.Load() == 0 })
-	if active.routeVia.Load() != nil || one.rows(routersName)["sticky"] != nil || one.turnAt(sidA, active.record.GetId()).GetVia() != nil {
+	if one.rows(routersName)["sticky"] != nil || one.turnAt(sidA, active.record.GetId()).GetVia() != nil {
 		t.Fatal("abandoned routing published after the writer released")
+	}
+	one.app.agent("gate").(*caller).hold <- struct{}{}
+	one.waitIdle(sidA)
+	completed := one.turnAt(sidA, active.record.GetId())
+	via := completed.GetVia()
+	if completed.GetEndedMs() == 0 || via.GetNode() != pick.Node || via.GetAgent() != pick.Engine || via.GetFallback() != context.DeadlineExceeded.Error() {
+		t.Fatalf("completed turn lost the fallback: %v", via)
 	}
 }

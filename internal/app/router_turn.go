@@ -89,8 +89,9 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		if why != "" {
 			selected.router = id
 		}
+		via := selected.via()
 		err := a.routeUpdate(decisionCtx, func(tx state.Tx) error {
-			return a.recordRouterVia(tx, session, t, selected)
+			return recordRouterVia(tx, session, t, via)
 		})
 		if err != nil {
 			if ctx.Err() != nil {
@@ -101,7 +102,10 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			}
 			selected.fallback = routerFailure(err)
 			selected.decidedUs = uint64(max(1, time.Since(began).Microseconds()))
+			// The ordinary turn save will persist the winning fallback.
+			via = selected.via()
 		}
+		t.routeVia.Store(via)
 		t.routed = true
 		t.upstream = selected
 		return selected, nil
@@ -208,18 +212,23 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	}
 	elapsed := max(time.Microsecond, time.Since(began))
 	selected.decidedUs = uint64(elapsed.Microseconds())
+	via := selected.via()
+	commitErr := a.routeUpdate(decisionCtx, func(tx state.Tx) error {
+		return recordRouterVia(tx, session, t, via)
+	})
 	if instance {
+		if commitErr != nil {
+			elapsed, err = time.Since(began), commitErr
+		}
 		a.routeCounted(id, elapsed, err)
 	}
-	err = a.routeUpdate(decisionCtx, func(tx state.Tx) error {
-		return a.recordRouterVia(tx, session, t, selected)
-	})
-	if routeWaitFailed(err) && choices[request.Pick] != nil {
-		return manual(routerFailure(err))
+	if routeWaitFailed(commitErr) && choices[request.Pick] != nil {
+		return manual(routerFailure(commitErr))
 	}
-	if err != nil {
-		return nil, err
+	if commitErr != nil {
+		return nil, commitErr
 	}
+	t.routeVia.Store(via)
 	t.upstream = selected
 	t.routed = true
 	return selected, nil
@@ -271,18 +280,20 @@ func (a *App) routeUpdate(ctx context.Context, update func(state.Tx) error) erro
 	}
 }
 
-func (a *App) recordRouterVia(tx state.Tx, session string, t *turn, u *routedUpstream) error {
-	via := &apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model,
-		Router: u.router, Fallback: u.fallback, DecidedUs: u.decidedUs}
-	if err := nameExit(tx, via, u.provider.GetExitId()); err != nil {
+func (u *routedUpstream) via() *apppb.TurnVia {
+	return &apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model,
+		Router: u.router, Fallback: u.fallback, DecidedUs: u.decidedUs, ExitId: u.provider.GetExitId()}
+}
+
+func recordRouterVia(tx state.Tx, session string, t *turn, via *apppb.TurnVia) error {
+	if err := nameExit(tx, via, via.ExitId); err != nil {
 		return err
 	}
-	t.routeVia.Store(via)
 	r, ok, err := loadTurn(tx, session, t.record.GetId())
 	if err != nil || !ok {
 		return err
 	}
-	r.Via = proto.CloneOf(t.routeVia.Load())
+	r.Via = via
 	return saveTurn(tx, session, r)
 }
 
@@ -315,9 +326,11 @@ func (a *App) exitRouteFallback(ctx context.Context, session string, failed *app
 		if u.provider.ExitId != "" && a.cachedExitEngines(ctx, u.provider.ExitId) == nil {
 			continue
 		}
-		if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.recordRouterVia(tx, session, t, u) }); err != nil {
+		via := u.via()
+		if err := a.srv.Update(ctx, func(tx state.Tx) error { return recordRouterVia(tx, session, t, via) }); err != nil {
 			return nil, err
 		}
+		t.routeVia.Store(via)
 		t.upstream = u
 		return u, nil
 	}
