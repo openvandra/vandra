@@ -38,6 +38,13 @@ func DecodeProposal(b []byte) (Proposal, bool) {
 
 // Digest identifies what the command asks, whatever op carries it.
 func (c Command) Digest() string {
+	if c.Request != "" && (c.Kind == KindInstance || c.Kind == KindGrant) {
+		c.Value = nil
+		c.IfRevision = Revision{}
+	}
+	if c.Kind == KindDispatch {
+		c.Call = ""
+	}
 	b, err := json.Marshal(c)
 	if err != nil {
 		panic(err)

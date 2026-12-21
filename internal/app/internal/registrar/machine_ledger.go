@@ -28,6 +28,7 @@ const (
 )
 
 type ledgerEntry struct {
+	Actor      string `json:"actor,omitempty"`
 	Method     string `json:"method,omitempty"`
 	Principal  string `json:"principal"`
 	Op         string `json:"op"`
@@ -59,7 +60,8 @@ func (e ledgerEntry) protected() bool {
 type opKey struct{ principal, op string }
 
 type ledger struct {
-	entries map[opKey]ledgerEntry
+	evictions uint64
+	entries   map[opKey]ledgerEntry
 	// order is every entry by the index it was applied at, oldest first.
 	order    []opKey
 	perPrinc map[string]int
@@ -113,15 +115,22 @@ func (l *ledger) add(e ledgerEntry, d *dirty) {
 	d.ledger[bucketOf(e.Principal+"\x00"+e.Op)] = true
 	if l.perPrinc[e.Principal] > ledgerPerPrincipal {
 		i := slices.IndexFunc(l.order, func(o opKey) bool { return o.principal == e.Principal && !l.entries[o].protected() })
-		l.evict(i, d)
+		l.discard(i, d)
 	}
 	for len(l.order) > 0 {
 		i := slices.IndexFunc(l.order, func(key opKey) bool { return !l.entries[key].protected() })
 		if i < 0 || len(l.order) <= ledgerEntries && l.bytes <= ledgerBytes && l.entries[l.order[i]].At >= l.clock-ledgerAge {
 			break
 		}
-		l.evict(i, d)
+		l.discard(i, d)
 	}
+}
+
+func (l *ledger) discard(index int, d *dirty) {
+	if l.entries[l.order[index]].At >= l.clock-ledgerAge {
+		l.evictions++
+	}
+	l.evict(index, d)
 }
 
 func (l *ledger) evict(i int, d *dirty) {

@@ -19,6 +19,7 @@ import (
 const (
 	pluginRegistrarName = "plugin-registrar"
 	pluginLedgerName    = "plugin-ledger"
+	pluginLocalLedger   = "plugin-local-ops"
 	pluginHeldName      = "plugin-held"
 	pluginPage          = 1024
 )
@@ -26,6 +27,7 @@ const (
 // plugins are the Network's plugins as this Node knows them: the
 // registrar it writes the control document through, and the grants.
 type plugins struct {
+	local  *registrar.Local
 	reg    registrar.Registrar
 	grants *plugin.Grants
 	// held are the rows of what grants holds as last kept; only Keep,
@@ -63,24 +65,15 @@ func (a *App) loadPlugins(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	reg, err := registrar.NewLocalFrom(entries, registrarStore{a}, a.alone)
+	reg, err := a.loadLedger(ctx, entries, pluginLedgerName)
 	if err != nil {
 		return err
 	}
-	var ledgerRows [][]byte
-	if err := a.readRows(ctx, pluginLedgerName, func(row []byte) error {
-		if len(ledgerRows) >= 16385 {
-			return registrar.ErrLedgerFull
-		}
-		ledgerRows = append(ledgerRows, row)
-		return nil
-	}); err != nil {
+	local, err := a.loadLedger(ctx, nil, pluginLocalLedger)
+	if err != nil {
 		return err
 	}
-	if err := reg.RestoreLedger(ledgerRows); err != nil {
-		return err
-	}
-	p := &plugins{reg: reg, held: map[string][]byte{}}
+	p := &plugins{reg: reg, local: local, held: map[string][]byte{}}
 	var held plugin.Held
 	if err := a.readRows(ctx, pluginHeldName, func(b []byte) error {
 		var h plugin.Held
@@ -135,16 +128,41 @@ func rowID(key string) string {
 }
 
 // registrarStore keeps the local registrar's entries in the Node's state.
-type registrarStore struct{ a *App }
+type registrarStore struct {
+	a          *App
+	collection string
+}
+
+func (a *App) loadLedger(ctx context.Context, entries []registrar.Entry, collection string) (*registrar.Local, error) {
+	reg, err := registrar.NewLocalFrom(entries, registrarStore{a, collection}, a.alone)
+	if err != nil {
+		return nil, err
+	}
+	var rows [][]byte
+	total := 0
+	if err := a.readRows(ctx, collection, func(row []byte) error {
+		total += len(row)
+		if len(rows) >= 16385 || total > 4<<20+1024 {
+			return registrar.ErrLedgerFull
+		}
+		rows = append(rows, row)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return reg, reg.RestoreLedger(rows)
+}
 
 func (s registrarStore) Save(changed []registrar.Entry, rows map[string][]byte) error {
 	return s.a.srv.Update(context.Background(), func(tx state.Tx) error {
 		for id, row := range rows {
 			if row == nil {
-				if err := tx.Delete(pluginLedgerName, id); err != nil {
+				if err := tx.Delete(s.collection, id); err != nil {
 					return err
 				}
-			} else if err := tx.Put(pluginLedgerName, id, row); err != nil {
+			} else if err := tx.Put(s.collection, id, row); err != nil {
+				return err
+			} else if err := s.a.auditOperation(tx, row); err != nil {
 				return err
 			}
 		}

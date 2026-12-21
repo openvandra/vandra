@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -252,6 +253,41 @@ func TestPluginOpReadsOnlyOwnOutcome(t *testing.T) {
 	}
 	if code, _ := f.api(loopback, other, pluginOpQuery, `{"op":"run.1"}`); code != 404 {
 		t.Fatal(code)
+	}
+}
+
+func TestPluginLostCallAcknowledgement(t *testing.T) {
+	f, cli := pluginFixture(t)
+	host := loadedPlugins(t, f)
+	principal := hex.EncodeToString(cli[:])
+	id := localCommandID(WithOp(f.ctx, "lost"))
+	op := hex.EncodeToString(id[:])
+	instance, err := plugin.LoadInstance(f.ctx, host.reg, "sticky")
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := registrar.Proposal{Principal: principal, Op: op, At: time.Now().UnixMilli(), Command: registrar.Command{Method: pluginRestart, Key: "sticky", Kind: registrar.KindDispatch, Generation: instance.Generation.String(), Call: "call"}}
+	if _, err := host.local.Write(f.ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.loadPlugins(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	query := map[string]any{"op": "lost", "node": f.app.selfID()}
+	if out, code := asCLI(t, f, cli, pluginOpQuery, pluginJSON(query)); code != "" || out["status"] != registrar.Unknown || out["call"] != "call" {
+		t.Fatal(out, code)
+	}
+	query["ack"] = true
+	if _, code := asCLI(t, f, keywire.Key{}, pluginOpQuery, pluginJSON(query)); code != "not_found" {
+		t.Fatal(code)
+	}
+	for range 2 {
+		if out, code := asCLI(t, f, cli, pluginOpQuery, pluginJSON(query)); code != "" || out["code"] != "acknowledged" {
+			t.Fatal(out, code)
+		}
+	}
+	if _, err := f.app.forwardPluginOp(f.ctx, keywire.Peer{}, mustMarshal(&apppb.ForwardPluginOp{Device: []byte{1}, Request: &apppb.ReadPluginOp{Op: "lost"}})); err == nil {
+		t.Fatal("malformed device accepted")
 	}
 }
 

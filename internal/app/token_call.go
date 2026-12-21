@@ -11,6 +11,7 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
@@ -125,6 +126,14 @@ func (a *App) tokenCallNode(t *apppb.Token, m *api.Method, req *dynamicpb.Messag
 		return self, nil
 	}
 	named := req.Get(f).String()
+	if m.Name == pluginOpQuery && named != "" {
+		node, err := a.tokenNode(t.GetScope(), named)
+		if err != nil {
+			return node, err
+		}
+		req.Set(f, protoreflect.ValueOfString(uri.ID(node).String()))
+		return node, nil
+	}
 	req.Clear(f)
 	return a.tokenNode(t.GetScope(), named)
 }

@@ -2,7 +2,9 @@ package registrar
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 )
 
@@ -17,6 +19,21 @@ const (
 )
 
 var ErrLedgerFull = errors.New("registrar: operation ledger full")
+
+type operationKey struct{}
+
+func WithOperation(ctx context.Context, principal, op, method string, payload []byte) context.Context {
+	digest := sha256.Sum256(payload)
+	return context.WithValue(ctx, operationKey{}, Proposal{Principal: principal, Op: op, Command: Command{Method: method, Request: hex.EncodeToString(digest[:])}})
+}
+
+func ForCaller(ctx context.Context, proposal Proposal) Proposal {
+	if request, ok := ctx.Value(operationKey{}).(Proposal); ok {
+		proposal.Principal, proposal.Op = request.Principal, request.Op
+		proposal.Command.Method, proposal.Command.Request = request.Command.Method, request.Command.Request
+	}
+	return proposal
+}
 
 func (m *Machine) execute(entry ledgerEntry, command Command) Result {
 	if command.Kind == KindComplete || command.Kind == KindAck {
@@ -74,6 +91,10 @@ func (m *Machine) settle(receipt ledgerEntry, command Command) Result {
 		return Result{Code: CodeConflict}
 	}
 	if command.Kind == KindAck {
+		if len(command.Actor) > MaxOp {
+			return Result{Code: CodeInvalid}
+		}
+		entry.Actor = command.Actor
 		if entry.Result.Status != Unknown {
 			return Result{Code: CodeConflict}
 		}
@@ -118,6 +139,8 @@ type Operation struct {
 	Method, Generation, Target string
 	Result                     Result
 }
+
+func (m *Machine) Evictions() uint64 { return m.ledger.evictions }
 
 func (m *Machine) Lookup(principal, op string, at int64) (Operation, bool, error) {
 	entry, ok := m.ledger.get(principal, op, at)

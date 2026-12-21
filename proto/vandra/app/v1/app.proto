@@ -3713,6 +3713,7 @@ enum AuditKind {
   // disabled as a whole: plugin names no permission.
   AUDIT_KIND_PLUGIN_ENABLED = 24;
   AUDIT_KIND_PLUGIN_DISABLED = 25;
+  AUDIT_KIND_PLUGIN_OPERATION = 26;
 }
 
 // PluginGrantAudit is the grant a PLUGIN_ audit event is about.
@@ -3736,6 +3737,12 @@ message PluginGrantAudit {
   int64 max_age_ms = 10;
   // proposal is the critical proposal made, confirmed or refused.
   string proposal = 11;
+  string op = 12;
+  string method = 13;
+  string status = 14;
+  string call = 15;
+  string digest = 16;
+  string principal = 17;
 }
 
 // Collection "audit" holds, by id, this Node's share, auto-approval,

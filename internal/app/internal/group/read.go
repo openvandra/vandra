@@ -40,6 +40,15 @@ func (n *Node) Lookup(ctx context.Context, principal, op string, at int64) (regi
 	return n.m.Lookup(principal, op, at)
 }
 
+func (n *Node) Evictions() uint64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.m == nil {
+		return 0
+	}
+	return n.m.Evictions()
+}
+
 func newIncarnation() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])

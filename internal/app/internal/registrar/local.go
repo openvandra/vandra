@@ -88,7 +88,7 @@ func (l *Local) List(_ context.Context, prefix string) ([]Entry, error) {
 }
 
 func (l *Local) Commit(ctx context.Context, c Command) (Revision, error) {
-	result, err := l.Write(ctx, Proposal{Command: c, At: time.Now().UnixMilli(), Principal: "local"})
+	result, err := l.Write(ctx, ForCaller(ctx, Proposal{Command: c, At: time.Now().UnixMilli(), Principal: "local"}))
 	return result.Revision, err
 }
 
@@ -114,6 +114,7 @@ func (l *Local) Write(ctx context.Context, proposal Proposal) (Result, error) {
 	next.entries = maps.Clone(l.m.entries)
 	next.active = maps.Clone(l.m.active)
 	next.ledger.load(l.m.ledger.list(), l.m.ledger.clock)
+	next.ledger.evictions = l.m.ledger.evictions
 	next.dirty = newDirty()
 	result := next.Apply(l.next+1, proposal)
 	changed := make([]Entry, 0, len(next.dirty.entries))
@@ -188,6 +189,29 @@ func (l *Local) RestoreLedger(rows [][]byte) error {
 }
 
 func (l *Local) Fresh() bool { return l.alone == nil || l.alone() }
+
+func (l *Local) Evictions() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.m.ledger.evictions
+}
+
+func OperationRow(row []byte) (ledgerEntry, error) {
+	var entry ledgerEntry
+	if err := json.Unmarshal(row, &entry); err != nil {
+		return entry, err
+	}
+	if entry.Actor == "" {
+		entry.Actor = entry.Principal
+	}
+	if entry.Result.Status == "" {
+		entry.Result.Status = Done
+		if entry.Result.Code != CodeOK {
+			entry.Result.Status = Failed
+		}
+	}
+	return entry, nil
+}
 
 // StampAge is 0 while this Node is the Network's only one, its own group,
 // always current; with others it holds no stamp.
