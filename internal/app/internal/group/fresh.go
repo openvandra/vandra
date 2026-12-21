@@ -122,7 +122,7 @@ func (n *Node) StampAge() (time.Duration, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	switch {
-	case n.failed != nil || n.diverged || n.m == nil:
+	case n.failed != nil || n.diverged || n.m == nil || n.local.provisional || n.m.Recovering():
 		return 0, false
 	case n.soleVoter():
 		return 0, true

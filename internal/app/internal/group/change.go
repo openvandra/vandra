@@ -47,6 +47,13 @@ func (c *Changing) finish(err error) {
 func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.changeMembers(cs...)
+}
+
+func (n *Node) changeMembers(cs ...consensus.Change) (*Changing, error) {
+	if n.local.provisional {
+		return nil, consensus.ErrNoQuorum
+	}
 	cur := n.cons.Members()
 	next := cur
 	unnamed := false

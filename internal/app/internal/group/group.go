@@ -7,6 +7,7 @@ package group
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
@@ -164,11 +165,18 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	n.repair.root = cfg.Dir
+	if err := n.loadTransition(ctx, m); err != nil {
+		return nil, err
+	}
 	mine, err := n.ofNetwork()
 	if err != nil {
 		return nil, err
 	}
 	if !mine {
+		if cfg.LoadLocal != nil && (ok || len(rows) > 0) {
+			return nil, ErrEvidence
+		}
 		return n, nil
 	}
 	if ok {
@@ -184,8 +192,13 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 			n.hashes[n.m.Applied] = n.m.Hash()
 		}
 	}
-	if err := n.loadJoin(); err != nil {
-		return nil, err
+	if n.repair.installed == nil {
+		if err := n.loadJoin(); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.LoadLocal != nil && n.m == nil && n.join == nil {
+		return nil, ErrEvidence
 	}
 	if err := n.restoreLocal(ctx); err != nil {
 		return nil, err
@@ -211,6 +224,7 @@ func (n *Node) volatile() {
 	}
 	n.status, n.readyTerm = consensus.Status{}, 0
 	n.stamp, n.hasStamp, n.stampAsk = stamp{}, false, ""
+	n.repair.barrier = nil
 	n.incarnation = newIncarnation()
 	n.cons = n.cfg.Plugin(host{n})
 }
@@ -303,6 +317,10 @@ func (n *Node) Start() error {
 func (n *Node) Stop() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.repair.probe, n.repair.preview, n.repair.key = nil, nil, nil
+	n.local.mu.Lock()
+	n.local.provisional = n.cfg.LoadLocal != nil
+	n.local.mu.Unlock()
 	n.cons.Stop()
 	n.volatile()
 }
@@ -311,6 +329,9 @@ func (n *Node) Stop() {
 // be ahead of what was written, so it acts on nothing until restarted.
 func (n *Node) fail(err error) {
 	n.failed = err
+	n.local.mu.Lock()
+	n.local.uncertain = true
+	n.local.mu.Unlock()
 	n.cons.Stop()
 	n.volatile()
 }
@@ -335,11 +356,29 @@ func (n *Node) Tick() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.ticks++
+	if n.repair.fence != nil || n.retired() {
+		if n.ticks%gossipEvery == 0 {
+			if a := n.repair.fence; a != nil && !a.Removed && !a.Manual && a.Pending != nil && !n.repair.busy {
+				members := a.Pending.Plan.Members
+				to := members[n.repair.contact%len(members)].ID
+				n.repair.contact = (n.repair.contact + 1) % len(members)
+				if to != n.cfg.Self {
+					b, err := json.Marshal(a.Pending)
+					if err == nil {
+						n.bootstrap(to, b)
+					}
+				}
+			}
+			n.sendRestriction()
+		}
+		return
+	}
 	n.snaps.arrived()
 	n.snaps.settle(n.cons.Snapshot().Digest)
 	n.cons.Tick()
 	n.stampRound()
 	if n.ticks%gossipEvery == 0 {
+		n.heal()
 		n.sendRestriction()
 		n.gossip()
 		n.askStamp()
@@ -414,6 +453,12 @@ func (n *Node) Member() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.m != nil
+}
+
+func (n *Node) Bound() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.m != nil || n.join != nil
 }
 
 // Stopped reports a Node whose store or log failed.

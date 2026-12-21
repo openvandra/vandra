@@ -10,18 +10,22 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
 const LocalCollection = "group-local"
 
 type localState struct {
-	mu        sync.Mutex
-	view      *registrar.Machine
-	held      registrar.Restrictions
-	version   uint64
-	uncertain bool
-	cursor    int
+	provisional bool
+	mu          sync.Mutex
+	view        *registrar.Machine
+	held        registrar.Restrictions
+	version     uint64
+	uncertain   bool
+	pending     *restrictionMessage
+	cursor      int
+	peer        int
 }
 
 func (n *Node) publishApplied() {
@@ -31,6 +35,7 @@ func (n *Node) publishApplied() {
 	v := n.m.AppliedView()
 	n.local.mu.Lock()
 	n.local.view = v
+	n.retryPending()
 	n.local.mu.Unlock()
 }
 
@@ -41,6 +46,14 @@ func (n *Node) restoreLocal(ctx context.Context) error {
 	rows, err := n.cfg.LoadLocal(ctx)
 	if err != nil {
 		return err
+	}
+	if b := rows["pending"]; b != nil {
+		var pending restrictionMessage
+		if len(b) > registrar.MaxEntry || json.Unmarshal(b, &pending) != nil {
+			return registrar.ErrInvalid
+		}
+		n.local.pending = &pending
+		n.local.uncertain = true
 	}
 	if b := rows["held"]; b != nil {
 		var manifest heldManifest
@@ -55,8 +68,8 @@ func (n *Node) restoreLocal(ctx context.Context) error {
 			}
 			body = append(body, part...)
 		}
-		var h registrar.Restrictions
-		if sha256.Sum256(body) != manifest.Hash || json.Unmarshal(body, &h) != nil || n.local.held.Merge(h) != registrar.CodeOK {
+		h, err := registrar.DecodeRestrictions(body)
+		if sha256.Sum256(body) != manifest.Hash || err != nil || n.local.held.Merge(h) != registrar.CodeOK {
 			return registrar.ErrInvalid
 		}
 	}
@@ -88,11 +101,11 @@ func putHeld(tx registrar.Tx, network string, b []byte) error {
 }
 
 func (n *Node) persistHeld(h registrar.Restrictions) error {
-	b, err := json.Marshal(h)
-	if err != nil || len(b) > 9<<20 {
+	b := h.Encode()
+	if len(b) > 9<<20 {
 		return registrar.ErrFull
 	}
-	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return putHeld(tx, n.cfg.Network, b) })
+	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return putHeld(tx, n.cfg.Network, b) })
 	if err != nil {
 		n.local.uncertain = true
 		return err
@@ -118,11 +131,16 @@ func (n *Node) Take(r registrar.Restriction, rev registrar.Revision) (registrar.
 	if l.uncertain || l.view == nil {
 		return r, registrar.ErrUnavailable
 	}
-	if l.view.Get(registrar.InstancePrefix+r.Instance).Revision != rev {
+	if rev == (registrar.Revision{}) || l.view.Get(registrar.InstancePrefix+r.Instance).Revision != rev || !l.view.ActiveGeneration(r.Instance, r.Generation) {
 		return r, registrar.ErrStaleInstance
 	}
 	h := l.held.Clone()
-	r.Hi = max(h.Watermark(r), l.view.Restrictions().Watermark(r)) + 1
+	applied := l.view.Restrictions()
+	if r.Effect == "revoke" && (h.Blocked(r.Instance, r.Generation) || applied.Blocked(r.Instance, r.Generation)) {
+		r.Effect = "isolate"
+		return r, nil
+	}
+	r.Hi = max(h.Watermark(r), applied.Watermark(r)) + 1
 	if r.Hi == 0 {
 		return r, registrar.ErrFull
 	}
@@ -134,6 +152,11 @@ func (n *Node) Take(r registrar.Restriction, rev registrar.Revision) (registrar.
 		code = h.Hold(r)
 	}
 	if code != registrar.CodeOK {
+		if code == registrar.CodeFull {
+			if err := n.deferRestriction(restrictionMessage{r.Instance, r.Generation, registrar.Delta{Record: &r}}); err != nil {
+				return r, err
+			}
+		}
 		return r, (registrar.Result{Code: code}).Err()
 	}
 	return r, n.persistHeld(h)
@@ -154,7 +177,7 @@ func (n *Node) Restricted(i, g, p string, after map[string]uint64) bool {
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.view == nil || l.uncertain || l.held.Restricted(i, g, p, after) || l.view.Restrictions().Restricted(i, g, p, after)
+	return l.view == nil || l.uncertain || l.view.Restricted(l.held, i, g, p, after)
 }
 
 func (n *Node) Policy(key string, grant, instance registrar.Revision, enforcing bool) registrar.GrantMode {
@@ -162,11 +185,11 @@ func (n *Node) Policy(key string, grant, instance registrar.Revision, enforcing 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	parts := strings.SplitN(key, "/", 5)
-	if len(parts) != 5 || l.view == nil || l.uncertain || l.view.Get(registrar.InstancePrefix+parts[1]).Revision != instance {
+	if len(parts) != 5 || l.view == nil || l.provisional || l.uncertain || l.view.Get(registrar.InstancePrefix+parts[1]).Revision != instance {
 		return registrar.Denied
 	}
 	var g struct{ After map[string]uint64 }
-	if json.Unmarshal(l.view.Get(key).Value, &g) != nil || l.held.Restricted(parts[1], parts[2], parts[3], g.After) {
+	if json.Unmarshal(l.view.Get(key).Value, &g) != nil || l.view.Restricted(l.held, parts[1], parts[2], parts[3], g.After) {
 		return registrar.Denied
 	}
 	return l.view.GrantMode(key, grant, enforcing)
@@ -179,61 +202,109 @@ func (n *Node) sendRestriction() {
 	l := &n.local
 	l.mu.Lock()
 	h := l.held
-	var records []registrar.Delta
-	for _, k := range slices.Sorted(maps.Keys(h.Rows)) {
-		r := h.Rows[k]
-		records = append(records, registrar.Delta{Record: &r})
+	l.mu.Unlock()
+	type outbound struct {
+		key   string
+		delta registrar.Delta
 	}
-	for _, k := range slices.Sorted(maps.Keys(h.Cells)) {
-		c := h.Cells[k]
-		for _, o := range slices.Sorted(maps.Keys(c.Origins)) {
-			r := c.Origins[o]
-			records = append(records, registrar.Delta{Record: &r, Evidence: c.Evidence})
+	var records []outbound
+	committed := n.m.Restrictions()
+	retired := maps.Clone(h.Retired)
+	if retired == nil {
+		retired = map[string]bool{}
+	}
+	maps.Copy(retired, committed.Retired)
+	for _, key := range slices.Sorted(maps.Keys(retired)) {
+		records = append(records, outbound{key, registrar.Delta{Retired: true}})
+	}
+	// Include applied-only evidence after a snapshot or a change of epoch.
+	var heldStart int
+	for _, source := range []registrar.Restrictions{committed, h} {
+		heldStart = len(records)
+		for _, k := range slices.Sorted(maps.Keys(source.Rows)) {
+			r := source.Rows[k]
+			records = append(records, outbound{r.Instance + "/" + r.Generation, registrar.Delta{Record: &r}})
+		}
+		for _, k := range slices.Sorted(maps.Keys(source.Cells)) {
+			c := source.Cells[k]
+			if retired[k] {
+				continue
+			}
+			if len(c.Origins) == 0 && c.Registrar != nil {
+				records = append(records, outbound{k, registrar.Delta{Evidence: c.Evidence}})
+			}
+			for _, o := range slices.Sorted(maps.Keys(c.Origins)) {
+				r := c.Origins[o]
+				records = append(records, outbound{k, registrar.Delta{Record: &r, Evidence: c.Evidence}})
+			}
 		}
 	}
 	if len(records) == 0 {
-		l.mu.Unlock()
 		return
 	}
-	d := records[l.cursor%len(records)]
+	index := l.cursor % len(records)
+	item := records[index]
+	d := item.delta
+	i, g, _ := strings.Cut(item.key, "/")
 	l.cursor = (l.cursor + 1) % len(records)
-	l.mu.Unlock()
-	b, err := json.Marshal(d)
+	peers := n.cfg.Peers()
+	if l.cursor == 0 && len(peers) > 0 {
+		l.peer = (l.peer + 4) % len(peers)
+	}
+	b, err := json.Marshal(restrictionMessage{Instance: i, Generation: g, Delta: d})
 	if err != nil || len(b) > registrar.MaxEntry {
 		return
 	}
-	for _, to := range n.cfg.Peers() {
+	for offset := range min(4, len(peers)) {
+		to := peers[(l.peer+offset)%len(peers)]
 		if to != n.cfg.Self {
 			n.cfg.Transport.Send(to, envelope(kindRestriction, b))
 		}
 	}
 	r := d.Record
-	if !n.ready() {
+	if index < heldStart && !d.Retired || n.repair.fence != nil || n.retired() || !n.ready() {
 		return
 	}
-	committed := n.m.Restrictions()
-	if r.Effect == "isolate" {
-		c := committed.Cells[r.Instance+"/"+r.Generation]
-		if c.Origins[r.Origin].Hi >= r.Hi && c.Digest() == h.Cells[r.Instance+"/"+r.Generation].Digest() {
+	if d.Retired {
+		if committed.Retired[item.key] {
 			return
 		}
-	} else if committed.Watermark(*r) >= r.Hi || committed.Blocked(r.Instance, r.Generation) {
+	} else if r == nil || r.Effect == "isolate" {
+		if committed.Retired[item.key] || committed.Cells[item.key].Dominates(h.Cells[item.key]) {
+			return
+		}
+	} else if committed.Watermark(*r) >= r.Hi || committed.Blocked(i, g) {
 		return
 	}
-	cmd := registrar.Command{Kind: registrar.KindRestrict, Instance: r.Instance, Generation: r.Generation, Key: registrar.InstancePrefix + r.Instance, Value: b}
-	p := registrar.Proposal{Principal: n.principal(), Op: "restrict/" + cmd.Digest(), At: r.At, Command: cmd}
-	_, _ = n.cons.Propose(p.Encode())
+	value, err := json.Marshal(d)
+	if err != nil {
+		return
+	}
+	cmd := registrar.Command{Kind: registrar.KindRestrict, Instance: i, Generation: g, Key: registrar.InstancePrefix + i, Value: value}
+	p := registrar.Proposal{Principal: n.principal(), Op: "restrict/" + cmd.Digest(), Command: cmd}
+	if r != nil {
+		p.At = r.At
+	}
+	entry := p.Encode()
+	if len(entry) <= consensus.MaxEntrySize && len(cmd.Key)+len(value) <= registrar.MaxEntry {
+		_, _ = n.cons.Propose(entry)
+	}
+}
+
+type restrictionMessage struct {
+	Instance, Generation string
+	registrar.Delta
 }
 
 func (n *Node) receiveRestriction(from uint64, b []byte) {
 	if n.cfg.Peers == nil || len(b) > registrar.MaxEntry || !slices.Contains(n.cfg.Peers(), from) {
 		return
 	}
-	var d registrar.Delta
-	if json.Unmarshal(b, &d) != nil || d.Record == nil {
+	var d restrictionMessage
+	if json.Unmarshal(b, &d) != nil || d.Record != nil && (d.Record.Instance != d.Instance || d.Record.Generation != d.Generation) {
 		return
 	}
-	r := *d.Record
+	r := d.Record
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -241,13 +312,106 @@ func (n *Node) receiveRestriction(from uint64, b []byte) {
 		return
 	}
 	h := l.held.Clone()
-	if r.Effect == "isolate" {
-		key := r.Instance + "/" + r.Generation
-		if h.MergeIsolation(r.Instance, r.Generation, d.Evidence, &r) != registrar.CodeOK || h.Cells[key].Digest() == l.held.Cells[key].Digest() {
-			return
-		}
-	} else if h.Watermark(r) >= r.Hi || h.Hold(r) != registrar.CodeOK {
+	code := d.merge(&h)
+	if code == registrar.CodeFull {
+		_ = n.deferRestriction(d)
 		return
 	}
+	if code != registrar.CodeOK {
+		return
+	}
+	key := d.Instance + "/" + d.Generation
+	switch {
+	case d.Retired:
+		if l.held.Retired[key] {
+			return
+		}
+	case r == nil || r.Effect == "isolate":
+		if l.held.Cells[key].Dominates(h.Cells[key]) {
+			return
+		}
+	default:
+		if l.held.Watermark(*r) >= r.Hi {
+			return
+		}
+	}
 	_ = n.persistHeld(h)
+}
+
+func (d restrictionMessage) merge(h *registrar.Restrictions) string {
+	key := d.Instance + "/" + d.Generation
+	if h.Retired[key] {
+		return registrar.CodeOK
+	}
+	if d.Retired {
+		if d.Record != nil {
+			return registrar.CodeInvalid
+		}
+		return h.MergeRetired(map[string]bool{key: true})
+	}
+	if d.Record == nil || d.Record.Effect == "isolate" {
+		return h.MergeIsolation(d.Instance, d.Generation, d.Evidence, d.Record)
+	}
+	return h.Hold(*d.Record)
+}
+
+// A full overlay admits one pending denial and closes authorization. Further
+// requests must retry at their source until replicated retirement frees room.
+func (n *Node) deferRestriction(d restrictionMessage) error {
+	l := &n.local
+	l.uncertain = true
+	l.version++
+	b, err := json.Marshal(d)
+	if err != nil || len(b) > registrar.MaxEntry {
+		return registrar.ErrInvalid
+	}
+	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+		return tx.Put(LocalCollection, "pending", b)
+	})
+	if err == nil {
+		l.pending = &d
+	}
+	return err
+}
+
+// Called with the local gate held after publication or durable reload.
+func (n *Node) retryPending() {
+	l := &n.local
+	if l.pending == nil {
+		return
+	}
+	h := l.held.Clone()
+	if h.MergeRetired(l.view.Restrictions().Retired) != registrar.CodeOK || l.pending.merge(&h) != registrar.CodeOK {
+		return
+	}
+	b := h.Encode()
+	if len(b) > 9<<20 {
+		return
+	}
+	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+		if err := putHeld(tx, n.cfg.Network, b); err != nil {
+			return err
+		}
+		return tx.Delete(LocalCollection, "pending")
+	})
+	if err == nil {
+		l.held = h
+		l.version++
+		l.pending = nil
+		l.uncertain = false
+	}
+}
+
+func (n *Node) DisableCoverage(i, g string, revision registrar.Revision) (map[string]uint64, error) {
+	l := &n.local
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.view == nil || l.provisional || l.uncertain || l.view.Get(registrar.InstancePrefix+i).Revision != revision {
+		return nil, registrar.ErrUnavailable
+	}
+	coverage := l.view.DisableCoverage(i, g)
+	if l.held.Restricted(i, g, "", nil, coverage) || l.view.Restrictions().Restricted(i, g, "", nil, coverage) {
+		return nil, registrar.ErrUnavailable
+	}
+	return coverage, nil
 }

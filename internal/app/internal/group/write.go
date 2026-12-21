@@ -60,6 +60,9 @@ func (p *Pending) finish(res registrar.Result, err error) {
 func (n *Node) Submit(p registrar.Proposal) (*Pending, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.local.provisional && p.Command.Kind != registrar.KindRestrict {
+		return nil, registrar.ErrUnavailable
+	}
 	if err := n.writable(); err != nil {
 		return nil, err
 	}

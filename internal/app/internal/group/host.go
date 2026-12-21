@@ -86,6 +86,9 @@ func (n *Node) committed(ents []consensus.Entry) {
 		}
 		return n.m.Flush(tx)
 	})
+	if err == nil && n.repair.installed != nil {
+		err = n.reconcileInvitations()
+	}
 	if err == nil && fresh && n.join != nil {
 		err = n.joined()
 	}

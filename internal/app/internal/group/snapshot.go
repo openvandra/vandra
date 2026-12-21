@@ -225,15 +225,30 @@ func (s *snapshots) arrived() {
 func (n *Node) ServeSnapshot(from uint64, d [32]byte) ([]byte, bool) {
 	n.mu.Lock()
 	isFrom := func(m consensus.Member) bool { return m.ID == from }
-	asks := slices.ContainsFunc(n.cons.Members(), isFrom) || n.change != nil && slices.ContainsFunc(n.change.target, isFrom)
+	authorized := func() bool {
+		return n.failed == nil && !n.retired() && n.repair.fence == nil && (slices.ContainsFunc(n.cons.Members(), isFrom) || n.repair.installed == nil && n.change != nil && slices.ContainsFunc(n.change.target, isFrom))
+	}
+	run := n.incarnation
+	asks := authorized()
 	own := asks && slices.Contains(n.snaps.own, d)
 	path := n.snaps.path(d)
+	if r := n.repair.installed; asks && r != nil && r.Plan.Image == d {
+		own = true
+		path = filepath.Join(n.cfg.Dir, "bootstrap")
+	} else if n.local.provisional {
+		own = false
+	}
 	n.mu.Unlock()
 	if !own {
 		return nil, false
 	}
 	b, err := os.ReadFile(path)
 	if err != nil || sha256.Sum256(b) != d {
+		return nil, false
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if run != n.incarnation || !authorized() {
 		return nil, false
 	}
 	return b, true

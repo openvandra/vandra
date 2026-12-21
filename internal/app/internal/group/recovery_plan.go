@@ -3,6 +3,7 @@ package group
 import (
 	"cmp"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -25,6 +26,7 @@ type RecoveryRequest struct {
 }
 
 type RecoveryPlan struct {
+	Lineage []ancestor
 	RecoveryRequest
 	Network, Attempt   string
 	Epoch, Predecessor consensus.Epoch
@@ -37,14 +39,16 @@ type RecoveryPlan struct {
 }
 
 type Survivor struct {
-	Node                      uint64
-	Epoch                     consensus.Epoch
-	Applied, Conf, Floor      uint64
-	Members                   []consensus.Member
-	Voters, Outgoing          []uint64
-	Image, Restrictions, Tail [32]byte
-	UnknownThrough            uint64
-	Nonmember                 bool
+	Configuration                             string `json:",omitempty"`
+	Lineage                                   []ancestor
+	Node                                      uint64
+	Epoch                                     consensus.Epoch
+	Applied, Conf, Floor                      uint64
+	Members                                   []consensus.Member
+	Voters, Outgoing                          []uint64
+	Image, Restrictions, Tail, History, Audit [32]byte
+	UnknownThrough                            uint64
+	Nonmember                                 bool
 }
 
 func digest(v any) [32]byte {
@@ -111,6 +115,7 @@ func (p *RecoveryPlan) selectSource(self uint64) error {
 		}
 	}
 	p.Source, p.Predecessor, p.Base = best.Node, best.Epoch, best.Applied
+	p.Lineage = slices.Clone(best.Lineage)
 	p.Epoch = consensus.Epoch{N: floor + 1, Node: self}
 	return p.normalize(configs[best.Epoch], live, self)
 }
@@ -167,8 +172,42 @@ func (p *RecoveryPlan) normalize(c Survivor, live map[uint64]bool, self uint64) 
 }
 
 func (p RecoveryPlan) validate() error {
+	for i, a := range p.Lineage {
+		if a.Creation == [32]byte{} || a.Epoch.N == 0 || i > 0 && a.Epoch.N <= p.Lineage[i-1].Epoch.N {
+			return ErrEvidence
+		}
+	}
+	if len(p.Lineage) == 0 || len(p.Lineage) > 64 || len(p.Survivors) == 0 || len(p.Survivors)+len(p.Missing) > maxPeers || p.Lineage[len(p.Lineage)-1].Epoch != p.Predecessor || !slices.ContainsFunc(p.Survivors, func(s Survivor) bool {
+		return s.Node == p.Source && s.Epoch == p.Predecessor && s.Applied == p.Base && slices.Equal(s.Lineage, p.Lineage)
+	}) {
+		return ErrEvidence
+	}
 	if p.Network == "" || p.Attempt == "" || p.Principal == "" || p.Op == "" || len(p.Op) > registrar.MaxOp || len(p.Principal) > registrar.MaxOp || p.Epoch.N <= p.Predecessor.N || p.Epoch.N == ^uint64(0) || len(p.Members) > maxPeers || !slices.ContainsFunc(p.Members, func(m consensus.Member) bool { return m.ID == p.Epoch.Node && m.Role == consensus.Voter }) {
 		return ErrEvidence
 	}
 	return Validate(p.Members)
+}
+
+// Keep one full winning configuration. Each observation still commits to
+// its entire original configuration and lineage, including older revisions.
+func (p *RecoveryPlan) compactEvidence() {
+	latest := -1
+	for i, s := range p.Survivors {
+		if s.Epoch == p.Predecessor && (latest < 0 || s.Conf > p.Survivors[latest].Conf) {
+			latest = i
+		}
+	}
+	for i := range p.Survivors {
+		s := &p.Survivors[i]
+		h := digest([]any{s.Members, s.Voters, s.Outgoing, s.Lineage})
+		s.Configuration = hex.EncodeToString(h[:])
+		if i != latest {
+			s.Members = nil
+			s.Voters = nil
+			s.Outgoing = nil
+		}
+		if s.Node != p.Source {
+			s.Lineage = nil
+		}
+	}
 }

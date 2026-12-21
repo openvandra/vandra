@@ -1,0 +1,239 @@
+package group
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+)
+
+type ancestor struct {
+	Epoch    consensus.Epoch
+	Creation [32]byte
+	Base     uint64
+}
+
+type adoption struct {
+	Checkpoint [32]byte
+	Reviewer   string
+	Manual     bool
+	Removed    bool
+	Pending    *decision
+	Network    string
+	Plan       [32]byte
+	Epoch      consensus.Epoch
+	Raft       uint64
+	Nonce      string
+}
+
+func (n *Node) ancestry() []ancestor {
+	if n.repair.installed == nil {
+		return []ancestor{{Epoch: n.m.Epoch, Creation: digest([]any{n.cfg.Network, n.m.Epoch})}}
+	}
+	p := n.repair.installed.Plan
+	line := slices.Clone(p.Lineage)
+	line = append(line, ancestor{Epoch: p.Epoch, Creation: p.Digest(), Base: p.Base})
+	return line[max(0, len(line)-64):]
+}
+
+func sharedHistory(local []ancestor, p RecoveryPlan) bool {
+	if len(p.Lineage) == 0 || len(p.Lineage) > 64 || p.Lineage[len(p.Lineage)-1].Epoch != p.Predecessor {
+		return false
+	}
+	return intersects(local, p.Lineage)
+}
+
+func intersects(local, remote []ancestor) bool {
+	common := false
+	for i, a := range remote {
+		if i > 0 && a.Epoch.N <= remote[i-1].Epoch.N {
+			return false
+		}
+		for _, b := range local {
+			if a.Epoch == b.Epoch {
+				if a.Creation != b.Creation {
+					return false
+				}
+				common = true
+			}
+		}
+	}
+	return common
+}
+
+func (p RecoveryPlan) eligible(id uint64) bool {
+	var latest Survivor
+	for _, s := range p.Survivors {
+		if s.Epoch == p.Predecessor && (latest.Node == 0 || s.Conf > latest.Conf) {
+			latest = s
+		}
+	}
+	return !slices.ContainsFunc(p.Members, func(m consensus.Member) bool { return m.ID == id }) && slices.ContainsFunc(latest.Members, func(m consensus.Member) bool {
+		return m.ID == id && (m.Role == consensus.Voter || m.Role == consensus.Learner)
+	})
+}
+
+// admit runs on the winner. The learner must already appear under its
+// own new id in an applied snapshot before it can fetch any document.
+func (n *Node) admit(from uint64, q request) (reply, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.failed != nil {
+		return reply{}, ErrChanged
+	}
+	if err := n.reconcileInvitations(); err != nil {
+		n.fail(err)
+		return reply{}, err
+	}
+	d := n.repair.installed
+	if d == nil || n.failed != nil || !n.member() || n.local.provisional || d.Plan.Digest() != q.Reservation.Plan || !slices.Contains(n.cfg.Peers(), from) {
+		return reply{}, ErrEvidence
+	}
+	if q.Kind == "attest" {
+		return reply{Plan: d.Plan.Digest()}, nil
+	}
+	if !n.ready() || !d.Plan.eligible(from) || d.Excluded[from] || !consensus.ValidRaftID(q.Reservation.Raft) {
+		return reply{}, ErrEvidence
+	}
+	for _, m := range n.cons.Members() {
+		if m.ID != from {
+			continue
+		}
+		if m.Raft != q.Reservation.Raft || m.Role != consensus.Learner {
+			return reply{}, ErrChanged
+		}
+		ref := n.cons.Snapshot()
+		if !slices.Contains(ref.Members, m) {
+			return reply{}, ErrChanged
+		}
+		return reply{Ref: &ref, Plan: d.Plan.Digest()}, nil
+	}
+	_, err := n.changeMembers(consensus.Change{Node: from, Raft: q.Reservation.Raft, Role: consensus.Learner})
+	return reply{}, err
+}
+
+func (n *Node) offerAdoption(from uint64, d decision) {
+	if n.cfg.Witness || n.cfg.Exchange == nil {
+		return
+	}
+	n.repair.busy = true
+	run := n.incarnation
+	n.cfg.Go(func() {
+		defer n.releaseRound()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		p := d.Plan
+		h := p.Digest()
+		q := request{Kind: "attest", Nonce: newIncarnation(), Reservation: reservation{Plan: h}}
+		votes, acks := 0, 0
+		for _, m := range p.Members {
+			if m.Role.Votes() {
+				votes++
+			}
+		}
+		for _, m := range p.Members {
+			if !m.Role.Votes() || m.ID == n.cfg.Self {
+				continue
+			}
+			short, stop := context.WithTimeout(ctx, 2*time.Second)
+			answer, err := n.call(short, m.ID, q)
+			stop()
+			if err != nil || answer.Plan != h {
+				continue
+			}
+			acks++
+			if m.ID == p.Epoch.Node || acks >= 2 && 2*acks > votes {
+				n.adoptVerified(ctx, from, d, run)
+				return
+			}
+		}
+	})
+}
+
+func (n *Node) fenceFor(ctx context.Context, d decision, run string) (*adoption, error) {
+	p := d.Plan
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.incarnation != run || n.m == nil || !n.m.Epoch.Less(p.Epoch) {
+		return nil, ErrChanged
+	}
+	if old := n.repair.fence; old != nil {
+		if old.Plan == p.Digest() {
+			return old, nil
+		}
+		if !old.Epoch.Less(p.Epoch) {
+			return nil, ErrChanged
+		}
+	}
+	id, err := consensus.NewRaftID()
+	if err != nil {
+		return nil, err
+	}
+	pending := decision{Plan: p, Signature: d.Signature}
+	a := &adoption{Pending: &pending, Manual: !sharedHistory(n.ancestry(), p), Network: n.cfg.Network, Plan: p.Digest(), Epoch: p.Epoch, Raft: id, Nonce: newIncarnation()}
+	b, err := json.Marshal(a)
+	if err != nil || len(b) > 256<<10 {
+		return nil, ErrEvidence
+	}
+	n.local.mu.Lock()
+	defer n.local.mu.Unlock()
+	n.local.provisional = true
+	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(LocalCollection, "adoption", b) }); err != nil {
+		n.local.uncertain = true
+		return nil, err
+	}
+	n.repair.fence = a
+	return a, nil
+}
+
+func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run string) {
+	a, err := n.fenceFor(ctx, d, run)
+	if err != nil {
+		return
+	}
+	old, err := n.capture(ctx, n.cfg.Self, newIncarnation(), "")
+	if err != nil {
+		return
+	}
+	held, err := registrar.DecodeRestrictions(old.held)
+	if err != nil || n.installOverlay(old.cut, held) != nil {
+		return
+	}
+	old.cut.Held++
+	if a.Manual || a.Removed || !d.Plan.eligible(n.cfg.Self) {
+		return
+	}
+	res, err := n.call(ctx, from, request{Nonce: a.Nonce, Kind: "add", Reservation: reservation{Plan: a.Plan, Raft: a.Raft}})
+	if err != nil || res.Ref == nil || res.Plan != a.Plan {
+		return
+	}
+	image, err := n.cfg.Transport.Fetch(ctx, from, res.Ref.Digest)
+	if err != nil || len(image) > 16<<20 {
+		return
+	}
+	winner, err := registrar.DecodeMachine(image)
+	if err != nil {
+		return
+	}
+	var history registrar.History
+	if json.Unmarshal(old.history, &history) != nil || winner.History().Compare(history, n.cfg.Self, &held) != nil {
+		return
+	}
+	if n.installOverlay(old.cut, held) != nil {
+		return
+	}
+	old.cut.Held++
+	d.Removed = false
+	d.Completed = 0
+	d.Joined = nil
+	d.Excluded = nil
+	d.Added = res.Ref
+	d.Left = nil
+	d.Ready = false
+	if n.stage(ctx, d, image, old.cut, old.audit) == nil {
+		n.cfg.Transport.Send(from, envelope(kindInstalled, a.Plan[:]))
+	}
+}

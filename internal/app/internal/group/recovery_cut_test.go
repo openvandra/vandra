@@ -1,0 +1,311 @@
+package group
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+)
+
+// cutStore models both an aborted transaction and a durable transaction
+// whose completion never reached the caller.
+type cutStore struct {
+	Store
+	committed bool
+}
+
+func (s cutStore) Update(ctx context.Context, fn func(registrar.Tx) error) error {
+	if s.committed {
+		if err := s.Store.Update(ctx, fn); err != nil {
+			return err
+		}
+	}
+	return errors.New("injected store interruption")
+}
+
+func TestRecoveryTransactionBoundary(t *testing.T) {
+	for _, committed := range []bool{false, true} {
+		t.Run(fmt.Sprint(committed), func(t *testing.T) {
+			w := newNet(t, nodeA)
+			w.form(voter(nodeA))
+			n := w.nodes[nodeA]
+			n.cfg.LoadLocal = n.cfg.Store.Load
+			n.cfg.Peers = func() []uint64 { return nil }
+			n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
+			w.cfgs[nodeA] = n.cfg
+			old := n.m.Epoch
+			ctx := context.Background()
+			p, err := n.PreviewRecovery(ctx, RecoveryRequest{Principal: "person", Op: "cut", Force: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := n.round(ctx, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = c.reserveMembers(ctx, n, "seal"); err != nil {
+				t.Fatal(err)
+			}
+			h := p.Digest()
+			d := decision{Plan: p, Signature: ed25519.Sign(n.repair.key, h[:]), Left: []uint64{nodeB}}
+			n.cfg.Store = cutStore{n.cfg.Store, committed}
+			if err = n.stage(ctx, d, c.image, c.cut, c.audit); err == nil || !n.Stopped() {
+				t.Fatal("ambiguous store success")
+			}
+			w.crash(nodeA)
+			w.restart(nodeA)
+			restored := w.nodes[nodeA]
+			if committed {
+				audit, err := os.ReadFile(filepath.Join(restored.cfg.Dir, "lost-operations"))
+				if err != nil || sha256.Sum256(audit) != p.Survivors[0].Audit {
+					t.Fatal("lost recovery audit", err)
+				}
+				if restored.m.Epoch != p.Epoch || restored.repair.installed == nil || len(restored.repair.installed.Left) != 1 || restored.Fresh() {
+					t.Fatal("incomplete transition")
+				}
+			} else if restored.m.Epoch != old || restored.repair.installed != nil {
+				t.Fatal("uncommitted WAL became active")
+			}
+		})
+	}
+}
+
+func TestRecoveryRejectsBrokenPages(t *testing.T) {
+	w := newNet(t, nodeA)
+	n := w.nodes[nodeA]
+	nonce := newIncarnation()
+	body := []byte("evidence")
+	for _, r := range []reply{{Nonce: nonce}, {Nonce: nonce, Data: body, Offset: 1, End: true}, {Nonce: nonce, Data: body[:2], End: true}, {Nonce: newIncarnation(), Data: body, End: true}, {Nonce: nonce, Data: append(body, 0), End: true}, {Nonce: nonce, Failed: true}} {
+		n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return json.Marshal(r) }
+		if _, err := n.pages(context.Background(), nodeB, request{Kind: "held", Nonce: nonce}, sha256.Sum256(body), len(body)); !errors.Is(err, ErrEvidence) {
+			t.Fatal(err)
+		}
+	}
+	calls := 0
+	n.cfg.Exchange = func(ctx context.Context, _ uint64, _ []byte) ([]byte, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("lost response")
+		}
+		return json.Marshal(reply{Nonce: nonce, Data: body, End: true})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := n.pages(ctx, nodeB, request{Kind: "held", Nonce: nonce}, sha256.Sum256(body), len(body)); err != nil || calls != 2 {
+		t.Fatal(calls, err)
+	}
+}
+
+func TestRecoveryDoubleFullRestart(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	w.cfgs[nodeA] = n.cfg
+	res := n.m.Apply(n.m.Applied+1, registrar.Proposal{Principal: "person", Op: "install", Command: registrar.Command{Kind: registrar.KindInstance, Key: "instance/x", Instance: "x", Generation: "g", Value: []byte(`{"id":"x","generation":"g"}`)}})
+	if res.Err() != nil {
+		t.Fatal(res)
+	}
+	if err := n.cfg.Store.Update(context.Background(), n.m.Save); err != nil {
+		t.Fatal(err)
+	}
+	n.publishApplied()
+	var h registrar.Restrictions
+	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: "owner", Effect: "revoke", Hi: 1}
+	for i := range registrar.MaxRestrictions {
+		r.Permission = fmt.Sprint("perm", i)
+		if code := h.Hold(r); code != registrar.CodeOK {
+			t.Fatal(code)
+		}
+	}
+	if err := n.persistHeld(h); err != nil {
+		t.Fatal(err)
+	}
+	r.Permission = "one-more"
+	got, err := n.Take(r, res.Revision)
+	if err != nil || got.Effect != "isolate" {
+		t.Fatal(got, err)
+	}
+	w.crash(nodeA)
+	w.restart(nodeA)
+	n = w.nodes[nodeA]
+	if !n.Restricted("x", "g", "perm1", map[string]uint64{"owner": 1}) {
+		t.Fatal("isolation lost")
+	}
+	r.Permission = "another"
+	if got, err = n.Take(r, res.Revision); err != nil || got.Effect != "isolate" || n.local.held.Cells["x/g"].Origins["owner"].Permission != "one-more" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestRecoveryCancelPinnedReader(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Peers = func() []uint64 { return nil }
+	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
+	stalled := stalledTail{n.cons, n.cons.(tailSource), make(chan struct{}), make(chan struct{})}
+	n.cons = stalled
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer close(stalled.release)
+	outcome := make(chan error, 1)
+	go func() {
+		_, err := n.PreviewRecovery(ctx, RecoveryRequest{Principal: "person", Op: "cancel", Force: true})
+		outcome <- err
+	}()
+	select {
+	case <-stalled.entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("reader did not start")
+	}
+	cancel()
+	select {
+	case err := <-outcome:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancel waited on storage")
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.repair.tailWorkers != 1 || n.repair.busy || n.repair.preview != nil {
+		t.Fatal("cancel freed the pin or published partial evidence")
+	}
+}
+
+func TestPendingIsolationSurvivesRestart(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
+	w.cfgs[nodeA] = n.cfg
+	var h registrar.Restrictions
+	r := registrar.Restriction{Instance: "x", Origin: "origin", Effect: "isolate", Hi: 1}
+	for i := range registrar.MaxCells {
+		r.Generation = fmt.Sprint(i)
+		if code := h.Hold(r); code != registrar.CodeOK {
+			t.Fatal(code)
+		}
+	}
+	if err := n.persistHeld(h); err != nil {
+		t.Fatal(err)
+	}
+	r.Generation = "next"
+	msg, err := json.Marshal(restrictionMessage{"x", "next", registrar.Delta{Record: &r}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.receiveRestriction(nodeB, msg)
+	w.crash(nodeA)
+	w.restart(nodeA)
+	n = w.nodes[nodeA]
+	if n.local.pending == nil || !n.Restricted("x", "next", "api.read", nil) {
+		t.Fatal("lost pending fence")
+	}
+	if err := n.m.FoldRestrictions(registrar.Restrictions{Retired: map[string]bool{"x/0": true}}); err != nil {
+		t.Fatal(err)
+	}
+	n.publishApplied()
+	if n.local.uncertain || !n.local.held.Blocked("x", "next") {
+		t.Fatal("pending denial did not move into freed slot")
+	}
+	w.crash(nodeA)
+	w.restart(nodeA)
+	n = w.nodes[nodeA]
+	if n.local.pending != nil || !n.local.held.Retired["x/0"] || !n.local.held.Blocked("x", "next") {
+		t.Fatal("non-atomic pending drain")
+	}
+}
+
+func TestCheckpointAfterTruncatedLineage(t *testing.T) {
+	w, _, d := sealedGroup(t)
+	n := w.nodes[nodeB]
+	ctx := context.Background()
+	link := d.Plan
+	p := link
+	p.Lineage = []ancestor{{Epoch: link.Epoch, Creation: link.Digest(), Base: link.Base}}
+	for i := 1; i < 64; i++ {
+		p.Lineage = append(p.Lineage, ancestor{Epoch: consensus.Epoch{N: link.Epoch.N + uint64(i), Node: nodeA}, Creation: digest(i)})
+	}
+	p.Predecessor = p.Lineage[63].Epoch
+	p.Epoch.N = p.Predecessor.N + 1
+	p.Survivors = []Survivor{{Node: p.Source, Applied: p.Base, Epoch: p.Predecessor, Lineage: p.Lineage}}
+	h := p.Digest()
+	decision := decision{Plan: p, Signature: ed25519.Sign(w.nodes[nodeA].repair.key, h[:])}
+	a, err := n.fenceFor(ctx, decision, n.incarnation)
+	if err != nil || !a.Manual {
+		t.Fatal("unverified ancestry accepted", err)
+	}
+	w.crash(nodeB)
+	w.restart(nodeB)
+	n = w.nodes[nodeB]
+	proof := Checkpoint{Local: n.ancestry()[0].Creation, Remote: h}
+	if err := n.ResolveCheckpoint(ctx, "owner", proof); !errors.Is(err, ErrEvidence) || !n.repair.fence.Manual {
+		t.Fatal(err)
+	}
+	proof.RemoteLinks = []RecoveryPlan{link}
+	if err := n.ResolveCheckpoint(ctx, "owner", proof); err != nil {
+		t.Fatal(err)
+	}
+	w.crash(nodeB)
+	w.restart(nodeB)
+	resumed := w.nodes[nodeB].repair.fence
+	if resumed == nil || resumed.Manual || resumed.Checkpoint != digest(proof) || resumed.Raft != a.Raft {
+		t.Fatal("invalid checkpoint resume")
+	}
+}
+
+type replacedTail struct {
+	consensus.Plugin
+	tailSource
+	version uint64
+	op      string
+	rewrite bool
+}
+
+func (s *replacedTail) PinTail() (uint64, func(uint64, int) ([]consensus.Entry, uint64, error)) {
+	return s.version, func(from uint64, _ int) ([]consensus.Entry, uint64, error) {
+		p := registrar.Proposal{Principal: "person", Op: s.op, Command: put("key", "sensitive-payload")}
+		page := []consensus.Entry{{Index: from + 1, Term: 1, Data: p.Encode()}}
+		if s.rewrite {
+			s.version++
+			s.op = "second"
+			s.rewrite = false
+		}
+		return page, 0, nil
+	}
+}
+
+func TestTailRewriteRejectsCutAndAuditsNewOperation(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cons = &replacedTail{n.cons, n.cons.(tailSource), 1, "before", true}
+	capture := func() (*probeImage, error) { return n.capture(context.Background(), nodeA, newIncarnation(), "") }
+	if _, err := capture(); !errors.Is(err, ErrChanged) || n.repair.probe != nil {
+		t.Fatal("accepted rewritten tail", err)
+	}
+	snapshot, err := capture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(snapshot.audit), []byte("\n"))
+	var lost lossRecord
+	if len(lines) != 2 || json.Unmarshal(lines[1], &lost) != nil || lost.Op != "second" || lost.Index != snapshot.cut.Applied+1 || bytes.Contains(snapshot.audit, []byte("sensitive-payload")) {
+		t.Fatal("incorrect loss record")
+	}
+}

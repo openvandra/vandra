@@ -27,15 +27,17 @@ type cut struct {
 }
 
 type probeImage struct {
-	source      Survivor
-	cut         cut
-	image, held []byte
-	owner       uint64
-	nonce       string
-	expires     time.Time
+	source                      Survivor
+	cut                         cut
+	image, held, history, audit []byte
+	owner                       uint64
+	nonce                       string
+	expires                     time.Time
 }
 
 type reservation struct {
+	Floor   uint64
+	Aborted bool
 	Attempt string
 	Epoch   consensus.Epoch
 	Raft    uint64
@@ -45,6 +47,15 @@ type reservation struct {
 }
 
 type recoveryState struct {
+	tailWorkers    int
+	checking       bool
+	history        map[opKey]RecoveryResult
+	fence          *adoption
+	installed      *decision
+	root           string
+	barrier        *read
+	barrierConf    uint64
+	contact        int
 	busy, scanning bool
 	probe          *probeImage
 	preview        *RecoveryPlan
@@ -62,9 +73,9 @@ func (n *Node) cutLocked() cut {
 	return cut{n.incarnation, n.m.Applied, n.cons.Status().Conf, version, n.local.version, n.m.Epoch}
 }
 
-func (n *Node) capture(ctx context.Context, from uint64, nonce string) (*probeImage, error) {
+func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) (*probeImage, error) {
 	n.mu.Lock()
-	if n.repair.scanning {
+	if n.repair.scanning || n.repair.tailWorkers >= 4 {
 		n.mu.Unlock()
 		return nil, consensus.ErrBusy
 	}
@@ -89,6 +100,7 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce string) (*probeIm
 	}
 	slices.SortFunc(ms, func(a, b consensus.Member) int { return cmp.Compare(a.ID, b.ID) })
 	voters, out := p.VoterSets()
+	lineage := n.ancestry()
 	n.local.mu.Lock()
 	token := n.cutLocked()
 	h := n.local.held
@@ -98,6 +110,7 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce string) (*probeIm
 		n.mu.Unlock()
 		return nil, ErrEvidence
 	}
+	history := n.m.History()
 	image := n.m.Encode()
 	committed := n.m.Restrictions()
 	n.repair.scanning = true
@@ -115,11 +128,16 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce string) (*probeIm
 	if code := committed.Merge(h); code != registrar.CodeOK {
 		return nil, (registrar.Result{Code: code}).Err()
 	}
+	boundary := lossRecord{Node: s.Node, Epoch: s.Epoch, Applied: s.Applied}
+	audit, err := appendLoss(nil, boundary)
+	if err != nil {
+		return nil, err
+	}
 	for cursor := token.Applied; ; {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		entries, next, err := scan(cursor, 64)
+		entries, next, err := n.scanPage(ctx, scan, cursor)
 		if err != nil {
 			return nil, err
 		}
@@ -130,6 +148,16 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce string) (*probeIm
 			}
 			proposal, ok := registrar.DecodeProposal(e.Data)
 			if !ok || proposal.Command.Kind != registrar.KindRestrict {
+				record := boundary
+				record.Index = e.Index
+				record.Unknown = !ok || len(proposal.Op) > registrar.MaxOp || proposal.Op == ""
+				if !record.Unknown {
+					record.Op = proposal.Op
+				}
+				audit, err = appendLoss(audit, record)
+				if err != nil {
+					return nil, err
+				}
 				continue
 			}
 			c := proposal.Command
@@ -138,7 +166,9 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce string) (*probeIm
 				return nil, ErrEvidence
 			}
 			var code string
-			if d.Record == nil || d.Record.Effect == "isolate" {
+			if d.Retired {
+				code = committed.MergeRetired(map[string]bool{c.Instance + "/" + c.Generation: true})
+			} else if d.Record == nil || d.Record.Effect == "isolate" {
 				code = committed.MergeIsolation(c.Instance, c.Generation, d.Evidence, d.Record)
 			} else {
 				code = committed.Hold(*d.Record)
@@ -155,9 +185,16 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce string) (*probeIm
 		}
 		cursor = next
 	}
+	historyBytes, err := json.Marshal(history)
+	if err != nil || len(historyBytes) > 512<<10 {
+		return nil, registrar.ErrFull
+	}
+	s.History = sha256.Sum256(historyBytes)
+	s.Audit = sha256.Sum256(audit)
+	s.Lineage = lineage
 	copy(s.Tail[:], hash.Sum(nil))
-	b, err := json.Marshal(committed)
-	if err != nil || len(b) > 9<<20 {
+	b := committed.Encode()
+	if len(b) > 9<<20 {
 		return nil, registrar.ErrFull
 	}
 	s.Restrictions = sha256.Sum256(b)
@@ -169,11 +206,44 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce string) (*probeIm
 		return nil, ErrChanged
 	}
 	for creator, res := range n.repair.reservations {
-		if creator != from && (res.Plan != [32]byte{} || res.Expires > time.Now().UnixMilli()) {
+		if creator == from && res.Attempt == attempt {
+			s.Floor = max(s.Floor, res.Floor)
+		} else if res.Plan != [32]byte{} || res.Expires > time.Now().UnixMilli() {
 			s.Floor = max(s.Floor, res.Epoch.N)
 		}
 	}
-	answer := &probeImage{source: s, cut: token, image: image, held: b, owner: from, nonce: nonce, expires: time.Now().Add(2 * time.Minute)}
+	answer := &probeImage{audit: audit, history: historyBytes, source: s, cut: token, image: image, held: b, owner: from, nonce: nonce, expires: time.Now().Add(2 * time.Minute)}
 	n.repair.probe = answer
 	return answer, nil
+}
+
+// A storage call can outlive cancellation. Keep its slot charged until the
+// pinned reader actually finishes, even if a later round starts meanwhile.
+func (n *Node) scanPage(ctx context.Context, scan func(uint64, int) ([]consensus.Entry, uint64, error), cursor uint64) ([]consensus.Entry, uint64, error) {
+	type result struct {
+		entries []consensus.Entry
+		next    uint64
+		err     error
+	}
+	n.mu.Lock()
+	if n.repair.tailWorkers >= 4 {
+		n.mu.Unlock()
+		return nil, 0, consensus.ErrBusy
+	}
+	n.repair.tailWorkers++
+	n.mu.Unlock()
+	done := make(chan result, 1)
+	go func() {
+		entries, next, err := scan(cursor, 64)
+		n.mu.Lock()
+		n.repair.tailWorkers--
+		n.mu.Unlock()
+		done <- result{entries, next, err}
+	}()
+	select {
+	case r := <-done:
+		return r.entries, r.next, r.err
+	case <-ctx.Done():
+		return nil, 0, ctx.Err()
+	}
 }

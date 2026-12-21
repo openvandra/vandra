@@ -17,6 +17,8 @@ const (
 	kindStampAsk
 	kindStamp
 	kindRestriction
+	kindBootstrap
+	kindInstalled
 )
 
 // State hashes are taken every hashEvery applied indexes and the last
@@ -58,9 +60,16 @@ func (n *Node) recv(from uint64, msg []byte) {
 	}
 	n.heard[from] = n.cfg.Clock.Now()
 	switch msg[0] {
+	case kindBootstrap:
+		n.bootstrap(from, msg[1:])
+	case kindInstalled:
+		n.receipt(from, msg[1:])
 	case kindRestriction:
 		n.receiveRestriction(from, msg[1:])
 	case kindRaft:
+		if n.repair.fence != nil || n.retired() {
+			return
+		}
 		// The plugin takes from each sender what its role allows.
 		n.cons.Recv(from, msg[1:])
 	case kindStatus:
@@ -77,6 +86,7 @@ func (n *Node) recv(from uint64, msg []byte) {
 				delete(n.leaders, from)
 			}
 			n.compare(from, s)
+			n.relayToLosingMember(from, s.Epoch)
 		}
 	case kindStampAsk, kindStamp:
 		var s stampMsg

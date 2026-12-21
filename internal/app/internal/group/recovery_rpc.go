@@ -22,6 +22,8 @@ type request struct {
 }
 
 type reply struct {
+	Ref    *consensus.SnapshotRef
+	Plan   [32]byte
 	Nonce  string
 	Source Survivor
 	Offset int
@@ -33,7 +35,7 @@ type reply struct {
 
 func (n *Node) RecoveryQuery(ctx context.Context, from uint64, b []byte) ([]byte, error) {
 	var q request
-	if n.cfg.LoadLocal == nil || len(b) > consensus.MaxMessageSize || json.Unmarshal(b, &q) != nil || q.Network != n.cfg.Network || from == 0 || len(q.Nonce) != 16 {
+	if n.cfg.LoadLocal == nil || n.cfg.Peers == nil || from != n.cfg.Self && !slices.Contains(n.cfg.Peers(), from) || len(b) > consensus.MaxMessageSize || json.Unmarshal(b, &q) != nil || q.Network != n.cfg.Network || from == 0 || len(q.Nonce) != 16 {
 		return nil, ErrEvidence
 	}
 	r, err := n.handleRecovery(ctx, from, q)
@@ -49,8 +51,17 @@ func (n *Node) RecoveryQuery(ctx context.Context, from uint64, b []byte) ([]byte
 }
 
 func (n *Node) handleRecovery(ctx context.Context, from uint64, q request) (reply, error) {
+	if q.Kind == "removed" {
+		return n.removalStatus(ctx, from, q)
+	}
+	if q.Kind == "abort" {
+		return n.abortSeal(ctx, from, q.Reservation)
+	}
+	if q.Kind == "attest" || q.Kind == "add" {
+		return n.admit(from, q)
+	}
 	if q.Kind == "probe" {
-		p, err := n.capture(ctx, from, q.Nonce)
+		p, err := n.capture(ctx, from, q.Nonce, q.Reservation.Attempt)
 		if errors.Is(err, ErrNotMember) {
 			return reply{Source: Survivor{Node: n.cfg.Self, Nonmember: true}}, nil
 		}
@@ -71,8 +82,14 @@ func (n *Node) handleRecovery(ctx context.Context, from uint64, q request) (repl
 		return reply{}, ErrChanged
 	}
 	switch q.Kind {
-	case "image", "held":
+	case "image", "held", "history", "audit":
 		data := p.image
+		if q.Kind == "audit" {
+			data = p.audit
+		}
+		if q.Kind == "history" {
+			data = p.history
+		}
 		if q.Kind == "held" {
 			data = p.held
 		}
@@ -89,7 +106,7 @@ func (n *Node) handleRecovery(ctx context.Context, from uint64, q request) (repl
 
 func (n *Node) reserve(ctx context.Context, from uint64, q request) (reply, error) {
 	r := q.Reservation
-	if len(r.Key) != ed25519.PublicKeySize || r.Epoch.Node != from || len(r.Attempt) != 16 || r.Epoch.N <= n.m.Epoch.N || r.Epoch.N == ^uint64(0) {
+	if r.Aborted || len(r.Key) != ed25519.PublicKeySize || r.Epoch.Node != from || len(r.Attempt) != 16 || r.Epoch.N <= n.m.Epoch.N || r.Epoch.N == ^uint64(0) {
 		return reply{}, ErrEvidence
 	}
 	if n.repair.reservations == nil {
@@ -98,7 +115,7 @@ func (n *Node) reserve(ctx context.Context, from uint64, q request) (reply, erro
 	old, exists := n.repair.reservations[from]
 	sealed := old.Plan != [32]byte{}
 	if exists && old.Attempt == r.Attempt {
-		if old.Epoch != r.Epoch || !bytes.Equal(old.Key, r.Key) || !sealed && old.Expires <= time.Now().UnixMilli() {
+		if old.Aborted || old.Epoch != r.Epoch || !bytes.Equal(old.Key, r.Key) || !sealed && old.Expires <= time.Now().UnixMilli() {
 			return reply{}, ErrChanged
 		}
 		if q.Kind == "reserve" {
@@ -107,10 +124,15 @@ func (n *Node) reserve(ctx context.Context, from uint64, q request) (reply, erro
 		if old.Raft != r.Raft || r.Plan == [32]byte{} || sealed && old.Plan != r.Plan {
 			return reply{}, ErrChanged
 		}
+		r.Floor = old.Floor
 		r.Expires = 0
 	} else {
-		if sealed || q.Kind != "reserve" || r.Plan != [32]byte{} || !exists && len(n.repair.reservations) >= maxPeers {
+		if sealed && !old.Aborted || q.Kind != "reserve" || r.Plan != [32]byte{} || !exists && len(n.repair.reservations) >= maxPeers {
 			return reply{}, consensus.ErrBusy
+		}
+		r.Floor = n.repair.probe.source.Floor
+		if r.Epoch.N <= r.Floor {
+			return reply{}, ErrChanged
 		}
 		id, err := consensus.NewRaftID()
 		if err != nil {
@@ -149,9 +171,18 @@ func (n *Node) call(ctx context.Context, to uint64, q request) (reply, error) {
 		answer, err = n.RecoveryQuery(ctx, to, b)
 	} else {
 		for delay := 250 * time.Millisecond; ; delay = min(delay*2, 2*time.Second) {
-			answer, err = n.cfg.Exchange(ctx, to, b)
+			attempt, stop := context.WithTimeout(ctx, delay)
+			answer, err = n.cfg.Exchange(attempt, to, b)
+			expired := attempt.Err() != nil
+			stop()
+			if errors.Is(err, ErrEvidence) || errors.Is(err, registrar.ErrFull) {
+				return reply{}, err
+			}
 			if err == nil || ctx.Err() != nil {
 				break
+			}
+			if expired {
+				continue
 			}
 			select {
 			case <-ctx.Done():
@@ -190,4 +221,24 @@ func (n *Node) pages(ctx context.Context, to uint64, q request, want [32]byte, l
 		return nil, ErrEvidence
 	}
 	return body.Bytes(), nil
+}
+
+// An abort is durable at the creator before any peer may discard its pin.
+func (n *Node) abortSeal(ctx context.Context, from uint64, r reservation) (reply, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	old, ok := n.repair.reservations[from]
+	if !ok || old.Attempt != r.Attempt || old.Plan != r.Plan || old.Plan == [32]byte{} || n.failed != nil || n.m == nil || n.m.Epoch.N >= old.Epoch.N {
+		return reply{}, ErrChanged
+	}
+	old.Aborted = true
+	b, err := json.Marshal(old)
+	if err != nil {
+		return reply{}, err
+	}
+	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(LocalCollection, fmt.Sprintf("reserve-%x", from), b) }); err != nil {
+		return reply{}, err
+	}
+	n.repair.reservations[from] = old
+	return reply{}, nil
 }

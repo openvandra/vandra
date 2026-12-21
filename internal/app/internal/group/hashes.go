@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
 // hashesFile keeps the state hashes and a divergence across restarts: a
@@ -12,6 +14,7 @@ import (
 const hashesFile = "hashes.json"
 
 type savedHashes struct {
+	Epoch    consensus.Epoch     `json:"epoch"`
 	Diverged bool                `json:"diverged"`
 	Hashes   map[uint64][32]byte `json:"hashes"`
 }
@@ -28,6 +31,9 @@ func (n *Node) loadHashes() error {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return err
 	}
+	if n.m != nil && (s.Epoch != (consensus.Epoch{}) || n.repair.installed != nil) && s.Epoch != n.m.Epoch {
+		return ErrEvidence
+	}
 	n.diverged = s.Diverged
 	if len(s.Hashes) <= keptHashes {
 		for i, h := range s.Hashes {
@@ -42,7 +48,11 @@ func (n *Node) saveHashes() error {
 	if !n.hashesDirty {
 		return nil
 	}
-	b, err := json.Marshal(savedHashes{Diverged: n.diverged, Hashes: n.hashes})
+	var epoch consensus.Epoch
+	if n.m != nil {
+		epoch = n.m.Epoch
+	}
+	b, err := json.Marshal(savedHashes{Epoch: epoch, Diverged: n.diverged, Hashes: n.hashes})
 	if err != nil {
 		return err
 	}

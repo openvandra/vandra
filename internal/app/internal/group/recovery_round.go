@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -15,10 +16,10 @@ import (
 )
 
 type candidate struct {
-	plan  RecoveryPlan
-	image []byte
-	cut   cut
-	nonce string
+	plan         RecoveryPlan
+	image, audit []byte
+	cut          cut
+	nonce        string
 }
 
 func (n *Node) ownRound() error {
@@ -26,6 +27,9 @@ func (n *Node) ownRound() error {
 	defer n.mu.Unlock()
 	if n.repair.busy {
 		return consensus.ErrBusy
+	}
+	if n.failed != nil || n.repair.fence != nil || n.retired() {
+		return registrar.ErrUnavailable
 	}
 	if n.cfg.Peers == nil || n.cfg.Exchange == nil || n.cfg.LoadLocal == nil || n.cfg.Witness || n.m == nil || !n.member() {
 		return ErrNotMember
@@ -51,6 +55,10 @@ func (n *Node) PreviewRecovery(ctx context.Context, req RecoveryRequest) (Recove
 		return RecoveryPlan{}, err
 	}
 	n.mu.Lock()
+	if n.incarnation != c.cut.Run || ctx.Err() != nil {
+		n.mu.Unlock()
+		return RecoveryPlan{}, ErrChanged
+	}
 	n.repair.preview = &c.plan
 	n.repair.key = key
 	n.repair.until = time.Now().Add(5 * time.Minute)
@@ -67,6 +75,9 @@ func (n *Node) PreviewRecovery(ctx context.Context, req RecoveryRequest) (Recove
 func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
+	n.mu.Lock()
+	run := n.incarnation
+	n.mu.Unlock()
 	c := candidate{nonce: newIncarnation()}
 	p := &c.plan
 	p.RecoveryRequest, p.Network, p.Attempt, p.Public = seed.RecoveryRequest, seed.Network, seed.Attempt, seed.Public
@@ -77,11 +88,10 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 		return c, ErrEvidence
 	}
 	var held registrar.Restrictions
-	for _, id := range peers {
-		probe, stop := context.WithTimeout(ctx, 3*time.Second)
-		r, err := n.call(probe, id, request{Nonce: c.nonce, Kind: "probe"})
-		timedOut := errors.Is(probe.Err(), context.DeadlineExceeded)
-		stop()
+	answers := n.probePeers(ctx, peers, c.nonce, p.Attempt)
+	for index, id := range peers {
+		answer := answers[index]
+		r, err, timedOut := answer.reply, answer.err, answer.silent
 		if err != nil {
 			if ctx.Err() != nil {
 				return c, ctx.Err()
@@ -99,24 +109,32 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 			p.Missing[id] = t.Milliseconds()
 			continue
 		}
-		if r.Source.Node != id {
+		if r.Source.Node != id || len(r.Source.Lineage) > 64 || len(r.Source.Members) > maxPeers || len(r.Source.Voters) > maxPeers || len(r.Source.Outgoing) > maxPeers {
 			return c, ErrEvidence
 		}
 		p.Survivors = append(p.Survivors, r.Source)
 		if r.Source.Nonmember {
 			continue
 		}
+		audit, err := n.pages(ctx, id, request{Kind: "audit", Nonce: c.nonce}, r.Source.Audit, maxRecoveryAudit-len(c.audit))
+		if err != nil {
+			return c, err
+		}
+		c.audit = append(c.audit, audit...)
 		b, err := n.pages(ctx, id, request{Kind: "held", Nonce: c.nonce}, r.Source.Restrictions, 9<<20)
 		if err != nil {
 			return c, err
 		}
-		var h registrar.Restrictions
-		if json.Unmarshal(b, &h) != nil {
+		h, err := registrar.DecodeRestrictions(b)
+		if err != nil {
 			return c, ErrEvidence
 		}
 		if code := held.Merge(h); code != registrar.CodeOK {
 			return c, (registrar.Result{Code: code}).Err()
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return c, err
 	}
 	if err := p.selectSource(n.cfg.Self); err != nil {
 		return c, err
@@ -135,14 +153,37 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 	if err != nil || m.Epoch != p.Predecessor || m.Applied != p.Base {
 		return c, ErrEvidence
 	}
+	winner := m.History()
+	for _, s := range p.Survivors {
+		if s.Nonmember || s.Node == p.Source {
+			continue
+		}
+		data, err := n.pages(ctx, s.Node, request{Kind: "history", Nonce: c.nonce}, s.History, 512<<10)
+		if err != nil {
+			return c, err
+		}
+		var history registrar.History
+		if json.Unmarshal(data, &history) != nil {
+			return c, ErrEvidence
+		}
+		if err := winner.Compare(history, s.Node, &held); err != nil {
+			return c, err
+		}
+	}
 	if err = m.FoldRestrictions(held); err != nil {
 		return c, err
 	}
+	// A reservation is needed only after the entire evidence fold succeeds.
 	if err = c.reserveMembers(ctx, n, "reserve"); err != nil {
 		return c, err
 	}
 	if err = p.validate(); err != nil {
 		return c, err
+	}
+	p.compactEvidence()
+	manifest, err := json.Marshal(p)
+	if err != nil || len(manifest) > 216<<10 {
+		return c, registrar.ErrFull
 	}
 	if err = m.Recover(p.Epoch, p.Digest()); err != nil {
 		return c, err
@@ -154,7 +195,7 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 	p.Image = sha256.Sum256(c.image)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.repair.probe == nil || n.repair.probe.nonce != c.nonce {
+	if n.incarnation != run || n.repair.probe == nil || n.repair.probe.nonce != c.nonce {
 		return c, ErrChanged
 	}
 	c.cut = n.repair.probe.cut
@@ -163,7 +204,19 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 
 func (c *candidate) reserveMembers(ctx context.Context, n *Node, kind string) error {
 	p := &c.plan
+	order := make([]int, 0, len(p.Members))
 	for i, m := range p.Members {
+		if m.ID == n.cfg.Self {
+			order = append(order, i)
+		}
+	}
+	for i, m := range p.Members {
+		if m.ID != n.cfg.Self {
+			order = append(order, i)
+		}
+	}
+	for _, i := range order {
+		m := p.Members[i]
 		r := reservation{Attempt: p.Attempt, Epoch: p.Epoch, Key: p.Public}
 		if kind == "seal" {
 			r.Plan = p.Digest()
@@ -179,4 +232,36 @@ func (c *candidate) reserveMembers(ctx context.Context, n *Node, kind string) er
 		p.Members[i].Raft = out.Raft
 	}
 	return nil
+}
+
+type probeResult struct {
+	reply  reply
+	err    error
+	silent bool
+}
+
+// Slots belong to this round. No completion channel can be closed by a
+// competing caller or confused with a successful partial quorum.
+func (n *Node) probePeers(ctx context.Context, peers []uint64, nonce, attempt string) []probeResult {
+	results := make([]probeResult, len(peers))
+	slots := make(chan int, len(peers))
+	for i := range peers {
+		slots <- i
+	}
+	close(slots)
+	var workers sync.WaitGroup
+	for range min(16, len(peers)) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for i := range slots {
+				probe, stop := context.WithTimeout(ctx, 3*time.Second)
+				r, err := n.call(probe, peers[i], request{Nonce: nonce, Kind: "probe", Reservation: reservation{Attempt: attempt}})
+				results[i] = probeResult{r, err, errors.Is(probe.Err(), context.DeadlineExceeded)}
+				stop()
+			}
+		}()
+	}
+	workers.Wait()
+	return results
 }
