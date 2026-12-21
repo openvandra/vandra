@@ -205,7 +205,11 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 		}
 	}
 	promoted := n.promotedCreator(d.Plan)
-	if len(anchors) == 0 && !promoted {
+	pending := n.repair.fence
+	if pending != nil && pending.Plan != d.Plan.Digest() {
+		pending = nil
+	}
+	if len(anchors) == 0 && !promoted && pending == nil {
 		return
 	}
 	n.repair.busy = true
@@ -239,6 +243,11 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 				n.adoptVerified(ctx, id, d, run)
 				return
 			}
+		}
+		// Snapshot-only voters can prove removal without a creation
+		// decision. Give that query its own window after attestation.
+		if pending != nil && !pending.Removed && !pending.Manual {
+			n.checkPendingRemoval(context.Background(), pending, pending.Raft)
 		}
 	})
 }

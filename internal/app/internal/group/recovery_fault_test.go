@@ -708,3 +708,56 @@ func TestRecoverySuccessiveLearnerCreators(t *testing.T) {
 	}
 	t.Fatal(a.Status(), c.Status(), a.repair.fence)
 }
+
+func TestRecoveryPendingLearnerWithoutAttestationMajority(t *testing.T) {
+	_, _, d := sealedGroup(t)
+	const x = 7
+	w := newNet(t, nodeA, nodeB, x)
+	w.form(voter(nodeA), voter(nodeB), voter(x))
+	n := w.nodes[x]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Peers = func() []uint64 { return []uint64{nodeB, 5, 6} }
+	jobs := make(chan func(), 4)
+	n.cfg.Go = func(f func()) { jobs <- f }
+	n.publishApplied()
+	a, err := n.fenceFor(context.Background(), d, n.incarnation)
+	if err != nil || a.Manual {
+		t.Fatal(err, a)
+	}
+	current := []consensus.Member{voter(nodeB), voter(5), voter(6)}
+	n.cfg.Exchange = func(_ context.Context, id uint64, b []byte) ([]byte, error) {
+		var q request
+		if err := json.Unmarshal(b, &q); err != nil {
+			return nil, err
+		}
+		r := reply{Nonce: q.Nonce, Plan: q.Reservation.Plan, Source: Survivor{Node: id, Epoch: d.Plan.Epoch, Conf: 9, Members: current}}
+		switch q.Kind {
+		case "attest":
+			if id != nodeB {
+				return nil, ErrEvidence
+			}
+			r.Raft = voter(nodeB).Raft
+			r.Ref = &consensus.SnapshotRef{Epoch: d.Plan.Epoch, Index: max(9, d.Plan.Base), Term: 2, Digest: digest("current"), Members: current}
+		case "removed":
+			r.Raft = a.Raft
+		default:
+			return nil, ErrEvidence
+		}
+		return json.Marshal(r)
+	}
+	for range gossipEvery {
+		n.Tick()
+	}
+	for len(jobs) > 0 {
+		(<-jobs)()
+	}
+	if !n.repair.fence.Removed {
+		t.Fatal("pending learner ignored snapshot-only voters")
+	}
+	for range gossipEvery {
+		n.Tick()
+	}
+	if len(jobs) != 0 {
+		t.Fatal("removed learner kept retrying")
+	}
+}

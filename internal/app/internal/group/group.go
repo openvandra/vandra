@@ -383,7 +383,11 @@ func (n *Node) Tick() {
 				members := a.Pending.Plan.Members
 				to := members[n.repair.contact%len(members)].ID
 				n.repair.contact = (n.repair.contact + 1) % len(members)
-				if to != n.cfg.Self {
+				if n.repair.reservations[a.Epoch.Node].Plan != a.Plan {
+					// A durable learner invitation can outlive every original
+					// bootstrap sender. Ask the current Network directly.
+					n.offerAdoption(to, *a.Pending)
+				} else if to != n.cfg.Self {
 					b, err := json.Marshal(a.Pending)
 					if err == nil {
 						n.bootstrap(to, b)
