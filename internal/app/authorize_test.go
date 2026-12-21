@@ -56,7 +56,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindQuery, "session.list session.read session.follow bridge.engines", anyDevice + " node"},
 		{state.KindCommand, "session.follow", anyDevice + " node"},
 		{state.KindQuery, "node.inspectUpdate provider.pull provider.stamps provider.changed provider.cleanup cloudflare.shared node.build antigravity.shared childDefaults.shared exit.shared session.act message.party voice.route", "node"},
-		{state.KindQuery, "token.stamps token.pull token.changed token.query token.follow", "node"},
+		{state.KindQuery, "token.stamps token.pull token.changed token.query token.follow plugin.forwardOp", "node"},
 		{state.KindCommand, "node.applyUpdate message.deliver bridge.release token.call", "node"},
 		{state.KindOpenChannel, "bridge.turn bridge.resume", "node"},
 		{state.KindOpenChannel, "voice.dictate", anyDevice + " node"},

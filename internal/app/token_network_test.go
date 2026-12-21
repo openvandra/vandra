@@ -147,6 +147,7 @@ func TestATokensScopeAndLevelHoldAtEveryNode(t *testing.T) {
 		label, token, method, body string
 		want                       int
 	}{
+		{"node token cannot read another Node's operation", node, pluginOpQuery, `{"node":"two","op":"restart"}`, 403},
 		{"node token lists limits at its Node", node, "limits.list", "{}", 200},
 		{"node token names another Node for limits", node, "limits.list", `{"node":"two"}`, 403},
 		{"network read token lists limits at two", reads, "limits.list", `{"node":"two"}`, 200},
@@ -290,5 +291,21 @@ func TestTokenSessionListBeyondDefaultLimit(t *testing.T) {
 	rows, _ = last["sessions"].([]any)
 	if code != 200 || len(rows) != 1 || rows[0].(map[string]any)["id"] != oldest || last["nextCursor"] != nil {
 		t.Fatalf("last: %d %v", code, last)
+	}
+}
+
+func TestTokenPluginOpNamedOwner(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())
+	if code, out := one.api(loopback, token, pluginRestart, `{"instance":"sticky"}`, "Idempotency-Key", "restart"); code != 200 {
+		t.Fatal(code, out)
+	}
+	for _, caller := range []*fixture{one, two} {
+		for _, node := range []string{"one", one.app.nodeURI(), one.app.selfID()} {
+			query := pluginJSON(map[string]any{"node": node, "op": "restart"})
+			if code, out := caller.api(loopback, token, pluginOpQuery, query); code != 200 || out["status"] != "done" {
+				t.Fatal(code, out)
+			}
+		}
 	}
 }

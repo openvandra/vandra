@@ -2394,7 +2394,16 @@ service Vandra {
       callers: CALLER_KIND_TOKEN
       permanent: true
       token_level: TOKEN_LEVEL_READ
-      description: "Reads the caller's retained local plugin command result by op or Idempotency-Key."
+      description: "Reads a retained plugin operation or acknowledges an unknown outcome on its owning ledger."
+    };
+  }
+
+  rpc PluginForwardOp(.vandra.app.v1.ForwardPluginOp) returns (.vandra.app.v1.PluginOutcome) {
+    option (method) = {
+      name: "plugin.forwardOp"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description: "Checks a permanent device's operation on the owning Node."
     };
   }
 

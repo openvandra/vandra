@@ -2,6 +2,8 @@ package registrar
 
 import (
 	"cmp"
+	"encoding/json"
+	"math"
 	"slices"
 	"time"
 )
@@ -27,24 +29,42 @@ const (
 )
 
 type ledgerEntry struct {
-	Principal string `json:"principal"`
-	Op        string `json:"op"`
-	Digest    string `json:"digest"`
-	Kind      Kind   `json:"kind"`
-	Key       string `json:"key"`
-	Index     uint64 `json:"index"`
-	At        int64  `json:"at"`
-	Result    Result `json:"result"`
+	Actor      string `json:"actor,omitempty"`
+	Method     string `json:"method,omitempty"`
+	Principal  string `json:"principal"`
+	Op         string `json:"op"`
+	Digest     string `json:"digest"`
+	Kind       Kind   `json:"kind"`
+	Key        string `json:"key"`
+	Index      uint64 `json:"index"`
+	At         int64  `json:"at"`
+	Result     Result `json:"result"`
+	Generation string `json:"generation,omitempty"`
 }
 
 func (e ledgerEntry) size() int {
-	return len(e.Principal) + len(e.Op) + len(e.Digest) + len(e.Kind) + len(e.Key) + 64
+	body, _ := json.Marshal(e)
+	if e.Result.Status == Pending {
+		return len(body) + 1536
+	}
+	if e.Result.Status == Unknown {
+		return len(body) + 1024
+	}
+	return len(body)
+}
+
+func (e ledgerEntry) protected() bool {
+	return e.Result.Status == Pending || e.Result.Status == Unknown
 }
 
 type opKey struct{ principal, op string }
 
 type ledger struct {
-	entries map[opKey]ledgerEntry
+	held          map[string]int
+	reserved      int
+	oldestUnknown int64
+	evictions     uint64
+	entries       map[opKey]ledgerEntry
 	// order is every entry by the index it was applied at, oldest first.
 	order    []opKey
 	perPrinc map[string]int
@@ -53,7 +73,27 @@ type ledger struct {
 }
 
 func newLedger() ledger {
-	return ledger{entries: map[opKey]ledgerEntry{}, perPrinc: map[string]int{}}
+	return ledger{entries: map[opKey]ledgerEntry{}, perPrinc: map[string]int{}, held: map[string]int{}, oldestUnknown: math.MaxInt64}
+}
+
+func (l *ledger) account(entry ledgerEntry, delta int) {
+	amount := delta * entry.size()
+	l.bytes += amount
+	if !entry.protected() {
+		return
+	}
+	l.reserved += amount
+	l.held[entry.Principal] += delta
+	if l.held[entry.Principal] == 0 {
+		delete(l.held, entry.Principal)
+	}
+	if delta > 0 && entry.Result.Status == Unknown {
+		l.oldestUnknown = min(l.oldestUnknown, entry.At)
+	}
+}
+
+func (l *ledger) unknownCutoff(at int64) int64 {
+	return max(l.clock, at) - 7*ledgerAge
 }
 
 // get answers op's entry unless it is older than a day, by the ledger's
@@ -62,7 +102,13 @@ func newLedger() ledger {
 // applied out of time order nor an idle ledger replay an old result.
 func (l *ledger) get(principal, op string, at int64) (ledgerEntry, bool) {
 	e, ok := l.entries[opKey{principal, op}]
-	return e, ok && e.At >= max(l.clock, at)-ledgerAge
+	if !ok || e.Result.Status == Pending {
+		return e, ok
+	}
+	if e.Result.Status == Unknown {
+		return e, e.At >= l.unknownCutoff(at)
+	}
+	return e, e.At >= max(l.clock, at)-ledgerAge
 }
 
 // advance moves the clock toward a proposal's time, by clockStep at
@@ -87,19 +133,26 @@ func (l *ledger) add(e ledgerEntry, d *dirty) {
 	l.entries[k] = e
 	l.order = append(l.order, k)
 	l.perPrinc[e.Principal]++
-	l.bytes += e.size()
+	l.account(e, 1)
 	d.ledger[bucketOf(e.Principal+"\x00"+e.Op)] = true
 	if l.perPrinc[e.Principal] > ledgerPerPrincipal {
-		i := slices.IndexFunc(l.order, func(o opKey) bool { return o.principal == e.Principal })
-		l.evict(i, d)
+		i := slices.IndexFunc(l.order, func(o opKey) bool { return o.principal == e.Principal && !l.entries[o].protected() })
+		l.discard(i, d)
 	}
 	for len(l.order) > 0 {
-		first := l.entries[l.order[0]]
-		if len(l.order) <= ledgerEntries && l.bytes <= ledgerBytes && first.At >= l.clock-ledgerAge {
+		i := slices.IndexFunc(l.order, func(key opKey) bool { return !l.entries[key].protected() })
+		if i < 0 || len(l.order) <= ledgerEntries && l.bytes <= ledgerBytes && l.entries[l.order[i]].At >= l.clock-ledgerAge {
 			break
 		}
-		l.evict(0, d)
+		l.discard(i, d)
 	}
+}
+
+func (l *ledger) discard(index int, d *dirty) {
+	if l.entries[l.order[index]].At >= l.clock-ledgerAge {
+		l.evictions++
+	}
+	l.evict(index, d)
 }
 
 func (l *ledger) evict(i int, d *dirty) {
@@ -114,7 +167,7 @@ func (l *ledger) evict(i int, d *dirty) {
 	if l.perPrinc[k.principal]--; l.perPrinc[k.principal] == 0 {
 		delete(l.perPrinc, k.principal)
 	}
-	l.bytes -= e.size()
+	l.account(e, -1)
 	d.ledger[bucketOf(k.principal+"\x00"+k.op)] = true
 }
 
@@ -128,7 +181,7 @@ func (l *ledger) load(es []ledgerEntry, clock int64) {
 		l.entries[k] = e
 		l.order = append(l.order, k)
 		l.perPrinc[e.Principal]++
-		l.bytes += e.size()
+		l.account(e, 1)
 	}
 }
 

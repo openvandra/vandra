@@ -98,6 +98,11 @@ const (
 
 // Command is one write to the document.
 type Command struct {
+	Actor      string `json:",omitempty"`
+	Request    string `json:",omitempty"`
+	Method     string `json:",omitempty"`
+	Call       string `json:",omitempty"`
+	Outcome    string `json:",omitempty"`
 	Kind       Kind
 	Key        string
 	IfRevision Revision
@@ -115,6 +120,9 @@ func GrantPrefix(instance, generation string) string {
 
 // Registrar commits and reads entries of the control document.
 type Registrar interface {
+	Evictions() uint64
+	Lookup(ctx context.Context, principal, op string, at int64) (Operation, bool, error)
+	Write(ctx context.Context, proposal Proposal) (Result, error)
 	// Get answers the entry at key as this Node applied it; a zero
 	// Revision if there is none.
 	Get(ctx context.Context, key string) (Entry, error)

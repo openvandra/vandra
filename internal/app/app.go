@@ -374,6 +374,7 @@ type Missing struct {
 }
 
 type App struct {
+	localChannels map[string]state.ChannelHandler
 	SessionLimits SessionLimits
 	// Consensus is the directory of this Node's consensus log, set before
 	// Run; empty runs no consensus group.
@@ -429,8 +430,9 @@ type App struct {
 	afterExitRedeem func() error
 	ExitHost        ExitHost
 
-	routerMu sync.Mutex
-	srv      *state.State
+	routerMu        sync.RWMutex
+	routerPreparing atomic.Int32
+	srv             *state.State
 	// CommandResult reads the same durable outcomes used for command replay.
 	CommandResult func(context.Context, state.CommandKey) (state.Outcome, []byte, bool, error)
 	// gens holds the agents registered now, each as its current
@@ -1027,6 +1029,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked("router.save", unlockedCommand(a.saveRouter))
 	r.registerPlugins(a)
 	a.registerSharing(r)
+	a.localChannels = r.channels
 	return r.done()
 }
 

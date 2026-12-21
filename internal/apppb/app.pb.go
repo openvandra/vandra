@@ -1389,8 +1389,9 @@ const (
 	AuditKind_AUDIT_KIND_PROMPT_ANSWERED AuditKind = 23
 	// PLUGIN_ENABLED and PLUGIN_DISABLED are an instance enabled or
 	// disabled as a whole: plugin names no permission.
-	AuditKind_AUDIT_KIND_PLUGIN_ENABLED  AuditKind = 24
-	AuditKind_AUDIT_KIND_PLUGIN_DISABLED AuditKind = 25
+	AuditKind_AUDIT_KIND_PLUGIN_ENABLED   AuditKind = 24
+	AuditKind_AUDIT_KIND_PLUGIN_DISABLED  AuditKind = 25
+	AuditKind_AUDIT_KIND_PLUGIN_OPERATION AuditKind = 26
 )
 
 // Enum value maps for AuditKind.
@@ -1422,6 +1423,7 @@ var (
 		23: "AUDIT_KIND_PROMPT_ANSWERED",
 		24: "AUDIT_KIND_PLUGIN_ENABLED",
 		25: "AUDIT_KIND_PLUGIN_DISABLED",
+		26: "AUDIT_KIND_PLUGIN_OPERATION",
 	}
 	AuditKind_value = map[string]int32{
 		"AUDIT_KIND_UNSPECIFIED":        0,
@@ -1450,6 +1452,7 @@ var (
 		"AUDIT_KIND_PROMPT_ANSWERED":    23,
 		"AUDIT_KIND_PLUGIN_ENABLED":     24,
 		"AUDIT_KIND_PLUGIN_DISABLED":    25,
+		"AUDIT_KIND_PLUGIN_OPERATION":   26,
 	}
 )
 
@@ -20915,6 +20918,12 @@ type PluginGrantAudit struct {
 	MaxAgeMs int64 `protobuf:"varint,10,opt,name=max_age_ms,json=maxAgeMs,proto3" json:"max_age_ms,omitempty"`
 	// proposal is the critical proposal made, confirmed or refused.
 	Proposal      string `protobuf:"bytes,11,opt,name=proposal,proto3" json:"proposal,omitempty"`
+	Op            string `protobuf:"bytes,12,opt,name=op,proto3" json:"op,omitempty"`
+	Method        string `protobuf:"bytes,13,opt,name=method,proto3" json:"method,omitempty"`
+	Status        string `protobuf:"bytes,14,opt,name=status,proto3" json:"status,omitempty"`
+	Call          string `protobuf:"bytes,15,opt,name=call,proto3" json:"call,omitempty"`
+	Digest        string `protobuf:"bytes,16,opt,name=digest,proto3" json:"digest,omitempty"`
+	Principal     string `protobuf:"bytes,17,opt,name=principal,proto3" json:"principal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -21022,6 +21031,48 @@ func (x *PluginGrantAudit) GetMaxAgeMs() int64 {
 func (x *PluginGrantAudit) GetProposal() string {
 	if x != nil {
 		return x.Proposal
+	}
+	return ""
+}
+
+func (x *PluginGrantAudit) GetOp() string {
+	if x != nil {
+		return x.Op
+	}
+	return ""
+}
+
+func (x *PluginGrantAudit) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *PluginGrantAudit) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *PluginGrantAudit) GetCall() string {
+	if x != nil {
+		return x.Call
+	}
+	return ""
+}
+
+func (x *PluginGrantAudit) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *PluginGrantAudit) GetPrincipal() string {
+	if x != nil {
+		return x.Principal
 	}
 	return ""
 }
@@ -28651,7 +28702,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x05guest\x18\x03 \x01(\v2\x14.vandra.app.v1.GuestR\x05guest\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12;\n" +
 	"\vattachments\x18\x05 \x03(\v2\x19.vandra.app.v1.AttachmentR\vattachments\x12\x13\n" +
-	"\x05at_ms\x18\x06 \x01(\x03R\x04atMs\"\xc9\x02\n" +
+	"\x05at_ms\x18\x06 \x01(\x03R\x04atMs\"\xd3\x03\n" +
 	"\x10PluginGrantAudit\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12\x1e\n" +
 	"\n" +
@@ -28671,7 +28722,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\n" +
 	"max_age_ms\x18\n" +
 	" \x01(\x03R\bmaxAgeMs\x12\x1a\n" +
-	"\bproposal\x18\v \x01(\tR\bproposal\"\xb0\x02\n" +
+	"\bproposal\x18\v \x01(\tR\bproposal\x12\x0e\n" +
+	"\x02op\x18\f \x01(\tR\x02op\x12\x16\n" +
+	"\x06method\x18\r \x01(\tR\x06method\x12\x16\n" +
+	"\x06status\x18\x0e \x01(\tR\x06status\x12\x12\n" +
+	"\x04call\x18\x0f \x01(\tR\x04call\x12\x16\n" +
+	"\x06digest\x18\x10 \x01(\tR\x06digest\x12\x1c\n" +
+	"\tprincipal\x18\x11 \x01(\tR\tprincipal\"\xb0\x02\n" +
 	"\n" +
 	"AuditEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x13\n" +
@@ -29281,7 +29338,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x13SHARE_STATE_PENDING\x10\x01\x12\x16\n" +
 	"\x12SHARE_STATE_ACTIVE\x10\x02\x12\x17\n" +
 	"\x13SHARE_STATE_REVOKED\x10\x03\x12\x17\n" +
-	"\x13SHARE_STATE_EXPIRED\x10\x04*\xa9\x06\n" +
+	"\x13SHARE_STATE_EXPIRED\x10\x04*\xca\x06\n" +
 	"\tAuditKind\x12\x1a\n" +
 	"\x16AUDIT_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19AUDIT_KIND_INVITE_CREATED\x10\x01\x12\x1e\n" +
@@ -29309,7 +29366,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x19AUDIT_KIND_PLUGIN_REFUSED\x10\x16\x12\x1e\n" +
 	"\x1aAUDIT_KIND_PROMPT_ANSWERED\x10\x17\x12\x1d\n" +
 	"\x19AUDIT_KIND_PLUGIN_ENABLED\x10\x18\x12\x1e\n" +
-	"\x1aAUDIT_KIND_PLUGIN_DISABLED\x10\x19*\x87\x01\n" +
+	"\x1aAUDIT_KIND_PLUGIN_DISABLED\x10\x19\x12\x1f\n" +
+	"\x1bAUDIT_KIND_PLUGIN_OPERATION\x10\x1a*\x87\x01\n" +
 	"\tLimitKind\x12\x1a\n" +
 	"\x16LIMIT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LIMIT_KIND_FIVE_HOUR\x10\x01\x12\x13\n" +

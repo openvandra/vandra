@@ -1875,7 +1875,7 @@
     },
     "/api/plugin.op": {
       "post": {
-        "description": "Reads the caller's retained local plugin command result by op or Idempotency-Key.",
+        "description": "Reads a retained plugin operation or acknowledges an unknown outcome on its owning ledger.",
         "operationId": "plugin_op",
         "requestBody": {
           "content": {
@@ -1909,6 +1909,9 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "call": {
+                      "type": "string"
+                    },
                     "code": {
                       "type": "string"
                     },
@@ -1936,7 +1939,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Reads the caller's retained local plugin command result by op or Idempotency-Key.",
+        "summary": "Reads a retained plugin operation or acknowledges an unknown outcome on its owning ledger.",
         "x-vandra-level": "read"
       }
     },
@@ -2113,6 +2116,10 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "breakerUntilMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
                     "calls": {
                       "format": "int64",
                       "type": "string"
@@ -2133,6 +2140,50 @@
                       "type": "string"
                     },
                     "lastErrorMs": {
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "latency": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "endToEnd": {
+                            "items": {
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "method": {
+                            "type": "string"
+                          },
+                          "outcomes": {
+                            "additionalProperties": {
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "plugin": {
+                            "items": {
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "upperUs": {
+                            "items": {
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ledgerEvictions": {
                       "format": "int64",
                       "type": "string"
                     },

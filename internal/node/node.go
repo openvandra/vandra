@@ -712,7 +712,7 @@ func Run(ctx context.Context, cfg Config) error {
 		}, func() (string, error) {
 			return devs.appKey(id, bases()[0], cfg.Log)
 		}, devs, waiting, &nodeOwners{application: application, roster: id.Roster, networkID: id.Network, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control,
-			func(ctx context.Context, name string, request []byte) ([]byte, error) {
+			&localAPI{call: func(ctx context.Context, name string, request []byte) ([]byte, error) {
 				key, err := cli.key()
 				if err != nil {
 					return nil, err
@@ -720,7 +720,13 @@ func Run(ctx context.Context, cfg Config) error {
 				answer, err := application.CallAsDevice(ctx, key, name, request)
 				cfg.Log.Info("control socket call", "method", name, "device", key.String()[:12], "ok", err == nil)
 				return answer, err
-			})
+			}, stream: func(ctx context.Context, name string, request []byte, ch state.Channel) error {
+				key, err := cli.key()
+				if err != nil {
+					return err
+				}
+				return application.StreamAsDevice(ctx, key, name, request, ch)
+			}})
 	})
 	wg.Go(func() {
 		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
