@@ -70,6 +70,7 @@ func (g *Grants) propose(in GrantInput, c checked, by Caller) string {
 // Confirmation is a person confirming a critical proposal on a device:
 // the instance id typed, and permanence typed again if it was asked for.
 type Confirmation struct {
+	Expected  *GrantInput
 	Proposal  string
 	Typed     string
 	Permanent bool
@@ -98,6 +99,11 @@ func (g *Grants) Confirm(ctx context.Context, c Confirmation, by Device) ([]Reco
 	}
 	if !ok {
 		return refuse(ErrNotPerson)
+	}
+	if e := c.Expected; e != nil && (e.Instance != in.Instance || e.Generation != in.Generation ||
+		e.Permission != in.Permission || e.Scope != in.Scope || e.For != in.For ||
+		e.MaxAge != in.MaxAge || !maps.Equal(e.After, in.After)) {
+		return refuse(ErrConfirmation)
 	}
 	if c.Typed != in.Instance || c.Permanent != in.Permanent {
 		return refuse(ErrConfirmation)

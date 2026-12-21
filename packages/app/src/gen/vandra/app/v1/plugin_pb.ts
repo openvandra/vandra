@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/plugin.proto.
  */
 export const file_vandra_app_v1_plugin: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSKzAQoOUGx1Z2luSW5zdGFuY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEgwKBGtpbmQYBCABKAkSDgoGZHJpdmVyGAUgASgJEhIKCmdlbmVyYXRpb24YBiABKAkSDwoHZW5hYmxlZBgHIAEoCBIVCg1kaXNhYmxlZF9oZXJlGAggASgIEg4KBmhvc3RlZBgJIAEoCBIMCgRhc2tzGAogAygJIqEBCgtQbHVnaW5HcmFudBISCgpwZXJtaXNzaW9uGAEgASgJEgwKBHRpZXIYAiABKAkSEgoKc2NvcGVfa2luZBgDIAEoCRIQCghzY29wZV9pZBgEIAEoCRISCgpleHBpcmVzX21zGAUgASgDEhEKCXBlcm1hbmVudBgGIAEoCBISCgptYXhfYWdlX21zGAcgASgDEg8KB3Jldm9rZWQYCCABKAgiDQoLTGlzdFBsdWdpbnMiPwoNTGlzdGVkUGx1Z2lucxIuCgdwbHVnaW5zGAEgAygLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5JbnN0YW5jZSIeCgpSZWFkUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJIngKDFBsdWdpbkRldGFpbBItCgZwbHVnaW4YASABKAsyHS52YW5kcmEuYXBwLnYxLlBsdWdpbkluc3RhbmNlEioKBmdyYW50cxgCIAMoCzIaLnZhbmRyYS5hcHAudjEuUGx1Z2luR3JhbnQSDQoFZnJlc2gYAyABKAgisAEKC1BsdWdpblN0YXRzEhAKCGluc3RhbmNlGAEgASgJEg0KBWNhbGxzGAIgASgEEhAKCGZhaWx1cmVzGAMgASgEEhAKCHRpbWVvdXRzGAQgASgEEhEKCWZhbGxiYWNrcxgFIAEoBBIOCgZwNTBfdXMYBiABKAQSDgoGcDk5X3VzGAcgASgEEhIKCmxhc3RfZXJyb3IYCCABKAkSFQoNbGFzdF9lcnJvcl9tcxgJIAEoAyIgCgxFbmFibGVQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkiMgoNRGlzYWJsZVBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRIPCgdjb25maXJtGAIgASgJIh8KCERpc2FibGVkEhMKC25vdF93cml0dGVuGAEgASgJIqkCCgtHcmFudFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRISCgpnZW5lcmF0aW9uGAIgASgJEhIKCnBlcm1pc3Npb24YAyABKAkSEgoKc2NvcGVfa2luZBgEIAEoCRIQCghzY29wZV9pZBgFIAEoCRIOCgZmb3JfbXMYBiABKAMSEQoJcGVybWFuZW50GAcgASgIEhIKCm1heF9hZ2VfbXMYCCABKAMSNAoFYWZ0ZXIYCSADKAsyJS52YW5kcmEuYXBwLnYxLkdyYW50UGx1Z2luLkFmdGVyRW50cnkSDQoFdHlwZWQYCiABKAkSEAoIcHJvcG9zYWwYCyABKAkaLAoKQWZ0ZXJFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAQ6AjgBIlEKDUdyYW50ZWRQbHVnaW4SEAoIcHJvcG9zYWwYASABKAkSDAoEdGllchgCIAEoCRIMCgRyaXNrGAMgASgJEhIKCmV4cGlyZXNfbXMYBCABKAMiWQoMUmV2b2tlUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJEhIKCmdlbmVyYXRpb24YAiABKAkSEgoKcGVybWlzc2lvbhgDIAEoCRIPCgdjb25maXJtGAQgASgJIjcKDVJldm9rZWRQbHVnaW4SCQoBbhgBIAEoBBIMCgRub2RlGAIgASgJEg0KBWVuZGVkGAMgASgIIiEKDVJlc3RhcnRQbHVnaW4SEAoIaW5zdGFuY2UYASABKAlCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSKzAQoOUGx1Z2luSW5zdGFuY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEgwKBGtpbmQYBCABKAkSDgoGZHJpdmVyGAUgASgJEhIKCmdlbmVyYXRpb24YBiABKAkSDwoHZW5hYmxlZBgHIAEoCBIVCg1kaXNhYmxlZF9oZXJlGAggASgIEg4KBmhvc3RlZBgJIAEoCBIMCgRhc2tzGAogAygJIqEBCgtQbHVnaW5HcmFudBISCgpwZXJtaXNzaW9uGAEgASgJEgwKBHRpZXIYAiABKAkSEgoKc2NvcGVfa2luZBgDIAEoCRIQCghzY29wZV9pZBgEIAEoCRISCgpleHBpcmVzX21zGAUgASgDEhEKCXBlcm1hbmVudBgGIAEoCBISCgptYXhfYWdlX21zGAcgASgDEg8KB3Jldm9rZWQYCCABKAgiDQoLTGlzdFBsdWdpbnMiPwoNTGlzdGVkUGx1Z2lucxIuCgdwbHVnaW5zGAEgAygLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5JbnN0YW5jZSIeCgpSZWFkUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJIngKDFBsdWdpbkRldGFpbBItCgZwbHVnaW4YASABKAsyHS52YW5kcmEuYXBwLnYxLlBsdWdpbkluc3RhbmNlEioKBmdyYW50cxgCIAMoCzIaLnZhbmRyYS5hcHAudjEuUGx1Z2luR3JhbnQSDQoFZnJlc2gYAyABKAgisAEKC1BsdWdpblN0YXRzEhAKCGluc3RhbmNlGAEgASgJEg0KBWNhbGxzGAIgASgEEhAKCGZhaWx1cmVzGAMgASgEEhAKCHRpbWVvdXRzGAQgASgEEhEKCWZhbGxiYWNrcxgFIAEoBBIOCgZwNTBfdXMYBiABKAQSDgoGcDk5X3VzGAcgASgEEhIKCmxhc3RfZXJyb3IYCCABKAkSFQoNbGFzdF9lcnJvcl9tcxgJIAEoAyIgCgxFbmFibGVQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkiMgoNRGlzYWJsZVBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRIPCgdjb25maXJtGAIgASgJIh8KCERpc2FibGVkEhMKC25vdF93cml0dGVuGAEgASgJIuECCgtHcmFudFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRISCgpnZW5lcmF0aW9uGAIgASgJEhIKCnBlcm1pc3Npb24YAyABKAkSFwoKc2NvcGVfa2luZBgEIAEoCUgAiAEBEhAKCHNjb3BlX2lkGAUgASgJEhMKBmZvcl9tcxgGIAEoA0gBiAEBEhEKCXBlcm1hbmVudBgHIAEoCBIXCgptYXhfYWdlX21zGAggASgDSAKIAQESNAoFYWZ0ZXIYCSADKAsyJS52YW5kcmEuYXBwLnYxLkdyYW50UGx1Z2luLkFmdGVyRW50cnkSDQoFdHlwZWQYCiABKAkSEAoIcHJvcG9zYWwYCyABKAkaLAoKQWZ0ZXJFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAQ6AjgBQg0KC19zY29wZV9raW5kQgkKB19mb3JfbXNCDQoLX21heF9hZ2VfbXMiUQoNR3JhbnRlZFBsdWdpbhIQCghwcm9wb3NhbBgBIAEoCRIMCgR0aWVyGAIgASgJEgwKBHJpc2sYAyABKAkSEgoKZXhwaXJlc19tcxgEIAEoAyJZCgxSZXZva2VQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkSEgoKZ2VuZXJhdGlvbhgCIAEoCRISCgpwZXJtaXNzaW9uGAMgASgJEg8KB2NvbmZpcm0YBCABKAkiNwoNUmV2b2tlZFBsdWdpbhIJCgFuGAEgASgEEgwKBG5vZGUYAiABKAkSDQoFZW5kZWQYAyABKAgiIQoNUmVzdGFydFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCUIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
 
 /**
  * PluginInstance is a plugin installed in the Network, as this Node's
@@ -376,9 +376,9 @@ export type GrantPlugin = Message<"vandra.app.v1.GrantPlugin"> & {
    * scope_kind is "network" (the default), "node", "project" or
    * "session", scope_id its target.
    *
-   * @generated from field: string scope_kind = 4;
+   * @generated from field: optional string scope_kind = 4;
    */
-  scopeKind: string;
+  scopeKind?: string | undefined;
 
   /**
    * @generated from field: string scope_id = 5;
@@ -389,9 +389,9 @@ export type GrantPlugin = Message<"vandra.app.v1.GrantPlugin"> & {
    * for_ms is an elevated grant's optional life, or a critical grant's
    * instead of a day, never longer.
    *
-   * @generated from field: int64 for_ms = 6;
+   * @generated from field: optional int64 for_ms = 6;
    */
-  forMs: bigint;
+  forMs?: bigint | undefined;
 
   /**
    * permanent asks for a critical grant with no expiry; it must be typed
@@ -404,9 +404,9 @@ export type GrantPlugin = Message<"vandra.app.v1.GrantPlugin"> & {
   /**
    * max_age_ms is the bound of a stale grant, which takes it.
    *
-   * @generated from field: int64 max_age_ms = 8;
+   * @generated from field: optional int64 max_age_ms = 8;
    */
-  maxAgeMs: bigint;
+  maxAgeMs?: bigint | undefined;
 
   /**
    * after names, by origin Node, the revokes the person was shown and
@@ -425,7 +425,7 @@ export type GrantPlugin = Message<"vandra.app.v1.GrantPlugin"> & {
   typed: string;
 
   /**
-   * proposal, with typed, confirms a critical grant proposed earlier.
+   * Repeat all grant parameters with proposal and typed to confirm.
    *
    * @generated from field: string proposal = 11;
    */

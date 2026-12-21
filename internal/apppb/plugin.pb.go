@@ -699,23 +699,23 @@ type GrantPlugin struct {
 	Permission string `protobuf:"bytes,3,opt,name=permission,proto3" json:"permission,omitempty"`
 	// scope_kind is "network" (the default), "node", "project" or
 	// "session", scope_id its target.
-	ScopeKind string `protobuf:"bytes,4,opt,name=scope_kind,json=scopeKind,proto3" json:"scope_kind,omitempty"`
-	ScopeId   string `protobuf:"bytes,5,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	ScopeKind *string `protobuf:"bytes,4,opt,name=scope_kind,json=scopeKind,proto3,oneof" json:"scope_kind,omitempty"`
+	ScopeId   string  `protobuf:"bytes,5,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
 	// for_ms is an elevated grant's optional life, or a critical grant's
 	// instead of a day, never longer.
-	ForMs int64 `protobuf:"varint,6,opt,name=for_ms,json=forMs,proto3" json:"for_ms,omitempty"`
+	ForMs *int64 `protobuf:"varint,6,opt,name=for_ms,json=forMs,proto3,oneof" json:"for_ms,omitempty"`
 	// permanent asks for a critical grant with no expiry; it must be typed
 	// again in the confirmation.
 	Permanent bool `protobuf:"varint,7,opt,name=permanent,proto3" json:"permanent,omitempty"`
 	// max_age_ms is the bound of a stale grant, which takes it.
-	MaxAgeMs int64 `protobuf:"varint,8,opt,name=max_age_ms,json=maxAgeMs,proto3" json:"max_age_ms,omitempty"`
+	MaxAgeMs *int64 `protobuf:"varint,8,opt,name=max_age_ms,json=maxAgeMs,proto3,oneof" json:"max_age_ms,omitempty"`
 	// after names, by origin Node, the revokes the person was shown and
 	// supersedes.
 	After map[string]uint64 `protobuf:"bytes,9,rep,name=after,proto3" json:"after,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	// typed is the instance id the person typed, confirming an elevated or
 	// critical grant.
 	Typed string `protobuf:"bytes,10,opt,name=typed,proto3" json:"typed,omitempty"`
-	// proposal, with typed, confirms a critical grant proposed earlier.
+	// Repeat all grant parameters with proposal and typed to confirm.
 	Proposal      string `protobuf:"bytes,11,opt,name=proposal,proto3" json:"proposal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -773,8 +773,8 @@ func (x *GrantPlugin) GetPermission() string {
 }
 
 func (x *GrantPlugin) GetScopeKind() string {
-	if x != nil {
-		return x.ScopeKind
+	if x != nil && x.ScopeKind != nil {
+		return *x.ScopeKind
 	}
 	return ""
 }
@@ -787,8 +787,8 @@ func (x *GrantPlugin) GetScopeId() string {
 }
 
 func (x *GrantPlugin) GetForMs() int64 {
-	if x != nil {
-		return x.ForMs
+	if x != nil && x.ForMs != nil {
+		return *x.ForMs
 	}
 	return 0
 }
@@ -801,8 +801,8 @@ func (x *GrantPlugin) GetPermanent() bool {
 }
 
 func (x *GrantPlugin) GetMaxAgeMs() int64 {
-	if x != nil {
-		return x.MaxAgeMs
+	if x != nil && x.MaxAgeMs != nil {
+		return *x.MaxAgeMs
 	}
 	return 0
 }
@@ -1137,7 +1137,7 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\aconfirm\x18\x02 \x01(\tR\aconfirm\"+\n" +
 	"\bDisabled\x12\x1f\n" +
 	"\vnot_written\x18\x01 \x01(\tR\n" +
-	"notWritten\"\x9f\x03\n" +
+	"notWritten\"\xd7\x03\n" +
 	"\vGrantPlugin\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12\x1e\n" +
 	"\n" +
@@ -1145,14 +1145,14 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"generation\x12\x1e\n" +
 	"\n" +
 	"permission\x18\x03 \x01(\tR\n" +
-	"permission\x12\x1d\n" +
+	"permission\x12\"\n" +
 	"\n" +
-	"scope_kind\x18\x04 \x01(\tR\tscopeKind\x12\x19\n" +
-	"\bscope_id\x18\x05 \x01(\tR\ascopeId\x12\x15\n" +
-	"\x06for_ms\x18\x06 \x01(\x03R\x05forMs\x12\x1c\n" +
-	"\tpermanent\x18\a \x01(\bR\tpermanent\x12\x1c\n" +
+	"scope_kind\x18\x04 \x01(\tH\x00R\tscopeKind\x88\x01\x01\x12\x19\n" +
+	"\bscope_id\x18\x05 \x01(\tR\ascopeId\x12\x1a\n" +
+	"\x06for_ms\x18\x06 \x01(\x03H\x01R\x05forMs\x88\x01\x01\x12\x1c\n" +
+	"\tpermanent\x18\a \x01(\bR\tpermanent\x12!\n" +
 	"\n" +
-	"max_age_ms\x18\b \x01(\x03R\bmaxAgeMs\x12;\n" +
+	"max_age_ms\x18\b \x01(\x03H\x02R\bmaxAgeMs\x88\x01\x01\x12;\n" +
 	"\x05after\x18\t \x03(\v2%.vandra.app.v1.GrantPlugin.AfterEntryR\x05after\x12\x14\n" +
 	"\x05typed\x18\n" +
 	" \x01(\tR\x05typed\x12\x1a\n" +
@@ -1160,7 +1160,10 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\n" +
 	"AfterEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"r\n" +
+	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01B\r\n" +
+	"\v_scope_kindB\t\n" +
+	"\a_for_msB\r\n" +
+	"\v_max_age_ms\"r\n" +
 	"\rGrantedPlugin\x12\x1a\n" +
 	"\bproposal\x18\x01 \x01(\tR\bproposal\x12\x12\n" +
 	"\x04tier\x18\x02 \x01(\tR\x04tier\x12\x12\n" +
@@ -1231,6 +1234,7 @@ func file_vandra_app_v1_plugin_proto_init() {
 	if File_vandra_app_v1_plugin_proto != nil {
 		return
 	}
+	file_vandra_app_v1_plugin_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

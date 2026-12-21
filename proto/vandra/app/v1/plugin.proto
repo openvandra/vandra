@@ -88,23 +88,23 @@ message GrantPlugin {
   string permission = 3;
   // scope_kind is "network" (the default), "node", "project" or
   // "session", scope_id its target.
-  string scope_kind = 4;
+  optional string scope_kind = 4;
   string scope_id = 5;
   // for_ms is an elevated grant's optional life, or a critical grant's
   // instead of a day, never longer.
-  int64 for_ms = 6;
+  optional int64 for_ms = 6;
   // permanent asks for a critical grant with no expiry; it must be typed
   // again in the confirmation.
   bool permanent = 7;
   // max_age_ms is the bound of a stale grant, which takes it.
-  int64 max_age_ms = 8;
+  optional int64 max_age_ms = 8;
   // after names, by origin Node, the revokes the person was shown and
   // supersedes.
   map<string, uint64> after = 9;
   // typed is the instance id the person typed, confirming an elevated or
   // critical grant.
   string typed = 10;
-  // proposal, with typed, confirms a critical grant proposed earlier.
+  // Repeat all grant parameters with proposal and typed to confirm.
   string proposal = 11;
 }
 

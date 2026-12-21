@@ -185,3 +185,29 @@ func pluginJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestPluginGrantBindsConfirmation(t *testing.T) {
+	f, cli := pluginFixture(t)
+	grant := func(m map[string]any) (map[string]any, string) {
+		return asCLI(t, f, cli, pluginGrantCommand, pluginJSON(m))
+	}
+	for key, value := range map[string]any{"permission": "content.read", "scopeKind": "session", "scopeId": "B", "forMs": 2000, "maxAgeMs": 1, "after": map[string]int{"N": 1}} {
+		m := map[string]any{"instance": "sticky", "permission": "api.manage", "scopeKind": "node", "scopeId": "A", "forMs": 1000}
+		out, code := grant(m)
+		if code != "" || out["proposal"] == nil {
+			t.Fatal(out, code)
+		}
+		m["proposal"], m["typed"], m[key] = out["proposal"], "sticky", value
+		if _, code := grant(m); code != "invalid" || granted(t, f, cli, "api.manage") {
+			t.Fatalf("edited %s: %s", key, code)
+		}
+	}
+	for _, ms := range []int64{-1, 0, 999, 9223372036855} {
+		if _, code := grant(map[string]any{"instance": "sticky", "permission": "autonomous", "typed": "sticky", "forMs": ms}); code != "invalid" {
+			t.Errorf("duration %d: %s", ms, code)
+		}
+	}
+	if _, code := grant(map[string]any{"instance": "sticky", "permission": "content.read", "scopeId": "A"}); code != "invalid" {
+		t.Fatal("scope widened")
+	}
+}

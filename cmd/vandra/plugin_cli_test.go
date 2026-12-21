@@ -71,3 +71,20 @@ func TestPluginGrantSendsEachCallUnderItsOwnOp(t *testing.T) {
 		t.Errorf("an op too long for its confirmation was sent: %v %v", f.ops, err)
 	}
 }
+
+func TestPluginGrantRejectsAmbiguousInputs(t *testing.T) {
+	for _, arg := range []string{"--scope=", "--scope==A", "--scope=node=", "--scope=network=", "--scope=node=A=B", "--for=1ns", "--for=0", "--for=-1s", "--for=999ms", "--for=999999999999h"} {
+		if f, err := grantCLI(t, "sticky", arg, "sticky", "api.manage"); err == nil || len(f.sent) != 0 {
+			t.Errorf("sent %s", arg)
+		}
+	}
+	if f, err := grantCLI(t, "sticky"+strings.Repeat(" ", 5000), "sticky", "api.manage"); err == nil || len(f.sent) != 1 {
+		t.Fatal("oversized confirmation accepted")
+	}
+	var out strings.Builder
+	f := &fakeGrants{}
+	err := pluginSubcommand("grant", flag.NewFlagSet("grant", flag.ContinueOnError), []string{"--scope=node=A", "--for=1h", "--confirm=sticky", "sticky", "api.manage"}, f.call, nil, &out, io.Discard)
+	if err != nil || !strings.Contains(out.String(), "call management methods") || len(f.sent) != 2 || f.sent[1]["scopeId"] != "A" || f.sent[1]["forMs"] != float64(3600000) {
+		t.Fatal(err, out.String(), f.sent)
+	}
+}

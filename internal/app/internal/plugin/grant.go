@@ -130,7 +130,7 @@ func (g *Grants) check(ctx context.Context, in GrantInput) (checked, error) {
 	if !ok || !p.Offered {
 		return c, ErrNotOffered
 	}
-	if err := in.Scope.check(); err != nil {
+	if err := in.Scope.Validate(); err != nil {
 		return c, err
 	}
 	if p.MaxAge != (in.MaxAge != 0) || in.MaxAge < 0 || (in.MaxAge > 0 && in.MaxAge < time.Millisecond) || in.MaxAge > maxStaleAge {

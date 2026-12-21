@@ -120,7 +120,23 @@ func pluginSubcommand(sub string, fl *flag.FlagSet, args []string, call localCal
 			return errors.New(pluginUsage)
 		}
 		body := map[string]any{"instance": argv[0], "permission": argv[1], "generation": *generation, "permanent": *permanent}
-		kind, id, _ := strings.Cut(*scope, "=")
+		kind, id, hasID := strings.Cut(*scope, "=")
+		if *scope != "network" && (!hasID || id == "" || len(id) > 1024 || strings.TrimSpace(id) != id || strings.Contains(id, "=") ||
+			(kind != "node" && kind != "project" && kind != "session")) {
+			return errors.New("invalid --scope")
+		}
+		var badDuration bool
+		fl.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "for":
+				badDuration = badDuration || *life < time.Second || *life%time.Millisecond != 0
+			case "max-age":
+				badDuration = badDuration || *maxAge < time.Millisecond || *maxAge%time.Millisecond != 0
+			}
+		})
+		if badDuration {
+			return errors.New("use whole milliseconds and at least one second for --for")
+		}
 		body["scopeKind"], body["scopeId"] = kind, id
 		if *life != 0 {
 			body["forMs"] = life.Milliseconds()
@@ -166,30 +182,34 @@ func grantPlugin(call localCall, op string, body map[string]any, typed string, i
 	if permanent {
 		want = id + " permanent"
 	}
-	if typed == "" {
-		_, _ = fmt.Fprintf(out, "%s is %s: it lets %s %s.\n", body["permission"], g.Tier, id, g.Risk)
-		if g.Tier == "critical" {
-			life := "for a day"
-			if permanent {
-				life = "with no expiry"
-			} else if ms, _ := body["forMs"].(int64); ms != 0 {
-				life = "for " + time.Duration(ms*int64(time.Millisecond)).String()
-			}
-			_, _ = fmt.Fprintf(out, "The grant lasts %s, and every use is audited.\n", life)
+	_, _ = fmt.Fprintf(out, "%s is %s: it lets %s %s.\n", body["permission"], g.Tier, id, g.Risk)
+	if g.Tier == "critical" {
+		life := "for a day"
+		if permanent {
+			life = "with no expiry"
+		} else if ms, _ := body["forMs"].(int64); ms != 0 {
+			life = "for " + time.Duration(ms*int64(time.Millisecond)).String()
 		}
+		_, _ = fmt.Fprintf(out, "The grant lasts %s, and every use is audited.\n", life)
+	}
+	_, _ = fmt.Fprintf(out, "Scope %s %s.\n", body["scopeKind"], body["scopeId"])
+	if typed == "" {
 		_, _ = fmt.Fprintf(out, "Type %q to grant it: ", want)
-		line, err := in.ReadString('\n')
-		if err != nil && line == "" {
+		line, err := in.ReadSlice('\n')
+		if len(line) > 256 || err != nil && (err != io.EOF || len(line) == 0) {
 			return errors.New("not confirmed")
 		}
-		typed = strings.TrimSpace(line)
+		typed = strings.TrimSpace(string(line))
 	}
 	if typed != want {
 		return errors.New("not confirmed: what was typed is not " + strconv.Quote(want))
 	}
 	body["typed"] = id
 	if g.Tier == "critical" {
-		body = map[string]any{"instance": id, "permission": body["permission"], "proposal": g.Proposal, "typed": id, "permanent": permanent}
+		if g.Proposal == "" {
+			return errors.New("missing grant proposal")
+		}
+		body["proposal"] = g.Proposal
 	}
 	answer, err = callJSON(call, "plugin.grant", op+confirmSuffix, body)
 	if err != nil {

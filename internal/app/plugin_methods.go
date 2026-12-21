@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"math"
+	"strings"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -285,18 +287,6 @@ func (a *App) grantPlugin(ctx context.Context, peer keywire.Peer, args []byte) (
 		return nil, invalid(plugin.ErrUnknownPermission.Error())
 	}
 	out := &apppb.GrantedPlugin{Tier: perm.Tier.String(), Risk: perm.Risk}
-	if m.GetProposal() != "" {
-		if caller.Device == nil {
-			return nil, pluginError(plugin.ErrNotPerson)
-		}
-		recs, err := p.grants.Confirm(ctx, plugin.Confirmation{Proposal: m.GetProposal(), Typed: m.GetTyped(), Permanent: m.GetPermanent()}, *caller.Device)
-		for _, r := range recs {
-			if !r.Expires.IsZero() {
-				out.ExpiresMs = r.Expires.UnixMilli()
-			}
-		}
-		return a.pluginAct(ctx, recs, err, out)
-	}
 	gen := in.Generation
 	if m.GetGeneration() != "" {
 		if err := gen.UnmarshalText([]byte(m.GetGeneration())); err != nil {
@@ -304,12 +294,32 @@ func (a *App) grantPlugin(ctx context.Context, peer keywire.Peer, args []byte) (
 		}
 	}
 	scope := plugin.Scope{Kind: m.GetScopeKind(), ID: m.GetScopeId()}
-	if scope.Kind == "" {
+	if m.ScopeKind == nil && scope.ID == "" {
 		scope = plugin.Network
+	}
+	if err := scope.Validate(); err != nil || strings.Contains(scope.ID, "=") || strings.TrimSpace(scope.ID) != scope.ID {
+		return nil, invalid("invalid grant scope")
+	}
+	const maxMillis = math.MaxInt64 / int64(time.Millisecond)
+	if m.ForMs != nil && (m.GetForMs() < 1000 || m.GetForMs() > maxMillis) ||
+		m.MaxAgeMs != nil && (m.GetMaxAgeMs() <= 0 || m.GetMaxAgeMs() > maxMillis) {
+		return nil, invalid("invalid grant duration")
 	}
 	gi := plugin.GrantInput{Instance: in.ID, Generation: gen, Permission: m.GetPermission(), Scope: scope,
 		For: time.Duration(m.GetForMs()) * time.Millisecond, Permanent: m.GetPermanent(),
 		MaxAge: time.Duration(m.GetMaxAgeMs()) * time.Millisecond, After: m.GetAfter(), Typed: m.GetTyped()}
+	if m.GetProposal() != "" {
+		if caller.Device == nil {
+			return nil, pluginError(plugin.ErrNotPerson)
+		}
+		recs, err := p.grants.Confirm(ctx, plugin.Confirmation{Expected: &gi, Proposal: m.GetProposal(), Typed: m.GetTyped(), Permanent: m.GetPermanent()}, *caller.Device)
+		for _, r := range recs {
+			if !r.Expires.IsZero() {
+				out.ExpiresMs = r.Expires.UnixMilli()
+			}
+		}
+		return a.pluginAct(ctx, recs, err, out)
+	}
 	// An elevated grant not yet typed is answered with its risk, for the
 	// person to read before typing; nothing is granted.
 	if perm.Tier == plugin.Elevated && m.GetTyped() == "" {
