@@ -232,8 +232,8 @@ func recoverSide(t *testing.T, w *net, id, other uint64, jobs chan func(), jump 
 func TestSiblingAutomaticAdoption(t *testing.T) {
 	for _, jump := range []bool{false, true} {
 		t.Run(fmt.Sprintf("jump-%v", jump), func(t *testing.T) {
-			w := newNet(t, nodeA, nodeB)
-			w.form(voter(nodeA), member(nodeB, consensus.Learner))
+			w := threeMembers(t, false)
+			w.crash(witness)
 			w.partition(nodeA)
 			jobs := make(chan func(), 32)
 			left := recoverSide(t, w, nodeA, nodeB, jobs, false)
@@ -377,8 +377,8 @@ func TestRecoverySealedRemoval(t *testing.T) {
 }
 
 func TestSiblingLosingOnlyLearner(t *testing.T) {
-	w := newNet(t, nodeA, nodeB)
-	w.form(voter(nodeA), member(nodeB, consensus.Learner))
+	w := threeMembers(t, false)
+	w.crash(witness)
 	w.partition(nodeB)
 	jobs := make(chan func(), 64)
 	left := recoverSide(t, w, nodeA, nodeB, jobs, false)
@@ -443,4 +443,35 @@ func TestSiblingLosingOnlyLearner(t *testing.T) {
 		return
 	}
 	t.Fatal("missing sibling fence", a.Status(), c.Status())
+}
+
+func TestRecoveryUnanchoredCreator(t *testing.T) {
+	w := newNet(t, nodeA, nodeB)
+	w.form(voter(nodeA), member(nodeB, consensus.Learner))
+	n := w.nodes[nodeA]
+	n.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
+	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) {
+		t.Fatal("unanchored peer asked to self-certify")
+		return nil, ErrEvidence
+	}
+	n.offerAdoption(nodeB, decision{Plan: RecoveryPlan{Epoch: consensus.Epoch{N: ^uint64(0) - 1, Node: nodeB}}})
+	if n.repair.fence != nil || n.local.provisional {
+		t.Fatal("unverified jump fenced the group")
+	}
+}
+func TestRecoverySnapshotFreshIdentity(t *testing.T) {
+	w := newNet(t, nodeA, nodeB)
+	w.form(voter(nodeA), member(nodeB, consensus.Learner))
+	n := w.nodes[nodeA]
+	ref := n.cons.Snapshot()
+	old := slices.Clone(n.Members())
+	for i := range old {
+		if old[i].ID == nodeB {
+			old[i].Raft++
+		}
+	}
+	n.repair.installed = &decision{Plan: RecoveryPlan{Image: ref.Digest, Members: old}}
+	if _, ok := n.ServeSnapshot(nodeB, ref.Digest); ok {
+		t.Fatal("old bootstrap authorized a replacement identity")
+	}
 }

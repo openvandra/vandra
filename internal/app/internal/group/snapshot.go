@@ -225,7 +225,27 @@ func (s *snapshots) arrived() {
 // meanwhile is not served.
 func (n *Node) ServeSnapshot(from uint64, d [32]byte) ([]byte, bool) {
 	n.mu.Lock()
-	isFrom := func(m consensus.Member) bool { return m.ID == from }
+	var bound uint64
+	if r := n.repair.installed; r != nil {
+		ref := n.cons.Snapshot()
+		members := ref.Members
+		if d == r.Plan.Image {
+			members = r.Plan.Members
+		} else if ref.Digest != d {
+			n.mu.Unlock()
+			return nil, false
+		}
+		for _, m := range members {
+			if m.ID == from {
+				bound = m.Raft
+			}
+		}
+		if bound == 0 {
+			n.mu.Unlock()
+			return nil, false
+		}
+	}
+	isFrom := func(m consensus.Member) bool { return m.ID == from && (bound == 0 || bound == m.Raft) }
 	authorized := func() bool {
 		return n.failed == nil && !n.retired() && n.repair.fence == nil && (slices.ContainsFunc(n.cons.Members(), isFrom) || n.repair.installed == nil && n.change != nil && slices.ContainsFunc(n.change.target, isFrom))
 	}

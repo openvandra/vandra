@@ -93,7 +93,13 @@ func (n *Node) admit(from uint64, q request) (reply, error) {
 		return reply{}, ErrEvidence
 	}
 	if q.Kind == "attest" {
-		return reply{Plan: d.Plan.Digest()}, nil
+		status := n.cons.Status()
+		ref := n.cons.Snapshot()
+		members := n.cons.Members()
+		if status.Joint || status.Leader == 0 || !votingIdentity(members, n.cfg.Self, status.Raft) || ref.Index > n.m.Applied || ref.Index < status.Conf || !sameMembership(members, ref.Members) {
+			return reply{}, ErrEvidence
+		}
+		return reply{Plan: d.Plan.Digest(), Raft: status.Raft, Ref: &ref, Source: Survivor{Node: n.cfg.Self, Epoch: n.m.Epoch, Conf: status.Conf, Members: members}}, nil
 	}
 	invite, known := n.m.Invitation(from)
 	if !known || invite.Removed != (registrar.Revision{}) || invite.Raft != 0 && invite.Raft != q.Reservation.Raft || !consensus.ValidRaftID(q.Reservation.Raft) {
@@ -126,6 +132,20 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 	if n.cfg.Witness || n.cfg.Exchange == nil {
 		return
 	}
+	// Only local, durable membership facts can establish a trust anchor.
+	anchors := map[uint64]bool{}
+	peers := slices.Clone(n.cfg.Peers())
+	if len(peers) > maxPeers {
+		return
+	}
+	for _, id := range peers {
+		if n.m.PredecessorVoter(id) || slices.ContainsFunc(n.cons.Members(), func(m consensus.Member) bool { return m.ID == id && m.Role == consensus.Voter }) {
+			anchors[id] = true
+		}
+	}
+	if len(anchors) == 0 {
+		return
+	}
 	n.repair.busy = true
 	run := n.incarnation
 	n.cfg.Go(func() {
@@ -135,29 +155,57 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 		p := d.Plan
 		h := p.Digest()
 		q := request{Kind: "attest", Nonce: newIncarnation(), Reservation: reservation{Plan: h}}
-		votes, acks := 0, 0
-		for _, m := range p.Members {
-			if m.Role.Votes() {
-				votes++
-			}
-		}
-		for _, m := range p.Members {
-			if !m.Role.Votes() || m.ID == n.cfg.Self {
+		counts := map[[32]byte]int{}
+		seen := map[uint64]bool{}
+		for _, id := range append([]uint64{p.Epoch.Node, from}, peers...) {
+			if id == n.cfg.Self || seen[id] || !slices.Contains(peers, id) {
 				continue
 			}
+			seen[id] = true
 			short, stop := context.WithTimeout(ctx, 2*time.Second)
-			answer, err := n.call(short, m.ID, q)
+			answer, err := n.call(short, id, q)
 			stop()
-			if err != nil || answer.Plan != h {
+			if err != nil || !validAttestation(p, id, answer) {
 				continue
 			}
-			acks++
-			if m.ID == p.Epoch.Node || acks >= 2 && 2*acks > votes {
-				n.adoptVerified(ctx, from, d, run)
+			ref := answer.Ref
+			voters := 0
+			anchored := false
+			for _, m := range ref.Members {
+				if m.Role.Votes() {
+					voters++
+					anchored = anchored || anchors[m.ID]
+				}
+			}
+			if !anchored {
+				continue
+			}
+			key := digest([]any{h, ref, answer.Source.Conf})
+			counts[key]++
+			if id == p.Epoch.Node && anchors[id] || counts[key] >= 2 && counts[key]*2 > voters {
+				n.adoptVerified(ctx, id, d, run)
 				return
 			}
 		}
 	})
+}
+func votingIdentity(ms []consensus.Member, id, raft uint64) bool {
+	return slices.ContainsFunc(ms, func(m consensus.Member) bool { return m.ID == id && m.Raft == raft && m.Role.Votes() })
+}
+func sameMembership(a, b []consensus.Member) bool {
+	if len(a) != len(b) || len(a) > maxPeers {
+		return false
+	}
+	for _, m := range a {
+		if !slices.Contains(b, m) {
+			return false
+		}
+	}
+	return true
+}
+func validAttestation(p RecoveryPlan, id uint64, r reply) bool {
+	ref := r.Ref
+	return ref != nil && r.Plan == p.Digest() && r.Source.Node == id && r.Source.Epoch == p.Epoch && ref.Epoch == p.Epoch && ref.Term > 0 && ref.Index >= max(1, p.Base, r.Source.Conf) && ref.Digest != [32]byte{} && len(ref.Members) <= maxPeers && Validate(ref.Members) == nil && sameMembership(r.Source.Members, ref.Members) && votingIdentity(ref.Members, id, r.Raft)
 }
 
 func (n *Node) fenceFor(ctx context.Context, d decision, run string) (*adoption, error) {
