@@ -179,3 +179,34 @@ func TestLedgerIdleUnknownAdmission(t *testing.T) {
 		t.Fatal("snapshot changed expiry")
 	}
 }
+
+func TestLedgerSkewPreservesOtherUnknowns(t *testing.T) {
+	machine := NewMachine(localEpoch)
+	quiet := dispatch("lost")
+	quiet.Principal = "quiet"
+	if got := machine.Apply(1, quiet); got.Status != Pending {
+		t.Fatal(got)
+	}
+	machine.Reconcile(1)
+	skewed := dispatch("fast")
+	skewed.Principal, skewed.At = "skewed", 10*ledgerAge
+	if got := machine.Apply(2, skewed); got.Status != Pending {
+		t.Fatal(got)
+	}
+	if got, ok, err := machine.Lookup("quiet", "lost", clockStep+1); err != nil || !ok || got.Result.Status != Unknown {
+		t.Fatal(got, ok, err)
+	}
+	back, err := DecodeMachine(machine.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet.Op, quiet.At = "next", 8*ledgerAge
+	for _, replica := range []*Machine{machine, back} {
+		if got := replica.Apply(3, quiet); got.Status != Pending {
+			t.Fatal(got)
+		}
+	}
+	if machine.Hash() != back.Hash() {
+		t.Fatal("clock skew changed expiry across snapshot restore")
+	}
+}

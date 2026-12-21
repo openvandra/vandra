@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"math"
 )
 
 const (
@@ -67,13 +68,15 @@ func (m *Machine) room(entry ledgerEntry) bool {
 	ledger := &m.ledger
 	cutoff := ledger.unknownCutoff(entry.At)
 	if ledger.oldestUnknown < cutoff && ledger.reserved != 0 {
-		ledger.oldestUnknown = max(ledger.clock, entry.At)
+		ledger.oldestUnknown = math.MaxInt64
+		globalCutoff := ledger.clock - 7*ledgerAge
 		for index := len(ledger.order) - 1; index >= 0; index-- {
 			old := ledger.entries[ledger.order[index]]
 			if old.Result.Status != Unknown {
 				continue
 			}
-			if old.At < cutoff {
+			// Only the proposing principal can expire its own calls ahead of the stepped clock.
+			if old.At < globalCutoff || old.Principal == entry.Principal && old.At < cutoff {
 				ledger.evict(index, &m.dirty)
 			} else {
 				ledger.oldestUnknown = min(ledger.oldestUnknown, old.At)
