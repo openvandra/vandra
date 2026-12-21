@@ -60,9 +60,11 @@ func (h History) Compare(other History, origin uint64, held *Restrictions) error
 		if seen == "" || !slices.Contains(ended, g) && slices.Contains(h.Ended[i], seen) {
 			continue
 		}
-		evidence := Evidence{Ended: []string{seen}}
-		if seen == g {
-			evidence.Ended = nil
+		var evidence Evidence
+		for _, id := range append(slices.Clone(ended), seen) {
+			if id != g && !slices.Contains(h.Ended[i], id) {
+				evidence = evidence.Join(Evidence{Ended: []string{id}})
+			}
 		}
 		r := Restriction{Instance: i, Generation: g, Effect: "isolate", Origin: strconv.FormatUint(origin, 16), Hi: 1}
 		if code := held.MergeIsolation(i, g, evidence, &r); code != CodeOK {

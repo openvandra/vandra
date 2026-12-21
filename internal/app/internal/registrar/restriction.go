@@ -27,6 +27,7 @@ type Restriction struct {
 	Hi                   uint64
 	At                   int64
 	By, Op               string
+	End                  bool   `json:",omitempty"`
 	PermissionHi         uint64 `json:",omitempty"`
 }
 
@@ -62,6 +63,9 @@ func (r Restriction) key() string {
 }
 
 func (r Restriction) valid() bool {
+	if r.End && r.Effect != "revoke" {
+		return false
+	}
 	if !field(r.Instance) || !field(r.Generation) || !field(r.Origin) || r.Hi == 0 || len(r.Op) > MaxOp || len(r.By) > MaxOp {
 		return false
 	}
@@ -407,4 +411,29 @@ func (s Restrictions) admitsOrigins(first, second string) bool {
 		ids[second] = struct{}{}
 	}
 	return len(ids) <= MaxOrigins
+}
+
+func (s Restrictions) RevokeCount() int {
+	count := 0
+	for _, r := range s.Rows {
+		if r.Effect == "revoke" {
+			count++
+		}
+	}
+	return count
+}
+
+func (m *Machine) Ended(i, g string) bool {
+	return slices.Contains(m.ended[i], g) || m.restrictions.Retired[i+"/"+g]
+}
+
+// Shadow the all-scope deletion until the replicated end has applied. Index
+// zero is never a committed revision, so a widening CAS cannot use it.
+func (m *Machine) Shadow(h Restrictions) {
+	for _, r := range h.Rows {
+		if !r.End || !m.ActiveGeneration(r.Instance, r.Generation) || m.restrictions.Watermark(r) >= r.Hi {
+			continue
+		}
+		m.end(Revision{Epoch: m.Epoch}, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})
+	}
 }

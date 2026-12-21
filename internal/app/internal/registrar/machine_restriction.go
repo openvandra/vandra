@@ -24,15 +24,12 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 	r := d.Record
 	s := &m.restrictions
 	old := m.entries[c.Key].Rev
+	// A gossip message cannot authorize irreversible retirement.
 	if d.Retired {
-		if r != nil || d.Evidence.Registrar != nil || d.Evidence.Overflow || len(d.Evidence.Ended) > 0 {
-			return Result{Code: CodeInvalid}
-		}
-		code := s.MergeRetired(map[string]bool{c.Instance + "/" + c.Generation: true})
-		if code == CodeOK {
-			m.dirty.restrictions = true
-		}
-		return Result{Code: code, Revision: old}
+		return Result{Code: CodeInvalid}
+	}
+	if m.Ended(c.Instance, c.Generation) {
+		return Result{Code: CodeStaleGen}
 	}
 	if r == nil || r.Effect == "isolate" {
 		code := s.MergeIsolation(c.Instance, c.Generation, d.Evidence, r)
@@ -55,7 +52,9 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 	if prev.Hi >= r.Hi || r.Effect == "revoke" && s.Blocked(r.Instance, r.Generation) {
 		return Result{Code: CodeOK, Revision: old}
 	}
+	fallback := r.Effect == "revoke" && (r.End || !exists && s.RevokeCount() >= MaxOrdinary)
 	if !exists && !s.roomFor(*r) {
+		fallback = true
 		if r.Effect != "revoke" {
 			return Result{Code: CodeFull}
 		}
@@ -70,7 +69,7 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 		s.Rows[key] = *r
 	}
 	m.dirty.restrictions = true
-	if r.Effect == "revoke" && len(s.Rows) > MaxOrdinary {
+	if fallback {
 		return m.end(rev, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})
 	}
 	m.write(rev, c.Key, m.entries[c.Key].Value)
@@ -132,4 +131,34 @@ func (m *Machine) retireOverflow(rev Revision, c Command) Result {
 	m.write(rev, c.Key, c.Value)
 	m.activate(rev, c)
 	return Result{Code: CodeOK, Revision: rev}
+}
+
+func (d Delta) Valid(i, g string) bool {
+	if d.Retired || !field(i) || !field(g) || !d.Evidence.valid() {
+		return false
+	}
+	r := d.Record
+	if r == nil {
+		return d.Evidence.Registrar != nil
+	}
+	return r.valid() && r.Instance == i && r.Generation == g && (r.Effect == "isolate" || d.Evidence.Registrar == nil && !d.Evidence.Overflow && len(d.Evidence.Ended) == 0)
+}
+func (m *Machine) PruneEnded(h *Restrictions) bool {
+	changed := false
+	for k, r := range h.Rows {
+		if m.Ended(r.Instance, r.Generation) {
+			delete(h.Rows, k)
+			changed = true
+		}
+	}
+	for i, ids := range m.ended {
+		for _, g := range ids {
+			k := i + "/" + g
+			if _, ok := h.Cells[k]; ok {
+				delete(h.Cells, k)
+				changed = true
+			}
+		}
+	}
+	return changed
 }

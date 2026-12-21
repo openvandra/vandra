@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
@@ -34,6 +35,11 @@ func (n *Node) publishApplied() {
 	}
 	v := n.m.AppliedView()
 	n.local.mu.Lock()
+	h := n.local.held.Clone()
+	if v.PruneEnded(&h) {
+		_ = n.persistHeld(h)
+	}
+	v.Shadow(n.local.held)
 	n.local.view = v
 	n.retryPending()
 	n.local.mu.Unlock()
@@ -111,6 +117,9 @@ func (n *Node) persistHeld(h registrar.Restrictions) error {
 		return err
 	}
 	n.local.held = h
+	if n.local.view != nil {
+		n.local.view.Shadow(h)
+	}
 	n.local.version++
 	return nil
 }
@@ -143,6 +152,15 @@ func (n *Node) Take(r registrar.Restriction, rev registrar.Revision) (registrar.
 	r.Hi = max(h.Watermark(r), applied.Watermark(r)) + 1
 	if r.Hi == 0 {
 		return r, registrar.ErrFull
+	}
+	if r.Effect == "revoke" {
+		count := applied.RevokeCount()
+		for _, old := range h.Rows {
+			if old.Effect == "revoke" && applied.Watermark(old) == 0 {
+				count++
+			}
+		}
+		r.End = count >= registrar.MaxOrdinary && r.Hi == 1
 	}
 	code := h.Hold(r)
 	if code == registrar.CodeFull && r.Effect == "revoke" {
@@ -273,7 +291,7 @@ func (n *Node) sendRestriction() {
 		if committed.Retired[item.key] || committed.Cells[item.key].Dominates(h.Cells[item.key]) {
 			return
 		}
-	} else if committed.Watermark(*r) >= r.Hi || committed.Blocked(i, g) {
+	} else if committed.Watermark(*r) >= r.Hi || r.Effect == "revoke" && committed.Blocked(i, g) {
 		return
 	}
 	value, err := json.Marshal(d)
@@ -282,7 +300,8 @@ func (n *Node) sendRestriction() {
 	}
 	cmd := registrar.Command{Kind: registrar.KindRestrict, Instance: i, Generation: g, Key: registrar.InstancePrefix + i, Value: value}
 	p := registrar.Proposal{Principal: n.principal(), Op: "restrict/" + cmd.Digest(), Command: cmd}
-	if r != nil {
+	p.At = time.Now().UnixMilli()
+	if r != nil && r.At > 0 {
 		p.At = r.At
 	}
 	entry := p.Encode()
@@ -308,7 +327,7 @@ func (n *Node) receiveRestriction(from uint64, b []byte) {
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.uncertain {
+	if !d.Delta.Valid(d.Instance, d.Generation) || !n.validOrigins(from, d) || l.uncertain || l.view != nil && l.view.Ended(d.Instance, d.Generation) {
 		return
 	}
 	h := l.held.Clone()
@@ -414,4 +433,21 @@ func (n *Node) DisableCoverage(i, g string, revision registrar.Revision) (map[st
 		return nil, registrar.ErrUnavailable
 	}
 	return coverage, nil
+}
+
+func (n *Node) Origin() string { return fmt.Sprintf("%x", n.cfg.Self) }
+
+// Forwarders must be authenticated group members and name a known origin.
+func (n *Node) validOrigins(from uint64, d restrictionMessage) bool {
+	if n.m == nil {
+		return false
+	}
+	member := slices.ContainsFunc(n.cons.Members(), func(m consensus.Member) bool { return m.ID == from })
+	known := func(origin string) bool {
+		if origin == fmt.Sprintf("%x", from) {
+			return true
+		}
+		return member && (origin == n.Origin() || slices.ContainsFunc(n.cfg.Peers(), func(id uint64) bool { return id != 0 && origin == fmt.Sprintf("%x", id) }))
+	}
+	return (d.Record == nil || known(d.Record.Origin)) && (d.Evidence.Registrar == nil || member && known(d.Evidence.Registrar.Origin))
 }

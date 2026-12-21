@@ -162,13 +162,14 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 			}
 			c := proposal.Command
 			var d registrar.Delta
-			if json.Unmarshal(c.Value, &d) != nil {
+			if c.Key != registrar.InstancePrefix+c.Instance || json.Unmarshal(c.Value, &d) != nil || !d.Valid(c.Instance, c.Generation) {
 				return nil, ErrEvidence
 			}
 			var code string
-			if d.Retired {
-				code = committed.MergeRetired(map[string]bool{c.Instance + "/" + c.Generation: true})
-			} else if d.Record == nil || d.Record.Effect == "isolate" {
+			if r := d.Record; r != nil && r.Effect == "revoke" && committed.Blocked(c.Instance, c.Generation) {
+				continue
+			}
+			if d.Record == nil || d.Record.Effect == "isolate" {
 				code = committed.MergeIsolation(c.Instance, c.Generation, d.Evidence, d.Record)
 			} else {
 				code = committed.Hold(*d.Record)

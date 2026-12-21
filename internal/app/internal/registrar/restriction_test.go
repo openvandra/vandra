@@ -309,3 +309,22 @@ func TestResentRevokeAfterRegistrarFills(t *testing.T) {
 		t.Fatal("advancing revoke left grant")
 	}
 }
+
+func TestRestrictionRejectionRetries(t *testing.T) {
+	m := NewMachine(epoch1)
+	r := Restriction{Instance: "x", Generation: "g", Effect: "revoke", Permission: "api.read", Origin: "1", Hi: 1}
+	b, _ := json.Marshal(Delta{Record: &r})
+	p := Proposal{Op: "retry", Principal: "1", At: 1, Command: Command{Kind: KindRestrict, Instance: "x", Generation: "g", Key: InstancePrefix + "x", Value: b}}
+	if got := m.Apply(1, p); got.Code != CodeStaleGen {
+		t.Fatal(got)
+	}
+	m.Apply(2, Proposal{Op: "install", Principal: "1", At: 2, Command: instanceCmd(m, "x", "g")})
+	if got := m.Apply(3, p); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	p.Op = "forged"
+	p.Command.Value, _ = json.Marshal(Delta{Retired: true})
+	if got := m.Apply(4, p); got.Code != CodeInvalid || m.restrictions.Blocked("x", "g") {
+		t.Fatal(got)
+	}
+}

@@ -60,6 +60,9 @@ func (m *Machine) execute(entry ledgerEntry, command Command) Result {
 	if command.Kind != KindDispatch {
 		entry.Result = m.run(revision, command)
 	}
+	if command.Kind == KindRestrict && (entry.Result.Code == CodeFull || entry.Result.Code == CodeStaleGen) {
+		return entry.Result
+	}
 	m.ledger.add(entry, &m.dirty)
 	return entry.Result
 }

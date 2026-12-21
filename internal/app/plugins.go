@@ -55,7 +55,7 @@ func (a *App) alone() bool { return a.Nodes == nil || len(a.Nodes.Others()) == 0
 // its revokes, and adds the shipped plugins the document lacks.
 func (a *App) loadPlugins(ctx context.Context) error {
 	if g := a.group.node.Load(); g != nil && g.Bound() {
-		p := &plugins{reg: g, grants: &plugin.Grants{Registrar: g, Authority: g, Node: a.selfID()}}
+		p := &plugins{reg: g, grants: &plugin.Grants{Registrar: g, Authority: g, Node: g.Origin()}}
 		a.plugins.Store(p)
 		return nil
 	}

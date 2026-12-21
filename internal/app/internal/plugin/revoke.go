@@ -107,6 +107,10 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 			rec.Reason = "generation isolated"
 			return Revocation{Ended: true}, []Record{rec}, nil
 		}
+		if r.End {
+			rec.Reason = "permission ended"
+			return Revocation{Ended: true}, []Record{rec}, nil
+		}
 		return Revocation{N: r.Hi}, []Record{rec}, nil
 	}
 	finish := g.beginWrite()
