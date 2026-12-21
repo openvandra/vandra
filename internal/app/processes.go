@@ -172,7 +172,7 @@ func processChanges(shown, now map[string]*apppb.AgentProcess) (map[string]*appp
 	set := map[string]*apppb.AgentProcess{}
 	for s, p := range now {
 		if old := shown[s]; old == nil || old.GetStartedMs() != p.GetStartedMs() || old.GetProcesses() != p.GetProcesses() ||
-			old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
+			(old.Provider == nil) != (p.Provider == nil) || old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
 			!slices.EqualFunc(old.GetCommandPorts(), p.GetCommandPorts(), sameCommandPort) ||
 			moved(old.GetRssBytes(), p.GetRssBytes()) || (old.FootprintBytes == nil) != (p.FootprintBytes == nil) ||
 			moved(old.GetFootprintBytes(), p.GetFootprintBytes()) {

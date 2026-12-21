@@ -6352,8 +6352,13 @@ type Turn struct {
 	Provider *string `protobuf:"bytes,40,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
 	// Queue id of a steer awaiting acknowledgement, retained on lost receipt.
 	UnconfirmedSteer int64 `protobuf:"varint,43,opt,name=unconfirmed_steer,json=unconfirmedSteer,proto3" json:"unconfirmed_steer,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// model and effort are the session's chosen model and effort when the
+	// turn started ("" for the agent's default). Unset for a turn recorded
+	// without them.
+	Model         *string `protobuf:"bytes,44,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort        *string `protobuf:"bytes,45,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Turn) Reset() {
@@ -6686,6 +6691,20 @@ func (x *Turn) GetUnconfirmedSteer() int64 {
 		return x.UnconfirmedSteer
 	}
 	return 0
+}
+
+func (x *Turn) GetModel() string {
+	if x != nil && x.Model != nil {
+		return *x.Model
+	}
+	return ""
+}
+
+func (x *Turn) GetEffort() string {
+	if x != nil && x.Effort != nil {
+		return *x.Effort
+	}
+	return ""
 }
 
 type isTurn_Priced interface {
@@ -27580,7 +27599,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x04code\x18\x03 \x01(\tR\x04code\x12#\n" +
 	"\rprovider_name\x18\x04 \x01(\tR\fproviderName\x12\x1c\n" +
 	"\tcontinued\x18\x05 \x01(\bR\tcontinued\x12$\n" +
-	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\xee\f\n" +
+	"\x0elimit_reset_ms\x18\x06 \x01(\x03R\flimitResetMs\"\xbb\r\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -27630,11 +27649,15 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bpriority\x18& \x01(\tR\bpriority\x12C\n" +
 	"\x0etrigger_source\x18' \x01(\x0e2\x1c.vandra.app.v1.TriggerSourceR\rtriggerSource\x12\x1f\n" +
 	"\bprovider\x18( \x01(\tH\x03R\bprovider\x88\x01\x01\x12+\n" +
-	"\x11unconfirmed_steer\x18+ \x01(\x03R\x10unconfirmedSteerB\b\n" +
+	"\x11unconfirmed_steer\x18+ \x01(\x03R\x10unconfirmedSteer\x12\x19\n" +
+	"\x05model\x18, \x01(\tH\x04R\x05model\x88\x01\x01\x12\x1b\n" +
+	"\x06effort\x18- \x01(\tH\x05R\x06effort\x88\x01\x01B\b\n" +
 	"\x06pricedB\x06\n" +
 	"\x04_endB\x10\n" +
 	"\x0e_before_tokensB\v\n" +
-	"\t_providerJ\x04\b\x0e\x10\x0f\"1\n" +
+	"\t_providerB\b\n" +
+	"\x06_modelB\t\n" +
+	"\a_effortJ\x04\b\x0e\x10\x0f\"1\n" +
 	"\vTokenSender\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"Y\n" +

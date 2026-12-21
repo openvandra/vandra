@@ -52,8 +52,10 @@ func TestATurnKeepsWhereItsModelRequestsLeftFrom(t *testing.T) {
 // A guest is not told which of the Network's Nodes answered.
 func TestAGuestIsNotToldWhereATurnsRequestsLeftFrom(t *testing.T) {
 	r := &apppb.Turn{Id: "t", Via: &apppb.TurnVia{Node: keywire.NodeID{7}.String(), Agent: "gate"}}
-	if got := guestTurn(r, 0); got.GetVia() != nil {
-		t.Fatalf("a guest is told %v", got.GetVia())
+	for _, manage := range []bool{false, true} {
+		if got := guestTurn(r, 0, manage); got.GetVia() != nil {
+			t.Fatalf("a guest (manage=%v) is told %v", manage, got.GetVia())
+		}
 	}
 }
 

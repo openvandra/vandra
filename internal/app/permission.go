@@ -73,6 +73,7 @@ func applied(s *apppb.Session, level string, revision int64, err error) {
 		if s.Applied == nil {
 			s.Applied = &apppb.AppliedPermission{}
 		}
+		s.Applied.Revision = revision
 		s.Applied.Error = err.Error()
 		return
 	}

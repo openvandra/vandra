@@ -87,6 +87,15 @@ export function modelsWith(agent: Agent, provider: Provider | undefined): Model[
   );
 }
 
+// modelsForChoice returns the models for choice's provider id: agent's own
+// when empty, the matching provider's models when present, or none when a
+// non-empty provider is missing or deleted.
+export function modelsForChoice(agent: Agent, providers: Provider[], providerId: string): Model[] {
+  if (!providerId) return agent.models;
+  const provider = providers.find((p) => p.id === providerId);
+  return provider ? modelsWith(agent, provider) : [];
+}
+
 // ownModelProviders follows the agent's declared associations for opaque model IDs.
 export function ownModelProviders(agent: Agent): Map<string, AgentOwnProvider> {
   const byModel = new Map<string, AgentOwnProvider>();

@@ -343,6 +343,8 @@ func (a *App) step(ctx context.Context, id string) error {
 			}
 			price.record(start.record)
 			start.record.Provider = proto.String(providerID(provider))
+			start.record.Model = proto.String(s.GetModel())
+			start.record.Effort = proto.String(s.GetEffort())
 			if start.record.Via, err = viaOf(tx, s); err != nil {
 				return err
 			}

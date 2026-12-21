@@ -81,6 +81,21 @@ describe("viaLabel", () => {
     expect(bridges(runsOn, via)).toBe(true);
   });
 
+  it("names non-default effort on a bridge to another machine's own sign-in", () => {
+    const via = { node: "node-b", agent: "claude", provider: "" };
+    const high = { id: "high", name: "High" };
+    expect(viaLabel({ ...base, via, effort: high, defaultEffort: "medium" })).toEqual({
+      machine: "node-b",
+      text: "Opus 5.5 · High",
+      full: "node-b · Opus 5.5 · High",
+    });
+    expect(viaLabel({ ...base, via, effort: high, defaultEffort: "high" })).toEqual({
+      machine: "node-b",
+      text: "Opus 5.5",
+      full: "node-b · Opus 5.5",
+    });
+  });
+
   it("names just the model for the conversation's agent's own sign-in", () => {
     expect(viaLabel({ ...base, via: { ...runsOn, provider: "" } }).text).toBe("Opus 5.5");
   });

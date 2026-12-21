@@ -20,9 +20,11 @@ func (a *App) updateModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		}
 	}
 	id, name, level := s.GetProvider(), s.GetModel(), s.GetEffort()
+	providerChanged := provider != nil && *provider != id
 	if provider != nil {
 		id = *provider
 	}
+	modelChanged := model != nil && *model != name
 	if model != nil {
 		name = *model
 	}
@@ -41,7 +43,7 @@ func (a *App) updateModel(tx state.Tx, s *apppb.Session, provider, model, effort
 			return a.switchToExit(tx, s, p, model, effort)
 		}
 	}
-	return a.chooseModel(tx, s, id, name, level)
+	return a.chooseModelWith(tx, s, id, name, level, providerChanged && model == nil, (providerChanged || modelChanged) && effort == nil, effort != nil && *effort != "")
 }
 
 func (a *App) switchToExit(tx state.Tx, s *apppb.Session, p *apppb.Provider, model, effort *string) error {

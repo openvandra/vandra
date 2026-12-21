@@ -90,7 +90,7 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processA
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
 	t := &turn{level: level, agent: agent, ref: r, woken: true, planless: planless, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,
-		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true, StartReason: apppb.StartReason_START_REASON_WOKEN, Provider: proto.String(providerID(provider))}}
+		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true, StartReason: apppb.StartReason_START_REASON_WOKEN, Provider: proto.String(providerID(provider)), Model: proto.String(s.GetModel()), Effort: proto.String(s.GetEffort())}}
 	price, err := priceThrough(tx, provider)
 	if err != nil {
 		return nil, err

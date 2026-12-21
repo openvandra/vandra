@@ -1424,7 +1424,15 @@ export const ja = {
   "providers.save": "保存",
   "providers.models.count": "{n} 件のモデル",
   "permission.failed": "エージェントは権限を変更できませんでした：{error}",
+  "permission.failedKeeping":
+    "エージェントは権限を変更できませんでした（現在は {level} のまま）：{error}",
+  "permission.failedGuest": "エージェントは権限を変更できませんでした。",
+  "permission.failedGuestKeeping":
+    "エージェントは権限を変更できませんでした（現在は {level} のまま）。",
+  "permission.conflict": "別の場所で権限が変更されました。もう一度選択してください。",
   "permission.nextMessage": "コマンドは次のメッセージから新しいレベルに従います",
+  "permission.runningElsewhere":
+    "{chosen} を選択済み。次のメッセージから適用されます（現在は {running} で実行中）",
   "permission.autoApproved": "自動で許可しました: {title}",
   "draft.noAgent": "Node は会話を開始するためのエージェントを提供していません。",
   "session.send": "送信",
@@ -1635,6 +1643,7 @@ export const ja = {
   "turn.stopEarlierWork": "以前の処理を停止",
   "session.runningElsewhere":
     "{chosen} を選択済み。現在の処理が終わると適用されます（現在は {running} で実行中）",
+  "session.modelNextTurn": "モデルや推論強度の変更は、現在の処理が終わると適用されます。",
   "session.waitingEarlier": "メッセージはセッションのプロセスが行っている処理の終了を待っています",
   "session.waitingElsewhere":
     "メッセージは現在の処理の終了を待ち、その後 {chosen} で実行されます（現在は {running} で実行中）",

@@ -55,13 +55,15 @@ export interface RunningElsewhere {
   carries: boolean;
 }
 
-// runningElsewhere says whether session's process, its row of
-// "processes" if any, runs with another provider than chosen, where that
-// is known.
+// runningElsewhere says whether session's process (or its running turn,
+// when the agent reports no process provider) runs with another provider
+// than chosen, where that is known.
 export function runningElsewhere(
   row: AgentProcess | undefined,
   chosen: string,
+  runningTurnProvider?: string,
 ): RunningElsewhere | undefined {
-  if (row?.provider === undefined || row.provider === chosen) return undefined;
-  return { running: row.provider, carries: row.carries };
+  const running = row?.provider ?? runningTurnProvider;
+  if (running === undefined || running === chosen) return undefined;
+  return { running, carries: row?.carries ?? false };
 }
