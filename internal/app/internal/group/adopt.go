@@ -128,6 +128,50 @@ func (n *Node) admit(from uint64, q request) (reply, error) {
 	return reply{}, err
 }
 
+// Only authenticated respondents contribute trust, never names supplied
+// by another voter in a snapshot reference.
+type voteTally struct {
+	responded map[uint64]bool
+	anchored  bool
+}
+
+func (t *voteTally) observe(id uint64, members []consensus.Member, anchor bool) bool {
+	votes := 0
+	voter := false
+	for _, m := range members {
+		if m.Role.Votes() {
+			votes++
+			voter = voter || m.ID == id
+		}
+	}
+	if !voter {
+		return false
+	}
+	if t.responded == nil {
+		t.responded = map[uint64]bool{}
+	}
+	t.responded[id] = true
+	t.anchored = t.anchored || anchor
+	return t.anchored && len(t.responded)*2 > votes
+}
+
+func (n *Node) promotedCreator(p RecoveryPlan) bool {
+	if p.Predecessor != n.m.Epoch || !sharedHistory(n.ancestry(), p) {
+		return false
+	}
+	for _, m := range n.cons.Members() {
+		if m.ID != p.Epoch.Node || m.Role != consensus.Learner {
+			continue
+		}
+		for _, s := range p.Survivors {
+			if s.Epoch == p.Predecessor && slices.Contains(s.Members, m) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (n *Node) offerAdoption(from uint64, d decision) {
 	if n.cfg.Witness || n.cfg.Exchange == nil {
 		return
@@ -143,7 +187,8 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 			anchors[id] = true
 		}
 	}
-	if len(anchors) == 0 {
+	promoted := n.promotedCreator(d.Plan)
+	if len(anchors) == 0 && !promoted {
 		return
 	}
 	n.repair.busy = true
@@ -155,7 +200,7 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 		p := d.Plan
 		h := p.Digest()
 		q := request{Kind: "attest", Nonce: newIncarnation(), Reservation: reservation{Plan: h}}
-		counts := map[[32]byte]int{}
+		counts := map[[32]byte]voteTally{}
 		seen := map[uint64]bool{}
 		for _, id := range append([]uint64{p.Epoch.Node, from}, peers...) {
 			if id == n.cfg.Self || seen[id] || !slices.Contains(peers, id) {
@@ -169,20 +214,11 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 				continue
 			}
 			ref := answer.Ref
-			voters := 0
-			anchored := false
-			for _, m := range ref.Members {
-				if m.Role.Votes() {
-					voters++
-					anchored = anchored || anchors[m.ID]
-				}
-			}
-			if !anchored {
-				continue
-			}
 			key := digest([]any{h, ref, answer.Source.Conf})
-			counts[key]++
-			if id == p.Epoch.Node && anchors[id] || counts[key] >= 2 && counts[key]*2 > voters {
+			tally := counts[key]
+			majority := tally.observe(id, ref.Members, anchors[id])
+			counts[key] = tally
+			if id == p.Epoch.Node && (anchors[id] || promoted) || majority && len(tally.responded) >= 2 {
 				n.adoptVerified(ctx, id, d, run)
 				return
 			}

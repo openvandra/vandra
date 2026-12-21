@@ -475,3 +475,55 @@ func TestRecoverySnapshotFreshIdentity(t *testing.T) {
 		t.Fatal("old bootstrap authorized a replacement identity")
 	}
 }
+
+func TestRecoveryCurrentRemovalQuorum(t *testing.T) {
+	w := newNet(t, laptop)
+	n := w.nodes[laptop]
+	current := []consensus.Member{voter(nodeA), voter(5), voter(6)}
+	p := RecoveryPlan{Epoch: consensus.Epoch{N: 2, Node: nodeA}, Members: []consensus.Member{voter(nodeA), voter(nodeB), voter(laptop)}}
+	n.cfg.Peers = func() []uint64 { return []uint64{5, 6} }
+	n.cfg.Exchange = func(_ context.Context, id uint64, b []byte) ([]byte, error) {
+		var q request
+		if err := json.Unmarshal(b, &q); err != nil {
+			return nil, err
+		}
+		return json.Marshal(reply{Nonce: q.Nonce, Plan: q.Reservation.Plan, Raft: q.Reservation.Raft, Source: Survivor{Epoch: p.Epoch, Conf: 9, Members: current}})
+	}
+	raft := voter(laptop).Raft
+	if n.removalQuorum(context.Background(), p, raft, nil) {
+		t.Fatal("unattested anchor")
+	}
+	n.cfg.Peers = func() []uint64 { return []uint64{nodeA, 5} }
+	if !n.removalQuorum(context.Background(), p, raft, nil) {
+		t.Fatal("current majority rejected")
+	}
+}
+
+func TestRecoveryPromotedCreator(t *testing.T) {
+	w := newNet(t, nodeA, nodeB)
+	w.form(voter(nodeA), member(nodeB, consensus.Learner))
+	w.run(4 * time.Second)
+	w.partition(nodeA)
+	jobs := make(chan func(), 32)
+	a := w.nodes[nodeA]
+	a.cfg.LoadLocal = a.cfg.Store.Load
+	a.cfg.Go = func(f func()) { jobs <- f }
+	a.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
+	a.cfg.Exchange = func(ctx context.Context, to uint64, b []byte) ([]byte, error) {
+		return w.nodes[to].RecoveryQuery(ctx, nodeA, b)
+	}
+	a.publishApplied()
+	d := recoverSide(t, w, nodeB, nodeA, jobs, false)
+	w.run(5 * time.Second)
+	w.heal()
+	for range 500 {
+		w.step()
+		for len(jobs) > 0 {
+			(<-jobs)()
+		}
+		if a.m.Epoch == d.Plan.Epoch && !a.local.provisional {
+			return
+		}
+	}
+	t.Fatal(a.Status(), w.nodes[nodeB].Status(), a.repair.fence)
+}
