@@ -493,8 +493,18 @@ func TestRecoveryCurrentRemovalQuorum(t *testing.T) {
 	if n.removalQuorum(context.Background(), p, raft, nil) {
 		t.Fatal("unattested anchor")
 	}
-	n.cfg.Peers = func() []uint64 { return []uint64{nodeA, 5} }
-	if !n.removalQuorum(context.Background(), p, raft, nil) {
+	n.cfg.Peers = func() []uint64 { return []uint64{101, 102, 103, 104, 105, nodeA, 5} }
+	exchange := n.cfg.Exchange
+	n.cfg.Exchange = func(ctx context.Context, id uint64, b []byte) ([]byte, error) {
+		if id != nodeA && id != 5 {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return exchange(ctx, id, b)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if !n.removalQuorum(ctx, p, raft, nil) || ctx.Err() != nil {
 		t.Fatal("current majority rejected")
 	}
 }

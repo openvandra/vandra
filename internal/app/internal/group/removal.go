@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -59,14 +60,40 @@ func (n *Node) removalQuorum(ctx context.Context, p RecoveryPlan, raft uint64, k
 	p.Image = [32]byte{}
 	q := request{Kind: "removed", Nonce: newIncarnation(), Reservation: reservation{Plan: p.Digest(), Raft: raft}}
 	counts := map[[32]byte]voteTally{}
-	for _, id := range peers {
-		if id == n.cfg.Self {
-			continue
+	// Leave a second of the discovery window for scheduling and persistence.
+	const workers = 16
+	waves := max(1, (len(peers)+workers-1)/workers)
+	timeout := min(time.Second, 4*time.Second/time.Duration(waves))
+	slots := make(chan int, len(peers))
+	answers := make([]reply, len(peers))
+	for i, id := range peers {
+		if id != n.cfg.Self {
+			slots <- i
 		}
-		short, stop := context.WithTimeout(ctx, time.Second)
-		r, err := n.call(short, id, q)
-		stop()
-		if err != nil || r.Plan != q.Reservation.Plan || r.Raft != raft || r.Source.Epoch != p.Epoch || len(r.Source.Members) > maxPeers || Validate(r.Source.Members) != nil || slices.ContainsFunc(r.Source.Members, func(m consensus.Member) bool { return m.Raft == raft }) {
+	}
+	close(slots)
+	var wg sync.WaitGroup
+	for range min(workers, len(peers)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range slots {
+				if ctx.Err() != nil {
+					return
+				}
+				short, stop := context.WithTimeout(ctx, timeout)
+				r, err := n.call(short, peers[i], q)
+				stop()
+				if err == nil {
+					answers[i] = r
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for i, id := range peers {
+		r := answers[i]
+		if r.Plan != q.Reservation.Plan || r.Raft != raft || r.Source.Epoch != p.Epoch || len(r.Source.Members) > maxPeers || Validate(r.Source.Members) != nil || slices.ContainsFunc(r.Source.Members, func(m consensus.Member) bool { return m.Raft == raft }) {
 			continue
 		}
 		key := digest(r.Source)
