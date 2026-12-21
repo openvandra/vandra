@@ -19,22 +19,22 @@ type reference struct {
 	Revision uint64 `json:"entry_revision"`
 }
 
-func (process *Process) refresh(ctx context.Context, entry Entry, dialect string, budget time.Duration) (json.RawMessage, error) {
+func (process *Process) refresh(ctx context.Context, entry Entry, dialect string, budget time.Duration) (candidate, error) {
 	purpose, method := "status", broker.Status
 	if dialect != "" {
 		if !atom.MatchString(dialect) {
-			return nil, ErrDenied
+			return candidate{}, ErrDenied
 		}
 		purpose, method = "models", broker.Models
 	}
 	invocation := broker.Invocation{Method: method, Start: time.Now(), Budget: budget}
-	raw, err := broker.Call(ctx, &process.host.broker, invocation, func(ctx context.Context) (json.RawMessage, error) {
+	reply, err := broker.Call(ctx, &process.host.broker, invocation, func(ctx context.Context) (candidate, error) {
 		live, err := process.begin(ctx, entry, purpose)
 		if err == ErrLimited {
-			return nil, broker.ErrBusy
+			return candidate{}, broker.ErrBusy
 		}
 		if err != nil {
-			return nil, broker.ErrRefused
+			return candidate{}, broker.ErrRefused
 		}
 		defer live.end()
 		params, _ := json.Marshal(struct {
@@ -44,28 +44,29 @@ func (process *Process) refresh(ctx context.Context, entry Entry, dialect string
 		}{reference{entry.ID, entry.Revision}, live.scope.Call, dialect})
 		raw, err := process.link.Exchange(ctx, method, params, live.end)
 		if err != nil {
-			return nil, err
+			return candidate{}, err
 		}
 		if !process.host.policy.Access(live.scope, [32]byte{}).permits(live.scope) {
-			return nil, broker.ErrRefused
+			return candidate{}, broker.ErrRefused
 		}
+		validated := time.Now()
 		if method == broker.Models {
 			_, err = DecodeModels(raw)
 		} else {
-			_, err = DecodeStatus(raw, time.Now())
+			_, err = DecodeStatus(raw, validated)
 		}
 		if err != nil {
-			return nil, broker.ErrInvalid
+			return candidate{}, broker.ErrInvalid
 		}
-		return raw, nil
+		return candidate{raw: raw, updated: validated}, nil
 	})
 	switch err {
 	case broker.ErrRefused:
-		return nil, ErrDenied
+		return candidate{}, ErrDenied
 	case broker.ErrBusy:
-		return nil, ErrLimited
+		return candidate{}, ErrLimited
 	}
-	return raw, err
+	return reply, err
 }
 
 func (process *Process) Prepare(ctx context.Context, entry Entry, attempt Attempt, session string, eligible []Destination, pin *Destination, budget time.Duration) (Prepared, error) {

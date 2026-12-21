@@ -172,3 +172,14 @@ func TestDemand(t *testing.T) {
 		t.Fatal("template limit")
 	}
 }
+
+func TestCachedStatusAtReset(t *testing.T) {
+	validated := time.UnixMilli(1000)
+	raw := json.RawMessage(`{"health":"ok","windows":[{"id":"a","models":"all","status":"ok","resets_at_ms":1000}],"observed_at_ms":1000}`)
+	work := new(schedule)
+	work.recordStatus(candidate{raw: raw, updated: validated}, validated.Add(time.Millisecond))
+	cache := Cache{entries: map[string]*schedule{"entry": work}}
+	if got := cache.Status("entry", validated.Add(time.Second)); got.Health != "ok" {
+		t.Fatal(got.Health)
+	}
+}

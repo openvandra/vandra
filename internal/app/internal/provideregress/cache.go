@@ -203,7 +203,7 @@ func (cache *Cache) Refresh(ctx context.Context, budget time.Duration) (bool, er
 	}
 	work.running = true
 	cache.mu.Unlock()
-	raw, err := work.process.refresh(ctx, work.entry, dialect, budget)
+	reply, err := work.process.refresh(ctx, work.entry, dialect, budget)
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if cache.entries[id] != work {
@@ -212,22 +212,28 @@ func (cache *Cache) Refresh(ctx context.Context, budget time.Duration) (bool, er
 	now := time.Now()
 	work.running = false
 	if dialect == "" {
-		work.status = candidate{raw: raw, next: now.Add(work.demand.Interval), updated: now}
+		work.recordStatus(reply, now)
 	} else {
 		model := work.models[dialect]
 		model.attempted = now
 		model.next = now.Add(time.Hour)
 		model.stale = err != nil
 		if err == nil {
-			list, _ := DecodeModels(raw)
+			list, _ := DecodeModels(reply.raw)
 			model.next = now.Add(max(time.Hour, time.Duration(list.Fresh)*time.Millisecond))
-			cache.store(model, raw, now)
+			cache.store(model, reply.raw, now)
 		}
 	}
 	if _, due := work.due(now); due {
 		cache.enqueue(id)
 	}
 	return true, err
+}
+
+func (work *schedule) recordStatus(reply candidate, now time.Time) {
+	// Reset timestamps are relative to validation, scheduling is relative to completion.
+	work.status = reply
+	work.status.next = now.Add(work.demand.Interval)
 }
 
 func (cache *Cache) store(model *candidate, raw []byte, now time.Time) {
