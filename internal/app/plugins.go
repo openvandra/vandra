@@ -155,6 +155,7 @@ func (a *App) loadLedger(ctx context.Context, entries []registrar.Entry, collect
 
 func (s registrarStore) Save(changed []registrar.Entry, rows map[string][]byte) error {
 	return s.a.srv.Update(context.Background(), func(tx state.Tx) error {
+		var grantOp *apppb.PluginGrantAudit
 		for id, row := range rows {
 			if row == nil {
 				if err := tx.Delete(s.collection, id); err != nil {
@@ -162,8 +163,19 @@ func (s registrarStore) Save(changed []registrar.Entry, rows map[string][]byte) 
 				}
 			} else if err := tx.Put(s.collection, id, row); err != nil {
 				return err
-			} else if err := s.a.auditOperation(tx, row); err != nil {
-				return err
+			} else {
+				event, err := operationEvent(row)
+				if err != nil {
+					return err
+				}
+				if event == nil {
+					continue
+				}
+				if event.Plugin.Method == pluginGrantCommand && event.Plugin.Status == registrar.Done {
+					grantOp = event.Plugin
+				} else if err := s.a.auditEvent(tx, event); err != nil {
+					return err
+				}
 			}
 		}
 		for _, e := range changed {
@@ -200,6 +212,10 @@ func (s registrarStore) Save(changed []registrar.Entry, rows map[string][]byte) 
 				event, err := grant.GrantedRecord().Event()
 				if err != nil {
 					return err
+				}
+				if grantOp != nil {
+					event.Plugin.Op, event.Plugin.Principal = grantOp.Op, grantOp.Principal
+					event.Plugin.Method, event.Plugin.Status, event.Plugin.Digest = grantOp.Method, grantOp.Status, grantOp.Digest
 				}
 				if err := s.a.auditEvent(tx, event); err != nil {
 					return err

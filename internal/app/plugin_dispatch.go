@@ -12,24 +12,24 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-func (a *App) auditOperation(tx state.Tx, row []byte) error {
+func operationEvent(row []byte) (*apppb.AuditEvent, error) {
 	entry, err := registrar.OperationRow(row)
 	if err != nil || entry.Method == "" {
-		return err
+		return nil, err
 	}
 	record := plugin.Record{By: entry.Actor, Instance: entry.Key}
 	if err := record.Generation.UnmarshalText([]byte(entry.Generation)); err != nil {
-		return err
+		return nil, err
 	}
 	event, err := record.Event()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	event.Kind = apppb.AuditKind_AUDIT_KIND_PLUGIN_OPERATION
 	event.Plugin.Op, event.Plugin.Principal = entry.Op, entry.Principal
 	event.Plugin.Method, event.Plugin.Digest = entry.Method, entry.Digest
 	event.Plugin.Status, event.Plugin.Call = entry.Result.Status, entry.Result.Call
-	return a.auditEvent(tx, event)
+	return event, nil
 }
 
 func (a *App) controlOperation(handle state.UnlockedHandler) state.UnlockedHandler {
