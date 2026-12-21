@@ -209,6 +209,7 @@ func TestPendingIsolationSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Generation = "next"
+	r.Permission, r.PermissionHi = "read", 1
 	msg, err := json.Marshal(restrictionMessage{"x", "next", registrar.Delta{Record: &r}})
 	if err != nil {
 		t.Fatal(err)
@@ -220,10 +221,20 @@ func TestPendingIsolationSurvivesRestart(t *testing.T) {
 	if n.local.pending == nil || !n.Restricted("x", "next", "api.read", nil) {
 		t.Fatal("lost pending fence")
 	}
+	instance := registrar.Command{Kind: registrar.KindInstance, Key: "instance/x", Instance: "x", Generation: "next", Value: []byte(`{"id":"x","generation":"next"}`)}
+	rev := n.m.Apply(n.m.Applied+1, registrar.Proposal{Op: "install", Principal: "person", Command: instance}).Revision
+	key := registrar.GrantPrefix("x", "next") + "read/all/"
+	grant := registrar.Command{Kind: registrar.KindGrant, Key: key, Instance: "x", Generation: "next", IfRevision: rev, Value: []byte(`{"permission":"read"}`)}
+	if got := n.m.Apply(n.m.Applied+1, registrar.Proposal{Op: "grant", Principal: "person", Command: grant}); got.Err() != nil {
+		t.Fatal(got)
+	}
 	if err := n.m.FoldRestrictions(registrar.Restrictions{Retired: map[string]bool{"x/0": true}}); err != nil {
 		t.Fatal(err)
 	}
 	n.publishApplied()
+	if n.local.view.Get(key).Value != nil || n.local.view.Get("instance/x").Revision.Index != 0 {
+		t.Fatal("pending end not visible immediately")
+	}
 	if n.local.uncertain || !n.local.held.Blocked("x", "next") {
 		t.Fatal("pending denial did not move into freed slot")
 	}

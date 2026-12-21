@@ -419,6 +419,7 @@ func (n *Node) retryPending() {
 	})
 	if err == nil {
 		l.held = h
+		l.view.Shadow(h)
 		l.version++
 		l.pending = nil
 		l.uncertain = false
