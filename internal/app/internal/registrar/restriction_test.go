@@ -483,3 +483,25 @@ func TestRecoveryMembershipPreflight(t *testing.T) {
 		t.Fatal("preflight mutated live state")
 	}
 }
+
+func TestRecoveryRotatedPurge(t *testing.T) {
+	m := NewMachine(epoch1)
+	for i := range 10 {
+		g := fmt.Sprint(i)
+		if got := m.Apply(m.Applied+1, Proposal{Principal: "person", Op: "replace" + g, Command: instanceCmd(m, "x", g)}); got.Err() != nil {
+			t.Fatal(got)
+		}
+	}
+	if m.Ended("x", "0") {
+		t.Fatal("history did not rotate")
+	}
+	before := m.Get("instance/x").Rev
+	r := Restriction{Instance: "x", Generation: "0", Origin: "peer", Effect: "purge", Hi: 1}
+	if got := m.Apply(m.Applied+1, restrictionProposal(t, "delayed", r, Evidence{})); got.Err() != nil {
+		t.Fatal(got)
+	}
+	restored, err := DecodeMachine(m.Encode())
+	if err != nil || restored.Restrictions().Watermark(r) != 1 || restored.Get("instance/x").Rev != before {
+		t.Fatal("lost purge or changed replacement", err)
+	}
+}
