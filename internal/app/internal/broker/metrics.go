@@ -77,7 +77,7 @@ func outcome(err error) string {
 	switch {
 	case err == nil:
 		return "decided"
-	case errors.Is(err, context.Canceled):
+	case errors.Is(err, context.Canceled), errors.Is(err, ErrRefused):
 		return "cancelled"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"

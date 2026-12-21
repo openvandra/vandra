@@ -6,10 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/broker"
 )
+
+var ErrPrepareFailed = errors.New("prepare_failed")
 
 type reference struct {
 	Entry    string `json:"entry"`
@@ -25,10 +28,13 @@ func (process *Process) refresh(ctx context.Context, entry Entry, dialect string
 		purpose, method = "models", broker.Models
 	}
 	invocation := broker.Invocation{Method: method, Start: time.Now(), Budget: budget}
-	return broker.Call(ctx, &process.host.broker, invocation, func(ctx context.Context) (json.RawMessage, error) {
+	raw, err := broker.Call(ctx, &process.host.broker, invocation, func(ctx context.Context) (json.RawMessage, error) {
 		live, err := process.begin(ctx, entry, purpose)
+		if err == ErrLimited {
+			return nil, broker.ErrBusy
+		}
 		if err != nil {
-			return nil, broker.ErrInvalid
+			return nil, broker.ErrRefused
 		}
 		defer live.end()
 		params, _ := json.Marshal(struct {
@@ -41,7 +47,7 @@ func (process *Process) refresh(ctx context.Context, entry Entry, dialect string
 			return nil, err
 		}
 		if !process.host.policy.Access(live.scope, [32]byte{}).permits(live.scope) {
-			return nil, broker.ErrInvalid
+			return nil, broker.ErrRefused
 		}
 		if method == broker.Models {
 			_, err = DecodeModels(raw)
@@ -53,6 +59,13 @@ func (process *Process) refresh(ctx context.Context, entry Entry, dialect string
 		}
 		return raw, nil
 	})
+	switch err {
+	case broker.ErrRefused:
+		return nil, ErrDenied
+	case broker.ErrBusy:
+		return nil, ErrLimited
+	}
+	return raw, err
 }
 
 func (process *Process) Prepare(ctx context.Context, entry Entry, attempt Attempt, session string, eligible []Destination, pin *Destination, budget time.Duration) (Prepared, error) {
@@ -84,16 +97,28 @@ func (process *Process) Prepare(ctx context.Context, entry Entry, attempt Attemp
 		}
 		result, dest, err := decodePrepare(raw, eligible, pin)
 		access := host.policy.Access(scope, [32]byte{})
-		if err != nil || !access.permits(scope) || dest.Check(ctx, access.Private) != nil {
-			return Prepared{}, broker.ErrInvalid
+		if !access.permits(scope) {
+			return Prepared{}, broker.ErrRefused
+		}
+		if err != nil {
+			return Prepared{}, errors.Join(ErrPrepare, broker.ErrInvalid)
+		}
+		if dest.Check(ctx, access.Private) != nil {
+			return Prepared{}, broker.ErrRefused
 		}
 		return result, nil
 	})
-	if err == broker.ErrInvalid {
+	if ctx.Err() != nil {
+		return Prepared{}, ctx.Err()
+	}
+	if errors.Is(err, ErrPrepare) {
 		return Prepared{}, ErrPrepare
 	}
+	if err == broker.ErrRefused {
+		return Prepared{}, ErrDenied
+	}
 	if err != nil {
-		return Prepared{}, err
+		return Prepared{}, ErrPrepareFailed
 	}
 	return result, nil
 }

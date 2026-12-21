@@ -12,6 +12,7 @@ const Slots = 32
 const RouteBudget = 250 * time.Millisecond
 
 var (
+	ErrRefused     = errors.New("host refused plugin call")
 	ErrBusy        = errors.New("plugin busy")
 	ErrOpen        = errors.New("plugin circuit open")
 	ErrInvalid     = errors.New("invalid plugin reply")
@@ -48,9 +49,9 @@ var budgets = map[Method]limits{
 	Command:  {30 * time.Second, 10 * time.Minute, false},
 	Card:     {10 * time.Second, 10 * time.Second, false},
 	Deliver:  {10 * time.Second, 10 * time.Second, false},
-	Models:   {10 * time.Second, 30 * time.Second, false},
-	Status:   {10 * time.Second, 30 * time.Second, false},
-	Prepare:  {2 * time.Second, 5 * time.Second, false},
+	Models:   {10 * time.Second, 30 * time.Second, true},
+	Status:   {10 * time.Second, 30 * time.Second, true},
+	Prepare:  {2 * time.Second, 5 * time.Second, true},
 }
 
 type Instance struct {
