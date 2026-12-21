@@ -95,10 +95,6 @@ func (n *Node) loadTransition(ctx context.Context, m *registrar.Machine) error {
 	if err != nil {
 		return err
 	}
-	mine, err := n.ofNetwork()
-	if err != nil || !mine {
-		return ErrEvidence
-	}
 	return nil
 }
 
@@ -142,9 +138,6 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 		return err
 	}
 	if err = syncDir(n.repair.root); err != nil {
-		return err
-	}
-	if err = writeSynced(filepath.Join(dir, networkFile), []byte(p.Network)); err != nil {
 		return err
 	}
 	if len(audit) == 0 || len(audit) > maxRecoveryAudit {
@@ -208,6 +201,9 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 		return err
 	}
 	err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error {
+		if err := n.putAuthority(tx, m, nil, true); err != nil {
+			return err
+		}
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
 		}

@@ -1,8 +1,10 @@
 package group
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"os"
 	"path/filepath"
 
@@ -47,6 +49,16 @@ func (n *Node) loadHashes() error {
 func (n *Node) saveHashes() error {
 	if !n.hashesDirty {
 		return nil
+	}
+	if n.cfg.LoadLocal != nil {
+		if n.m == nil && n.join == nil {
+			return nil
+		}
+		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return n.putAuthority(tx, n.m, n.join, false) })
+		if err == nil {
+			n.hashesDirty = false
+		}
+		return err
 	}
 	var epoch consensus.Epoch
 	if n.m != nil {

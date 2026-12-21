@@ -61,6 +61,9 @@ func (a *App) consensusNode(id uint64) (keywire.NodeID, bool) {
 // only when a person asks.
 func (a *App) startGroup(ctx context.Context) error {
 	if a.Consensus == "" || a.Nodes == nil {
+		if found, err := consgroup.HasArtifacts(a.Consensus); err != nil || found {
+			return errors.New("app: cannot establish group authority")
+		}
 		for _, collection := range []string{registrar.Collection, consgroup.LocalCollection} {
 			if err := a.readRows(ctx, collection, func([]byte) error {
 				return errors.New("app: group state requires an active Network and consensus directory")

@@ -169,7 +169,12 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	if err := n.loadTransition(ctx, m); err != nil {
 		return nil, err
 	}
-	mine, err := n.ofNetwork()
+	var mine bool
+	if cfg.LoadLocal != nil {
+		mine, err = n.restoreAuthority(ctx, m, len(rows))
+	} else {
+		mine, err = n.ofNetwork()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +187,10 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	if ok {
 		n.m, n.lastSnap = m, m.Applied
 	}
-	if err := n.loadHashes(); err != nil {
-		return nil, err
+	if cfg.LoadLocal == nil {
+		if err := n.loadHashes(); err != nil {
+			return nil, err
+		}
 	}
 	if n.m != nil {
 		if _, saved := n.hashes[n.m.Applied]; saved {
@@ -192,7 +199,7 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 			n.hashes[n.m.Applied] = n.m.Hash()
 		}
 	}
-	if n.repair.installed == nil {
+	if cfg.LoadLocal == nil && n.repair.installed == nil {
 		if err := n.loadJoin(); err != nil {
 			return nil, err
 		}
@@ -281,7 +288,12 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 		return err
 	}
 	n.snaps.named(ref.Digest)
-	if err = n.cfg.Store.Update(ctx, n.m.Save); err == nil {
+	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error {
+		if err := n.m.Save(tx); err != nil {
+			return err
+		}
+		return n.putAuthority(tx, n.m, nil, true)
+	}); err == nil && n.cfg.LoadLocal == nil {
 		err = n.recordNetwork()
 	}
 	if err != nil {

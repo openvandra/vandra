@@ -62,6 +62,30 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	}
 	n.cons.Stop()
 	n.volatile()
+	if n.cfg.LoadLocal != nil {
+		js := joinState{Epoch: epoch, Members: members, Nonce: raft}
+		err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+			if err := tx.Drop(registrar.Collection); err != nil {
+				return err
+			}
+			if err := tx.Delete(LocalCollection, "transition"); err != nil {
+				return err
+			}
+			return n.putAuthority(tx, nil, &js, true)
+		})
+		if err != nil {
+			n.fail(err)
+			return err
+		}
+		n.local.mu.Lock()
+		n.local.provisional = true
+		n.local.view = nil
+		n.local.mu.Unlock()
+		n.m, n.lastSnap, n.snapBytes, n.join = nil, 0, 0, &js
+		clear(n.hashes)
+		n.diverged = false
+		return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true, Join: raft})
+	}
 	// Dropped before the join is recorded: a Node that stops between the
 	// two holds neither and joins again.
 	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return tx.Drop(registrar.Collection) })
@@ -115,6 +139,13 @@ func (n *Node) resumeJoin() error {
 
 // recordJoin writes the join a restart resumes, whole or not at all.
 func (n *Node) recordJoin(js joinState) error {
+	if n.cfg.LoadLocal != nil {
+		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return n.putAuthority(tx, nil, &js, true) })
+		if err == nil {
+			n.join = &js
+		}
+		return err
+	}
 	b, err := json.Marshal(js)
 	if err != nil {
 		return err
@@ -154,6 +185,10 @@ func (n *Node) loadJoin() error {
 // replaces its log: the removal is synced so a restart does not resume
 // a join whose log is gone.
 func (n *Node) joined() error {
+	if n.cfg.LoadLocal != nil {
+		n.join = nil
+		return nil
+	}
 	err := os.Remove(filepath.Join(n.cfg.Dir, joinFile))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

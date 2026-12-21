@@ -81,11 +81,19 @@ func (n *Node) committed(ents []consensus.Entry) {
 				n.remember()
 			}
 		}
+		if fresh || n.hashesDirty {
+			if err := n.putAuthority(tx, n.m, nil, false); err != nil {
+				return err
+			}
+		}
 		if fresh {
 			return n.m.Save(tx)
 		}
 		return n.m.Flush(tx)
 	})
+	if err == nil && n.cfg.LoadLocal != nil {
+		n.hashesDirty = false
+	}
 	if err == nil && n.repair.installed != nil {
 		err = n.reconcileInvitations()
 	}
@@ -170,7 +178,12 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 	if n.contains(ref) {
 		return nil
 	}
-	if err := n.cfg.Store.Update(context.Background(), m.Save); err != nil {
+	if err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+		if err := m.Save(tx); err != nil {
+			return err
+		}
+		return n.putAuthority(tx, m, nil, false)
+	}); err != nil {
 		n.failed = err
 		return err
 	}
