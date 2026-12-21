@@ -5,7 +5,8 @@ import "errors"
 func (lease *Lease) End(generation uint64) error {
 	lease.guard.Lock()
 	defer lease.guard.Unlock()
-	if generation != lease.record.Generation && !(lease.cleanupPending && generation == lease.record.Generation-1) {
+	retry := lease.cleanupPending && generation == lease.record.Generation-1
+	if generation != lease.record.Generation && !retry {
 		return ErrNotDispatched
 	}
 	return lease.finish(false)
