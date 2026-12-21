@@ -506,6 +506,14 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 	n.cfg.Store = joinMachineStore{n.cfg.Store}
 	n.repair.installed = &decision{Removed: true}
 	n.cfg.Dir = n.epochDir(n.m.Epoch)
+	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: "a", Effect: "purge", Hi: 1}
+	applied := registrar.Restrictions{Retired: map[string]bool{"x/g": true}}
+	if applied.Hold(r) != registrar.CodeOK || n.m.FoldRestrictions(applied) != nil {
+		t.Fatal("seed retirement")
+	}
+	if err := n.retainForSnapshot(registrar.NewMachine(n.m.Epoch)); err != ErrEvidence {
+		t.Fatal("uncovered retirement", err)
+	}
 	if err := n.Join(consensus.Epoch{N: 3, Node: nodeB}, []consensus.Member{voter(nodeB), member(nodeA, consensus.Learner)}); err != nil {
 		t.Fatal(err)
 	}
@@ -521,6 +529,9 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 	restored, err := New(context.Background(), n.cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !restored.local.held.Retired["x/g"] || restored.local.held.Watermark(r) != 1 {
+		t.Fatal("rejoin dropped applied obligations")
 	}
 	if err = restored.Start(); err != nil || restored.join.Nonce != id {
 		t.Fatal(err)

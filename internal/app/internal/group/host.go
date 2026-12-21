@@ -178,6 +178,11 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 	if err != nil {
 		return err
 	}
+	if !n.contains(ref) && n.cfg.LoadLocal != nil {
+		if err := n.retainForSnapshot(m); err != nil {
+			return err
+		}
+	}
 	if err := n.snaps.keep(ref.Digest); err != nil {
 		n.failed = err
 		return err
@@ -231,4 +236,17 @@ func (n *Node) revalidate(conf uint64, members []consensus.Member, joint bool) {
 		delete(n.reads, id)
 	}
 	n.repair.barrier = nil
+}
+
+func (n *Node) retainForSnapshot(m *registrar.Machine) error {
+	n.local.mu.Lock()
+	defer n.local.mu.Unlock()
+	h, err := n.replacementHeld()
+	if err != nil {
+		return err
+	}
+	if !m.CoversRetirements(h) {
+		return ErrEvidence
+	}
+	return n.persistHeld(h)
 }
