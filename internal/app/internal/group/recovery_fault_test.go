@@ -188,10 +188,14 @@ func TestIsolationDeltasAcrossCompaction(t *testing.T) {
 // retains the other side in Left before contact resumes.
 func recoverSide(t *testing.T, w *net, id, other uint64, jobs chan func(), jump bool) decision {
 	t.Helper()
+	return recoverWithPeers(t, w, id, other, jobs, jump, nil)
+}
+func recoverWithPeers(t *testing.T, w *net, id, other uint64, jobs chan func(), jump bool, peers []uint64) decision {
+	t.Helper()
 	n := w.nodes[id]
 	n.cfg.Go = func(f func()) { jobs <- f }
 	n.cfg.LoadLocal = n.cfg.Store.Load
-	n.cfg.Peers = func() []uint64 { return nil }
+	n.cfg.Peers = func() []uint64 { return peers }
 	n.cfg.Exchange = func(ctx context.Context, to uint64, b []byte) ([]byte, error) {
 		return w.nodes[to].RecoveryQuery(ctx, id, b)
 	}
@@ -658,4 +662,49 @@ func TestRecoveryForcedCreationWithGossipedTerminalProof(t *testing.T) {
 	if !recovered.ActiveGeneration("x", "G") || cell.Origins[a.Origin()] != proof || !slices.Contains(cell.Ended, "K") {
 		t.Fatal("incomplete evidence join", cell)
 	}
+}
+
+func TestRecoverySuccessiveLearnerCreators(t *testing.T) {
+	w := newNet(t, nodeA, nodeB, laptop)
+	w.form(voter(nodeA), member(nodeB, consensus.Learner), member(laptop, consensus.Learner))
+	w.run(4 * time.Second)
+	w.partition(nodeA)
+	jobs := make(chan func(), 32)
+	a, c := w.nodes[nodeA], w.nodes[laptop]
+	for _, n := range []*Node{a, c} {
+		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.cfg.Go = func(f func()) { jobs <- f }
+		n.publishApplied()
+	}
+	c.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
+	a.cfg.Peers = func() []uint64 { return []uint64{laptop} }
+	a.cfg.Exchange = func(ctx context.Context, to uint64, b []byte) ([]byte, error) {
+		return w.nodes[to].RecoveryQuery(ctx, nodeA, b)
+	}
+	first := recoverWithPeers(t, w, nodeB, nodeA, jobs, false, []uint64{laptop})
+	raw, err := json.Marshal(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Recv(nodeB, envelope(kindBootstrap, raw))
+	for len(jobs) > 0 {
+		(<-jobs)()
+	}
+	if c.m.Epoch != first.Plan.Epoch || !slices.ContainsFunc(c.Members(), func(m consensus.Member) bool { return m.ID == laptop && m.Role == consensus.Learner }) {
+		t.Fatal("learner did not install first epoch", c.Status())
+	}
+	w.crash(nodeB)
+	second := recoverSide(t, w, laptop, nodeA, jobs, false)
+	w.run(5 * time.Second)
+	w.heal()
+	for range 500 {
+		w.step()
+		for len(jobs) > 0 {
+			(<-jobs)()
+		}
+		if a.m.Epoch == second.Plan.Epoch && !a.local.provisional {
+			return
+		}
+	}
+	t.Fatal(a.Status(), c.Status(), a.repair.fence)
 }
