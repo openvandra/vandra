@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/plugin.proto.
  */
 export const file_vandra_app_v1_plugin: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSKzAQoOUGx1Z2luSW5zdGFuY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEgwKBGtpbmQYBCABKAkSDgoGZHJpdmVyGAUgASgJEhIKCmdlbmVyYXRpb24YBiABKAkSDwoHZW5hYmxlZBgHIAEoCBIVCg1kaXNhYmxlZF9oZXJlGAggASgIEg4KBmhvc3RlZBgJIAEoCBIMCgRhc2tzGAogAygJIqEBCgtQbHVnaW5HcmFudBISCgpwZXJtaXNzaW9uGAEgASgJEgwKBHRpZXIYAiABKAkSEgoKc2NvcGVfa2luZBgDIAEoCRIQCghzY29wZV9pZBgEIAEoCRISCgpleHBpcmVzX21zGAUgASgDEhEKCXBlcm1hbmVudBgGIAEoCBISCgptYXhfYWdlX21zGAcgASgDEg8KB3Jldm9rZWQYCCABKAgiDQoLTGlzdFBsdWdpbnMiPwoNTGlzdGVkUGx1Z2lucxIuCgdwbHVnaW5zGAEgAygLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5JbnN0YW5jZSIeCgpSZWFkUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJIngKDFBsdWdpbkRldGFpbBItCgZwbHVnaW4YASABKAsyHS52YW5kcmEuYXBwLnYxLlBsdWdpbkluc3RhbmNlEioKBmdyYW50cxgCIAMoCzIaLnZhbmRyYS5hcHAudjEuUGx1Z2luR3JhbnQSDQoFZnJlc2gYAyABKAgisAEKC1BsdWdpblN0YXRzEhAKCGluc3RhbmNlGAEgASgJEg0KBWNhbGxzGAIgASgEEhAKCGZhaWx1cmVzGAMgASgEEhAKCHRpbWVvdXRzGAQgASgEEhEKCWZhbGxiYWNrcxgFIAEoBBIOCgZwNTBfdXMYBiABKAQSDgoGcDk5X3VzGAcgASgEEhIKCmxhc3RfZXJyb3IYCCABKAkSFQoNbGFzdF9lcnJvcl9tcxgJIAEoAyIgCgxFbmFibGVQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkiMgoNRGlzYWJsZVBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRIPCgdjb25maXJtGAIgASgJIh8KCERpc2FibGVkEhMKC25vdF93cml0dGVuGAEgASgJIuECCgtHcmFudFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRISCgpnZW5lcmF0aW9uGAIgASgJEhIKCnBlcm1pc3Npb24YAyABKAkSFwoKc2NvcGVfa2luZBgEIAEoCUgAiAEBEhAKCHNjb3BlX2lkGAUgASgJEhMKBmZvcl9tcxgGIAEoA0gBiAEBEhEKCXBlcm1hbmVudBgHIAEoCBIXCgptYXhfYWdlX21zGAggASgDSAKIAQESNAoFYWZ0ZXIYCSADKAsyJS52YW5kcmEuYXBwLnYxLkdyYW50UGx1Z2luLkFmdGVyRW50cnkSDQoFdHlwZWQYCiABKAkSEAoIcHJvcG9zYWwYCyABKAkaLAoKQWZ0ZXJFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAQ6AjgBQg0KC19zY29wZV9raW5kQgkKB19mb3JfbXNCDQoLX21heF9hZ2VfbXMiUQoNR3JhbnRlZFBsdWdpbhIQCghwcm9wb3NhbBgBIAEoCRIMCgR0aWVyGAIgASgJEgwKBHJpc2sYAyABKAkSEgoKZXhwaXJlc19tcxgEIAEoAyJZCgxSZXZva2VQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkSEgoKZ2VuZXJhdGlvbhgCIAEoCRISCgpwZXJtaXNzaW9uGAMgASgJEg8KB2NvbmZpcm0YBCABKAkiNwoNUmV2b2tlZFBsdWdpbhIJCgFuGAEgASgEEgwKBG5vZGUYAiABKAkSDQoFZW5kZWQYAyABKAgiIQoNUmVzdGFydFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCUIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSKzAQoOUGx1Z2luSW5zdGFuY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEgwKBGtpbmQYBCABKAkSDgoGZHJpdmVyGAUgASgJEhIKCmdlbmVyYXRpb24YBiABKAkSDwoHZW5hYmxlZBgHIAEoCBIVCg1kaXNhYmxlZF9oZXJlGAggASgIEg4KBmhvc3RlZBgJIAEoCBIMCgRhc2tzGAogAygJIqEBCgtQbHVnaW5HcmFudBISCgpwZXJtaXNzaW9uGAEgASgJEgwKBHRpZXIYAiABKAkSEgoKc2NvcGVfa2luZBgDIAEoCRIQCghzY29wZV9pZBgEIAEoCRISCgpleHBpcmVzX21zGAUgASgDEhEKCXBlcm1hbmVudBgGIAEoCBISCgptYXhfYWdlX21zGAcgASgDEg8KB3Jldm9rZWQYCCABKAgiDQoLTGlzdFBsdWdpbnMiPwoNTGlzdGVkUGx1Z2lucxIuCgdwbHVnaW5zGAEgAygLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5JbnN0YW5jZSIeCgpSZWFkUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJIngKDFBsdWdpbkRldGFpbBItCgZwbHVnaW4YASABKAsyHS52YW5kcmEuYXBwLnYxLlBsdWdpbkluc3RhbmNlEioKBmdyYW50cxgCIAMoCzIaLnZhbmRyYS5hcHAudjEuUGx1Z2luR3JhbnQSDQoFZnJlc2gYAyABKAgisAEKC1BsdWdpblN0YXRzEhAKCGluc3RhbmNlGAEgASgJEg0KBWNhbGxzGAIgASgEEhAKCGZhaWx1cmVzGAMgASgEEhAKCHRpbWVvdXRzGAQgASgEEhEKCWZhbGxiYWNrcxgFIAEoBBIOCgZwNTBfdXMYBiABKAQSDgoGcDk5X3VzGAcgASgEEhIKCmxhc3RfZXJyb3IYCCABKAkSFQoNbGFzdF9lcnJvcl9tcxgJIAEoAyIgCgxFbmFibGVQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkiMgoNRGlzYWJsZVBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRIPCgdjb25maXJtGAIgASgJIh8KCERpc2FibGVkEhMKC25vdF93cml0dGVuGAEgASgJIuECCgtHcmFudFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRISCgpnZW5lcmF0aW9uGAIgASgJEhIKCnBlcm1pc3Npb24YAyABKAkSFwoKc2NvcGVfa2luZBgEIAEoCUgAiAEBEhAKCHNjb3BlX2lkGAUgASgJEhMKBmZvcl9tcxgGIAEoA0gBiAEBEhEKCXBlcm1hbmVudBgHIAEoCBIXCgptYXhfYWdlX21zGAggASgDSAKIAQESNAoFYWZ0ZXIYCSADKAsyJS52YW5kcmEuYXBwLnYxLkdyYW50UGx1Z2luLkFmdGVyRW50cnkSDQoFdHlwZWQYCiABKAkSEAoIcHJvcG9zYWwYCyABKAkaLAoKQWZ0ZXJFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAQ6AjgBQg0KC19zY29wZV9raW5kQgkKB19mb3JfbXNCDQoLX21heF9hZ2VfbXMiUQoNR3JhbnRlZFBsdWdpbhIQCghwcm9wb3NhbBgBIAEoCRIMCgR0aWVyGAIgASgJEgwKBHJpc2sYAyABKAkSEgoKZXhwaXJlc19tcxgEIAEoAyJZCgxSZXZva2VQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkSEgoKZ2VuZXJhdGlvbhgCIAEoCRISCgpwZXJtaXNzaW9uGAMgASgJEg8KB2NvbmZpcm0YBCABKAkiNwoNUmV2b2tlZFBsdWdpbhIJCgFuGAEgASgEEgwKBG5vZGUYAiABKAkSDQoFZW5kZWQYAyABKAgiIQoNUmVzdGFydFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCSJICgxSZWFkUGx1Z2luT3ASCgoCb3AYASABKAkSDAoEbm9kZRgCIAEoCRIRCglwcmluY2lwYWwYAyABKAkSCwoDYWNrGAQgASgIIlkKDVBsdWdpbk91dGNvbWUSCgoCb3AYASABKAkSDgoGbWV0aG9kGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIMCgRjb2RlGAQgASgJEg4KBnJlc3VsdBgFIAEoDEIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
 
 /**
  * PluginInstance is a plugin installed in the Network, as this Node's
@@ -559,4 +559,73 @@ export type RestartPlugin = Message<"vandra.app.v1.RestartPlugin"> & {
  */
 export const RestartPluginSchema: GenMessage<RestartPlugin> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_plugin, 14);
+
+/**
+ * @generated from message vandra.app.v1.ReadPluginOp
+ */
+export type ReadPluginOp = Message<"vandra.app.v1.ReadPluginOp"> & {
+  /**
+   * @generated from field: string op = 1;
+   */
+  op: string;
+
+  /**
+   * @generated from field: string node = 2;
+   */
+  node: string;
+
+  /**
+   * @generated from field: string principal = 3;
+   */
+  principal: string;
+
+  /**
+   * @generated from field: bool ack = 4;
+   */
+  ack: boolean;
+};
+
+/**
+ * Describes the message vandra.app.v1.ReadPluginOp.
+ * Use `create(ReadPluginOpSchema)` to create a new message.
+ */
+export const ReadPluginOpSchema: GenMessage<ReadPluginOp> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_plugin, 15);
+
+/**
+ * @generated from message vandra.app.v1.PluginOutcome
+ */
+export type PluginOutcome = Message<"vandra.app.v1.PluginOutcome"> & {
+  /**
+   * @generated from field: string op = 1;
+   */
+  op: string;
+
+  /**
+   * @generated from field: string method = 2;
+   */
+  method: string;
+
+  /**
+   * @generated from field: string status = 3;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string code = 4;
+   */
+  code: string;
+
+  /**
+   * @generated from field: bytes result = 5;
+   */
+  result: Uint8Array;
+};
+
+/**
+ * Describes the message vandra.app.v1.PluginOutcome.
+ * Use `create(PluginOutcomeSchema)` to create a new message.
+ */
+export const PluginOutcomeSchema: GenMessage<PluginOutcome> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_plugin, 16);
 

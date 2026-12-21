@@ -2386,6 +2386,18 @@ service Vandra {
     };
   }
 
+  rpc PluginOp(.vandra.app.v1.ReadPluginOp) returns (.vandra.app.v1.PluginOutcome) {
+    option (method) = {
+      name: "plugin.op"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_READ
+      description: "Reads the caller's retained local plugin command result by op or Idempotency-Key."
+    };
+  }
+
   rpc PluginList(.vandra.app.v1.ListPlugins) returns (.vandra.app.v1.ListedPlugins) {
     option (method) = {
       name: "plugin.list"

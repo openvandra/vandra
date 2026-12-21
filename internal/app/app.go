@@ -430,6 +430,8 @@ type App struct {
 	ExitHost        ExitHost
 
 	srv *state.State
+	// CommandResult reads the same durable outcomes used for command replay.
+	CommandResult func(context.Context, state.CommandKey) (state.Outcome, []byte, bool, error)
 	// gens holds the agents registered now, each as its current
 	// generation; runCtx is Run's, set while it runs, under mu.
 	gens *generations

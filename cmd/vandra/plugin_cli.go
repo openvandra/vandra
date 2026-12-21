@@ -21,6 +21,7 @@ was the first time; without one, an op is drawn and printed first, for a
 retry after a lost answer.
 
 usage:
+  vandra plugin op <op> [--node N] [--ack]
   vandra plugin list [--dir DIR] [--json]
   vandra plugin info|stats [--dir DIR] <id>
   vandra plugin enable|restart|retry [--dir DIR] [--op OP] <id>
@@ -61,11 +62,25 @@ func pluginSubcommand(sub string, fl *flag.FlagSet, args []string, call localCal
 	after := fl.String("after", "", "the revokes the grant supersedes, as NODE=N,...")
 	generation := fl.String("generation", "", "the instance generation, in hex; the active one if empty")
 	op := fl.String("op", "", "the command's id, the same when it is sent again; drawn and printed if empty")
+	node := fl.String("node", "", "owning Node")
+	ack := fl.Bool("ack", false, "acknowledge an unknown outcome")
+	if sub == "op" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		args = append(args[1:], args[0])
+	}
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
 	argv := fl.Args()
 	switch sub {
+	case "op":
+		if len(argv) != 1 || *op != "" {
+			return errors.New(pluginUsage)
+		}
+		answer, err := callJSON(call, "plugin.op", "", map[string]any{"op": argv[0], "node": *node, "ack": *ack})
+		if err != nil {
+			return err
+		}
+		return printAnswer(out, answer)
 	case "list", "info", "stats":
 		if *op != "" {
 			return errors.New("--op names a command; " + sub + " changes nothing")
@@ -77,8 +92,12 @@ func pluginSubcommand(sub string, fl *flag.FlagSet, args []string, call localCal
 		}
 		// The grant's confirmation goes under an op of its own, derived
 		// from this one: it must fit too.
-		if len(*op)+len(confirmSuffix) > 64 {
-			return fmt.Errorf("--op is at most %d characters", 64-len(confirmSuffix))
+		limit := 64
+		if sub == "grant" {
+			limit -= len(confirmSuffix)
+		}
+		if len(*op) > limit {
+			return fmt.Errorf("--op is at most %d characters", limit)
 		}
 	}
 	one := func(name string, body map[string]any) error {

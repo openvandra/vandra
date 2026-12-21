@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	pluginOpQuery       = "plugin.op"
 	pluginListQuery     = "plugin.list"
 	pluginInfoQuery     = "plugin.info"
 	pluginStatsQuery    = "plugin.stats"
@@ -29,6 +30,7 @@ const (
 )
 
 func (r *catalogued) registerPlugins(a *App) {
+	r.HandleQuery(pluginOpQuery, pluginQuery(a.pluginOp))
 	r.HandleQuery(pluginListQuery, pluginQuery(a.listPlugins))
 	r.HandleQuery(pluginInfoQuery, pluginQuery(a.pluginInfo))
 	r.HandleQuery(pluginStatsQuery, pluginQuery(a.pluginStats))

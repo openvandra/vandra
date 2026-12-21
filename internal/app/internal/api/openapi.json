@@ -1873,6 +1873,73 @@
         "x-vandra-level": "read"
       }
     },
+    "/api/plugin.op": {
+      "post": {
+        "description": "Reads the caller's retained local plugin command result by op or Idempotency-Key.",
+        "operationId": "plugin_op",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "ack": {
+                    "type": "boolean"
+                  },
+                  "node": {
+                    "type": "string"
+                  },
+                  "op": {
+                    "type": "string"
+                  },
+                  "principal": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "contentEncoding": "base64",
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Reads the caller's retained local plugin command result by op or Idempotency-Key.",
+        "x-vandra-level": "read"
+      }
+    },
     "/api/plugin.restart": {
       "post": {
         "description": "Restart a plugin on this Node. Requires Network or Node MANAGE scope.",

@@ -137,3 +137,18 @@ message RevokedPlugin {
 }
 
 message RestartPlugin { string instance = 1; }
+
+message ReadPluginOp {
+  string op = 1;
+  string node = 2;
+  string principal = 3;
+  bool ack = 4;
+}
+
+message PluginOutcome {
+  string op = 1;
+  string method = 2;
+  string status = 3;
+  string code = 4;
+  bytes result = 5;
+}

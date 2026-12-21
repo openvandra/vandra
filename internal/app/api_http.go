@@ -245,12 +245,15 @@ func (a *App) callAsToken(ctx context.Context, t *apppb.Token, m *api.Method, id
 
 // commandID is the id a command goes by: from the caller's
 // Idempotency-Key, so a retry runs it once, else a new one.
+func tokenCommandID(token, key string) [16]byte {
+	h := sha256.Sum256([]byte(token + "\x00" + key))
+	return [16]byte(h[:16])
+}
+
 func commandID(r *http.Request, t *apppb.Token) [16]byte {
 	var id [16]byte
 	if k := r.Header.Get("Idempotency-Key"); k != "" {
-		h := sha256.Sum256([]byte(t.GetId() + "\x00" + k))
-		copy(id[:], h[:])
-		return id
+		return tokenCommandID(t.GetId(), k)
 	}
 	_, _ = rand.Read(id[:])
 	return id

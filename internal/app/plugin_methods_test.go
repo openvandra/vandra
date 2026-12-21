@@ -211,3 +211,32 @@ func TestPluginGrantBindsConfirmation(t *testing.T) {
 		t.Fatal("scope widened")
 	}
 }
+
+func TestPluginOpReadsOnlyOwnOutcome(t *testing.T) {
+	f, cli := pluginFixture(t)
+	if _, err := f.app.CallAsDevice(WithOp(f.ctx, "run1"), cli, pluginRestart, []byte(`{"instance":"sticky"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := asCLI(t, f, cli, pluginOpQuery, `{"op":"run1"}`); code != "" || out["method"] != pluginRestart || out["status"] != "accepted" {
+		t.Fatal(code, out)
+	}
+	if _, code := asCLI(t, f, keywire.Key{}, pluginOpQuery, `{"op":"run1"}`); code != "not_found" {
+		t.Fatal(code)
+	}
+	for _, arg := range []string{`"ack":true`, `"node":"remote"`, `"principal":"other"`} {
+		if _, code := asCLI(t, f, cli, pluginOpQuery, `{"op":"run1",`+arg+`}`); code == "" {
+			t.Fatal(arg)
+		}
+	}
+	tok, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope(), time.Hour)
+	other, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	if code, out := f.api(loopback, tok, pluginRestart, `{"instance":"sticky"}`, "Idempotency-Key", "run1"); code != 200 {
+		t.Fatal(code, out)
+	}
+	if code, out := f.api(loopback, tok, pluginOpQuery, `{"op":"run1"}`); code != 200 {
+		t.Fatal(code, out)
+	}
+	if code, _ := f.api(loopback, other, pluginOpQuery, `{"op":"run1"}`); code != 404 {
+		t.Fatal(code)
+	}
+}

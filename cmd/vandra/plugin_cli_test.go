@@ -88,3 +88,16 @@ func TestPluginGrantRejectsAmbiguousInputs(t *testing.T) {
 		t.Fatal(err, out.String(), f.sent)
 	}
 }
+
+func TestPluginOpLookupAndCommandLength(t *testing.T) {
+	f := &fakeGrants{}
+	run := func(sub string, args ...string) error {
+		return pluginSubcommand(sub, flag.NewFlagSet(sub, flag.ContinueOnError), args, f.call, nil, io.Discard, io.Discard)
+	}
+	if err := run("op", "X", "--node", "N", "--ack"); err != nil || len(f.sent) != 1 || f.sent[0]["op"] != "X" || f.sent[0]["ack"] != true || f.sent[0]["node"] != "N" || f.ops[0] != "" {
+		t.Fatal(err, f.sent)
+	}
+	if err := run("restart", "--op", strings.Repeat("a", 64), "sticky"); err != nil {
+		t.Fatal(err)
+	}
+}

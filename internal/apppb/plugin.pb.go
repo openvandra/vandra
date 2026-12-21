@@ -1076,6 +1076,150 @@ func (x *RestartPlugin) GetInstance() string {
 	return ""
 }
 
+type ReadPluginOp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Op            string                 `protobuf:"bytes,1,opt,name=op,proto3" json:"op,omitempty"`
+	Node          string                 `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
+	Principal     string                 `protobuf:"bytes,3,opt,name=principal,proto3" json:"principal,omitempty"`
+	Ack           bool                   `protobuf:"varint,4,opt,name=ack,proto3" json:"ack,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadPluginOp) Reset() {
+	*x = ReadPluginOp{}
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadPluginOp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadPluginOp) ProtoMessage() {}
+
+func (x *ReadPluginOp) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadPluginOp.ProtoReflect.Descriptor instead.
+func (*ReadPluginOp) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ReadPluginOp) GetOp() string {
+	if x != nil {
+		return x.Op
+	}
+	return ""
+}
+
+func (x *ReadPluginOp) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *ReadPluginOp) GetPrincipal() string {
+	if x != nil {
+		return x.Principal
+	}
+	return ""
+}
+
+func (x *ReadPluginOp) GetAck() bool {
+	if x != nil {
+		return x.Ack
+	}
+	return false
+}
+
+type PluginOutcome struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Op            string                 `protobuf:"bytes,1,opt,name=op,proto3" json:"op,omitempty"`
+	Method        string                 `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
+	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	Code          string                 `protobuf:"bytes,4,opt,name=code,proto3" json:"code,omitempty"`
+	Result        []byte                 `protobuf:"bytes,5,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginOutcome) Reset() {
+	*x = PluginOutcome{}
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginOutcome) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginOutcome) ProtoMessage() {}
+
+func (x *PluginOutcome) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginOutcome.ProtoReflect.Descriptor instead.
+func (*PluginOutcome) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *PluginOutcome) GetOp() string {
+	if x != nil {
+		return x.Op
+	}
+	return ""
+}
+
+func (x *PluginOutcome) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *PluginOutcome) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *PluginOutcome) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *PluginOutcome) GetResult() []byte {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
 var File_vandra_app_v1_plugin_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_plugin_proto_rawDesc = "" +
@@ -1184,7 +1328,18 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x14\n" +
 	"\x05ended\x18\x03 \x01(\bR\x05ended\"+\n" +
 	"\rRestartPlugin\x12\x1a\n" +
-	"\binstance\x18\x01 \x01(\tR\binstanceB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\binstance\x18\x01 \x01(\tR\binstance\"b\n" +
+	"\fReadPluginOp\x12\x0e\n" +
+	"\x02op\x18\x01 \x01(\tR\x02op\x12\x12\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node\x12\x1c\n" +
+	"\tprincipal\x18\x03 \x01(\tR\tprincipal\x12\x10\n" +
+	"\x03ack\x18\x04 \x01(\bR\x03ack\"{\n" +
+	"\rPluginOutcome\x12\x0e\n" +
+	"\x02op\x18\x01 \x01(\tR\x02op\x12\x16\n" +
+	"\x06method\x18\x02 \x01(\tR\x06method\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x12\n" +
+	"\x04code\x18\x04 \x01(\tR\x04code\x12\x16\n" +
+	"\x06result\x18\x05 \x01(\fR\x06resultB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_plugin_proto_rawDescOnce sync.Once
@@ -1198,7 +1353,7 @@ func file_vandra_app_v1_plugin_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_plugin_proto_rawDescData
 }
 
-var file_vandra_app_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_vandra_app_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_vandra_app_v1_plugin_proto_goTypes = []any{
 	(*PluginInstance)(nil), // 0: vandra.app.v1.PluginInstance
 	(*PluginGrant)(nil),    // 1: vandra.app.v1.PluginGrant
@@ -1215,13 +1370,15 @@ var file_vandra_app_v1_plugin_proto_goTypes = []any{
 	(*RevokePlugin)(nil),   // 12: vandra.app.v1.RevokePlugin
 	(*RevokedPlugin)(nil),  // 13: vandra.app.v1.RevokedPlugin
 	(*RestartPlugin)(nil),  // 14: vandra.app.v1.RestartPlugin
-	nil,                    // 15: vandra.app.v1.GrantPlugin.AfterEntry
+	(*ReadPluginOp)(nil),   // 15: vandra.app.v1.ReadPluginOp
+	(*PluginOutcome)(nil),  // 16: vandra.app.v1.PluginOutcome
+	nil,                    // 17: vandra.app.v1.GrantPlugin.AfterEntry
 }
 var file_vandra_app_v1_plugin_proto_depIdxs = []int32{
 	0,  // 0: vandra.app.v1.ListedPlugins.plugins:type_name -> vandra.app.v1.PluginInstance
 	0,  // 1: vandra.app.v1.PluginDetail.plugin:type_name -> vandra.app.v1.PluginInstance
 	1,  // 2: vandra.app.v1.PluginDetail.grants:type_name -> vandra.app.v1.PluginGrant
-	15, // 3: vandra.app.v1.GrantPlugin.after:type_name -> vandra.app.v1.GrantPlugin.AfterEntry
+	17, // 3: vandra.app.v1.GrantPlugin.after:type_name -> vandra.app.v1.GrantPlugin.AfterEntry
 	4,  // [4:4] is the sub-list for method output_type
 	4,  // [4:4] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
@@ -1241,7 +1398,7 @@ func file_vandra_app_v1_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_plugin_proto_rawDesc), len(file_vandra_app_v1_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
