@@ -604,9 +604,11 @@ func TestRecoveryRemovedAfterInterruptedAdd(t *testing.T) {
 }
 
 func TestRecoveryForcedCreationWithGossipedTerminalProof(t *testing.T) {
-	w := newNet(t, nodeA, nodeB)
-	w.form(voter(nodeA), voter(nodeB))
+	w := threeMembers(t, false)
+	w.crash(witness)
 	a, winner := w.nodes[nodeA], w.nodes[nodeB]
+	a.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
+	winner.cfg.Peers = func() []uint64 { return []uint64{nodeA} }
 	install := func(n *Node, g string) {
 		t.Helper()
 		cmd := registrar.Command{Kind: registrar.KindInstance, Instance: "x", Key: "instance/x", Generation: g, IfRevision: n.m.Get("instance/x").Revision, Value: []byte(fmt.Sprintf(`{"id":"x","generation":%q}`, g))}
@@ -615,7 +617,7 @@ func TestRecoveryForcedCreationWithGossipedTerminalProof(t *testing.T) {
 		}
 		n.publishApplied()
 	}
-	for _, n := range w.nodes {
+	for _, n := range []*Node{a, winner} {
 		n.cfg.LoadLocal = n.cfg.Store.Load
 		install(n, "G")
 	}
