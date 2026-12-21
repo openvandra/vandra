@@ -2392,6 +2392,7 @@ service Vandra {
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
+      permanent: true
       token_level: TOKEN_LEVEL_READ
       description:
         "Lists the Network's plugins as this Node knows them. Tokens "
@@ -2405,6 +2406,7 @@ service Vandra {
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
+      permanent: true
       token_level: TOKEN_LEVEL_READ
       description:
         "Reads one plugin and the permissions granted to it. Tokens require "
@@ -2418,6 +2420,7 @@ service Vandra {
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
+      permanent: true
       token_level: TOKEN_LEVEL_READ
       description:
         "Reads how one plugin has run on this Node since it started. Tokens "
@@ -2443,6 +2446,7 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
+      permanent: true
       token_level: TOKEN_LEVEL_MANAGE
       token_description: "Disable a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\"."
       description:
@@ -2470,6 +2474,7 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
+      permanent: true
       token_level: TOKEN_LEVEL_MANAGE
       token_description: "Revoke a permission from a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\"."
       description:
@@ -2484,6 +2489,7 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
+      permanent: true
       token_level: TOKEN_LEVEL_MANAGE
       token_description: "Restart a plugin on this Node. Requires Network or Node MANAGE scope."
       description:
@@ -2498,6 +2504,7 @@ service Vandra {
       kind: METHOD_KIND_COMMAND
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
+      permanent: true
       token_level: TOKEN_LEVEL_MANAGE
       token_description: "Start a failed plugin again on this Node. Requires Network or Node MANAGE scope."
       description:

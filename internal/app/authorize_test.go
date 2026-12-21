@@ -40,6 +40,9 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindOpenChannel, "agent.signIn browser.view", anyDevice},
 		{state.KindCommand, "session.send turn.cancel request.answer", anyDevice + " guest"},
 		{state.KindQuery, "file.find git.changes", anyDevice + " guest"},
+		{state.KindQuery, "plugin.list plugin.info plugin.stats", "device"},
+		{state.KindCommand, "plugin.enable plugin.disable plugin.grant plugin.revoke plugin.restart plugin.retry", "device"},
+		{state.KindReadOutcome, "plugin.disable plugin.revoke plugin.restart plugin.retry", "device"},
 		// Prompts are a kept device's to read and answer; never a guest's.
 		{state.KindCommand, "prompt.answer", "device"},
 		{state.KindQuery, "prompt.list", "device"},

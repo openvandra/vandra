@@ -26,7 +26,7 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1dvandra/app/v1/consensus.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a\x1avandra/app/v1/limits.proto\x1a\x1avandra/app/v1/plugin.proto\x1a\x1bvandra/app/v1/prompts.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\x96\xe0\x03\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1dvandra/app/v1/consensus.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a\x1avandra/app/v1/limits.proto\x1a\x1avandra/app/v1/plugin.proto\x1a\x1bvandra/app/v1/prompts.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xa4\xe0\x03\n" +
 	"\x06Vandra\x12\xed\x01\n" +
 	"\fApiCatalogue\x12\x16.google.protobuf.Empty\x1a\".google.protobuf.FileDescriptorSet\"\xa0\x01\xc2\xf3\x18\x9b\x01\n" +
 	"\rapi.catalogue\x10\x01\x1a\x04\x01\x02\x03\x05 \x012~Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.@\x01\x12\x80\x1c\n" +
@@ -325,27 +325,27 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\x0fProviderCatalog\x12\".vandra.app.v1.ListProviderCatalog\x1a\x1e.vandra.app.v1.ProviderCatalog\"K\xc2\xf3\x18G\n" +
 	"\x10provider.catalog\x10\x01\x1a\x01\x012.Lists the providers Vandra knows how to reach.\x12\xa6\x01\n" +
 	"\x0fProviderResolve\x12\x1e.vandra.app.v1.ResolveProvider\x1a!.vandra.app.v1.ProviderResolution\"P\xc2\xf3\x18L\n" +
-	"\x10provider.resolve\x10\x01\x1a\x01\x0123Works out how to reach a provider from its address.\x12\xbd\x01\n" +
+	"\x10provider.resolve\x10\x01\x1a\x01\x0123Works out how to reach a provider from its address.\x12\xbf\x01\n" +
 	"\n" +
-	"PluginList\x12\x1a.vandra.app.v1.ListPlugins\x1a\x1c.vandra.app.v1.ListedPlugins\"u\xc2\xf3\x18q\n" +
-	"\vplugin.list\x10\x01\x1a\x02\x01\x052ZLists the Network's plugins as this Node knows them. Tokens require Network or Node scope.@\x01\x12\xba\x01\n" +
+	"PluginList\x12\x1a.vandra.app.v1.ListPlugins\x1a\x1c.vandra.app.v1.ListedPlugins\"w\xc2\xf3\x18s\n" +
+	"\vplugin.list\x10\x01\x1a\x02\x01\x05(\x012ZLists the Network's plugins as this Node knows them. Tokens require Network or Node scope.@\x01\x12\xbc\x01\n" +
 	"\n" +
-	"PluginInfo\x12\x19.vandra.app.v1.ReadPlugin\x1a\x1b.vandra.app.v1.PluginDetail\"t\xc2\xf3\x18p\n" +
-	"\vplugin.info\x10\x01\x1a\x02\x01\x052YReads one plugin and the permissions granted to it. Tokens require Network or Node scope.@\x01\x12\xc3\x01\n" +
-	"\vPluginStats\x12\x19.vandra.app.v1.ReadPlugin\x1a\x1a.vandra.app.v1.PluginStats\"}\xc2\xf3\x18y\n" +
-	"\fplugin.stats\x10\x01\x1a\x02\x01\x052aReads how one plugin has run on this Node since it started. Tokens require Network or Node scope.@\x01\x12\xd8\x01\n" +
+	"PluginInfo\x12\x19.vandra.app.v1.ReadPlugin\x1a\x1b.vandra.app.v1.PluginDetail\"v\xc2\xf3\x18r\n" +
+	"\vplugin.info\x10\x01\x1a\x02\x01\x05(\x012YReads one plugin and the permissions granted to it. Tokens require Network or Node scope.@\x01\x12\xc5\x01\n" +
+	"\vPluginStats\x12\x19.vandra.app.v1.ReadPlugin\x1a\x1a.vandra.app.v1.PluginStats\"\x7f\xc2\xf3\x18{\n" +
+	"\fplugin.stats\x10\x01\x1a\x02\x01\x05(\x012aReads how one plugin has run on this Node since it started. Tokens require Network or Node scope.@\x01\x12\xd8\x01\n" +
 	"\fPluginEnable\x12\x1b.vandra.app.v1.EnablePlugin\x1a\x16.google.protobuf.Empty\"\x92\x01\xc2\xf3\x18\x8d\x01\n" +
-	"\rplugin.enable\x10\x02\x1a\x01\x01(\x012uEnables a plugin in the Network: a person's act, taken only on a Node holding the Network's current control document.\x12\xb0\x02\n" +
-	"\rPluginDisable\x12\x1c.vandra.app.v1.DisablePlugin\x1a\x17.vandra.app.v1.Disabled\"\xe7\x01\xc2\xf3\x18\xe2\x01\n" +
-	"\x0eplugin.disable\x10\x02\x1a\x02\x01\x052\\Disables a plugin: it stops on this Node at once, and the control document is written after.@\x04JjDisable a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\".\x12\xa3\x02\n" +
+	"\rplugin.enable\x10\x02\x1a\x01\x01(\x012uEnables a plugin in the Network: a person's act, taken only on a Node holding the Network's current control document.\x12\xb2\x02\n" +
+	"\rPluginDisable\x12\x1c.vandra.app.v1.DisablePlugin\x1a\x17.vandra.app.v1.Disabled\"\xe9\x01\xc2\xf3\x18\xe4\x01\n" +
+	"\x0eplugin.disable\x10\x02\x1a\x02\x01\x05(\x012\\Disables a plugin: it stops on this Node at once, and the control document is written after.@\x04JjDisable a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\".\x12\xa3\x02\n" +
 	"\vPluginGrant\x12\x1a.vandra.app.v1.GrantPlugin\x1a\x1c.vandra.app.v1.GrantedPlugin\"\xd9\x01\xc2\xf3\x18\xd4\x01\n" +
-	"\fplugin.grant\x10\x02\x1a\x01\x01(\x012\xbc\x01Grants a plugin a permission its manifest asks for. An elevated grant is confirmed by typing the instance id; a critical one is proposed, then confirmed with the proposal and the id typed.\x12\xb3\x02\n" +
-	"\fPluginRevoke\x12\x1b.vandra.app.v1.RevokePlugin\x1a\x1c.vandra.app.v1.RevokedPlugin\"\xe7\x01\xc2\xf3\x18\xe2\x01\n" +
-	"\rplugin.revoke\x10\x02\x1a\x02\x01\x052LRevokes a permission from a plugin, every scope of it, at once on this Node.@\x04J{Revoke a permission from a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\".\x12\x86\x02\n" +
-	"\rPluginRestart\x12\x1c.vandra.app.v1.RestartPlugin\x1a\x16.google.protobuf.Empty\"\xbe\x01\xc2\xf3\x18\xb9\x01\n" +
-	"\x0eplugin.restart\x10\x02\x1a\x02\x01\x052XRestarts a plugin on this Node, checking its generation and whether it is enabled first.@\x04JERestart a plugin on this Node. Requires Network or Node MANAGE scope.\x12\xe4\x01\n" +
-	"\vPluginRetry\x12\x1c.vandra.app.v1.RestartPlugin\x1a\x16.google.protobuf.Empty\"\x9e\x01\xc2\xf3\x18\x99\x01\n" +
-	"\fplugin.retry\x10\x02\x1a\x02\x01\x052/Starts again a plugin that failed on this Node.@\x04JPStart a failed plugin again on this Node. Requires Network or Node MANAGE scope.\x12{\n" +
+	"\fplugin.grant\x10\x02\x1a\x01\x01(\x012\xbc\x01Grants a plugin a permission its manifest asks for. An elevated grant is confirmed by typing the instance id; a critical one is proposed, then confirmed with the proposal and the id typed.\x12\xb5\x02\n" +
+	"\fPluginRevoke\x12\x1b.vandra.app.v1.RevokePlugin\x1a\x1c.vandra.app.v1.RevokedPlugin\"\xe9\x01\xc2\xf3\x18\xe4\x01\n" +
+	"\rplugin.revoke\x10\x02\x1a\x02\x01\x05(\x012LRevokes a permission from a plugin, every scope of it, at once on this Node.@\x04J{Revoke a permission from a plugin. Requires Network MANAGE scope; an agent or admission plugin also confirm \"stops <kind>\".\x12\x88\x02\n" +
+	"\rPluginRestart\x12\x1c.vandra.app.v1.RestartPlugin\x1a\x16.google.protobuf.Empty\"\xc0\x01\xc2\xf3\x18\xbb\x01\n" +
+	"\x0eplugin.restart\x10\x02\x1a\x02\x01\x05(\x012XRestarts a plugin on this Node, checking its generation and whether it is enabled first.@\x04JERestart a plugin on this Node. Requires Network or Node MANAGE scope.\x12\xe6\x01\n" +
+	"\vPluginRetry\x12\x1c.vandra.app.v1.RestartPlugin\x1a\x16.google.protobuf.Empty\"\xa0\x01\xc2\xf3\x18\x9b\x01\n" +
+	"\fplugin.retry\x10\x02\x1a\x02\x01\x05(\x012/Starts again a plugin that failed on this Node.@\x04JPStart a failed plugin again on this Node. Requires Network or Node MANAGE scope.\x12{\n" +
 	"\n" +
 	"RouterSave\x12\x19.vandra.app.v1.SaveRouter\x1a\x16.google.protobuf.Empty\":\xc2\xf3\x186\n" +
 	"\vrouter.save\x10\x02\x1a\x01\x01(\x012 Sets the Network's model router.\x12\x93\x01\n" +
