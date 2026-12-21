@@ -593,3 +593,16 @@ func TestRecoveryDominatedIsolationTail(t *testing.T) {
 		t.Fatal(h, err)
 	}
 }
+
+func TestRecoveryNullPolicy(t *testing.T) {
+	w, _, _ := sealedGroup(t)
+	n := w.nodes[nodeA]
+	ctx := context.Background()
+	if err := n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(registrar.Collection, "p00/0", []byte(`[null]`)) }); err != nil {
+		t.Fatal(err)
+	}
+	n.Stop()
+	if _, err := New(ctx, n.cfg); !errors.Is(err, ErrEvidence) {
+		t.Fatal("accepted transition without policy", err)
+	}
+}

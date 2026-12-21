@@ -62,6 +62,9 @@ type state struct {
 
 // Flush writes what changed since the last Flush.
 func (m *Machine) Flush(tx Tx) error {
+	if m.chunks["r00"] == 0 {
+		m.dirty.restrictions = true
+	}
 	if m.dirty.restrictions {
 		if err := putBucket(m, tx, "h", 0, []map[string][]string{m.ended}); err != nil {
 			return err
@@ -232,6 +235,9 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 	var st state
 	if err := json.Unmarshal(mb, &st); err != nil {
 		return nil, false, err
+	}
+	if st.Chunks["p00"] < 1 || st.Chunks["h00"] < 1 || st.Chunks["r00"] < 1 {
+		return nil, false, ErrInvalid
 	}
 	if err := validateManifest(st.Chunks, rows); err != nil {
 		return nil, false, err

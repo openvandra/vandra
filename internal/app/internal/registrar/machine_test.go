@@ -161,13 +161,17 @@ func TestLedgerBounds(t *testing.T) {
 }
 
 func TestRecoveryManifestCorruption(t *testing.T) {
-	for _, bad := range []string{"p00", "r00", "negative", "extra", "oversize", "duplicate"} {
+	for _, bad := range []string{"missing-p00", "missing-h00", "missing-r00", "p00", "r00", "negative", "extra", "oversize", "duplicate"} {
 		m := NewMachine(epoch1)
 		store := rows{}
 		if err := m.Save(store); err != nil {
 			t.Fatal(err)
 		}
 		switch bad {
+		case "missing-p00", "missing-h00", "missing-r00":
+			name := bad[len("missing-"):]
+			delete(m.chunks, name)
+			delete(store, name+"/0")
 		case "negative":
 			m.chunks["p00"] = -1
 		case "extra":

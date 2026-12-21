@@ -92,6 +92,11 @@ func (n *Node) loadTransition(ctx context.Context, m *registrar.Machine) error {
 	if len(b) > 256<<10 || json.Unmarshal(b, &d) != nil || !d.verify(n.cfg.Network) || m == nil || d.Plan.Epoch != m.Epoch {
 		return ErrEvidence
 	}
+	preimage := d.Plan
+	preimage.Image = [32]byte{}
+	if !m.RecoveryMatches(preimage.Digest()) {
+		return ErrEvidence
+	}
 	n.repair.installed = &d
 	n.cfg.Dir = n.epochDir(m.Epoch)
 	n.snaps, err = openSnapshots(n.cfg.Dir)
