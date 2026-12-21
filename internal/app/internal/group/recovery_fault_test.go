@@ -602,3 +602,58 @@ func TestRecoveryRemovedAfterInterruptedAdd(t *testing.T) {
 		t.Fatal("refused re-add did not discover removal")
 	}
 }
+
+func TestRecoveryForcedCreationWithGossipedTerminalProof(t *testing.T) {
+	w := newNet(t, nodeA, nodeB)
+	w.form(voter(nodeA), voter(nodeB))
+	a, winner := w.nodes[nodeA], w.nodes[nodeB]
+	install := func(n *Node, g string) {
+		t.Helper()
+		cmd := registrar.Command{Kind: registrar.KindInstance, Instance: "x", Key: "instance/x", Generation: g, IfRevision: n.m.Get("instance/x").Revision, Value: []byte(fmt.Sprintf(`{"id":"x","generation":%q}`, g))}
+		if result := n.m.Apply(n.m.Applied+1, registrar.Proposal{Principal: "person", Op: "install-" + g, Command: cmd}); result.Err() != nil {
+			t.Fatal(result)
+		}
+		n.publishApplied()
+	}
+	for _, n := range w.nodes {
+		n.cfg.LoadLocal = n.cfg.Store.Load
+		install(n, "G")
+	}
+	proof := registrar.Restriction{Instance: "x", Generation: "G", Origin: a.Origin(), Effect: "isolate", Hi: 1, Permission: "api.read", PermissionHi: 7}
+	var held registrar.Restrictions
+	if held.Hold(proof) != registrar.CodeOK {
+		t.Fatal("terminal proof")
+	}
+	if err := a.persistHeld(held); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := json.Marshal(restrictionMessage{"x", "G", registrar.Delta{Record: &proof}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	winner.receiveRestriction(nodeA, msg)
+	w.partition(nodeA)
+	install(a, "K")
+	if a.local.held.Blocked("x", "G") || winner.local.held.Cells["x/G"].Origins[a.Origin()] != proof {
+		t.Fatal("divergent evidence missing")
+	}
+	recoverSide(t, w, nodeB, nodeA, make(chan func(), 32), false)
+	w.heal()
+	ctx := context.Background()
+	plan, err := winner.PreviewRecovery(ctx, RecoveryRequest{Principal: "owner", Op: "reconcile", Force: true})
+	if err != nil || plan.Source != nodeB || len(plan.Survivors) != 2 {
+		t.Fatal("forced preview", err, plan.Source)
+	}
+	c, err := winner.round(ctx, plan)
+	if err != nil || c.plan.Digest() != plan.Digest() {
+		t.Fatal("forced reprobe", err)
+	}
+	recovered, err := registrar.DecodeMachine(c.image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cell := recovered.Restrictions().Cells["x/G"]
+	if !recovered.ActiveGeneration("x", "G") || cell.Origins[a.Origin()] != proof || !slices.Contains(cell.Ended, "K") {
+		t.Fatal("incomplete evidence join", cell)
+	}
+}
