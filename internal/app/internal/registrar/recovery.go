@@ -10,6 +10,15 @@ import (
 
 const KindConfirm Kind = "confirm"
 
+func (m *Machine) FoldRestrictions(h Restrictions) error {
+	code := m.restrictions.Merge(h)
+	if code != CodeOK {
+		return (Result{Code: code}).Err()
+	}
+	m.dirty.restrictions = true
+	return nil
+}
+
 type Recovery struct {
 	Recovering bool
 	Suspended  map[string]Revision

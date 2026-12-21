@@ -35,8 +35,9 @@ var Relayed = Timing{Election: 20, Heartbeat: 3, Quiet: 10}
 
 // Plugin is one member's raft instance.
 type Plugin struct {
-	host   consensus.Host
-	timing Timing
+	tailVersion uint64
+	host        consensus.Host
+	timing      Timing
 	// openFS opens the directory Start names; crash tests replace it.
 	openFS func(dir string) fsys
 
@@ -398,6 +399,7 @@ func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
 	if _, err := st.CreateSnapshot(ref.Index, st.conf, consensus.MarshalRef(ref)); err != nil {
 		return err
 	}
+	p.tailVersion++
 	if err := st.Compact(ref.Index); err != nil {
 		return err
 	}
@@ -479,10 +481,34 @@ func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64, error)
 	if p.st == nil || p.st.MemoryStorage == nil {
 		return nil, 0, consensus.ErrStopped
 	}
+	return readTail(p.st.MemoryStorage, from, limit)
+}
+
+// PinTail retains the synchronized storage while the kernel scans off-turn.
+func (p *Plugin) PinTail() (uint64, func(uint64, int) ([]consensus.Entry, uint64, error)) {
+	if p.st == nil || p.st.MemoryStorage == nil {
+		return p.tailVersion, nil
+	}
+	st := p.st.MemoryStorage
+	return p.tailVersion, func(from uint64, limit int) ([]consensus.Entry, uint64, error) { return readTail(st, from, limit) }
+}
+
+func (p *Plugin) VoterSets() ([]uint64, []uint64) {
+	convert := func(ids []uint64) []uint64 {
+		var out []uint64
+		for _, id := range ids {
+			out = append(out, p.st.nodes[id])
+		}
+		slices.Sort(out)
+		return out
+	}
+	return convert(p.st.conf.GetVoters()), convert(p.st.conf.GetVotersOutgoing())
+}
+
+func readTail(st *etcdraft.MemoryStorage, from uint64, limit int) ([]consensus.Entry, uint64, error) {
 	if limit < 1 || limit > 64 || from == ^uint64(0) {
 		return nil, 0, errors.New("raft: invalid tail range")
 	}
-	st := p.st
 	first, err := st.FirstIndex()
 	if err != nil {
 		return nil, 0, err
@@ -587,6 +613,9 @@ func (p *Plugin) process() {
 		}
 		if !etcdraft.IsEmptySnap(rd.Snapshot) {
 			_ = st.ApplySnapshot(rd.Snapshot)
+		}
+		if len(rd.Entries) > 0 || !etcdraft.IsEmptySnap(rd.Snapshot) {
+			p.tailVersion++
 		}
 		_ = st.Append(rd.Entries)
 		if n := len(rd.Entries); n > 0 {

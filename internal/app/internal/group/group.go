@@ -52,6 +52,7 @@ type Clock interface {
 
 // Config is what a Node's group needs.
 type Config struct {
+	Exchange  func(context.Context, uint64, []byte) ([]byte, error)
 	LoadLocal func(context.Context) (map[string][]byte, error)
 	Peers     func() []uint64
 	Self      uint64
@@ -86,11 +87,12 @@ var (
 
 // Node is one member's kernel.
 type Node struct {
-	local localState
-	cfg   Config
-	mu    sync.Mutex
-	cons  consensus.Plugin
-	m     *registrar.Machine
+	repair recoveryState
+	local  localState
+	cfg    Config
+	mu     sync.Mutex
+	cons   consensus.Plugin
+	m      *registrar.Machine
 	// join is a join whose snapshot has not arrived.
 	join              *joinState
 	syncMembershipDir func(string) error
