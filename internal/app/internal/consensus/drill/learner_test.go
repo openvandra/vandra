@@ -31,13 +31,13 @@ func TestSleepingLearnerCatchesUpFromSnapshotLargerThanAMessage(t *testing.T) {
 	}
 	c.until(time.Minute, "laptop caught up", func() bool { return c.value(laptop, "k") == "after" })
 	c.until(time.Minute, "laptop fresh again", l.Fresh)
-	if len(l.doc.encode()) <= 1<<20 {
+	if len(l.doc.encode()) <= consensus.MaxMessageSize {
 		t.Fatalf("snapshot of %d bytes is not larger than a message", len(l.doc.encode()))
 	}
 	if l.installs == 0 {
 		t.Fatal("laptop caught up from the log, not a snapshot")
 	}
-	if c.oversized != 0 || c.maxMessage > 1<<20 {
+	if c.oversized != 0 || c.maxMessage > consensus.MaxMessageSize {
 		t.Fatalf("oversized messages: %d, largest %d", c.oversized, c.maxMessage)
 	}
 }

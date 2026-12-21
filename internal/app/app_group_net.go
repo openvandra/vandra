@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -37,7 +38,11 @@ type groupTransport struct {
 	s *groupnet.Sender
 }
 
-func (t groupTransport) Send(to uint64, msg []byte) { t.s.Send(to, msg) }
+func (t groupTransport) Send(to uint64, msg []byte) {
+	if err := t.s.Send(to, msg); err != nil {
+		slog.Warn("consensus message rejected", "bytes", len(msg), "limit", groupnet.MaxMessage, "err", err)
+	}
+}
 
 func (t groupTransport) Fetch(ctx context.Context, from uint64, d [32]byte) ([]byte, error) {
 	node, ok := t.a.consensusNode(from)
@@ -59,6 +64,9 @@ func (t groupTransport) Fetch(ctx context.Context, from uint64, d [32]byte) ([]b
 
 // deliverConsensus sends a batch to the Node whose consensus id is to.
 func (a *App) deliverConsensus(ctx context.Context, to uint64, batch [][]byte) error {
+	if !groupnet.Check(batch) {
+		return errors.New("app: invalid or oversized consensus batch")
+	}
 	node, ok := a.consensusNode(to)
 	if !ok {
 		return errNoConsensusNode
@@ -90,8 +98,11 @@ func (r consensusReceiver) Query(_ context.Context, peer keywire.Peer, args []by
 		return nil, forbidden()
 	}
 	m := &apppb.ConsensusMessages{}
-	if proto.Unmarshal(args, m) != nil || !groupnet.Check(m.GetMessages()) {
+	if proto.Unmarshal(args, m) != nil {
 		return nil, invalid("malformed batch")
+	}
+	if !groupnet.Check(m.GetMessages()) {
+		return nil, invalid("invalid or oversized consensus batch")
 	}
 	for _, b := range m.GetMessages() {
 		g.Recv(from, b)

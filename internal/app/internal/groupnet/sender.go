@@ -4,6 +4,7 @@ package groupnet
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -46,11 +47,13 @@ func NewSender(ctx context.Context, deliver Deliver, run func(func())) *Sender {
 	return &Sender{ctx: ctx, deliver: deliver, run: run, peers: map[uint64]*peer{}}
 }
 
-// Send queues msg for to; a message too large, or one past the peer's
-// bound, is dropped.
-func (s *Sender) Send(to uint64, msg []byte) {
-	if len(msg) > MaxMessage || s.ctx.Err() != nil {
-		return
+// Send rejects oversized messages and drops messages past the peer's queue bound.
+func (s *Sender) Send(to uint64, msg []byte) error {
+	if len(msg) > MaxMessage {
+		return errors.New("groupnet: consensus message exceeds the single-message limit")
+	}
+	if s.ctx.Err() != nil {
+		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -60,13 +63,14 @@ func (s *Sender) Send(to uint64, msg []byte) {
 		s.peers[to] = p
 	}
 	if len(p.queue) >= consensus.QueuePerPeer {
-		return
+		return nil
 	}
 	p.queue = append(p.queue, msg)
 	if !p.sending {
 		p.sending = true
 		s.run(func() { s.drain(to, p) })
 	}
+	return nil
 }
 
 // drain sends p's queue in batches until it is empty.
