@@ -26,10 +26,10 @@ func (m *Machine) FoldRestrictions(h Restrictions) error {
 		return (Result{Code: code}).Err()
 	}
 	m.cellEnds(Revision{Epoch: m.Epoch, Index: m.Applied}, old, h)
-	m.restrictions.limitOrdinary()
+	m.restrictions.limitOrdinary(old)
 	for key, r := range m.restrictions.Rows {
 		prior := old.Rows[key]
-		if r.End && (!prior.End || r.Hi > prior.Hi) && m.ActiveGeneration(r.Instance, r.Generation) {
+		if r.End && r.Hi > prior.Hi && m.ActiveGeneration(r.Instance, r.Generation) {
 			m.end(Revision{Epoch: m.Epoch, Index: m.Applied}, Command{Instance: r.Instance, Key: GrantPrefix(r.Instance, r.Generation) + r.Permission + "/"})
 		}
 	}
@@ -205,9 +205,17 @@ func (m *Machine) RecoveryMatches(plan [32]byte) bool {
 
 // Select targets after collecting every survivor so arrival order cannot
 // choose which permissions require all-scope deletion.
-func (s Restrictions) limitOrdinary() {
+func (s Restrictions) limitOrdinary(old Restrictions) {
 	if len(s.Rows) <= MaxOrdinary {
 		return
+	}
+	// Preserve the winner's ordinary slots. A sibling can only end a
+	// reviewed grant with a strictly newer origin watermark.
+	reserved := map[string]bool{}
+	for _, r := range old.Rows {
+		if r.Effect == "revoke" && !r.End {
+			reserved[r.Instance+"/"+r.Generation+"/"+r.Permission] = true
+		}
 	}
 	targets := map[string][]string{}
 	var keys []string
@@ -221,8 +229,17 @@ func (s Restrictions) limitOrdinary() {
 		}
 		targets[target] = append(targets[target], key)
 	}
-	slices.Sort(keys)
-	for _, target := range keys[min(len(keys), MaxOrdinary):] {
+	available := MaxOrdinary
+	var incoming []string
+	for _, target := range keys {
+		if reserved[target] {
+			available--
+		} else {
+			incoming = append(incoming, target)
+		}
+	}
+	slices.Sort(incoming)
+	for _, target := range incoming[min(len(incoming), max(0, available)):] {
 		for _, key := range targets[target] {
 			r := s.Rows[key]
 			r.End = true

@@ -554,3 +554,32 @@ func TestRecoveryHistoryRefinesIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryFoldPreservesReviewedRegrant(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Apply(1, Proposal{Principal: "owner", Op: "install", Command: instanceCmd(m, "x", "g")})
+	r := Restriction{Instance: "x", Generation: "g", Origin: "one", Hi: 1, Effect: "revoke", Permission: "z"}
+	for i := range MaxOrdinary {
+		if m.restrictions.Hold(r) != CodeOK {
+			t.Fatal(i)
+		}
+		r.Permission = fmt.Sprintf("p%d", i)
+	}
+	key := GrantPrefix("x", "g") + "z/all/"
+	m.write(Revision{Epoch: epoch1, Index: 2}, key, []byte(`{"permission":"z","after":{"one":1}}`))
+	m.Skip(3)
+	var h Restrictions
+	r.Permission = "a"
+	if h.Hold(r) != CodeOK || m.FoldRestrictions(h) != nil || !m.restrictions.Rows[r.key()].End || m.Get(key).Value == nil {
+		t.Fatal("new target displaced reviewed grant")
+	}
+	r.Permission = "z"
+	r.End = true
+	if h.Hold(r) != CodeOK || m.FoldRestrictions(h) != nil || m.Get(key).Value == nil {
+		t.Fatal("equal watermark deleted reviewed grant")
+	}
+	r.Hi++
+	if h.Hold(r) != CodeOK || m.FoldRestrictions(h) != nil || m.Get(key).Value != nil {
+		t.Fatal("newer end lost")
+	}
+}
