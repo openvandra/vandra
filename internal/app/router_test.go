@@ -342,3 +342,47 @@ func TestRouterConcurrentSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterWriterDeadline(t *testing.T) {
+	one, _, _, nodes := newNodeFixtures(t, withBridges(t))
+	one.must("router.save", &apppb.SaveRouter{Router: "sticky"})
+	id, _ := bridgeTo(t, one, nodes.self, "gate", "")
+	pick := one.storedProvider(id)
+	one.send(sidA, "hold")
+	var active *turn
+	one.eventually("active turn", func() bool {
+		one.app.mu.Lock()
+		defer one.app.mu.Unlock()
+		active = one.app.active[sidA]
+		return active != nil
+	})
+	locked := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- one.srv.Update(one.ctx, func(tx state.Tx) error {
+			if err := tx.Delete(routersName, "sticky"); err != nil {
+				return err
+			}
+			close(locked)
+			time.Sleep(650 * time.Millisecond)
+			return nil
+		})
+	}()
+	select {
+	case <-locked:
+	case err := <-done:
+		t.Fatal(err)
+	}
+	start := time.Now()
+	selected, err := one.app.routeBridge(one.ctx, pick, sidA, &apppb.BridgeTurn{})
+	if err != nil || selected == nil || selected.provider != pick || selected.fallback != context.DeadlineExceeded.Error() || time.Since(start) > 450*time.Millisecond {
+		t.Fatalf("writer delayed fallback: %+v %v after %v", selected, err, time.Since(start))
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	one.eventually("writer drained", func() bool { return one.app.routerPreparing.Load() == 0 })
+	if active.routeVia.Load() != nil || one.rows(routersName)["sticky"] != nil || one.turnAt(sidA, active.record.GetId()).GetVia() != nil {
+		t.Fatal("abandoned routing published after the writer released")
+	}
+}

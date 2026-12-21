@@ -61,7 +61,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	var id string
 	var settings *apppb.RouterSettings
 	var previous *apppb.TurnVia
-	err := a.srv.Update(decisionCtx, func(tx state.Tx) error {
+	err := a.routeUpdate(decisionCtx, func(tx state.Tx) error {
 		s, err := loadSession(tx, session)
 		if err != nil {
 			return err
@@ -89,15 +89,25 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		if why != "" {
 			selected.router = id
 		}
-		if err := a.srv.Update(ctx, func(tx state.Tx) error { return a.recordRouterVia(tx, session, t, selected) }); err != nil {
-			return nil, err
+		err := a.routeUpdate(decisionCtx, func(tx state.Tx) error {
+			return a.recordRouterVia(tx, session, t, selected)
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if !routeWaitFailed(err) {
+				return nil, err
+			}
+			selected.fallback = routerFailure(err)
+			selected.decidedUs = uint64(max(1, time.Since(began).Microseconds()))
 		}
 		t.routed = true
 		t.upstream = selected
 		return selected, nil
 	}
-	if decisionCtx.Err() != nil {
-		return manual(routerFailure(decisionCtx.Err()))
+	if routeWaitFailed(err) {
+		return manual(routerFailure(err))
 	}
 	if err != nil {
 		return nil, err
@@ -131,11 +141,11 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		}
 	}
 	// Publish the exact capability snapshot used for this turn before sharing content.
-	if err := a.srv.Update(decisionCtx, func(tx state.Tx) error {
+	if err := a.routeUpdate(decisionCtx, func(tx state.Tx) error {
 		return putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities})
 	}); err != nil {
-		if decisionCtx.Err() != nil && choices[request.Pick] != nil {
-			return manual(routerFailure(decisionCtx.Err()))
+		if routeWaitFailed(err) && choices[request.Pick] != nil {
+			return manual(routerFailure(err))
 		}
 		return nil, err
 	}
@@ -201,9 +211,12 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	if instance {
 		a.routeCounted(id, elapsed, err)
 	}
-	err = a.srv.Update(ctx, func(tx state.Tx) error {
+	err = a.routeUpdate(decisionCtx, func(tx state.Tx) error {
 		return a.recordRouterVia(tx, session, t, selected)
 	})
+	if routeWaitFailed(err) && choices[request.Pick] != nil {
+		return manual(routerFailure(err))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -211,6 +224,53 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 	t.routed = true
 	return selected, nil
 }
+
+func routeWaitFailed(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, broker.ErrBusy)
+}
+
+// State.Update waits for the writer before consulting its context. Share the
+// discovery limit with those waits. The unbuffered handoff ensures an abandoned
+// waiter cannot access the turn or stage writes after the caller falls back.
+func (a *App) routeUpdate(ctx context.Context, update func(state.Tx) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if a.routerPreparing.Add(1) > broker.Slots {
+		a.routerPreparing.Add(-1)
+		return broker.ErrBusy
+	}
+	acquired := make(chan struct{})
+	finished := make(chan error, 1)
+	a.turns.Go(func() {
+		err := a.srv.Update(ctx, func(tx state.Tx) error {
+			select {
+			case acquired <- struct{}{}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if end, ok := ctx.Deadline(); ok && !time.Now().Before(end) {
+				return context.DeadlineExceeded
+			}
+			return update(tx)
+		})
+		a.routerPreparing.Add(-1)
+		finished <- err
+	})
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-finished:
+		return err
+	case <-acquired:
+		// A transaction in progress owns its result until commit or rollback.
+		return <-finished
+	}
+}
+
 func (a *App) recordRouterVia(tx state.Tx, session string, t *turn, u *routedUpstream) error {
 	via := &apppb.TurnVia{Node: u.provider.GetNode(), Agent: u.provider.GetEngine(), Provider: u.provider.GetEngineProvider(), Model: u.model,
 		Router: u.router, Fallback: u.fallback, DecidedUs: u.decidedUs}
@@ -292,15 +352,17 @@ func (a *App) prepareRoute(ctx context.Context, id string, settings *apppb.Route
 	}
 	ready := make(chan routeInput, 1)
 	a.turns.Go(func() {
-		defer a.routerPreparing.Add(-1)
 		input := routeInput{id: id}
+		defer func() {
+			a.routerPreparing.Add(-1)
+			ready <- input
+		}()
 		if settings != nil {
 			input.router, input.instance, input.why, input.id = a.defaultRouter(ctx, settings)
 		} else {
 			input.router, input.instance, input.why = a.routerFor(ctx, id)
 		}
 		if input.router == nil || ctx.Err() != nil {
-			ready <- input
 			return
 		}
 		candidates, choices := a.routerCandidates(ctx, pick, model, previous)
@@ -313,7 +375,6 @@ func (a *App) prepareRoute(ctx context.Context, id string, settings *apppb.Route
 			request.Content, _ = protojson.Marshal(content)
 		}
 		input.request, input.choices = request, choices
-		ready <- input
 	})
 	select {
 	case input := <-ready:
