@@ -307,6 +307,7 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 		res, err = n.call(ctx, from, q)
 	}
 	if err != nil || res.Ref == nil || res.Plan != a.Plan {
+		n.checkPendingRemoval(ctx, a, a.Raft)
 		return
 	}
 	image, err := n.cfg.Transport.Fetch(ctx, from, res.Ref.Digest)

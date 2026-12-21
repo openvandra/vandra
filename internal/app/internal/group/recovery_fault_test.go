@@ -554,3 +554,32 @@ func TestRecoveryForgedQuorumNamesSilentAnchor(t *testing.T) {
 		t.Fatal("unanchored respondents fenced a healthy member", answers)
 	}
 }
+
+func TestRecoveryRemovedAfterInterruptedAdd(t *testing.T) {
+	w := newNet(t, nodeA, nodeB)
+	w.form(voter(nodeA), member(nodeB, consensus.Learner))
+	n := w.nodes[nodeB]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Peers = func() []uint64 { return []uint64{nodeA} }
+	n.publishApplied()
+	p := RecoveryPlan{Epoch: consensus.Epoch{N: 2, Node: nodeA}, Members: []consensus.Member{voter(nodeA)}, Predecessor: n.m.Epoch, Lineage: n.ancestry()}
+	d := decision{Plan: p}
+	a, err := n.fenceFor(context.Background(), d, n.incarnation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.cfg.Exchange = func(_ context.Context, _ uint64, b []byte) ([]byte, error) {
+		var q request
+		if err := json.Unmarshal(b, &q); err != nil {
+			return nil, err
+		}
+		if q.Kind != "removed" || q.Reservation.Raft != a.Raft {
+			return nil, ErrEvidence
+		}
+		return json.Marshal(reply{Nonce: q.Nonce, Plan: q.Reservation.Plan, Raft: a.Raft, Source: Survivor{Epoch: p.Epoch, Conf: 9, Members: p.Members}})
+	}
+	n.adoptVerified(context.Background(), nodeA, d, n.incarnation)
+	if !n.repair.fence.Removed {
+		t.Fatal("refused re-add did not discover removal")
+	}
+}
