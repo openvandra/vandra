@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -143,7 +144,10 @@ func TestRecoveryDoubleFullRestart(t *testing.T) {
 		t.Fatal("isolation lost")
 	}
 	r.Permission = "another"
-	if got, err = n.Take(r, res.Revision); err != nil || got.Effect != "isolate" || n.local.held.Cells["x/g"].Origins["owner"].Permission != "one-more" {
+	if _, err = n.Take(r, res.Revision); !errors.Is(err, registrar.ErrStaleInstance) {
+		t.Fatal("accepted stale revision", err)
+	}
+	if got, err = n.Take(r, n.AppliedEntry("instance/x").Revision); err != nil || got.Effect != "isolate" || n.local.held.Cells["x/g"].Origins["owner"].Permission != "one-more" {
 		t.Fatal(got, err)
 	}
 }
@@ -469,11 +473,26 @@ func TestRecoverySupersededUnready(t *testing.T) {
 	}
 }
 
+// The harness stores both collections in one map. Read only registrar
+// buckets on the machine load, keeping authority in the local read.
+type joinMachineStore struct{ Store }
+
+func (s joinMachineStore) Load(ctx context.Context) (map[string][]byte, error) {
+	rows, err := s.Store.Load(ctx)
+	for k := range rows {
+		if k != "meta" && !strings.Contains(k, "/") {
+			delete(rows, k)
+		}
+	}
+	return rows, err
+}
+
 func TestRecoveryFreshJoinRoot(t *testing.T) {
 	w := newNet(t, nodeA, nodeB)
-	w.form(voter(nodeA), voter(nodeB))
+	w.form(voter(nodeA), member(nodeB, consensus.Learner))
 	n := w.nodes[nodeA]
 	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Store = joinMachineStore{n.cfg.Store}
 	n.repair.installed = &decision{Removed: true}
 	n.cfg.Dir = n.epochDir(n.m.Epoch)
 	if err := n.Join(consensus.Epoch{N: 3, Node: nodeB}, []consensus.Member{voter(nodeB), member(nodeA, consensus.Learner)}); err != nil {
@@ -521,5 +540,34 @@ func TestRestrictionFlightLimit(t *testing.T) {
 	n.proposeRestriction("0", nil)
 	if p.count != 5 {
 		t.Fatal(p.count)
+	}
+}
+
+type isolationTail struct {
+	consensus.Plugin
+	tailSource
+}
+
+func (s isolationTail) PinTail() (uint64, func(uint64, int) ([]consensus.Entry, uint64, error)) {
+	return 1, func(from uint64, _ int) ([]consensus.Entry, uint64, error) {
+		r := registrar.Restriction{Instance: "x", Generation: "g", Origin: "1", Effect: "isolate", Hi: 1}
+		b, _ := json.Marshal(registrar.Delta{Record: &r})
+		p := registrar.Proposal{Principal: "peer", Op: "late", Command: registrar.Command{Kind: registrar.KindRestrict, Instance: "x", Generation: "g", Key: "instance/x", Value: b}}
+		return []consensus.Entry{{Index: from + 1, Term: 1, Data: p.Encode()}}, 0, nil
+	}
+}
+func TestRecoveryDominatedIsolationTail(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cons = isolationTail{n.cons, n.cons.(tailSource)}
+	n.local.held.Retired = map[string]bool{"x/g": true}
+	p, err := n.capture(context.Background(), nodeA, newIncarnation(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := registrar.DecodeRestrictions(p.held)
+	if err != nil || len(h.Cells) != 0 || !h.Retired["x/g"] {
+		t.Fatal(h, err)
 	}
 }
