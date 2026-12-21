@@ -70,6 +70,9 @@ func (a *App) runPluginOperation(ctx context.Context, call state.UnlockedCall) e
 	case registrar.Done:
 		return nil
 	case registrar.Failed:
+		if intent.Code == "acknowledged" {
+			return &state.Rejection{Code: "failed_precondition", Message: "uncertain operation already acknowledged"}
+		}
 		return &state.Rejection{Code: "failed_precondition", Message: "nothing to retry"}
 	default:
 		return &state.Rejection{Code: intent.Status, Message: "check plugin.op for this operation"}

@@ -292,6 +292,10 @@ func TestPluginLostCallAcknowledgement(t *testing.T) {
 			t.Fatal(out, code)
 		}
 	}
+	query["principal"] = principal
+	if out, code := asCLI(t, f, keywire.Key{}, pluginOpQuery, pluginJSON(query)); code != "forbidden" {
+		t.Fatal(out, code)
+	}
 	if _, err := f.app.forwardPluginOp(f.ctx, keywire.Peer{}, mustMarshal(&apppb.ForwardPluginOp{Device: []byte{1}, Request: &apppb.ReadPluginOp{Op: "lost"}})); err == nil {
 		t.Fatal("malformed device accepted")
 	}

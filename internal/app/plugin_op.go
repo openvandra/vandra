@@ -93,7 +93,7 @@ func (a *App) readOperation(ctx context.Context, peer keywire.Peer, m *apppb.Rea
 	}
 	if found {
 		result := entry.Result
-		if other && result.Status != registrar.Unknown && (!m.Ack || result.Code != "acknowledged") {
+		if other && result.Status != registrar.Unknown {
 			return nil, forbidden()
 		}
 		if other && !m.Ack {
