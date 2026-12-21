@@ -3,6 +3,7 @@ package group
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
@@ -59,6 +60,7 @@ func (n *Node) committed(ents []consensus.Entry) {
 		n.m, fresh = registrar.NewMachine(epoch), true
 	}
 	s := n.cons.Status()
+	n.revalidate(s.Conf, n.cons.Members(), s.Joint)
 	var done []applied
 	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
 		for _, e := range ents {
@@ -175,6 +177,7 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 		n.failed = err
 		return err
 	}
+	n.revalidate(ref.Index, ref.Members, n.cons.Status().Joint)
 	if n.contains(ref) {
 		return nil
 	}
@@ -194,9 +197,32 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 		}
 	}
 	n.m, n.lastSnap, n.snapBytes = m, ref.Index, 0
+	if err := n.reconcileInvitations(); err != nil {
+		n.fail(err)
+		return err
+	}
 	n.publishApplied()
 	if m.Applied%hashEvery == 0 {
 		n.remember()
 	}
 	return nil
+}
+
+func (n *Node) revalidate(conf uint64, members []consensus.Member, joint bool) {
+	if n.cfg.LoadLocal == nil {
+		return
+	}
+	raft := n.cons.Status().Raft
+	if !joint && n.local.conf == conf && slices.ContainsFunc(members, func(m consensus.Member) bool { return m.ID == n.cfg.Self && m.Raft == raft }) {
+		return
+	}
+	n.local.mu.Lock()
+	n.local.conf = conf
+	n.local.provisional = true
+	n.local.mu.Unlock()
+	for id, r := range n.reads {
+		r.finish(registrar.Entry{}, registrar.ErrUnavailable)
+		delete(n.reads, id)
+	}
+	n.repair.barrier = nil
 }

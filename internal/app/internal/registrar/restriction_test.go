@@ -12,7 +12,7 @@ func TestRecoveryPolicyBarrier(t *testing.T) {
 	m := NewMachine(epoch1)
 	apply := func(c Command) Result {
 		i := m.Applied + 1
-		return m.Apply(i, Proposal{Op: fmt.Sprint(i), Principal: "person", At: 100, Command: c})
+		return m.Apply(i, Proposal{Op: fmt.Sprint(i), Principal: "person", VerifiedDevice: "person", At: 100, Command: c})
 	}
 	inst := apply(instanceCmd(m, "x", "g"))
 	grants := map[string]Revision{}
@@ -74,7 +74,7 @@ func restrictionProposal(t *testing.T, op string, record Restriction, e Evidence
 
 func TestOverflowProofIndependentOfOrigin(t *testing.T) {
 	m := NewMachine(epoch1)
-	m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")})
+	m.Apply(1, Proposal{Op: "install", Principal: "person", VerifiedDevice: "person", Command: instanceCmd(m, "x", "g")})
 	r := Restriction{Instance: "x", Generation: "g", Origin: "one", Hi: 1, Effect: "revoke"}
 	m.restrictions.Rows = map[string]Restriction{}
 	for i := range MaxRestrictions {
@@ -111,7 +111,7 @@ func TestOverflowProofIndependentOfOrigin(t *testing.T) {
 
 func TestStickyRetirementCapacityAndReplay(t *testing.T) {
 	m := NewMachine(epoch1)
-	m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")})
+	m.Apply(1, Proposal{Op: "install", Principal: "person", VerifiedDevice: "person", Command: instanceCmd(m, "x", "g")})
 	r := Restriction{Instance: "x", Generation: "g", Origin: "one", Hi: 2, Effect: "isolate"}
 	for i := 1; i <= 8; i++ {
 		id := fmt.Sprint(i)
@@ -124,7 +124,7 @@ func TestStickyRetirementCapacityAndReplay(t *testing.T) {
 	next := instanceCmd(m, "x", "k")
 	r.Hi = 1
 	m.Apply(10, restrictionProposal(t, "late", r, Evidence{Ended: []string{"9"}}))
-	if got := m.Apply(11, Proposal{Op: "stale", Principal: "person", Command: next}); got.Code != CodeReserved {
+	if got := m.Apply(11, Proposal{Op: "stale", Principal: "person", VerifiedDevice: "person", Command: next}); got.Code != CodeReserved {
 		t.Fatal(got)
 	}
 	m.restrictions.Retired = map[string]bool{}
@@ -144,7 +144,7 @@ func TestStickyRetirementCapacityAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	next.Kind, next.Value = KindRetire, b
-	p := Proposal{Op: "retire", Principal: "person", Command: next}
+	p := Proposal{Op: "retire", Principal: "person", VerifiedDevice: "person", Command: next}
 	m.restrictions.Retired["extra/g"] = true
 	if got := m.Apply(12, p); got.Code != CodeFull || m.active["x"] != "g" {
 		t.Fatal(got)
@@ -170,7 +170,7 @@ func TestStickyRetirementCapacityAndReplay(t *testing.T) {
 
 func TestIsolationCapacityAndGenerationHistory(t *testing.T) {
 	m := NewMachine(epoch1)
-	m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")})
+	m.Apply(1, Proposal{Op: "install", Principal: "person", VerifiedDevice: "person", Command: instanceCmd(m, "x", "g")})
 	for i := range MaxCells {
 		instance := fmt.Sprintf("node%d", i)
 		if i == 0 {
@@ -185,7 +185,7 @@ func TestIsolationCapacityAndGenerationHistory(t *testing.T) {
 	if got := m.restrictions.Hold(extra); got != CodeFull {
 		t.Fatal(got)
 	}
-	result := m.Apply(2, Proposal{Op: "replace", Principal: "person", Command: instanceCmd(m, "x", "fresh")})
+	result := m.Apply(2, Proposal{Op: "replace", Principal: "person", VerifiedDevice: "person", Command: instanceCmd(m, "x", "fresh")})
 	if result.Err() != nil || m.restrictions.Hold(extra) != CodeOK {
 		t.Fatal(result)
 	}
@@ -196,7 +196,7 @@ func TestIsolationCapacityAndGenerationHistory(t *testing.T) {
 	if ids := restored.ended["x"]; len(ids) != 2 || ids[0] != "conflict" || ids[1] != "g" {
 		t.Fatal(ids)
 	}
-	if restored.Apply(3, Proposal{Op: "revive", Principal: "person", Command: instanceCmd(restored, "x", "g")}).Code != CodeStaleGen {
+	if restored.Apply(3, Proposal{Op: "revive", Principal: "person", VerifiedDevice: "person", Command: instanceCmd(restored, "x", "g")}).Code != CodeStaleGen {
 		t.Fatal("revived ended generation")
 	}
 	var overlay Restrictions
@@ -216,16 +216,16 @@ func TestIsolationCapacityAndGenerationHistory(t *testing.T) {
 
 func TestRecoveryDisableCoverage(t *testing.T) {
 	m := NewMachine(epoch1)
-	m.Apply(1, Proposal{Op: "install", Principal: "person", Command: instanceCmd(m, "x", "g")})
+	m.Apply(1, Proposal{Op: "install", Principal: "person", VerifiedDevice: "person", Command: instanceCmd(m, "x", "g")})
 	r := Restriction{Instance: "x", Generation: "g", Effect: "disable", Origin: "peer", Hi: 1}
 	m.Apply(2, restrictionProposal(t, "disable", r, Evidence{}))
 	enabled := instanceCmd(m, "x", "g")
 	enabled.Value = []byte(`{"id":"x","generation":"g","enabled_after":{"peer":2}}`)
-	if m.Apply(3, Proposal{Op: "future", Principal: "person", Command: enabled}).Code != CodeInvalid {
+	if m.Apply(3, Proposal{Op: "future", Principal: "person", VerifiedDevice: "person", Command: enabled}).Code != CodeInvalid {
 		t.Fatal("future disable covered")
 	}
 	enabled.Value = []byte(`{"id":"x","generation":"g","enabled_after":{"peer":1}}`)
-	if m.Apply(4, Proposal{Op: "enable", Principal: "person", Command: enabled}).Err() != nil || m.Restricted(Restrictions{}, "x", "g", "", nil) {
+	if m.Apply(4, Proposal{Op: "enable", Principal: "person", VerifiedDevice: "person", Command: enabled}).Err() != nil || m.Restricted(Restrictions{}, "x", "g", "", nil) {
 		t.Fatal("failed to cover known disable")
 	}
 	r.Hi++
@@ -260,7 +260,7 @@ func TestResentRevokeAfterRegistrarFills(t *testing.T) {
 	m := NewMachine(epoch1)
 	apply := func(c Command) Result {
 		index := m.Applied + 1
-		res := m.Apply(index, Proposal{Principal: "person", Op: fmt.Sprint(index), Command: c})
+		res := m.Apply(index, Proposal{Principal: "person", VerifiedDevice: "person", Op: fmt.Sprint(index), Command: c})
 		if res.Err() != nil {
 			t.Fatal(res)
 		}

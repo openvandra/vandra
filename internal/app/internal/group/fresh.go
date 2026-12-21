@@ -121,6 +121,9 @@ func (n *Node) Fresh() bool {
 func (n *Node) StampAge() (time.Duration, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.stampAgeLocked()
+}
+func (n *Node) stampAgeLocked() (time.Duration, bool) {
 	switch {
 	case n.failed != nil || n.diverged || n.m == nil || n.local.provisional || n.m.Recovering():
 		return 0, false

@@ -36,7 +36,8 @@ func ForCaller(ctx context.Context, proposal Proposal) Proposal {
 	return proposal
 }
 
-func (m *Machine) execute(entry ledgerEntry, command Command) Result {
+func (m *Machine) execute(entry ledgerEntry, p Proposal) Result {
+	command := p.Command
 	if command.Kind == KindComplete || command.Kind == KindAck {
 		return m.settle(entry, command)
 	}
@@ -58,7 +59,7 @@ func (m *Machine) execute(entry ledgerEntry, command Command) Result {
 		return Result{Code: CodeLedgerFull}
 	}
 	if command.Kind != KindDispatch {
-		entry.Result = m.run(revision, command)
+		entry.Result = m.run(revision, p)
 	}
 	if command.Kind == KindRestrict && (entry.Result.Code == CodeFull || entry.Result.Code == CodeStaleGen) {
 		return entry.Result

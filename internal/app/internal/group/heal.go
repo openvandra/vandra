@@ -250,6 +250,7 @@ func (n *Node) checkBarrier() {
 		}
 	}
 	n.local.mu.Lock()
+	n.local.conf = s.Conf
 	n.local.provisional = false
 	n.local.mu.Unlock()
 }

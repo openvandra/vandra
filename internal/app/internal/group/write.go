@@ -60,7 +60,7 @@ func (p *Pending) finish(res registrar.Result, err error) {
 func (n *Node) Submit(p registrar.Proposal) (*Pending, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.local.provisional && p.Command.Kind != registrar.KindRestrict {
+	if n.fenced() {
 		return nil, registrar.ErrUnavailable
 	}
 	if err := n.writable(); err != nil {
@@ -179,6 +179,9 @@ func (n *Node) principal() string { return "node/" + strconv.FormatUint(n.cfg.Se
 func (n *Node) Get(_ context.Context, key string) (registrar.Entry, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.fenced() {
+		return registrar.Entry{}, registrar.ErrUnavailable
+	}
 	if n.m == nil {
 		return registrar.Entry{Key: key}, nil
 	}
@@ -188,6 +191,9 @@ func (n *Node) Get(_ context.Context, key string) (registrar.Entry, error) {
 func (n *Node) List(_ context.Context, prefix string) ([]registrar.Entry, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.fenced() {
+		return nil, registrar.ErrUnavailable
+	}
 	if n.m == nil {
 		return nil, nil
 	}
@@ -219,4 +225,8 @@ func (n *Node) expire() {
 			delete(n.reads, c)
 		}
 	}
+}
+
+func (n *Node) fenced() bool {
+	return n.local.provisional || n.repair.fence != nil || n.retired() || n.failed != nil
 }

@@ -18,6 +18,7 @@ import (
 const LocalCollection = "group-local"
 
 type localState struct {
+	conf        uint64
 	provisional bool
 	mu          sync.Mutex
 	view        *registrar.Machine
@@ -195,10 +196,15 @@ func (n *Node) Restricted(i, g, p string, after map[string]uint64) bool {
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.view == nil || l.uncertain || l.view.Restricted(l.held, i, g, p, after)
+	return l.view == nil || l.provisional || l.uncertain || l.view.Restricted(l.held, i, g, p, after)
 }
 
 func (n *Node) Policy(key string, grant, instance registrar.Revision, enforcing bool) registrar.GrantMode {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.fenced() {
+		return registrar.Denied
+	}
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -206,11 +212,25 @@ func (n *Node) Policy(key string, grant, instance registrar.Revision, enforcing 
 	if len(parts) != 5 || l.view == nil || l.provisional || l.uncertain || l.view.Get(registrar.InstancePrefix+parts[1]).Revision != instance {
 		return registrar.Denied
 	}
-	var g struct{ After map[string]uint64 }
+	var g struct {
+		After   map[string]uint64
+		Expires int64 `json:"expires_ms"`
+		MaxAge  int64 `json:"max_age_ms"`
+	}
 	if json.Unmarshal(l.view.Get(key).Value, &g) != nil || l.view.Restricted(l.held, parts[1], parts[2], parts[3], g.After) {
 		return registrar.Denied
 	}
-	return l.view.GrantMode(key, grant, enforcing)
+	mode := l.view.GrantMode(key, grant, enforcing)
+	if g.MaxAge != 0 {
+		age, ok := n.stampAgeLocked()
+		if !ok || age < 0 || age.Milliseconds() > g.MaxAge {
+			return registrar.Denied
+		}
+	}
+	if g.Expires != 0 && time.Now().UnixMilli() >= g.Expires {
+		return registrar.Denied
+	}
+	return mode
 }
 
 func (n *Node) sendRestriction() {

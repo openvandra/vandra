@@ -79,7 +79,7 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		n.mu.Unlock()
 		return nil, consensus.ErrBusy
 	}
-	if n.m == nil {
+	if n.m == nil || n.retired() {
 		n.mu.Unlock()
 		return nil, ErrNotMember
 	}

@@ -67,6 +67,8 @@ func (n *Node) checkRemoval(d *decision) {
 				next.Left = nil
 				if err := n.persistDecision(next); err != nil {
 					n.fail(err)
+				} else {
+					n.cons.Stop()
 				}
 			}
 			n.mu.Unlock()

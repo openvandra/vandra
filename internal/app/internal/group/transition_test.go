@@ -31,6 +31,15 @@ func TestNarrowBeforeBarrier(t *testing.T) {
 	n := w.nodes[nodeA]
 	n.cfg.LoadLocal = n.cfg.Store.Load
 	n.local.provisional = true
+	if _, err := n.Get(context.Background(), "x"); !errors.Is(err, registrar.ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := n.List(context.Background(), ""); !errors.Is(err, registrar.ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := n.GetLinear(context.Background(), "x"); !errors.Is(err, registrar.ErrUnavailable) {
+		t.Fatal(err)
+	}
 	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: "synthetic", Effect: "revoke", Permission: "api.read"}
 	res := n.m.Apply(n.m.Applied+1, registrar.Proposal{Principal: "person", Op: "install", Command: registrar.Command{Kind: registrar.KindInstance, Key: "instance/x", Instance: "x", Generation: "g", Value: []byte(`{"id":"x","generation":"g"}`)}})
 	if res.Code != registrar.CodeOK {

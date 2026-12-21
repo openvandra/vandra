@@ -60,7 +60,7 @@ func (a *App) ApplyRecoveryReview(ctx context.Context, peer keywire.Peer, op str
 	if c.Kind != registrar.KindConfirm && c.Kind != registrar.KindRetire {
 		return registrar.Result{}, registrar.ErrInvalid
 	}
-	return g.Write(ctx, registrar.Proposal{Op: op, Principal: principal, At: time.Now().UnixMilli(), Command: c})
+	return g.Write(ctx, registrar.Proposal{VerifiedDevice: principal, Op: op, Principal: principal, At: time.Now().UnixMilli(), Command: c})
 }
 
 func (a *App) ResolveRecoveryCheckpoint(ctx context.Context, peer keywire.Peer, op string, proof group.Checkpoint) error {
@@ -77,4 +77,13 @@ func (a *App) PurgePlugin(ctx context.Context, peer keywire.Peer, id string) err
 		return registrar.ErrInvalid
 	}
 	return p.grants.Purge(ctx, id, a.pluginCaller(ctx, peer))
+}
+
+// GrantMode reads the final grouped approval policy without executing a decision.
+func (a *App) GrantMode(key string, grant, instance registrar.Revision) registrar.GrantMode {
+	g := a.group.node.Load()
+	if g == nil {
+		return registrar.Denied
+	}
+	return g.Policy(key, grant, instance, true)
 }

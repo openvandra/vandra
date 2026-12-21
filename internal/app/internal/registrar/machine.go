@@ -14,8 +14,10 @@ import (
 // Proposal is one log entry's payload: a command and the operation it
 // is part of. A retry under the same op meets the same ledger entry.
 type Proposal struct {
-	Op        string `json:"op"`
-	Principal string `json:"principal"`
+	// VerifiedDevice binds the authenticated permanent caller to a review.
+	VerifiedDevice string `json:"verified_device,omitempty"`
+	Op             string `json:"op"`
+	Principal      string `json:"principal"`
 	// At is when the proposing Node sent it, in Unix milliseconds: the
 	// ledger's retention counts from it, the same on every Node.
 	At      int64   `json:"at"`
@@ -210,7 +212,7 @@ func (m *Machine) Apply(index uint64, p Proposal) Result {
 		return e.Result
 	}
 	entry := ledgerEntry{Principal: p.Principal, Op: p.Op, Digest: dig, Kind: p.Command.Kind, Key: p.Command.Key, Index: index, At: p.At}
-	return m.execute(entry, p.Command)
+	return m.execute(entry, p)
 }
 
 // Skip moves the applied index past an entry that carries no proposal
@@ -221,7 +223,11 @@ func (m *Machine) Skip(index uint64) {
 	}
 }
 
-func (m *Machine) run(rev Revision, c Command) Result {
+func (m *Machine) run(rev Revision, p Proposal) Result {
+	c := p.Command
+	if (c.Kind == KindConfirm || c.Kind == KindRetire) && (p.VerifiedDevice == "" || p.VerifiedDevice != p.Principal) {
+		return Result{Code: CodeInvalid}
+	}
 	if len(c.Key)+len(c.Value) > MaxEntry {
 		return Result{Code: CodeFull}
 	}
