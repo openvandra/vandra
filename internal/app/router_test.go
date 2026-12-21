@@ -253,3 +253,45 @@ func TestRouterSubscribersSeeReenabledSticky(t *testing.T) {
 		read(method == pluginDisable)
 	}
 }
+
+func TestRouterPreparationDeadline(t *testing.T) {
+	for _, blocked := range []string{"discovery", "lifecycle"} {
+		t.Run(blocked, func(t *testing.T) {
+			one, _, _, nodes := newNodeFixtures(t, withBridges(t), delayDiscovery)
+			one.must("router.save", &apppb.SaveRouter{Router: "sticky"})
+			id, _ := bridgeTo(t, one, nodes.self, "gate", "")
+			pick := one.storedProvider(id)
+			one.send(sidA, "hold")
+			defer func() { one.app.agent("gate").(*caller).hold <- struct{}{} }()
+			one.eventually("active turn", func() bool {
+				one.app.mu.Lock()
+				defer one.app.mu.Unlock()
+				return one.app.active[sidA] != nil
+			})
+			if blocked == "discovery" {
+				release := make(chan struct{})
+				defer close(release)
+				stall := func() {
+					select {
+					case <-release:
+					case <-time.After(2 * time.Second):
+					}
+				}
+				one.app.Nodes.(*delayedNodes).onList.Store(&stall)
+			} else {
+				one.app.routerMu.Lock()
+				unlock := time.AfterFunc(2*time.Second, one.app.routerMu.Unlock)
+				defer func() {
+					if unlock.Stop() {
+						one.app.routerMu.Unlock()
+					}
+				}()
+			}
+			start := time.Now()
+			selected, err := one.app.routeBridge(one.ctx, pick, sidA, &apppb.BridgeTurn{})
+			if err != nil || selected == nil || selected.provider != pick || selected.fallback == "" || time.Since(start) > time.Second {
+				t.Fatalf("blocked %s: %+v %v after %v", blocked, selected, err, time.Since(start))
+			}
+		})
+	}
+}

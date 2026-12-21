@@ -9,6 +9,7 @@ import (
 )
 
 const Slots = 32
+const RouteBudget = 250 * time.Millisecond
 
 var (
 	ErrBusy        = errors.New("plugin busy")
@@ -36,7 +37,7 @@ type limits struct {
 }
 
 var budgets = map[Method]limits{
-	Route:    {250 * time.Millisecond, 3 * time.Second, true},
+	Route:    {RouteBudget, 3 * time.Second, true},
 	Approval: {150 * time.Millisecond, 500 * time.Millisecond, true},
 	Verify:   {3 * time.Second, 3 * time.Second, true},
 	Notice:   {100 * time.Millisecond, 100 * time.Millisecond, true},

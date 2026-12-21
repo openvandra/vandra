@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -31,6 +32,10 @@ func routerFailure(err error) string {
 // routeBridge chooses once per user turn. Tool continuations use the same
 // upstream; the existing seed and bridge conversation code handles switching.
 func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string, in *apppb.BridgeTurn) (*routedUpstream, error) {
+	began := time.Now()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	t := a.active[session]
 	a.mu.Unlock()
@@ -51,11 +56,12 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		t.routed = true
 		return t.upstream, nil
 	}
-	began := time.Now()
+	decisionCtx, cancel := context.WithDeadline(ctx, began.Add(broker.RouteBudget))
+	defer cancel()
 	var id string
 	var settings *apppb.RouterSettings
 	var previous *apppb.TurnVia
-	err := a.srv.Update(ctx, func(tx state.Tx) error {
+	err := a.srv.Update(decisionCtx, func(tx state.Tx) error {
 		s, err := loadSession(tx, session)
 		if err != nil {
 			return err
@@ -75,14 +81,10 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	rt, instance, why := a.routerFor(ctx, id)
-	if settings != nil {
-		rt, instance, why, id = a.defaultRouter(ctx, settings)
-	}
 	manual := func(why string) (*routedUpstream, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		selected := &routedUpstream{provider: p, model: in.GetModel(), fallback: why, decidedUs: uint64(max(1, time.Since(began).Microseconds()))}
 		if why != "" {
 			selected.router = id
@@ -94,37 +96,53 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 		t.upstream = selected
 		return selected, nil
 	}
+	if decisionCtx.Err() != nil {
+		return manual(routerFailure(decisionCtx.Err()))
+	}
+	if err != nil {
+		return nil, err
+	}
+	prepared, err := a.prepareRoute(decisionCtx, id, settings, p, in, previous)
+	if err != nil {
+		return manual(routerFailure(err))
+	}
+	id = prepared.id
+	rt, instance, why := prepared.router, prepared.instance, prepared.why
 	if rt == nil {
 		return manual(why)
 	}
-	candidates, choices := a.routerCandidates(ctx, p, in.GetModel(), previous)
+	request, choices, info := prepared.request, prepared.choices, prepared.info
+	candidates := request.Candidates
+	if choices[request.Pick] == nil && decisionCtx.Err() != nil {
+		return nil, forbidden()
+	}
 	// Order the final instance check, decision and publication with lifecycle changes.
 	if instance {
-		a.routerMu.Lock()
+		if !a.routerMu.TryLock() {
+			if choices[request.Pick] == nil {
+				return nil, forbidden()
+			}
+			return manual(routerFailure(broker.ErrBusy))
+		}
 		defer a.routerMu.Unlock()
-		rt, _, why = a.routerFor(ctx, id)
+		rt, _, why = a.routerFor(decisionCtx, id)
 		if rt == nil {
 			return manual(why)
 		}
 	}
-	request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(p, in.GetModel()).ID, Previous: viaCandidate(previous)}
 	// Publish the exact capability snapshot used for this turn before sharing content.
-	var info router.RouterInfo
-	if err := a.srv.Update(ctx, func(tx state.Tx) error {
-		info = rt.Info()
+	if err := a.srv.Update(decisionCtx, func(tx state.Tx) error {
 		return putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities})
 	}); err != nil {
-		return nil, err
-	}
-	for _, capability := range info.Capabilities {
-		if capability == "content" {
-			request.Content, _ = protojson.Marshal(in)
+		if decisionCtx.Err() != nil && choices[request.Pick] != nil {
+			return manual(routerFailure(decisionCtx.Err()))
 		}
+		return nil, err
 	}
 	var decision router.RouteDecision
 	if instance {
 		stats := a.plugins.Load().stats.get(id)
-		decision, err = broker.Call(ctx, &stats.broker, broker.Invocation{Method: broker.Route, Start: began}, func(call context.Context) (router.RouteDecision, error) {
+		decision, err = broker.Call(decisionCtx, &stats.broker, broker.Invocation{Method: broker.Route, Start: began}, func(call context.Context) (router.RouteDecision, error) {
 			choice, err := rt.Decide(call, request)
 			if err == nil && choices[choice.Candidate] == nil {
 				return choice, broker.ErrInvalid
@@ -132,7 +150,7 @@ func (a *App) routeBridge(ctx context.Context, p *apppb.Provider, session string
 			return choice, err
 		})
 	} else {
-		decision, err = rt.Decide(ctx, request)
+		decision, err = rt.Decide(decisionCtx, request)
 	}
 	fallback := ""
 	if err != nil {
@@ -244,4 +262,63 @@ func (a *App) exitRouteFallback(ctx context.Context, session string, failed *app
 		return u, nil
 	}
 	return nil, nil
+}
+
+type routeInput struct {
+	id, why  string
+	router   router.Router
+	instance bool
+	request  router.RouteRequest
+	choices  map[string]*routedUpstream
+	info     router.RouterInfo
+}
+
+// Local engine discovery can block outside context-aware code. Keep its slot
+// until it actually returns, even when the turn has already fallen back.
+func (a *App) prepareRoute(ctx context.Context, id string, settings *apppb.RouterSettings, pick *apppb.Provider, in *apppb.BridgeTurn, previous *apppb.TurnVia) (routeInput, error) {
+	if err := ctx.Err(); err != nil {
+		return routeInput{}, err
+	}
+	if a.routerPreparing.Add(1) > broker.Slots {
+		a.routerPreparing.Add(-1)
+		return routeInput{}, broker.ErrBusy
+	}
+	model := in.GetModel()
+	// The bridge may rewrite the turn as soon as we fall back. Only
+	// external routers can request content.
+	var content *apppb.BridgeTurn
+	if len(a.Routers) != 0 {
+		content = proto.CloneOf(in)
+	}
+	ready := make(chan routeInput, 1)
+	a.turns.Go(func() {
+		defer a.routerPreparing.Add(-1)
+		input := routeInput{id: id}
+		if settings != nil {
+			input.router, input.instance, input.why, input.id = a.defaultRouter(ctx, settings)
+		} else {
+			input.router, input.instance, input.why = a.routerFor(ctx, id)
+		}
+		if input.router == nil || ctx.Err() != nil {
+			ready <- input
+			return
+		}
+		candidates, choices := a.routerCandidates(ctx, pick, model, previous)
+		if ctx.Err() != nil {
+			return
+		}
+		request := router.RouteRequest{Candidates: candidates, Pick: candidateOf(pick, model).ID, Previous: viaCandidate(previous)}
+		input.info = input.router.Info()
+		if content != nil && slices.Contains(input.info.Capabilities, "content") {
+			request.Content, _ = protojson.Marshal(content)
+		}
+		input.request, input.choices = request, choices
+		ready <- input
+	})
+	select {
+	case input := <-ready:
+		return input, ctx.Err()
+	case <-ctx.Done():
+		return routeInput{}, ctx.Err()
+	}
 }
