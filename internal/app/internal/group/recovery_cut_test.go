@@ -514,7 +514,14 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 	if applied.Hold(r) != registrar.CodeOK || n.m.FoldRestrictions(applied) != nil {
 		t.Fatal("seed retirement")
 	}
-	if err := n.retainForSnapshot(registrar.NewMachine(n.m.Epoch)); err != ErrEvidence {
+	incoming := registrar.NewMachine(n.m.Epoch)
+	incoming.Skip(n.m.Applied + 1)
+	hash, err := n.snaps.put(incoming.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := consensus.SnapshotRef{Epoch: n.m.Epoch, Index: incoming.Applied, Term: 1, Members: n.Members(), Digest: hash}
+	if err := n.install(ref); err != ErrEvidence {
 		t.Fatal("uncovered retirement", err)
 	}
 	if err := n.Join(consensus.Epoch{N: 3, Node: nodeB}, []consensus.Member{voter(nodeB), member(nodeA, consensus.Learner)}); err != nil {
