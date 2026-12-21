@@ -199,7 +199,7 @@ func TestResponseLimits(t *testing.T) {
 			body.WriteString(test.body)
 		}
 		response := &http.Response{Body: io.NopCloser(strings.NewReader(body.String())), Header: http.Header{"Content-Encoding": {test.encoding}}}
-		if _, err := projectModels(response); err != ErrResponse {
+		if _, err := readBody(response, nil); err != ErrResponse {
 			t.Fatalf("accepted invalid %s response", test.encoding)
 		}
 	}
