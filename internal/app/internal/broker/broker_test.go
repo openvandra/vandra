@@ -220,3 +220,21 @@ func BenchmarkBroker(b *testing.B) {
 		})
 	}
 }
+
+func TestHalfOpenIgnoresLateSuccess(t *testing.T) {
+	for _, failure := range []error{ErrInvalid, context.Canceled} {
+		var instance Instance
+		now := time.Now()
+		instance.breaker = breaker{generation: 1, until: now, delay: time.Minute}
+		instance.closedGeneration.Store(^uint64(0))
+		ticket := instance.breaker.admit(now)
+		instance.fast.Add(1)
+		instance.finish(Invocation{Method: Route, Start: now}, 0, now.Add(time.Second), failure, ticket)
+		if instance.breaker.until.IsZero() || instance.breaker.probe || instance.fast.Load() != 0 {
+			t.Fatalf("stale success settled probe: %v", failure)
+		}
+		if failure == ErrInvalid && !instance.breaker.until.After(now) {
+			t.Fatal("failed probe did not reopen circuit")
+		}
+	}
+}

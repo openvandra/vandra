@@ -114,8 +114,13 @@ func (instance *Instance) finish(invocation Invocation, elapsed time.Duration, d
 	if ticket != instance.breaker.generation+1 {
 		return
 	}
-	for range min(instance.fast.Swap(0), 100) {
-		instance.breaker.record(now, ticket, "decided", false)
+	// A late fast-path increment belongs to the previous closed generation.
+	if instance.breaker.probe {
+		instance.fast.Store(0)
+	} else {
+		for range min(instance.fast.Swap(0), 100) {
+			instance.breaker.record(now, ticket, "decided", false)
+		}
 	}
 	instance.breaker.record(now, ticket, reason, now.After(deadline))
 	if !instance.breaker.until.IsZero() || instance.breaker.late > 0 {
