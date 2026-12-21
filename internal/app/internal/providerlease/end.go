@@ -1,0 +1,107 @@
+package providerlease
+
+import "errors"
+
+func (lease *Lease) End(generation uint64) error {
+	lease.guard.Lock()
+	defer lease.guard.Unlock()
+	if generation != lease.record.Generation {
+		return ErrNotDispatched
+	}
+	return lease.finish(false)
+}
+
+func (lease *Lease) Withdraw() error {
+	lease.guard.Lock()
+	defer lease.guard.Unlock()
+	return lease.finish(true)
+}
+
+func (lease *Lease) finish(withdraw bool) error {
+	group := lease.guard
+	issuer := lease.issuer
+	record := &lease.record
+	if !group.active[lease] {
+		return nil
+	}
+	delete(group.active, lease)
+	defer issuer.count.Add(-1)
+	defer issuer.cleanup(scope{record.Holder, record.Entry}, group)
+	record.Generation++
+	if record.State == Closed {
+		record.State = NotDispatched
+		return nil
+	}
+	record.State = Ended
+	if withdraw {
+		record.State = Withdrawn
+		issuer.hooks.Interrupt(*record, ErrWithdrawn)
+	}
+	if record.Delivery == Env {
+		issuer.hooks.Stop(*record)
+		return nil
+	}
+	key := record.Credential.KeyID
+	shared := group.files[key]
+	if shared == nil || shared.record.Tag != record.Tag {
+		return nil
+	}
+	shared.refs--
+	if withdraw {
+		shared.retired = true
+	}
+	if shared.refs > 0 {
+		return nil
+	}
+	if shared.retired {
+		issuer.hooks.Stop(*record)
+	}
+	err := remove(record.Path)
+	if shared.retired && err == nil {
+		delete(group.files, key)
+	}
+	return err
+}
+
+func (issuer *Issuer) WithdrawEntry(entry string) error {
+	return issuer.withdraw(func(record Record) bool { return record.Entry == entry })
+}
+
+func (issuer *Issuer) WithdrawKeyID(entry, key string) error {
+	return issuer.withdraw(func(record Record) bool { return record.Entry == entry && record.Credential.KeyID == key })
+}
+
+func (issuer *Issuer) WithdrawInstance(instance string) error {
+	return issuer.withdraw(func(record Record) bool { return record.Instance == instance })
+}
+
+func (issuer *Issuer) withdraw(matches func(Record) bool) error {
+	issuer.mu.Lock()
+	groups := make(map[scope]*guard, len(issuer.groups))
+	for key, group := range issuer.groups {
+		groups[key] = group
+	}
+	issuer.mu.Unlock()
+	var result error
+	for key, group := range groups {
+		group.Lock()
+		for lease := range group.active {
+			if matches(lease.record) {
+				result = errors.Join(result, lease.finish(true))
+			}
+		}
+		for id, shared := range group.files {
+			if matches(shared.record) && shared.refs == 0 {
+				issuer.hooks.Stop(shared.record)
+				err := remove(shared.record.Path)
+				result = errors.Join(result, err)
+				if err == nil {
+					delete(group.files, id)
+				}
+			}
+		}
+		issuer.cleanup(key, group)
+		group.Unlock()
+	}
+	return result
+}
