@@ -87,7 +87,19 @@ async function watchInvitations(page, report) {
       checkURL(location.href);
       window.addEventListener("hashchange", (event) => checkURL(event.newURL));
       const label = "Pair this browser instead";
-      const pairing = (button) => button.textContent.trim() === label;
+      const pairing = (node) => node.textContent.trim() === label;
+      function containsInvitation(nodes, button) {
+        for (const node of nodes) {
+          // Detached text and wrappers retain their button context on the record target.
+          if (!(node instanceof Text || node instanceof Element)) continue;
+          if (button && pairing(node)) return true;
+          if (!(node instanceof Element)) continue;
+          if (node.matches(selector) || node.querySelector(selector)) return true;
+          if (node.matches("button") && pairing(node)) return true;
+          if ([...node.querySelectorAll("button")].some(pairing)) return true;
+        }
+        return false;
+      }
       function invitation(record) {
         const target = record.target;
         const element = target instanceof Element ? target : target.parentElement;
@@ -95,14 +107,10 @@ async function watchInvitations(page, report) {
         // A second edit can replace the label before the observer runs.
         if (button && (pairing(button) || record.oldValue?.trim() === label)) return true;
         if (element?.matches(selector)) return true;
-        for (const node of record.addedNodes) {
-          if (node instanceof Text && button && node.data.trim() === label) return true;
-          if (!(node instanceof Element)) continue;
-          if (node.matches(selector) || node.querySelector(selector)) return true;
-          if (node.matches("button") && pairing(node)) return true;
-          if ([...node.querySelectorAll("button")].some(pairing)) return true;
-        }
-        return false;
+        return (
+          containsInvitation(record.addedNodes, button) ||
+          containsInvitation(record.removedNodes, button)
+        );
       }
       const observer = new MutationObserver((records) => {
         if (records.some(invitation)) {
@@ -120,7 +128,12 @@ async function watchInvitations(page, report) {
     },
     {
       pattern: invite.source,
-      selector: `${codeSelector}, [placeholder="Paste an invite link or HTTPS Node address"]`,
+      selector: [
+        codeSelector,
+        '[placeholder="Paste an invite link or HTTPS Node address"]',
+        '[placeholder="Paste a pairing link, or an address"]',
+        '[aria-label="Pairing link, code or address"]',
+      ].join(", "),
     },
   );
 }
