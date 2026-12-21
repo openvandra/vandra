@@ -54,7 +54,42 @@ func TestInprocPanic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer process.Close()
-	if _, err = process.refresh(t.Context(), entry, "", 0); err != broker.ErrUnavailable {
-		t.Fatal(err)
+	for range 3 {
+		if _, err = process.refresh(t.Context(), entry, "", 0); err != broker.ErrUnavailable {
+			t.Fatal(err)
+		}
+	}
+	if _, err = process.refresh(t.Context(), entry, "", 0); err != broker.ErrOpen {
+		t.Fatal("breaker", err)
+	}
+}
+
+func TestInprocWithoutFetch(t *testing.T) {
+	for _, kind := range []string{provider.ClaudeAccount, provider.Bridge} {
+		host, entry, _, _ := fixture(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected network request") })
+		entry.Templates = nil
+		process, err := host.Inproc(kind, func(string, uint64) (provider.View, bool) {
+			return provider.View{Credential: kind == provider.ClaudeAccount, Models: []string{"sample"}, Status: []byte(`{"health":"ok","observed_at_ms":1,"windows":[]}`)}, true
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(process.Close)
+		result, err := process.refresh(t.Context(), entry, "anthropic.messages", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		models, err := DecodeModels(result.raw)
+		if err != nil || len(models.Models) != 1 || models.Models[0].ID != "sample" {
+			t.Fatal(models, err)
+		}
+		status, err := process.refresh(t.Context(), entry, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := DecodeStatus(status.raw, status.updated)
+		if err != nil || (report.Health == "ok") != (kind == provider.ClaudeAccount) {
+			t.Fatal(report, err)
+		}
 	}
 }
