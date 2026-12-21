@@ -141,3 +141,14 @@ func TestRecoveryRestartsBeforeElection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRecoveryPartialAuthority(t *testing.T) {
+	w := newNet(t, nodeA)
+	cfg := w.nodes[nodeA].cfg
+	cfg.LoadLocal = func(context.Context) (map[string][]byte, error) {
+		return map[string][]byte{"pending": []byte("{}")}, nil
+	}
+	if _, err := New(context.Background(), cfg); !errors.Is(err, ErrEvidence) {
+		t.Fatal(err)
+	}
+}
