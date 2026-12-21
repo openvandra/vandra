@@ -527,3 +527,30 @@ func TestRecoveryPromotedCreator(t *testing.T) {
 	}
 	t.Fatal(a.Status(), w.nodes[nodeB].Status(), a.repair.fence)
 }
+
+func TestRecoveryForgedQuorumNamesSilentAnchor(t *testing.T) {
+	w := newNet(t, nodeA, nodeB, laptop)
+	w.form(voter(nodeA), voter(nodeB), voter(laptop))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Peers = func() []uint64 { return []uint64{5, 6, nodeB} }
+	n.cfg.Go = func(f func()) { f() }
+	p := RecoveryPlan{Epoch: consensus.Epoch{N: ^uint64(0) - 1, Node: 5}, Predecessor: n.m.Epoch, Lineage: n.ancestry()}
+	ref := consensus.SnapshotRef{Epoch: p.Epoch, Term: 2, Index: 9, Digest: digest("forged"), Members: []consensus.Member{voter(5), voter(6), voter(nodeB)}}
+	answers := 0
+	n.cfg.Exchange = func(_ context.Context, id uint64, b []byte) ([]byte, error) {
+		if id == nodeB {
+			return nil, ErrEvidence
+		}
+		var q request
+		if err := json.Unmarshal(b, &q); err != nil {
+			return nil, err
+		}
+		answers++
+		return json.Marshal(reply{Nonce: q.Nonce, Plan: p.Digest(), Raft: id, Ref: &ref, Source: Survivor{Node: id, Epoch: p.Epoch, Members: ref.Members, Conf: 8}})
+	}
+	n.offerAdoption(6, decision{Plan: p})
+	if answers != 2 || n.repair.fence != nil || n.local.provisional {
+		t.Fatal("unanchored respondents fenced a healthy member", answers)
+	}
+}
