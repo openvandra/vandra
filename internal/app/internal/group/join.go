@@ -63,6 +63,11 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	n.cons.Stop()
 	n.volatile()
 	if n.cfg.LoadLocal != nil {
+		root := n.repair.root
+		snaps, err := openSnapshots(root)
+		if err != nil {
+			return err
+		}
 		js := joinState{Epoch: epoch, Members: members, Nonce: raft}
 		err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
 			if err := tx.Drop(registrar.Collection); err != nil {
@@ -71,12 +76,27 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 			if err := tx.Delete(LocalCollection, "transition"); err != nil {
 				return err
 			}
+			if err := tx.Delete(LocalCollection, "adoption"); err != nil {
+				return err
+			}
+			if err := n.archiveResult(tx); err != nil {
+				return err
+			}
 			return n.putAuthority(tx, nil, &js, true)
 		})
 		if err != nil {
 			n.fail(err)
 			return err
 		}
+		n.cfg.Dir, n.snaps = root, snaps
+		if prior := n.repair.installed; prior != nil && prior.Plan.Epoch.Node == n.cfg.Self {
+			result := prior.archived()
+			if n.repair.history == nil {
+				n.repair.history = map[opKey]RecoveryResult{}
+			}
+			n.repair.history[result.key()] = result
+		}
+		n.repair.installed, n.repair.fence = nil, nil
 		n.local.mu.Lock()
 		n.local.provisional = true
 		n.local.view = nil

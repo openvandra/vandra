@@ -451,9 +451,40 @@ func TestRecoverySupersededUnready(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Peers = func() []uint64 { return nil }
+	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 	r := RecoveryResult{Request: RecoveryRequest{Principal: "person", Op: "old"}, Completed: time.Now().UnixMilli(), Epoch: consensus.Epoch{N: 1, Node: nodeB}}
 	n.repair.history = map[opKey]RecoveryResult{r.key(): r}
 	if e, err := n.ExecuteRecovery(context.Background(), r.Request, r.Digest); e != r.Epoch || !errors.Is(err, ErrChanged) {
 		t.Fatal(e, err)
+	}
+}
+
+func TestRecoveryFreshJoinRoot(t *testing.T) {
+	w := newNet(t, nodeA, nodeB)
+	w.form(voter(nodeA), voter(nodeB))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.repair.installed = &decision{Removed: true}
+	n.cfg.Dir = n.epochDir(n.m.Epoch)
+	if err := n.Join(consensus.Epoch{N: 3, Node: nodeB}, []consensus.Member{voter(nodeB), member(nodeA, consensus.Learner)}); err != nil {
+		t.Fatal(err)
+	}
+	id := n.join.Nonce
+	if n.cfg.Dir != n.repair.root || n.retired() {
+		t.Fatal("stale WAL owner")
+	}
+	n.Stop()
+	if err := n.Start(); err != nil || n.join.Nonce != id {
+		t.Fatal(err)
+	}
+	n.Stop()
+	restored, err := New(context.Background(), n.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = restored.Start(); err != nil || restored.join.Nonce != id {
+		t.Fatal(err)
 	}
 }
