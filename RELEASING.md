@@ -111,6 +111,46 @@ A tag or a manual upload cannot produce a valid update signature.
    both apart from the Mac. Without it, `make android` signs with the
    machine's debug key, which cannot update a released app.
 
+## Browser handshake gates
+
+Run `make test-fleet` on the release tree. It supplies
+`VANDRA_TEST_REMOTE=1` to `ci-runner test --fleet --wait`. Keep the Go and Node
+workspace in the same run so the Go worker has Node 24 or newer and the
+frozen pnpm dependencies. A Go package filter omits the workspace install.
+Use `ci-runner run tests RUN_ID --filter TestFrameBound` and require passes for
+`TestFrameBoundDefaultClient`, `TestFrameBoundRemote/member` and
+`TestFrameBoundRemote/guest`. A skip or missing result fails acceptance.
+
+Keep the latest stable release's `Vandra.app.zip`, `SOURCE`, `SHA256SUMS`
+and `RELEASE.sig` together in `bin/release/vVERSION/`, or set
+`VANDRA_PREVIOUS_ZIP` to the ZIP in another such directory. The release
+script looks up the latest stable tag with `gh` and submits the two archives
+to a PL runner with `os=darwin`, `arch=arm64` and `chrome=true`. It needs
+Chrome, Go, Node 24 or newer and npm. Keep logs and run IDs private.
+
+Build signs the same private snapshot it checks and installs the complete
+signed directory atomically. Publish takes a new private copy, including the
+edited notes, and uploads directly from that checked copy.
+
+After `releasecheck -prepare`, the gate uses the checked source and ZIP
+digest before signing the manifest. Publish repeats the gate after verifying
+the signed release and before uploading. Both runs verify the predecessor's
+release signature, both Developer ID signatures, versions and source stamps.
+To repeat with two signed releases, run from the checkout root
+
+```sh
+scripts/test-release-handshake.sh 0.2.101 bin/release/v0.2.101/Vandra.app.zip \
+  0.2.100 bin/release/v0.2.100/Vandra.app.zip
+```
+
+Headless Chrome pairs with an isolated fake-agent Node and exchanges a
+message in a new session. A second profile pairs with the previous build.
+The candidate must reopen that profile at the same origin, retain the
+device, network, Node and device count, and exchange messages in the old
+and a new session. Version 0.2.100 can persist pairing while offline, so
+only for that predecessor the local command creates the session and the
+first browser message waits for the upgrade.
+
 ## Each release
 
 1. Merge what ships into `main` and make sure `make check` passes.
