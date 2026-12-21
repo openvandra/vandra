@@ -14,13 +14,17 @@ func main() {
 	version := flag.String("version", "", "release version")
 	repo := flag.String("repo", "", "release repository")
 	prepare := flag.Bool("prepare", false, "check binary provenance before signing")
+	receipt := flag.String("receipt", "", "write the checked source and checksums for the handshake gate")
 	flag.Parse()
 	stage := "publish"
 	if *prepare {
 		stage = "prepare"
 	}
 	dir := filepath.Join("bin", "release", "v"+*version)
-	names, _, err := release.Check(dir, *version, *repo, stage)
+	names, statement, err := release.Check(dir, *version, *repo, stage)
+	if err == nil && *receipt != "" {
+		err = os.WriteFile(*receipt, statement, 0600)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

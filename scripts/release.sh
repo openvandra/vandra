@@ -36,6 +36,15 @@ git fetch origin main:refs/remotes/origin/main
 tag="v$version"
 out="bin/release/$tag"
 
+handshake() {
+  previous=$(gh release view --repo "$repo" --json tagName --jq .tagName)
+  scripts/test-release-handshake.sh "$version" "$out/Vandra.app.zip" \
+    "${previous#v}" "${VANDRA_PREVIOUS_ZIP:-bin/release/$previous/Vandra.app.zip}" "$check/receipt"
+}
+
+check="$(mktemp -d "${TMPDIR:-/tmp}/vandra-release.XXXXXX")"
+trap 'rm -rf "$check"' EXIT
+
 if [ "$action" = publish ]; then
   # Nodes would take a test build as the latest release.
   case "$version" in *-test) echo "release: test builds are never published" >&2; exit 1 ;; esac
@@ -48,7 +57,8 @@ if [ "$action" = publish ]; then
     echo "release: NOTES.md holds what may not be published (see RELEASING.md, Release notes)" >&2
     exit 1
   fi
-  uploads=$(go run ./scripts/releasecheck -version "$version" -repo "$repo")
+  uploads=$(go run ./scripts/releasecheck -version "$version" -repo "$repo" -receipt "$check/receipt")
+  handshake
   set --
   while IFS= read -r asset; do
     set -- "$@" "$asset"
@@ -98,8 +108,6 @@ cp bin/Vandra.dmg bin/Vandra.app.zip bin/linux/vandra-linux-amd64.tar.gz bin/lin
 
 # Nothing of the machine that built it may ship: no home directory or
 # user name in any executable.
-check="$(mktemp -d "${TMPDIR:-/tmp}/vandra-release.XXXXXX")"
-trap 'rm -rf "$check"' EXIT
 ditto -x -k "$out/Vandra.app.zip" "$check/mac"
 unzip -q "$out/Vandra.apk" -d "$check/android"
 if grep -rlaF -e "$HOME" -e "/Users/$(id -un)/" "$check/android" >&2; then
@@ -126,7 +134,8 @@ for f in "$check/mac/Vandra.app/Contents/MacOS/Vandra" "$check/mac/Vandra.app/Co
 done
 
 printf '%s\n' "$source_record" >"$out/SOURCE"
-go run ./scripts/releasecheck -prepare -version "$version" -repo "$repo"
+go run ./scripts/releasecheck -prepare -version "$version" -repo "$repo" -receipt "$check/receipt"
+handshake
 security find-generic-password -s vandra-release-key -w |
   go run ./scripts/releasesign -version "$version" -built "$BUILT" -required="$required" \
     -notes "https://github.com/$repo/releases/tag/$tag" \
