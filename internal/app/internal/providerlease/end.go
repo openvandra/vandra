@@ -5,7 +5,7 @@ import "errors"
 func (lease *Lease) End(generation uint64) error {
 	lease.guard.Lock()
 	defer lease.guard.Unlock()
-	if generation != lease.record.Generation {
+	if generation != lease.record.Generation && !(lease.cleanupPending && generation == lease.record.Generation-1) {
 		return ErrNotDispatched
 	}
 	return lease.finish(false)
@@ -22,6 +22,10 @@ func (lease *Lease) finish(withdraw bool) error {
 	issuer := lease.issuer
 	record := &lease.record
 	if !group.active[lease] {
+		if lease.cleanupPending {
+			defer issuer.cleanup(scope{record.Holder, record.Entry}, group)
+			return lease.cleanupFile()
+		}
 		return nil
 	}
 	delete(group.active, lease)
@@ -61,7 +65,21 @@ func (lease *Lease) finish(withdraw bool) error {
 	if shared.retired {
 		issuer.hooks.Stop(*record)
 	}
+	return lease.cleanupFile()
+}
+
+// A retry may follow a fresh attachment at the same path. Only retry unlink,
+// never the generation, reference count or process transitions.
+func (lease *Lease) cleanupFile() error {
+	group := lease.guard
+	key := lease.record.Credential.KeyID
+	shared := group.files[key]
+	if shared == nil || shared.refs != 0 || shared.record.Tag != lease.record.Tag {
+		lease.cleanupPending = false
+		return nil
+	}
 	err := shared.remove()
+	lease.cleanupPending = err != nil
 	if shared.retired && err == nil {
 		delete(group.files, key)
 	}

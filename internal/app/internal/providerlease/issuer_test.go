@@ -76,6 +76,59 @@ func openLease(t *testing.T, issuer *Issuer, binding Binding) *Lease {
 	return lease
 }
 
+func TestRetryLastReferenceCleanup(t *testing.T) {
+	for _, mode := range []string{"original", "current", "replacement"} {
+		t.Run(mode, func(t *testing.T) {
+			issuer, binding, events := fixture(t)
+			lease := openLease(t, issuer, binding)
+			record := lease.Record()
+			// Make lookup fail even when the test runs as root.
+			saved := issuer.dir + "-saved"
+			if err := os.Rename(issuer.dir, saved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(issuer.dir, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := lease.End(record.Generation); err == nil {
+				t.Fatal("expected cleanup failure")
+			}
+			if err := os.Remove(issuer.dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(saved, issuer.dir); err != nil {
+				t.Fatal(err)
+			}
+			var next *Lease
+			if mode == "replacement" {
+				binding.Attempt = "replacement"
+				next = openLease(t, issuer, binding)
+			}
+			generation := record.Generation
+			if mode == "current" {
+				generation = lease.Record().Generation
+			}
+			if err := lease.End(generation); err != nil {
+				t.Fatal(err)
+			}
+			if lease.Record().Generation != record.Generation+1 || events.stops.Load() != 0 {
+				t.Fatal("repeated end effects")
+			}
+			if next != nil {
+				if _, err := os.Stat(record.Path); err != nil {
+					t.Fatal(err)
+				}
+				if err := next.End(next.Record().Generation); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := os.Stat(record.Path); !os.IsNotExist(err) || issuer.count.Load() != 0 {
+				t.Fatal("cleanup incomplete", err)
+			}
+		})
+	}
+}
+
 func TestLender(t *testing.T) {
 	issuer, binding, events := fixture(t)
 	first := openLease(t, issuer, binding)

@@ -86,9 +86,10 @@ type file struct {
 }
 
 type Lease struct {
-	issuer *Issuer
-	guard  *guard
-	record Record
+	cleanupPending bool
+	issuer         *Issuer
+	guard          *guard
+	record         Record
 }
 
 func New(root, node string, hooks Hooks) (*Issuer, error) {
@@ -150,7 +151,7 @@ func (issuer *Issuer) register(binding Binding) (*Lease, error) {
 		return nil, err
 	}
 	record := Record{Binding: binding, State: Closed, Generation: 1, Path: issuer.path(binding)}
-	lease := &Lease{issuer, group, record}
+	lease := &Lease{issuer: issuer, guard: group, record: record}
 	group.active[lease] = true
 	return lease, nil
 }
