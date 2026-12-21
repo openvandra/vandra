@@ -90,16 +90,23 @@ func (models *Coverage) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+func (models Coverage) MarshalJSON() ([]byte, error) {
+	if models == nil || len(models) > 16 {
+		return json.Marshal("all")
+	}
+	return json.Marshal([]string(models))
+}
+
 func (models Coverage) Covers(id string) bool {
 	return models == nil || len(models) > 16 || slices.Contains(models, id)
 }
 
 type Window struct {
-	ID     string   `json:"id"`
-	Models Coverage `json:"models,omitempty"`
-	Used   *float64 `json:"used_fraction,omitempty"`
-	Status string   `json:"status"`
-	Resets *int64   `json:"resets_at_ms,omitempty"`
+	ID     string    `json:"id"`
+	Models *Coverage `json:"models"`
+	Used   *float64  `json:"used_fraction,omitempty"`
+	Status string    `json:"status"`
+	Resets *int64    `json:"resets_at_ms,omitempty"`
 }
 
 type Balance struct {
@@ -134,7 +141,7 @@ func DecodeStatus(raw []byte, now time.Time) (Status, error) {
 		}
 	}
 	for _, window := range status.Windows {
-		if !valid(window.ID, 64) || !slices.Contains([]string{"ok", "reached", "unknown"}, window.Status) || window.Used != nil && (*window.Used < 0 || *window.Used > 1) {
+		if window.Models == nil || !valid(window.ID, 64) || !slices.Contains([]string{"ok", "reached", "unknown"}, window.Status) || window.Used != nil && (*window.Used < 0 || *window.Used > 1) {
 			return Status{}, ErrResponse
 		}
 		if window.Resets != nil && (*window.Resets < now.UnixMilli() || *window.Resets > now.Add(400*24*time.Hour).UnixMilli()) {

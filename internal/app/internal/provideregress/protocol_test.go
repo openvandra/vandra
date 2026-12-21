@@ -38,13 +38,17 @@ func TestStatusBounds(t *testing.T) {
 	if err != nil || status.Windows[0].Models.Covers("other") {
 		t.Fatal(err)
 	}
-	for _, coverage := range []string{`"models":"all",`, `"models":[` + strings.Repeat(`"one",`, 16) + `"two"],`, ``} {
+	for _, coverage := range []string{`"models":"all",`, `"models":[` + strings.Repeat(`"one",`, 16) + `"two"],`} {
 		status, err := DecodeStatus([]byte(strings.Replace(good, `"models":["one"],`, coverage, 1)), now)
 		if err != nil || !status.Windows[0].Models.Covers("other") {
 			t.Fatal("window coverage", err)
 		}
 	}
-	for _, bad := range []string{`"health":"maybe"`, `"code":"details"`, `"detail":"text"`, `"balance":{"amount":"1e3","unit":"USD"}`, `"balance":{"amount":"1","unit":"ZZZ"}`, `"retry_at_ms":86401001`, `"windows":[{"id":"a","status":"ok","used_fraction":1.01}]`, `"windows":[{"id":"a","status":"ok","resets_at_ms":34560001001}]`, `"observed_at_ms":1001`} {
+	empty, err := DecodeStatus([]byte(strings.Replace(good, `["one"]`, "[]", 1)), now)
+	if err != nil || empty.Windows[0].Models.Covers("one") {
+		t.Fatal("empty coverage", err)
+	}
+	for _, bad := range []string{`"windows":[{"id":"a","status":"ok"}]`, `"health":"maybe"`, `"code":"details"`, `"detail":"text"`, `"balance":{"amount":"1e3","unit":"USD"}`, `"balance":{"amount":"1","unit":"ZZZ"}`, `"retry_at_ms":86401001`, `"windows":[{"id":"a","status":"ok","models":"all","used_fraction":1.01}]`, `"windows":[{"id":"a","status":"ok","models":"all","resets_at_ms":34560001001}]`, `"observed_at_ms":1001`} {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(good), &fields); err != nil {
 			t.Fatal(err)
