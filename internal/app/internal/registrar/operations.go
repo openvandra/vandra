@@ -52,7 +52,6 @@ func (m *Machine) execute(entry ledgerEntry, command Command) Result {
 		}
 		entry.Result.Status = Pending
 		entry.Result.Call = command.Call
-		entry.Term = m.term
 	}
 	if !m.room(entry) {
 		return Result{Code: CodeLedgerFull}
@@ -122,9 +121,10 @@ func (m *Machine) Reconcile(term uint64) {
 		return
 	}
 	m.term = term
+	m.dirty.meta = true
 	for _, key := range m.ledger.order {
 		entry := m.ledger.entries[key]
-		if entry.Result.Status == Pending && (term == 0 || entry.Term != term) {
+		if entry.Result.Status == Pending {
 			m.ledger.account(entry, -1)
 			entry.Result.Status = Unknown
 			entry.At = max(entry.At, m.ledger.clock)

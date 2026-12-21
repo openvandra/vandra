@@ -48,6 +48,7 @@ func newDirty() dirty { return dirty{entries: map[string]bool{}, ledger: map[int
 
 // state is the machine's own row.
 type state struct {
+	Term    uint64            `json:"term,omitempty"`
 	Epoch   consensus.Epoch   `json:"epoch"`
 	Applied uint64            `json:"applied"`
 	Clock   int64             `json:"clock"`
@@ -101,7 +102,7 @@ func (m *Machine) Save(tx Tx) error {
 }
 
 func (m *Machine) putMeta(tx Tx) error {
-	b, err := json.Marshal(state{Epoch: m.Epoch, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Chunks: m.chunks})
+	b, err := json.Marshal(state{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Chunks: m.chunks})
 	if err != nil {
 		return err
 	}
@@ -174,6 +175,7 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 		return nil, false, err
 	}
 	m := NewMachine(st.Epoch)
+	m.term = st.Term
 	m.Applied, m.active, m.chunks = st.Applied, st.Active, st.Chunks
 	if m.active == nil {
 		m.active = map[string]string{}
@@ -222,6 +224,7 @@ func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
 // snapshot is the machine as one value: what a snapshot blob holds and
 // what its hash covers.
 type snapshot struct {
+	Term    uint64            `json:"term,omitempty"`
 	Epoch   consensus.Epoch   `json:"epoch"`
 	Applied uint64            `json:"applied"`
 	Clock   int64             `json:"clock"`
@@ -231,7 +234,7 @@ type snapshot struct {
 }
 
 func (m *Machine) snapshot() snapshot {
-	return snapshot{Epoch: m.Epoch, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Entries: m.entries, Ledger: m.ledger.list()}
+	return snapshot{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Entries: m.entries, Ledger: m.ledger.list()}
 }
 
 // Encode is the machine as a snapshot blob.
@@ -250,6 +253,7 @@ func DecodeMachine(b []byte) (*Machine, error) {
 		return nil, err
 	}
 	m := NewMachine(s.Epoch)
+	m.term = s.Term
 	m.Applied, m.ledger.clock = s.Applied, s.Clock
 	if s.Active != nil {
 		m.active = s.Active

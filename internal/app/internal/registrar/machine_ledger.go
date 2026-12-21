@@ -40,7 +40,6 @@ type ledgerEntry struct {
 	At         int64  `json:"at"`
 	Result     Result `json:"result"`
 	Generation string `json:"generation,omitempty"`
-	Term       uint64 `json:"term,omitempty"`
 }
 
 func (e ledgerEntry) size() int {
