@@ -430,3 +430,30 @@ func TestRecoveryPolicyAtUse(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryForkBoundary(t *testing.T) {
+	common := ancestor{Epoch: consensus.Epoch{N: 1, Node: nodeA}}
+	branch := ancestor{Epoch: consensus.Epoch{N: 2, Node: nodeB}, Base: 4}
+	for _, line := range [][]ancestor{{common}, {common, {Epoch: consensus.Epoch{N: 2, Node: nodeA}, Base: 4}, {Epoch: consensus.Epoch{N: 3, Node: nodeA}, Base: 8}}} {
+		e := line[len(line)-1].Epoch
+		m := registrar.NewMachine(e)
+		m.Skip(5)
+		m.Apply(6, registrar.Proposal{Principal: "p", Op: "lost", Command: registrar.Command{Kind: registrar.KindPut, Key: "x", Value: []byte("v")}})
+		m.Skip(9)
+		p := probeImage{source: Survivor{Epoch: e, Lineage: line, Applied: 9}, image: m.Encode()}
+		if err := p.auditFork(RecoveryPlan{Predecessor: branch.Epoch, Lineage: []ancestor{common, branch}, Base: 10}); err != nil || !bytes.Contains(p.audit, []byte(`"Index":5`)) || !bytes.Contains(p.audit, []byte(`"lost"`)) {
+			t.Fatal(err, string(p.audit))
+		}
+	}
+}
+
+func TestRecoverySupersededUnready(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	r := RecoveryResult{Request: RecoveryRequest{Principal: "person", Op: "old"}, Completed: time.Now().UnixMilli(), Epoch: consensus.Epoch{N: 1, Node: nodeB}}
+	n.repair.history = map[opKey]RecoveryResult{r.key(): r}
+	if e, err := n.ExecuteRecovery(context.Background(), r.Request, r.Digest); e != r.Epoch || !errors.Is(err, ErrChanged) {
+		t.Fatal(e, err)
+	}
+}

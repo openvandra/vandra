@@ -146,6 +146,9 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 		if err != nil {
 			return
 		}
+		if err = old.auditFork(p); err != nil {
+			return
+		}
 		overlay, err := registrar.DecodeRestrictions(old.held)
 		if err != nil {
 			return

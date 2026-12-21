@@ -300,6 +300,9 @@ func (n *Node) ExecuteRecovery(ctx context.Context, req RecoveryRequest, consent
 			return consensus.Epoch{}, registrar.ErrOpConflict
 		}
 		if current != r.Epoch {
+			if !r.Ready {
+				return r.Epoch, ErrChanged
+			}
 			return r.Epoch, nil
 		}
 		return r.Epoch, n.awaitReady(ctx, r.Epoch)

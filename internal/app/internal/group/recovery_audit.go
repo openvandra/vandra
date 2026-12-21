@@ -33,20 +33,25 @@ func appendLoss(dst []byte, record lossRecord) ([]byte, error) {
 // matching log indexes. Record the entire branch and explicitly mark gaps.
 func (p *probeImage) auditFork(winner RecoveryPlan) error {
 	local := p.source
-	for _, a := range winner.Lineage {
-		if a.Epoch == local.Epoch {
-			return nil
+	var base uint64
+	// The first successor on the winning branch records the last index
+	// inherited from the common epoch, including for a direct ancestor.
+	for j, a := range winner.Lineage {
+		for _, b := range local.Lineage {
+			if a.Epoch == b.Epoch && a.Creation == b.Creation {
+				base = winner.Base
+				if j+1 < len(winner.Lineage) {
+					base = winner.Lineage[j+1].Base
+				}
+			}
 		}
+	}
+	if local.Applied <= base {
+		return nil
 	}
 	m, err := registrar.DecodeMachine(p.image)
-	if err != nil {
-		return err
-	}
-	var base uint64
-	for _, a := range local.Lineage {
-		if a.Epoch == local.Epoch {
-			base = a.Base
-		}
+	if err != nil || m.Epoch != local.Epoch || m.Applied != local.Applied {
+		return ErrEvidence
 	}
 	record := func(start, end uint64, op string) error {
 		if end < start {

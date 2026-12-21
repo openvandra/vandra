@@ -163,6 +163,17 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 		if s.Nonmember || s.Node == p.Source {
 			continue
 		}
+		if s.Epoch != p.Predecessor {
+			image, err := n.pages(ctx, s.Node, request{Kind: "image", Nonce: c.nonce}, s.Image, 16<<20)
+			if err != nil {
+				return c, err
+			}
+			losing := probeImage{source: s, image: image, audit: c.audit}
+			if err := losing.auditFork(*p); err != nil {
+				return c, err
+			}
+			c.audit = losing.audit
+		}
 		data, err := n.pages(ctx, s.Node, request{Kind: "history", Nonce: c.nonce}, s.History, 512<<10)
 		if err != nil {
 			return c, err
@@ -175,6 +186,7 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 			return c, err
 		}
 	}
+	p.ForkAudit = sha256.Sum256(c.audit)
 	if err = m.FoldRestrictions(held); err != nil {
 		return c, err
 	}

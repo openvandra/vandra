@@ -26,8 +26,9 @@ type RecoveryRequest struct {
 }
 
 type RecoveryPlan struct {
-	Serial  uint64
-	Lineage []ancestor
+	ForkAudit [32]byte `json:",omitempty"`
+	Serial    uint64
+	Lineage   []ancestor
 	RecoveryRequest
 	Network, Attempt   string
 	Epoch, Predecessor consensus.Epoch
