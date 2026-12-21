@@ -162,9 +162,11 @@ export function ProjectPage({
         {...(node ? { node } : {})}
       >
         {project.unavailable !== undefined && (
-          <Alert>
+          <Alert className="min-w-0">
             <AlertTitle>{t("chats.unavailable")}</AlertTitle>
-            <AlertDescription>{privateText(project.unavailable, masked)}</AlertDescription>
+            <AlertDescription className="min-w-0 wrap-anywhere">
+              {privateText(project.unavailable, masked)}
+            </AlertDescription>
           </Alert>
         )}
         {pressing.length > 0 && (

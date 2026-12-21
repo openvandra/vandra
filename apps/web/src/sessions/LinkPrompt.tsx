@@ -83,7 +83,7 @@ export function LinkPrompt({
         </Badge>
       </AgentRequestTitle>
       {link.reason && (
-        <AgentRequestDescription className="whitespace-pre-wrap">
+        <AgentRequestDescription className="min-w-0 wrap-anywhere whitespace-pre-wrap">
           {link.reason}
         </AgentRequestDescription>
       )}

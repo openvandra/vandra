@@ -1139,8 +1139,10 @@ export function Workspace({
                     onNodeMachine={desktopWindow() && selected.entry.key === entryKey}
                   >
                     {error && (
-                      <Alert variant="destructive">
-                        <AlertDescription>{privateText(error, masked)}</AlertDescription>
+                      <Alert variant="destructive" className="min-w-0">
+                        <AlertDescription className="min-w-0 wrap-anywhere">
+                          {privateText(error, masked)}
+                        </AlertDescription>
                       </Alert>
                     )}
                     <ConnectionGate

@@ -1006,6 +1006,7 @@ export function SessionView({
                       <MessageScrollerViewport
                         aria-label={t("session.conversation")}
                         lang={contentLang}
+                        className="overflow-x-hidden"
                       >
                         <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
                           {shown.map((row) => (
