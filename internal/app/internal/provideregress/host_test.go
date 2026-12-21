@@ -321,3 +321,40 @@ func TestPrepareEnvelope(t *testing.T) {
 		}
 	}
 }
+
+func TestEntryRetirement(t *testing.T) {
+	host, entry, _, _ := fixture(t, nil)
+	host.policy.Access = func(Scope, [32]byte) Access { return Access{Serve: true, Placed: true, Revision: 1} }
+	process := &Process{host: host, id: "process"}
+	for i := range 64 {
+		entry.ID = fmt.Sprintf("%c%c", 'a'+i/26, 'a'+i%26) + strings.Repeat("a", 24)
+		live, err := process.begin(t.Context(), entry, "status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		live.end()
+	}
+	replacement := entry
+	replacement.ID = strings.Repeat("z", 26)
+	host.Restrict(entry.ID)
+	if _, err := process.begin(t.Context(), replacement, "status"); err != ErrLimited {
+		t.Fatal("restriction released entry", err)
+	}
+	live, err := process.begin(t.Context(), entry, "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.end()
+	if err := process.Schedule(entry, Demand{Pinned: true, Dialect: "openai.chat"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	host.DeleteEntry(entry.ID)
+	if live.ctx.Err() == nil || len(host.cache.queue) > 0 {
+		t.Fatal("deleted entry still active")
+	}
+	next, err := process.begin(t.Context(), replacement, "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.end()
+}

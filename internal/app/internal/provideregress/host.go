@@ -57,6 +57,7 @@ type Host struct {
 	calls      map[string]*call
 	entries    map[string]*entryState
 	active     int
+	deletions  uint64
 }
 
 type entryState struct {
@@ -116,6 +117,17 @@ func (process *Process) Close() {
 }
 
 func (host *Host) Restrict(entry string) {
+	host.invalidate(entry, false)
+}
+
+// DeleteEntry retires rate and suspension state after the policy removes the entry.
+func (host *Host) DeleteEntry(entry string) {
+	if entry != "" {
+		host.invalidate(entry, true)
+	}
+}
+
+func (host *Host) invalidate(entry string, deleted bool) {
 	defer host.cache.invalidate(host, entry)
 	host.mu.Lock()
 	defer host.mu.Unlock()
@@ -128,6 +140,10 @@ func (host *Host) Restrict(entry string) {
 		if entry == "" || id == entry {
 			state.pool.close()
 		}
+	}
+	if deleted {
+		delete(host.entries, entry)
+		host.deletions++
 	}
 }
 
@@ -150,7 +166,7 @@ func (access Access) permits(scope Scope) bool {
 func (process *Process) begin(parent context.Context, entry Entry, purpose string) (*call, error) {
 	host := process.host
 	scope := process.scope(entry, purpose)
-	if (purpose != "models" && purpose != "status") || !entryID.MatchString(entry.ID) || len(entry.Templates) > 8 || !host.policy.Access(scope, [32]byte{}).permits(scope) {
+	if (purpose != "models" && purpose != "status") || !entryID.MatchString(entry.ID) || len(entry.Templates) > 8 {
 		return nil, ErrDenied
 	}
 	templates := map[string]approved{}
@@ -162,6 +178,18 @@ func (process *Process) begin(parent context.Context, entry Entry, purpose strin
 		templates[template.ID] = item
 	}
 	host.mu.Lock()
+	// A deletion during the policy lookup must not resurrect the retired entry.
+	for {
+		version := host.deletions
+		host.mu.Unlock()
+		if !host.policy.Access(scope, [32]byte{}).permits(scope) {
+			return nil, ErrDenied
+		}
+		host.mu.Lock()
+		if version == host.deletions {
+			break
+		}
+	}
 	defer host.mu.Unlock()
 	if len(host.calls) >= broker.Slots {
 		return nil, ErrLimited
