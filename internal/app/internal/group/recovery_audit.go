@@ -34,14 +34,17 @@ func appendLoss(dst []byte, record lossRecord) ([]byte, error) {
 func (p *probeImage) auditFork(winner RecoveryPlan) error {
 	local := p.source
 	var base uint64
-	// The first successor on the winning branch records the last index
-	// inherited from the common epoch, including for a direct ancestor.
+	// Each branch can inherit a different prefix of the common epoch.
+	// Only the shorter prefix is shared.
 	for j, a := range winner.Lineage {
-		for _, b := range local.Lineage {
+		for k, b := range local.Lineage {
 			if a.Epoch == b.Epoch && a.Creation == b.Creation {
 				base = winner.Base
 				if j+1 < len(winner.Lineage) {
 					base = winner.Lineage[j+1].Base
+				}
+				if k+1 < len(local.Lineage) {
+					base = min(base, local.Lineage[k+1].Base)
 				}
 			}
 		}

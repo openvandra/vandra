@@ -458,6 +458,9 @@ func TestRecoveryForkBoundary(t *testing.T) {
 	common := ancestor{Epoch: consensus.Epoch{N: 1, Node: nodeA}}
 	branch := ancestor{Epoch: consensus.Epoch{N: 2, Node: nodeB}, Base: 4}
 	for _, line := range [][]ancestor{{common}, {common, {Epoch: consensus.Epoch{N: 2, Node: nodeA}, Base: 4}, {Epoch: consensus.Epoch{N: 3, Node: nodeA}, Base: 8}}} {
+		if len(line) > 1 {
+			branch.Base = 10
+		}
 		e := line[len(line)-1].Epoch
 		m := registrar.NewMachine(e)
 		m.Skip(5)
