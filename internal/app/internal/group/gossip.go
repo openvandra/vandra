@@ -16,6 +16,7 @@ const (
 	kindStatus
 	kindStampAsk
 	kindStamp
+	kindRestriction
 )
 
 // State hashes are taken every hashEvery applied indexes and the last
@@ -57,6 +58,8 @@ func (n *Node) recv(from uint64, msg []byte) {
 	}
 	n.heard[from] = n.cfg.Clock.Now()
 	switch msg[0] {
+	case kindRestriction:
+		n.receiveRestriction(from, msg[1:])
 	case kindRaft:
 		// The plugin takes from each sender what its role allows.
 		n.cons.Recv(from, msg[1:])

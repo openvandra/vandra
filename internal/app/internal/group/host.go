@@ -100,6 +100,7 @@ func (n *Node) committed(ents []consensus.Entry) {
 		n.fail(err)
 		return
 	}
+	n.publishApplied()
 	for _, a := range done {
 		n.answer(a)
 	}
@@ -177,6 +178,7 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 		}
 	}
 	n.m, n.lastSnap, n.snapBytes = m, ref.Index, 0
+	n.publishApplied()
 	if m.Applied%hashEvery == 0 {
 		n.remember()
 	}

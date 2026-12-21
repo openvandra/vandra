@@ -475,24 +475,45 @@ func (p *Plugin) Snapshot() consensus.SnapshotRef {
 }
 
 // Tail pages through the entries held beyond from, committed or not.
-func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64) {
+func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64, error) {
 	if p.st == nil || p.st.MemoryStorage == nil {
-		return nil, 0
+		return nil, 0, consensus.ErrStopped
+	}
+	if limit < 1 || limit > 64 || from == ^uint64(0) {
+		return nil, 0, errors.New("raft: invalid tail range")
 	}
 	st := p.st
-	first, _ := st.FirstIndex()
-	last, _ := st.LastIndex()
+	first, err := st.FirstIndex()
+	if err != nil {
+		return nil, 0, err
+	}
+	last, err := st.LastIndex()
+	if err != nil {
+		return nil, 0, err
+	}
+	if from != 0 && from+1 < first {
+		return nil, 0, etcdraft.ErrCompacted
+	}
 	lo := max(from+1, first)
 	if lo > last {
-		return nil, 0
+		return nil, 0, nil
 	}
-	hi := min(last+1, lo+uint64(limit))
+	if last == ^uint64(0) {
+		return nil, 0, errors.New("raft: tail index exhausted")
+	}
+	hi := lo + min(last+1-lo, uint64(limit))
 	ents, err := st.Entries(lo, hi, consensus.MaxMessageSize)
 	if err != nil {
-		return nil, 0
+		return nil, 0, err
+	}
+	if len(ents) == 0 {
+		return nil, 0, errors.New("raft: tail made no progress")
 	}
 	out := make([]consensus.Entry, 0, len(ents))
-	for _, e := range ents {
+	for i, e := range ents {
+		if e.GetIndex() != lo+uint64(i) {
+			return nil, 0, errors.New("raft: tail gap")
+		}
 		if e.GetType() == pb.EntryNormal && len(e.GetData()) > 0 {
 			out = append(out, consensus.Entry{Index: e.GetIndex(), Term: e.GetTerm(), Data: e.GetData()})
 		}
@@ -501,7 +522,7 @@ func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64) {
 	if n := ents[len(ents)-1].GetIndex(); n < last {
 		next = n
 	}
-	return out, next
+	return out, next, nil
 }
 
 func (p *Plugin) Status() consensus.Status {

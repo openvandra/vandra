@@ -75,7 +75,7 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 		for _, r := range p.doc.Records {
 			keep(r)
 		}
-		for _, e := range p.tail() {
+		if err := p.scanTail(func(e consensus.Entry) {
 			c, ok := decodeCommand(e.Data)
 			switch {
 			case ok && c.Kind == KindRestrict && c.Restriction != nil:
@@ -86,6 +86,8 @@ func (n *Node) Recover(op string, force bool) (Recovery, error) {
 			case e.Index > rec.Applied:
 				rec.Unknown = append(rec.Unknown, fmt.Sprintf("%d:%s", e.Index, c.Op))
 			}
+		}); err != nil {
+			return Recovery{}, err
 		}
 	}
 	members, err := recoveryMembers(n.ID, reach)
@@ -140,14 +142,18 @@ func recoveryMembers(self uint64, reach []*Node) ([]consensus.Member, error) {
 }
 
 // tail pages through what the plugin holds beyond the applied index.
-func (n *Node) tail() []consensus.Entry {
-	var out []consensus.Entry
+func (n *Node) scanTail(visit func(consensus.Entry)) error {
 	from := n.doc.Applied
 	for {
-		ents, next := n.cons.Tail(from, 64)
-		out = append(out, ents...)
+		ents, next, err := n.cons.Tail(from, 64)
+		if err != nil {
+			return err
+		}
+		for _, e := range ents {
+			visit(e)
+		}
 		if next == 0 {
-			return out
+			return nil
 		}
 		from = next
 	}
@@ -185,7 +191,9 @@ func majority(members []consensus.Member, reach []*Node) bool {
 // installed the old document stays: it is what a later recovery on this
 // Node starts from, at its own epoch.
 func (n *Node) adopt(p *Node) {
-	n.discard(p.doc)
+	if err := n.discard(p.doc); err != nil {
+		return
+	}
 	keep := func(r Restriction) {
 		if r.Hi > n.store[r.Key()].Hi {
 			n.store[r.Key()] = r
@@ -194,10 +202,12 @@ func (n *Node) adopt(p *Node) {
 	for _, r := range n.doc.Records {
 		keep(r)
 	}
-	for _, e := range n.tail() {
+	if err := n.scanTail(func(e consensus.Entry) {
 		if c, ok := decodeCommand(e.Data); ok && c.Kind == KindRestrict && c.Restriction != nil {
 			keep(*c.Restriction)
 		}
+	}); err != nil {
+		return
 	}
 	n.cons.Stop()
 	n.volatile()
@@ -210,7 +220,7 @@ func (n *Node) adopt(p *Node) {
 // discard sets Lost to the applied ranges of this Node's history that
 // win does not hold, and Discarded to every op it still knows in them,
 // from its ledger and its log, and to the ops of its unapplied tail.
-func (n *Node) discard(win *Doc) {
+func (n *Node) discard(win *Doc) error {
 	n.Discarded, n.Lost = nil, nil
 	for _, s := range n.doc.history() {
 		n.Lost = append(n.Lost, win.missing(s)...)
@@ -228,7 +238,10 @@ func (n *Node) discard(win *Doc) {
 	// The log is of the epoch the plugin runs: the one being joined, if
 	// any.
 	for from := uint64(0); ; {
-		ents, next := n.cons.Tail(from, 64)
+		ents, next, err := n.cons.Tail(from, 64)
+		if err != nil {
+			return err
+		}
 		for _, e := range ents {
 			c, ok := decodeCommand(e.Data)
 			if ok && c.Kind != KindRestrict && !win.Holds(Revision{Epoch: n.epoch(), Index: e.Index}) {
@@ -240,6 +253,7 @@ func (n *Node) discard(win *Doc) {
 		}
 		from = next
 	}
+	return nil
 }
 
 // gossipStatus compares (epoch, applied, hash) with every reachable

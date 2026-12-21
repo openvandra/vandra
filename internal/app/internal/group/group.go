@@ -52,7 +52,9 @@ type Clock interface {
 
 // Config is what a Node's group needs.
 type Config struct {
-	Self uint64
+	LoadLocal func(context.Context) (map[string][]byte, error)
+	Peers     func() []uint64
+	Self      uint64
 	// Network is the Network the group is of: a group this Node holds
 	// for another is none of this one's.
 	Network string
@@ -84,10 +86,11 @@ var (
 
 // Node is one member's kernel.
 type Node struct {
-	cfg  Config
-	mu   sync.Mutex
-	cons consensus.Plugin
-	m    *registrar.Machine
+	local localState
+	cfg   Config
+	mu    sync.Mutex
+	cons  consensus.Plugin
+	m     *registrar.Machine
 	// join is a join whose snapshot has not arrived.
 	join              *joinState
 	syncMembershipDir func(string) error
@@ -180,6 +183,9 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 		}
 	}
 	if err := n.loadJoin(); err != nil {
+		return nil, err
+	}
+	if err := n.restoreLocal(ctx); err != nil {
 		return nil, err
 	}
 	return n, nil
@@ -332,6 +338,7 @@ func (n *Node) Tick() {
 	n.cons.Tick()
 	n.stampRound()
 	if n.ticks%gossipEvery == 0 {
+		n.sendRestriction()
 		n.gossip()
 		n.askStamp()
 		n.advanceChange()
