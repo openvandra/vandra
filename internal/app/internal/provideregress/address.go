@@ -81,10 +81,10 @@ func (dest Destination) resolve(ctx context.Context, lookup func(context.Context
 	}
 	host := dest.base.Hostname()
 	var addresses []netip.Addr
-	switch {
-	case host == "":
+	switch host {
+	case "":
 		return netip.Addr{}, ErrDestination
-	case host == "localhost":
+	case "localhost":
 		addresses = []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.IPv6Loopback()}
 	default:
 		if literal, err := netip.ParseAddr(host); err == nil {
@@ -99,7 +99,7 @@ func (dest Destination) resolve(ctx context.Context, lookup func(context.Context
 	}
 	for _, ip := range addresses {
 		class := classify(ip)
-		if class == forbidden || class == private && !(dest.local && allowPrivate) {
+		if class == forbidden || class == private && (!dest.local || !allowPrivate) {
 			return netip.Addr{}, ErrDestination
 		}
 		if dest.base.Scheme == "http" && (class != private || dest.loopback && !ip.IsLoopback()) {

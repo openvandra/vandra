@@ -34,6 +34,29 @@ func TestDestination(t *testing.T) {
 	}
 }
 
+func TestDestinationRechecksDNS(t *testing.T) {
+	dest, err := Parse("https://provider.example", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := netip.MustParseAddr("8.8.8.8")
+	lookup := func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{answer}, nil
+	}
+	pinned, err := dest.resolve(t.Context(), lookup, false)
+	if err != nil || pinned != answer {
+		t.Fatal("public answer was not pinned")
+	}
+	answer = netip.IPv6Loopback()
+	if _, err := dest.resolve(t.Context(), lookup, false); err != ErrDestination {
+		t.Fatal("reused approval after DNS changed to loopback")
+	}
+	answer = netip.MustParseAddr("169.254.169.254")
+	if _, err := dest.resolve(t.Context(), lookup, true); err != ErrDestination {
+		t.Fatal("private grant admitted link-local address")
+	}
+}
+
 func TestAddressPolicy(t *testing.T) {
 	for want, cases := range map[addressClass][]string{
 		public:    {"8.8.8.8", "2001:4860::1", "64:ff9b::808:808"},
