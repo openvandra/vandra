@@ -111,6 +111,31 @@ func checkSteeringOrder(t *testing.T, order string) {
 	}
 }
 
+type acknowledgedSteer struct{ *gate }
+
+func (g acknowledgedSteer) Steer(ctx context.Context, _ SessionRef, p Prompt) error {
+	g.steered <- p.Told(nil)
+	<-ctx.Done() // Return the acknowledgment only once finishSteering cancels delivery.
+	return nil
+}
+
+func TestSteerAcknowledgedAtTurnEndStaysOffQueue(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return acknowledgedSteer{g} })
+	create(f)
+	f.must("session.send", send("first"))
+	f.started("first")
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "more", Steer: true, SentId: sentNext})
+	f.steered("more")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	if q := f.queue(sid); len(q) != 0 || f.agent.replies.Load() != 1 {
+		t.Fatalf("accepted steer replayed or queued: %d turns, queue %q", f.agent.replies.Load(), queueOf(q))
+	}
+	if sent := f.sentMessages(); len(sent) != 1 || sent[0].GetState() != apppb.SentMessage_STATE_STEERED {
+		t.Fatalf("lost steering acknowledgment: %v", sent)
+	}
+}
+
 // What the turn will not take waits first in the queue, and a turn that
 // was stopped leaves it there for the user.
 func TestASteerTheTurnRefusesWaitsFirst(t *testing.T) {

@@ -558,10 +558,13 @@ message PluginPlanRead {
 }
 
 // PluginLimits is one limits event. A window the agent saw but could not
-// read is sent with only its id; the Node counts it as dropped.
+// read is sent with only its id; the Node counts it as dropped. Answering
+// a plan read after a turn, later_ms says a read is due that the agent may
+// not ask before that many milliseconds have passed.
 message PluginLimits {
   string out = 1;
   repeated LimitWindow windows = 2;
+  int64 later_ms = 3;
 }
 
 // PluginCall runs a tool; call is the agent's id for the tool call.
