@@ -112,6 +112,11 @@ func (n *Node) changeMembers(cs ...consensus.Change) (*Changing, error) {
 	if !n.ready() {
 		return nil, consensus.ErrNotLeader
 	}
+	if n.m != nil {
+		if err := n.m.AppliedView().CommitMembership(n.m.Applied+1, next); err != nil {
+			return nil, err
+		}
+	}
 	c := &Changing{target: next, done: make(chan struct{}), deadline: n.cfg.Clock.Now() + changeWait}
 	n.change = c
 	n.advanceChange()

@@ -29,6 +29,15 @@ func (m *Machine) metadata() []byte {
 func (m *Machine) fitsWire() bool {
 	// Reserve maximal decimal clock/index fields, even on Skip or ledger churn.
 	meta := len(m.metadata()) + 64
+	// A committed configuration cannot fail for lack of bytes. Reserve all
+	// 256 identities with maximal decimal Raft, removal and epoch fields.
+	if m.recovery != nil {
+		if len(m.recovery.Invitations) > 256 {
+			return false
+		}
+		table, _ := json.Marshal(m.recovery.Invitations)
+		meta += 256*192 + 32 - len(table)
+	}
 	for k := range m.restrictions.Retired {
 		b, _ := json.Marshal(k)
 		meta += 2 + len(b)

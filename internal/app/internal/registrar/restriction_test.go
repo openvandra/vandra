@@ -462,3 +462,17 @@ func TestRestrictionCellEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryMembershipPreflight(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.recovery = &Recovery{Invitations: map[uint64]Invitation{}}
+	for id := uint64(1); id <= 256; id++ {
+		m.recovery.Invitations[id] = Invitation{Raft: id, Removed: Revision{Epoch: epoch1, Index: 1}}
+	}
+	if err := m.AppliedView().CommitMembership(2, []consensus.Member{{ID: 257, Raft: 258, Role: consensus.Learner}}); err != ErrFull {
+		t.Fatal(err)
+	}
+	if _, ok := m.Invitation(257); ok || !m.fitsWire() {
+		t.Fatal("preflight mutated live state")
+	}
+}
