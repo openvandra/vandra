@@ -65,24 +65,22 @@ func (m *Machine) execute(entry ledgerEntry, command Command) Result {
 }
 
 func (m *Machine) room(entry ledgerEntry) bool {
-	count, held, bytes := 0, 0, 0
-	for index := len(m.ledger.order) - 1; index >= 0; index-- {
-		key := m.ledger.order[index]
-		old := m.ledger.entries[key]
-		if !old.protected() {
-			continue
+	ledger := &m.ledger
+	if ledger.oldestUnknown < ledger.clock-7*ledgerAge && ledger.reserved != 0 {
+		ledger.oldestUnknown = ledger.clock
+		for index := len(ledger.order) - 1; index >= 0; index-- {
+			old := ledger.entries[ledger.order[index]]
+			if old.Result.Status != Unknown {
+				continue
+			}
+			if old.At < ledger.clock-7*ledgerAge {
+				ledger.evict(index, &m.dirty)
+			} else {
+				ledger.oldestUnknown = min(ledger.oldestUnknown, old.At)
+			}
 		}
-		if _, live := m.ledger.get(key.principal, key.op, m.ledger.clock); !live {
-			m.ledger.evict(index, &m.dirty)
-			continue
-		}
-		if old.Principal == entry.Principal {
-			count++
-		}
-		held++
-		bytes += old.size()
 	}
-	return count < 64 && held < ledgerEntries && bytes+entry.size()+128 <= ledgerBytes
+	return ledger.held[entry.Principal] < 64 && ledger.reserved+entry.size()+128 <= ledgerBytes
 }
 
 func (m *Machine) settle(receipt ledgerEntry, command Command) Result {
@@ -127,8 +125,10 @@ func (m *Machine) Reconcile(term uint64) {
 	for _, key := range m.ledger.order {
 		entry := m.ledger.entries[key]
 		if entry.Result.Status == Pending && (term == 0 || entry.Term != term) {
+			m.ledger.account(entry, -1)
 			entry.Result.Status = Unknown
 			entry.At = max(entry.At, m.ledger.clock)
+			m.ledger.account(entry, 1)
 			m.ledger.entries[key] = entry
 			m.dirty.ledger[bucketOf(key.principal+"\x00"+key.op)] = true
 		}
@@ -171,7 +171,6 @@ func (m *Machine) validateLedger() error {
 	if len(ledger.entries) != len(ledger.order) || len(ledger.entries) > ledgerEntries || ledger.bytes > ledgerBytes {
 		return ErrLedgerFull
 	}
-	held := map[string]int{}
 	var last uint64
 	for _, key := range ledger.order {
 		entry := ledger.entries[key]
@@ -179,10 +178,29 @@ func (m *Machine) validateLedger() error {
 			return ErrInvalid
 		}
 		last = entry.Index
-		if entry.protected() {
-			held[key.principal]++
+		if entry.Kind == KindDispatch {
+			if entry.Method == "" || entry.Generation == "" || entry.Result.Call == "" || entry.Result.Revision.Index == 0 || entry.Result.Revision.Index > entry.Index {
+				return ErrInvalid
+			}
+			switch entry.Result.Status {
+			case Pending, Unknown:
+				if entry.Result.Data != "" {
+					return ErrInvalid
+				}
+			case Done, Failed:
+				if data, err := base64.StdEncoding.DecodeString(entry.Result.Data); err != nil || len(data) > 1024 {
+					return ErrInvalid
+				}
+			default:
+				return ErrInvalid
+			}
+		} else if entry.Result.Status != "" {
+			return ErrInvalid
 		}
-		if held[key.principal] > 64 || ledger.perPrinc[key.principal] > ledgerPerPrincipal {
+		if len(entry.Method) > MaxOp || len(entry.Generation) > MaxOp || len(entry.Result.Call) > MaxOp || len(entry.Actor) > MaxOp {
+			return ErrInvalid
+		}
+		if ledger.held[key.principal] > 64 || ledger.perPrinc[key.principal] > ledgerPerPrincipal {
 			return ErrLedgerFull
 		}
 	}

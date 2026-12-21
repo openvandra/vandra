@@ -83,6 +83,36 @@ func TestPendingBoundAndCompletion(t *testing.T) {
 	}
 }
 
+func TestReconciledLedgerCapacitySurvivesSnapshot(t *testing.T) {
+	machine := NewMachine(localEpoch)
+	for index := uint64(1); index <= 64; index++ {
+		machine.Apply(index, dispatch(fmt.Sprint(index)))
+	}
+	machine.Reconcile(1)
+	back, err := DecodeMachine(machine.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := uint64(65); index <= ledgerEntries; index++ {
+		proposal := dispatch(fmt.Sprint(index))
+		proposal.Principal = fmt.Sprintf("user-%d", index/32)
+		left, right := machine.Apply(index, proposal), back.Apply(index, proposal)
+		if left != right {
+			t.Fatalf("snapshot changed admission at %d: %v %v", index, left, right)
+		}
+		if left.Code == CodeLedgerFull {
+			if _, _, ok := machine.Op("device", "1", 7*ledgerAge); !ok {
+				t.Fatal("pressure evicted unknown call")
+			}
+			if _, _, ok := machine.Op("device", "1", 7*ledgerAge+2); ok {
+				t.Fatal("unknown call retained past seven days")
+			}
+			return
+		}
+	}
+	t.Fatal("protected records exceeded ledger capacity")
+}
+
 type operationStore map[string][]byte
 
 func (store operationStore) Save(_ []Entry, rows map[string][]byte) error {
