@@ -29,6 +29,9 @@ const (
 	Command  Method = "command/run"
 	Card     Method = "card/action"
 	Deliver  Method = "notify/deliver"
+	Models   Method = "provider/models"
+	Status   Method = "provider/status"
+	Prepare  Method = "provider/prepare"
 )
 
 type limits struct {
@@ -45,6 +48,9 @@ var budgets = map[Method]limits{
 	Command:  {30 * time.Second, 10 * time.Minute, false},
 	Card:     {10 * time.Second, 10 * time.Second, false},
 	Deliver:  {10 * time.Second, 10 * time.Second, false},
+	Models:   {10 * time.Second, 30 * time.Second, false},
+	Status:   {10 * time.Second, 30 * time.Second, false},
+	Prepare:  {2 * time.Second, 5 * time.Second, false},
 }
 
 type Instance struct {
