@@ -25,6 +25,9 @@ func readSharedRouter(b []byte, now time.Time) (*apppb.RouterSettings, bool, err
 	if d.GetChangedMs() == 0 && d.GetRouter() == "" {
 		return nil, false, nil
 	}
+	if len(d.Nodes) > 0 && (!d.ExplicitDefault || d.Router != "") {
+		return nil, false, invalid("malformed router table")
+	}
 	if err := cleanRouter(d.GetRouter()); err != nil || d.GetChangedMs() <= 0 || d.GetChangedMs() > now.Add(maxRelaySkew).UnixMilli() {
 		return nil, false, invalid("malformed setting")
 	}
@@ -99,9 +102,11 @@ func (a *App) pullAllRouters(ctx context.Context) {
 		if err != nil || !ok {
 			return
 		}
-		_ = a.srv.Update(ctx, func(tx state.Tx) error {
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
 			_, err := takeRouterSettings(tx, theirs)
 			return err
-		})
+		}); err == nil {
+			_ = a.importRouterDefault(ctx, theirs)
+		}
 	})
 }

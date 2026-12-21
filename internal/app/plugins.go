@@ -10,6 +10,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/plugin"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 // The Node's own, undeclared collections of plugin state: the control
@@ -134,6 +135,21 @@ func (s registrarStore) Save(changed []registrar.Entry) error {
 			b, err := json.Marshal(e)
 			if err != nil {
 				return err
+			}
+			if e.Key == routerDefaultKey {
+				var v routerDefault
+				if err := json.Unmarshal(e.Value, &v); err != nil {
+					return err
+				}
+				if len(v.Shared) > 0 {
+					d, err := decodePlugin[apppb.RouterSettings](v.Shared)
+					if err != nil {
+						return err
+					}
+					if _, err := takeRouterSettings(tx, d); err != nil {
+						return err
+					}
+				}
 			}
 			if e.IsGrant() {
 				var grant plugin.Grant

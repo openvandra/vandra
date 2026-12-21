@@ -999,6 +999,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked("agent.discoverModels", unlockedCommand(modelDiscoverer{a}.Query))
 	r.Handle("agent.refreshLimits", resultCommand(limitsReader{a}.Query))
 	r.HandleQuery(sharedDefaultsQuery, defaultsSharer{a})
+	r.HandleQuery(routerCheckQuery, pluginQuery(a.checkRouter))
 	r.HandleQuery(sharedRouterQuery, routerSharer{a})
 	r.HandleQuery(routerChangedQuery, routerTold{a})
 	r.HandleQuery(defaultsChangedQuery, defaultsTold{a})

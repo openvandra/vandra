@@ -3012,6 +3012,15 @@ service Vandra {
     };
   }
 
+  rpc RouterCheck(.vandra.app.v1.CheckRouter) returns (.vandra.app.v1.RouterCoverage) {
+    option (method) = {
+      name: "router.check"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description: "Checks a proposed default against this Node's sessions and active routers."
+    };
+  }
+
   rpc RouterShared(.vandra.app.v1.GetSharedRouter) returns (.vandra.app.v1.RouterSettings) {
     option (method) = {
       name: "router.shared"

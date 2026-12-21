@@ -24,7 +24,9 @@ type routerDefault struct {
 	// ChangedMs is the router-settings change it was taken from: a newer
 	// one replaces it. It goes with router-settings, which the Network's
 	// bootstrap retires.
-	ChangedMs int64 `json:"changed_ms"`
+	Shared    []byte `json:"shared,omitempty"`
+	Hash      string `json:"hash"`
+	ChangedMs int64  `json:"changed_ms"`
 }
 
 func (a *App) loadRouterDefault(ctx context.Context, reg registrar.Registrar) (routerDefault, registrar.Revision, error) {
@@ -48,15 +50,34 @@ func (a *App) importRouterDefault(ctx context.Context, d *apppb.RouterSettings) 
 	if err != nil {
 		return err
 	}
-	cur, rev, err := a.loadRouterDefault(ctx, p.reg)
-	if err != nil || rev != (registrar.Revision{}) && cur.ChangedMs >= d.GetChangedMs() {
-		return err
+	for range 3 {
+		cur, rev, err := a.loadRouterDefault(ctx, p.reg)
+		if err != nil || rev != (registrar.Revision{}) && !newerRouter(d, cur.ChangedMs, cur.Hash) {
+			return err
+		}
+		err = a.commitRouter(ctx, p, rev, d)
+		if !errors.Is(err, registrar.ErrConflict) {
+			return err
+		}
 	}
-	v := routerDefault{ChangedMs: d.GetChangedMs()}
+	return registrar.ErrConflict
+}
+
+func (a *App) commitRouter(ctx context.Context, p *plugins, rev registrar.Revision, d *apppb.RouterSettings) error {
+	v := routerDefault{ChangedMs: d.ChangedMs, Hash: routerHash(d)}
+	if d.ExplicitDefault {
+		b, err := deterministic.Marshal(d)
+		if err != nil {
+			return err
+		}
+		v.Shared = b
+	}
 	self := a.selfID()
-	switch id := d.GetRouter(); {
+	switch id := d.Router; {
+	case len(d.Nodes) > 0:
+		v.Nodes = d.Nodes
 	case id == "" || id == "manual":
-	case a.inproc[id] != nil && p.reg.Fresh():
+	case d.ExplicitDefault || a.inproc[id] != nil && p.reg.Fresh():
 		v.Instance = id
 	case a.inproc[id] != nil:
 		v.Nodes = map[string]string{self: id}
@@ -68,10 +89,6 @@ func (a *App) importRouterDefault(ctx context.Context, d *apppb.RouterSettings) 
 		return err
 	}
 	_, err = p.reg.Commit(ctx, registrar.Command{Kind: registrar.KindPut, Key: routerDefaultKey, IfRevision: rev, Value: b})
-	if errors.Is(err, registrar.ErrConflict) {
-		// Another import of the same or a newer setting came first.
-		return nil
-	}
 	return err
 }
 
@@ -108,18 +125,4 @@ func (a *App) defaultRouter(ctx context.Context, d *apppb.RouterSettings) (r rou
 		return nil, false, routeMissing
 	}
 	return a.routerFor(ctx, name)
-}
-
-// checkRouterDefault refuses a default that cannot answer on every Node
-// it covers, naming them: on a Node that is the Network's only one, an
-// instance must be enabled here; otherwise each Node resolves the id on
-// its own, and this Node checks its own.
-func (a *App) checkRouterDefault(ctx context.Context, id string) error {
-	if id == "" || id == "manual" {
-		return nil
-	}
-	if r, _, _ := a.routerFor(ctx, id); r != nil {
-		return nil
-	}
-	return invalid("router unavailable on Nodes: " + a.selfID())
 }

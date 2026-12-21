@@ -43,7 +43,7 @@ func TestRouterDefaultResolvesOnEachNode(t *testing.T) {
 	if r, _, why := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "sticky", ChangedMs: 10}); r != nil || why != routeDisabled {
 		t.Errorf("disabled default answered: %v %q", r, why)
 	}
-	if err := a.checkRouterDefault(f.ctx, "sticky"); err == nil || !strings.Contains(err.Error(), a.selfID()) {
+	if err := a.checkRouterDefault(f.ctx, &apppb.SaveRouter{Router: "sticky"}); err == nil || !strings.Contains(err.Error(), a.selfID()) {
 		t.Errorf("a disabled default accepted, or the Node not named: %v", err)
 	}
 	// An external router is bound to its Node.
@@ -61,5 +61,65 @@ func TestRouterDefaultResolvesOnEachNode(t *testing.T) {
 	}
 	if r, _, why := a.defaultRouter(f.ctx, &apppb.RouterSettings{Router: "cost", ChangedMs: 20}); r != nil || why != routeMissing {
 		t.Errorf("another Node's router taken by its id: %v %q", r, why)
+	}
+}
+
+func TestRouterDefaultChecksEverySessionNode(t *testing.T) {
+	first := true
+	one, two, _, _ := newNodeFixtures(t, func(a *App) {
+		if first {
+			a.Routers = map[string]router.Router{"cost": boundRouter{"cost"}}
+			first = false
+		}
+	})
+	a, b := one.app.selfID(), two.app.selfID()
+	p := loadedPlugins(t, one)
+	q := loadedPlugins(t, two)
+	if err := one.do("router.save", &apppb.SaveRouter{Router: "cost"}); err == nil || !strings.Contains(err.Error(), b) {
+		t.Fatal("missing Node not reported", err)
+	}
+	m := &apppb.SaveRouter{Nodes: map[string]string{a: "cost@" + a, b: "sticky"}}
+	one.reject("invalid", "router.save", m)
+	m.Confirm = true
+	m.Nodes[b] = "cost@" + b
+	one.reject("invalid", "router.save", m)
+	delete(m.Nodes, b)
+	one.reject("invalid", "router.save", m)
+	m.Nodes[b] = "sticky"
+	one.must("router.save", m)
+	two.app.pullAllRouters(two.ctx)
+	for _, reg := range []registrar.Registrar{p.reg, q.reg} {
+		v, _, err := one.app.loadRouterDefault(one.ctx, reg)
+		if err != nil || v.Nodes[a] != "cost@"+a || v.Nodes[b] != "sticky" {
+			t.Fatal(v, err)
+		}
+	}
+	if _, _, err := q.grants.Disable(two.ctx, "sticky", plugin.Caller{Token: "manage"}); err != nil {
+		t.Fatal(err)
+	}
+	one.reject("invalid", "router.save", &apppb.SaveRouter{Router: "sticky"})
+}
+
+func TestRouterDefaultEqualTimeConvergesAcrossRestart(t *testing.T) {
+	f := newFixture(t)
+	loadedPlugins(t, f)
+	loser, winner := &apppb.RouterSettings{Router: "sticky", ChangedMs: 1}, &apppb.RouterSettings{Router: "manual", ChangedMs: 1}
+	if routerHash(loser) > routerHash(winner) {
+		loser, winner = winner, loser
+	}
+	for _, d := range []*apppb.RouterSettings{loser, winner, loser} {
+		if err := f.app.loadPlugins(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.app.importRouterDefault(f.ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.app.loadPlugins(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, _, err := f.app.loadRouterDefault(f.ctx, loadedPlugins(t, f).reg)
+	if err != nil || v.Hash != routerHash(winner) || (v.Instance == "sticky") != (winner.Router == "sticky") {
+		t.Fatal(v, err)
 	}
 }

@@ -1,9 +1,9 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -38,28 +38,52 @@ func (a *App) saveRouter(ctx context.Context, _ keywire.Peer, args []byte) ([]by
 	if err := cleanRouter(m.GetRouter()); err != nil {
 		return nil, err
 	}
-	if err := a.checkRouterDefault(ctx, m.GetRouter()); err != nil {
+	p, err := a.pluginsLoaded()
+	if err != nil {
 		return nil, err
 	}
-	return nil, a.srv.Update(ctx, func(tx state.Tx) error {
+	cur, rev, err := a.loadRouterDefault(ctx, p.reg)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.checkRouterDefault(ctx, m); err != nil {
+		return nil, err
+	}
+	var d *apppb.RouterSettings
+	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		held, err := loadRouterSettings(tx)
 		if err != nil {
 			return err
 		}
-		d := &apppb.RouterSettings{Router: m.GetRouter(), ChangedMs: max(time.Now().UnixMilli(), held.GetChangedMs()+1)}
-		signal(a.routerChanged)
-		return putMessage(tx, routerSettingsName, "network", d)
+		d = &apppb.RouterSettings{Router: m.Router, Nodes: m.Nodes, ExplicitDefault: true, ChangedMs: max(time.Now().UnixMilli(), held.ChangedMs+1, cur.ChangedMs+1)}
+		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	if err := a.commitRouter(ctx, p, rev, d); err != nil {
+		return nil, pluginError(err)
+	}
+	signal(a.routerChanged)
+	return nil, nil
 }
+
+func routerHash(d *apppb.RouterSettings) string {
+	b, _ := deterministic.Marshal(d)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func newerRouter(d *apppb.RouterSettings, ms int64, hash string) bool {
+	return d.ChangedMs > ms || d.ChangedMs == ms && routerHash(d) > hash
+}
+
 func takeRouterSettings(tx state.Tx, d *apppb.RouterSettings) (bool, error) {
 	held, err := loadRouterSettings(tx)
 	if err != nil {
 		return false, err
 	}
-	x, _ := proto.Marshal(d)
-	y, _ := proto.Marshal(held)
-	hx, hy := sha256.Sum256(x), sha256.Sum256(y)
-	if d.GetChangedMs() < held.GetChangedMs() || d.GetChangedMs() == held.GetChangedMs() && bytes.Compare(hx[:], hy[:]) <= 0 {
+	if !newerRouter(d, held.ChangedMs, routerHash(held)) {
 		return false, nil
 	}
 	return true, putMessage(tx, routerSettingsName, "network", d)
