@@ -488,3 +488,30 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type stalledProposals struct {
+	consensus.Plugin
+	count uint64
+}
+
+func (p *stalledProposals) Propose([]byte) (consensus.Proposed, error) {
+	p.count++
+	return consensus.Proposed{Index: p.count, Term: 1}, nil
+}
+func TestRestrictionFlightLimit(t *testing.T) {
+	p := &stalledProposals{}
+	n := Node{cons: p, readyTerm: 1, m: registrar.NewMachine(consensus.Epoch{N: 1, Node: nodeA})}
+	for range 3 {
+		for i := range 8 {
+			n.proposeRestriction(fmt.Sprint(i), nil)
+		}
+	}
+	if p.count != 4 {
+		t.Fatal(p.count)
+	}
+	n.m.Skip(1)
+	n.proposeRestriction("0", nil)
+	if p.count != 5 {
+		t.Fatal(p.count)
+	}
+}

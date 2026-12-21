@@ -310,7 +310,7 @@ func (n *Node) sendRestriction() {
 	}
 	entry := p.Encode()
 	if len(entry) <= consensus.MaxEntrySize && len(cmd.Key)+len(value) <= registrar.MaxEntry {
-		_, _ = n.cons.Propose(entry)
+		n.proposeRestriction(item.key, entry)
 	}
 }
 
@@ -454,4 +454,24 @@ func (n *Node) validOrigins(from uint64, d restrictionMessage) bool {
 		return member && (origin == n.Origin() || slices.ContainsFunc(n.cfg.Peers(), func(id uint64) bool { return id != 0 && origin == fmt.Sprintf("%x", id) }))
 	}
 	return (d.Record == nil || known(d.Record.Origin)) && (d.Evidence.Registrar == nil || member && known(d.Evidence.Registrar.Origin))
+}
+
+// Called by the leader under Node.mu. A new ready term has already
+// applied its own entry, so every older proposal is settled or displaced.
+func (n *Node) proposeRestriction(key string, entry []byte) {
+	if n.inflightRestrictions == nil {
+		n.inflightRestrictions = make(map[string]consensus.Proposed)
+	}
+	for cell, p := range n.inflightRestrictions {
+		if p.Term != n.readyTerm || p.Index <= n.m.Applied {
+			delete(n.inflightRestrictions, cell)
+		}
+	}
+	if _, busy := n.inflightRestrictions[key]; busy || len(n.inflightRestrictions) >= 4 {
+		return
+	}
+	p, err := n.cons.Propose(entry)
+	if err == nil && p.Index > n.m.Applied {
+		n.inflightRestrictions[key] = p
+	}
 }

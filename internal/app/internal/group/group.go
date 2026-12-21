@@ -103,8 +103,9 @@ type Node struct {
 	ticks     int
 	failed    error
 
-	pending map[opKey][]*Pending
-	reads   map[string]*read
+	inflightRestrictions map[string]consensus.Proposed
+	pending              map[opKey][]*Pending
+	reads                map[string]*read
 	// heard is when each member was last heard from.
 	heard map[uint64]time.Duration
 	// witnesses are the Nodes heard to run as witnesses; like heard, it
@@ -229,6 +230,7 @@ func (n *Node) volatile() {
 		n.change.finish(ErrExpired)
 		n.change = nil
 	}
+	clear(n.inflightRestrictions)
 	n.status, n.readyTerm = consensus.Status{}, 0
 	n.stamp, n.hasStamp, n.stampAsk = stamp{}, false, ""
 	n.repair.barrier = nil
