@@ -1149,6 +1149,11 @@ message Turn {
   // without them.
   optional string model = 44;
   optional string effort = 45;
+  // receipt is the execution receipt the agent acknowledged the turn with,
+  // persisted by its plugin against the running execution; unset for an
+  // agent that gives none. A turn is followed again after a restart only
+  // on the same receipt.
+  string receipt = 46;
 }
 
 // TokenSender is the token a message was sent with, as it was named when

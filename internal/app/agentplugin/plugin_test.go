@@ -60,6 +60,10 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	case "lying":
 		os.Exit(serveLying())
+	case "output-first":
+		os.Exit(serveOutputFirst())
+	case "receipts-only":
+		os.Exit(serveReceiptsOnly())
 	default:
 		err := Serve(func(_ context.Context, init Init) (app.Agent, error) {
 			dir := init.Dir
@@ -83,6 +87,8 @@ func TestMain(m *testing.M) {
 				return handoffPluginAgent{testAgent{dir: dir}}, nil
 			case "reading":
 				return readingAgent{testAgent{dir: dir}}, nil
+			case "receipting":
+				return receiptAgent{testAgent{dir: dir}}, nil
 			case "linewise":
 				return linewiseAgent{readingAgent{testAgent{dir: dir}}}, nil
 			case "restricted":
@@ -174,6 +180,8 @@ func (testAgent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out a
 	case "hang":
 		<-ctx.Done()
 		return context.Cause(ctx)
+	case "undeclared-receipt":
+		return out.(app.ReceiptRecorder).Receipt(goodReceipt)
 	case "die":
 		os.Exit(3)
 	}

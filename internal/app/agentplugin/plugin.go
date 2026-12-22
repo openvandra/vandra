@@ -61,7 +61,7 @@ type Plugin struct {
 	// for all, as when the plugin starts again; registered again then.
 	settled func(id string)
 
-	outs           sync.Map // out id → app.Output
+	outs           sync.Map // out id → *opened
 	signIns        sync.Map // out id → func(app.SignInChallenge) error
 	accountSignIns sync.Map // out id → func(context.Context, app.SignInChallenge) (string, error)
 	bridges        sync.Map // out id → func(*apppb.BridgeEvent) error
@@ -131,6 +131,7 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	}()
 	exited := make(chan error, 1)
 	c := newConn(stdout, stdin, p.handle)
+	c.arrive = p.arrive
 	c.abort = sync.OnceFunc(func() {
 		_ = cmd.Process.Kill()
 		_ = stdout.Close()
@@ -330,6 +331,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capUsage) && has(capLinewise)
 	case reflect.TypeFor[app.Reattacher]():
 		return has(capReattach)
+	case reflect.TypeFor[app.Receipting]():
+		return has(capReattach) && has(capReceipts)
 	case reflect.TypeFor[app.SubagentModeling]():
 		return has(capSubagentModel)
 	case reflect.TypeFor[app.SubagentTracking]():
@@ -399,9 +402,29 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 // withOut registers out for a call that reports to it, under the id
 // returned, until done is called.
 func (p *Plugin) withOut(out app.Output) (string, func()) {
+	return p.withGatedOut(out, nil)
+}
+
+// opened is a call's output, with the gate a turn followed again on its
+// receipt passes it through: one value, so that no output finds the one
+// without the other.
+type opened struct {
+	out  app.Output
+	gate *receiptGate
+	// done: the call is over, and takes no more.
+	done atomic.Bool
+}
+
+// withGatedOut registers out for a call that reports to it through gate,
+// if any, under the id returned, until done is called.
+func (p *Plugin) withGatedOut(out app.Output, gate *receiptGate) (string, func()) {
 	id := strconv.FormatInt(p.nextOut.Add(1), 10)
-	p.outs.Store(id, out)
-	return id, func() { p.outs.Delete(id) }
+	o := &opened{out: out, gate: gate}
+	p.outs.Store(id, o)
+	return id, func() {
+		p.outs.Delete(id)
+		o.done.Store(true)
+	}
 }
 
 // served is a served turn as the plugin reaches it: where its events go,
@@ -582,10 +605,19 @@ func (p *Plugin) CompactWithInstructions(ctx context.Context, s app.SessionRef, 
 	return c.call(ctx, "compact", &apppb.PluginCompact{Instructions: instructions, Out: id, Session: sessionOut(s)}, nil)
 }
 
+func (p *Plugin) ExecutionReceipts() {}
+
 func (p *Plugin) Reattach(ctx context.Context, s app.SessionRef, out app.Output) error {
-	id, done := p.withOut(out)
+	if s.Receipt == "" {
+		id, done := p.withOut(out)
+		defer done()
+		return p.call(ctx, "reattach", &apppb.PluginReattach{Out: id, Session: sessionOut(s)}, nil)
+	}
+	gate := &receiptGate{want: s.Receipt}
+	id, done := p.withGatedOut(out, gate)
 	defer done()
-	return p.call(ctx, "reattach", &apppb.PluginReattach{Out: id, Session: sessionOut(s)}, nil)
+	err := p.call(ctx, "reattach", &apppb.PluginReattach{Out: id, Session: sessionOut(s)}, nil)
+	return gate.end(ctx, err)
 }
 
 func (p *Plugin) Subagent(ctx context.Context, s app.SessionRef, call string) ([]*apppb.Item, bool, error) {
@@ -820,12 +852,7 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		yes, known := tasked(in.GetId())
 		return &apppb.PluginTasked{Tasked: yes, Known: known}, nil
-	}
-	var head apppb.PluginOut
-	if err := decode(params, &head); err != nil {
-		return nil, err
-	}
-	if method == "output/sign-in" {
+	case "output/sign-in":
 		var in apppb.PluginSignInChallenge
 		if err := decode(params, &in); err != nil {
 			return nil, err
@@ -839,8 +866,7 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			ch.Expires = time.UnixMilli(in.GetExpiresMs())
 		}
 		return nil, v.(func(app.SignInChallenge) error)(ch)
-	}
-	if method == "output/account-sign-in" {
+	case "output/account-sign-in":
 		var in apppb.PluginSignInChallenge
 		if err := decode(params, &in); err != nil {
 			return nil, err
@@ -858,8 +884,7 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return &apppb.PluginSignInCode{Code: code}, nil
-	}
-	if method == "output/bridge" {
+	case "output/bridge":
 		var in apppb.PluginBridgeEvent
 		if err := decode(params, &in); err != nil {
 			return nil, err
@@ -869,8 +894,7 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			return nil, fmt.Errorf("agentplugin: no served turn open as %q", in.GetOut())
 		}
 		return nil, v.(served).send(in.GetEvent())
-	}
-	if method == "output/bridge-limits" {
+	case "output/bridge-limits":
 		var in apppb.PluginLimits
 		if err := decode(params, &in); err != nil {
 			return nil, err
@@ -881,11 +905,26 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		return nil, v.(served).limits(ctx, in.GetWindows())
 	}
-	v, ok := p.outs.Load(head.GetOut())
-	if !ok {
-		return nil, fmt.Errorf("agentplugin: no call open as %q", head.GetOut())
+	return nil, fmt.Errorf("%w: %s", errNotFound, method)
+}
+
+// output answers what a plugin reports to o, the call open under the id it
+// gave as it arrived.
+func (p *Plugin) output(ctx context.Context, o *opened, method string, params json.RawMessage) (proto.Message, error) {
+	if o.done.Load() {
+		return nil, errors.New("agentplugin: the call is over")
 	}
-	out := v.(app.Output)
+	out, gate := o.out, o.gate
+	if method == "output/receipt" {
+		var in apppb.PluginReceipt
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		return nil, p.receipt(in.GetReceipt(), out, gate)
+	}
+	if err := gate.admit(); err != nil {
+		return nil, err
+	}
 	switch method {
 	case "output/live":
 		var in apppb.PluginLive

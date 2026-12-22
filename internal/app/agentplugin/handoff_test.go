@@ -73,14 +73,30 @@ func TestPluginHandoffBindAndRollback(t *testing.T) {
 
 	// Reject malformed bind carrying both preserve_history and rollback.
 	out := &handoffRecorder{}
-	id := "out-bad"
-	p.outs.Store(id, out)
-	defer p.outs.Delete(id)
-	raw, err := protojson.Marshal(&apppb.PluginBind{Out: id, Native: "x", PreserveHistory: true, Rollback: true})
+	raw, err := protojson.Marshal(&apppb.PluginBind{Native: "x", PreserveHistory: true, Rollback: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.handle(t.Context(), "output/bind", raw); err == nil {
-		t.Fatal("expected error for mutually exclusive bind flags")
+	if _, err := p.output(t.Context(), &opened{out: out}, "output/bind", raw); err == nil || out.native != "" {
+		t.Fatalf("mutually exclusive bind flags bound %q, %v", out.native, err)
+	}
+}
+
+// A turn followed again moves the session to another thread, or back, only
+// once it has shown the turn's receipt.
+func TestAHandoffWaitsForTheReceipt(t *testing.T) {
+	p := startAs(t, "handoff")
+	for _, in := range []*apppb.PluginBind{{Native: "x", PreserveHistory: true}, {Native: "x", Rollback: true}} {
+		out := &handoffRecorder{}
+		id, done := p.withGatedOut(out, &receiptGate{want: goodReceipt})
+		in.Out = id
+		raw, err := protojson.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.arrive("output/bind", raw, true); !errors.Is(err, app.ErrReceiptMismatch) || out.native != "" {
+			t.Fatalf("bound %q, %v", out.native, err)
+		}
+		done()
 	}
 }

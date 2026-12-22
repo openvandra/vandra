@@ -85,6 +85,9 @@ type SessionRef struct {
 	Turn string
 	// NativeTurn is the agent turn id bound before reattachment.
 	NativeTurn string
+	// Receipt is the execution receipt the turn was acknowledged with,
+	// set only when the turn is followed again.
+	Receipt string
 	// Tools are what the Node offers the model, called through
 	// Output.Call. Set for turns only.
 	Tools []Tool
