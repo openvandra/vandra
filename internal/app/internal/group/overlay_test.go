@@ -2,7 +2,9 @@ package group
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -178,14 +180,7 @@ func TestFreedCellAdmitsPendingDenial(t *testing.T) {
 // installs with that narrowing kept and returns the cut it leaves.
 func TestInstallOverlayKeepsConcurrentNarrowing(t *testing.T) {
 	n, disable := narrowingNode(t)
-	n.mu.Lock()
-	n.local.mu.Lock()
-	token, h := n.cutLocked(), n.local.held.Clone()
-	n.local.mu.Unlock()
-	n.mu.Unlock()
-	if token == (cut{}) {
-		t.Fatal("no cut")
-	}
+	token, h := heldCut(t, n)
 	extra := registrar.Restriction{Instance: "y", Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
 	if h.MergeIsolation("y", "g", registrar.Evidence{}, &extra) != registrar.CodeOK {
 		t.Fatal("seed adoption evidence")
@@ -215,9 +210,10 @@ func TestInstallOverlayKeepsConcurrentNarrowing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	roster := n.roster()
 	n.mu.Lock()
 	n.local.mu.Lock()
-	now := n.cutLocked()
+	now := n.cutLocked(roster)
 	held := n.local.held
 	n.local.mu.Unlock()
 	n.mu.Unlock()
@@ -227,5 +223,51 @@ func TestInstallOverlayKeepsConcurrentNarrowing(t *testing.T) {
 	}
 	if next.Held <= token.Held || next.Held > now.Held {
 		t.Fatal("returned a stale cut", token.Held, next.Held, now.Held)
+	}
+}
+
+// heldCut captures a cut and its held overlay as a probe would.
+func heldCut(t *testing.T, n *Node) (cut, registrar.Restrictions) {
+	t.Helper()
+	roster := n.roster()
+	n.mu.Lock()
+	n.local.mu.Lock()
+	token, h := n.cutLocked(roster), n.local.held.Clone()
+	n.local.mu.Unlock()
+	n.mu.Unlock()
+	if token == (cut{}) {
+		t.Fatal("no cut")
+	}
+	return token, h
+}
+
+// rosterStore lets the live roster change inside the overlay's transaction,
+// after every check under the locks.
+type rosterStore struct {
+	Store
+	during func()
+}
+
+func (s rosterStore) Update(ctx context.Context, fn func(registrar.Tx) error) error {
+	s.during()
+	return s.Store.Update(ctx, fn)
+}
+
+// A roster change that lands while the overlay is saved is not adopted
+// into the cut a later stage compares.
+func TestInstallOverlayKeepsCapturedRoster(t *testing.T) {
+	n, _ := narrowingNode(t)
+	var left atomic.Bool
+	n.cfg.Peers = func() []uint64 {
+		if left.Load() {
+			return nil
+		}
+		return []uint64{nodeB}
+	}
+	token, h := heldCut(t, n)
+	n.cfg.Store = rosterStore{n.cfg.Store, func() { left.Store(true) }}
+	next, err := n.installOverlay(token, h)
+	if !errors.Is(err, ErrChanged) || next.Roster != token.Roster {
+		t.Fatal("adopted a roster that changed during the install", err)
 	}
 }

@@ -168,23 +168,36 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 }
 
 // installOverlay saves h, derived from the held overlay of token's cut, and
-// returns the cut it leaves. Narrowing may land after the capture: held
-// overlays only grow by it, so their union keeps both, while any other
-// change of the cut aborts. The union, its encoding and the shadowed view
-// are prepared off the local gate.
+// returns that cut advanced to the held version it leaves. Narrowing may land
+// after the capture: held overlays only grow by it, so their union keeps
+// both, while any other change of the cut aborts. The live roster is compared off the locks, before and after, and
+// is never adopted: the cut keeps the roster it was captured under. The
+// union, its encoding and the shadowed view are prepared off the local gate.
 func (n *Node) installOverlay(token cut, h registrar.Restrictions) (cut, error) {
+	if n.roster() != token.Roster {
+		return token, ErrChanged
+	}
+	next, err := n.mergeOverlay(token, h)
+	if err == nil && n.roster() != token.Roster {
+		err = ErrChanged
+	}
+	return next, err
+}
+
+func (n *Node) mergeOverlay(token cut, h registrar.Restrictions) (cut, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	// The cut reads the held version, so it is taken under the local gate.
-	drifted := func() bool {
-		now := n.cutLocked()
+	l := &n.local
+	// Called under the local gate.
+	settled := func() bool {
+		now := n.cutLocked(token.Roster)
 		now.Held = token.Held
-		return now != token
+		return now == token
 	}
-	n.local.mu.Lock()
-	changed := drifted()
-	n.local.mu.Unlock()
-	if changed {
+	l.mu.Lock()
+	ok := settled()
+	l.mu.Unlock()
+	if !ok {
 		return token, ErrChanged
 	}
 	prepare := func(o *overlay) error {
@@ -200,10 +213,9 @@ func (n *Node) installOverlay(token cut, h registrar.Restrictions) (cut, error) 
 	}
 	next := token
 	err := n.replaceOverlay(prepare, func(o overlay) error {
-		if drifted() {
+		if !settled() {
 			return ErrChanged
 		}
-		l := &n.local
 		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return o.rows.put(tx) })
 		if err != nil {
 			l.uncertain = true
@@ -214,7 +226,7 @@ func (n *Node) installOverlay(token cut, h registrar.Restrictions) (cut, error) 
 			l.view = o.view
 		}
 		l.version++
-		next = n.cutLocked()
+		next.Held = l.version
 		return nil
 	})
 	return next, err

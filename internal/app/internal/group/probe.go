@@ -71,21 +71,30 @@ type recoveryState struct {
 	reservations    map[uint64]reservation
 }
 
-func (n *Node) cutLocked() cut {
-	p, ok := n.cons.(tailSource)
-	if !ok || n.m == nil || n.failed != nil {
-		return cut{}
-	}
-	version, _ := p.PinTail()
+// roster digests the live Network roster, which changes independently of
+// the group. It is taken before either lock, so no gate waits on hashing.
+func (n *Node) roster() [32]byte {
 	var peers []uint64
 	if n.cfg.Peers != nil {
 		peers = slices.Clone(n.cfg.Peers())
 		slices.Sort(peers)
 	}
-	return cut{n.repair.version, digest(peers), n.incarnation, n.m.Applied, n.cons.Status().Conf, version, n.local.version, n.m.Epoch}
+	return digest(peers)
+}
+
+// cutLocked is taken under both locks with a roster digest read just
+// before them.
+func (n *Node) cutLocked(roster [32]byte) cut {
+	p, ok := n.cons.(tailSource)
+	if !ok || n.m == nil || n.failed != nil {
+		return cut{}
+	}
+	version, _ := p.PinTail()
+	return cut{n.repair.version, roster, n.incarnation, n.m.Applied, n.cons.Status().Conf, version, n.local.version, n.m.Epoch}
 }
 
 func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) (*probeImage, error) {
+	roster := n.roster()
 	n.mu.Lock()
 	if n.repair.scanning || n.repair.tailWorkers >= 4 {
 		n.mu.Unlock()
@@ -114,7 +123,7 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 	voters, out := p.VoterSets()
 	lineage := n.ancestry()
 	n.local.mu.Lock()
-	token := n.cutLocked()
+	token := n.cutLocked(roster)
 	h := n.local.held
 	uncertain := n.local.uncertain
 	n.local.mu.Unlock()
@@ -218,11 +227,12 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		return nil, registrar.ErrFull
 	}
 	s.Restrictions = sha256.Sum256(b)
+	roster = n.roster()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.local.mu.Lock()
 	defer n.local.mu.Unlock()
-	if token != n.cutLocked() {
+	if token != n.cutLocked(roster) {
 		return nil, ErrChanged
 	}
 	for creator, res := range n.repair.reservations {

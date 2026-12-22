@@ -127,10 +127,11 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 	if !m.RecoveryMatches(preimage.Digest()) {
 		return ErrEvidence
 	}
+	roster := n.roster()
 	n.mu.Lock()
 	n.local.mu.Lock()
 	held := n.local.held
-	valid := token == n.cutLocked() && !n.local.uncertain && n.m != nil && n.m.Epoch == token.Epoch && n.m.Epoch.Less(p.Epoch)
+	valid := token == n.cutLocked(roster) && !n.local.uncertain && n.m != nil && n.m.Epoch == token.Epoch && n.m.Epoch.Less(p.Epoch)
 	n.local.mu.Unlock()
 	if d.Added != nil {
 		a := n.repair.fence
@@ -190,11 +191,12 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 	}
 	view := m.AppliedView()
 	view.Shadow(held)
+	roster = n.roster()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	l := &n.local
 	l.mu.Lock()
-	if n.cutLocked() != token || l.uncertain || n.repair.fence != nil && (n.repair.fence.Plan != planDigest || n.repair.fence.Manual || n.repair.fence.Removed) {
+	if n.cutLocked(roster) != token || l.uncertain || n.repair.fence != nil && (n.repair.fence.Plan != planDigest || n.repair.fence.Manual || n.repair.fence.Removed) {
 		l.mu.Unlock()
 		return ErrChanged
 	}
