@@ -224,7 +224,7 @@ func (n *Node) persistJoin(js *joinState) error {
 // commitJoin runs with the local gate held.
 func (n *Node) commitJoin(js *joinState, o overlay) error {
 	l := &n.local
-	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+	err := n.saveHeld(func(tx registrar.Tx) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
 		}
@@ -243,7 +243,6 @@ func (n *Node) commitJoin(js *joinState, o overlay) error {
 		return n.putAuthority(tx, nil, js, true)
 	})
 	if err != nil {
-		l.uncertain = true
 		return err
 	}
 	l.held = o.held

@@ -189,12 +189,12 @@ func (n *Node) mergeOverlay(token cut, h registrar.Restrictions) (cut, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	l := &n.local
-	// Called under the local gate. Pending or uncertain local state may
-	// differ from what is durable, and only a durable reload settles it.
+	// Called under the local gate. Evidence cannot be complete while local
+	// state is closed.
 	settled := func() bool {
 		now := n.cutLocked(token.Roster)
 		now.Held = token.Held
-		return now == token && !l.uncertain && l.pending == nil
+		return now == token && !l.closed()
 	}
 	l.mu.Lock()
 	ok := settled()
@@ -221,9 +221,7 @@ func (n *Node) mergeOverlay(token cut, h registrar.Restrictions) (cut, error) {
 		if !settled() {
 			return ErrChanged
 		}
-		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return o.rows.put(tx) })
-		if err != nil {
-			l.uncertain = true
+		if err := n.saveHeld(o.rows.put); err != nil {
 			return err
 		}
 		l.held = o.held

@@ -764,7 +764,7 @@ func TestRecoveryPendingLearnerWithoutAttestationMajority(t *testing.T) {
 	}
 }
 
-// A fenced learner whose overlay turned uncertain cannot scan for
+// A fenced learner whose overlay holds a pending denial cannot scan for
 // readmission. A reachable creator still attests, so discovery of its
 // removal must not wait for the scan.
 func TestRecoveryUncertainPendingLearnerDiscoversRemoval(t *testing.T) {
@@ -798,10 +798,10 @@ func TestRecoveryUncertainPendingLearnerDiscoversRemoval(t *testing.T) {
 	err = n.persistHeld(h)
 	full := next.MergeIsolation(late.Instance, late.Generation, registrar.Evidence{}, &late)
 	deferred := n.deferRestriction(restrictionMessage{late.Instance, late.Generation, registrar.Delta{Record: &late}})
-	uncertain := n.local.uncertain && n.local.pending != nil
+	pending := n.local.closed() && n.local.pending != nil
 	n.local.mu.Unlock()
-	if err != nil || full != registrar.CodeFull || deferred != nil || !uncertain {
-		t.Fatal("seed uncertainty", err, full, deferred)
+	if err != nil || full != registrar.CodeFull || deferred != nil || !pending {
+		t.Fatal("seed pending denial", err, full, deferred)
 	}
 	current := []consensus.Member{voter(nodeA), voter(nodeB), voter(5)}
 	var mu sync.Mutex
@@ -840,7 +840,7 @@ func TestRecoveryUncertainPendingLearnerDiscoversRemoval(t *testing.T) {
 		t.Fatal("scenario", asked)
 	}
 	if !n.repair.fence.Removed {
-		t.Fatal("uncertain pending learner never queried the removal quorum")
+		t.Fatal("pending learner never queried the removal quorum")
 	}
 }
 

@@ -134,8 +134,15 @@ func TestNarrowingDuringOverlayReplacement(t *testing.T) {
 
 // A snapshot that ends a held cell's generation frees room for the pending
 // denial a full overlay deferred. One commit admits it and drops the
-// pending row, so a restart is no longer uncertain.
+// pending row, so a restart is no longer closed. After a write with an
+// unknown outcome the room admits nothing and the row stays.
 func TestFreedCellAdmitsPendingDenial(t *testing.T) {
+	for _, unknown := range []bool{false, true} {
+		t.Run(fmt.Sprintf("unknown-%v", unknown), func(t *testing.T) { freedCell(t, unknown) })
+	}
+}
+
+func freedCell(t *testing.T, unknown bool) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
@@ -162,13 +169,21 @@ func TestFreedCellAdmitsPendingDenial(t *testing.T) {
 	err := n.persistHeld(h)
 	deferred := n.deferRestriction(restrictionMessage{late.Instance, late.Generation, registrar.Delta{Record: &late}})
 	n.local.mu.Unlock()
-	if err != nil || deferred != nil || !n.local.uncertain {
+	if err != nil || deferred != nil || !n.local.closed() {
 		t.Fatal("seed pending denial", err, deferred)
 	}
+	n.local.uncertain = unknown
 	instance("k")
 	n.publishApplied()
 	l := &n.local
-	if l.uncertain || l.pending != nil || !l.held.Blocked("late", "g") || l.held.Blocked("i0", "g") {
+	if unknown {
+		rows, err := n.cfg.LoadLocal(context.Background())
+		if err != nil || rows["pending"] == nil || l.pending == nil || !l.closed() || !l.held.Blocked("i0", "g") {
+			t.Fatal("an unknown outcome was settled without reading it again", err)
+		}
+		return
+	}
+	if l.closed() || !l.held.Blocked("late", "g") || l.held.Blocked("i0", "g") {
 		t.Fatal("freed room did not admit the pending denial")
 	}
 	rows, err := n.cfg.LoadLocal(context.Background())
@@ -320,6 +335,62 @@ func TestInstallOverlayRefusesAmbiguousLocalState(t *testing.T) {
 			after, err := n.cfg.LoadLocal(context.Background())
 			if err != nil || !bytes.Equal(before["held"], after["held"]) || n.local.held.Blocked("y", "g") {
 				t.Fatal("saved the overlay over ambiguous local state", err)
+			}
+		})
+	}
+}
+
+// Narrowing that became durable although its write reported failure, while
+// a replacement was being prepared from the copy without it, survives every
+// writer of the held overlay and is in force after a restart.
+func TestUnknownNarrowingOutlivesReplacement(t *testing.T) {
+	type commit func(*Node, *registrar.Machine, preparedRows, overlay) error
+	for name, commit := range map[string]commit{
+		"snapshot": func(n *Node, m *registrar.Machine, p preparedRows, o overlay) error {
+			return n.commitReplacement(m, p, o)
+		},
+		"join": func(n *Node, _ *registrar.Machine, _ preparedRows, o overlay) error {
+			members := []consensus.Member{voter(nodeB), member(nodeA, consensus.Learner)}
+			return n.commitJoin(&joinState{Epoch: consensus.Epoch{N: 2, Node: nodeB}, Members: members, Nonce: nodeA}, o)
+		},
+		"publish": func(n *Node, _ *registrar.Machine, _ preparedRows, o overlay) error { return n.publishView(o) },
+		"persist": func(n *Node, _ *registrar.Machine, _ preparedRows, o overlay) error { return n.persistHeld(o.held) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			n, disable := narrowingNode(t)
+			ctx, store := context.Background(), n.cfg.Store
+			if err := store.Update(ctx, n.m.Save); err != nil {
+				t.Fatal(err)
+			}
+			m, rows := n.m.AppliedView(), preparedRows{}
+			if err := m.Save(rows); err != nil {
+				t.Fatal(err)
+			}
+			var lost registrar.Restriction
+			prepare := func(o *overlay) error {
+				n.cfg.Store = cutStore{store, true}
+				r, err := disable()
+				n.cfg.Store = store
+				if err == nil {
+					t.Fatal("the narrowing reported success")
+				}
+				lost, o.view = r, m
+				return o.encode(n.cfg.Network)
+			}
+			n.mu.Lock()
+			err := n.replaceOverlay(prepare, func(o overlay) error { return commit(n, m, rows, o) })
+			n.mu.Unlock()
+			// Publishing still shows the view, and only leaves held alone.
+			if name != "publish" && !errors.Is(err, registrar.ErrUnavailable) {
+				t.Fatal("replaced held state of unknown outcome", err)
+			}
+			n.Stop()
+			reopened, err := New(ctx, n.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lost.Hi == 0 || reopened.local.held.Watermark(lost) < lost.Hi || reopened.local.closed() {
+				t.Fatal("lost durable narrowing", lost.Hi, reopened.local.held.Watermark(lost))
 			}
 		})
 	}

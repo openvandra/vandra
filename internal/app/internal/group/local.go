@@ -24,11 +24,33 @@ type localState struct {
 	view        *registrar.Machine
 	held        registrar.Restrictions
 	version     uint64
-	uncertain   bool
-	pending     *restrictionMessage
-	cursor      int
-	peer        int
-	hold        narrowingHold
+	// uncertain is a write whose outcome is unknown: what is durable may
+	// deny more than this copy does. Only a restart, which reads it again,
+	// ends it.
+	uncertain bool
+	// pending is a denial known to be durable that held has no room for.
+	pending *restrictionMessage
+	cursor  int
+	peer    int
+	hold    narrowingHold
+}
+
+// closed reports whether local authorization is denied altogether.
+func (l *localState) closed() bool { return l.uncertain || l.pending != nil }
+
+// saveHeld runs a transaction that writes the held overlay or its pending
+// denial. Every such write goes through it, with the local gate held: after
+// one with an unknown outcome, this copy must not replace what is durable.
+func (n *Node) saveHeld(fn func(registrar.Tx) error) error {
+	l := &n.local
+	if l.uncertain {
+		return registrar.ErrUnavailable
+	}
+	err := n.cfg.Store.Update(context.Background(), fn)
+	if err != nil {
+		l.uncertain = true
+	}
+	return err
 }
 
 func (n *Node) publishApplied() {
@@ -54,24 +76,22 @@ func (n *Node) publishApplied() {
 	_ = n.replaceOverlay(prepare, n.publishView)
 }
 
-// publishView saves a changed overlay when it fits and publishes the view.
+// publishView saves a changed overlay when it fits and may be saved, and
+// publishes the view.
 func (n *Node) publishView(o overlay) error {
 	l := &n.local
 	if o.rows != nil {
-		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+		err := n.saveHeld(func(tx registrar.Tx) error {
 			if err := o.rows.put(tx); err != nil || !o.cleared {
 				return err
 			}
 			return tx.Delete(LocalCollection, "pending")
 		})
-		if err != nil {
-			l.uncertain = true
-		} else {
+		if err == nil {
 			l.held = o.held
 			l.version++
 			if o.cleared {
 				l.pending = nil
-				l.uncertain = false
 			}
 		}
 	}
@@ -93,7 +113,6 @@ func (n *Node) restoreLocal(ctx context.Context) error {
 			return registrar.ErrInvalid
 		}
 		n.local.pending = &pending
-		n.local.uncertain = true
 	}
 	if b := rows["held"]; b != nil {
 		var manifest heldManifest
@@ -128,9 +147,7 @@ func (n *Node) persistHeld(h registrar.Restrictions) error {
 	if err != nil {
 		return err
 	}
-	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return rows.put(tx) })
-	if err != nil {
-		n.local.uncertain = true
+	if err = n.saveHeld(rows.put); err != nil {
 		return err
 	}
 	n.local.held = h
@@ -155,7 +172,7 @@ func (n *Node) Take(r registrar.Restriction, rev registrar.Revision) (registrar.
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	n.admitNarrowing()
-	if l.uncertain || l.view == nil {
+	if l.closed() || l.view == nil {
 		return r, registrar.ErrUnavailable
 	}
 	if rev == (registrar.Revision{}) || l.view.Get(registrar.InstancePrefix+r.Instance).Revision != rev || !l.view.ActiveGeneration(r.Instance, r.Generation) {
@@ -198,7 +215,7 @@ func (n *Node) Watermark(instance, generation, permission, origin string) uint64
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.view == nil || l.uncertain {
+	if l.view == nil || l.closed() {
 		return 0
 	}
 	r := registrar.Restriction{Instance: instance, Generation: generation, Effect: "revoke", Permission: permission, Origin: origin}
@@ -209,7 +226,7 @@ func (n *Node) Restricted(i, g, p string, after map[string]uint64) bool {
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.view == nil || l.provisional || l.uncertain || l.view.Restricted(l.held, i, g, p, after)
+	return l.view == nil || l.provisional || l.closed() || l.view.Restricted(l.held, i, g, p, after)
 }
 
 func (n *Node) Policy(key string, grant, instance registrar.Revision, enforcing bool) registrar.GrantMode {
@@ -222,7 +239,7 @@ func (n *Node) Policy(key string, grant, instance registrar.Revision, enforcing 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	parts := strings.SplitN(key, "/", 5)
-	if len(parts) != 5 || l.view == nil || l.provisional || l.uncertain || l.view.Get(registrar.InstancePrefix+parts[1]).Revision != instance {
+	if len(parts) != 5 || l.view == nil || l.provisional || l.closed() || l.view.Get(registrar.InstancePrefix+parts[1]).Revision != instance {
 		return registrar.Denied
 	}
 	var g struct {
@@ -348,7 +365,7 @@ func (n *Node) receiveRestriction(from uint64, b []byte) {
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !d.Valid(d.Instance, d.Generation) || !n.validOrigins(from, d) || l.uncertain || l.view != nil && l.view.Stale(d.Instance, d.Generation, d.Delta) {
+	if !d.Valid(d.Instance, d.Generation) || !n.validOrigins(from, d) || l.closed() || l.view != nil && l.view.Stale(d.Instance, d.Generation, d.Delta) {
 		return
 	}
 	h := l.held.Clone()
@@ -399,15 +416,13 @@ func (d restrictionMessage) merge(h *registrar.Restrictions) string {
 // requests must retry at their source until replicated retirement frees room.
 func (n *Node) deferRestriction(d restrictionMessage) error {
 	l := &n.local
-	l.uncertain = true
 	l.version++
 	b, err := json.Marshal(d)
 	if err != nil || len(b) > registrar.MaxEntry {
+		l.uncertain = true
 		return registrar.ErrInvalid
 	}
-	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
-		return tx.Put(LocalCollection, "pending", b)
-	})
+	err = n.saveHeld(func(tx registrar.Tx) error { return tx.Put(LocalCollection, "pending", b) })
 	if err == nil {
 		l.pending = &d
 	}
@@ -418,7 +433,7 @@ func (n *Node) DisableCoverage(i, g string, revision registrar.Revision) (map[st
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.view == nil || l.provisional || l.uncertain || l.view.Get(registrar.InstancePrefix+i).Revision != revision {
+	if l.view == nil || l.provisional || l.closed() || l.view.Get(registrar.InstancePrefix+i).Revision != revision {
 		return nil, registrar.ErrUnavailable
 	}
 	coverage := l.view.DisableCoverage(i, g)

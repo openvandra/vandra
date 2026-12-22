@@ -235,7 +235,7 @@ func TestPendingIsolationSurvivesRestart(t *testing.T) {
 	if n.local.view.Get(key).Value != nil || n.local.view.Get("instance/x").Revision.Index != 0 {
 		t.Fatal("pending end not visible immediately")
 	}
-	if n.local.uncertain || !n.local.held.Blocked("x", "next") {
+	if n.local.closed() || !n.local.held.Blocked("x", "next") {
 		t.Fatal("pending denial did not move into freed slot")
 	}
 	w.crash(nodeA)

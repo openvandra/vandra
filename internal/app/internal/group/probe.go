@@ -125,9 +125,9 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 	n.local.mu.Lock()
 	token := n.cutLocked(roster)
 	h := n.local.held
-	uncertain := n.local.uncertain
+	closed := n.local.closed()
 	n.local.mu.Unlock()
-	if uncertain {
+	if closed {
 		n.mu.Unlock()
 		return nil, ErrEvidence
 	}

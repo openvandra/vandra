@@ -237,7 +237,11 @@ func (n *Node) saveReplacement(m *registrar.Machine) error {
 		return err
 	}
 	if n.cfg.LoadLocal == nil {
-		return n.writeReplacement(m, prepared, nil)
+		err := n.cfg.Store.Update(context.Background(), n.replacement(m, prepared, nil))
+		if err != nil {
+			n.failed = err
+		}
+		return err
 	}
 	// n.m is stable while the caller holds n.mu.
 	var applied *registrar.Restrictions
@@ -267,19 +271,25 @@ func (n *Node) saveReplacement(m *registrar.Machine) error {
 		o.view.Shadow(o.held)
 		return nil
 	}
-	return n.replaceOverlay(prepare, func(o overlay) error {
-		if err := n.writeReplacement(m, prepared, o.rows); err != nil {
-			return err
-		}
-		l := &n.local
-		l.held, l.view = o.held, o.view
-		l.version++
-		return nil
-	})
+	return n.replaceOverlay(prepare, func(o overlay) error { return n.commitReplacement(m, prepared, o) })
 }
 
-func (n *Node) writeReplacement(m *registrar.Machine, prepared preparedRows, held heldRows) error {
-	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+// commitReplacement runs with the local gate held.
+func (n *Node) commitReplacement(m *registrar.Machine, prepared preparedRows, o overlay) error {
+	if err := n.saveHeld(n.replacement(m, prepared, o.rows)); err != nil {
+		n.failed = err
+		return err
+	}
+	l := &n.local
+	l.held, l.view = o.held, o.view
+	l.version++
+	return nil
+}
+
+// replacement is the transaction that makes m, saved as prepared, the
+// applied state, with the held overlay it leaves.
+func (n *Node) replacement(m *registrar.Machine, prepared preparedRows, held heldRows) func(registrar.Tx) error {
+	return func(tx registrar.Tx) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
 		}
@@ -292,9 +302,5 @@ func (n *Node) writeReplacement(m *registrar.Machine, prepared preparedRows, hel
 			return err
 		}
 		return n.putAuthority(tx, m, nil, false)
-	})
-	if err != nil {
-		n.failed = err
 	}
-	return err
 }
