@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -136,5 +137,23 @@ func TestRoundRefusesRosterReadBeforeItsCut(t *testing.T) {
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 	if _, err := n.PreviewRecovery(context.Background(), RecoveryRequest{Principal: "person", Op: "drift", Force: true}); !errors.Is(err, ErrChanged) {
 		t.Fatal("planned over a changed roster", err)
+	}
+}
+
+// The roster changes while the round saves its own reservation, after its
+// evidence was last checked. The preview is not published.
+func TestPreviewRefusesRosterDriftAfterItsCut(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	var version atomic.Uint64
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.RosterVersion = version.Load
+	n.cfg.Peers = func() []uint64 { return nil }
+	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
+	n.cfg.Store = rosterStore{n.cfg.Store, func() { version.Add(1) }}
+	_, err := n.PreviewRecovery(context.Background(), RecoveryRequest{Principal: "person", Op: "drift", Force: true})
+	if !errors.Is(err, ErrChanged) || n.repair.preview != nil {
+		t.Fatal("published a preview of a changed roster", err)
 	}
 }

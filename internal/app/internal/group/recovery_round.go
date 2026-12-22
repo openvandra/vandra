@@ -59,7 +59,7 @@ func (n *Node) PreviewRecovery(ctx context.Context, req RecoveryRequest) (Recove
 		return RecoveryPlan{}, err
 	}
 	n.mu.Lock()
-	if n.incarnation != c.cut.Run || ctx.Err() != nil {
+	if n.incarnation != c.cut.Run || n.cfg.RosterVersion() != c.cut.Roster || ctx.Err() != nil {
 		n.mu.Unlock()
 		return RecoveryPlan{}, ErrChanged
 	}
