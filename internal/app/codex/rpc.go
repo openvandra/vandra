@@ -488,6 +488,19 @@ func (r *rpc) sawEnd(w *watch, last *listedTurn) bool {
 		(last.ID == w.ended || last.ID != "" && last.over())
 }
 
+// agrees says whether last, listed as the latest turn of w's thread, stands
+// beside what was told of the thread. A turn that ended while it was listed
+// may be listed as interrupted, or not at all, or with the one before it as
+// the latest, so a list outdated since it was asked for does not stand.
+func (r *rpc) agrees(w *watch, last *listedTurn) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if turn := r.active[w.thread]; turn != "" {
+		return last.ID == turn && (last.Status == "inProgress" || last.over())
+	}
+	return !w.outdated
+}
+
 func (r *rpc) outdateLocked(thread string) {
 	for w := range r.watches {
 		if w.thread == thread {

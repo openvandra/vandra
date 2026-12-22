@@ -194,9 +194,9 @@ func TestATurnFailingAsItIsFollowedAgainIsToldSo(t *testing.T) {
 	s.mu.Lock()
 	s.errored, s.wasActive = false, true
 	s.read = map[string]any{"id": ref.Native, "status": map[string]any{"type": "systemError"}}
-	s.onList = func() {
+	s.onList = sync.OnceFunc(func() {
 		s.notify("turn/completed", map[string]any{"turn": map[string]any{"id": "turn-1", "status": "failed"}})
-	}
+	})
 	s.mu.Unlock()
 	f := &receipting{recorder: &recorder{}}
 	err := nextNode(t, a).Reattach(ctx(t), ref, f)

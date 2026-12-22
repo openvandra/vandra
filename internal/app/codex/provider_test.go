@@ -1625,7 +1625,7 @@ func TestReattachActiveContradictionDoesNotCacheLoadedForNextTurn(t *testing.T) 
 // A turn told to be running, but listed as anything else than running or
 // over, or not at all, may be running on: it is not followed again as one
 // that ended, whichever list says so, nor is its thread kept as loaded. One
-// that ends between the lists is told as it ended.
+// that ends between the lists, or as it is listed, is told as it ended.
 func TestReattachRefusesAListContradictingANotification(t *testing.T) {
 	turn := func(status string) []any {
 		listed := map[string]any{"id": "turn-T", "items": []any{map[string]any{"type": "userMessage", "clientId": "s/1"}}}
@@ -1635,29 +1635,39 @@ func TestReattachRefusesAListContradictingANotification(t *testing.T) {
 		return []any{listed}
 	}
 	type scenario struct {
-		// first is what is listed first, then what is after. The turn is told
-		// to be running as the thread is resumed, or as it is first listed,
-		// and to have ended as it is listed again if ends.
-		first, then []any
-		asListed    bool
-		ends        bool
-		followed    bool
+		// lists is what is listed each time, the last from then on. The turn
+		// is told to be running as the thread is resumed, or as it is first
+		// listed, and to have ended before the answer to list ends, if any.
+		// The thread is resumed at rest if idle.
+		lists    [][]any
+		idle     bool
+		asListed bool
+		ends     int64
+		followed bool
 	}
+	running, stale, none, done := turn("inProgress"), turn("interrupted"), []any{}, turn("completed")
+	before := []any{map[string]any{"id": "turn-S", "status": "completed", "completedAt": 1, "items": []any{map[string]any{"type": "userMessage", "clientId": "s/0"}}}}
 	cases := map[string]scenario{
-		"ended between, told":         {first: turn("inProgress"), then: turn("completed"), ends: true, followed: true},
-		"ended between, not yet told": {first: turn("inProgress"), then: turn("completed"), followed: true},
+		"ended between, told":                         {lists: [][]any{running, done}, ends: 2, followed: true},
+		"ended between, not yet told":                 {lists: [][]any{running, done}, followed: true},
+		"ended as listed interrupted":                 {lists: [][]any{running, stale, stale, done}, ends: 3, followed: true},
+		"ended as listed interrupted, none before":    {lists: [][]any{running, none, stale, done}, ends: 3, followed: true},
+		"ended as not listed, interrupted before it":  {lists: [][]any{running, stale, none, done}, ends: 3, followed: true},
+		"begun and ended as the one before is listed": {lists: [][]any{before, done}, idle: true, asListed: true, ends: 1, followed: true},
 	}
-	for name, list := range map[string][]any{"no turn": {}, "no status": turn(""), "unknown status": turn("paused"), "interrupted": turn("interrupted")} {
-		cases[name+", told before"] = scenario{first: list, then: list}
-		cases[name+", told meanwhile"] = scenario{first: list, then: list, asListed: true}
-		cases[name+", listed running first"] = scenario{first: turn("inProgress"), then: list}
+	for name, list := range map[string][]any{"no turn": none, "no status": turn(""), "unknown status": turn("paused"), "interrupted": stale} {
+		cases[name+", told before"] = scenario{lists: [][]any{list}}
+		cases[name+", told meanwhile"] = scenario{lists: [][]any{list}, asListed: true}
+		cases[name+", listed running first"] = scenario{lists: [][]any{running, list}}
 	}
 	for name, tc := range cases {
 		for _, receipted := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, receipt %v", name, receipted), func(t *testing.T) {
 				t.Parallel()
 				a, s := newServer(t)
-				s.activeByThread = map[string]string{"thr-ext": "turn-T"}
+				if !tc.idle {
+					s.activeByThread = map[string]string{"thr-ext": "turn-T"}
+				}
 				s.readPath = "/synthetic/rollout.jsonl"
 				tell := func(method, status string) {
 					s.notifyThread("thr-ext", method, map[string]any{"turn": map[string]any{"id": "turn-T", "status": status}})
@@ -1671,16 +1681,13 @@ func TestReattachRefusesAListContradictingANotification(t *testing.T) {
 				var lists atomic.Int64
 				s.onTurnsList = func(map[string]any) []any {
 					n := lists.Add(1)
-					if n == 1 {
-						if tc.asListed {
-							tell("turn/started", "inProgress")
-						}
-						return tc.first
+					if n == 1 && tc.asListed {
+						tell("turn/started", "inProgress")
 					}
-					if n == 2 && tc.ends {
+					if n == tc.ends {
 						tell("turn/completed", "completed")
 					}
-					return tc.then
+					return tc.lists[min(n, int64(len(tc.lists)))-1]
 				}
 				bound := session
 				bound.Native, bound.Turn = "thr-ext", "s/1"
@@ -1709,6 +1716,25 @@ func TestReattachRefusesAListContradictingANotification(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A turn listed as interrupted with no time, of a thread at rest nothing is
+// told of, is told as interrupted by the first list: no other will differ.
+func TestReattachTellsAnOldInterruptionAtOnce(t *testing.T) {
+	a, s := newServer(t)
+	var lists atomic.Int64
+	s.onTurnsList = func(map[string]any) []any {
+		lists.Add(1)
+		return []any{map[string]any{"id": "turn-T", "status": "interrupted", "items": []any{map[string]any{"type": "userMessage", "clientId": "s/1"}}}}
+	}
+	bound := session
+	bound.Native, bound.Turn, bound.Receipt = "thr-ext", "s/1", receipt("thr-ext", "turn-T")
+	out := &receipting{recorder: &recorder{}}
+	err := a.Reattach(ctx(t), bound, out)
+	given, _ := out.given()
+	if err == nil || err.Error() != "codex: turn interrupted" || len(given) != 1 || lists.Load() != 1 {
+		t.Fatalf("ended %v with %v after %d lists", err, given, lists.Load())
 	}
 }
 

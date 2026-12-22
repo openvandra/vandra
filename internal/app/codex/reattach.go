@@ -81,7 +81,8 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 // latestFollowed is the turn app-server lists last for thread, zero if none,
 // once what notifications say agrees: a turn they say is running is listed,
 // as running or as over. Listed otherwise, or not at all, it may be running
-// on, and the list is asked for again, then given up on with errUnnamed.
+// on, and the list is asked for again, then given up on with errUnnamed. So
+// is one a notification may have overtaken.
 func latestFollowed(ctx context.Context, r *rpc, thread string) (*listedTurn, error) {
 	w := r.watch(thread)
 	defer r.unwatch(w)
@@ -90,8 +91,7 @@ func latestFollowed(ctx context.Context, r *rpc, thread string) (*listedTurn, er
 		if err != nil {
 			return nil, err
 		}
-		turn, _ := r.activeTurn(thread)
-		if turn == "" || last.ID == turn && (last.Status == "inProgress" || last.over()) {
+		if r.agrees(w, last) {
 			return last, nil
 		}
 		if try == activeTries {
