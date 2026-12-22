@@ -8,13 +8,17 @@
 // each event sent at once, as before. CHROME names the browser, else the
 // usual places are tried. It fails if the new handling loses a press, a
 // release, scrolling or the last position, draws twice a display frame, or
-// stays stuck. Everything it sends is synthetic.
+// stays stuck, or if any video draws nothing. Input goes through
+// agentui's remote page, as in the panel. Video goes in order, as over a
+// connection; it also goes once with a timer a piece, as this comparison
+// first did, to show what that did. Everything it sends is synthetic.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import react from "@vitejs/plugin-react";
 import { build } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -41,7 +45,7 @@ const video = [
     link: link(400, 80, 0.03),
     seconds: 8,
   },
-  { name: "stuck (key piece lost at 2 s)", link: link(5000, 20), seconds: 8, loseKeyAt: 2 },
+  { name: "stuck (key piece lost at 2 s)", link: link(5000, 20), seconds: 12, loseKeyAt: 2 },
 ];
 const input = [
   { name: "fast (8 Mbit/s, 10 ms)", link: link(1000, 10), drains: false },
@@ -63,8 +67,11 @@ async function bundle(): Promise<string> {
     configFile: false,
     root: here,
     logLevel: "warn",
+    plugins: [react()],
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     resolve: {
       alias: {
+        "@": resolve(here, "../../src"),
         "bench:new-video": resolve(here, "../../src/sessions/remoteVideo.ts"),
         "bench:old-video": resolve(old as string),
       },
@@ -180,12 +187,14 @@ function table(results: {
   const lines = [
     "## Video",
     "",
-    "| scenario | impl | pieces | draws | extra draws | draw ms | draw latency p50/p95/max ms | shown latency p50/p95/max ms | stutters >100 ms | frozen ms | longest freeze ms | key requests | reopened | superseded | backlogs | stalls | watchdog reopens |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "Delivery: fifo is in order, as over a connection; timers is a timer a piece, as first run.",
+    "",
+    "| scenario | delivery | impl | pieces | out of order | first picture ms | draws | extra draws | draw ms | draw latency p50/p95/max ms | shown latency p50/p95/max ms | stutters >100 ms | frozen ms | longest freeze ms | key requests | reopened | superseded | backlogs | stalls | watchdog reopens | decoder errors | last error |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
   ];
   for (const r of results.video as Record<string, never>[])
     lines.push(
-      `| ${r.scenario} | ${r.impl} | ${r.pieces} | ${r.draws} | ${r.extraDraws} | ${r.drawMainThreadMs} | ${ms(r.latencyMs)} | ${ms(r.shownLatencyMs)} | ${r.stutters} | ${r.frozenMs} | ${r.longestFreezeMs} | ${r.keyRequests} | ${r.reopened} | ${r.superseded} | ${r.backlogs} | ${r.stalls} | ${r.watchdogReopens} |`,
+      `| ${r.scenario} | ${r.delivery} | ${r.impl} | ${r.pieces} | ${r.outOfOrder} | ${r.firstPictureMs} | ${r.draws} | ${r.extraDraws} | ${r.drawMainThreadMs} | ${ms(r.latencyMs)} | ${ms(r.shownLatencyMs)} | ${r.stutters} | ${r.frozenMs} | ${r.longestFreezeMs} | ${r.keyRequests} | ${r.reopened} | ${r.superseded} | ${r.backlogs} | ${r.stalls} | ${r.watchdogReopens} | ${r.decoderErrors} | ${r.lastError} |`,
     );
   lines.push(
     "",
@@ -250,10 +259,15 @@ async function main() {
       if (i > 100) throw new Error("bench page did not load");
       await sleep(100);
     }
-    const videoResults = (await evaluate(
-      page,
-      `runVideoBench(${JSON.stringify({ seed, video })})`,
-    )) as { userAgent: string; video: Record<string, unknown>[] };
+    const runVideos = async (delivery: string, scenarios: typeof video) =>
+      (await evaluate(
+        page,
+        `runVideoBench(${JSON.stringify({ seed, video: scenarios, delivery })})`,
+      )) as { userAgent: string; video: Record<string, unknown>[] };
+    const videoResults = await runVideos("fifo", video);
+    // As first run, a timer a piece, on the lossy link only.
+    const timers = await runVideos("timers", [video[1] as (typeof video)[number]]);
+    videoResults.video.push(...timers.video);
     const inputResults: Record<string, unknown>[] = [];
     for (const s of input)
       for (const impl of ["old", "new"]) {
@@ -280,9 +294,11 @@ async function main() {
       if (r.impl === "new" && !(r.pressesKept && r.scrollKept && r.lastMoveKept))
         failures.push(`input lost in ${r.scenario}`);
     for (const r of results.video as Record<string, never>[]) {
-      if (r.impl !== "new") continue;
+      if (r.draws === 0) failures.push(`${r.impl} drew nothing in ${r.scenario}`);
+      if (r.impl !== "new" || r.delivery !== "fifo") continue;
       if (r.extraDraws > 0) failures.push(`drew twice a frame in ${r.scenario}`);
-      if (r.longestFreezeMs > 4000) failures.push(`stayed stuck in ${r.scenario}`);
+      // The watchdog asks for a key piece after 5 s: stuck no longer than that and its way back.
+      if (r.longestFreezeMs > 7000) failures.push(`stayed stuck in ${r.scenario}`);
     }
     if (failures.length) throw new Error(failures.join("; "));
   } finally {
