@@ -91,7 +91,30 @@ func (a *App) archiveCmd(ctx context.Context, c state.Call) error {
 	if t, ok := tokenFrom(ctx, c.Peer); ok {
 		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
 	}
-	return a.archiveWithin(c.Tx, &m, reaches)
+	return a.archiveCall(c, &m, reaches, reaches != nil || ctx.Value(localArchiveKey{}) == true)
+}
+
+func (a *App) archiveCall(c state.Call, m *apppb.ArchiveSession, reaches func(*apppb.Session) bool, detailed bool) error {
+	out, err := a.archiveWithin(c.Tx, m, func(s *apppb.Session) error {
+		if reaches != nil && !reaches(s) {
+			return &state.Rejection{Code: "forbidden", Message: "archive includes a session the caller may not reach"}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	// Keywire refusals are limited to 256 bytes. CLI and token adapters
+	// decode the full refusal from the result, including on command replay.
+	// Ordinary device clients require a rejected command to show an error.
+	if out.Refusal != nil && !detailed {
+		return &state.Rejection{Code: codeHasDescendants, Message: truncate(out.GetRefusal(), 256)}
+	}
+	b, err := proto.Marshal(out)
+	if err != nil {
+		return err
+	}
+	return setCallResult(c, b)
 }
 
 // handler decodes a command's payload as M.

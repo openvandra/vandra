@@ -306,10 +306,18 @@ var apiStatus = map[string]int{
 // sent.
 const maxErrorMessage = 1024
 
+func refusalMessage(code, msg string) string {
+	// An archive refusal carries a list of session IDs and titles.
+	if code == codeHasDescendants {
+		return truncate(msg, maxLocalRowBytes)
+	}
+	return truncate(msg, maxErrorMessage)
+}
+
 // apiError answers a refusal, with status and as JSON, written as any
 // answer is (writeJSON): bounded in time and cut off when ctx ends.
 func apiError(ctx context.Context, w http.ResponseWriter, status int, code, msg string) string {
-	return writeRefusal(ctx, w, status, code, truncate(msg, maxErrorMessage))
+	return writeRefusal(ctx, w, status, code, refusalMessage(code, msg))
 }
 
 // writeRefusal writes the refusal, and answers what the caller got (writeAnswer).

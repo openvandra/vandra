@@ -1043,7 +1043,7 @@ service Vandra {
     };
   }
 
-  rpc SessionArchive(.vandra.app.v1.ArchiveSession) returns (.google.protobuf.Empty) {
+  rpc SessionArchive(.vandra.app.v1.ArchiveSession) returns (.vandra.app.v1.ArchiveResult) {
     option (method) = {
       name: "session.archive"
       kind: METHOD_KIND_COMMAND
@@ -1054,8 +1054,10 @@ service Vandra {
       token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
-        "Archive a session: take it, and the sessions it started, out of the "
-        "user's lists, keeping it whole, to be found and reopened. Archive a "
+        "Archive an idle session, keeping it available to reopen. Listed descendants "
+        "are reported and block the archive unless cascade=true. Review them first. "
+        "Returns status and cascaded (id and title of each newly archived descendant). "
+        "Working descendants stay listed. Archive a "
         "child you started once you need nothing more of it, so it does not "
         "stay in the user's lists. One you started (or one it started) is "
         "archived at once; any other only once the user allows it when asked, "
@@ -1064,9 +1066,9 @@ service Vandra {
         "to. An archived session takes no messages until it is brought back "
         "with session_unarchive."
       token_description:
-        "Archives an idle session and the sessions it started, taking them "
-        "out of the session lists while keeping everything they hold; "
-        "answers nothing."
+        "Archives an idle session. Listed descendants are reported and block the archive "
+        "unless cascade=true. Working descendants stay listed. Returns status and "
+        "cascaded (id and title of each newly archived descendant)."
     };
   }
 

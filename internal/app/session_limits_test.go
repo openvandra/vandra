@@ -102,7 +102,7 @@ func TestListedDirectChildLimit(t *testing.T) {
 	}
 	next := f.childRequest(sid, dir)
 	f.reject("child_limit", "session.create", next)
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: first})
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: first, Cascade: true})
 	f.must("session.create", next)
 	f.started("work")
 	f.agent.release <- nil

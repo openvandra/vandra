@@ -87,6 +87,9 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 			return nil, err
 		}
 	}
+	if m.Name == "session.archive" {
+		return archiveAnswer(answer)
+	}
 	res := dynamicpb.NewMessage(m.Output)
 	if err := proto.Unmarshal(answer, res); err != nil {
 		return nil, tokenRefusal("internal", "the answer could not be read")

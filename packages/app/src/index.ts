@@ -611,10 +611,9 @@ export class AppCommands {
     return this.#send(API.nodeSetScratch, { path });
   }
 
-  // archive takes a session, and those it started, out of the lists; its
-  // agent's past session stands for it until a message is sent to it.
-  archive(sessionId: string): Promise<CommandOutcome> {
-    return this.#send(API.sessionArchive, { sessionId });
+  // Listed descendants block archiving unless the caller includes idle ones.
+  archive(sessionId: string, cascade = false): Promise<CommandOutcome> {
+    return this.#send(API.sessionArchive, { sessionId, cascade });
   }
 
   // unarchive restores an archived session to the lists.

@@ -58,7 +58,7 @@ func TestArchiveOnlyWhatYouStarted(t *testing.T) {
 	if f.session(child).GetUnlisted() {
 		t.Fatal("a declined archive archived it")
 	}
-	if got := f.call(sidA, "session_archive", map[string]any{"session": ref}); got["status"] != "archived" {
+	if got := f.call(sidA, "session_archive", map[string]any{"session": ref}); got["status"] != "archived" || len(got["cascaded"].([]any)) != 0 {
 		t.Fatalf("archive: %v", got)
 	}
 	if !f.session(child).GetUnlisted() {
@@ -77,7 +77,22 @@ func TestArchivingTakesWhatASessionStarted(t *testing.T) {
 	}
 	f.waitIdle(sidA)
 	f.recorded(sidA, done, working)
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	args := map[string]any{"session": sidA}
+	if failed, got := f.mcpCall(token, "session_archive", args); !failed || !strings.Contains(got, "has_descendants") ||
+		!strings.Contains(got, done) || !strings.Contains(got, working) || !strings.Contains(got, f.session(done).Title) {
+		t.Fatalf("missing descendants: %s", got)
+	}
+	if f.session(sidA).Unlisted || f.session(done).Unlisted {
+		t.Fatal("a refused archive changed the tree")
+	}
+	args["cascade"] = true
+	failed, got := f.mcpCall(token, "session_archive", args)
+	var out apppb.ArchiveResult
+	if failed || json.Unmarshal([]byte(got), &out) != nil || out.Status != "archived" || len(out.Cascaded) != 1 ||
+		out.Cascaded[0].Id != done || out.Cascaded[0].Title != f.session(done).Title {
+		t.Fatalf("unexpected archive result: %s", got)
+	}
 	if !f.session(sidA).GetUnlisted() || !f.session(done).GetUnlisted() {
 		t.Fatal("not archived with what it started")
 	}
@@ -86,6 +101,52 @@ func TestArchivingTakesWhatASessionStarted(t *testing.T) {
 	}
 	if f.session(sidB).GetUnlisted() {
 		t.Fatal("another session was archived")
+	}
+}
+
+func TestArchiveRemoteTree(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	child := two.startedChild("review", 4)
+	two.waitIdle(child)
+	two.waitIdle(sidA)
+	two.must("session.update", &apppb.UpdateSession{SessionId: child, Title: proto.String("Reviewer")})
+	leaf := two.startedChild("report", 4)
+	two.waitIdle(leaf)
+	two.waitIdle(sidA)
+	two.must("session.update", &apppb.UpdateSession{SessionId: leaf, Parent: proto.String(two.app.sessionURI(child)), Title: proto.String("Report")})
+	target := two.app.sessionURI(sidA)
+	_, said := one.consent(sidB, `call session_archive {"session":"`+target+`"}`, consentAllow)
+	for _, want := range []string{"has_descendants", child, "Reviewer", leaf, "Report"} {
+		if !strings.Contains(said, want) {
+			t.Fatalf("missing %q in %s", want, said)
+		}
+	}
+	_, said = one.consent(sidB, `call session_archive {"session":"`+target+`","cascade":true}`, consentAllow)
+	for _, want := range []string{"cascaded", child, "Reviewer", leaf, "Report"} {
+		if !strings.Contains(said, want) {
+			t.Fatalf("missing %q in %s", want, said)
+		}
+	}
+	if !two.session(sidA).Unlisted || !two.session(child).Unlisted || !two.session(leaf).Unlisted || one.session(sidA).Unlisted {
+		t.Fatal("archived the wrong tree")
+	}
+}
+
+func TestArchiveDoesNotFollowRemoteStarts(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	got := one.call(sidA, "session_create", map[string]any{
+		"prompt": "review", "node": "two", "cwd": realDir(t.TempDir()), "wait_seconds": 4,
+	})
+	remote, err := uri.Parse(got["session"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := remote.Session.String()
+	one.waitIdle(sidA)
+	two.waitIdle(id)
+	one.must("session.archive", &apppb.ArchiveSession{SessionId: sidA, Cascade: true})
+	if !one.session(sidA).Unlisted || two.session(id).Unlisted {
+		t.Fatal("the remote session must remain independent")
 	}
 }
 
@@ -283,7 +344,7 @@ func TestATokenArchivesOnlyWhatItsScopeReaches(t *testing.T) {
 		t.Fatal("a refused archive archived a session")
 	}
 	wide, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
-	if code, got := f.api(loopback, wide, "session.archive", `{"session":"`+sidA+`"}`); code != http.StatusOK {
+	if code, got := f.api(loopback, wide, "session.archive", `{"session":"`+sidA+`","cascade":true}`); code != http.StatusOK || got["cascaded"].([]any)[0].(map[string]any)["id"] != child {
 		t.Fatalf("archiving within scope: %d %v", code, got)
 	}
 	if !f.session(sidA).GetUnlisted() || !f.session(child).GetUnlisted() {
@@ -337,7 +398,7 @@ func TestArchivingLeavesAChildWithWorkWaiting(t *testing.T) {
 	f.waitIdle(child)
 	f.waitIdle(sidA)
 	f.queued(child, false, true)
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA, Cascade: true})
 	if !f.session(sidA).GetUnlisted() {
 		t.Fatal("the parent was not archived")
 	}
@@ -408,7 +469,7 @@ func TestAnAwakeSessionIsNotArchived(t *testing.T) {
 	w.awake, w.only = true, otherSid
 	w.mu.Unlock()
 	f.reject(codeNotIdle, "session.archive", &apppb.ArchiveSession{SessionId: otherSid})
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid, Cascade: true})
 	if !f.session(sid).GetUnlisted() || f.session(otherSid).GetUnlisted() {
 		t.Fatal("an awake child was archived with its parent")
 	}

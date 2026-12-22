@@ -127,7 +127,7 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		}
 		out = map[string]string{"previous_status": was}
 	case "session_archive":
-		var in stopArgs
+		var in archiveArgs
 		if err := json.Unmarshal(m.GetArgs(), &in); err != nil {
 			return nil, invalid("arguments: " + err.Error())
 		}
@@ -135,10 +135,9 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		if err != nil {
 			return nil, err
 		}
-		if err := a.archiveSession(ctx, c, id); err != nil {
+		if out, err = a.archiveSession(ctx, c, id, in.Cascade); err != nil {
 			return nil, err
 		}
-		out = map[string]string{"status": "archived"}
 	case "session_unarchive":
 		var in stopArgs
 		if err := json.Unmarshal(m.GetArgs(), &in); err != nil {
