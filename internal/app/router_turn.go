@@ -307,6 +307,10 @@ func (t *turn) saveRecord(tx state.Tx, session string) error {
 		return err
 	}
 	r := proto.CloneOf(t.record)
+	// The agent's receipt is given beside whatever else changes t's record.
+	if id := stored.GetReceipt(); id != "" {
+		r.Receipt = id
+	}
 	if via := stored.GetVia(); via != nil && !proto.Equal(via, r.Via) {
 		r.Via = via
 	} else if via := t.routeVia.Load(); via != nil {

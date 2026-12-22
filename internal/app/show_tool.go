@@ -130,7 +130,7 @@ func (a *App) showTurnFilesFor(ctx context.Context, session string, paths []stri
 			nextShown = append(nextShown, f)
 		}
 		r.Shown = nextShown
-		if err := saveTurn(tx, session, r); err != nil {
+		if err := t.saveRecord(tx, session); err != nil {
 			r.Shown = prevShown
 			return err
 		}

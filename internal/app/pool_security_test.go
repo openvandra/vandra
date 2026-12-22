@@ -286,6 +286,42 @@ func TestPoolSteeringDuringMemberCommit(t *testing.T) {
 	f.waitIdle(sid)
 }
 
+// A turn passed on to another member drops the execution receipt of the one
+// before, whose place the next one's takes.
+func TestPoolMemberChangeDropsTheReceipt(t *testing.T) {
+	f, _ := poolFixture(t, nil, false)
+	f.must("session.send", send("original"))
+	f.started("original")
+	a := f.app
+	a.mu.Lock()
+	active := a.active[sid]
+	active.record.Receipt = "0123456789abcdef:first"
+	a.mu.Unlock()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return active.saveRecord(tx, sid) }); err != nil {
+		t.Fatal(err)
+	}
+	apply, err := a.nextMember(sid, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply()
+	if got := f.turnRecord(sid).GetReceipt(); got != "" {
+		t.Fatalf("kept receipt %q", got)
+	}
+	if !a.admitAttempt(sid, active, true) {
+		t.Fatal("the next member was not admitted")
+	}
+	const next = "0123456789abcdef:second"
+	if err := (&output{a: a, id: sid, t: active}).Receipt(next); err != nil {
+		t.Fatal(err)
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	if got := f.turnRecord(sid).GetReceipt(); got != next {
+		t.Fatalf("ended with receipt %q", got)
+	}
+}
+
 func TestPoolSteeringWhileWaitingForEarlierWork(t *testing.T) {
 	f, calls := poolFixture(t, nil, false)
 	f.app.workPoll = time.Second

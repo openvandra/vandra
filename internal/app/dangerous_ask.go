@@ -58,7 +58,7 @@ func (a *App) approved(tx state.Tx, s *apppb.Session, t *turn, r *apppb.Request,
 	if rec := t.record; len(rec.GetApproved()) < maxApproved {
 		rec.Approved = append(rec.Approved, &apppb.AutoApproval{Call: r.GetCall(), Tool: truncate(p.GetTool(), maxTitle),
 			Title: truncate(p.GetTitle(), maxTitle), Option: truncate(option.GetLabel(), maxTitle), AtMs: time.Now().UnixMilli()})
-		return saveTurn(tx, s.GetId(), rec)
+		return t.saveRecord(tx, s.GetId())
 	}
 	return nil
 }

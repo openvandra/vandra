@@ -183,6 +183,8 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 		record.Effort = proto.String(s.GetEffort())
 		record.Via = via
 		record.Priced = nil
+		// The next member's execution gives its own.
+		record.Receipt = ""
 		price, err := priceThrough(tx, provider)
 		if err != nil {
 			return err
@@ -206,6 +208,7 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 			t.record.Effort = record.Effort
 			t.record.Via = record.Via
 			t.record.Priced = record.Priced
+			t.record.Receipt = ""
 			a.mu.Unlock()
 		}
 		return nil
