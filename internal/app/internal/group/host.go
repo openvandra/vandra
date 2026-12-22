@@ -248,48 +248,34 @@ func (n *Node) saveReplacement(m *registrar.Machine) error {
 		}
 		applied = &a
 	}
-	fold := func(held *registrar.Restrictions) (bool, error) {
-		if err := m.RemoveCovered(held); err != nil {
-			return false, err
+	prepare := func(o *overlay) error {
+		if err := m.RemoveCovered(&o.held); err != nil {
+			return err
 		}
 		if applied != nil {
-			if code := held.Merge(*applied); code != registrar.CodeOK {
-				return false, (registrar.Result{Code: code}).Err()
+			if code := o.held.Merge(*applied); code != registrar.CodeOK {
+				return (registrar.Result{Code: code}).Err()
 			}
 		}
-		if !m.CoversRetirements(*held) {
-			return false, ErrEvidence
+		if !m.CoversRetirements(o.held) {
+			return ErrEvidence
 		}
-		return true, nil
-	}
-	for {
-		o, err := n.prepareOverlay(fold)
-		if err != nil {
+		if err := o.encode(); err != nil {
 			return err
 		}
-		view := m.AppliedView()
-		view.Shadow(o.held)
-		if done, err := n.commitReplacement(m, prepared, o, view); done {
+		o.view = m.AppliedView()
+		o.view.Shadow(o.held)
+		return nil
+	}
+	return n.replaceOverlay(prepare, func(o overlay) error {
+		if err := n.writeReplacement(m, prepared, o.body); err != nil {
 			return err
 		}
-	}
-}
-
-// commitReplacement reports false, writing nothing, when a local change
-// landed after o was prepared.
-func (n *Node) commitReplacement(m *registrar.Machine, prepared preparedRows, o overlay, view *registrar.Machine) (bool, error) {
-	l := &n.local
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !n.current(o) {
-		return false, nil
-	}
-	if err := n.writeReplacement(m, prepared, o.body); err != nil {
-		return true, err
-	}
-	l.held, l.view = o.held, view
-	l.version++
-	return true, nil
+		l := &n.local
+		l.held, l.view = o.held, o.view
+		l.version++
+		return nil
+	})
 }
 
 func (n *Node) writeReplacement(m *registrar.Machine, prepared preparedRows, body []byte) error {

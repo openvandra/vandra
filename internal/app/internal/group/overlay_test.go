@@ -1,17 +1,15 @@
 package group
 
 import (
-	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
-// Snapshot replacement and explicit join fold and encode the overlay off
-// the local gate. Narrowing proceeds meanwhile and every acknowledged
-// narrowing survives the commit.
-func TestNarrowingDuringOverlayReplacement(t *testing.T) {
+func narrowingNode(t *testing.T) (*Node, func() (registrar.Restriction, error)) {
+	t.Helper()
 	w := newNet(t, nodeA, nodeB)
 	w.form(voter(nodeA), member(nodeB, consensus.Learner))
 	n := w.nodes[nodeA]
@@ -24,48 +22,92 @@ func TestNarrowingDuringOverlayReplacement(t *testing.T) {
 	if got.Err() != nil {
 		t.Fatal(got)
 	}
-	take := func(i int) (registrar.Restriction, error) {
-		r := registrar.Restriction{Instance: "x", Generation: "g", Origin: n.Origin(), Effect: "revoke", Permission: fmt.Sprint("p", i)}
+	// Repeated disables of one generation take no new slot and raise the
+	// watermark, and so the held version, every time.
+	disable := func() (registrar.Restriction, error) {
+		r := registrar.Restriction{Instance: "x", Generation: "g", Origin: n.Origin(), Effect: "disable"}
 		return n.Take(r, n.AppliedEntry("instance/x").Revision)
 	}
-	replacement := func() *registrar.Machine {
-		m := n.m.AppliedView()
-		m.Skip(n.m.Applied + 1)
-		return m
-	}
+	return n, disable
+}
 
-	// A narrowing acknowledged after preparation invalidates it.
+// Narrowing that lands during every preparation cannot starve a
+// replacement: after the optimistic attempts it waits for one commit, and
+// is then admitted and kept.
+func TestReplacementOutlastsNarrowing(t *testing.T) {
+	n, disable := narrowingNode(t)
+	attempts := 0
+	var held chan registrar.Restriction
+	prepare := func(o *overlay) error {
+		attempts++
+		landed := make(chan registrar.Restriction, 1)
+		go func() {
+			r, err := disable()
+			if err != nil {
+				t.Error(err)
+			}
+			landed <- r
+		}()
+		if attempts <= optimisticAttempts {
+			<-landed
+		} else {
+			select {
+			case <-landed:
+				t.Error("narrowing was admitted during the held preparation")
+			case <-time.After(100 * time.Millisecond):
+			}
+			held = landed
+		}
+		return o.encode()
+	}
 	n.mu.Lock()
-	m := replacement()
-	prepared := preparedRows{}
-	err := m.Save(prepared)
-	o, perr := n.prepareOverlay(func(*registrar.Restrictions) (bool, error) { return true, nil })
-	first, terr := take(0)
-	done, cerr := n.commitReplacement(m, prepared, o, m.AppliedView())
+	err := n.replaceOverlay(prepare, func(o overlay) error {
+		n.local.held = o.held
+		n.local.version++
+		return nil
+	})
 	n.mu.Unlock()
-	if err != nil || perr != nil || terr != nil || done || cerr != nil {
-		t.Fatal("committed an overlay prepared before a narrowing", err, perr, terr, done, cerr)
+	if err != nil || attempts != optimisticAttempts+1 {
+		t.Fatal(err, attempts)
 	}
-	acked := []registrar.Restriction{first}
+	r := <-held
+	n.local.mu.Lock()
+	kept := n.local.held.Watermark(r)
+	n.local.mu.Unlock()
+	if kept != r.Hi {
+		t.Fatal("lost the narrowing admitted after the replacement", kept, r.Hi)
+	}
+}
 
+// Snapshot replacement and explicit join finish under a writer that never
+// stops, and every acknowledged narrowing survives them.
+func TestNarrowingDuringOverlayReplacement(t *testing.T) {
+	n, disable := narrowingNode(t)
+	first, err := disable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	acked := first.Hi
 	stop, finished := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(finished)
-		for i := 1; i < 256; i++ {
+		for {
 			select {
 			case <-stop:
 				return
 			default:
 			}
-			if r, err := take(i); err == nil {
-				acked = append(acked, r)
+			if r, err := disable(); err == nil {
+				acked = max(acked, r.Hi)
 			}
 		}
 	}()
 	var failed error
 	for range 8 {
 		n.mu.Lock()
-		failed = n.saveReplacement(replacement())
+		m := n.m.AppliedView()
+		m.Skip(n.m.Applied + 1)
+		failed = n.saveReplacement(m)
 		n.mu.Unlock()
 		if failed != nil {
 			break
@@ -79,9 +121,8 @@ func TestNarrowingDuringOverlayReplacement(t *testing.T) {
 	if failed != nil {
 		t.Fatal(failed)
 	}
-	for _, r := range acked {
-		if n.local.held.Watermark(r) != r.Hi {
-			t.Fatal("lost an acknowledged narrowing", r)
-		}
+	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: n.Origin(), Effect: "disable"}
+	if n.local.held.Watermark(r) < acked {
+		t.Fatal("lost an acknowledged narrowing", acked, n.local.held.Watermark(r))
 	}
 }

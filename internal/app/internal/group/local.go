@@ -28,32 +28,28 @@ type localState struct {
 	pending     *restrictionMessage
 	cursor      int
 	peer        int
+	hold        narrowingHold
 }
 
 func (n *Node) publishApplied() {
 	if n.cfg.LoadLocal == nil || n.m == nil {
 		return
 	}
-	for {
-		o, err := n.prepareOverlay(func(h *registrar.Restrictions) (bool, error) { return n.m.PruneEnded(h), nil })
-		v := n.m.AppliedView()
-		v.Shadow(o.held)
-		if n.publishView(v, o, err == nil) {
-			return
+	prepare := func(o *overlay) error {
+		if n.m.PruneEnded(&o.held) {
+			_ = o.encode()
 		}
+		o.view = n.m.AppliedView()
+		o.view.Shadow(o.held)
+		return nil
 	}
+	_ = n.replaceOverlay(prepare, n.publishView)
 }
 
-// publishView reports false, publishing nothing, when a local change
-// landed after o was prepared. A pruned overlay is saved when it fits.
-func (n *Node) publishView(v *registrar.Machine, o overlay, fits bool) bool {
+// publishView saves a pruned overlay when it fits and publishes the view.
+func (n *Node) publishView(o overlay) error {
 	l := &n.local
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !n.current(o) {
-		return false
-	}
-	if fits && o.body != nil {
+	if o.body != nil {
 		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return putHeld(tx, n.cfg.Network, o.body) })
 		if err != nil {
 			l.uncertain = true
@@ -62,9 +58,9 @@ func (n *Node) publishView(v *registrar.Machine, o overlay, fits bool) bool {
 			l.version++
 		}
 	}
-	l.view = v
+	l.view = o.view
 	n.retryPending()
-	return true
+	return nil
 }
 
 func (n *Node) restoreLocal(ctx context.Context) error {
@@ -159,6 +155,7 @@ func (n *Node) Take(r registrar.Restriction, rev registrar.Revision) (registrar.
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	n.admitNarrowing()
 	if l.uncertain || l.view == nil {
 		return r, registrar.ErrUnavailable
 	}

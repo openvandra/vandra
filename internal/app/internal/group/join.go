@@ -210,34 +210,20 @@ func (n *Node) persistJoin(js *joinState) error {
 		a := n.m.Restrictions()
 		applied = &a
 	}
-	fold := func(held *registrar.Restrictions) (bool, error) {
+	prepare := func(o *overlay) error {
 		if applied != nil {
-			if code := held.Merge(*applied); code != registrar.CodeOK {
-				return false, (registrar.Result{Code: code}).Err()
+			if code := o.held.Merge(*applied); code != registrar.CodeOK {
+				return (registrar.Result{Code: code}).Err()
 			}
 		}
-		return true, nil
+		return o.encode()
 	}
-	for {
-		o, err := n.prepareOverlay(fold)
-		if err != nil {
-			return err
-		}
-		if done, err := n.commitJoin(js, o); done {
-			return err
-		}
-	}
+	return n.replaceOverlay(prepare, func(o overlay) error { return n.commitJoin(js, o) })
 }
 
-// commitJoin reports false, writing nothing, when a local change landed
-// after o was prepared.
-func (n *Node) commitJoin(js *joinState, o overlay) (bool, error) {
+// commitJoin runs with the local gate held.
+func (n *Node) commitJoin(js *joinState, o overlay) error {
 	l := &n.local
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !n.current(o) {
-		return false, nil
-	}
 	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
@@ -258,11 +244,11 @@ func (n *Node) commitJoin(js *joinState, o overlay) (bool, error) {
 	})
 	if err != nil {
 		l.uncertain = true
-		return true, err
+		return err
 	}
 	l.held = o.held
 	l.version++
 	l.provisional = true
 	l.view = nil
-	return true, nil
+	return nil
 }
