@@ -91,6 +91,9 @@ func TestATurnWaitsForItsEvictedProcess(t *testing.T) {
 	if _, run := h.agent.commandRun(h.ref, "job"); run != "run2" {
 		t.Fatalf("before eviction, got run %q", run)
 	}
+	for _, id := range []string{sid, otherSid} {
+		h.agent.procs[id].proc.setTasks(false)
+	}
 	reached, release := holdEnding(t)
 	defer release()
 	third := h.turnOn(ctx(t), thirdSid, "hello")

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -368,6 +369,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	if len(a.procs) >= maxProcesses {
 		if evictID = a.idlest(); evictID != "" {
 			evict = a.procs[evictID]
+			slog.Info("a Claude Code at rest is ended to make room for another session's", "session", evictID, "for", s.ID,
+				"processes", len(a.procs), "most", maxProcesses, "rested", time.Since(evict.used).Round(time.Second), "alive", evict.proc.alive())
 			evict.busy, evict.ending = true, make(chan struct{})
 		}
 		if evict == nil && len(a.procs) >= maxWorking {

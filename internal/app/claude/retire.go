@@ -17,14 +17,15 @@ var retireQuiet = 30 * time.Second
 
 // settled says whether cur's process shows no work of its own: it has
 // ended, or is at rest with no turn begun on its own, its session known
-// to have no tasks and it silent for retireQuiet, and what its holder
-// replayed read, where that can be known. Called with a.mu held.
+// to have no tasks and Claude Code listing none, it silent for
+// retireQuiet, and what its holder replayed read, where that can be
+// known. Called with a.mu held.
 func settled(cur *session) bool {
 	p := cur.proc
 	if !p.alive() {
 		return true
 	}
-	return !p.isAwake() && !p.isOutstanding() && p.quietFor() >= retireQuiet &&
+	return !p.isAwake() && !p.isOutstanding() && !p.hasTasks() && p.quietFor() >= retireQuiet &&
 		!cur.doneSince.IsZero() && time.Since(cur.doneSince) >= retireQuiet &&
 		(p.caughtUpNow() || p.replayUnknown)
 }

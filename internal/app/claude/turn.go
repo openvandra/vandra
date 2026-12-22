@@ -448,7 +448,7 @@ func (t *turn) results(f frame) error {
 		if c.Type != "tool_result" {
 			continue
 		}
-		if it := toolResult(itemID(f.UUID, j), c); it != nil {
+		if it := toolResult(itemID(f.UUID, j), c, nil); it != nil {
 			if err := t.out.Live(app.Live{Item: it}); err != nil {
 				return err
 			}

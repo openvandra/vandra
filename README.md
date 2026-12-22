@@ -191,6 +191,20 @@ crashes. A private session can still send what it holds to a session that
 is not private, with `message_send`: privacy is per session, and that
 message is the sender's choice.
 
+### Sizing a Claude Code Exit
+
+Allow roughly 150–350 MB of RAM per live Claude Code process, plus room
+for the OS, Vandra and other work. Parallel subagents can each need a
+process, and a run can stay in memory between turns. For example, four
+live runs can use 0.6–1.4 GB on their own. The engine keeps up to 24
+runs, so on a small host start with a few and check memory and swap use
+before increasing parallelism.
+
+On a standalone Exit, run `vandra exit status` (add `--dir DIR` if
+needed). The `cache rewrite` line shows the share of prompt cache tokens
+written across all grants over the past hour and day. A high rate can
+help flag lost cache reuse, but does not identify the cause.
+
 ## Pairing through a trusted address
 
 A Node can allow browsers to request pairing at additional addresses.

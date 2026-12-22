@@ -39,9 +39,10 @@ import {
 } from "./bridge.ts";
 import { effortFor, effortSteps, type ModelChoice } from "./modelChoice.ts";
 import { familyHeading } from "./modelFamily.ts";
+import { modelId } from "./modelId.ts";
 import { maskedGroup, pickerPlace } from "./modelPickerMask.tsx";
 import { agentFolds, viaLabel } from "./modelVia.ts";
-import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
+import { OtherModelDialog } from "./OtherModelDialog.tsx";
 import { LimitBar, LimitPercentage, LimitUnknown, PlanLimitsHeader } from "./PlanLimits.tsx";
 import { bridgePicks, type OpenedBridge } from "./pickerBridge.ts";
 import { effortOnly, settle, type Told } from "./pickerDone.ts";

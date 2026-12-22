@@ -39,12 +39,15 @@ type Running interface {
 // Process is a process an agent runs for a session: Pid is the root of its
 // tree; Provider, where ProviderKnown, the provider's id it runs with, as
 // it was started, empty for the agent's own configuration; Carries says
-// an earlier Node left it with work that may still be going on.
+// an earlier Node left it with work that may still be going on; Tasks says
+// the process itself lists background tasks at work, false where it does
+// not say.
 type Process struct {
 	Pid           int
 	Provider      string
 	ProviderKnown bool
 	Carries       bool
+	Tasks         bool
 }
 
 // processesNow is each agent process running now, by session id, measured.

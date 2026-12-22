@@ -723,6 +723,9 @@ message PluginProcess {
   int64 pid = 2;
   optional string provider = 3;
   bool carries = 4;
+  // tasks says the process itself lists background tasks at work, which
+  // the session's transcript may not tell of.
+  bool tasks = 5;
 }
 
 // PluginSettled names a session whose process an earlier Node left has
