@@ -221,6 +221,8 @@ Linux and macOS Nodes run `update-trial` before replacing the installed build.
 Hotfixes branched from code predating this command lack it and fail that check.
 Build hotfixes from a revision that includes the command. Windows keeps its
 previous installation flow pending native startup and timeout cleanup tests.
+A release refused for the Node's own start options stays refused after they
+change, until someone installs it again by hand or a newer one is published.
 
 - A Node checks `stable.json` a minute after it starts and then daily,
   unless "Check automatically" is off in its settings. It sends nothing but
