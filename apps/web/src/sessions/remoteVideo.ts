@@ -44,26 +44,26 @@ export function videoStep(
 // fresh key piece: decoding stale video makes input feel disconnected.
 const backlog = 6;
 
-// stallAfter is how long pieces may keep coming with no new picture
-// before a key piece is asked for; reopenAfter, after that, before the
-// view opens again.
-export const stallAfter = 2000;
-export const reopenAfter = 3000;
+// stallAfter is how long pieces it can decode may keep coming with no
+// new picture before a key piece is asked for; reopenAfter, how long the
+// picture may then still stand still, from when that key piece came,
+// before the view opens again. keyWait is how long a key piece asked for
+// may take to come, behind what the link already holds, before it does.
+export const stallAfter = 5000;
+export const reopenAfter = 5000;
+export const keyWait = 15000;
 
-// VideoClock is when the picture is shown: at the display's next frame,
-// while the page is visible.
+// VideoClock is when the picture is shown: at the display's next frame.
 export type VideoClock = {
   now(): number;
   frame(draw: () => void): number;
   cancel(id: number): void;
-  visible(): boolean;
 };
 
 const displayClock: VideoClock = {
   now: () => performance.now(),
   frame: (draw) => requestAnimationFrame(draw),
   cancel: (id) => cancelAnimationFrame(id),
-  visible: () => document.visibilityState === "visible",
 };
 
 // VideoStats count what became of a view's pieces, for measuring it.
@@ -74,16 +74,20 @@ export type VideoStats = {
   // superseded were decoded but replaced before the display drew them.
   superseded: number;
   // backlogs dropped queued pieces; stalls asked for a key piece as the
-  // picture stood still; reopened gave up on the view.
+  // picture stood still; reopened gave up on the view; errors are the
+  // decoder's, lastError the latest of them.
   backlogs: number;
   stalls: number;
   reopened: number;
+  errors: number;
+  lastError: string;
 };
 
 // RemoteVideo decodes a page's video onto its canvas, at the display's
 // pace: drawn tells of its first picture, failed that it cannot go on, so
-// the view opens again and starts from a key piece. A picture that stands
-// still while pieces come asks for a key piece, then gives up.
+// the view opens again and starts from a key piece. While it is watched,
+// a picture that stands still while pieces it can decode keep coming asks
+// for a key piece, then gives up; so does a key piece that never comes.
 export class RemoteVideo {
   readonly canvas: HTMLCanvasElement = document.createElement("canvas");
   readonly stats: VideoStats = {
@@ -94,6 +98,8 @@ export class RemoteVideo {
     backlogs: 0,
     stalls: 0,
     reopened: 0,
+    errors: 0,
+    lastError: "",
   };
   #decoder: VideoDecoder | undefined;
   #configured: string | undefined;
@@ -103,10 +109,14 @@ export class RemoteVideo {
   // that draws it.
   #latest: VideoFrame | undefined;
   #frame: number | undefined;
-  // waiting is since when pieces came with no picture drawn; asked, that
-  // a key piece was asked for since.
-  #waiting: number | undefined;
-  #asked = false;
+  // watched says someone looks at it: only then is it watched for stalls.
+  #watched = true;
+  // stuck is since when pieces came with no picture since; keySince,
+  // since when a key piece asked for is waited for; stalled, that one was
+  // asked for as the picture stood still.
+  #stuck: number | undefined;
+  #keySince: number | undefined;
+  #stalled = false;
 
   constructor(
     private readonly drawn: () => void,
@@ -115,23 +125,39 @@ export class RemoteVideo {
     private readonly clock: VideoClock = displayClock,
   ) {}
 
+  // watch says whether anyone looks at the picture: the panel shows it
+  // and the page is visible. Unwatched, nothing is drawn, so nothing is
+  // timed; watched again, it is timed anew.
+  watch(on: boolean): void {
+    if (on === this.#watched) return;
+    this.#watched = on;
+    this.#stuck = undefined;
+    this.#stalled = false;
+    if (this.#keySince !== undefined) this.#keySince = this.clock.now();
+  }
+
   piece(v: BrowserVideo): void {
     if (this.#closed) return;
     this.stats.pieces++;
-    if (!this.#watch()) return;
+    const now = this.clock.now();
     // Delta pieces cannot be skipped independently: reset and ask the
     // source for a fresh key frame while keeping the last picture.
     if ((this.#decoder?.decodeQueueSize ?? 0) >= backlog) {
       this.stats.backlogs++;
-      this.#restart();
+      this.#restart(now);
     }
     const next = videoStep(this.#configured, v);
+    if (next.step === "configure") {
+      // The key piece waited for: it has its time to be drawn.
+      this.#keySince = undefined;
+      this.#stuck = undefined;
+    } else if (this.#watched && !this.#onTime(now)) return;
     if (next.step === "drop") return;
     try {
       if (next.step === "configure") {
         this.#decoder ??= new VideoDecoder({
           output: (frame) => this.#output(frame),
-          error: () => this.#fail(),
+          error: (e) => this.#error(e),
         });
         this.#decoder.configure({
           codec: v.codec,
@@ -148,39 +174,54 @@ export class RemoteVideo {
           data: v.data,
         }),
       );
-    } catch {
-      this.#fail();
+    } catch (e) {
+      this.#error(e);
     }
   }
 
-  // #watch says whether the view goes on, after a picture that stood
-  // still while pieces came: first a key piece is asked for, then the
-  // view opens again. A hidden page draws nothing, so is not watched.
-  #watch(): boolean {
-    const now = this.clock.now();
-    if (!this.clock.visible() || this.#waiting === undefined) {
-      this.#waiting = now;
-      this.#asked = false;
-      return true;
+  // #onTime says whether a piece goes on to the decoder, after a picture
+  // that stood still: a key piece asked for may take keyWait to come;
+  // else pieces with no picture ask for one after stallAfter, then, once
+  // it came, give up after reopenAfter.
+  #onTime(now: number): boolean {
+    if (this.#keySince !== undefined) {
+      if (now - this.#keySince < keyWait) return true;
+      this.#reopen();
+      return false;
     }
-    const still = now - this.#waiting;
-    if (!this.#asked && still >= stallAfter) {
-      this.#asked = true;
+    this.#stuck ??= now;
+    const still = now - this.#stuck;
+    if (!this.#stalled && still >= stallAfter) {
+      this.#stalled = true;
       this.stats.stalls++;
-      this.#restart();
-    } else if (this.#asked && still >= stallAfter + reopenAfter) {
-      this.stats.reopened++;
-      this.#fail();
+      this.#restart(now);
+      return false;
+    }
+    if (this.#stalled && still >= reopenAfter) {
+      this.#reopen();
       return false;
     }
     return true;
   }
 
   // #restart drops what is queued and waits for a key piece.
-  #restart(): void {
+  #restart(now: number): void {
     if (this.#decoder?.state === "configured") this.#decoder.reset();
     this.#configured = undefined;
+    this.#stuck = undefined;
+    this.#keySince = now;
     this.keyframe();
+  }
+
+  #reopen(): void {
+    this.stats.reopened++;
+    this.#fail();
+  }
+
+  #error(e: unknown): void {
+    this.stats.errors++;
+    this.stats.lastError = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    this.#fail();
   }
 
   #output(frame: VideoFrame): void {
@@ -189,6 +230,8 @@ export class RemoteVideo {
       return;
     }
     this.stats.decoded++;
+    // A picture came: the decoder is not stuck, whenever it is drawn.
+    this.#stuck = undefined;
     if (this.#latest) {
       this.#latest.close();
       this.stats.superseded++;
@@ -201,19 +244,28 @@ export class RemoteVideo {
     this.#frame = undefined;
     const frame = this.#latest;
     this.#latest = undefined;
-    if (!frame || this.#closed) {
-      frame?.close();
-      return;
+    if (!frame) return;
+    let drew = false;
+    try {
+      if (this.#closed) return;
+      const c = this.canvas;
+      const context = c.getContext("2d");
+      if (!context) return;
+      if (c.width !== frame.displayWidth || c.height !== frame.displayHeight) {
+        c.width = frame.displayWidth;
+        c.height = frame.displayHeight;
+      }
+      context.drawImage(frame, 0, 0, c.width, c.height);
+      drew = true;
+    } catch {
+      // Not drawn: it counts as no picture.
+    } finally {
+      frame.close();
     }
-    const c = this.canvas;
-    if (c.width !== frame.displayWidth || c.height !== frame.displayHeight) {
-      c.width = frame.displayWidth;
-      c.height = frame.displayHeight;
-    }
-    c.getContext("2d")?.drawImage(frame, 0, 0, c.width, c.height);
-    frame.close();
+    if (!drew) return;
     this.stats.drawn++;
-    this.#waiting = undefined;
+    this.#stuck = undefined;
+    this.#stalled = false;
     if (!this.#drawn) {
       this.#drawn = true;
       this.drawn();

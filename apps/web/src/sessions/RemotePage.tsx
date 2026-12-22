@@ -19,7 +19,8 @@ import { watchBrowserViewing } from "./browserViewing.ts";
 import { MediaBridge } from "./MediaBridge.tsx";
 import { browserQuality } from "./remoteInput.ts";
 import { InputPacer } from "./remoteInputPacer.ts";
-import { RemoteVideo, videoCodecs } from "./remoteVideo.ts";
+import { RemotePicture } from "./remotePicture.ts";
+import { videoCodecs } from "./remoteVideo.ts";
 
 // reviewDelay is how long a lost view waits before looking again.
 const reviewDelay = 1000;
@@ -150,9 +151,11 @@ function useNodePage(
 function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visible: boolean) {
   const active = useRef(visible);
   const reportViewing = useRef<(() => void) | undefined>(undefined);
+  const rewatch = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     active.current = visible;
     reportViewing.current?.();
+    rewatch.current?.();
   }, [visible]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: feed is stable by contract
   useEffect(() => {
@@ -162,11 +165,33 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
     // pacer sends the view's input, moves and scrolling at the display's pace.
     let pacer: InputPacer | undefined;
     let stopViewing: (() => void) | undefined;
-    const urls: string[] = [];
     const remote: BrowserRemote = {};
     // The console is there to open, its messages followed once it is.
     const shown: RemoteShown = { remote, console: [] };
     const show = () => feed.show({ ...shown, remote: { ...remote } });
+    // picture draws the page, as video or in frames.
+    const picture = new RemotePicture(
+      remote,
+      show,
+      // It cannot go on: looking again starts from a key piece.
+      () => view?.end(),
+      () => {
+        void view
+          ?.send(create(BrowserInputSchema, { kind: { case: "keyframe", value: true } }))
+          .catch(() => {});
+      },
+    );
+    // watch says whether anyone looks at the page: the panel shows it and
+    // the page is visible. Unlooked at, the video is not watched for
+    // stalls, and held moves and scrolling go at once.
+    const watch = () => {
+      const on = active.current && document.visibilityState === "visible";
+      picture.watch(on);
+      if (!on) pacer?.flush();
+    };
+    rewatch.current = watch;
+    document.addEventListener("visibilitychange", watch);
+    watch();
     const answer = (input: BrowserInput) => {
       // A dialog answered is gone at once; the page may open another.
       if (input.kind.case === "dialog") {
@@ -179,8 +204,6 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
       }
       pacer?.push(input);
     };
-    // video draws the page while it streams as video, on its canvas.
-    let video: RemoteVideo | undefined;
     void (async () => {
       const codecs = await videoCodecs();
       while (alive) {
@@ -215,45 +238,11 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
             const s = await view.next();
             if (!s || !alive) break;
             if (s.kind.case === "video") {
-              const v = s.kind.value;
-              if (!video) {
-                const drawing = new RemoteVideo(
-                  () => {
-                    // Shown once it has a picture; the frame before stays till then.
-                    remote.frame = { canvas: drawing.canvas, width: v.width, height: v.height };
-                    show();
-                  },
-                  // It cannot go on: looking again starts from a key piece.
-                  () => current.end(),
-                  () => {
-                    void current
-                      .send(
-                        create(BrowserInputSchema, {
-                          kind: { case: "keyframe", value: true },
-                        }),
-                      )
-                      .catch(() => {});
-                  },
-                );
-                video = drawing;
-              }
-              const f = remote.frame;
-              if (f?.canvas && (f.width !== v.width || f.height !== v.height)) {
-                remote.frame = { canvas: f.canvas, width: v.width, height: v.height };
-                show();
-              }
-              video.piece(v);
+              picture.video(s.kind.value);
               continue;
             }
             if (s.kind.case === "frame") {
-              const f = s.kind.value;
-              const src = URL.createObjectURL(
-                new Blob([f.jpeg as Uint8Array<ArrayBuffer>], { type: "image/jpeg" }),
-              );
-              // The frame before stays until this one is decoded.
-              urls.push(src);
-              while (urls.length > 2) URL.revokeObjectURL(urls.shift()!);
-              remote.frame = { src, width: f.width, height: f.height };
+              picture.frame(s.kind.value);
             } else if (s.kind.case === "cursor") {
               remote.cursor = s.kind.value;
             } else if (s.kind.case === "caret") {
@@ -322,12 +311,11 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
           stopViewing = undefined;
           feed.input(undefined);
           feed.media(undefined);
+          // What input is held goes to this view, not the next.
           pacer?.close();
           pacer = undefined;
           view?.end();
-          // The next view's video starts anew, from its key piece.
-          video?.close();
-          video = undefined;
+          picture.end();
         }
         if (alive) await new Promise((r) => setTimeout(r, reviewDelay));
       }
@@ -335,10 +323,11 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
     return () => {
       alive = false;
       stopViewing?.();
+      document.removeEventListener("visibilitychange", watch);
+      if (rewatch.current === watch) rewatch.current = undefined;
       pacer?.close();
       view?.end();
-      video?.close();
-      for (const src of urls) URL.revokeObjectURL(src);
+      picture.close();
     };
   }, [client, tab]);
 }
