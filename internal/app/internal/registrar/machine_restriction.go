@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
@@ -155,10 +156,6 @@ func (m *Machine) retireOverflow(rev Revision, c Command) Result {
 	return Result{Code: CodeOK, Revision: rev}
 }
 
-// Stale reports whether d no longer applies here. A permanent tombstone
-// covers every delta but a purge. An ordinary end covers the rest except a
-// sticky history overflow: the bounded ended list later forgets the
-// generation, so that overflow must replicate and keep it denied.
 // retireInactive tombstones an overflowed generation that an ordinary
 // replacement already ended. The active generation and its instance stay as
 // they are, and the command binds both.
@@ -185,6 +182,10 @@ func (m *Machine) retireInactive(rev Revision, c Command, a Retirement, cell Iso
 	return Result{Code: CodeOK, Revision: rev}
 }
 
+// Stale reports whether d no longer applies here. A permanent tombstone
+// covers every delta but a purge. An ordinary end covers the rest except a
+// sticky history overflow: the bounded ended list later forgets the
+// generation, so that overflow must replicate and keep it denied.
 func (m *Machine) Stale(i, g string, d Delta) bool {
 	if d.Record != nil && d.Record.Effect == "purge" {
 		return false
@@ -218,6 +219,7 @@ func (m *Machine) CoversRetirements(held Restrictions) bool {
 // PruneEnded drops evidence for generations this machine has ended. An
 // ordinary end never reclaims a sticky history overflow: the bounded ended
 // list forgets the generation, so only a permanent tombstone may cover it.
+// A tombstone covers its cell whether or not that list still names it.
 func (m *Machine) PruneEnded(h *Restrictions) bool {
 	changed := false
 	for k, r := range h.Rows {
@@ -226,13 +228,11 @@ func (m *Machine) PruneEnded(h *Restrictions) bool {
 			changed = true
 		}
 	}
-	for i, ids := range m.ended {
-		for _, g := range ids {
-			k := i + "/" + g
-			if c, ok := h.Cells[k]; ok && (!c.Overflow || m.restrictions.Retired[k]) {
-				delete(h.Cells, k)
-				changed = true
-			}
+	for k, c := range h.Cells {
+		i, g, _ := strings.Cut(k, "/")
+		if m.restrictions.Retired[k] || !c.Overflow && slices.Contains(m.ended[i], g) {
+			delete(h.Cells, k)
+			changed = true
 		}
 	}
 	return changed
