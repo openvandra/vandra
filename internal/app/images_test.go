@@ -12,6 +12,7 @@ import (
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -180,20 +181,43 @@ func TestImageBlobsOfAnotherEpochOrPlaceAreNotFound(t *testing.T) {
 }
 
 func TestLargeImagesAreServed(t *testing.T) {
+	// Writing 20 MB, reading it twice and indexing it take most of a
+	// fixture's usual life, and more with the race detector on a busy
+	// machine. The app lives longer here, and each step has a limit of its
+	// own instead, so that one that grows slow still fails.
+	was := fixtureLife
+	fixtureLife = 30 * time.Second
+	t.Cleanup(func() { fixtureLife = was })
+	const limit = 5 * time.Second
+	timed := func(what string, step func()) {
+		t.Helper()
+		began := time.Now()
+		step()
+		if took := time.Since(began); took > limit {
+			t.Errorf("%s took %v, over %v", what, took, limit)
+		}
+	}
 	f := newFixture(t)
 	create(f)
 	big := append(pngOf(t, 1, 1), make([]byte, 20<<20)...)
 	if err := f.agent.write(SessionRef{ID: sid}, "result", "i", pictureLine(big)); err != nil {
 		t.Fatal(err)
 	}
-	page, err := f.app.transcripts.ReadLog(f.ctx, keywire.Peer{}, transcript(sid), 0, 100, 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
+	var page state.LogPage
+	timed("reading the transcript", func() {
+		var err error
+		if page, err = f.app.transcripts.ReadLog(f.ctx, keywire.Peer{}, transcript(sid), 0, 100, 1<<20); err != nil {
+			t.Fatal(err)
+		}
+	})
 	equal(t, render(t, page.Entries...), fmt.Sprintf("result:[image/png 1x1 %d true 0]", len(big)))
-	if b, ok := f.readBlob(blobsOf(t, page.Entries...)[0]); !ok || !bytes.Equal(b, big) {
-		t.Fatalf("large image: %v", ok)
-	}
+	name := blobsOf(t, page.Entries...)[0]
+	timed("reading the image", func() {
+		if b, ok := f.readBlob(name); !ok || !bytes.Equal(b, big) {
+			t.Fatalf("large image: %v", ok)
+		}
+	})
+	timed("stopping the app", f.stop)
 }
 
 func TestImagesOfAnItemAreBounded(t *testing.T) {
