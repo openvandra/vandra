@@ -1570,6 +1570,7 @@ func TestReattachActiveContradictionDoesNotCacheLoadedForNextTurn(t *testing.T) 
 		{"empty-turns-list", []any{}},
 		{"missing-status", []any{map[string]any{"id": "turn-T2"}}},
 		{"unknown-status", []any{map[string]any{"id": "turn-T2", "status": "paused"}}},
+		{"interrupted", []any{map[string]any{"id": "turn-T2", "status": "interrupted"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1611,6 +1612,96 @@ func TestReattachActiveContradictionDoesNotCacheLoadedForNextTurn(t *testing.T) 
 				t.Fatalf("follow-up Turn acted despite active contradiction: turns=%d interrupts=%d", turns, interrupts)
 			}
 		})
+	}
+}
+
+// A turn told to be running, but listed as anything else than running or
+// over, or not at all, may be running on: it is not followed again as one
+// that ended, whichever list says so, nor is its thread kept as loaded. One
+// that ends between the lists is told as it ended.
+func TestReattachRefusesAListContradictingANotification(t *testing.T) {
+	turn := func(status string) []any {
+		listed := map[string]any{"id": "turn-T", "items": []any{map[string]any{"type": "userMessage", "clientId": "s/1"}}}
+		if status != "" {
+			listed["status"] = status
+		}
+		return []any{listed}
+	}
+	type scenario struct {
+		// first is what is listed first, then what is after. The turn is told
+		// to be running as the thread is resumed, or as it is first listed,
+		// and to have ended as it is listed again if ends.
+		first, then []any
+		asListed    bool
+		ends        bool
+		followed    bool
+	}
+	cases := map[string]scenario{
+		"ended between, told":         {first: turn("inProgress"), then: turn("completed"), ends: true, followed: true},
+		"ended between, not yet told": {first: turn("inProgress"), then: turn("completed"), followed: true},
+	}
+	for name, list := range map[string][]any{"no turn": {}, "no status": turn(""), "unknown status": turn("paused"), "interrupted": turn("interrupted")} {
+		cases[name+", told before"] = scenario{first: list, then: list}
+		cases[name+", told meanwhile"] = scenario{first: list, then: list, asListed: true}
+		cases[name+", listed running first"] = scenario{first: turn("inProgress"), then: list}
+	}
+	for name, tc := range cases {
+		for _, receipted := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, receipt %v", name, receipted), func(t *testing.T) {
+				t.Parallel()
+				a, s := newServer(t)
+				s.activeByThread = map[string]string{"thr-ext": "turn-T"}
+				s.readPath = "/synthetic/rollout.jsonl"
+				tell := func(method, status string) {
+					s.notifyThread("thr-ext", method, map[string]any{"turn": map[string]any{"id": "turn-T", "status": status}})
+				}
+				s.onResume = func(map[string]any) *rpcError {
+					if !tc.asListed {
+						tell("turn/started", "inProgress")
+					}
+					return nil
+				}
+				var lists atomic.Int64
+				s.onTurnsList = func(map[string]any) []any {
+					n := lists.Add(1)
+					if n == 1 {
+						if tc.asListed {
+							tell("turn/started", "inProgress")
+						}
+						return tc.first
+					}
+					if n == 2 && tc.ends {
+						tell("turn/completed", "completed")
+					}
+					return tc.then
+				}
+				bound := session
+				bound.Native, bound.Turn = "thr-ext", "s/1"
+				if receipted {
+					bound.Receipt = receipt("thr-ext", "turn-T")
+				}
+				out := &receipting{recorder: &recorder{}}
+				err := a.Reattach(ctx(t), bound, out)
+				given, _ := out.given()
+				a.mu.Lock()
+				_, loaded := a.loaded["thr-ext"]
+				path := a.paths["thr-ext"]
+				a.mu.Unlock()
+				if tc.followed {
+					if err != nil || len(given) == 1 != receipted || len(out.accounts) != 1 || !loaded || path == "" {
+						t.Fatalf("ended %v with %v, %d accounts, loaded %v at %q", err, given, len(out.accounts), loaded, path)
+					}
+					return
+				}
+				want := errBusy
+				if receipted {
+					want = app.ErrReceiptMismatch
+				}
+				if !errors.Is(err, want) || len(given) != 0 || len(out.accounts) != 0 || len(out.live) != 0 || loaded || path != "" {
+					t.Fatalf("ended %v with %v, %d accounts, loaded %v at %q", err, given, len(out.accounts), loaded, path)
+				}
+			})
+		}
 	}
 }
 

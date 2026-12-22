@@ -37,17 +37,21 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 		return err
 	}
 	thread := th.id
-	last, err := lastTurn(ctx, r, thread)
+	last, err := latestFollowed(ctx, r, thread)
+	if errors.Is(err, errBusy) {
+		a.forgetLoaded(r, thread)
+		return unconfirmed(s)
+	}
 	if err != nil {
 		return err
 	}
-	if last != nil && !th.found.admits(last) {
+	if last.ID != "" && !th.found.admits(last) {
 		a.forgetLoaded(r, thread)
 		return unconfirmed(s)
 	}
 	// The thread's latest turn is another when the earlier Node stopped
 	// before starting this one.
-	if last == nil || !last.started(s) {
+	if !last.started(s) {
 		return app.ErrNoTurn
 	}
 	active, _ := r.activeTurn(thread)
@@ -58,6 +62,7 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	if err := held.told(out); err != nil {
 		return err
 	}
+	a.keepLoaded(r, thread, th.provider, th.path)
 	t := &turn{ctx: ctx, r: r, out: out, thread: thread, id: last.ID, cwd: s.Cwd, spawned: a.noteChild,
 		text: map[string]*partial{}, changes: map[string]json.RawMessage{}, asks: map[string]context.CancelFunc{}}
 	defer t.stopAsks()
@@ -71,6 +76,31 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	}
 	_, err = t.completed(params)
 	return err
+}
+
+// latestFollowed is the turn app-server lists last for thread, zero if none,
+// once what notifications say agrees: a turn they say is running is listed,
+// as running or as over. Listed otherwise, or not at all, it may be running
+// on, and the list is asked for again, then given up on with errUnnamed.
+func latestFollowed(ctx context.Context, r *rpc, thread string) (*listedTurn, error) {
+	w := r.watch(thread)
+	defer r.unwatch(w)
+	for try := 1; ; try++ {
+		last, err := latest(ctx, r, w)
+		if err != nil {
+			return nil, err
+		}
+		turn, _ := r.activeTurn(thread)
+		if turn == "" || last.ID == turn && (last.Status == "inProgress" || last.over()) {
+			return last, nil
+		}
+		if try == activeTries {
+			return nil, errUnnamed
+		}
+		if err := pause(ctx, r); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // followed is what resuming a thread to follow its turn again found:

@@ -418,8 +418,12 @@ func (s *server) handle(m message) {
 			s.threadProviders[id] = ps
 			s.mu.Unlock()
 		}
+		th := map[string]any{"id": id, "status": status}
+		if m.Method == "thread/resume" && s.readPath != "" {
+			th["path"] = s.readPath
+		}
 		s.reply(m, map[string]any{
-			"thread": map[string]any{"id": id, "status": status}, "cwd": p["cwd"], "approvalPolicy": p["approvalPolicy"], "sandbox": sandbox,
+			"thread": th, "cwd": p["cwd"], "approvalPolicy": p["approvalPolicy"], "sandbox": sandbox,
 			"modelProvider": provider,
 		})
 	case "thread/unsubscribe":

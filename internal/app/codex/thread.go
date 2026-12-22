@@ -126,8 +126,10 @@ type openedThread struct {
 	needsBind    bool
 	handoffFrom  string
 	verifiedTurn string
-	// found is what a thread resumed to follow its turn again was found at.
+	// found is what a thread resumed to follow its turn again was found at,
+	// and path its rollout: neither is kept until the turn is confirmed.
 	found followed
+	path  string
 }
 
 // findFollowed finds what the thread resumed as t, to follow its turn again,
@@ -194,15 +196,7 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		if err != nil {
 			return openedThread{}, err
 		}
-		if t.Thread.Path != "" {
-			a.remember(t.Thread.ID, t.Thread.Path)
-		}
-		a.mu.Lock()
-		if a.rpc == r {
-			a.loaded[t.Thread.ID] = t.ModelProvider
-		}
-		a.mu.Unlock()
-		return openedThread{id: t.Thread.ID, provider: t.ModelProvider, exclusive: isVandraProvider(t.ModelProvider), found: found}, nil
+		return openedThread{id: t.Thread.ID, provider: t.ModelProvider, exclusive: isVandraProvider(t.ModelProvider), found: found, path: t.Thread.Path}, nil
 	}
 
 	knownMismatch := false
@@ -405,11 +399,7 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 			verifiedTurn = turn.ID
 		}
 	}
-	a.mu.Lock()
-	if a.rpc == r {
-		a.loaded[t.Thread.ID] = t.ModelProvider
-	}
-	a.mu.Unlock()
+	a.keepLoaded(r, t.Thread.ID, t.ModelProvider, "")
 	res := openedThread{
 		id:           t.Thread.ID,
 		provider:     t.ModelProvider,
@@ -443,6 +433,19 @@ func rollbackThread(out app.Output, previous string) error {
 		return hb.RollbackHandoff(previous)
 	}
 	return out.Bind(previous)
+}
+
+// keepLoaded has thread, resumed with provider on r, used on it from now on
+// without being resumed again, and its rollout found at path, if given.
+func (a *Agent) keepLoaded(r *rpc, thread, provider, path string) {
+	if path != "" {
+		a.remember(thread, path)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.rpc == r {
+		a.loaded[thread] = provider
+	}
 }
 
 // forgetLoaded has thread resumed, and what it runs looked for, before it is
