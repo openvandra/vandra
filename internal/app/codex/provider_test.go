@@ -71,18 +71,19 @@ func TestActiveThreadOnAnotherClientsProviderIsNotInterrupted(t *testing.T) {
 // A turn left running in a thread, active or past an error, is ended before
 // the session goes on, in that thread or in a fresh one of another provider,
 // if it is the session's; another client's is neither interrupted nor left
-// running behind the session. At systemError only a turn completed or failed
-// is known to be over.
+// running behind the session. At systemError a turn interrupted is known to
+// be over only by the time it completed at.
 func TestATurnLeftRunningIsEndedOnlyIfTheSessionsOwn(t *testing.T) {
 	poll := pollInterval
 	pollInterval = 10 * time.Millisecond
 	t.Cleanup(func() { pollInterval = poll })
 	for name, tc := range map[string]struct {
 		errored, masked bool
-		// active is running, last the status of one that is not; own has
-		// it be the session's.
+		// active is running, last the status of one that is not, timed
+		// that it has the time it completed at; own has it be the session's.
 		active bool
 		last   string
+		timed  bool
 		own    bool
 		// asks is how many times app-server is asked to end it, goes on
 		// whether the session then does.
@@ -100,6 +101,9 @@ func TestATurnLeftRunningIsEndedOnlyIfTheSessionsOwn(t *testing.T) {
 		"at an error, another's completed":               {errored: true, last: "completed", goesOn: true},
 		"at an error, no turn":                           {errored: true, goesOn: true},
 		"at an error, own interrupted and since at rest": {errored: true, last: "interrupted", own: true, asks: 1, goesOn: true},
+		"at an error, another's interrupted, no time":    {errored: true, last: "interrupted"},
+		"at an error, another's interrupted at a time":   {errored: true, last: "interrupted", timed: true, goesOn: true},
+		"at an error, own interrupted at a time":         {errored: true, last: "interrupted", timed: true, own: true, goesOn: true},
 	} {
 		for _, switches := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, switching provider %v", name, switches), func(t *testing.T) {
@@ -111,6 +115,9 @@ func TestATurnLeftRunningIsEndedOnlyIfTheSessionsOwn(t *testing.T) {
 					s.active = "turn-old"
 				} else if tc.last != "" {
 					s.last = map[string]any{"id": "turn-old", "status": tc.last}
+					if tc.timed {
+						s.last["completedAt"] = 1
+					}
 				}
 				if tc.own {
 					s.clients = map[string]any{"turn-old": "s/1"}

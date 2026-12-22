@@ -99,11 +99,11 @@ func pause(ctx context.Context, r *rpc) error {
 // findErrored records the turn a thread at systemError may be running, and
 // returns the latest turn app-server lists. A thread is left at systemError
 // by a turn that failed, until the next starts, and by an error its turn
-// outlives; a turn running on may then be listed as interrupted, so only
-// one completed or failed is known to have ended. A list that notifications
-// outdate or contradict, or a turn that cannot be recorded, is asked for
-// again, then given up on with errUnnamed: the thread is never taken to be
-// at rest.
+// outlives; a turn running on may then be listed as interrupted, so one
+// interrupted is known to have ended only by the time it completed at. A
+// list that notifications outdate or contradict, or a turn that cannot be
+// recorded, is asked for again, then given up on with errUnnamed: the
+// thread is never taken to be at rest.
 func findErrored(ctx context.Context, r *rpc, thread string) (*listedTurn, error) {
 	w := r.watch(thread)
 	defer r.unwatch(w)

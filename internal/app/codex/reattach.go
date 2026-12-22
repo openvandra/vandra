@@ -121,7 +121,9 @@ func (f followed) admits(last *listedTurn) bool {
 type listedTurn struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
-	Items  []struct {
+	// CompletedAt is set once the turn ended, if it was seen to.
+	CompletedAt *int64 `json:"completedAt"`
+	Items       []struct {
 		Type     string `json:"type"`
 		ClientID string `json:"clientId"`
 	} `json:"items"`
@@ -129,9 +131,11 @@ type listedTurn struct {
 }
 
 // over says whether the turn is known not to be running, whatever its
-// thread's status; there may be none.
+// thread's status; there may be none. One running on past an error is listed
+// as interrupted too, but without the time it completed at.
 func (t *listedTurn) over() bool {
-	return t.ID == "" && t.Status == "" || t.Status == "completed" || t.Status == "failed"
+	return t.ID == "" && t.Status == "" || t.Status == "completed" || t.Status == "failed" ||
+		t.Status == "interrupted" && t.CompletedAt != nil
 }
 
 // maybeOver says whether the turn is listed as one that ended, as one

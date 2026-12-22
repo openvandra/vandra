@@ -457,7 +457,7 @@ func (s *server) handle(m message) {
 			if s.errored && s.masked {
 				status = "interrupted"
 			}
-			data = append(data, map[string]any{"id": active, "status": status})
+			data = append(data, map[string]any{"id": active, "status": status, "completedAt": nil})
 		} else if s.last != nil {
 			data = append(data, maps.Clone(s.last))
 		}
@@ -646,7 +646,7 @@ func (s *server) activeForLocked(thread string) string {
 }
 
 func (s *server) doneOn(thread, turn, status, errMsg string) {
-	t := map[string]any{"id": turn, "status": status}
+	t := map[string]any{"id": turn, "status": status, "completedAt": 1}
 	if errMsg != "" {
 		t["error"] = map[string]any{"message": errMsg}
 	}
