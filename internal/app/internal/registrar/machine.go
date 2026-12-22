@@ -150,6 +150,7 @@ func (m *Machine) Get(key string) Entry {
 func (m *Machine) AppliedView() *Machine {
 	v := NewMachine(m.Epoch)
 	v.Applied = m.Applied
+	v.term = m.term
 	v.total = m.total
 	for k, e := range m.entries {
 		v.entries[k] = e

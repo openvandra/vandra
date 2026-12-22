@@ -74,3 +74,20 @@ func TestSettledLedgerFitsSnapshot(t *testing.T) {
 		t.Fatal("the snapshot lost outcomes", len(back.ledger.entries), len(calls))
 	}
 }
+
+// Another command applied, or a copy taken, within a term leaves its calls
+// running.
+func TestTermOutlivesOtherCommands(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Reconcile(3)
+	m.Apply(1, dispatch("run"))
+	if got := m.Apply(2, Proposal{Op: "install", Principal: "person", At: 1, Command: instanceCmd(m, "x", "g")}); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	for name, replica := range map[string]*Machine{"applied": m, "frozen": m.Freeze()} {
+		replica.Reconcile(3)
+		if got, _, _ := replica.Op("device", "run", 1); got.Status != Pending {
+			t.Fatal(name, "lost a running call within its term", got)
+		}
+	}
+}
