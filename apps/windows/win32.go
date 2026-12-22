@@ -95,8 +95,12 @@ const (
 	tpmBottomAlign   = 0x0020
 	tpmReturnCmd     = 0x0100
 	mbOK             = 0x0000
+	mbOKCancel       = 0x0001
 	mbRetryCancel    = 0x0005
 	mbIconError      = 0x0010
+	mbIconWarning    = 0x0030
+	mbInFront        = 0x00050000 // MB_SETFOREGROUND | MB_TOPMOST
+	idOK             = 1
 	idRetry          = 4
 	nimAdd           = 0
 	nimModify        = 1
