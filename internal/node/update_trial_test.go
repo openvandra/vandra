@@ -70,11 +70,17 @@ func syntheticRelease(mode, starts, addr string) {
 		_ = json.NewEncoder(os.Stdout).Encode(report)
 		time.Sleep(time.Minute)
 	case "crash":
-		panic("synthetic")
+		_ = os.Args[len(os.Args)]
 	case "crash once":
 		if len(before) == 0 {
-			panic("synthetic")
+			_ = os.Args[len(os.Args)]
 		}
+	case "panic without memory":
+		panic("OOM")
+	case "panic without memory, by line":
+		panic("libc_musl.go:249:mustMalloc:\nTODO OOM")
+	case "panic with an error":
+		panic(os.ErrPermission)
 	case "error":
 		os.Exit(1)
 	case "other build":
@@ -128,6 +134,9 @@ func TestTrialTellsABadBuildFromATroubledMachine(t *testing.T) {
 		{"late", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_TIMED_OUT, 1},
 		{"crash once", 0, 2},
 		{"crash", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, 2},
+		{"panic without memory", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"panic without memory, by line", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"panic with an error", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
 		// Status alone cannot tell a broken program from a machine failure.
 		{"error", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
 		{"empty", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},

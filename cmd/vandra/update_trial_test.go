@@ -21,9 +21,15 @@ import (
 // TestMain has the test binary be the program itself, as a release under
 // trial and the plugins that starts.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == pluginCommand && os.Getenv("VANDRA_TEST_EXIT_PLUGIN") == "1" {
+	if len(os.Args) > 1 && os.Args[1] == pluginCommand && os.Getenv("VANDRA_TEST_EXIT_PLUGIN") != "" {
 		var first [1]byte
 		_, _ = os.Stdin.Read(first[:])
+		switch os.Getenv("VANDRA_TEST_EXIT_PLUGIN") {
+		case "fault":
+			_ = os.Args[len(os.Args)]
+		case "no memory":
+			panic("OOM")
+		}
 		_, _ = os.Stderr.WriteString("fatal error: thread exhaustion\n")
 		os.Exit(23)
 	}
@@ -41,12 +47,23 @@ func TestMain(m *testing.M) {
 }
 
 func TestTrialPluginExitDuringInitialize(t *testing.T) {
-	t.Setenv("VANDRA_TEST_EXIT_PLUGIN", "1")
 	defer slog.SetDefault(slog.Default())
-	var report node.TrialReport
-	tryRelease(t.Context(), t.TempDir(), []string{"--agents", "fake"}, &report)
-	if report.Stage != "agent" || report.Reason != apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM || !strings.Contains(report.Error, "exit status 23") {
-		t.Fatalf("plugin exit: %+v", report)
+	for _, test := range []struct {
+		how, status string
+		reason      apppb.UpdateFailureReason
+	}{
+		{"exit", "exit status 23", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM},
+		{"no memory", "exit status 2", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM},
+		{"fault", "exit status 2", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED},
+	} {
+		t.Run(test.how, func(t *testing.T) {
+			t.Setenv("VANDRA_TEST_EXIT_PLUGIN", test.how)
+			var report node.TrialReport
+			tryRelease(t.Context(), t.TempDir(), []string{"--agents", "fake"}, &report)
+			if report.Stage != "agent" || report.Reason != test.reason || !strings.Contains(report.Error, test.status) {
+				t.Fatalf("plugin exit: %+v", report)
+			}
+		})
 	}
 }
 

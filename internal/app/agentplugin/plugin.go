@@ -66,7 +66,8 @@ type Plugin struct {
 	nextOut atomic.Int64
 }
 
-// ErrStartupPanic identifies a panic reported during plugin initialization.
+// ErrStartupPanic identifies a fault in the plugin's code, reported as it
+// ended during initialization.
 var ErrStartupPanic = errors.New("plugin panicked during initialization")
 
 // Start starts the plugin run by argv, giving it dir, and returns once it
@@ -121,7 +122,11 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 		return nil, err
 	}
 	panicSeen := make(chan bool, 1)
-	go func() { panicSeen <- p.relayLog(stderr) }()
+	relayed := make(chan struct{})
+	go func() {
+		defer close(relayed)
+		panicSeen <- p.relayLog(stderr)
+	}()
 	exited := make(chan error, 1)
 	c := newConn(stdout, stdin, p.handle)
 	c.abort = sync.OnceFunc(func() {
@@ -132,6 +137,12 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	go func() {
 		err := c.run()
 		_ = stdin.Close()
+		// Wait closes standard error, losing what is unread of why the
+		// plugin ended. What it left running may hold that open.
+		select {
+		case <-relayed:
+		case <-time.After(time.Second):
+		}
 		werr := cmd.Wait()
 		// Initialization still holds p.mu when it needs the exit status.
 		exited <- werr

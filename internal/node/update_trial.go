@@ -242,6 +242,10 @@ func trialResult(ctx context.Context, state *os.ProcessState, out, printed *boun
 	return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, state.String()
 }
 
+// codePanic starts the line Go prints for a fault in the code. Other
+// panics carry any error, a machine's shortages included.
+const codePanic = "panic: runtime error:"
+
 func resourceDiagnostic(data []byte) bool {
 	return bytes.Contains(data, []byte("fatal error:")) || bytes.Contains(data, []byte("failed to create new OS thread")) ||
 		bytes.Contains(data, []byte("out of memory")) || bytes.Contains(data, []byte("cannot allocate memory"))
@@ -255,7 +259,8 @@ func parseTrialReport(output []byte, truncated bool, report *TrialReport) bool {
 }
 
 // bounded keeps the first and last max bytes written, and whether the Go
-// runtime said there that the program crashed, or for want of memory.
+// runtime said there that the code panicked, or that the machine lacked
+// something.
 type bounded struct {
 	max             int
 	head, tail      []byte
@@ -267,7 +272,7 @@ func (b *bounded) Write(p []byte) (int, error) {
 	n := len(p)
 	seen := append(bytes.Clone(b.tail), p...)
 	b.system = b.system || resourceDiagnostic(seen)
-	b.crashed = b.crashed || !b.truncated && bytes.HasPrefix(seen, []byte("panic: ")) || bytes.Contains(seen, []byte("\npanic: "))
+	b.crashed = b.crashed || !b.truncated && bytes.HasPrefix(seen, []byte(codePanic)) || bytes.Contains(seen, []byte("\n"+codePanic))
 	b.truncated = b.truncated || len(seen) > b.max
 	if room := b.max - len(b.head); room > 0 {
 		k := min(room, len(p))

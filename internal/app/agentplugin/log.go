@@ -10,14 +10,16 @@ import (
 )
 
 // relayLog logs what plugin p writes to its standard error. An Exit's
-// plugin may say only its registered events; a Node's own, anything.
+// plugin may say only its registered events; a Node's own, anything. It
+// says whether a Node's own reported a fault in its code: other panics
+// carry any error, the machine's included.
 func (p *Plugin) relayLog(r io.Reader) bool {
 	if !p.init.Exit {
 		panicked := false
 		sc := bufio.NewScanner(r)
 		sc.Buffer(make([]byte, 0, 4096), maxLogLine)
 		for sc.Scan() {
-			panicked = panicked || bytes.HasPrefix(sc.Bytes(), []byte("panic: "))
+			panicked = panicked || bytes.HasPrefix(sc.Bytes(), []byte("panic: runtime error:"))
 			p.log.Info("agent plugin", "said", sc.Text())
 		}
 		// A line too long ends the scan; drain the rest so the plugin never
