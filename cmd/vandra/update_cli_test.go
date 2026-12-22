@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -21,6 +22,13 @@ import (
 )
 
 type failedInspection struct{ app.Updates }
+
+func (failedInspection) ApplyUpdate(_ context.Context, target *apppb.PlannedUpdate) (app.UpdateInfo, error) {
+	if !target.RetryRefused {
+		return app.UpdateInfo{}, app.ErrUpdateRefused
+	}
+	return app.UpdateInfo{State: app.UpdateDownloading}, nil
+}
 
 func (failedInspection) InspectUpdate(context.Context, bool) (app.UpdateInfo, string, *apppb.PlannedUpdate, error) {
 	info := app.UpdateInfo{Version: "1", Built: 1, Restarts: true, State: app.UpdateError, Error: "trial failed", AvailableRefused: true}
@@ -208,6 +216,7 @@ func TestUpdateCLITellsTrialFailures(t *testing.T) {
 		Reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, Detail: "it crashed while starting", FailedMs: 1, Refused: true,
 	}
 	owner := &app.App{Updates: failedInspection{}}
+	var legacy, forwarded atomic.Bool
 	go func() {
 		asked := false
 		retried := false
@@ -235,7 +244,21 @@ func TestUpdateCLITellsTrialFailures(t *testing.T) {
 						return
 					}
 					status.Current.LastFailure = failure
+					if legacy.Load() {
+						status.Current.LastFailure = nil
+						status.Current.AvailableRefused = false
+					}
 				case q.Key == nodes[1].Key && q.Install != nil:
+					if legacy.Load() {
+						// The old local control protocol only forwards these fields.
+						plan := &apppb.PlannedUpdate{Version: q.Install.Version, Built: q.Install.Built, Sha256: q.Install.Sha256, Force: q.Install.Force}
+						forwarded.Store(q.Install.RetryRefused)
+						if _, err := owner.OwnerUpdate(t.Context(), keywire.NodeID{}, false, plan); err != nil {
+							_, _ = fmt.Fprintln(c, "error: "+err.Error())
+							_ = c.Close()
+							continue
+						}
+					}
 					retried = q.Install.RetryRefused
 					u.State = apppb.UpdateState_UPDATE_STATE_DOWNLOADING
 				case q.Key == nodes[1].Key && retried:
@@ -265,6 +288,11 @@ func TestUpdateCLITellsTrialFailures(t *testing.T) {
 	out.Reset()
 	if err := runUpdate([]string{"--dir", dir, "--node", "Away", "--retry-refused"}, &out); err != nil {
 		t.Fatalf("immediate retry: %v, %s", err, out.String())
+	}
+	legacy.Store(true)
+	out.Reset()
+	if err := runUpdate([]string{"--dir", dir, "--node", "Away", "--retry-refused"}, &out); err == nil || !forwarded.Load() || !strings.Contains(out.String(), app.ErrUpdateRefused.Error()) {
+		t.Fatalf("old local relay: %v, %s", err, out.String())
 	}
 	for _, r := range rows {
 		if r.Failure == nil || r.Failure.Reason != "crashed" || !strings.Contains(r.Error, "Still running 1") ||
