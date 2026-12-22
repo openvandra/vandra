@@ -32,11 +32,22 @@ type reply struct {
 	End    bool
 	Raft   uint64
 	Failed bool
+	// Scanning says the Node is up and its evidence is not ready. It is
+	// neither evidence nor a vote.
+	Scanning bool
 }
 
 func (n *Node) RecoveryQuery(ctx context.Context, from uint64, b []byte) ([]byte, error) {
 	var q request
-	if n.cfg.LoadLocal == nil || n.cfg.Peers == nil || from != n.cfg.Self && !slices.Contains(n.cfg.Peers(), from) || len(b) > consensus.MaxMessageSize || json.Unmarshal(b, &q) != nil || q.Network != n.cfg.Network || from == 0 || len(q.Nonce) != 16 {
+	if n.cfg.LoadLocal == nil || n.cfg.Peers == nil || from != n.cfg.Self && !slices.Contains(n.cfg.Peers(), from) {
+		return nil, ErrEvidence
+	}
+	if from != n.cfg.Self {
+		n.mu.Lock()
+		n.heard[from] = n.cfg.Clock.Now()
+		n.mu.Unlock()
+	}
+	if len(b) > consensus.MaxMessageSize || json.Unmarshal(b, &q) != nil || q.Network != n.cfg.Network || from == 0 || len(q.Nonce) != 16 {
 		return nil, ErrEvidence
 	}
 	r, err := n.handleRecovery(ctx, from, q)
@@ -69,6 +80,9 @@ func (n *Node) handleRecovery(ctx context.Context, from uint64, q request) (repl
 		p, err := n.capture(ctx, from, q.Nonce, q.Reservation.Attempt)
 		if errors.Is(err, ErrNotMember) {
 			return reply{Source: Survivor{Node: n.cfg.Self, Nonmember: true}}, nil
+		}
+		if errors.Is(err, errScanning) {
+			return reply{Scanning: true}, nil
 		}
 		if err != nil {
 			return reply{}, err
@@ -181,51 +195,72 @@ func (n *Node) call(ctx context.Context, to uint64, q request) (reply, error) {
 	if err != nil || len(b) > consensus.MaxMessageSize {
 		return reply{}, ErrEvidence
 	}
-	var answer []byte
 	if to == n.cfg.Self {
-		answer, err = n.RecoveryQuery(ctx, to, b)
-	} else {
-		delay := 250 * time.Millisecond
-		if q.Kind == "removed" {
-			// A status reply includes a live ReadIndex. Use the caller's
-			// discovery budget before retrying a slow quorum read.
-			delay = time.Second
+		answer, err := n.RecoveryQuery(ctx, to, b)
+		if err != nil {
+			return reply{}, err
 		}
-		for ; ; delay = min(delay*2, 2*time.Second) {
-			attempt, stop := context.WithTimeout(ctx, delay)
-			answer, err = n.cfg.Exchange(attempt, to, b)
-			expired := errors.Is(attempt.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded)
-			// An unreachable Node may come back within the window, and is
-			// silent only once the window has passed.
-			if q.Kind == "probe" && err != nil && !expired && !errors.Is(err, ErrUnreachable) {
-				stop()
+		return decodeReply(answer, q.Nonce)
+	}
+	delay := 250 * time.Millisecond
+	if q.Kind == "removed" {
+		// A status reply includes a live ReadIndex. Use the caller's
+		// discovery budget before retrying a slow quorum read.
+		delay = time.Second
+	}
+	scanning := false
+	for {
+		attempt, stop := context.WithTimeout(ctx, delay)
+		answer, err := n.cfg.Exchange(attempt, to, b)
+		expired := errors.Is(attempt.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded)
+		stop()
+		// An unreachable Node may come back within the window, and is
+		// silent only once the window has passed.
+		if q.Kind == "probe" && err != nil && !expired && !errors.Is(err, ErrUnreachable) {
+			return reply{}, ErrEvidence
+		}
+		if errors.Is(err, ErrEvidence) || errors.Is(err, registrar.ErrFull) {
+			return reply{}, err
+		}
+		waits := false
+		if err == nil {
+			r, err := decodeReply(answer, q.Nonce)
+			if err != nil || q.Kind != "probe" || !r.Scanning {
+				return r, err
+			}
+			scanning, waits = true, true
+		}
+		if ctx.Err() != nil {
+			if scanning {
+				// It is up, so it is not missing.
 				return reply{}, ErrEvidence
 			}
-			stop()
-			if errors.Is(err, ErrEvidence) || errors.Is(err, registrar.ErrFull) {
-				return reply{}, err
+			if errors.Is(err, ErrUnreachable) {
+				return reply{}, ctx.Err()
 			}
-			if err == nil || ctx.Err() != nil {
-				break
-			}
-			if expired {
-				continue
-			}
+			return reply{}, err
+		}
+		if !expired {
 			select {
 			case <-ctx.Done():
+				if scanning {
+					return reply{}, ErrEvidence
+				}
 				return reply{}, ctx.Err()
 			case <-time.After(delay):
 			}
 		}
+		// A scan can end at any time, so waiting for it does not back off
+		// further.
+		if !waits {
+			delay = min(delay*2, 2*time.Second)
+		}
 	}
-	if errors.Is(err, ErrUnreachable) && ctx.Err() != nil {
-		return reply{}, ctx.Err()
-	}
-	if err != nil {
-		return reply{}, err
-	}
+}
+
+func decodeReply(b []byte, nonce string) (reply, error) {
 	var r reply
-	if len(answer) > consensus.MaxMessageSize || json.Unmarshal(answer, &r) != nil || r.Nonce != q.Nonce || r.Failed {
+	if len(b) > consensus.MaxMessageSize || json.Unmarshal(b, &r) != nil || r.Nonce != nonce || r.Failed {
 		return reply{}, ErrEvidence
 	}
 	return r, nil

@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -32,7 +33,7 @@ type probeImage struct {
 	cut                         cut
 	image, held, history, audit []byte
 	owner                       uint64
-	nonce                       string
+	nonce, attempt              string
 	expires                     time.Time
 }
 
@@ -88,6 +89,9 @@ type asker struct {
 	nonce, attempt string
 }
 
+// errScanning is a retry whose first attempt's scan is still running.
+var errScanning = errors.New("group: the evidence is still being scanned")
+
 // evidenceScan is the one capture under way.
 type evidenceScan struct {
 	asker asker
@@ -119,14 +123,14 @@ type pinned struct {
 
 // capture scans this Node's evidence for from. A large state outlasts a
 // remote asker's first attempts, so its scan runs for a whole probe window
-// whatever becomes of the attempt, and the retries wait for it. Anyone else
-// is told busy meanwhile.
+// whatever becomes of the attempt. A retry is told at once that it is still
+// running, and gets its result once it is done. Anyone else is told busy.
 func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) (*probeImage, error) {
 	who := asker{from, nonce, attempt}
 	n.mu.Lock()
 	if s := n.repair.scan; s != nil && s.asker == who {
 		n.mu.Unlock()
-		return s.wait(ctx)
+		return nil, errScanning
 	}
 	if n.repair.scan != nil || n.repair.tailWorkers >= 4 {
 		n.mu.Unlock()
@@ -162,6 +166,10 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 	if closed {
 		n.mu.Unlock()
 		return nil, ErrEvidence
+	}
+	if p := n.repair.probe; p != nil && who == (asker{p.owner, p.nonce, p.attempt}) && p.cut == token {
+		n.mu.Unlock()
+		return p, nil
 	}
 	source := Survivor{Node: n.cfg.Self, Epoch: token.Epoch, Applied: token.Applied, Conf: token.Conf, Members: ms, Voters: voters, Outgoing: out, Lineage: lineage}
 	pin := pinned{token, source, tail, h, n.m.Restrictions(), n.m.History(), n.m.Freeze()}
@@ -292,7 +300,7 @@ func (n *Node) scanEvidence(ctx context.Context, pin pinned, who asker) (*probeI
 			s.Floor = max(s.Floor, res.Epoch.N)
 		}
 	}
-	answer := &probeImage{audit: audit, history: historyBytes, source: s, cut: token, image: image, held: b, owner: who.node, nonce: who.nonce, expires: time.Now().Add(2 * time.Minute)}
+	answer := &probeImage{audit: audit, history: historyBytes, source: s, cut: token, image: image, held: b, owner: who.node, nonce: who.nonce, attempt: who.attempt, expires: time.Now().Add(2 * time.Minute)}
 	n.repair.probe = answer
 	return answer, nil
 }

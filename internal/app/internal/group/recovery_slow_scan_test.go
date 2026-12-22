@@ -2,37 +2,73 @@ package group
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
-// A scan that outlasts the first attempt answers the attempt after it. The
-// tail is read once, and another asker is still told busy.
-func TestRecoveryRetryJoinsItsOwnScan(t *testing.T) {
+// slowScan is a group of nodeA and nodeB in which nodeB's scan of its tail
+// waits. A second read of the tail would close entered again and panic.
+func slowScan(t *testing.T) (a, b *Node, stalled stalledTail) {
+	t.Helper()
 	w := newNet(t, nodeA, nodeB)
 	w.form(voter(nodeA), voter(nodeB))
-	b := w.nodes[nodeB]
-	b.cfg.LoadLocal = b.cfg.Store.Load
+	a, b = w.nodes[nodeA], w.nodes[nodeB]
+	a.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
 	b.cfg.Peers = func() []uint64 { return []uint64{nodeA} }
-	b.publishApplied()
-	// A second read of the tail would close entered again and panic.
-	stalled := stalledTail{b.cons, b.cons.(tailSource), make(chan struct{}), make(chan struct{})}
+	for _, n := range []*Node{a, b} {
+		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.publishApplied()
+	}
+	stalled = stalledTail{b.cons, b.cons.(tailSource), make(chan struct{}), make(chan struct{})}
 	b.cons = stalled
+	return a, b, stalled
+}
+
+// A retry is told that the scan its first attempt started still runs, and
+// gets the result once it is done. The tail is read once, and another asker
+// is told busy.
+func TestRecoveryRetryGetsItsOwnScan(t *testing.T) {
+	a, b, stalled := slowScan(t)
 	attempts := 0
-	w.nodes[nodeA].cfg.Exchange = func(ctx context.Context, _ uint64, q []byte) ([]byte, error) {
-		if attempts++; attempts == 2 {
-			<-stalled.entered
-			if _, err := b.capture(ctx, nodeA, newIncarnation(), ""); !errors.Is(err, consensus.ErrBusy) {
-				t.Error("another asker was not told busy", err)
-			}
-			close(stalled.release)
+	a.cfg.Exchange = func(ctx context.Context, _ uint64, q []byte) ([]byte, error) {
+		attempts++
+		answer, err := b.RecoveryQuery(ctx, nodeA, q)
+		if attempts != 2 {
+			return answer, err
 		}
+		var r reply
+		if err != nil || json.Unmarshal(answer, &r) != nil || !r.Scanning || r.Source.Node != 0 {
+			t.Error("a retry was not told of the running scan", err, r)
+		}
+		if _, err := b.capture(ctx, nodeA, newIncarnation(), ""); !errors.Is(err, consensus.ErrBusy) {
+			t.Error("another asker was not told busy", err)
+		}
+		b.mu.Lock()
+		s := b.repair.scan
+		b.mu.Unlock()
+		close(stalled.release)
+		<-s.done
+		return answer, err
+	}
+	got := a.probePeers(context.Background(), []uint64{nodeB}, newIncarnation(), newIncarnation())[0]
+	if got.err != nil || got.reply.Source.Node != nodeB || attempts != 3 {
+		t.Fatal(got.err, got.reply.Source.Node, attempts)
+	}
+}
+
+// A Node whose scan outlasts the window is up: the round ends without a
+// plan rather than leave it out.
+func TestRecoveryScanPastTheWindowIsNotMissing(t *testing.T) {
+	a, b, stalled := slowScan(t)
+	defer close(stalled.release)
+	a.cfg.Exchange = func(ctx context.Context, _ uint64, q []byte) ([]byte, error) {
 		return b.RecoveryQuery(ctx, nodeA, q)
 	}
-	got := w.nodes[nodeA].probePeers(context.Background(), []uint64{nodeB}, newIncarnation(), newIncarnation())[0]
-	if got.err != nil || got.reply.Source.Node != nodeB || attempts < 2 {
-		t.Fatal(got.err, got.reply.Source.Node, attempts)
+	p, err := a.PreviewRecovery(context.Background(), RecoveryRequest{Principal: "person", Op: "slow", Force: true})
+	if !errors.Is(err, ErrEvidence) {
+		t.Fatal("left out a Node that was scanning", err, p.Missing)
 	}
 }

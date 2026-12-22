@@ -80,7 +80,7 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
 	n.mu.Lock()
-	run := n.incarnation
+	run, began := n.incarnation, n.cfg.Clock.Now()
 	n.mu.Unlock()
 	c := candidate{nonce: newIncarnation()}
 	p := &c.plan
@@ -107,10 +107,9 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 				return c, err
 			}
 			n.mu.Lock()
-			t, heard := n.heard[id]
-			now := n.cfg.Clock.Now()
+			t, up := n.heard[id], n.heardSince(id, began)
 			n.mu.Unlock()
-			if heard && now-t < heardWithin {
+			if up {
 				return c, ErrEvidence
 			}
 			p.Missing[id] = t.Milliseconds()
@@ -229,7 +228,21 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 	if c.cut.Roster != roster {
 		return c, ErrChanged
 	}
+	// A Node left out may have been heard from while others gave evidence.
+	for id := range p.Missing {
+		if n.heardSince(id, began) {
+			return c, ErrEvidence
+		}
+	}
 	return c, ctx.Err()
+}
+
+// heardSince reports whether id was heard from within heardWithin before a
+// round began, or at any time after: how long the round takes does not make
+// a Node silent.
+func (n *Node) heardSince(id uint64, began time.Duration) bool {
+	t, ok := n.heard[id]
+	return ok && began-t < heardWithin
 }
 
 func (c *candidate) reserveMembers(ctx context.Context, n *Node, kind string) error {
