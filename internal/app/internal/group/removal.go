@@ -133,11 +133,13 @@ func (n *Node) checkRemoval(d *decision) {
 		n.mu.Lock()
 		defer n.mu.Unlock()
 		n.local.mu.Lock()
-		if n.incarnation != run || n.repair.installed != d || !n.local.provisional || n.repair.fence != nil || n.cfg.RosterVersion() != roster {
+		if n.incarnation != run || n.repair.installed != d || !n.local.provisional || n.repair.fence != nil || n.cfg.RosterVersion() != roster || ctx.Err() != nil {
 			n.local.mu.Unlock()
 			return
 		}
-		err := n.persistDecision(next)
+		write, stop := outlasting(ctx, fenceWrite)
+		err := n.persistDecision(write, next)
+		stop()
 		n.local.mu.Unlock()
 		if err != nil {
 			n.fail(err)
@@ -167,11 +169,13 @@ func (n *Node) checkPendingRemoval(parent context.Context, a *adoption, raft uin
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.local.mu.Lock()
-	if n.repair.fence != a || n.cfg.RosterVersion() != roster {
+	if n.repair.fence != a || n.cfg.RosterVersion() != roster || ctx.Err() != nil {
 		n.local.mu.Unlock()
 		return
 	}
-	err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(LocalCollection, "adoption", b) })
+	write, stop := outlasting(ctx, fenceWrite)
+	err = n.cfg.Store.Update(write, func(tx registrar.Tx) error { return tx.Put(LocalCollection, "adoption", b) })
+	stop()
 	n.local.mu.Unlock()
 	if err != nil {
 		n.fail(err)

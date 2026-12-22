@@ -12,12 +12,12 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
-func (n *Node) persistDecision(d decision) error {
+func (n *Node) persistDecision(ctx context.Context, d decision) error {
 	b, err := json.Marshal(d)
 	if err != nil || len(b) > 256<<10 {
 		return registrar.ErrFull
 	}
-	if err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return tx.Put(LocalCollection, "transition", b) }); err != nil {
+	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(LocalCollection, "transition", b) }); err != nil {
 		return err
 	}
 	n.repair.installed = &d
@@ -35,7 +35,7 @@ func (n *Node) receipt(from uint64, b []byte) {
 	}
 	copy := *d
 	copy.Left = slices.DeleteFunc(slices.Clone(d.Left), func(id uint64) bool { return id == from })
-	if err := n.persistDecision(copy); err != nil {
+	if err := n.persistDecision(context.Background(), copy); err != nil {
 		n.fail(err)
 	}
 }
@@ -285,7 +285,7 @@ func (n *Node) reconcileInvitations() error {
 	if maps.Equal(d.Joined, next.Joined) && maps.Equal(d.Excluded, next.Excluded) && slices.Equal(next.Left, d.Left) {
 		return nil
 	}
-	return n.persistDecision(next)
+	return n.persistDecision(context.Background(), next)
 }
 
 // The barrier is an ordinary bounded pending read. A term or configuration
@@ -317,7 +317,7 @@ func (n *Node) checkBarrier() {
 		next := *d
 		next.Ready = true
 		next.Completed = time.Now().UnixMilli()
-		if err := n.persistDecision(next); err != nil {
+		if err := n.persistDecision(context.Background(), next); err != nil {
 			n.fail(err)
 			return
 		}

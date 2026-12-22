@@ -275,8 +275,15 @@ func validAttestation(p RecoveryPlan, id uint64, r reply) bool {
 	return ref != nil && r.Plan == p.Digest() && r.Source.Node == id && r.Source.Epoch == p.Epoch && ref.Epoch == p.Epoch && ref.Term > 0 && ref.Index >= max(1, p.Base, r.Source.Conf) && ref.Digest != [32]byte{} && len(ref.Members) <= maxPeers && Validate(ref.Members) == nil && sameMembership(r.Source.Members, ref.Members) && votingIdentity(ref.Members, id, r.Raft)
 }
 
-// fenceWrite bounds the write of a fence, whatever is left of its round.
+// fenceWrite bounds the write of one local row, such as a fence, whatever is
+// left of its round.
 const fenceWrite = 10 * time.Second
+
+// outlasting is a context for a write that the end of ctx must not leave
+// with an unknown outcome.
+func outlasting(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), limit)
+}
 
 // fenceFor fences this Node for d, whose proof was gathered under roster.
 func (n *Node) fenceFor(ctx context.Context, d decision, run string, roster uint64) (*adoption, error) {
@@ -312,8 +319,7 @@ func (n *Node) fenceFor(ctx context.Context, d decision, run string, roster uint
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	// A round that ends during the write must not leave its outcome unknown.
-	write, stop := context.WithTimeout(context.WithoutCancel(ctx), fenceWrite)
+	write, stop := outlasting(ctx, fenceWrite)
 	defer stop()
 	n.local.provisional = true
 	if err = n.cfg.Store.Update(write, func(tx registrar.Tx) error { return tx.Put(LocalCollection, "adoption", b) }); err != nil {

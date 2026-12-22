@@ -106,6 +106,11 @@ func (n *Node) loadTransition(ctx context.Context, m *registrar.Machine) error {
 	return nil
 }
 
+// stageWrite bounds the commit of an installed epoch. Its rows are at most
+// the 16 MiB image, written to the store's log and again to its tables: about
+// half a minute on a disk that manages 1 MiB/s, and as much again to spare.
+const stageWrite = time.Minute
+
 // Stage a new log under its own directory. No message can reach it before
 // the durable pointer switch. A restart always opens that log without Force.
 // c is the creator's own round, whose missing Nodes must still be silent when
@@ -221,7 +226,9 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 		l.mu.Unlock()
 		return err
 	}
-	err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error {
+	write, stop := outlasting(ctx, stageWrite)
+	defer stop()
+	err = n.cfg.Store.Update(write, func(tx registrar.Tx) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
 		}
