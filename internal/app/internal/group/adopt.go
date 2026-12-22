@@ -324,10 +324,12 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 		return false
 	}
 	held, err := registrar.DecodeRestrictions(old.held)
-	if err != nil || n.installOverlay(old.cut, held) != nil {
+	if err != nil {
 		return false
 	}
-	old.cut.Held++
+	if old.cut, err = n.installOverlay(old.cut, held); err != nil {
+		return false
+	}
 	if a.Manual || a.Removed {
 		return true
 	}
@@ -353,10 +355,9 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 	if json.Unmarshal(old.history, &history) != nil || winner.History().Compare(history, n.cfg.Self, &held) != nil {
 		return true
 	}
-	if n.installOverlay(old.cut, held) != nil {
+	if old.cut, err = n.installOverlay(old.cut, held); err != nil {
 		return true
 	}
-	old.cut.Held++
 	d.Removed = false
 	d.Completed = 0
 	d.Joined = nil

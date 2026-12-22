@@ -158,25 +158,66 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 		if err != nil || json.Unmarshal(old.history, &history) != nil || winner.History().Compare(history, n.cfg.Self, &overlay) != nil {
 			return
 		}
-		if err = n.installOverlay(old.cut, overlay); err != nil {
+		if old.cut, err = n.installOverlay(old.cut, overlay); err != nil {
 			return
 		}
-		old.cut.Held++
 		if err = n.stage(ctx, d, image, old.cut, old.audit); err == nil {
 			n.cfg.Transport.Send(from, envelope(kindInstalled, h[:]))
 		}
 	})
 }
 
-func (n *Node) installOverlay(token cut, h registrar.Restrictions) error {
+// installOverlay saves h, derived from the held overlay of token's cut, and
+// returns the cut it leaves. Narrowing may land after the capture: held
+// overlays only grow by it, so their union keeps both, while any other
+// change of the cut aborts. The union, its encoding and the shadowed view
+// are prepared off the local gate.
+func (n *Node) installOverlay(token cut, h registrar.Restrictions) (cut, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.local.mu.Lock()
-	defer n.local.mu.Unlock()
-	if token != n.cutLocked() {
-		return ErrChanged
+	// The cut reads the held version, so it is taken under the local gate.
+	drifted := func() bool {
+		now := n.cutLocked()
+		now.Held = token.Held
+		return now != token
 	}
-	return n.persistHeld(h)
+	n.local.mu.Lock()
+	changed := drifted()
+	n.local.mu.Unlock()
+	if changed {
+		return token, ErrChanged
+	}
+	prepare := func(o *overlay) error {
+		if code := o.held.Merge(h); code != registrar.CodeOK {
+			return (registrar.Result{Code: code}).Err()
+		}
+		if err := o.encode(n.cfg.Network); err != nil {
+			return err
+		}
+		o.view = n.m.AppliedView()
+		o.view.Shadow(o.held)
+		return nil
+	}
+	next := token
+	err := n.replaceOverlay(prepare, func(o overlay) error {
+		if drifted() {
+			return ErrChanged
+		}
+		l := &n.local
+		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return o.rows.put(tx) })
+		if err != nil {
+			l.uncertain = true
+			return err
+		}
+		l.held = o.held
+		if l.view != nil {
+			l.view = o.view
+		}
+		l.version++
+		next = n.cutLocked()
+		return nil
+	})
+	return next, err
 }
 
 // Record each admitted identity before it can fetch. A later removal or

@@ -173,3 +173,59 @@ func TestFreedCellAdmitsPendingDenial(t *testing.T) {
 		t.Fatal("pending row outlived its admission", err)
 	}
 }
+
+// An adoption's overlay, captured before narrowing that keeps landing,
+// installs with that narrowing kept and returns the cut it leaves.
+func TestInstallOverlayKeepsConcurrentNarrowing(t *testing.T) {
+	n, disable := narrowingNode(t)
+	n.mu.Lock()
+	n.local.mu.Lock()
+	token, h := n.cutLocked(), n.local.held.Clone()
+	n.local.mu.Unlock()
+	n.mu.Unlock()
+	if token == (cut{}) {
+		t.Fatal("no cut")
+	}
+	extra := registrar.Restriction{Instance: "y", Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
+	if h.MergeIsolation("y", "g", registrar.Evidence{}, &extra) != registrar.CodeOK {
+		t.Fatal("seed adoption evidence")
+	}
+	first, err := disable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	acked := first.Hi
+	stop, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if r, err := disable(); err == nil {
+				acked = max(acked, r.Hi)
+			}
+		}
+	}()
+	next, err := n.installOverlay(token, h)
+	close(stop)
+	<-finished
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.mu.Lock()
+	n.local.mu.Lock()
+	now := n.cutLocked()
+	held := n.local.held
+	n.local.mu.Unlock()
+	n.mu.Unlock()
+	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: n.Origin(), Effect: "disable"}
+	if !held.Blocked("y", "g") || held.Watermark(r) < acked {
+		t.Fatal("lost adoption evidence or acknowledged narrowing", held.Watermark(r), acked)
+	}
+	if next.Held <= token.Held || next.Held > now.Held {
+		t.Fatal("returned a stale cut", token.Held, next.Held, now.Held)
+	}
+}
