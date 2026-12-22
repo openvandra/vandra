@@ -164,3 +164,31 @@ func TestSealIsAbortedWhileJoining(t *testing.T) {
 		t.Fatal("a seal outlived its attempt", r)
 	}
 }
+
+// laptop seals an epoch, is removed from it, joins it again and installs it
+// from a snapshot. Its seal is behind it by then, and does not refuse the
+// next recovery of the Node that asked for it.
+func TestAConsumedSealAdmitsTheNextAttempt(t *testing.T) {
+	w, jobs, d := sealedGroup(t)
+	removeSealed(t, w, jobs)
+	a, c := w.nodes[nodeA], w.nodes[laptop]
+	w.heal()
+	if err := c.Join(d.Plan.Epoch, append(a.Members(), member(laptop, consensus.Learner))); err != nil {
+		t.Fatal(err)
+	}
+	led(t, w, jobs)
+	w.changed(consensus.Change{Node: laptop, Role: consensus.Learner})
+	drained(t, w, jobs, "laptop never joined", func() bool {
+		return c.m != nil && c.join == nil && !c.local.provisional && !a.local.provisional
+	})
+	if r := c.repair.reservations[nodeA]; c.m.Epoch != d.Plan.Epoch || r.Plan != d.Plan.Digest() || r.Aborted {
+		t.Fatal("scenario", c.m.Epoch, r)
+	}
+	p, err := a.PreviewRecovery(context.Background(), RecoveryRequest{Principal: "owner", Op: nextOp(), Force: true})
+	if err != nil {
+		t.Fatal("a consumed seal refused the next attempt", err)
+	}
+	if r := c.repair.reservations[nodeA]; r.Attempt != p.Attempt || r.Serial != p.Serial || r.Epoch != p.Epoch {
+		t.Fatal("the new attempt holds no reservation", r)
+	}
+}

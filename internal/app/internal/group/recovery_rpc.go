@@ -154,7 +154,10 @@ func (n *Node) reserve(ctx context.Context, from uint64, q request) (reply, erro
 		r.Floor = old.Floor
 		r.Expires = 0
 	} else {
-		if sealed && !old.Aborted || q.Kind != "reserve" || r.Plan != [32]byte{} || !exists && len(n.repair.reservations) >= maxPeers {
+		// A seal not above this Node's epoch is consumed: nothing it allows
+		// can be installed any more. A Node that joined that epoch still
+		// holds it.
+		if sealed && !old.Aborted && n.m.Epoch.Less(old.Epoch) || q.Kind != "reserve" || r.Plan != [32]byte{} || !exists && len(n.repair.reservations) >= maxPeers {
 			return reply{}, consensus.ErrBusy
 		}
 		r.Floor = n.repair.probe.source.Floor

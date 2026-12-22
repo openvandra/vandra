@@ -328,8 +328,10 @@ func TestRecoverySupersedesOrphanSeals(t *testing.T) {
 	t.Fatal(w.nodes[nodeA].Status(), b.Status(), w.nodes[laptop].Status())
 }
 
-func TestRecoverySealedRemoval(t *testing.T) {
-	w, jobs, d := sealedGroup(t)
+// removeSealed brings up the epoch of sealedGroup without laptop, which
+// sealed it, and removes laptop from it.
+func removeSealed(t *testing.T, w *net, jobs chan func()) {
+	t.Helper()
 	w.partition(laptop)
 	for range 200 {
 		w.step()
@@ -357,6 +359,12 @@ func TestRecoverySealedRemoval(t *testing.T) {
 	if !a.repair.installed.Excluded[laptop] || slices.Contains(a.repair.installed.Left, laptop) {
 		t.Fatal("invitation still active", a.cons.Members())
 	}
+}
+
+func TestRecoverySealedRemoval(t *testing.T) {
+	w, jobs, d := sealedGroup(t)
+	removeSealed(t, w, jobs)
+	a := w.nodes[nodeA]
 	a.cfg.SnapEvery = 1
 	a.maybeSnapshot()
 	w.heal()
