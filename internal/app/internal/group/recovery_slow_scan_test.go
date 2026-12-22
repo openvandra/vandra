@@ -10,12 +10,12 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
-// slowScan is a group of nodeA and nodeB in which nodeB's scan of its tail
-// waits. A second read of the tail would close entered again and panic.
+// slowScan is a group of nodeA and its learner nodeB, in which nodeB's scan
+// of its tail waits: a scanning Node is up whatever its role. A second read of the tail would close entered again and panic.
 func slowScan(t *testing.T) (a, b *Node, stalled stalledTail) {
 	t.Helper()
 	w := newNet(t, nodeA, nodeB)
-	w.form(voter(nodeA), voter(nodeB))
+	w.form(voter(nodeA), member(nodeB, consensus.Learner))
 	a, b = w.nodes[nodeA], w.nodes[nodeB]
 	a.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
 	b.cfg.Peers = func() []uint64 { return []uint64{nodeA} }

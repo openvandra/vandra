@@ -14,8 +14,10 @@ import (
 func TestAdoptionDropsProofOfARemovedAnchor(t *testing.T) {
 	for name, leaves := range map[string]bool{"stays": false, "leaves": true} {
 		t.Run(name, func(t *testing.T) {
-			w := newNet(t, nodeA, nodeB)
-			w.form(voter(nodeA), voter(nodeB))
+			// The third voter is not in the roster, so nodeB stays the only
+			// one trusted.
+			w := newNet(t, nodeA, nodeB, laptop)
+			w.form(voter(nodeA), voter(nodeB), voter(laptop))
 			n := w.nodes[nodeA]
 			var version uint64
 			peers := []uint64{nodeB, 5}

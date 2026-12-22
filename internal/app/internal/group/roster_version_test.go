@@ -68,8 +68,9 @@ func TestStageRefusesRosterDrift(t *testing.T) {
 func TestSealRefusesRosterDrift(t *testing.T) {
 	for name, changes := range map[string]uint64{"unchanged": 0, "changed": 1, "changed back": 2} {
 		t.Run(name, func(t *testing.T) {
-			w := newNet(t, nodeA, nodeB)
-			w.form(voter(nodeA), voter(nodeB))
+			// The asker is a voter; the third takes no part.
+			w := newNet(t, nodeA, nodeB, laptop)
+			w.form(voter(nodeA), voter(nodeB), voter(laptop))
 			n := w.nodes[nodeA]
 			n.publishApplied()
 			var version, pending uint64

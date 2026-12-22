@@ -16,13 +16,16 @@ func noPath() error { return fmt.Errorf("%w: connection refused", ErrUnreachable
 // A Node whose dials fail at once is missing after the probe window, and
 // recovery completes without it, unless it was heard from just before.
 func TestRecoveryWithoutAnUnreachableNode(t *testing.T) {
-	w := newNet(t, nodeA, nodeB)
-	w.form(voter(nodeA), voter(nodeB))
+	// A third voter, as unreachable as nodeB, so that nodeA still survives
+	// alone and without a majority.
+	w := newNet(t, nodeA, nodeB, laptop)
+	w.form(voter(nodeA), voter(nodeB), voter(laptop))
 	w.crash(nodeB)
+	w.crash(laptop)
 	n := w.nodes[nodeA]
 	n.cfg.LoadLocal = n.cfg.Store.Load
 	n.cfg.Go = func(func()) {}
-	n.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
+	n.cfg.Peers = func() []uint64 { return []uint64{nodeB, laptop} }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, noPath() }
 	n.publishApplied()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
