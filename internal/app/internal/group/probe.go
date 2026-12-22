@@ -178,7 +178,7 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 			if c.Key != registrar.InstancePrefix+c.Instance || json.Unmarshal(c.Value, &d) != nil || !d.Valid(c.Instance, c.Generation) {
 				return nil, ErrEvidence
 			}
-			if (d.Record == nil || d.Record.Effect != "purge") && (frozen.Ended(c.Instance, c.Generation) || committed.Retired[c.Instance+"/"+c.Generation]) {
+			if frozen.Stale(c.Instance, c.Generation, d) || (d.Record == nil || d.Record.Effect != "purge") && committed.Retired[c.Instance+"/"+c.Generation] {
 				continue
 			}
 			var code string

@@ -558,16 +558,24 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 	}
 	// The joined group ended w/g ordinarily and never saw its overflow.
 	// Its bounded history forgets g after eight further replacements; no
-	// permanent tombstone ever covers it, so the denial must stay held.
+	// permanent tombstone ever covers it, so the denial must stay held and
+	// replicate to the group, which then refuses to revive g.
 	epoch, members := restored.join.Epoch, restored.join.Members
 	divergent := registrar.NewMachine(epoch)
 	// It does cover the unrelated retirement the rejoin holds.
 	if err := divergent.FoldRestrictions(registrar.Restrictions{Retired: map[string]bool{"x/g": true}}); err != nil {
 		t.Fatal(err)
 	}
+	var index uint64
+	apply := func(op string, cmd registrar.Command) registrar.Result {
+		index++
+		return divergent.Apply(index, registrar.Proposal{Principal: "owner", Op: op, Command: cmd})
+	}
+	instance := func(g string) registrar.Command {
+		return registrar.Command{Kind: registrar.KindInstance, Instance: "w", Key: "instance/w", Generation: g, IfRevision: divergent.Get("instance/w").Revision, Value: []byte(fmt.Sprintf(`{"id":"w","generation":%q}`, g))}
+	}
 	for i, g := range []string{"g", "k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8"} {
-		cmd := registrar.Command{Kind: registrar.KindInstance, Instance: "w", Key: "instance/w", Generation: g, IfRevision: divergent.Get("instance/w").Revision, Value: []byte(fmt.Sprintf(`{"id":"w","generation":%q}`, g))}
-		if got := divergent.Apply(uint64(i+1), registrar.Proposal{Principal: "owner", Op: g, Command: cmd}); got.Err() != nil {
+		if got := apply(g, instance(g)); got.Err() != nil {
 			t.Fatal(g, got)
 		}
 		if i == 0 {
@@ -579,14 +587,32 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 		}
 		restored.mu.Lock()
 		err = restored.install(consensus.SnapshotRef{Epoch: epoch, Index: divergent.Applied, Term: 1, Members: members, Digest: hash})
-		held := restored.local.held
+		held, applied := restored.local.held, restored.m.Restrictions()
 		restored.mu.Unlock()
-		if err != nil || !held.Cells["w/g"].Overflow || !held.Restricted("w", "g", "", nil, nil) {
+		if err != nil || !held.Cells["w/g"].Overflow && !applied.Cells["w/g"].Overflow || !held.Restricted("w", "g", "", nil, nil) && !applied.Blocked("w", "g") {
 			t.Fatal("ordinary end reclaimed sticky overflow", g, err)
 		}
+		if i != 1 {
+			continue
+		}
+		// The rejoined Node proposes its held overflow, as its resend does.
+		// The group applies it although it ended g ordinarily.
+		c := held.Cells["w/g"]
+		r := c.Origins["a"]
+		value, err := json.Marshal(registrar.Delta{Record: &r, Evidence: c.Evidence})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := registrar.Command{Kind: registrar.KindRestrict, Instance: "w", Generation: "g", Key: "instance/w", Value: value}
+		if got := apply("restrict/"+cmd.Digest(), cmd); got.Err() != nil || !divergent.Restrictions().Cells["w/g"].Overflow {
+			t.Fatal("the group refused sticky overflow of an ended generation", got)
+		}
 	}
-	if restored.m.Ended("w", "g") {
+	if restored.m.Ended("w", "g") || divergent.Ended("w", "g") {
 		t.Fatal("g is still in ordinary history")
+	}
+	if got := apply("revive", instance("g")); got.Code != registrar.CodeReserved {
+		t.Fatal("the group revived an overflowed generation", got)
 	}
 }
 

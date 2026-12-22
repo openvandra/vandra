@@ -30,8 +30,7 @@ func (m *Machine) restrict(rev Revision, c Command) Result {
 		return Result{Code: CodeInvalid}
 	}
 	purge := r != nil && r.Effect == "purge"
-	ended := m.Ended(c.Instance, c.Generation)
-	if ended && !purge {
+	if m.Stale(c.Instance, c.Generation, d) {
 		return Result{Code: CodeStaleGen}
 	}
 	if r == nil || r.Effect == "isolate" {
@@ -150,6 +149,20 @@ func (m *Machine) retireOverflow(rev Revision, c Command) Result {
 	m.write(rev, c.Key, c.Value)
 	m.activate(rev, c)
 	return Result{Code: CodeOK, Revision: rev}
+}
+
+// Stale reports whether d no longer applies here. A permanent tombstone
+// covers every delta but a purge. An ordinary end covers the rest except a
+// sticky history overflow: the bounded ended list later forgets the
+// generation, so that overflow must replicate and keep it denied.
+func (m *Machine) Stale(i, g string, d Delta) bool {
+	if d.Record != nil && d.Record.Effect == "purge" {
+		return false
+	}
+	if m.restrictions.Retired[i+"/"+g] {
+		return true
+	}
+	return m.Ended(i, g) && !d.Evidence.Overflow
 }
 
 func (d Delta) Valid(i, g string) bool {

@@ -352,7 +352,7 @@ func (n *Node) receiveRestriction(from uint64, b []byte) {
 	l := &n.local
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !d.Valid(d.Instance, d.Generation) || !n.validOrigins(from, d) || l.uncertain || (r == nil || r.Effect != "purge") && l.view != nil && l.view.Ended(d.Instance, d.Generation) {
+	if !d.Valid(d.Instance, d.Generation) || !n.validOrigins(from, d) || l.uncertain || l.view != nil && l.view.Stale(d.Instance, d.Generation, d.Delta) {
 		return
 	}
 	h := l.held.Clone()
