@@ -55,7 +55,10 @@ func TestExecuteRefusesAMissingNodeHeardWhileSealing(t *testing.T) {
 		return b.RecoveryQuery(ctx, nodeA, q)
 	})
 	old := a.m.Epoch
-	if _, err := a.ExecuteRecovery(context.Background(), req, p.Digest()); !errors.Is(err, ErrChanged) {
+	// Once installed, it would wait for a readiness that never comes.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := a.ExecuteRecovery(ctx, req, p.Digest()); !errors.Is(err, ErrChanged) {
 		t.Fatal("installed without a Node that came back", err)
 	}
 	if a.m.Epoch != old || a.repair.installed != nil || b.repair.reservations[nodeA].Plan != p.Digest() {
