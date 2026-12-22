@@ -54,6 +54,9 @@ type UpdateConfig struct {
 	// finish, as before installing a release, and then calls Detach.
 	Relaunching <-chan struct{}
 	Detach      func()
+	// Args are the options the Node runs with, which a release must accept
+	// before it is installed.
+	Args []string
 }
 
 type updateManager struct {
@@ -80,8 +83,12 @@ type updateManager struct {
 	// relaunching and detach are UpdateConfig's.
 	relaunching <-chan struct{}
 	detach      func()
+	// try starts a release on its own before it is installed.
+	try func(ctx context.Context, exe string, r selfupdate.Release) error
 
 	mu      sync.Mutex
+	state   updateState
+	offered string // the package of info.Available, by its SHA-256
 	info    app.UpdateInfo
 	working bool // a check or install is under way
 }
@@ -111,15 +118,21 @@ func newUpdateManager(ctx context.Context, dir string, built int64, cfg UpdateCo
 	if err != nil {
 		log.Error("reading update settings failed; checking for releases", "err", err)
 	}
+	state, err := loadUpdateState(dir, built)
+	if err != nil {
+		log.Error("reading what releases failed here before failed; none is refused", "err", err)
+	}
 	hostname, _ := os.Hostname()
 	m := &updateManager{
 		ctx: ctx, updater: u, dir: dir, log: log, publish: publish, restart: cfg.Restart,
 		relaunching: cfg.Relaunching, detach: cfg.Detach,
 		now: time.Now, first: updateFirstCheck, every: updateEvery,
+		try: newTrials(dir, cfg.Args, log).try, state: state,
 		info: app.UpdateInfo{
 			Version: cfg.Version, Built: built, AutoCheck: autoCheck,
 			Unsupported: u.Unsupported(), Restarts: cfg.Restart != nil || cfg.Relaunched,
 			OSVersion: osVersion(), Hostname: strings.ToValidUTF8(hostname, ""), Arch: runtime.GOARCH,
+			LastFailure: state.lastFailure(),
 		},
 	}
 	return m
@@ -202,7 +215,8 @@ func (m *updateManager) checkRelease(parent context.Context) (selfupdate.Release
 func (m *updateManager) check() {
 	r, ok, err := m.checkRelease(m.ctx)
 	m.mu.Lock()
-	wanted := err == nil && ok && r.Required && m.info.AutoCheck && m.info.Unsupported == ""
+	wanted := err == nil && ok && r.Required && m.info.AutoCheck && m.info.Unsupported == "" &&
+		!m.state.refuses(r.File.SHA256) && !m.state.waits(r.File.SHA256, m.now())
 	m.mu.Unlock()
 	// A required release waits while an agent installs: a later check
 	// installs it.
@@ -218,10 +232,10 @@ func (m *updateManager) check() {
 		m.log.Warn("checking for a release failed", "err", err)
 	} else {
 		m.info.State, m.info.Checked = app.UpdateIdle, m.now()
-		m.info.Available, m.info.Notes = r.Version, r.Notes
 		if !ok {
-			m.info.Available, m.info.Notes = "", ""
+			r = selfupdate.Release{}
 		}
+		m.offer(r)
 	}
 	if automatic {
 		m.info.State = app.UpdateDownloading
@@ -235,7 +249,24 @@ func (m *updateManager) check() {
 				m.log.Error("auditing required release update failed", "err", err)
 			}
 		}
-		m.installRelease(true, release, nil)
+		m.installRelease(true, release, nil, "")
+	}
+}
+
+// offer has clients see r as the release available, none if zero. m.mu is
+// held.
+func (m *updateManager) offer(r selfupdate.Release) {
+	m.offered = r.File.SHA256
+	m.info.Available, m.info.Notes = r.Version, r.Notes
+	m.info.AvailableRefused = m.state.refuses(m.offered)
+}
+
+// remember keeps s, through restarts too. m.mu is held.
+func (m *updateManager) remember(s updateState) {
+	m.state = s
+	m.info.LastFailure, m.info.AvailableRefused = s.lastFailure(), s.refuses(m.offered)
+	if err := s.save(m.dir); err != nil {
+		m.log.Error("keeping what releases failed here failed", "err", err)
 	}
 }
 
@@ -253,12 +284,20 @@ func (m *updateManager) reserved(wanted bool) (release func(), waits bool) {
 	return release, false
 }
 
-func (m *updateManager) InstallUpdate(ctx context.Context) (app.UpdateInfo, error) {
-	return m.startInstall(ctx, nil)
+func (m *updateManager) InstallUpdate(ctx context.Context, retryRefused bool) (app.UpdateInfo, error) {
+	return m.startInstall(ctx, nil, retryRefused)
 }
 
-func (m *updateManager) startInstall(ctx context.Context, target *apppb.PlannedUpdate) (app.UpdateInfo, error) {
+func (m *updateManager) startInstall(ctx context.Context, target *apppb.PlannedUpdate, retryRefused bool) (app.UpdateInfo, error) {
 	m.mu.Lock()
+	// The package asked for, as far as is known: consent to try a refused
+	// one again covers no other.
+	asked := m.offered
+	if target != nil {
+		asked = target.Sha256
+	} else if asked == "" && m.state.Failure != nil {
+		asked = m.state.Failure.SHA256
+	}
 	switch {
 	case m.info.State == app.UpdateDownloading && target == nil:
 		info := m.info
@@ -273,6 +312,13 @@ func (m *updateManager) startInstall(ctx context.Context, target *apppb.PlannedU
 	case m.working || m.info.State == app.UpdateDownloading:
 		m.mu.Unlock()
 		return app.UpdateInfo{}, fmt.Errorf("%w: a release check or install is under way", app.ErrNoUpdate)
+	case target != nil && !retryRefused && m.state.refuses(asked):
+		m.mu.Unlock()
+		return app.UpdateInfo{}, app.ErrUpdateRefused
+	}
+	retry := ""
+	if retryRefused {
+		retry = asked
 	}
 	// With no newer release known, the install looks for one first: one
 	// checked long ago may have missed it.
@@ -293,14 +339,15 @@ func (m *updateManager) startInstall(ctx context.Context, target *apppb.PlannedU
 	info := m.info
 	m.mu.Unlock()
 	m.changed()
-	m.wg.Go(func() { m.installRelease(false, release, target) })
+	m.wg.Go(func() { m.installRelease(false, release, target, retry) })
 	return info, nil
 }
 
 // installRelease installs the release published now: the one a check found may
 // since have been withdrawn or replaced.
 // The reservation is released unless the Node restarts into the release.
-func (m *updateManager) installRelease(required bool, release func(), target *apppb.PlannedUpdate) {
+// retry is the refused package the caller asked to try again, if any.
+func (m *updateManager) installRelease(required bool, release func(), target *apppb.PlannedUpdate, retry string) {
 	ctx, cancel := context.WithTimeout(m.ctx, updateInstallLimit)
 	defer cancel()
 	r, ok, err := m.checkRelease(ctx)
@@ -313,7 +360,7 @@ func (m *updateManager) installRelease(required bool, release func(), target *ap
 		m.mu.Lock()
 		m.working = false
 		m.info.State, m.info.Checked = app.UpdateIdle, m.now()
-		m.info.Available, m.info.Notes = "", ""
+		m.offer(selfupdate.Release{})
 		m.mu.Unlock()
 		m.changed()
 		release()
@@ -324,11 +371,20 @@ func (m *updateManager) installRelease(required bool, release func(), target *ap
 		ok = false
 		err = errors.New("no newer release is published")
 	}
+	found := ok
+	if ok {
+		m.mu.Lock()
+		if m.state.refuses(r.File.SHA256) && r.File.SHA256 != retry {
+			ok, err = false, app.ErrUpdateRefused
+		}
+		m.mu.Unlock()
+	}
 	// Keep the admission lease local to this install. The app can signal
 	// relaunch as soon as the bundle moves, before Install returns.
 	var resume func()
 	if ok {
 		u := *m.updater
+		u.Trial = func(ctx context.Context, exe string) error { return m.try(ctx, exe, r) }
 		u.Ready = func(ctx context.Context) (func(), error) {
 			if target != nil {
 				var err error
@@ -346,13 +402,18 @@ func (m *updateManager) installRelease(required bool, release func(), target *ap
 	m.mu.Lock()
 	m.working = false
 	switch {
-	case ok:
-		m.info.Available, m.info.Notes = r.Version, r.Notes
+	case found:
+		m.offer(r)
 	case withdrawn:
-		m.info.Available, m.info.Notes = "", ""
+		m.offer(selfupdate.Release{})
+	}
+	if ok && err == nil {
+		m.remember(m.state.installed(r.File.SHA256))
+	} else if stage, reason, failed := installFailure(err); ok && failed && m.ctx.Err() == nil {
+		m.remember(m.state.failed(r, stage, reason, required, m.now()))
 	}
 	if err != nil {
-		m.info.State, m.info.Error = app.UpdateError, err.Error()
+		m.info.State, m.info.Error = app.UpdateError, installError(r.Version, err)
 		m.log.Error("installing a release failed", "version", r.Version, "err", err)
 	} else {
 		m.info.State = app.UpdateReady

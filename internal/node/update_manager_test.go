@@ -24,6 +24,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/node/selfupdate"
 )
 
 func TestUpdateAutoCheckSurvivesRestart(t *testing.T) {
@@ -86,6 +87,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 			slog.New(slog.DiscardHandler), func(app.UpdateInfo) {})
 		m.updater.Key, m.updater.Client, m.updater.Exe, m.updater.Platform = pub, srv.Client(), exe, "linux-amd64"
 		m.info.Unsupported = ""
+		m.try = func(context.Context, string, selfupdate.Release) error { return nil }
 		return m, exe
 	}
 	settled := func(m *updateManager) app.UpdateInfo {
@@ -197,7 +199,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		t.Fatalf("check found %q", info.Available)
 	}
 	publish(300, "3.0.0", "/b")
-	if _, err := m.InstallUpdate(t.Context()); err != nil {
+	if _, err := m.InstallUpdate(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateReady || info.Available != "3.0.0" || installed(exe) != "b" {
@@ -208,7 +210,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 	m.CheckUpdate()
 	settled(m)
 	publish(50, "0.5.0", "/a")
-	if _, err := m.InstallUpdate(t.Context()); err != nil {
+	if _, err := m.InstallUpdate(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateIdle || info.Error != "" || info.Available != "" || installed(exe) != "old" {
@@ -218,7 +220,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 	// One that never saw a release looks for it as it installs.
 	publish(400, "4.0.0", "/c")
 	m, exe = start()
-	if _, err := m.InstallUpdate(t.Context()); err != nil {
+	if _, err := m.InstallUpdate(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateReady || info.Available != "4.0.0" || installed(exe) != "c" {
@@ -267,7 +269,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 			return func() {}, nil
 		}
 		// Asked for or required, the release takes the same reservation.
-		if _, err := m.InstallUpdate(t.Context()); !errors.Is(err, app.ErrAgentsInstalling) {
+		if _, err := m.InstallUpdate(t.Context(), false); !errors.Is(err, app.ErrAgentsInstalling) {
 			t.Fatalf("an update asked while an agent installs: %v", err)
 		}
 		m.CheckUpdate()
@@ -279,6 +281,99 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		m.CheckUpdate()
 		if info := settled(m); installed(exe) != "a" || info.State != app.UpdateReady || restarts != 1 {
 			t.Fatalf("not installed once agents ended: file=%q, info=%+v, restarts=%d", installed(exe), info, restarts)
+		}
+	})
+
+	digest := func(path string) string {
+		sum := sha256.Sum256(archives[path])
+		return hex.EncodeToString(sum[:])
+	}
+	t.Run("a build that failed its trial is refused until retried", func(t *testing.T) {
+		publish(200, "2.0.0", "/a", true)
+		m, exe := start()
+		tried := 0
+		fail := func(context.Context, string, selfupdate.Release) error {
+			tried++
+			return &trialError{version: "2.0.0", reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED}
+		}
+		m.try = fail
+		for range 2 {
+			m.CheckUpdate()
+			settled(m)
+		}
+		info := settled(m)
+		if f := info.LastFailure; tried != 1 || !info.AvailableRefused || !f.GetRefused() || !f.GetRequired() || f.GetRetryMs() != 0 || installed(exe) != "old" {
+			t.Fatalf("after %d trials: %+v", tried, info)
+		}
+
+		// Restarted, the Node still refuses it, to a check and a person alike.
+		dir := m.dir
+		m, exe = start()
+		var err error
+		if m.state, err = loadUpdateState(dir, 100); err != nil {
+			t.Fatal(err)
+		}
+		m.dir, m.try = dir, fail
+		m.CheckUpdate()
+		settled(m)
+		if _, err := m.InstallUpdate(t.Context(), false); err != nil {
+			t.Fatal(err)
+		}
+		if info := settled(m); tried != 1 || info.State != app.UpdateError {
+			t.Fatalf("after %d trials: %+v", tried, info)
+		}
+		_, _, plan, err := m.InspectUpdate(t.Context(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.ApplyUpdate(t.Context(), plan); !errors.Is(err, app.ErrUpdateRefused) {
+			t.Fatalf("a refused release applied: %v", err)
+		}
+
+		// Consent to retry one covers no other published since.
+		m.state.Refused = append(m.state.Refused, refusedRelease{SHA256: digest("/b"), Version: "3.0.0", Built: 300})
+		publish(300, "3.0.0", "/b")
+		if _, err := m.InstallUpdate(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+		if settled(m); tried != 1 {
+			t.Fatal("tried a refused release nobody asked for")
+		}
+
+		publish(200, "2.0.0", "/a", true)
+		m.CheckUpdate()
+		settled(m)
+		m.try = func(context.Context, string, selfupdate.Release) error { return nil }
+		if _, err := m.InstallUpdate(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+		if info := settled(m); info.State != app.UpdateReady || info.LastFailure != nil || installed(exe) != "a" || m.state.refuses(digest("/a")) {
+			t.Fatalf("retried: file=%q, %+v", installed(exe), info)
+		}
+	})
+	t.Run("a troubled machine tries again later", func(t *testing.T) {
+		publish(200, "2.0.0", "/a", true)
+		m, _ := start()
+		now := time.UnixMilli(1_000_000_000_000)
+		m.now = func() time.Time { return now }
+		tried := 0
+		m.try = func(context.Context, string, selfupdate.Release) error {
+			tried++
+			return &trialError{version: "2.0.0", reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NO_SPACE}
+		}
+		// Checked hourly, it is tried at once, then 1, 2 and 4 hours apart.
+		for hour, want := range []int{1, 2, 2, 3, 3, 3, 3, 4} {
+			m.CheckUpdate()
+			if info := settled(m); tried != want || info.AvailableRefused || info.LastFailure.GetRetryMs() == 0 {
+				t.Fatalf("hour %d: tried %d times, not %d: %+v", hour, tried, want, info)
+			}
+			now = now.Add(time.Hour)
+		}
+		if _, err := m.InstallUpdate(t.Context(), false); err != nil {
+			t.Fatal(err)
+		}
+		if settled(m); tried != 5 {
+			t.Fatal("a person had to wait too")
 		}
 	})
 
@@ -365,7 +460,7 @@ func TestAnInstallsStalledRecheckLetsTheReservationGo(t *testing.T) {
 		m.info.Unsupported, m.info.Available = "", "2.0.0"
 		var released atomic.Bool
 		m.reserve = func(context.Context) (func(), error) { return func() { released.Store(true) }, nil }
-		if _, err := m.InstallUpdate(t.Context()); err != nil {
+		if _, err := m.InstallUpdate(t.Context(), false); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(updateCheckTimeout)

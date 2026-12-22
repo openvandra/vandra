@@ -178,3 +178,71 @@ func TestUpdateCLI(t *testing.T) {
 		t.Fatal("ambiguous key accepted")
 	}
 }
+
+// A refused Node stops no other's update, and a Node whose release failed
+// its trial start is told to need no repair.
+func TestUpdateCLITellsTrialFailures(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "vu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	ln, err := net.Listen("unix", filepath.Join(dir, "control.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	nodes := []node.UpdateNode{{Name: "Home", Key: "aaaa11", Local: true}, {Name: "Away", Key: "aaaa22"}}
+	failure := &apppb.UpdateFailure{
+		Version: "2", Built: 2, Stage: apppb.UpdateStage_UPDATE_STAGE_TRIAL,
+		Reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, Detail: "it crashed while starting", FailedMs: 1, Refused: true,
+	}
+	go func() {
+		asked := false
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			line, _ := bufio.NewReader(c).ReadString('\n')
+			var q node.UpdateRequest
+			if line == "update nodes\n" {
+				_ = json.NewEncoder(c).Encode(nodes)
+			} else if json.Unmarshal([]byte(strings.TrimPrefix(line, "update ")), &q) == nil {
+				u := &apppb.Update{Version: "1", Built: 1, Restarts: true}
+				status := &apppb.UpdateInspection{Current: u, Platform: "linux-amd64"}
+				if q.Check {
+					status.Target = &apppb.PlannedUpdate{Version: "2", Built: 2, Sha256: strings.Repeat("a", 64)}
+				}
+				switch {
+				case q.Key == nodes[1].Key:
+					u.LastFailure, u.AvailableRefused = failure, true
+				case q.Install != nil:
+					asked = true
+					u.State = apppb.UpdateState_UPDATE_STATE_DOWNLOADING
+				case asked:
+					u.State, u.Error, u.LastFailure = apppb.UpdateState_UPDATE_STATE_ERROR, "failed", failure
+				}
+				_ = json.NewEncoder(c).Encode(status)
+			}
+			_ = c.Close()
+		}
+	}()
+	var out bytes.Buffer
+	if err := runUpdate([]string{"--dir", dir, "--json", "--all"}, &out); err == nil {
+		t.Fatal("a failed update succeeded")
+	}
+	var rows []updateResult
+	if err := json.Unmarshal(out.Bytes(), &rows); err != nil || len(rows) != 2 {
+		t.Fatalf("results: %v, %s", err, out.String())
+	}
+	if rows[0].Action != "refused" || rows[1].Action != "failed" {
+		t.Fatalf("actions: %q, %q", rows[0].Action, rows[1].Action)
+	}
+	for _, r := range rows {
+		if r.Failure == nil || r.Failure.Reason != "crashed" || !strings.Contains(r.Error, "Still running 1") ||
+			!strings.Contains(r.Error, "--retry-refused") || strings.Contains(r.Error, "restore") {
+			t.Errorf("%s: %q, %+v", r.Name, r.Error, r.Failure)
+		}
+	}
+}

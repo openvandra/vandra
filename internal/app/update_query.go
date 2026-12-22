@@ -18,6 +18,8 @@ const (
 
 var noUpdates = &state.Rejection{Code: "unavailable", Message: "this Node manages no updates"}
 
+var updateRefused = &state.Rejection{Code: "refused", Message: ErrUpdateRefused.Error() + "; ask to retry it to install it anyway"}
+
 // updateChecker answers the "update.check" query.
 type updateChecker struct{ a *App }
 
@@ -30,7 +32,7 @@ func (h updateChecker) Query(ctx context.Context, peer keywire.Peer, args []byte
 	}
 	if _, token := tokenFrom(ctx, peer); token {
 		_, self := h.a.self()
-		u, err := h.a.inspectAndApply(ctx, self, false, false)
+		u, err := h.a.inspectAndApply(ctx, self, false, updateConsent{})
 		if err != nil {
 			return nil, err
 		}
@@ -58,7 +60,7 @@ func (h updateInstaller) Query(ctx context.Context, peer keywire.Peer, args []by
 	}
 	if _, token := tokenFrom(ctx, peer); token {
 		_, self := h.a.self()
-		u, err := h.a.inspectAndApply(ctx, self, true, q.Force)
+		u, err := h.a.inspectAndApply(ctx, self, true, updateConsent{force: q.Force, retryRefused: q.RetryRefused})
 		if err != nil {
 			return nil, err
 		}
@@ -67,9 +69,12 @@ func (h updateInstaller) Query(ctx context.Context, peer keywire.Peer, args []by
 	if err := h.a.prepareNodeUpdate(ctx, q.Force); err != nil {
 		return nil, err
 	}
-	info, err := h.a.Updates.InstallUpdate(ctx)
+	info, err := h.a.Updates.InstallUpdate(ctx, q.RetryRefused)
 	if errors.Is(err, ErrAgentsInstalling) {
 		return nil, &state.Rejection{Code: "installing", Message: ErrAgentsInstalling.Error()}
+	}
+	if errors.Is(err, ErrUpdateRefused) {
+		return nil, updateRefused
 	}
 	if errors.Is(err, ErrNoUpdate) {
 		return nil, &state.Rejection{Code: "unavailable", Message: truncate(err.Error(), maxUpdateText)}

@@ -45,11 +45,37 @@ func (r *updateResult) install(dir string, wait time.Duration) error {
 	if s.Current.State != apppb.UpdateState_UPDATE_STATE_DOWNLOADING {
 		return errors.New("unexpected update response")
 	}
-	if err := r.verify(dir); err != nil {
+	err = r.verify(dir)
+	if errors.Is(err, errUntouched) {
+		// It never took the running build's place: nothing to recover.
+		return err
+	}
+	if err != nil {
 		return fmt.Errorf("%w. Check the running build first. If recovery is needed, restore the official %s package for %s (whole app or service executable) and restart it", err, r.Current, r.Package)
 	}
 	r.Action = "updated"
 	return nil
+}
+
+// errUntouched is a release that failed before anything of the running
+// build was replaced.
+var errUntouched = errors.New("the running build is untouched")
+
+type untouched struct{ text string }
+
+func (e untouched) Error() string        { return e.text }
+func (e untouched) Is(target error) bool { return target == errUntouched }
+
+// failed is the error of a Node that says its install failed.
+func (r *updateResult) failed(u *apppb.Update) error {
+	r.Failure = failureOf(u, r.plan)
+	if r.Failure == nil || u.LastFailure.Stage == apppb.UpdateStage_UPDATE_STAGE_REPLACE {
+		return errors.New(u.Error)
+	}
+	if r.Failure.Refused {
+		return untouched{r.refusal()}
+	}
+	return untouched{fmt.Sprintf("%s. Still running %s", u.Error, r.Current)}
 }
 
 // A lost connection, command result or ready state proves no restart.
@@ -72,7 +98,7 @@ func (r *updateResult) verify(dir string) error {
 			}
 			switch u.State {
 			case apppb.UpdateState_UPDATE_STATE_ERROR:
-				return errors.New(u.Error)
+				return r.failed(u)
 			case apppb.UpdateState_UPDATE_STATE_READY:
 				if !u.Restarts {
 					return errors.New("installed; restart the Node manually and verify its version")

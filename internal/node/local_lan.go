@@ -51,6 +51,11 @@ func newLANSeen(ctx context.Context, self keywire.Key) *lanSeen {
 	}}
 }
 
+// deafen has it look for nothing.
+func (s *lanSeen) deafen() {
+	s.browse = func(context.Context) ([]lan.Found, error) { return nil, nil }
+}
+
 // list is what was heard, setting off another look if it is old.
 func (s *lanSeen) list() []lanNode {
 	s.mu.Lock()

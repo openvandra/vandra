@@ -31,11 +31,14 @@ func (m *updateManager) InspectUpdate(ctx context.Context, check bool) (app.Upda
 		}
 		return info, platform, nil, err
 	}
+	m.mu.Lock()
+	info.AvailableRefused = m.state.refuses(r.File.SHA256)
+	m.mu.Unlock()
 	return info, platform, &apppb.PlannedUpdate{Version: r.Version, Built: r.Built, Sha256: r.File.SHA256}, nil
 }
 
 func (m *updateManager) ApplyUpdate(ctx context.Context, target *apppb.PlannedUpdate) (app.UpdateInfo, error) {
-	return m.startInstall(ctx, target)
+	return m.startInstall(ctx, target, target.RetryRefused)
 }
 
 func matchesTarget(r selfupdate.Release, t *apppb.PlannedUpdate) bool {

@@ -22,6 +22,10 @@ const (
 // when there is no release it can install.
 var ErrNoUpdate = errors.New("app: no release to install")
 
+// ErrUpdateRefused is returned, possibly wrapped, for a release that failed
+// to start here before, when the caller did not ask to try it again.
+var ErrUpdateRefused = errors.New("this release failed its trial start on this Node")
+
 // ErrAgentsInstalling is ReserveUpdate's while an agent is installed or
 // updated, which the Node's restart would cut off.
 var ErrAgentsInstalling = errors.New("agents are being installed or updated on this Node")
@@ -40,8 +44,9 @@ type Updates interface {
 	// CheckUpdate starts looking for a release now.
 	CheckUpdate() UpdateInfo
 	// InstallUpdate starts installing the available release; ErrNoUpdate
-	// when there is none it can install.
-	InstallUpdate(ctx context.Context) (UpdateInfo, error)
+	// when there is none it can install, and ErrUpdateRefused when it
+	// failed to start here before, unless retryRefused.
+	InstallUpdate(ctx context.Context, retryRefused bool) (UpdateInfo, error)
 	// SetUpdateAutoCheck turns the Node's own checks on or off.
 	SetUpdateAutoCheck(on bool) (UpdateInfo, error)
 }
@@ -71,6 +76,10 @@ type UpdateInfo struct {
 	Restarts         bool
 	OSVersion        string
 	Hostname, Arch   string
+	// LastFailure is the last release that could not be installed, nil if
+	// none; AvailableRefused says the available one is refused for it.
+	LastFailure      *apppb.UpdateFailure
+	AvailableRefused bool
 }
 
 // SetUpdateInfo replaces the "update" collection's row with info.
@@ -118,6 +127,7 @@ func updateRow(info UpdateInfo) *apppb.Update {
 		Unsupported: truncate(info.Unsupported, maxUpdateText), Restarts: info.Restarts,
 		OsVersion: truncate(info.OSVersion, maxUpdateText),
 		Hostname:  truncate(info.Hostname, maxUpdateText), Arch: truncate(info.Arch, maxUpdateText),
+		LastFailure: info.LastFailure, AvailableRefused: info.AvailableRefused,
 	}
 }
 
