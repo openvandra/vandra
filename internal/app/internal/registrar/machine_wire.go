@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -21,15 +22,16 @@ func (w *wire) blob(v []byte) {
 	*w = append(*w, v...)
 }
 func (w *wire) revision(r Revision) { w.number(r.Epoch.N); w.number(r.Epoch.Node); w.number(r.Index) }
-func (m *Machine) metadata() []byte {
-	s := snapshot{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Ended: m.ended, Recovery: m.recovery}
-	b, _ := json.Marshal(s)
-	return b
+func (m *Machine) header() snapshot {
+	return snapshot{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Ended: m.ended, Recovery: m.recovery}
 }
 func (m *Machine) fitsWire() bool {
-	// Reserve maximal decimal clock, index and term fields, even on Skip or
-	// ledger churn.
-	meta := len(m.metadata()) + 96
+	// The term, index and clock move without this check, so they are charged
+	// at their longest: what fits once fits whatever they become.
+	s := m.header()
+	s.Term, s.Applied, s.Clock = math.MaxUint64, math.MaxUint64, math.MinInt64
+	b, _ := json.Marshal(s)
+	meta := len(b)
 	// A committed configuration cannot fail for lack of bytes. Reserve all
 	// 256 identities with maximal decimal Raft, removal and epoch fields.
 	if m.recovery != nil {
@@ -53,8 +55,9 @@ func (m *Machine) Encode() []byte {
 	if !m.fitsWire() {
 		return nil
 	}
+	meta, _ := json.Marshal(m.header())
 	w := wire("M2")
-	w.blob(m.metadata())
+	w.blob(meta)
 	w.blob(m.restrictions.Encode())
 	w.number(uint64(len(m.entries)))
 	for _, k := range slices.Sorted(maps.Keys(m.entries)) {

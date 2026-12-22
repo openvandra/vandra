@@ -3,6 +3,9 @@ package registrar
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -150,5 +153,41 @@ func TestRecoveryAdmitsNoNewCall(t *testing.T) {
 	m.recovery.Recovering = false
 	if got := m.Apply(4, dispatch("new")); got.Status != Pending {
 		t.Fatal("the refusal outlived the recovery", got)
+	}
+}
+
+// A recovered machine that just fits still does once its log has moved the
+// term, index and clock as far as they go, so what a Node stores it can load.
+func TestRecoveredMachineAtItsLimitStillLoads(t *testing.T) {
+	recovered := func(size int) *Machine {
+		m := NewMachine(epoch1)
+		if err := m.Recover(consensus.Epoch{N: 2, Node: 1}, [32]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		m.recovery.Suspended[strings.Repeat("x", size)] = Revision{}
+		return m
+	}
+	over := sort.Search(2<<20, func(size int) bool { return recovered(size).Encode() == nil })
+	if over == 0 || over == 2<<20 {
+		t.Fatal("scenario", over)
+	}
+	m := recovered(over - 1)
+	m.Reconcile(math.MaxUint64)
+	m.Skip(math.MaxUint64)
+	m.ledger.clock = math.MaxInt64
+	back, err := DecodeMachine(m.Encode())
+	if err != nil {
+		t.Fatal("the snapshot no longer fits", err)
+	}
+	store := rows{}
+	if err := m.Save(store); err != nil {
+		t.Fatal(err)
+	}
+	loaded, ok, err := LoadMachine(store)
+	if err != nil || !ok {
+		t.Fatal("cannot load what was stored", err)
+	}
+	if back.Hash() != m.Hash() || loaded.Hash() != m.Hash() {
+		t.Fatal("the state changed")
 	}
 }
