@@ -74,6 +74,62 @@ func setCompactSession(f *fixture, change func(*apppb.Session)) {
 	}
 }
 
+func readOne(f *fixture, before string) *apppb.SessionRead {
+	f.t.Helper()
+	req := &apppb.ReadSession{Id: sid, Limit: 1, Before: before}
+	b, err := (sessionReader{f.app}).Query(f.ctx, keywire.Peer{}, mustMarshal(req))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var page apppb.SessionRead
+	if err := proto.Unmarshal(b, &page); err != nil {
+		f.t.Fatal(err)
+	}
+	return &page
+}
+
+func TestReadFailureAfterRetryDropped(t *testing.T) {
+	f, _ := recoveryFixture(t, errors.New("503 Service Unavailable"), 1)
+	f.must("session.send", send("pending"))
+	f.waitIdle(sid)
+	if f.session(sid).Retry == nil || len(readOne(f, "").Turns) != 0 {
+		t.Fatal("expected a pending retry without a terminal notice")
+	}
+	f.must("session.retry", &apppb.RetrySession{SessionId: sid, Drop: true})
+	if page := readOne(f, ""); len(page.Turns) != 1 || page.Turns[0].Role != "notice" {
+		t.Fatalf("dropped retry hid the failure: %v", page)
+	}
+}
+
+func TestReadColdFailureAfterCompaction(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.must("session.compact", compactNow())
+	f.started("compact")
+	g.release <- nil
+	f.waitIdle(sid)
+	f.stop()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sid)
+		if err != nil {
+			return err
+		}
+		f.app.transcripts.forget(sid)
+		return f.app.failStarting(tx, s, &apppb.QueuedMessage{Text: "pending"}, "private failure")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn(2).GetEpoch()) != 0 {
+		t.Fatal("expected an unindexed transcript")
+	}
+	page := readOne(f, "")
+	if len(page.Turns) != 1 || page.Turns[0].Role != "notice" || strings.Contains(page.Turns[0].Text, "private failure") || page.Before == "" {
+		t.Fatalf("missing or unsafe failure notice: %v", page)
+	}
+	if prev := readOne(f, page.Before); len(prev.Turns) != 1 || prev.Turns[0].Role != "compaction" {
+		t.Fatalf("missing prior compaction: %v", prev)
+	}
+}
+
 func TestPendingMessageAfterPromotedCompaction(t *testing.T) {
 	for _, missing := range []bool{false, true} {
 		name := "available"
@@ -106,25 +162,15 @@ func TestPendingMessageAfterPromotedCompaction(t *testing.T) {
 				}
 				return
 			}
-			read := func(before string) *apppb.SessionRead {
-				t.Helper()
-				req := &apppb.ReadSession{Id: sid, Limit: 1, Before: before}
-				b, err := (sessionReader{f.app}).Query(f.ctx, keywire.Peer{}, mustMarshal(req))
-				if err != nil {
-					t.Fatal(err)
-				}
-				var page apppb.SessionRead
-				if err := proto.Unmarshal(b, &page); err != nil || len(page.Turns) != 1 {
-					t.Fatalf("read %v: %v", &page, err)
-				}
-				return &page
+			page := readOne(f, "")
+			if len(page.Turns) != 1 || page.Before == "" {
+				t.Fatalf("missing failure or cursor: %v", page)
 			}
-			page := read("")
 			last := page.Turns[0]
 			if last.Role != "notice" || !strings.Contains(last.Text, "folder") || strings.Contains(last.Text, f.session(sid).Cwd) {
 				t.Fatal(last)
 			}
-			if page.Before == "" || read(page.Before).Turns[0].Role != "compaction" {
+			if prev := readOne(f, page.Before); len(prev.Turns) != 1 || prev.Turns[0].Role != "compaction" {
 				t.Fatal("failure hid the preceding compaction")
 			}
 		})

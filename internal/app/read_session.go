@@ -44,8 +44,7 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 			return err
 		}
 		out.Session = r.a.sessionParty(s)
-		if req.GetBefore() == "" && s.GetState() == apppb.SessionState_SESSION_STATE_IDLE &&
-			s.GetLastTurn().GetStatus() == apppb.TurnStatus_TURN_STATUS_FAILED && !s.GetLastTurn().GetContinued() {
+		if req.GetBefore() == "" && terminalReadFailure(s) {
 			failed, _, err = loadTurn(tx, s.Id, turnID(s.Turns))
 			if err != nil {
 				return err
@@ -81,9 +80,7 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 	// transcript item looking like the result of this turn. Keep the notice
 	// off older pages and never expose the prompt or raw machine error.
 	var notice string
-	if failed.GetUnrecorded() && !failed.GetCompaction() && !failed.GetRewound() &&
-		failed.GetOutcome().GetStatus() == apppb.TurnStatus_TURN_STATUS_FAILED &&
-		failed.End != nil && failed.GetStart() == head.Head && failed.GetEnd() == head.Head && bytes.Equal(failed.Epoch, head.Epoch[:]) {
+	if r.failedAtHead(ctx, req.GetId(), failed, head) {
 		notice = "The latest turn failed without recording a message in the transcript."
 		if failed.GetOutcome().GetCode() == "folder_unavailable" {
 			notice = "The latest message did not reach the agent because the session folder was unavailable."
@@ -130,6 +127,28 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 		out.Turns = append(out.Turns, &apppb.ReadTurn{Role: "notice", Text: notice})
 	}
 	return proto.Marshal(out)
+}
+
+func terminalReadFailure(s *apppb.Session) bool {
+	return s.GetState() == apppb.SessionState_SESSION_STATE_IDLE && s.GetRetry() == nil &&
+		s.GetLastTurn().GetStatus() == apppb.TurnStatus_TURN_STATUS_FAILED
+}
+
+func (r sessionReader) failedAtHead(ctx context.Context, id string, t *apppb.Turn, head state.LogPage) bool {
+	if !t.GetUnrecorded() || t.GetCompaction() || t.GetRewound() || t.End == nil ||
+		t.GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED || t.Start != t.GetEnd() {
+		return false
+	}
+	if len(t.Epoch) != 0 {
+		return t.Start == head.Head && bytes.Equal(t.Epoch, head.Epoch[:])
+	}
+	// failStarting has no position before the transcript is indexed.
+	// Recheck ownership and the latest turn after opening the log.
+	if t.StartedMs != 0 || t.Start != 0 {
+		return false
+	}
+	s, ok := r.a.storedSession(ctx, id)
+	return ok && s.GetElsewhere() == nil && terminalReadFailure(s) && turnID(s.Turns) == t.Id
 }
 
 // readCursor is where a read left off: the transcript's epoch, then the
