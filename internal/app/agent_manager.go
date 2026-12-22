@@ -89,9 +89,9 @@ type manager struct {
 	source    func(agentcatalog.Recipe, agentcatalog.Method) agentcatalog.Source
 	// plan plans installers; runPoke wakes the runner, and logs hold what
 	// installers print; tasks counts an agent's sessions with background
-	// tasks running.
+	// tasks running, or fails where that is not known.
 	plan    planner
-	tasks   func(ctx context.Context, agent string) int
+	tasks   func(ctx context.Context, agent string) (int, error)
 	runPoke chan struct{}
 	logs    *operationLogs
 	// check asks for newest releases and newer compares versions, nil if

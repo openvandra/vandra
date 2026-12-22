@@ -573,43 +573,45 @@ func (m *manager) rest(ctx context.Context, gen *generation) {
 }
 
 // taskedOf counts the sessions of agent with background tasks running:
-// shown with some, or run by a process that lists some.
-func (a *App) taskedOf(ctx context.Context, agent string) int {
-	listed := a.listingTasks(ctx, agent)
-	tasked := a.tasked.Load()
-	if tasked == nil || len(*tasked) == 0 {
-		return len(listed)
+// shown with some, or run by a process that lists some. It fails where
+// neither has any as far as could be learned, and not all could.
+func (a *App) taskedOf(ctx context.Context, agent string) (int, error) {
+	listed, err := a.listingTasks(ctx, agent)
+	n := len(listed)
+	if tasked := a.tasked.Load(); tasked != nil && len(*tasked) > 0 {
+		err = errors.Join(err, a.srv.Update(ctx, func(tx state.Tx) error {
+			n = len(listed)
+			for id := range *tasked {
+				if _, ok := listed[id]; ok {
+					continue
+				}
+				if s, err := loadSession(tx, id); err == nil && s.GetAgent() == agent {
+					n++
+				}
+			}
+			return nil
+		}))
 	}
-	n := 0
-	_ = a.srv.Update(ctx, func(tx state.Tx) error {
-		n = len(listed)
-		for id := range *tasked {
-			if _, ok := listed[id]; ok {
-				continue
-			}
-			if s, err := loadSession(tx, id); err == nil && s.GetAgent() == agent {
-				n++
-			}
-		}
-		return nil
-	})
-	return n
+	if n > 0 {
+		return n, nil
+	}
+	return 0, err
 }
 
 // listingTasks are the sessions whose process says that it has background
-// tasks at work, of the generations of agent.
-func (a *App) listingTasks(ctx context.Context, agent string) map[string]struct{} {
+// tasks at work, of the generations of agent; err says not all were asked.
+func (a *App) listingTasks(ctx context.Context, agent string) (out map[string]struct{}, err error) {
 	ctx, cancel := context.WithTimeout(ctx, processesAsk)
 	defer cancel()
-	out := map[string]struct{}{}
+	out = map[string]struct{}{}
 	for _, gen := range a.gens.running() {
 		r, ok := as[Running](gen.Agent)
 		if gen.ID != agent || !ok {
 			continue
 		}
-		procs, err := r.Processes(ctx)
-		if err != nil {
-			slog.Debug("processes not asked for their tasks", "agent", agent, "error", err)
+		procs, failed := r.Processes(ctx)
+		if failed != nil {
+			err = errors.Join(err, failed)
 			continue
 		}
 		for id, p := range procs {
@@ -618,7 +620,7 @@ func (a *App) listingTasks(ctx context.Context, agent string) map[string]struct{
 			}
 		}
 	}
-	return out
+	return out, err
 }
 
 // notInstalled says why obs, found after op's installer ended, hold

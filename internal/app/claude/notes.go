@@ -140,38 +140,73 @@ func exitCode(summary string) *int32 {
 	return new(int32(n))
 }
 
-// launched matches what a call that left a task running returns, up to the
+// launched matches what a call that left a task running returns, with the
 // task's id: a command started in the background or moved there later, a
 // watch, or a subagent. Only the start counts: a subagent that ran to its
 // end names its agentId too, after its report.
 var launched = regexp.MustCompile(`\A(?:` +
-	`Command running in background with ID: |` +
-	`Command was manually backgrounded by user with ID: |` +
-	`Command (?:was|did not complete within its \d+s timeout and was) moved to the background \(ID: |` +
-	`Monitor started \(task |` +
-	`Async agent launched[^\n]*\nagentId: )([A-Za-z0-9_-]+)`)
+	`Command (?:running in background|was manually backgrounded by user) with ID: (?P<command>[A-Za-z0-9_-]+)\. |` +
+	`Command (?:was|did not complete within its \d+s timeout and was) moved to the background \(ID: (?P<moved>[A-Za-z0-9_-]+)\)|` +
+	`Monitor started \(task (?P<watch>[A-Za-z0-9_-]+), (?:expires in |persistent |persistent\)|timeout \d+ms).*\)\. |` +
+	`Async agent launched[^\n]*\nagentId: (?P<agent>[A-Za-z0-9_-]+))`)
+
+// rearm is how news of a watch's time limit goes on to its end.
+const rearm = `[Rr]e-arm (?:it )?(?:only )?if .*`
 
 // watchEnded matches the last event of a watch that Claude Code ended: at
 // its time limit, for too much output, by the user, or as its WebSocket
 // closed. Claude Code says of its end nothing else: the news has no status.
-var watchEnded = regexp.MustCompile(`(?s)\A\[(?:` +
-	`Monitor (?:expired after|timed out).*|` +
-	`Monitor stopped(?: \x{2014} .*)?|` +
-	`WebSocket closed: .*|` +
-	`Dropped \d+-byte frame .*; closing)\]\z`)
+// What the source prints comes as events too, so only Claude Code's own
+// wording, whole, counts.
+var watchEnded = regexp.MustCompile(`\A\[(?:` +
+	`Monitor (?:expired after [\ddhms. ]+|timed out)(?: with (?:no events|\d+ events?) delivered)?\. ` + rearm + `|` +
+	`Monitor timed out \x{2014} ` + rearm + `|` +
+	`Monitor stopped(?: \x{2014} too much output \(\d+ events suppressed over \d+s\)\. .*)?|` +
+	`WebSocket closed: \d+(?: (?s:.*))?|` +
+	`Dropped \d+-byte frame \(exceeds \d+\); closing)\]\z`)
+
+// told is what Claude Code keeps beside a tool's result of what the tool
+// did, for its own use: of a call that started or stopped a task, its id.
+type told struct {
+	Command string `json:"backgroundTaskId"`
+	Watch   string `json:"taskId"`
+	Agent   string `json:"agentId"`
+	Stopped string `json:"task_id"`
+}
+
+// readTold reads what is kept beside a result; ok is false where nothing
+// is, as beside the results of calls made together.
+func readTold(b json.RawMessage) (t told, ok bool) {
+	if len(b) == 0 || string(b) == "null" {
+		return t, false
+	}
+	// Of another tool, it may be of any shape: it tells of no task.
+	if json.Unmarshal(b, &t) != nil {
+		return told{}, true
+	}
+	return t, true
+}
 
 // launchedTask is the background task a call's output says it started, if
-// any.
-func launchedTask(out string) string {
-	if m := launched.FindStringSubmatch(out); m != nil {
-		return m[1]
+// any. Any tool may print the same words, so what is kept beside the
+// result, if anything, has to name the task as well.
+func launchedTask(out string, beside json.RawMessage) string {
+	m := launched.FindStringSubmatch(out)
+	if m == nil {
+		return ""
+	}
+	t, ok := readTold(beside)
+	for i, by := range []string{t.Command, t.Command, t.Watch, t.Agent} {
+		if id := m[i+1]; id != "" && (!ok || id == by) {
+			return id
+		}
 	}
 	return ""
 }
 
 // taskStopped maps what TaskStop returns to the end of the task it stopped,
 // of which Claude Code tells nothing more; nil for any other result.
-func taskStopped(id string, it *apppb.Item) *apppb.Item {
+func taskStopped(id string, it *apppb.Item, beside json.RawMessage) *apppb.Item {
 	r := it.GetToolResult()
 	if r == nil || r.Error || !strings.HasPrefix(r.Output, "{") {
 		return nil
@@ -181,6 +216,9 @@ func taskStopped(id string, it *apppb.Item) *apppb.Item {
 		Task    string `json:"task_id"`
 	}
 	if json.Unmarshal([]byte(r.Output), &v) != nil || v.Task == "" || !strings.HasPrefix(v.Message, "Successfully stopped task") {
+		return nil
+	}
+	if t, ok := readTold(beside); ok && t.Stopped != v.Task {
 		return nil
 	}
 	u := &apppb.TaskUpdate{Task: v.Task, Status: apppb.TaskStatus_TASK_STATUS_STOPPED, Summary: truncate(v.Message, maxTitle)}

@@ -750,6 +750,9 @@ type App struct {
 	// tasked are the sessions shown with background tasks running, as the
 	// background loop last left them.
 	tasked atomic.Pointer[map[string]struct{}]
+	// outlived are the sessions whose process runs none of the tasks their
+	// transcript, as read then, has running: an earlier one began them.
+	outlived atomic.Pointer[map[string]taskSnapshot]
 	// outside is what the elsewhere loop last found running outside this
 	// Node, by past id, for the history loop to keep on its entries.
 	outside atomic.Pointer[map[string]*apppb.Elsewhere]

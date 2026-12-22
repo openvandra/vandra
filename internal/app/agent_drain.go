@@ -14,7 +14,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var errBackground = errors.New("background check failed, retry later")
+var (
+	errBackground = errors.New("background check failed, retry later")
+	errUnasked    = fmt.Errorf("%w: the agent did not say what runs in the background", errBackground)
+)
 
 func backgroundFailure(err error) error {
 	if errors.Is(err, errBackgroundInit) {
@@ -29,11 +32,20 @@ func backgroundFailure(err error) error {
 // A long lease must not stop other sessions from starting turns.
 const maxLeaseDrain = 2 * time.Second
 
+// maxUnasked is how long an operation goes on asking an agent that does
+// not say what runs in the background, before it fails. A variable for
+// tests.
+var maxUnasked = time.Minute
+
 type drainStatus struct {
 	*slog.Logger
 	output        *operationLog
 	leases, tasks int
 	checked       map[*generation]uint64
+	// unasked is since when the agents have not said what runs in the
+	// background, asked outside the gates and, as time is short there,
+	// within them.
+	unasked [2]time.Time
 }
 
 // drain waits outside the gates for background work. After yielding a
@@ -43,8 +55,11 @@ func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []
 	yielded := false
 	for ctx.Err() == nil {
 		leases, starts := m.a.gens.leaseActivity(uses)
-		tasks := m.taskCount(ctx, agents)
-		if leases == 0 && tasks == 0 {
+		tasks, known, err := m.taskCount(ctx, agents, log, false)
+		if err != nil {
+			return nil, err
+		}
+		if known && leases == 0 && tasks == 0 {
 			// A different agent may be slow to report its live sessions.
 			// Let that refresh finish outside the drain deadline.
 			m.waitingFor(ctx, op, 0, 0, log)
@@ -57,19 +72,21 @@ func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []
 				return nil, backgroundFailure(err)
 			}
 
-			tasks = m.taskCount(ctx, agents)
-			if tasks == 0 {
+			if tasks, known, err = m.taskCount(ctx, agents, log, false); err != nil {
+				return nil, err
+			}
+			if known && tasks == 0 {
 				log.checked = starts
 			}
 		}
-		if tasks == 0 && (log.checked != nil || leases > 0 && !yielded) {
+		if known && tasks == 0 && (log.checked != nil || leases > 0 && !yielded) {
 			curs, ready, err := m.tryDrain(ctx, op, agents, uses, log)
 			if err != nil || ready {
 				return curs, err
 			}
 			log.checked = nil
 			yielded = true
-		} else if leases+tasks > 0 {
+		} else if leases+tasks > 0 || !known {
 			m.waitingFor(ctx, op, leases, tasks, log)
 		}
 		select {
@@ -81,12 +98,30 @@ func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []
 	return nil, ctx.Err()
 }
 
-func (m *manager) taskCount(ctx context.Context, agents []string) int {
-	n := 0
-	for _, id := range agents {
-		n += m.tasks(ctx, id)
+// taskCount counts the agents' sessions with background tasks running;
+// known is false where none is known of but not every agent has said. It
+// fails once that has been so for maxUnasked, gated or not.
+func (m *manager) taskCount(ctx context.Context, agents []string, log *drainStatus, gated bool) (n int, known bool, err error) {
+	since := &log.unasked[0]
+	if gated {
+		since = &log.unasked[1]
 	}
-	return n
+	known = true
+	for _, id := range agents {
+		tasks, err := m.tasks(ctx, id)
+		n, known = n+tasks, known && err == nil
+	}
+	switch {
+	case n > 0 || known:
+		*since = time.Time{}
+		return n, true, nil
+	case since.IsZero():
+		*since = time.Now()
+		log.Warn("an agent did not say what runs in the background, asking again")
+	case time.Since(*since) >= maxUnasked:
+		return 0, false, errUnasked
+	}
+	return 0, false, nil
 }
 
 // tryDrain detaches the drained programs before releasing the gates.
@@ -128,7 +163,10 @@ func (m *manager) tryDrain(ctx context.Context, op *apppb.AgentOperation, agents
 				return nil, false, backgroundFailure(err)
 			}
 		}
-		tasks := m.taskCount(window, agents)
+		tasks, known, err := m.taskCount(window, agents, log, true)
+		if err != nil || !known {
+			return nil, false, err
+		}
 		if tasks > 0 {
 			release()
 			log.Info("agent update waiting for background work", "sessions", tasks)
