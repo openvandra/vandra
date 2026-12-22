@@ -28,6 +28,8 @@ type entry struct {
 		StopReason string          `json:"stop_reason"`
 		Content    json.RawMessage `json:"content"`
 	} `json:"message"`
+	// Told is what Claude Code keeps beside a tool's result, as told has it.
+	Told json.RawMessage `json:"toolUseResult"`
 	// System entries.
 	Subtype string          `json:"subtype"`
 	Level   string          `json:"level"`
@@ -143,9 +145,9 @@ func project(e entry, sub bool) ([]*apppb.Item, error) {
 					afterImage = true
 				}
 			case "tool_result":
-				if it := toolResult(itemID(e.UUID, j), b); it != nil {
+				if it := toolResult(itemID(e.UUID, j), b, e.Told); it != nil {
 					results = append(results, it)
-					if stop := taskStopped(itemID(e.UUID, j)+"/stopped", it); stop != nil {
+					if stop := taskStopped(itemID(e.UUID, j)+"/stopped", it, e.Told); stop != nil {
 						results = append(results, stop)
 					}
 				}
