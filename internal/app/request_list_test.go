@@ -1,6 +1,8 @@
 package app
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -304,5 +306,30 @@ func TestRequestInputIsAReadTokensOnlyExtra(t *testing.T) {
 	}
 	if read[observerKept.GetId()] != 2 || read[plainKept.GetId()] != 0 {
 		t.Fatalf("recorded input reads %v", read)
+	}
+
+	// A MESSAGE token holding the flag, as no Node keeps one, reads none.
+	var raw [tokenBytes]byte
+	_, _ = rand.Read(raw[:])
+	slipped := formatToken(raw)
+	h := tokenHash(slipped)
+	forged := proto.CloneOf(observerKept)
+	forged.Id, forged.Level, forged.Scope = hex.EncodeToString(raw[:tokenIDBytes]), apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, networkScope()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := tx.Put(tokenHashes, forged.GetId(), h[:]); err != nil {
+			return err
+		}
+		return putMessage(tx, tokens, forged.GetId(), forged)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := inputs(slipped); len(got) != 2 || got["mine"] != nil || got["theirs"] != nil {
+		t.Fatalf("a MESSAGE token with the flag read %v", got)
+	}
+
+	// Revoked, the observer's very next call is refused.
+	f.must("token.revoke", &apppb.RevokeToken{Id: observerKept.GetId()})
+	if code, got := f.api(loopback, observer, "request.list", "{}"); code != http.StatusUnauthorized {
+		t.Fatalf("a revoked observer: %d %v", code, got)
 	}
 }

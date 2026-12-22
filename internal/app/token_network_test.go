@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // sharedToken makes a token at one, and waits until two holds it.
@@ -218,6 +220,35 @@ func TestTokenSyncKeepsRemovalsAndRefusesClashes(t *testing.T) {
 	}
 	if _, ok := f.app.keptToken(f.ctx, kept.GetId()); ok {
 		t.Fatal("a removed token was taken back from another Node")
+	}
+}
+
+// A copy of a token below or above READ that claims requestInput is one
+// token.create would have refused: no Node takes it, though it takes the
+// same token at READ.
+func TestTokenSyncDropsRequestInputAboveRead(t *testing.T) {
+	f := newFixture(t)
+	_, made := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	share := func(id string, level apppb.TokenLevel) bool {
+		t.Helper()
+		copied := proto.CloneOf(made)
+		copied.Id, copied.Level, copied.RequestInput = id, level, true
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			_, err := f.app.takeToken(tx, nil, &apppb.SharedToken{Token: copied, Hash: make([]byte, 32)}, time.Now())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, ok := f.app.keptToken(f.ctx, id)
+		return ok
+	}
+	for i, level := range []apppb.TokenLevel{apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, apppb.TokenLevel_TOKEN_LEVEL_MANAGE} {
+		if share(fmt.Sprintf("00000000000000a%d", i), level) {
+			t.Fatalf("a %v copy with requestInput was taken", level)
+		}
+	}
+	if !share("00000000000000b0", apppb.TokenLevel_TOKEN_LEVEL_READ) {
+		t.Fatal("a READ copy with requestInput was not taken")
 	}
 }
 
