@@ -18,6 +18,7 @@ import { pictureQuality } from "../shared/pictureQuality.ts";
 import { watchBrowserViewing } from "./browserViewing.ts";
 import { MediaBridge } from "./MediaBridge.tsx";
 import { browserQuality } from "./remoteInput.ts";
+import { InputPacer } from "./remoteInputPacer.ts";
 import { RemoteVideo, videoCodecs } from "./remoteVideo.ts";
 
 // reviewDelay is how long a lost view waits before looking again.
@@ -158,6 +159,8 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
     if (!tab) return;
     let alive = true;
     let view: PageView | undefined;
+    // pacer sends the view's input, moves and scrolling at the display's pace.
+    let pacer: InputPacer | undefined;
     let stopViewing: (() => void) | undefined;
     const urls: string[] = [];
     const remote: BrowserRemote = {};
@@ -174,7 +177,7 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
         remote.select = undefined;
         show();
       }
-      void view?.send(input).catch(() => {});
+      pacer?.push(input);
     };
     // video draws the page while it streams as video, on its canvas.
     let video: RemoteVideo | undefined;
@@ -184,8 +187,9 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
         try {
           view = await viewBrowserPage(client, tab, codecs, browserQuality(pictureQuality.quality));
           if (!alive) break;
-          feed.input(answer);
           const current = view;
+          pacer = new InputPacer((input) => current.send(input));
+          feed.input(answer);
           // A picture chosen while it is looked at goes at once.
           const asked = pictureQuality.subscribe(() => {
             const value = browserQuality(pictureQuality.quality);
@@ -318,6 +322,8 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
           stopViewing = undefined;
           feed.input(undefined);
           feed.media(undefined);
+          pacer?.close();
+          pacer = undefined;
           view?.end();
           // The next view's video starts anew, from its key piece.
           video?.close();
@@ -329,6 +335,7 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
     return () => {
       alive = false;
       stopViewing?.();
+      pacer?.close();
       view?.end();
       video?.close();
       for (const src of urls) URL.revokeObjectURL(src);
