@@ -130,6 +130,10 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 	defer a.releaseArchive(plan)
 	out := &apppb.ArchiveResult{Status: "archived"}
 	var listed []*apppb.Session
+	asked, wakes := request.id, ""
+	if request.review.GetCancelOnly() {
+		wakes = a.knownWakes(ctx, asked)
+	}
 	err := a.update(ctx, func(tx state.Tx) error {
 		var audit *apppb.AuditEvent
 		var err error
@@ -141,6 +145,9 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 		if request.review.GetCancelOnly() {
 			if len(root.Background) != 0 {
 				return archiveRefusal(archiveBackground)
+			}
+			if wakes != "" && root.Id == asked {
+				return archiveRefusal(archiveWakes(wakes))
 			}
 			if _, reason := a.archiveAgent(root.Agent); reason != "" {
 				return archiveRefusal(reason)
@@ -165,7 +172,11 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 			out.Refusal = proto.String("review listed descendants before setting cascade=true to archive idle ones: " + strings.Join(names, ", "))
 			return nil
 		}
-		for _, session := range listed {
+		for i, session := range listed {
+			if i > 0 && len(session.GetWatches()) > 0 {
+				plan[session.Id] = &archiveCandidate{session: session, reason: archiveWatches}
+				continue
+			}
 			candidate, err := a.reserveArchive(tx, session)
 			if err != nil {
 				return err
@@ -199,6 +210,9 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 					return archiveRefusal(reason)
 				}
 				continue
+			}
+			if reason == "" && len(session.GetWatches()) > 0 {
+				reason = archiveWatches
 			}
 			if reason != "" {
 				out.Kept = append(out.Kept, &apppb.ArchiveResult_Kept{Id: session.Id, Title: session.Title, Reason: reason})

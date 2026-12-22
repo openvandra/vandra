@@ -727,6 +727,9 @@ message PluginProcess {
   // tasks says the process itself lists background tasks at work, which
   // the session's transcript may not tell of.
   bool tasks = 5;
+  // wakes says when the process is to wake its session, as scheduled in
+  // it, for a person to read; empty with nothing known to be scheduled.
+  string wakes = 6;
 }
 
 // PluginSettled names a session whose process an earlier Node left has

@@ -52,6 +52,9 @@ type mcpResponse struct {
 	turn      *mcpTurn
 	done      chan struct{}
 	pin       []byte
+	// hook says it answers a hook, with nothing to add, and not an MCP
+	// request.
+	hook bool
 }
 
 // serve installs the turn before any of its frames can be read or replayed.
@@ -178,7 +181,11 @@ func (p *process) writeMCPResponses() {
 				_ = p.h.Pin(r.requestID, r.pin)
 			}
 			if p.alive() && (r.turn == nil || !errors.Is(context.Cause(r.turn.ctx), app.ErrDetached)) {
-				_ = p.respond(r.requestID, map[string]any{"mcp_response": r.reply})
+				answer := map[string]any{}
+				if !r.hook {
+					answer["mcp_response"] = r.reply
+				}
+				_ = p.respond(r.requestID, answer)
 			}
 			if r.done != nil {
 				close(r.done)

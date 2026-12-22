@@ -281,7 +281,7 @@ func (testAgent) CommandPorts(_ context.Context, s app.SessionRef, tasks []strin
 }
 
 func (testAgent) Processes(context.Context) (map[string]app.Process, error) {
-	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343, Tasks: true}}, nil
+	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343, Tasks: true, Wakes: "cron 17 3 * * *"}}, nil
 }
 
 func (testAgent) Forks() {}
@@ -301,6 +301,9 @@ func (testAgent) CheckFork(s app.SessionRef) error {
 }
 
 func (testAgent) StopForArchive(_ context.Context, session app.SessionRef) error {
+	if session.ID == "scheduled" {
+		return app.ErrWakesUnknown
+	}
 	if session.ID != "resting" {
 		return errors.New("process has work")
 	}
@@ -642,7 +645,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	if ports, err := p.CommandPorts(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, []string{"web"}); err != nil || len(ports) != 1 || ports[0].GetPort() != 8080 || ports[0].GetTask() != "web" {
 		t.Fatalf("command ports: %v %v", ports, err)
 	}
-	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343, Tasks: true}) || len(got) != 2 {
+	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343, Tasks: true, Wakes: "cron 17 3 * * *"}) || len(got) != 2 {
 		t.Fatalf("processes: %v %v", got, err)
 	}
 
@@ -651,6 +654,9 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	}
 	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "s1"}); err == nil {
 		t.Fatal("archive used an unconditional stop")
+	}
+	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "scheduled"}); !errors.Is(err, app.ErrWakesUnknown) {
+		t.Fatalf("stop-for-archive lost why it was refused: %v", err)
 	}
 	if err := p.StopSession(t.Context(), app.SessionRef{ID: "s1"}); err != nil {
 		t.Fatalf("stop-session: %v", err)

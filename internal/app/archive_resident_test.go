@@ -66,13 +66,23 @@ func (agent *residentAgent) StopForArchive(ctx context.Context, session SessionR
 	return nil
 }
 
-func residentChild(t *testing.T) (*fixture, *residentAgent, string) {
+func (agent *residentAgent) StopSession(_ context.Context, session SessionRef) error {
+	agent.processes.Delete(session.ID)
+	return nil
+}
+
+func (agent *residentAgent) StartSession(_ context.Context, session SessionRef) error {
+	agent.processes.Store(session.ID, Process{})
+	return nil
+}
+
+func residentChild(t *testing.T, setup ...func(*App)) (*fixture, *residentAgent, string) {
 	agent := &residentAgent{}
 	fixture := newFixtureWith(t, func(gateAgent *gate) Agent {
 		agent.caller = &caller{gate: gateAgent, hold: make(chan struct{})}
 		agent.Waker = &wakes{gate: gateAgent}
 		return agent
-	})
+	}, setup...)
 	fixture.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sidA, Cwd: t.TempDir()})
 	child := fixture.startedChild("review", 4)
 	fixture.waitIdle(child)

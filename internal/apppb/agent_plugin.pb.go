@@ -3961,7 +3961,10 @@ type PluginProcess struct {
 	Carries  bool                   `protobuf:"varint,4,opt,name=carries,proto3" json:"carries,omitempty"`
 	// tasks says the process itself lists background tasks at work, which
 	// the session's transcript may not tell of.
-	Tasks         bool `protobuf:"varint,5,opt,name=tasks,proto3" json:"tasks,omitempty"`
+	Tasks bool `protobuf:"varint,5,opt,name=tasks,proto3" json:"tasks,omitempty"`
+	// wakes says when the process is to wake its session, as scheduled in
+	// it, for a person to read; empty with nothing known to be scheduled.
+	Wakes         string `protobuf:"bytes,6,opt,name=wakes,proto3" json:"wakes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4029,6 +4032,13 @@ func (x *PluginProcess) GetTasks() bool {
 		return x.Tasks
 	}
 	return false
+}
+
+func (x *PluginProcess) GetWakes() string {
+	if x != nil {
+		return x.Wakes
+	}
+	return ""
 }
 
 // PluginSettled names a session whose process an earlier Node left has
@@ -5338,13 +5348,14 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x02ok\x18\x04 \x01(\bR\x02ok\x12\x19\n" +
 	"\bstop_run\x18\x05 \x01(\tR\astopRun\"R\n" +
 	"\x12PluginLiveSessions\x12<\n" +
-	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"\x8f\x01\n" +
+	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"\xa5\x01\n" +
 	"\rPluginProcess\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03pid\x18\x02 \x01(\x03R\x03pid\x12\x1f\n" +
 	"\bprovider\x18\x03 \x01(\tH\x00R\bprovider\x88\x01\x01\x12\x18\n" +
 	"\acarries\x18\x04 \x01(\bR\acarries\x12\x14\n" +
-	"\x05tasks\x18\x05 \x01(\bR\x05tasksB\v\n" +
+	"\x05tasks\x18\x05 \x01(\bR\x05tasks\x12\x14\n" +
+	"\x05wakes\x18\x06 \x01(\tR\x05wakesB\v\n" +
 	"\t_provider\"\x1f\n" +
 	"\rPluginSettled\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"#\n" +

@@ -41,13 +41,15 @@ type Running interface {
 // it was started, empty for the agent's own configuration; Carries says
 // an earlier Node left it with work that may still be going on; Tasks says
 // the process itself lists background tasks at work, false where it does
-// not say.
+// not say; Wakes says when the process is to wake its session, as it
+// scheduled, empty where it has nothing scheduled or does not say.
 type Process struct {
 	Pid           int
 	Provider      string
 	ProviderKnown bool
 	Carries       bool
 	Tasks         bool
+	Wakes         string
 }
 
 // processesNow is each agent process running now, by session id, measured.

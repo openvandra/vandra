@@ -141,7 +141,8 @@ type process struct {
 	commandsLive liveCommands
 	// tasks says Claude Code last listed background tasks of the
 	// session's at work.
-	tasks bool
+	tasks   bool
+	wakeups wakeups
 	// idle holds frames read while no turn listened, from the first of a
 	// turn Claude Code began on its own; woke is told as it begins.
 	idle  []frame
@@ -227,6 +228,9 @@ func start(ctx context.Context, holder []string, socket, name string, args, env 
 	p.mcp.tools, p.mcp.key, p.mcp.engine = copyTools(tools), toolsKey(tools), engine
 	go p.read(h.Output())
 	request := map[string]any{"subtype": "initialize", "hooks": nil}
+	if !engine {
+		request["hooks"] = map[string]any{"Stop": []any{map[string]any{"hookCallbackIds": []string{stopHook}, "timeout": hookTimeout}}}
+	}
 	if len(tools) != 0 {
 		request["sdkMcpServers"] = []string{"vandra"}
 		config := map[string]any{"timeout": (2 * time.Hour).Milliseconds(), "disableAutoBackground": true}
@@ -373,8 +377,11 @@ func (p *process) read(out io.Reader) {
 			p.reply(f.Response)
 			continue
 		}
-		if p.mcpFrame(f, line) {
+		if p.mcpFrame(f, line) || p.hookFrame(f) {
 			continue
+		}
+		if f.Type == "assistant" && schedules(f.Message) {
+			p.scheduling()
 		}
 		// A turn's result is taken as ending it only once routed, below,
 		// so that no turn taking the process meanwhile is given it.

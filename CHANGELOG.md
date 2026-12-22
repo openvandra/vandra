@@ -32,4 +32,9 @@ automatically once both the transcript and process report no background
 work. If a Monitor is active or task status is unknown, let work finish
 or wait for the transcript to load and retry. New work can prevent the
 archive even after a resting process has stopped.
+A Claude Code session with wakeups scheduled in its process, by
+ScheduleWakeup, CronCreate or `/loop`, is refused or left listed the same
+way, with the time when known. Let them finish, have the session cancel
+them, or stop its process to drop them, then retry. A descendant with
+watches or timers of its own is left listed and keeps them.
 An archived process cannot be started until its session is unarchived.

@@ -25,6 +25,7 @@ func (f *fake) initialize(id string, raw json.RawMessage) {
 		} `json:"sdkMcpServerConfigs"`
 	}
 	_ = json.Unmarshal(raw, &req)
+	f.registerHooks(raw)
 	if len(req.Servers) == 0 && (req.Servers != nil || req.Configs != nil) {
 		os.Exit(5)
 	}

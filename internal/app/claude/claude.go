@@ -401,6 +401,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		err = serr
 	}
 	var p *process
+	var resumes bool
 	switch {
 	case err != nil:
 	case stale != nil:
@@ -428,7 +429,9 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	}
 	if err == nil {
 		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
-		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s, settings), env, s.Cwd, s.Tools, false)
+		args := a.args(s, settings)
+		resumes = slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--resume=") })
+		p, err = start(ctx, a.Holder, socket, a.Command, args, env, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
 		if err = checkSettings(ctx, p, s); err != nil {
@@ -444,6 +447,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.installed = installed
 		p.environment = launch.digest
 		p.session = s.ID
+		// Claude Code takes up some of what a resumed conversation scheduled.
+		p.wakeups.known = !resumes
 		p.mu.Unlock()
 		p.keep()
 	}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -218,6 +219,9 @@ func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) s
 	if process.Tasks {
 		return archiveBackground
 	}
+	if process.Wakes != "" {
+		return archiveWakes(process.Wakes)
+	}
 	if ctx.Err() != nil {
 		return archiveChanging
 	}
@@ -233,7 +237,9 @@ func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) s
 		delete(a.stopping, session.Id)
 		a.mu.Unlock()
 	}()
-	if err := stopper.StopForArchive(ctx, reference); err != nil {
+	if err := stopper.StopForArchive(ctx, reference); errors.Is(err, ErrWakesUnknown) {
+		return archiveWakesUnknown
+	} else if err != nil {
 		return archiveChanging
 	}
 	candidate.stopped = true
