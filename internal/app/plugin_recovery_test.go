@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"sync"
 	"testing"
@@ -149,5 +150,42 @@ func TestPluginOfflineNarrowingBeforeReadIndex(t *testing.T) {
 	}
 	if !g.Restricted(in.ID, in.Generation.String(), "", nil) || g.Watermark(in.ID, in.Generation.String(), "content.read", "synthetic") != 1 {
 		t.Fatal("missing durable restriction")
+	}
+}
+
+// A Node of a group keeps the ledger of what ran on it, across a restart.
+func TestAGroupNodeKeepsItsOwnLedger(t *testing.T) {
+	f, cli := pluginFixture(t)
+	person := hex.EncodeToString(cli[:])
+	now := time.Now().UnixMilli()
+	command := registrar.Command{Kind: registrar.KindDispatch, Method: "plugin.tool", Call: "call", Key: "sticky", Generation: plugin.NewGeneration().String()}
+	if _, err := loadedPlugins(t, f).local.Write(f.ctx, registrar.Proposal{Principal: person, Op: "run", At: now, Command: command}); err != nil {
+		t.Fatal(err)
+	}
+	store := groupStore{f.app}
+	g, err := group.New(f.ctx, group.Config{Self: 1, Network: "synthetic", Dir: t.TempDir(), Store: store, Clock: group.SystemClock(),
+		LoadLocal: func(ctx context.Context) (map[string][]byte, error) { return store.load(ctx, group.LocalCollection) },
+		Plugin:    func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.LAN) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Stop()
+	id, err := g.FormRaftID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = g.Form(f.ctx, consensus.Epoch{N: 1, Node: 1}, []consensus.Member{{ID: 1, Raft: id, Role: consensus.Voter}}); err != nil {
+		t.Fatal(err)
+	}
+	f.app.group.node.Store(g)
+	if err = f.app.loadPlugins(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := f.app.plugins.Load()
+	if !g.Bound() || p.reg != registrar.Registrar(g) || p.local == nil {
+		t.Fatal("a Node of a group has no ledger of its own")
+	}
+	if got, ok, err := p.local.Lookup(f.ctx, person, "run", now); err != nil || !ok || got.Result.Status != registrar.Unknown {
+		t.Fatal(got, ok, err)
 	}
 }
