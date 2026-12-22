@@ -121,7 +121,7 @@ export class InputPacer {
     this.#schedule();
   }
 
-  // flush sends what is held now: before the page is left or hidden.
+  // flush sends what is held now, as when the page is hidden.
   flush(): void {
     const held = this.#held;
     if (!held) return;
@@ -131,7 +131,9 @@ export class InputPacer {
     this.#sendPaced(held);
   }
 
-  // close sends what is held, to the view it was for, and takes no more.
+  // close hands what is held to the view it was for, never the next, and
+  // takes no more. It may not arrive: a view ended right after drops what
+  // it has not sent yet.
   close(): void {
     if (this.#closed) return;
     this.flush();

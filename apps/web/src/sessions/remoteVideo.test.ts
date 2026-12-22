@@ -331,6 +331,27 @@ describe("stall watchdog", () => {
     });
   });
 
+  it("waits anew for a key piece asked for before no one looked", () => {
+    withDecoder((d) => {
+      const { v, clock, failed, keyframe, every } = watched(d);
+      d.queue.size = maxBacklog;
+      every(100, 100);
+      d.queue.size = 0;
+      expect(keyframe).toHaveBeenCalledOnce();
+      v.watch(false);
+      every(100, 2 * keyWait);
+      expect(failed).not.toHaveBeenCalled();
+      // The time hidden is longer than the wait, and none of it counts.
+      v.watch(true);
+      const back = clock.at;
+      every(100, back + keyWait - 100);
+      expect(failed).not.toHaveBeenCalled();
+      every(100, back + keyWait + 100);
+      expect(failed).toHaveBeenCalledOnce();
+      expect(keyframe).toHaveBeenCalledOnce();
+    });
+  });
+
   it("is not stuck on a still page: a picture a second, or one after long", () => {
     withDecoder((d) => {
       const { clock, failed, keyframe, every } = watched(d);

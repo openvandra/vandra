@@ -311,7 +311,9 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
           stopViewing = undefined;
           feed.input(undefined);
           feed.media(undefined);
-          // What input is held goes to this view, not the next.
+          // What input is held is this view's, not the next's. Ending the
+          // view drops what it has not sent: about a frame's moves or
+          // scrolling, more where the link is behind.
           pacer?.close();
           pacer = undefined;
           view?.end();
