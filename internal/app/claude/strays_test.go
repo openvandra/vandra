@@ -1,11 +1,10 @@
-//go:build darwin || linux
+//go:build darwin || linux || windows
 
 package claude
 
 import (
 	"context"
 	"os"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -75,9 +74,7 @@ func TestAClaudeCodeThatAnswersLateIsTakenOn(t *testing.T) {
 	straysAt(t, 50*time.Millisecond, 200)
 	h := heldHarness(t)
 	pid, holder := leftWedged(t, h)
-	if err := syscall.Kill(holder, syscall.SIGCONT); err != nil {
-		t.Fatal(err)
-	}
+	thaw(t, holder)
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if p := h.running(sid); p != nil && p.h.Pid == pid && p.alive() {
 			break

@@ -1,14 +1,11 @@
-//go:build darwin || linux
+//go:build darwin || linux || windows
 
 package claude
 
 import (
 	"context"
 	"os"
-	"os/exec"
 	"strconv"
-	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -17,21 +14,15 @@ import (
 // gives its process id.
 func wedge(t *testing.T, agent int) int {
 	t.Helper()
-	out, err := exec.Command("ps", "-o", "ppid=", "-p", strconv.Itoa(agent)).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	holder, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil || holder <= 1 || holder == os.Getpid() {
-		t.Fatalf("holder %q", out)
+	holder := parentOf(t, agent)
+	if holder <= 1 || holder == os.Getpid() {
+		t.Fatalf("holder %d", holder)
 	}
 	t.Cleanup(func() {
-		_ = syscall.Kill(-agent, syscall.SIGKILL)
-		_ = syscall.Kill(holder, syscall.SIGKILL)
+		end(agent)
+		end(holder)
 	})
-	if err := syscall.Kill(holder, syscall.SIGSTOP); err != nil {
-		t.Fatal(err)
-	}
+	freeze(t, holder)
 	return holder
 }
 

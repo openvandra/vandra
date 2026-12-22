@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || linux || windows
 
 package agentprocess
 
@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -30,13 +29,11 @@ func wedgedHolder(t *testing.T) (*Held, Spec) {
 	}
 	agent, holder := h.agent.pid, h.holder.pid
 	t.Cleanup(func() {
-		_ = syscall.Kill(-agent, syscall.SIGKILL)
-		_ = syscall.Kill(holder, syscall.SIGKILL)
+		end(agent)
+		end(holder)
 		h.Release()
 	})
-	if err := syscall.Kill(holder, syscall.SIGSTOP); err != nil {
-		t.Fatal(err)
-	}
+	freeze(t, holder)
 	return h, spec
 }
 

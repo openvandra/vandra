@@ -18,7 +18,7 @@ const stillActive = 259
 
 // startOf is when process pid started, and whether it has ended.
 func startOf(pid int) (started uint64, ended bool, err error) {
-	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(pid))
 	if err != nil {
 		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 			err = errGone
@@ -34,11 +34,13 @@ func startOfHandle(p windows.Handle) (started uint64, ended bool, err error) {
 	if err := windows.GetProcessTimes(p, &created, &exited, &kernel, &user); err != nil {
 		return 0, false, err
 	}
-	var code uint32
-	if err := windows.GetExitCodeProcess(p, &code); err != nil {
+	// Its exit code is there before what it had open is closed, the socket
+	// it served among that; it is signaled only after.
+	event, err := windows.WaitForSingleObject(p, 0)
+	if err != nil {
 		return 0, false, err
 	}
-	return uint64(created.Nanoseconds()), code != stillActive, nil
+	return uint64(created.Nanoseconds()), event == windows.WAIT_OBJECT_0, nil
 }
 
 // kill ends i. What it started is in its holder's job, and ends with that.
@@ -46,7 +48,7 @@ func (i identity) kill(bool) error {
 	if err := i.confirm(); err != nil {
 		return err
 	}
-	p, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(i.pid))
+	p, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(i.pid))
 	if err != nil {
 		return fmt.Errorf("hold: process %d was not ended: %w", i.pid, err)
 	}
@@ -60,11 +62,45 @@ func (i identity) kill(bool) error {
 	case ended:
 		return nil
 	}
-	return windows.TerminateProcess(p, 1)
+	if err := windows.TerminateProcess(p, 1); err != nil {
+		// One already ending cannot be ended again.
+		var code uint32
+		if windows.GetExitCodeProcess(p, &code) == nil && code != stillActive {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
-// agentsOf is empty: what a holder runs ends with its job.
-func agentsOf(context.Context, int) ([]identity, error) { return nil, nil }
+// agentsOf is what process holder runs. That ends with the holder's job,
+// but only some time after the holder: it is given to be waited for.
+func agentsOf(ctx context.Context, holder int) ([]identity, error) {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = windows.CloseHandle(snapshot) }()
+	from := identify(holder)
+	var agents []identity
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if int(entry.ParentProcessID) != holder {
+			continue
+		}
+		// A child outlives its parent, whose id may since be the holder's.
+		if i := identify(int(entry.ProcessID)); i.started >= from.started && i.started != 0 && from.started != 0 {
+			agents = append(agents, i)
+		}
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, err
+	}
+	return agents, nil
+}
 
 // peerPid is the process serving c, zero where the system does not say.
 func peerPid(c net.Conn) int {
