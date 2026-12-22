@@ -40,9 +40,15 @@ export function videoStep(
   return { step: "decode" };
 }
 
-// backlog is the decode queue at which queued pieces are dropped for a
-// fresh key piece: decoding stale video makes input feel disconnected.
+// backlog is the decode queue at which pieces come faster than they are
+// decoded. A burst, as a link lets go of what a lost packet held back,
+// is caught up: every piece is decoded and only the newest picture is
+// drawn. A backlog that lasts catchUp, or reaches maxBacklog, drops what
+// is queued for a fresh key piece: decoding stale video makes input feel
+// disconnected.
 const backlog = 6;
+export const catchUp = 1000;
+export const maxBacklog = 60;
 
 // stallAfter is how long pieces it can decode may keep coming with no
 // new picture before a key piece is asked for; reopenAfter, how long the
@@ -117,6 +123,8 @@ export class RemoteVideo {
   #stuck: number | undefined;
   #keySince: number | undefined;
   #stalled = false;
+  // behind is since when the decoder has had a backlog.
+  #behind: number | undefined;
 
   constructor(
     private readonly drawn: () => void,
@@ -140,11 +148,16 @@ export class RemoteVideo {
     if (this.#closed) return;
     this.stats.pieces++;
     const now = this.clock.now();
-    // Delta pieces cannot be skipped independently: reset and ask the
-    // source for a fresh key frame while keeping the last picture.
-    if ((this.#decoder?.decodeQueueSize ?? 0) >= backlog) {
-      this.stats.backlogs++;
-      this.#restart(now);
+    // Delta pieces cannot be skipped independently: past a burst, reset
+    // and ask the source for a fresh key frame, keeping the last picture.
+    const queued = this.#decoder?.decodeQueueSize ?? 0;
+    if (queued < backlog) this.#behind = undefined;
+    else {
+      this.#behind ??= now;
+      if (queued >= maxBacklog || now - this.#behind >= catchUp) {
+        this.stats.backlogs++;
+        this.#restart(now);
+      }
     }
     const next = videoStep(this.#configured, v);
     if (next.step === "configure") {
@@ -209,6 +222,7 @@ export class RemoteVideo {
     if (this.#decoder?.state === "configured") this.#decoder.reset();
     this.#configured = undefined;
     this.#stuck = undefined;
+    this.#behind = undefined;
     this.#keySince = now;
     this.keyframe();
   }

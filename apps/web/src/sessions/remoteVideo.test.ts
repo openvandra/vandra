@@ -2,7 +2,9 @@ import { create } from "@bufbuild/protobuf";
 import { BrowserVideoSchema } from "@vandra/app";
 import { describe, expect, it, vi } from "vitest";
 import {
+  catchUp,
   keyWait,
+  maxBacklog,
   RemoteVideo,
   reopenAfter,
   stallAfter,
@@ -38,65 +40,13 @@ describe("videoStep", () => {
   });
 });
 
-describe("decoder backpressure", () => {
-  it("requests a key frame and discards dependent pieces after a backlog", () => {
-    const decoder = {
-      decodeQueueSize: 0,
-      state: "configured",
-      configure: vi.fn(),
-      decode: vi.fn(),
-      reset: vi.fn(() => {
-        decoder.decodeQueueSize = 0;
-      }),
-      close: vi.fn(),
-    };
-    vi.stubGlobal("document", { createElement: () => ({}) });
-    vi.stubGlobal(
-      "VideoDecoder",
-      class {
-        get decodeQueueSize() {
-          return decoder.decodeQueueSize;
-        }
-        state = "configured";
-        configure = decoder.configure;
-        decode = decoder.decode;
-        reset = decoder.reset;
-        close = decoder.close;
-      },
-    );
-    vi.stubGlobal(
-      "EncodedVideoChunk",
-      class {
-        constructor(public chunk: unknown) {}
-      },
-    );
-    try {
-      const keyframe = vi.fn();
-      const video = new RemoteVideo(vi.fn(), vi.fn(), keyframe);
-      const key = create(BrowserVideoSchema, { ...piece(true), timestamp: 1n });
-      video.piece(key);
-      decoder.decodeQueueSize = 6;
-      video.piece(create(BrowserVideoSchema, { ...piece(false), timestamp: 2n }));
-      video.piece(create(BrowserVideoSchema, { ...piece(false), timestamp: 3n }));
-      expect(decoder.reset).toHaveBeenCalledOnce();
-      expect(keyframe).toHaveBeenCalledOnce();
-      expect(decoder.decode).toHaveBeenCalledOnce();
-      video.piece(key);
-      expect(decoder.configure).toHaveBeenCalledTimes(2);
-      expect(decoder.decode).toHaveBeenCalledTimes(2);
-      video.close();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-});
-
 // Decoder is a decoder whose pictures and errors come when a test says.
 type Decoder = {
   output: (frame: VideoFrame) => void;
   error: (e: unknown) => void;
   queue: { size: number };
   reset: ReturnType<typeof vi.fn>;
+  decode: ReturnType<typeof vi.fn>;
   drawImage: ReturnType<typeof vi.fn>;
   context: { ok: boolean };
 };
@@ -108,6 +58,7 @@ function withDecoder(body: (d: Decoder) => void) {
     error: () => {},
     queue: { size: 0 },
     reset: vi.fn(),
+    decode: vi.fn(),
     drawImage: vi.fn(),
     context: { ok: true },
   };
@@ -130,7 +81,7 @@ function withDecoder(body: (d: Decoder) => void) {
         return d.queue.size;
       }
       configure() {}
-      decode() {}
+      decode = d.decode;
       reset = d.reset;
       close() {}
     },
@@ -266,12 +217,61 @@ describe("presentation", () => {
   });
 });
 
+describe("decoder backlog", () => {
+  it("catches up a burst, decoding every piece and drawing only the newest", () => {
+    withDecoder((d) => {
+      const { v, clock, keyframe } = watched(d);
+      // What a lost packet held back comes at once, faster than decoded.
+      for (let i = 1; i <= 20; i++) {
+        d.queue.size = i;
+        v.piece(video(false, i));
+      }
+      clock.at += catchUp - 100;
+      v.piece(video(false, 21));
+      d.queue.size = 0;
+      v.piece(video(false, 22));
+      expect(keyframe).not.toHaveBeenCalled();
+      expect(d.reset).not.toHaveBeenCalled();
+      // The key piece before, and every piece of the burst.
+      expect(d.decode).toHaveBeenCalledTimes(23);
+      for (let i = 0; i < 5; i++) d.output(picture() as unknown as VideoFrame);
+      clock.tick();
+      expect(d.drawImage).toHaveBeenCalledTimes(2);
+      expect(v.stats.backlogs).toBe(0);
+    });
+  });
+
+  it("drops a backlog that lasts, or grows too long, for a key piece", () => {
+    withDecoder((d) => {
+      const { v, keyframe, every } = watched(d);
+      d.queue.size = 10;
+      every(100, catchUp);
+      expect(keyframe).not.toHaveBeenCalled();
+      every(100, catchUp + 100);
+      expect(keyframe).toHaveBeenCalledOnce();
+      expect(d.reset).toHaveBeenCalledOnce();
+      d.queue.size = 0;
+      // Pieces that depend on what was dropped are of no use.
+      const decoded = d.decode.mock.calls.length;
+      every(100, catchUp + 300);
+      expect(d.decode).toHaveBeenCalledTimes(decoded);
+      every(100, catchUp + 400, () => true);
+      expect(d.decode).toHaveBeenCalledTimes(decoded + 1);
+      // Too long a queue is not waited out.
+      d.queue.size = maxBacklog;
+      every(100, catchUp + 500);
+      expect(keyframe).toHaveBeenCalledTimes(2);
+      expect(v.stats.backlogs).toBe(2);
+    });
+  });
+});
+
 describe("stall watchdog", () => {
   it("waits for a key piece behind a slow link, however long the pieces before it", () => {
     withDecoder((d) => {
       const { clock, failed, keyframe, every } = watched(d);
-      // A burst: the queue is dropped and a key piece asked for, once.
-      d.queue.size = 6;
+      // A backlog past bounds: the queue is dropped and a key piece asked for, once.
+      d.queue.size = maxBacklog;
       every(100, 100);
       d.queue.size = 0;
       expect(keyframe).toHaveBeenCalledOnce();
@@ -320,7 +320,7 @@ describe("stall watchdog", () => {
   it("gives up on a key piece that never comes", () => {
     withDecoder((d) => {
       const { clock, failed, every } = watched(d);
-      d.queue.size = 6;
+      d.queue.size = maxBacklog;
       every(100, 100);
       d.queue.size = 0;
       const asked = clock.at;
