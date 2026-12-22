@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"reflect"
@@ -169,17 +170,21 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	var info apppb.PluginInfo
 	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, LegacyIds: p.init.LegacyIDs, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
 		c.abort()
-		select {
-		case cause := <-exited:
-			err = errors.Join(err, cause)
+		// One that answered ends because it is stopped here: how says
+		// nothing of the error.
+		if connectionLost(err) {
 			select {
-			case panicked := <-panicSeen:
-				if panicked {
-					err = errors.Join(err, ErrStartupPanic)
+			case cause := <-exited:
+				err = errors.Join(err, cause)
+				select {
+				case panicked := <-panicSeen:
+					if panicked {
+						err = errors.Join(err, ErrStartupPanic)
+					}
+				case <-start.Done():
 				}
 			case <-start.Done():
 			}
-		case <-start.Done():
 		}
 		if start.Err() != nil {
 			err = start.Err()
@@ -208,6 +213,13 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 		go settled("")
 	}
 	return c, nil
+}
+
+// connectionLost says whether a call failed because the plugin stopped
+// or its pipe broke, rather than by its answer.
+func connectionLost(err error) bool {
+	_, pipe := errors.AsType[*fs.PathError](err)
+	return pipe || errors.Is(err, ErrStopped)
 }
 
 // BeginShutdown bounds outstanding calls before the Node waits for turns.
