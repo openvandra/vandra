@@ -144,7 +144,8 @@ func (n *Node) remember() {
 // applied nothing since its last hash hashes where it stands, so members
 // idle at the same index compare there. A Node still joining says only
 // that it is there, so the leader may count it reachable. One that failed
-// takes no part until it is restarted, so it says nothing.
+// may hold a state ahead of what was written, so it neither hashes nor saves
+// it.
 func (n *Node) gossip() {
 	if n.failed != nil {
 		return

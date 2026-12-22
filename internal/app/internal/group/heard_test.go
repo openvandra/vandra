@@ -97,32 +97,36 @@ func TestAFencedNodeIsNotReachable(t *testing.T) {
 	}
 }
 
-// A Node whose store failed takes no part until it is restarted, and does
-// not say it is there.
-func TestAFailedNodeSendsNoStatus(t *testing.T) {
-	w := newNet(t, nodeA, nodeB)
-	w.form(voter(nodeA), member(nodeB, consensus.Learner))
-	n := w.nodes[nodeB]
-	statuses := func() int {
-		clear(w.queues)
+type countedStore struct {
+	Store
+	writes int
+}
+
+func (s *countedStore) Update(ctx context.Context, fn func(registrar.Tx) error) error {
+	s.writes++
+	return s.Store.Update(ctx, fn)
+}
+
+// A Node that failed may hold a state ahead of what was written: its ticks
+// save nothing of it.
+func TestAFailedNodeSavesNothing(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		w := newNet(t, nodeA)
+		w.form(voter(nodeA))
+		n := w.nodes[nodeA]
+		n.cfg.LoadLocal = n.cfg.Store.Load
+		store := &countedStore{Store: n.cfg.Store}
+		n.cfg.Store = store
+		if failed {
+			n.mu.Lock()
+			n.fail(errors.New("injected store failure"))
+			n.mu.Unlock()
+		}
 		for range gossipEvery {
 			n.Tick()
 		}
-		count := 0
-		for _, m := range w.queues[[2]uint64{nodeB, nodeA}] {
-			if m[0] == kindStatus {
-				count++
-			}
+		if saved := store.writes > 0; saved == failed {
+			t.Fatal("failed", failed, "writes", store.writes)
 		}
-		return count
-	}
-	if statuses() == 0 {
-		t.Fatal("scenario")
-	}
-	n.mu.Lock()
-	n.fail(errors.New("injected store failure"))
-	n.mu.Unlock()
-	if statuses() != 0 {
-		t.Fatal("a failed Node says it is there")
 	}
 }
