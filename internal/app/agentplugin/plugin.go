@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"reflect"
@@ -66,6 +67,10 @@ type Plugin struct {
 	nextOut atomic.Int64
 }
 
+// ErrStartupPanic identifies a fault in the plugin's code, reported as it
+// ended during initialization.
+var ErrStartupPanic = errors.New("plugin panicked during initialization")
+
 // Start starts the plugin run by argv, giving it dir, and returns once it
 // has said what it can do; an error, as from initialize, says the agent
 // cannot run here.
@@ -117,7 +122,13 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	go p.relayLog(stderr)
+	panicSeen := make(chan bool, 1)
+	relayed := make(chan struct{})
+	go func() {
+		defer close(relayed)
+		panicSeen <- p.relayLog(stderr)
+	}()
+	exited := make(chan error, 1)
 	c := newConn(stdout, stdin, p.handle)
 	c.abort = sync.OnceFunc(func() {
 		_ = cmd.Process.Kill()
@@ -127,7 +138,15 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	go func() {
 		err := c.run()
 		_ = stdin.Close()
+		// Wait closes standard error, losing what is unread of why the
+		// plugin ended. What it left running may hold that open.
+		select {
+		case <-relayed:
+		case <-time.After(time.Second):
+		}
 		werr := cmd.Wait()
+		// Initialization still holds p.mu when it needs the exit status.
+		exited <- werr
 		if !errors.Is(err, ErrStopped) || werr != nil {
 			p.log.Warn("agent plugin stopped")
 		}
@@ -151,6 +170,25 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	var info apppb.PluginInfo
 	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, LegacyIds: p.init.LegacyIDs, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
 		c.abort()
+		// One that answered ends because it is stopped here: how says
+		// nothing of the error.
+		if connectionLost(err) {
+			select {
+			case cause := <-exited:
+				err = errors.Join(err, cause)
+				select {
+				case panicked := <-panicSeen:
+					if panicked {
+						err = errors.Join(err, ErrStartupPanic)
+					}
+				case <-start.Done():
+				}
+			case <-start.Done():
+			}
+		}
+		if start.Err() != nil {
+			err = start.Err()
+		}
 		return nil, fmt.Errorf("%s: %w", p.name, err)
 	}
 	if info.GetProtocol() != Protocol {
@@ -175,6 +213,13 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 		go settled("")
 	}
 	return c, nil
+}
+
+// connectionLost says whether a call failed because the plugin stopped
+// or its pipe broke, rather than by its answer.
+func connectionLost(err error) bool {
+	_, pipe := errors.AsType[*fs.PathError](err)
+	return pipe || errors.Is(err, ErrStopped)
 }
 
 // BeginShutdown bounds outstanding calls before the Node waits for turns.
