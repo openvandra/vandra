@@ -508,20 +508,9 @@ func (a *App) ownURI(u string) string {
 	return u
 }
 
-func (a *App) archiveSession(ctx context.Context, c starter, id string, cascade bool) (*apppb.ArchiveResult, error) {
-	var out *apppb.ArchiveResult
-	err := a.updateFrom(ctx, c.uri, func(tx state.Tx) error {
-		var err error
-		out, err = a.archiveWithin(tx, &apppb.ArchiveSession{SessionId: id, Cascade: cascade}, func(s *apppb.Session) error {
-			// A remote starter has no authority over its session's children.
-			if a.mayActOn(tx, c, s) || (s.Id == id && a.startedRemotely(tx, c, s)) {
-				return nil
-			}
-			return notStartedRefusal("archives only those it started")
-		})
-		return err
-	})
-	return out, err
+func (a *App) archiveSession(ctx context.Context, caller starter, id string, cascade bool) (*apppb.ArchiveResult, error) {
+	request := archiveRequest{id: id, cascade: cascade, caller: &caller}
+	return a.archive(withActor(ctx, sessionEventActor(caller.uri)), &request)
 }
 
 func (a *App) unarchiveTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {

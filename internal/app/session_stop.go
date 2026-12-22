@@ -151,7 +151,7 @@ func (a *App) stopBusy(id string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	_, busy := a.stopping[id]
-	return busy
+	return busy || a.archiving[id]
 }
 
 // stopAsked says whether session id's process is asked to stop or start.
@@ -168,7 +168,7 @@ func (a *App) takeStop(id string) (stopAsk, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ask, ok := a.stopAsks[id]
-	if !ok {
+	if !ok || a.archiving[id] {
 		return stopAsk{}, false
 	}
 	delete(a.stopAsks, id)

@@ -394,6 +394,9 @@ func (f *fixture) do(name string, m proto.Message) error {
 		_, err := f.app.saveRouter(f.ctx, keywire.Peer{Role: keywire.RoleMember}, payload)
 		return err
 	}
+	if isArchiveCommand(name) {
+		return f.app.archiveCommand(f.ctx, state.UnlockedCall{Name: name, Payload: payload, Peer: keywire.Peer{Role: keywire.RoleMember}})
+	}
 	h := f.app.commands()[name]
 	return f.srv.Update(f.ctx, func(tx state.Tx) error {
 		return h(f.ctx, state.Call{Payload: payload, Tx: tx, Peer: keywire.Peer{Role: keywire.RoleMember}})

@@ -2945,7 +2945,7 @@
     },
     "/api/session.archive": {
       "post": {
-        "description": "Archives an idle session. Listed descendants are reported and block the archive unless cascade=true. The retry considers all descendants at execution time. Working descendants and those that may wake stay listed. Returns status and cascaded (id and title of each newly archived descendant).",
+        "description": "Archives an idle session. Listed descendants are reported and block the archive unless cascade=true. The retry considers all descendants at execution time. Working descendants and those that may wake stay listed. Returns status and cascaded (id and title of newly archived descendants) and kept (id, title and reason for each descendant left listed).",
         "operationId": "session_archive",
         "requestBody": {
           "content": {
@@ -2984,6 +2984,24 @@
                         "additionalProperties": false,
                         "properties": {
                           "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kept": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "reason": {
                             "type": "string"
                           },
                           "title": {

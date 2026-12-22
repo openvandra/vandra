@@ -300,6 +300,13 @@ func (testAgent) CheckFork(s app.SessionRef) error {
 	return nil
 }
 
+func (testAgent) StopForArchive(_ context.Context, session app.SessionRef) error {
+	if session.ID != "resting" {
+		return errors.New("process has work")
+	}
+	return nil
+}
+
 func (testAgent) StopSession(_ context.Context, s app.SessionRef) error {
 	if s.ID != "s1" {
 		return errors.New("no process for " + s.ID)
@@ -581,6 +588,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
 		reflect.TypeFor[app.CommandStopping](), reflect.TypeFor[app.CommandPortReporter](), reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
+		reflect.TypeFor[app.ArchiveStopper](),
 		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](), reflect.TypeFor[app.ForkChecker](),
 	} {
 		if !p.Declares(c) {
@@ -638,6 +646,12 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		t.Fatalf("processes: %v %v", got, err)
 	}
 
+	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "resting"}); err != nil {
+		t.Fatalf("stop-for-archive: %v", err)
+	}
+	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "s1"}); err == nil {
+		t.Fatal("archive used an unconditional stop")
+	}
 	if err := p.StopSession(t.Context(), app.SessionRef{ID: "s1"}); err != nil {
 		t.Fatalf("stop-session: %v", err)
 	}

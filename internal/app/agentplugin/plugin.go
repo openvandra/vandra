@@ -306,6 +306,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capWaker)
 	case reflect.TypeFor[app.Dormancy]():
 		return has(capDormant)
+	case reflect.TypeFor[app.ArchiveStopper]():
+		return has(capArchiveStop)
 	case reflect.TypeFor[app.Pruner]():
 		return has(capPrune)
 	case reflect.TypeFor[app.CommandPortReporter]():
@@ -480,6 +482,10 @@ func (p *Plugin) CheckFork(s app.SessionRef) error {
 
 func (p *Plugin) StopResting(ctx context.Context) error {
 	return p.call(ctx, "stop-resting", &apppb.PluginEmpty{}, nil)
+}
+
+func (p *Plugin) StopForArchive(ctx context.Context, session app.SessionRef) error {
+	return p.call(ctx, "stop-for-archive", sessionOut(session), nil)
 }
 
 func (p *Plugin) StopSession(ctx context.Context, s app.SessionRef) error {

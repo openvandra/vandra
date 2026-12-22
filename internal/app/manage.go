@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"unicode"
 
@@ -169,81 +168,7 @@ func (a *App) unarchive(tx state.Tx, m *apppb.UnarchiveSession) error {
 	return syncPastTitle(tx, s)
 }
 
-// Check access before naming descendants. The list and the writes share
-// one transaction, including the decision about which sessions are idle.
-func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, check func(*apppb.Session) error) (*apppb.ArchiveResult, error) {
-	s, err := loadSession(tx, m.GetSessionId())
-	if err != nil {
-		return nil, err
-	}
-	if err := check(s); err != nil {
-		return nil, err
-	}
-	all, err := a.descendants(tx, s)
-	if err != nil {
-		return nil, err
-	}
-	return a.archiveTree(tx, s, all, m.GetCascade(), check)
-}
-
-func (a *App) archiveTree(tx state.Tx, s *apppb.Session, all []*apppb.Session, cascade bool, check func(*apppb.Session) error) (*apppb.ArchiveResult, error) {
-	var names []string
-	var idle []*apppb.Session
-	ctx, cancel := context.WithTimeout(context.Background(), processProviderAsk)
-	defer cancel()
-	out := &apppb.ArchiveResult{Status: "archived"}
-	for _, child := range all {
-		if child.GetUnlisted() {
-			continue
-		}
-		if cascade {
-			busy, err := a.working(ctx, tx, child)
-			if err != nil {
-				return nil, err
-			}
-			if busy {
-				continue
-			}
-		}
-		if err := check(child); err != nil {
-			return nil, err
-		}
-		if !cascade {
-			names = append(names, fmt.Sprintf("%s %q", child.Id, child.Title))
-			continue
-		}
-		idle = append(idle, child)
-		out.Cascaded = append(out.Cascaded, &apppb.ArchiveResult_Descendant{Id: child.Id, Title: child.Title})
-	}
-	if err := a.archivable(ctx, tx, s); err != nil {
-		return nil, err
-	}
-	if len(names) > 0 {
-		msg := "review listed descendants before setting cascade=true to archive idle ones: " + strings.Join(names, ", ")
-		return &apppb.ArchiveResult{Status: codeHasDescendants, Refusal: &msg}, nil
-	}
-	return out, a.unlistAll(tx, s, idle)
-}
-
-// archivable refuses to archive s while it works or has work about to
-// start: a queued message would start a turn after the archive, and the
-// archive would not hold. A paused queue waits for the person.
-func (a *App) archivable(ctx context.Context, tx state.Tx, s *apppb.Session) error {
-	busy, err := a.working(ctx, tx, s)
-	if err != nil || !busy {
-		return err
-	}
-	return &state.Rejection{Code: codeNotIdle, Message: "the session has work or may wake independently. Let work settle and stop any resting process before archiving"}
-}
-
-// working says whether s runs, its agent included, awake on its own
-// before the Node has followed it; or has work the Node would start by
-// itself: a resume, a starting entry, one waiting for a slot or memory,
-// or a queue not paused.
-func (a *App) working(ctx context.Context, tx state.Tx, s *apppb.Session) (bool, error) {
-	if a.mayWake(ctx, s) {
-		return true, nil
-	}
+func archiveWork(tx state.Tx, s *apppb.Session) (bool, error) {
 	q, err := loadQueue(tx, s.GetId())
 	if err != nil {
 		return false, err

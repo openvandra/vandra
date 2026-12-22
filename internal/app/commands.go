@@ -51,9 +51,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
-		"session.archive":          a.archiveCmd,
-		"session.archiveLeaf":      handler(a.archiveLeaf),
-		"session.archiveReviewed":  handler(a.archiveReviewed),
 		"session.unarchive":        handler(a.unarchive),
 		"file.prepare":             handler(a.prepareShown),
 		"voice.save":               peerHandler(a.saveVoice),
@@ -79,44 +76,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 	}
 	maps.Copy(all, a.manageCommands())
 	return all
-}
-
-// archiveCmd archives for a device, or for a token only if its scope
-// reaches every session the archive takes: checked in the transaction
-// that archives, so none started since escapes it.
-func (a *App) archiveCmd(ctx context.Context, c state.Call) error {
-	var m apppb.ArchiveSession
-	if proto.Unmarshal(c.Payload, &m) != nil {
-		return invalid("malformed payload")
-	}
-	var reaches func(*apppb.Session) bool
-	if t, ok := tokenFrom(ctx, c.Peer); ok {
-		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
-	}
-	return a.archiveCall(c, &m, reaches, reaches != nil || ctx.Value(localArchiveKey{}) == true)
-}
-
-func (a *App) archiveCall(c state.Call, m *apppb.ArchiveSession, reaches func(*apppb.Session) bool, detailed bool) error {
-	out, err := a.archiveWithin(c.Tx, m, func(s *apppb.Session) error {
-		if reaches != nil && !reaches(s) {
-			return &state.Rejection{Code: "forbidden", Message: "archive includes a session the caller may not reach"}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	// Keywire refusals are limited to 256 bytes. CLI and token adapters
-	// decode the full refusal from the result, including on command replay.
-	// Ordinary device clients require a rejected command to show an error.
-	if out.Refusal != nil && !detailed {
-		return &state.Rejection{Code: codeHasDescendants, Message: truncate(out.GetRefusal(), 256)}
-	}
-	b, err := proto.Marshal(out)
-	if err != nil {
-		return err
-	}
-	return setCallResult(c, b)
 }
 
 // handler decodes a command's payload as M.

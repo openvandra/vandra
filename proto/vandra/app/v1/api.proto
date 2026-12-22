@@ -1076,7 +1076,9 @@ service Vandra {
       description:
         "Archive an idle session, keeping it available to reopen. Listed descendants "
         "are reported and block the archive unless cascade=true. Review them first. "
-        "Returns status and cascaded (id and title of each newly archived descendant). "
+        "Returns status, cascaded (id and title of newly archived descendants), and kept "
+        "(id, title and reason for each descendant left listed). The Node stops resting "
+        "processes after confirming background work has finished. "
         "The retry considers all descendants at execution time. Working descendants and those that may wake stay listed. Archive a "
         "child you started once you need nothing more of it, so it does not "
         "stay in the user's lists. One you started (or one it started) is "
@@ -1088,7 +1090,8 @@ service Vandra {
       token_description:
         "Archives an idle session. Listed descendants are reported and block the archive "
         "unless cascade=true. The retry considers all descendants at execution time. Working descendants and those that may wake stay listed. Returns status and "
-        "cascaded (id and title of each newly archived descendant)."
+        "cascaded (id and title of newly archived descendants) and kept (id, title and reason "
+        "for each descendant left listed)."
     };
   }
 

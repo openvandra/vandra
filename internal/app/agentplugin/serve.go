@@ -54,6 +54,7 @@ const (
 	capTasking        = "tasking"
 	capWaker          = "waker"
 	capDormant        = "dormant"
+	capArchiveStop    = "stop-for-archive"
 	capPrune          = "prune"
 	capRecord         = "command-output"
 	capCommandStop    = "command-stop"
@@ -297,6 +298,14 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 	case "stop-resting":
 		if r, ok := a.(app.Resting); ok {
 			return nil, r.StopResting(ctx)
+		}
+	case capArchiveStop:
+		if stopper, ok := a.(app.ArchiveStopper); ok {
+			var session apppb.PluginSessionRef
+			if err := decode(params, &session); err != nil {
+				return nil, err
+			}
+			return nil, stopper.StopForArchive(ctx, sessionIn(&session))
 		}
 	case "stop-session", "start-session":
 		if st, ok := a.(app.Stopping); ok {
@@ -589,6 +598,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(waker, capWaker)
 	_, dormant := a.(app.Dormancy)
 	has(dormant, capDormant)
+	_, archiveStop := a.(app.ArchiveStopper)
+	has(archiveStop, capArchiveStop)
 	_, prune := a.(app.Pruner)
 	has(prune, capPrune)
 	_, record := a.(app.Recording)

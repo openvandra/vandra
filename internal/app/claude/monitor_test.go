@@ -67,6 +67,22 @@ func TestAProcessWithAMonitorIsNotEvicted(t *testing.T) {
 	}
 }
 
+func TestArchiveStopProtectsMonitor(t *testing.T) {
+	harness := newHarness(t)
+	if _, err := harness.turn(ctx(t), "monitor"); err != nil {
+		t.Fatal(err)
+	}
+	if err := harness.agent.StopForArchive(ctx(t), harness.ref); err == nil || harness.running(sid) == nil {
+		t.Fatal("stopped with an active Monitor")
+	}
+	if _, err := harness.turn(ctx(t), "monitor-ends"); err != nil {
+		t.Fatal(err)
+	}
+	if err := harness.agent.StopForArchive(ctx(t), harness.ref); err != nil || !harness.agent.Dormant(ctx(t), harness.ref) {
+		t.Fatalf("archive after Monitor ended: %v", err)
+	}
+}
+
 // What Claude Code runs for itself holds no process.
 func TestHousekeepingIsNoWork(t *testing.T) {
 	h := newHarness(t)

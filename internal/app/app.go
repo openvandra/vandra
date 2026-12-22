@@ -735,8 +735,9 @@ type App struct {
 	// stopAsks are what sessions' processes are asked to do, and stopping
 	// the sessions whose processes are being stopped or started; guarded
 	// by mu.
-	stopAsks map[string]stopAsk
-	stopping map[string]struct{}
+	stopAsks  map[string]stopAsk
+	stopping  map[string]struct{}
+	archiving map[string]bool
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
@@ -829,6 +830,7 @@ func New(offered ...Offered) *App {
 		elsewherePoke:        make(chan struct{}, 1),
 		stopAsks:             map[string]stopAsk{},
 		stopping:             map[string]struct{}{},
+		archiving:            map[string]bool{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
 		backgroundCheck:      make(chan chan error),
@@ -1030,6 +1032,9 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(buildQuery, buildTeller{a})
 	r.HandleQuery(consensusRecvQuery, consensusReceiver{a})
 	r.HandleBlobs(consensusBlobs, wholeBlobs{consensusSnapshots{a}})
+	for _, name := range []string{"session.archive", "session.archiveLeaf", "session.archiveReviewed"} {
+		r.HandleUnlocked(name, a.archiveCommand, state.WithDeadline(commandDeadline))
+	}
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {
 			memberHandler := h

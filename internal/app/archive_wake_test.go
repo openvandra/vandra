@@ -11,6 +11,10 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+func isArchiveCommand(name string) bool {
+	return name == "session.archive" || name == "session.archiveLeaf" || name == "session.archiveReviewed"
+}
+
 type closingWaker struct {
 	*wakes
 	closing chan struct{}
@@ -53,13 +57,10 @@ func TestArchiveDuringWakerClose(t *testing.T) {
 	}
 	f.app.offerAgent(f.ctx, Offered{ID: "other", Name: "Other", Agent: f.agent}, "", false)
 	f.reject(codeNotIdle, "session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: otherSid, CancelOnly: true})
-	err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		out, err := f.app.archiveWithin(tx, &apppb.ArchiveSession{SessionId: sid, Cascade: true}, func(*apppb.Session) error { return nil })
-		if err == nil && len(out.Cascaded) != 0 {
-			t.Errorf("included waking child during Close: %v", out.Cascaded)
-		}
-		return err
-	})
+	out, err := f.app.archive(f.ctx, &archiveRequest{id: sid, cascade: true})
+	if err == nil && (len(out.Cascaded) != 0 || len(out.Kept) != 1 || out.Kept[0].Id != otherSid) {
+		t.Errorf("unexpected result during Close: %v", out)
+	}
 	if err != nil || !f.session(sid).Unlisted || f.session(otherSid).Unlisted {
 		t.Fatalf("expected only the parent archived during Close: %v", err)
 	}
@@ -110,14 +111,11 @@ func TestArchiveSkipsProcessThatCanWake(t *testing.T) {
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: otherSid, Cwd: t.TempDir()})
 	parent := f.app.sessionURI(sid)
 	f.must("session.update", &apppb.UpdateSession{SessionId: otherSid, Parent: &parent})
-	err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		w.armed.Store(true)
-		out, err := f.app.archiveWithin(tx, &apppb.ArchiveSession{SessionId: sid, Cascade: true}, func(*apppb.Session) error { return nil })
-		if err == nil && len(out.Cascaded) != 0 {
-			t.Errorf("included a waking child: %v", out.Cascaded)
-		}
-		return err
-	})
+	w.armed.Store(true)
+	out, err := f.app.archive(f.ctx, &archiveRequest{id: sid, cascade: true})
+	if err == nil && (len(out.Cascaded) != 0 || len(out.Kept) != 1 || out.Kept[0].Id != otherSid) {
+		t.Errorf("unexpected result for waking child: %v", out)
+	}
 	if err != nil || w.armed.Load() || !f.session(sid).Unlisted || f.session(otherSid).Unlisted {
 		t.Fatalf("failed to preserve waking child: %v", err)
 	}

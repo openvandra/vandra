@@ -11,8 +11,34 @@ import (
 // earlier Node left for it; whatever it carries in the background ends
 // with it. The next turn, or StartSession, resumes s anew.
 func (a *Agent) StopSession(ctx context.Context, s app.SessionRef) error {
+	return a.stopSession(ctx, s, false)
+}
+
+func (a *Agent) StopForArchive(ctx context.Context, session app.SessionRef) error {
+	return a.stopSession(ctx, session, true)
+}
+
+func (a *Agent) stopSession(ctx context.Context, s app.SessionRef, idleOnly bool) error {
 	a.mu.Lock()
 	cur := a.procs[s.ID]
+	if idleOnly {
+		if cur == nil || cur.busy || cur.ending != nil || cur.retire || cur.proc == nil || ctx.Err() != nil {
+			a.mu.Unlock()
+			return errors.New("claude: cannot confirm a resting process")
+		}
+		process := cur.proc
+		process.mu.Lock()
+		if process.awake || process.tasks || process.inTurn || process.outstanding || !process.resting {
+			process.mu.Unlock()
+			a.mu.Unlock()
+			return errors.New("claude: process has work")
+		}
+		cur.busy, cur.ending = true, make(chan struct{})
+		process.mu.Unlock()
+		a.mu.Unlock()
+		a.finish(s.ID, cur)
+		return nil
+	}
 	switch {
 	case cur == nil:
 		a.mu.Unlock()

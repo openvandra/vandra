@@ -6,7 +6,8 @@ the IDs and titles in the `has_descendants` error before retrying with
 `"cascade": true`. Existing access and consent checks still apply.
 
 Success returns `status: "archived"` and a `cascaded` array of IDs and titles
-for newly archived descendants only. Working descendants stay listed.
+for newly archived descendants only. The `kept` array gives the ID, title
+and reason for each listed descendant that stayed visible.
 Sessions started independently on other Nodes are outside the tree.
 An explicit cascade applies to the tree at execution time, including any
 new descendants since the previous refusal. Guests cannot archive beyond
@@ -26,6 +27,9 @@ without retrying the old operation. Use a fresh CLI `--op` or HTTP
 
 Agents that can wake independently must confirm that the session cannot
 wake until restarted. Otherwise the target is refused with `not_idle` or,
-for a descendant, left listed. This includes resting Claude Code processes.
-Let background work finish and stop the resting process before archiving.
+for a descendant, left listed. The Node stops a resting Claude Code process
+automatically once both the transcript and process report no background
+work. If a Monitor is active or task status is unknown, let work finish
+or wait for the transcript to load and retry. New work can prevent the
+archive even after a resting process has stopped.
 An archived process cannot be started until its session is unarchived.
