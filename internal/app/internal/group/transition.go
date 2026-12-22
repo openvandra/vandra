@@ -227,6 +227,10 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 		l.mu.Unlock()
 		return err
 	}
+	// An attempt of this Node's own that another decision overtook still has
+	// its seals to take back, here and on its members: a higher one outlives
+	// this install. heal goes on with it.
+	own := n.repair.preparing != nil && n.repair.preparing.Reservation.Plan == planDigest
 	write, stop := outlasting(ctx, stageWrite)
 	defer stop()
 	err = n.cfg.Store.Update(write, func(tx registrar.Tx) error {
@@ -253,8 +257,10 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 				return err
 			}
 		}
-		if err := tx.Delete(LocalCollection, "preparing"); err != nil {
-			return err
+		if own {
+			if err := tx.Delete(LocalCollection, "preparing"); err != nil {
+				return err
+			}
 		}
 		if err := tx.Put(LocalCollection, "serial", []byte(fmt.Sprint(n.repair.serial))); err != nil {
 			return err
@@ -276,7 +282,9 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 	n.cons.Stop()
 	n.volatile()
 	n.cfg.Dir, n.snaps, n.m, n.lastSnap = dir, snaps, m, m.Applied
-	n.repair.preparing = nil
+	if own {
+		n.repair.preparing = nil
+	}
 	n.repair.fence = nil
 	n.join = nil
 	n.hashes = map[uint64][32]byte{}
