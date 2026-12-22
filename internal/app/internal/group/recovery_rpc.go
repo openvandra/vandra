@@ -44,7 +44,7 @@ func (n *Node) RecoveryQuery(ctx context.Context, from uint64, b []byte) ([]byte
 	}
 	if from != n.cfg.Self {
 		n.mu.Lock()
-		n.asked[from] = n.cfg.Clock.Now()
+		n.seen[from] = n.cfg.Clock.Now()
 		n.mu.Unlock()
 	}
 	if len(b) > consensus.MaxMessageSize || json.Unmarshal(b, &q) != nil || q.Network != n.cfg.Network || from == 0 || len(q.Nonce) != 16 {

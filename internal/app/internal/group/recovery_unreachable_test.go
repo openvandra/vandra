@@ -28,11 +28,11 @@ func TestRecoveryWithoutAnUnreachableNode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	req := RecoveryRequest{Principal: "owner", Op: "offline", Force: true}
-	n.heard[nodeB] = w.now
+	n.seen[nodeB] = w.now
 	if _, err := n.PreviewRecovery(ctx, req); !errors.Is(err, ErrEvidence) {
 		t.Fatal("left out a Node heard from just now", err)
 	}
-	delete(n.heard, nodeB)
+	delete(n.seen, nodeB)
 	p, err := n.PreviewRecovery(ctx, req)
 	if err != nil {
 		t.Fatal(err)
