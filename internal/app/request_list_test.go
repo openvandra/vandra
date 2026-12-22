@@ -126,12 +126,28 @@ func TestRequestListShowsWhatATokenMayAnswer(t *testing.T) {
 // arguments must never leave the Node holding the request.
 func TestRequestListKeepsInputOnTheReceivingNode(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t)
-	token, kept := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope())
 	const input = `{ "command" : "pwd", "args": [] }`
 	r := &apppb.Request{Id: "pending", SessionId: sidB, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "Bash", Input: input}}}
 	if err := two.srv.Update(two.ctx, func(tx state.Tx) error { return putMessage(tx, requests, r.Id, r) }); err != nil {
 		t.Fatal(err)
 	}
+	control, controlKept := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope())
+	observer, observerKept := one.makeToken(&apppb.CreateToken{Scope: networkScope(), Level: apppb.TokenLevel_TOKEN_LEVEL_READ,
+		RequestInput: true, ExpiresMs: time.Now().Add(time.Hour).UnixMilli()})
+	two.eventually("two holds the observer", func() bool { _, ok := two.app.liveToken(two.ctx, observer); return ok })
+	for token, kept := range map[string]*apppb.Token{control: controlKept, observer: observerKept} {
+		keepsInputOnTheReceivingNode(t, one, two, token, kept, input)
+	}
+	// Only the Node that answered with input records that it did.
+	for _, c := range one.tokenCalls() {
+		if c.GetRequestInput() {
+			t.Fatalf("the asking Node recorded input it never received: %v", c)
+		}
+	}
+}
+
+func keepsInputOnTheReceivingNode(t *testing.T, one, two *fixture, token string, kept *apppb.Token, input string) {
+	t.Helper()
 	for _, f := range []*fixture{two, one} {
 		for transport, raw := range requestListJSON(t, f, token) {
 			var result struct {
@@ -206,4 +222,87 @@ func requestListJSON(t *testing.T, f *fixture, token string) map[string]string {
 		t.Fatalf("request_list: %d %s", m.Code, m.Body)
 	}
 	return map[string]string{"HTTP": w.Body.String(), "MCP": reply.Result.Content[0].Text}
+}
+
+// A READ token made with requestInput reads, at the Node holding them, the
+// raw input of the permissions its scope reaches, and nothing more: it is
+// refused all a READ token is, and is the only kind of token below
+// CONTROL that may be made so. Each read is recorded, never the input.
+func TestRequestInputIsAReadTokensOnlyExtra(t *testing.T) {
+	f := newFixture(t)
+	_, in := f.tempProject()
+	_, out := f.tempProject()
+	const secret = `{"command":"echo synthetic-secret"}`
+	allow := &apppb.Option{Id: "allow", Label: "Allow", Kind: apppb.OptionKind_OPTION_KIND_ALLOW_ONCE}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		for id, s := range map[string]string{"mine": in, "theirs": out} {
+			r := &apppb.Request{Id: id, SessionId: s, CreatedMs: 1, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{
+				Tool: "Bash", Input: secret, Options: []*apppb.Option{allow}}}}
+			if err := putMessage(tx, requests, id, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Hour).UnixMilli()
+	session := &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}
+	for _, level := range []apppb.TokenLevel{apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, apppb.TokenLevel_TOKEN_LEVEL_MANAGE} {
+		f.reject("invalid", "token.create", &apppb.CreateToken{Id: "00000000000000aa", Hash: make([]byte, 32), Name: "x",
+			Scope: session, Level: level, RequestInput: true, ExpiresMs: later})
+	}
+	inputs := func(token string) map[string]any {
+		t.Helper()
+		code, got := f.api(loopback, token, "request.list", "{}")
+		if code != http.StatusOK {
+			t.Fatalf("request.list: %d %v", code, got)
+		}
+		seen := map[string]any{}
+		for _, r := range got["requests"].([]any) {
+			row := r.(map[string]any)
+			seen[row["id"].(string)] = row["permission"].(map[string]any)["input"]
+		}
+		return seen
+	}
+	plain, plainKept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	if got := inputs(plain); len(got) != 2 || got["mine"] != nil || got["theirs"] != nil {
+		t.Fatalf("a plain READ token read %v", got)
+	}
+	observer, observerKept := f.makeToken(&apppb.CreateToken{Scope: session, Level: apppb.TokenLevel_TOKEN_LEVEL_READ, RequestInput: true, ExpiresMs: later})
+	if got := inputs(observer); len(got) != 1 || got["mine"] != secret {
+		t.Fatalf("a session's observer read %v, want its session's input alone", got)
+	}
+	wide, _ := f.makeToken(&apppb.CreateToken{Scope: networkScope(), Level: apppb.TokenLevel_TOKEN_LEVEL_READ, RequestInput: true, ExpiresMs: later})
+	if got := inputs(wide); got["mine"] != secret || got["theirs"] != secret {
+		t.Fatalf("a Network's observer read %v", got)
+	}
+	if code, got := f.api(loopback, observer, "token.self", "{}"); code != http.StatusOK || got["requestInput"] != true || got["level"] != "TOKEN_LEVEL_READ" {
+		t.Fatalf("token.self: %d %v", code, got)
+	}
+	for _, c := range []struct{ method, body string }{
+		{"request.answer", `{"requestId":"mine","optionId":"allow"}`},
+		{"session.send", `{"session":"` + in + `","text":"hi"}`},
+		{"session.archive", `{"session":"` + in + `"}`},
+	} {
+		if code, got := f.api(loopback, observer, c.method, c.body); code != http.StatusForbidden {
+			t.Errorf("%s: %d %v", c.method, code, got)
+		}
+	}
+	if got := inputs(observer); len(got) != 1 {
+		t.Fatalf("the request was answered: %v", got)
+	}
+	read := map[string]int{}
+	for _, c := range f.tokenCalls() {
+		b, _ := proto.Marshal(c)
+		if strings.Contains(string(b), "synthetic-secret") {
+			t.Fatal("a token call's record holds the input")
+		}
+		if c.GetMethod() == requestListQuery && c.GetRequestInput() {
+			read[c.GetToken()]++
+		}
+	}
+	if read[observerKept.GetId()] != 2 || read[plainKept.GetId()] != 0 {
+		t.Fatalf("recorded input reads %v", read)
+	}
 }

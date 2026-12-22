@@ -6665,7 +6665,8 @@ export type ListedPermission = Message$1<"vandra.app.v1.ListedPermission"> & {
 
   /**
    * Only on the Node receiving the token. Raw tool arguments may contain
-   * secrets and are visible only to in-scope CONTROL or higher tokens.
+   * secrets and are visible only to in-scope CONTROL or higher tokens, or
+   * READ tokens made with request_input.
    *
    * @generated from field: optional string input = 5;
    */
