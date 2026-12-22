@@ -143,9 +143,9 @@ func (a *App) prepareArchiveGroup(ctx context.Context, pending []*apppb.Session,
 			if ctx.Err() != nil {
 				continue
 			}
-			candidate.held = nil
-			active++
-			a.turns.Go(func() {
+			// It works on its copy, so the lease changes hands only once
+			// it is known to run.
+			begun := a.turns.begin(func() {
 				if ctx.Err() == nil {
 					work.reason = a.prepareArchive(ctx, &work)
 				}
@@ -156,6 +156,10 @@ func (a *App) prepareArchiveGroup(ctx context.Context, pending []*apppb.Session,
 					a.pokeProcesses()
 				}
 			})
+			if begun {
+				candidate.held = nil
+				active++
+			}
 		}
 		if active == 0 {
 			return

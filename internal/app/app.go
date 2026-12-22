@@ -571,7 +571,7 @@ type App struct {
 	pendingAsks map[string]map[string]struct{}
 	sends       map[string]*rate.Limiter
 	wake        chan struct{}
-	turns       sync.WaitGroup
+	turns       workGroup
 	// stall is how long a turn may stay silent; see watch.
 	stall              time.Duration
 	workWait, workPoll time.Duration
@@ -1105,7 +1105,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		a.closeExitConns()
 		a.terminals.shutdown()
-		a.turns.Wait()
+		a.turns.closeAndWait()
 		a.closeOwned(context.Cause(ctx))
 		a.closeExitConns()
 	}()
