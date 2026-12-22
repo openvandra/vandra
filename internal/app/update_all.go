@@ -53,6 +53,11 @@ func (a *App) inspectAndApply(ctx context.Context, id keywire.NodeID, install bo
 		return u, nil
 	}
 	u.Available = plan.GetTarget().GetVersion()
+	u.AvailableSha256 = plan.GetTarget().GetSha256()
+	if plan.Target == nil {
+		u.AvailableRefused = false
+		u.LastFailure = nil
+	}
 	u.CheckedMs = time.Now().UnixMilli()
 	if consent.retrySHA256 != "" && consent.retrySHA256 != plan.GetTarget().GetSha256() {
 		return nil, updateChanged

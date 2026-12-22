@@ -1263,6 +1263,7 @@
                       "type": "boolean"
                     },
                     "availableSha256": {
+                      "description": "SHA-256 of the available package. Empty when no update is available.",
                       "type": "string"
                     },
                     "built": {
@@ -1465,6 +1466,7 @@
                     "type": "boolean"
                   },
                   "retrySha256": {
+                    "description": "Required with retryRefused. Copy availableSha256 from the confirmed offer. If the package changes, check again and confirm the new offer.",
                     "type": "string"
                   }
                 },
@@ -1500,6 +1502,7 @@
                       "type": "boolean"
                     },
                     "availableSha256": {
+                      "description": "SHA-256 of the available package. Empty when no update is available.",
                       "type": "string"
                     },
                     "built": {
@@ -1698,6 +1701,7 @@
                                 "type": "boolean"
                               },
                               "availableSha256": {
+                                "description": "SHA-256 of the available package. Empty when no update is available.",
                                 "type": "string"
                               },
                               "built": {

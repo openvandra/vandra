@@ -43,6 +43,44 @@ func TestRetryDigest(t *testing.T) {
 	}
 }
 
+type withdrawnUpdates struct{ countedUpdates }
+
+func (u *withdrawnUpdates) InspectUpdate(context.Context, bool) (UpdateInfo, string, *apppb.PlannedUpdate, error) {
+	return UpdateInfo{Version: "1", Available: "2", AvailableSHA256: strings.Repeat("a", 64), AvailableRefused: true}, "linux-amd64", nil, nil
+}
+
+func TestUpdateTokenWithdrawnOffer(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t, func(a *App) { a.Updates = &withdrawnUpdates{} })
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())
+	code, out := one.api(loopback, token, updateCheckQuery, `{"operationId":"withdrawn"}`)
+	if code != 200 || out["version"] != "1" || out["available"] != nil || out["availableSha256"] != nil || out["availableRefused"] != nil {
+		t.Fatalf("withdrawn offer: %d %v", code, out)
+	}
+}
+
+func TestUpdateTokenBatchSkipsRefused(t *testing.T) {
+	local, remote := &countedUpdates{}, &refusingUpdates{}
+	var first bool
+	one, two, _, _ := newNodeFixtures(t, func(a *App) {
+		if first {
+			a.Updates = remote
+		} else {
+			a.Updates = local
+			first = true
+		}
+	})
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())
+	code, out := one.api(loopback, token, updateAllCommand, `{"operationId":"all","force":true}`)
+	results, _ := out["results"].([]any)
+	if code != 200 || len(results) != 2 || remote.applied.Load() != 0 || local.applied.Load() != 1 {
+		t.Fatalf("batch: %d %v", code, out)
+	}
+	row, _ := results[0].(map[string]any)
+	if row["code"] != "refused" || row["node"] != two.app.selfID() {
+		t.Fatalf("refusal: %v", row)
+	}
+}
+
 func TestUpdateTokenImmediateRetry(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t, func(a *App) { a.Updates = &refusingUpdates{} })
 	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())

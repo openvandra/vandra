@@ -48,6 +48,7 @@ message Update {
   // here before it was installed: the Node installs it only when asked to
   // with retry_refused.
   bool available_refused = 15;
+  // SHA-256 of the available package. Empty when no update is available.
   string available_sha256 = 16 [json_name = "availableSha256"];
 }
 
@@ -145,6 +146,8 @@ message InstallUpdate {
   string node = 3;
   // Try again a release this Node refuses since it failed to start here.
   bool retry_refused = 4 [json_name = "retryRefused"];
+  // Required with retryRefused. Copy availableSha256 from the confirmed
+  // offer. If the package changes, check again and confirm the new offer.
   string retry_sha256 = 5 [json_name = "retrySha256"];
 }
 

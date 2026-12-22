@@ -276,10 +276,11 @@ type Update struct {
 	// available_refused says the available release twice failed to start
 	// here before it was installed: the Node installs it only when asked to
 	// with retry_refused.
-	AvailableRefused bool   `protobuf:"varint,15,opt,name=available_refused,json=availableRefused,proto3" json:"available_refused,omitempty"`
-	AvailableSha256  string `protobuf:"bytes,16,opt,name=available_sha256,json=availableSha256,proto3" json:"available_sha256,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	AvailableRefused bool `protobuf:"varint,15,opt,name=available_refused,json=availableRefused,proto3" json:"available_refused,omitempty"`
+	// SHA-256 of the available package. Empty when no update is available.
+	AvailableSha256 string `protobuf:"bytes,16,opt,name=available_sha256,json=availableSha256,proto3" json:"available_sha256,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Update) Reset() {
@@ -615,7 +616,9 @@ type InstallUpdate struct {
 	// Node name, ID or URI. Defaults to the token's Node or the receiving Node.
 	Node string `protobuf:"bytes,3,opt,name=node,proto3" json:"node,omitempty"`
 	// Try again a release this Node refuses since it failed to start here.
-	RetryRefused  bool   `protobuf:"varint,4,opt,name=retry_refused,json=retryRefused,proto3" json:"retry_refused,omitempty"`
+	RetryRefused bool `protobuf:"varint,4,opt,name=retry_refused,json=retryRefused,proto3" json:"retry_refused,omitempty"`
+	// Required with retryRefused. Copy availableSha256 from the confirmed
+	// offer. If the package changes, check again and confirm the new offer.
 	RetrySha256   string `protobuf:"bytes,5,opt,name=retry_sha256,json=retrySha256,proto3" json:"retry_sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

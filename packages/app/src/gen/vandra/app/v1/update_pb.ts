@@ -131,6 +131,8 @@ export type Update = Message<"vandra.app.v1.Update"> & {
   availableRefused: boolean;
 
   /**
+   * SHA-256 of the available package. Empty when no update is available.
+   *
    * @generated from field: string available_sha256 = 16;
    */
   availableSha256: string;
@@ -286,6 +288,9 @@ export type InstallUpdate = Message<"vandra.app.v1.InstallUpdate"> & {
   retryRefused: boolean;
 
   /**
+   * Required with retryRefused. Copy availableSha256 from the confirmed
+   * offer. If the package changes, check again and confirm the new offer.
+   *
    * @generated from field: string retry_sha256 = 5;
    */
   retrySha256: string;
