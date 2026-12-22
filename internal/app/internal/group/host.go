@@ -228,39 +228,71 @@ func (n *Node) revalidate(conf uint64, members []consensus.Member, joint bool) {
 }
 
 // Publish the reduced overlay only with its covering snapshot. A crash
-// before the transaction must leave every old denial in force.
+// before the transaction must leave every old denial in force. The fold,
+// encoding and shadowed view are prepared off the local gate; under it
+// only the version check, the transaction and publication remain.
 func (n *Node) saveReplacement(m *registrar.Machine) error {
 	prepared := preparedRows{}
 	if err := m.Save(prepared); err != nil {
 		return err
 	}
-	var held registrar.Restrictions
-	var body []byte
-	if n.cfg.LoadLocal != nil {
-		l := &n.local
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		held = l.held.Clone()
-		if err := m.RemoveCovered(&held); err != nil {
+	if n.cfg.LoadLocal == nil {
+		return n.writeReplacement(m, prepared, nil)
+	}
+	// n.m is stable while the caller holds n.mu.
+	var applied *registrar.Restrictions
+	if n.m != nil {
+		a := n.m.Restrictions()
+		if err := m.RemoveCovered(&a); err != nil {
 			return err
 		}
-		if n.m != nil {
-			applied := n.m.Restrictions()
-			if err := m.RemoveCovered(&applied); err != nil {
-				return err
-			}
-			if code := held.Merge(applied); code != registrar.CodeOK {
-				return (registrar.Result{Code: code}).Err()
+		applied = &a
+	}
+	fold := func(held *registrar.Restrictions) (bool, error) {
+		if err := m.RemoveCovered(held); err != nil {
+			return false, err
+		}
+		if applied != nil {
+			if code := held.Merge(*applied); code != registrar.CodeOK {
+				return false, (registrar.Result{Code: code}).Err()
 			}
 		}
-		if !m.CoversRetirements(held) {
-			return ErrEvidence
+		if !m.CoversRetirements(*held) {
+			return false, ErrEvidence
 		}
-		body = held.Encode()
-		if len(body) > 9<<20 {
-			return registrar.ErrFull
+		return true, nil
+	}
+	for {
+		o, err := n.prepareOverlay(fold)
+		if err != nil {
+			return err
+		}
+		view := m.AppliedView()
+		view.Shadow(o.held)
+		if done, err := n.commitReplacement(m, prepared, o, view); done {
+			return err
 		}
 	}
+}
+
+// commitReplacement reports false, writing nothing, when a local change
+// landed after o was prepared.
+func (n *Node) commitReplacement(m *registrar.Machine, prepared preparedRows, o overlay, view *registrar.Machine) (bool, error) {
+	l := &n.local
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !n.current(o) {
+		return false, nil
+	}
+	if err := n.writeReplacement(m, prepared, o.body); err != nil {
+		return true, err
+	}
+	l.held, l.view = o.held, view
+	l.version++
+	return true, nil
+}
+
+func (n *Node) writeReplacement(m *registrar.Machine, prepared preparedRows, body []byte) error {
 	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
@@ -279,13 +311,6 @@ func (n *Node) saveReplacement(m *registrar.Machine) error {
 	})
 	if err != nil {
 		n.failed = err
-		return err
 	}
-	if body != nil {
-		n.local.held = held
-		n.local.version++
-		n.local.view = m.AppliedView()
-		n.local.view.Shadow(held)
-	}
-	return nil
+	return err
 }

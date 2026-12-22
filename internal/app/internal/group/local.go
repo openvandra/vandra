@@ -34,16 +34,37 @@ func (n *Node) publishApplied() {
 	if n.cfg.LoadLocal == nil || n.m == nil {
 		return
 	}
-	v := n.m.AppliedView()
-	n.local.mu.Lock()
-	h := n.local.held.Clone()
-	if v.PruneEnded(&h) {
-		_ = n.persistHeld(h)
+	for {
+		o, err := n.prepareOverlay(func(h *registrar.Restrictions) (bool, error) { return n.m.PruneEnded(h), nil })
+		v := n.m.AppliedView()
+		v.Shadow(o.held)
+		if n.publishView(v, o, err == nil) {
+			return
+		}
 	}
-	v.Shadow(n.local.held)
-	n.local.view = v
+}
+
+// publishView reports false, publishing nothing, when a local change
+// landed after o was prepared. A pruned overlay is saved when it fits.
+func (n *Node) publishView(v *registrar.Machine, o overlay, fits bool) bool {
+	l := &n.local
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !n.current(o) {
+		return false
+	}
+	if fits && o.body != nil {
+		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return putHeld(tx, n.cfg.Network, o.body) })
+		if err != nil {
+			l.uncertain = true
+		} else {
+			l.held = o.held
+			l.version++
+		}
+	}
+	l.view = v
 	n.retryPending()
-	n.local.mu.Unlock()
+	return true
 }
 
 func (n *Node) restoreLocal(ctx context.Context) error {

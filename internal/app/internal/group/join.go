@@ -203,25 +203,46 @@ func (n *Node) joined() error {
 }
 
 func (n *Node) persistJoin(js *joinState) error {
-	n.local.mu.Lock()
-	defer n.local.mu.Unlock()
-	// The old machine may be the only durable copy of a denial.
-	held := n.local.held.Clone()
+	// The old machine may be the only durable copy of a denial. n.m is
+	// stable while the caller holds n.mu.
+	var applied *registrar.Restrictions
 	if n.m != nil {
-		if code := held.Merge(n.m.Restrictions()); code != registrar.CodeOK {
-			return (registrar.Result{Code: code}).Err()
+		a := n.m.Restrictions()
+		applied = &a
+	}
+	fold := func(held *registrar.Restrictions) (bool, error) {
+		if applied != nil {
+			if code := held.Merge(*applied); code != registrar.CodeOK {
+				return false, (registrar.Result{Code: code}).Err()
+			}
+		}
+		return true, nil
+	}
+	for {
+		o, err := n.prepareOverlay(fold)
+		if err != nil {
+			return err
+		}
+		if done, err := n.commitJoin(js, o); done {
+			return err
 		}
 	}
-	body := held.Encode()
-	if len(body) > 9<<20 {
-		return registrar.ErrFull
-	}
+}
 
+// commitJoin reports false, writing nothing, when a local change landed
+// after o was prepared.
+func (n *Node) commitJoin(js *joinState, o overlay) (bool, error) {
+	l := &n.local
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !n.current(o) {
+		return false, nil
+	}
 	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
 		}
-		if err := putHeld(tx, n.cfg.Network, body); err != nil {
+		if err := putHeld(tx, n.cfg.Network, o.body); err != nil {
 			return err
 		}
 		if err := tx.Delete(LocalCollection, "transition"); err != nil {
@@ -236,12 +257,12 @@ func (n *Node) persistJoin(js *joinState) error {
 		return n.putAuthority(tx, nil, js, true)
 	})
 	if err != nil {
-		n.local.uncertain = true
-		return err
+		l.uncertain = true
+		return true, err
 	}
-	n.local.held = held
-	n.local.version++
-	n.local.provisional = true
-	n.local.view = nil
-	return nil
+	l.held = o.held
+	l.version++
+	l.provisional = true
+	l.view = nil
+	return true, nil
 }
