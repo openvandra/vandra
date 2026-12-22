@@ -106,9 +106,10 @@ func (n *Node) loadTransition(ctx context.Context, m *registrar.Machine) error {
 	return nil
 }
 
-// stageWrite bounds the commit of an installed epoch. Its rows are at most
-// the 16 MiB image, written to the store's log and again to its tables: about
-// half a minute on a disk that manages 1 MiB/s, and as much again to spare.
+// stageWrite is the time given to write an installed epoch. Its rows are at
+// most the 16 MiB image, written to the store's log and again to its tables:
+// about half a minute on a disk that manages 1 MiB/s, and as much again to
+// spare. A wait for the store's own lock can take longer than it.
 const stageWrite = time.Minute
 
 // Stage a new log under its own directory. No message can reach it before
