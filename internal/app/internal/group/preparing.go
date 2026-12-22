@@ -174,17 +174,19 @@ func (n *Node) abortAttempt(p RecoveryPlan) {
 		n.fail(err)
 	}
 }
+
+// abortSeal answers without an error only when the seal is closed here: it is
+// durably aborted, this Node holds none, or it holds one of a higher serial.
+// What epoch this Node is of, and whether it is joining or retired, say
+// nothing about a seal it still holds.
 func (n *Node) abortSeal(ctx context.Context, from uint64, r reservation) (reply, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if r.Epoch.Node != from || r.Serial == 0 || n.failed != nil {
 		return reply{}, ErrEvidence
 	}
-	if n.m == nil || n.retired() {
-		return reply{}, nil
-	}
 	old, ok := n.repair.reservations[from]
-	if !ok || old.Serial > r.Serial || n.m.Epoch.N >= r.Epoch.N {
+	if !ok || old.Serial > r.Serial {
 		return reply{}, nil
 	}
 	if old.Serial != r.Serial || old.Attempt != r.Attempt || old.Epoch != r.Epoch || old.Plan != [32]byte{} && old.Plan != r.Plan {
