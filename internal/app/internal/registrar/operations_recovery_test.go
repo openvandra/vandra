@@ -128,3 +128,27 @@ func TestRecoveryMakesRunningCallsUncertain(t *testing.T) {
 		t.Fatal("a call of the old epoch still counts as running", got)
 	}
 }
+
+// Until a recovery is confirmed no call starts, but one that was running
+// can be acknowledged.
+func TestRecoveryAdmitsNoNewCall(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Reconcile(1)
+	m.Apply(1, dispatch("lost"))
+	m.Reconcile(2)
+	lost := m.ledger.entries[opKey{"device", "lost"}]
+	if err := m.Recover(consensus.Epoch{N: 2, Node: 1}, [32]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Apply(2, dispatch("new")); got.Code != CodeReserved {
+		t.Fatal("dispatched before the recovery was confirmed", got)
+	}
+	ack := Proposal{Principal: "device", Op: "ack", At: 2, Command: Command{Kind: KindAck, Actor: "person", Key: "lost", Generation: lost.Generation, IfRevision: lost.Result.Revision}}
+	if got := m.Apply(3, ack); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	m.recovery.Recovering = false
+	if got := m.Apply(4, dispatch("new")); got.Status != Pending {
+		t.Fatal("the refusal outlived the recovery", got)
+	}
+}

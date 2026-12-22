@@ -52,6 +52,10 @@ func (m *Machine) execute(entry ledgerEntry, p Proposal) Result {
 		if command.Key == "" || len(command.Key) > maxTarget || command.Call == "" || len(command.Call) > MaxOp || command.Method == "" || command.Generation == "" || len(command.Value) > MaxEntry {
 			return Result{Code: CodeInvalid}
 		}
+		// Not recorded, so the same op can be asked again once confirmed.
+		if m.Recovering() {
+			return Result{Code: CodeReserved}
+		}
 		entry.Result.Status = Pending
 		entry.Result.Call = command.Call
 	}
