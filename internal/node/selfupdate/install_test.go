@@ -10,6 +10,18 @@ import (
 	"testing"
 )
 
+func TestCanonicalDigest(t *testing.T) {
+	server := newReleaseServer(t, []byte("package"))
+	file := server.fileEntry()
+	file.SHA256 = strings.ToUpper(file.SHA256)
+	server.publishFile(100, server.key, file)
+	updater := server.updater("linux-amd64", filepath.Join(t.TempDir(), "vandra"))
+	release, ok, err := updater.Check(t.Context())
+	if err != nil || !ok || release.File.SHA256 != strings.ToLower(file.SHA256) {
+		t.Fatalf("digest: %q %v", release.File.SHA256, err)
+	}
+}
+
 func TestInstallRejectsTamperedFile(t *testing.T) {
 	file := []byte("the release")
 	for _, tc := range []struct {
@@ -175,16 +187,24 @@ func TestInstallGivesUpAReleaseThatDoesNotStart(t *testing.T) {
 		file                   []byte
 	}{
 		{"linux-amd64", "vandra", "vandra", targz(t, map[string]string{"vandra": "new"})},
+		{"darwin-arm64", "Vandra.app/Contents/Helpers/vandra", "Vandra.app/Contents/Helpers/vandra", []byte("zip")},
 		{"windows-amd64", "vandra.exe", "vandra.exe", zipped(t, "vandra.exe")},
 		{"windows-amd64", "bin/vandra.exe", "bin/vandra.exe", zipped(t, "Vandra.exe", "bin/vandra.exe")},
 	} {
 		s := newReleaseServer(t, test.file)
 		dir := t.TempDir()
 		exe := writeFile(t, filepath.Join(dir, test.exe), "old")
-		if test.exe != filepath.Base(test.exe) {
+		if test.exe == "bin/vandra.exe" {
 			writeFile(t, filepath.Join(dir, "Vandra.exe"), "old")
 		}
 		u := s.updater(test.platform, exe)
+		if test.platform == "darwin-arm64" {
+			u.Codesign = fakeCodesign{bundle: filepath.Join(dir, appName), team: "TEAM1"}
+			u.Unpack = func(_ context.Context, _, destination string) error {
+				writeFile(t, filepath.Join(destination, test.exe), "new")
+				return nil
+			}
+		}
 		u.Trial = func(_ context.Context, program string) error {
 			if !strings.HasSuffix(filepath.ToSlash(program), "/"+test.program) {
 				t.Errorf("%s: starts %s", test.exe, program)

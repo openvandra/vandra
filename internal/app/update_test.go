@@ -19,7 +19,7 @@ type fakeUpdates struct {
 
 func (u *fakeUpdates) CheckUpdate() UpdateInfo { return UpdateInfo{State: UpdateChecking} }
 
-func (u *fakeUpdates) InstallUpdate(context.Context, bool) (UpdateInfo, error) {
+func (u *fakeUpdates) InstallUpdate(context.Context, string) (UpdateInfo, error) {
 	u.installs++
 	return UpdateInfo{State: UpdateDownloading}, u.err
 }
@@ -135,7 +135,7 @@ func (u *fakeUpdates) ApplyUpdate(ctx context.Context, plan *apppb.PlannedUpdate
 	if plan.Version != "2" {
 		return UpdateInfo{}, errors.New("wrong release")
 	}
-	return u.InstallUpdate(ctx, plan.RetryRefused)
+	return u.InstallUpdate(ctx, plan.Sha256)
 }
 
 func TestUpdateOverOwnerConnection(t *testing.T) {
@@ -160,6 +160,7 @@ type refusingUpdates struct{ countedUpdates }
 func (u *refusingUpdates) InspectUpdate(ctx context.Context, check bool) (UpdateInfo, string, *apppb.PlannedUpdate, error) {
 	info, platform, target, err := u.countedUpdates.InspectUpdate(ctx, check)
 	info.AvailableRefused = true
+	info.AvailableSHA256 = strings.Repeat("a", 64)
 	info.State, info.Error = UpdateError, "trial failed"
 	return info, platform, target, err
 }
@@ -176,7 +177,7 @@ func TestUpdateAllLeavesARefusedRelease(t *testing.T) {
 		t.Fatalf("update all: %v, %v, %d installs", &all, err, u.applied.Load())
 	}
 	_, self := f.app.self()
-	if _, err := f.app.inspectAndApply(f.ctx, self, true, updateConsent{retryRefused: true}); err != nil || u.applied.Load() != 1 {
+	if _, err := f.app.inspectAndApply(f.ctx, self, true, updateConsent{retrySHA256: strings.Repeat("a", 64)}); err != nil || u.applied.Load() != 1 {
 		t.Fatalf("retry: %v, %d installs", err, u.applied.Load())
 	}
 }

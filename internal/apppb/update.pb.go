@@ -270,13 +270,14 @@ type Update struct {
 	// The host and architecture of this running build.
 	Hostname string `protobuf:"bytes,12,opt,name=hostname,proto3" json:"hostname,omitempty"`
 	Arch     string `protobuf:"bytes,13,opt,name=arch,proto3" json:"arch,omitempty"`
-	// last_failure is the last release this Node could not install, kept
-	// through restarts until it runs that release or a newer one.
+	// last_failure describes the offered package, or the last failure
+	// before the first check after a restart.
 	LastFailure *UpdateFailure `protobuf:"bytes,14,opt,name=last_failure,json=lastFailure,proto3" json:"last_failure,omitempty"`
 	// available_refused says the available release twice failed to start
 	// here before it was installed: the Node installs it only when asked to
 	// with retry_refused.
-	AvailableRefused bool `protobuf:"varint,15,opt,name=available_refused,json=availableRefused,proto3" json:"available_refused,omitempty"`
+	AvailableRefused bool   `protobuf:"varint,15,opt,name=available_refused,json=availableRefused,proto3" json:"available_refused,omitempty"`
+	AvailableSha256  string `protobuf:"bytes,16,opt,name=available_sha256,json=availableSha256,proto3" json:"available_sha256,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -414,6 +415,13 @@ func (x *Update) GetAvailableRefused() bool {
 		return x.AvailableRefused
 	}
 	return false
+}
+
+func (x *Update) GetAvailableSha256() string {
+	if x != nil {
+		return x.AvailableSha256
+	}
+	return ""
 }
 
 // UpdateFailure says why a release was not installed; the Node went on
@@ -607,7 +615,8 @@ type InstallUpdate struct {
 	// Node name, ID or URI. Defaults to the token's Node or the receiving Node.
 	Node string `protobuf:"bytes,3,opt,name=node,proto3" json:"node,omitempty"`
 	// Try again a release this Node refuses since it failed to start here.
-	RetryRefused  bool `protobuf:"varint,4,opt,name=retry_refused,json=retryRefused,proto3" json:"retry_refused,omitempty"`
+	RetryRefused  bool   `protobuf:"varint,4,opt,name=retry_refused,json=retryRefused,proto3" json:"retry_refused,omitempty"`
+	RetrySha256   string `protobuf:"bytes,5,opt,name=retry_sha256,json=retrySha256,proto3" json:"retry_sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -668,6 +677,13 @@ func (x *InstallUpdate) GetRetryRefused() bool {
 		return x.RetryRefused
 	}
 	return false
+}
+
+func (x *InstallUpdate) GetRetrySha256() string {
+	if x != nil {
+		return x.RetrySha256
+	}
+	return ""
 }
 
 // Query "update.set" turns the Node's own checks on or off and answers
@@ -1183,7 +1199,7 @@ var File_vandra_app_v1_update_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/update.proto\x12\rvandra.app.v1\x1a\x1evandra/app/v1/api_fields.proto\"\xed\x03\n" +
+	"\x1avandra/app/v1/update.proto\x12\rvandra.app.v1\x1a\x1evandra/app/v1/api_fields.proto\"\x98\x04\n" +
 	"\x06Update\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
 	"\x05built\x18\x02 \x01(\x03R\x05built\x12\x1c\n" +
@@ -1203,7 +1219,8 @@ const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\bhostname\x18\f \x01(\tR\bhostname\x12\x12\n" +
 	"\x04arch\x18\r \x01(\tR\x04arch\x12?\n" +
 	"\flast_failure\x18\x0e \x01(\v2\x1c.vandra.app.v1.UpdateFailureR\vlastFailure\x12+\n" +
-	"\x11available_refused\x18\x0f \x01(\bR\x10availableRefused\"\xb3\x02\n" +
+	"\x11available_refused\x18\x0f \x01(\bR\x10availableRefused\x12)\n" +
+	"\x10available_sha256\x18\x10 \x01(\tR\x0favailableSha256\"\xb3\x02\n" +
 	"\rUpdateFailure\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
 	"\x05built\x18\x02 \x01(\x03R\x05built\x120\n" +
@@ -1216,12 +1233,13 @@ const file_vandra_app_v1_update_proto_rawDesc = "" +
 	"\bretry_ms\x18\t \x01(\x03R\aretryMs\"J\n" +
 	"\vCheckUpdate\x12'\n" +
 	"\foperation_id\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\voperationId\x12\x12\n" +
-	"\x04node\x18\x03 \x01(\tR\x04node\"\x87\x01\n" +
+	"\x04node\x18\x03 \x01(\tR\x04node\"\xaa\x01\n" +
 	"\rInstallUpdate\x12\x14\n" +
 	"\x05force\x18\x01 \x01(\bR\x05force\x12'\n" +
 	"\foperation_id\x18\x02 \x01(\tB\x04\xc8\xf3\x18\x01R\voperationId\x12\x12\n" +
 	"\x04node\x18\x03 \x01(\tR\x04node\x12#\n" +
-	"\rretry_refused\x18\x04 \x01(\bR\fretryRefused\"*\n" +
+	"\rretry_refused\x18\x04 \x01(\bR\fretryRefused\x12!\n" +
+	"\fretry_sha256\x18\x05 \x01(\tR\vretrySha256\"*\n" +
 	"\tSetUpdate\x12\x1d\n" +
 	"\n" +
 	"auto_check\x18\x01 \x01(\bR\tautoCheck\"%\n" +

@@ -41,13 +41,14 @@ message Update {
   // The host and architecture of this running build.
   string hostname = 12;
   string arch = 13;
-  // last_failure is the last release this Node could not install, kept
-  // through restarts until it runs that release or a newer one.
+  // last_failure describes the offered package, or the last failure
+  // before the first check after a restart.
   UpdateFailure last_failure = 14;
   // available_refused says the available release twice failed to start
   // here before it was installed: the Node installs it only when asked to
   // with retry_refused.
   bool available_refused = 15;
+  string available_sha256 = 16 [json_name = "availableSha256"];
 }
 
 // UpdateFailure says why a release was not installed; the Node went on
@@ -144,6 +145,7 @@ message InstallUpdate {
   string node = 3;
   // Try again a release this Node refuses since it failed to start here.
   bool retry_refused = 4 [json_name = "retryRefused"];
+  string retry_sha256 = 5 [json_name = "retrySha256"];
 }
 
 // Query "update.set" turns the Node's own checks on or off and answers

@@ -29,7 +29,10 @@ func validUpdateID(id string) bool {
 }
 
 // updateConsent is what the caller of an install explicitly allowed.
-type updateConsent struct{ force, retryRefused bool }
+type updateConsent struct {
+	force       bool
+	retrySHA256 string
+}
 
 // inspectAndApply reuses the CLI's signed plan. A check never calls
 // CheckUpdate, which can automatically install a required release.
@@ -51,13 +54,16 @@ func (a *App) inspectAndApply(ctx context.Context, id keywire.NodeID, install bo
 	}
 	u.Available = plan.GetTarget().GetVersion()
 	u.CheckedMs = time.Now().UnixMilli()
+	if consent.retrySHA256 != "" && consent.retrySHA256 != plan.GetTarget().GetSha256() {
+		return nil, updateChanged
+	}
 	if !install || plan.Target == nil {
 		return u, nil
 	}
-	if u.AvailableRefused && !consent.retryRefused {
+	if u.AvailableRefused && consent.retrySHA256 == "" {
 		return nil, updateRefused
 	}
-	plan.Target.Force, plan.Target.RetryRefused = consent.force, consent.retryRefused
+	plan.Target.Force, plan.Target.RetryRefused = consent.force, consent.retrySHA256 != ""
 	result, err := a.OwnerUpdate(ctx, id, false, plan.Target)
 	if err != nil {
 		return nil, err

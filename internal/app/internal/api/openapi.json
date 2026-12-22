@@ -1262,6 +1262,9 @@
                       "description": "available_refused says the available release twice failed to start here before it was installed: the Node installs it only when asked to with retry_refused.",
                       "type": "boolean"
                     },
+                    "availableSha256": {
+                      "type": "string"
+                    },
                     "built": {
                       "format": "int64",
                       "type": "string"
@@ -1281,7 +1284,7 @@
                     },
                     "lastFailure": {
                       "additionalProperties": false,
-                      "description": "last_failure is the last release this Node could not install, kept through restarts until it runs that release or a newer one.",
+                      "description": "last_failure describes the offered package, or the last failure before the first check after a restart.",
                       "properties": {
                         "built": {
                           "format": "int64",
@@ -1460,6 +1463,9 @@
                   "retryRefused": {
                     "description": "Try again a release this Node refuses since it failed to start here.",
                     "type": "boolean"
+                  },
+                  "retrySha256": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -1493,6 +1499,9 @@
                       "description": "available_refused says the available release twice failed to start here before it was installed: the Node installs it only when asked to with retry_refused.",
                       "type": "boolean"
                     },
+                    "availableSha256": {
+                      "type": "string"
+                    },
                     "built": {
                       "format": "int64",
                       "type": "string"
@@ -1512,7 +1521,7 @@
                     },
                     "lastFailure": {
                       "additionalProperties": false,
-                      "description": "last_failure is the last release this Node could not install, kept through restarts until it runs that release or a newer one.",
+                      "description": "last_failure describes the offered package, or the last failure before the first check after a restart.",
                       "properties": {
                         "built": {
                           "format": "int64",
@@ -1688,6 +1697,9 @@
                                 "description": "available_refused says the available release twice failed to start here before it was installed: the Node installs it only when asked to with retry_refused.",
                                 "type": "boolean"
                               },
+                              "availableSha256": {
+                                "type": "string"
+                              },
                               "built": {
                                 "format": "int64",
                                 "type": "string"
@@ -1707,7 +1719,7 @@
                               },
                               "lastFailure": {
                                 "additionalProperties": false,
-                                "description": "last_failure is the last release this Node could not install, kept through restarts until it runs that release or a newer one.",
+                                "description": "last_failure describes the offered package, or the last failure before the first check after a restart.",
                                 "properties": {
                                   "built": {
                                     "format": "int64",

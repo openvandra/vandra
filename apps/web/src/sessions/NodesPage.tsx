@@ -161,7 +161,7 @@ function MachineFacts({
                   size="xs"
                   className="h-auto px-0 text-foreground text-sm"
                   disabled={busy}
-                  onClick={() => void install([node], false, retry)}
+                  onClick={() => void install([node], false, retry ? update.availableSha256 : "")}
                 >
                   {retry ? t("update.retry") : t("machine.updateTo", { version: update.available })}
                 </Button>,

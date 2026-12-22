@@ -635,7 +635,7 @@ type reservingUpdates struct {
 	a *App
 }
 
-func (u *reservingUpdates) InstallUpdate(ctx context.Context, retry bool) (UpdateInfo, error) {
+func (u *reservingUpdates) InstallUpdate(ctx context.Context, retry string) (UpdateInfo, error) {
 	release, err := u.a.ReserveUpdate(ctx)
 	if err != nil {
 		return UpdateInfo{}, err
@@ -645,7 +645,7 @@ func (u *reservingUpdates) InstallUpdate(ctx context.Context, retry bool) (Updat
 }
 
 func (u *reservingUpdates) ApplyUpdate(ctx context.Context, _ *apppb.PlannedUpdate) (UpdateInfo, error) {
-	return u.InstallUpdate(ctx, false)
+	return u.InstallUpdate(ctx, "")
 }
 
 func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {

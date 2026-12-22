@@ -32,10 +32,21 @@ func (u *countedUpdates) ApplyUpdate(_ context.Context, p *apppb.PlannedUpdate) 
 	return UpdateInfo{Version: "1", State: UpdateDownloading}, nil
 }
 
+func TestRetryDigest(t *testing.T) {
+	updates := &refusingUpdates{}
+	fixture := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Updates = updates })
+	for _, digest := range []string{"", strings.Repeat("b", 64)} {
+		args := mustMarshal(&apppb.InstallUpdate{RetryRefused: true, Force: true, RetrySha256: digest})
+		if _, err := (updateInstaller{fixture.app}).Query(fixture.ctx, keywire.Peer{}, args); err == nil || updates.installs != 0 {
+			t.Fatalf("accepted retry for %q: %v", digest, err)
+		}
+	}
+}
+
 func TestUpdateTokenImmediateRetry(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t, func(a *App) { a.Updates = &refusingUpdates{} })
 	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())
-	code, out := one.api(loopback, token, updateInstallQuery, `{"operationId":"retry","node":"two","retryRefused":true}`)
+	code, out := one.api(loopback, token, updateInstallQuery, `{"operationId":"retry","node":"two","retryRefused":true,"retrySha256":"`+strings.Repeat("a", 64)+`"}`)
 	if code != 200 || two.app.Updates.(*refusingUpdates).applied.Load() != 1 {
 		t.Fatalf("immediate retry: %d %v", code, out)
 	}

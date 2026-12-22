@@ -199,7 +199,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		t.Fatalf("check found %q", info.Available)
 	}
 	publish(300, "3.0.0", "/b")
-	if _, err := m.InstallUpdate(t.Context(), false); err != nil {
+	if _, err := m.InstallUpdate(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateReady || info.Available != "3.0.0" || installed(exe) != "b" {
@@ -210,7 +210,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 	m.CheckUpdate()
 	settled(m)
 	publish(50, "0.5.0", "/a")
-	if _, err := m.InstallUpdate(t.Context(), false); err != nil {
+	if _, err := m.InstallUpdate(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateIdle || info.Error != "" || info.Available != "" || installed(exe) != "old" {
@@ -220,7 +220,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 	// One that never saw a release looks for it as it installs.
 	publish(400, "4.0.0", "/c")
 	m, exe = start()
-	if _, err := m.InstallUpdate(t.Context(), false); err != nil {
+	if _, err := m.InstallUpdate(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if info := settled(m); info.State != app.UpdateReady || info.Available != "4.0.0" || installed(exe) != "c" {
@@ -269,7 +269,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 			return func() {}, nil
 		}
 		// Asked for or required, the release takes the same reservation.
-		if _, err := m.InstallUpdate(t.Context(), false); !errors.Is(err, app.ErrAgentsInstalling) {
+		if _, err := m.InstallUpdate(t.Context(), ""); !errors.Is(err, app.ErrAgentsInstalling) {
 			t.Fatalf("an update asked while an agent installs: %v", err)
 		}
 		m.CheckUpdate()
@@ -316,7 +316,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		m.dir, m.try = dir, fail
 		m.CheckUpdate()
 		settled(m)
-		if _, err := m.InstallUpdate(t.Context(), false); err != nil {
+		if _, err := m.InstallUpdate(t.Context(), ""); err != nil {
 			t.Fatal(err)
 		}
 		if info := settled(m); tried != 1 || info.State != app.UpdateError {
@@ -333,22 +333,97 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 		// Consent to retry one covers no other published since.
 		m.state.Refused = append(m.state.Refused, refusedRelease{SHA256: digest("/b"), Version: "3.0.0", Built: 300})
 		publish(300, "3.0.0", "/b")
-		if _, err := m.InstallUpdate(t.Context(), true); err != nil {
+		if _, err := m.InstallUpdate(t.Context(), digest("/a")); err != nil {
 			t.Fatal(err)
 		}
 		if settled(m); tried != 1 {
 			t.Fatal("tried a refused release nobody asked for")
+		}
+		m.CheckUpdate()
+		settled(m)
+		if _, err := m.InstallUpdate(t.Context(), digest("/a")); !errors.Is(err, errTargetChanged) || tried != 1 {
+			t.Fatalf("stale confirmation: %v after %d trials", err, tried)
 		}
 
 		publish(200, "2.0.0", "/a", true)
 		m.CheckUpdate()
 		settled(m)
 		m.try = func(context.Context, string, selfupdate.Release) error { return nil }
-		if _, err := m.InstallUpdate(t.Context(), true); err != nil {
+		if _, err := m.InstallUpdate(t.Context(), digest("/a")); err != nil {
 			t.Fatal(err)
 		}
 		if info := settled(m); info.State != app.UpdateReady || info.LastFailure != nil || installed(exe) != "a" || m.state.refuses(digest("/a")) {
 			t.Fatalf("retried: file=%q, %+v", installed(exe), info)
+		}
+	})
+	t.Run("decline waits from last manual attempt through recheck", func(t *testing.T) {
+		publish(200, "2.0.0", "/a", true)
+		m, _ := start()
+		now := time.Now()
+		m.now = func() time.Time { return now }
+		tried := 0
+		m.try = func(context.Context, string, selfupdate.Release) error {
+			tried++
+			return &trialError{reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_DECLINED}
+		}
+		for range 2 {
+			now = now.Add(time.Hour)
+			if _, err := m.InstallUpdate(t.Context(), ""); err != nil {
+				t.Fatal(err)
+			}
+			if info := settled(m); info.LastFailure.GetRetryMs() != now.Add(24*time.Hour).UnixMilli() {
+				t.Errorf("manual decline: %v", info.LastFailure)
+			}
+		}
+		state, err := loadUpdateState(m.dir, 100)
+		if err != nil || state.waits(digest("/a"), now.Add(-time.Hour)) || state.waits(digest("/b"), now) {
+			t.Fatalf("clock rollback or different digest: %v", err)
+		}
+		m.state = state
+		now = now.Add(23*time.Hour + 31*time.Minute)
+		publish(300, "3.0.0", "/b", true)
+		m.reserve = func(context.Context) (func(), error) {
+			publish(200, "2.0.0", "/a", true)
+			return func() {}, nil
+		}
+		m.CheckUpdate()
+		if info := settled(m); tried != 2 || info.State != app.UpdateIdle || info.Available != "2.0.0" {
+			t.Fatalf("early automatic retry: %d %+v", tried, info)
+		}
+		now = now.Add(29 * time.Minute)
+		m.CheckUpdate()
+		if settled(m); tried != 3 {
+			t.Fatal("no retry at 24 hours")
+		}
+	})
+	t.Run("failure follows offered digest", func(t *testing.T) {
+		m, _ := start()
+		m.info.AutoCheck = false
+		for _, path := range []string{"/a", "/b"} {
+			publish(200, "2.0.0", path)
+			m.CheckUpdate()
+			if info := settled(m); info.LastFailure != nil {
+				t.Errorf("another package: %v", info.LastFailure)
+			}
+			m.try = func(context.Context, string, selfupdate.Release) error {
+				if path == "/a" {
+					return &trialError{reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED}
+				}
+				return &trialError{reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NO_SPACE}
+			}
+			if _, err := m.InstallUpdate(t.Context(), ""); err != nil {
+				t.Fatal(err)
+			}
+			settled(m)
+		}
+		publish(200, "2.0.0", "/a", true)
+		inspection, _, _, err := m.InspectUpdate(t.Context(), true)
+		m.CheckUpdate()
+		for _, info := range []app.UpdateInfo{inspection, settled(m)} {
+			failure := info.LastFailure
+			if err != nil || !failure.GetRequired() || !failure.GetRefused() || failure.GetReason() != apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED {
+				t.Errorf("restored release: %v %v", failure, err)
+			}
 		}
 	})
 	t.Run("a troubled machine tries again later", func(t *testing.T) {
@@ -369,7 +444,7 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 			}
 			now = now.Add(time.Hour)
 		}
-		if _, err := m.InstallUpdate(t.Context(), false); err != nil {
+		if _, err := m.InstallUpdate(t.Context(), ""); err != nil {
 			t.Fatal(err)
 		}
 		if settled(m); tried != 5 {
@@ -460,7 +535,7 @@ func TestAnInstallsStalledRecheckLetsTheReservationGo(t *testing.T) {
 		m.info.Unsupported, m.info.Available = "", "2.0.0"
 		var released atomic.Bool
 		m.reserve = func(context.Context) (func(), error) { return func() { released.Store(true) }, nil }
-		if _, err := m.InstallUpdate(t.Context(), false); err != nil {
+		if _, err := m.InstallUpdate(t.Context(), ""); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(updateCheckTimeout)

@@ -11,9 +11,9 @@ import { updateEach, updateOrder } from "./update.ts";
 export function useUpdateInstall(entryKey: string) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [running, setRunning] = useState<NodeClient[]>([]);
-  const [retrying, setRetrying] = useState(false);
+  const [retrying, setRetrying] = useState("");
   const [busy, setBusy] = useState(false);
-  const install = async (targets: NodeClient[], force = false, retry = false) => {
+  const install = async (targets: NodeClient[], force = false, retry = "") => {
     setBusy(true);
     const result = await updateEach(
       updateOrder(targets, (n) => n.entry.key === entryKey),

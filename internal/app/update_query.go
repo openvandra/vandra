@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -19,6 +20,8 @@ const (
 var noUpdates = &state.Rejection{Code: "unavailable", Message: "this Node manages no updates"}
 
 var updateRefused = &state.Rejection{Code: "refused", Message: ErrUpdateRefused.Error() + "; ask to retry it to install it anyway"}
+
+var updateChanged = &state.Rejection{Code: "changed", Message: "Check for updates and confirm the selected package again."}
 
 // updateChecker answers the "update.check" query.
 type updateChecker struct{ a *App }
@@ -58,18 +61,31 @@ func (h updateInstaller) Query(ctx context.Context, peer keywire.Peer, args []by
 	if h.a.Updates == nil {
 		return nil, noUpdates
 	}
+	var retry string
+	if q.RetryRefused {
+		if len(q.RetrySha256) != 64 {
+			return nil, updateChanged
+		}
+		retry = strings.ToLower(q.RetrySha256)
+	}
 	if _, token := tokenFrom(ctx, peer); token {
 		_, self := h.a.self()
-		u, err := h.a.inspectAndApply(ctx, self, true, updateConsent{force: q.Force, retryRefused: q.RetryRefused})
+		u, err := h.a.inspectAndApply(ctx, self, true, updateConsent{force: q.Force, retrySHA256: retry})
 		if err != nil {
 			return nil, err
 		}
 		return proto.Marshal(u)
 	}
+	if retry != "" {
+		current, _, _, err := h.a.Updates.InspectUpdate(ctx, false)
+		if err != nil || current.AvailableSHA256 != retry {
+			return nil, updateChanged
+		}
+	}
 	if err := h.a.prepareNodeUpdate(ctx, q.Force); err != nil {
 		return nil, err
 	}
-	info, err := h.a.Updates.InstallUpdate(ctx, q.RetryRefused)
+	info, err := h.a.Updates.InstallUpdate(ctx, retry)
 	if errors.Is(err, ErrAgentsInstalling) {
 		return nil, &state.Rejection{Code: "installing", Message: ErrAgentsInstalling.Error()}
 	}

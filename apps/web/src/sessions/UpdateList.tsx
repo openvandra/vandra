@@ -195,7 +195,7 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                   size="sm"
                   variant="outline"
                   disabled={busy || !offered}
-                  onClick={() => void install([n], false, retry)}
+                  onClick={() => void install([n], false, retry ? u?.availableSha256 : "")}
                 >
                   {t(retry ? "update.retry" : "updates.one")}
                 </Button>

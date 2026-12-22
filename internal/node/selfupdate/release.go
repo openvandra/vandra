@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 )
 
 // ReleaseKey is the Ed25519 public key releases are signed with.
@@ -101,6 +102,7 @@ func open(b []byte, key ed25519.PublicKey, platform string) (r Release, ok bool,
 	if sum, err := hex.DecodeString(f.SHA256); err != nil || len(sum) != 32 {
 		return Release{}, false, errors.New("release file for " + platform + " has a malformed sha256")
 	}
+	f.SHA256 = strings.ToLower(f.SHA256)
 	return Release{Version: m.Version, Built: m.Built, Notes: m.Notes, Required: m.Required, File: f}, true, nil
 }
 

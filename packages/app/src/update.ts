@@ -28,13 +28,16 @@ export async function checkUpdate(client: Pick<Remote, "command">): Promise<Upda
 // installUpdate has the Node install the available release, which it
 // refuses as "running" while agent turns run there, and as "installing"
 // while agents are installed there, unless forced. A release that failed to
-// start there before is refused unless retryRefused.
+// start there before requires confirmation of its digest.
 export async function installUpdate(
   client: Pick<Remote, "command">,
   force: boolean,
-  retryRefused = false,
+  retrySha256 = "",
 ): Promise<Update> {
-  const args = toBinary(InstallUpdateSchema, create(InstallUpdateSchema, { force, retryRefused }));
+  const args = toBinary(
+    InstallUpdateSchema,
+    create(InstallUpdateSchema, { force, retryRefused: !!retrySha256, retrySha256 }),
+  );
   return decodeUpdate(await commandResult(client, declared(API.nodeInstallUpdate).name, args));
 }
 

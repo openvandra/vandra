@@ -217,6 +217,11 @@ reading the notes is still the release's last step.
 
 ## How Nodes update
 
+Linux and macOS Nodes run `update-trial` before replacing the installed build.
+Hotfixes branched from code predating this command lack it and fail that check.
+Build hotfixes from a revision that includes the command. Windows keeps its
+previous installation flow pending native startup and timeout cleanup tests.
+
 - A Node checks `stable.json` a minute after it starts and then daily,
   unless "Check automatically" is off in its settings. It sends nothing but
   the request. A build without a stamp (a local `go build`) never offers

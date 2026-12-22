@@ -45,8 +45,8 @@ type Updates interface {
 	CheckUpdate() UpdateInfo
 	// InstallUpdate starts installing the available release; ErrNoUpdate
 	// when there is none it can install, and ErrUpdateRefused when it
-	// failed to start here before, unless retryRefused.
-	InstallUpdate(ctx context.Context, retryRefused bool) (UpdateInfo, error)
+	// failed to start here before, unless retrySHA256 identifies it.
+	InstallUpdate(ctx context.Context, retrySHA256 string) (UpdateInfo, error)
 	// SetUpdateAutoCheck turns the Node's own checks on or off.
 	SetUpdateAutoCheck(on bool) (UpdateInfo, error)
 }
@@ -80,6 +80,7 @@ type UpdateInfo struct {
 	// none; AvailableRefused says the available one is refused for it.
 	LastFailure      *apppb.UpdateFailure
 	AvailableRefused bool
+	AvailableSHA256  string
 }
 
 // SetUpdateInfo replaces the "update" collection's row with info.
@@ -128,6 +129,7 @@ func updateRow(info UpdateInfo) *apppb.Update {
 		OsVersion: truncate(info.OSVersion, maxUpdateText),
 		Hostname:  truncate(info.Hostname, maxUpdateText), Arch: truncate(info.Arch, maxUpdateText),
 		LastFailure: info.LastFailure, AvailableRefused: info.AvailableRefused,
+		AvailableSha256: info.AvailableSHA256,
 	}
 }
 
