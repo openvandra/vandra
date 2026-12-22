@@ -8,3 +8,21 @@ the IDs and titles in the `has_descendants` error before retrying with
 Success returns `status: "archived"` and a `cascaded` array of IDs and titles
 for newly archived descendants only. Working descendants stay listed.
 Sessions started independently on other Nodes are outside the tree.
+An explicit cascade applies to the tree at execution time, including any
+new descendants since the previous refusal. Guests cannot archive beyond
+their share. Web checks for listed descendants before cancelling a turn
+and again before archiving. Move or archive descendants separately first.
+
+Upgrade every Node before using the new clients, including Web, CLI and
+MCP. A client connected directly to an old Node still gets that Node's
+implicit cascade behavior. The updated Web uses a dedicated command that
+old Nodes cannot run. Forwarding an archive between Nodes now requires
+both ends to support explicit cascade. Mixed versions refuse the request
+without retrying the old operation. Use a fresh CLI `--op` or HTTP
+`Idempotency-Key` when changing the request after a refusal.
+
+Agents that can wake independently must confirm that the session cannot
+wake until restarted. Otherwise the target is refused with `not_idle` or,
+for a descendant, left listed. This includes resting Claude Code processes.
+Let background work finish and stop the resting process before archiving.
+An archived process cannot be started until its session is unarchived.

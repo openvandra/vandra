@@ -52,6 +52,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
 		"session.archive":          a.archiveCmd,
+		"session.archiveLeaf":      handler(a.archiveLeaf),
 		"session.unarchive":        handler(a.unarchive),
 		"file.prepare":             handler(a.prepareShown),
 		"voice.save":               peerHandler(a.saveVoice),

@@ -53,6 +53,7 @@ const (
 	capShared         = "shared"
 	capTasking        = "tasking"
 	capWaker          = "waker"
+	capDormant        = "dormant"
 	capPrune          = "prune"
 	capRecord         = "command-output"
 	capCommandStop    = "command-stop"
@@ -408,6 +409,14 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			live, err := tk.Live(ctx)
 			return liveOut(live), err
 		}
+	case "dormant":
+		if d, ok := a.(app.Dormancy); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return &apppb.PluginDormant{Dormant: d.Dormant(ctx, sessionIn(&in))}, nil
+		}
 	case "awake":
 		if w, ok := a.(app.Waker); ok {
 			var in apppb.PluginSessionRef
@@ -578,6 +587,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(tasking, capTasking)
 	_, waker := a.(app.Waker)
 	has(waker, capWaker)
+	_, dormant := a.(app.Dormancy)
+	has(dormant, capDormant)
 	_, prune := a.(app.Pruner)
 	has(prune, capPrune)
 	_, record := a.(app.Recording)

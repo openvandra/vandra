@@ -24,6 +24,31 @@ type Waker interface {
 	FollowWoken(ctx context.Context, s SessionRef, out Output) error
 }
 
+// Dormancy is a Waker's guarantee that no independent turn can begin
+// until the Node next starts work or a process for this session.
+type Dormancy interface {
+	Dormant(ctx context.Context, s SessionRef) bool
+}
+
+// New turns and process requests need a write transaction. An earlier
+// process request may still be in flight, and Awake only describes an
+// instant. Keep the session listed unless the agent rules out a wake.
+func (a *App) mayWake(ctx context.Context, s *apppb.Session) bool {
+	for _, gen := range a.gens.running() {
+		if gen.ID != s.Agent {
+			continue
+		}
+		if _, ok := as[Waker](gen.Agent); !ok {
+			continue
+		}
+		d, ok := as[Dormancy](gen.Agent)
+		if !ok || a.stopAsked(s.Id) || a.stopBusy(s.Id) || !d.Dormant(ctx, ref(s)) {
+			return true
+		}
+	}
+	return false
+}
+
 // listenWoken has a Waker agent touch the sessions that begin a turn on
 // their own, for step to follow, and a Pruner ask which have background
 // tasks running.

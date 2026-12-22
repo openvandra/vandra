@@ -94,6 +94,9 @@ func (a *App) startProcess(tx state.Tx, m *apppb.StartSession) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseArchived(s); err != nil {
+		return err
+	}
 	if s.GetNative() == "" {
 		return invalid("the session has no conversation to resume yet")
 	}

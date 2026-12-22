@@ -185,13 +185,15 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, check func(*ap
 	}
 	var names []string
 	var idle []*apppb.Session
+	ctx, cancel := context.WithTimeout(context.Background(), processProviderAsk)
+	defer cancel()
 	out := &apppb.ArchiveResult{Status: "archived"}
 	for _, child := range all {
 		if child.GetUnlisted() {
 			continue
 		}
 		if m.GetCascade() {
-			busy, err := a.working(tx, child)
+			busy, err := a.working(ctx, tx, child)
 			if err != nil {
 				return nil, err
 			}
@@ -209,7 +211,7 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, check func(*ap
 		idle = append(idle, child)
 		out.Cascaded = append(out.Cascaded, &apppb.ArchiveResult_Descendant{Id: child.Id, Title: child.Title})
 	}
-	if err := a.archivable(tx, s); err != nil {
+	if err := a.archivable(ctx, tx, s); err != nil {
 		return nil, err
 	}
 	if len(names) > 0 {
@@ -222,20 +224,20 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, check func(*ap
 // archivable refuses to archive s while it works or has work about to
 // start: a queued message would start a turn after the archive, and the
 // archive would not hold. A paused queue waits for the person.
-func (a *App) archivable(tx state.Tx, s *apppb.Session) error {
-	busy, err := a.working(tx, s)
+func (a *App) archivable(ctx context.Context, tx state.Tx, s *apppb.Session) error {
+	busy, err := a.working(ctx, tx, s)
 	if err != nil || !busy {
 		return err
 	}
-	return &state.Rejection{Code: codeNotIdle, Message: "the session is working; cancel its turn (turn_cancel) and let its queue settle, then archive it"}
+	return &state.Rejection{Code: codeNotIdle, Message: "the session has work or may wake independently. Let work settle and stop any resting process before archiving"}
 }
 
 // working says whether s runs, its agent included, awake on its own
 // before the Node has followed it; or has work the Node would start by
 // itself: a resume, a starting entry, one waiting for a slot or memory,
 // or a queue not paused.
-func (a *App) working(tx state.Tx, s *apppb.Session) (bool, error) {
-	if agentAwake(a.agent(s.GetAgent()), s) {
+func (a *App) working(ctx context.Context, tx state.Tx, s *apppb.Session) (bool, error) {
+	if a.mayWake(ctx, s) {
 		return true, nil
 	}
 	q, err := loadQueue(tx, s.GetId())

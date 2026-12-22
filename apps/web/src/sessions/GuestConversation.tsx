@@ -257,8 +257,8 @@ function GuestContent({
       await act(
         stopAndArchive(
           {
-            cancel: () => commands.cancel(session.id),
-            archive: () => commands.archive(session.id),
+            cancelForArchive: () => commands.archiveLeaf(session.id, true),
+            archive: () => commands.archiveLeaf(session.id),
           },
           view.running
             ? () =>

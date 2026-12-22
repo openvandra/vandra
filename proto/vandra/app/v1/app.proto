@@ -1781,6 +1781,12 @@ message UpdateSession {
   optional string exit_privacy = 12 [(token_omit) = true];
 }
 
+message ArchiveLeaf {
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  // Stop only after checking for listed descendants in the same transaction.
+  bool cancel_only = 2;
+}
+
 // Command "session.archive" unlists an idle session without deleting it.
 message ArchiveSession {
   // session is the id or uri of the session.

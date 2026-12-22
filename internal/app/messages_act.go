@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	actQuery = "session.act"
+	actQuery        = "session.act"
+	archiveActQuery = "session.archiveAct"
 	// actTimeout bounds asking another Node to act.
 	actTimeout = 15 * time.Second
 )
@@ -52,10 +53,17 @@ func (a *App) actOn(ctx context.Context, node keywire.NodeID, c starter, tool st
 				return "", err
 			}
 		}
-		got, err = cl.Query(ctx, actQuery, payload)
+		route := actQuery
+		if tool == "session_archive" {
+			route = archiveActQuery
+		}
+		got, err = cl.Query(ctx, route, payload)
 	}
 	var failure *state.Failure
 	if errors.As(err, &failure) && failure.Code != "timeout" {
+		if failure.Code == "not_found" && failure.Message == "no query named "+archiveActQuery {
+			return "", archiveUpgrade()
+		}
 		return "", &state.Rejection{Code: failure.Code, Message: failure.Message}
 	}
 	if err != nil {
@@ -70,7 +78,16 @@ func (a *App) actOn(ctx context.Context, node keywire.NodeID, c starter, tool st
 
 // sessionActor answers "session.act" from another Node of the Network,
 // for one of that Node's sessions.
-type sessionActor struct{ a *App }
+type sessionActor struct {
+	a     *App
+	route string
+}
+
+// Both ends must understand explicit cascade and result-carried refusals.
+// Never fall back to the old routes, even when cascade is omitted.
+func archiveUpgrade() *state.Rejection {
+	return &state.Rejection{Code: "upgrade_required", Message: "Upgrade both Nodes to archive across the Network with explicit cascade support."}
+}
 
 func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	a := q.a
@@ -84,6 +101,9 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	}
 	if peer.Role != keywire.RoleOwner || peer.Node == (keywire.NodeID{}) || from.Node != uri.ID(peer.Node) {
 		return nil, &state.Rejection{Code: "forbidden", Message: "a Node acts only for its own sessions"}
+	}
+	if (m.GetTool() == "session_archive") != (q.route == archiveActQuery) {
+		return nil, archiveUpgrade()
 	}
 	c := starter{uri: m.GetCaller(), depth: m.GetDepth(), limit: capLimit(m.GetLimit()), agent: m.GetAgent(), approved: m.GetApproved()}
 	var out any

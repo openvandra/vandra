@@ -611,6 +611,11 @@ export class AppCommands {
     return this.#send(API.nodeSetScratch, { path });
   }
 
+  // Older Nodes cannot check descendants before cancelling a turn.
+  archiveLeaf(sessionId: string, cancelOnly = false): Promise<CommandOutcome> {
+    return this.#send(API.sessionArchiveLeaf, { sessionId, cancelOnly });
+  }
+
   // Listed descendants block archiving unless the caller includes idle ones.
   archive(sessionId: string, cascade = false): Promise<CommandOutcome> {
     return this.#send(API.sessionArchive, { sessionId, cascade });

@@ -314,6 +314,8 @@ func (testAgent) StartSession(_ context.Context, s app.SessionRef) error {
 
 func (testAgent) Awake(s app.SessionRef) bool { return s.Native == "yes" }
 
+func (testAgent) Dormant(_ context.Context, s app.SessionRef) bool { return s.Native == "gone" }
+
 func (testAgent) FollowWoken(_ context.Context, s app.SessionRef, out app.Output) error {
 	if s.Native == "none" {
 		return app.ErrNoTurn
@@ -646,6 +648,9 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 
 	if !p.Awake(app.SessionRef{Native: "yes"}) || p.Awake(app.SessionRef{Native: "no"}) {
 		t.Fatal("awake did not tell a woken session from a resting one")
+	}
+	if !p.Declares(reflect.TypeFor[app.Dormancy]()) || !p.Dormant(t.Context(), app.SessionRef{Native: "gone"}) || p.Dormant(t.Context(), app.SessionRef{Native: "no"}) {
+		t.Fatal("the plugin did not distinguish a resting process from a stopped one")
 	}
 	followed := &recorded{}
 	if err := p.FollowWoken(t.Context(), app.SessionRef{Native: "s"}, followed); err != nil {

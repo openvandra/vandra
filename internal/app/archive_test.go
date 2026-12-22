@@ -2,16 +2,59 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestArchiveLeafChecksBeforeCancelAndAgainBeforeArchive(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	dir := f.session(sid).Cwd
+	child := f.childAtRest(sid, dir)
+	f.must("session.send", send("work"))
+	f.started("work")
+	stop := &apppb.ArchiveLeaf{SessionId: sid, CancelOnly: true}
+	f.reject(codeHasDescendants, "session.archiveLeaf", stop)
+	if f.session(sid).State != apppb.SessionState_SESSION_STATE_RUNNING || f.session(child).Unlisted {
+		t.Fatal("refused archive stopped the parent or hid a child")
+	}
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: child})
+	f.must("session.archiveLeaf", stop)
+	f.waitIdle(sid)
+	if f.session(sid).Unlisted {
+		t.Fatal("cancel alone archived the parent")
+	}
+	f.must("session.unarchive", &apppb.UnarchiveSession{SessionId: child})
+	archive := &apppb.ArchiveLeaf{SessionId: sid}
+	f.reject(codeHasDescendants, "session.archiveLeaf", archive)
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: child})
+	f.must("session.archiveLeaf", archive)
+	if !f.session(sid).Unlisted {
+		t.Fatal("idle leaf was not archived")
+	}
+}
+
+func TestArchiveDeviceRefusalFitsWire(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	child := f.childAtRest(sid, f.session(sid).Cwd)
+	title := strings.Repeat("€", 66)
+	f.must("session.update", &apppb.UpdateSession{SessionId: child, Title: &title})
+	err := f.do("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	_, code, msg := apiFailure(err)
+	if code != codeHasDescendants || len(msg) > 256 || !utf8.ValidString(msg) || !strings.Contains(msg, child) {
+		t.Fatalf("invalid device refusal: %v", err)
+	}
+}
 
 // startedChild starts a child of sidA on prompt and returns its id.
 func (f *fixture) startedChild(prompt string, wait int) string {
@@ -337,8 +380,13 @@ func TestATokenArchivesOnlyWhatItsScopeReaches(t *testing.T) {
 	f.waitIdle(sidA)
 	f.recorded(sidA, child)
 	narrow, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: sidA}}, time.Hour)
-	if code, got := f.api(loopback, narrow, "session.archive", `{"session":"`+sidA+`"}`); code != http.StatusForbidden {
-		t.Fatalf("archiving with its child out of scope: %d %v", code, got)
+	title := "Private descendant"
+	f.must("session.update", &apppb.UpdateSession{SessionId: child, Title: &title})
+	for _, cascade := range []bool{false, true} {
+		code, got := f.api(loopback, narrow, "session.archive", fmt.Sprintf(`{"session":%q,"cascade":%t}`, sidA, cascade))
+		if code != http.StatusForbidden || strings.Contains(fmt.Sprint(got), child) || strings.Contains(fmt.Sprint(got), title) {
+			t.Fatalf("archiving with its child out of scope: %d %v", code, got)
+		}
 	}
 	if f.session(sidA).GetUnlisted() || f.session(child).GetUnlisted() {
 		t.Fatal("a refused archive archived a session")
@@ -431,7 +479,7 @@ func TestArchiveToolsTakeABareID(t *testing.T) {
 // A turn an archived session's agent begins on its own is not followed:
 // following it would list the session again.
 func TestAnArchivedSessionsWokenTurnIsNotFollowed(t *testing.T) {
-	w := &wakes{}
+	w := &archiveWaker{wakes: &wakes{}}
 	f := newFixtureWith(t, func(g *gate) Agent { w.gate = g; return w })
 	create(f)
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
@@ -460,7 +508,7 @@ func TestAnArchivedSessionsWokenTurnIsNotFollowed(t *testing.T) {
 // A session whose agent began a turn on its own, before the Node has
 // followed it, is at work: it is not archived, alone or with its parent.
 func TestAnAwakeSessionIsNotArchived(t *testing.T) {
-	w := &wakes{}
+	w := &archiveWaker{wakes: &wakes{}}
 	f := newFixtureWith(t, func(g *gate) Agent { w.gate = g; return w })
 	create(f)
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: otherSid, Title: "child", Cwd: f.t.TempDir()})

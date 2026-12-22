@@ -36,7 +36,7 @@ export function observeStopped(
 }
 
 export async function stopAndArchive(
-  commands: { cancel(): Promise<CommandOutcome>; archive(): Promise<CommandOutcome> },
+  commands: { cancelForArchive(): Promise<CommandOutcome>; archive(): Promise<CommandOutcome> },
   observe?: () => { ready: Promise<void>; close(): void },
   signal?: AbortSignal,
 ): Promise<CommandOutcome> {
@@ -44,7 +44,7 @@ export async function stopAndArchive(
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     if (waiting) {
-      const out = await commands.cancel();
+      const out = await commands.cancelForArchive();
       if (!out.accepted) return out;
       const expired = new Promise<CommandOutcome>((resolve) => {
         timeout = setTimeout(

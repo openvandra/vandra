@@ -366,8 +366,8 @@ export function Workspace({
     try {
       const out = await stopAndArchive(
         {
-          cancel: () => model.commands.cancel(source.row.id),
-          archive: () => model.commands.archive(source.row.id),
+          cancelForArchive: () => model.commands.archiveLeaf(source.row.id, true),
+          archive: () => model.commands.archiveLeaf(source.row.id),
         },
         running
           ? () =>

@@ -43,6 +43,7 @@ import "vandra/app/v1/bridge.proto";
 //   take-over       PluginTakeOver, PluginEmpty          capability "shared"
 //   live            PluginEmpty, PluginLiveSessions      capability "tasking"
 //   awake           PluginSessionRef, PluginAwake        capability "waker"
+//   dormant         PluginSessionRef, PluginDormant      capability "dormant"
 //   follow-woken    PluginFollowWoken, PluginEmpty       capability "waker"
 //   woken           PluginEmpty, PluginEmpty             capability "waker"
 //   prune           PluginEmpty, PluginEmpty             capability "prune"
@@ -740,6 +741,11 @@ message PluginProcesses {
 // began on its own and that no one follows.
 message PluginAwake {
   bool awake = 1;
+}
+
+message PluginDormant {
+  // No turn can begin independently until the Node starts the session again.
+  bool dormant = 1;
 }
 
 // PluginFollowWoken follows the turn a session began on its own, from
