@@ -556,6 +556,38 @@ func TestRecoveryFreshJoinRoot(t *testing.T) {
 	if err = restored.Start(); err != nil || restored.join.Nonce != id {
 		t.Fatal(err)
 	}
+	// The joined group ended w/g ordinarily and never saw its overflow.
+	// Its bounded history forgets g after eight further replacements; no
+	// permanent tombstone ever covers it, so the denial must stay held.
+	epoch, members := restored.join.Epoch, restored.join.Members
+	divergent := registrar.NewMachine(epoch)
+	// It does cover the unrelated retirement the rejoin holds.
+	if err := divergent.FoldRestrictions(registrar.Restrictions{Retired: map[string]bool{"x/g": true}}); err != nil {
+		t.Fatal(err)
+	}
+	for i, g := range []string{"g", "k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8"} {
+		cmd := registrar.Command{Kind: registrar.KindInstance, Instance: "w", Key: "instance/w", Generation: g, IfRevision: divergent.Get("instance/w").Revision, Value: []byte(fmt.Sprintf(`{"id":"w","generation":%q}`, g))}
+		if got := divergent.Apply(uint64(i+1), registrar.Proposal{Principal: "owner", Op: g, Command: cmd}); got.Err() != nil {
+			t.Fatal(g, got)
+		}
+		if i == 0 {
+			continue
+		}
+		hash, err := restored.snaps.put(divergent.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		restored.mu.Lock()
+		err = restored.install(consensus.SnapshotRef{Epoch: epoch, Index: divergent.Applied, Term: 1, Members: members, Digest: hash})
+		held := restored.local.held
+		restored.mu.Unlock()
+		if err != nil || !held.Cells["w/g"].Overflow || !held.Restricted("w", "g", "", nil, nil) {
+			t.Fatal("ordinary end reclaimed sticky overflow", g, err)
+		}
+	}
+	if restored.m.Ended("w", "g") {
+		t.Fatal("g is still in ordinary history")
+	}
 }
 
 type stalledProposals struct {

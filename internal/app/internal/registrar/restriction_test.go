@@ -583,3 +583,36 @@ func TestRecoveryFoldPreservesReviewedRegrant(t *testing.T) {
 		t.Fatal("newer end lost")
 	}
 }
+
+// A survivor may hold a sticky history overflow for a generation this
+// machine ended ordinarily. Its bounded ended list later forgets that
+// generation, so only a permanent tombstone may reclaim the cell.
+func TestFoldKeepsStickyOverflowOfEndedGeneration(t *testing.T) {
+	m := NewMachine(epoch1)
+	install := func(i uint64, op, g string) Result {
+		return m.Apply(i, Proposal{Op: op, Principal: "person", VerifiedDevice: "person", Command: instanceCmd(m, "x", g)})
+	}
+	if install(1, "g", "g").Err() != nil || install(2, "k", "k").Err() != nil {
+		t.Fatal("seed history")
+	}
+	var held Restrictions
+	r := Restriction{Instance: "x", Generation: "g", Origin: "one", Effect: "isolate", Hi: 1}
+	if held.MergeIsolation("x", "g", Evidence{Overflow: true, Ended: []string{"1", "2", "3", "4", "5", "6", "7"}}, &r) != CodeOK {
+		t.Fatal("seed overflow")
+	}
+	if err := m.FoldRestrictions(held); err != nil || !m.restrictions.Cells["x/g"].Overflow {
+		t.Fatal("fold dropped sticky overflow", err)
+	}
+	for i := range 8 {
+		g := fmt.Sprint("k", i)
+		if got := install(uint64(i+3), g, g); got.Err() != nil {
+			t.Fatal(g, got)
+		}
+	}
+	if m.Ended("x", "g") || !m.restrictions.Cells["x/g"].Overflow {
+		t.Fatal("ordinary history still covers g")
+	}
+	if got := install(11, "revive", "g"); got.Code != CodeReserved {
+		t.Fatal("overflowed generation returned", got)
+	}
+}

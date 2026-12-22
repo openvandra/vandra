@@ -172,6 +172,9 @@ func (m *Machine) CoversRetirements(held Restrictions) bool {
 	return true
 }
 
+// PruneEnded drops evidence for generations this machine has ended. An
+// ordinary end never reclaims a sticky history overflow: the bounded ended
+// list forgets the generation, so only a permanent tombstone may cover it.
 func (m *Machine) PruneEnded(h *Restrictions) bool {
 	changed := false
 	for k, r := range h.Rows {
@@ -183,7 +186,7 @@ func (m *Machine) PruneEnded(h *Restrictions) bool {
 	for i, ids := range m.ended {
 		for _, g := range ids {
 			k := i + "/" + g
-			if _, ok := h.Cells[k]; ok {
+			if c, ok := h.Cells[k]; ok && (!c.Overflow || m.restrictions.Retired[k]) {
 				delete(h.Cells, k)
 				changed = true
 			}
