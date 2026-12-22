@@ -20,7 +20,13 @@ type candidate struct {
 	image, audit []byte
 	cut          cut
 	nonce        string
+	// began is when the round started, on the kernel's clock.
+	began time.Duration
 }
+
+// sealWindow bounds sealing a plan with all its members. One that stays out
+// of reach fails the attempt, which is then aborted.
+var sealWindow = 30 * time.Second
 
 func (n *Node) ownRound() error {
 	n.mu.Lock()
@@ -82,7 +88,7 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 	n.mu.Lock()
 	run, began := n.incarnation, n.cfg.Clock.Now()
 	n.mu.Unlock()
-	c := candidate{nonce: newIncarnation()}
+	c := candidate{nonce: newIncarnation(), began: began}
 	p := &c.plan
 	p.Serial = seed.Serial
 	p.RecoveryRequest, p.Network, p.Attempt, p.Public = seed.RecoveryRequest, seed.Network, seed.Attempt, seed.Public
@@ -229,10 +235,8 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 		return c, ErrChanged
 	}
 	// A Node left out may have been heard from while others gave evidence.
-	for id := range p.Missing {
-		if n.heardSince(id, began) {
-			return c, ErrEvidence
-		}
+	if n.heardAny(p.Missing, began) {
+		return c, ErrEvidence
 	}
 	return c, ctx.Err()
 }
@@ -243,6 +247,15 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 func (n *Node) heardSince(id uint64, began time.Duration) bool {
 	t, ok := n.heard[id]
 	return ok && began-t < heardWithin
+}
+
+func (n *Node) heardAny(missing map[uint64]int64, began time.Duration) bool {
+	for id := range missing {
+		if n.heardSince(id, began) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *candidate) reserveMembers(ctx context.Context, n *Node, kind string) error {

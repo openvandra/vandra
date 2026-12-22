@@ -60,7 +60,7 @@ func TestRecoveryTransactionBoundary(t *testing.T) {
 			h := p.Digest()
 			d := decision{Plan: p, Signature: ed25519.Sign(n.repair.key, h[:]), Left: []uint64{nodeB}}
 			n.cfg.Store = cutStore{n.cfg.Store, committed}
-			if err = n.stage(ctx, d, c.image, c.cut, c.audit); err == nil || !n.Stopped() {
+			if err = n.stage(ctx, d, c.image, c.cut, c.audit, nil); err == nil || !n.Stopped() {
 				t.Fatal("ambiguous store success")
 			}
 			w.crash(nodeA)

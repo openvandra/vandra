@@ -108,7 +108,9 @@ func (n *Node) loadTransition(ctx context.Context, m *registrar.Machine) error {
 
 // Stage a new log under its own directory. No message can reach it before
 // the durable pointer switch. A restart always opens that log without Force.
-func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, audit []byte) error {
+// c is the creator's own round, whose missing Nodes must still be silent when
+// it commits; it is nil for a Node that installs a signed decision.
+func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, audit []byte, c *candidate) error {
 	p := d.Plan
 	planDigest := p.Digest()
 	ref := consensus.SnapshotRef{Epoch: p.Epoch, Term: 1, Index: max(1, p.Base), Digest: p.Image, Members: p.Members}
@@ -195,6 +197,10 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 	l := &n.local
 	l.mu.Lock()
 	if n.cutLocked() != token || l.closed() || n.repair.fence != nil && (n.repair.fence.Plan != planDigest || n.repair.fence.Manual || n.repair.fence.Removed) {
+		l.mu.Unlock()
+		return ErrChanged
+	}
+	if c != nil && n.heardAny(c.plan.Missing, c.began) {
 		l.mu.Unlock()
 		return ErrChanged
 	}
@@ -331,12 +337,15 @@ func (n *Node) ExecuteRecovery(ctx context.Context, req RecoveryRequest, consent
 	if c.plan.Digest() != consent || time.Now().After(until) {
 		return consensus.Epoch{}, ErrChanged
 	}
-	if err = c.reserveMembers(ctx, n, "seal"); err != nil {
+	sealing, stop := context.WithTimeout(ctx, sealWindow)
+	err = c.reserveMembers(sealing, n, "seal")
+	stop()
+	if err != nil {
 		n.abortAttempt(c.plan)
 		return consensus.Epoch{}, err
 	}
 	d := decision{Plan: c.plan, Signature: ed25519.Sign(key, consent[:]), Left: slices.Clone(n.cfg.Peers())}
-	if err = n.stage(ctx, d, c.image, c.cut, c.audit); err != nil {
+	if err = n.stage(ctx, d, c.image, c.cut, c.audit, &c); err != nil {
 		n.abortAttempt(c.plan)
 		return consensus.Epoch{}, err
 	}

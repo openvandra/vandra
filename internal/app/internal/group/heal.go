@@ -172,7 +172,7 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 		if old.cut, err = n.installOverlay(old.cut, overlay); err != nil {
 			return
 		}
-		if err = n.stage(ctx, d, image, old.cut, old.audit); err == nil {
+		if err = n.stage(ctx, d, image, old.cut, old.audit, nil); err == nil {
 			n.cfg.Transport.Send(from, envelope(kindInstalled, h[:]))
 		}
 	})

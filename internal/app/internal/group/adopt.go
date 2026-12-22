@@ -380,7 +380,7 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 	d.Added = res.Ref
 	d.Left = nil
 	d.Ready = false
-	if n.stage(ctx, d, image, old.cut, old.audit) == nil {
+	if n.stage(ctx, d, image, old.cut, old.audit, nil) == nil {
 		n.cfg.Transport.Send(from, envelope(kindInstalled, a.Plan[:]))
 	}
 	return true

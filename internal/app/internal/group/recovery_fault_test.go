@@ -109,7 +109,7 @@ func sealedGroup(t *testing.T) (*net, chan func(), decision) {
 	}
 	h := p.Digest()
 	d := decision{Plan: p, Signature: ed25519.Sign(n.repair.key, h[:]), Left: n.cfg.Peers()}
-	if err = n.stage(ctx, d, c.image, c.cut, c.audit); err != nil {
+	if err = n.stage(ctx, d, c.image, c.cut, c.audit, nil); err != nil {
 		t.Fatal(err)
 	}
 	return w, jobs, d
@@ -221,7 +221,7 @@ func recoverWithPeers(t *testing.T, w *net, id, other uint64, jobs chan func(), 
 	}
 	h := p.Digest()
 	d := decision{Plan: p, Signature: ed25519.Sign(n.repair.key, h[:]), Left: []uint64{other}}
-	if err = n.stage(ctx, d, c.image, c.cut, c.audit); err != nil {
+	if err = n.stage(ctx, d, c.image, c.cut, c.audit, nil); err != nil {
 		t.Fatal(err)
 	}
 	n.cfg.Peers = func() []uint64 { return []uint64{other} }
@@ -299,11 +299,11 @@ func TestRecoverySupersedesOrphanSeals(t *testing.T) {
 	h := p.Digest()
 	b.cfg.RosterVersion = func() uint64 { return c.cut.Roster + 1 }
 	next := decision{Plan: p, Signature: ed25519.Sign(b.repair.key, h[:]), Left: []uint64{laptop}}
-	if err = b.stage(ctx, next, c.image, c.cut, c.audit); err != ErrChanged {
+	if err = b.stage(ctx, next, c.image, c.cut, c.audit, nil); err != ErrChanged {
 		t.Fatal("roster drift accepted", err)
 	}
 	b.cfg.RosterVersion = w.cfgs[nodeB].RosterVersion
-	if err = b.stage(ctx, next, c.image, c.cut, c.audit); err != nil {
+	if err = b.stage(ctx, next, c.image, c.cut, c.audit, nil); err != nil {
 		t.Fatal(err)
 	}
 	b.cfg.Peers = w.cfgs[nodeB].Peers

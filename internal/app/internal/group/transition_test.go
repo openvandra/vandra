@@ -105,7 +105,7 @@ func TestRecoveryRestartsBeforeElection(t *testing.T) {
 	}
 	h := p.Digest()
 	d := decision{Plan: p, Signature: ed25519.Sign(n.repair.key, h[:]), Left: []uint64{nodeA}}
-	if err = n.stage(ctx, d, c.image, c.cut, c.audit); err != nil {
+	if err = n.stage(ctx, d, c.image, c.cut, c.audit, nil); err != nil {
 		t.Fatal(err)
 	}
 	n.Stop()

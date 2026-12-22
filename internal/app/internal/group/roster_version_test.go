@@ -52,7 +52,7 @@ func TestStageRefusesRosterDrift(t *testing.T) {
 				}
 				return c.cut.Roster + 2
 			}
-			if err = n.stage(ctx, d, c.image, c.cut, c.audit); !errors.Is(err, ErrChanged) || seen != reads+1 {
+			if err = n.stage(ctx, d, c.image, c.cut, c.audit, nil); !errors.Is(err, ErrChanged) || seen != reads+1 {
 				t.Fatal("staged over a changed roster", err, seen)
 			}
 			after, err := n.cfg.LoadLocal(ctx)
