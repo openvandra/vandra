@@ -98,6 +98,8 @@ type rpc struct {
 	genFloor       uint64
 	activeOverflow bool
 	changed        chan struct{}
+	// watches are those looking for the turn a thread runs.
+	watches map[*watch]struct{}
 	// parents holds the thread that started each subagent's.
 	parents map[string]string
 	// rejectedShared tracks threads whose shared compaction subscription
@@ -116,7 +118,7 @@ var errClosed = fmt.Errorf("codex: connection to app-server closed: %w", app.Err
 
 func newRPC(w wire) *rpc {
 	r := &rpc{w: w, done: make(chan struct{}), calls: map[int64]chan message{}, cleanupCalls: map[int64]struct{}{}, threads: map[string]*threadSub{}, providers: map[string]string{},
-		active: map[string]string{}, activeGen: map[string]uint64{}, changed: make(chan struct{}), parents: map[string]string{}, rejectedShared: map[string]struct{}{}}
+		active: map[string]string{}, activeGen: map[string]uint64{}, changed: make(chan struct{}), watches: map[*watch]struct{}{}, parents: map[string]string{}, rejectedShared: map[string]struct{}{}}
 	go r.readLoop()
 	return r
 }
@@ -195,7 +197,8 @@ func (r *rpc) route(m message) {
 	}
 	completed := m.Method == "turn/completed" && p.Turn.ID != "" &&
 		(r.active[p.ThreadID] == "" || r.active[p.ThreadID] == p.Turn.ID)
-	inactiveStatus := m.Method == "thread/status/changed" && isInactiveStatus(p.Status.Type)
+	rests, _ := resting(p.Status.Type)
+	inactiveStatus := m.Method == "thread/status/changed" && rests
 	started := m.Method == "turn/started" && p.Turn.ID != ""
 	r.track(p.ThreadID, &m)
 	r.adopt(m)
@@ -374,6 +377,19 @@ func (r *rpc) track(thread string, m *message) {
 		return
 	}
 	_ = json.Unmarshal(m.Params, &p)
+	rests, _ := resting(p.Status.Type)
+	r.outdateLocked(thread)
+	for w := range r.watches {
+		if w.thread != thread {
+			continue
+		}
+		switch {
+		case m.Method == "turn/completed":
+			w.ended = p.Turn.ID
+		case m.Method == "turn/started", !rests && p.Status.Type != statusErrored:
+			w.ended = ""
+		}
+	}
 	switch {
 	case m.Method == "turn/started" && p.Turn.ID != "":
 		r.turnSeq++
@@ -385,7 +401,7 @@ func (r *rpc) track(thread string, m *message) {
 		m.gen = r.turnSeq
 		r.setActiveLocked(thread, p.Turn.ID)
 	case m.Method == "turn/completed" && r.active[thread] == p.Turn.ID,
-		m.Method == "thread/status/changed" && isInactiveStatus(p.Status.Type):
+		m.Method == "thread/status/changed" && rests:
 		r.clearActiveLocked(thread, r.active[thread])
 	}
 }
@@ -423,40 +439,106 @@ func (r *rpc) setActive(thread, turn string) {
 	r.setActiveLocked(thread, turn)
 }
 
-// setActiveIfUnchanged records turn as active on thread unless a different
-// turn is already tracked on thread or active tracking has overflowed.
-func (r *rpc) setActiveIfUnchanged(thread, turn string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.activeOverflow {
-		return false
-	}
-	if cur := r.active[thread]; cur != "" && cur != turn {
-		return false
-	}
-	return r.setActiveLocked(thread, turn)
-}
-
-// replaceActiveIf updates thread's active turn to next atomically under r.mu
-// only if thread is currently empty, running expected, or already running next
-// and active tracking has not overflowed.
-func (r *rpc) replaceActiveIf(thread, expected, next string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.activeOverflow {
-		return false
-	}
-	if cur := r.active[thread]; cur != "" && cur != expected && cur != next {
-		return false
-	}
-	return r.setActiveLocked(thread, next)
-}
-
 // clearActive forgets that thread runs turn, unless it has moved on.
 func (r *rpc) clearActive(thread, turn string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.outdateLocked(thread)
 	r.clearActiveLocked(thread, turn)
+}
+
+// watch notes what is told of thread's turns while the one it runs is
+// looked for: outdated, that it may have changed since the turns were last
+// asked for, and ended, the one that ended last, with the thread not said
+// to be running any since. What the thread runs is active's alone to say.
+type watch struct {
+	thread   string
+	outdated bool
+	ended    string
+}
+
+func (r *rpc) watch(thread string) *watch {
+	w := &watch{thread: thread}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.watches[w] = struct{}{}
+	return w
+}
+
+func (r *rpc) unwatch(w *watch) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.watches, w)
+}
+
+// current has w go by the turns asked for from now on.
+func (r *rpc) current(w *watch) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	w.outdated = false
+}
+
+// sawEnd says whether w's thread, listing last as its latest turn, was told
+// to have ended the turn it ran: that of another than last says nothing of
+// last.
+func (r *rpc) sawEnd(w *watch, last *listedTurn) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return w.ended != "" && r.active[w.thread] == "" &&
+		(last.ID == w.ended || last.ID != "" && last.over())
+}
+
+func (r *rpc) outdateLocked(thread string) {
+	for w := range r.watches {
+		if w.thread == thread {
+			w.outdated = true
+		}
+	}
+}
+
+// setListed records turn, listed as running for w's thread, where nothing
+// newer was said of it, and says whether turn is the one recorded. A list
+// may be older than what notifications told, so another turn recorded stays,
+// unless it is replaced: whoever names it there must not take the thread to
+// be at rest until app-server says so.
+func (r *rpc) setListed(w *watch, turn, replaced string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.setListedLocked(w, turn, replaced)
+}
+
+func (r *rpc) setListedLocked(w *watch, turn, replaced string) bool {
+	if r.activeOverflow || turn == "" {
+		return false
+	}
+	cur := r.active[w.thread]
+	if cur == turn {
+		return true
+	}
+	if cur != "" && cur != replaced || w.outdated || turn == w.ended {
+		return false
+	}
+	return r.setActiveLocked(w.thread, turn)
+}
+
+// setLatest records last, listed for w's thread at systemError, unless it
+// is over, and says whether what is recorded of the thread stands beside it.
+func (r *rpc) setLatest(w *watch, last *listedTurn) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cur := r.active[w.thread]
+	if cur == "" && last.ID != "" && last.ID == w.ended {
+		// Told to have ended, however it is listed.
+		return true
+	}
+	if !last.over() {
+		return r.setListedLocked(w, last.ID, "")
+	}
+	if w.outdated || cur != "" && cur != last.ID {
+		return false
+	}
+	r.clearActiveLocked(w.thread, cur)
+	return true
 }
 
 func (r *rpc) setActiveLocked(thread, turn string) bool {

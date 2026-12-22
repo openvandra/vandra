@@ -26,18 +26,27 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	}
 	msgs, stop := r.subscribe(s.Native, provider)
 	defer stop()
-	thread, err := a.thread(ctx, r, s, out, true)
+	th, err := a.openThread(ctx, r, s, out, true)
 	if err != nil {
 		return err
 	}
+	thread := th.id
 	last, err := lastTurn(ctx, r, thread)
 	if err != nil {
 		return err
+	}
+	if last != nil && !th.found.admits(last) {
+		a.forgetLoaded(r, thread)
+		return errUnnamed
 	}
 	// The thread's latest turn is another when the earlier Node stopped
 	// before starting this one.
 	if last == nil || !last.started(s) {
 		return app.ErrNoTurn
+	}
+	if active, _ := r.activeTurn(thread); active != "" && active != last.ID {
+		a.forgetLoaded(r, thread)
+		return errUnnamed
 	}
 	t := &turn{ctx: ctx, r: r, out: out, thread: thread, id: last.ID, cwd: s.Cwd, spawned: a.noteChild,
 		text: map[string]*partial{}, changes: map[string]json.RawMessage{}, asks: map[string]context.CancelFunc{}}
@@ -54,6 +63,20 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	return err
 }
 
+// followed is what resuming a thread to follow its turn again found:
+// whether it was at systemError, and the turn it listed then, if any.
+type followed struct {
+	errored bool
+	turn    string
+}
+
+// admits says whether last, the thread's latest turn, may be the one
+// followed. Completing leaves a thread at systemError as well as failing,
+// but nothing tells that from another turn running on, not listed yet.
+func (f followed) admits(last *listedTurn) bool {
+	return !f.errored || (f.turn == "" || last.ID == f.turn) && (last.Status == "failed" || last.Status == "inProgress")
+}
+
 // listedTurn is a turn as thread/turns/list summarises it.
 type listedTurn struct {
 	ID     string `json:"id"`
@@ -64,6 +87,16 @@ type listedTurn struct {
 	} `json:"items"`
 	raw json.RawMessage
 }
+
+// over says whether the turn is known not to be running, whatever its
+// thread's status; there may be none.
+func (t *listedTurn) over() bool {
+	return t.ID == "" && t.Status == "" || t.Status == "completed" || t.Status == "failed"
+}
+
+// maybeOver says whether the turn is listed as one that ended, as one
+// running on past an error is too.
+func (t *listedTurn) maybeOver() bool { return t.over() || t.Status == "interrupted" }
 
 // Compaction has no user message. Only the bound native id identifies it.
 func (t *listedTurn) started(s app.SessionRef) bool {

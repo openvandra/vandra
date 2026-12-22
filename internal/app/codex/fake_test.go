@@ -116,6 +116,28 @@ type server struct {
 	startDelay chan struct{}
 	initDelay  chan struct{}
 	compact    func(message)
+	// unnamed answers turn/start without the turn's id.
+	unnamed bool
+	// listed, set, is the turn thread/turns/list gives from its second
+	// answer on, as one listed before another started; listings counts
+	// them, and stale has the first give it too.
+	listed   map[string]any
+	listings int
+	stale    bool
+	// read, set, is the thread thread/read answers.
+	read map[string]any
+	// errored has the thread at systemError, as after any error; one whose
+	// turn runs on then lists it as interrupted if masked, as Codex does
+	// where it pages a thread's history.
+	errored, masked bool
+	// ends, set, is the count of interrupts at which the running turn has
+	// ended, without a word, as to a client that has not resumed its thread.
+	ends int
+	// onList, set, is called before thread/turns/list is answered.
+	onList func()
+	// wasActive has thread/resume answer active, as just before a turn
+	// ended.
+	wasActive  bool
 	interrupts []map[string]any // turn/interrupt params
 }
 
@@ -365,8 +387,15 @@ func (s *server) handle(m message) {
 		s.mu.Lock()
 		s.thread = id
 		status := map[string]any{"type": "idle"}
-		if m.Method != "thread/start" && s.activeForLocked(id) != "" {
+		if m.Method != "thread/start" && (s.activeForLocked(id) != "" || s.wasActive) {
 			status = map[string]any{"type": "active", "activeFlags": []any{}}
+		}
+		if m.Method == "thread/start" {
+			// A new thread is at rest, with none of the earlier one's errors.
+			s.errored = false
+		}
+		if s.errored {
+			status = map[string]any{"type": "systemError"}
 		}
 		if m.Method == "thread/resume" && s.resumeStatus != nil {
 			status = map[string]any{"type": *s.resumeStatus}
@@ -420,15 +449,29 @@ func (s *server) handle(m message) {
 		s.mu.Lock()
 		data := []any{}
 		if active := s.activeForLocked(tid); active != "" {
-			data = append(data, map[string]any{"id": active, "status": "inProgress"})
+			status := "inProgress"
+			if s.errored && s.masked {
+				status = "interrupted"
+			}
+			data = append(data, map[string]any{"id": active, "status": status})
 		} else if s.last != nil {
 			data = append(data, maps.Clone(s.last))
+		}
+		if s.listed != nil {
+			s.listings++
+			if s.stale || s.listings > 1 {
+				data = []any{maps.Clone(s.listed)}
+			}
 		}
 		if len(data) == 1 && p["itemsView"] == "summary" {
 			t := data[0].(map[string]any)
 			t["items"] = []any{map[string]any{"type": "userMessage", "clientId": s.clients[t["id"].(string)]}}
 		}
+		onList := s.onList
 		s.mu.Unlock()
+		if onList != nil {
+			onList()
+		}
 		s.reply(m, map[string]any{"data": data})
 	case "thread/read":
 		tid, _ := p["threadId"].(string)
@@ -447,6 +490,9 @@ func (s *server) handle(m message) {
 		if s.activeForLocked(tid) != "" {
 			status = "active"
 		}
+		if s.errored {
+			status = "systemError"
+		}
 		if s.readStatus != nil {
 			status = *s.readStatus
 		}
@@ -461,7 +507,12 @@ func (s *server) handle(m message) {
 		default:
 			prov = cmp.Or(s.configProvider, "openai")
 		}
+		read := s.read
 		s.mu.Unlock()
+		if read != nil {
+			s.reply(m, map[string]any{"thread": read})
+			return
+		}
 		if readErr != nil {
 			s.send(map[string]any{"id": m.ID, "error": readErr})
 			return
@@ -483,7 +534,17 @@ func (s *server) handle(m message) {
 	case "turn/interrupt":
 		s.mu.Lock()
 		s.interrupts = append(s.interrupts, p)
+		tid, _ := p["threadId"].(string)
+		if s.ends > 0 && len(s.interrupts) >= s.ends {
+			s.active = ""
+			delete(s.activeByThread, tid)
+		}
+		none := s.errored && s.activeForLocked(tid) == ""
 		s.mu.Unlock()
+		if none {
+			s.send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "no active turn to interrupt"}})
+			return
+		}
 		s.reply(m, map[string]any{})
 		s.inter <- struct{}{}
 	case "thread/compact/start":
@@ -529,11 +590,15 @@ func (s *server) handle(m message) {
 			s.clients = map[string]any{}
 		}
 		s.clients[turn] = p["clientUserMessageId"]
+		named := turn
+		if s.unnamed {
+			named = ""
+		}
 		s.mu.Unlock()
 		if delay != nil {
 			<-delay
 		}
-		s.reply(m, map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress"}})
+		s.reply(m, map[string]any{"turn": map[string]any{"id": named, "status": "inProgress"}})
 		s.notifyThread(threadID, "turn/started", map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress"}})
 		input, _ := p["input"].([]any)
 		var text string

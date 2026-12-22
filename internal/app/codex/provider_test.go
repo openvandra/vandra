@@ -68,6 +68,88 @@ func TestActiveThreadOnAnotherClientsProviderIsNotInterrupted(t *testing.T) {
 	}
 }
 
+// A turn left running in a thread, active or past an error, is ended before
+// the session goes on, in that thread or in a fresh one of another provider,
+// if it is the session's; another client's is neither interrupted nor left
+// running behind the session. At systemError only a turn completed or failed
+// is known to be over.
+func TestATurnLeftRunningIsEndedOnlyIfTheSessionsOwn(t *testing.T) {
+	poll := pollInterval
+	pollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { pollInterval = poll })
+	for name, tc := range map[string]struct {
+		errored, masked bool
+		// active is running, last the status of one that is not; own has
+		// it be the session's.
+		active bool
+		last   string
+		own    bool
+		// asks is how many times app-server is asked to end it, goes on
+		// whether the session then does.
+		asks   int
+		goesOn bool
+	}{
+		"active, own":                                    {active: true, own: true, asks: 1, goesOn: true},
+		"active, another's":                              {active: true},
+		"at an error, own listed in progress":            {errored: true, active: true, own: true, asks: 2, goesOn: true},
+		"at an error, own listed interrupted":            {errored: true, masked: true, active: true, own: true, asks: 2, goesOn: true},
+		"at an error, another's listed in progress":      {errored: true, active: true},
+		"at an error, another's listed interrupted":      {errored: true, masked: true, active: true},
+		"at an error, another's of an unknown status":    {errored: true, last: "synthetic"},
+		"at an error, another's failed":                  {errored: true, last: "failed", goesOn: true},
+		"at an error, another's completed":               {errored: true, last: "completed", goesOn: true},
+		"at an error, no turn":                           {errored: true, goesOn: true},
+		"at an error, own interrupted and since at rest": {errored: true, last: "interrupted", own: true, asks: 1, goesOn: true},
+	} {
+		for _, switches := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, switching provider %v", name, switches), func(t *testing.T) {
+				a, s := newServer(t)
+				// The turn ends without a word: a thread not resumed on this
+				// connection tells it of none.
+				s.errored, s.masked, s.ends = tc.errored, tc.masked, tc.asks
+				if tc.active {
+					s.active = "turn-old"
+				} else if tc.last != "" {
+					s.last = map[string]any{"id": "turn-old", "status": tc.last}
+				}
+				if tc.own {
+					s.clients = map[string]any{"turn-old": "s/1"}
+				}
+				bound := session
+				bound.Native, bound.Turn = "thr-old", "s/2"
+				if switches {
+					bound.Provider = &app.Provider{ID: "test", BaseURL: "https://example.invalid", SecretFile: "/synthetic/key"}
+				}
+				r := &recorder{}
+				err := a.Turn(ctx(t), bound, app.Prompt{Text: "hi"}, r)
+				sent := methodsAfter(s, 0)
+				s.mu.Lock()
+				asked := len(s.interrupts)
+				s.mu.Unlock()
+				if asked != tc.asks {
+					t.Fatalf("asked %d times to end it, sent %v", asked, sent)
+				}
+				if !tc.goesOn {
+					if !errors.Is(err, errBusy) || slices.Contains(sent, "thread/start") || slices.Contains(sent, "turn/start") || slices.Contains(sent, "thread/unsubscribe") {
+						t.Fatalf("ended %v, sent %v", err, sent)
+					}
+					return
+				}
+				if err != nil || slices.Contains(sent, "thread/fork") || slices.Contains(sent, "thread/start") != switches || (len(r.handoffs) == 1) != switches {
+					t.Fatalf("ended %v, sent %v, handed off %v", err, sent, r.handoffs)
+				}
+				next := "turn/start"
+				if switches {
+					next = "thread/start"
+				}
+				if ended := slices.Index(sent, "turn/interrupt"); ended > slices.Index(sent, next) {
+					t.Fatalf("went on before the turn was ended: %v", sent)
+				}
+			})
+		}
+	}
+}
+
 // A thread's provider names the Vandra provider it went through, so that
 // what it used is priced as that provider is; one of Codex's own names
 // none.
@@ -1455,11 +1537,10 @@ func TestMaxActiveOverflowFailsClosed(t *testing.T) {
 	if _, err := readConfig(ctx(t), conn, "/w"); err != nil {
 		t.Fatal(err)
 	}
-	if conn.setActiveIfUnchanged(loadedID, "turn-T2-overflow") {
-		t.Fatal("setActiveIfUnchanged returned true after maxActive overflow")
-	}
-	if conn.replaceActiveIf(loadedID, "", "turn-T2-overflow") {
-		t.Fatal("replaceActiveIf returned true after maxActive overflow")
+	w := conn.watch(loadedID)
+	defer conn.unwatch(w)
+	if conn.setListed(w, "turn-T2-overflow", "") {
+		t.Fatal("setListed returned true after maxActive overflow")
 	}
 	if _, _, ok := conn.activeState(loadedID); ok {
 		t.Fatal("activeState returned ok=true after maxActive overflow")
