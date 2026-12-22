@@ -153,13 +153,18 @@ var launched = regexp.MustCompile(`\A(?:` +
 // rearm is how news of a watch's time limit goes on to its end.
 const rearm = `[Rr]e-arm (?:it )?(?:only )?if .*`
 
+// stderrTold is what that news says before, of a watch with no events
+// whose command wrote to its standard error.
+const stderrTold = "Its command wrote to stderr, which isn't delivered as events and may mean it failed: see `.+`\\. "
+
 // watchEnded matches the last event of a watch that Claude Code ended: at
 // its time limit, for too much output, by the user, or as its WebSocket
 // closed. Claude Code says of its end nothing else: the news has no status.
 // What the source prints comes as events too, so only Claude Code's own
 // wording, whole, counts.
 var watchEnded = regexp.MustCompile(`\A\[(?:` +
-	`Monitor (?:expired after [\ddhms. ]+|timed out)(?: with (?:no events|\d+ events?) delivered)?\. ` + rearm + `|` +
+	`Monitor (?:expired after [\ddhms. ]+|timed out)(?: with \d+ events? delivered)?\. ` + rearm + `|` +
+	`Monitor (?:expired after [\ddhms. ]+|timed out) with no events delivered\. (?:` + stderrTold + `)?` + rearm + `|` +
 	`Monitor timed out \x{2014} ` + rearm + `|` +
 	`Monitor stopped(?: \x{2014} too much output \(\d+ events suppressed over \d+s\)\. .*)?|` +
 	`WebSocket closed: \d+(?: (?s:.*))?|` +

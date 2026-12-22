@@ -106,6 +106,61 @@ func TestAnUpdateDoesNotGoOnUnasked(t *testing.T) {
 	}
 }
 
+// An agent that answers but not in the short time its turns are held is
+// asked for as long, and no less for having failed to before a long wait.
+func TestAnUpdateCountsOnlyTimeUnaskedWhileTurnsAreHeld(t *testing.T) {
+	defer func(d time.Duration) { maxUnasked = d }(maxUnasked)
+	maxUnasked = 3 * drainEvery / 2
+	for name, tc := range map[string]struct {
+		silent int
+		want   error
+	}{
+		"long wait between": {2, nil},
+		"never":             {1 << 30, errUnasked},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			a := New()
+			openState(a, memStore())
+			gen, _ := a.gens.register(Offered{ID: "alpha"}, "")
+			gen.owned = true
+			var failed int
+			var busy time.Time
+			m := &manager{a: a, logs: newOperationLogs(func(string) {}), tasks: func(ctx context.Context, _ string) (int, error) {
+				if _, held := ctx.Deadline(); held {
+					if failed++; failed > tc.silent {
+						return 0, nil
+					}
+					if failed == 1 && tc.want == nil {
+						busy = time.Now().Add(2 * maxUnasked)
+					}
+					return 0, errors.New("too slow")
+				}
+				if time.Now().Before(busy) {
+					return 1, nil
+				}
+				return 0, nil
+			}}
+			go func() {
+				for {
+					select {
+					case reply := <-a.backgroundCheck:
+						reply <- nil
+					case <-ctx.Done():
+						return
+					}
+				}
+			}()
+			time.AfterFunc(20*time.Second, cancel)
+			_, err := m.drain(ctx, &apppb.AgentOperation{Id: op1, Agent: "alpha"}, []string{"alpha"}, func(g *generation) bool { return g == gen })
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("ended with %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 // A task an earlier process of the session began, and never told the end
 // of, does not hold the process that runs it now; one it may have begun
 // does, as does any while its start is not known.

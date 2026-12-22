@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	errBackground = errors.New("background check failed, retry later")
+	errBackground = errors.New("background check failed, retry later, and restart the Node if it keeps failing")
 	errUnasked    = fmt.Errorf("%w: the agent did not say what runs in the background", errBackground)
 )
 
@@ -87,6 +87,10 @@ func (m *manager) drain(ctx context.Context, op *apppb.AgentOperation, agents []
 			log.checked = nil
 			yielded = true
 		} else if leases+tasks > 0 || !known {
+			if known {
+				// Waiting for work is no time spent unasked within the gates.
+				log.unasked[1] = time.Time{}
+			}
 			m.waitingFor(ctx, op, leases, tasks, log)
 		}
 		select {
