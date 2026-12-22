@@ -40,6 +40,10 @@ func (n *Node) RecoveryQuery(ctx context.Context, from uint64, b []byte) ([]byte
 		return nil, ErrEvidence
 	}
 	r, err := n.handleRecovery(ctx, from, q)
+	if q.Kind == "probe" && ctx.Err() != nil {
+		// The asker gave up on this attempt, which refuses it nothing.
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		r = reply{Failed: true}
 	}

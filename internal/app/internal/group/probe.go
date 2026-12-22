@@ -63,7 +63,8 @@ type recoveryState struct {
 	barrier         *read
 	barrierConf     uint64
 	contact         int
-	busy, scanning  bool
+	busy            bool
+	scan            *evidenceScan
 	probe           *probeImage
 	preview         *RecoveryPlan
 	key             ed25519.PrivateKey
@@ -93,10 +94,54 @@ func (n *Node) cutLocked(roster [32]byte) cut {
 	return cut{n.repair.version, roster, n.incarnation, n.m.Applied, n.cons.Status().Conf, version, n.local.version, n.m.Epoch}
 }
 
+// asker names one probe: its retries carry the same nonce and attempt.
+type asker struct {
+	node           uint64
+	nonce, attempt string
+}
+
+// evidenceScan is the one capture under way.
+type evidenceScan struct {
+	asker asker
+	done  chan struct{}
+	// image and err are set before done is closed.
+	image *probeImage
+	err   error
+}
+
+func (s *evidenceScan) wait(ctx context.Context) (*probeImage, error) {
+	select {
+	case <-s.done:
+		return s.image, s.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// pinned is what a capture takes under the locks and reads without them.
+type pinned struct {
+	token     cut
+	source    Survivor
+	tail      func(uint64, int) ([]consensus.Entry, uint64, error)
+	held      registrar.Restrictions
+	committed registrar.Restrictions
+	history   registrar.History
+	frozen    *registrar.Machine
+}
+
+// capture scans this Node's evidence for from. A large state outlasts a
+// remote asker's first attempts, so its scan runs for a whole probe window
+// whatever becomes of the attempt, and the retries wait for it. Anyone else
+// is told busy meanwhile.
 func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) (*probeImage, error) {
+	who := asker{from, nonce, attempt}
 	roster := n.roster()
 	n.mu.Lock()
-	if n.repair.scanning || n.repair.tailWorkers >= 4 {
+	if s := n.repair.scan; s != nil && s.asker == who {
+		n.mu.Unlock()
+		return s.wait(ctx)
+	}
+	if n.repair.scan != nil || n.repair.tailWorkers >= 4 {
 		n.mu.Unlock()
 		return nil, consensus.ErrBusy
 	}
@@ -109,8 +154,8 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		n.mu.Unlock()
 		return nil, ErrEvidence
 	}
-	_, scan := p.PinTail()
-	if scan == nil {
+	_, tail := p.PinTail()
+	if tail == nil {
 		n.mu.Unlock()
 		return nil, ErrEvidence
 	}
@@ -131,17 +176,37 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		n.mu.Unlock()
 		return nil, ErrEvidence
 	}
-	history := n.m.History()
-	frozen := n.m.Freeze()
-	committed := n.m.Restrictions()
-	n.repair.scanning = true
+	source := Survivor{Node: n.cfg.Self, Epoch: token.Epoch, Applied: token.Applied, Conf: token.Conf, Members: ms, Voters: voters, Outgoing: out, Lineage: lineage}
+	pin := pinned{token, source, tail, h, n.m.Restrictions(), n.m.History(), n.m.Freeze()}
+	s := &evidenceScan{asker: who, done: make(chan struct{})}
+	n.repair.scan = s
 	n.mu.Unlock()
-	defer func() { n.mu.Lock(); n.repair.scanning = false; n.mu.Unlock() }()
+	run := func(ctx context.Context) {
+		s.image, s.err = n.scanEvidence(ctx, pin, who)
+		n.mu.Lock()
+		n.repair.scan = nil
+		n.mu.Unlock()
+		close(s.done)
+	}
+	if from == n.cfg.Self {
+		run(ctx)
+		return s.image, s.err
+	}
+	go func() {
+		ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), probeWindow)
+		defer stop()
+		run(ctx)
+	}()
+	return s.wait(ctx)
+}
+
+func (n *Node) scanEvidence(ctx context.Context, pin pinned, who asker) (*probeImage, error) {
+	token, s, h, committed, frozen := pin.token, pin.source, pin.held, pin.committed, pin.frozen
 	image := frozen.Encode()
 	if len(image) == 0 || len(image) > 16<<20 {
 		return nil, registrar.ErrFull
 	}
-	s := Survivor{Node: n.cfg.Self, Epoch: token.Epoch, Applied: token.Applied, Conf: token.Conf, Members: ms, Voters: voters, Outgoing: out, Image: sha256.Sum256(image)}
+	s.Image = sha256.Sum256(image)
 	// Bind source values separately, including those hidden by a higher hi.
 	hash := sha256.New()
 	if err := json.NewEncoder(hash).Encode(h); err != nil {
@@ -159,7 +224,7 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		entries, next, err := n.scanPage(ctx, scan, cursor)
+		entries, next, err := n.scanPage(ctx, pin.tail, cursor)
 		if err != nil {
 			return nil, err
 		}
@@ -214,20 +279,19 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 	if err := json.NewEncoder(hash).Encode([2]uint64{token.Applied, max(token.Applied, s.UnknownThrough)}); err != nil {
 		return nil, err
 	}
-	historyBytes, err := json.Marshal(history)
+	historyBytes, err := json.Marshal(pin.history)
 	if err != nil || len(historyBytes) > 512<<10 {
 		return nil, registrar.ErrFull
 	}
 	s.History = sha256.Sum256(historyBytes)
 	s.Audit = sha256.Sum256(audit)
-	s.Lineage = lineage
 	copy(s.Tail[:], hash.Sum(nil))
 	b := committed.Encode()
 	if len(b) > 9<<20 {
 		return nil, registrar.ErrFull
 	}
 	s.Restrictions = sha256.Sum256(b)
-	roster = n.roster()
+	roster := n.roster()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.local.mu.Lock()
@@ -236,13 +300,13 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		return nil, ErrChanged
 	}
 	for creator, res := range n.repair.reservations {
-		if creator == from && res.Attempt == attempt {
+		if creator == who.node && res.Attempt == who.attempt {
 			s.Floor = max(s.Floor, res.Floor)
 		} else if res.Plan != [32]byte{} || res.Expires > time.Now().UnixMilli() {
 			s.Floor = max(s.Floor, res.Epoch.N)
 		}
 	}
-	answer := &probeImage{audit: audit, history: historyBytes, source: s, cut: token, image: image, held: b, owner: from, nonce: nonce, expires: time.Now().Add(2 * time.Minute)}
+	answer := &probeImage{audit: audit, history: historyBytes, source: s, cut: token, image: image, held: b, owner: who.node, nonce: who.nonce, expires: time.Now().Add(2 * time.Minute)}
 	n.repair.probe = answer
 	return answer, nil
 }

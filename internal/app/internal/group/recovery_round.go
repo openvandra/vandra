@@ -267,6 +267,10 @@ func (c *candidate) reserveMembers(ctx context.Context, n *Node, kind string) er
 	return nil
 }
 
+// probeWindow is how long a Node is asked for its evidence before it
+// counts as silent.
+const probeWindow = 3 * time.Second
+
 type probeResult struct {
 	reply  reply
 	err    error
@@ -288,7 +292,7 @@ func (n *Node) probePeers(ctx context.Context, peers []uint64, nonce, attempt st
 		go func() {
 			defer workers.Done()
 			for i := range slots {
-				probe, stop := context.WithTimeout(ctx, 3*time.Second)
+				probe, stop := context.WithTimeout(ctx, probeWindow)
 				r, err := n.call(probe, peers[i], request{Nonce: nonce, Kind: "probe", Reservation: reservation{Attempt: attempt}})
 				results[i] = probeResult{r, err, errors.Is(err, context.DeadlineExceeded) && errors.Is(probe.Err(), context.DeadlineExceeded)}
 				stop()
