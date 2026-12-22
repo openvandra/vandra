@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -70,6 +71,63 @@ func setCompactSession(f *fixture, change func(*apppb.Session)) {
 		return saveSession(tx, s)
 	}); err != nil {
 		f.t.Fatal(err)
+	}
+}
+
+func TestPendingMessageAfterPromotedCompaction(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		name := "available"
+		if missing {
+			name = "missing"
+		}
+		t.Run(name, func(t *testing.T) {
+			f, g := newCompactFixture(t)
+			f.must("session.send", send("working"))
+			f.started("working")
+			f.must("session.send", send("pending"))
+			f.must("session.compact", urgentCompact())
+			g.release <- nil
+			f.started("compact")
+			if missing {
+				setCompactSession(f, func(s *apppb.Session) { s.Cwd = filepath.Join(s.Cwd, "missing") })
+			}
+			g.release <- nil
+			if !missing {
+				f.started("pending")
+				g.release <- nil
+			}
+			f.waitIdle(sid)
+			if f.session(sid).Turns != 3 || f.turn(3).GetPrompt() != "pending" || len(f.queue(sid)) != 0 {
+				t.Fatalf("pending message was not dispatched once: %v", f.turn(3))
+			}
+			if !missing {
+				if f.turn(3).GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+					t.Fatal(f.turn(3))
+				}
+				return
+			}
+			read := func(before string) *apppb.SessionRead {
+				t.Helper()
+				req := &apppb.ReadSession{Id: sid, Limit: 1, Before: before}
+				b, err := (sessionReader{f.app}).Query(f.ctx, keywire.Peer{}, mustMarshal(req))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var page apppb.SessionRead
+				if err := proto.Unmarshal(b, &page); err != nil || len(page.Turns) != 1 {
+					t.Fatalf("read %v: %v", &page, err)
+				}
+				return &page
+			}
+			page := read("")
+			last := page.Turns[0]
+			if last.Role != "notice" || !strings.Contains(last.Text, "folder") || strings.Contains(last.Text, f.session(sid).Cwd) {
+				t.Fatal(last)
+			}
+			if page.Before == "" || read(page.Before).Turns[0].Role != "compaction" {
+				t.Fatal("failure hid the preceding compaction")
+			}
+		})
 	}
 }
 

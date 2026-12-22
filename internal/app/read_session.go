@@ -37,10 +37,19 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 		return nil, invalid("invalid session id")
 	}
 	out := &apppb.SessionRead{}
+	var failed *apppb.Turn
 	if err := r.a.srv.Update(ctx, func(tx state.Tx) error {
-		var err error
-		if out.Session, err = r.a.party(tx, req.GetId()); err != nil {
+		s, err := loadSession(tx, req.GetId())
+		if err != nil {
 			return err
+		}
+		out.Session = r.a.sessionParty(s)
+		if req.GetBefore() == "" && s.GetState() == apppb.SessionState_SESSION_STATE_IDLE &&
+			s.GetLastTurn().GetStatus() == apppb.TurnStatus_TURN_STATUS_FAILED && !s.GetLastTurn().GetContinued() {
+			failed, _, err = loadTurn(tx, s.Id, turnID(s.Turns))
+			if err != nil {
+				return err
+			}
 		}
 		out.WaitingForEarlierWork, err = earlierWorkWait(tx, req.GetId())
 		return err
@@ -68,13 +77,26 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 		limit = defaultReadLimit
 	}
 	limit = min(limit, maxReadLimit)
+	// A failure before the agent recorded the prompt leaves the previous
+	// transcript item looking like the result of this turn. Keep the notice
+	// off older pages and never expose the prompt or raw machine error.
+	var notice string
+	if failed.GetUnrecorded() && !failed.GetCompaction() && !failed.GetRewound() &&
+		failed.GetOutcome().GetStatus() == apppb.TurnStatus_TURN_STATUS_FAILED &&
+		failed.End != nil && failed.GetStart() == head.Head && failed.GetEnd() == head.Head && bytes.Equal(failed.Epoch, head.Epoch[:]) {
+		notice = "The latest turn failed without recording a message in the transcript."
+		if failed.GetOutcome().GetCode() == "folder_unavailable" {
+			notice = "The latest message did not reach the agent because the session folder was unavailable."
+		}
+		limit--
+	}
 	from := max(before-min(before, uint64(limit)), min(head.Start, before))
 	if from > 0 {
 		out.Before = readCursor(head.Epoch[:], from)
 	}
 	out.Turns = []*apppb.ReadTurn{}
 	var offsets []uint64
-	size := 0
+	size := len(notice)
 	for from < before {
 		page, err := r.a.transcripts.readLog(ctx, log, from, int(before-from), 256<<10)
 		if err != nil {
@@ -103,6 +125,9 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 				}
 			}
 		}
+	}
+	if notice != "" {
+		out.Turns = append(out.Turns, &apppb.ReadTurn{Role: "notice", Text: notice})
 	}
 	return proto.Marshal(out)
 }
