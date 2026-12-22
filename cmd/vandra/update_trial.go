@@ -59,7 +59,7 @@ func tryRelease(ctx context.Context, dir string, args []string, report *node.Tri
 		report.Fail("options", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_OPTIONS, err)
 		return
 	}
-	const failed = apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED
+	const failed = apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM
 	exe, err := os.Executable()
 	if err != nil {
 		report.Fail("agent", failed, err)
@@ -69,7 +69,11 @@ func tryRelease(ctx context.Context, dir string, args []string, report *node.Tri
 	const agent = "fake"
 	plugin, err := startPlugin(ctx, agent, []string{exe, pluginCommand, agent}, node.TrialNodeDir(dir), agentplugin.Init{})
 	if err != nil {
-		report.Fail("agent", failed, err)
+		reason := failed
+		if errors.Is(err, agentplugin.ErrStartupPanic) {
+			reason = apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED
+		}
+		report.Fail("agent", reason, err)
 		return
 	}
 	defer plugin.Close()

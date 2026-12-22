@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,12 @@ import (
 // TestMain has the test binary be the program itself, as a release under
 // trial and the plugins that starts.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == pluginCommand && os.Getenv("VANDRA_TEST_EXIT_PLUGIN") == "1" {
+		var first [1]byte
+		_, _ = os.Stdin.Read(first[:])
+		_, _ = os.Stderr.WriteString("fatal error: thread exhaustion\n")
+		os.Exit(23)
+	}
 	if len(os.Args) > 1 && os.Args[1] == pluginCommand && os.Getenv("VANDRA_TEST_SLOW_PLUGIN") == "1" {
 		time.Sleep(time.Minute)
 	}
@@ -31,6 +38,16 @@ func TestMain(m *testing.M) {
 		}
 	}
 	os.Exit(m.Run())
+}
+
+func TestTrialPluginExitDuringInitialize(t *testing.T) {
+	t.Setenv("VANDRA_TEST_EXIT_PLUGIN", "1")
+	defer slog.SetDefault(slog.Default())
+	var report node.TrialReport
+	tryRelease(t.Context(), t.TempDir(), []string{"--agents", "fake"}, &report)
+	if report.Stage != "agent" || report.Reason != apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM || !strings.Contains(report.Error, "exit status 23") {
+		t.Fatalf("plugin exit: %+v", report)
+	}
 }
 
 func TestTrialPluginDeadline(t *testing.T) {

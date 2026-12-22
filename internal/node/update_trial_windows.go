@@ -1,7 +1,6 @@
 package node
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,10 +30,6 @@ func errnoReason(e syscall.Errno) apppb.UpdateFailureReason {
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM
 	}
 	return 0
-}
-
-func notLoadable(err error) bool {
-	return errors.Is(err, windows.ERROR_BAD_EXE_FORMAT) || errors.Is(err, windows.ERROR_EXE_MACHINE_TYPE_MISMATCH)
 }
 
 // startTrial starts cmd in a job, which end ends with all that cmd started.

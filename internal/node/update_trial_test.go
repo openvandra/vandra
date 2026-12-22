@@ -42,6 +42,23 @@ func syntheticRelease(mode, starts, addr string) {
 	}
 	report := TrialReport{Version: "2.0.0", Built: 200}
 	switch mode {
+	case "thread exhaustion", "failed to reserve page summary memory", "unrecognized fatal":
+		_, _ = os.Stderr.WriteString("fatal error: " + mode + "\n")
+		os.Exit(2)
+	case "resource report":
+		report.Reason = apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED
+		_, _ = os.Stderr.WriteString("fatal error: thread exhaustion\n")
+	case "blank lines", "trailing log":
+		_ = json.NewEncoder(os.Stdout).Encode(report)
+		if mode == "trailing log" {
+			_, _ = os.Stdout.WriteString("late log")
+		}
+		_, _ = os.Stdout.WriteString("\r\n \t\n")
+		os.Exit(0)
+	case "oversized":
+		report.Error = strings.Repeat("e", maxTrialReport+1)
+	case "empty":
+		os.Exit(0)
 	case "threads":
 		_, _ = os.Stderr.WriteString("runtime: failed to create new OS thread (errno=11)\nfatal error: newosproc\n")
 		os.Exit(2)
@@ -111,7 +128,16 @@ func TestTrialTellsABadBuildFromATroubledMachine(t *testing.T) {
 		{"late", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_TIMED_OUT, 1},
 		{"crash once", 0, 2},
 		{"crash", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, 2},
-		{"error", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED, 2},
+		// Status alone cannot tell a broken program from a machine failure.
+		{"error", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"empty", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"thread exhaustion", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"failed to reserve page summary memory", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"unrecognized fatal", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"resource report", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"blank lines", 0, 1},
+		{"trailing log", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"oversized", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
 		{"other build", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_WRONG_BUILD, 2},
 		{"disk full", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NO_SPACE, 1},
 		{"declines", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_DECLINED, 1},

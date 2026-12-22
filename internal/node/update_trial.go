@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -35,8 +34,6 @@ const (
 	// maxTrialOutput bounds each end kept of what a trial printed.
 	maxTrialOutput = 2 << 10
 	maxTrialReport = 16 << 10
-
-	onDarwin = runtime.GOOS == "darwin"
 )
 
 // TrialReport is what a release's trial start ends by printing, one line
@@ -179,9 +176,6 @@ func (t *trials) start(parent context.Context, exe, dir string, r selfupdate.Rel
 	defer func() { _ = stdin.Close() }()
 	end, err := startTrial(cmd)
 	if err != nil {
-		if notLoadable(err) {
-			return &trialError{reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NOT_RUNNABLE, output: err.Error()}
-		}
 		return err
 	}
 	if t.lease != nil {
@@ -201,7 +195,7 @@ func (t *trials) start(parent context.Context, exe, dir string, r selfupdate.Rel
 		return &trialError{reason: reason, output: strings.TrimSpace(said + "\n" + printed.String())}
 	}
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		return &trialError{reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED, output: printed.String()}
+		return &trialError{reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, output: printed.String()}
 	}
 	return nil
 }
@@ -212,10 +206,8 @@ func trialResult(ctx context.Context, state *os.ProcessState, out, printed *boun
 	if ctx.Err() != nil {
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_TIMED_OUT, ""
 	}
-	line := bytes.TrimSuffix(out.tail, []byte("\n"))
-	line = line[bytes.LastIndexByte(line, 10)+1:]
 	var report TrialReport
-	reported := json.Unmarshal(line, &report) == nil && report.Version != ""
+	reported := parseTrialReport(out.tail, out.truncated, &report)
 	switch {
 	case reported && report.Declined:
 		reason := report.Reason
@@ -223,6 +215,8 @@ func trialResult(ctx context.Context, state *os.ProcessState, out, printed *boun
 			reason = apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_DECLINED
 		}
 		return reason, report.Error
+	case printed.system || report.Reason == apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED && resourceDiagnostic([]byte(report.Error)):
+		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, report.Error
 	case reported && report.Reason != 0:
 		reason := report.Reason
 		if _, known := failureDetails[reason]; !known {
@@ -231,37 +225,45 @@ func trialResult(ctx context.Context, state *os.ProcessState, out, printed *boun
 		return reason, report.Stage + ": " + report.Error
 	case reported && (report.Version != r.Version || report.Built != r.Built):
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_WRONG_BUILD, "it says it is " + report.Version
-	case reported:
+	case printed.crashed:
+		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, state.String()
+	case reported && state.Success():
 		return 0, ""
-	case printed.noThreads:
-		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, ""
-	case printed.outOfMemory:
-		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NO_MEMORY, ""
 	}
-	if reason := exitReason(state); reason != 0 {
+	if reason := exitReason(state); reason == apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED {
 		return reason, state.String()
 	}
-	if printed.crashed {
-		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, state.String()
-	}
-	return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED, state.String()
+	// An exit status or an unreadable report cannot establish a broken build.
+	return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, state.String()
+}
+
+func resourceDiagnostic(data []byte) bool {
+	return bytes.Contains(data, []byte("fatal error:")) || bytes.Contains(data, []byte("failed to create new OS thread")) ||
+		bytes.Contains(data, []byte("out of memory")) || bytes.Contains(data, []byte("cannot allocate memory"))
+}
+
+func parseTrialReport(output []byte, truncated bool, report *TrialReport) bool {
+	line := bytes.TrimRight(output, " \t\r\n")
+	start := bytes.LastIndexByte(line, 10) + 1
+	// Ignore blank lines only. A log line after a report makes it ambiguous.
+	return (start > 0 || !truncated) && json.Unmarshal(line[start:], report) == nil && report.Version != "" && report.Built > 0
 }
 
 // bounded keeps the first and last max bytes written, and whether the Go
 // runtime said there that the program crashed, or for want of memory.
 type bounded struct {
-	max                  int
-	head, tail           []byte
-	crashed, outOfMemory bool
-	noThreads            bool
+	max             int
+	head, tail      []byte
+	crashed, system bool
+	truncated       bool
 }
 
 func (b *bounded) Write(p []byte) (int, error) {
 	n := len(p)
 	seen := append(bytes.Clone(b.tail), p...)
-	b.noThreads = b.noThreads || bytes.Contains(seen, []byte("failed to create new OS thread"))
-	b.outOfMemory = b.outOfMemory || bytes.Contains(seen, []byte("out of memory")) || bytes.Contains(seen, []byte("cannot allocate memory"))
-	b.crashed = b.crashed || bytes.Contains(seen, []byte("panic: ")) || bytes.Contains(seen, []byte("fatal error: "))
+	b.system = b.system || resourceDiagnostic(seen)
+	b.crashed = b.crashed || !b.truncated && bytes.HasPrefix(seen, []byte("panic: ")) || bytes.Contains(seen, []byte("\npanic: "))
+	b.truncated = b.truncated || len(seen) > b.max
 	if room := b.max - len(b.head); room > 0 {
 		k := min(room, len(p))
 		b.head = append(b.head, p[:k]...)

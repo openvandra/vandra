@@ -46,8 +46,7 @@ func buildAtFault(reason apppb.UpdateFailureReason) bool {
 	case apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_OPTIONS,
 		apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED,
 		apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED,
-		apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_WRONG_BUILD,
-		apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NOT_RUNNABLE:
+		apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_WRONG_BUILD:
 		return true
 	}
 	return false

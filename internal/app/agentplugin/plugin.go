@@ -66,6 +66,9 @@ type Plugin struct {
 	nextOut atomic.Int64
 }
 
+// ErrStartupPanic identifies a panic reported during plugin initialization.
+var ErrStartupPanic = errors.New("plugin panicked during initialization")
+
 // Start starts the plugin run by argv, giving it dir, and returns once it
 // has said what it can do; an error, as from initialize, says the agent
 // cannot run here.
@@ -117,7 +120,9 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	go p.relayLog(stderr)
+	panicSeen := make(chan bool, 1)
+	go func() { panicSeen <- p.relayLog(stderr) }()
+	exited := make(chan error, 1)
 	c := newConn(stdout, stdin, p.handle)
 	c.abort = sync.OnceFunc(func() {
 		_ = cmd.Process.Kill()
@@ -128,6 +133,8 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 		err := c.run()
 		_ = stdin.Close()
 		werr := cmd.Wait()
+		// Initialization still holds p.mu when it needs the exit status.
+		exited <- werr
 		if !errors.Is(err, ErrStopped) || werr != nil {
 			p.log.Warn("agent plugin stopped")
 		}
@@ -151,6 +158,18 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	var info apppb.PluginInfo
 	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, LegacyIds: p.init.LegacyIDs, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
 		c.abort()
+		select {
+		case cause := <-exited:
+			err = errors.Join(err, cause)
+			select {
+			case panicked := <-panicSeen:
+				if panicked {
+					err = errors.Join(err, ErrStartupPanic)
+				}
+			case <-start.Done():
+			}
+		case <-start.Done():
+		}
 		if start.Err() != nil {
 			err = start.Err()
 		}
