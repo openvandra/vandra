@@ -968,6 +968,37 @@ func (t *transcripts) tasks(session string) (tasks []*apppb.BackgroundTask, subs
 	return *run, subs, true
 }
 
+// taskSnapshot tells one reading of a transcript's background tasks and
+// subagents from another: what is learned anew is another pointer.
+type taskSnapshot struct {
+	tasks *[]*apppb.BackgroundTask
+	subs  *[]*apppb.Subagent
+}
+
+func (x *index) taskSnapshot() taskSnapshot {
+	return taskSnapshot{x.background.Load(), x.subagents.Load()}
+}
+
+// taskSnapshot is session's as last read, empty if it has not been.
+func (t *transcripts) taskSnapshot(session string) taskSnapshot {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if x := t.indexes[session]; x != nil {
+		return x.taskSnapshot()
+	}
+	return taskSnapshot{}
+}
+
+func (t *transcripts) taskSnapshots() map[string]taskSnapshot {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make(map[string]taskSnapshot, len(t.indexes))
+	for id, x := range t.indexes {
+		out[id] = x.taskSnapshot()
+	}
+	return out
+}
+
 func (t *transcripts) indexed(session string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()

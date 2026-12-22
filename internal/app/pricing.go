@@ -26,7 +26,7 @@ const (
 	// pricesRetry is how soon a read that failed is tried again.
 	pricesRetry      = time.Hour
 	pricesQuickRetry = time.Second
-	// pricesTimeout bounds one read.
+	// pricesTimeout bounds a normal read.
 	pricesTimeout = time.Minute
 	// maxPrices bounds what a source sends.
 	maxPrices = 32 << 20
@@ -162,7 +162,10 @@ func (a *App) pricesLoop(ctx context.Context) {
 				}
 			}
 			if from != source || time.Since(read) >= pricesEvery {
-				if c, err := a.readPricesWithRetry(ctx, source); err != nil {
+				c, err := readPricesWithRetry(ctx, func(ctx context.Context) (prices.Catalog, error) {
+					return a.readPrices(ctx, source)
+				})
+				if err != nil {
 					failed = err.Error()
 				} else {
 					from, read = source, time.Now()
@@ -221,25 +224,37 @@ func (a *App) cachedPrices(source prices.Source) (prices.Catalog, time.Time, err
 	return c, st.ModTime(), err
 }
 
-func (a *App) readPricesWithRetry(ctx context.Context, source prices.Source) (prices.Catalog, error) {
-	c, err := a.readPrices(ctx, source)
+// Give a consistently slow link one longer read before reporting a failure
+// and waiting an hour. An unavailable server gets only the quick retry.
+func readPricesWithRetry(ctx context.Context, read func(context.Context) (prices.Catalog, error)) (prices.Catalog, error) {
+	attempt := func(timeout time.Duration) (prices.Catalog, error) {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return read(ctx)
+	}
+	c, err := attempt(pricesTimeout)
 	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, errPriceSourceUnavailable) {
 		return c, err
 	}
-	timer := time.NewTimer(pricesQuickRetry)
-	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-timer.C:
-		return a.readPrices(ctx, source)
+	case <-time.After(pricesQuickRetry):
+		c, err = attempt(pricesTimeout)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return c, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(2 * pricesQuickRetry):
+		return attempt(2 * pricesTimeout)
 	}
 }
 
 // readPrices reads source's prices from the web, keeping what it sent.
 func (a *App) readPrices(ctx context.Context, source prices.Source) (prices.Catalog, error) {
-	ctx, cancel := context.WithTimeout(ctx, pricesTimeout)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.priceURL(source), nil)
 	if err != nil {
 		return nil, err

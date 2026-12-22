@@ -240,7 +240,7 @@ func TestAnUpdateWaitsForBackgroundTasksThenStopsTheIdleAgent(t *testing.T) {
 	in := &installer{script: "true", planned: make(chan *apppb.AgentOperation, 8)}
 	f, machine := newManagedWith(t, func(m *manager, machine *fakeMachine) {
 		m.plan = in.plan
-		m.tasks = func(context.Context, string) int { return int(tasks.Load()) }
+		m.tasks = func(context.Context, string) (int, error) { return int(tasks.Load()), nil }
 		machine.wrap = func(g *gate) Agent { return closingGate{g, closed} }
 	})
 	devices := newFakeDevices()

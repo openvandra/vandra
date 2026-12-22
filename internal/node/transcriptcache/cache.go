@@ -19,15 +19,24 @@ import (
 )
 
 // version covers both the schema and how text is indexed.
-const version = 17
+const version = 18
 
-// Format 5 shares format 6's offset origin, but its usage lacks the route
-// and context window. Replay even indexes without usage: their turns may
-// already depend on the origin. The app verifies file probes before reuse.
-const upgrade16 = `
-UPDATE transcripts SET format = 6, items = -1 WHERE format IN (5, 6);
+// Formats 5 to 7 share their offset origin. The usage of format 5 lacks the
+// route and context window, and the tasks of format 6 those Claude Code's
+// Monitor and commands moved to the background left running. Replay even
+// indexes without either: their turns may already depend on the origin. The
+// app verifies file probes before reuse.
+const (
+	upgrade16 = `
+UPDATE transcripts SET format = 7, items = -1 WHERE format IN (5, 6);
 DROP TABLE transcript_usage;
 ` + usageSchema
+	upgrade17 = `
+UPDATE transcripts SET format = 7, items = -1 WHERE format = 6;
+DELETE FROM transcript_usage;
+DELETE FROM transcript_marks;
+`
+)
 
 const schema = `
 CREATE TABLE files (
@@ -143,9 +152,9 @@ var (
 	_ app.TranscriptIndex = (*Cache)(nil)
 )
 
-// Open preserves transcript offsets from v16 and replaces older caches.
+// Open preserves transcript offsets from v16 on and replaces older caches.
 func Open(path string) (*Cache, error) {
-	db, err := sqlitedb.OpenCacheWithUpgrade(path, schema, version, 16, upgrade16)
+	db, err := sqlitedb.OpenCacheWithUpgrade(path, schema, version, map[int]string{16: upgrade16, 17: upgrade17})
 	if err != nil {
 		return nil, err
 	}

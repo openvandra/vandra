@@ -29,7 +29,7 @@ type TranscriptIndex interface {
 // their lines. A change to any of them makes it another format;
 // TestTranscriptFormat fails until this and the digest the test records
 // are both changed.
-const TranscriptFormat = 6
+const TranscriptFormat = 7
 
 // TranscriptHead is how far a transcript is indexed: its first Items items,
 // read from Segments, one per file.

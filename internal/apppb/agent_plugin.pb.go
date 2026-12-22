@@ -3954,11 +3954,14 @@ func (x *PluginLiveSessions) GetSessions() []*PluginLiveSession {
 // says it was left by an earlier Node and may still be working: a turn
 // with other settings than it runs with waits until it is done.
 type PluginProcess struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Pid           int64                  `protobuf:"varint,2,opt,name=pid,proto3" json:"pid,omitempty"`
-	Provider      *string                `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
-	Carries       bool                   `protobuf:"varint,4,opt,name=carries,proto3" json:"carries,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Pid      int64                  `protobuf:"varint,2,opt,name=pid,proto3" json:"pid,omitempty"`
+	Provider *string                `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	Carries  bool                   `protobuf:"varint,4,opt,name=carries,proto3" json:"carries,omitempty"`
+	// tasks says the process itself lists background tasks at work, which
+	// the session's transcript may not tell of.
+	Tasks         bool `protobuf:"varint,5,opt,name=tasks,proto3" json:"tasks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4017,6 +4020,13 @@ func (x *PluginProcess) GetProvider() string {
 func (x *PluginProcess) GetCarries() bool {
 	if x != nil {
 		return x.Carries
+	}
+	return false
+}
+
+func (x *PluginProcess) GetTasks() bool {
+	if x != nil {
+		return x.Tasks
 	}
 	return false
 }
@@ -5283,12 +5293,13 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x02ok\x18\x04 \x01(\bR\x02ok\x12\x19\n" +
 	"\bstop_run\x18\x05 \x01(\tR\astopRun\"R\n" +
 	"\x12PluginLiveSessions\x12<\n" +
-	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"y\n" +
+	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"\x8f\x01\n" +
 	"\rPluginProcess\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03pid\x18\x02 \x01(\x03R\x03pid\x12\x1f\n" +
 	"\bprovider\x18\x03 \x01(\tH\x00R\bprovider\x88\x01\x01\x12\x18\n" +
-	"\acarries\x18\x04 \x01(\bR\acarriesB\v\n" +
+	"\acarries\x18\x04 \x01(\bR\acarries\x12\x14\n" +
+	"\x05tasks\x18\x05 \x01(\bR\x05tasksB\v\n" +
 	"\t_provider\"\x1f\n" +
 	"\rPluginSettled\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"#\n" +

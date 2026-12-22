@@ -116,7 +116,15 @@ func (a *App) taskState(id string) (tasked, known bool) {
 		a.readTasksSoon(id)
 		return false, false
 	}
-	return len(tasks) > 0 || anyRunning(subs), true
+	if len(tasks) == 0 && !anyRunning(subs) {
+		return false, true
+	}
+	if outlived := a.outlived.Load(); outlived != nil {
+		if was, ok := (*outlived)[id]; ok && was == a.transcripts.taskSnapshot(id) {
+			return false, true
+		}
+	}
+	return true, true
 }
 
 // readTasksSoon has session id's transcript read, for whether it has
@@ -173,6 +181,8 @@ func (a *App) pokeBackground() {
 func (a *App) publishBackground(ctx context.Context, shown map[string]struct{}, seen map[string]*[]*apppb.Subagent) error {
 	a.transcripts.endSubagents(a.subagentEnds(ctx, a.transcripts.subagents()))
 	a.readSubagentModels(ctx)
+	// Taken first, a snapshot is no newer than what is judged below.
+	snapshots := a.transcripts.taskSnapshots()
 	tracked := a.transcripts.background()
 	subs := a.transcripts.subagents()
 	fresh := map[string]*[]*apppb.Subagent{}
@@ -186,8 +196,10 @@ func (a *App) publishBackground(ctx context.Context, shown map[string]struct{}, 
 	}
 	live := a.liveSessions(ctx)
 	next := map[string]struct{}{}
+	outlived := map[string]taskSnapshot{}
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		clear(next)
+		clear(outlived)
 		check := func(id string) error {
 			s, err := loadSession(tx, id)
 			if err != nil {
@@ -210,6 +222,8 @@ func (a *App) publishBackground(ctx context.Context, shown map[string]struct{}, 
 			wantSubs := subagentsNow(known, want, s)
 			if len(want) > 0 || anyRunning(wantSubs) {
 				next[id] = struct{}{}
+			} else if _, runs := live[s.GetAgent()][s.GetNative()]; runs && indexed {
+				outlived[id] = snapshots[id]
 			}
 			same := func(x, y proto.Message) bool { return proto.Equal(x, y) }
 			if slices.EqualFunc(s.GetBackground(), want, func(x, y *apppb.BackgroundTask) bool { return same(x, y) }) &&
@@ -234,6 +248,7 @@ func (a *App) publishBackground(ctx context.Context, shown map[string]struct{}, 
 		return nil
 	})
 	if err == nil {
+		a.outlived.Store(&outlived)
 		clear(shown)
 		for id := range next {
 			shown[id] = struct{}{}

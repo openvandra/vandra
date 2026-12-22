@@ -281,7 +281,7 @@ func (testAgent) CommandPorts(_ context.Context, s app.SessionRef, tasks []strin
 }
 
 func (testAgent) Processes(context.Context) (map[string]app.Process, error) {
-	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343}}, nil
+	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343, Tasks: true}}, nil
 }
 
 func (testAgent) Forks() {}
@@ -632,7 +632,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	if ports, err := p.CommandPorts(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, []string{"web"}); err != nil || len(ports) != 1 || ports[0].GetPort() != 8080 || ports[0].GetTask() != "web" {
 		t.Fatalf("command ports: %v %v", ports, err)
 	}
-	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343}) || len(got) != 2 {
+	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343, Tasks: true}) || len(got) != 2 {
 		t.Fatalf("processes: %v %v", got, err)
 	}
 

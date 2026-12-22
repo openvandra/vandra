@@ -74,8 +74,24 @@ const methodNames: Record<InstallMethod, string> = {
 };
 const methodName = (m: InstallMethod) => methodNames[m];
 
-export const foundName = (f: AgentFound): string =>
-  f === AgentFound.UNSPECIFIED ? "" : t(`agents.found.${AgentFound[f]}` as MessageKey);
+// A newer Node can report values this page does not know.
+const foundKeys: Partial<Record<AgentFound, MessageKey>> = {
+  [AgentFound.CHOSEN]: "agents.found.CHOSEN",
+  [AgentFound.PREVIOUS]: "agents.found.PREVIOUS",
+  [AgentFound.SERVICE_PATH]: "agents.found.SERVICE_PATH",
+  [AgentFound.LOGIN_PATH]: "agents.found.LOGIN_PATH",
+  [AgentFound.KNOWN_DIRECTORY]: "agents.found.KNOWN_DIRECTORY",
+};
+export const foundName = (f: AgentFound): string => {
+  const key = foundKeys[f];
+  return key ? t(key) : "";
+};
+
+const phaseKeys: Partial<Record<AgentPhase, MessageKey>> = {
+  [AgentPhase.RUNNING]: "agents.phase.RUNNING",
+  [AgentPhase.VERIFYING]: "agents.phase.VERIFYING",
+};
+const phaseName = (p: AgentPhase) => t(phaseKeys[p] ?? "agents.phase.WAITING");
 
 const ended = (p: AgentPhase) =>
   p === AgentPhase.SUCCEEDED ||
@@ -277,13 +293,12 @@ export function argLines(text: string): string[] {
 
 function operationLabel(operation: AgentOperation): string {
   const wait = operation.wait;
-  if (operation.phase !== AgentPhase.WAITING || !wait)
-    return t(`agents.phase.${AgentPhase[operation.phase]}` as MessageKey);
+  if (operation.phase !== AgentPhase.WAITING || !wait) return phaseName(operation.phase);
   const reason = wait.refreshing
     ? t("agents.checkingWork")
     : wait.phase === AgentPhase.WAITING
       ? t("agents.waitingForWork", { sessions: wait.backgroundSessions, leases: wait.activeLeases })
-      : t(`agents.phase.${AgentPhase[wait.phase]}` as MessageKey);
+      : phaseName(wait.phase);
   return wait.operation === operation.id
     ? reason
     : t("agents.queuedBehind", { agent: wait.agent, operation: wait.operation, reason });

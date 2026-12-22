@@ -168,7 +168,10 @@ func (a *App) scanWatches(ctx context.Context, active map[string]*activeWatch, n
 				return err
 			}
 			if keep {
-				live[id] = w.Secrets && !w.End
+				// A full queue may delay delivery past expiry. A poll
+				// cannot run again then, even while its wake still waits.
+				// A held wait can need its secrets to redact replay.
+				live[id] = w.Secrets && !w.End && (w.Mode != "poll" || now.Before(w.Expires))
 			}
 			if job != nil {
 				jobs = append(jobs, *job)
@@ -176,7 +179,7 @@ func (a *App) scanWatches(ctx context.Context, active map[string]*activeWatch, n
 			} else if keep && (w.Deliver || w.Mode == "timer" || w.Next.After(now)) {
 				next = earlierWatchTime(next, w.Next)
 			}
-			if keep && !w.Deliver && job == nil && w.Expires.After(now) {
+			if keep && (!w.Deliver || live[id]) && job == nil && w.Expires.After(now) {
 				next = earlierWatchTime(next, w.Expires)
 			}
 		}
