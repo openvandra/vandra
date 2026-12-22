@@ -160,6 +160,7 @@ type refusingUpdates struct{ countedUpdates }
 func (u *refusingUpdates) InspectUpdate(ctx context.Context, check bool) (UpdateInfo, string, *apppb.PlannedUpdate, error) {
 	info, platform, target, err := u.countedUpdates.InspectUpdate(ctx, check)
 	info.AvailableRefused = true
+	info.State, info.Error = UpdateError, "trial failed"
 	return info, platform, target, err
 }
 

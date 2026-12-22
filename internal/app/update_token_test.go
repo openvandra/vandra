@@ -32,6 +32,15 @@ func (u *countedUpdates) ApplyUpdate(_ context.Context, p *apppb.PlannedUpdate) 
 	return UpdateInfo{Version: "1", State: UpdateDownloading}, nil
 }
 
+func TestUpdateTokenImmediateRetry(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t, func(a *App) { a.Updates = &refusingUpdates{} })
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())
+	code, out := one.api(loopback, token, updateInstallQuery, `{"operationId":"retry","node":"two","retryRefused":true}`)
+	if code != 200 || two.app.Updates.(*refusingUpdates).applied.Load() != 1 {
+		t.Fatalf("immediate retry: %d %v", code, out)
+	}
+}
+
 func TestUpdateTokenScopes(t *testing.T) {
 	one, two, _, _ := newNodeFixtures(t, func(a *App) { a.Updates = &countedUpdates{} })
 	const manage = apppb.TokenLevel_TOKEN_LEVEL_MANAGE

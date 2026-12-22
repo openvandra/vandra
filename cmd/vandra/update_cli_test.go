@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -13,9 +14,18 @@ import (
 	"sync"
 	"testing"
 
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/node"
 )
+
+type failedInspection struct{ app.Updates }
+
+func (failedInspection) InspectUpdate(context.Context, bool) (app.UpdateInfo, string, *apppb.PlannedUpdate, error) {
+	info := app.UpdateInfo{Version: "1", Built: 1, Restarts: true, State: app.UpdateError, Error: "trial failed", AvailableRefused: true}
+	return info, "linux-amd64", &apppb.PlannedUpdate{Version: "2", Built: 2, Sha256: strings.Repeat("a", 64)}, nil
+}
 
 func TestUpdateCLI(t *testing.T) {
 	dir, err := os.MkdirTemp("/tmp", "vu")
@@ -197,8 +207,10 @@ func TestUpdateCLITellsTrialFailures(t *testing.T) {
 		Version: "2", Built: 2, Stage: apppb.UpdateStage_UPDATE_STAGE_TRIAL,
 		Reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, Detail: "it crashed while starting", FailedMs: 1, Refused: true,
 	}
+	owner := &app.App{Updates: failedInspection{}}
 	go func() {
 		asked := false
+		retried := false
 		for {
 			c, err := ln.Accept()
 			if err != nil {
@@ -215,8 +227,19 @@ func TestUpdateCLITellsTrialFailures(t *testing.T) {
 					status.Target = &apppb.PlannedUpdate{Version: "2", Built: 2, Sha256: strings.Repeat("a", 64)}
 				}
 				switch {
-				case q.Key == nodes[1].Key:
-					u.LastFailure, u.AvailableRefused = failure, true
+				case q.Key == nodes[1].Key && q.Check:
+					status, err = owner.OwnerUpdate(t.Context(), keywire.NodeID{}, true, nil)
+					if err != nil {
+						t.Error(err)
+						_ = c.Close()
+						return
+					}
+					status.Current.LastFailure = failure
+				case q.Key == nodes[1].Key && q.Install != nil:
+					retried = q.Install.RetryRefused
+					u.State = apppb.UpdateState_UPDATE_STATE_DOWNLOADING
+				case q.Key == nodes[1].Key && retried:
+					u.Version, u.Built = "2", 2
 				case q.Install != nil:
 					asked = true
 					u.State = apppb.UpdateState_UPDATE_STATE_DOWNLOADING
@@ -238,6 +261,10 @@ func TestUpdateCLITellsTrialFailures(t *testing.T) {
 	}
 	if rows[0].Action != "refused" || rows[1].Action != "failed" {
 		t.Fatalf("actions: %q, %q", rows[0].Action, rows[1].Action)
+	}
+	out.Reset()
+	if err := runUpdate([]string{"--dir", dir, "--node", "Away", "--retry-refused"}, &out); err != nil {
+		t.Fatalf("immediate retry: %v, %s", err, out.String())
 	}
 	for _, r := range rows {
 		if r.Failure == nil || r.Failure.Reason != "crashed" || !strings.Contains(r.Error, "Still running 1") ||
