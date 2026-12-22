@@ -2263,7 +2263,8 @@ message ListedPermission {
   string detail = 3;
   repeated Option options = 4;
   // Only on the Node receiving the token. Raw tool arguments may contain
-  // secrets and are visible only to in-scope CONTROL or higher tokens.
+  // secrets and are visible only to in-scope CONTROL or higher tokens, or
+  // READ tokens made with request_input.
   optional string input = 5;
   // Present even when false whenever input is included. A truncated input may be empty.
   optional bool input_truncated = 6;

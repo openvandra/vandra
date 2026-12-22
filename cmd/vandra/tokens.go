@@ -56,16 +56,20 @@ func createCLIToken(fl *flag.FlagSet, dir *string, args []string, stdout io.Writ
 	level := fl.String("level", "read", "read, message or control")
 	scope := fl.String("scope", "node", "network, node, project=<directory> or session=<id>")
 	expires := fl.Duration("expires", 30*24*time.Hour, "how long it lasts, at most a year")
+	input := fl.Bool("request-input", false, "a read token may read the raw input of permission requests at their Node")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
 	if fl.NArg() != 0 || strings.TrimSpace(*name) == "" {
-		return errors.New("usage: vandra tokens create [--dir DIR] --name N [--level L] [--scope S] [--expires D]")
+		return errors.New("usage: vandra tokens create [--dir DIR] --name N [--level L] [--scope S] [--expires D] [--request-input]")
 	}
 	switch *level {
 	case "read", "message", "control":
 	default:
 		return errors.New("level must be read, message or control")
+	}
+	if *input && *level != "read" {
+		return errors.New("--request-input is for a read token alone")
 	}
 	sc, err := tokenScope(*scope)
 	if err != nil {
@@ -78,8 +82,9 @@ func createCLIToken(fl *flag.FlagSet, dir *string, args []string, stdout io.Writ
 	// Only the hash goes to the Node. Print the secret once, after acceptance.
 	req, err := json.Marshal(map[string]any{
 		"id": id, "hash": hash[:], "name": *name, "scope": sc,
-		"level":     "TOKEN_LEVEL_" + strings.ToUpper(*level),
-		"expiresMs": fmt.Sprint(time.Now().Add(*expires).UnixMilli()),
+		"level":        "TOKEN_LEVEL_" + strings.ToUpper(*level),
+		"expiresMs":    fmt.Sprint(time.Now().Add(*expires).UnixMilli()),
+		"requestInput": *input,
 	})
 	if err != nil {
 		return err
