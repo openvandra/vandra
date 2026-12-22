@@ -132,10 +132,15 @@ func (t *trials) prepare() (string, error) {
 	} else if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return "", err
 	} else if err := os.Mkdir(dir, 0o700); err != nil {
-		return "", err
+		if !errors.Is(err, os.ErrExist) || !t.removeIdleTrial(dir) {
+			return "", err
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return "", err
+		}
 	}
 	if err := t.record(dir); err != nil {
-		_ = os.RemoveAll(dir)
+		t.removeIdleTrial(dir)
 		return "", err
 	}
 	for _, sub := range []string{"home", "tmp"} {

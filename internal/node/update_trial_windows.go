@@ -17,6 +17,8 @@ const errAppControl = windows.Errno(4551)
 
 func (t *trials) recoverDirectories() {}
 
+func (t *trials) removeIdleTrial(string) bool { return false }
+
 func (t *trials) record(string) error { return nil }
 
 func errnoReason(e syscall.Errno) apppb.UpdateFailureReason {

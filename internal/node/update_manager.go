@@ -135,6 +135,7 @@ func newUpdateManager(ctx context.Context, dir string, built int64, cfg UpdateCo
 			LastFailure: state.lastFailure(),
 		},
 	}
+	// Enable Windows trials only after native startup and timeout cleanup tests.
 	if runtime.GOOS != "windows" {
 		m.try = newTrials(dir, cfg.Args, log).try
 	}

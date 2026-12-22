@@ -3,10 +3,12 @@
 package node
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -58,7 +60,7 @@ func (t *trials) recoverDirectories() {
 	path, err := trialMarker(t.recordPath())
 	if err == nil {
 		if path == t.dir || filepath.Clean(path) == path && filepath.Dir(path) == base && strings.HasPrefix(filepath.Base(path), prefix) {
-			if !removeIdleTrial(path) {
+			if !t.removeIdleTrial(path) {
 				return
 			}
 		}
@@ -68,7 +70,7 @@ func (t *trials) recoverDirectories() {
 	if !errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	removeIdleTrial(t.dir)
+	t.removeIdleTrial(t.dir)
 	root, err := os.Open(base)
 	if err != nil {
 		return
@@ -78,7 +80,7 @@ func (t *trials) recoverDirectories() {
 		names, err := root.Readdirnames(64)
 		for _, name := range names {
 			if strings.HasPrefix(name, prefix) {
-				removeIdleTrial(filepath.Join(base, name))
+				t.removeIdleTrial(filepath.Join(base, name))
 			}
 		}
 		if err != nil {
@@ -87,7 +89,12 @@ func (t *trials) recoverDirectories() {
 	}
 }
 
-func removeIdleTrial(dir string) bool {
+func (t *trials) removeIdleTrial(dir string) (removed bool) {
+	defer func() {
+		if !removed {
+			t.log.Warn("keeping a trial directory that may still be in use", "path", dir)
+		}
+	}()
 	lease, err := lockTrial(dir)
 	if err != nil {
 		return errors.Is(err, os.ErrNotExist)
@@ -100,7 +107,7 @@ func removeIdleTrial(dir string) bool {
 	group, err := trialMarker(filepath.Join(dir, "group"))
 	if !errors.Is(err, os.ErrNotExist) {
 		pid, parseErr := strconv.Atoi(group)
-		if err != nil || parseErr != nil || pid <= 1 || syscall.Kill(-pid, 0) != syscall.ESRCH {
+		if err != nil || parseErr != nil || pid <= 1 || !trialGroupGone(pid) {
 			return false
 		}
 	}
@@ -111,5 +118,26 @@ func removeIdleTrial(dir string) bool {
 	} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
 		return false
 	}
-	return os.RemoveAll(dir) == nil
+	current, err := os.Lstat(dir)
+	return err == nil && os.SameFile(info, current) && os.RemoveAll(dir) == nil
+}
+
+// A reused group ID can name an unrelated leader. Without a readable
+// leader the group may still contain children of the original trial.
+func trialGroupGone(pid int) bool {
+	if err := syscall.Kill(-pid, 0); errors.Is(err, syscall.ESRCH) {
+		return true
+	} else if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-ww", "-p", strconv.Itoa(pid), "-o", "command=")
+	output := &bounded{max: maxTrialReport}
+	cmd.Stdout = output
+	if cmd.Run() != nil || output.truncated {
+		return false
+	}
+	command := strings.TrimSpace(string(output.head))
+	return strings.Contains(command, " ") && !strings.Contains(command, " "+TrialCommand+" ")
 }
