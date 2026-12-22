@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -760,6 +761,86 @@ func TestRecoveryPendingLearnerWithoutAttestationMajority(t *testing.T) {
 	}
 	if len(jobs) != 0 {
 		t.Fatal("removed learner kept retrying")
+	}
+}
+
+// A fenced learner whose overlay turned uncertain cannot scan for
+// readmission. A reachable creator still attests, so discovery of its
+// removal must not wait for the scan.
+func TestRecoveryUncertainPendingLearnerDiscoversRemoval(t *testing.T) {
+	_, _, d := sealedGroup(t)
+	if d.Plan.Epoch.Node != nodeA {
+		t.Fatal("creator", d.Plan.Epoch)
+	}
+	const x = 7
+	w := newNet(t, nodeA, nodeB, x)
+	w.form(voter(nodeA), voter(nodeB), voter(x))
+	n := w.nodes[x]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.Peers = func() []uint64 { return []uint64{nodeA, nodeB, 5} }
+	jobs := make(chan func(), 4)
+	n.cfg.Go = func(f func()) { jobs <- f }
+	n.publishApplied()
+	a, err := n.fenceFor(context.Background(), d, n.incarnation)
+	if err != nil || a.Manual {
+		t.Fatal(err, a)
+	}
+	var h registrar.Restrictions
+	for i := range registrar.MaxCells {
+		r := registrar.Restriction{Instance: fmt.Sprint("i", i), Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
+		if h.MergeIsolation(r.Instance, r.Generation, registrar.Evidence{}, &r) != registrar.CodeOK {
+			t.Fatal("seed cell", i)
+		}
+	}
+	late := registrar.Restriction{Instance: "late", Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
+	next := h.Clone()
+	n.local.mu.Lock()
+	err = n.persistHeld(h)
+	full := next.MergeIsolation(late.Instance, late.Generation, registrar.Evidence{}, &late)
+	deferred := n.deferRestriction(restrictionMessage{late.Instance, late.Generation, registrar.Delta{Record: &late}})
+	uncertain := n.local.uncertain && n.local.pending != nil
+	n.local.mu.Unlock()
+	if err != nil || full != registrar.CodeFull || deferred != nil || !uncertain {
+		t.Fatal("seed uncertainty", err, full, deferred)
+	}
+	current := []consensus.Member{voter(nodeA), voter(nodeB), voter(5)}
+	var mu sync.Mutex
+	asked := map[string]int{}
+	n.cfg.Exchange = func(_ context.Context, id uint64, b []byte) ([]byte, error) {
+		var q request
+		if err := json.Unmarshal(b, &q); err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		asked[q.Kind]++
+		mu.Unlock()
+		r := reply{Nonce: q.Nonce, Plan: q.Reservation.Plan, Source: Survivor{Node: id, Epoch: d.Plan.Epoch, Conf: 9, Members: current}}
+		switch q.Kind {
+		case "attest":
+			if id != nodeA {
+				return nil, ErrEvidence
+			}
+			r.Raft = voter(nodeA).Raft
+			r.Ref = &consensus.SnapshotRef{Epoch: d.Plan.Epoch, Index: max(9, d.Plan.Base), Term: 2, Digest: digest("current"), Members: current}
+		case "removed":
+			r.Source.Node = 0
+			r.Raft = a.Raft
+		default:
+			return nil, ErrEvidence
+		}
+		return json.Marshal(r)
+	}
+	for range gossipEvery {
+		n.Tick()
+	}
+	for len(jobs) > 0 {
+		(<-jobs)()
+	}
+	if asked["attest"] == 0 || asked["add"] != 0 {
+		t.Fatal("scenario", asked)
+	}
+	if !n.repair.fence.Removed {
+		t.Fatal("uncertain pending learner never queried the removal quorum")
 	}
 }
 

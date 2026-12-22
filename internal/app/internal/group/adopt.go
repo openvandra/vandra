@@ -240,12 +240,15 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 			majority := tally.observe(id, ref.Members, anchors[id])
 			counts[key] = tally
 			if id == p.Epoch.Node && (anchors[id] || promoted) || majority && len(tally.responded) >= 2 {
-				n.adoptVerified(ctx, id, d, run)
-				return
+				if n.adoptVerified(ctx, id, d, run) {
+					return
+				}
+				break
 			}
 		}
 		// Snapshot-only voters can prove removal without a creation
-		// decision. Give that query its own window after attestation.
+		// decision, and a held identity's removal needs no readmission
+		// scan. Give that query its own window after attestation.
 		if pending != nil && !pending.Removed && !pending.Manual {
 			n.checkPendingRemoval(context.Background(), pending, pending.Raft)
 		}
@@ -306,25 +309,27 @@ func (n *Node) fenceFor(ctx context.Context, d decision, run string) (*adoption,
 	return a, nil
 }
 
-func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run string) {
+// adoptVerified reports whether it asked for readmission. Before that, a
+// held identity's removal is still undiscovered and the caller checks it.
+func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run string) bool {
 	a, err := n.fenceFor(ctx, d, run)
 	if err != nil {
-		return
+		return false
 	}
 	old, err := n.capture(ctx, n.cfg.Self, newIncarnation(), "")
 	if err != nil {
-		return
+		return false
 	}
 	if old.auditFork(d.Plan) != nil {
-		return
+		return false
 	}
 	held, err := registrar.DecodeRestrictions(old.held)
 	if err != nil || n.installOverlay(old.cut, held) != nil {
-		return
+		return false
 	}
 	old.cut.Held++
 	if a.Manual || a.Removed {
-		return
+		return true
 	}
 	q := request{Nonce: a.Nonce, Kind: "add", Reservation: reservation{Plan: a.Plan, Raft: a.Raft}}
 	res, err := n.call(ctx, from, q)
@@ -334,22 +339,22 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 	}
 	if err != nil || res.Ref == nil || res.Plan != a.Plan {
 		n.checkPendingRemoval(ctx, a, a.Raft)
-		return
+		return true
 	}
 	image, err := n.cfg.Transport.Fetch(ctx, from, res.Ref.Digest)
 	if err != nil || len(image) > 16<<20 {
-		return
+		return true
 	}
 	winner, err := registrar.DecodeMachine(image)
 	if err != nil {
-		return
+		return true
 	}
 	var history registrar.History
 	if json.Unmarshal(old.history, &history) != nil || winner.History().Compare(history, n.cfg.Self, &held) != nil {
-		return
+		return true
 	}
 	if n.installOverlay(old.cut, held) != nil {
-		return
+		return true
 	}
 	old.cut.Held++
 	d.Removed = false
@@ -362,4 +367,5 @@ func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run s
 	if n.stage(ctx, d, image, old.cut, old.audit) == nil {
 		n.cfg.Transport.Send(from, envelope(kindInstalled, a.Plan[:]))
 	}
+	return true
 }
