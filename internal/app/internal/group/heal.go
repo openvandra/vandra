@@ -94,7 +94,12 @@ func (n *Node) relayToLosingMember(from uint64, epoch consensus.Epoch) {
 
 func (n *Node) bootstrap(from uint64, b []byte) {
 	var d decision
-	if n.m == nil || n.cfg.LoadLocal == nil || n.cfg.Peers == nil || !slices.Contains(n.cfg.Peers(), from) || n.repair.busy || len(b) > 256<<10 || json.Unmarshal(b, &d) != nil || !d.verify(n.cfg.Network) {
+	if n.m == nil || n.cfg.LoadLocal == nil || n.cfg.Peers == nil {
+		return
+	}
+	// Read before the roster, so the fence is not written over a change.
+	roster := n.cfg.RosterVersion()
+	if !slices.Contains(n.cfg.Peers(), from) || n.repair.busy || len(b) > 256<<10 || json.Unmarshal(b, &d) != nil || !d.verify(n.cfg.Network) {
 		return
 	}
 	p := d.Plan
@@ -120,26 +125,32 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 	if a := n.repair.fence; a != nil && (a.Removed || a.Manual || p.Epoch.Less(a.Epoch)) {
 		return
 	}
-	run, roster := n.incarnation, n.cfg.RosterVersion()
+	run := n.incarnation
 	n.repair.busy = true
 	d.Removed = false
 	d.Completed = 0
 	d.Joined = nil
 	d.Excluded = nil
 	d.Added = nil
-	d.Left = slices.Clone(n.cfg.Peers())
 	d.Ready = false
 	n.cfg.Go(func() {
 		defer n.releaseRound()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		a, err := n.fenceFor(ctx, d, run)
+		a, err := n.fenceFor(ctx, d, run, roster)
 		if err != nil || a.Manual || a.Removed {
 			return
 		}
 		image, err := n.cfg.Transport.Fetch(ctx, from, p.Image)
 		if err != nil || len(image) > 16<<20 {
 			n.checkPendingRemoval(ctx, a, r.Raft)
+			return
+		}
+		// The download may outlast an unrelated change of the roster. What
+		// follows needs only that the sender is still in it.
+		roster := n.cfg.RosterVersion()
+		d.Left = slices.Clone(n.cfg.Peers())
+		if !slices.Contains(d.Left, from) {
 			return
 		}
 		old, err := n.capture(ctx, n.cfg.Self, newIncarnation(), "")

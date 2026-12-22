@@ -193,6 +193,8 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 	if n.cfg.Witness || n.cfg.Exchange == nil {
 		return
 	}
+	// Read before the roster, so no proof outlives a change of it.
+	roster := n.cfg.RosterVersion()
 	// Only local, durable membership facts can establish a trust anchor.
 	anchors := map[uint64]bool{}
 	peers := slices.Clone(n.cfg.Peers())
@@ -240,7 +242,7 @@ func (n *Node) offerAdoption(from uint64, d decision) {
 			majority := tally.observe(id, ref.Members, anchors[id])
 			counts[key] = tally
 			if id == p.Epoch.Node && (anchors[id] || promoted) || majority && len(tally.responded) >= 2 {
-				if n.adoptVerified(ctx, id, d, run) {
+				if n.adoptVerified(ctx, id, d, run, roster) {
 					return
 				}
 				break
@@ -273,7 +275,8 @@ func validAttestation(p RecoveryPlan, id uint64, r reply) bool {
 	return ref != nil && r.Plan == p.Digest() && r.Source.Node == id && r.Source.Epoch == p.Epoch && ref.Epoch == p.Epoch && ref.Term > 0 && ref.Index >= max(1, p.Base, r.Source.Conf) && ref.Digest != [32]byte{} && len(ref.Members) <= maxPeers && Validate(ref.Members) == nil && sameMembership(r.Source.Members, ref.Members) && votingIdentity(ref.Members, id, r.Raft)
 }
 
-func (n *Node) fenceFor(ctx context.Context, d decision, run string) (*adoption, error) {
+// fenceFor fences this Node for d, whose proof was gathered under roster.
+func (n *Node) fenceFor(ctx context.Context, d decision, run string, roster uint64) (*adoption, error) {
 	p := d.Plan
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -300,6 +303,9 @@ func (n *Node) fenceFor(ctx context.Context, d decision, run string) (*adoption,
 	}
 	n.local.mu.Lock()
 	defer n.local.mu.Unlock()
+	if n.cfg.RosterVersion() != roster {
+		return nil, ErrChanged
+	}
 	n.local.provisional = true
 	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(LocalCollection, "adoption", b) }); err != nil {
 		n.local.uncertain = true
@@ -311,13 +317,13 @@ func (n *Node) fenceFor(ctx context.Context, d decision, run string) (*adoption,
 
 // adoptVerified reports whether it asked for readmission. Before that, a
 // held identity's removal is still undiscovered and the caller checks it.
-func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run string) bool {
-	a, err := n.fenceFor(ctx, d, run)
+func (n *Node) adoptVerified(ctx context.Context, from uint64, d decision, run string, roster uint64) bool {
+	a, err := n.fenceFor(ctx, d, run, roster)
 	if err != nil {
 		return false
 	}
 	old, err := n.capture(ctx, n.cfg.Self, newIncarnation(), "")
-	if err != nil {
+	if err != nil || old.cut.Roster != roster {
 		return false
 	}
 	if old.auditFork(d.Plan) != nil {

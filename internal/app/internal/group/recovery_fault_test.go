@@ -588,7 +588,7 @@ func TestRecoveryRemovedAfterInterruptedAdd(t *testing.T) {
 	n.publishApplied()
 	p := RecoveryPlan{Epoch: consensus.Epoch{N: 2, Node: nodeA}, Members: []consensus.Member{voter(nodeA)}, Predecessor: n.m.Epoch, Lineage: n.ancestry()}
 	d := decision{Plan: p}
-	a, err := n.fenceFor(context.Background(), d, n.incarnation)
+	a, err := n.fenceFor(context.Background(), d, n.incarnation, n.cfg.RosterVersion())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +602,7 @@ func TestRecoveryRemovedAfterInterruptedAdd(t *testing.T) {
 		}
 		return json.Marshal(reply{Nonce: q.Nonce, Plan: q.Reservation.Plan, Raft: a.Raft, Source: Survivor{Epoch: p.Epoch, Conf: 9, Members: p.Members}})
 	}
-	n.adoptVerified(context.Background(), nodeA, d, n.incarnation)
+	n.adoptVerified(context.Background(), nodeA, d, n.incarnation, n.cfg.RosterVersion())
 	if !n.repair.fence.Removed {
 		t.Fatal("refused re-add did not discover removal")
 	}
@@ -721,7 +721,7 @@ func TestRecoveryPendingLearnerWithoutAttestationMajority(t *testing.T) {
 	jobs := make(chan func(), 4)
 	n.cfg.Go = func(f func()) { jobs <- f }
 	n.publishApplied()
-	a, err := n.fenceFor(context.Background(), d, n.incarnation)
+	a, err := n.fenceFor(context.Background(), d, n.incarnation, n.cfg.RosterVersion())
 	if err != nil || a.Manual {
 		t.Fatal(err, a)
 	}
@@ -781,7 +781,7 @@ func TestRecoveryUncertainPendingLearnerDiscoversRemoval(t *testing.T) {
 	jobs := make(chan func(), 4)
 	n.cfg.Go = func(f func()) { jobs <- f }
 	n.publishApplied()
-	a, err := n.fenceFor(context.Background(), d, n.incarnation)
+	a, err := n.fenceFor(context.Background(), d, n.incarnation, n.cfg.RosterVersion())
 	if err != nil || a.Manual {
 		t.Fatal(err, a)
 	}

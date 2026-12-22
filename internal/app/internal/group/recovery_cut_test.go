@@ -261,7 +261,7 @@ func TestCheckpointAfterTruncatedLineage(t *testing.T) {
 	p.Survivors = []Survivor{{Node: p.Source, Applied: p.Base, Epoch: p.Predecessor, Lineage: p.Lineage}}
 	h := p.Digest()
 	decision := decision{Plan: p, Signature: ed25519.Sign(w.nodes[nodeA].repair.key, h[:])}
-	a, err := n.fenceFor(ctx, decision, n.incarnation)
+	a, err := n.fenceFor(ctx, decision, n.incarnation, n.cfg.RosterVersion())
 	if err != nil || !a.Manual {
 		t.Fatal("unverified ancestry accepted", err)
 	}
