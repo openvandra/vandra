@@ -171,9 +171,13 @@ func (a *App) shareReach() *apppb.Reach {
 
 // guestSessionCopy clones s for a MANAGE guest, replacing raw plugin error
 // details in applied permissions with a fixed failure marker so internal
-// diagnostics never leave the Node to a guest.
+// diagnostics never leave the Node to a guest, and leaving out what the
+// Node tells its own of the session.
 func guestSessionCopy(s *apppb.Session) *apppb.Session {
 	out := proto.CloneOf(s)
+	if o := out.GetLastTurn(); o != nil {
+		o.Note = nil
+	}
 	if a := out.GetApplied(); a != nil && a.GetError() != "" {
 		a.Error = "failed"
 	}

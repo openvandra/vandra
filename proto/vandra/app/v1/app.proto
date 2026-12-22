@@ -932,6 +932,64 @@ message TurnOutcome {
   // limit_reset_ms, with code "limit_reached", is when the plan limit the
   // turn stopped at resets; "session.resumeAtReset" goes on then.
   int64 limit_reset_ms = 6;
+  // note is what happened in the session after the turn ended, however it
+  // did: no failure of the turn's. Guests are not given it.
+  TurnNote note = 7;
+}
+
+// TurnNote is something a session's user is to know that no turn tells of.
+// A client leaves out one of a kind it does not know, which has none set.
+message TurnNote {
+  // at_ms is when it happened, in Unix milliseconds.
+  int64 at_ms = 1;
+  oneof kind {
+    WakeupsStopped wakeups_stopped = 2;
+  }
+}
+
+// WakeupsStopped says the Node stopped the session's idle process, and
+// with it what the session had scheduled.
+message WakeupsStopped {
+  WakeupsStopReason reason = 1;
+  // most is how many idle processes with wakeups scheduled the Node kept
+  // then, with WAKEUPS_STOP_REASON_TOO_MANY.
+  uint32 most = 2;
+  // wakeups are at most 32 of those stopped, and more counts the others.
+  repeated ScheduledWakeup wakeups = 3;
+  uint32 more = 4;
+}
+
+enum WakeupsStopReason {
+  WAKEUPS_STOP_REASON_UNSPECIFIED = 0;
+  // More idle processes with wakeups scheduled than the Node keeps.
+  WAKEUPS_STOP_REASON_TOO_MANY = 1;
+  // The machine was short of memory.
+  WAKEUPS_STOP_REASON_MEMORY = 2;
+}
+
+// ScheduledWakeup is one time, or a recurring one, at which a session's
+// process is to wake it.
+message ScheduledWakeup {
+  WakeupKind kind = 1;
+  // schedule is its cron expression in the machine's time, empty where
+  // the agent does not say.
+  string schedule = 2;
+  // due_ms is when it is due next, in Unix milliseconds, 0 where that is
+  // not known.
+  int64 due_ms = 3;
+}
+
+// WakeupKind is how a wakeup was scheduled, which says whether it is there
+// again once the session's conversation is resumed.
+enum WakeupKind {
+  // One due once, not known how it was scheduled.
+  WAKEUP_KIND_UNSPECIFIED = 0;
+  // Recurring: it is there again.
+  WAKEUP_KIND_RECURRING = 1;
+  // Due once: it is there again unless its time has passed.
+  WAKEUP_KIND_ONCE = 2;
+  // Due once, set by the agent for itself: it is not there again.
+  WAKEUP_KIND_SELF = 3;
 }
 
 enum TurnStatus {
