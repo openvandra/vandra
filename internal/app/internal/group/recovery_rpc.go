@@ -192,7 +192,9 @@ func (n *Node) call(ctx context.Context, to uint64, q request) (reply, error) {
 			attempt, stop := context.WithTimeout(ctx, delay)
 			answer, err = n.cfg.Exchange(attempt, to, b)
 			expired := errors.Is(attempt.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded)
-			if q.Kind == "probe" && err != nil && !expired {
+			// An unreachable Node may come back within the window, and is
+			// silent only once the window has passed.
+			if q.Kind == "probe" && err != nil && !expired && !errors.Is(err, ErrUnreachable) {
 				stop()
 				return reply{}, ErrEvidence
 			}
@@ -212,6 +214,9 @@ func (n *Node) call(ctx context.Context, to uint64, q request) (reply, error) {
 			case <-time.After(delay):
 			}
 		}
+	}
+	if errors.Is(err, ErrUnreachable) && ctx.Err() != nil {
+		return reply{}, ctx.Err()
 	}
 	if err != nil {
 		return reply{}, err

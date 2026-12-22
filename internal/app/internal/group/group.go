@@ -53,6 +53,8 @@ type Clock interface {
 
 // Config is what a Node's group needs.
 type Config struct {
+	// Exchange asks another Node a recovery question. Its error is
+	// ErrUnreachable when no path reached that Node.
 	Exchange  func(context.Context, uint64, []byte) ([]byte, error)
 	LoadLocal func(context.Context) (map[string][]byte, error)
 	Peers     func() []uint64
@@ -84,6 +86,9 @@ var (
 	// ErrStopped is a Node whose store or log failed: it does nothing
 	// until it is restarted.
 	ErrStopped = errors.New("group: stopped after a failure of its store")
+	// ErrUnreachable is a Node no path reaches now. It answered nothing,
+	// so it neither votes nor refuses.
+	ErrUnreachable = errors.New("group: no path reaches the Node")
 )
 
 // Node is one member's kernel.

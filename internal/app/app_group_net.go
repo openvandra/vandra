@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	consgroup "github.com/Bowl42/vandra/internal/app/internal/group"
 	"github.com/Bowl42/vandra/internal/app/internal/groupnet"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -122,13 +125,26 @@ func (t groupTransport) exchange(ctx context.Context, id uint64, b []byte) ([]by
 	}
 	client, err := t.a.Nodes.Client(ctx, node)
 	if err != nil {
-		return nil, err
+		return nil, unreachable(err)
 	}
 	batch := [][]byte{append([]byte{recoveryQuery}, b...)}
 	if !groupnet.Check(batch) {
 		return nil, registrar.ErrFull
 	}
-	return client.Query(ctx, consensusRecvQuery, mustMarshal(&apppb.ConsensusMessages{Messages: batch}))
+	answer, err := client.Query(ctx, consensusRecvQuery, mustMarshal(&apppb.ConsensusMessages{Messages: batch}))
+	return answer, unreachable(err)
+}
+
+// declines are the keywire errors that say somebody declined or that the
+// Node speaks another version. A failed dial wraps the last one it met.
+var declines = []error{keywire.ErrBusy, keywire.ErrRefused, keywire.ErrNotAdmitted, keywire.ErrConflictedNode, keywire.ErrIncompatibleVersion}
+
+// unreachable marks err for the group when no path reached the Node.
+func unreachable(err error) error {
+	if !errors.Is(err, keywire.ErrUnreachable) || slices.ContainsFunc(declines, func(e error) bool { return errors.Is(err, e) }) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", consgroup.ErrUnreachable, err)
 }
 
 // consensusSnapshots serves this Node's snapshots by digest.
