@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -227,19 +230,29 @@ func requestListJSON(t *testing.T, f *fixture, token string) map[string]string {
 }
 
 // A READ token made with requestInput reads, at the Node holding them, the
-// raw input of the permissions its scope reaches, and nothing more: it is
-// refused all a READ token is, and is the only kind of token below
-// CONTROL that may be made so. Each read is recorded, never the input.
+// raw input of the permissions its scope reaches, and nothing more: a
+// session's token not its project's other sessions', a project's not
+// another project's. It is refused all a READ token is, is the only kind
+// of token below CONTROL that may be made so, and ends at once when
+// revoked. Each read is recorded, never the input.
 func TestRequestInputIsAReadTokensOnlyExtra(t *testing.T) {
 	f := newFixture(t)
-	_, in := f.tempProject()
-	_, out := f.tempProject()
-	const secret = `{"command":"echo synthetic-secret"}`
+	proj, first := f.tempProject()
+	second := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: second, Cwd: proj, Agent: "gate"})
+	_, far := f.tempProject()
 	allow := &apppb.Option{Id: "allow", Label: "Allow", Kind: apppb.OptionKind_OPTION_KIND_ALLOW_ONCE}
+	held := map[string]*apppb.Permission{
+		"one": {Input: `{"command":"echo synthetic-secret-one"}`},
+		"two": {Input: `{"command":"echo synthetic-secret-two"}`},
+		"cut": {InputTruncated: true},
+		"far": {Input: `{"command":"echo synthetic-secret-far"}`},
+	}
+	sessionOf := map[string]string{"one": first, "two": second, "cut": second, "far": far}
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		for id, s := range map[string]string{"mine": in, "theirs": out} {
-			r := &apppb.Request{Id: id, SessionId: s, CreatedMs: 1, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{
-				Tool: "Bash", Input: secret, Options: []*apppb.Option{allow}}}}
+		for id, p := range held {
+			p.Tool, p.Options = "Bash", []*apppb.Option{allow}
+			r := &apppb.Request{Id: id, SessionId: sessionOf[id], CreatedMs: 1, Kind: &apppb.Request_Permission{Permission: p}}
 			if err := putMessage(tx, requests, id, r); err != nil {
 				return err
 			}
@@ -249,50 +262,71 @@ func TestRequestInputIsAReadTokensOnlyExtra(t *testing.T) {
 		t.Fatal(err)
 	}
 	later := time.Now().Add(time.Hour).UnixMilli()
-	session := &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: in}}
+	sessionScope := &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: first}}
+	projectScope := &apppb.TokenScope{Kind: &apppb.TokenScope_Project{Project: &apppb.TokenProject{Dir: proj}}}
 	for _, level := range []apppb.TokenLevel{apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, apppb.TokenLevel_TOKEN_LEVEL_MANAGE} {
 		f.reject("invalid", "token.create", &apppb.CreateToken{Id: "00000000000000aa", Hash: make([]byte, 32), Name: "x",
-			Scope: session, Level: level, RequestInput: true, ExpiresMs: later})
+			Scope: sessionScope, Level: level, RequestInput: true, ExpiresMs: later})
 	}
-	inputs := func(token string) map[string]any {
+	// inputs is each listed request's input and inputTruncated, or "-"
+	// for one listed without them.
+	inputs := func(token string) map[string]string {
 		t.Helper()
 		code, got := f.api(loopback, token, "request.list", "{}")
 		if code != http.StatusOK {
 			t.Fatalf("request.list: %d %v", code, got)
 		}
-		seen := map[string]any{}
+		seen := map[string]string{}
 		for _, r := range got["requests"].([]any) {
 			row := r.(map[string]any)
-			seen[row["id"].(string)] = row["permission"].(map[string]any)["input"]
+			p := row["permission"].(map[string]any)
+			in, hasIn := p["input"]
+			cut, hasCut := p["inputTruncated"]
+			seen[row["id"].(string)] = "-"
+			if hasIn || hasCut {
+				seen[row["id"].(string)] = fmt.Sprintf("%v|%v", in, cut)
+			}
 		}
 		return seen
 	}
+	want := func(ids ...string) map[string]string {
+		out := map[string]string{}
+		for _, id := range ids {
+			out[id] = fmt.Sprintf("%s|%v", held[id].GetInput(), held[id].GetInputTruncated())
+		}
+		return out
+	}
+	hidden := map[string]string{"one": "-", "two": "-", "cut": "-", "far": "-"}
 	plain, plainKept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
-	if got := inputs(plain); len(got) != 2 || got["mine"] != nil || got["theirs"] != nil {
+	if got := inputs(plain); !maps.Equal(got, hidden) {
 		t.Fatalf("a plain READ token read %v", got)
 	}
-	observer, observerKept := f.makeToken(&apppb.CreateToken{Scope: session, Level: apppb.TokenLevel_TOKEN_LEVEL_READ, RequestInput: true, ExpiresMs: later})
-	if got := inputs(observer); len(got) != 1 || got["mine"] != secret {
-		t.Fatalf("a session's observer read %v, want its session's input alone", got)
+	observer, observerKept := f.makeToken(&apppb.CreateToken{Scope: sessionScope, Level: apppb.TokenLevel_TOKEN_LEVEL_READ, RequestInput: true, ExpiresMs: later})
+	if got := inputs(observer); !maps.Equal(got, want("one")) {
+		t.Fatalf("a session's observer read %v, want its session's alone", got)
+	}
+	project, _ := f.makeToken(&apppb.CreateToken{Scope: projectScope, Level: apppb.TokenLevel_TOKEN_LEVEL_READ, RequestInput: true, ExpiresMs: later})
+	if got := inputs(project); !maps.Equal(got, want("one", "two", "cut")) {
+		t.Fatalf("a project's observer read %v, want its project's alone", got)
 	}
 	wide, _ := f.makeToken(&apppb.CreateToken{Scope: networkScope(), Level: apppb.TokenLevel_TOKEN_LEVEL_READ, RequestInput: true, ExpiresMs: later})
-	if got := inputs(wide); got["mine"] != secret || got["theirs"] != secret {
+	if got := inputs(wide); !maps.Equal(got, want("one", "two", "cut", "far")) {
 		t.Fatalf("a Network's observer read %v", got)
 	}
 	if code, got := f.api(loopback, observer, "token.self", "{}"); code != http.StatusOK || got["requestInput"] != true || got["level"] != "TOKEN_LEVEL_READ" {
 		t.Fatalf("token.self: %d %v", code, got)
 	}
 	for _, c := range []struct{ method, body string }{
-		{"request.answer", `{"requestId":"mine","optionId":"allow"}`},
-		{"session.send", `{"session":"` + in + `","text":"hi"}`},
-		{"session.archive", `{"session":"` + in + `"}`},
+		{"request.answer", `{"requestId":"one","optionId":"allow"}`},
+		{"session.send", `{"session":"` + first + `","text":"hi"}`},
+		{"session.archive", `{"session":"` + first + `"}`},
 	} {
 		if code, got := f.api(loopback, observer, c.method, c.body); code != http.StatusForbidden {
 			t.Errorf("%s: %d %v", c.method, code, got)
 		}
 	}
-	if got := inputs(observer); len(got) != 1 {
-		t.Fatalf("the request was answered: %v", got)
+	if got := inputs(observer); !maps.Equal(got, want("one")) {
+		t.Fatalf("after refused writes the observer read %v", got)
 	}
 	read := map[string]int{}
 	for _, c := range f.tokenCalls() {
@@ -323,13 +357,40 @@ func TestRequestInputIsAReadTokensOnlyExtra(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := inputs(slipped); len(got) != 2 || got["mine"] != nil || got["theirs"] != nil {
+	if got := inputs(slipped); !maps.Equal(got, hidden) {
 		t.Fatalf("a MESSAGE token with the flag read %v", got)
 	}
 
-	// Revoked, the observer's very next call is refused.
+	// Revoked, the observer's very next call is refused, with no input.
 	f.must("token.revoke", &apppb.RevokeToken{Id: observerKept.GetId()})
-	if code, got := f.api(loopback, observer, "request.list", "{}"); code != http.StatusUnauthorized {
+	if code, got := f.api(loopback, observer, "request.list", "{}"); code != http.StatusUnauthorized || got["requests"] != nil {
 		t.Fatalf("a revoked observer: %d %v", code, got)
 	}
+}
+
+// An observer revoked at one Node is refused there at once; the Node
+// holding the request refuses it as soon as it hears of the revocation,
+// told at once when reachable. Until then it is still the token it was.
+func TestARevokedObserverReadsNoInputAtEitherNode(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	const input = `{"command":"echo synthetic-secret"}`
+	r := &apppb.Request{Id: "pending", SessionId: sidB, Kind: &apppb.Request_Permission{Permission: &apppb.Permission{Tool: "Bash", Input: input}}}
+	if err := two.srv.Update(two.ctx, func(tx state.Tx) error { return putMessage(tx, requests, r.Id, r) }); err != nil {
+		t.Fatal(err)
+	}
+	observer, kept := one.makeToken(&apppb.CreateToken{Scope: networkScope(), Level: apppb.TokenLevel_TOKEN_LEVEL_READ,
+		RequestInput: true, ExpiresMs: time.Now().Add(time.Hour).UnixMilli()})
+	two.eventually("two holds the observer", func() bool { _, ok := two.app.liveToken(two.ctx, observer); return ok })
+	if code, got := two.api(loopback, observer, "request.list", "{}"); code != http.StatusOK ||
+		got["requests"].([]any)[0].(map[string]any)["permission"].(map[string]any)["input"] != input {
+		t.Fatalf("before revocation, at the holding Node: %d %v", code, got)
+	}
+	one.must("token.revoke", &apppb.RevokeToken{Id: kept.GetId()})
+	if code, got := one.api(loopback, observer, "request.list", "{}"); code != http.StatusUnauthorized || got["requests"] != nil {
+		t.Fatalf("at the revoking Node, at once: %d %v", code, got)
+	}
+	two.eventually("two refuses the revoked observer", func() bool {
+		code, _ := two.api(loopback, observer, "request.list", "{}")
+		return code == http.StatusUnauthorized
+	})
 }

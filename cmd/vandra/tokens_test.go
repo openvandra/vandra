@@ -66,7 +66,13 @@ func TestLocalTokenLifecycle(t *testing.T) {
 		}
 	}
 	// A read token may carry requestInput; it is listed, and revoked as any.
-	tokens("create", "--name", "observer", "--scope", "session="+session.ID, "--request-input")
+	observer, err := apiclient.New(inv.At, tokens("create", "--name", "observer", "--scope", "session="+session.ID, "--request-input"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := observer.Call(ctx, "request.list", nil); err != nil {
+		t.Fatalf("observer token: %v", err)
+	}
 	var observers struct {
 		Rows []struct {
 			ID   string
@@ -81,6 +87,10 @@ func TestLocalTokenLifecycle(t *testing.T) {
 		t.Fatalf("observer token listed as %+v", observers)
 	}
 	tokens("revoke", observers.Rows[0].ID)
+	var gone *apiclient.Error
+	if _, err := observer.Call(ctx, "request.list", nil); !errors.As(err, &gone) || gone.Status != http.StatusUnauthorized {
+		t.Fatalf("revoked observer: %v", err)
+	}
 	var owner string
 	for _, scope := range []string{"node", "project=" + t.TempDir(), "session=" + session.ID, "network"} {
 		args := []string{"--name", "synthetic"}
