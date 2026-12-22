@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
@@ -70,5 +71,29 @@ func TestRecoveryScanPastTheWindowIsNotMissing(t *testing.T) {
 	p, err := a.PreviewRecovery(context.Background(), RecoveryRequest{Principal: "person", Op: "slow", Force: true})
 	if !errors.Is(err, ErrEvidence) {
 		t.Fatal("left out a Node that was scanning", err, p.Missing)
+	}
+}
+
+// A finished scan answers its asker again only until it expires, as its
+// pages do.
+func TestExpiredScanIsNotReused(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	nonce, attempt := newIncarnation(), newIncarnation()
+	scan := func() *probeImage {
+		p, err := n.capture(context.Background(), nodeA, nonce, attempt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	first := scan()
+	if scan() != first {
+		t.Fatal("a finished scan was not reused")
+	}
+	first.expires = time.Now().Add(-time.Second)
+	if again := scan(); again == first || !time.Now().Before(again.expires) {
+		t.Fatal("an expired scan was reused")
 	}
 }

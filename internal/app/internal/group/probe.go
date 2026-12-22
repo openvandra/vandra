@@ -167,7 +167,7 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 		n.mu.Unlock()
 		return nil, ErrEvidence
 	}
-	if p := n.repair.probe; p != nil && who == (asker{p.owner, p.nonce, p.attempt}) && p.cut == token {
+	if p := n.repair.probe; p != nil && who == (asker{p.owner, p.nonce, p.attempt}) && p.cut == token && time.Now().Before(p.expires) {
 		n.mu.Unlock()
 		return p, nil
 	}
