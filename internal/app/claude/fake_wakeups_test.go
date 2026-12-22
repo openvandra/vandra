@@ -21,6 +21,15 @@ func (f *fake) registerHooks(raw json.RawMessage) {
 	}
 }
 
+// workInFlight is what a release that lists its wakeups as it starts says.
+func workInFlight() any {
+	crons := os.Getenv("VANDRA_FAKE_CRONS")
+	if crons == "" {
+		return nil
+	}
+	return map[string]any{"background_tasks": 0, "session_cron_list": json.RawMessage(crons), "busy": false}
+}
+
 // stops ends a turn as Claude Code does, giving the Stop hook what is
 // scheduled and holding the result until it is answered.
 func (f *fake) stops(crons ...any) {
@@ -52,8 +61,10 @@ func (f *fake) wakeupTurn(prompt, msg string) bool {
 	case "cron-cancelled":
 		f.calls(msg, "CronDelete")
 		f.stops()
-	case "cron-interrupted":
-		f.calls(msg, "CronCreate")
+	case "cron-interrupted", "nothing-interrupted":
+		if prompt == "cron-interrupted" {
+			f.calls(msg, "CronCreate")
+		}
 		f.log("scheduled")
 		<-f.interrupt
 		f.result("error_during_execution", true, "")

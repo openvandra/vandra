@@ -43,13 +43,13 @@ func (a *Agent) StopSession(ctx context.Context, s app.SessionRef) error {
 // nothing scheduled that would wake it.
 func (a *Agent) StopForArchive(ctx context.Context, s app.SessionRef) error {
 	// Reading the transcript may take a while, so not under the locks.
-	seen, err := a.checkWakeups(ctx, s)
+	checked, seen, err := a.checkWakeups(ctx, s)
 	if err != nil {
 		return err
 	}
 	a.mu.Lock()
 	cur := a.procs[s.ID]
-	if cur == nil || cur.busy || cur.ending != nil || cur.retire || cur.proc == nil || ctx.Err() != nil {
+	if cur == nil || cur.busy || cur.ending != nil || cur.retire || cur.proc == nil || cur.proc != checked || ctx.Err() != nil {
 		a.mu.Unlock()
 		return errors.New("claude: cannot confirm a resting process")
 	}

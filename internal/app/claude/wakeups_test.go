@@ -3,7 +3,9 @@ package claude
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -112,18 +114,175 @@ func TestArchiveStopAfterAnInterruptedSchedule(t *testing.T) {
 	h.keepsRunning(app.ErrWakesUnknown)
 }
 
+// Releases that list what a resumed session took up again are believed.
+func TestArchiveStopHeedsWakeupsListedOnResume(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.turn(ctx(t), "cron"); err != nil {
+		t.Fatal(err)
+	}
+	h.ref.Native = native(h.ref)
+	resume := func(crons string) {
+		t.Setenv("VANDRA_FAKE_CRONS", crons)
+		if err := h.agent.StopSession(ctx(t), h.ref); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.agent.StartSession(ctx(t), h.ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resume(`[{"id":"job","schedule":"17 3 * * *","recurring":true}]`)
+	if got := h.wakes(); got != "cron 17 3 * * *" {
+		t.Fatalf("wakes %q", got)
+	}
+	h.keepsRunning(nil)
+	resume(`[]`)
+	h.archives()
+}
+
+// Whether archiving would then be refused is told with the turn running,
+// for it not to be stopped in vain.
+func TestCheckWakesDuringATurn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before []string
+		turn   string
+		want   error
+	}{
+		"resumed after scheduling":   {[]string{"cron", "cron-cancelled"}, "nothing-interrupted", app.ErrWakesUnknown},
+		"scheduled in this turn":     {nil, "cron-interrupted", app.ErrWakesUnknown},
+		"resumed, never scheduled":   {[]string{"explain CronCreate"}, "nothing-interrupted", nil},
+		"never resumed or scheduled": {nil, "nothing-interrupted", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			for _, prompt := range tc.before {
+				if _, err := h.turn(ctx(t), prompt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.agent.StopSession(ctx(t), h.ref); err != nil {
+				t.Fatal(err)
+			}
+			c, cancel := context.WithCancel(ctx(t))
+			defer cancel()
+			done := h.turnOn(c, sid, tc.turn)
+			for !h.logged("scheduled")() {
+				time.Sleep(time.Millisecond)
+			}
+			if tc.turn == "cron-interrupted" {
+				// The transcript may be behind what the process said.
+				if err := os.WriteFile(h.agent.TranscriptPath(h.ref), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The agent reads what the fake wrote a moment after.
+			var err error
+			for range 200 {
+				if err = h.agent.CheckWakes(ctx(t), h.ref); errors.Is(err, tc.want) {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			waiting(t, done)
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// restarts has the session's process replaced by one resuming it.
+func (h *harness) restarts() {
+	h.t.Helper()
+	h.ref.Native = native(h.ref)
+	if err := h.agent.StopSession(ctx(h.t), h.ref); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := h.agent.StartSession(ctx(h.t), h.ref); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 // A resumed session that only spoke of the tools never used them.
 func TestArchiveStopOfAResumedSessionThatScheduledNothing(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.turn(ctx(t), "explain CronCreate"); err != nil {
 		t.Fatal(err)
 	}
-	h.ref.Native = native(h.ref)
-	if err := h.agent.StopSession(ctx(t), h.ref); err != nil {
+	h.restarts()
+	h.archives()
+}
+
+// A list in no known shape is no list, and an empty one still is.
+func TestArchiveStopWithoutAReadableList(t *testing.T) {
+	h := newHarness(t)
+	for _, prompt := range []string{"cron", "cron-cancelled"} {
+		if _, err := h.turn(ctx(t), prompt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, input := range []string{`{}`, `{"session_crons":null}`, `{"session_crons":{"jobs":[]}}`, `{"session_crons":["job"]}`} {
+		h.running(sid).setWakeups([]byte(input))
+		h.keepsRunning(app.ErrWakesUnknown)
+	}
+	h.running(sid).setWakeups([]byte(`{"session_crons":[]}`))
+	h.archives()
+}
+
+func TestArchiveStopWithoutAReadableTranscript(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.turn(ctx(t), "explain CronCreate"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.agent.StartSession(ctx(t), h.ref); err != nil {
+	h.restarts()
+	path := h.agent.TranscriptPath(h.ref)
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	h.keepsRunning(app.ErrWakesUnknown)
+	// One that opens and cannot be read.
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.keepsRunning(app.ErrWakesUnknown)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, kept, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.archives()
+}
+
+// whileReading runs do once, as reading the transcript asks whether to go
+// on.
+type whileReading struct {
+	context.Context
+	do func()
+}
+
+func (c whileReading) Err() error {
+	c.do()
+	return c.Context.Err()
+}
+
+func TestArchiveStopSparesAProcessItDidNotCheck(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.turn(ctx(t), "explain CronCreate"); err != nil {
+		t.Fatal(err)
+	}
+	h.restarts()
+	checked := h.running(sid)
+	err := h.agent.StopForArchive(whileReading{ctx(t), sync.OnceFunc(h.restarts)}, h.ref)
+	now := h.running(sid)
+	if err == nil || now == nil || now == checked || !now.alive() {
+		t.Fatalf("stopped the process started since: %v", err)
+	}
 }

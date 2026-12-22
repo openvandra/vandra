@@ -310,6 +310,13 @@ func (testAgent) StopForArchive(_ context.Context, session app.SessionRef) error
 	return nil
 }
 
+func (testAgent) CheckWakes(_ context.Context, session app.SessionRef) error {
+	if session.ID == "scheduled" {
+		return app.ErrWakesUnknown
+	}
+	return nil
+}
+
 func (testAgent) StopSession(_ context.Context, s app.SessionRef) error {
 	if s.ID != "s1" {
 		return errors.New("no process for " + s.ID)
@@ -591,7 +598,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
 		reflect.TypeFor[app.CommandStopping](), reflect.TypeFor[app.CommandPortReporter](), reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
-		reflect.TypeFor[app.ArchiveStopper](),
+		reflect.TypeFor[app.ArchiveStopper](), reflect.TypeFor[app.WakesChecker](),
 		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](), reflect.TypeFor[app.ForkChecker](),
 	} {
 		if !p.Declares(c) {
@@ -657,6 +664,12 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	}
 	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "scheduled"}); !errors.Is(err, app.ErrWakesUnknown) {
 		t.Fatalf("stop-for-archive lost why it was refused: %v", err)
+	}
+	if err := p.CheckWakes(t.Context(), app.SessionRef{ID: "s1"}); err != nil {
+		t.Fatalf("check-wakes: %v", err)
+	}
+	if err := p.CheckWakes(t.Context(), app.SessionRef{ID: "scheduled"}); !errors.Is(err, app.ErrWakesUnknown) {
+		t.Fatalf("check-wakes: %v", err)
 	}
 	if err := p.StopSession(t.Context(), app.SessionRef{ID: "s1"}); err != nil {
 		t.Fatalf("stop-session: %v", err)

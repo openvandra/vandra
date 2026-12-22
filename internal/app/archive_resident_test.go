@@ -20,6 +20,14 @@ type residentAgent struct {
 	unavailable atomic.Bool
 	onStop      func(string)
 	stopper     ArchiveStopper
+	checkWakes  func(context.Context) error
+}
+
+func (agent *residentAgent) CheckWakes(ctx context.Context, _ SessionRef) error {
+	if agent.checkWakes == nil {
+		return nil
+	}
+	return agent.checkWakes(ctx)
 }
 
 func (agent *residentAgent) Turn(ctx context.Context, session SessionRef, prompt Prompt, out Output) error {

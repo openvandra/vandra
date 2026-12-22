@@ -33,7 +33,10 @@ type wakeups struct {
 	// known says the list is as Claude Code last gave it, and nothing was
 	// scheduled since, or that there was never a turn to schedule any.
 	known bool
-	count int
+	// called says a tool that schedules was called since, which the
+	// transcript may not tell of yet.
+	called bool
+	count  int
 	// next is when the first is due, in Unix milliseconds, zero where
 	// Claude Code does not say; schedule is one's cron expression.
 	next     int64
@@ -77,26 +80,51 @@ func (p *process) hookFrame(f frame) bool {
 	return true
 }
 
-// setWakeups takes the list in input, a Stop hook's. One in another shape,
-// or none, as from an older release, leaves what is scheduled unknown.
+// setWakeups takes the list in input, a Stop hook's.
 func (p *process) setWakeups(input json.RawMessage) {
 	var in struct {
-		Crons *[]struct {
-			Schedule string `json:"schedule"`
-			Next     int64  `json:"next_fire_at"`
-		} `json:"session_crons"`
+		Crons *[]wakeup `json:"session_crons"`
 	}
-	ok := json.Unmarshal(input, &in) == nil && in.Crons != nil
+	if json.Unmarshal(input, &in) != nil {
+		in.Crons = nil
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	w := &p.wakeups
+	p.wakeups.take(in.Crons)
+}
+
+// initWakeups takes the list in p's answer to initialize, which tells what
+// a resumed conversation took up again; older releases give none.
+func (p *process) initWakeups() {
+	var in struct {
+		Work struct {
+			Crons *[]wakeup `json:"session_cron_list"`
+		} `json:"work_in_flight"`
+	}
+	if json.Unmarshal(p.init, &in) != nil {
+		in.Work.Crons = nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.wakeups.take(in.Work.Crons)
+}
+
+// wakeup is one of those Claude Code lists.
+type wakeup struct {
+	Schedule string `json:"schedule"`
+	Next     int64  `json:"next_fire_at"`
+}
+
+// take takes the list Claude Code gave. None, or one in another shape, as
+// from an older release, leaves what is scheduled unknown.
+func (w *wakeups) take(crons *[]wakeup) {
 	w.seen++
-	w.known = ok
-	if !ok {
+	w.known, w.called = crons != nil, false
+	if !w.known {
 		return
 	}
-	w.count, w.next, w.schedule = len(*in.Crons), 0, ""
-	for _, c := range *in.Crons {
+	w.count, w.next, w.schedule = len(*crons), 0, ""
+	for _, c := range *crons {
 		if c.Next > 0 && (w.next == 0 || c.Next < w.next) {
 			w.next = c.Next
 		}
@@ -111,7 +139,7 @@ func (p *process) setWakeups(input json.RawMessage) {
 func (p *process) scheduling() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.wakeups.known = false
+	p.wakeups.known, p.wakeups.called = false, true
 	p.wakeups.seen++
 }
 
@@ -184,16 +212,24 @@ func everScheduled(ctx context.Context, path string) (bool, error) {
 	}
 }
 
+// CheckWakes refuses with app.ErrWakesUnknown where StopForArchive would,
+// for s's turn to be left running then.
+func (a *Agent) CheckWakes(ctx context.Context, s app.SessionRef) error {
+	_, _, err := a.checkWakeups(ctx, s)
+	return err
+}
+
 // checkWakeups refuses with app.ErrWakesUnknown where s may have wakeups
 // scheduled that Claude Code has not listed, as after it was resumed or
-// interrupted: a session that never scheduled one has none. It gives how
-// far what it knows went, for stopping to hold it against.
-func (a *Agent) checkWakeups(ctx context.Context, s app.SessionRef) (int, error) {
+// interrupted: a session that never scheduled one has none. It gives the
+// process it asked of and how far what it knows went, for stopping to hold
+// both against.
+func (a *Agent) checkWakeups(ctx context.Context, s app.SessionRef) (*process, int, error) {
 	a.mu.Lock()
 	cur := a.procs[s.ID]
 	if cur == nil || cur.proc == nil {
 		a.mu.Unlock()
-		return 0, nil
+		return nil, 0, nil
 	}
 	p := cur.proc
 	a.mu.Unlock()
@@ -201,10 +237,13 @@ func (a *Agent) checkWakeups(ctx context.Context, s app.SessionRef) (int, error)
 	w := p.wakeups
 	p.mu.Unlock()
 	if w.known || w.count > 0 {
-		return w.seen, nil
+		return p, w.seen, nil
+	}
+	if w.called {
+		return p, 0, app.ErrWakesUnknown
 	}
 	if ever, err := everScheduled(ctx, a.TranscriptPath(s)); ever || err != nil {
-		return 0, app.ErrWakesUnknown
+		return p, 0, app.ErrWakesUnknown
 	}
-	return w.seen, nil
+	return p, w.seen, nil
 }

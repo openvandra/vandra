@@ -55,6 +55,7 @@ const (
 	capWaker          = "waker"
 	capDormant        = "dormant"
 	capArchiveStop    = "stop-for-archive"
+	capCheckWakes     = "check-wakes"
 	capPrune          = "prune"
 	capRecord         = "command-output"
 	capCommandStop    = "command-stop"
@@ -306,6 +307,14 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			return nil, stopper.StopForArchive(ctx, sessionIn(&session))
+		}
+	case capCheckWakes:
+		if checker, ok := a.(app.WakesChecker); ok {
+			var session apppb.PluginSessionRef
+			if err := decode(params, &session); err != nil {
+				return nil, err
+			}
+			return nil, checker.CheckWakes(ctx, sessionIn(&session))
 		}
 	case "stop-session", "start-session":
 		if st, ok := a.(app.Stopping); ok {
@@ -600,6 +609,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(dormant, capDormant)
 	_, archiveStop := a.(app.ArchiveStopper)
 	has(archiveStop, capArchiveStop)
+	_, checkWakes := a.(app.WakesChecker)
+	has(checkWakes, capCheckWakes)
 	_, prune := a.(app.Pruner)
 	has(prune, capPrune)
 	_, record := a.(app.Recording)

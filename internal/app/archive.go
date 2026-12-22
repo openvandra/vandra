@@ -132,7 +132,7 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 	var listed []*apppb.Session
 	asked, wakes := request.id, ""
 	if request.review.GetCancelOnly() {
-		wakes = a.knownWakes(ctx, asked)
+		wakes = a.wakesRefusal(ctx, asked)
 	}
 	err := a.update(ctx, func(tx state.Tx) error {
 		var audit *apppb.AuditEvent
@@ -147,7 +147,7 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 				return archiveRefusal(archiveBackground)
 			}
 			if wakes != "" && root.Id == asked {
-				return archiveRefusal(archiveWakes(wakes))
+				return archiveRefusal(wakes)
 			}
 			if _, reason := a.archiveAgent(root.Agent); reason != "" {
 				return archiveRefusal(reason)

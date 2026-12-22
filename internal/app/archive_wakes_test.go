@@ -76,20 +76,43 @@ func TestArchiveSaysWakeupsAreUnknown(t *testing.T) {
 	agent.runs(t, child)
 }
 
+// A turn is stopped to archive its session only where the session could
+// then be archived.
 func TestScheduledWakeupsRefuseBeforeCancelling(t *testing.T) {
-	f, agent, child := residentChild(t)
-	before := agent.n.Load()
-	f.send(child, "hold")
-	f.eventually("running turn", func() bool { return agent.n.Load() > before })
-	agent.processes.Store(child, Process{Wakes: "cron 17 3 * * *"})
-	f.refusal("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: child, CancelOnly: true})
-	if got := f.session(child).State; got != apppb.SessionState_SESSION_STATE_RUNNING {
-		t.Fatalf("turn is %v", got)
-	}
-	close(agent.hold)
-	f.waitIdle(child)
-	if got := f.lastTurn(child); got != "TURN_STATUS_COMPLETED" {
-		t.Fatalf("turn ended %s", got)
+	defer func(d time.Duration) { wakesLimit = d }(wakesLimit)
+	for name, tc := range map[string]struct {
+		wakes string
+		check func(context.Context) error
+		limit time.Duration
+		want  string
+	}{
+		"scheduled": {wakes: "cron 17 3 * * *", limit: time.Minute, want: archiveWakes("cron 17 3 * * *")},
+		"unknown":   {check: func(context.Context) error { return ErrWakesUnknown }, limit: time.Minute, want: archiveWakesTurn},
+		"too slow to tell": {check: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}, limit: 100 * time.Millisecond, want: archiveWakesTurn},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, agent, child := residentChild(t)
+			wakesLimit = tc.limit
+			agent.checkWakes = tc.check
+			before := agent.n.Load()
+			f.send(child, "hold")
+			f.eventually("running turn", func() bool { return agent.n.Load() > before })
+			agent.processes.Store(child, Process{Wakes: tc.wakes})
+			if got := f.refusal("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: child, CancelOnly: true}); got != tc.want {
+				t.Fatalf("refused with %q", got)
+			}
+			if got := f.session(child).State; got != apppb.SessionState_SESSION_STATE_RUNNING {
+				t.Fatalf("turn is %v", got)
+			}
+			close(agent.hold)
+			f.waitIdle(child)
+			if got := f.lastTurn(child); got != "TURN_STATUS_COMPLETED" {
+				t.Fatalf("turn ended %s", got)
+			}
+		})
 	}
 }
 
