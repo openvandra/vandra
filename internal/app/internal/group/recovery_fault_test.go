@@ -34,7 +34,7 @@ func TestRecoveryHeldDriftDuringScan(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return nil }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 	r := n.m.Apply(n.m.Applied+1, registrar.Proposal{Principal: "owner", Op: "install", Command: registrar.Command{Kind: registrar.KindInstance, Instance: "x", Generation: "g", Key: "instance/x", Value: []byte(`{"id":"x","generation":"g"}`)}})
@@ -83,7 +83,7 @@ func sealedGroup(t *testing.T) (*net, chan func(), decision) {
 	w.form(voter(nodeA), voter(nodeB), voter(laptop))
 	jobs := make(chan func(), 32)
 	for id, n := range w.nodes {
-		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 		n.cfg.Go = func(f func()) { jobs <- f }
 		n.cfg.Peers = func() []uint64 {
 			return slices.DeleteFunc(slices.Clone(w.ids), func(other uint64) bool { return other == id })
@@ -195,7 +195,7 @@ func recoverWithPeers(t *testing.T, w *net, id, other uint64, jobs chan func(), 
 	t.Helper()
 	n := w.nodes[id]
 	n.cfg.Go = func(f func()) { jobs <- f }
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return peers }
 	n.cfg.Exchange = func(ctx context.Context, to uint64, b []byte) ([]byte, error) {
 		return w.nodes[to].RecoveryQuery(ctx, id, b)
@@ -399,7 +399,7 @@ func TestSiblingLosingOnlyLearner(t *testing.T) {
 	}
 	a, b := w.nodes[nodeA], w.nodes[nodeB]
 	c := w.add(laptop)
-	c.cfg.LoadLocal = c.cfg.Store.Load
+	c.cfg.LoadLocal = c.cfg.Store.(*memStore).LoadLocal
 	c.cfg.Go = a.cfg.Go
 	c.cfg.Exchange = func(ctx context.Context, to uint64, data []byte) ([]byte, error) {
 		return w.nodes[to].RecoveryQuery(ctx, laptop, data)
@@ -526,7 +526,7 @@ func promotedRecovery(t *testing.T, twice bool) {
 	w.partition(nodeA)
 	jobs := make(chan func(), 32)
 	a := w.nodes[nodeA]
-	a.cfg.LoadLocal = a.cfg.Store.Load
+	a.cfg.LoadLocal = a.cfg.Store.(*memStore).LoadLocal
 	a.cfg.Go = func(f func()) { jobs <- f }
 	a.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
 	a.cfg.Exchange = func(ctx context.Context, to uint64, b []byte) ([]byte, error) {
@@ -556,7 +556,7 @@ func TestRecoveryForgedQuorumNamesSilentAnchor(t *testing.T) {
 	w := newNet(t, nodeA, nodeB, laptop)
 	w.form(voter(nodeA), voter(nodeB), voter(laptop))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return []uint64{5, 6, nodeB} }
 	n.cfg.Go = func(f func()) { f() }
 	p := RecoveryPlan{Epoch: consensus.Epoch{N: ^uint64(0) - 1, Node: 5}, Predecessor: n.m.Epoch, Lineage: n.ancestry()}
@@ -583,7 +583,7 @@ func TestRecoveryRemovedAfterInterruptedAdd(t *testing.T) {
 	w := newNet(t, nodeA, nodeB)
 	w.form(voter(nodeA), member(nodeB, consensus.Learner))
 	n := w.nodes[nodeB]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return []uint64{nodeA} }
 	n.publishApplied()
 	p := RecoveryPlan{Epoch: consensus.Epoch{N: 2, Node: nodeA}, Members: []consensus.Member{voter(nodeA)}, Predecessor: n.m.Epoch, Lineage: n.ancestry()}
@@ -623,7 +623,7 @@ func TestRecoveryForcedCreationWithGossipedTerminalProof(t *testing.T) {
 		n.publishApplied()
 	}
 	for _, n := range []*Node{a, winner} {
-		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 		install(n, "G")
 	}
 	proof := registrar.Restriction{Instance: "x", Generation: "G", Origin: a.Origin(), Effect: "isolate", Hi: 1, Permission: "api.read", PermissionHi: 7}
@@ -673,7 +673,7 @@ func TestRecoverySuccessiveLearnerCreators(t *testing.T) {
 	jobs := make(chan func(), 32)
 	a, c := w.nodes[nodeA], w.nodes[laptop]
 	for _, n := range []*Node{a, c} {
-		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 		n.cfg.Go = func(f func()) { jobs <- f }
 		n.publishApplied()
 	}
@@ -716,7 +716,7 @@ func TestRecoveryPendingLearnerWithoutAttestationMajority(t *testing.T) {
 	w := newNet(t, nodeA, nodeB, x)
 	w.form(voter(nodeA), voter(nodeB), voter(x))
 	n := w.nodes[x]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return []uint64{nodeB, 5, 6} }
 	jobs := make(chan func(), 4)
 	n.cfg.Go = func(f func()) { jobs <- f }
@@ -776,7 +776,7 @@ func TestRecoveryUncertainPendingLearnerDiscoversRemoval(t *testing.T) {
 	w := newNet(t, nodeA, nodeB, x)
 	w.form(voter(nodeA), voter(nodeB), voter(x))
 	n := w.nodes[x]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return []uint64{nodeA, nodeB, 5} }
 	jobs := make(chan func(), 4)
 	n.cfg.Go = func(f func()) { jobs <- f }

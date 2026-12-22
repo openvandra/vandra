@@ -29,7 +29,7 @@ func TestNarrowBeforeBarrier(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.local.provisional = true
 	if _, err := n.Get(context.Background(), "x"); !errors.Is(err, registrar.ErrUnavailable) {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestRecoveryRestartsBeforeElection(t *testing.T) {
 	w.form(voter(nodeA), member(nodeB, consensus.Learner))
 	jobs := make(chan func(), 16)
 	for id, n := range w.nodes {
-		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 		n.cfg.Go = func(f func()) { jobs <- f }
 		n.cfg.Peers = func() []uint64 { return []uint64{3 - id} }
 		n.cfg.Exchange = func(ctx context.Context, to uint64, b []byte) ([]byte, error) {

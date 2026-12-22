@@ -36,7 +36,7 @@ func TestRoundKeepsANodeHeardDuringIt(t *testing.T) {
 			n.cfg.Peers = func() []uint64 { return []uint64{nodeB, laptop} }
 			other.cfg.Peers = func() []uint64 { return []uint64{nodeA} }
 			for _, m := range []*Node{n, other} {
-				m.cfg.LoadLocal = m.cfg.Store.Load
+				m.cfg.LoadLocal = m.cfg.Store.(*memStore).LoadLocal
 				m.publishApplied()
 			}
 			probed := false

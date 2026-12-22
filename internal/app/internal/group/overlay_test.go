@@ -18,7 +18,7 @@ func narrowingNode(t *testing.T) (*Node, func() (registrar.Restriction, error)) 
 	w := newNet(t, nodeA, nodeB)
 	w.form(voter(nodeA), member(nodeB, consensus.Learner))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.mu.Lock()
 	cmd := registrar.Command{Kind: registrar.KindInstance, Instance: "x", Key: "instance/x", Generation: "g", IfRevision: n.m.Get("instance/x").Revision, Value: []byte(`{"id":"x","generation":"g"}`)}
 	got := n.m.Apply(n.m.Applied+1, registrar.Proposal{Principal: "owner", Op: "install", Command: cmd})
@@ -146,7 +146,7 @@ func freedCell(t *testing.T, unknown bool) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	instance := func(g string) {

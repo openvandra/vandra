@@ -19,7 +19,7 @@ func sealing(t *testing.T, atSeal func(ctx context.Context, a, b *Node, q []byte
 	a.cfg.Peers = func() []uint64 { return []uint64{nodeB, laptop} }
 	b.cfg.Peers = func() []uint64 { return []uint64{nodeA, laptop} }
 	for _, n := range []*Node{a, b} {
-		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 		n.publishApplied()
 	}
 	a.cfg.Exchange = func(ctx context.Context, to uint64, data []byte) ([]byte, error) {

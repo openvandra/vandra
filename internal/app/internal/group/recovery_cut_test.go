@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -40,7 +39,7 @@ func TestRecoveryTransactionBoundary(t *testing.T) {
 			w := newNet(t, nodeA)
 			w.form(voter(nodeA))
 			n := w.nodes[nodeA]
-			n.cfg.LoadLocal = n.cfg.Store.Load
+			n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 			n.cfg.Peers = func() []uint64 { return nil }
 			n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 			w.cfgs[nodeA] = n.cfg
@@ -111,7 +110,7 @@ func TestRecoveryDoubleFullRestart(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	w.cfgs[nodeA] = n.cfg
 	res := n.m.Apply(n.m.Applied+1, registrar.Proposal{Principal: "person", Op: "install", Command: registrar.Command{Kind: registrar.KindInstance, Key: "instance/x", Instance: "x", Generation: "g", Value: []byte(`{"id":"x","generation":"g"}`)}})
 	if res.Err() != nil {
@@ -156,7 +155,7 @@ func TestRecoveryCancelPinnedReader(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return nil }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 	stalled := stalledTail{n.cons, n.cons.(tailSource), make(chan struct{}), make(chan struct{})}
@@ -194,7 +193,7 @@ func TestPendingIsolationSurvivesRestart(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
 	w.cfgs[nodeA] = n.cfg
 	var h registrar.Restrictions
@@ -334,7 +333,7 @@ func offlineEndRestart(t *testing.T, limit int) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	instance := registrar.Command{Kind: registrar.KindInstance, Key: "instance/x", Instance: "x", Generation: "g", Value: []byte(`{"id":"x","generation":"g"}`)}
 	rev := n.m.Apply(n.m.Applied+1, registrar.Proposal{Op: "install", Principal: "person", Command: instance}).Revision
 	key := registrar.GrantPrefix("x", "g") + "next/all/"
@@ -376,7 +375,7 @@ func TestRecoveryPreparingRestartAndDelayedSeal(t *testing.T) {
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
 	ctx := context.Background()
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return nil }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 	p, err := n.PreviewRecovery(ctx, RecoveryRequest{Principal: "person", Op: "prepare", Force: true})
@@ -437,7 +436,7 @@ func TestRecoveryPolicyAtUse(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	instance := registrar.Command{Kind: registrar.KindInstance, Key: "instance/x", Instance: "x", Generation: "g", Value: []byte(`{"id":"x","generation":"g"}`)}
 	rev := n.m.Apply(n.m.Applied+1, registrar.Proposal{Op: "install", Principal: "person", Command: instance}).Revision
 	key := registrar.GrantPrefix("x", "g") + "api.read/all/"
@@ -477,7 +476,7 @@ func TestRecoverySupersededUnready(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return nil }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 	r := RecoveryResult{Request: RecoveryRequest{Principal: "person", Op: "old"}, Completed: time.Now().UnixMilli(), Epoch: consensus.Epoch{N: 1, Node: nodeB}}
@@ -487,26 +486,11 @@ func TestRecoverySupersededUnready(t *testing.T) {
 	}
 }
 
-// The harness stores both collections in one map. Read only registrar
-// buckets on the machine load, keeping authority in the local read.
-type joinMachineStore struct{ Store }
-
-func (s joinMachineStore) Load(ctx context.Context) (map[string][]byte, error) {
-	rows, err := s.Store.Load(ctx)
-	for k := range rows {
-		if k != "meta" && !strings.Contains(k, "/") {
-			delete(rows, k)
-		}
-	}
-	return rows, err
-}
-
 func TestRecoveryFreshJoinRoot(t *testing.T) {
 	w := newNet(t, nodeA, nodeB)
 	w.form(voter(nodeA), member(nodeB, consensus.Learner))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
-	n.cfg.Store = joinMachineStore{n.cfg.Store}
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.repair.installed = &decision{Removed: true}
 	n.cfg.Dir = n.epochDir(n.m.Epoch)
 	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: "a", Effect: "purge", Hi: 1}
@@ -689,7 +673,7 @@ func TestRecoveryFullOverlaySnapshot(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	var h, applied registrar.Restrictions
 	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: "a", Effect: "revoke", Hi: 1}
 	for i := range registrar.MaxRestrictions {
@@ -722,8 +706,7 @@ func TestRecoveryFullOverlaySnapshot(t *testing.T) {
 func TestRecoverySnapshotJoinPolicy(t *testing.T) {
 	w := newNet(t, nodeA, nodeB)
 	n := w.nodes[nodeB]
-	n.cfg.LoadLocal = n.cfg.Store.Load
-	n.cfg.Store = joinMachineStore{n.cfg.Store}
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	m := registrar.NewMachine(consensus.Epoch{N: 1, Node: nodeA})
 	epoch := consensus.Epoch{N: 2, Node: nodeA}
 	if err := m.Recover(epoch, digest("plan")); err != nil {

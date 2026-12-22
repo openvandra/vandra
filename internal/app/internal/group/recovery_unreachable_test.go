@@ -23,7 +23,7 @@ func TestRecoveryWithoutAnUnreachableNode(t *testing.T) {
 	w.crash(nodeB)
 	w.crash(laptop)
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Go = func(func()) {}
 	n.cfg.Peers = func() []uint64 { return []uint64{nodeB, laptop} }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, noPath() }

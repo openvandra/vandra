@@ -20,7 +20,7 @@ func TestStageRefusesRosterDrift(t *testing.T) {
 			w := newNet(t, nodeA)
 			w.form(voter(nodeA))
 			n := w.nodes[nodeA]
-			n.cfg.LoadLocal = n.cfg.Store.Load
+			n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 			n.cfg.Peers = func() []uint64 { return nil }
 			n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 			ctx := context.Background()
@@ -74,7 +74,7 @@ func TestSealRefusesRosterDrift(t *testing.T) {
 			n := w.nodes[nodeA]
 			n.publishApplied()
 			var version, pending uint64
-			n.cfg.LoadLocal = n.cfg.Store.Load
+			n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 			n.cfg.RosterVersion = func() uint64 { return version }
 			n.cfg.Peers = func() []uint64 {
 				version += pending
@@ -132,7 +132,7 @@ func TestRoundRefusesRosterReadBeforeItsCut(t *testing.T) {
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
 	var version uint64
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.RosterVersion = func() uint64 { return version }
 	n.cfg.Peers = func() []uint64 { version++; return nil }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
@@ -148,7 +148,7 @@ func TestPreviewRefusesRosterDriftAfterItsCut(t *testing.T) {
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
 	var version atomic.Uint64
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.RosterVersion = version.Load
 	n.cfg.Peers = func() []uint64 { return nil }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }

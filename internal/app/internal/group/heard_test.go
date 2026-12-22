@@ -55,7 +55,7 @@ func TestOnlyTakingPartIsReachability(t *testing.T) {
 			w := newNet(t, nodeA, nodeB, laptop)
 			w.form(voter(nodeA), voter(nodeB), voter(laptop))
 			n := w.nodes[nodeA]
-			n.cfg.LoadLocal = n.cfg.Store.Load
+			n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 			n.cfg.Peers = func() []uint64 { return []uint64{nodeB, laptop} }
 			c.send(n)
 			if !n.heardSince(nodeB, w.now) {
@@ -114,7 +114,7 @@ func TestAFailedNodeSavesNothing(t *testing.T) {
 		w := newNet(t, nodeA)
 		w.form(voter(nodeA))
 		n := w.nodes[nodeA]
-		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 		store := &countedStore{Store: n.cfg.Store}
 		n.cfg.Store = store
 		if failed {

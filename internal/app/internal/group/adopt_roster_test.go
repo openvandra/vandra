@@ -21,7 +21,7 @@ func TestAdoptionDropsProofOfARemovedAnchor(t *testing.T) {
 			n := w.nodes[nodeA]
 			var version uint64
 			peers := []uint64{nodeB, 5}
-			n.cfg.LoadLocal = n.cfg.Store.Load
+			n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 			n.cfg.RosterVersion = func() uint64 { return version }
 			n.cfg.Peers = func() []uint64 { return peers }
 			n.publishApplied()

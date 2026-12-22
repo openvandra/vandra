@@ -15,28 +15,32 @@ import (
 )
 
 // memStore is a Node's store: a transaction applies whole or not at all
-// and survives a crash once Update returns.
+// and survives a crash once Update returns. Its rows are kept by
+// collection, as a Node's are, so dropping one leaves the others.
 type memStore struct {
-	rows map[string][]byte
+	rows memTx
 	fail bool
 }
 
-type memTx map[string][]byte
+type memTx map[string]map[string][]byte
 
-func (t memTx) Put(_, id string, data []byte) error {
-	t[id] = append([]byte(nil), data...)
+func (t memTx) Put(collection, id string, data []byte) error {
+	if t[collection] == nil {
+		t[collection] = map[string][]byte{}
+	}
+	t[collection][id] = append([]byte(nil), data...)
 	return nil
 }
-func (t memTx) Delete(_, id string) error { delete(t, id); return nil }
-func (t memTx) Drop(string) error         { clear(t); return nil }
+func (t memTx) Delete(collection, id string) error { delete(t[collection], id); return nil }
+func (t memTx) Drop(collection string) error       { delete(t, collection); return nil }
 
 func (s *memStore) Update(_ context.Context, fn func(registrar.Tx) error) error {
 	if s.fail {
 		return errors.New("store: disk full")
 	}
-	tx := memTx(maps.Clone(s.rows))
-	if tx == nil {
-		tx = memTx{}
+	tx := memTx{}
+	for collection, rows := range s.rows {
+		tx[collection] = maps.Clone(rows)
 	}
 	if err := fn(tx); err != nil {
 		return err
@@ -45,7 +49,21 @@ func (s *memStore) Update(_ context.Context, fn func(registrar.Tx) error) error 
 	return nil
 }
 
-func (s *memStore) Load(context.Context) (map[string][]byte, error) { return maps.Clone(s.rows), nil }
+func (s *memStore) Load(context.Context) (map[string][]byte, error) {
+	return s.read(registrar.Collection), nil
+}
+
+// LoadLocal reads the rows a Node keeps for itself.
+func (s *memStore) LoadLocal(context.Context) (map[string][]byte, error) {
+	return s.read(LocalCollection), nil
+}
+
+func (s *memStore) read(collection string) map[string][]byte {
+	if rows := s.rows[collection]; rows != nil {
+		return maps.Clone(rows)
+	}
+	return map[string][]byte{}
+}
 
 // net is a Network of Nodes on one simulated clock that counts while a
 // machine sleeps. Machines can be down, asleep or on either side of a

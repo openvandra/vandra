@@ -15,7 +15,7 @@ func TestStageCommitOutlastsItsRequest(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.cfg.Peers = func() []uint64 { return nil }
 	n.cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, ErrEvidence }
 	ctx, cancel := context.WithCancel(context.Background())

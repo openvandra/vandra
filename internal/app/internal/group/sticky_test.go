@@ -15,7 +15,7 @@ func TestStickyOverflowGossipAfterOrdinaryEnd(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	const peer = 10
 	n.cfg.Peers = func() []uint64 { return []uint64{peer} }
 	n.mu.Lock()
@@ -51,7 +51,7 @@ func TestRetiredOverflowFreesHeldCell(t *testing.T) {
 	w := newNet(t, nodeA)
 	w.form(voter(nodeA))
 	n := w.nodes[nodeA]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	apply := func(op string, cmd registrar.Command) {

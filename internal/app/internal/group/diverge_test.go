@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
 // A state that differs at an index no multiple of the hash period is
@@ -24,7 +26,7 @@ func TestDivergenceFoundWhenIdleAndKeptAcrossRestarts(t *testing.T) {
 	}
 
 	n.crash(nodeB)
-	rows := n.cfgs[nodeB].Store.(*memStore).rows
+	rows := n.cfgs[nodeB].Store.(*memStore).rows[registrar.Collection]
 	for id, b := range rows {
 		rows[id] = bytes.ReplaceAll(b, []byte("YWFhYQ=="), []byte("YmJiYg=="))
 	}

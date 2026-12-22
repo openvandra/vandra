@@ -20,7 +20,7 @@ func slowScan(t *testing.T) (a, b *Node, stalled stalledTail) {
 	a.cfg.Peers = func() []uint64 { return []uint64{nodeB} }
 	b.cfg.Peers = func() []uint64 { return []uint64{nodeA} }
 	for _, n := range []*Node{a, b} {
-		n.cfg.LoadLocal = n.cfg.Store.Load
+		n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 		n.publishApplied()
 	}
 	stalled = stalledTail{b.cons, b.cons.(tailSource), make(chan struct{}), make(chan struct{})}

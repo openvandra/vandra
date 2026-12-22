@@ -16,7 +16,7 @@ func fencedLearner(t *testing.T, d decision) (*Node, *adoption) {
 	w := newNet(t, nodeA, nodeB, x)
 	w.form(voter(nodeA), voter(nodeB), voter(x))
 	n := w.nodes[x]
-	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.cfg.LoadLocal = n.cfg.Store.(*memStore).LoadLocal
 	n.publishApplied()
 	a, err := n.fenceFor(context.Background(), d, n.incarnation, n.cfg.RosterVersion())
 	if err != nil || a.Manual {
