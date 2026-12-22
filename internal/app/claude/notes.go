@@ -105,6 +105,9 @@ func taskNote(id, text string) []*apppb.Item {
 	if len(tasks) == 0 || u.Summary == "" {
 		return nil
 	}
+	if u.Status == apppb.TaskStatus_TASK_STATUS_UNSPECIFIED && watchEnded.MatchString(u.Event) {
+		u.Status = apppb.TaskStatus_TASK_STATUS_STOPPED
+	}
 	u.Task = tasks[0]
 	u.ExitCode = exitCode(u.Summary)
 	items := []*apppb.Item{{Id: id, Kind: &apppb.Item_Task{Task: u}}}
@@ -137,10 +140,25 @@ func exitCode(summary string) *int32 {
 	return new(int32(n))
 }
 
-// launched matches what a call started in the background returns: a
-// command's task id, or a subagent's. Only the start counts: a subagent
-// that ran to its end names its agentId too, after its report.
-var launched = regexp.MustCompile(`\A(?:Command running in background with ID: |Async agent launched[^\n]*\nagentId: )([A-Za-z0-9_-]+)`)
+// launched matches what a call that left a task running returns, up to the
+// task's id: a command started in the background or moved there later, a
+// watch, or a subagent. Only the start counts: a subagent that ran to its
+// end names its agentId too, after its report.
+var launched = regexp.MustCompile(`\A(?:` +
+	`Command running in background with ID: |` +
+	`Command was manually backgrounded by user with ID: |` +
+	`Command (?:was|did not complete within its \d+s timeout and was) moved to the background \(ID: |` +
+	`Monitor started \(task |` +
+	`Async agent launched[^\n]*\nagentId: )([A-Za-z0-9_-]+)`)
+
+// watchEnded matches the last event of a watch that Claude Code ended: at
+// its time limit, for too much output, by the user, or as its WebSocket
+// closed. Claude Code says of its end nothing else: the news has no status.
+var watchEnded = regexp.MustCompile(`(?s)\A\[(?:` +
+	`Monitor (?:expired after|timed out).*|` +
+	`Monitor stopped(?: \x{2014} .*)?|` +
+	`WebSocket closed: .*|` +
+	`Dropped \d+-byte frame .*; closing)\]\z`)
 
 // launchedTask is the background task a call's output says it started, if
 // any.

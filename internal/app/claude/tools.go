@@ -99,6 +99,7 @@ var toolKinds = map[string]apppb.ToolKind{
 	"Glob":         apppb.ToolKind_TOOL_KIND_SEARCH,
 	"Grep":         apppb.ToolKind_TOOL_KIND_SEARCH,
 	"Bash":         apppb.ToolKind_TOOL_KIND_EXECUTE,
+	"Monitor":      apppb.ToolKind_TOOL_KIND_EXECUTE,
 	"WebFetch":     apppb.ToolKind_TOOL_KIND_FETCH,
 	"WebSearch":    apppb.ToolKind_TOOL_KIND_FETCH,
 	"Agent":        apppb.ToolKind_TOOL_KIND_DELEGATE,

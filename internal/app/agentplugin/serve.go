@@ -464,7 +464,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			got, err := r.Processes(ctx)
 			out := &apppb.PluginProcesses{}
 			for id, p := range got {
-				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries}
+				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries, Tasks: p.Tasks}
 				if p.ProviderKnown {
 					row.Provider = proto.String(p.Provider)
 				}

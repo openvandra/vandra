@@ -572,17 +572,21 @@ func (m *manager) rest(ctx context.Context, gen *generation) {
 	}
 }
 
-// taskedOf counts the sessions of agent shown with background tasks
-// running.
+// taskedOf counts the sessions of agent with background tasks running:
+// shown with some, or run by a process that lists some.
 func (a *App) taskedOf(ctx context.Context, agent string) int {
+	listed := a.listingTasks(ctx, agent)
 	tasked := a.tasked.Load()
 	if tasked == nil || len(*tasked) == 0 {
-		return 0
+		return len(listed)
 	}
 	n := 0
 	_ = a.srv.Update(ctx, func(tx state.Tx) error {
-		n = 0
+		n = len(listed)
 		for id := range *tasked {
+			if _, ok := listed[id]; ok {
+				continue
+			}
 			if s, err := loadSession(tx, id); err == nil && s.GetAgent() == agent {
 				n++
 			}
@@ -590,6 +594,31 @@ func (a *App) taskedOf(ctx context.Context, agent string) int {
 		return nil
 	})
 	return n
+}
+
+// listingTasks are the sessions whose process says that it has background
+// tasks at work, of the generations of agent.
+func (a *App) listingTasks(ctx context.Context, agent string) map[string]struct{} {
+	ctx, cancel := context.WithTimeout(ctx, processesAsk)
+	defer cancel()
+	out := map[string]struct{}{}
+	for _, gen := range a.gens.running() {
+		r, ok := as[Running](gen.Agent)
+		if gen.ID != agent || !ok {
+			continue
+		}
+		procs, err := r.Processes(ctx)
+		if err != nil {
+			slog.Debug("processes not asked for their tasks", "agent", agent, "error", err)
+			continue
+		}
+		for id, p := range procs {
+			if p.Tasks {
+				out[id] = struct{}{}
+			}
+		}
+	}
+	return out
 }
 
 // notInstalled says why obs, found after op's installer ended, hold

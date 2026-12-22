@@ -33,7 +33,7 @@ func (a *Agent) PrepareRewind(s app.SessionRef) error {
 		return errCarriesWork
 	}
 	if cur.busy || cur.ending != nil || cur.proc == nil ||
-		cur.proc.alive() && (cur.proc.isAwake() || cur.proc.isOutstanding() || cur.retire && !settled(cur)) {
+		cur.proc.alive() && (cur.proc.isAwake() || cur.proc.isOutstanding() || cur.proc.hasTasks() || cur.retire && !settled(cur)) {
 		a.mu.Unlock()
 		return errCarriesWork
 	}

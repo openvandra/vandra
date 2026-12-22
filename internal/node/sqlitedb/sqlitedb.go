@@ -28,12 +28,13 @@ func (d *DB) Close() error { return errors.Join(d.R.Close(), d.W.Close()) }
 // another version is thrown away and made anew from schema. version is
 // above 0, which is that of a new file.
 func OpenCache(path, schema string, version int) (*DB, error) {
-	return OpenCacheWithUpgrade(path, schema, version, 0, "")
+	return OpenCacheWithUpgrade(path, schema, version, nil)
 }
 
-// OpenCacheWithUpgrade runs upgrade atomically instead of discarding a
-// cache at the specified version when it holds information worth keeping.
-func OpenCacheWithUpgrade(path, schema string, version, from int, upgrade string) (*DB, error) {
+// OpenCacheWithUpgrade upgrades a cache that holds information worth
+// keeping instead of discarding it: atomically, by the statements upgrades
+// has for its version, each leading straight to the one wanted.
+func OpenCacheWithUpgrade(path, schema string, version int, upgrades map[int]string) (*DB, error) {
 	d, err := open(path, "OFF")
 	if err != nil {
 		return nil, err
@@ -43,7 +44,7 @@ func OpenCacheWithUpgrade(path, schema string, version, from int, upgrade string
 		_ = d.Close()
 		return nil, fmt.Errorf("sqlitedb: open %s: %w", path, err)
 	}
-	if v == from && upgrade != "" {
+	if upgrade, ok := upgrades[v]; ok {
 		if err := upgradeCache(d.W, upgrade, version); err != nil {
 			_ = d.Close()
 			return nil, fmt.Errorf("sqlitedb: upgrade %s: %w", path, err)

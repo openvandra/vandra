@@ -159,8 +159,8 @@ func (a *Agent) adoptOne(ctx context.Context, socket string) {
 }
 
 // Processes gives each Claude Code running now, by session id, with the
-// provider it was started with and whether it carries an earlier Node's
-// work.
+// provider it was started with, whether it carries an earlier Node's work,
+// and whether it lists background tasks.
 func (a *Agent) Processes(context.Context) (map[string]app.Process, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -170,7 +170,7 @@ func (a *Agent) Processes(context.Context) (map[string]app.Process, error) {
 			cur.proc.mu.Lock()
 			provider := providerOf(cur.proc.provider)
 			cur.proc.mu.Unlock()
-			out[id] = app.Process{Pid: cur.proc.h.Pid, Provider: provider, ProviderKnown: true, Carries: cur.retire && !settled(cur)}
+			out[id] = app.Process{Pid: cur.proc.h.Pid, Provider: provider, ProviderKnown: true, Carries: cur.retire && !settled(cur), Tasks: cur.proc.hasTasks()}
 		}
 	}
 	return out, nil
