@@ -127,10 +127,11 @@ results and limits.
 ## Claude Code web access
 
 If model calls work but WebFetch reports a verification error or HTTP 403,
-check the network settings on the machine running Claude Code. For a
-borrowed run, check the Exit. A model gateway such as Magpie routes model
-requests. Claude Code can still contact `api.anthropic.com` separately to
-check a domain.
+check the proxy settings of the Claude Code process on the requesting
+Node first. Even when you borrow a model through an Exit, the Exit
+forwards tool calls to the requester, where WebFetch runs. A model
+gateway or provider handles model requests. Claude Code can still contact
+`api.anthropic.com` separately to check a domain.
 
 Vandra passes through `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and
 `NO_PROXY`. When the Claude Code engine runs with user settings disabled,
@@ -141,7 +142,7 @@ An existing process variable takes precedence, even with different casing.
 A desktop app or service may have a different environment from your shell.
 Check that the process has the intended proxy and that `NO_PROXY` matches
 your network policy. After changing the launch environment, restart the
-affected Node or Exit and try a fresh session. If the failure persists,
+requesting Node and try a fresh session. If the failure persists,
 compare with standalone Claude Code on the same machine. Report the OS,
 versions, launch method and whether both attempts failed. Omit proxy
 addresses, credentials and environment dumps.
