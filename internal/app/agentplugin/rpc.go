@@ -55,6 +55,7 @@ var kinds = []struct {
 	{"lost_track", app.ErrLostTrack},
 	{"fork_point", app.ErrForkPoint},
 	{"wakes_unknown", app.ErrWakesUnknown},
+	{"wakes_durable", app.ErrWakesDurable},
 	{"canceled", context.Canceled},
 }
 

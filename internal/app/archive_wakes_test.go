@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/testwait"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -76,6 +78,26 @@ func TestArchiveSaysWakeupsAreUnknown(t *testing.T) {
 	agent.runs(t, child)
 }
 
+func TestArchiveKeepsDescendantsWithDurableSchedules(t *testing.T) {
+	f, agent, child := residentChild(t)
+	agent.stopper = refusesStop{ErrWakesDurable}
+	if got := f.refusal("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: child}); got != archiveWakesDurable {
+		t.Fatalf("refused with %q", got)
+	}
+	// Only the child has a process, so only it is refused.
+	agent.processes.Delete(sidA)
+	f.keepsChild(child, archiveWakesDurable)
+	agent.runs(t, child)
+
+	// The way out the refusal names, the agent refusing still.
+	f.must("process.stop", &apppb.StopSession{SessionId: child})
+	f.eventually("the process stops", func() bool {
+		_, live := agent.processes.Load(child)
+		return !live && !f.app.stopBusy(child)
+	})
+	f.must("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: child})
+}
+
 // A turn is stopped to archive its session only where the session could
 // then be archived.
 func TestScheduledWakeupsRefuseBeforeCancelling(t *testing.T) {
@@ -88,6 +110,7 @@ func TestScheduledWakeupsRefuseBeforeCancelling(t *testing.T) {
 	}{
 		"scheduled": {wakes: "cron 17 3 * * *", limit: time.Minute, want: archiveWakes("cron 17 3 * * *")},
 		"unknown":   {check: func(context.Context) error { return ErrWakesUnknown }, limit: time.Minute, want: archiveWakesTurn},
+		"durable":   {check: func(context.Context) error { return ErrWakesDurable }, limit: time.Minute, want: archiveWakesDurable},
 		"too slow to tell": {check: func(ctx context.Context) error {
 			<-ctx.Done()
 			return ctx.Err()
@@ -106,6 +129,52 @@ func TestScheduledWakeupsRefuseBeforeCancelling(t *testing.T) {
 			}
 			if got := f.session(child).State; got != apppb.SessionState_SESSION_STATE_RUNNING {
 				t.Fatalf("turn is %v", got)
+			}
+			close(agent.hold)
+			f.waitIdle(child)
+			if got := f.lastTurn(child); got != "TURN_STATUS_COMPLETED" {
+				t.Fatalf("turn ended %s", got)
+			}
+		})
+	}
+}
+
+// A guest need not name the session of their share. It is checked all the
+// same before its turn is stopped, and none is for who may not archive it.
+func TestGuestsArchiveChecksWakeupsOnceAllowed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		level   apppb.ShareLevel
+		session string
+		code    string
+		checks  int32
+	}{
+		"names none":          {apppb.ShareLevel_SHARE_LEVEL_MANAGE, "", codeNotIdle, 1},
+		"names another":       {apppb.ShareLevel_SHARE_LEVEL_MANAGE, sidA, "forbidden", 0},
+		"may not archive any": {apppb.ShareLevel_SHARE_LEVEL_APPROVE, "", "forbidden", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, agent, child := residentChild(t)
+			var checks atomic.Int32
+			agent.checkWakes = func(context.Context) error {
+				checks.Add(1)
+				return ErrWakesDurable
+			}
+			peer := keywire.Peer{Role: keywire.RoleGuest, Key: keywire.Key{7}, Guest: &keywire.GuestPeer{Share: [16]byte{5}, Network: keywire.NetworkID{9}}}
+			grantee := peer.Grantee()
+			if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+				return saveShare(tx, &apppb.Share{Id: peer.Guest.Share[:], State: apppb.ShareState_SHARE_STATE_ACTIVE, Grantee: grantee.ID[:]},
+					&shareRecord{Grant: mustMarshal(&apppb.Grant{Session: child, Level: tc.level})})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			before := agent.n.Load()
+			f.send(child, "hold")
+			f.eventually("running turn", func() bool { return agent.n.Load() > before })
+			err := f.app.archiveCommand(f.ctx, state.UnlockedCall{Name: "session.archiveLeaf", Peer: peer,
+				Payload: mustMarshal(&apppb.ArchiveLeaf{SessionId: tc.session, CancelOnly: true})})
+			var r *state.Rejection
+			if !errors.As(err, &r) || r.Code != tc.code || checks.Load() != tc.checks {
+				t.Errorf("got %v after %d checks, want %s after %d", err, checks.Load(), tc.code, tc.checks)
 			}
 			close(agent.hold)
 			f.waitIdle(child)

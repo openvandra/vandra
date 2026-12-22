@@ -16,7 +16,11 @@ import (
 // The wakeups a session schedules, with ScheduleWakeup, CronCreate or
 // /loop, live in its Claude Code and are lost with it. They are no
 // background tasks and it does not list them as such: it gives the whole
-// list to a Stop hook, as each of its turns completes.
+// list to a Stop hook, as each of its turns completes. That list leaves
+// out what CronCreate saved in the project, being durable.
+
+// transcriptLimit bounds reading a transcript for what was scheduled.
+const transcriptLimit = 5 * time.Second
 
 // stopHook names the hook in what start registers.
 const stopHook = "stop"
@@ -36,7 +40,13 @@ type wakeups struct {
 	// called says a tool that schedules was called since, which the
 	// transcript may not tell of yet.
 	called bool
-	count  int
+	// durable says one was saved in the project, which no list has: only
+	// the end of the process clears it.
+	durable bool
+	// fresh says the process began its conversation, so that all it
+	// scheduled was seen; of any other the transcript tells.
+	fresh bool
+	count int
 	// next is when the first is due, in Unix milliseconds, zero where
 	// Claude Code does not say; schedule is one's cron expression.
 	next     int64
@@ -106,7 +116,10 @@ func (p *process) initWakeups() {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.wakeups.take(in.Work.Crons)
+	// What the process said since its answer is newer.
+	if p.wakeups.seen == 0 {
+		p.wakeups.take(in.Work.Crons)
+	}
 }
 
 // wakeup is one of those Claude Code lists.
@@ -136,10 +149,11 @@ func (w *wakeups) take(crons *[]wakeup) {
 
 // scheduling notes that Claude Code scheduled something: until its next
 // Stop hook, which an interrupted turn never gets to, what is not known.
-func (p *process) scheduling() {
+func (p *process) scheduling(durable bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.wakeups.known, p.wakeups.called = false, true
+	p.wakeups.durable = p.wakeups.durable || durable
 	p.wakeups.seen++
 }
 
@@ -151,26 +165,36 @@ func (p *process) wakesNow() string {
 }
 
 // schedules says whether message, an assistant's, calls a tool that
-// schedules a wakeup. One that cannot be read and names the tool may.
-func schedules(message []byte) bool {
+// schedules a wakeup, and whether to save it in the project. One that
+// cannot be read and names the tool may schedule.
+func schedules(message []byte) (called, durable bool) {
 	if !namesSchedule(message) {
-		return false
+		return false, false
 	}
 	var m struct {
 		Content []struct {
-			Type string `json:"type"`
-			Name string `json:"name"`
+			Type  string          `json:"type"`
+			Name  string          `json:"name"`
+			Input json.RawMessage `json:"input"`
 		} `json:"content"`
 	}
 	if json.Unmarshal(message, &m) != nil {
-		return true
+		return true, false
 	}
 	for _, c := range m.Content {
-		if c.Type == "tool_use" && (c.Name == "CronCreate" || c.Name == "ScheduleWakeup") {
-			return true
+		if c.Type != "tool_use" || c.Name != "CronCreate" && c.Name != "ScheduleWakeup" {
+			continue
+		}
+		called = true
+		var in struct {
+			Durable json.RawMessage `json:"durable"`
+		}
+		if c.Name == "CronCreate" && json.Unmarshal(c.Input, &in) == nil {
+			// Claude Code takes the word for the value.
+			durable = durable || string(in.Durable) == `true` || string(in.Durable) == `"true"`
 		}
 	}
-	return false
+	return called, durable
 }
 
 func namesSchedule(b []byte) bool {
@@ -178,26 +202,30 @@ func namesSchedule(b []byte) bool {
 }
 
 // everScheduled says whether the transcript at path shows the session
-// ever scheduling a wakeup.
-func everScheduled(ctx context.Context, path string) (bool, error) {
+// ever scheduling a wakeup, and one saved in the project.
+func everScheduled(ctx context.Context, path string) (ever, durable bool, err error) {
+	deadline := time.Now().Add(transcriptLimit)
 	file, err := os.Open(path)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer func() { _ = file.Close() }()
 	r := bufio.NewReaderSize(file, 256<<10)
 	for {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return ever, false, err
+		}
+		if time.Now().After(deadline) {
+			return ever, false, context.DeadlineExceeded
 		}
 		line, err := readFrame(r)
 		switch {
 		case errors.Is(err, errLongFrame):
 			continue
 		case errors.Is(err, io.EOF):
-			return false, nil
+			return ever, false, nil
 		case err != nil:
-			return false, err
+			return ever, false, err
 		}
 		if !namesSchedule(line) {
 			continue
@@ -206,14 +234,23 @@ func everScheduled(ctx context.Context, path string) (bool, error) {
 			Type    string          `json:"type"`
 			Message json.RawMessage `json:"message"`
 		}
-		if json.Unmarshal(line, &e) != nil || e.Type == "assistant" && schedules(e.Message) {
-			return true, nil
+		if json.Unmarshal(line, &e) != nil {
+			ever = true
+			continue
 		}
+		if e.Type != "assistant" {
+			continue
+		}
+		called, saved := schedules(e.Message)
+		if saved {
+			return true, true, nil
+		}
+		ever = ever || called
 	}
 }
 
-// CheckWakes refuses with app.ErrWakesUnknown where StopForArchive would,
-// for s's turn to be left running then.
+// CheckWakes refuses where StopForArchive would for wakeups that are not
+// listed, for s's turn to be left running then.
 func (a *Agent) CheckWakes(ctx context.Context, s app.SessionRef) error {
 	_, _, err := a.checkWakeups(ctx, s)
 	return err
@@ -221,9 +258,10 @@ func (a *Agent) CheckWakes(ctx context.Context, s app.SessionRef) error {
 
 // checkWakeups refuses with app.ErrWakesUnknown where s may have wakeups
 // scheduled that Claude Code has not listed, as after it was resumed or
-// interrupted: a session that never scheduled one has none. It gives the
-// process it asked of and how far what it knows went, for stopping to hold
-// both against.
+// interrupted: a session that never scheduled one has none. It refuses
+// with app.ErrWakesDurable where s saved one in its project, which Claude
+// Code never lists. It gives the process it asked of and how far what it
+// knows went, for stopping to hold both against.
 func (a *Agent) checkWakeups(ctx context.Context, s app.SessionRef) (*process, int, error) {
 	a.mu.Lock()
 	cur := a.procs[s.ID]
@@ -236,13 +274,21 @@ func (a *Agent) checkWakeups(ctx context.Context, s app.SessionRef) (*process, i
 	p.mu.Lock()
 	w := p.wakeups
 	p.mu.Unlock()
-	if w.known || w.count > 0 {
+	switch {
+	case w.durable:
+		return p, 0, app.ErrWakesDurable
+	case w.count > 0:
+		return p, w.seen, nil
+	case w.called:
+		return p, 0, app.ErrWakesUnknown
+	case w.known && w.fresh:
 		return p, w.seen, nil
 	}
-	if w.called {
-		return p, 0, app.ErrWakesUnknown
-	}
-	if ever, err := everScheduled(ctx, a.TranscriptPath(s)); ever || err != nil {
+	ever, durable, err := everScheduled(ctx, a.TranscriptPath(s))
+	switch {
+	case durable:
+		return p, 0, app.ErrWakesDurable
+	case err != nil || ever && !w.known:
 		return p, 0, app.ErrWakesUnknown
 	}
 	return p, w.seen, nil

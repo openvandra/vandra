@@ -304,6 +304,9 @@ func (testAgent) StopForArchive(_ context.Context, session app.SessionRef) error
 	if session.ID == "scheduled" {
 		return app.ErrWakesUnknown
 	}
+	if session.ID == "durable" {
+		return app.ErrWakesDurable
+	}
 	if session.ID != "resting" {
 		return errors.New("process has work")
 	}
@@ -663,6 +666,9 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		t.Fatal("archive used an unconditional stop")
 	}
 	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "scheduled"}); !errors.Is(err, app.ErrWakesUnknown) {
+		t.Fatalf("stop-for-archive lost why it was refused: %v", err)
+	}
+	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "durable"}); !errors.Is(err, app.ErrWakesDurable) {
 		t.Fatalf("stop-for-archive lost why it was refused: %v", err)
 	}
 	if err := p.CheckWakes(t.Context(), app.SessionRef{ID: "s1"}); err != nil {

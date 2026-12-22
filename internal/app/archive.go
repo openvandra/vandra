@@ -130,9 +130,17 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 	defer a.releaseArchive(plan)
 	out := &apppb.ArchiveResult{Status: "archived"}
 	var listed []*apppb.Session
-	asked, wakes := request.id, ""
+	wakes := ""
 	if request.review.GetCancelOnly() {
-		wakes = a.wakesRefusal(ctx, asked)
+		// Asking the agent may read a whole transcript, so only for who may
+		// archive the session, and of the one a guest's share covers.
+		if err := a.update(ctx, func(tx state.Tx) (err error) {
+			listed, _, err = a.archiveTree(tx, request)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		wakes = a.wakesRefusal(ctx, listed[0])
 	}
 	err := a.update(ctx, func(tx state.Tx) error {
 		var audit *apppb.AuditEvent
@@ -146,7 +154,7 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 			if len(root.Background) != 0 {
 				return archiveRefusal(archiveBackground)
 			}
-			if wakes != "" && root.Id == asked {
+			if wakes != "" {
 				return archiveRefusal(wakes)
 			}
 			if _, reason := a.archiveAgent(root.Agent); reason != "" {

@@ -450,6 +450,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		// Claude Code takes up some of what a resumed conversation scheduled;
 		// one that does not list it as it starts leaves it unknown.
 		p.wakeups.known = p.wakeups.known || !resumes
+		p.wakeups.fresh = !resumes
 		p.mu.Unlock()
 		p.keep()
 	}

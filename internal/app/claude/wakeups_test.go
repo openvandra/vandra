@@ -135,8 +135,69 @@ func TestArchiveStopHeedsWakeupsListedOnResume(t *testing.T) {
 		t.Fatalf("wakes %q", got)
 	}
 	h.keepsRunning(nil)
+	// What is no list leaves it to the transcript, which has a schedule.
+	for _, crons := range []string{`null`, `{"jobs":[]}`, `["job"]`} {
+		resume(crons)
+		h.keepsRunning(app.ErrWakesUnknown)
+	}
 	resume(`[]`)
 	h.archives()
+}
+
+// The answer to initialize is taken after what followed it may have been.
+func TestInitialWakeupsDoNotReplaceLaterOnes(t *testing.T) {
+	p := &process{init: []byte(`{"work_in_flight":{"session_cron_list":[]}}`)}
+	p.scheduling(false)
+	p.initWakeups()
+	if p.wakeups.known || !p.wakeups.called {
+		t.Fatalf("an older list hid a schedule: %+v", p.wakeups)
+	}
+}
+
+// A schedule saved in the project is in no list, which being empty says
+// nothing of it, in the process that made it and in one resuming it.
+func TestArchiveStopHeedsDurableSchedules(t *testing.T) {
+	t.Setenv("VANDRA_FAKE_CRONS", `[]`)
+	h := newHarness(t)
+	if _, err := h.turn(ctx(t), "cron-durable"); err != nil {
+		t.Fatal(err)
+	}
+	h.keepsRunning(app.ErrWakesDurable)
+	if _, err := h.turn(ctx(t), "cron-cancelled"); err != nil {
+		t.Fatal(err)
+	}
+	h.keepsRunning(app.ErrWakesDurable)
+	h.restarts()
+	h.keepsRunning(app.ErrWakesDurable)
+	if err := h.agent.CheckWakes(ctx(t), h.ref); !errors.Is(err, app.ErrWakesDurable) {
+		t.Fatalf("checked with %v", err)
+	}
+	// The way out: with no process, nothing holds the session.
+	if err := h.agent.StopSession(ctx(t), h.ref); err != nil || !h.agent.Dormant(ctx(t), h.ref) {
+		t.Fatalf("not dormant once stopped: %v", err)
+	}
+}
+
+func TestArchiveStopOfASessionWithNothingDurable(t *testing.T) {
+	t.Setenv("VANDRA_FAKE_CRONS", `[]`)
+	h := newHarness(t)
+	for _, prompt := range []string{"cron-not-durable", `explain CronCreate {"durable":true}`} {
+		if _, err := h.turn(ctx(t), prompt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.restarts()
+	h.archives()
+
+	fresh := newHarness(t)
+	if _, err := fresh.turn(ctx(t), "cron-not-durable"); err != nil {
+		t.Fatal(err)
+	}
+	// A session begun by the process is not read for what it scheduled.
+	if err := os.Remove(fresh.agent.TranscriptPath(fresh.ref)); err != nil {
+		t.Fatal(err)
+	}
+	fresh.archives()
 }
 
 // Whether archiving would then be refused is told with the turn running,

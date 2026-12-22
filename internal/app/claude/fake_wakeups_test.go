@@ -46,8 +46,10 @@ func (f *fake) stops(crons ...any) {
 	f.result("success", false, "")
 }
 
-func (f *fake) calls(msg, tool string) {
-	f.assistant(newID(), msg, map[string]any{"type": "tool_use", "id": "toolu_" + newID(), "name": tool, "input": map[string]any{}})
+func (f *fake) calls(msg, tool string) { f.callsWith(msg, tool, map[string]any{}) }
+
+func (f *fake) callsWith(msg, tool string, input map[string]any) {
+	f.assistant(newID(), msg, map[string]any{"type": "tool_use", "id": "toolu_" + newID(), "name": tool, "input": input})
 }
 
 // wakeupTurn runs the turns that schedule wakeups, and says whether
@@ -58,6 +60,13 @@ func (f *fake) wakeupTurn(prompt, msg string) bool {
 		f.calls(msg, "CronCreate")
 		f.stops(map[string]any{"id": "job", "schedule": "17 3 * * *", "recurring": true, "prompt": "synthetic",
 			"next_fire_at": time.Now().Add(time.Hour).UnixMilli()})
+	case "cron-durable":
+		// Saved in the project, and in no list.
+		f.callsWith(msg, "CronCreate", map[string]any{"durable": true})
+		f.stops()
+	case "cron-not-durable":
+		f.callsWith(msg, "CronCreate", map[string]any{"durable": false})
+		f.stops()
 	case "cron-cancelled":
 		f.calls(msg, "CronDelete")
 		f.stops()

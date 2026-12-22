@@ -381,8 +381,10 @@ func (p *process) read(out io.Reader) {
 		if p.mcpFrame(f, line) || p.hookFrame(f) {
 			continue
 		}
-		if f.Type == "assistant" && schedules(f.Message) {
-			p.scheduling()
+		if f.Type == "assistant" {
+			if called, durable := schedules(f.Message); called {
+				p.scheduling(durable)
+			}
 		}
 		// A turn's result is taken as ending it only once routed, below,
 		// so that no turn taking the process meanwhile is given it.

@@ -237,9 +237,12 @@ func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) s
 		delete(a.stopping, session.Id)
 		a.mu.Unlock()
 	}()
-	if err := stopper.StopForArchive(ctx, reference); errors.Is(err, ErrWakesUnknown) {
+	switch err := stopper.StopForArchive(ctx, reference); {
+	case errors.Is(err, ErrWakesUnknown):
 		return archiveWakesUnknown
-	} else if err != nil {
+	case errors.Is(err, ErrWakesDurable):
+		return archiveWakesDurable
+	case err != nil:
 		return archiveChanging
 	}
 	candidate.stopped = true
