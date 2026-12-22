@@ -298,7 +298,7 @@ func TestASearchHitOpensWithSessionRead(t *testing.T) {
 		if err := saveSession(tx, s); err != nil {
 			return err
 		}
-		return bindNative(tx, s)
+		return f.app.bindNative(tx, s)
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -139,6 +139,9 @@ type process struct {
 	mu           sync.Mutex
 	sink         *listener
 	commandsLive liveCommands
+	// tasks says Claude Code last listed background tasks of the
+	// session's at work.
+	tasks bool
 	// idle holds frames read while no turn listened, from the first of a
 	// turn Claude Code began on its own; woke is told as it begins.
 	idle  []frame
@@ -192,6 +195,7 @@ type kept struct {
 	Session     string          `json:"session,omitempty"`
 	Native      string          `json:"native,omitempty"`
 	Resting     bool            `json:"resting,omitempty"`
+	Tasks       bool            `json:"tasks,omitempty"`
 	// Installed is the program it runs, as Installed named it.
 	Installed string `json:"installed,omitempty"`
 }
@@ -302,7 +306,7 @@ func adopt(h *agentprocess.Held) *process {
 	p.environment = k.Environment
 	p.commands, p.nativeCommands = decodeCommands(k.Commands), k.Commands
 	p.mcp.tools, p.mcp.key = k.Tools, k.ToolsKey
-	p.woken, p.session, p.resting, p.native = k.Woken, k.Session, k.Resting, k.Native
+	p.woken, p.session, p.resting, p.native, p.tasks = k.Woken, k.Session, k.Resting, k.Native, k.Tasks
 	p.replayUnknown = h.Replay < 0
 	p.inherited = true
 	var init struct {
@@ -316,7 +320,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Installed: p.installed})
+	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)
@@ -353,6 +357,9 @@ func (p *process) read(out io.Reader) {
 			continue
 		}
 		if f.Type == "system" && f.Subtype == "background_tasks_changed" {
+			if some, ok := liveTasks(line); ok {
+				p.setTasks(some)
+			}
 			// A holder may replay old snapshots. Only a live one authorizes control.
 			if p.caughtUpNow() {
 				p.setLiveCommands(decodeLiveCommands(line))

@@ -256,6 +256,15 @@ export const ko = {
   "sharing.event15": "설정을 변경했습니다",
   "sharing.event16": "Node 가 필수 업데이트를 시작했습니다",
   "sharing.event17": "권한을 자동으로 허용했습니다",
+  "sharing.event18": "플러그인 권한을 허용했습니다",
+  "sharing.event19": "플러그인 권한이 확인을 기다리고 있습니다",
+  "sharing.event20": "플러그인 권한을 취소했습니다",
+  "sharing.event21": "플러그인 권한을 사용했습니다",
+  "sharing.event22": "플러그인 작업이 거부되었습니다",
+  "sharing.event23": "프롬프트에 답했습니다",
+  "sharing.event24": "플러그인을 활성화했습니다",
+  "sharing.event25": "플러그인을 비활성화했습니다",
+  "sharing.event26": "플러그인 작업",
   "app.title": "Vandra",
   "diagnostics.section": "진단",
   "diagnostics.title": "진단 보고서 미리 보기",
@@ -1409,7 +1418,14 @@ export const ko = {
   "providers.save": "저장",
   "providers.models.count": "모델 {n}개",
   "permission.failed": "에이전트가 권한을 변경하지 못했습니다: {error}",
+  "permission.failedKeeping":
+    "에이전트가 권한을 변경하지 못했습니다(현재 {level} 유지 중): {error}",
+  "permission.failedGuest": "에이전트가 권한을 변경하지 못했습니다.",
+  "permission.failedGuestKeeping": "에이전트가 권한을 변경하지 못했습니다(현재 {level} 유지 중).",
+  "permission.conflict": "다른 곳에서 권한이 변경되었습니다. 다시 선택해 주세요.",
   "permission.nextMessage": "명령은 다음 메시지부터 새 수준을 따릅니다",
+  "permission.runningElsewhere":
+    "{chosen} 선택됨. 다음 메시지부터 적용됩니다 (지금은 {running}에서 실행 중)",
   "permission.autoApproved": "자동으로 허용했습니다: {title}",
   "draft.noAgent": "이 Node에는 대화를 시작할 수 있는 에이전트가 없습니다.",
   "session.send": "보내기",
@@ -1620,6 +1636,7 @@ export const ko = {
   "turn.stopEarlierWork": "이전 작업 중지",
   "session.runningElsewhere":
     "{chosen} 선택됨. 현재 작업이 끝나면 적용됩니다 (지금은 {running}에서 실행 중)",
+  "session.modelNextTurn": "모델 및 추론 강도 변경 사항은 현재 작업이 끝나면 적용됩니다.",
   "session.waitingEarlier": "메시지가 세션 프로세스의 작업이 끝나기를 기다립니다",
   "session.waitingElsewhere":
     "메시지가 현재 작업이 끝나기를 기다린 뒤 {chosen}에서 실행됩니다 (지금은 {running}에서 실행 중)",

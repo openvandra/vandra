@@ -842,7 +842,7 @@ service Vandra {
         "options by id) and each set of questions (each question's id, "
         "header and text, its choices by label and description, and whether "
         "it takes several choices or a typed answer), with the request's id "
-        "and its session. With CONTROL or higher, local permissions include input and inputTruncated. "
+        "and its session. With CONTROL or higher, or a READ token made with requestInput, local permissions include input and inputTruncated. "
         "Raw arguments may contain secrets. A request.opened event says when one opens."
     };
   }

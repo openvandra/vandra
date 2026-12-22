@@ -2772,7 +2772,7 @@
     },
     "/api/request.list": {
       "post": {
-        "description": "Lists what the sessions you reach wait for you to answer with request_answer: each permission (its tool, title, detail and options by id) and each set of questions (each question's id, header and text, its choices by label and description, and whether it takes several choices or a typed answer), with the request's id and its session. With CONTROL or higher, local permissions include input and inputTruncated. Raw arguments may contain secrets. A request.opened event says when one opens.",
+        "description": "Lists what the sessions you reach wait for you to answer with request_answer: each permission (its tool, title, detail and options by id) and each set of questions (each question's id, header and text, its choices by label and description, and whether it takes several choices or a typed answer), with the request's id and its session. With CONTROL or higher, or a READ token made with requestInput, local permissions include input and inputTruncated. Raw arguments may contain secrets. A request.opened event says when one opens.",
         "operationId": "request_list",
         "requestBody": {
           "content": {
@@ -2821,7 +2821,7 @@
                                 "type": "string"
                               },
                               "input": {
-                                "description": "Only on the Node receiving the token. Raw tool arguments may contain secrets and are visible only to in-scope CONTROL or higher tokens.",
+                                "description": "Only on the Node receiving the token. Raw tool arguments may contain secrets and are visible only to in-scope CONTROL or higher tokens, or READ tokens made with request_input.",
                                 "type": "string"
                               },
                               "inputTruncated": {
@@ -4025,6 +4025,9 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "requestInput": {
+                      "type": "boolean"
                     },
                     "scope": {
                       "additionalProperties": false,

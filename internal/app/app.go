@@ -56,6 +56,10 @@ type SessionRef struct {
 	// Native is what the agent last passed to Output.Bind for the session,
 	// or the agent's session it continues.
 	Native string
+	// PriorNatives are read-only native session segments from earlier provider
+	// handoffs, oldest first (at most maxCopied), used locally to preserve
+	// displayed transcript history without sharing it with a new provider.
+	PriorNatives []PriorNative
 	// ForkFrom is the agent's session this one is a copy of. A turn that
 	// finds no copy yet makes one, and binds it if Native is empty.
 	ForkFrom string
@@ -108,6 +112,13 @@ type Transcript struct {
 type Part struct {
 	Path string
 	Size int64
+}
+
+// PriorNative is a native session from an earlier provider handoff, cut at
+// its last complete line when the handoff occurred.
+type PriorNative struct {
+	Native string
+	Size   int64
 }
 
 // Past is a session in an agent's own history.
@@ -386,10 +397,12 @@ type App struct {
 	slots   sessionSlots
 	// queueLimit and outboxLimit, if set, take the place of what the
 	// host's memory allows.
-	queueLimit  queueRoom
-	outboxLimit int
-	watchLimit  int
-	nativeMu    sync.Mutex
+	queueLimit      queueRoom
+	outboxLimit     int
+	watchLimit      int
+	nativeMu        sync.Mutex
+	handoffMu       sync.Mutex
+	handoffReserves map[string]string
 	// Routers are configured by the owning Node before Run.
 	Routers map[string]router.Router
 	// inproc are the shipped routers, run here as plugin instances.
@@ -737,6 +750,9 @@ type App struct {
 	// tasked are the sessions shown with background tasks running, as the
 	// background loop last left them.
 	tasked atomic.Pointer[map[string]struct{}]
+	// outlived are the sessions whose process runs none of the tasks their
+	// transcript, as read then, has running: an earlier one began them.
+	outlived atomic.Pointer[map[string]taskSnapshot]
 	// outside is what the elsewhere loop last found running outside this
 	// Node, by past id, for the history loop to keep on its entries.
 	outside atomic.Pointer[map[string]*apppb.Elsewhere]

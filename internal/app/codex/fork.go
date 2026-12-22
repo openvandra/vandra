@@ -56,6 +56,45 @@ func (a *Agent) copied(path string) []app.Part {
 	return parts
 }
 
+type rolloutMeta struct {
+	ID            string
+	Provider      string
+	ForkedFrom    string
+	ForkedOrdinal *int64
+}
+
+// readRolloutMeta parses path's leading session_meta record and verifies that
+// payload.id equals expectedID.
+func readRolloutMeta(path, expectedID string) (rolloutMeta, bool) {
+	if path == "" || expectedID == "" {
+		return rolloutMeta{}, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return rolloutMeta{}, false
+	}
+	defer func() { _ = f.Close() }()
+	var meta struct {
+		Type    string `json:"type"`
+		Payload struct {
+			ID       string `json:"id"`
+			Provider string `json:"model_provider"`
+			From     string `json:"forked_from_id"`
+			Ordinal  *int64 `json:"forked_from_ordinal_exclusive"`
+		} `json:"payload"`
+	}
+	if json.NewDecoder(io.LimitReader(f, maxMeta)).Decode(&meta) != nil ||
+		meta.Type != "session_meta" || meta.Payload.ID != expectedID {
+		return rolloutMeta{}, false
+	}
+	return rolloutMeta{
+		ID:            meta.Payload.ID,
+		Provider:      meta.Payload.Provider,
+		ForkedFrom:    meta.Payload.From,
+		ForkedOrdinal: meta.Payload.Ordinal,
+	}, true
+}
+
 // forkedFrom reads which thread, up to which ordinal, the rollout at path
 // was forked from.
 func forkedFrom(path string) (string, int64, bool) {
@@ -135,11 +174,61 @@ func record(r *bufio.Reader) (int64, int64, error) {
 	}
 }
 
-// turnOf finds the turn of thread's that completed item, in its rollout
-// or the parts of others it copied.
+var _ app.ForkChecker = (*Agent)(nil)
+
+// CheckFork refuses a copy or rewind of s.ForkFrom cut through item s.ForkAt
+// unless s.ForkAt can be verified in s.ForkFrom's unique, identity-verified
+// rollout segment or its native fork parents. Missing rollouts, mismatched
+// session_meta, stat errors, or non-unique paths fail closed before
+// session.rewind unbinds s.Native.
+func (a *Agent) CheckFork(s app.SessionRef) error {
+	if s.ForkFrom == "" || s.ForkAt == "" {
+		return nil
+	}
+	if _, err := a.turnOf(s.ForkFrom, s.ForkAt); err != nil {
+		return fmt.Errorf("%w: this message is not in the current thread segment; choose a later message or rewind to the start", app.ErrForkPoint)
+	}
+	return nil
+}
+
+// verifiedRolloutParts resolves thread's rollout and any copied fork
+// ancestors, always re-checking glob uniqueness and verifying each segment's
+// session_meta.payload.id.
+func (a *Agent) verifiedRolloutParts(thread string) ([]app.Part, error) {
+	path, meta, ok := a.resolveUniqueRollout(thread)
+	if !ok {
+		return nil, fmt.Errorf("codex: rollout for %s is missing, ambiguous, or mismatched", thread)
+	}
+	var parts []app.Part
+	limit := int64(math.MaxInt64)
+	curMeta := meta
+	for range maxForks {
+		if curMeta.ForkedFrom == "" || curMeta.ForkedOrdinal == nil || !validThread(curMeta.ForkedFrom) {
+			break
+		}
+		limit = min(limit, *curMeta.ForkedOrdinal)
+		parentPath, parentMeta, ok := a.resolveUniqueRollout(curMeta.ForkedFrom)
+		if !ok {
+			break
+		}
+		size, err := before(parentPath, limit)
+		if err != nil {
+			break
+		}
+		parts = append(parts, app.Part{Path: parentPath, Size: size})
+		curMeta = parentMeta
+	}
+	slices.Reverse(parts)
+	return append(parts, app.Part{Path: path, Size: math.MaxInt64}), nil
+}
+
+// turnOf finds the turn of thread's that completed item, in its verified
+// rollout or the verified parts of others it copied.
 func (a *Agent) turnOf(thread, item string) (string, error) {
-	t := a.Transcript(app.SessionRef{Native: thread})
-	parts := append(t.Copied, app.Part{Path: t.Path, Size: math.MaxInt64})
+	parts, err := a.verifiedRolloutParts(thread)
+	if err != nil {
+		return "", err
+	}
 	for _, p := range parts {
 		if turn, ok := completedIn(p, item); ok {
 			return turn, nil

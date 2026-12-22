@@ -2578,9 +2578,15 @@ func (x *PluginAnswer) GetAnswers() []*QuestionAnswer {
 }
 
 type PluginBind struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Out           string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
-	Native        string                 `protobuf:"bytes,2,opt,name=native,proto3" json:"native,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Out    string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
+	Native string                 `protobuf:"bytes,2,opt,name=native,proto3" json:"native,omitempty"`
+	// preserve_history records the session's previous native transcript as a
+	// read-only prefix of this session's local history during a provider handoff.
+	PreserveHistory bool `protobuf:"varint,3,opt,name=preserve_history,json=preserveHistory,proto3" json:"preserve_history,omitempty"`
+	// rollback restores native after a handoff was rejected before starting a
+	// turn, reverting the prefix recorded by that handoff.
+	Rollback      bool `protobuf:"varint,4,opt,name=rollback,proto3" json:"rollback,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2627,6 +2633,20 @@ func (x *PluginBind) GetNative() string {
 		return x.Native
 	}
 	return ""
+}
+
+func (x *PluginBind) GetPreserveHistory() bool {
+	if x != nil {
+		return x.PreserveHistory
+	}
+	return false
+}
+
+func (x *PluginBind) GetRollback() bool {
+	if x != nil {
+		return x.Rollback
+	}
+	return false
 }
 
 type PluginMoved struct {
@@ -3934,11 +3954,14 @@ func (x *PluginLiveSessions) GetSessions() []*PluginLiveSession {
 // says it was left by an earlier Node and may still be working: a turn
 // with other settings than it runs with waits until it is done.
 type PluginProcess struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Pid           int64                  `protobuf:"varint,2,opt,name=pid,proto3" json:"pid,omitempty"`
-	Provider      *string                `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
-	Carries       bool                   `protobuf:"varint,4,opt,name=carries,proto3" json:"carries,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Pid      int64                  `protobuf:"varint,2,opt,name=pid,proto3" json:"pid,omitempty"`
+	Provider *string                `protobuf:"bytes,3,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	Carries  bool                   `protobuf:"varint,4,opt,name=carries,proto3" json:"carries,omitempty"`
+	// tasks says the process itself lists background tasks at work, which
+	// the session's transcript may not tell of.
+	Tasks         bool `protobuf:"varint,5,opt,name=tasks,proto3" json:"tasks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3997,6 +4020,13 @@ func (x *PluginProcess) GetProvider() string {
 func (x *PluginProcess) GetCarries() bool {
 	if x != nil {
 		return x.Carries
+	}
+	return false
+}
+
+func (x *PluginProcess) GetTasks() bool {
+	if x != nil {
+		return x.Tasks
 	}
 	return false
 }
@@ -5219,11 +5249,13 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\fPluginAnswer\x12\x16\n" +
 	"\x06option\x18\x01 \x01(\tR\x06option\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x127\n" +
-	"\aanswers\x18\x03 \x03(\v2\x1d.vandra.app.v1.QuestionAnswerR\aanswers\"6\n" +
+	"\aanswers\x18\x03 \x03(\v2\x1d.vandra.app.v1.QuestionAnswerR\aanswers\"}\n" +
 	"\n" +
 	"PluginBind\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x16\n" +
-	"\x06native\x18\x02 \x01(\tR\x06native\"5\n" +
+	"\x06native\x18\x02 \x01(\tR\x06native\x12)\n" +
+	"\x10preserve_history\x18\x03 \x01(\bR\x0fpreserveHistory\x12\x1a\n" +
+	"\brollback\x18\x04 \x01(\bR\brollback\"5\n" +
 	"\vPluginMoved\x12\x10\n" +
 	"\x03out\x18\x01 \x01(\tR\x03out\x12\x14\n" +
 	"\x05level\x18\x02 \x01(\tR\x05level\"Y\n" +
@@ -5306,12 +5338,13 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x02ok\x18\x04 \x01(\bR\x02ok\x12\x19\n" +
 	"\bstop_run\x18\x05 \x01(\tR\astopRun\"R\n" +
 	"\x12PluginLiveSessions\x12<\n" +
-	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"y\n" +
+	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"\x8f\x01\n" +
 	"\rPluginProcess\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03pid\x18\x02 \x01(\x03R\x03pid\x12\x1f\n" +
 	"\bprovider\x18\x03 \x01(\tH\x00R\bprovider\x88\x01\x01\x12\x18\n" +
-	"\acarries\x18\x04 \x01(\bR\acarriesB\v\n" +
+	"\acarries\x18\x04 \x01(\bR\acarries\x12\x14\n" +
+	"\x05tasks\x18\x05 \x01(\bR\x05tasksB\v\n" +
 	"\t_provider\"\x1f\n" +
 	"\rPluginSettled\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"#\n" +

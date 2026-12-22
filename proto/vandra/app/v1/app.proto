@@ -162,6 +162,18 @@ message Session {
   uint32 prompt_count = 59;
   // A prompt flow started this session. Its queue holds the step references.
   bool prompt_flow = 60;
+  // prior_natives holds read-only native session segments left behind by
+  // earlier provider handoffs, oldest first (at most 16), so Vandra keeps
+  // showing prior conversation history locally after starting a fresh native
+  // thread on another provider without sending that history to it.
+  repeated PriorNative prior_natives = 61;
+}
+
+// PriorNative is a native session from an earlier provider handoff, read
+// through its complete-line byte cutoff so Vandra preserves local history.
+message PriorNative {
+  string native = 1;
+  int64 size = 2;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -1053,6 +1065,11 @@ message Turn {
   optional string provider = 40;
   // Queue id of a steer awaiting acknowledgement, retained on lost receipt.
   int64 unconfirmed_steer = 43;
+  // model and effort are the session's chosen model and effort when the
+  // turn started ("" for the agent's default). Unset for a turn recorded
+  // without them.
+  optional string model = 44;
+  optional string effort = 45;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
@@ -2269,7 +2286,8 @@ message ListedPermission {
   string detail = 3;
   repeated Option options = 4;
   // Only on the Node receiving the token. Raw tool arguments may contain
-  // secrets and are visible only to in-scope CONTROL or higher tokens.
+  // secrets and are visible only to in-scope CONTROL or higher tokens, or
+  // READ tokens made with request_input.
   optional string input = 5;
   // Present even when false whenever input is included. A truncated input may be empty.
   optional bool input_truncated = 6;

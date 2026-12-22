@@ -50,7 +50,7 @@ func TestFailedCacheUpgradeKeepsOldIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = d.Close()
-	if _, err := OpenCacheWithUpgrade(path, "", 2, 1, "DROP TABLE t; DROP TABLE missing"); err == nil {
+	if _, err := OpenCacheWithUpgrade(path, "", 2, map[int]string{1: "DROP TABLE t; DROP TABLE missing"}); err == nil {
 		t.Fatal("invalid upgrade succeeded")
 	}
 	d, err = OpenCache(path, "CREATE TABLE t (x)", 1)

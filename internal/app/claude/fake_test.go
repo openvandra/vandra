@@ -426,6 +426,19 @@ func (f *fake) turn(userUUID, prompt string) {
 			map[string]any{"task_type": "local_bash", "task_id": "legacy"},
 		}})
 		f.result("success", false, "")
+	case "monitor":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{
+			map[string]any{"task_type": "local_bash", "task_id": "watch", "run_id": "run1"},
+		}})
+		f.result("success", false, "")
+	case "monitor-ends":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{}})
+		f.result("success", false, "")
+	case "housekeeping":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{
+			map[string]any{"task_type": "monitor_ws", "task_id": "own", "run_id": "run1", "ambient": true},
+		}})
+		f.result("success", false, "")
 	case "flaky":
 		// Retries a request, then compacts, before the request goes through.
 		f.write(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500,

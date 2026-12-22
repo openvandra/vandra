@@ -47,7 +47,7 @@ func TestStaleTurnIsEndedBeforeTheNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(methodsAfter(s, from), ",")
-	if got != "initialize,account/read,config/read,thread/resume,thread/turns/list,turn/interrupt,skills/list,config/read,turn/start" {
+	if got != "initialize,account/read,config/read,thread/read,thread/resume,thread/turns/list,turn/interrupt,skills/list,config/read,turn/start" {
 		t.Fatalf("methods %s", got)
 	}
 	if !slices.Contains(r2.live, "m-turn-2=agent:Hello") {

@@ -47,11 +47,11 @@ func TestUpdateAllWithResidentClaudeMonitor(t *testing.T) {
 	}
 	var monitor atomic.Bool
 	monitor.Store(true)
-	f.app.mgr.tasks = func(_ context.Context, name string) int {
+	f.app.mgr.tasks = func(_ context.Context, name string) (int, error) {
 		if name == agent && monitor.Load() {
-			return 1
+			return 1, nil
 		}
-		return 0
+		return 0, nil
 	}
 	in.before = func() {
 		if monitor.Load() {

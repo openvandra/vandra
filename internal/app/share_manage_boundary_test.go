@@ -98,3 +98,27 @@ func TestManageViewFitsAFullQueue(t *testing.T) {
 		t.Fatalf("queued %d", len(view.GetQueued()))
 	}
 }
+
+func TestManageViewRedactsAppliedPermissionError(t *testing.T) {
+	f, p := managed(t)
+	s := &apppb.Session{}
+	must(t, f.Get(f.ctx, "sessions", sessionID, s))
+	secret := "/private/node/path/secret-plugin-diagnostic"
+	s.Applied = &apppb.AppliedPermission{Level: "ask", Revision: s.GetPermissionRevision(), Error: secret}
+	must(t, f.Put(f.ctx, "sessions", sessionID, s))
+
+	page, err := f.ReadGuestEntities(f.ctx, p, prefix(p), 0, 10, 1<<20)
+	must(t, err)
+	if len(page.Rows) != 1 {
+		t.Fatalf("rows %d", len(page.Rows))
+	}
+	if bytes.Contains(page.Rows[0].Data, []byte(secret)) || bytes.Contains(page.Rows[0].Data, []byte("/private/node/path")) {
+		t.Fatalf("guest payload leaked raw applied permission error")
+	}
+	view := &apppb.SharedSession{}
+	must(t, proto.Unmarshal(page.Rows[0].Data, view))
+	applied := view.GetSession().GetApplied()
+	if applied.GetLevel() != "ask" || applied.GetRevision() != s.GetPermissionRevision() || applied.GetError() != "failed" {
+		t.Fatalf("unexpected guest applied permission: %v", applied)
+	}
+}

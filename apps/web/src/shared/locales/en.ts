@@ -255,6 +255,15 @@ export const en = {
   "sharing.event15": "Changed settings",
   "sharing.event16": "Node started a required update",
   "sharing.event17": "Permission approved automatically",
+  "sharing.event18": "Plugin permission granted",
+  "sharing.event19": "Plugin permission waiting for confirmation",
+  "sharing.event20": "Plugin permission revoked",
+  "sharing.event21": "Plugin permission used",
+  "sharing.event22": "Plugin operation refused",
+  "sharing.event23": "Answered a prompt",
+  "sharing.event24": "Plugin enabled",
+  "sharing.event25": "Plugin disabled",
+  "sharing.event26": "Plugin operation",
 
   "app.title": "Vandra",
   "diagnostics.section": "Diagnostics",
@@ -1408,7 +1417,14 @@ export const en = {
   "providers.save": "Save",
   "providers.models.count": "{n} models",
   "permission.failed": "The agent could not change its permissions: {error}",
+  "permission.failedKeeping":
+    "The agent could not change its permissions (still on {level}): {error}",
+  "permission.failedGuest": "The agent could not change its permissions.",
+  "permission.failedGuestKeeping": "The agent could not change its permissions (still on {level}).",
+  "permission.conflict": "Permissions changed elsewhere. Choose again.",
   "permission.nextMessage": "Commands follow the new level from your next message",
+  "permission.runningElsewhere":
+    "{chosen} is chosen and applies from your next message: still on {running}.",
   "permission.autoApproved": "Approved automatically: {title}",
   "draft.noAgent": "The Node offers no agent to start a conversation with.",
   "session.send": "Send",
@@ -1620,6 +1636,7 @@ export const en = {
   "turn.stopEarlierWork": "Stop earlier work",
   "session.runningElsewhere":
     "{chosen} is chosen and applies once the current work ends: still on {running}.",
+  "session.modelNextTurn": "Model and effort changes apply once the current work ends.",
   "session.waitingEarlier": "Your message waits for the work the session's process carries to end.",
   "session.waitingElsewhere":
     "Your message waits for the current work to end, then runs on {chosen}: still on {running}.",

@@ -607,7 +607,7 @@ func (p *Plugin) Processes(ctx context.Context) (map[string]app.Process, error) 
 	}
 	out := make(map[string]app.Process, len(got.GetProcesses()))
 	for _, r := range got.GetProcesses() {
-		out[r.GetId()] = app.Process{Pid: int(r.GetPid()), Provider: r.GetProvider(), ProviderKnown: r.Provider != nil, Carries: r.GetCarries()}
+		out[r.GetId()] = app.Process{Pid: int(r.GetPid()), Provider: r.GetProvider(), ProviderKnown: r.Provider != nil, Carries: r.GetCarries(), Tasks: r.GetTasks()}
 	}
 	return out, nil
 }
@@ -830,6 +830,20 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, binder.BindTurn(in.GetNative())
 			}
 			return nil, nil
+		}
+		if in.GetPreserveHistory() && in.GetRollback() {
+			return nil, errors.New("agentplugin: invalid bind flags")
+		}
+		if in.GetRollback() {
+			if binder, ok := out.(app.HandoffBinder); ok {
+				return nil, binder.RollbackHandoff(in.GetNative())
+			}
+			return nil, errors.New("agentplugin: rollback unsupported")
+		}
+		if in.GetPreserveHistory() {
+			if binder, ok := out.(app.HandoffBinder); ok {
+				return nil, binder.BindHandoff(in.GetNative())
+			}
 		}
 		return nil, out.Bind(in.GetNative())
 	case "output/applied":

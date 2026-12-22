@@ -1,8 +1,16 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
+import { t } from "../shared/messages.ts";
 import { choiceLabel } from "./choiceLabel.ts";
-import { agentGroups, customTarget, pickedId, pickerGroups, typedTarget } from "./ModelPicker.tsx";
+import {
+  agentGroups,
+  customTarget,
+  effortName,
+  pickedId,
+  pickerGroups,
+  typedTarget,
+} from "./ModelPicker.tsx";
 import { effortFor } from "./modelChoice.ts";
 
 const agent = create(AgentSchema, {
@@ -28,6 +36,66 @@ describe("model choice", () => {
     expect(choiceLabel(agent, [], { provider: "", model: "", effort: "" })).toBe("Default");
     expect(choiceLabel(agent, [], { provider: "", model: "plain", effort: "" })).toBe("plain");
     expect(choiceLabel(agent, [], { provider: "", model: "gone", effort: "x" })).toBe("gone");
+  });
+
+  it("does not fall back to own models when a chosen provider is missing", () => {
+    const own = create(AgentSchema, {
+      id: "a",
+      models: [
+        {
+          id: "",
+          name: "Default",
+          standsFor: "Big 2",
+          defaultEffort: "low",
+          efforts: [{ id: "low", name: "Low" }],
+        },
+        {
+          id: "big",
+          name: "Big 2",
+          defaultEffort: "high",
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+        },
+      ],
+    });
+    const missing = { provider: "deleted-provider", model: "big", effort: "high" };
+    expect(effortName(own, [], missing)).toBe("");
+    const label = choiceLabel(own, [], missing);
+    expect(label).toBe(`${t("model.unknownProvider")} · ${own.models[1]!.name}`);
+    expect(label).not.toContain(own.models[1]!.efforts[1]!.name);
+    expect(pickedId(own, [], missing)).toBe("deleted-provider\u0000big");
+  });
+
+  it("uses the collapsed default row's effort consistently for its target model", () => {
+    const own = create(AgentSchema, {
+      id: "a",
+      models: [
+        {
+          id: "",
+          name: "Default",
+          standsFor: "Big 2",
+          defaultEffort: "low",
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+        },
+        {
+          id: "big",
+          name: "Big 2",
+          defaultEffort: "high",
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+        },
+      ],
+    });
+    expect(effortName(own, [], { provider: "", model: "big", effort: "" })).toBe(
+      own.models[0]!.efforts[0]!.name,
+    );
   });
 });
 

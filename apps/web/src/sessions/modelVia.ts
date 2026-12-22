@@ -84,9 +84,12 @@ export function viaLabel({
   const otherMachine = via.node !== runsOn.node;
   const otherAgent = via.agent !== runsOn.agent;
   const named = via.provider ? source : otherAgent ? agentName : account;
-  // A bridged model thinks as its agent's default: no effort to name.
+  // A bridged external provider runs at its default effort; a bridge to an
+  // agent's own sign-in carries the chosen effort, so name it when non-default.
   const thinks =
-    !otherMachine && !otherAgent && effort && effort.id !== (defaultEffort ?? "")
+    ((!otherMachine && !otherAgent) || !via.provider) &&
+    effort &&
+    effort.id !== (defaultEffort ?? "")
       ? effort.name
       : "";
   const text = [named, model, thinks].filter(Boolean).join(" · ");

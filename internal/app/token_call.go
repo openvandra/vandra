@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -63,6 +64,11 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 			return nil, invalid("operationId must be 1 to 128 printable bytes")
 		}
 		id = updateCommandID(t.GetId(), m.Name, operation)
+	}
+	if m.Name == requestListQuery {
+		read := &atomic.Bool{}
+		ctx = context.WithValue(ctx, requestInputReadKey{}, read)
+		defer func() { call.RequestInput = read.Load() }()
 	}
 	var answer []byte
 	if fanned[m.Name] {

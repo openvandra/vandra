@@ -473,7 +473,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			got, err := r.Processes(ctx)
 			out := &apppb.PluginProcesses{}
 			for id, p := range got {
-				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries}
+				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries, Tasks: p.Tasks}
 				if p.ProviderKnown {
 					row.Provider = proto.String(p.Provider)
 				}
@@ -659,6 +659,14 @@ func (o *output) BindTurn(native string) error {
 
 func (o *output) Bind(native string) error {
 	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
+}
+
+func (o *output) BindHandoff(native string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native, PreserveHistory: true}, nil)
+}
+
+func (o *output) RollbackHandoff(previous string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: previous, Rollback: true}, nil)
 }
 
 // Once submitted, even a typed denial cannot certify non-execution.

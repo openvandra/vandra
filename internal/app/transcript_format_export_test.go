@@ -13,8 +13,35 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
+
+// RunningAfterUpgrade is what the transcript at path shows running in the
+// background, indexed again as over a cache of an earlier format that had
+// read the whole of it and knew of no task.
+func RunningAfterUpgrade(t *testing.T, agent Agent, path string) []*apppb.BackgroundTask {
+	t.Helper()
+	cache := newMemTranscripts()
+	read := func() *index {
+		x := newIndex(agent, Transcript{Path: path}, cache)
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if err := x.refresh(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	before := read()
+	head := cache.heads[before.key]
+	head.Reindex, head.Items, head.Tasks = true, 0, nil
+	cache.heads[before.key] = head
+	after := read()
+	if !slices.Equal(before.epoch, after.epoch) || before.items != after.items {
+		t.Fatal("offsets changed")
+	}
+	return *after.background.Load()
+}
 
 // TranscriptDigest indexes the transcript at path for agent, as the Node
 // does, and hashes what the index keeps and the items its lines project:

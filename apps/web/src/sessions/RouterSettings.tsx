@@ -16,7 +16,7 @@ import {
   setRouter,
   uriNodeId,
 } from "@vandra/app";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ComposerAttachItem, ComposerPinned } from "@/components/composer";
 import { ComposerModePicker } from "@/components/composer-select";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/select";
 import { noRows, useCollection } from "../node/hooks.ts";
 import { PrivateError } from "../shared/PrivateError.tsx";
+import { LatestGuard } from "./paramQueue.ts";
 
 const follow = "\u0000";
 function routerLabel(info: RouterInfo) {
@@ -203,6 +204,16 @@ export function useSessionRouter(
   const { routers, value, ready } = useRouters(client, node);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
+  const guard = useRef(new LatestGuard());
+  useEffect(() => {
+    if (!session.id) return;
+    const g = guard.current;
+    g.reset();
+    setError("");
+    return () => {
+      g.reset();
+    };
+  }, [session.id]);
   const overridden = ready && session.router !== "" && session.router !== value;
   const items = [
     {
@@ -232,12 +243,17 @@ export function useSessionRouter(
             onOpenChange={setOpen}
             onValueChange={(v) => {
               if (!ready) return;
+              const seq = guard.current.next();
               setError("");
               void setRouter(client, session.id, v === follow ? "" : v)
                 .then((out) => {
+                  if (!guard.current.isCurrent(seq)) return;
                   if (!out.accepted) setError(out.message);
                 })
-                .catch(() => setError("Could not save router. Try again."));
+                .catch(() => {
+                  if (!guard.current.isCurrent(seq)) return;
+                  setError("Could not save router. Try again.");
+                });
             }}
           />
           {error && <PrivateError>{error}</PrivateError>}

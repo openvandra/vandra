@@ -125,7 +125,15 @@ import { NameVia } from "./NameVia.ts";
 import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
+import { levelName } from "./Permissions.tsx";
 import { ProcessLabel } from "./ProcessLabel.tsx";
+import { LatestGuard, PermissionQueue } from "./paramQueue.ts";
+import {
+  hasPendingModelOrEffort,
+  joinNotices,
+  pendingPermissionNotice,
+  permissionApplyFailure,
+} from "./pendingTurnSettings.ts";
 import type { PlanLimits } from "./planLimits.ts";
 import { useOpenPages, usePanelPlaces, useShow, useUpdatePage } from "./preview.tsx";
 import { sessionTitle } from "./projects.ts";
@@ -277,35 +285,117 @@ export function SessionView({
   // sends counts the messages this reader sent here.
   const [sends, setSends] = useState(0);
   const [permissionError, setPermissionError] = useState<string>();
-  const setPermission = async (level: string) => {
-    const out = await commands.setPermission(session.id, level, session.permissionRevision);
-    setPermissionError(out.accepted ? undefined : out.message);
-    if (
-      out.accepted &&
-      commandsWaitForNextMessage(session.agent, level, session.state === SessionState.RUNNING)
-    )
-      toast.add({ title: t("permission.nextMessage") });
+  const permissionQueue = useRef<PermissionQueue | null>(null);
+  if (!permissionQueue.current) {
+    permissionQueue.current = new PermissionQueue(session.permissionRevision);
+  }
+  const modelGuard = useRef(new LatestGuard());
+  const exitPrivacyGuard = useRef(new LatestGuard());
+  const memoryGuard = useRef(new LatestGuard());
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  useEffect(() => {
+    permissionQueue.current?.sync(session.permissionRevision);
+  }, [session.permissionRevision]);
+  useEffect(() => {
+    if (!session.id) return;
+    const queue = permissionQueue.current;
+    const mGuard = modelGuard.current;
+    const eGuard = exitPrivacyGuard.current;
+    const memGuard = memoryGuard.current;
+    queue?.reset(sessionRef.current.permissionRevision);
+    mGuard.reset();
+    eGuard.reset();
+    memGuard.reset();
+    setPermissionError(undefined);
+    setModelError(undefined);
+    setForkError(undefined);
+    setCompactError(undefined);
+    return () => {
+      queue?.invalidate();
+      mGuard.reset();
+      eGuard.reset();
+      memGuard.reset();
+    };
+  }, [session.id]);
+  const setPermission = (level: string) => {
+    const agentId = session.agent;
+    void permissionQueue.current!.submit(
+      level,
+      session.permissionRevision,
+      (nextLevel, rev) => commands.setPermission(session.id, nextLevel, rev),
+      (result) => {
+        if (!result.accepted) {
+          setPermissionError(
+            result.conflict
+              ? t("permission.conflict")
+              : result.message
+                ? t("command.rejected", { message: result.message })
+                : t("guest.saveFailed"),
+          );
+          return;
+        }
+        setPermissionError(undefined);
+        if (
+          commandsWaitForNextMessage(
+            agentId,
+            result.level,
+            sessionRef.current.state === SessionState.RUNNING,
+          )
+        )
+          toast.add({ title: t("permission.nextMessage") });
+      },
+    );
   };
   const setExitPrivacy = async (exitPrivacy: string) => {
-    const out = await commands.updateSession(session.id, { exitPrivacy });
-    if (!out.accepted)
-      toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
+    const seq = exitPrivacyGuard.current.next();
+    try {
+      const out = await commands.updateSession(session.id, { exitPrivacy });
+      if (!exitPrivacyGuard.current.isCurrent(seq)) return;
+      if (!out.accepted)
+        toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
+    } catch (error) {
+      if (!exitPrivacyGuard.current.isCurrent(seq)) return;
+      toast.add({
+        title: privateText(
+          t("command.rejected", {
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        ),
+      });
+    }
   };
   const setMemory = async (claudeAutoMemory: string) => {
-    const out = await commands.updateSession(session.id, { claudeAutoMemory });
-    if (!out.accepted)
-      toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
+    const seq = memoryGuard.current.next();
+    try {
+      const out = await commands.updateSession(session.id, { claudeAutoMemory });
+      if (!memoryGuard.current.isCurrent(seq)) return;
+      if (!out.accepted)
+        toast.add({ title: privateText(t("command.rejected", { message: out.message })) });
+    } catch (error) {
+      if (!memoryGuard.current.isCurrent(seq)) return;
+      toast.add({
+        title: privateText(
+          t("command.rejected", {
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        ),
+      });
+    }
   };
   const masked = useMasking();
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
   const setModel = useCallback(
     async (choice: ModelChange) => {
+      const seq = modelGuard.current.next();
       try {
         const out = await commands.updateSession(session.id, choice);
+        if (!modelGuard.current.isCurrent(seq)) return;
         setModelError(out.accepted ? undefined : out.message);
       } catch (error) {
-        setModelError(String(error));
+        if (!modelGuard.current.isCurrent(seq)) return;
+        setModelError(error instanceof Error ? error.message : String(error));
       }
     },
     [commands, session.id],
@@ -341,10 +431,15 @@ export function SessionView({
     const out = await commands.compact(session.id);
     setCompactError(out.accepted ? undefined : out.message);
   };
-  const applyError =
-    session.applied?.error && session.applied.revision === session.permissionRevision
-      ? t("permission.failed", { error: session.applied.error })
-      : "";
+  const applyFailure = permissionApplyFailure(session);
+  const applyError = applyFailure
+    ? applyFailure.activeLevel
+      ? t("permission.failedKeeping", {
+          level: agent ? levelName(agent, applyFailure.activeLevel) : applyFailure.activeLevel,
+          error: applyFailure.error,
+        })
+      : t("permission.failed", { error: applyFailure.error })
+    : "";
   const {
     entries: logEntries,
     base,
@@ -617,14 +712,106 @@ export function SessionView({
     !!agent?.ownOff && session.provider === "" && !session.elsewhere && !session.removed;
   const processRow = processRows?.find((r) => r.id === session.id);
   const process = processRow && decodeAgentProcess(processRow.data);
-  const elsewhere = session.elsewhere ? undefined : runningElsewhere(process, session.provider);
+  const activeTurn =
+    session.state === SessionState.RUNNING && session.turns > 0n
+      ? records.find((r) => r.id === turnId(session.turns) && !r.outcome)
+      : undefined;
+  const elsewhere = session.elsewhere
+    ? undefined
+    : runningElsewhere(process, session.provider, activeTurn?.provider);
   const providerLabel = (id: string) =>
     id === ""
       ? t("model.own", { agent: agent?.name ?? session.agent })
       : providers.find((p) => p.id === id)?.name || t("model.unknownProvider");
   const earlier = !session.elsewhere && queue.waitingForEarlierWork;
   const stillOn = process?.provider === undefined ? undefined : providerLabel(process.provider);
-  const commandError = forkError ?? compactError ?? modelError ?? permissionError;
+  const pendingPermission = pendingPermissionNotice(session);
+  const pendingChoice = hasPendingModelOrEffort(session, activeTurn);
+  const midTurnText = [
+    elsewhere
+      ? t(earlier ? "session.waitingElsewhere" : "session.runningElsewhere", {
+          chosen: providerLabel(session.provider),
+          running: providerLabel(elsewhere.running),
+        })
+      : earlier
+        ? t("session.waitingEarlier")
+        : "",
+    pendingPermission
+      ? t("permission.runningElsewhere", {
+          chosen: agent ? levelName(agent, pendingPermission.chosen) : pendingPermission.chosen,
+          running: agent ? levelName(agent, pendingPermission.running) : pendingPermission.running,
+        })
+      : "",
+    pendingChoice ? t("session.modelNextTurn") : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const composerNotice = joinNotices({
+    permissionError,
+    applyError,
+    modelError: modelError ? t("command.rejected", { message: modelError }) : "",
+    forkError: forkError ? t("command.rejected", { message: forkError }) : "",
+    compactError: compactError ? t("command.rejected", { message: compactError }) : "",
+  });
+  const aboveNodes: ReactNode[] = [];
+  if (offered) {
+    aboveNodes.push(
+      <LinkPrompt
+        key={offered.id}
+        prompt={offered}
+        ownKey={ownKey}
+        client={client}
+        onPutAway={() => setPutAway((s) => new Set(s).add(offered.id))}
+      />,
+    );
+  }
+  if (session.removed) {
+    aboveNodes.push(
+      <Badge key="removed" variant="outline">
+        {t("removed.title")}
+      </Badge>,
+    );
+  }
+  if (ownModelUnavailable) {
+    aboveNodes.push(
+      <Alert key="own-off" variant="warning">
+        <AlertDescription>{t("session.ownModelOff")}</AlertDescription>
+        <AlertAction>
+          <Button size="sm" variant="outline" onClick={() => setModelOpen(true)}>
+            {t("model.chooseAnother")}
+          </Button>
+        </AlertAction>
+      </Alert>,
+    );
+  }
+  if (midTurnText) {
+    aboveNodes.push(
+      <Alert key="mid-turn" variant="info">
+        <AlertDescription>{midTurnText}</AlertDescription>
+        {(earlier || elsewhere?.carries) && (
+          <AlertAction>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void commands
+                  .stopSession(session.id)
+                  .then((out) => setModelError(out.accepted ? undefined : out.message))
+              }
+            >
+              {t("turn.stopEarlierWork")}
+            </Button>
+          </AlertAction>
+        )}
+      </Alert>,
+    );
+  }
+  const above =
+    aboveNodes.length === 0 ? undefined : aboveNodes.length === 1 ? (
+      aboveNodes[0]
+    ) : (
+      <div className="flex flex-col gap-2">{aboveNodes}</div>
+    );
   // composerBox is the session's message box: under the conversation
   // (main), or under an image over it, the same draft in both.
   const composerBox = (main: boolean) => (
@@ -667,69 +854,7 @@ export function SessionView({
       upload={uploader(commands)}
       inlineFiles={agent?.inlineFiles ?? false}
       voice={client}
-      {...(offered
-        ? {
-            above: (
-              <LinkPrompt
-                key={offered.id}
-                prompt={offered}
-                ownKey={ownKey}
-                client={client}
-                onPutAway={() => setPutAway((s) => new Set(s).add(offered.id))}
-              />
-            ),
-          }
-        : {})}
-      {...(session.removed
-        ? {
-            above: <Badge variant="outline">{t("removed.title")}</Badge>,
-          }
-        : {})}
-      {...(ownModelUnavailable
-        ? {
-            above: (
-              <Alert variant="warning">
-                <AlertDescription>{t("session.ownModelOff")}</AlertDescription>
-                <AlertAction>
-                  <Button size="sm" variant="outline" onClick={() => setModelOpen(true)}>
-                    {t("model.chooseAnother")}
-                  </Button>
-                </AlertAction>
-              </Alert>
-            ),
-          }
-        : {})}
-      {...(elsewhere || earlier
-        ? {
-            above: (
-              <Alert variant="info">
-                <AlertDescription>
-                  {elsewhere
-                    ? t(earlier ? "session.waitingElsewhere" : "session.runningElsewhere", {
-                        chosen: providerLabel(session.provider),
-                        running: providerLabel(elsewhere.running),
-                      })
-                    : t("session.waitingEarlier")}
-                </AlertDescription>
-                {(earlier || elsewhere?.carries) && (
-                  <AlertAction>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        void commands
-                          .stopSession(session.id)
-                          .then((out) => setModelError(out.accepted ? undefined : out.message))
-                      }
-                    >
-                      {t("turn.stopEarlierWork")}
-                    </Button>
-                  </AlertAction>
-                )}
-              </Alert>
-            ),
-          }
-        : {})}
+      {...(above ? { above } : {})}
       {...(session.elsewhere
         ? {}
         : {
@@ -759,11 +884,7 @@ export function SessionView({
           {router.picker}
         </>
       }
-      notice={
-        commandError === undefined
-          ? privateText(applyError, masked)
-          : privateText(t("command.rejected", { message: commandError }), masked)
-      }
+      notice={privateText(composerNotice, masked)}
       {...(review
         ? {
             request: <ReviewRequest key={review.id} review={review} client={client} />,
