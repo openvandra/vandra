@@ -31,6 +31,10 @@ func (a *Agent) startHeld(ctx context.Context, s app.SessionRef, args, env []str
 	if err := endLeftover(ctx, socket); err != nil {
 		return nil, err
 	}
+	// A new pi answers for no execution an earlier one had.
+	if err := agentprocess.ClearReceipt(socket); err != nil {
+		return nil, err
+	}
 	h, err := agentprocess.Hold(ctx, a.Holder, agentprocess.Spec{Socket: socket, Name: a.Command, Args: append([]string{"--mode", "rpc"}, args...), Env: append(os.Environ(), env...), Dir: s.Cwd})
 	if err != nil {
 		return nil, err
@@ -45,6 +49,14 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	socket, err := a.socket(s.ID)
 	if err != nil {
 		return err
+	}
+	// Only the execution the turn was acknowledged with is the turn's; a
+	// pi running another is left alone.
+	if err := held(socket, s); err != nil {
+		return err
+	}
+	if s.Receipt != "" {
+		defer func() { a.ended(ctx, s, result) }()
 	}
 	h, err := agentprocess.Attach(ctx, socket)
 	if errors.Is(err, agentprocess.ErrNotHeld) {
@@ -62,6 +74,11 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	if !started || json.Unmarshal(h.Tag, &k) != nil || k.Path == "" {
 		endHeld(ctx, h)
 		return app.ErrNoTurn
+	}
+	// In the turn it was given, it answers for it before anything else.
+	if err := vouch(s, out); err != nil {
+		h.Release()
+		return err
 	}
 	p := adopt(h)
 	for _, line := range bytes.Split(h.Input, []byte("\n")) {

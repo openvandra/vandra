@@ -615,9 +615,26 @@ func TestRealReattach(t *testing.T) {
 	if direct, ok := a.(*Agent); ok {
 		next = &Agent{Command: direct.Command, Home: direct.Home, Sessions: direct.Sessions, Extension: direct.Extension, Holds: direct.holdsDir}
 	}
+	if len(out.receipts) != 1 {
+		t.Fatalf("receipts %v", out.receipts)
+	}
+	// Another execution's turn is not followed, nor its pi touched.
+	other := s
+	other.Receipt = "0123456789abcdef0123456789abcdef"
+	if err := next.(app.Reattacher).Reattach(ctxFor(t), other, &recorder{}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("another execution's turn: %v", err)
+	}
+	s.Receipt = out.receipts[0]
 	resumed := &recorder{answer: allow}
 	if err := next.(app.Reattacher).Reattach(ctxFor(t), s, resumed); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(resumed.receipts, out.receipts) {
+		t.Fatalf("followed again with %v, acknowledged %v", resumed.receipts, out.receipts)
+	}
+	// Ended, the execution answers for its receipt no more.
+	if err := next.(app.Reattacher).Reattach(ctxFor(t), s, &recorder{}); !errors.Is(err, app.ErrNoTurn) {
+		t.Fatalf("an ended execution: %v", err)
 	}
 	if got := transcript(t, next, s); !slices.Contains(got, "agent:Done: (no output)") {
 		t.Fatalf("transcript %v", got)

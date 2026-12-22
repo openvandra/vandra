@@ -32,6 +32,9 @@ type recorder struct {
 	call func(ctx context.Context, tool string, args json.RawMessage) (string, error)
 	// onLive sees each live item as it comes.
 	onLive func(*apppb.Item)
+	// receipts are the execution receipts given; onReceipt sees each.
+	receipts  []string
+	onReceipt func(string)
 }
 
 func (r *recorder) Live(l app.Live) error {
@@ -64,6 +67,16 @@ func (r *recorder) Bind(native string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.bound = append(r.bound, native)
+	return nil
+}
+
+func (r *recorder) Receipt(id string) error {
+	if r.onReceipt != nil {
+		r.onReceipt(id)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.receipts = append(r.receipts, id)
 	return nil
 }
 
