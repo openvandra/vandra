@@ -41,16 +41,19 @@ function harness() {
     },
   };
   const sent: string[] = [];
+  const sentInputs: BrowserInput[] = [];
   const untaken: (() => void)[] = [];
   let taking = true;
   const pacer = new InputPacer((input) => {
     sent.push(describeInput(input));
+    sentInputs.push(input);
     if (taking) return Promise.resolve();
     return new Promise<void>((r) => untaken.push(r));
   }, clock);
   return {
     pacer,
     sent,
+    sentInputs,
     // tick runs the next display frame, after what was taken before it.
     tick: async () => {
       await Promise.resolve();
@@ -70,14 +73,22 @@ function harness() {
   };
 }
 
+const wheel2 = (deltaX: number, deltaY: number) =>
+  create(BrowserInputSchema, { kind: { case: "wheel", value: { x: 0, y: 0, deltaX, deltaY } } });
+
 describe("InputPacer", () => {
-  it("sends the first move at once and then the newest a display frame", async () => {
+  it("sends a move at once while sends are taken, else the newest once they are", async () => {
     const h = harness();
-    for (let x = 1; x <= 8; x++) h.pacer.push(move(x));
+    h.pacer.push(move(1));
     expect(h.sent).toEqual(["move@1"]);
-    await h.tick();
-    expect(h.sent).toEqual(["move@1", "move@8"]);
-    expect(h.pacer.stats).toMatchObject({ events: 8, sent: 2, merged: 6 });
+    await h.take();
+    h.block();
+    h.pacer.push(key("a"));
+    for (let x = 2; x <= 8; x++) h.pacer.push(move(x));
+    expect(h.sent).toEqual(["move@1", "key a"]);
+    await h.take();
+    expect(h.sent).toEqual(["move@1", "key a", "move@8"]);
+    expect(h.pacer.stats).toMatchObject({ events: 9, sent: 3, merged: 6 });
   });
 
   it("sends presses and keys at once, after the moves before them, unfolded", async () => {
@@ -131,9 +142,41 @@ describe("InputPacer", () => {
     h.pacer.push(key("b"));
     expect(h.sent).toEqual(["key a", "move@50", "key b"]);
     h.pacer.push(move(51));
-    await h.tick();
+    await h.take();
+    expect(h.sent).toEqual(["key a", "move@50", "key b", "move@51"]);
+  });
+
+  it("sends held scrolling once, whole, when hidden or closed, and nothing after", async () => {
+    const h = harness();
+    h.block();
+    h.pacer.push(key("a"));
+    for (let i = 0; i < 3; i++) h.pacer.push(wheel2(2, 10));
+    // Hidden: no display frame comes, so what is held goes now.
+    h.pacer.flush();
+    expect(h.sentInputs.at(-1)?.kind.value).toMatchObject({ deltaX: 6, deltaY: 30 });
+    h.pacer.push(wheel2(1, 5));
+    h.pacer.push(wheel2(1, 5));
+    h.pacer.close();
+    h.pacer.push(move(9));
     await h.take();
     await h.tick();
-    expect(h.sent).toEqual(["key a", "move@50", "key b", "move@51"]);
+    const wheels = h.sentInputs.filter((i) => i.kind.case === "wheel");
+    expect(wheels).toHaveLength(2);
+    const sum = (axis: "deltaX" | "deltaY") =>
+      wheels.reduce((t, i) => t + (i.kind.case === "wheel" ? i.kind.value[axis] : 0), 0);
+    expect([sum("deltaX"), sum("deltaY")]).toEqual([8, 40]);
+    expect(h.sent).not.toContain("move@9");
+  });
+
+  it("does not give a closed view's held input to the next view", async () => {
+    const before = harness();
+    before.block();
+    before.pacer.push(key("a"));
+    before.pacer.push(move(5));
+    before.pacer.close();
+    const after = harness();
+    after.pacer.push(key("b"));
+    expect(before.sent).toEqual(["key a", "move@5"]);
+    expect(after.sent).toEqual(["key b"]);
   });
 });

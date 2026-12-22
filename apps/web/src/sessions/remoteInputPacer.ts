@@ -9,7 +9,8 @@ export type PacerClock = {
 
 const hiddenFrame = 16;
 
-// frameMs is the least time between two moves: a display frame.
+// frameMs is the least time between two sends of scrolling: a display
+// frame.
 const frameMs = 16;
 
 const displayClock: PacerClock = {
@@ -74,19 +75,25 @@ function paced(input: BrowserInput): boolean {
   return (k.case === "pointer" && k.value.type === "move") || k.case === "wheel";
 }
 
-// InputPacer sends a page's input in order, holding moves and wheel
-// scrolling to one a display frame and while sends before them have not
-// been taken: only the newest move, and the scrolling summed, wait. The
-// first after a quiet frame goes at once. Any
-// other input goes at once, after what is held, and is never dropped.
+// isMove says input only says where the pointer is.
+function isMove(input: BrowserInput): boolean {
+  return input.kind.case === "pointer" && input.kind.value.type === "move";
+}
+
+// InputPacer sends a page's input in order. A move goes at once while
+// the sends before it have been taken, else only the newest waits until
+// they are. Scrolling is summed and goes at most once a display frame,
+// the first after a quiet frame at once, and also waits while sends are
+// not taken. Any other input goes at once, after what is held, and is
+// never dropped.
 export class InputPacer {
   readonly stats: PacerStats = { events: 0, sent: 0, merged: 0, held: 0, drainMs: 0 };
   #held: BrowserInput | undefined;
   #cancel: (() => void) | undefined;
   #inflight = 0;
   #closed = false;
-  // paced is when a move or scrolling last went.
-  #lastPaced = Number.NEGATIVE_INFINITY;
+  // lastWheel is when scrolling last went.
+  #lastWheel = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly send: (input: BrowserInput) => Promise<void>,
@@ -97,7 +104,7 @@ export class InputPacer {
     if (this.#closed) return;
     this.stats.events++;
     if (!paced(input)) {
-      this.#flush();
+      this.flush();
       this.#send(input);
       return;
     }
@@ -105,46 +112,64 @@ export class InputPacer {
       this.stats.merged++;
       return;
     }
-    this.#flush();
-    // The first after a quiet frame goes at once; those that follow it
-    // within the frame wait for it.
-    if (this.#inflight === 0 && this.clock.now() - this.#lastPaced >= frameMs) {
-      this.#lastPaced = this.clock.now();
-      this.#send(input);
+    this.flush();
+    if (this.#inflight === 0 && (isMove(input) || this.#wheelDue())) {
+      this.#sendPaced(input);
       return;
     }
     this.#held = input;
     this.#schedule();
   }
 
-  close(): void {
-    this.#closed = true;
-    this.#cancel?.();
-    this.#cancel = undefined;
-    this.#held = undefined;
-  }
-
-  #schedule(): void {
-    this.#cancel ??= this.clock.frame(() => {
-      this.#cancel = undefined;
-      if (!this.#held) return;
-      // Sends not yet taken mean the way is full: the newest waits.
-      if (this.#inflight > 0) {
-        this.stats.held++;
-        return;
-      }
-      this.#flush();
-    });
-  }
-
-  #flush(): void {
+  // flush sends what is held now: before the page is left or hidden.
+  flush(): void {
     const held = this.#held;
     if (!held) return;
     this.#held = undefined;
     this.#cancel?.();
     this.#cancel = undefined;
-    this.#lastPaced = this.clock.now();
-    this.#send(held);
+    this.#sendPaced(held);
+  }
+
+  // close sends what is held, to the view it was for, and takes no more.
+  close(): void {
+    if (this.#closed) return;
+    this.flush();
+    this.#closed = true;
+  }
+
+  #wheelDue(): boolean {
+    return this.clock.now() - this.#lastWheel >= frameMs;
+  }
+
+  // #schedule has what is held go once it may: a move once the sends
+  // before it are taken, scrolling at the next display frame after that.
+  #schedule(): void {
+    const held = this.#held;
+    if (!held || this.#closed) return;
+    if (this.#inflight > 0) {
+      this.stats.held++;
+      return;
+    }
+    if (isMove(held)) {
+      this.flush();
+      return;
+    }
+    this.#cancel ??= this.clock.frame(() => {
+      this.#cancel = undefined;
+      if (!this.#held) return;
+      // Taken later, the send that holds it schedules it again.
+      if (this.#inflight > 0) {
+        this.stats.held++;
+        return;
+      }
+      this.flush();
+    });
+  }
+
+  #sendPaced(input: BrowserInput): void {
+    if (!isMove(input)) this.#lastWheel = this.clock.now();
+    this.#send(input);
   }
 
   #send(input: BrowserInput): void {
@@ -154,7 +179,7 @@ export class InputPacer {
     const done = () => {
       this.#inflight--;
       this.stats.drainMs += (this.clock.now() - at - this.stats.drainMs) / 8;
-      if (this.#held && !this.#closed) this.#schedule();
+      if (this.#inflight === 0) this.#schedule();
     };
     this.send(input).then(done, done);
   }
