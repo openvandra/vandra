@@ -616,6 +616,10 @@ export class AppCommands {
     return this.#send(API.sessionArchiveLeaf, { sessionId, cancelOnly });
   }
 
+  archiveReviewed(sessionId: string, descendants: string[], cancelOnly = false) {
+    return this.#send(API.sessionArchiveReviewed, { sessionId, descendants, cancelOnly });
+  }
+
   // Listed descendants block archiving unless the caller includes idle ones.
   archive(sessionId: string, cascade = false): Promise<CommandOutcome> {
     return this.#send(API.sessionArchive, { sessionId, cascade });

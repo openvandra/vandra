@@ -10,14 +10,17 @@ for newly archived descendants only. Working descendants stay listed.
 Sessions started independently on other Nodes are outside the tree.
 An explicit cascade applies to the tree at execution time, including any
 new descendants since the previous refusal. Guests cannot archive beyond
-their share. Web checks for listed descendants before cancelling a turn
-and again before archiving. Move or archive descendants separately first.
+their share. The Web workspace lists descendant titles and IDs for
+confirmation. The Node checks that exact set before cancelling the target
+turn and again before archiving. A change between steps blocks the archive
+but cannot restore a cancelled turn. Guests can only archive leaves.
 
 Upgrade every Node before using the new clients, including Web, CLI and
 MCP. A client connected directly to an old Node still gets that Node's
 implicit cascade behavior. The updated Web uses a dedicated command that
 old Nodes cannot run. Forwarding an archive between Nodes now requires
-both ends to support explicit cascade. Mixed versions refuse the request
+both ends to support explicit cascade. The forwarding Node checks the
+target's capabilities before sending the command. Mixed versions refuse it
 without retrying the old operation. Use a fresh CLI `--op` or HTTP
 `Idempotency-Key` when changing the request after a refusal.
 

@@ -7,6 +7,7 @@ import {
   mergePairings,
   ReachSchema,
   SESSIONS,
+  type Session,
   SessionState,
   scopedId,
   usageId,
@@ -56,7 +57,7 @@ import { AddMachinePage } from "./AddMachinePage.tsx";
 import { AllMachinesPage } from "./AllMachinesPage.tsx";
 import { ArchiveDialog } from "./ArchiveDialog.tsx";
 import { AreaSidebar } from "./AreaSidebar.tsx";
-import { observeStopped, stopAndArchive } from "./archive.ts";
+import { archiveDescendants, observeStopped, stopAndArchive } from "./archive.ts";
 import { areaOf } from "./area.ts";
 import { projectPage } from "./barProjects.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
@@ -351,23 +352,31 @@ export function Workspace({
     archiveLifetime.current = lifetime;
     return () => lifetime.abort();
   }, []);
-  const [archiving, setArchiving] = useState<string>();
+  type ArchiveReview = { id: string; running: boolean; descendants: Session[] };
+  const [archiving, setArchiving] = useState<ArchiveReview>();
   const archiveBusy = useRef(new Set<string>());
-  const archive = async (id: string, confirmed = false) => {
+  const archive = async (id: string, confirmed?: ArchiveReview) => {
     const source = views.sessions.find((s) => s.id === id);
     if (!source || archiveBusy.current.has(id)) return;
     const running = sessionRunning(source.row);
-    if (running && !confirmed) {
-      setArchiving(id);
+    const descendants =
+      confirmed?.descendants ?? archiveDescendants(id, views.parents, views.sessions);
+    if ((!confirmed && descendants.length) || (running && !confirmed?.running)) {
+      setArchiving({ id, running, descendants });
       return;
     }
     const model = models.get(source.node.key)!;
+    const reviewed = descendants.map((row) => row.id);
+    const submit = (cancelOnly: boolean) =>
+      reviewed.length
+        ? model.commands.archiveReviewed(source.row.id, reviewed, cancelOnly)
+        : model.commands.archiveLeaf(source.row.id, cancelOnly);
     archiveBusy.current.add(id);
     try {
       const out = await stopAndArchive(
         {
-          cancelForArchive: () => model.commands.archiveLeaf(source.row.id, true),
-          archive: () => model.commands.archiveLeaf(source.row.id),
+          cancelForArchive: () => submit(true),
+          archive: () => submit(false),
         },
         running
           ? () =>
@@ -1258,11 +1267,11 @@ export function Workspace({
         />
         <ArchiveDialog
           open={archiving !== undefined}
+          review={archiving}
           onClose={() => setArchiving(undefined)}
           onConfirm={() => {
-            const id = archiving!;
             setArchiving(undefined);
-            void archive(id, true);
+            if (archiving) void archive(archiving.id, archiving);
           }}
         />
         <RenameDialog

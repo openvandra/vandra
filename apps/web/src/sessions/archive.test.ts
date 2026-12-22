@@ -1,6 +1,25 @@
 import type { CommandOutcome, Mirror, Remote } from "@bowl42/keywire/state";
 import { describe, expect, it, vi } from "vitest";
-import { observeStopped, stopAndArchive } from "./archive.ts";
+import { archiveDescendants, observeStopped, stopAndArchive } from "./archive.ts";
+
+it("reviews listed descendants through archived parents within the owning Node", () => {
+  const parents = new Map([
+    ["a/child", "a/root"],
+    ["a/hidden", "a/root"],
+    ["a/deep", "a/hidden"],
+    ["a/root", "a/deep"],
+    ["b/child", "b/root"],
+  ]);
+  const sessions = [...parents.keys()].map((id) => ({
+    id,
+    row: { id, unlisted: id === "a/hidden" },
+  }));
+  expect(archiveDescendants("a/root", parents, sessions).map((s) => s.id)).toEqual([
+    "a/child",
+    "a/deep",
+  ]);
+  expect(archiveDescendants("a/child", parents, sessions)).toEqual([]);
+});
 
 const accepted: CommandOutcome = { accepted: true };
 const refused: CommandOutcome = {

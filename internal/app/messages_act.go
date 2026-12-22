@@ -55,6 +55,9 @@ func (a *App) actOn(ctx context.Context, node keywire.NodeID, c starter, tool st
 		}
 		route := actQuery
 		if tool == "session_archive" {
+			if err := requireArchiveCascade(ctx, cl); err != nil {
+				return "", err
+			}
 			route = archiveActQuery
 		}
 		got, err = cl.Query(ctx, route, payload)

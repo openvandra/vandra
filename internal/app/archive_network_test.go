@@ -20,6 +20,12 @@ func (l *legacyArchive) Query(context.Context, keywire.Peer, []byte) ([]byte, er
 	return mustMarshal(&apppb.SessionActed{Result: `{"status":"archived"}`}), nil
 }
 
+type legacyCapabilities struct{}
+
+func (legacyCapabilities) Query(context.Context, keywire.Peer, []byte) ([]byte, error) {
+	return mustMarshal(&apppb.SessionCapabilities{ClaudeAutoMemory: true}), nil
+}
+
 func TestArchiveNeverCallsLegacyTarget(t *testing.T) {
 	p := newNodePair(t)
 	n, back := p.nodes()
@@ -30,14 +36,22 @@ func TestArchiveNeverCallsLegacyTarget(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = old.Close() })
 	l := &legacyArchive{}
-	if err := old.HandleQuery(actQuery, l, state.Nodes); err != nil {
+	if err := old.HandleQuery(sessionCapabilitiesQuery, legacyCapabilities{}, state.Nodes); err != nil {
 		t.Fatal(err)
 	}
-	if err := old.HandleUnlocked(tokenForwardCommand, func(context.Context, state.UnlockedCall) error {
-		l.called.Store(true)
-		return nil
-	}, state.Nodes); err != nil {
-		t.Fatal(err)
+	// Even a target with both routes must explicitly advertise safe semantics.
+	for _, route := range []string{actQuery, archiveActQuery} {
+		if err := old.HandleQuery(route, l, state.Nodes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, route := range []string{tokenForwardCommand, tokenArchiveCommand} {
+		if err := old.HandleUnlocked(route, func(context.Context, state.UnlockedCall) error {
+			l.called.Store(true)
+			return nil
+		}, state.Nodes); err != nil {
+			t.Fatal(err)
+		}
 	}
 	defer t.Cleanup(one.stop)
 	p.wire(n, back, one.srv, old)

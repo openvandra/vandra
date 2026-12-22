@@ -166,6 +166,11 @@ func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Tok
 	}
 	var b []byte
 	route := tokenRoute(m)
+	if route == tokenArchiveCommand {
+		if err := requireArchiveCascade(ctx, cl); err != nil {
+			return nil, err
+		}
+	}
 	switch route {
 	case tokenForwardCommand, tokenArchiveCommand:
 		b, err = cl.CommandResult(ctx, id, route, args)

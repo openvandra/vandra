@@ -1781,6 +1781,12 @@ message UpdateSession {
   optional string exit_privacy = 12 [(token_omit) = true];
 }
 
+message ArchiveReviewed {
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  bool cancel_only = 2;
+  repeated string descendants = 3;
+}
+
 message ArchiveLeaf {
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
   // Stop only after checking for listed descendants in the same transaction.
@@ -4578,6 +4584,7 @@ message GetCompactPolicy {
 // SessionCapabilities are session settings supported by this Node and plugin.
 message SessionCapabilities {
   bool claude_auto_memory = 1;
+  bool archive_cascade = 2;
 }
 
 // StartFlow runs a person's ordered prompts in one new session.

@@ -200,7 +200,7 @@ export function nodeProjects(
       ? { ...row, mark: <NodeMark node={source.node} /> }
       : row;
   });
-  return { sessions, projects, loose };
+  return { sessions, projects, loose, parents };
 }
 
 // folderName is a project's name: its directory's.

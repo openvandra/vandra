@@ -183,6 +183,10 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, check func(*ap
 	if err != nil {
 		return nil, err
 	}
+	return a.archiveTree(tx, s, all, m.GetCascade(), check)
+}
+
+func (a *App) archiveTree(tx state.Tx, s *apppb.Session, all []*apppb.Session, cascade bool, check func(*apppb.Session) error) (*apppb.ArchiveResult, error) {
 	var names []string
 	var idle []*apppb.Session
 	ctx, cancel := context.WithTimeout(context.Background(), processProviderAsk)
@@ -192,7 +196,7 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, check func(*ap
 		if child.GetUnlisted() {
 			continue
 		}
-		if m.GetCascade() {
+		if cascade {
 			busy, err := a.working(ctx, tx, child)
 			if err != nil {
 				return nil, err
@@ -204,7 +208,7 @@ func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, check func(*ap
 		if err := check(child); err != nil {
 			return nil, err
 		}
-		if !m.GetCascade() {
+		if !cascade {
 			names = append(names, fmt.Sprintf("%s %q", child.Id, child.Title))
 			continue
 		}

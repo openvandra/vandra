@@ -15,6 +15,40 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestArchiveReviewedBindsBothPhasesToListedIDs(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	dir := f.session(sid).Cwd
+	child := f.childAtRest(sid, dir)
+	grandchild := f.childAtRest(child, dir)
+	f.must("session.send", send("work"))
+	f.started("work")
+	const command = "session.archiveReviewed"
+	m := &apppb.ArchiveReviewed{SessionId: sid, CancelOnly: true, Descendants: []string{child, child}}
+	f.reject(codeHasDescendants, command, m)
+	if f.session(sid).State != apppb.SessionState_SESSION_STATE_RUNNING {
+		t.Fatal("stale preview cancelled work")
+	}
+	m.Descendants = []string{grandchild, child}
+	f.must(command, m)
+	f.waitIdle(sid)
+	busy := f.childRequest(sid, dir)
+	f.must("session.create", busy)
+	f.started("work")
+	m.CancelOnly = false
+	f.reject(codeHasDescendants, command, m)
+	if f.session(sid).Unlisted || f.session(child).Unlisted {
+		t.Fatal("stale preview archived sessions")
+	}
+	m.Descendants = append(m.Descendants, busy.Id)
+	f.must(command, m)
+	if !f.session(sid).Unlisted || !f.session(child).Unlisted || !f.session(grandchild).Unlisted || f.session(busy.Id).Unlisted {
+		t.Fatal("expected only the reviewed idle sessions to be archived")
+	}
+	f.agent.release <- nil
+	f.waitIdle(busy.Id)
+}
+
 func TestArchiveLeafChecksBeforeCancelAndAgainBeforeArchive(t *testing.T) {
 	f := newFixture(t)
 	create(f)

@@ -228,6 +228,7 @@ func TestAGuestArchivesOnlyTheSharedSession(t *testing.T) {
 			t.Fatal("archive revealed a private session")
 		}
 	}
+	refused(t, "forbidden", f.command(p, "session.archiveReviewed", &apppb.ArchiveReviewed{SessionId: sessionID, Descendants: []string{child}}))
 	refused(t, "has_descendants", f.command(p, "session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: sessionID, CancelOnly: true}))
 	for _, id := range []string{sessionID, child} {
 		got := &apppb.Session{}

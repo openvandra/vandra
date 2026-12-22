@@ -1043,6 +1043,15 @@ service Vandra {
     };
   }
 
+  rpc SessionArchiveReviewed(.vandra.app.v1.ArchiveReviewed) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.archiveReviewed"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description: "Archives a session and idle descendants only if the reviewed IDs match all listed descendants. With cancelOnly, checks the same list before cancelling the target turn."
+    };
+  }
+
   rpc SessionArchiveLeaf(.vandra.app.v1.ArchiveLeaf) returns (.google.protobuf.Empty) {
     option (method) = {
       name: "session.archiveLeaf"
