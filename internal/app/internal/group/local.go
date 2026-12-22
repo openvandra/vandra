@@ -36,8 +36,16 @@ func (n *Node) publishApplied() {
 		return
 	}
 	prepare := func(o *overlay) error {
-		if n.m.PruneEnded(&o.held) {
-			_ = o.encode()
+		changed := n.m.PruneEnded(&o.held)
+		// Freed room may admit the pending denial, saved in the same commit.
+		if o.pending != nil {
+			next := o.held.Clone()
+			if next.MergeRetired(n.m.Restrictions().Retired) == registrar.CodeOK && o.pending.merge(&next) == registrar.CodeOK {
+				o.held, o.cleared, changed = next, true, true
+			}
+		}
+		if changed && o.encode(n.cfg.Network) != nil {
+			o.cleared = false
 		}
 		o.view = n.m.AppliedView()
 		o.view.Shadow(o.held)
@@ -46,20 +54,28 @@ func (n *Node) publishApplied() {
 	_ = n.replaceOverlay(prepare, n.publishView)
 }
 
-// publishView saves a pruned overlay when it fits and publishes the view.
+// publishView saves a changed overlay when it fits and publishes the view.
 func (n *Node) publishView(o overlay) error {
 	l := &n.local
-	if o.body != nil {
-		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return putHeld(tx, n.cfg.Network, o.body) })
+	if o.rows != nil {
+		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
+			if err := o.rows.put(tx); err != nil || !o.cleared {
+				return err
+			}
+			return tx.Delete(LocalCollection, "pending")
+		})
 		if err != nil {
 			l.uncertain = true
 		} else {
 			l.held = o.held
 			l.version++
+			if o.cleared {
+				l.pending = nil
+				l.uncertain = false
+			}
 		}
 	}
 	l.view = o.view
-	n.retryPending()
 	return nil
 }
 
@@ -107,29 +123,12 @@ type heldManifest struct {
 	Count   int
 }
 
-func putHeld(tx registrar.Tx, network string, b []byte) error {
-	m := heldManifest{Network: network, Hash: sha256.Sum256(b)}
-	for len(b) > 0 {
-		part := b[:min(256<<10, len(b))]
-		if err := tx.Put(LocalCollection, fmt.Sprintf("held-%d", m.Count), part); err != nil {
-			return err
-		}
-		b = b[len(part):]
-		m.Count++
-	}
-	meta, err := json.Marshal(m)
+func (n *Node) persistHeld(h registrar.Restrictions) error {
+	rows, err := encodeHeld(n.cfg.Network, h)
 	if err != nil {
 		return err
 	}
-	return tx.Put(LocalCollection, "held", meta)
-}
-
-func (n *Node) persistHeld(h registrar.Restrictions) error {
-	b := h.Encode()
-	if len(b) > 9<<20 {
-		return registrar.ErrFull
-	}
-	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return putHeld(tx, n.cfg.Network, b) })
+	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return rows.put(tx) })
 	if err != nil {
 		n.local.uncertain = true
 		return err
@@ -413,35 +412,6 @@ func (n *Node) deferRestriction(d restrictionMessage) error {
 		l.pending = &d
 	}
 	return err
-}
-
-// Called with the local gate held after publication or durable reload.
-func (n *Node) retryPending() {
-	l := &n.local
-	if l.pending == nil {
-		return
-	}
-	h := l.held.Clone()
-	if h.MergeRetired(l.view.Restrictions().Retired) != registrar.CodeOK || l.pending.merge(&h) != registrar.CodeOK {
-		return
-	}
-	b := h.Encode()
-	if len(b) > 9<<20 {
-		return
-	}
-	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
-		if err := putHeld(tx, n.cfg.Network, b); err != nil {
-			return err
-		}
-		return tx.Delete(LocalCollection, "pending")
-	})
-	if err == nil {
-		l.held = h
-		l.view.Shadow(h)
-		l.version++
-		l.pending = nil
-		l.uncertain = false
-	}
 }
 
 func (n *Node) DisableCoverage(i, g string, revision registrar.Revision) (map[string]uint64, error) {

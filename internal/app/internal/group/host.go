@@ -260,7 +260,7 @@ func (n *Node) saveReplacement(m *registrar.Machine) error {
 		if !m.CoversRetirements(o.held) {
 			return ErrEvidence
 		}
-		if err := o.encode(); err != nil {
+		if err := o.encode(n.cfg.Network); err != nil {
 			return err
 		}
 		o.view = m.AppliedView()
@@ -268,7 +268,7 @@ func (n *Node) saveReplacement(m *registrar.Machine) error {
 		return nil
 	}
 	return n.replaceOverlay(prepare, func(o overlay) error {
-		if err := n.writeReplacement(m, prepared, o.body); err != nil {
+		if err := n.writeReplacement(m, prepared, o.rows); err != nil {
 			return err
 		}
 		l := &n.local
@@ -278,7 +278,7 @@ func (n *Node) saveReplacement(m *registrar.Machine) error {
 	})
 }
 
-func (n *Node) writeReplacement(m *registrar.Machine, prepared preparedRows, body []byte) error {
+func (n *Node) writeReplacement(m *registrar.Machine, prepared preparedRows, held heldRows) error {
 	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
@@ -288,10 +288,8 @@ func (n *Node) writeReplacement(m *registrar.Machine, prepared preparedRows, bod
 				return err
 			}
 		}
-		if body != nil {
-			if err := putHeld(tx, n.cfg.Network, body); err != nil {
-				return err
-			}
+		if err := held.put(tx); err != nil {
+			return err
 		}
 		return n.putAuthority(tx, m, nil, false)
 	})

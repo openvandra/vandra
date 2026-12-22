@@ -1,6 +1,8 @@
 package group
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -58,7 +60,7 @@ func TestReplacementOutlastsNarrowing(t *testing.T) {
 			}
 			held = landed
 		}
-		return o.encode()
+		return o.encode(n.cfg.Network)
 	}
 	n.mu.Lock()
 	err := n.replaceOverlay(prepare, func(o overlay) error {
@@ -124,5 +126,50 @@ func TestNarrowingDuringOverlayReplacement(t *testing.T) {
 	r := registrar.Restriction{Instance: "x", Generation: "g", Origin: n.Origin(), Effect: "disable"}
 	if n.local.held.Watermark(r) < acked {
 		t.Fatal("lost an acknowledged narrowing", acked, n.local.held.Watermark(r))
+	}
+}
+
+// A snapshot that ends a held cell's generation frees room for the pending
+// denial a full overlay deferred. One commit admits it and drops the
+// pending row, so a restart is no longer uncertain.
+func TestFreedCellAdmitsPendingDenial(t *testing.T) {
+	w := newNet(t, nodeA)
+	w.form(voter(nodeA))
+	n := w.nodes[nodeA]
+	n.cfg.LoadLocal = n.cfg.Store.Load
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	instance := func(g string) {
+		cmd := registrar.Command{Kind: registrar.KindInstance, Instance: "i0", Key: "instance/i0", Generation: g, IfRevision: n.m.Get("instance/i0").Revision, Value: []byte(fmt.Sprintf(`{"id":"i0","generation":%q}`, g))}
+		if got := n.m.Apply(n.m.Applied+1, registrar.Proposal{Principal: "owner", Op: g, Command: cmd}); got.Err() != nil {
+			t.Fatal(g, got)
+		}
+	}
+	instance("g")
+	n.publishApplied()
+	var h registrar.Restrictions
+	for i := range registrar.MaxCells {
+		r := registrar.Restriction{Instance: fmt.Sprint("i", i), Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
+		if h.MergeIsolation(r.Instance, r.Generation, registrar.Evidence{}, &r) != registrar.CodeOK {
+			t.Fatal("seed cell", i)
+		}
+	}
+	late := registrar.Restriction{Instance: "late", Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
+	n.local.mu.Lock()
+	err := n.persistHeld(h)
+	deferred := n.deferRestriction(restrictionMessage{late.Instance, late.Generation, registrar.Delta{Record: &late}})
+	n.local.mu.Unlock()
+	if err != nil || deferred != nil || !n.local.uncertain {
+		t.Fatal("seed pending denial", err, deferred)
+	}
+	instance("k")
+	n.publishApplied()
+	l := &n.local
+	if l.uncertain || l.pending != nil || !l.held.Blocked("late", "g") || l.held.Blocked("i0", "g") {
+		t.Fatal("freed room did not admit the pending denial")
+	}
+	rows, err := n.cfg.LoadLocal(context.Background())
+	if err != nil || rows["pending"] != nil || rows["held"] == nil {
+		t.Fatal("pending row outlived its admission", err)
 	}
 }

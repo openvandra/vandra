@@ -216,7 +216,7 @@ func (n *Node) persistJoin(js *joinState) error {
 				return (registrar.Result{Code: code}).Err()
 			}
 		}
-		return o.encode()
+		return o.encode(n.cfg.Network)
 	}
 	return n.replaceOverlay(prepare, func(o overlay) error { return n.commitJoin(js, o) })
 }
@@ -228,7 +228,7 @@ func (n *Node) commitJoin(js *joinState, o overlay) error {
 		if err := tx.Drop(registrar.Collection); err != nil {
 			return err
 		}
-		if err := putHeld(tx, n.cfg.Network, o.body); err != nil {
+		if err := o.rows.put(tx); err != nil {
 			return err
 		}
 		if err := tx.Delete(LocalCollection, "transition"); err != nil {

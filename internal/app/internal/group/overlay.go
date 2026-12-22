@@ -1,6 +1,9 @@
 package group
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"sync"
 
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
@@ -16,25 +19,59 @@ const optimisticAttempts = 4
 type overlay struct {
 	version uint64
 	held    registrar.Restrictions
-	// body is the encoded held overlay, nil when it is not to be saved.
-	body []byte
-	view *registrar.Machine
+	// rows are the encoded held overlay, nil when it is not to be saved.
+	rows    heldRows
+	view    *registrar.Machine
+	pending *restrictionMessage
+	// cleared is set when held admits pending, which the commit then drops.
+	cleared bool
 }
 
 func (n *Node) baseOverlay() overlay {
 	l := &n.local
 	l.mu.Lock()
-	o := overlay{version: l.version, held: l.held}
+	o := overlay{version: l.version, held: l.held, pending: l.pending}
 	l.mu.Unlock()
 	o.held = o.held.Clone()
 	return o
 }
 
-func (o *overlay) encode() error {
-	o.body = o.held.Encode()
-	if len(o.body) > 9<<20 {
-		o.body = nil
-		return registrar.ErrFull
+func (o *overlay) encode(network string) error {
+	rows, err := encodeHeld(network, o.held)
+	o.rows = rows
+	return err
+}
+
+// heldRows are the chunks of an encoded held overlay and the manifest that
+// names their hash, built before any transaction takes them.
+type heldRows map[string][]byte
+
+func encodeHeld(network string, h registrar.Restrictions) (heldRows, error) {
+	b := h.Encode()
+	if len(b) > 9<<20 {
+		return nil, registrar.ErrFull
+	}
+	m := heldManifest{Network: network, Hash: sha256.Sum256(b)}
+	rows := heldRows{}
+	for len(b) > 0 {
+		part := b[:min(256<<10, len(b))]
+		rows[fmt.Sprintf("held-%d", m.Count)] = part
+		b = b[len(part):]
+		m.Count++
+	}
+	meta, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	rows["held"] = meta
+	return rows, nil
+}
+
+func (r heldRows) put(tx registrar.Tx) error {
+	for key, b := range r {
+		if err := tx.Put(LocalCollection, key, b); err != nil {
+			return err
+		}
 	}
 	return nil
 }
