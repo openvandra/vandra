@@ -101,6 +101,31 @@ func TestReadFailureAfterRetryDropped(t *testing.T) {
 	}
 }
 
+func TestReadRetryWaitingForSlot(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent {
+		return recoveringGate{g, new(atomic.Int32), errors.New("503 Service Unavailable"), 1}
+	}, func(a *App) { a.SessionLimits.MaxActive = 1 })
+	create(f)
+	f.must("session.create", &apppb.CreateSession{Id: sidB, Agent: "gate", Cwd: t.TempDir()})
+	f.send(sid, "pending")
+	f.waitIdle(sid)
+	f.send(sidB, "occupy slot")
+	f.started("occupy slot")
+	f.must("session.retry", &apppb.RetrySession{SessionId: sid})
+	f.eventually("retry queued for a slot", func() bool {
+		return f.queueIndex(sid).WaitingForSlot && f.session(sid).Retry == nil
+	})
+	q := f.queue(sid)
+	if len(q) != 1 || q[0].Retry == 0 || len(readOne(f, "").Turns) != 0 {
+		t.Fatalf("queued retry reported as terminal: %v", q)
+	}
+	f.send(sid, "unrelated")
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: q[0].Id})
+	if page := readOne(f, ""); len(page.Turns) != 1 || page.Turns[0].Role != "notice" {
+		t.Fatalf("ordinary queued message hid the failure: %v", page)
+	}
+}
+
 func TestReadColdFailureAfterCompaction(t *testing.T) {
 	f, g := newCompactFixture(t)
 	f.must("session.compact", compactNow())
@@ -127,6 +152,20 @@ func TestReadColdFailureAfterCompaction(t *testing.T) {
 	}
 	if prev := readOne(f, page.Before); len(prev.Turns) != 1 || prev.Turns[0].Role != "compaction" {
 		t.Fatalf("missing prior compaction: %v", prev)
+	}
+	// An external exchange changes the native log without a Node turn.
+	setCompactSession(f, func(s *apppb.Session) { s.Elsewhere = &apppb.Elsewhere{Busy: true} })
+	ref := SessionRef{ID: sid, Native: f.session(sid).Native}
+	if err := g.write(ref, "user", "outside", "question"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.write(ref, "agent", "reply", "external answer"); err != nil {
+		t.Fatal(err)
+	}
+	setCompactSession(f, func(s *apppb.Session) { s.Elsewhere = nil })
+	f.app.transcripts.forget(sid)
+	if latest := readOne(f, ""); len(latest.Turns) != 1 || latest.Turns[0].Text != "external answer" {
+		t.Fatalf("old failure hid an external reply: %v", latest)
 	}
 }
 
