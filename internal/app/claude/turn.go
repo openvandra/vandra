@@ -29,6 +29,16 @@ const (
 )
 
 func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output) error {
+	return a.turn(ctx, s, prompt, out, true)
+}
+
+// ExecutionReceipts: a turn's receipt is drawn for it and kept beside its
+// process's holder.
+func (a *Agent) ExecutionReceipts() {}
+
+// turn runs a turn; receipted, acknowledged with an execution receipt, as
+// a compaction is not.
+func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output, receipted bool) error {
 	message, err := content(prompt)
 	if err != nil {
 		return err
@@ -72,14 +82,28 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	p.markWoken(false)
 	p.working()
 	if err := p.h.Mark(); err != nil {
+		_ = a.forget(s)
 		p.kill()
 		return fmt.Errorf("claude: %w", err)
+	}
+	// The turn is acknowledged with its receipt, a compaction with none,
+	// before anything of it is sent.
+	if receipted {
+		err = a.acknowledge(s, out)
+	} else {
+		err = a.forget(s)
+	}
+	if err != nil {
+		_ = a.forget(s)
+		p.rest(err)
+		return err
 	}
 	stopServing := p.serve(ctx, out, nil)
 	defer stopServing()
 	out.Submitted()
 	input := userFrame(s.Native, message)
 	if err := p.send(input); err != nil {
+		_ = a.forget(s)
 		p.kill()
 		return err
 	}
@@ -88,6 +112,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	t.owed = owed
 	t.inputID = input["uuid"].(string)
 	err = a.follow(t, s, frames)
+	a.ended(ctx, s, err)
 	p.rest(err)
 	return err
 }
