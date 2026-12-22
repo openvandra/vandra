@@ -18,6 +18,14 @@ import (
 )
 
 func TestTrialRetryAfterLeaseRelease(t *testing.T) {
+	for _, other := range [][]string{{"/bin/sleep", "60"}, {"/bin/cat"}} {
+		t.Run(filepath.Base(other[0]), func(t *testing.T) { retryAfterLeaseRelease(t, other) })
+	}
+}
+
+// retryAfterLeaseRelease has the command argv lead a group whose ID was
+// the trial's.
+func retryAfterLeaseRelease(t *testing.T, argv []string) {
 	base := shortDir(t)
 	log := slog.New(slog.DiscardHandler)
 	old := newTrials(base, nil, log)
@@ -33,8 +41,12 @@ func TestTrialRetryAfterLeaseRelease(t *testing.T) {
 		t.Fatalf("occupied directory: %v", err)
 	}
 	// Simulate the recorded group ID being reused after the trial exits.
-	other := exec.CommandContext(t.Context(), "/bin/sleep", "60")
+	other := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
 	other.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Kept open, so that one reading it stays.
+	if _, err := other.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
 	if err := other.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +60,28 @@ func TestTrialRetryAfterLeaseRelease(t *testing.T) {
 	old.lease = nil
 	if err := trial.try(t.Context(), os.Args[0], release); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTrialGroupReuse(t *testing.T) {
+	for err, left := range map[error]bool{syscall.ESRCH: true, syscall.EPERM: true, syscall.EINVAL: false} {
+		if groupLeft(err) != left {
+			t.Errorf("%v: left %v", err, !left)
+		}
+	}
+	for ps, unrelated := range map[string]bool{
+		"Ss   /usr/sbin/cron\n":                      true,
+		"S    /bin/sleep 60\n":                       true,
+		"S    /tmp/vandra update-trial --dir /tmp\n": false,
+		"Z    [cron] <defunct>\n":                    false,
+		"Z    (cron)\n":                              false,
+		"S    [cron]\n":                              false,
+		"S\n":                                        false,
+		"":                                           false,
+	} {
+		if unrelatedLeader(ps) != unrelated {
+			t.Errorf("%q: unrelated %v", ps, !unrelated)
+		}
 	}
 }
 

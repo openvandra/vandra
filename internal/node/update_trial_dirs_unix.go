@@ -125,19 +125,35 @@ func (t *trials) removeIdleTrial(dir string) (removed bool) {
 // A reused group ID can name an unrelated leader. Without a readable
 // leader the group may still contain children of the original trial.
 func trialGroupGone(pid int) bool {
-	if err := syscall.Kill(-pid, 0); errors.Is(err, syscall.ESRCH) {
-		return true
-	} else if err != nil {
-		return false
+	if err := syscall.Kill(-pid, 0); err != nil {
+		return groupLeft(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/ps", "-ww", "-p", strconv.Itoa(pid), "-o", "command=")
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-ww", "-p", strconv.Itoa(pid), "-o", "stat=", "-o", "command=")
 	output := &bounded{max: maxTrialReport}
 	cmd.Stdout = output
 	if cmd.Run() != nil || output.truncated {
 		return false
 	}
-	command := strings.TrimSpace(string(output.head))
-	return strings.Contains(command, " ") && !strings.Contains(command, " "+TrialCommand+" ")
+	return unrelatedLeader(string(output.head))
+}
+
+// groupLeft reads the error of signalling a trial's group. A trial runs as
+// this user, so a group with nothing this user may signal is not its.
+func groupLeft(err error) bool {
+	return errors.Is(err, syscall.ESRCH) || errors.Is(err, syscall.EPERM)
+}
+
+// unrelatedLeader says whether ps, a process's state and command, is known
+// to be of something other than a trial.
+func unrelatedLeader(ps string) bool {
+	state, command, _ := strings.Cut(strings.TrimSpace(ps), " ")
+	command = strings.TrimSpace(command)
+	// A process that has ended or is ending tells its name alone, in
+	// brackets, as does one whose arguments ps cannot read.
+	if command == "" || strings.ContainsAny(state, "ZE") || strings.ContainsAny(command[:1], "([") {
+		return false
+	}
+	return !strings.Contains(command, " "+TrialCommand+" ")
 }
