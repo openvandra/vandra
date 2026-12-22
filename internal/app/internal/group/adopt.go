@@ -190,7 +190,7 @@ func (n *Node) promotedCreator(p RecoveryPlan) bool {
 }
 
 func (n *Node) offerAdoption(from uint64, d decision) {
-	if n.cfg.Witness || n.cfg.Exchange == nil {
+	if n.cfg.Witness || n.cfg.Exchange == nil || n.cfg.Peers == nil {
 		return
 	}
 	// Read before the roster, so no proof outlives a change of it.
