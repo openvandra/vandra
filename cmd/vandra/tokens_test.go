@@ -59,12 +59,28 @@ func TestLocalTokenLifecycle(t *testing.T) {
 		}
 		return strings.TrimSpace(out.String())
 	}
-	for _, bad := range [][]string{{"--scope", "project=relative"}, {"--scope", "session="}, {"--level", "manage"}, {"--expires", "-1s"}} {
+	for _, bad := range [][]string{{"--scope", "project=relative"}, {"--scope", "session="}, {"--level", "manage"}, {"--expires", "-1s"}, {"--level", "control", "--request-input"}} {
 		out.Reset()
 		if err := runTokens(append([]string{"create", "--dir", dir, "--name", "invalid"}, bad...), &out); err == nil || out.Len() != 0 {
 			t.Errorf("invalid creation %v", bad)
 		}
 	}
+	// A read token may carry requestInput; it is listed, and revoked as any.
+	tokens("create", "--name", "observer", "--scope", "session="+session.ID, "--request-input")
+	var observers struct {
+		Rows []struct {
+			ID   string
+			Data struct {
+				Level        string
+				RequestInput bool
+			}
+		}
+	}
+	if json.Unmarshal([]byte(tokens("list")), &observers) != nil || len(observers.Rows) != 1 ||
+		observers.Rows[0].Data.Level != "TOKEN_LEVEL_READ" || !observers.Rows[0].Data.RequestInput {
+		t.Fatalf("observer token listed as %+v", observers)
+	}
+	tokens("revoke", observers.Rows[0].ID)
 	var owner string
 	for _, scope := range []string{"node", "project=" + t.TempDir(), "session=" + session.ID, "network"} {
 		args := []string{"--name", "synthetic"}
