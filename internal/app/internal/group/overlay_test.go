@@ -290,6 +290,8 @@ func TestInstallOverlayKeepsCapturedRoster(t *testing.T) {
 
 // Pending or uncertain local state may differ from what is durable, so an
 // adoption's overlay is not saved over it, even with the version unchanged.
+// The evidence is another origin of a cell already held, so a full overlay
+// has room for it and only the state refuses it.
 func TestInstallOverlayRefusesAmbiguousLocalState(t *testing.T) {
 	cases := map[string]func(*testing.T, *Node, func() (registrar.Restriction, error)){
 		"pending denial": func(t *testing.T, n *Node, _ func() (registrar.Restriction, error)) {
@@ -320,8 +322,8 @@ func TestInstallOverlayRefusesAmbiguousLocalState(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			n, disable := narrowingNode(t)
 			token, h := heldCut(t, n)
-			extra := registrar.Restriction{Instance: "y", Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
-			if h.MergeIsolation("y", "g", registrar.Evidence{}, &extra) != registrar.CodeOK {
+			extra := registrar.Restriction{Instance: "i0", Generation: "g", Origin: "p", Effect: "isolate", Hi: 1}
+			if h.MergeIsolation("i0", "g", registrar.Evidence{}, &extra) != registrar.CodeOK {
 				t.Fatal("seed adoption evidence")
 			}
 			ambiguous(t, n, disable)
@@ -329,11 +331,15 @@ func TestInstallOverlayRefusesAmbiguousLocalState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if full := n.local.held.Clone(); full.Merge(h) != registrar.CodeOK {
+				t.Fatal("the overlay has no room for the evidence")
+			}
 			if _, err = n.installOverlay(token, h); !errors.Is(err, ErrChanged) {
 				t.Fatal("installed over ambiguous local state", err)
 			}
 			after, err := n.cfg.LoadLocal(context.Background())
-			if err != nil || !bytes.Equal(before["held"], after["held"]) || n.local.held.Blocked("y", "g") {
+			_, installed := n.local.held.Cells["i0/g"].Origins["p"]
+			if err != nil || !bytes.Equal(before["held"], after["held"]) || installed {
 				t.Fatal("saved the overlay over ambiguous local state", err)
 			}
 		})
