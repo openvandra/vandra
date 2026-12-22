@@ -16,16 +16,16 @@ func TestRecoveryQueryIsNotReachabilityForAChange(t *testing.T) {
 	n := w.nodes[nodeA]
 	n.cfg.LoadLocal = n.cfg.Store.Load
 	n.cfg.Peers = func() []uint64 { return []uint64{nodeB, laptop} }
-	remove := consensus.Change{Node: laptop, Remove: true}
+	add := consensus.Change{Node: 5, Raft: 5, Role: consensus.Learner}
 	_, _ = n.RecoveryQuery(context.Background(), nodeB, []byte("{}"))
 	if !n.heardSince(nodeB, w.now) {
 		t.Fatal("the query was not noted")
 	}
-	if _, err := n.ChangeMembers(remove); !errors.Is(err, ErrNoMajority) {
+	if _, err := n.ChangeMembers(add); !errors.Is(err, ErrNoMajority) {
 		t.Fatal("counted a voter that only sent a recovery query", err)
 	}
 	n.Recv(nodeB, envelope(kindInstalled, nil))
-	if _, err := n.ChangeMembers(remove); errors.Is(err, ErrNoMajority) {
-		t.Fatal("did not count a voter heard from in the group")
+	if _, err := n.ChangeMembers(add); !errors.Is(err, consensus.ErrNotLeader) {
+		t.Fatal("did not count a voter heard from in the group", err)
 	}
 }
