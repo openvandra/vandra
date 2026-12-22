@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -26,7 +27,12 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	}
 	msgs, stop := r.subscribe(s.Native, provider)
 	defer stop()
-	th, err := a.openThread(ctx, r, s, out, true)
+	held := &accountLater{Output: out}
+	th, err := a.openThread(ctx, r, s, held, true)
+	if errors.Is(err, errBusy) && s.Receipt != "" {
+		// It runs a turn nothing says is this one.
+		return unconfirmed(s)
+	}
 	if err != nil {
 		return err
 	}
@@ -37,16 +43,20 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	}
 	if last != nil && !th.found.admits(last) {
 		a.forgetLoaded(r, thread)
-		return errUnnamed
+		return unconfirmed(s)
 	}
 	// The thread's latest turn is another when the earlier Node stopped
 	// before starting this one.
 	if last == nil || !last.started(s) {
 		return app.ErrNoTurn
 	}
-	if active, _ := r.activeTurn(thread); active != "" && active != last.ID {
+	active, _ := r.activeTurn(thread)
+	if err := confirm(s, out, thread, last.ID, active); err != nil {
 		a.forgetLoaded(r, thread)
-		return errUnnamed
+		return err
+	}
+	if err := held.told(out); err != nil {
+		return err
 	}
 	t := &turn{ctx: ctx, r: r, out: out, thread: thread, id: last.ID, cwd: s.Cwd, spawned: a.noteChild,
 		text: map[string]*partial{}, changes: map[string]json.RawMessage{}, asks: map[string]context.CancelFunc{}}

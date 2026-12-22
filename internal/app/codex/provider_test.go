@@ -1585,6 +1585,12 @@ func TestReattachActiveContradictionDoesNotCacheLoadedForNextTurn(t *testing.T) 
 			if err := a.Reattach(ctx(t), bound, &recorder{}); !errors.Is(err, errBusy) {
 				t.Fatalf("expected Reattach errBusy for %s, got %v", tc.name, err)
 			}
+			// Held to a receipt, the turn is not the one the thread runs.
+			receipted := bound
+			receipted.Receipt = receipt("thr-ext", "turn-T2")
+			if err := a.Reattach(ctx(t), receipted, &receipting{recorder: &recorder{}}); !errors.Is(err, app.ErrReceiptMismatch) {
+				t.Fatalf("expected Reattach ErrReceiptMismatch for %s, got %v", tc.name, err)
+			}
 			a.mu.Lock()
 			_, loaded := a.loaded["thr-ext"]
 			cachedPath := a.paths["thr-ext"]
