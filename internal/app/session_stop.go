@@ -29,7 +29,11 @@ type Stopping interface {
 type stopAsk struct {
 	start    bool
 	idleOnly bool
+	// wakes, if set, is why the process is not to be kept for its wakeups.
+	wakes wakesWhy
 }
+
+func (s stopAsk) forWakes() bool { return s.wakes != wakesWhy{} }
 
 func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 	var m apppb.StopSession
@@ -131,10 +135,15 @@ func (a *App) stoppable(tx state.Tx, id string) (*apppb.Session, error) {
 }
 
 // askStop records what session id's process is asked to do, the last ask
-// replacing one not yet taken, for step to take once no turn runs.
+// replacing one not yet taken, for step to take once no turn runs; but one
+// for want of room replaces none.
 func (a *App) askStop(id string, ask stopAsk) error {
 	a.mu.Lock()
 	_, asked := a.stopAsks[id]
+	if asked && ask.forWakes() {
+		a.mu.Unlock()
+		return nil
+	}
 	if !asked && len(a.stopAsks)+len(a.stopping) >= maxStops {
 		a.mu.Unlock()
 		return &state.Rejection{Code: "busy", Message: "too many processes are being stopped or started"}
@@ -205,6 +214,12 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		a.touch(id)
 		a.pokeProcesses()
 	}()
+	if ask.forWakes() {
+		if err := a.stopWaking(ctx, id, ask.wakes, l); err != nil && ctx.Err() == nil {
+			slog.Warn("a process kept for its wakeups not stopped", "session", id, "error", err)
+		}
+		return
+	}
 	st, ok := as[Stopping](l.Agent)
 	if !ok {
 		return

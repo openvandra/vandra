@@ -38,6 +38,8 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 	}
 	out := &apppb.SessionRead{}
 	var failed int64
+	// said is what happened in the session since its latest turn.
+	var said string
 	if err := r.a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, req.GetId())
 		if err != nil {
@@ -46,6 +48,13 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 		out.Session = r.a.sessionParty(s)
 		if req.GetBefore() == "" && terminalReadFailure(s) {
 			failed = s.Turns
+		}
+		if req.GetBefore() == "" && s.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
+			last, _, err := loadTurn(tx, req.GetId(), turnID(s.GetTurns()))
+			if err != nil {
+				return err
+			}
+			said = noteText(last.GetOutcome().GetNote())
 		}
 		out.WaitingForEarlierWork, err = earlierWorkWait(tx, req.GetId())
 		return err
@@ -85,8 +94,14 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 			return nil, err
 		}
 	}
-	if notice != "" {
-		limit--
+	var notices []*apppb.ReadTurn
+	size := 0
+	for _, text := range []string{notice, said} {
+		if text != "" {
+			notices = append(notices, &apppb.ReadTurn{Role: "notice", Text: text})
+			size += len(text)
+			limit = max(limit, 1) - 1
+		}
 	}
 	from := max(before-min(before, uint64(limit)), min(head.Start, before))
 	if from > 0 {
@@ -94,7 +109,6 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 	}
 	out.Turns = []*apppb.ReadTurn{}
 	var offsets []uint64
-	size := len(notice)
 	for from < before {
 		page, err := r.a.transcripts.readLog(ctx, log, from, int(before-from), 256<<10)
 		if err != nil {
@@ -124,9 +138,7 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 			}
 		}
 	}
-	if notice != "" {
-		out.Turns = append(out.Turns, &apppb.ReadTurn{Role: "notice", Text: notice})
-	}
+	out.Turns = append(out.Turns, notices...)
 	return proto.Marshal(out)
 }
 

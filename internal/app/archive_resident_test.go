@@ -21,6 +21,7 @@ type residentAgent struct {
 	onStop      func(string)
 	stopper     ArchiveStopper
 	checkWakes  func(context.Context) error
+	stopSession func(string) error
 }
 
 func (agent *residentAgent) CheckWakes(ctx context.Context, _ SessionRef) error {
@@ -75,6 +76,11 @@ func (agent *residentAgent) StopForArchive(ctx context.Context, session SessionR
 }
 
 func (agent *residentAgent) StopSession(_ context.Context, session SessionRef) error {
+	if agent.stopSession != nil {
+		if err := agent.stopSession(session.ID); err != nil {
+			return err
+		}
+	}
 	agent.processes.Delete(session.ID)
 	return nil
 }

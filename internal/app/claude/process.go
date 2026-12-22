@@ -202,6 +202,9 @@ type kept struct {
 	Tasks       bool            `json:"tasks,omitempty"`
 	// Installed is the program it runs, as Installed named it.
 	Installed string `json:"installed,omitempty"`
+	// Wakeups is what it was known to have scheduled at rest: what changed
+	// since is in the output the holder replays.
+	Wakeups *keptWakeups `json:"wakeups,omitempty"`
 }
 
 type listener struct {
@@ -318,6 +321,7 @@ func adopt(h *agentprocess.Held) *process {
 	p.commands, p.nativeCommands = decodeCommands(k.Commands), k.Commands
 	p.mcp.tools, p.mcp.key = k.Tools, k.ToolsKey
 	p.woken, p.session, p.resting, p.native, p.tasks = k.Woken, k.Session, k.Resting, k.Native, k.Tasks
+	p.wakeups = k.Wakeups.wakeups()
 	p.replayUnknown = h.Replay < 0
 	p.inherited = true
 	var init struct {
@@ -331,7 +335,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed})
+	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed, Wakeups: p.wakeups.keep()})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)
@@ -385,8 +389,8 @@ func (p *process) read(out io.Reader) {
 			continue
 		}
 		if f.Type == "assistant" {
-			if called, durable := schedules(f.Message); called {
-				p.scheduling(durable)
+			if tools := schedules(f.Message); tools.any() {
+				p.scheduling(tools)
 			}
 		}
 		// A turn's result is taken as ending it only once routed, below,

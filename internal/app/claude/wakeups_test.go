@@ -214,7 +214,8 @@ func TestAWakeupAtAnUnreadableTimeIsStillListed(t *testing.T) {
 	} {
 		p := &process{}
 		p.setWakeups([]byte(`{"session_crons":` + c.list + `}`))
-		if w := p.wakeups; !w.known || w.count != c.count || w.next != c.next {
+		// Those at no known time come first.
+		if w := p.wakeups; !w.known || w.count != c.count || w.list[c.count-1].Next != c.next {
 			t.Errorf("%s: %+v", c.list, w)
 		}
 	}
@@ -223,7 +224,7 @@ func TestAWakeupAtAnUnreadableTimeIsStillListed(t *testing.T) {
 // The answer to initialize is taken after what followed it may have been.
 func TestInitialWakeupsDoNotReplaceLaterOnes(t *testing.T) {
 	p := &process{init: []byte(`{"work_in_flight":{"session_cron_list":[]}}`)}
-	p.scheduling(false)
+	p.scheduling(schedulers{Cron: true})
 	p.initWakeups()
 	if p.wakeups.known || !p.wakeups.called {
 		t.Fatalf("an older list hid a schedule: %+v", p.wakeups)

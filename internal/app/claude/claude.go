@@ -358,9 +358,10 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		case c.carries && !c.sameRun:
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case c.carries || alive && !cur.retire && same && current:
+		case c.carries || alive && same && (!cur.retire && current || waking(cur)):
 			// One that woke, or may be about to, carries the turn it begins;
-			// one carrying work, with the tools and program it has.
+			// one carrying work, or with a wakeup scheduled, with the tools
+			// and program it has.
 			cur.busy = true
 			a.mu.Unlock()
 			return cur.proc, nil, nil
@@ -552,12 +553,14 @@ func (a *Agent) PruneAround(tasked func(id string) (tasked, known bool)) {
 // idlest is the session whose process has gone longest without a turn,
 // among those that may be ended to make room: ended already, or at rest
 // and known done with any work of their own, as settled says. One that may
-// carry work, or whose tasks are not known, is never ended for room.
+// carry work, or whose tasks are not known, is never ended for room, nor
+// one with a wakeup scheduled: the Node, which can tell its session, ends
+// those there are too many of.
 // Called with a.mu held.
 func (a *Agent) idlest() string {
 	var id string
 	for k, cur := range a.procs {
-		if cur.busy || cur.ending != nil || cur.proc == nil || !settled(cur) {
+		if cur.busy || cur.ending != nil || cur.proc == nil || !settled(cur) || waking(cur) {
 			continue
 		}
 		if id == "" || cur.used.Before(a.procs[id].used) {

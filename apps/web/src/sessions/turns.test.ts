@@ -1,4 +1,4 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import {
   ItemSchema,
   SessionSchema,
@@ -271,6 +271,38 @@ describe("failed turns", () => {
       "user",
       "error:0:held",
       "user",
+    ]);
+  });
+
+  it("keep saying what happened after them, but the latest", () => {
+    const note = (atMs: bigint) => ({
+      atMs,
+      kind: { case: "wakeupsStopped" as const, value: {} },
+    });
+    const noted = (n: bigint, start: number, prompt?: string) =>
+      create(TurnSchema, {
+        id: turnId(n),
+        start: BigInt(start),
+        epoch,
+        outcome: { status: TurnStatus.COMPLETED, note: note(n) },
+        ...(prompt ? { prompt, unrecorded: true } : {}),
+      });
+    const records = [noted(1n, 0), noted(2n, 2, "go"), noted(3n, 2)];
+    const entries = [user("u1", 0), agent("a1", 1), prompt(2n, 2), user("u3", 2), agent("a3", 3)];
+    const notes = (lastTurn: MessageInitShape<typeof TurnOutcomeSchema>) =>
+      rows(
+        entries,
+        create(SessionSchema, { state: SessionState.IDLE, turns: 3n, lastTurn }),
+        records,
+        0n,
+        epoch,
+      ).flatMap((r) => (r.kind === "turn" ? [`${r.state}:${r.error}:${r.note?.atMs}`] : []));
+    const earlier = ["done:undefined:1", "done:undefined:2"];
+    expect(notes({ note: note(3n) })).toEqual([...earlier, "done:undefined:undefined"]);
+    // The process then failed to start, which the session says instead.
+    expect(notes({ status: TurnStatus.FAILED, error: "no" })).toEqual([
+      ...earlier,
+      "done:undefined:3",
     ]);
   });
 });

@@ -22,8 +22,9 @@ const adoptTimeout = 2 * time.Second
 // turns with work in flight, for the next Node to take on: one with
 // subagents or commands at work in the background carries on with them,
 // and begins a turn on its own when they end; one that began a turn on its
-// own carries on with it. Those with nothing to do end, so that none
-// outlives the Node that started it.
+// own carries on with it; one with a wakeup scheduled wakes as it is due.
+// Those with nothing to do end, so that none outlives the Node that
+// started it.
 func (a *Agent) Detach() { a.stop(true) }
 
 // Close stops every Claude Code, letting idle ones finish writing. Those
@@ -65,7 +66,7 @@ func (a *Agent) stop(detach bool) {
 	busyWith := map[string]bool{}
 	for id, cur := range procs {
 		if cur.proc != nil && cur.ending == nil {
-			busyWith[id] = !settled(cur)
+			busyWith[id] = !settled(cur) || waking(cur)
 		}
 	}
 	a.mu.Unlock()
@@ -215,7 +216,9 @@ func (a *Agent) Processes(context.Context) (map[string]app.Process, error) {
 			cur.proc.mu.Lock()
 			provider := providerOf(cur.proc.provider)
 			cur.proc.mu.Unlock()
-			out[id] = app.Process{Pid: cur.proc.h.Pid, Provider: provider, ProviderKnown: true, Carries: cur.retire && !settled(cur), Tasks: cur.proc.hasTasks(), Wakes: cur.proc.wakesNow()}
+			row := app.Process{Pid: cur.proc.h.Pid, Provider: provider, ProviderKnown: true, Carries: cur.retire && !settled(cur), Tasks: cur.proc.hasTasks()}
+			cur.proc.wakesNow(&row)
+			out[id] = row
 		}
 	}
 	return out, nil

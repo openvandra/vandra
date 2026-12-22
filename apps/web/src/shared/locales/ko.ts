@@ -1669,6 +1669,18 @@ export const ko = {
   "retry.drop": "다시 시도 안 함",
   "retry.label": "자동 재시도 {n}/{of}",
   "turn.interrupted": "에이전트가 완료하기 전에 중지했습니다",
+  "note.wakeupsStopped": "예약된 깨우기가 중지됨 · {at}",
+  "note.wakeupsTooMany":
+    "예약된 깨우기가 중지됨: 이 기기는 깨우기가 예약된 유휴 대화를 최대 {n}개까지 유지합니다 · {at}",
+  "note.wakeupsMemory": "예약된 깨우기가 중지됨: 이 기기의 메모리가 부족했습니다 · {at}",
+  "note.recurring": "반복",
+  "note.once": "한 번",
+  "note.onceSelf": "한 번, 에이전트가 스스로 설정함",
+  "note.due": "예정 {at}",
+  "note.dueUnknown": "시간 알 수 없음",
+  "note.moreWakeups": "{n}개 더",
+  "note.wakeupsBack":
+    "메시지를 보내면 반복 예약과 아직 시간이 되지 않은 일회성 예약이 복원됩니다. 에이전트가 스스로 설정한 예약은 복원되지 않습니다.",
   "tool.call": "{tool}: {title}",
   "tool.failed": "{call} (실패)",
   "tool.delegate.running": "넘기는 중: {title}",

@@ -1174,6 +1174,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.processesLoop(ctx) })
 	if a.DataDir != "" {
 		a.startResources(ctx)
+		a.turns.Go(func() { a.wakesLoop(ctx) })
 	}
 	a.turns.Go(func() { a.turnScanLoop(ctx) })
 	a.turns.Go(func() { a.ledgerLoop(ctx) })

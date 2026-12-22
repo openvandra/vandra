@@ -1669,6 +1669,18 @@ export const en = {
   "retry.drop": "Don't retry",
   "retry.label": "Automatic retry {n} of {of}",
   "turn.interrupted": "The agent stopped before it finished",
+  "note.wakeupsStopped": "Scheduled wakeups were stopped · {at}",
+  "note.wakeupsTooMany":
+    "Scheduled wakeups were stopped: this machine keeps at most {n} idle conversations with wakeups · {at}",
+  "note.wakeupsMemory": "Scheduled wakeups were stopped: this machine was short of memory · {at}",
+  "note.recurring": "Recurring",
+  "note.once": "Once",
+  "note.onceSelf": "Once, set by the agent for itself",
+  "note.due": "due {at}",
+  "note.dueUnknown": "time unknown",
+  "note.moreWakeups": "{n} more",
+  "note.wakeupsBack":
+    "Send a message to bring back recurring wakeups and one-time ones not yet due. Those the agent set for itself do not come back.",
   "tool.call": "{tool}: {title}",
   "tool.failed": "{call} (failed)",
   "tool.delegate.running": "Handing off: {title}",

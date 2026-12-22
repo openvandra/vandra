@@ -6,6 +6,28 @@ The list of wakeups Claude Code 2.1.355 gives, some at a fraction of a
 millisecond, is now read. Before, a session whose only ones were scheduled
 by a subagent could be archived, and lost them.
 
+An idle Claude Code process with wakeups known to be scheduled is now kept,
+as they end with it: it is not ended to make room for another session, nor
+once a restarted Node has taken it on, and it keeps running when the tools
+or the program it was started with change. A machine keeps one such
+process for each GiB of memory, at least 32 and at most 128, and fewer
+while many other sessions run. Past that, or while memory stays short, the
+Node stops those unused the longest, never one at work, with background
+tasks or about to wake. The conversation then says what was stopped, when
+it was due and how to get it back, also where the command line or an agent
+reads it; where that cannot be written, the process is kept. Clients from
+before this release do not show it, and guests are not told.
+
+After the Node stops, as when the desktop app quits, a session with
+wakeups lives on for up to about 31 minutes. What is due then still fires
+and uses the account's quota. The first upgrade to this release is still
+carried out by the old version on its way out, which ends idle sessions
+with their wakeups.
+
+Stopping a Claude Code process that does not answer now ends it within a
+time limit, and one a restarted Node could not take on is listed and can
+be stopped.
+
 # 0.2.105
 
 ## Archiving
