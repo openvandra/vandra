@@ -56,7 +56,13 @@ import { MachineLink } from "./NodeLabel.tsx";
 import { relative } from "./PastSessions.tsx";
 import { routeHref } from "./route.ts";
 import { UpdateConfirm } from "./UpdateConfirm.tsx";
-import { updateError, updateOffered, updateStatus } from "./update.ts";
+import {
+  updateError,
+  updateFailure,
+  updateOffered,
+  updateRefused,
+  updateStatus,
+} from "./update.ts";
 
 // AllMachinesPage is every machine's Vandra and agents: a section each
 // machine, a row each agent, and updating every one that has a newer
@@ -179,6 +185,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
       m.node.entry.state === "connected" &&
       m.update &&
       updateOffered(m.update) &&
+      !updateRefused(m.update) &&
       !underway(plan, m.node.entry.key),
   );
   const agentUpdates = machines.flatMap((m) =>
@@ -350,7 +357,9 @@ function VandraCell({
       <span className={update.available ? "text-foreground" : "text-muted-foreground"}>
         {t("machine.vandraColumn")} {update.version}
       </span>
-      {error && <span className="text-destructive">{t("agents.failed")}</span>}
+      {(error || updateFailure(update)) && (
+        <span className="text-destructive">{t("agents.failed")}</span>
+      )}
     </span>
   );
 }

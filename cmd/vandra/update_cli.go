@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/node"
@@ -22,8 +23,43 @@ type updateResult struct {
 	Running []string `json:"running"`
 	Action  string   `json:"action"`
 	Error   string   `json:"error,omitempty"`
+	// Failure is why the target was not installed, now or before.
+	Failure *updateFailure `json:"failure,omitempty"`
 	plan    *apppb.PlannedUpdate
+	refused bool
 }
+
+type updateFailure struct {
+	Version  string     `json:"version"`
+	Built    int64      `json:"built"`
+	Stage    string     `json:"stage"`
+	Reason   string     `json:"reason"`
+	Detail   string     `json:"detail"`
+	FailedAt time.Time  `json:"failed_at"`
+	Required bool       `json:"required"`
+	Refused  bool       `json:"refused"`
+	RetryAt  *time.Time `json:"retry_at,omitempty"`
+}
+
+// failureOf is the failure u tells of plan's release, nil if none.
+func failureOf(u *apppb.Update, plan *apppb.PlannedUpdate) *updateFailure {
+	f := u.LastFailure
+	if f == nil || plan == nil || f.Version != plan.Version || f.Built != plan.Built {
+		return nil
+	}
+	out := &updateFailure{
+		Version: f.Version, Built: f.Built, Detail: f.Detail, FailedAt: time.UnixMilli(f.FailedMs).UTC(), Required: f.Required, Refused: f.Refused,
+		Stage:  strings.ToLower(strings.TrimPrefix(f.Stage.String(), "UPDATE_STAGE_")),
+		Reason: strings.ToLower(strings.TrimPrefix(f.Reason.String(), "UPDATE_FAILURE_REASON_")),
+	}
+	if f.RetryMs != 0 {
+		at := time.UnixMilli(f.RetryMs).UTC()
+		out.RetryAt = &at
+	}
+	return out
+}
+
+const retryHint = "It is not installed again unless you run vandra update --retry-refused"
 
 func (r *updateResult) print(out io.Writer) {
 	_, _ = fmt.Fprintf(out, "%s (%.12s)  %s -> %s  %s  %s", r.Name, r.Key, r.Current, r.Target, r.Package, r.Action)
@@ -80,11 +116,12 @@ func runUpdate(args []string, out io.Writer) error {
 	fl.Var(&names, "node", "exact name or signing key prefix (repeatable)")
 	all := fl.Bool("all", false, "update this Network’s owner Nodes, local last (excludes borrowed Exits)")
 	anyway := fl.Bool("update-anyway", false, "cancel active agent installs and allow restarts to interrupt turns, like Update anyway in the app")
+	retry := fl.Bool("retry-refused", false, "try again a release that failed its trial start on a Node before")
 	dry := fl.Bool("dry-run", false, "check only, without downloading or installing packages")
 	asJSON := fl.Bool("json", false, "write a JSON array of results")
 	wait := fl.Duration("wait", 0, "maximum time per Node to wait for active turns (e.g. 5m)")
 	fl.Usage = func() {
-		_, _ = fmt.Fprintln(fl.Output(), "Usage: vandra update [--dir DIR] [--node NAME_OR_PREFIX ... | --all] [--dry-run] [--wait DURATION | --update-anyway] [--json]")
+		_, _ = fmt.Fprintln(fl.Output(), "Usage: vandra update [--dir DIR] [--node NAME_OR_PREFIX ... | --all] [--dry-run] [--wait DURATION | --update-anyway] [--retry-refused] [--json]")
 		_, _ = fmt.Fprintln(fl.Output(), "Defaults to the local Node. A busy Node needing an update blocks --all unless you wait or explicitly allow interruption.", updateHelp)
 		fl.PrintDefaults()
 	}
@@ -113,7 +150,8 @@ func runUpdate(args []string, out io.Writer) error {
 		return err
 	}
 	results := make([]updateResult, len(targets))
-	var failed bool
+	// refused Nodes are passed over; they stop no other's update.
+	var failed, refused bool
 	var selected *apppb.PlannedUpdate
 	for i, n := range targets {
 		r := &results[i]
@@ -123,13 +161,18 @@ func runUpdate(args []string, out io.Writer) error {
 			r.Action = "failed"
 			r.Error = err.Error()
 			failed = true
+		} else if r.plan != nil && r.refused && !*retry {
+			r.Action = "refused"
+			r.Error = r.refusal()
+			r.plan = nil
+			refused = true
 		} else if *all && !*dry && !*anyway && *wait == 0 && r.plan != nil && len(r.Running) > 0 {
 			r.Action = "busy"
 			r.Error = "cannot update all Nodes while turns are running; retry when idle, use --wait DURATION or explicitly allow interruption with --update-anyway"
 			r.plan = nil
 			failed = true
 		} else if r.plan != nil {
-			r.plan.Force = *anyway
+			r.plan.Force, r.plan.RetryRefused = *anyway, *retry
 			if selected != nil && (selected.Version != r.plan.Version || selected.Built != r.plan.Built) {
 				r.Action = "failed"
 				r.Error = "release changed between Nodes; check again"
@@ -172,10 +215,19 @@ func runUpdate(args []string, out io.Writer) error {
 			return err
 		}
 	}
-	if failed {
+	if failed || refused && !*dry {
 		return errors.New("update incomplete; see per-Node results")
 	}
 	return nil
+}
+
+// refusal says why the Node does not install its target.
+func (r *updateResult) refusal() string {
+	why := "failed before"
+	if r.Failure != nil {
+		why = r.Failure.Detail
+	}
+	return fmt.Sprintf("%s did not pass its trial start: %s. Still running %s. %s", r.Target, why, r.Current, retryHint)
 }
 
 func (r *updateResult) request(dir string, check bool, install *apppb.PlannedUpdate) (*apppb.UpdateInspection, error) {
@@ -201,6 +253,7 @@ func (r *updateResult) inspect(dir string) error {
 	}
 	r.Current, r.Package = s.Current.Version, s.Platform
 	r.Running = append(r.Running, s.Running...)
+	r.Failure, r.refused = failureOf(s.Current, s.Target), s.Current.AvailableRefused
 	switch {
 	case s.Current.State == apppb.UpdateState_UPDATE_STATE_ERROR:
 		return errors.New(s.Current.Error)

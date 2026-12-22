@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app/internal/prices"
@@ -112,6 +114,52 @@ func TestATransientPriceReadFailureIsRetriedQuietly(t *testing.T) {
 	row := f.waitPrices(func(p *apppb.Prices) bool { return p.GetError() != "" || p.GetReadMs() > 0 })
 	if row.GetError() != "" || f.inputPrice() != 7 || s.reads.Load() != 2 {
 		t.Fatalf("row %v, input %v, reads %d", row, f.inputPrice(), s.reads.Load())
+	}
+}
+
+func TestSlowPriceReadCanFinishAfterTwoTimeouts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reads := 0
+		c, err := readPricesWithRetry(t.Context(), func(ctx context.Context) (prices.Catalog, error) {
+			reads++
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(90 * time.Second):
+				return prices.Catalog{"provider": {}}, nil
+			}
+		})
+		if err != nil || c["provider"] == nil || reads != 3 {
+			t.Fatalf("read %d times, got %v, %v", reads, c, err)
+		}
+	})
+}
+
+func TestPriceRetriesStopOnCancellationOrPersistentTimeout(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			want, attempts := context.DeadlineExceeded, 3
+			reads := 0
+			if cancel {
+				want, attempts = context.Canceled, 2
+			}
+			_, err := readPricesWithRetry(ctx, func(ctx context.Context) (prices.Catalog, error) {
+				reads++
+				if reads > attempts {
+					t.Fatal("unexpected retry")
+				}
+				<-ctx.Done()
+				if cancel && reads == 2 {
+					stop()
+				}
+				return nil, ctx.Err()
+			})
+			if !errors.Is(err, want) || reads != attempts {
+				t.Fatalf("read %d times, got %v", reads, err)
+			}
+		})
 	}
 }
 

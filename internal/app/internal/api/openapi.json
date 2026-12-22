@@ -1258,6 +1258,14 @@
                       "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
                       "type": "string"
                     },
+                    "availableRefused": {
+                      "description": "available_refused says the available release twice failed to start here before it was installed: the Node installs it only when asked to with retry_refused.",
+                      "type": "boolean"
+                    },
+                    "availableSha256": {
+                      "description": "SHA-256 of the available package. Empty when no update is available.",
+                      "type": "string"
+                    },
                     "built": {
                       "format": "int64",
                       "type": "string"
@@ -1274,6 +1282,71 @@
                     "hostname": {
                       "description": "The host and architecture of this running build.",
                       "type": "string"
+                    },
+                    "lastFailure": {
+                      "additionalProperties": false,
+                      "description": "last_failure describes the offered package, or the last failure before the first check after a restart.",
+                      "properties": {
+                        "built": {
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "detail": {
+                          "description": "detail words reason, in English. What the release itself printed stays in the Node's log.",
+                          "type": "string"
+                        },
+                        "failedMs": {
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "reason": {
+                          "enum": [
+                            "UPDATE_FAILURE_REASON_OPTIONS",
+                            "UPDATE_FAILURE_REASON_START_FAILED",
+                            "UPDATE_FAILURE_REASON_CRASHED",
+                            "UPDATE_FAILURE_REASON_WRONG_BUILD",
+                            "UPDATE_FAILURE_REASON_NOT_RUNNABLE",
+                            "UPDATE_FAILURE_REASON_TIMED_OUT",
+                            "UPDATE_FAILURE_REASON_KILLED",
+                            "UPDATE_FAILURE_REASON_NO_SPACE",
+                            "UPDATE_FAILURE_REASON_NO_MEMORY",
+                            "UPDATE_FAILURE_REASON_SYSTEM",
+                            "UPDATE_FAILURE_REASON_DOWNLOAD_FAILED",
+                            "UPDATE_FAILURE_REASON_BAD_PACKAGE",
+                            "UPDATE_FAILURE_REASON_REPLACE_FAILED",
+                            "UPDATE_FAILURE_REASON_NEEDS_UPDATER",
+                            "UPDATE_FAILURE_REASON_NEEDS_BACKUP",
+                            "UPDATE_FAILURE_REASON_DECLINED"
+                          ],
+                          "type": "string"
+                        },
+                        "refused": {
+                          "description": "refused says the Node no longer installs that package unless asked to with retry_refused.",
+                          "type": "boolean"
+                        },
+                        "required": {
+                          "description": "required says the release was one the Node installs on its own.",
+                          "type": "boolean"
+                        },
+                        "retryMs": {
+                          "description": "retry_ms is when the Node next tries it on its own, 0 if it will not.",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "stage": {
+                          "enum": [
+                            "UPDATE_STAGE_DOWNLOAD",
+                            "UPDATE_STAGE_VERIFY",
+                            "UPDATE_STAGE_TRIAL",
+                            "UPDATE_STAGE_REPLACE"
+                          ],
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     },
                     "notes": {
                       "type": "string"
@@ -1387,6 +1460,14 @@
                   "operationId": {
                     "description": "Required for tokens. Reuse the same ID only for retries of this operation.",
                     "type": "string"
+                  },
+                  "retryRefused": {
+                    "description": "Try again a release this Node refuses since it failed to start here.",
+                    "type": "boolean"
+                  },
+                  "retrySha256": {
+                    "description": "Required with retryRefused. Copy availableSha256 from the confirmed offer. If the package changes, check again and confirm the new offer.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -1416,6 +1497,14 @@
                       "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
                       "type": "string"
                     },
+                    "availableRefused": {
+                      "description": "available_refused says the available release twice failed to start here before it was installed: the Node installs it only when asked to with retry_refused.",
+                      "type": "boolean"
+                    },
+                    "availableSha256": {
+                      "description": "SHA-256 of the available package. Empty when no update is available.",
+                      "type": "string"
+                    },
                     "built": {
                       "format": "int64",
                       "type": "string"
@@ -1432,6 +1521,71 @@
                     "hostname": {
                       "description": "The host and architecture of this running build.",
                       "type": "string"
+                    },
+                    "lastFailure": {
+                      "additionalProperties": false,
+                      "description": "last_failure describes the offered package, or the last failure before the first check after a restart.",
+                      "properties": {
+                        "built": {
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "detail": {
+                          "description": "detail words reason, in English. What the release itself printed stays in the Node's log.",
+                          "type": "string"
+                        },
+                        "failedMs": {
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "reason": {
+                          "enum": [
+                            "UPDATE_FAILURE_REASON_OPTIONS",
+                            "UPDATE_FAILURE_REASON_START_FAILED",
+                            "UPDATE_FAILURE_REASON_CRASHED",
+                            "UPDATE_FAILURE_REASON_WRONG_BUILD",
+                            "UPDATE_FAILURE_REASON_NOT_RUNNABLE",
+                            "UPDATE_FAILURE_REASON_TIMED_OUT",
+                            "UPDATE_FAILURE_REASON_KILLED",
+                            "UPDATE_FAILURE_REASON_NO_SPACE",
+                            "UPDATE_FAILURE_REASON_NO_MEMORY",
+                            "UPDATE_FAILURE_REASON_SYSTEM",
+                            "UPDATE_FAILURE_REASON_DOWNLOAD_FAILED",
+                            "UPDATE_FAILURE_REASON_BAD_PACKAGE",
+                            "UPDATE_FAILURE_REASON_REPLACE_FAILED",
+                            "UPDATE_FAILURE_REASON_NEEDS_UPDATER",
+                            "UPDATE_FAILURE_REASON_NEEDS_BACKUP",
+                            "UPDATE_FAILURE_REASON_DECLINED"
+                          ],
+                          "type": "string"
+                        },
+                        "refused": {
+                          "description": "refused says the Node no longer installs that package unless asked to with retry_refused.",
+                          "type": "boolean"
+                        },
+                        "required": {
+                          "description": "required says the release was one the Node installs on its own.",
+                          "type": "boolean"
+                        },
+                        "retryMs": {
+                          "description": "retry_ms is when the Node next tries it on its own, 0 if it will not.",
+                          "format": "int64",
+                          "type": "string"
+                        },
+                        "stage": {
+                          "enum": [
+                            "UPDATE_STAGE_DOWNLOAD",
+                            "UPDATE_STAGE_VERIFY",
+                            "UPDATE_STAGE_TRIAL",
+                            "UPDATE_STAGE_REPLACE"
+                          ],
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     },
                     "notes": {
                       "type": "string"
@@ -1542,6 +1696,14 @@
                                 "description": "available names a release newer than the running build, empty if none is known; notes is where it is described.",
                                 "type": "string"
                               },
+                              "availableRefused": {
+                                "description": "available_refused says the available release twice failed to start here before it was installed: the Node installs it only when asked to with retry_refused.",
+                                "type": "boolean"
+                              },
+                              "availableSha256": {
+                                "description": "SHA-256 of the available package. Empty when no update is available.",
+                                "type": "string"
+                              },
                               "built": {
                                 "format": "int64",
                                 "type": "string"
@@ -1558,6 +1720,71 @@
                               "hostname": {
                                 "description": "The host and architecture of this running build.",
                                 "type": "string"
+                              },
+                              "lastFailure": {
+                                "additionalProperties": false,
+                                "description": "last_failure describes the offered package, or the last failure before the first check after a restart.",
+                                "properties": {
+                                  "built": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "detail": {
+                                    "description": "detail words reason, in English. What the release itself printed stays in the Node's log.",
+                                    "type": "string"
+                                  },
+                                  "failedMs": {
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "enum": [
+                                      "UPDATE_FAILURE_REASON_OPTIONS",
+                                      "UPDATE_FAILURE_REASON_START_FAILED",
+                                      "UPDATE_FAILURE_REASON_CRASHED",
+                                      "UPDATE_FAILURE_REASON_WRONG_BUILD",
+                                      "UPDATE_FAILURE_REASON_NOT_RUNNABLE",
+                                      "UPDATE_FAILURE_REASON_TIMED_OUT",
+                                      "UPDATE_FAILURE_REASON_KILLED",
+                                      "UPDATE_FAILURE_REASON_NO_SPACE",
+                                      "UPDATE_FAILURE_REASON_NO_MEMORY",
+                                      "UPDATE_FAILURE_REASON_SYSTEM",
+                                      "UPDATE_FAILURE_REASON_DOWNLOAD_FAILED",
+                                      "UPDATE_FAILURE_REASON_BAD_PACKAGE",
+                                      "UPDATE_FAILURE_REASON_REPLACE_FAILED",
+                                      "UPDATE_FAILURE_REASON_NEEDS_UPDATER",
+                                      "UPDATE_FAILURE_REASON_NEEDS_BACKUP",
+                                      "UPDATE_FAILURE_REASON_DECLINED"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "refused": {
+                                    "description": "refused says the Node no longer installs that package unless asked to with retry_refused.",
+                                    "type": "boolean"
+                                  },
+                                  "required": {
+                                    "description": "required says the release was one the Node installs on its own.",
+                                    "type": "boolean"
+                                  },
+                                  "retryMs": {
+                                    "description": "retry_ms is when the Node next tries it on its own, 0 if it will not.",
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "stage": {
+                                    "enum": [
+                                      "UPDATE_STAGE_DOWNLOAD",
+                                      "UPDATE_STAGE_VERIFY",
+                                      "UPDATE_STAGE_TRIAL",
+                                      "UPDATE_STAGE_REPLACE"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
                               },
                               "notes": {
                                 "type": "string"

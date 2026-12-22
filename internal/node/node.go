@@ -114,8 +114,11 @@ type Config struct {
 	Updates *UpdateConfig
 
 	disablePeerDialer bool
-	pairTimeout       time.Duration
-	hooks             *nodeHooks
+	// isolated keeps the Node from mapping ports, asking STUN servers and
+	// finding or telling others where it is.
+	isolated    bool
+	pairTimeout time.Duration
+	hooks       *nodeHooks
 }
 
 // Run serves the Node until ctx ends, then stops the application, which
@@ -326,6 +329,10 @@ func Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 	}
+	stun := publicSTUN
+	if cfg.isolated {
+		stun = nil
+	}
 	limits := keywire.DefaultLimits()
 	if cfg.pairTimeout != 0 {
 		limits.PairTimeout = cfg.pairTimeout
@@ -385,8 +392,8 @@ func Run(ctx context.Context, cfg Config) error {
 	network, err := keywire.New(keywire.Config{Domain: app.Domain,
 		App:      appName,
 		Passive:  cfg.disablePeerDialer,
-		MapPorts: true,
-		STUN:     publicSTUN,
+		MapPorts: !cfg.isolated,
+		STUN:     stun,
 		Relays:   relays.URLs,
 		// Why connections and streams end, without content.
 		Observer: observe.Log(slog.Default()),
@@ -426,15 +433,19 @@ func Run(ctx context.Context, cfg Config) error {
 		cfg.hooks.publisher(publisher)
 	}
 	listing := newRelayListing(publisher, id, password)
-	if err := listing.publish(); err != nil {
-		return err
+	if !cfg.isolated {
+		if err := listing.publish(); err != nil {
+			return err
+		}
 	}
 	stopListing, err := id.Roster.Watch(listing.poke)
 	if err != nil {
 		return err
 	}
 	defer stopListing()
-	go listing.run(ctx, func(err error) { cfg.Log.Error("publishing discovery failed", "err", err) })
+	if !cfg.isolated {
+		go listing.run(ctx, func(err error) { cfg.Log.Error("publishing discovery failed", "err", err) })
+	}
 	application.ShareTokens = network
 	application.Admission = settings
 	if err := application.RefreshAdmission(ctx); err != nil {
@@ -533,7 +544,11 @@ func Run(ctx context.Context, cfg Config) error {
 		return knockingOrigin(r, publisher.Pages) || (pairingOverHTTPS(r) && hub.admission.hasHTTP())
 	}
 	mux.Handle("/ws", pairingWebSocket(network, localMayKnock, trustedPairing))
-	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
+	seen := newLANSeen(ctx, id.Keypair.Public)
+	if cfg.isolated {
+		seen.deafen()
+	}
+	mux.Handle("/discovery", localDiscovery(id, password, seen, publisher.Pages))
 	mux.Handle("/vandra", nodeProbe(id, password, nil, trustedPairing, settings))
 	registerAdmissionHTTP(mux, id, hub.admission)
 	apiHandler := apiFromPages(application.APIHandler(), names, trustedPairing)
@@ -684,6 +699,9 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	if cfg.hooks != nil && cfg.hooks.lanReady != nil {
 		cfg.hooks.lanReady(lan)
+	}
+	if cfg.hooks != nil && cfg.hooks.serving != nil {
+		cfg.hooks.serving(ln.Addr())
 	}
 	printOut("Vandra is serving on %s\nPair a browser within %v by opening:\n  %s\n",
 		servingAddresses(bases()), inviteTTL, pairingLinks(bases(), id, startupInvite, "", true, nil)[0])

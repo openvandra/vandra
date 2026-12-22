@@ -840,7 +840,7 @@ func TestAPluginThatStopsIsStartedAgain(t *testing.T) {
 
 func TestAPluginThatCannotRunIsNotStarted(t *testing.T) {
 	t.Setenv(asPlugin, "1")
-	if _, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{}); err == nil || !strings.Contains(err.Error(), "no directory") {
+	if _, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{}); err == nil || err.Error() != "test: no directory" {
 		t.Fatalf("started: %v", err)
 	}
 }
