@@ -120,7 +120,7 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 	if a := n.repair.fence; a != nil && (a.Removed || a.Manual || p.Epoch.Less(a.Epoch)) {
 		return
 	}
-	run := n.incarnation
+	run, roster := n.incarnation, n.cfg.RosterVersion()
 	n.repair.busy = true
 	d.Removed = false
 	d.Completed = 0
@@ -143,7 +143,7 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 			return
 		}
 		old, err := n.capture(ctx, n.cfg.Self, newIncarnation(), "")
-		if err != nil {
+		if err != nil || old.cut.Roster != roster {
 			return
 		}
 		if err = old.auditFork(p); err != nil {
@@ -171,28 +171,17 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 // returns that cut advanced to the held version it leaves. Narrowing may land
 // after the capture: held overlays only grow by it, so their union keeps
 // both, while any other change of the cut, or an ambiguous local write,
-// aborts. The live roster is compared off the locks, before and after, and
-// is never adopted: the cut keeps the roster it was captured under. The
+// aborts. The cut keeps the roster version it was captured under, so a roster
+// that changes during the install is refused by the stage that follows. The
 // union, its encoding and the shadowed view are prepared off the local gate.
 func (n *Node) installOverlay(token cut, h registrar.Restrictions) (cut, error) {
-	if n.roster() != token.Roster {
-		return token, ErrChanged
-	}
-	next, err := n.mergeOverlay(token, h)
-	if err == nil && n.roster() != token.Roster {
-		err = ErrChanged
-	}
-	return next, err
-}
-
-func (n *Node) mergeOverlay(token cut, h registrar.Restrictions) (cut, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	l := &n.local
 	// Called under the local gate. Evidence cannot be complete while local
 	// state is closed.
 	settled := func() bool {
-		now := n.cutLocked(token.Roster)
+		now := n.cutLocked()
 		now.Held = token.Held
 		return now == token && !l.closed()
 	}

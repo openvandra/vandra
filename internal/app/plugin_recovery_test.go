@@ -86,6 +86,7 @@ func TestPluginOfflineNarrowingBeforeReadIndex(t *testing.T) {
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
 	cfg.Peers = func() []uint64 { return nil }
+	cfg.RosterVersion = func() uint64 { return 0 }
 	cfg.Exchange = func(context.Context, uint64, []byte) ([]byte, error) { return nil, group.ErrEvidence }
 	cfg.Plugin = func(h consensus.Host) consensus.Plugin {
 		return blockedRecoveryTail{raft.New(h, raft.LAN), entered, release}

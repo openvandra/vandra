@@ -87,6 +87,8 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 	p.Serial = seed.Serial
 	p.RecoveryRequest, p.Network, p.Attempt, p.Public = seed.RecoveryRequest, seed.Network, seed.Attempt, seed.Public
 	p.Missing = map[uint64]int64{}
+	// Read before the roster, so a change between the two is refused below.
+	roster := n.cfg.RosterVersion()
 	peers := append(slices.Clone(n.cfg.Peers()), n.cfg.Self)
 	slices.Sort(peers)
 	if len(peers) > maxPeers || peers[0] == 0 || len(slices.Compact(slices.Clone(peers))) != len(peers) {
@@ -224,6 +226,9 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 		return c, ErrChanged
 	}
 	c.cut = n.repair.probe.cut
+	if c.cut.Roster != roster {
+		return c, ErrChanged
+	}
 	return c, ctx.Err()
 }
 

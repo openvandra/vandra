@@ -21,8 +21,7 @@ type tailSource interface {
 }
 
 type cut struct {
-	Version                   uint64
-	Roster                    [32]byte
+	Version, Roster           uint64
 	Run                       string
 	Applied, Conf, Tail, Held uint64
 	Epoch                     consensus.Epoch
@@ -72,26 +71,15 @@ type recoveryState struct {
 	reservations    map[uint64]reservation
 }
 
-// roster digests the live Network roster, which changes independently of
-// the group. It is taken before either lock, so no gate waits on hashing.
-func (n *Node) roster() [32]byte {
-	var peers []uint64
-	if n.cfg.Peers != nil {
-		peers = slices.Clone(n.cfg.Peers())
-		slices.Sort(peers)
-	}
-	return digest(peers)
-}
-
-// cutLocked is taken under both locks with a roster digest read just
-// before them.
-func (n *Node) cutLocked(roster [32]byte) cut {
+// cutLocked is taken under both locks. They do not hold the roster still, so
+// its version is read here, never before them.
+func (n *Node) cutLocked() cut {
 	p, ok := n.cons.(tailSource)
 	if !ok || n.m == nil || n.failed != nil {
 		return cut{}
 	}
 	version, _ := p.PinTail()
-	return cut{n.repair.version, roster, n.incarnation, n.m.Applied, n.cons.Status().Conf, version, n.local.version, n.m.Epoch}
+	return cut{n.repair.version, n.cfg.RosterVersion(), n.incarnation, n.m.Applied, n.cons.Status().Conf, version, n.local.version, n.m.Epoch}
 }
 
 // asker names one probe: its retries carry the same nonce and attempt.
@@ -135,7 +123,6 @@ type pinned struct {
 // is told busy meanwhile.
 func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) (*probeImage, error) {
 	who := asker{from, nonce, attempt}
-	roster := n.roster()
 	n.mu.Lock()
 	if s := n.repair.scan; s != nil && s.asker == who {
 		n.mu.Unlock()
@@ -168,7 +155,7 @@ func (n *Node) capture(ctx context.Context, from uint64, nonce, attempt string) 
 	voters, out := p.VoterSets()
 	lineage := n.ancestry()
 	n.local.mu.Lock()
-	token := n.cutLocked(roster)
+	token := n.cutLocked()
 	h := n.local.held
 	closed := n.local.closed()
 	n.local.mu.Unlock()
@@ -291,12 +278,11 @@ func (n *Node) scanEvidence(ctx context.Context, pin pinned, who asker) (*probeI
 		return nil, registrar.ErrFull
 	}
 	s.Restrictions = sha256.Sum256(b)
-	roster := n.roster()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.local.mu.Lock()
 	defer n.local.mu.Unlock()
-	if token != n.cutLocked(roster) {
+	if token != n.cutLocked() {
 		return nil, ErrChanged
 	}
 	for creator, res := range n.repair.reservations {

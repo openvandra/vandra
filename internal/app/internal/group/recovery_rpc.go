@@ -75,7 +75,6 @@ func (n *Node) handleRecovery(ctx context.Context, from uint64, q request) (repl
 		}
 		return reply{Source: p.source}, nil
 	}
-	roster := n.roster()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	p := n.repair.probe
@@ -84,7 +83,7 @@ func (n *Node) handleRecovery(ctx context.Context, from uint64, q request) (repl
 	}
 	n.local.mu.Lock()
 	defer n.local.mu.Unlock()
-	if p.cut != n.cutLocked(roster) {
+	if p.cut != n.cutLocked() {
 		return reply{}, ErrChanged
 	}
 	switch q.Kind {

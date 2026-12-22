@@ -122,7 +122,7 @@ func newNet(t *testing.T, ids ...uint64) *net {
 // add makes a Node that is not yet a member.
 func (n *net) add(id uint64) *Node {
 	n.t.Helper()
-	cfg := Config{Self: id, Network: testNetwork, Dir: n.t.TempDir(), Store: &memStore{}, Transport: endpoint{n, id}, Clock: n,
+	cfg := Config{Self: id, Network: testNetwork, Dir: n.t.TempDir(), Store: &memStore{}, Transport: endpoint{n, id}, Clock: n, RosterVersion: func() uint64 { return 0 },
 		Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.LAN) },
 		Go:     func(f func()) { f() }}
 	node, err := New(context.Background(), cfg)

@@ -58,7 +58,12 @@ type Config struct {
 	Exchange  func(context.Context, uint64, []byte) ([]byte, error)
 	LoadLocal func(context.Context) (map[string][]byte, error)
 	Peers     func() []uint64
-	Self      uint64
+	// RosterVersion is a counter that has moved on once a change of the
+	// roster Peers reads is done, and never returns to an earlier value.
+	// It is read under the kernel's locks: it takes none and never blocks.
+	// Peers needs it.
+	RosterVersion func() uint64
+	Self          uint64
 	// Network is the Network the group is of: a group this Node holds
 	// for another is none of this one's.
 	Network string
@@ -148,6 +153,9 @@ type Node struct {
 
 // New loads the Node's applied state; it starts nothing.
 func New(ctx context.Context, cfg Config) (*Node, error) {
+	if cfg.Peers != nil && cfg.RosterVersion == nil {
+		return nil, errors.New("group: a roster without its version")
+	}
 	if cfg.SnapEvery == 0 {
 		cfg.SnapEvery = 10000
 	}

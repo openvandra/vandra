@@ -38,7 +38,8 @@ func (n *testNodes) SelfName() string {
 	}
 	return ""
 }
-func (n *testNodes) Others() []NodeInfo { return []NodeInfo{n.other} }
+func (n *testNodes) Others() []NodeInfo  { return []NodeInfo{n.other} }
+func (*testNodes) RosterVersion() uint64 { return 0 }
 
 func (n *testNodes) Client(_ context.Context, node keywire.NodeID) (*state.Client, error) {
 	n.mu.Lock()

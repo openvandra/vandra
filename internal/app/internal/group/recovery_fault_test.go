@@ -297,12 +297,12 @@ func TestRecoverySupersedesOrphanSeals(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := p.Digest()
-	b.cfg.Peers = w.cfgs[nodeB].Peers
+	b.cfg.RosterVersion = func() uint64 { return c.cut.Roster + 1 }
 	next := decision{Plan: p, Signature: ed25519.Sign(b.repair.key, h[:]), Left: []uint64{laptop}}
 	if err = b.stage(ctx, next, c.image, c.cut, c.audit); err != ErrChanged {
 		t.Fatal("roster drift accepted", err)
 	}
-	b.cfg.Peers = func() []uint64 { return []uint64{laptop} }
+	b.cfg.RosterVersion = w.cfgs[nodeB].RosterVersion
 	if err = b.stage(ctx, next, c.image, c.cut, c.audit); err != nil {
 		t.Fatal(err)
 	}

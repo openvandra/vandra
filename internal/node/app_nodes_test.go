@@ -135,9 +135,57 @@ func TestClientBeforeNetworkReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodes := newAppNodes(id, nil)
+	nodes, stop, err := newAppNodes(id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
 	_, self := nodes.Self()
 	if client, err := nodes.Client(t.Context(), self); err == nil || client != nil || len(nodes.clients) != 0 {
 		t.Fatal("cached a client before the Network was ready")
+	}
+}
+
+// The version has moved on by the time a roster change returns, stops with
+// the watch, and is never missing in silence.
+func TestRosterVersionFollowsTheRoster(t *testing.T) {
+	id, err := loadIdentity(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, stop, err := newAppNodes(id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	other := keywire.NewSigner([32]byte{2}).Public()
+	add := keywire.Grant{Kind: keywire.GrantOwnerAdd, Signing: other, Noise: keywire.Key{2}, Name: "Other"}
+	before := nodes.RosterVersion()
+	if err := id.Roster.Grant(id.Signer, add); err != nil {
+		t.Fatal(err)
+	}
+	added := nodes.RosterVersion()
+	if added <= before || len(nodes.Others()) != 1 {
+		t.Fatal("an added Node left the version behind", before, added)
+	}
+	if err := id.Roster.RemoveOwner(id.Signer, other); err != nil {
+		t.Fatal(err)
+	}
+	removed := nodes.RosterVersion()
+	if removed <= added || len(nodes.Others()) != 0 {
+		t.Fatal("a removed Node left the version behind", added, removed)
+	}
+	stop()
+	if err := id.Roster.Grant(id.Signer, keywire.Grant{Kind: keywire.GrantNetwork, Name: "Renamed"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := nodes.RosterVersion(); got != removed {
+		t.Fatal("still watching after stop", removed, got)
+	}
+	for err = nil; err == nil; {
+		_, err = id.Roster.Watch(func() {})
+	}
+	if _, _, err := newAppNodes(id, nil); err == nil {
+		t.Fatal("a roster that cannot be watched was accepted")
 	}
 }

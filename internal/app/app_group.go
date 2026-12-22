@@ -85,7 +85,7 @@ func (a *App) startGroup(ctx context.Context) error {
 		LoadLocal: func(ctx context.Context) (map[string][]byte, error) {
 			return (groupStore{a}).load(ctx, consgroup.LocalCollection)
 		},
-		Exchange: transport.exchange,
+		Exchange: transport.exchange, RosterVersion: a.Nodes.RosterVersion,
 		Peers: func() []uint64 {
 			others := a.Nodes.Others()
 			if len(others) > 255 {

@@ -90,8 +90,9 @@ type loneNode struct{}
 func (loneNode) Self() (keywire.NetworkID, keywire.NodeID) {
 	return keywire.NetworkID{1}, keywire.NodeID{1}
 }
-func (loneNode) SelfName() string   { return "lone" }
-func (loneNode) Others() []NodeInfo { return nil }
+func (loneNode) SelfName() string      { return "lone" }
+func (loneNode) Others() []NodeInfo    { return nil }
+func (loneNode) RosterVersion() uint64 { return 0 }
 func (loneNode) Client(context.Context, keywire.NodeID) (*state.Client, error) {
 	return nil, errors.New("no other Node")
 }

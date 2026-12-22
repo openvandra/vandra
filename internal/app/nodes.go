@@ -15,6 +15,10 @@ type Nodes interface {
 	SelfName() string
 	// Others lists the other owner Nodes the roster admits.
 	Others() []NodeInfo
+	// RosterVersion is a counter that has moved on once a change of the
+	// roster is done, and never returns to an earlier value. It takes no
+	// lock.
+	RosterVersion() uint64
 	// Client gives the application protocol to node over a live connection,
 	// direct or through another Node, connecting if none is open; it fails
 	// if node cannot be reached now.

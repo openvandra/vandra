@@ -226,10 +226,9 @@ func TestInstallOverlayKeepsConcurrentNarrowing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roster := n.roster()
 	n.mu.Lock()
 	n.local.mu.Lock()
-	now := n.cutLocked(roster)
+	now := n.cutLocked()
 	held := n.local.held
 	n.local.mu.Unlock()
 	n.mu.Unlock()
@@ -245,10 +244,9 @@ func TestInstallOverlayKeepsConcurrentNarrowing(t *testing.T) {
 // heldCut captures a cut and its held overlay as a probe would.
 func heldCut(t *testing.T, n *Node) (cut, registrar.Restrictions) {
 	t.Helper()
-	roster := n.roster()
 	n.mu.Lock()
 	n.local.mu.Lock()
-	token, h := n.cutLocked(roster), n.local.held.Clone()
+	token, h := n.cutLocked(), n.local.held.Clone()
 	n.local.mu.Unlock()
 	n.mu.Unlock()
 	if token == (cut{}) {
@@ -273,17 +271,12 @@ func (s rosterStore) Update(ctx context.Context, fn func(registrar.Tx) error) er
 // into the cut a later stage compares.
 func TestInstallOverlayKeepsCapturedRoster(t *testing.T) {
 	n, _ := narrowingNode(t)
-	var left atomic.Bool
-	n.cfg.Peers = func() []uint64 {
-		if left.Load() {
-			return nil
-		}
-		return []uint64{nodeB}
-	}
+	var version atomic.Uint64
+	n.cfg.RosterVersion = version.Load
 	token, h := heldCut(t, n)
-	n.cfg.Store = rosterStore{n.cfg.Store, func() { left.Store(true) }}
+	n.cfg.Store = rosterStore{n.cfg.Store, func() { version.Add(1) }}
 	next, err := n.installOverlay(token, h)
-	if !errors.Is(err, ErrChanged) || next.Roster != token.Roster {
+	if err != nil || version.Load() == token.Roster || next.Roster != token.Roster {
 		t.Fatal("adopted a roster that changed during the install", err)
 	}
 }

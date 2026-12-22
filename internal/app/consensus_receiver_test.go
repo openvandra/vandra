@@ -24,6 +24,7 @@ type manyNodes struct {
 func (m manyNodes) Self() (keywire.NetworkID, keywire.NodeID) { return keywire.NetworkID{1}, m.self }
 func (manyNodes) SelfName() string                            { return "self" }
 func (m manyNodes) Others() []NodeInfo                        { return m.others }
+func (manyNodes) RosterVersion() uint64                       { return 0 }
 func (manyNodes) Client(context.Context, keywire.NodeID) (*state.Client, error) {
 	return nil, errors.New("no client")
 }
