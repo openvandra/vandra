@@ -22,6 +22,8 @@ import (
 type generations struct {
 	mu      sync.Mutex
 	current map[string]*generation
+	// The manager serializes launches, including live replacements.
+	launching string
 	// gates are the agents gated, each with a channel that closes when
 	// the gate is lifted.
 	gates map[string]chan struct{}
@@ -123,16 +125,25 @@ func (g *generations) retireLocked(old *generation) {
 	}
 }
 
-// Read both under the same lock so retirement cannot fall between checks.
-func (g *generations) archiveAgent(id string) (current *generation, closing bool) {
+// Never wait for discovery inside a write transaction. Reconcile owns the
+// only write to found and holds reconciling until launches have settled.
+func (a *App) archiveAgent(id string) (*generation, string) {
+	g := a.gens
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.gates[id] != nil || g.launching == id {
+		return nil, archiveLoading
+	}
 	for old := range g.closingWakers {
 		if old.ID == id {
-			return nil, true
+			return nil, archiveChanging
 		}
 	}
-	return g.current[id], false
+	gen := g.current[id]
+	if gen == nil && a.mgr != nil && !a.mgr.archiveReady() {
+		return nil, archiveLoading
+	}
+	return gen, ""
 }
 
 func (g *generations) closeRetired(gen *generation) {

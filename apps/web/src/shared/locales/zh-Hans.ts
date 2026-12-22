@@ -835,6 +835,7 @@ export const zhHans = {
   "session.cascadeTitle": "连同空闲后代一起归档？",
   "session.cascadeHelp": "只会连带归档下列会话中处于空闲状态的会话。正在工作或能自主唤醒的会话将保留在列表中。",
   "session.archiveTogether": "连同空闲后代一起归档",
+  "session.archiveKept": "已归档，仍有 {n} 个后代会话留在列表中",
   "session.addToSidebar": "添加到侧栏",
   "session.addToSidebarTitle": "将「{title}」添加到侧栏",
   "session.archive": "归档",

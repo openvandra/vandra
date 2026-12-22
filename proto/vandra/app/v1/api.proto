@@ -1043,7 +1043,7 @@ service Vandra {
     };
   }
 
-  rpc SessionArchiveReviewed(.vandra.app.v1.ArchiveReviewed) returns (.google.protobuf.Empty) {
+  rpc SessionArchiveReviewed(.vandra.app.v1.ArchiveReviewed) returns (.vandra.app.v1.ArchiveResult) {
     option (method) = {
       name: "session.archiveReviewed"
       kind: METHOD_KIND_COMMAND

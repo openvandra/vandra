@@ -847,6 +847,7 @@ export const en = {
   "session.cascadeTitle": "Archive with idle descendants?",
   "session.cascadeHelp": "Only idle sessions in this list will be archived with this session. Sessions working or able to wake independently will stay listed.",
   "session.archiveTogether": "Include idle descendants",
+  "session.archiveKept": "Archived. Descendants still listed: {n}",
   "session.addToSidebar": "Add to sidebar",
   "session.addToSidebarTitle": "Add {title} to sidebar",
   "session.archive": "Archive",

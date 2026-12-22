@@ -169,3 +169,99 @@ func TestArchiveResidentPermission(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveCascadeReportsStoppedChildrenWhenRootChanges(t *testing.T) {
+	fixture, agent, child := residentChild(t)
+	agent.onStop = func(id string) {
+		if id != child {
+			return
+		}
+		fixture.send(sidA, "hold")
+	}
+	token, _ := fixture.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	failed, text := fixture.mcpCall(token, "session_archive", map[string]any{"session": sidA, "cascade": true})
+	if !failed || !strings.Contains(text, "Stopped the process for 1 idle child session") {
+		t.Fatalf("missing stopped-child explanation: %s", text)
+	}
+	if fixture.session(child).Unlisted {
+		t.Fatal("changed root still archived the child")
+	}
+	close(agent.hold)
+	fixture.waitIdle(sidA)
+	fixture.send(child, "continue")
+	fixture.waitIdle(child)
+	if _, live := agent.processes.Load(child); !live {
+		t.Fatal("next message did not restart the child")
+	}
+}
+
+func TestArchiveAfterForegroundCancellation(t *testing.T) {
+	f, agent, child := residentChild(t)
+	defer close(agent.hold)
+	f.send(child, "hold")
+	f.eventually("running turn", func() bool { return f.session(child).State == apppb.SessionState_SESSION_STATE_RUNNING })
+	f.must("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: child, CancelOnly: true})
+	f.waitIdle(child)
+	f.edit(child, func(s *apppb.Session) {
+		s.Subagents = []*apppb.Subagent{{Call: "foreground", State: apppb.SubagentState_SUBAGENT_STATE_RUNNING}}
+	})
+	f.must("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: child})
+}
+
+func TestArchiveDormantWithStaleBackground(t *testing.T) {
+	f, agent, child := residentChild(t)
+	agent.processes.Delete(child)
+	f.edit(child, func(s *apppb.Session) {
+		s.Background = []*apppb.BackgroundTask{{Task: "old"}}
+		s.Subagents = []*apppb.Subagent{{State: apppb.SubagentState_SUBAGENT_STATE_RUNNING}}
+	})
+	f.must("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: child})
+}
+
+func TestArchiveDormantWithoutTaskIndex(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return &archiveWaker{wakes: &wakes{gate: g}} })
+	create(f)
+	if _, known := f.app.taskState(sid); known {
+		t.Fatal("expected a new session without a transcript")
+	}
+	f.must("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: sid})
+}
+
+func TestArchiveDuringAgentDiscovery(t *testing.T) {
+	entered := make(chan struct{})
+	resume := make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
+	f, _ := newManagedWith(t, func(m *manager, machine *fakeMachine) {
+		machine.install("alpha", "1111111111111111", "first")
+		once := sync.OnceFunc(func() { close(entered) })
+		m.launch = func(ctx context.Context, _ AgentLaunch) (Agent, error) {
+			once()
+			select {
+			case <-resume:
+			case <-ctx.Done():
+			}
+			return nil, errors.New("failed to load")
+		}
+	})
+	create(f)
+	f.edit(sid, func(s *apppb.Session) { s.Agent = "alpha" })
+	select {
+	case <-entered:
+	case <-f.ctx.Done():
+		t.Fatal("agent launch never started")
+	}
+	command := &apppb.ArchiveSession{SessionId: sid}
+	f.reject(codeNotIdle, "session.archive", command)
+	release()
+	f.eventually("archive after failed discovery", func() bool { return f.do("session.archive", command) == nil })
+}
+
+func TestArchiveUninstalledAgent(t *testing.T) {
+	f, _ := newManaged(t)
+	create(f)
+	f.edit(sid, func(s *apppb.Session) { s.Agent = "removed" })
+	f.eventually("archive uninstalled agent", func() bool {
+		return f.do("session.archive", &apppb.ArchiveSession{SessionId: sid}) == nil
+	})
+}

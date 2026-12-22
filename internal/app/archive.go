@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -138,7 +139,13 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 		}
 		root := listed[0]
 		if request.review.GetCancelOnly() {
-			if _, closing := a.gens.archiveAgent(root.Agent); closing || a.stopAsked(root.Id) || a.stopBusy(root.Id) {
+			if len(root.Background) != 0 {
+				return archiveRefusal(archiveBackground)
+			}
+			if _, reason := a.archiveAgent(root.Agent); reason != "" {
+				return archiveRefusal(reason)
+			}
+			if a.stopAsked(root.Id) || a.stopBusy(root.Id) {
 				return archiveRefusal(archiveChanging)
 			}
 			if err := a.cancel(tx, &apppb.CancelTurn{SessionId: root.Id}); err != nil {
@@ -170,14 +177,8 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 	if err != nil || out.Refusal != nil || request.review.GetCancelOnly() {
 		return out, err
 	}
-	for _, session := range listed {
-		candidate := plan[session.Id]
-		if candidate.reason == "" && candidate.held != nil {
-			candidate.reason = a.prepareArchive(ctx, candidate)
-		}
-		if session.Id == request.id && candidate.reason != "" {
-			return nil, archiveRefusal(candidate.reason)
-		}
+	if err := a.prepareArchives(ctx, listed, plan); err != nil {
+		return nil, err
 	}
 	err = a.update(ctx, func(tx state.Tx) error {
 		current, audit, err := a.archiveTree(tx, request)
@@ -206,7 +207,7 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 			idle = append(idle, session)
 			out.Cascaded = append(out.Cascaded, &apppb.ArchiveResult_Descendant{Id: session.Id, Title: session.Title})
 		}
-		if request.command.Name == "session.archive" {
+		if request.command.Name == "session.archive" || request.command.Name == "session.archiveReviewed" {
 			if err := archiveResult(request.command, out); err != nil {
 				return err
 			}
@@ -219,5 +220,26 @@ func (a *App) archive(ctx context.Context, request *archiveRequest) (*apppb.Arch
 		}
 		return nil
 	})
+	if err != nil {
+		stopped := 0
+		for _, child := range listed[1:] {
+			if plan[child.Id].stopped {
+				stopped++
+			}
+		}
+		if stopped > 0 {
+			note := fmt.Sprintf(" Stopped processes for %d idle child sessions. Each restarts automatically on its next message.", stopped)
+			if stopped == 1 {
+				note = " Stopped the process for 1 idle child session. It restarts automatically on its next message."
+			}
+			var rejection *state.Rejection
+			if errors.As(err, &rejection) {
+				copy := *rejection
+				copy.Message += note
+				return nil, &copy
+			}
+			return nil, fmt.Errorf("%w%s", err, note)
+		}
+	}
 	return out, err
 }

@@ -26,7 +26,7 @@ var File_vandra_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1dvandra/app/v1/consensus.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a\x1avandra/app/v1/limits.proto\x1a\x1avandra/app/v1/plugin.proto\x1a\x1bvandra/app/v1/prompts.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xa7\xf0\x03\n" +
+	"\x17vandra/app/v1/api.proto\x12\rvandra.app.v1\x1a google/protobuf/descriptor.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a vandra/app/v1/agent_manage.proto\x1a\x1fvandra/app/v1/antigravity.proto\x1a\x1fvandra/app/v1/api_options.proto\x1a\x17vandra/app/v1/app.proto\x1a\x1avandra/app/v1/bridge.proto\x1a\"vandra/app/v1/child_defaults.proto\x1a\x1dvandra/app/v1/consensus.proto\x1a\x1cvandra/app/v1/election.proto\x1a\x18vandra/app/v1/exit.proto\x1a\x1avandra/app/v1/limits.proto\x1a\x1avandra/app/v1/plugin.proto\x1a\x1bvandra/app/v1/prompts.proto\x1a!vandra/app/v1/provider_sync.proto\x1a\x1evandra/app/v1/relay_sync.proto\x1a\x1avandra/app/v1/router.proto\x1a\x19vandra/app/v1/shown.proto\x1a\x1cvandra/app/v1/terminal.proto\x1a\x1avandra/app/v1/tokens.proto\x1a\x1avandra/app/v1/update.proto\x1a\x19vandra/app/v1/voice.proto\x1a\x19vandra/app/v1/watch.proto2\xad\xf0\x03\n" +
 	"\x06Vandra\x12\xed\x01\n" +
 	"\fApiCatalogue\x12\x16.google.protobuf.Empty\x1a\".google.protobuf.FileDescriptorSet\"\xa0\x01\xc2\xf3\x18\x9b\x01\n" +
 	"\rapi.catalogue\x10\x01\x1a\x04\x01\x02\x03\x05 \x012~Answers these declarations, and the messages they name, with their comments: only the methods and surfaces the caller may use.@\x01\x12\x80\x1c\n" +
@@ -83,8 +83,8 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\x11NodeCompactPolicy\x12\x1c.vandra.app.v1.CompactPolicy\x1a\x1c.vandra.app.v1.CompactPolicy\"\xa2\x01\xc2\xf3\x18\x9d\x01\n" +
 	"\x12node.compactPolicy\x10\x02\x1a\x02\x01\x052\x7fReads or sets urgent compaction promotion on this Node (default enabled). Requires whole-Node management. Omit enabled to read.@\x04\x12\x9b\x04\n" +
 	"\x0eSessionCompact\x12\x1d.vandra.app.v1.CompactSession\x1a\x1c.vandra.app.v1.CompactResult\"\xcb\x03\xc2\xf3\x18\xc6\x03\n" +
-	"\x0fsession.compact\x10\x02\x1a\x03\x05\x01\x03 \x042\xa7\x03Compacts context in queue order (priority normal). Only devices and control tokens may request urgent priority, which runs first when enabled. Matching urgent requests or adjacent matching normal requests can join. Returns started or queued with one-based position, joined for duplicates and reusedId for a selected match. Compaction preserves cancellation pauses even across restarts. Follow session.compacted for success.@\x03\x12\xa0\x02\n" +
-	"\x16SessionArchiveReviewed\x12\x1e.vandra.app.v1.ArchiveReviewed\x1a\x16.google.protobuf.Empty\"\xcd\x01\xc2\xf3\x18\xc8\x01\n" +
+	"\x0fsession.compact\x10\x02\x1a\x03\x05\x01\x03 \x042\xa7\x03Compacts context in queue order (priority normal). Only devices and control tokens may request urgent priority, which runs first when enabled. Matching urgent requests or adjacent matching normal requests can join. Returns started or queued with one-based position, joined for duplicates and reusedId for a selected match. Compaction preserves cancellation pauses even across restarts. Follow session.compacted for success.@\x03\x12\xa6\x02\n" +
+	"\x16SessionArchiveReviewed\x12\x1e.vandra.app.v1.ArchiveReviewed\x1a\x1c.vandra.app.v1.ArchiveResult\"\xcd\x01\xc2\xf3\x18\xc8\x01\n" +
 	"\x17session.archiveReviewed\x10\x02\x1a\x01\x012\xa7\x01Archives a session and idle descendants only if the reviewed IDs match all listed descendants. With cancelOnly, checks the same list before cancelling the target turn.\x12\xf4\x01\n" +
 	"\x12SessionArchiveLeaf\x12\x1a.vandra.app.v1.ArchiveLeaf\x1a\x16.google.protobuf.Empty\"\xa9\x01\xc2\xf3\x18\xa4\x01\n" +
 	"\x13session.archiveLeaf\x10\x02\x1a\x02\x01\x03 \x042\x84\x01Archives an idle session without listed descendants. With cancelOnly, checks for descendants and cancels the turn without archiving.\x12\xe8\n" +
@@ -1042,7 +1042,7 @@ var file_vandra_app_v1_api_proto_depIdxs = []int32{
 	183, // 205: vandra.app.v1.Vandra.SessionCompactPolicy:output_type -> vandra.app.v1.CompactStatus
 	13,  // 206: vandra.app.v1.Vandra.NodeCompactPolicy:output_type -> vandra.app.v1.CompactPolicy
 	184, // 207: vandra.app.v1.Vandra.SessionCompact:output_type -> vandra.app.v1.CompactResult
-	0,   // 208: vandra.app.v1.Vandra.SessionArchiveReviewed:output_type -> google.protobuf.Empty
+	185, // 208: vandra.app.v1.Vandra.SessionArchiveReviewed:output_type -> vandra.app.v1.ArchiveResult
 	0,   // 209: vandra.app.v1.Vandra.SessionArchiveLeaf:output_type -> google.protobuf.Empty
 	185, // 210: vandra.app.v1.Vandra.SessionArchive:output_type -> vandra.app.v1.ArchiveResult
 	0,   // 211: vandra.app.v1.Vandra.SessionUnarchive:output_type -> google.protobuf.Empty

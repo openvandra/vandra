@@ -252,6 +252,9 @@ func start(ctx context.Context, holder []string, socket, name string, args, env 
 	_ = json.Unmarshal(p.init, &init)
 	p.account = account(init.Account)
 	p.mu.Lock()
+	// Initialization can succeed but binding or publishing commands can
+	// fail before the first input. No turn has started on this process yet.
+	p.resting = true
 	if !p.commandsChanged {
 		p.commands, p.nativeCommands = decodeCommands(init.Commands), init.Commands
 	}

@@ -77,6 +77,22 @@ func TestArchiveLeafChecksBeforeCancelAndAgainBeforeArchive(t *testing.T) {
 	}
 }
 
+func TestArchiveLeafDoesNotCancelBeforeBackgroundRefusal(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.send", send("work"))
+	f.started("work")
+	f.edit(sid, func(s *apppb.Session) {
+		s.Background = []*apppb.BackgroundTask{{Task: "monitor", Call: "monitor"}}
+	})
+	f.reject(codeNotIdle, "session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: sid, CancelOnly: true})
+	if f.session(sid).State != apppb.SessionState_SESSION_STATE_RUNNING {
+		t.Fatal("background refusal cancelled the current turn")
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
 func TestArchiveDeviceRefusalFitsWire(t *testing.T) {
 	f := newFixture(t)
 	create(f)

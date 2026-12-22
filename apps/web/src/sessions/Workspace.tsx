@@ -3,6 +3,7 @@ import { Archive02Icon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
+  decodeArchiveResult,
   decodeSession,
   mergePairings,
   ReachSchema,
@@ -393,8 +394,20 @@ export function Workspace({
           : undefined,
         archiveLifetime.current.signal,
       );
-      if (!out.accepted) toast.add({ title: privateText(out.message) });
-      else if (location.hash === sidebarHref({ conversation: id })) navigate({ kind: "home" });
+      if (!out.accepted) {
+        toast.add({ title: privateText(out.message) });
+        return;
+      }
+      if (out.result) {
+        const { kept } = decodeArchiveResult(out.result);
+        if (kept.length) {
+          toast.add({
+            title: t("session.archiveKept", { n: kept.length }),
+            description: privateText([...new Set(kept.map((child) => child.reason))].join(" ")),
+          });
+        }
+      }
+      if (location.hash === sidebarHref({ conversation: id })) navigate({ kind: "home" });
     } catch {
       toast.add({ title: t("guest.unreachable") });
     } finally {

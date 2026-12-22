@@ -40,6 +40,20 @@ func (a *Agent) Dormant(ctx context.Context, s app.SessionRef) bool {
 		return false
 	}
 	a.mu.Lock()
+	if cur := a.procs[s.ID]; cur != nil && !cur.busy && cur.ending == nil && cur.proc != nil && !cur.proc.alive() && ctx.Err() == nil {
+		// EOF alone can also mean a lost connection to a surviving holder.
+		// Only a confirmed exit lets us release its socket here.
+		select {
+		case <-cur.proc.h.Done():
+			if _, lost := cur.proc.h.Exit(); lost == nil {
+				cur.busy, cur.ending = true, make(chan struct{})
+				a.mu.Unlock()
+				a.finish(s.ID, cur)
+				a.mu.Lock()
+			}
+		default:
+		}
+	}
 	defer a.mu.Unlock()
 	if cur := a.procs[s.ID]; cur != nil && (cur.busy || cur.ending != nil || cur.proc != nil && cur.proc.alive()) {
 		return false

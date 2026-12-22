@@ -2,20 +2,27 @@ package app
 
 import (
 	"context"
+	"sync"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+// ArchiveStopper must check for autonomous turns and tasks atomically
+// with claiming the process for shutdown.
 type ArchiveStopper interface {
 	StopForArchive(context.Context, SessionRef) error
 }
 
 const (
-	archiveChanging   = "The session or its process changed. Wait for it to settle and retry."
-	archiveWorking    = "The session has work in progress or queued. Let it finish or pause the queue and retry."
-	archiveBackground = "The session has background work. Let tasks including Monitors finish or stop them and retry."
-	archiveUnknown    = "Cannot confirm the background task status. Wait for the transcript and process information to load and retry."
+	archiveChanging    = "The session or its process changed. Wait for it to settle and retry."
+	archiveWorking     = "The session has work in progress or queued. Let it finish or pause the queue and retry."
+	archiveBackground  = "The session has background work. Let tasks including Monitors finish or stop them and retry."
+	archiveUnknown     = "Cannot confirm the background task status. Wait for the transcript and process information to load and retry."
+	archiveLoading     = "The agent is still loading or reloading. Wait for it to finish and retry."
+	archiveTimeout     = "Timed out checking or stopping the session process. Retry archiving when it settles."
+	archiveUnsupported = "This plugin cannot confirm dormancy. Update the plugin to support safe archiving."
 )
 
 func archiveRefusal(reason string) error {
@@ -37,17 +44,17 @@ func (a *App) reserveArchive(tx state.Tx, session *apppb.Session) (*archiveCandi
 		candidate.reason = archiveWorking
 		return candidate, err
 	}
-	gen, closing := a.gens.archiveAgent(session.Agent)
+	gen, reason := a.archiveAgent(session.Agent)
 	candidate.gen = gen
-	if closing || a.stopAsked(session.Id) || a.stopBusy(session.Id) {
+	if reason != "" {
+		candidate.reason = reason
+		return candidate, nil
+	}
+	if a.stopAsked(session.Id) || a.stopBusy(session.Id) {
 		candidate.reason = archiveChanging
 		return candidate, nil
 	}
 	if gen == nil || !gen.canWake {
-		return candidate, nil
-	}
-	if len(session.Background) != 0 || anyRunning(session.Subagents) {
-		candidate.reason = archiveBackground
 		return candidate, nil
 	}
 	held, _ := a.gens.tryAcquire(session.Agent)
@@ -84,26 +91,74 @@ func (a *App) releaseArchive(plan map[string]*archiveCandidate) {
 	}
 }
 
-func (a *App) archiveTasks(id string) string {
-	tasked, known := a.taskState(id)
-	if !known {
+func (a *App) archiveTasks(session *apppb.Session) string {
+	if len(session.Background) != 0 || anyRunning(subagentsNow(session.Subagents, session.Background, session)) {
+		return archiveBackground
+	}
+	// taskState includes the previous display pass, which can still show
+	// foreground subagents of a just-cancelled turn. Use the idle row now.
+	tasks, subs, indexed := a.transcripts.tasks(session.Id)
+	if !indexed {
+		a.readTasksSoon(session.Id)
 		return archiveUnknown
 	}
-	if tasked {
+	if len(tasks) == 0 && !anyRunning(subagentsNow(subs, tasks, session)) {
+		return ""
+	}
+	if tasked, known := a.taskState(session.Id); tasked || !known {
 		return archiveBackground
 	}
 	return ""
+}
+
+func (a *App) prepareArchives(ctx context.Context, listed []*apppb.Session, plan map[string]*archiveCandidate) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	prepare := func(candidate *archiveCandidate) {
+		if candidate.reason != "" || candidate.held == nil {
+			return
+		}
+		if ctx.Err() == nil {
+			candidate.reason = a.prepareArchive(ctx, candidate)
+		}
+		if ctx.Err() != nil {
+			candidate.reason = archiveTimeout
+		}
+	}
+	root := plan[listed[0].Id]
+	prepare(root)
+	if root.reason != "" {
+		return archiveRefusal(root.reason)
+	}
+	// Keep the root first so a refused root never stops a child.
+	var workers sync.WaitGroup
+	children := listed[1:]
+	for i := range min(4, len(children)) {
+		workers.Go(func() {
+			for j := i; j < len(children); j += 4 {
+				prepare(plan[children[j].Id])
+			}
+		})
+	}
+	workers.Wait()
+	return nil
 }
 
 func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) string {
 	agent, session := candidate.held.Agent, candidate.session
 	dormancy, ok := as[Dormancy](agent)
 	if !ok {
-		return archiveUnknown
+		return archiveUnsupported
 	}
 	reference := ref(session)
+	// Claude is the only shipped Waker. Its notifications come from its
+	// process stream, including a stream resumed through a holder. With
+	// both gone, unfinished transcript entries cannot wake the session.
 	if dormancy.Dormant(ctx, reference) {
 		return ""
+	}
+	if reason := a.archiveTasks(session); reason != "" {
+		return reason
 	}
 	stopper, canStop := as[ArchiveStopper](agent)
 	running, canList := as[Running](agent)
@@ -118,10 +173,7 @@ func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) s
 	if process.Tasks {
 		return archiveBackground
 	}
-	if reason := a.archiveTasks(session.Id); reason != "" {
-		return reason
-	}
-	if agentAwake(agent, session) || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return archiveChanging
 	}
 	a.mu.Lock()
@@ -153,18 +205,15 @@ func (a *App) recheckArchive(tx state.Tx, session *apppb.Session, candidate *arc
 	if candidate.reason != "" {
 		return candidate.reason, nil
 	}
-	gen, closing := a.gens.archiveAgent(session.Agent)
-	if closing || gen != candidate.gen || a.stopAsked(session.Id) || candidate.held == nil && a.stopBusy(session.Id) {
+	gen, reason := a.archiveAgent(session.Agent)
+	if reason != "" {
+		return reason, nil
+	}
+	if gen != candidate.gen || a.stopAsked(session.Id) || candidate.held == nil && a.stopBusy(session.Id) {
 		return archiveChanging, nil
 	}
 	if busy, err := archiveWork(tx, session); busy || err != nil {
 		return archiveWorking, err
-	}
-	if candidate.held != nil && (len(session.Background) != 0 || anyRunning(session.Subagents)) {
-		return archiveBackground, nil
-	}
-	if candidate.stopped {
-		return a.archiveTasks(session.Id), nil
 	}
 	return "", nil
 }

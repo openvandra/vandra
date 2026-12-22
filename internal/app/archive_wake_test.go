@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -80,7 +81,11 @@ func (w *archiveWaker) Dormant(_ context.Context, s SessionRef) bool {
 func TestArchiveUnknownDormancy(t *testing.T) {
 	f := newFixtureWith(t, func(g *gate) Agent { return &wakes{gate: g} })
 	create(f)
-	f.reject(codeNotIdle, "session.archive", &apppb.ArchiveSession{SessionId: sid})
+	err := f.do("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	var rejection *state.Rejection
+	if !errors.As(err, &rejection) || rejection.Code != codeNotIdle || !strings.Contains(rejection.Message, "Update the plugin") {
+		t.Fatalf("missing plugin upgrade guidance: %v", err)
+	}
 	if f.session(sid).Unlisted {
 		t.Fatal("archived without a dormancy guarantee")
 	}

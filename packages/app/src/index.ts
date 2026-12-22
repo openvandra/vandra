@@ -176,6 +176,8 @@ export const MODEL_CALLS_SUM = "sum";
 export const turnId = (n: bigint) => n.toString(16).padStart(16, "0");
 
 export const decodeUnqueueResult = (data: Uint8Array) => fromBinary(API.queueRemove.output, data);
+export const decodeArchiveResult = (data: Uint8Array) =>
+  fromBinary(API.sessionArchiveReviewed.output, data);
 export const decodeAgent = (data: Uint8Array): Agent => fromBinary(AgentSchema, data);
 export const decodeMissingAgent = (data: Uint8Array): MissingAgent =>
   fromBinary(MissingAgentSchema, data);
