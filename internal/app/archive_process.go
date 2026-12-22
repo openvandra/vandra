@@ -24,6 +24,10 @@ const (
 	archiveUnsupported = "This plugin cannot check or stop the process safely. Update the plugin to support safe archiving."
 )
 
+// archiveLimit bounds checking and stopping the processes of all the
+// sessions of an archive; a variable for tests.
+var archiveLimit = 10 * time.Second
+
 func archiveRefusal(reason string) error {
 	return &state.Rejection{Code: codeNotIdle, Message: reason}
 }
@@ -115,7 +119,7 @@ func (a *App) archiveTasks(session *apppb.Session) string {
 }
 
 func (a *App) prepareArchives(ctx context.Context, listed []*apppb.Session, plan map[string]*archiveCandidate) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, archiveLimit)
 	defer cancel()
 	a.prepareArchiveGroup(ctx, listed[:1], plan)
 	root := plan[listed[0].Id]
