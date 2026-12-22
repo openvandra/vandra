@@ -22,13 +22,14 @@ func (w *wire) blob(v []byte) {
 }
 func (w *wire) revision(r Revision) { w.number(r.Epoch.N); w.number(r.Epoch.Node); w.number(r.Index) }
 func (m *Machine) metadata() []byte {
-	s := snapshot{Epoch: m.Epoch, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Ended: m.ended, Recovery: m.recovery}
+	s := snapshot{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Ended: m.ended, Recovery: m.recovery}
 	b, _ := json.Marshal(s)
 	return b
 }
 func (m *Machine) fitsWire() bool {
-	// Reserve maximal decimal clock/index fields, even on Skip or ledger churn.
-	meta := len(m.metadata()) + 64
+	// Reserve maximal decimal clock, index and term fields, even on Skip or
+	// ledger churn.
+	meta := len(m.metadata()) + 96
 	// A committed configuration cannot fail for lack of bytes. Reserve all
 	// 256 identities with maximal decimal Raft, removal and epoch fields.
 	if m.recovery != nil {
@@ -42,8 +43,10 @@ func (m *Machine) fitsWire() bool {
 		b, _ := json.Marshal(k)
 		meta += 2 + len(b)
 	}
-	// The ledger's five integers and six length prefixes plus result code
-	// cost at most 96 bytes per record. Keys and values are charged separately.
+	// A ledger record is charged its JSON form, which is longer than the
+	// strings, twelve length prefixes and five integers it is here. A pending
+	// or unknown one is charged room for its outcome too, so settling it
+	// always fits. The 32 bytes per record below are to spare.
 	return meta <= 2<<20 && m.total <= MaxTotal && len(m.entries)*32+ledgerEntries*32+128 <= 2<<20 && m.ledger.bytes <= ledgerBytes && len(m.ledger.entries) <= ledgerEntries && m.restrictions.valid()
 }
 func (m *Machine) Encode() []byte {
@@ -63,7 +66,7 @@ func (m *Machine) Encode() []byte {
 	w.number(uint64(len(m.ledger.order)))
 	for _, k := range m.ledger.order {
 		e := m.ledger.entries[k]
-		for _, v := range []string{e.Principal, e.Op, e.Digest, string(e.Kind), e.Key, e.Result.Code} {
+		for _, v := range []string{e.Principal, e.Op, e.Digest, string(e.Kind), e.Key, e.Result.Code, e.Actor, e.Method, e.Generation, e.Result.Status, e.Result.Call, e.Result.Data} {
 			w.blob([]byte(v))
 		}
 		w.number(e.Index)
@@ -119,6 +122,7 @@ func decodeWire(data []byte) (*Machine, error) {
 		return nil, err
 	}
 	m := NewMachine(s.Epoch)
+	m.term = s.Term
 	m.Applied = s.Applied
 	m.ended = s.Ended
 	m.recovery = s.Recovery
@@ -145,6 +149,8 @@ func decodeWire(data []byte) (*Machine, error) {
 	for range count {
 		e := ledgerEntry{Principal: string(r.blob()), Op: string(r.blob()), Digest: string(r.blob()), Kind: Kind(r.blob()), Key: string(r.blob())}
 		e.Result.Code = string(r.blob())
+		e.Actor, e.Method, e.Generation = string(r.blob()), string(r.blob()), string(r.blob())
+		e.Result.Status, e.Result.Call, e.Result.Data = string(r.blob()), string(r.blob()), string(r.blob())
 		e.Index = r.number()
 		e.At = int64(r.number())
 		e.Result.Revision = r.revision()
@@ -156,6 +162,9 @@ func decodeWire(data []byte) (*Machine, error) {
 	m.ledger.load(entries, s.Clock)
 	if r.bad || len(r.data) != 0 || len(m.ledger.entries) != len(entries) || !m.History().Valid() || !m.fitsWire() {
 		return nil, ErrInvalid
+	}
+	if err := m.validateLedger(); err != nil {
+		return nil, err
 	}
 	return m, nil
 }

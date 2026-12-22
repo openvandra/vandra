@@ -1,0 +1,76 @@
+package registrar
+
+import (
+	"fmt"
+	"testing"
+)
+
+func complete(m *Machine, op string, value []byte) Proposal {
+	e := m.ledger.entries[opKey{"device", op}]
+	return Proposal{Principal: "device", Op: "finish-" + op, At: 2, Command: Command{Kind: KindComplete, Key: op, Call: e.Result.Call, Generation: e.Generation, IfRevision: e.Result.Revision, Outcome: Done, Value: value}}
+}
+
+// A snapshot carries every operation as it stands. One that lost the state
+// of a dispatch would let it run again.
+func TestSnapshotCarriesOperations(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Reconcile(1)
+	for i, op := range []string{"acknowledged", "unknown"} {
+		m.Apply(uint64(i+1), dispatch(op))
+	}
+	m.Reconcile(2)
+	lost := m.ledger.entries[opKey{"device", "acknowledged"}]
+	ack := Proposal{Principal: "device", Op: "ack", At: 2, Command: Command{Kind: KindAck, Actor: "person", Key: "acknowledged", Generation: lost.Generation, IfRevision: lost.Result.Revision}}
+	if got := m.Apply(3, ack); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	m.Apply(4, dispatch("done"))
+	if got := m.Apply(5, complete(m, "done", []byte("output"))); got.Code != CodeOK {
+		t.Fatal(got)
+	}
+	m.Apply(6, dispatch("pending"))
+	back, err := DecodeMachine(m.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Hash() != m.Hash() {
+		t.Fatalf("the snapshot changed the state: %+v, was %+v", back.snapshot(), m.snapshot())
+	}
+	bad := m.ledger.entries[opKey{"device", "pending"}]
+	bad.Result.Call = ""
+	m.ledger.entries[opKey{"device", "pending"}] = bad
+	if _, err := DecodeMachine(m.Encode()); err == nil {
+		t.Fatal("accepted a dispatch that names no call")
+	}
+}
+
+// A ledger full of dispatches still fits a snapshot once each has the
+// longest outcome.
+func TestSettledLedgerFitsSnapshot(t *testing.T) {
+	m := NewMachine(epoch1)
+	var calls []Proposal
+	index := uint64(0)
+	for {
+		index++
+		p := dispatch(fmt.Sprint(index))
+		p.Principal = fmt.Sprint("user-", index/64)
+		r := m.Apply(index, p)
+		if r.Code == CodeLedgerFull {
+			break
+		}
+		calls = append(calls, Proposal{Principal: p.Principal, Op: "finish-" + p.Op, At: 2, Command: Command{Kind: KindComplete, Key: p.Op, Call: r.Call, Generation: "v1", IfRevision: r.Revision, Outcome: Done, Value: make([]byte, 1024)}})
+	}
+	for _, p := range calls {
+		index++
+		if got := m.Apply(index, p); got.Code != CodeOK {
+			t.Fatal(got)
+		}
+	}
+	back, err := DecodeMachine(m.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Hash() != m.Hash() || len(back.ledger.entries) != len(calls) {
+		t.Fatal("the snapshot lost outcomes", len(back.ledger.entries), len(calls))
+	}
+}
