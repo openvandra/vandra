@@ -118,6 +118,10 @@ type Node struct {
 	reads                map[string]*read
 	// heard is when each member was last heard from.
 	heard map[uint64]time.Duration
+	// asked is when each Node last sent a recovery query. It is up, but a
+	// fenced one does so without taking part in the group, so it does not
+	// count as reachable for a membership change.
+	asked map[uint64]time.Duration
 	// witnesses are the Nodes heard to run as witnesses; like heard, it
 	// holds only Nodes the transport delivers from.
 	witnesses map[uint64]bool
@@ -239,6 +243,7 @@ func (n *Node) volatile() {
 	}
 	n.pending, n.reads, n.heard, n.witnesses = map[opKey][]*Pending{}, map[string]*read{}, map[uint64]time.Duration{}, map[uint64]bool{}
 	n.leaders = map[uint64]said{}
+	n.asked = map[uint64]time.Duration{}
 	if n.change != nil {
 		n.change.finish(ErrExpired)
 		n.change = nil

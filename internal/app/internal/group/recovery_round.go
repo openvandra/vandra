@@ -113,7 +113,7 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 				return c, err
 			}
 			n.mu.Lock()
-			t, up := n.heard[id], n.heardSince(id, began)
+			t, up := max(n.heard[id], n.asked[id]), n.heardSince(id, began)
 			n.mu.Unlock()
 			if up {
 				return c, ErrEvidence
@@ -245,8 +245,12 @@ func (n *Node) round(parent context.Context, seed RecoveryPlan) (candidate, erro
 // round began, or at any time after: how long the round takes does not make
 // a Node silent.
 func (n *Node) heardSince(id uint64, began time.Duration) bool {
-	t, ok := n.heard[id]
-	return ok && began-t < heardWithin
+	for _, times := range []map[uint64]time.Duration{n.heard, n.asked} {
+		if t, ok := times[id]; ok && began-t < heardWithin {
+			return true
+		}
+	}
+	return false
 }
 
 func (n *Node) heardAny(missing map[uint64]int64, began time.Duration) bool {
