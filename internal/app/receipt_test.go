@@ -125,8 +125,8 @@ func TestATurnHandedOffIsFollowedOnlyOnItsReceipt(t *testing.T) {
 				want = "TURN_STATUS_COMPLETED"
 			}
 			f.waitIdle(sid)
-			if got := f.lastTurn(sid); got != want || receipt == "" && r.given != "unset" || r.gate.replies.Load() != 1 {
-				t.Fatalf("last turn %s, followed on %q, run %d times", got, r.given, r.gate.replies.Load())
+			if got := f.lastTurn(sid); got != want || receipt == "" && r.given != "unset" || r.replies.Load() != 1 {
+				t.Fatalf("last turn %s, followed on %q, run %d times", got, r.given, r.replies.Load())
 			}
 		})
 	}
