@@ -92,6 +92,9 @@ func (m *Machine) Recover(epoch consensus.Epoch, plan [32]byte) error {
 	}
 	m.Epoch = epoch
 	m.Applied = max(1, m.Applied)
+	// The new epoch counts its terms again and may reach the old one's, so
+	// the calls the old one left running are made uncertain here.
+	m.Reconcile(0)
 	prior := m.recovery
 	m.recovery = &Recovery{Recovering: true, Plan: plan, Suspended: map[string]Revision{}}
 	if prior != nil {

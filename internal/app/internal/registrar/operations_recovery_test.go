@@ -113,3 +113,18 @@ func TestConfirmationOutlivesALeader(t *testing.T) {
 		t.Fatal("a new leader refused the confirmation", got)
 	}
 }
+
+// A call the old epoch left running is uncertain in the recovered one, even
+// when the new log reaches the same term.
+func TestRecoveryMakesRunningCallsUncertain(t *testing.T) {
+	m := NewMachine(epoch1)
+	m.Reconcile(1)
+	m.Apply(1, dispatch("run"))
+	if err := m.Recover(consensus.Epoch{N: 2, Node: 1}, [32]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	m.Reconcile(1)
+	if got, _, _ := m.Op("device", "run", 1); got.Status != Unknown {
+		t.Fatal("a call of the old epoch still counts as running", got)
+	}
+}
