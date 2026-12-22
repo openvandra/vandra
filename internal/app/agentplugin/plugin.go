@@ -151,6 +151,9 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	var info apppb.PluginInfo
 	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, LegacyIds: p.init.LegacyIDs, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
 		c.abort()
+		if start.Err() != nil {
+			err = start.Err()
+		}
 		return nil, fmt.Errorf("%s: %w", p.name, err)
 	}
 	if info.GetProtocol() != Protocol {

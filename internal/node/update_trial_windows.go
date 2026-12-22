@@ -16,6 +16,10 @@ import (
 // Control's.
 const errAppControl = windows.Errno(4551)
 
+func (t *trials) recoverDirectories() {}
+
+func (t *trials) record(string) error { return nil }
+
 func errnoReason(e syscall.Errno) apppb.UpdateFailureReason {
 	switch e {
 	case windows.ERROR_DISK_FULL, windows.ERROR_HANDLE_DISK_FULL:

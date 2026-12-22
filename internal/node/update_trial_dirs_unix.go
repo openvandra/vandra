@@ -1,0 +1,115 @@
+//go:build !windows
+
+package node
+
+import (
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func lockTrial(dir string) (*os.File, error) {
+	file, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func (t *trials) record(dir string) error {
+	if err := os.MkdirAll(filepath.Dir(t.dir), 0o700); err != nil {
+		return err
+	}
+	lease, err := lockTrial(dir)
+	if err != nil {
+		return err
+	}
+	if err := writeFile(t.recordPath(), []byte(dir)); err != nil {
+		_ = lease.Close()
+		return err
+	}
+	t.lease = lease
+	return nil
+}
+
+func trialMarker(path string) (string, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, 4096))
+	return string(data), err
+}
+
+func (t *trials) recoverDirectories() {
+	base := filepath.Clean(os.TempDir())
+	prefix := t.prefix()
+	path, err := trialMarker(t.recordPath())
+	if err == nil {
+		if path == t.dir || filepath.Clean(path) == path && filepath.Dir(path) == base && strings.HasPrefix(filepath.Base(path), prefix) {
+			if !removeIdleTrial(path) {
+				return
+			}
+		}
+		_ = os.Remove(t.recordPath())
+		return
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	removeIdleTrial(t.dir)
+	root, err := os.Open(base)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	for {
+		names, err := root.Readdirnames(64)
+		for _, name := range names {
+			if strings.HasPrefix(name, prefix) {
+				removeIdleTrial(filepath.Join(base, name))
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func removeIdleTrial(dir string) bool {
+	lease, err := lockTrial(dir)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	defer func() { _ = lease.Close() }()
+	info, err := lease.Stat()
+	if err != nil || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return false
+	}
+	group, err := trialMarker(filepath.Join(dir, "group"))
+	if !errors.Is(err, os.ErrNotExist) {
+		pid, parseErr := strconv.Atoi(group)
+		if err != nil || parseErr != nil || pid <= 1 || syscall.Kill(-pid, 0) != syscall.ESRCH {
+			return false
+		}
+	}
+	socket := filepath.Join(trialNodeDir(dir), controlName)
+	if conn, err := net.DialTimeout("unix", socket, 100*time.Millisecond); err == nil {
+		_ = conn.Close()
+		return false
+	} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
+		return false
+	}
+	return os.RemoveAll(dir) == nil
+}

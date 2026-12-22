@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -41,6 +42,16 @@ func syntheticRelease(mode, starts, addr string) {
 	}
 	report := TrialReport{Version: "2.0.0", Built: 200}
 	switch mode {
+	case "threads":
+		_, _ = os.Stderr.WriteString("runtime: failed to create new OS thread (errno=11)\nfatal error: newosproc\n")
+		os.Exit(2)
+	case "unknown":
+		report.Reason = 99
+	case "noise":
+		_, _ = os.Stdout.WriteString(strings.Repeat("x", 2*maxTrialReport) + "\n")
+	case "late":
+		_ = json.NewEncoder(os.Stdout).Encode(report)
+		time.Sleep(time.Minute)
 	case "crash":
 		panic("synthetic")
 	case "crash once":
@@ -74,6 +85,17 @@ func syntheticRelease(mode, starts, addr string) {
 	os.Exit(0)
 }
 
+func TestTrialReleaseCommand(t *testing.T) {
+	exe := os.Getenv("VANDRA_TRIAL_BINARY")
+	if exe == "" {
+		t.Skip("requires a release binary built for the trial")
+	}
+	trial := newTrials(shortDir(t), []string{"--agents", "fake", "--lan=false"}, slog.New(slog.DiscardHandler))
+	if err := trial.try(t.Context(), exe, selfupdate.Release{Version: "2.0.0", Built: 200}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTrialTellsABadBuildFromATroubledMachine(t *testing.T) {
 	t.Setenv("CODEX_HOME", "synthetic")
 	t.Setenv("VANDRA_TOKEN", "synthetic")
@@ -83,6 +105,10 @@ func TestTrialTellsABadBuildFromATroubledMachine(t *testing.T) {
 		starts int
 	}{
 		{"alone", 0, 1},
+		{"noise", 0, 1},
+		{"threads", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"unknown", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"late", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_TIMED_OUT, 1},
 		{"crash once", 0, 2},
 		{"crash", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, 2},
 		{"error", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED, 2},
@@ -99,7 +125,7 @@ func TestTrialTellsABadBuildFromATroubledMachine(t *testing.T) {
 			}
 			defer func() { _ = ln.Close() }()
 			trials := newTrials(shortDir(t), []string{test.mode, starts, ln.Addr().String()}, slog.New(slog.DiscardHandler))
-			if test.mode == "hang" {
+			if test.mode == "hang" || test.mode == "late" {
 				trials.limit = 3 * time.Second
 			}
 			err = trials.try(t.Context(), os.Args[0], selfupdate.Release{Version: "2.0.0", Built: 200})
@@ -120,6 +146,30 @@ func TestTrialTellsABadBuildFromATroubledMachine(t *testing.T) {
 				endsWithTheTrial(t, ln)
 			}
 		})
+	}
+}
+
+func TestTrialShortDirectory(t *testing.T) {
+	base := shortDir(t)
+	dir := filepath.Join(base, strings.Repeat("界", (maxSocketPath-len(base)-15)/3))
+	long := filepath.Join(base, strings.Repeat("界", 30))
+	if err := os.MkdirAll(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", long)
+	starts := filepath.Join(base, "starts")
+	trial := newTrials(dir, []string{"alone", starts, ""}, slog.New(slog.DiscardHandler))
+	release := selfupdate.Release{Version: "2.0.0", Built: 200}
+	err := trial.try(t.Context(), os.Args[0], release)
+	if failure, ok := errors.AsType[*trialError](err); !ok || failure.reason != apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM {
+		t.Fatalf("long fallback: %v", err)
+	}
+	t.Setenv("TMPDIR", base)
+	if err := trial.try(t.Context(), os.Args[0], release); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(starts); err != nil || string(data) != "." {
+		t.Fatalf("starts: %q %v", data, err)
 	}
 }
 

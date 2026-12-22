@@ -72,9 +72,10 @@ func (r *TrialReport) Decline(reason apppb.UpdateFailureReason) {
 // trials starts releases on their own, in a directory of the Node's and
 // with nothing else of it.
 type trials struct {
-	dir  string
-	args []string
-	log  *slog.Logger
+	dir   string
+	args  []string
+	log   *slog.Logger
+	lease *os.File
 	// limit is trialLimit, shorter in tests.
 	limit time.Duration
 }
@@ -85,8 +86,7 @@ func newTrials(nodeDir string, args []string, log *slog.Logger) *trials {
 		nodeDir = abs
 	}
 	t := &trials{dir: filepath.Join(nodeDir, "updates", "trial"), args: args, log: log, limit: trialLimit}
-	// One the last Node was cut off in.
-	_ = os.RemoveAll(t.dir)
+	t.recoverDirectories()
 	return t
 }
 
@@ -104,7 +104,7 @@ func (t *trials) once(ctx context.Context, exe string, r selfupdate.Release) err
 	dir, err := t.prepare()
 	if err == nil {
 		err = t.start(ctx, exe, dir, r)
-		_ = os.RemoveAll(dir)
+		t.finish(dir)
 	}
 	if err == nil || ctx.Err() != nil {
 		return err
@@ -125,15 +125,25 @@ func (t *trials) prepare() (string, error) {
 	dir := t.dir
 	if len(filepath.Join(trialNodeDir(dir), controlName)) > maxSocketPath {
 		var err error
-		if dir, err = os.MkdirTemp("", "vandra-trial-"); err != nil {
+		if dir, err = os.MkdirTemp("", t.prefix()); err != nil {
 			return "", err
 		}
-	} else if err := os.RemoveAll(dir); err != nil {
+		if !filepath.IsAbs(dir) || len(filepath.Join(trialNodeDir(dir), controlName)) > maxSocketPath {
+			_ = os.Remove(dir)
+			return "", errors.New("trial control socket path too long")
+		}
+	} else if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return "", err
+	} else if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", err
+	}
+	if err := t.record(dir); err != nil {
+		_ = os.RemoveAll(dir)
 		return "", err
 	}
 	for _, sub := range []string{"home", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
-			_ = os.RemoveAll(dir)
+			t.finish(dir)
 			return "", err
 		}
 	}
@@ -155,6 +165,9 @@ func (t *trials) start(parent context.Context, exe, dir string, r selfupdate.Rel
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, append([]string{TrialCommand, "--protocol", strconv.Itoa(TrialProtocol), "--dir", dir, "--"}, t.args...)...)
 	cmd.Dir, cmd.Env = dir, trialEnv(dir)
+	if t.lease != nil {
+		cmd.ExtraFiles = []*os.File{t.lease}
+	}
 	cmd.WaitDelay = trialPipes
 	out, printed := &bounded{max: maxTrialReport}, &bounded{max: maxTrialOutput}
 	cmd.Stdout, cmd.Stderr = out, printed
@@ -170,6 +183,13 @@ func (t *trials) start(parent context.Context, exe, dir string, r selfupdate.Rel
 			return &trialError{reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NOT_RUNNABLE, output: err.Error()}
 		}
 		return err
+	}
+	if t.lease != nil {
+		if err := writeFile(filepath.Join(dir, "group"), []byte(strconv.Itoa(cmd.Process.Pid))); err != nil {
+			end()
+			_ = cmd.Wait()
+			return err
+		}
 	}
 	err = cmd.Wait()
 	// Nothing it started outlives it, whether or not it minds its input.
@@ -189,8 +209,13 @@ func (t *trials) start(parent context.Context, exe, dir string, r selfupdate.Rel
 // trialResult is why the trial failed, 0 if it passed, and what its report
 // says of it.
 func trialResult(ctx context.Context, state *os.ProcessState, out, printed *bounded, r selfupdate.Release) (reason apppb.UpdateFailureReason, said string) {
+	if ctx.Err() != nil {
+		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_TIMED_OUT, ""
+	}
+	line := bytes.TrimSuffix(out.tail, []byte("\n"))
+	line = line[bytes.LastIndexByte(line, 10)+1:]
 	var report TrialReport
-	reported := json.Unmarshal([]byte(out.String()), &report) == nil && report.Version != ""
+	reported := json.Unmarshal(line, &report) == nil && report.Version != ""
 	switch {
 	case reported && report.Declined:
 		reason := report.Reason
@@ -201,15 +226,15 @@ func trialResult(ctx context.Context, state *os.ProcessState, out, printed *boun
 	case reported && report.Reason != 0:
 		reason := report.Reason
 		if _, known := failureDetails[reason]; !known {
-			reason = apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED
+			reason = apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM
 		}
 		return reason, report.Stage + ": " + report.Error
 	case reported && (report.Version != r.Version || report.Built != r.Built):
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_WRONG_BUILD, "it says it is " + report.Version
 	case reported:
 		return 0, ""
-	case ctx.Err() != nil:
-		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_TIMED_OUT, ""
+	case printed.noThreads:
+		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, ""
 	case printed.outOfMemory:
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NO_MEMORY, ""
 	}
@@ -228,11 +253,13 @@ type bounded struct {
 	max                  int
 	head, tail           []byte
 	crashed, outOfMemory bool
+	noThreads            bool
 }
 
 func (b *bounded) Write(p []byte) (int, error) {
 	n := len(p)
 	seen := append(bytes.Clone(b.tail), p...)
+	b.noThreads = b.noThreads || bytes.Contains(seen, []byte("failed to create new OS thread"))
 	b.outOfMemory = b.outOfMemory || bytes.Contains(seen, []byte("out of memory")) || bytes.Contains(seen, []byte("cannot allocate memory"))
 	b.crashed = b.crashed || bytes.Contains(seen, []byte("panic: ")) || bytes.Contains(seen, []byte("fatal error: "))
 	if room := b.max - len(b.head); room > 0 {

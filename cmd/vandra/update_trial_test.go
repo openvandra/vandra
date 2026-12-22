@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -18,6 +20,9 @@ import (
 // TestMain has the test binary be the program itself, as a release under
 // trial and the plugins that starts.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == pluginCommand && os.Getenv("VANDRA_TEST_SLOW_PLUGIN") == "1" {
+		time.Sleep(time.Minute)
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case node.TrialCommand, pluginCommand, "admission-plugin":
@@ -26,6 +31,19 @@ func TestMain(m *testing.M) {
 		}
 	}
 	os.Exit(m.Run())
+}
+
+func TestTrialPluginDeadline(t *testing.T) {
+	t.Setenv("VANDRA_TEST_SLOW_PLUGIN", "1")
+	previous := slog.Default()
+	defer slog.SetDefault(previous)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var report node.TrialReport
+	tryRelease(ctx, t.TempDir(), []string{"--agents", "fake"}, &report)
+	if report.Stage != "agent" || report.Reason != apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_TIMED_OUT {
+		t.Fatalf("plugin deadline: %+v", report)
+	}
 }
 
 func tryHere(t *testing.T, dir string, args ...string) node.TrialReport {
