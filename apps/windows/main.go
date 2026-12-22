@@ -286,22 +286,28 @@ func (a *app) stopForRestart() bool {
 		return true
 	}
 	a.log.Warn("Node handoff timed out")
+	if !a.confirmRestart(instance, func() {
+		messageBox(a.w.hwnd, "The Node is still shutting down. Vandra will check again when you click OK.", "Vandra", mbOK|mbIconError)
+	}) || !a.node.detach() {
+		a.quit()
+		return false
+	}
+	return true
+}
+
+// The dialog pumps messages and can outlive the app's ownership of the installation.
+func (a *app) confirmRestart(name string, show func()) bool {
 	a.releaseInstance()
-	messageBox(a.w.hwnd, "The Node is still shutting down. Vandra will check again when you click OK.", "Vandra", mbOK|mbIconError)
+	show()
 	if a.quitting {
 		return false
 	}
-	m, err := claimInstance(instance)
+	m, err := claimInstance(name)
 	if err != nil {
 		a.log.Warn("lost instance during shutdown", "error", err)
-		a.quit()
 		return false
 	}
 	a.mutex = m
-	if !a.node.detach() {
-		a.quit()
-		return false
-	}
 	return true
 }
 

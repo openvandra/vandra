@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"runtime"
@@ -92,5 +93,39 @@ func TestGuardFailureStopsNodeBeforeReleasingApp(t *testing.T) {
 	err = protectNode(cmd, in, func(*os.Process, string) error { return windows.ERROR_ACCESS_DENIED })
 	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) || cmd.ProcessState == nil {
 		t.Fatalf("guard failure %v returned with a live child", err)
+	}
+}
+
+func TestRestartRechecksOwnershipAfterTimeoutDialog(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	name := fmt.Sprintf(`Local\Vandra.Restart.%d`, os.Getpid())
+	for _, taken := range []bool{false, true} {
+		first, err := claimInstance(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &app{mutex: first, log: slog.New(slog.DiscardHandler)}
+		other := &app{}
+		restart := a.confirmRestart(name, func() {
+			other.mutex, err = claimInstance(name)
+			if err != nil {
+				t.Fatalf("setup blocked during timeout dialog: %v", err)
+			}
+			if !taken {
+				other.releaseInstance()
+			}
+		})
+		if taken {
+			other.releaseInstance()
+			if restart || a.mutex != 0 {
+				t.Fatal("restart proceeded after setup took ownership")
+			}
+		} else {
+			if !restart || a.mutex == 0 {
+				t.Fatal("restart did not reclaim the instance")
+			}
+			a.releaseInstance()
+		}
 	}
 }
