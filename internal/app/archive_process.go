@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -22,7 +21,7 @@ const (
 	archiveUnknown     = "Cannot confirm the background task status. Wait for the transcript and process information to load and retry."
 	archiveLoading     = "The agent is still loading or reloading. Wait for it to finish and retry."
 	archiveTimeout     = "Timed out checking or stopping the session process. Retry archiving when it settles."
-	archiveUnsupported = "This plugin cannot confirm dormancy. Update the plugin to support safe archiving."
+	archiveUnsupported = "This plugin cannot check or stop the process safely. Update the plugin to support safe archiving."
 )
 
 func archiveRefusal(reason string) error {
@@ -80,15 +79,19 @@ func (a *App) releaseArchive(plan map[string]*archiveCandidate) {
 		if candidate.held == nil {
 			continue
 		}
-		candidate.held.release()
-		a.mu.Lock()
-		delete(a.archiving, id)
-		a.mu.Unlock()
-		a.touch(id)
+		a.releaseArchiveSession(id, candidate.held)
 		if candidate.stopped {
 			a.pokeProcesses()
 		}
 	}
+}
+
+func (a *App) releaseArchiveSession(id string, held *lease) {
+	held.release()
+	a.mu.Lock()
+	delete(a.archiving, id)
+	a.mu.Unlock()
+	a.touch(id)
 }
 
 func (a *App) archiveTasks(session *apppb.Session) string {
@@ -114,34 +117,65 @@ func (a *App) archiveTasks(session *apppb.Session) string {
 func (a *App) prepareArchives(ctx context.Context, listed []*apppb.Session, plan map[string]*archiveCandidate) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	prepare := func(candidate *archiveCandidate) {
-		if candidate.reason != "" || candidate.held == nil {
-			return
-		}
-		if ctx.Err() == nil {
-			candidate.reason = a.prepareArchive(ctx, candidate)
-		}
-		if ctx.Err() != nil {
-			candidate.reason = archiveTimeout
-		}
-	}
+	a.prepareArchiveGroup(ctx, listed[:1], plan)
 	root := plan[listed[0].Id]
-	prepare(root)
 	if root.reason != "" {
 		return archiveRefusal(root.reason)
 	}
-	// Keep the root first so a refused root never stops a child.
-	var workers sync.WaitGroup
-	children := listed[1:]
-	for i := range min(4, len(children)) {
-		workers.Go(func() {
-			for j := i; j < len(children); j += 4 {
-				prepare(plan[children[j].Id])
-			}
-		})
-	}
-	workers.Wait()
+	a.prepareArchiveGroup(ctx, listed[1:], plan)
 	return nil
+}
+
+func (a *App) prepareArchiveGroup(ctx context.Context, pending []*apppb.Session, plan map[string]*archiveCandidate) {
+	// The unbuffered handoff gives the lease back only if the caller is
+	// still waiting. A late RPC owns its reservation through cleanup.
+	ready := make(chan archiveCandidate)
+	active := 0
+	for len(pending) > 0 || active > 0 {
+		for active < 4 && len(pending) > 0 {
+			candidate := plan[pending[0].Id]
+			pending = pending[1:]
+			if candidate.held == nil {
+				continue
+			}
+			work := *candidate
+			candidate.reason = archiveTimeout
+			if ctx.Err() != nil {
+				continue
+			}
+			candidate.held = nil
+			active++
+			a.turns.Go(func() {
+				if ctx.Err() == nil {
+					work.reason = a.prepareArchive(ctx, &work)
+				}
+				select {
+				case ready <- work:
+				case <-ctx.Done():
+					a.releaseArchiveSession(work.session.Id, work.held)
+					a.pokeProcesses()
+				}
+			})
+		}
+		if active == 0 {
+			return
+		}
+		select {
+		case result := <-ready:
+			active--
+			if ctx.Err() != nil {
+				result.reason = archiveTimeout
+			}
+			*plan[result.session.Id] = result
+		case <-ctx.Done():
+			for _, session := range pending {
+				if candidate := plan[session.Id]; candidate.held != nil {
+					candidate.reason = archiveTimeout
+				}
+			}
+			return
+		}
+	}
 }
 
 func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) string {
@@ -157,13 +191,16 @@ func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) s
 	if dormancy.Dormant(ctx, reference) {
 		return ""
 	}
-	if reason := a.archiveTasks(session); reason != "" {
-		return reason
-	}
 	stopper, canStop := as[ArchiveStopper](agent)
 	running, canList := as[Running](agent)
-	if !canStop || !canList || ctx.Err() != nil {
-		return archiveUnknown
+	if !canStop || !canList {
+		return archiveUnsupported
+	}
+	if ctx.Err() != nil {
+		return archiveTimeout
+	}
+	if reason := a.archiveTasks(session); reason != "" {
+		return reason
 	}
 	processes, err := running.Processes(ctx)
 	process, exists := processes[session.Id]
@@ -192,6 +229,9 @@ func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) s
 		return archiveChanging
 	}
 	candidate.stopped = true
+	if ctx.Err() != nil {
+		return archiveTimeout
+	}
 	if !dormancy.Dormant(ctx, reference) {
 		return archiveChanging
 	}

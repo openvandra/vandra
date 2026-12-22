@@ -19,6 +19,7 @@ type residentAgent struct {
 	processes   sync.Map
 	unavailable atomic.Bool
 	onStop      func(string)
+	stopper     ArchiveStopper
 }
 
 func (agent *residentAgent) Turn(ctx context.Context, session SessionRef, prompt Prompt, out Output) error {
@@ -49,7 +50,12 @@ func (agent *residentAgent) Dormant(_ context.Context, session SessionRef) bool 
 	return !live && !agent.Awake(session)
 }
 
-func (agent *residentAgent) StopForArchive(_ context.Context, session SessionRef) error {
+func (agent *residentAgent) StopForArchive(ctx context.Context, session SessionRef) error {
+	if agent.stopper != nil {
+		if err := agent.stopper.StopForArchive(ctx, session); err != nil {
+			return err
+		}
+	}
 	if agent.onStop != nil {
 		agent.onStop(session.ID)
 	}
