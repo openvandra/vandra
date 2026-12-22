@@ -68,6 +68,9 @@ type Config struct {
 	Relays *[]string
 	// Exit, when given, fixes participation in Exits for this run.
 	Exit *bool
+	// Witness runs the Node for its consensus group only: no sessions,
+	// agents, Exit or plugins.
+	Witness bool
 	// ExitEnv carries the selected native homes and scoped Claude sign-in.
 	ExitEnv []string
 	// LAN, when true, turns on serving the local network and cannot be
@@ -180,6 +183,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.Updates != nil {
 		application.Version = cfg.Updates.Version
 	}
+	application.CommandResult = durable.OutcomeResult
 	application.SessionLimits = cfg.SessionLimits
 	application.ManageAgents = cfg.ManageAgents
 	srv, err := state.Open(ctx, state.Options{
@@ -212,14 +216,18 @@ func Run(ctx context.Context, cfg Config) error {
 	application.Missing = cfg.Missing
 	application.Network = networkSettings{id}
 	application.Scratch = cfg.Scratch
+	application.StateDir = resolved(cfg.Dir)
 	if application.Scratch == "" {
 		application.Scratch = filepath.Join(cfg.Dir, "scratch")
 	}
 	// Directories under these are named as the machine resolves them, as
 	// sessions' directories are.
 	application.Scratch = resolved(application.Scratch)
+	application.DataDir = cfg.Dir
 	application.Worktrees = resolved(filepath.Join(cfg.Dir, "worktrees"))
 	application.Secrets = filepath.Join(cfg.Dir, "secrets")
+	application.Consensus = filepath.Join(cfg.Dir, "consensus")
+	application.Witness = cfg.Witness
 	application.BridgesAddr = filepath.Join(cfg.Dir, "bridges.addr")
 	application.Cloudflare = cloudflareDeployer{}
 	application.CloudflareFile = filepath.Join(cfg.Dir, "cloudflare.json")
@@ -250,11 +258,13 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if err := startRouters(ctx, application, cfg, exe); err != nil {
+	plan := shipped(cfg, exe)
+	cfg.RouterPlugins = plan.routers
+	if err := startRouters(ctx, application, cfg); err != nil {
 		return err
 	}
 	defer closeRouters(application)
-	cfg.AdmissionPlugins = append([]AdmissionPlugin{{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}}}, cfg.AdmissionPlugins...)
+	cfg.AdmissionPlugins = plan.admission
 	settings, err := loadAdmissionSettings(cfg.Dir)
 	if err != nil {
 		return err
@@ -265,10 +275,12 @@ func Run(ctx context.Context, cfg Config) error {
 	waiting := &pairings{wait: pairingAppears}
 	waiting.init()
 	publishState(ctx, application, devs, waiting, cfg)
-	password, err := loadEntry(cfg.Dir)
-	if err != nil {
-		cfg.Log.Error("password admission plugin unavailable", "err", err)
-		password = &entry{}
+	password := &entry{}
+	if plan.password {
+		if password, err = loadEntry(cfg.Dir); err != nil {
+			cfg.Log.Error("password admission plugin unavailable", "err", err)
+			password = &entry{}
+		}
 	}
 	if password.plugin != nil {
 		defer password.plugin.Close()
@@ -402,7 +414,9 @@ func Run(ctx context.Context, cfg Config) error {
 	defer func() { _ = network.Close() }()
 	go app.RefuseRawStreams(ctx, network)
 	publisher, err := discovery.NewPublisher(network, discovery.PublisherOptions{
-		OnError: func(url string, err error) { cfg.Log.Error("publishing discovery failed", "relay", url, "err", err) },
+		OnError: func(url string, err error) {
+			cfg.Log.Error("publishing discovery failed", "relay", app.RelayHost(url), "err", app.RelayDiagnostic(err.Error()))
+		},
 	})
 	if err != nil {
 		return err
@@ -575,7 +589,7 @@ func Run(ctx context.Context, cfg Config) error {
 	lanMux.Handle("/mcp", lanAPI)
 	lanMux.Handle("/", mux)
 	adv := &advertiser{
-		name: id.name(), network: id.Network, key: id.Keypair.Public, log: cfg.Log,
+		name: id.publishedName, network: id.Network, key: id.Keypair.Public, log: cfg.Log,
 		networkName: func() string { name, _ := id.Roster.NetworkName(); return name },
 	}
 	defer adv.close()
@@ -594,6 +608,20 @@ func Run(ctx context.Context, cfg Config) error {
 	})
 	lan.networkChanged = network.NetworkChanged
 	application.LAN = lan
+	application.RenameNode = func(name string) error {
+		if err := endpoints.renameAndAdvertise(name, lan); err != nil {
+			return err
+		}
+		host.mu.Lock()
+		enabled := host.cancel != nil
+		host.mu.Unlock()
+		if enabled {
+			if err := host.syncPolicy(ctx); err != nil {
+				cfg.Log.Warn("refreshing Exit name failed", "err", err)
+			}
+		}
+		return nil
+	}
 	defer lan.Close()
 	if cfg.hooks != nil && cfg.hooks.lanSetup != nil {
 		cfg.hooks.lanSetup(lan)
@@ -684,7 +712,7 @@ func Run(ctx context.Context, cfg Config) error {
 		}, func() (string, error) {
 			return devs.appKey(id, bases()[0], cfg.Log)
 		}, devs, waiting, &nodeOwners{application: application, roster: id.Roster, networkID: id.Network, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control,
-			func(ctx context.Context, name string, request []byte) ([]byte, error) {
+			&localAPI{call: func(ctx context.Context, name string, request []byte) ([]byte, error) {
 				key, err := cli.key()
 				if err != nil {
 					return nil, err
@@ -692,7 +720,13 @@ func Run(ctx context.Context, cfg Config) error {
 				answer, err := application.CallAsDevice(ctx, key, name, request)
 				cfg.Log.Info("control socket call", "method", name, "device", key.String()[:12], "ok", err == nil)
 				return answer, err
-			})
+			}, stream: func(ctx context.Context, name string, request []byte, ch state.Channel) error {
+				key, err := cli.key()
+				if err != nil {
+					return err
+				}
+				return application.StreamAsDevice(ctx, key, name, request, ch)
+			}})
 	})
 	wg.Go(func() {
 		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {

@@ -188,7 +188,7 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	server := &http.Server{ErrorLog: bridge.PrivateHTTPLog, Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
 	lan.networkChanged = network.NetworkChanged
 	if err = https.start(cfg.HTTPS); err != nil {
-		return ExitTLSFailure
+		return ErrExitTLS
 	}
 	if err = lan.start(cfg.LAN); err != nil {
 		return err

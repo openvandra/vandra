@@ -91,6 +91,15 @@ func (h ShareTest) Get(ctx context.Context, collection, id string, m proto.Messa
 		return proto.Unmarshal(b, m)
 	})
 }
+
+// OpenLink has session's agent offer a link, answering its prompt's id.
+func (h ShareTest) OpenLink(ctx context.Context, session string) (string, error) {
+	op, err := linkOp(session, "t1", "c1", "")
+	if err != nil {
+		return "", err
+	}
+	return h.App.openLink(ctx, session, op, &apppb.OpenLinkPrompt{Title: "Sign in", Url: "https://ci.example.com/login"})
+}
 func (h ShareTest) Step(ctx context.Context, id string) error { return h.App.step(ctx, id) }
 func (h ShareTest) Wait()                                     { h.App.turns.Wait() }
 func (h ShareTest) Expire(ctx context.Context, at int64) error {
@@ -205,7 +214,7 @@ func (h ShareTest) Enqueue(ctx context.Context, session string, entries ...*appp
 		q, err := loadQueue(tx, session)
 		for _, m := range entries {
 			if err == nil {
-				err = q.add(m, false, false)
+				err = q.add(m, false, false, testQueueRoom)
 			}
 		}
 		return err
@@ -284,9 +293,12 @@ func UploadsHeld(a *App) (uint64, int) {
 // UploadChunk is the chunk size uploads are hashed in.
 var UploadChunk = blobChunk
 
-// PutLive starts session's live log anew with item, as a turn would.
-func (h ShareTest) PutLive(session string, item *apppb.Item) {
-	h.App.liveLogs.put(session, &turn{}, item, "")
+// PutLive starts session's live log anew with items, as a turn would.
+func (h ShareTest) PutLive(session string, items ...*apppb.Item) {
+	t := &turn{}
+	for _, item := range items {
+		h.App.liveLogs.put(session, t, item, "")
+	}
 }
 
 // authorize asks the App, as keywire does, before name runs for peer, as
@@ -313,4 +325,13 @@ func (h ShareTest) NoteChild(ctx context.Context, parent string, child *apppb.Se
 		}
 		return putMessage(tx, sessions, child.Id, child)
 	})
+}
+
+func (h ShareTest) StopCommand(ctx context.Context, m *apppb.StopCommand) error {
+	b, err := proto.Marshal(m)
+	if err != nil {
+		return err
+	}
+	_, err = h.App.stopCommand(ctx, keywire.Peer{}, b)
+	return err
 }

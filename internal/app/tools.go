@@ -79,6 +79,9 @@ func (a *App) offeredTools(guest bool) []Tool {
 const maxCalls = 16
 
 func (o *output) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	if o.t.pool != nil {
+		o.Submitted()
+	}
 	a := o.a
 	if guest := o.t.record.GetGuest(); guest != nil {
 		_ = a.srv.Update(ctx, func(tx state.Tx) error {
@@ -108,5 +111,5 @@ func (o *output) Call(ctx context.Context, name string, args json.RawMessage) (s
 		a.mu.Unlock()
 		o.Alive()
 	}()
-	return run(ctx, o.id, o.Ask, args)
+	return run(withTurn(ctx, o.t.record.GetId()), o.id, o.Ask, args)
 }

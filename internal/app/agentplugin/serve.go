@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -54,11 +55,15 @@ const (
 	capWaker          = "waker"
 	capPrune          = "prune"
 	capRecord         = "command-output"
+	capCommandStop    = "command-stop"
+	capCommandPorts   = "command-ports"
 	capSignIn         = "sign_in"
 	capResting        = "resting"
 	capRestrict       = "restricts"
 	capRunning        = "processes"
 	capStops          = "stops"
+	capSettles        = "settles"
+	capHolds          = "holds"
 	capClaudeMemory   = "claude_auto_memory"
 	capFork           = "fork"
 	capPlanLimits     = "plan_limits"
@@ -127,7 +132,12 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		if err := decode(params, &in); err != nil {
 			return nil, err
 		}
-		return nil, a.Turn(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()), &output{c: s.c, out: in.GetOut()})
+		out := &output{c: s.c, out: in.GetOut()}
+		err := a.Turn(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()), out)
+		if out.submitted.Load() && (app.RejectedBeforeExecution(err) || errors.Is(err, app.ErrEarlierWork)) {
+			return nil, errors.New("agent reported a rejection after submission")
+		}
+		return nil, err
 	case "terminal_title":
 		var in apppb.PluginTerminalTitleRequest
 		if err := decode(params, &in); err != nil {
@@ -174,6 +184,11 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			windows, err := r.PlanLimits(ctx, in.GetAfterTurn())
+			var later *app.PlanLater
+			if errors.As(err, &later) {
+				delay := min(max(later.After, time.Millisecond), time.Hour)
+				return &apppb.PluginLimits{LaterMs: (delay + time.Millisecond - 1).Milliseconds()}, nil
+			}
 			return &apppb.PluginLimits{Windows: windows}, err
 		}
 	case "discoverModels":
@@ -308,6 +323,23 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			})
 			return &apppb.PluginSignInResult{SignedIn: signedIn, Problem: problem}, err
 		}
+	case "command-ports":
+		if listener, ok := a.(app.CommandPortReporter); ok {
+			var in apppb.PluginCommandPortsRequest
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			ports, err := listener.CommandPorts(ctx, sessionIn(in.GetSession()), in.GetTasks())
+			return &apppb.PluginCommandPorts{Ports: ports}, err
+		}
+	case "command-stop":
+		if st, ok := a.(app.CommandStopping); ok {
+			var in apppb.PluginStopCommand
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return nil, st.StopCommand(ctx, sessionIn(in.GetSession()), in.GetTask(), in.GetRun())
+		}
 	case "command-output":
 		if r, ok := a.(app.Recording); ok {
 			var in apppb.PluginCommandOutputRequest
@@ -315,7 +347,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			p, found, err := r.CommandOutput(ctx, sessionIn(in.GetSession()), in.GetTask(), in.GetAt(), int(in.GetMax()))
-			return &apppb.PluginCommandOutput{Data: p.Data, At: p.At, Size: p.Size, Ok: found}, err
+			return &apppb.PluginCommandOutput{Data: p.Data, At: p.At, Size: p.Size, Ok: found, StopRun: p.StopRun}, err
 		}
 	case "serve":
 		if e, ok := a.(app.Engine); ok {
@@ -397,6 +429,20 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			w.Woken(func(id string) { s.c.notify("woke", &apppb.PluginWoke{Id: id}) })
 			return &apppb.PluginEmpty{}, nil
 		}
+	case "holds":
+		if h, ok := a.(app.Holder); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			held, err := h.Held(ctx, sessionIn(&in))
+			return &apppb.PluginHolds{Holds: held}, err
+		}
+	case "settles":
+		if st, ok := a.(app.Settler); ok {
+			st.Settles(func(id string) { s.c.notify("settled", &apppb.PluginSettled{Id: id}) })
+			return &apppb.PluginEmpty{}, nil
+		}
 	case "prune":
 		if pr, ok := a.(app.Pruner); ok {
 			pr.PruneAround(func(id string) (bool, bool) {
@@ -417,8 +463,12 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		if r, ok := a.(app.Running); ok {
 			got, err := r.Processes(ctx)
 			out := &apppb.PluginProcesses{}
-			for id, pid := range got {
-				out.Processes = append(out.Processes, &apppb.PluginProcess{Id: id, Pid: int64(pid)})
+			for id, p := range got {
+				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries}
+				if p.ProviderKnown {
+					row.Provider = proto.String(p.Provider)
+				}
+				out.Processes = append(out.Processes, row)
 			}
 			return out, err
 		}
@@ -532,12 +582,20 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(prune, capPrune)
 	_, record := a.(app.Recording)
 	has(record, capRecord)
+	_, commandStop := a.(app.CommandStopping)
+	has(record && commandStop, capCommandStop)
 	_, signIn := a.(app.SignIner)
 	has(signIn, capSignIn)
 	_, resting := a.(app.Resting)
 	has(resting, capResting)
 	_, running := a.(app.Running)
 	has(running, capRunning)
+	_, settler := a.(app.Settler)
+	has(settler, capSettles)
+	_, holder := a.(app.Holder)
+	has(holder, capHolds)
+	_, ports := a.(app.CommandPortReporter)
+	has(running && ports, capCommandPorts)
 	_, stops := a.(app.Stopping)
 	has(stops, capStops)
 	_, memory := a.(app.ClaudeMemory)
@@ -567,8 +625,9 @@ func info(a app.Agent) *apppb.PluginInfo {
 
 // output is a turn's app.Output, told to the Node.
 type output struct {
-	c   *conn
-	out string
+	c         *conn
+	out       string
+	submitted atomic.Bool
 }
 
 func (o *output) Live(l app.Live) error {
@@ -591,8 +650,16 @@ func (o *output) Bind(native string) error {
 	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
 }
 
-// The Node marked submission before dispatching this plugin call.
-func (o *output) Submitted() {}
+func (o *output) BindHandoff(native string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native, PreserveHistory: true}, nil)
+}
+
+func (o *output) RollbackHandoff(previous string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: previous, Rollback: true}, nil)
+}
+
+// Once submitted, even a typed denial cannot certify non-execution.
+func (o *output) Submitted() { o.submitted.Store(true) }
 
 func (o *output) Applied() error {
 	return o.c.call(context.Background(), "output/applied", &apppb.PluginOut{Out: o.out}, nil)

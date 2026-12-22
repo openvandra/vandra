@@ -3,6 +3,7 @@ package exit
 
 import (
 	"context"
+	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -46,6 +47,10 @@ type Server struct {
 	Providers Providers
 	Limits    Limits
 	Catalog   Catalog
+	// CatalogBy is when Catalog has read its agents' models, as an Exit
+	// starting expects to: until then, a turn naming a model of an agent
+	// it lists none for waits for them. Zero waits for none.
+	CatalogBy time.Time
 	// Windows, when set, keeps the windows its engines report.
 	Windows *Windows
 	// Answers keeps the answers given, as a requester's link drops; when

@@ -198,9 +198,13 @@ func fakeClaude() {
 		switch msg.Type {
 		case "control_request":
 			var req struct {
-				Subtype string `json:"subtype"`
-				Mode    string `json:"mode"`
-				Model   string `json:"model"`
+				Subtype  string `json:"subtype"`
+				Mode     string `json:"mode"`
+				Model    string `json:"model"`
+				Settings struct {
+					EffortLevel *string `json:"effortLevel"`
+				} `json:"settings"`
+				Task string `json:"task_id"`
 			}
 			_ = json.Unmarshal(msg.Request, &req)
 			switch req.Subtype {
@@ -208,10 +212,22 @@ func fakeClaude() {
 				trace("initialize")
 				go f.initialize(msg.RequestID, msg.Request)
 				continue
+			case "stop_task":
+				f.log("stop task " + req.Task)
+				f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{}})
 			case "change_commands":
 				f.changeCommands()
 			case "set_model":
 				f.model, f.effort = req.Model, "low"
+			case "apply_flag_settings":
+				if req.Settings.EffortLevel != nil && *req.Settings.EffortLevel == "refused" {
+					f.write(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": msg.RequestID, "error": "invalid effort"}})
+					continue
+				}
+				f.effort = ""
+				if req.Settings.EffortLevel != nil {
+					f.effort = *req.Settings.EffortLevel
+				}
 			case "interrupt":
 				f.interrupt <- struct{}{}
 			case "get_settings":
@@ -359,6 +375,12 @@ func (f *fake) result(subtype string, isError bool, text string) {
 
 func (f *fake) turn(userUUID, prompt string) {
 	fakeTelemetry()
+	if prompt == "after-background" {
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": userUUID, "state": "queued"})
+		f.write(map[string]any{"type": "system", "subtype": "init", "permissionMode": f.currentMode()})
+		f.write(map[string]any{"type": "result", "subtype": "success", "num_turns": 0})
+		f.write(map[string]any{"type": "command_lifecycle", "command_uuid": userUUID, "state": "started"})
+	}
 	f.record(map[string]any{"type": "user", "uuid": userUUID, "sessionId": f.session, "message": map[string]any{"role": "user", "content": prompt}})
 	f.mu.Lock()
 	m := f.mode
@@ -397,6 +419,13 @@ func (f *fake) turn(userUUID, prompt string) {
 		}
 		f.write(map[string]any{"type": "assistant", "uuid": newID(), "session_id": f.session, "message": map[string]any{"id": msg, "model": "fake-model"}})
 		f.write(map[string]any{"type": "result", "subtype": "success", "session_id": f.session, "modelUsage": map[string]any{"fake-model": map[string]any{"contextWindow": n}}})
+	case "background-shell":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{
+			map[string]any{"task_type": "local_bash", "task_id": "job", "run_id": "run2"},
+			map[string]any{"task_type": "local_agent", "task_id": "helper", "run_id": "run3"},
+			map[string]any{"task_type": "local_bash", "task_id": "legacy"},
+		}})
+		f.result("success", false, "")
 	case "flaky":
 		// Retries a request, then compacts, before the request goes through.
 		f.write(map[string]any{"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500,

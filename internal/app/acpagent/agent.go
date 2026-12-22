@@ -80,6 +80,13 @@ type Agent struct {
 	// DefaultModel, if set, names the model a new session starts on, which
 	// a session choosing no model is returned to; empty if not known.
 	DefaultModel func() string
+	// DefaultEffort, if set, returns the effort a model starts on and
+	// whether that default has been observed (empty with known=true means
+	// the model reported no default effort).
+	DefaultEffort func(model string) (string, bool)
+	// KeepDefaultEffort, if set, records the default effort observed for
+	// model on a clean session (including empty for negative caching).
+	KeepDefaultEffort func(model, effort string)
 	// Config, if set, is told when a session's config options change.
 	Config func([]acp.ConfigOption)
 	// Started, if set, is called as each turn starts, its session open,
@@ -101,6 +108,17 @@ type Agent struct {
 	sinks    sinks
 	loading  loads
 	commands commandCache
+
+	defEffortsMu    sync.Mutex
+	defEfforts      map[string]string
+	defEffortsKnown map[string]bool
+	probeFlight     map[string]*effortProbe
+}
+
+type effortProbe struct {
+	done   chan struct{}
+	effort string
+	err    error
 }
 
 // proc is the agent's program running and what it opened.

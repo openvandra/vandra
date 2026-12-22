@@ -19,12 +19,37 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+func TestSteeringWireRefusalAndRedaction(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want error
+	}{
+		{app.ErrNoTurn, app.ErrNoTurn},
+		{fmt.Errorf("diagnostic: %w", app.ErrNoTurn), app.ErrSteerUnconfirmed},
+		{errors.New("diagnostic"), app.ErrSteerUnconfirmed},
+	} {
+		e := toWire(steeringReply(tc.err))
+		if strings.Contains(e.Message, "diagnostic") {
+			t.Fatal("steering diagnostic sent to the Node")
+		}
+		if tc.want == app.ErrSteerUnconfirmed {
+			// Also exercise an older peer that sent the diagnostic verbatim.
+			e = toWire(tc.err)
+		}
+		if err := steeringFromWire(e); err != tc.want {
+			t.Fatalf("steering error = %v, want %v", err, tc.want)
+		}
+	}
+}
+
 // The test binary, run with this set, is the plugin.
 const asPlugin = "AGENTPLUGIN_TEST_PLUGIN"
 
 func TestMain(m *testing.M) {
 	switch os.Getenv(asPlugin) {
 	case "":
+	case "slow-reader", "blocked-reader", "drip-reader":
+		os.Exit(servePausedReader())
 	case "stuck":
 		var init message
 		if json.NewDecoder(os.Stdin).Decode(&init) != nil {
@@ -50,6 +75,8 @@ func TestMain(m *testing.M) {
 				return planAgent{testAgent{dir: dir}, init.Version}, nil
 			case "compacting":
 				return compactingAgent{readingAgent{testAgent{dir: dir}}}, nil
+			case "handoff":
+				return handoffPluginAgent{testAgent{dir: dir}}, nil
 			case "reading":
 				return readingAgent{testAgent{dir: dir}}, nil
 			case "linewise":
@@ -93,6 +120,9 @@ type planAgent struct {
 }
 
 func (a planAgent) PlanLimits(_ context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	if a.version == "waiting" {
+		return nil, &app.PlanLater{After: 30 * time.Second}
+	}
 	return []*apppb.LimitWindow{{Id: "w", Label: a.version, Group: fmt.Sprint(afterTurn)}}, nil
 }
 
@@ -111,6 +141,11 @@ func (catalogAgent) ModelCatalog(context.Context) (*apppb.PluginModels, error) {
 
 func (testAgent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out app.Output) error {
 	switch p.Text {
+	case "reject":
+		return app.ErrBeforeNoBalance
+	case "late":
+		out.Submitted()
+		return app.ErrBeforeNoBalance
 	case "bridged":
 		if s.Provider == nil || !s.Provider.Bridged {
 			return errors.New("plugin would send telemetry for a bridged turn")
@@ -227,8 +262,26 @@ func (testAgent) Live(context.Context) (map[string]time.Time, error) {
 	return map[string]time.Time{"n1": time.UnixMilli(1000)}, nil
 }
 
-func (testAgent) Processes(context.Context) (map[string]int, error) {
-	return map[string]int{"s1": 4242}, nil
+func (testAgent) CommandOutput(context.Context, app.SessionRef, string, int64, int) (app.Printed, bool, error) {
+	return app.Printed{}, false, nil
+}
+
+func (testAgent) StopCommand(_ context.Context, s app.SessionRef, task, run string) error {
+	if s.ID != "s1" || s.Native != "n1" || task != "web" || run != "active" {
+		return errors.New("wrong command run")
+	}
+	return nil
+}
+
+func (testAgent) CommandPorts(_ context.Context, s app.SessionRef, tasks []string) ([]*apppb.CommandPort, error) {
+	if s.ID != "s1" || s.Native != "n1" || len(tasks) != 1 || tasks[0] != "web" {
+		return nil, errors.New("wrong command")
+	}
+	return []*apppb.CommandPort{{Task: tasks[0], Port: 8080}}, nil
+}
+
+func (testAgent) Processes(context.Context) (map[string]app.Process, error) {
+	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343}}, nil
 }
 
 func (testAgent) Forks() {}
@@ -276,6 +329,16 @@ func (testAgent) Woken(woke func(id string)) {
 	}
 }
 
+func (testAgent) Held(_ context.Context, s app.SessionRef) (bool, error) {
+	return s.Model == "carried", nil
+}
+
+func (testAgent) Settles(settled func(id string)) {
+	if settled != nil {
+		settled("settled-1")
+	}
+}
+
 // nodeTasks is a Node's answer of which sessions have background tasks:
 // "busy" has, "unread" is not known yet.
 func nodeTasks(id string) (bool, bool) { return id == "busy", id != "unread" }
@@ -315,10 +378,11 @@ func (t testAgent) Close() { _ = os.WriteFile(filepath.Join(t.dir, "stopped"), [
 // output is what the Node's side records of a turn.
 type recorded struct {
 	app.Output
-	mu     sync.Mutex
-	native string
-	live   []string
-	call   string
+	submitted bool
+	mu        sync.Mutex
+	native    string
+	live      []string
+	call      string
 }
 
 func (o *recorded) Bind(native string) error {
@@ -363,6 +427,17 @@ func startAs(t *testing.T, kind string) *Plugin {
 	}
 	t.Cleanup(p.Close)
 	return p
+}
+
+func TestPoolSubmissionAcrossPlugin(t *testing.T) {
+	p := start(t)
+	for _, prompt := range []string{"reject", "late"} {
+		out := &recorded{}
+		err := p.Turn(t.Context(), app.SessionRef{ID: "s1"}, app.Prompt{Text: prompt}, out)
+		if err == nil || app.RejectedBeforeExecution(err) != (prompt == "reject") || out.submitted != (prompt == "late") {
+			t.Fatalf("%s: error %v, submitted %v", prompt, err, out.submitted)
+		}
+	}
 }
 
 func TestATurnRunsThroughThePlugin(t *testing.T) {
@@ -430,6 +505,15 @@ func TestPlanLimitsRunThroughAPluginThatDeclaresThem(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].GetLabel() != "1.5.25" || got[0].GetGroup() != "true" {
 		t.Fatalf("plan %v, %v", got, err)
 	}
+	waiting, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{Dir: t.TempDir(), Version: "waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(waiting.Close)
+	var later *app.PlanLater
+	if _, err := waiting.PlanLimits(t.Context(), true); !errors.As(err, &later) || later.After != 30*time.Second {
+		t.Fatalf("plan delay: %v", err)
+	}
 }
 
 func TestReattachSubagentAndServeRunThroughThePlugin(t *testing.T) {
@@ -494,7 +578,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	for _, c := range []reflect.Type{
 		reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
-		reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
+		reflect.TypeFor[app.CommandStopping](), reflect.TypeFor[app.CommandPortReporter](), reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
 		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](), reflect.TypeFor[app.ForkChecker](),
 	} {
 		if !p.Declares(c) {
@@ -539,7 +623,16 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	if live, err := p.Live(t.Context()); err != nil || !live["n1"].Equal(time.UnixMilli(1000)) {
 		t.Fatalf("live: %v %v", live, err)
 	}
-	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != 4242 || len(got) != 1 {
+	if err := p.StopCommand(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, "web", "active"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.StopCommand(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, "web", "expired"); err == nil {
+		t.Fatal("wrong run accepted by plugin")
+	}
+	if ports, err := p.CommandPorts(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, []string{"web"}); err != nil || len(ports) != 1 || ports[0].GetPort() != 8080 || ports[0].GetTask() != "web" {
+		t.Fatalf("command ports: %v %v", ports, err)
+	}
+	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343}) || len(got) != 2 {
 		t.Fatalf("processes: %v %v", got, err)
 	}
 
@@ -577,6 +670,26 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the plugin reported no woken session")
+	}
+
+	// Holder: the plugin says which turn earlier work would hold.
+	if held, err := p.Held(t.Context(), app.SessionRef{ID: "s1", Model: "carried"}); err != nil || !held {
+		t.Fatalf("holds: %v %v", held, err)
+	}
+	if held, err := p.Held(t.Context(), app.SessionRef{ID: "s1", Model: "other"}); err != nil || held {
+		t.Fatalf("holds another: %v %v", held, err)
+	}
+
+	// Settler: the plugin reports a session whose earlier work settled.
+	settled := make(chan string, 1)
+	p.Settles(func(id string) { settled <- id })
+	select {
+	case id := <-settled:
+		if id != "settled-1" {
+			t.Fatalf("settled %q", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the plugin reported no settled session")
 	}
 
 	// Pruner: the plugin asks the Node which sessions have tasks running,
@@ -721,7 +834,7 @@ func TestTransientProcessFailureKeepsItsKind(t *testing.T) {
 	}
 }
 
-func (*recorded) Submitted() {}
+func (o *recorded) Submitted() { o.submitted = true }
 
 type instructionAgent struct{ testAgent }
 
@@ -756,5 +869,36 @@ func TestHomeOAuthDenialKeepsSignInSignal(t *testing.T) {
 		if errors.Is(fromWire(toWire(denial)), app.ErrSignedOut) {
 			t.Error("a provider denial signed out the home account")
 		}
+	}
+}
+
+// A plugin that stops unasked wakes what waits on it to settle, without a
+// call starting it again first, and again once it has started anew.
+func TestAStoppedPluginWakesWhatWaitsOnIt(t *testing.T) {
+	p := start(t)
+	settled := make(chan string, 8)
+	p.Settles(func(id string) { settled <- id })
+	next := func() string {
+		select {
+		case id := <-settled:
+			return id
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was woken")
+			return ""
+		}
+	}
+	if id := next(); id != "settled-1" {
+		t.Fatalf("settled %q", id)
+	}
+	_ = p.Turn(t.Context(), app.SessionRef{ID: "s"}, app.Prompt{Text: "die"}, &recorded{})
+	if id := next(); id != "" {
+		t.Fatalf("on stopping, woke %q", id)
+	}
+	if _, err := p.conn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{next(): true, next(): true}
+	if !got[""] || !got["settled-1"] {
+		t.Fatalf("on starting again, woke %v", got)
 	}
 }

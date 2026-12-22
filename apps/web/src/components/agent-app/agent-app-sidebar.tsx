@@ -23,7 +23,7 @@ import {
   statusLabels,
   type ConversationStatus,
 } from "./conversation-status"
-import { projectNames, type AppProject } from "./project-picker"
+import { ProjectLabelContext, projectNames, type AppProject } from "./project-picker"
 import { opensElsewhere, useAgentAppLayout, useSidebarWidth } from "./agent-app"
 import { AgentAppRailMenu, sidebarRow } from "./agent-app-rail"
 import {
@@ -66,6 +66,7 @@ type AppConversation = {
   id: string
   foldKey?: string | undefined
   title: string
+  titleContent?: React.ReactNode
   /** A running turn may also be waiting for input. */
   running?: boolean
   status?: ConversationStatus
@@ -163,6 +164,12 @@ type AppSidebarProject = AppProject & {
    * nothing (`null`).
    */
   meta?: React.ReactNode
+  /**
+   * A small mark of the app's beside its name: e.g. which machine it
+   * lives on. 16px, in grey; named by the app (an icon with `aria-label`,
+   * or text).
+   */
+  mark?: React.ReactNode
   /**
    * Its conversations' most pressing status, where not all are given:
    * else it is found from those given.
@@ -683,7 +690,7 @@ function ConversationRow({
             <span className="flex min-w-0 flex-1 flex-col">
               <span className={cn(firstLine, "min-w-0 gap-1")}>
                 <span className="truncate">
-                  {conversation.title}
+                  {conversation.titleContent ?? conversation.title}
                   {countLabel}
                 </span>
               </span>
@@ -696,7 +703,7 @@ function ConversationRow({
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate">
-              {conversation.title}
+              {conversation.titleContent ?? conversation.title}
               {countLabel}
             </span>
           )}
@@ -904,6 +911,14 @@ function ProjectListRow({
           hint={hint}
           labels={labels}
         />
+        {project.mark !== undefined && project.mark !== null && (
+          <span
+            data-slot="project-mark"
+            className="flex shrink-0 text-muted-foreground [&_svg]:size-4"
+          >
+            {project.mark}
+          </span>
+        )}
         <ConversationStatusMark
           status={status}
           label={labels.status[status ?? "unread"]}
@@ -1056,6 +1071,14 @@ function ProjectRow({
             hint={hint}
             labels={labels}
           />
+          {project.mark !== undefined && project.mark !== null && (
+            <span
+              data-slot="project-mark"
+              className="flex shrink-0 text-muted-foreground [&_svg]:size-4"
+            >
+              {project.mark}
+            </span>
+          )}
           {/* While it is closed, its conversations' most pressing status. */}
           {!open && status && (
             <ConversationStatusMark
@@ -1158,7 +1181,8 @@ function ProjectRows({
   projects: AppSidebarProject[]
   unavailable?: boolean
 }) {
-  const names = React.useMemo(() => projectNames(projects), [projects])
+  const format = React.useContext(ProjectLabelContext)
+  const names = React.useMemo(() => projectNames(projects, format), [projects, format])
   return projects.map((project) => {
     const name = names.get(project.id) ?? { name: project.name ?? project.path }
     const common = {

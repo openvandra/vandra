@@ -56,6 +56,9 @@ type Plugin struct {
 	// tasks running. Both are registered again when the plugin restarts.
 	woke   func(id string)
 	tasked func(id string) (tasked, known bool)
+	// settled is told a session whose earlier work may have ended, or ""
+	// for all, as when the plugin starts again; registered again then.
+	settled func(id string)
 
 	outs    sync.Map // out id → app.Output
 	signIns sync.Map // out id → func(app.SignInChallenge) error
@@ -128,6 +131,18 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 		if !errors.Is(err, ErrStopped) || werr != nil {
 			p.log.Warn("agent plugin stopped")
 		}
+		p.mu.Lock()
+		settled := p.settled
+		if p.closed {
+			settled = nil
+		}
+		p.mu.Unlock()
+		if settled != nil {
+			// What it would have told is lost with it: a turn waiting on
+			// it tries again now, which starts it again, rather than wait
+			// for something else to.
+			settled("")
+		}
 	}()
 	start, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
@@ -150,6 +165,14 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	}
 	if p.tasked != nil && slices.Contains(info.GetCapabilities(), capPrune) {
 		_ = c.call(start, "prune", &apppb.PluginEmpty{}, nil)
+	}
+	if settled := p.settled; settled != nil {
+		if slices.Contains(info.GetCapabilities(), capSettles) {
+			_ = c.call(start, "settles", &apppb.PluginEmpty{}, nil)
+		}
+		// A turn waiting on the plugin that stopped looks again, whether
+		// or not this one reports what settles.
+		go settled("")
 	}
 	return c, nil
 }
@@ -283,6 +306,10 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capWaker)
 	case reflect.TypeFor[app.Pruner]():
 		return has(capPrune)
+	case reflect.TypeFor[app.CommandPortReporter]():
+		return has(capRunning) && has(capCommandPorts)
+	case reflect.TypeFor[app.CommandStopping]():
+		return has(capCommandStop) && has(capRecord)
 	case reflect.TypeFor[app.Recording]():
 		return has(capRecord)
 	case reflect.TypeFor[app.SignIner]():
@@ -295,6 +322,10 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capRunning)
 	case reflect.TypeFor[app.Stopping]():
 		return has(capStops)
+	case reflect.TypeFor[app.Settler]():
+		return has(capSettles)
+	case reflect.TypeFor[app.Holder]():
+		return has(capHolds)
 	case reflect.TypeFor[app.ClaudeMemory]():
 		return has(capClaudeMemory)
 	case reflect.TypeFor[app.Forking]():
@@ -341,15 +372,19 @@ func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, 
 	if err != nil {
 		return errors.Join(app.ErrTransient, err)
 	}
-	out.Submitted()
-	return c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err = c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	// A lost RPC reply is still an uncertain submission.
+	if !app.RejectedBeforeExecution(err) && !errors.Is(err, app.ErrEarlierWork) {
+		out.Submitted()
+	}
+	return err
 }
 
 func (p *Plugin) Transcript(s app.SessionRef) app.Transcript {
 	var got apppb.PluginTranscript
 	if err := p.quick("transcript", sessionOut(s), &got); err != nil {
 		p.log.Warn("agent plugin transcript", "cause", bridge.ParseCause(err.Error()).Class)
-		return app.Transcript{}
+		return app.Transcript{Unavailable: true}
 	}
 	return transcriptIn(&got)
 }
@@ -463,7 +498,11 @@ func (p *Plugin) SignIn(ctx context.Context, challenge func(app.SignInChallenge)
 }
 
 func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) error {
-	return p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err := p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, &apppb.PluginEmpty{})
+	if err != nil && err != app.ErrNoTurn {
+		return app.ErrSteerUnconfirmed
+	}
+	return err
 }
 
 func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
@@ -499,10 +538,20 @@ func (p *Plugin) SubagentState(ctx context.Context, s app.SessionRef, call strin
 	return got.GetState(), err
 }
 
+func (p *Plugin) CommandPorts(ctx context.Context, s app.SessionRef, tasks []string) ([]*apppb.CommandPort, error) {
+	var got apppb.PluginCommandPorts
+	err := p.call(ctx, "command-ports", &apppb.PluginCommandPortsRequest{Session: sessionOut(s), Tasks: tasks}, &got)
+	return got.GetPorts(), err
+}
+
+func (p *Plugin) StopCommand(ctx context.Context, s app.SessionRef, task, run string) error {
+	return p.call(ctx, "command-stop", &apppb.PluginStopCommand{Session: sessionOut(s), Task: task, Run: run}, nil)
+}
+
 func (p *Plugin) CommandOutput(ctx context.Context, s app.SessionRef, task string, at int64, max int) (app.Printed, bool, error) {
 	var got apppb.PluginCommandOutput
 	err := p.call(ctx, "command-output", &apppb.PluginCommandOutputRequest{Session: sessionOut(s), Task: task, At: at, Max: int32(min(max, 1<<30))}, &got)
-	return app.Printed{Data: got.GetData(), At: got.GetAt(), Size: got.GetSize()}, got.GetOk(), err
+	return app.Printed{Data: got.GetData(), At: got.GetAt(), Size: got.GetSize(), StopRun: got.GetStopRun()}, got.GetOk(), err
 }
 
 func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
@@ -549,14 +598,14 @@ func (p *Plugin) Live(ctx context.Context) (map[string]time.Time, error) {
 	return liveIn(&got), nil
 }
 
-func (p *Plugin) Processes(ctx context.Context) (map[string]int, error) {
+func (p *Plugin) Processes(ctx context.Context) (map[string]app.Process, error) {
 	var got apppb.PluginProcesses
 	if err := p.call(ctx, "processes", &apppb.PluginEmpty{}, &got); err != nil {
 		return nil, err
 	}
-	out := make(map[string]int, len(got.GetProcesses()))
+	out := make(map[string]app.Process, len(got.GetProcesses()))
 	for _, r := range got.GetProcesses() {
-		out[r.GetId()] = int(r.GetPid())
+		out[r.GetId()] = app.Process{Pid: int(r.GetPid()), Provider: r.GetProvider(), ProviderKnown: r.Provider != nil, Carries: r.GetCarries()}
 	}
 	return out, nil
 }
@@ -584,6 +633,25 @@ func (p *Plugin) Woken(woke func(id string)) {
 	p.mu.Unlock()
 	if err := p.quick("woken", &apppb.PluginEmpty{}, nil); err != nil {
 		p.log.Warn("agent plugin woken", "cause", bridge.ParseCause(err.Error()).Class)
+	}
+}
+
+func (p *Plugin) Held(ctx context.Context, s app.SessionRef) (bool, error) {
+	var got apppb.PluginHolds
+	if err := p.call(ctx, "holds", sessionOut(s), &got); err != nil {
+		return false, err
+	}
+	return got.GetHolds(), nil
+}
+
+// Settles keeps settled and tells the plugin to report the sessions whose
+// earlier work may have ended; a plugin started again is told once more.
+func (p *Plugin) Settles(settled func(id string)) {
+	p.mu.Lock()
+	p.settled = settled
+	p.mu.Unlock()
+	if err := p.quick("settles", &apppb.PluginEmpty{}, nil); err != nil {
+		p.log.Warn("agent plugin settles", "err", err)
 	}
 }
 
@@ -657,6 +725,18 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 		p.mu.Unlock()
 		if woke != nil {
 			woke(in.GetId())
+		}
+		return &apppb.PluginEmpty{}, nil
+	case "settled":
+		var in apppb.PluginSettled
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		settled := p.settled
+		p.mu.Unlock()
+		if settled != nil {
+			settled(in.GetId())
 		}
 		return &apppb.PluginEmpty{}, nil
 	case "prune/tasked":
@@ -744,6 +824,20 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			}
 			return nil, nil
 		}
+		if in.GetPreserveHistory() && in.GetRollback() {
+			return nil, errors.New("agentplugin: invalid bind flags")
+		}
+		if in.GetRollback() {
+			if binder, ok := out.(app.HandoffBinder); ok {
+				return nil, binder.RollbackHandoff(in.GetNative())
+			}
+			return nil, errors.New("agentplugin: rollback unsupported")
+		}
+		if in.GetPreserveHistory() {
+			if binder, ok := out.(app.HandoffBinder); ok {
+				return nil, binder.BindHandoff(in.GetNative())
+			}
+		}
 		return nil, out.Bind(in.GetNative())
 	case "output/applied":
 		return nil, out.Applied()
@@ -802,6 +896,11 @@ func (p *Plugin) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 	var got apppb.PluginLimits
 	if err := p.call(ctx, "plan-limits", &apppb.PluginPlanRead{AfterTurn: afterTurn}, &got); err != nil {
 		return nil, err
+	}
+	if got.GetLaterMs() > 0 {
+		// The Node bounds the wait; bounded here first, so no count of
+		// milliseconds overflows it.
+		return nil, &app.PlanLater{After: time.Duration(min(got.GetLaterMs(), time.Hour.Milliseconds())) * time.Millisecond}
 	}
 	return got.GetWindows(), nil
 }

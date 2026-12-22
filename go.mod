@@ -5,17 +5,20 @@ go 1.27.5
 require (
 	charm.land/cvt v1.0.0
 	github.com/Bowl42/hark v0.0.0-20261123115619-5bd6654a59c6
-	github.com/Bowl42/keywire/go v0.7.11
-	github.com/Bowl42/keywire/go/state/sqlitestore v0.7.11
+	github.com/Bowl42/keywire/go v0.9.2
+	github.com/Bowl42/keywire/go/state/sqlitestore v0.9.2
 	github.com/Bowl42/modelwire v0.4.24
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/coder/websocket v1.8.16
 	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/ebitengine/purego v0.11.1
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/wailsapp/go-webview2 v1.0.23
+	go.etcd.io/raft/v3 v3.7.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.49.0
+	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
@@ -69,7 +72,6 @@ require (
 	github.com/u-root/u-root v0.16.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
-	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

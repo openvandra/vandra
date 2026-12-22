@@ -1,6 +1,7 @@
 import type { HourUsage, ModelUsage } from "@vandra/app";
 import { formatPercent, numberFormat } from "../shared/format.ts";
 import { projectDir } from "./projects.ts";
+import { noUnpriced, plusUnpriced, type Unpriced, unpricedOf } from "./unpriced.ts";
 
 // Spent is what some requests used and cost.
 export interface Spent {
@@ -9,10 +10,13 @@ export interface Spent {
   cacheRead: number;
   cacheWrite: number;
   output: number;
-  // cost is in US dollars, of the requests priced; unpriced counts the
-  // others.
+  // cost is in US dollars, of the requests priced, estimated the part of
+  // it at a reference's public prices; unpriced counts the others, why
+  // them by why.
   cost: number;
+  estimated: number;
   unpriced: number;
+  why: Unpriced;
 }
 
 const nothing: Spent = {
@@ -22,7 +26,9 @@ const nothing: Spent = {
   cacheWrite: 0,
   output: 0,
   cost: 0,
+  estimated: 0,
   unpriced: 0,
+  why: noUnpriced,
 };
 
 function spentOf(m: ModelUsage): Spent {
@@ -33,7 +39,9 @@ function spentOf(m: ModelUsage): Spent {
     cacheWrite: Number(m.tokens?.cacheWrite ?? 0n),
     output: Number(m.tokens?.output ?? 0n),
     cost: m.cost,
+    estimated: m.estimated,
     unpriced: Number(m.unpriced),
+    why: unpricedOf(m.unpriced, m.why),
   };
 }
 
@@ -45,7 +53,9 @@ function plus(a: Spent, b: Spent): Spent {
     cacheWrite: a.cacheWrite + b.cacheWrite,
     output: a.output + b.output,
     cost: a.cost + b.cost,
+    estimated: a.estimated + b.estimated,
     unpriced: a.unpriced + b.unpriced,
+    why: plusUnpriced(a.why, b.why),
   };
 }
 

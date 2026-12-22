@@ -1,12 +1,20 @@
 import { create } from "@bufbuild/protobuf";
-import { LimitStatus, ProviderKind, ProviderLimitsSchema, ProviderSchema } from "@vandra/app";
+import {
+  LimitKind,
+  LimitStatus,
+  ProviderKind,
+  ProviderLimitsSchema,
+  ProviderSchema,
+} from "@vandra/app";
 import { expect, it, vi } from "vitest";
 import {
   accountLimits,
+  accountWindow,
   limitFreshness,
   limitPercent,
   limitReset,
   limitResetIn,
+  limitSummary,
   limitsFor,
   networkLimits,
   planLimitsKey,
@@ -16,7 +24,7 @@ import {
 it("chooses observed exhaustion before higher usage, ignoring unknown utilization", () => {
   const row = create(ProviderLimitsSchema, {
     windows: [
-      { id: "unknown", status: LimitStatus.REACHED },
+      { id: "unknown", status: LimitStatus.WARNING },
       { id: "five-hour", usedFraction: 0.82, status: LimitStatus.WARNING },
       { id: "weekly", usedFraction: 0.95, status: LimitStatus.OK },
     ],
@@ -28,8 +36,14 @@ it("chooses observed exhaustion before higher usage, ignoring unknown utilizatio
   row.windows[2]!.status = LimitStatus.REACHED;
   expect(tightestWindow(row)?.id).toBe("weekly");
   expect(
-    tightestWindow(create(ProviderLimitsSchema, { windows: [{ status: LimitStatus.REACHED }] })),
+    tightestWindow(create(ProviderLimitsSchema, { windows: [{ status: LimitStatus.WARNING }] })),
   ).toBeUndefined();
+  // Used up, though the agent did not say how much.
+  expect(
+    tightestWindow(
+      create(ProviderLimitsSchema, { windows: [{ id: "five", status: LimitStatus.REACHED }] }),
+    )?.id,
+  ).toBe("five");
   expect(tightestWindow(undefined)).toBeUndefined();
 });
 
@@ -138,4 +152,78 @@ it("shows an account's windows as the latest machine saw them, a sign-in as its 
   expect(used("other")).toEqual([["week", 0.3]]);
   // Another machine's own sign-in is not this one's.
   expect(used("home:claude")).toEqual([["week", 0.1]]);
+});
+
+it("shows each account of one agent its own plan, one used up as such, none as unknown", () => {
+  vi.stubEnv("TZ", "UTC");
+  try {
+    const now = Date.parse("2026-11-19T20:00:00Z");
+    const reset = BigInt(Date.parse("2026-11-19T23:00:00Z"));
+    const providers = ["a", "b", "c", "d"].map((id) =>
+      create(ProviderSchema, { id, kind: ProviderKind.ACCOUNT }),
+    );
+    const window = (
+      kind: LimitKind,
+      usedFraction: number,
+      status: LimitStatus,
+      resetsAtMs = reset,
+    ) => ({
+      id: String(kind),
+      kind,
+      label: "x",
+      usedFraction,
+      status,
+      resetsAtMs,
+    });
+    const limits = new Map([
+      [
+        "a",
+        create(ProviderLimitsSchema, {
+          provider: "a",
+          windows: [window(LimitKind.WEEK, 0.95, LimitStatus.WARNING, reset + 86_400_000n)],
+        }),
+      ],
+      [
+        "b",
+        create(ProviderLimitsSchema, {
+          provider: "b",
+          windows: [
+            window(LimitKind.FIVE_HOUR, 1, LimitStatus.REACHED),
+            window(LimitKind.WEEK, 0.3, LimitStatus.OK),
+          ],
+        }),
+      ],
+      [
+        "c",
+        create(ProviderLimitsSchema, {
+          provider: "c",
+          windows: [
+            // Reset since it was seen: says nothing now.
+            window(LimitKind.FIVE_HOUR, 0.99, LimitStatus.WARNING, BigInt(now - 60_000)),
+            window(LimitKind.WEEK, 0.15, LimitStatus.OK),
+          ],
+        }),
+      ],
+      // The agent's own sign-in, used up, is no account's.
+      [
+        "home:claude",
+        create(ProviderLimitsSchema, {
+          windows: [window(LimitKind.FIVE_HOUR, 1, LimitStatus.REACHED)],
+        }),
+      ],
+    ]);
+    const shown = (provider: string) => {
+      const w = accountWindow(limits, { agent: "claude", provider }, providers, now);
+      return w ? limitSummary(w, now) : w;
+    };
+    expect(shown("a")).toBe("Week 95%");
+    expect(shown("b")).toBe("5h full · back 23:00");
+    expect(shown("c")).toBe("Week 15%");
+    expect(shown("d")).toBeNull();
+    // Used up by its share alone, though the agent did not say so.
+    limits.get("a")!.windows[0]!.usedFraction = 1;
+    expect(shown("a")).toMatch(/^Week full · back .+23:00$/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

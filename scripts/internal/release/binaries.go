@@ -88,7 +88,7 @@ func checkMounted(mount, helper, commit string) error {
 	for _, part := range strings.Split(helper, "/") {
 		p = filepath.Join(p, part)
 		if info, err := os.Lstat(p); err != nil || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("Vandra.dmg: %s is not part of the image", helper)
+			return fmt.Errorf("the Vandra.dmg helper %s is not part of the image", helper)
 		}
 	}
 	return checkBinary(p, commit)

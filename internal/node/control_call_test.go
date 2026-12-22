@@ -66,6 +66,42 @@ func TestLocalCallLimits(t *testing.T) {
 	}
 }
 
+// A command whose answer was lost, sent again under the same op, runs
+// once and is answered as before; the same op with another request is
+// refused, and an op that is not one never reaches the Node.
+func TestALocalCommandSentAgainUnderItsOpRunsOnce(t *testing.T) {
+	dir := shortDir(t)
+	start(t, dir)
+	first, err := CallOp(dir, "device.invite", "op-1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := CallOp(dir, "device.invite", "op-1", nil)
+	if err != nil || !bytes.Equal(first, again) {
+		t.Fatalf("sent again: %s %v, want %s", again, err, first)
+	}
+	if other, err := Call(dir, "device.invite", nil); err != nil || bytes.Equal(other, first) {
+		t.Fatalf("without an op: %s %v", other, err)
+	}
+	if _, err := CallOp(dir, "network.rename", "op-2", []byte(`{"name":"One"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CallOp(dir, "network.rename", "op-2", []byte(`{"name":"Two"}`)); err == nil {
+		t.Fatal("the same op ran another request")
+	}
+	if _, err := CallOp(dir, "device.invite", "no spaces", nil); err == nil {
+		t.Fatal("took an op with a space")
+	}
+	var out bytes.Buffer
+	serveLocalCall(t.Context(), &out, "device.invite op/1 {}", func(context.Context, string, []byte) ([]byte, error) {
+		t.Fatal("dispatched an invalid op")
+		return nil, nil
+	})
+	if !strings.HasPrefix(out.String(), "error:") {
+		t.Fatal("missing refusal")
+	}
+}
+
 func TestCLIDeviceName(t *testing.T) {
 	for machine, want := range map[string]string{
 		strings.Repeat("界", 40):      strings.Repeat("界", 16) + " (command line)",

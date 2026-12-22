@@ -207,7 +207,7 @@ func TestPriorityCompactionStopsOnFailureOrCancellation(t *testing.T) {
 			} else {
 				f.must("session.compact", urgentCompact())
 			}
-			for range maxQueued - 1 {
+			for range testQueueRoom.entries - 1 {
 				f.must("session.send", send("later"))
 			}
 			f.reject("busy", "session.send", &apppb.SendMessage{SessionId: sid, Text: "overflow", Steer: true})
@@ -232,7 +232,7 @@ func TestPriorityCompactionStopsOnFailureOrCancellation(t *testing.T) {
 				f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 			}
 			f.waitIdle(sid)
-			want := maxQueued - 1
+			want := testQueueRoom.entries - 1
 			if action == "reorder" {
 				want++
 			}

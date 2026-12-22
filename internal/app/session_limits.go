@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -77,22 +78,43 @@ func (slots *sessionSlots) posted(id string) {
 }
 
 func occupiesSlot(tx state.Tx, s *apppb.Session) (bool, error) {
-	if sessionRunning(s.State) {
-		return true, nil
-	}
 	q, err := loadQueue(tx, s.Id)
 	if err != nil {
 		return false, err
 	}
-	return q.occupiesSlot(), nil
+	return !q.index.WaitingForMemory && (sessionRunning(s.State) || q.occupiesSlot()), nil
 }
 
 func (q *sessionQueue) occupiesSlot() bool {
-	return q.starting() != nil || !q.index.WaitingForSlot && !q.index.Paused && len(q.index.Order) > 0
+	if q.index.WaitingForMemory {
+		return false
+	}
+	if q.starting() != nil {
+		return true
+	}
+	if q.index.WaitingForSlot || q.index.Paused {
+		return false
+	}
+	if nextFlowStep(q.index.Flow).GetPauseBefore() {
+		return slices.ContainsFunc(q.index.Order, func(id int64) bool { return !q.flowEntry(id) })
+	}
+	return len(q.index.Order) > 0
 }
 
+// writeIn takes s back to the lists for the person writing in it on a
+// device, as they see it; anyone else is refused an archived session.
+func (a *App) writeIn(tx state.Tx, s *apppb.Session, person bool) error {
+	if person {
+		return a.relist(tx, s)
+	}
+	return refuseArchived(s)
+}
+
+// admitSession admits a turn of s, refusing one of s archived: nothing
+// starts it, its agent's own wake included, until the person lists it
+// again (writeIn, unarchive, a run of its queue on a device).
 func (a *App) admitSession(tx state.Tx, s *apppb.Session) error {
-	if err := a.relist(tx, s); err != nil {
+	if err := refuseArchived(s); err != nil {
 		return err
 	}
 	return a.activeSlot(tx, s.Id, false)

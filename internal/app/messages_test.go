@@ -407,7 +407,7 @@ func TestAWaitDoesNotStartWhileItsSessionHasSomethingToHear(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return q.add(&apppb.QueuedMessage{Text: "found something"}, false, false)
+		return q.add(&apppb.QueuedMessage{Text: "found something"}, false, false, testQueueRoom)
 	}); err != nil {
 		t.Fatal(err)
 	}

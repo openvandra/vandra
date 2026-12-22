@@ -193,8 +193,11 @@ func (a *App) scanWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now time
 		}
 		keep, err := a.deliverWatch(tx, s, w, now)
 		return keep, nil, err
+	case w.Child != nil && (!now.Before(w.Next) || !now.Before(w.Expires)):
+		keep, err := a.scanScheduledChild(tx, s, w, now)
+		return keep, nil, err
 	case w.Mode == "timer" && !now.Before(w.Next):
-		keep, err := a.recordWatchResult(tx, s, w, now, watchResult{reason: "matched"})
+		keep, err := a.recordWatchResult(tx, s, w, now, watchResult{reason: "matched", text: w.Prompt})
 		return keep, nil, err
 	case !now.Before(w.Expires) && (w.Mode != "wait" || w.Started.IsZero()):
 		keep, err := a.recordWatchResult(tx, s, w, now, watchResult{reason: "expired"})
@@ -293,6 +296,19 @@ func (a *App) deliverWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now t
 	if err != nil {
 		return false, err
 	}
+	next := now.Add(w.Every)
+	if w.Mode == "timer" && (w.Prompt != "" || !w.TimerAt.IsZero()) {
+		next = w.nextTimer(now)
+		if now.After(w.Expires) {
+			// A delayed delivery must not revive an expired reminder.
+			slog.Info("skipping an expired timer prompt", "watch", w.ID)
+			w.LastResult, delivery.Wake.Reason, delivery.Wake.Output = "expired", "expired", ""
+		}
+		if next.IsZero() || next.After(w.Expires) {
+			w.End = true
+			delivery.Text = watchText(w, delivery.Wake.Output, now, time.Time{})
+		}
+	}
 	id, err := a.queueWatch(tx, s, w, delivery)
 	var rejected *state.Rejection
 	if errors.As(err, &rejected) && rejected.Code == "busy" {
@@ -316,7 +332,7 @@ func (a *App) deliverWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, now t
 		}
 		return false, saveSession(tx, s)
 	}
-	w.Pending, w.Deliver, w.Next = id, false, now.Add(w.Every)
+	w.Pending, w.Deliver, w.Next = id, false, next
 	if err := tx.Delete(watchRows, "wake/"+w.ID); err != nil {
 		return false, err
 	}
@@ -337,10 +353,11 @@ func (a *App) queueWatch(tx state.Tx, s *apppb.Session, w *sessionWatch, deliver
 			return 0, err
 		}
 		if pending != nil {
-			q.index.Bytes += int64(len(delivery.Text) - len(pending.Text))
-			if q.index.Bytes > maxQueuedBytes {
+			grow := int64(len(delivery.Text) - len(pending.Text))
+			if q.held()+grow > a.queueRoom().bytes {
 				return 0, &state.Rejection{Code: "busy", Message: "a turn is running and the queue is full"}
 			}
+			q.index.Bytes += grow
 			pending.Text, pending.Watch = delivery.Text, delivery.Wake
 			if err := q.put(pending); err != nil {
 				return 0, err

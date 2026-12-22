@@ -13,6 +13,7 @@ import {
 } from "@vandra/app";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrowserAgent, BrowserConsoleMessage, BrowserRemote } from "@/components/browser";
+import { privateText } from "../shared/masking.ts";
 import { pictureQuality } from "../shared/pictureQuality.ts";
 import { watchBrowserViewing } from "./browserViewing.ts";
 import { MediaBridge } from "./MediaBridge.tsx";
@@ -291,7 +292,7 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
               shown.console = s.kind.value.messages.map((m) => ({
                 id: m.id,
                 level: m.level as BrowserConsoleMessage["level"],
-                text: m.text,
+                text: privateText(m.text),
                 ...(m.source ? { source: m.source } : {}),
               }));
             } else if (s.kind.case === "media") {
@@ -302,7 +303,7 @@ function useView(client: Remote, tab: string | undefined, feed: ViewFeed, visibl
               remote.dialog = d.type
                 ? {
                     type: d.type as NonNullable<BrowserRemote["dialog"]>["type"],
-                    message: d.message,
+                    message: privateText(d.message),
                     defaultText: d.defaultText,
                   }
                 : undefined;

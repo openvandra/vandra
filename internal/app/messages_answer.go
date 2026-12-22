@@ -111,7 +111,7 @@ func (a *App) queueReply(tx state.Tx, session string, in *apppb.Inbound, kind ap
 		return err
 	}
 	a.mu.Lock()
-	a.outbox[m.GetId()] = struct{}{}
+	a.outbox[m.GetId()] = m.GetCreatedMs()
 	a.mu.Unlock()
 	signal(a.outboxPoke)
 	return nil

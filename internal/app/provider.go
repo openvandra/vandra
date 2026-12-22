@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"errors"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -85,6 +87,64 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 		return nil, false, err
 	}
 	s.Provider = id
+	return a.providerByID(tx, s, id)
+}
+
+// providerID is p's id, empty for the agent's own configuration.
+func providerID(p *Provider) string {
+	if p == nil {
+		return ""
+	}
+	return p.ID
+}
+
+// processProvider resolves the provider s's agent process runs with, as
+// the agent says it was started: what the process does on its own is that
+// plan's, whatever s uses now. It is s's own where the agent does not say.
+// Until *procs holds the agent's answer it notes there what to ask and
+// returns errAskProcess, to be returned from the transaction.
+func (a *App) processProvider(tx state.Tx, s *apppb.Session, agent Agent, procs **processAsk) (_ *Provider, planless, gone bool, _ error) {
+	if _, ok := as[Running](agent); ok {
+		k := *procs
+		if k == nil || k.id != s.GetId() || k.agent != agent {
+			*procs = &processAsk{id: s.GetId(), agent: agent}
+			return nil, false, false, errAskProcess
+		}
+		if k.known {
+			return a.startedOn(tx, s, k.provider)
+		}
+	}
+	p, gone, err := a.provider(tx, s)
+	return p, false, gone, err
+}
+
+// startedOn resolves id, the provider a process of s was started with.
+// One no longer usable, deleted or reached through Exits now off, is
+// planless: the process is still followed, through a provider that names
+// only id, and nothing it says of a plan is recorded.
+func (a *App) startedOn(tx state.Tx, s *apppb.Session, id string) (_ *Provider, planless, gone bool, _ error) {
+	if id == s.GetProvider() {
+		p, gone, err := a.provider(tx, s)
+		return p, false, gone, err
+	}
+	if id == "" {
+		return nil, false, false, nil
+	}
+	id, err := movedProvider(tx, id)
+	if err != nil {
+		return nil, false, false, err
+	}
+	p, gone, err := a.providerByID(tx, s, id)
+	var refused *state.Rejection
+	if gone || errors.As(err, &refused) {
+		slog.Info("a process's provider is no longer usable; its plan is not recorded", "session", s.GetId(), "provider", id, "err", err)
+		return &Provider{ID: id}, true, false, nil
+	}
+	return p, false, false, err
+}
+
+// providerByID resolves provider id as session s's agent uses it.
+func (a *App) providerByID(tx state.Tx, s *apppb.Session, id string) (_ *Provider, gone bool, _ error) {
 	p, err := loadProvider(tx, id)
 	if isNotFound(err) {
 		return nil, true, nil
@@ -383,7 +443,12 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	if row.GetMoveSource() != nil {
 		signal(a.providerCleanup)
 	}
-	return tx.Put(providers, m.GetId(), b)
+	if err := tx.Put(providers, m.GetId(), b); err != nil {
+		return err
+	}
+	a.pokeLedger()
+	a.pokeScan()
+	return nil
 }
 
 func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
@@ -427,7 +492,12 @@ func (a *App) removeProvider(tx state.Tx, id string) error {
 	if err := clearLocalPlan(tx, id); err != nil {
 		return err
 	}
-	return tx.Delete(providers, id)
+	if err := tx.Delete(providers, id); err != nil {
+		return err
+	}
+	a.pokeLedger()
+	a.pokeScan()
+	return nil
 }
 
 // keyOf is the secret m saves: the one given, or for an endpoint taking

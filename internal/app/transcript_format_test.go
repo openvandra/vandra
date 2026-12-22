@@ -16,10 +16,10 @@ import (
 // The digest of the fixtures below under app.TranscriptFormat. Changing
 // one without the other fails the test.
 const (
-	goldenFormat = 5
-	goldenDigest = `claude 50829f82045c9fb2fb9b431300a18e83adeb3a35d3c878a9abb7c1159fc3a871
-codex eefb943bd742b8488d85111057010295613945f54266001f5d68e8fb8ac4d46a
-pi b446a9653522b4d16f2cbb405a00f022aeec95f0268475fa0eb9a7976f7148d5
+	goldenFormat = 6
+	goldenDigest = `claude e8aca9e51986ef20aedb5fafba4a7af94036f7455f73bf5b18636f4af70d0157
+codex 65d513c570538e3379b1e7704ebc3ce627bc385804df9f4a08118b77b979a315
+pi 06a37f38e461defe39f87becff4660568b3cc25731744b8f3361a45e90ed0f66
 `
 )
 

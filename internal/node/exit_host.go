@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -36,11 +37,17 @@ type hostedExit struct {
 	dir, exe   string
 	env        []string
 	relays     func() []string
-	cancel     context.CancelFunc
+	cancel     context.CancelCauseFunc
 	done       chan struct{}
 	restart    chan struct{}
-	// child stops the running child, and only it; nil between children.
-	child *context.CancelFunc
+	// child stops the running child, and only it, for the reason given;
+	// nil between children.
+	child *context.CancelCauseFunc
+	// unrefreshed is a child that has not answered a refresh since
+	// unrefreshedSince: it is kept lending for a while, not restarted at
+	// once, as a restart ends every run it answers.
+	unrefreshed      *context.CancelCauseFunc
+	unrefreshedSince time.Time
 	// relaysMoved says the Node's relays changed since the running child
 	// last heard them; it holds one change, as the child takes the list
 	// then current.
@@ -62,7 +69,7 @@ func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
 	h.mu.Lock()
 	if enabled {
 		if h.cancel == nil {
-			run, cancel := context.WithCancel(app.WithoutTx(context.WithoutCancel(ctx)))
+			run, cancel := context.WithCancelCause(app.WithoutTx(context.WithoutCancel(ctx)))
 			h.cancel, h.done = cancel, make(chan struct{})
 			go h.run(run, h.done)
 		}
@@ -72,7 +79,7 @@ func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
 	cancel, done := h.cancel, h.done
 	h.cancel, h.done = nil, nil
 	if cancel != nil {
-		cancel()
+		cancel(errExitTurnedOff)
 	}
 	h.mu.Unlock()
 	if done != nil {
@@ -86,16 +93,19 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 	for ctx.Err() == nil {
 		// Each start is a child from before it reads its snapshot, so a
 		// refresh failing meanwhile stops it before it can lend that.
-		run, stop := context.WithCancel(ctx)
+		run, stop := context.WithCancelCause(ctx)
 		child := &stop
 		h.mu.Lock()
 		h.child = child
 		h.mu.Unlock()
 		h.start(run, stop)
-		stop()
+		stop(nil)
 		h.mu.Lock()
 		if h.child == child {
 			h.child = nil
+		}
+		if h.unrefreshed == child {
+			h.unrefreshed = nil
 		}
 		h.mu.Unlock()
 		select {
@@ -107,7 +117,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 }
 
 // start runs one child until it exits or run ends.
-func (h *hostedExit) start(run context.Context, stop context.CancelFunc) {
+func (h *hostedExit) start(run context.Context, stop context.CancelCauseFunc) {
 	if h.providers != nil {
 		current, err := h.providers(run)
 		if run.Err() != nil {
@@ -146,6 +156,7 @@ func (h *hostedExit) start(run context.Context, stop context.CancelFunc) {
 	h.mu.Unlock()
 	err = cmd.Start()
 	_ = read.Close()
+	began := time.Now()
 	if err != nil {
 		if run.Err() == nil {
 			h.mu.Lock()
@@ -160,6 +171,7 @@ func (h *hostedExit) start(run context.Context, stop context.CancelFunc) {
 	wait := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()
+		h.stopped(run, cmd, began, diagnostics)
 		if run.Err() == nil {
 			message := diagnostics.listenerFailure()
 			if message == "" {
@@ -174,12 +186,12 @@ func (h *hostedExit) start(run context.Context, stop context.CancelFunc) {
 	select {
 	case <-wait:
 	case <-h.restart:
-		stop()
+		stop(errors.New("a restart was asked for"))
 		<-wait
 	case <-run.Done():
 		<-wait
 	}
-	stop()
+	stop(nil)
 	workers.Wait()
 }
 
@@ -196,7 +208,7 @@ func (h *hostedExit) relaysChanged() {
 // followRelays tells the child each relay change, rather than restarting
 // it: a restart ends every borrower's turn and the prompt cache with it.
 // A child that cannot follow is restarted, to start with the new list.
-func (h *hostedExit) followRelays(ctx context.Context, restart context.CancelFunc) {
+func (h *hostedExit) followRelays(ctx context.Context, restart context.CancelCauseFunc) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -206,7 +218,7 @@ func (h *hostedExit) followRelays(ctx context.Context, restart context.CancelFun
 		if _, err := h.ask(ctx, ExitRequest{Command: "relays", Relays: h.relays()}); err != nil {
 			if ctx.Err() == nil {
 				h.logger().Warn("restarting the Exit: it could not follow the Node's relays", "err", err)
-				restart()
+				restart(fmt.Errorf("it could not follow the Node's relays: %w", err))
 			}
 			return
 		}
@@ -215,8 +227,8 @@ func (h *hostedExit) followRelays(ctx context.Context, restart context.CancelFun
 
 // askWait bounds how long ask waits for a child to answer, whatever the
 // caller's deadline: one that never does would otherwise hold its caller,
-// and the locks it holds, for good.
-const askWait = time.Minute
+// and the locks it holds, for good. Tests shorten it.
+var askWait = time.Minute
 
 func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
 	b, err := json.Marshal(q)
@@ -266,6 +278,29 @@ func (h *hostedExit) ask(ctx context.Context, q ExitRequest) (string, error) {
 	}
 }
 
+// errExitTurnedOff is why a child stops when the Node's Exit is turned
+// off, or the Node stops.
+var errExitTurnedOff = errors.New("the Node turned its Exit off")
+
+// stopped logs why a child ended: what stopped it, if anything did, how
+// it exited, and the end of what it wrote to its error output.
+func (h *hostedExit) stopped(run context.Context, cmd *exec.Cmd, began time.Time, diagnostics *exitHostErrors) {
+	reason := "it exited on its own"
+	cause := context.Cause(run)
+	if cause != nil {
+		reason = cause.Error()
+	}
+	attrs := []any{"reason", reason, "pid", cmd.Process.Pid, "exit", cmd.ProcessState.String(), "ran_for", time.Since(began).Round(time.Second)}
+	if tail := diagnostics.lastLines(); tail != "" {
+		attrs = append(attrs, "stderr", tail)
+	}
+	if errors.Is(cause, errExitTurnedOff) {
+		h.logger().Info("Exit stopped", attrs...)
+		return
+	}
+	h.logger().Warn("Exit stopped", attrs...)
+}
+
 func (h *hostedExit) logger() *slog.Logger {
 	if h.log != nil {
 		return h.log
@@ -295,18 +330,30 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	h.mu.Lock()
 	stale := h.child
 	h.mu.Unlock()
+	began := time.Now()
+	stage := "providers"
+	// unreadable is material that could not be read, cleared from the
+	// snapshot: a child not confirmed to have taken that is stopped at
+	// once, however its refresh failed.
+	unreadable := false
 	defer func() {
-		if err != nil && stale != nil {
-			if ctx.Err() == nil {
-				h.logger().Warn("restarting the Exit: its providers could not be refreshed")
-			}
-			(*stale)()
+		if stale == nil {
+			return
 		}
+		if err == nil {
+			h.mu.Lock()
+			if h.unrefreshed == stale {
+				h.unrefreshed = nil
+			}
+			h.mu.Unlock()
+			return
+		}
+		h.refreshFailed(stale, stage, err, began, unreadable)
 	}()
 	if h.providers != nil {
 		current, err := h.providers(ctx)
 		if err != nil {
-			current = nil
+			current, unreadable = nil, true
 		}
 		providers = current
 	}
@@ -322,11 +369,68 @@ func (h *hostedExit) SyncProviders(ctx context.Context, providers []app.ExitProv
 	if !enabled {
 		return nil
 	}
+	stage = "policy"
 	if err = h.syncPolicy(ctx); err != nil {
 		return err
 	}
+	stage = "reload"
 	_, err = h.ask(ctx, ExitRequest{Command: "reload"})
 	return err
+}
+
+// unrefreshedLimit bounds how long a child that does not answer refreshes
+// keeps lending what it has, from when the first it did not answer began:
+// two syncs each waiting the longest any may. One that answers but
+// refuses a refresh is restarted at once. Tests shorten it.
+var unrefreshedLimit = 2 * time.Minute
+
+// refreshFailed stops child, which did not take the refresh begun then at
+// stage, unless it only did not answer in time and lends no material
+// found unreadable: then it lends on and the next sync tries again, until
+// unrefreshedLimit after the first refresh it did not answer began.
+func (h *hostedExit) refreshFailed(child *context.CancelCauseFunc, stage string, err error, began time.Time, unreadable bool) {
+	unanswered := errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)
+	h.mu.Lock()
+	if h.child != child {
+		// It has stopped, and the one since started from a fresher
+		// snapshot: a refresh of the one before says nothing of it.
+		h.mu.Unlock()
+		return
+	}
+	if unreadable || !unanswered {
+		h.mu.Unlock()
+		h.logger().Warn("restarting the Exit: its providers could not be refreshed", "stage", stage, "err", err, "unreadable", unreadable)
+		(*child)(fmt.Errorf("its providers could not be refreshed at %s: %w", stage, err))
+		return
+	}
+	if h.unrefreshed != child {
+		h.unrefreshed, h.unrefreshedSince = child, began
+		// The limit holds whether or not another sync ends meanwhile.
+		time.AfterFunc(time.Until(began.Add(unrefreshedLimit)), func() { h.unrefreshedExpired(child, began, stage, err) })
+	}
+	since := h.unrefreshedSince
+	h.mu.Unlock()
+	if time.Since(since) >= unrefreshedLimit {
+		h.unrefreshedExpired(child, since, stage, err)
+		return
+	}
+	h.logger().Warn("the Exit did not answer a refresh in time; keeping it, the next sync tries again", "stage", stage, "err", err, "unanswered_for", time.Since(since).Round(time.Second))
+}
+
+// unrefreshedExpired stops child if it still has not answered a refresh
+// since then.
+func (h *hostedExit) unrefreshedExpired(child *context.CancelCauseFunc, since time.Time, stage string, err error) {
+	h.mu.Lock()
+	expired := h.unrefreshed == child && h.unrefreshedSince.Equal(since)
+	if expired {
+		h.unrefreshed = nil
+	}
+	h.mu.Unlock()
+	if !expired {
+		return
+	}
+	h.logger().Warn("restarting the Exit: it has not answered a refresh for too long", "stage", stage, "err", err, "unanswered_for", time.Since(since).Round(time.Second))
+	(*child)(fmt.Errorf("it has not answered a refresh since %s, at %s: %w", since.Format(time.RFC3339), stage, err))
 }
 
 func (h *hostedExit) writeProviders(providers []app.ExitProvider) error {

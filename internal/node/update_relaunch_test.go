@@ -22,7 +22,7 @@ func TestRelaunchLetsBorrowedRunsFinishFirst(t *testing.T) {
 	defer cancel()
 	e := standaloneEngine{entered: make(chan struct{}), ended: make(chan struct{})}
 	x := runStandaloneExit(t, ctx, e)
-	h := &hostedExit{dir: x.dir, cancel: func() {}}
+	h := &hostedExit{dir: x.dir, cancel: func(error) {}}
 	relaunching := make(chan struct{}, 1)
 	detached := make(chan struct{})
 	m := newUpdateManager(ctx, t.TempDir(), 0, UpdateConfig{Relaunched: true, Relaunching: relaunching, Detach: func() { close(detached) }},
@@ -94,7 +94,7 @@ func TestUpdateDrainTimeoutResumesWithoutCancellingRun(t *testing.T) {
 	defer cancel()
 	e := standaloneEngine{entered: make(chan struct{}), ended: make(chan struct{})}
 	x := runStandaloneExit(t, ctx, e)
-	h := &hostedExit{dir: x.dir, cancel: func() {}}
+	h := &hostedExit{dir: x.dir, cancel: func(error) {}}
 	head, _ := proto.Marshal(&apppb.EngineOpen{Agent: "synthetic"})
 	turn, _ := proto.Marshal(&apppb.BridgeTurn{})
 	running, err := x.cl.OpenChannel(ctx, "bridge.turn", head)

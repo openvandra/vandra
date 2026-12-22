@@ -11,7 +11,6 @@ import { useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import { ConversationStatusMark } from "@/components/agent-app/conversation-status";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import {
   Item,
   ItemActions,
@@ -23,9 +22,12 @@ import {
   ItemMeta,
   ItemTitle,
 } from "@/components/ui/item";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
 import { getMessageLocale, t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { navigate } from "./route.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { money, total } from "./usage.ts";
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -71,6 +73,7 @@ export function PastSessions({
   commands: AppCommands;
   usage: Map<string, SessionUsage>;
 }) {
+  const masked = useMasking();
   const [error, setError] = useState("");
   // starting is the entry being opened, so a second click makes no second
   // conversation of it.
@@ -99,8 +102,8 @@ export function PastSessions({
   };
   return (
     <AgentAppProjectSection title={title} id={id}>
-      {error && <FieldError>{error}</FieldError>}
-      {/* Columns: cost, time, then its status and the fork button. */}
+      {error && <PrivateError>{error}</PrivateError>}
+      {/* Columns: cost, time, then its status and actions. */}
       <ItemGroup columns={3}>
         {past.map((h) => {
           const agent = agents.find((a) => a.id === h.agent);
@@ -125,7 +128,7 @@ export function PastSessions({
                     onClick={() => void start(h, false)}
                     className="cursor-pointer"
                   >
-                    {title}
+                    <MaskedText value={title} />
                   </ItemLink>
                 </ItemTitle>
                 {(branch || h.removed) && (
@@ -137,7 +140,7 @@ export function PastSessions({
                           strokeWidth={2}
                           className="size-3 shrink-0"
                         />
-                        <span className="truncate">{branch}</span>
+                        <span className="truncate">{masked ? "***" : branch}</span>
                       </span>
                     )}
                     {h.removed && (
@@ -156,12 +159,15 @@ export function PastSessions({
                 {h.elsewhere?.busy && (
                   <ConversationStatusMark status="running" label={t("projects.running")} />
                 )}
+                {h.session && agent && !agent.terminal && (
+                  <UnarchiveButton title={title} commands={commands} session={h.session} />
+                )}
                 {/* Only the agent's own record of it can be forked. */}
                 {h.native && !agent?.terminal && (
                   <Button
                     variant="ghost"
                     size="xs"
-                    aria-label={t("past.forkTitle", { title })}
+                    aria-label={t("past.forkTitle", { title: masked ? "***" : title })}
                     onClick={() => void start(h, true)}
                   >
                     {t("past.fork")}

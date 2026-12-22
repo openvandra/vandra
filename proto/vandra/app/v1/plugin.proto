@@ -1,0 +1,171 @@
+syntax = "proto3";
+package vandra.app.v1;
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// PluginInstance is a plugin installed in the Network, as this Node's
+// control document has it.
+message PluginInstance {
+  string id = 1;
+  string name = 2;
+  string version = 3;
+  // kind is the extension point it contributes to: "router", "agent",
+  // "admission", "approvals".
+  string kind = 4;
+  string driver = 5;
+  // generation is its active install generation, in hex.
+  string generation = 6;
+  // enabled says it may run; disabled_here that this Node stopped it
+  // whatever the document says.
+  bool enabled = 7;
+  bool disabled_here = 8;
+  // hosted says this Node runs it as a plugin; one that is not still
+  // runs the way it did before plugins.
+  bool hosted = 9;
+  // asks are the permissions its manifest asks for.
+  repeated string asks = 10;
+}
+
+// PluginGrant is a permission granted to an instance.
+message PluginGrant {
+  string permission = 1;
+  // tier is "standard", "elevated" or "critical".
+  string tier = 2;
+  string scope_kind = 3;
+  string scope_id = 4;
+  // expires_ms is when it ends; 0 never.
+  int64 expires_ms = 5;
+  bool permanent = 6;
+  int64 max_age_ms = 7;
+  // revoked says a revoke it does not supersede holds here.
+  bool revoked = 8;
+}
+
+message ListPlugins {}
+
+message ListedPlugins { repeated PluginInstance plugins = 1; }
+
+message ReadPlugin { string instance = 1; }
+
+message PluginDetail {
+  PluginInstance plugin = 1;
+  repeated PluginGrant grants = 2;
+  // fresh says this Node may make widening writes now: enable and grant.
+  bool fresh = 3;
+}
+
+// PluginStats is how an instance has run on this Node since it started.
+message PluginStats {
+  string instance = 1;
+  uint64 calls = 2;
+  uint64 failures = 3;
+  uint64 timeouts = 4;
+  // fallbacks are calls answered with the kernel's default instead.
+  uint64 fallbacks = 5;
+  // p50_us and p99_us are of the recent calls' decision time.
+  uint64 p50_us = 6;
+  uint64 p99_us = 7;
+  string last_error = 8;
+  int64 last_error_ms = 9;
+  repeated PluginLatency latency = 10;
+  int64 breaker_until_ms = 11;
+  uint64 ledger_evictions = 12;
+}
+
+message PluginLatency {
+  string method = 1;
+  repeated uint64 upper_us = 2;
+  repeated uint64 end_to_end = 3;
+  repeated uint64 plugin = 4;
+  map<string, uint64> outcomes = 5;
+}
+
+message EnablePlugin { string instance = 1; }
+
+message DisablePlugin {
+  string instance = 1;
+  // confirm is "stops <kind>", required of a token disabling an agent or
+  // admission instance.
+  string confirm = 2;
+}
+
+// Disabled is what a disable took: always on this Node at once; written
+// to the document too unless not_written says why not.
+message Disabled { string not_written = 1; }
+
+message GrantPlugin {
+  string instance = 1;
+  // generation is the instance generation the person was shown, in hex.
+  string generation = 2;
+  string permission = 3;
+  // scope_kind is "network" (the default), "node", "project" or
+  // "session", scope_id its target.
+  optional string scope_kind = 4;
+  string scope_id = 5;
+  // for_ms is an elevated grant's optional life, or a critical grant's
+  // instead of a day, never longer.
+  optional int64 for_ms = 6;
+  // permanent asks for a critical grant with no expiry; it must be typed
+  // again in the confirmation.
+  bool permanent = 7;
+  // max_age_ms is the bound of a stale grant, which takes it.
+  optional int64 max_age_ms = 8;
+  // after names, by origin Node, the revokes the person was shown and
+  // supersedes.
+  map<string, uint64> after = 9;
+  // typed is the instance id the person typed, confirming an elevated or
+  // critical grant.
+  string typed = 10;
+  // Repeat all grant parameters with proposal and typed to confirm.
+  string proposal = 11;
+}
+
+message GrantedPlugin {
+  // proposal is a critical grant waiting for its confirmation.
+  string proposal = 1;
+  string tier = 2;
+  // risk is what the permission lets the instance do, shown before it is
+  // granted.
+  string risk = 3;
+  int64 expires_ms = 4;
+}
+
+message RevokePlugin {
+  string instance = 1;
+  string generation = 2;
+  string permission = 3;
+  // confirm is "stops <kind>", required of a token revoking from an
+  // agent or admission instance.
+  string confirm = 4;
+}
+
+message RevokedPlugin {
+  // n is this Node's number for the revoke, which a grant superseding it
+  // names under this Node's id; 0 if ended.
+  uint64 n = 1;
+  string node = 2;
+  // ended says the grants were ended instead, the revokes held being full.
+  bool ended = 3;
+}
+
+message RestartPlugin { string instance = 1; }
+
+message ReadPluginOp {
+  string op = 1;
+  string node = 2;
+  string principal = 3;
+  bool ack = 4;
+}
+
+message ForwardPluginOp {
+  bytes device = 1;
+  ReadPluginOp request = 2;
+}
+
+message PluginOutcome {
+  string op = 1;
+  string method = 2;
+  string status = 3;
+  string code = 4;
+  bytes result = 5;
+  string call = 6;
+}

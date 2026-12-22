@@ -15,6 +15,9 @@ import (
 // topic at <repo>/.claude/worktrees/agent-x, then removes the worktree, and
 // lists a past session that ran in it on branch. It opens the session to
 // read.
+//
+// Its git runs take most of the default fixture life under a full run:
+// the tests that call it start with startsProcesses.
 func removedWorktree(t *testing.T, f *fixture, branch string) (main, cwd string) {
 	t.Helper()
 	main = worktreeRepo(t)
@@ -32,6 +35,7 @@ func removedWorktree(t *testing.T, f *fixture, branch string) (main, cwd string)
 }
 
 func TestAPastSessionWhoseDirectoryIsGoneOpensToRead(t *testing.T) {
+	startsProcesses(t)
 	f := newFixture(t)
 	removedWorktree(t, f, "topic")
 	if s := f.session(sid); !s.GetRemoved() {
@@ -41,6 +45,7 @@ func TestAPastSessionWhoseDirectoryIsGoneOpensToRead(t *testing.T) {
 }
 
 func TestASendRebuildsTheRemovedWorktreeInPlace(t *testing.T) {
+	startsProcesses(t)
 	for _, tc := range []struct {
 		name, branch, want string
 		prepare            func(t *testing.T, main string)
@@ -70,6 +75,7 @@ func TestASendRebuildsTheRemovedWorktreeInPlace(t *testing.T) {
 }
 
 func TestAFailedRebuildFailsTheTurnBeforeTheAgent(t *testing.T) {
+	startsProcesses(t)
 	for _, tc := range []struct {
 		name, branch string
 		prepare      func(t *testing.T, main, cwd string)

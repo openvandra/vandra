@@ -61,7 +61,8 @@ type line struct {
 	Role   string `json:"role"`
 	Text   string `json:"text"`
 	CallID string `json:"call_id,omitempty"`
-	// NodeTool marks a tool line whose text is the arguments JSON.
+	// NodeTool marks a tool line whose text is the arguments JSON; on a
+	// delegate line, it is a Node tool the subagent called, with Input.
 	NodeTool string `json:"node_tool,omitempty"`
 	// Cwd is on user lines.
 	Cwd string `json:"cwd,omitempty"`
@@ -341,13 +342,14 @@ func item(l line) *apppb.Item {
 		it.Kind = &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: l.Text}}
 	case "tool":
 		c := &apppb.ToolCall{CallId: l.CallID, Tool: "Shell", Title: l.Text, Kind: apppb.ToolKind_TOOL_KIND_EXECUTE}
-		if l.NodeTool != "" {
+		switch {
+		case l.Delegate:
+			c.Tool, c.Kind = "Subagent", apppb.ToolKind_TOOL_KIND_DELEGATE
+		case l.NodeTool != "":
 			c.Tool, c.Title, c.NodeTool = l.NodeTool, l.NodeTool, l.NodeTool
 			c.Input, c.Kind = l.Text, apppb.ToolKind_TOOL_KIND_UNSPECIFIED
-		} else if l.Delegate {
-			c.Tool, c.Kind = "Subagent", apppb.ToolKind_TOOL_KIND_DELEGATE
 		}
-		if l.Input != "" {
+		if l.Input != "" && !l.Delegate {
 			c.Input = l.Input
 		}
 		it.Kind = &apppb.Item_ToolCall{ToolCall: c}

@@ -52,7 +52,7 @@ func TestQueueReordersRejectOtherSessionsAndIncompleteOrders(t *testing.T) {
 		"duplicate":       {&apppb.ReorderQueue{SessionId: sid, Ids: []int64{a, a}}, "invalid"},
 		"unknown":         {&apppb.ReorderQueue{SessionId: sid, Ids: []int64{a, b + 1}}, "invalid"},
 		"empty":           {&apppb.ReorderQueue{SessionId: sid}, "invalid"},
-		"too many":        {&apppb.ReorderQueue{SessionId: sid, Ids: make([]int64, maxQueued+1)}, "invalid"},
+		"too many":        {&apppb.ReorderQueue{SessionId: sid, Ids: make([]int64, testQueueRoom.entries+1)}, "invalid"},
 		"other session":   {&apppb.ReorderQueue{SessionId: other, Ids: []int64{b, a}}, "invalid"},
 		"missing session": {&apppb.ReorderQueue{SessionId: "missing", Ids: []int64{b, a}}, "not_found"},
 	} {

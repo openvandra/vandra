@@ -102,4 +102,3 @@ export enum SessionEdgeType {
  */
 export const SessionEdgeTypeSchema: GenEnum<SessionEdgeType> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_session_edges, 0);
-

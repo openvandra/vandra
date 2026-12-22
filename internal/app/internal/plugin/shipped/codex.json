@@ -1,0 +1,13 @@
+{
+  "manifest": 1,
+  "id": "codex",
+  "name": "Codex",
+  "version": "0.1.0",
+  "vandra": ">=0.0.0",
+  "driver": "agent/3",
+  "data_version": 0,
+  "start": "lazy",
+  "placement": "nodes",
+  "contributes": { "agent": {} },
+  "state": "agents/codex"
+}

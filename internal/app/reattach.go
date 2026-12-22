@@ -94,7 +94,7 @@ func (a *App) indexSessions(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
-				if q.index.WaitingForSlot {
+				if q.index.WaitingForSlot || q.index.WaitingForEarlierWork {
 					a.scheduleRetry(s.Id, time.Now())
 				}
 				if sessionRunning(s.State) || q.occupiesSlot() {
@@ -147,9 +147,35 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 	if err != nil || !ok || record.GetOutcome() != nil {
 		return nil, false, err
 	}
-	provider, gone, err := a.provider(tx, s)
+	// On the plan the turn started on, which its process still runs with.
+	on := s.GetProvider()
+	if record.Provider != nil {
+		on = record.GetProvider()
+	}
+	destination, followingPool, err := activePoolTurn(tx, s.GetId(), record.GetId())
+	if err != nil {
+		return nil, false, err
+	}
+	if followingPool && on != "" {
+		// Never follow an old provider id through a move or a new bridge.
+		p, err := loadProvider(tx, on)
+		if isNotFound(err) {
+			return nil, false, nil
+		}
+		if err != nil || !poolProvider(p) {
+			return nil, false, err
+		}
+		resolved, err := movedProvider(tx, on)
+		if err != nil || resolved != on {
+			return nil, false, err
+		}
+	}
+	provider, planless, gone, err := a.startedOn(tx, s, on)
 	if err != nil || gone {
 		return nil, false, err
+	}
+	if followingPool && poolDestination(provider) != destination {
+		return nil, false, nil
 	}
 	r := ref(s)
 	r.Provider = provider
@@ -168,5 +194,5 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 	r.NativeTurn = record.GetNativeTurn()
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
-	return &turn{level: level, managed: managed, agent: agent, ref: r, reattach: true, startRevision: rev, revision: rev, record: record}, true, nil
+	return &turn{level: level, managed: managed, agent: agent, ref: r, reattach: true, followingPool: followingPool, planless: planless, startRevision: rev, revision: rev, record: record}, true, nil
 }

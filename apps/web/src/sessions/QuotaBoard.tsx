@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { chipVariants } from "@/components/chip";
 import { Tabs, TabsList } from "@/components/ui/tabs";
+import { useMasking } from "../shared/Masked.tsx";
 import { OtherAgentDialog } from "./OtherAgentDialog.tsx";
 import { NowRule, QuotaAxes } from "./QuotaAxes.tsx";
 import { type ChipPlace, QuotaChip } from "./QuotaChip.tsx";
@@ -89,6 +90,7 @@ export function QuotaBoard({
     return () => clearTimeout(timer);
   }, [overTab]);
 
+  const masked = useMasking();
   const sources = tabs.flatMap((t) => t.sources);
   const where = new Map<string, { session: QuotaSession; from: QuotaSource }>();
   for (const from of sources)
@@ -99,6 +101,7 @@ export function QuotaBoard({
     return at ? move(at.session, at.from, to, nodes, confirms(at.from, to)) : undefined;
   };
   const movable = (key: string) => {
+    if (masked) return false;
     const at = where.get(key);
     return at !== undefined && targets(at.session, at.from, tabs, nodes).length > 0;
   };
@@ -232,7 +235,9 @@ export function QuotaBoard({
                       hours={hours}
                       now={now}
                       accepts={dragging !== undefined && plan(dragging, source)?.ok === true}
-                      onMoveHere={movers.length > 0 ? () => request(movers, source) : undefined}
+                      onMoveHere={
+                        !masked && movers.length > 0 ? () => request(movers, source) : undefined
+                      }
                       chips={
                         source.sessions.length > 0 && source.sessions.map((s) => chip(s, "source"))
                       }
@@ -248,7 +253,9 @@ export function QuotaBoard({
         {dragging && where.get(dragging) && (
           <span className={cn(chipVariants({ variant: "muted", size: "md" }), "shadow-raised")}>
             <span className="truncate">
-              {where.get(dragging)!.session.title || where.get(dragging)!.session.id}
+              {masked
+                ? "***"
+                : where.get(dragging)!.session.title || where.get(dragging)!.session.id}
             </span>
           </span>
         )}

@@ -151,21 +151,26 @@ func (a *Agent) adoptOne(ctx context.Context, socket string) {
 	p.accountReported = true
 	a.procs[k.Session] = &session{proc: p, used: time.Now(), retire: true}
 	a.watchWoken(app.SessionRef{ID: k.Session}, p)
+	a.retireOnExit(p)
 	// A turn takes it only once what its holder replayed has been read.
 	go p.read(h.Output())
 	a.mu.Unlock()
 	a.startRetiring()
 }
 
-// Processes gives the process id of each Claude Code running now, by
-// session id.
-func (a *Agent) Processes(context.Context) (map[string]int, error) {
+// Processes gives each Claude Code running now, by session id, with the
+// provider it was started with and whether it carries an earlier Node's
+// work.
+func (a *Agent) Processes(context.Context) (map[string]app.Process, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := map[string]int{}
+	out := map[string]app.Process{}
 	for id, cur := range a.procs {
 		if cur.proc != nil && cur.proc.alive() {
-			out[id] = cur.proc.h.Pid
+			cur.proc.mu.Lock()
+			provider := providerOf(cur.proc.provider)
+			cur.proc.mu.Unlock()
+			out[id] = app.Process{Pid: cur.proc.h.Pid, Provider: provider, ProviderKnown: true, Carries: cur.retire && !settled(cur)}
 		}
 	}
 	return out, nil

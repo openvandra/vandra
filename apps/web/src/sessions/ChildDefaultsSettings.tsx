@@ -1,8 +1,8 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { type Agent, type ChildDefaults, type Provider, saveChildDefaults } from "@vandra/app";
 import { useState } from "react";
-import { FieldError } from "@/components/ui/field";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ChildDefaultsRows } from "./ChildDefaultsRows.tsx";
 import { type DefaultsForm, formOf, initOf } from "./childDefaults.ts";
 
@@ -62,7 +62,7 @@ function Rows({
         agents={agents}
         providers={providers}
       />
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
     </>
   );
 }

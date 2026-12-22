@@ -18,6 +18,10 @@ type routedUpstream struct {
 	fallbacks []*routedUpstream
 	provider  *apppb.Provider
 	model     string
+	// router chose it; fallback says why it is not the router's choice.
+	router    string
+	fallback  string
+	decidedUs uint64
 }
 
 func upstreamID(node, agent, provider, model string) string {
@@ -92,9 +96,7 @@ func (a *App) routerCandidates(ctx context.Context, pick *apppb.Provider, model 
 		if ctx.Err() != nil {
 			break
 		}
-		queryCtx, queryCancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		engines, err := a.enginesOf(queryCtx, n.ID)
-		queryCancel()
+		engines, err := a.cachedEnginesOf(ctx, n.ID)
 		reachable := err == nil
 		// A canceled query says nothing about the remote Node's health.
 		if ctx.Err() == nil || err == nil {

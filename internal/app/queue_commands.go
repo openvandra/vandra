@@ -2,14 +2,15 @@ package app
 
 import (
 	"context"
-	"google.golang.org/protobuf/proto"
 	"slices"
 
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
-func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
+func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) error {
 	if len(m.GetText()) > maxPrompt {
 		return invalid("text must be at most 65536 bytes")
 	}
@@ -28,6 +29,14 @@ func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
 	if q == nil {
 		return &state.Rejection{Code: "not_found", Message: "no such queued message"}
 	}
+	if queue.flowEntry(q.Id) {
+		if !device(peer) {
+			return forbidden()
+		}
+		if !validFlowText(m.Text) {
+			return invalid("a flow step needs non-blank text without NUL")
+		}
+	}
 	if q.GetCommand() != nil {
 		return invalid("a queued command has no text")
 	}
@@ -37,11 +46,11 @@ func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
 	if m.GetText() == "" && len(q.GetAttachments()) == 0 {
 		return invalid("a message needs text or files")
 	}
-	size := queue.index.GetBytes() + int64(len(m.GetText())-len(q.GetText()))
-	if size > maxQueuedBytes {
+	grow := int64(len(m.GetText()) - len(q.GetText()))
+	if queue.held()+grow > a.queueRoom().bytes {
 		return &state.Rejection{Code: "busy", Message: "the queue is full"}
 	}
-	queue.index.Bytes = size
+	queue.index.Bytes += grow
 	q.Text = m.GetText()
 	if err := queue.put(q); err != nil {
 		return err
@@ -53,6 +62,9 @@ func (a *App) editQueued(tx state.Tx, m *apppb.EditQueued) error {
 }
 
 func (a *App) reorderCmd(_ context.Context, c state.Call) error {
+	if !device(c.Peer) {
+		return forbidden()
+	}
 	var m apppb.ReorderQueue
 	if proto.Unmarshal(c.Payload, &m) != nil {
 		return invalid("malformed reorder")
@@ -61,8 +73,8 @@ func (a *App) reorderCmd(_ context.Context, c state.Call) error {
 }
 func (a *App) reorderQueue(c state.Call, m *apppb.ReorderQueue) error {
 	tx := c.Tx
-	if len(m.GetIds()) > maxQueued {
-		return invalid("queue must have at most 16 messages")
+	if len(m.GetIds()) > a.queueRoom().entries {
+		return invalid("the queue has fewer messages than that")
 	}
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
@@ -85,6 +97,9 @@ func (a *App) reorderQueue(c state.Call, m *apppb.ReorderQueue) error {
 		}
 		delete(left, id)
 	}
+	if !q.orderedFlow(m.Ids) {
+		return invalid("keep the flow steps in order")
+	}
 	entries, err := q.entries()
 	if err != nil {
 		return err
@@ -94,10 +109,6 @@ func (a *App) reorderQueue(c state.Call, m *apppb.ReorderQueue) error {
 		for _, other := range entries[:i] {
 			if slices.Index(m.Ids, other.Id) < to || (e.GetCommand().GetCompact() == nil && other.GetCommand().GetCompact() == nil) {
 				continue
-			}
-			if !device(c.Peer) {
-				pos := uint32(i + 1)
-				return setCallResult(c, mustMarshal(&apppb.UnqueueResult{Deferred: true, Reason: "compaction_order", Position: pos, OriginalPosition: pos}))
 			}
 			if err := q.decision(s, e, "reorder", "owner_override"); err != nil {
 				return err

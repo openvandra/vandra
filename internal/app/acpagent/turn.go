@@ -262,6 +262,15 @@ func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup, fresh bool) {
 		a.Setup(setup, fresh)
 	}
 	_, pushed := p.open.add(id, setup, a.ModeFallback)
+	if fresh {
+		a.noteFreshDefaultEffort(setup.ConfigOptions)
+		if model, effort, ok := p.open.noteDefaultEffort(id, a.ModelOption, a.EffortOption, setup.ConfigOptions); ok {
+			a.rememberDefaultEffort(model, effort)
+		}
+	} else {
+		// A resumed session may already carry a non-default effort.
+		p.open.markEffortDirty(id)
+	}
 	p.closeLater(pushed)
 }
 
@@ -289,19 +298,61 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		return err
 	}
 	if s.Effort == "" {
+		if a.EffortOption == "" {
+			return nil
+		}
+		curModel := ""
+		if a.ModelOption != "" {
+			_, curModel = p.open.optionID(id, a.ModelOption)
+		}
+		effortUncertain := p.open.isEffortUncertain(id, curModel)
+		if !p.open.offers(id, a.EffortOption) && !effortUncertain {
+			return nil
+		}
+		configID, cur := p.open.optionID(id, a.EffortOption)
+		def, ok := p.open.defaultEffort(id, curModel)
+		if !ok {
+			def, ok = a.defaultEffortFor(curModel)
+		}
+		if !ok {
+			var err error
+			def, err = a.learnDefaultEffort(ctx, p, s.Cwd, curModel)
+			if err != nil {
+				return fmt.Errorf("%s: learning default effort for %q: %w", a.cfg.Name, curModel, err)
+			}
+		}
+		if def == "" {
+			if cur == "" && !effortUncertain {
+				return nil
+			}
+			return fmt.Errorf("%s does not say which effort is the default for model %q, so the session cannot be returned to it; choose an effort", a.cfg.Name, curModel)
+		}
+		if cur == def && !effortUncertain {
+			return nil
+		}
+		if _, err := a.setConfig(ctx, p, id, "effort", configID, a.EffortOption, def, curModel); err != nil {
+			return err
+		}
 		return nil
 	}
 	if a.EffortOption == "" {
 		return fmt.Errorf("%s offers no choice of effort", a.cfg.Name)
 	}
+	curModel := ""
+	if a.ModelOption != "" {
+		_, curModel = p.open.optionID(id, a.ModelOption)
+	}
 	// Resolved after the model is: a model can offer its levels under an
 	// option of its own.
 	configID, cur := p.open.optionID(id, a.EffortOption)
-	if cur == s.Effort {
+	p.open.markEffortDirty(id)
+	if cur == s.Effort && !p.open.isEffortUncertain(id, curModel) {
 		return nil
 	}
-	_, err := a.setConfig(ctx, p, id, "effort", configID, s.Effort)
-	return err
+	if _, err := a.setConfig(ctx, p, id, "effort", configID, a.EffortOption, s.Effort, curModel); err != nil {
+		return err
+	}
+	return nil
 }
 
 // applyModel puts model in force in the session, or for none the model
@@ -315,9 +366,10 @@ func (a *Agent) applyModel(ctx context.Context, p *proc, id, cwd, model string) 
 		}
 		return nil
 	}
+	modelUncertain := p.open.isModelUncertain(id)
 	if model == "" {
 		// A session offering no choice of model runs the one it has.
-		if a.DefaultModel == nil || !p.open.offers(id, a.ModelOption) {
+		if a.DefaultModel == nil || (!p.open.offers(id, a.ModelOption) && !modelUncertain) {
 			return nil
 		}
 		model = a.DefaultModel()
@@ -334,23 +386,186 @@ func (a *Agent) applyModel(ctx context.Context, p *proc, id, cwd, model string) 
 		}
 	}
 	configID, cur := p.open.optionID(id, a.ModelOption)
-	if cur == model {
+	if cur == model && !modelUncertain {
 		return nil
 	}
-	opts, err := a.setConfig(ctx, p, id, "model", configID, model)
+	opts, err := a.setConfig(ctx, p, id, "model", configID, a.ModelOption, model, "")
 	if err != nil {
 		return err
 	}
-	var now string
-	for _, o := range opts {
-		if o.Category == a.ModelOption || o.ID == a.ModelOption {
-			now = o.Current()
+	if a.EffortOption != "" {
+		if _, _, hasEffort := optionValue(opts, a.EffortOption); !hasEffort {
+			if def, ok := p.open.defaultEffort(id, model); ok && def != "" {
+				p.open.markEffortUncertain(id, model)
+			} else if def, ok := a.defaultEffortFor(model); ok && def != "" {
+				p.open.markEffortUncertain(id, model)
+			}
 		}
 	}
-	if now != model {
-		return fmt.Errorf("%s did not switch to model %q: it runs %q", a.cfg.Name, model, now)
+	if m, effort, ok := p.open.noteDefaultEffort(id, a.ModelOption, a.EffortOption, opts); ok {
+		a.rememberDefaultEffort(m, effort)
 	}
 	return nil
+}
+
+func optionValue(opts []acp.ConfigOption, name string) (configID, cur string, ok bool) {
+	if name == "" {
+		return "", "", false
+	}
+	for _, o := range opts {
+		if o.Category == name || o.ID == name {
+			return o.ID, o.Current(), true
+		}
+	}
+	return "", "", false
+}
+
+func (a *Agent) noteFreshDefaultEffort(opts []acp.ConfigOption) {
+	if a.EffortOption == "" {
+		return
+	}
+	_, model, _ := optionValue(opts, a.ModelOption)
+	_, effort, hasEffort := optionValue(opts, a.EffortOption)
+	a.defEffortsMu.Lock()
+	if !hasEffort {
+		a.defEfforts = map[string]string{}
+		a.defEffortsKnown = map[string]bool{model: true, "": true}
+	} else {
+		if a.defEfforts == nil {
+			a.defEfforts = map[string]string{}
+		}
+		if a.defEffortsKnown == nil {
+			a.defEffortsKnown = map[string]bool{}
+		}
+		a.defEfforts[model] = effort
+		a.defEfforts[""] = effort
+		a.defEffortsKnown[model] = true
+		a.defEffortsKnown[""] = true
+	}
+	a.defEffortsMu.Unlock()
+}
+
+func (a *Agent) defaultEffortFor(model string) (string, bool) {
+	if a.DefaultEffort != nil {
+		if def, ok := a.DefaultEffort(model); ok {
+			return def, true
+		}
+	}
+	a.defEffortsMu.Lock()
+	defer a.defEffortsMu.Unlock()
+	if a.defEffortsKnown[model] {
+		return a.defEfforts[model], true
+	}
+	return "", false
+}
+
+func (a *Agent) rememberDefaultEffort(model, effort string) {
+	a.defEffortsMu.Lock()
+	if a.defEfforts == nil {
+		a.defEfforts = map[string]string{}
+	}
+	if a.defEffortsKnown == nil {
+		a.defEffortsKnown = map[string]bool{}
+	}
+	a.defEfforts[model] = effort
+	a.defEffortsKnown[model] = true
+	a.defEffortsMu.Unlock()
+	if a.KeepDefaultEffort != nil {
+		a.KeepDefaultEffort(model, effort)
+	}
+}
+
+// learnDefaultEffort observes model's default effort using one clean probe
+// session, coalescing concurrent cold-cache probes for the same model.
+func (a *Agent) learnDefaultEffort(ctx context.Context, p *proc, cwd, model string) (string, error) {
+	for {
+		if def, ok := a.defaultEffortFor(model); ok {
+			return def, nil
+		}
+		a.defEffortsMu.Lock()
+		if a.defEffortsKnown[model] {
+			def := a.defEfforts[model]
+			a.defEffortsMu.Unlock()
+			return def, nil
+		}
+		if flight := a.probeFlight[model]; flight != nil {
+			a.defEffortsMu.Unlock()
+			select {
+			case <-flight.done:
+				if flight.err != nil && ctx.Err() == nil && (errors.Is(flight.err, context.Canceled) || errors.Is(flight.err, context.DeadlineExceeded)) {
+					continue
+				}
+				return flight.effort, flight.err
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		flight := &effortProbe{done: make(chan struct{})}
+		if a.probeFlight == nil {
+			a.probeFlight = map[string]*effortProbe{}
+		}
+		a.probeFlight[model] = flight
+		a.defEffortsMu.Unlock()
+
+		effort, err := a.probeDefaultEffort(ctx, p, cwd, model)
+		flight.effort, flight.err = effort, err
+		a.defEffortsMu.Lock()
+		delete(a.probeFlight, model)
+		a.defEffortsMu.Unlock()
+		close(flight.done)
+		return effort, err
+	}
+}
+
+// probeDefaultEffort opens one clean temporary session to observe model's
+// default effort (switching the temporary session to model if needed) and
+// caches the result only after confirming the probe session is on model.
+func (a *Agent) probeDefaultEffort(ctx context.Context, p *proc, cwd, model string) (string, error) {
+	setup, err := p.p.NewSession(ctx, cwd)
+	if err != nil {
+		return "", err
+	}
+	defer p.closeLater(setup.SessionID)
+	if model == "" {
+		if a.Setup != nil {
+			a.Setup(setup, true)
+		}
+		a.noteFreshDefaultEffort(setup.ConfigOptions)
+		_, startEffort, _ := optionValue(setup.ConfigOptions, a.EffortOption)
+		a.rememberDefaultEffort("", startEffort)
+		return startEffort, nil
+	}
+	modelCfgID, startModel, hasModel := optionValue(setup.ConfigOptions, a.ModelOption)
+	if !hasModel {
+		return "", fmt.Errorf("%s probe session did not report model option %q", a.cfg.Name, a.ModelOption)
+	}
+	if startModel == model {
+		if a.Setup != nil {
+			a.Setup(setup, true)
+		}
+		a.noteFreshDefaultEffort(setup.ConfigOptions)
+		_, startEffort, _ := optionValue(setup.ConfigOptions, a.EffortOption)
+		a.rememberDefaultEffort(model, startEffort)
+		return startEffort, nil
+	}
+	opts, err := p.p.SetConfigOption(ctx, setup.SessionID, modelCfgID, model)
+	if err != nil {
+		return "", err
+	}
+	_, nowModel, ok := optionValue(opts, a.ModelOption)
+	if !ok {
+		return "", fmt.Errorf("%s probe session did not report model option %q after switching to %q", a.cfg.Name, a.ModelOption, model)
+	}
+	if nowModel != model {
+		return "", fmt.Errorf("%s did not switch probe session to model %q: it runs %q", a.cfg.Name, model, nowModel)
+	}
+	if a.Setup != nil {
+		a.Setup(setup, true)
+	}
+	a.noteFreshDefaultEffort(setup.ConfigOptions)
+	_, probedEffort, _ := optionValue(opts, a.EffortOption)
+	a.rememberDefaultEffort(model, probedEffort)
+	return probedEffort, nil
 }
 
 // learnDefault opens an empty session, sending it no prompt, for Setup
@@ -360,23 +575,46 @@ func (a *Agent) learnDefault(ctx context.Context, p *proc, cwd string) error {
 	if err != nil {
 		return err
 	}
+	defer p.closeLater(setup.SessionID)
 	if a.Setup != nil {
 		a.Setup(setup, true)
 	}
-	if p.init.AgentCapabilities.CanClose() {
-		_ = p.p.CloseSession(ctx, setup.SessionID)
-	}
+	a.noteFreshDefaultEffort(setup.ConfigOptions)
 	return nil
 }
 
-// setConfig sets a config option of the session, keeping the options the
-// agent says it has then.
-func (a *Agent) setConfig(ctx context.Context, p *proc, id, what, configID, value string) ([]acp.ConfigOption, error) {
+// setConfig sets a config option of the session, verifies the agent reports
+// optionName with the requested value, and only then updates open config state.
+// On any failure the option (scoped by modelScope for effort) is marked
+// uncertain so later turns cannot skip re-applying it based on a stale value.
+func (a *Agent) setConfig(ctx context.Context, p *proc, id, what, configID, optionName, value, modelScope string) ([]acp.ConfigOption, error) {
+	mark := func() {
+		if what == "model" {
+			p.open.markModelUncertain(id)
+		} else {
+			p.open.markEffortUncertain(id, modelScope)
+		}
+	}
 	opts, err := p.p.SetConfigOption(ctx, id, configID, value)
 	if err != nil {
+		mark()
 		return nil, fmt.Errorf("%s could not select %s %q: %w", a.cfg.Name, what, value, err)
 	}
+	_, now, ok := optionValue(opts, optionName)
+	if !ok {
+		mark()
+		return nil, fmt.Errorf("%s did not confirm %s %q: option %q missing", a.cfg.Name, what, value, optionName)
+	}
+	if now != value {
+		mark()
+		return nil, fmt.Errorf("%s did not switch to %s %q: it runs %q", a.cfg.Name, what, value, now)
+	}
 	p.open.setConfig(id, opts)
+	if what == "model" {
+		p.open.clearModelUncertain(id)
+	} else {
+		p.open.clearEffortUncertain(id, modelScope)
+	}
 	if a.Config != nil {
 		a.Config(opts)
 	}

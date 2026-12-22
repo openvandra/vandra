@@ -148,7 +148,7 @@ func TestProtectedRequestDoesNotJoinUnprotectedAnswer(t *testing.T) {
 	var answers Answers
 	sealed := &apppb.ExitAttestation{Level: apppb.EngineProtection_ENGINE_PROTECTION_AT_REST_SEALED}
 	key := [32]byte{7}
-	if _, start, err := answers.join(key, 0, false, sealed, apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_NONE); err != nil || !start {
+	if _, start, err := answers.join(key, 0, false, sealed, apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_UNSPECIFIED); err != nil || !start {
 		t.Fatal("unprotected answer not started", err)
 	}
 	if _, _, err := answers.join(key, 0, false, sealed, apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_AT_REST_SEALED); err != protectionChanged {

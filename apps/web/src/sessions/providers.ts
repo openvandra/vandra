@@ -7,6 +7,7 @@ import {
   type Provider,
   ProviderKind,
 } from "@vandra/app";
+import { maskText, placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 
 type ProviderAccess = Pick<Provider, "kind" | "dialects">;
@@ -86,6 +87,15 @@ export function modelsWith(agent: Agent, provider: Provider | undefined): Model[
   );
 }
 
+// modelsForChoice returns the models for choice's provider id: agent's own
+// when empty, the matching provider's models when present, or none when a
+// non-empty provider is missing or deleted.
+export function modelsForChoice(agent: Agent, providers: Provider[], providerId: string): Model[] {
+  if (!providerId) return agent.models;
+  const provider = providers.find((p) => p.id === providerId);
+  return provider ? modelsWith(agent, provider) : [];
+}
+
 // ownModelProviders follows the agent's declared associations for opaque model IDs.
 export function ownModelProviders(agent: Agent): Map<string, AgentOwnProvider> {
   const byModel = new Map<string, AgentOwnProvider>();
@@ -122,8 +132,13 @@ export function providerAddress(p: Pick<Provider, "kind" | "target">): string {
 
 // providerReach says which machines hold a provider: all of the Network's,
 // or node, the one it is kept on, alone.
-export const providerReach = (node: string | undefined): string =>
-  node === undefined ? t("providers.everywhere") : t("providers.onlyOn", { node });
+export const providerReach = (node: string | undefined, masked = false): string =>
+  node === undefined
+    ? t("providers.everywhere")
+    : t("providers.onlyOn", { node: masked ? placeholder : node });
+
+export const providerLabel = (name: string, machine: boolean, masked: boolean) =>
+  masked ? (machine ? placeholder : maskText(name)) : name;
 
 // everyAgent is each agent the Network's machines run, once: the
 // providers are the Network's, for any of them.

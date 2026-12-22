@@ -14,6 +14,7 @@ import {
   type Turn,
   TurnStatus,
   turnId,
+  type UnpricedReason,
   type WatchWake,
 } from "@vandra/app";
 import type { MessageKey } from "../shared/messages.ts";
@@ -41,7 +42,8 @@ export type Entry = { guest?: Guest; id: string; live: boolean; at?: number; tim
   | { kind: "reasoning"; text: string }
   // usage is what a request to the model used, counted by its turn: the
   // prompt read uncached, read from the cache and written to it, the
-  // model it asked if the agent says, and its cost in dollars if priced.
+  // model it asked if the agent says, and its cost in dollars if priced:
+  // estimated where at a reference's public prices; else why it is not.
   | {
       kind: "usage";
       input: number;
@@ -50,6 +52,8 @@ export type Entry = { guest?: Guest; id: string; live: boolean; at?: number; tim
       output: number;
       model: string;
       cost?: number;
+      estimated?: true;
+      unpriced?: UnpricedReason;
     }
   | {
       kind: "tool";
@@ -199,7 +203,9 @@ function kind(item: Item, live: boolean): Projected | undefined {
         cacheWrite: Number(u.cacheWrite),
         output: Number(u.output),
         model: u.model,
-        ...(u.priced ? { cost: u.cost } : {}),
+        ...(u.priced
+          ? { cost: u.cost, ...(u.estimated ? { estimated: true as const } : {}) }
+          : { unpriced: u.unpriced }),
       };
     }
     case "toolCall": {
@@ -604,15 +610,11 @@ export function composerStatus(s: Session): ComposerStatus {
   }
 }
 
-// maxQueued is how many messages the Node keeps for after a turn.
-export const maxQueued = 16;
-
-// A message sent while a turn runs waits in the Node's queue, while it has
-// room. None goes while a process outside the Node runs the session.
-export const canSend = (s: Session, queued: number, text: string, files = 0) =>
-  (text.trim() !== "" || files > 0) &&
-  !s.elsewhere &&
-  (s.state === SessionState.IDLE || queued < maxQueued);
+// A message sent while a turn runs waits in the Node's queue; the Node
+// alone says when it has no room. None goes while a process outside the
+// Node runs the session.
+export const canSend = (s: Session, text: string, files = 0) =>
+  (text.trim() !== "" || files > 0) && !s.elsewhere;
 export const canCancel = (s: Session) => s.state === SessionState.RUNNING || !!s.retry;
 
 // runningTurnStart finds where in a log view starting at base, under epoch,

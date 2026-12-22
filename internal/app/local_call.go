@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 
@@ -37,6 +38,9 @@ func (e *localCallError) Error() string { return e.Code + ": " + e.Message }
 // as its rows. The catalogue and Authorize decide what device may call,
 // as for any device.
 func (a *App) CallAsDevice(ctx context.Context, device keywire.Key, name string, request []byte) ([]byte, error) {
+	if op, ok := ctx.Value(opKey{}).(string); ok && !ValidOp(op) {
+		return nil, &localCallError{Code: "invalid", Message: "invalid op"}
+	}
 	peer := keywire.Peer{Key: device, Role: keywire.RoleMember}
 	if a.Devices == nil || !a.pairedForGood(peer) {
 		return nil, &localCallError{Code: "forbidden", Message: "a permanent device is required"}
@@ -73,9 +77,7 @@ func (a *App) callMethodAsDevice(ctx context.Context, peer keywire.Peer, m *api.
 	if err != nil {
 		return nil, err
 	}
-	var id [16]byte
-	_, _ = rand.Read(id[:])
-	answer, err := a.srv.Call(ctx, peer, kind, id, m.Name, payload)
+	answer, err := a.srv.Call(ctx, peer, kind, localCommandID(ctx), m.Name, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -140,4 +142,42 @@ func localError(err error) error {
 	}
 	_, code, msg := apiFailure(err)
 	return &localCallError{Code: code, Message: truncate(msg, maxErrorMessage)}
+}
+
+type opKey struct{}
+
+// WithOp is ctx for a local call its caller named op: a command sent
+// again under the same op runs once, and is answered as it was the first
+// time.
+func WithOp(ctx context.Context, op string) context.Context {
+	return context.WithValue(ctx, opKey{}, op)
+}
+
+// ValidOp says whether op may name a local call: 1 to 64 letters, digits,
+// '.', '-' or '_'.
+func ValidOp(op string) bool {
+	if len(op) == 0 || len(op) > 64 {
+		return false
+	}
+	for _, c := range op {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// localCommandID is the command id of the local call ctx makes: one its op
+// names, else one drawn for it alone.
+func localCommandID(ctx context.Context) [16]byte {
+	var id [16]byte
+	if op, _ := ctx.Value(opKey{}).(string); op != "" {
+		sum := sha256.Sum256([]byte("vandra local op\x00" + op))
+		copy(id[:], sum[:])
+		return id
+	}
+	_, _ = rand.Read(id[:])
+	return id
 }

@@ -40,6 +40,9 @@ func TestNativeTerminalDeviceStanding(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("native terminal requires a Unix Node")
 	}
+	// Its holders, shells and resumes outlast the default fixture life
+	// under a full run.
+	startsProcesses(t)
 	dir, err := os.MkdirTemp("", "vt-")
 	if err != nil {
 		t.Fatal(err)
@@ -274,4 +277,5 @@ func TestLegacyTerminalSessionCanBeOpenedToRead(t *testing.T) {
 		t.Fatalf("read-only legacy session: %v", session)
 	}
 	f.reject("invalid", "session.send", &apppb.SendMessage{SessionId: sidA, Text: "must not run"})
+	f.reject("invalid", "session.unarchive", &apppb.UnarchiveSession{SessionId: sidA})
 }

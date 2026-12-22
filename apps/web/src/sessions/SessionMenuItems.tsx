@@ -16,6 +16,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { copyPrivateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { compactAction } from "./compact.ts";
 import { NodeName } from "./NodeLabel.tsx";
@@ -46,7 +47,7 @@ export function SessionMenuItems({
   more?: ReactNode;
 }) {
   const resume = resumeCommand(session, agent?.resume);
-  const copy = (text: string) => void navigator.clipboard.writeText(text);
+  const copy = (text: string) => void copyPrivateText(text);
   return (
     <>
       {(node || process) && (

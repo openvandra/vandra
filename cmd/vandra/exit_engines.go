@@ -65,7 +65,20 @@ type exitEngines struct {
 	windows exit.Windows
 	// answers are the answers given, kept as a requester's link drops.
 	answers exit.Answers
+	// catalogBy is when its agents' models are expected listed: a turn
+	// arriving before waits for them, and a probe failing is retried
+	// often until then.
+	catalogBy time.Time
 }
+
+// exitCatalogWait is how long after it starts an Exit's catalog may still
+// be read: a native probe can take seconds, more on a machine busy with
+// the runs a restart just ended.
+const exitCatalogWait = 45 * time.Second
+
+// exitCatalogRetry is how often, until catalogBy, a model probe that
+// failed is tried again.
+const exitCatalogRetry = 2 * time.Second
 
 func openExitEngines(ctx context.Context, dir, providers string, personal bool, signIn app.NativeSignIn, codexHome, ramDir string, legacy bool) (*exitEngines, error) {
 	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, cli: map[string]*exitCLI{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
@@ -171,6 +184,8 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool, 
 		return nil, err
 	}
 	e.refresh(ctx)
+	// The wait counts from when it serves, its first probes done.
+	e.catalogBy = time.Now().Add(exitCatalogWait)
 	return e, nil
 }
 func (e *exitEngines) close() {
@@ -221,10 +236,20 @@ func (e *exitEngines) refreshLoop(ctx context.Context) {
 	defer expiry.Stop()
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
+	relist := time.NewTicker(exitCatalogRetry)
+	defer relist.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case now := <-relist.C:
+			if !now.Before(e.catalogBy) {
+				relist.Stop()
+				continue
+			}
+			for id, p := range e.plugins {
+				e.probeModels(ctx, id, p)
+			}
 		case now := <-expiry.C:
 			if e.legacyDir != "" {
 				claude.SweepLegacy(e.legacyDir, now)
@@ -246,7 +271,7 @@ func (e *exitEngines) status(ctx context.Context) (string, error) {
 	return string(b), err
 }
 func (e *exitEngines) server() exit.Server {
-	return exit.Server{Attest: e.attest, Engines: e, Providers: e, Limits: e, Catalog: e, Windows: &e.windows, Answers: &e.answers, Database: e.database}
+	return exit.Server{Attest: e.attest, Engines: e, Providers: e, Limits: e, Catalog: e, CatalogBy: e.catalogBy, Windows: &e.windows, Answers: &e.answers, Database: e.database}
 }
 func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
 	e.mu.Lock()

@@ -1,4 +1,5 @@
 import {
+  LimitKind,
   LimitStatus,
   type LimitWindow,
   limitsId,
@@ -55,26 +56,83 @@ export function limitsFor(
   return key === undefined ? undefined : limits.get(key);
 }
 
+// accountWindow is what to show of choice's plan beside it: its tightest
+// window, null for an account of which nothing usable is known, nothing
+// for a choice without a plan of its own. It is the account's alone:
+// never another account's, nor the agent's own sign-in's.
+export function accountWindow(
+  limits: PlanLimits,
+  choice: { provider: string; agent: string },
+  providers: Provider[],
+  now: number = Date.now(),
+): LimitWindow | null | undefined {
+  const window = tightestWindow(limitsFor(limits, choice, providers), now);
+  if (window) return window;
+  return choice.provider && planLimitsKey(choice, providers) !== undefined ? null : undefined;
+}
+
 // accountLimits is what was seen of an account provider's plan.
 export function accountLimits(limits: PlanLimits, p: Provider): ProviderLimits | undefined {
   return p.kind === ProviderKind.ACCOUNT ? limits.get(limitsId(p.id, "")) : undefined;
 }
 
-// An observed rejection takes priority; within either set, highest usage wins.
-export function tightestWindow(row: ProviderLimits | undefined): LimitWindow | undefined {
+// windowReached says a window is used up: the agent said so, or its use
+// is at or over all of it.
+export function windowReached(window: LimitWindow): boolean {
+  return window.status === LimitStatus.REACHED || (window.usedFraction ?? 0) >= 1;
+}
+
+// windowPassed says a window has reset since it was seen: what was used
+// in it no longer holds, and nothing is known of it until it is seen again.
+export function windowPassed(window: LimitWindow, now: number): boolean {
+  return window.resetsAtMs !== 0n && Number(window.resetsAtMs) <= now;
+}
+
+// A window used up takes priority, its share known or not; within either
+// set, highest usage wins. A window that has reset since it was seen says
+// nothing.
+export function tightestWindow(
+  row: ProviderLimits | undefined,
+  now: number = Date.now(),
+): LimitWindow | undefined {
   let best: LimitWindow | undefined;
   for (const window of row?.windows ?? []) {
-    if (window.usedFraction === undefined) continue;
-    const reached = window.status === LimitStatus.REACHED;
-    const bestReached = best?.status === LimitStatus.REACHED;
+    const reached = windowReached(window);
+    // A share unknown says nothing, unless the window is used up.
+    if ((window.usedFraction === undefined && !reached) || windowPassed(window, now)) continue;
+    const bestReached = best !== undefined && windowReached(best);
     if (
       !best ||
       (reached && !bestReached) ||
-      (reached === bestReached && window.usedFraction > best.usedFraction!)
+      (reached === bestReached && (window.usedFraction ?? 1) > (best.usedFraction ?? 1))
     )
       best = window;
   }
   return best;
+}
+
+// windowName is a window's short name beside its share: "5h", "Week",
+// else its agent's label.
+export function windowName(window: LimitWindow): string {
+  switch (window.kind) {
+    case LimitKind.FIVE_HOUR:
+      return t("limits.fiveHour");
+    case LimitKind.WEEK:
+      return t("limits.week");
+    default:
+      return window.label || window.id;
+  }
+}
+
+// limitSummary is a plan's tightest window in a few words: "5h 95%", or,
+// used up, "5h full · back 00:00".
+export function limitSummary(window: LimitWindow, now: number): string {
+  const name = windowName(window);
+  if (windowReached(window))
+    return window.resetsAtMs === 0n
+      ? t("limits.full", { window: name })
+      : t("limits.fullUntil", { window: name, time: limitReset(window.resetsAtMs, now) });
+  return `${name} ${window.usedFraction === undefined ? t("limits.unknown") : limitPercent(window.usedFraction)}`;
 }
 
 export const limitPercent = formatPercent;

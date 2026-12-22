@@ -13,16 +13,25 @@ import (
 // maxCommands bounds the sessions whose commands are kept.
 const maxCommands = 256
 
+// maxUncertainModels bounds per-session uncertain-effort model entries;
+// past it, effortUncertainAll stays fail-closed for the session.
+const maxUncertainModels = 64
+
 // openSession is a session open on the agent's program, as it last said.
 type openSession struct {
-	mcp        *mcpServer
-	mode       string
-	fallback   map[string]string
-	requested  string
-	config     map[string]string
-	categories map[string]string
-	used       uint64
-	stopped    time.Time
+	mcp                *mcpServer
+	mode               string
+	fallback           map[string]string
+	requested          string
+	config             map[string]string
+	categories         map[string]string
+	defaultEfforts     map[string]string
+	modelUncertain     bool
+	effortUncertain    map[string]bool
+	effortUncertainAll bool
+	effortDirty        bool
+	used               uint64
+	stopped            time.Time
 }
 
 // openSessions are those open on one program, the least recently used
@@ -53,10 +62,20 @@ func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[strin
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.clock++
-	s := &openSession{config: map[string]string{}, categories: map[string]string{}, used: o.clock}
+	s := &openSession{
+		config:          map[string]string{},
+		categories:      map[string]string{},
+		defaultEfforts:  map[string]string{},
+		effortUncertain: map[string]bool{},
+		used:            o.clock,
+	}
 	if was := o.m[id]; was != nil {
 		s.stopped = was.stopped
 		s.mcp = was.mcp
+		s.effortDirty = was.effortDirty
+		for k, v := range was.defaultEfforts {
+			s.defaultEfforts[k] = v
+		}
 	}
 	if setup.Modes != nil {
 		s.mode = setup.Modes.CurrentModeID
@@ -88,7 +107,13 @@ func (o *openSessions) reserve(id string) string {
 		s.used = o.clock
 		return ""
 	}
-	o.m[id] = &openSession{config: map[string]string{}, categories: map[string]string{}, used: o.clock}
+	o.m[id] = &openSession{
+		config:          map[string]string{},
+		categories:      map[string]string{},
+		defaultEfforts:  map[string]string{},
+		effortUncertain: map[string]bool{},
+		used:            o.clock,
+	}
 	return o.evict(id)
 }
 
@@ -170,6 +195,67 @@ func (o *openSessions) setConfig(id string, opts []acp.ConfigOption) {
 	}
 }
 
+func (o *openSessions) markModelUncertain(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		s.modelUncertain = true
+	}
+}
+
+func (o *openSessions) clearModelUncertain(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		s.modelUncertain = false
+	}
+}
+
+func (o *openSessions) isModelUncertain(id string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		return s.modelUncertain
+	}
+	return false
+}
+
+func (o *openSessions) markEffortUncertain(id, model string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		if s.effortUncertainAll {
+			return
+		}
+		if s.effortUncertain == nil {
+			s.effortUncertain = map[string]bool{}
+		}
+		if !s.effortUncertain[model] && len(s.effortUncertain) >= maxUncertainModels {
+			s.effortUncertainAll = true
+			clear(s.effortUncertain)
+			return
+		}
+		s.effortUncertain[model] = true
+	}
+}
+
+func (o *openSessions) clearEffortUncertain(id, model string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		delete(s.effortUncertain, model)
+	}
+}
+
+func (o *openSessions) isEffortUncertain(id, model string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		return s.effortUncertainAll || s.effortUncertain[model]
+	}
+	return false
+}
+
 // replaceConfig takes opts as the session's whole configuration, as ACP
 // always sends it: a new model can offer its effort under another ID in
 // the same category, and the old ID must not linger.
@@ -182,6 +268,63 @@ func (s *openSession) replaceConfig(opts []acp.ConfigOption) {
 			s.categories[c.Category] = c.ID
 		}
 	}
+}
+
+// noteDefaultEffort records the effort currently active in opts as the
+// default effort for the model currently active in opts, only if the session
+// has not had its effort modified and no default is already recorded for that
+// model. Returns (model, effort, true) when recorded.
+func (o *openSessions) noteDefaultEffort(id, modelOpt, effortOpt string, opts []acp.ConfigOption) (string, string, bool) {
+	if effortOpt == "" {
+		return "", "", false
+	}
+	var model, effort string
+	for _, c := range opts {
+		if modelOpt != "" && (c.Category == modelOpt || c.ID == modelOpt) {
+			model = c.Current()
+		}
+		if c.Category == effortOpt || c.ID == effortOpt {
+			effort = c.Current()
+		}
+	}
+	if effort == "" {
+		return "", "", false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	s := o.m[id]
+	if s == nil || s.effortDirty {
+		return "", "", false
+	}
+	if s.defaultEfforts == nil {
+		s.defaultEfforts = map[string]string{}
+	}
+	if _, exists := s.defaultEfforts[model]; exists {
+		return "", "", false
+	}
+	s.defaultEfforts[model] = effort
+	return model, effort, true
+}
+
+// markEffortDirty marks session id as having modified or unknown effort state,
+// preventing subsequent model-switch responses from being treated as defaults.
+func (o *openSessions) markEffortDirty(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		s.effortDirty = true
+	}
+}
+
+// defaultEffort returns the recorded default effort for model in session id.
+func (o *openSessions) defaultEffort(id, model string) (string, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil {
+		v, ok := s.defaultEfforts[model]
+		return v, ok
+	}
+	return "", false
 }
 
 // offers says the session has the config option name (an option ID or

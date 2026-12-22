@@ -99,9 +99,15 @@ func (a *App) withFamilies(list []*apppb.Model) []*apppb.Model {
 // offers: the provider's models if it names any, else the agent's. Empty
 // is the agent's own and always allowed.
 func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort string) error {
+	return a.chooseModelWith(tx, s, provider, model, effort, false, false, effort != "")
+}
+
+func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, effort string, dropIncompatibleModel, dropIncompatibleEffort, explicitEffort bool) error {
 	a.mu.Lock()
 	list := a.models[s.GetAgent()]
 	a.mu.Unlock()
+	known := true
+	isBridge := false
 	if provider != "" {
 		p, err := loadProvider(tx, provider)
 		if isNotFound(err) {
@@ -114,7 +120,7 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		if !ok {
 			return invalid("agent " + s.GetAgent() + " cannot use provider " + p.GetName())
 		}
-		offered, known, err := a.providerModels(tx, s.GetAgent(), p, d)
+		offered, pKnown, err := a.providerModels(tx, s.GetAgent(), p, d)
 		if err != nil {
 			return err
 		}
@@ -124,10 +130,15 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		// does not know, so a default would show one model and run another.
 		// A bridge's is the answering Node's to know, as it lists them.
 		if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+			isBridge = true
+			known = pKnown
 			list = nil
 			// Only what the answering Node offers, once it has said: a bridge runs no
 			// model it does not list.
 			if known {
+				if dropIncompatibleModel && model != "" && !slices.ContainsFunc(offered, func(m *apppb.Model) bool { return m.GetId() == model }) {
+					model = ""
+				}
 				if model == "" && p.GetExitId() != "" {
 					model = namedDefault(offered)
 				}
@@ -135,15 +146,41 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 					return invalid("the bridge does not offer model " + model)
 				}
 				list = offered
+			} else {
+				if dropIncompatibleModel {
+					model = ""
+				}
+				if dropIncompatibleEffort {
+					effort = ""
+				}
+			}
+		} else {
+			if dropIncompatibleModel && model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model }) {
+				model = ""
+			}
+			if model == "" {
+				if model = namedDefault(list); model == "" {
+					return invalid("name a model for provider " + p.GetName())
+				}
 			}
 		}
-		if model == "" && p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
-			if model = namedDefault(list); model == "" {
-				return invalid("name a model for provider " + p.GetName())
-			}
+	} else if dropIncompatibleModel && model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model }) {
+		model = ""
+	}
+	if dropIncompatibleEffort && effort != "" && known {
+		i := slices.IndexFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
+		if i < 0 || !slices.ContainsFunc(list[i].GetEfforts(), func(e *apppb.Effort) bool { return e.GetId() == effort }) {
+			effort = ""
 		}
 	}
-	if model != "" || effort != "" {
+	if isBridge && !known {
+		if effort != "" && explicitEffort {
+			return invalid("the bridge models are not known; cannot validate effort")
+		}
+		if model != "" && !validModel(model) {
+			return invalid("a model id is up to 128 letters, digits and . _ - : / @ [ ]")
+		}
+	} else if model != "" || effort != "" {
 		i := slices.IndexFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
 		switch {
 		case i < 0 && len(list) == 0 && provider == "":
@@ -158,7 +195,7 @@ func (a *App) chooseModel(tx state.Tx, s *apppb.Session, provider, model, effort
 		}
 	}
 	s.Provider, s.Model, s.Effort = provider, model, effort
-	s.CustomModel = model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
+	s.CustomModel = known && model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
 	a.recent.note(s.GetAgent(), provider, model, time.Now().UnixMilli())
 	return nil
 }

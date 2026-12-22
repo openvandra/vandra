@@ -255,7 +255,7 @@ func (r *run) give(ctx context.Context, in bridgeconv.Input) error {
 	// Completion clears account routing, but a bridge keeps its subscription
 	// across turns on its own app-server.
 	r.p.mu.Lock()
-	if r.p.threads[r.thread] == r.msgs {
+	if sub := r.p.threads[r.thread]; sub != nil && sub.ch == r.msgs {
 		r.p.providers[r.thread] = ""
 	}
 	r.p.mu.Unlock()

@@ -11,6 +11,7 @@ import {
 import type { AppConversation, AppSidebarProject } from "@/components/agent-app/agent-app-sidebar";
 import { childSummary } from "@/components/agent-app/child-fold";
 import type { ConversationStatus } from "@/components/agent-app/conversation-status";
+import { maskFolder, maskText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { agentIcon } from "./agentIcon.tsx";
 import { listedParents, mapTree } from "./conversationTree.ts";
@@ -38,11 +39,20 @@ export const sessionRunning = (s: Session) =>
   Boolean(s.elsewhere?.busy);
 
 export function sessionTitle(s: Session): string {
+  return sessionHeading(s).title;
+}
+
+// Keep the directory context until the terminal's generated title can be
+// masked. The last component alone might be a home directory username.
+export function sessionHeading(s: Session): { title: string; maskedTitle?: string } {
   if (s.nativeTerminal && !s.named && !s.native) {
-    const checkout = s.branch || s.cwd.split(/[\\/]/).filter(Boolean).at(-1);
-    return `${checkout || t("session.untitled")} · ${s.id.slice(0, 6)}`;
+    const checkout =
+      s.branch || s.cwd.split(/[\\/]/).filter(Boolean).at(-1) || t("session.untitled");
+    const suffix = ` · ${s.id.slice(0, 6)}`;
+    const title = checkout + suffix;
+    return s.branch ? { title } : { title, maskedTitle: maskFolder(checkout, s.cwd) + suffix };
   }
-  return s.title || t("session.untitled");
+  return { title: s.title || t("session.untitled") };
 }
 
 // waitingSessions is the sessions with a request no one has answered.
@@ -63,17 +73,22 @@ export const worktreeLabel = (x: Placed & { branch: string }) =>
     ? ""
     : x.branch || t("worktree.label", { name: x.cwd.split(/[/\\]/).at(-1) ?? x.cwd });
 
-export function conversationOf(s: Session, waiting: Set<string>): AppConversation {
+export function listedTitle(s: Session, masked: boolean) {
+  const { title, maskedTitle } = sessionHeading(s);
+  return masked ? (maskedTitle ?? maskText(title)) : title;
+}
+
+export function conversationOf(s: Session, waiting: Set<string>, masked = false): AppConversation {
   const status = sessionStatus(s, waiting);
   const where = worktreeLabel(s);
   return {
     id: s.id,
-    title: sessionTitle(s),
+    title: listedTitle(s, masked),
     running: sessionRunning(s),
     // Its agent's mark, in the column of the projects' folders.
     icon: agentIcon(s.agent),
     ...(status ? { status } : {}),
-    ...(where ? { description: where } : {}),
+    ...(where ? { description: masked ? "***" : where } : {}),
   };
 }
 
@@ -105,6 +120,27 @@ export function nestUnder(
     if (!row.children.length) delete (row as AppConversation).children;
     else if (rank) row.children.sort((a, b) => rank(a.id) - rank(b.id));
   return tops;
+}
+
+// placeChildren marks each row nested under a row of another place (a
+// project, or none) with its own: under its starter it is out of its
+// project's list, so its row has to say where it runs.
+export function placeChildren(
+  rows: AppConversation[],
+  placeOf: (id: string) => string,
+  mark: (row: AppConversation, place: string) => AppConversation,
+): AppConversation[] {
+  return mapTree(rows, (row, children) => {
+    if (!children.length) return row;
+    const here = placeOf(row.id);
+    return {
+      ...row,
+      children: children.map((child) => {
+        const place = placeOf(child.id);
+        return place === here ? child : mark(child, place);
+      }),
+    };
+  });
 }
 
 // emptiedByNesting says whether a project not added is left with none of

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -110,6 +111,7 @@ func newUpdateManager(ctx context.Context, dir string, built int64, cfg UpdateCo
 	if err != nil {
 		log.Error("reading update settings failed; checking for releases", "err", err)
 	}
+	hostname, _ := os.Hostname()
 	m := &updateManager{
 		ctx: ctx, updater: u, dir: dir, log: log, publish: publish, restart: cfg.Restart,
 		relaunching: cfg.Relaunching, detach: cfg.Detach,
@@ -117,7 +119,7 @@ func newUpdateManager(ctx context.Context, dir string, built int64, cfg UpdateCo
 		info: app.UpdateInfo{
 			Version: cfg.Version, Built: built, AutoCheck: autoCheck,
 			Unsupported: u.Unsupported(), Restarts: cfg.Restart != nil || cfg.Relaunched,
-			OSVersion: osVersion(),
+			OSVersion: osVersion(), Hostname: strings.ToValidUTF8(hostname, ""), Arch: runtime.GOARCH,
 		},
 	}
 	return m

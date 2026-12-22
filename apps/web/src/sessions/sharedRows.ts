@@ -1,6 +1,6 @@
-import type { Mirror } from "@bowl42/keywire/state";
 import { decodeShared, SHARED, type Shared } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
+import { type SharedMirror as Mirror, streamsOf } from "../node/streams.ts";
 import type { GuestConnections } from "./guestConnection.ts";
 import { shareId } from "./guestModel.ts";
 
@@ -44,7 +44,7 @@ export class SharedRows {
       if (!this.#mirrors.has(entry.key))
         this.#mirrors.set(
           entry.key,
-          client.mirror(SHARED, () => this.#emit(this.guests)),
+          streamsOf(client).mirror(SHARED, () => this.#emit(this.guests)),
         );
     this.#emit(this.guests);
   }

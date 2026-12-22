@@ -32,16 +32,27 @@ const (
 // Running is an Agent that runs processes of its own for some of its
 // sessions, which may stay between turns.
 type Running interface {
-	// Processes gives the id of the process at the root of each it runs
-	// now, by session id.
-	Processes(ctx context.Context) (map[string]int, error)
+	// Processes gives each process it runs now, by session id.
+	Processes(ctx context.Context) (map[string]Process, error)
+}
+
+// Process is a process an agent runs for a session: Pid is the root of its
+// tree; Provider, where ProviderKnown, the provider's id it runs with, as
+// it was started, empty for the agent's own configuration; Carries says
+// an earlier Node left it with work that may still be going on.
+type Process struct {
+	Pid           int
+	Provider      string
+	ProviderKnown bool
+	Carries       bool
 }
 
 // processesNow is each agent process running now, by session id, measured.
 func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess, error) {
 	ctx, cancel := context.WithTimeout(ctx, processesAsk)
 	defer cancel()
-	roots := map[string]int{}
+	roots := map[string]Process{}
+	agents := map[string]Agent{}
 	gens := a.gens.running()
 	// Older generations first, so that a session's row is its newest.
 	slices.SortFunc(gens, func(x, y *generation) int { return cmp.Compare(x.N, y.N) })
@@ -55,22 +66,55 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 			return nil, err
 		}
 		for _, s := range slices.Sorted(maps.Keys(got)) {
-			if len(roots) < maxProcessRows {
+			if _, exists := roots[s]; exists || len(roots) < maxProcessRows {
+				agents[s] = gen.Agent
 				roots[s] = got[s]
 			}
 		}
 	}
-	usage, err := agentprocess.Measure(ctx, slices.Collect(maps.Values(roots)))
+	var pids []int
+	for _, p := range roots {
+		pids = append(pids, p.Pid)
+	}
+	usage, err := agentprocess.Measure(ctx, pids)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]*apppb.AgentProcess{}
-	for s, pid := range roots {
-		if u, ok := usage[pid]; ok {
-			out[s] = &apppb.AgentProcess{RssBytes: u.RSS, StartedMs: u.Started.UnixMilli(), Processes: uint32(u.Processes)}
+	for s, p := range roots {
+		if u, ok := usage[p.Pid]; ok {
+			row := &apppb.AgentProcess{RssBytes: u.RSS, FootprintBytes: u.Footprint, StartedMs: u.Started.UnixMilli(), Processes: uint32(u.Processes),
+				Carries: p.Carries}
+			if p.ProviderKnown {
+				row.Provider = proto.String(p.Provider)
+			}
+
+			a.runningOn(s, row)
+			out[s] = row
 		}
 	}
+	if err := a.commandPorts(ctx, out, agents); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// runningOn completes row, session id's process, with what the Node knows
+// of it: a turn running on a process that carries no earlier work runs
+// with the provider the turn was given, whether or not the agent says it.
+func (a *App) runningOn(id string, row *apppb.AgentProcess) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t := a.active[id]
+	if t == nil {
+		return
+	}
+	if !row.GetCarries() {
+		row.Provider = proto.String("")
+		if t.ref.Provider != nil {
+			row.Provider = proto.String(t.ref.Provider.ID)
+		}
+	}
 }
 
 // processFeed keeps a collection of agent processes as source measures
@@ -128,7 +172,10 @@ func processChanges(shown, now map[string]*apppb.AgentProcess) (map[string]*appp
 	set := map[string]*apppb.AgentProcess{}
 	for s, p := range now {
 		if old := shown[s]; old == nil || old.GetStartedMs() != p.GetStartedMs() || old.GetProcesses() != p.GetProcesses() ||
-			moved(old.GetRssBytes(), p.GetRssBytes()) {
+			(old.Provider == nil) != (p.Provider == nil) || old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
+			!slices.EqualFunc(old.GetCommandPorts(), p.GetCommandPorts(), sameCommandPort) ||
+			moved(old.GetRssBytes(), p.GetRssBytes()) || (old.FootprintBytes == nil) != (p.FootprintBytes == nil) ||
+			moved(old.GetFootprintBytes(), p.GetFootprintBytes()) {
 			set[s] = p
 		}
 	}

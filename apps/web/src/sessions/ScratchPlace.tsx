@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useCollection } from "../node/hooks.ts";
 import { useDialogFocus } from "../shared/focusOnOpen.ts";
+import { MaskedFolder, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { ProjectFolders } from "./ProjectFolders.tsx";
 
@@ -15,6 +16,7 @@ import { ProjectFolders } from "./ProjectFolders.tsx";
 export function ScratchPlace({ client, commands }: { client: Remote; commands: AppCommands }) {
   const [open, setOpen] = useState(false);
   const row = useCollection(client, SCRATCH)?.find((r) => r.id === SCRATCH);
+  const masked = useMasking();
   const path = row ? decodeScratch(row.data).path : "";
   const dialogFocus = useDialogFocus();
   if (!path) return null;
@@ -24,12 +26,14 @@ export function ScratchPlace({ client, commands }: { client: Remote; commands: A
         variant="ghost"
         size="xs"
         className="min-w-0 text-muted-foreground"
-        title={path}
-        aria-label={t("scratch.label", { path })}
+        title={masked ? undefined : path}
+        aria-label={t("scratch.label", { path: masked ? "***" : path })}
         onClick={() => setOpen(true)}
       >
         <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
-        <span className="truncate">{path.split(/[/\\]/).at(-1) || path}</span>
+        <span className="truncate">
+          <MaskedFolder name={path.split(/[/\\]/).at(-1) || path} path={path} />
+        </span>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {open && (

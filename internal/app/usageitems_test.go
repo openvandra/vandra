@@ -164,8 +164,8 @@ func TestUsageIsPricedAtTheProviderOfItsTurn(t *testing.T) {
 	one, two := uint64(1), uint64(2)
 	app.transcripts.turns = func(_ context.Context, _ string, l *nodeTurnLog) error {
 		l.node = map[string]nodeTurn{
-			"1": {id: "1", epoch: epoch, end: &one, price: turnPrice{at: "deepseek"}},
-			"2": {id: "2", epoch: epoch, start: 1, end: &two, price: turnPrice{unpriced: true}},
+			"1": {id: "1", epoch: epoch, end: &one, recorded: turnPrice{at: "deepseek"}},
+			"2": {id: "2", epoch: epoch, start: 1, end: &two, provider: "relay", recorded: turnPrice{unpriced: true}},
 		}
 		return nil
 	}
@@ -193,6 +193,17 @@ func TestUsageIsPricedAtTheProviderOfItsTurn(t *testing.T) {
 	}
 	if u := app.turnUsage(ctx, sid, &apppb.Turn{Epoch: epoch}, epoch, page.Head); u.GetUnpriced() != 1 || math.Abs(u.GetCost()-deepseek-claude) > 1e-9 {
 		t.Fatalf("turn usage %v", u)
+	}
+	// A reference set for the relay since prices the same turns, as read
+	// again, as an estimate.
+	book := newPriceBook(map[string]*apppb.Provider{"relay": relayAt(&apppb.PriceReference{By: &apppb.PriceReference_Publisher{Publisher: true}})}, nil)
+	app.transcripts.book = func() *priceBook { return book }
+	again := &apppb.Item{}
+	if err := proto.Unmarshal(read().Entries[1], again); err != nil {
+		t.Fatal(err)
+	}
+	if u := again.GetUsage(); !u.GetPriced() || !u.GetEstimated() || u.GetCost() <= 0 {
+		t.Fatalf("usage through the relay now %v", u)
 	}
 }
 

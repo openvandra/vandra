@@ -2,7 +2,14 @@ import { create } from "@bufbuild/protobuf";
 import { AgentSchema, ModelIdsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { choiceLabel } from "./choiceLabel.ts";
-import { agentNames, modelsWith, providersFor, usersOf } from "./providers.ts";
+import {
+  agentNames,
+  modelsWith,
+  providerLabel,
+  providerReach,
+  providersFor,
+  usersOf,
+} from "./providers.ts";
 
 const agent = create(AgentSchema, {
   id: "claude",
@@ -109,4 +116,11 @@ describe("other models", () => {
       "claude-next",
     );
   });
+});
+
+it("masks provider accounts and machine identifiers without hiding scope", () => {
+  expect(providerLabel("Example · help@example.invalid", false, true)).toBe("Example · ***");
+  expect(providerLabel("Sample", true, true)).toBe("***");
+  expect(providerReach("Sample", true)).toBe(providerReach("***"));
+  expect(providerReach(undefined, true)).toBe(providerReach(undefined));
 });

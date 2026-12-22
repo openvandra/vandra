@@ -139,6 +139,19 @@ func (q sessionActor) Query(ctx context.Context, peer keywire.Peer, args []byte)
 			return nil, err
 		}
 		out = map[string]string{"status": "archived"}
+	case "session_unarchive":
+		var in stopArgs
+		if err := json.Unmarshal(m.GetArgs(), &in); err != nil {
+			return nil, invalid("arguments: " + err.Error())
+		}
+		id, err := a.ownSession(in.Session)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.unarchiveSession(ctx, c, id); err != nil {
+			return nil, err
+		}
+		out = map[string]string{"status": "listed"}
 	case "session_update":
 		var in updateArgs
 		if err := json.Unmarshal(m.GetArgs(), &in); err != nil {
