@@ -266,7 +266,8 @@ func (a *App) answerBridgeTarget(ctx context.Context, p *apppb.Provider, session
 		open.Session = exitConversation(kp, "session", open.Session)
 		turn = proto.CloneOf(turn)
 		turn.Conversation = exitConversation(kp, "conversation", turn.Conversation)
-		if session != "" && len(turn.GetTools()) > 0 {
+		policy, _ := ctx.Value(exitPolicyKey{}).(exitPolicy)
+		if session != "" && !policy.strict && len(turn.GetTools()) > 0 {
 			turn.System = exitToolPlatform(turn.System, runtime.GOOS)
 		}
 		return a.answerThroughExit(ctx, p.ExitId, open, turn, send)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"testing"
@@ -10,7 +11,7 @@ import (
 
 func TestExitKeepsTheToolHostsPlatform(t *testing.T) {
 	host := exitHost(t)
-	engine := &checkpointExitEngine{caller: host.app.agent("gate").(*caller), seen: make(chan *apppb.BridgeTurn, 3)}
+	engine := &checkpointExitEngine{caller: host.app.agent("gate").(*caller), seen: make(chan *apppb.BridgeTurn, 4)}
 	engine.live.Store(true)
 	host.app.gens.register(Offered{ID: "gate", Name: "Synthetic engine", Agent: engine}, "")
 	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
@@ -18,8 +19,14 @@ func TestExitKeepsTheToolHostsPlatform(t *testing.T) {
 	turn := exitTurn("inspect the workspace")
 	turn.System = "Keep the instructions."
 	turn.Tools = []*apppb.BridgeTool{{Name: "shell", Schema: "{}"}}
-	for _, session := range []string{sidA, sidA, ""} {
-		if err := asking.app.answerBridge(asking.ctx, provider, session, turn, func(e *apppb.BridgeEvent) error {
+	strict := context.WithValue(asking.ctx, exitPolicyKey{}, exitPolicy{strict: true})
+	for _, tc := range []struct {
+		ctx     context.Context
+		session string
+	}{
+		{asking.ctx, sidA}, {asking.ctx, sidA}, {asking.ctx, ""}, {strict, sidA},
+	} {
+		if err := asking.app.answerBridge(tc.ctx, provider, tc.session, turn, func(e *apppb.BridgeEvent) error {
 			if e.GetError() != nil {
 				t.Fatalf("answer: %v", e.GetError())
 			}
@@ -29,6 +36,9 @@ func TestExitKeepsTheToolHostsPlatform(t *testing.T) {
 		}
 	}
 	first, again, outside := <-engine.seen, <-engine.seen, <-engine.seen
+	if private := <-engine.seen; private.System != turn.System {
+		t.Fatal("strict privacy sent a platform note to the Exit")
+	}
 	if !strings.HasPrefix(first.System, turn.System+"\n\n") || !strings.Contains(strings.ToLower(first.System), runtime.GOOS) {
 		t.Fatalf("missing local tool environment: %q", first.System)
 	}
