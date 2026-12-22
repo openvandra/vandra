@@ -68,6 +68,9 @@ type Config struct {
 	Relays *[]string
 	// Exit, when given, fixes participation in Exits for this run.
 	Exit *bool
+	// Witness runs the Node for its consensus group only: no sessions,
+	// agents, Exit or plugins.
+	Witness bool
 	// ExitEnv carries the selected native homes and scoped Claude sign-in.
 	ExitEnv []string
 	// LAN, when true, turns on serving the local network and cannot be
@@ -180,6 +183,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.Updates != nil {
 		application.Version = cfg.Updates.Version
 	}
+	application.CommandResult = durable.OutcomeResult
 	application.SessionLimits = cfg.SessionLimits
 	application.ManageAgents = cfg.ManageAgents
 	srv, err := state.Open(ctx, state.Options{
@@ -222,6 +226,8 @@ func Run(ctx context.Context, cfg Config) error {
 	application.DataDir = cfg.Dir
 	application.Worktrees = resolved(filepath.Join(cfg.Dir, "worktrees"))
 	application.Secrets = filepath.Join(cfg.Dir, "secrets")
+	application.Consensus = filepath.Join(cfg.Dir, "consensus")
+	application.Witness = cfg.Witness
 	application.BridgesAddr = filepath.Join(cfg.Dir, "bridges.addr")
 	application.Cloudflare = cloudflareDeployer{}
 	application.CloudflareFile = filepath.Join(cfg.Dir, "cloudflare.json")
@@ -252,11 +258,13 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if err := startRouters(ctx, application, cfg, exe); err != nil {
+	plan := shipped(cfg, exe)
+	cfg.RouterPlugins = plan.routers
+	if err := startRouters(ctx, application, cfg); err != nil {
 		return err
 	}
 	defer closeRouters(application)
-	cfg.AdmissionPlugins = append([]AdmissionPlugin{{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}}}, cfg.AdmissionPlugins...)
+	cfg.AdmissionPlugins = plan.admission
 	settings, err := loadAdmissionSettings(cfg.Dir)
 	if err != nil {
 		return err
@@ -267,10 +275,12 @@ func Run(ctx context.Context, cfg Config) error {
 	waiting := &pairings{wait: pairingAppears}
 	waiting.init()
 	publishState(ctx, application, devs, waiting, cfg)
-	password, err := loadEntry(cfg.Dir)
-	if err != nil {
-		cfg.Log.Error("password admission plugin unavailable", "err", err)
-		password = &entry{}
+	password := &entry{}
+	if plan.password {
+		if password, err = loadEntry(cfg.Dir); err != nil {
+			cfg.Log.Error("password admission plugin unavailable", "err", err)
+			password = &entry{}
+		}
 	}
 	if password.plugin != nil {
 		defer password.plugin.Close()
@@ -702,7 +712,7 @@ func Run(ctx context.Context, cfg Config) error {
 		}, func() (string, error) {
 			return devs.appKey(id, bases()[0], cfg.Log)
 		}, devs, waiting, &nodeOwners{application: application, roster: id.Roster, networkID: id.Network, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control,
-			func(ctx context.Context, name string, request []byte) ([]byte, error) {
+			&localAPI{call: func(ctx context.Context, name string, request []byte) ([]byte, error) {
 				key, err := cli.key()
 				if err != nil {
 					return nil, err
@@ -710,7 +720,13 @@ func Run(ctx context.Context, cfg Config) error {
 				answer, err := application.CallAsDevice(ctx, key, name, request)
 				cfg.Log.Info("control socket call", "method", name, "device", key.String()[:12], "ok", err == nil)
 				return answer, err
-			})
+			}, stream: func(ctx context.Context, name string, request []byte, ch state.Channel) error {
+				key, err := cli.key()
+				if err != nil {
+					return err
+				}
+				return application.StreamAsDevice(ctx, key, name, request, ch)
+			}})
 	})
 	wg.Go(func() {
 		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {

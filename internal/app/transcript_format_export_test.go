@@ -42,7 +42,11 @@ func TranscriptDigest(t *testing.T, agent Agent, path string) string {
 	usage := cache.usage[x.key]
 	for _, item := range slices.Sorted(maps.Keys(usage)) {
 		u := usage[item]
-		fmt.Fprintf(&h, "usage %d %q %q %v %+v\n", item, u.Provider, u.Model, u.Unpriced, u.Tokens)
+		var at int64
+		if !u.At.IsZero() {
+			at = u.At.UnixMilli()
+		}
+		fmt.Fprintf(&h, "usage %d %q %q %q %d %v %+v %d\n", item, u.Provider, u.Through, u.Model, at, u.Unpriced, u.Tokens, u.Window)
 	}
 	f, err := os.Open(path)
 	if err != nil {

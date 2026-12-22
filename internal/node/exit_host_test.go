@@ -279,7 +279,7 @@ func TestHostedExitRunDoesNotInheritCommandTx(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := state.Open(ctx, state.Options{Store: store, Collections: a.Collections()})
+	srv, err := state.Open(ctx, state.Options{Store: store, Limits: app.Limits(), Collections: a.Collections()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +387,7 @@ func TestExitSetParticipationOffDoesNotDeadlockWithFailingChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := state.Open(ctx, state.Options{Store: store, Collections: a.Collections()})
+	srv, err := state.Open(ctx, state.Options{Store: store, Limits: app.Limits(), Collections: a.Collections()})
 	if err != nil {
 		t.Fatal(err)
 	}

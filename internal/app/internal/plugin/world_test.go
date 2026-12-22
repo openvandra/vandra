@@ -17,6 +17,8 @@ type node struct {
 	*registrar.Local
 	fresh, stamped bool
 	age            time.Duration
+	// fail, if set, is every commit's answer.
+	fail error
 
 	mu         sync.Mutex
 	pausedKey  string
@@ -57,6 +59,13 @@ func (n *node) paused(key string) {
 	if then != nil {
 		then()
 	}
+}
+
+func (n *node) Commit(ctx context.Context, c registrar.Command) (registrar.Revision, error) {
+	if n.fail != nil {
+		return registrar.Revision{}, n.fail
+	}
+	return n.Local.Commit(ctx, c)
 }
 
 func (n *node) Fresh() bool                     { return n.fresh }

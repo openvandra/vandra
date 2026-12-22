@@ -159,3 +159,52 @@ func TestUsageReasoning(t *testing.T) {
 		}
 	}
 }
+
+// The requester learns how long the engine's cache writes are kept where
+// the engine says, and is not told a split of zeros where it does not.
+func TestCacheWritesKeepTheirLifetimes(t *testing.T) {
+	split := &apppb.BridgeUsage{Input: 1, Output: 1, CacheWrite: 30, CacheWrite_5M: proto.Int64(10), CacheWrite_1H: proto.Int64(20)}
+	unsplit := &apppb.BridgeUsage{Input: 1, Output: 1, CacheWrite: 30}
+	for _, tc := range []struct {
+		name string
+		u    *apppb.BridgeUsage
+		want map[string]int
+	}{
+		{"split", split, map[string]int{"5m": 10, "1h": 20}},
+		{"unsplit", unsplit, map[string]int{"": 30}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			w, err := NewWriter(anthropic.Messages, rec, &neutral.Request{Model: "synthetic"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range []*apppb.BridgeEvent{
+				{Kind: &apppb.BridgeEvent_Text{Text: "hi"}},
+				{Kind: &apppb.BridgeEvent_Usage{Usage: tc.u}},
+				{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END}}},
+			} {
+				if err := w.Send(e); err != nil {
+					t.Fatal(err)
+				}
+			}
+			body := rec.Body.String()
+			resp, err := anthropic.Messages.ReadResponse(rec.Result())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := resp.Usage.CacheWriteTokens
+			if len(got) != len(tc.want) {
+				t.Fatalf("cache writes %v, want %v; wire %s", got, tc.want, body)
+			}
+			for k, v := range tc.want {
+				if got[k] != v {
+					t.Fatalf("cache writes %v, want %v; wire %s", got, tc.want, body)
+				}
+			}
+			if tc.u.CacheWrite_5M == nil && strings.Contains(body, "ephemeral_") {
+				t.Fatalf("an unsplit write is told as a split: %s", body)
+			}
+		})
+	}
+}

@@ -39,4 +39,3 @@ export const required: GenExtension<FieldOptions, boolean> = /*@__PURE__*/
  */
 export const token_omit: GenExtension<FieldOptions, boolean> = /*@__PURE__*/
   extDesc(file_vandra_app_v1_api_fields, 2);
-

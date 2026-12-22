@@ -48,7 +48,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.takeOver":         handler(a.takeOver),
 		"project.refreshHistory":   handler(a.refreshHistory),
 		"session.update":           a.updateCmd,
-		"router.save":              peerHandler(a.saveRouter),
 		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
@@ -66,6 +65,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"project.add":              handler(a.addProject),
 		"project.remove":           handler(a.removeProject),
 		"node.setPriceSource":      handler(a.setPriceSource),
+		"node.setPriceReference":   handler(a.setPriceReference),
 		"node.setScratch":          handler(a.setScratch),
 		"agent.setOwn":             handler(a.setAgentOwn),
 		"node.setMemoryPolicy":     handler(a.setMemoryPolicy),
@@ -253,6 +253,9 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 // createChild creates the session m asks for, started by the session
 // whose URI is parent, if one.
 func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) error {
+	if a.Witness {
+		return &state.Rejection{Code: "unavailable", Message: "this Node is a witness: it hosts no sessions"}
+	}
 	if parent != "" {
 		if _, err := a.walkParents(tx, m.GetId(), parent, ""); err != nil {
 			return err
@@ -405,7 +408,7 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 	}
 	if s.GetNative() != "" {
-		if err := bindNative(tx, s); err != nil {
+		if err := a.bindNative(tx, s); err != nil {
 			return err
 		}
 	}
@@ -505,9 +508,13 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 }
 
 // bindNative records that s continues its agent's session s.Native, which
-// no other session may continue.
-func bindNative(tx state.Tx, s *apppb.Session) error {
+// no other session may continue (including one reserved in memory by an
+// unconfirmed provider handoff).
+func (a *App) bindNative(tx state.Tx, s *apppb.Session) error {
 	id := pastID(s.GetAgent(), s.GetNative())
+	if owner := a.handoffOwner(s.GetAgent(), s.GetNative()); owner != "" && owner != s.GetId() {
+		return &state.Rejection{Code: "bound", Message: "session " + owner + " already continues it"}
+	}
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil {
 		return err
@@ -535,6 +542,9 @@ func bindNative(tx state.Tx, s *apppb.Session) error {
 
 // unbindNative releases the agent's session that s continues.
 func unbindNative(tx state.Tx, s *apppb.Session) error {
+	if s.GetNative() == "" {
+		return nil
+	}
 	id := pastID(s.GetAgent(), s.GetNative())
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil || !ok || string(cur) != s.GetId() {

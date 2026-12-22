@@ -61,6 +61,8 @@ type transcripts struct {
 	lookup func(ctx context.Context, id string) (SessionRef, Agent, bool, error)
 	// prices are those a request's usage is priced at as it is read.
 	prices func() *prices.Prices
+	// book, if set, says how each provider is priced now.
+	book func() *priceBook
 	// turns, if set, takes up into l the turns this Node ran of a session,
 	// which say at whose prices the usage within them is priced.
 	turns func(ctx context.Context, session string, l *nodeTurnLog) error
@@ -76,6 +78,9 @@ type transcripts struct {
 	// loadStarted, if set, hears that a refresh has lines to read; it must
 	// not block.
 	loadStarted func()
+	// ready, if set, hears that an index became whole and ready to scan;
+	// it must not block.
+	ready func()
 
 	mu      sync.Mutex
 	indexes map[string]*index
@@ -109,7 +114,11 @@ type index struct {
 	// only what grew while the Node did not watch is shown from a tail
 	// found again.
 	loaded, takenUp bool
-	epoch           []byte
+	// During a cache upgrade keep the verified origin and probes until
+	// every segment has been metered again, even across chunk saves.
+	replay      *TranscriptHead
+	interrupted bool
+	epoch       []byte
 	// begun marks that the first line has been read and the epoch derived
 	// from it.
 	begun bool
@@ -158,8 +167,10 @@ type index struct {
 	// reading is how far the refresh running has read, nil between
 	// refreshes, read without the index's lock.
 	reading atomic.Pointer[loadProgress]
-	// started hears that a refresh has lines to read.
+	// started hears that a refresh has lines to read; ready that the index
+	// became whole and ready to scan.
 	started func()
+	ready   func()
 	// lastUser is the offset of the last user message indexed, if anyUser,
 	// since the index was taken up or begun again.
 	lastUser int
@@ -285,13 +296,19 @@ func (t *transcripts) index(ctx context.Context, session string) (*index, error)
 			continue
 		}
 		if x = t.indexes[session]; x == nil {
+			source := sessionTranscript(agent, r)
+			if source.Unavailable {
+				t.mu.Unlock()
+				return nil, errors.New("agent transcript unavailable")
+			}
 			if len(t.indexes) >= maxIndexed {
 				t.evictLocked()
 			}
-			x = newIndex(agent, agent.Transcript(r), cache)
+			x = newIndex(agent, source, cache)
 			x.source = sourceOf(r)
 			x.notify = t.tasksChanged
 			x.started = t.loadStarted
+			x.ready = t.ready
 			t.indexes[session] = x
 			t.follower.want(session, x.growing())
 		}
@@ -324,8 +341,64 @@ func (t *transcripts) moved(session, source string) {
 }
 
 // sourceOf is what names the transcript a reader of r reads: the agent's
-// session it shows, and for a new one, how often it was taken back.
-func sourceOf(r SessionRef) string { return fmt.Sprintf("%s\x00%d", r.Native, r.Rewinds) }
+// session it shows, any prior handoff chain, and for a new one, how often
+// it was taken back.
+func sourceOf(r SessionRef) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\x00%d", r.Native, r.Rewinds)
+	for _, p := range r.PriorNatives {
+		fmt.Fprintf(&b, "\x00%s:%d", p.Native, p.Size)
+	}
+	return b.String()
+}
+
+// sessionTranscript resolves r's transcript and prepends any read-only prior
+// native segments left behind by earlier provider handoffs, oldest first,
+// without duplicating segments or exceeding maxCopied.
+func sessionTranscript(agent Agent, r SessionRef) Transcript {
+	cur := agent.Transcript(r)
+	if cur.Unavailable || len(r.PriorNatives) == 0 {
+		return cur
+	}
+	var copied []Part
+	seen := map[string]struct{}{}
+	add := func(p Part) {
+		if p.Path == "" || p.Size <= 0 {
+			return
+		}
+		key := fmt.Sprintf("%s\x00%d", p.Path, p.Size)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		copied = append(copied, p)
+	}
+	for _, prior := range r.PriorNatives {
+		if prior.Native == "" || prior.Native == r.Native {
+			continue
+		}
+		pr := r
+		pr.Native, pr.ForkFrom, pr.ForkAt, pr.PriorNatives = prior.Native, "", "", nil
+		pt := agent.Transcript(pr)
+		if pt.Unavailable {
+			continue
+		}
+		for _, cp := range pt.Copied {
+			add(cp)
+		}
+		if pt.Path != "" && pt.Path != cur.Path {
+			add(Part{Path: pt.Path, Size: prior.Size})
+		}
+	}
+	for _, cp := range cur.Copied {
+		add(cp)
+	}
+	if len(copied) > maxCopied {
+		copied = copied[len(copied)-maxCopied:]
+	}
+	cur.Copied = copied
+	return cur
+}
 
 // forget drops session's index, so the next read looks the session up
 // again.
@@ -394,6 +467,9 @@ func (t *transcripts) head(session string) ([]byte, uint64) {
 		return nil, 0
 	}
 	defer x.lock("head")()
+	if x.interrupted {
+		return nil, 0
+	}
 	return x.epoch, x.head()
 }
 
@@ -401,11 +477,14 @@ func (t *transcripts) head(session string) ([]byte, uint64) {
 // its first item and the offset after its last. Its items under prev, the
 // epoch before its tail was found again, stand shift further on.
 type transcriptHead struct {
+	index        *index
 	epoch        []byte
 	start, items uint64
 	prev         []byte
 	shift        uint64
 }
+
+func (x *index) isReady() bool { return !x.interrupted && x.epoch != nil && x.tail == nil && x.based }
 
 // heads returns where each indexed transcript stands, of those indexed
 // whole since taken up.
@@ -418,17 +497,23 @@ func (t *transcripts) heads() map[string]transcriptHead {
 	t.mu.Unlock()
 	out := make(map[string]transcriptHead, len(indexes))
 	for id, x := range indexes {
-		unlock := x.lock("heads")
-		if x.epoch != nil && x.tail == nil && x.based {
-			h := transcriptHead{epoch: x.epoch, start: x.base, items: x.head()}
-			if x.prev != nil {
-				h.prev, h.shift = x.prev, x.base-x.prevBase
-			}
+		if h, ok := x.scanHead(); ok {
 			out[id] = h
 		}
-		unlock()
 	}
 	return out
+}
+
+func (x *index) scanHead() (transcriptHead, bool) {
+	defer x.lock("heads")()
+	if !x.isReady() {
+		return transcriptHead{}, false
+	}
+	h := transcriptHead{index: x, epoch: x.epoch, start: x.base, items: x.head()}
+	if x.prev != nil {
+		h.prev, h.shift = x.prev, x.base-x.prevBase
+	}
+	return h, true
 }
 
 // epoch16 is a store epoch as state carries it, from the Node's own
@@ -442,17 +527,17 @@ func epoch16(b []byte) (e [16]byte) {
 // Nodes alike; the log is the same for every peer, so it ignores it. A
 // transcript shown from its tail is served from it while it is indexed.
 func (t *transcripts) ReadLog(ctx context.Context, _ keywire.Peer, log string, from uint64, limit, maxBytes int) (state.LogPage, error) {
-	return t.read(ctx, log, from, limit, maxBytes, false)
+	return t.read(ctx, log, from, limit, maxBytes, false, t.snapshot())
 }
 
 // readLog reads a transcript's log as ReadLog does, once it is indexed
 // whole: what the Node reads of a log itself, for turns and usage, counts
 // on all of it.
 func (t *transcripts) readLog(ctx context.Context, log string, from uint64, limit, maxBytes int) (state.LogPage, error) {
-	return t.read(ctx, log, from, limit, maxBytes, true)
+	return t.read(ctx, log, from, limit, maxBytes, true, t.snapshot())
 }
 
-func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, maxBytes int, whole bool) (state.LogPage, error) {
+func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, maxBytes int, whole bool, prices priceSnapshot) (state.LogPage, error) {
 	if err := ctx.Err(); err != nil {
 		return state.LogPage{}, err
 	}
@@ -483,7 +568,7 @@ func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, 
 		}
 		if !whole || x.tail == nil {
 			defer unlock()
-			return t.page(ctx, x, session, from, limit, maxBytes)
+			return t.page(ctx, x, session, from, limit, maxBytes, prices)
 		}
 		caught := x.caught
 		unlock()
@@ -506,7 +591,7 @@ func (t *transcripts) read(ctx context.Context, log string, from uint64, limit, 
 
 // page reads x's items from offset from, reading back to it first where
 // the index has yet to reach it.
-func (t *transcripts) page(ctx context.Context, x *index, session string, from uint64, limit, maxBytes int) (state.LogPage, error) {
+func (t *transcripts) page(ctx context.Context, x *index, session string, from uint64, limit, maxBytes int, prices priceSnapshot) (state.LogPage, error) {
 	if x.back != nil && from < x.cutOffset() && (!x.based || from >= x.base+uint64(x.items)) {
 		// Short of the start known, a read near what was read back reads
 		// back to it within a bound, and one further, as a subscription's
@@ -563,7 +648,8 @@ func (t *transcripts) page(ctx context.Context, x *index, session string, from u
 							turns, turnsRead = x.turns.under(x.epoch), true
 							x.turnsMu.Unlock()
 						}
-						priceUsage(it.GetUsage(), u, t.prices(), priceAt(turns, i))
+						book := prices.book
+						priceUsage(it.GetUsage(), u, prices.catalog, book.request(book.priceAt(turns, i), u))
 					}
 				}
 				b, err := proto.Marshal(it)
@@ -644,10 +730,19 @@ func (x *index) mark(item int) (TranscriptMark, error) {
 
 // refresh indexes lines appended since the last call. Each copied part is
 // indexed whole before the next segment.
-func (x *index) refresh(ctx context.Context) error {
+func (x *index) refresh(ctx context.Context) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	wasReady := x.isReady()
+	defer func() {
+		x.interrupted = err != nil
+		if !wasReady && x.isReady() && x.ready != nil {
+			x.ready()
+		}
+	}()
+	// Replay verified files in order, without choosing a new offset origin
+	// or loading an arbitrarily grown suffix from an old cut into memory.
 	if !x.loaded {
 		x.load()
 	}
@@ -679,7 +774,7 @@ func (x *index) refresh(ctx context.Context) error {
 	}
 	// A first opening with much to read, or one cut short, shows the
 	// tail; so does one that has much more to read than it had indexed.
-	if read := x.indexed(); total-read >= tailFirst {
+	if read := x.indexed(); x.replay == nil && total-read >= tailFirst {
 		if st, err := os.Stat(x.growing()); err == nil {
 			shown := false
 			switch {
@@ -706,8 +801,6 @@ func (x *index) refresh(ctx context.Context) error {
 			x.started()
 		}
 	}
-	defer x.save()
-	defer x.takeTasks()
 	for i := range x.segs {
 		done, err := x.refreshSeg(ctx, i, -1, -1)
 		if err != nil || !done {
@@ -717,6 +810,11 @@ func (x *index) refresh(ctx context.Context) error {
 	if x.epoch == nil {
 		x.epoch, x.dirty = epochOf(x.desc, nil, nil), true
 	}
+	if x.replay != nil {
+		x.replay, x.dirty = nil, true
+	}
+	x.takeTasks()
+	x.save()
 	return nil
 }
 
@@ -731,6 +829,7 @@ func (x *index) indexed() (n int64) {
 // rewritten starts the index again under a new epoch, chained from the
 // last.
 func (x *index) rewritten() {
+	x.replay = nil
 	x.epoch, x.begun, x.chained = epochOf(x.desc, nil, x.epoch), false, true
 	x.items, x.saved, x.dirty, x.unsaved = 0, 0, true, 0
 	x.marks, x.last, x.marked, x.fresh = nil, TranscriptMark{}, false, nil
@@ -1076,16 +1175,21 @@ func readLine(r *bufio.Reader) ([]byte, int64, error) {
 func priceUsage(item *apppb.Usage, u Usage, p *prices.Prices, tp turnPrice) {
 	item.Model = truncate(u.Model, maxTitle)
 	item.Window = u.Window
-	provider, priced := tp.provider(u.Provider)
-	m, known := p.Lookup(provider, u.Model)
-	if !known {
-		return
+	c := priceRequest(p, tp, u)
+	if c.model != nil {
+		item.Window = cmp.Or(u.Window, c.model.Window)
 	}
-	item.Window = cmp.Or(u.Window, m.Window)
-	if u.Unpriced || !priced {
-		return
+	item.Unpriced = c.why
+	item.Priced = c.why == apppb.UnpricedReason_UNPRICED_REASON_UNSPECIFIED
+	if item.Priced {
+		item.Cost, item.Saved, item.Estimated = c.cost.USD, c.cost.Saved, c.estimate
 	}
-	var c prices.Cost
-	c, item.Priced = m.Cost(prices.Tokens(u.Tokens), u.At)
-	item.Cost, item.Saved = c.USD, c.Saved
+}
+
+func (t *transcripts) snapshot() priceSnapshot {
+	s := priceSnapshot{catalog: t.prices()}
+	if t.book != nil {
+		s.book = t.book()
+	}
+	return s
 }

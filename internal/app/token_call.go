@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -11,6 +12,7 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
@@ -62,6 +64,11 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 			return nil, invalid("operationId must be 1 to 128 printable bytes")
 		}
 		id = updateCommandID(t.GetId(), m.Name, operation)
+	}
+	if m.Name == requestListQuery {
+		read := &atomic.Bool{}
+		ctx = context.WithValue(ctx, requestInputReadKey{}, read)
+		defer func() { call.RequestInput = read.Load() }()
 	}
 	var answer []byte
 	if fanned[m.Name] {
@@ -121,6 +128,14 @@ func (a *App) tokenCallNode(t *apppb.Token, m *api.Method, req *dynamicpb.Messag
 		return self, nil
 	}
 	named := req.Get(f).String()
+	if m.Name == pluginOpQuery && named != "" {
+		node, err := a.tokenNode(t.GetScope(), named)
+		if err != nil {
+			return node, err
+		}
+		req.Set(f, protoreflect.ValueOfString(uri.ID(node).String()))
+		return node, nil
+	}
 	req.Clear(f)
 	return a.tokenNode(t.GetScope(), named)
 }

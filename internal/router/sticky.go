@@ -1,11 +1,5 @@
 package router
 
-import (
-	"encoding/json"
-	"errors"
-	"io"
-)
-
 // Sticky changes upstream only on an explicit unreachable observation.
 // Limits never affect selection, including exhausted subscription windows.
 func Sticky(r RouteRequest) RouteDecision {
@@ -39,23 +33,4 @@ func Sticky(r RouteRequest) RouteDecision {
 		d.Candidate = r.Pick
 	}
 	return d
-}
-func ServeSticky(in io.Reader, out io.Writer) error {
-	return Serve(in, out, func(method string, raw json.RawMessage) (any, error) {
-		switch method {
-		case "initialize":
-			return RouterInfo{ID: "sticky", Name: "Sticky", Capabilities: []string{}}, nil
-		case "route":
-			var r RouteRequest
-			if err := json.Unmarshal(raw, &r); err != nil {
-				return nil, err
-			}
-			if err := ValidateRequest(r); err != nil {
-				return nil, err
-			}
-			return Sticky(r), nil
-		default:
-			return nil, errors.New("router: unknown method")
-		}
-	})
 }

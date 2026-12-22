@@ -104,7 +104,13 @@ func (a *answering) learn(f frame) {
 	}
 }
 
-type usage struct{ Input, Output, CacheRead, CacheWrite int64 }
+type usage struct {
+	Input, Output, CacheRead, CacheWrite int64
+	// CacheWrite5m and CacheWrite1h split CacheWrite by lifetime, where
+	// split says the model said so and their sum is CacheWrite.
+	CacheWrite5m, CacheWrite1h int64
+	split                      bool
+}
 
 type callBlock struct {
 	id, name string
@@ -141,6 +147,11 @@ type eventUsage struct {
 	Output      *int64 `json:"output_tokens"`
 	CacheRead   *int64 `json:"cache_read_input_tokens"`
 	CacheCreate *int64 `json:"cache_creation_input_tokens"`
+	// CacheCreation splits CacheCreate by lifetime.
+	CacheCreation *struct {
+		Minutes *int64 `json:"ephemeral_5m_input_tokens"`
+		Hour    *int64 `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
 }
 
 func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
@@ -248,6 +259,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		a.visible = false
 		clear(a.blocks)
 		a.usage.Input, a.usage.CacheRead, a.usage.CacheWrite = 0, 0, 0
+		a.usage.CacheWrite5m, a.usage.CacheWrite1h, a.usage.split = 0, 0, false
 		a.addUsage(ev.Message.Usage)
 		if ev.Message.Model != "" {
 			a.model = ev.Message.Model
@@ -322,9 +334,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		if a.r.windows != nil {
 			window = a.r.windows.Of(a.r.model)
 		}
-		return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Usage{Usage: &apppb.BridgeUsage{
-			Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, ContextWindow: window,
-		}}})
+		return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Usage{Usage: u.bridgeUsage(window)}})
 	case "message_stop":
 		a.started = false
 		switch a.reason {
@@ -357,6 +367,22 @@ func (a *answering) addUsage(u eventUsage) {
 	set(&a.usage.Output, u.Output)
 	set(&a.usage.CacheRead, u.CacheRead)
 	set(&a.usage.CacheWrite, u.CacheCreate)
+	if c := u.CacheCreation; c != nil && (c.Minutes != nil || c.Hour != nil) {
+		a.usage.CacheWrite5m, a.usage.CacheWrite1h = 0, 0
+		set(&a.usage.CacheWrite5m, c.Minutes)
+		set(&a.usage.CacheWrite1h, c.Hour)
+	}
+	a.usage.split = u.CacheCreation != nil || a.usage.split
+}
+
+// bridgeUsage is u as the requester is told it: the split of its cache
+// writes only where it accounts for them all.
+func (u usage) bridgeUsage(window int64) *apppb.BridgeUsage {
+	out := &apppb.BridgeUsage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, ContextWindow: window}
+	if u.split && u.CacheWrite5m >= 0 && u.CacheWrite1h >= 0 && u.CacheWrite5m+u.CacheWrite1h == u.CacheWrite {
+		out.CacheWrite_5M, out.CacheWrite_1H = &u.CacheWrite5m, &u.CacheWrite1h
+	}
+	return out
 }
 
 // observe keeps what Claude Code says of its plan's limits: when a sign-in

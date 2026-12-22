@@ -4,6 +4,7 @@ import {
   type CatalogProvider,
   type CatalogTarget,
   type ManualTarget,
+  type PriceReference,
   type Provider,
   type ProviderProblem,
   type ProviderTarget,
@@ -28,6 +29,8 @@ export type TargetDraft =
       mode: BaseMode;
       // bases, of dialects served elsewhere, are kept as they are.
       bases?: ManualTarget["bases"];
+      // priceReference, unset, leaves what it is used for not priced.
+      priceReference?: PriceReference;
       dialects?: string[];
     };
 
@@ -54,6 +57,7 @@ export function draftOf(provider: Provider | undefined, catalog?: string): Targe
       baseUrl: target.value.baseUrl,
       mode: target.value.mode,
       bases: target.value.bases,
+      ...(target.value.priceReference ? { priceReference: target.value.priceReference } : {}),
       ...dialects,
     };
   if (catalog)
@@ -87,7 +91,12 @@ export function targetOf(draft: TargetDraft): ProviderTarget {
     return create(ProviderTargetSchema, {
       target: {
         case: "manual",
-        value: { baseUrl: draft.baseUrl.trim(), mode: draft.mode, bases: draft.bases ?? {} },
+        value: {
+          baseUrl: draft.baseUrl.trim(),
+          mode: draft.mode,
+          bases: draft.bases ?? {},
+          ...(draft.priceReference ? { priceReference: draft.priceReference } : {}),
+        },
       },
     });
   return create(ProviderTargetSchema, {

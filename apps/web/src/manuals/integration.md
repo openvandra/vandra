@@ -117,7 +117,11 @@ An empty list is normal before you create a session. For failures,
 inspect the response's `code` and `message`. Check the token and expiry
 for HTTP 401, permissions and transport for 403, and back off for 429.
 For a command that changes state, set a fresh `Idempotency-Key` header
-and reuse it only for retries of that same command.
+and reuse it only for retries of that same command. For `plugin.*`
+methods, use a single key of 1 to 64 ASCII letters, digits, dots, hyphens
+or underscores. To look up the retained local result, pass that key
+(for example, `run.1`) as `op` to `plugin.op` with the same token.
+Other methods still accept keys such as `session:create:1`.
 
 ## Follow changes
 

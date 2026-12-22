@@ -21,11 +21,15 @@ func (a *App) party(tx state.Tx, id string) (*apppb.MessageParty, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &apppb.MessageParty{Uri: a.sessionURI(id), Title: s.GetTitle(), Agent: s.GetAgent()}
+	return a.sessionParty(s), nil
+}
+
+func (a *App) sessionParty(s *apppb.Session) *apppb.MessageParty {
+	p := &apppb.MessageParty{Uri: a.sessionURI(s.GetId()), Title: s.GetTitle(), Agent: s.GetAgent()}
 	if s.GetCwd() != "" && !s.GetScratch() {
 		p.Project = filepath.Base(s.GetCwd())
 	}
-	return p, nil
+	return p
 }
 
 type partyLookup struct{ a *App }

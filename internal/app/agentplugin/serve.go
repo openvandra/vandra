@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -131,7 +132,12 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		if err := decode(params, &in); err != nil {
 			return nil, err
 		}
-		return nil, a.Turn(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()), &output{c: s.c, out: in.GetOut()})
+		out := &output{c: s.c, out: in.GetOut()}
+		err := a.Turn(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()), out)
+		if out.submitted.Load() && (app.RejectedBeforeExecution(err) || errors.Is(err, app.ErrEarlierWork)) {
+			return nil, errors.New("agent reported a rejection after submission")
+		}
+		return nil, err
 	case "terminal_title":
 		var in apppb.PluginTerminalTitleRequest
 		if err := decode(params, &in); err != nil {
@@ -178,6 +184,11 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			windows, err := r.PlanLimits(ctx, in.GetAfterTurn())
+			var later *app.PlanLater
+			if errors.As(err, &later) {
+				delay := min(max(later.After, time.Millisecond), time.Hour)
+				return &apppb.PluginLimits{LaterMs: (delay + time.Millisecond - 1).Milliseconds()}, nil
+			}
 			return &apppb.PluginLimits{Windows: windows}, err
 		}
 	case "discoverModels":
@@ -614,8 +625,9 @@ func info(a app.Agent) *apppb.PluginInfo {
 
 // output is a turn's app.Output, told to the Node.
 type output struct {
-	c   *conn
-	out string
+	c         *conn
+	out       string
+	submitted atomic.Bool
 }
 
 func (o *output) Live(l app.Live) error {
@@ -638,8 +650,16 @@ func (o *output) Bind(native string) error {
 	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
 }
 
-// The Node marked submission before dispatching this plugin call.
-func (o *output) Submitted() {}
+func (o *output) BindHandoff(native string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native, PreserveHistory: true}, nil)
+}
+
+func (o *output) RollbackHandoff(previous string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: previous, Rollback: true}, nil)
+}
+
+// Once submitted, even a typed denial cannot certify non-execution.
+func (o *output) Submitted() { o.submitted.Store(true) }
 
 func (o *output) Applied() error {
 	return o.c.call(context.Background(), "output/applied", &apppb.PluginOut{Out: o.out}, nil)

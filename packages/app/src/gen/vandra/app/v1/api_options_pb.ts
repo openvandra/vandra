@@ -375,4 +375,3 @@ export const method: GenExtension<MethodOptions, Method> = /*@__PURE__*/
  */
 export const surface: GenExtension<ServiceOptions, Surface[]> = /*@__PURE__*/
   extDesc(file_vandra_app_v1_api_options, 1);
-

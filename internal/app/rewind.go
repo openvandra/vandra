@@ -77,6 +77,7 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 	s.Native, s.ForkFrom, s.ForkAt = "", from, m.GetAt()
 	if m.GetAt() == "" {
 		s.ForkFrom = ""
+		s.PriorNatives = nil
 	}
 	s.Rewinds++
 	s.LastTurn, s.Retry = nil, nil

@@ -343,22 +343,66 @@ func TestInvalidProvidersAreRefused(t *testing.T) {
 	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid), Model: proto.String(""), Effort: proto.String("")})
 }
 
-func TestCatalogTargetsArePricedAndRelaysNot(t *testing.T) {
+func first(tp turnPrice, _ bool) turnPrice { return tp }
+
+func TestCatalogTargetsArePricedAndRelaysOnlyByReference(t *testing.T) {
 	f := newProvidedFixture(t)
+	none := func(string) *apppb.Provider { return nil }
 	m := endpoint()
 	m.Target, m.Dialects = catalogTarget(&apppb.CatalogTarget{Provider: "openai"}), []string{dResponses}
 	f.must("provider.save", m)
 	p, err := f.app.reached(f.providerRow(), dResponses)
-	if err != nil || p.BaseURL != "https://api.openai.com/v1" || p.CatalogProvider != "openai" || priceThrough(p) != (turnPrice{at: "openai"}) {
+	if err != nil || p.BaseURL != "https://api.openai.com/v1" || p.CatalogProvider != "openai" || first(providerPrice(f.providerRow(), none)) != (turnPrice{at: "openai"}) {
 		t.Fatalf("catalogued provider %+v %v", p, err)
 	}
+	// A relay is not priced unless its reference is set.
 	f.must("provider.save", endpoint())
-	if p, err = f.app.reached(f.providerRow(), dResponses); err != nil || p.CatalogProvider != "" || !priceThrough(p).unpriced {
-		t.Fatalf("relay %+v %v", p, err)
+	if got := first(providerPrice(f.providerRow(), none)); got != (turnPrice{unpriced: true}) {
+		t.Fatalf("relay priced %+v", got)
 	}
-	for _, p := range []*Provider{nil, {Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}} {
-		if priceThrough(p) != (turnPrice{}) {
-			t.Errorf("%+v is not priced as the agent reports", p)
+	ref := endpoint()
+	ref.Target.GetManual().PriceReference = &apppb.PriceReference{By: &apppb.PriceReference_Catalog{Catalog: "no-such-provider"}}
+	f.reject("invalid", "provider.save", ref)
+	ref.Target.GetManual().PriceReference = &apppb.PriceReference{By: &apppb.PriceReference_Catalog{Catalog: "openai"}}
+	f.must("provider.save", ref)
+	if got := first(providerPrice(f.providerRow(), none)); got != (turnPrice{at: "openai", estimate: true}) {
+		t.Fatalf("relay at a reference priced %+v", got)
+	}
+	ref.Target.GetManual().PriceReference = &apppb.PriceReference{By: &apppb.PriceReference_Publisher{Publisher: true}}
+	f.must("provider.save", ref)
+	if got := first(providerPrice(f.providerRow(), none)); got != (turnPrice{publisher: true, estimate: true}) {
+		t.Fatalf("relay by publisher priced %+v", got)
+	}
+	if got := first(providerPrice(&apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}, none)); got != (turnPrice{}) {
+		t.Errorf("an account is priced %+v, not as the agent reports", got)
+	}
+}
+
+func TestBridgesArePricedAsTheAnsweringSignIn(t *testing.T) {
+	relay := &apppb.Provider{Id: "relay", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Target: manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT)}
+	deepseek := &apppb.Provider{Id: "ds", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Target: catalogTarget(&apppb.CatalogTarget{Provider: "deepseek"})}
+	account := &apppb.Provider{Id: "acct", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT}
+	all := map[string]*apppb.Provider{"relay": relay, "ds": deepseek, "acct": account}
+	find := func(id string) *apppb.Provider { return all[id] }
+	for _, tc := range []struct {
+		name   string
+		bridge *apppb.Provider
+		want   turnPrice
+		known  bool
+	}{
+		{"own sign-in", &apppb.Provider{Engine: "claude"}, turnPrice{publisher: true}, true},
+		{"an account", &apppb.Provider{Engine: "claude", EngineProvider: "acct"}, turnPrice{publisher: true}, true},
+		{"a catalog endpoint", &apppb.Provider{Engine: "pi", EngineProvider: "ds"}, turnPrice{at: "deepseek"}, true},
+		{"a relay", &apppb.Provider{Engine: "pi", EngineProvider: "relay"}, turnPrice{unpriced: true}, true},
+		// Deleted, or not synced yet: never priced at public prices.
+		{"a provider not held", &apppb.Provider{Engine: "codex", EngineProvider: "elsewhere"}, turnPrice{}, false},
+		// Of another Network, never seen: an estimate.
+		{"an Exit's provider", &apppb.Provider{Engine: "codex", ExitId: "e", EngineProvider: "ds"}, turnPrice{publisher: true, estimate: true}, true},
+		{"an Exit's own sign-in", &apppb.Provider{Engine: "claude", ExitId: "e"}, turnPrice{publisher: true, estimate: true}, true},
+	} {
+		tc.bridge.Kind = apppb.ProviderKind_PROVIDER_KIND_BRIDGE
+		if got, known := providerPrice(tc.bridge, find); got != tc.want || known != tc.known {
+			t.Errorf("a bridge to %s is priced %+v (known %v), want %+v (%v)", tc.name, got, known, tc.want, tc.known)
 		}
 	}
 }

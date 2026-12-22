@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -190,5 +191,66 @@ func TestAQueuedMessageWaitsAfterAStoppedTurnsEndCommitIsRetried(t *testing.T) {
 	f.waitIdle(sid)
 	if s := f.session(sid); s.GetTurns() != 2 || s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
 		t.Fatalf("queued turn did not finish: %v", s)
+	}
+}
+
+// Expire the decision after Sticky's previous upstream has been staged.
+type rollbackRouteStore struct {
+	state.FeedStore
+	failed atomic.Bool
+}
+
+func (s *rollbackRouteStore) Update(ctx context.Context, fn func(state.StoreTx) error) error {
+	return s.FeedStore.Update(ctx, func(tx state.StoreTx) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		row, ok, err := tx.Get(turnsOf(sid), turnID(2))
+		if err != nil || !ok {
+			return err
+		}
+		var record apppb.Turn
+		if err := proto.Unmarshal(row.Data, &record); err != nil {
+			return err
+		}
+		if record.GetVia().GetNode() == (keywire.NodeID{}).String() && s.failed.CompareAndSwap(false, true) {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	})
+}
+
+func TestRouterRollbackKeepsManualFallback(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	store := memStore()
+	failing := &rollbackRouteStore{FeedStore: store}
+	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1)}
+	a := New(Offered{ID: "gate", Name: "Gate", Agent: g}, Offered{ID: "bridge", Name: "Bridge", Agent: &caller{gate: g}})
+	f := &fixture{t: t, ctx: ctx, store: store, srv: openState(a, failing), app: a, agent: g}
+	f.start()
+	create(f)
+	for _, node := range []string{(keywire.NodeID{}).String(), "manual"} {
+		if node == "manual" {
+			f.must("session.update", &apppb.UpdateSession{SessionId: sid, Router: proto.String("sticky")})
+		}
+		f.must("session.send", send(node))
+		f.started(node)
+		pick := &apppb.Provider{Node: node, Engine: "bridge"}
+		selected, err := a.routeBridge(f.ctx, pick, sid, &apppb.BridgeTurn{})
+		if err != nil || selected == nil || selected.provider.Node != node {
+			t.Fatalf("selection: %+v %v", selected, err)
+		}
+		g.release <- nil
+		f.waitIdle(sid)
+	}
+	via := f.turnAt(sid, turnID(2)).GetVia()
+	if !failing.failed.Load() || via.GetNode() != "manual" || via.GetRouter() != "sticky" || via.GetFallback() != context.DeadlineExceeded.Error() {
+		t.Fatalf("rolled back %v, saved %v", failing.failed.Load(), via)
+	}
+	stats := loadedPlugins(t, f).stats.get("sticky").proto("sticky")
+	if stats.Calls != 1 || stats.Fallbacks != 1 || stats.Timeouts != 1 {
+		t.Fatal(stats)
 	}
 }

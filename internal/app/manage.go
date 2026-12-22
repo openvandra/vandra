@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"unicode"
 
@@ -123,7 +124,7 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 		if err := cleanRouter(m.GetRouter()); err != nil {
 			return err
 		}
-		if m.GetRouter() != "" && m.GetRouter() != "manual" && a.Routers[m.GetRouter()] == nil {
+		if !a.routerKnown(context.Background(), m.GetRouter()) {
 			return invalid("router unavailable on this Node")
 		}
 		s.Router = m.GetRouter()
@@ -304,6 +305,7 @@ func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 		}
 	}
 	a.terminals.stop(s.GetId())
+	a.plans.archived(s.GetId())
 	a.releaseBridges(s.GetId(), true)
 	if err := tx.Drop(secretRefs(s.GetId())); err != nil {
 		return err

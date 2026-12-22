@@ -16,13 +16,14 @@ import (
 // interruptGrace bounds waiting for Codex to end an interrupted turn.
 var interruptGrace = 10 * time.Second
 
+// startTimeout bounds waiting for app-server to accept a turn.
+var startTimeout = 30 * time.Second
+
 const (
 	// streamInterval coalesces streamed text: each update resends the whole
 	// item.
 	streamInterval = 40 * time.Millisecond
-	// startTimeout bounds waiting for app-server to accept a turn.
-	startTimeout = 30 * time.Second
-	maxError     = 500
+	maxError       = 500
 )
 
 func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output) error {
@@ -30,12 +31,23 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if err != nil {
 		return err
 	}
-	thread, err := a.thread(ctx, r, s, out, false)
+	th, err := a.openThread(ctx, r, s, out, false)
 	if err != nil {
 		return err
 	}
-	if err := settle(ctx, r, thread); err != nil {
+	abortUnbound := func() {
+		if th.handoffFrom != "" {
+			a.unloadQuietly(r, th.id)
+		}
+	}
+	if err := a.settleForSession(ctx, r, s, th.id, th.provider, th.verifiedTurn); err != nil {
+		abortUnbound()
 		return err
+	}
+	active, startGen, ok := r.activeState(th.id)
+	if !ok || active != "" {
+		abortUnbound()
+		return fmt.Errorf("%w: another client may have it open", errBusy)
 	}
 	// Subscribe first: the turn's first notifications may beat the reply
 	// to turn/start.
@@ -43,10 +55,15 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if s.Provider != nil {
 		provider = s.Provider.ID
 	}
-	msgs, stop := r.subscribe(thread, provider)
+	sub, stop, ok := r.subscribeIfIdle(th.id, provider, startGen, false)
+	if !ok {
+		abortUnbound()
+		return fmt.Errorf("%w: another client may have it open", errBusy)
+	}
 	defer stop()
 	skills, err := reportSkills(ctx, r, s.Cwd, out)
 	if err != nil {
+		abortUnbound()
 		return err
 	}
 	var started struct {
@@ -60,7 +77,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	defer cancel()
 	l := codexLevels[levelOf(s)]
 	params := map[string]any{
-		"threadId":       thread,
+		"threadId":       th.id,
 		"input":          input(prompt, skills),
 		"approvalPolicy": l.approval,
 		"sandboxPolicy":  l.turn,
@@ -76,22 +93,41 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if effort != "" {
 		params["effort"] = effort
 	}
-	out.Submitted()
-	err = r.call(startCtx, "turn/start", params, &started)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
+		abortUnbound()
 		return err
 	}
+	if cur, gen, ok := r.activeState(th.id); !ok || cur != "" || gen != startGen {
+		abortUnbound()
+		return fmt.Errorf("%w: another client may have it open", errBusy)
+	}
+	if err := bindThread(out, th); err != nil {
+		abortUnbound()
+		return err
+	}
+	out.Submitted()
+	err = r.callIfIdle(startCtx, th.id, startGen, sub, "turn/start", params, &started)
+	if err != nil {
+		// Roll back a fresh handoff only when proven not sent (isUnsent) or
+		// explicitly rejected via JSON-RPC error; ambiguous transport failures
+		// keep the new binding so reattach can inspect it without replaying.
+		if th.handoffFrom != "" && (isUnsent(err) || isRPCRejection(err)) {
+			return a.rollbackAndUnload(r, out, th, err)
+		}
+		return err
+	}
+	a.noteOwnedTurn(s.ID, th.id, started.Turn.ID)
 	// Codex takes the level with the turn; nothing has run yet.
 	if err := out.Applied(); err != nil {
-		interrupt(r, thread, started.Turn.ID)
+		interrupt(r, th.id, started.Turn.ID)
 		return err
 	}
-	t := &turn{ctx: ctx, r: r, out: out, thread: thread, id: started.Turn.ID, cwd: s.Cwd, spawned: a.noteChild,
+	t := &turn{ctx: ctx, r: r, out: out, thread: th.id, id: started.Turn.ID, cwd: s.Cwd, spawned: a.noteChild,
 		text: map[string]*partial{}, changes: map[string]json.RawMessage{}, asks: map[string]context.CancelFunc{}}
 	defer t.stopAsks()
 	t.skills = skills
 	defer a.running(s.ID, t)()
-	return t.follow(msgs)
+	return t.follow(sub.ch)
 }
 
 // follow runs the turn to its end. Leaving early, it interrupts Codex,
@@ -99,7 +135,7 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 // next Node follows the turn.
 func (t *turn) follow(msgs <-chan message, pending ...message) error {
 	ended, err := t.run(msgs, pending...)
-	if !ended && !errors.Is(context.Cause(t.ctx), app.ErrDetached) {
+	if !ended && !t.noInterrupt && !errors.Is(context.Cause(t.ctx), app.ErrDetached) {
 		interrupt(t.r, t.thread, t.id)
 	}
 	return err
@@ -108,6 +144,9 @@ func (t *turn) follow(msgs <-chan message, pending ...message) error {
 // run follows the turn until it ends, reporting whether Codex ended it.
 func (t *turn) run(msgs <-chan message, pending ...message) (bool, error) {
 	for _, m := range pending {
+		if t.isRejected() {
+			return false, fmt.Errorf("%w: another client may have it open", errBusy)
+		}
 		t.out.Alive()
 		if done, err := t.handle(m); done || err != nil {
 			return done, err
@@ -118,8 +157,16 @@ func (t *turn) run(msgs <-chan message, pending ...message) (bool, error) {
 	cancelled := t.ctx.Done()
 	var grace <-chan time.Time
 	for {
+		if t.isRejected() {
+			return false, fmt.Errorf("%w: another client may have it open", errBusy)
+		}
 		select {
+		case <-t.rejected:
+			return false, fmt.Errorf("%w: another client may have it open", errBusy)
 		case m, ok := <-msgs:
+			if t.isRejected() {
+				return false, fmt.Errorf("%w: another client may have it open", errBusy)
+			}
 			if !ok {
 				return false, errors.New("codex: lost the thread's events")
 			}
@@ -137,6 +184,9 @@ func (t *turn) run(msgs <-chan message, pending ...message) (bool, error) {
 			if errors.Is(context.Cause(t.ctx), app.ErrDetached) {
 				return false, context.Cause(t.ctx)
 			}
+			if t.noInterrupt {
+				return false, t.ctx.Err()
+			}
 			cancelled, grace = nil, time.After(interruptGrace)
 			interrupt(t.r, t.thread, t.id)
 		case <-grace:
@@ -147,14 +197,29 @@ func (t *turn) run(msgs <-chan message, pending ...message) (bool, error) {
 	}
 }
 
+func (t *turn) isRejected() bool {
+	if t.rejected == nil {
+		return false
+	}
+	select {
+	case <-t.rejected:
+		return true
+	default:
+		return false
+	}
+}
+
 // turn maps one turn's events to live items and requests.
 type turn struct {
-	ctx    context.Context
-	r      *rpc
-	out    app.Output
-	thread string
-	id     string
-	cwd    string
+	ctx         context.Context
+	r           *rpc
+	out         app.Output
+	thread      string
+	id          string
+	cwd         string
+	noInterrupt bool
+	observeOnly bool
+	rejected    <-chan struct{}
 	// skills are those the turn's input named, for words given it later.
 	skills []nativeSkill
 	// text holds streamed text by item id until the item completes.
@@ -194,6 +259,9 @@ type itemEvent struct {
 
 // handle processes one event and reports whether the turn has ended.
 func (t *turn) handle(m message) (bool, error) {
+	if t.observeOnly {
+		return t.handleObserved(m)
+	}
 	if m.ID != nil {
 		t.request(m)
 		return false, nil
@@ -256,6 +324,59 @@ func (t *turn) handle(m message) (bool, error) {
 		return t.completed(m.Params)
 	}
 	return false, nil
+}
+
+// handleObserved follows a shared non-Vandra compaction in strict read-only
+// observation mode: no Ask, Call, steer, cancel, or interrupt may run, and any
+// server request or non-compaction/conflicting turn activity fails closed with
+// errBusy.
+func (t *turn) handleObserved(m message) (bool, error) {
+	if m.ID != nil {
+		_ = t.r.respondError(m.ID, "unexpected request during shared compaction")
+		return false, fmt.Errorf("%w: another client may have it open", errBusy)
+	}
+	switch m.Method {
+	case "item/started", "item/completed":
+		var ev itemEvent
+		if json.Unmarshal(m.Params, &ev) != nil || ev.TurnID != t.id {
+			return false, fmt.Errorf("%w: another client may have it open", errBusy)
+		}
+		var it liveItem
+		if json.Unmarshal(ev.Item, &it) != nil || it.Type != "contextCompaction" {
+			return false, fmt.Errorf("%w: another client may have it open", errBusy)
+		}
+		if err := t.going(ev); err != nil {
+			return false, err
+		}
+		return false, t.item(m.Method == "item/completed", ev.Item)
+	case "turn/completed":
+		var p struct {
+			Turn struct {
+				ID string `json:"id"`
+			} `json:"turn"`
+		}
+		if json.Unmarshal(m.Params, &p) != nil || p.Turn.ID != t.id {
+			return false, fmt.Errorf("%w: another client may have it open", errBusy)
+		}
+		return t.completed(m.Params)
+	case "error":
+		var ev struct {
+			TurnID string `json:"turnId"`
+		}
+		if json.Unmarshal(m.Params, &ev) != nil || ev.TurnID != t.id {
+			return false, fmt.Errorf("%w: another client may have it open", errBusy)
+		}
+		return false, t.failed(m.Params)
+	case "turn/started", "turn/plan/updated":
+		return false, fmt.Errorf("%w: another client may have it open", errBusy)
+	case "thread/status/changed", "account/rateLimits/updated", "thread/tokenUsage/updated", "skills/changed":
+		return false, nil
+	default:
+		if strings.HasPrefix(m.Method, "item/") || strings.HasPrefix(m.Method, "turn/") {
+			return false, fmt.Errorf("%w: another client may have it open", errBusy)
+		}
+		return false, nil
+	}
 }
 
 func (t *turn) item(completed bool, raw json.RawMessage) error {
