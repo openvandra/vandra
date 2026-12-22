@@ -98,12 +98,16 @@ func TestExecuteInstallsWithoutASilentNode(t *testing.T) {
 	}
 }
 
-// A member that goes out of reach fails the seal within its window, though
-// the request itself has no deadline.
-func TestSealEndsWithoutAMember(t *testing.T) {
+func shortSeal(t *testing.T) {
 	was := sealWindow
 	sealWindow = 500 * time.Millisecond
 	t.Cleanup(func() { sealWindow = was })
+}
+
+// A member that goes out of reach fails the seal within its window, though
+// the request itself has no deadline.
+func TestSealEndsWithoutAMember(t *testing.T) {
+	shortSeal(t)
 	a, _, req, p := sealing(t, func(context.Context, *Node, *Node, []byte) ([]byte, error) { return nil, noPath() })
 	old := a.m.Epoch
 	done := make(chan error, 1)
@@ -118,5 +122,30 @@ func TestSealEndsWithoutAMember(t *testing.T) {
 	}
 	if a.m.Epoch != old || a.repair.preparing == nil || !a.repair.preparing.Aborting {
 		t.Fatal("the failed seal was not aborted", a.m.Epoch, a.repair.preparing)
+	}
+}
+
+// A last seal answered only after the window closed does not install its
+// plan, though it was given.
+func TestSealAnsweredLateIsAborted(t *testing.T) {
+	shortSeal(t)
+	a, b, req, p := sealing(t, func(ctx context.Context, _, b *Node, q []byte) ([]byte, error) {
+		out, err := b.RecoveryQuery(ctx, nodeA, q)
+		time.Sleep(sealWindow)
+		return out, err
+	})
+	old := a.m.Epoch
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := a.ExecuteRecovery(ctx, req, p.Digest()); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatal("installed after its window", err)
+	}
+	if a.m.Epoch != old || a.repair.installed != nil {
+		t.Fatal("installed after its window", a.m.Epoch)
+	}
+	a.retryAbort()
+	a.retryAbort()
+	if !a.repair.reservations[nodeA].Aborted || !b.repair.reservations[nodeA].Aborted {
+		t.Fatal("a seal outlived its plan")
 	}
 }

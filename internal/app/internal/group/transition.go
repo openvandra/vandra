@@ -346,6 +346,10 @@ func (n *Node) ExecuteRecovery(ctx context.Context, req RecoveryRequest, consent
 	}
 	sealing, stop := context.WithTimeout(ctx, sealWindow)
 	err = c.reserveMembers(sealing, n, "seal")
+	if err == nil {
+		// The last answer may have come after the window closed.
+		err = sealing.Err()
+	}
 	stop()
 	if err != nil {
 		n.abortAttempt(c.plan)
