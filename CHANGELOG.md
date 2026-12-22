@@ -1,4 +1,6 @@
-# Unreleased
+# 0.2.105
+
+## Archiving
 
 **Breaking change** — `session.archive` (CLI and API) and `session_archive` (MCP)
 now refuse to archive a session with listed descendants by default. Review
@@ -44,4 +46,46 @@ schedule in the project, where another session there may run it. Stopping
 the current turn to archive is refused in all these cases with the turn
 left running. A descendant with watches or timers of its own is left listed
 and keeps them.
-An archived process cannot be started until its session is unarchived.
+The process of an archived session cannot be started until the session is
+unarchived.
+
+## Updates
+
+On macOS and Linux, a Node now starts a downloaded release on its own, with
+no agents, accounts or network, before installing it. A release that fails
+is not installed and the running version carries on. This protects updates
+made from 0.2.105 on, not the update to it. Nodes on Windows install
+without this trial for now.
+
+A release shown to be broken in two trial starts, one right after the
+other, is refused on that Node, even if it is a required one, until someone
+chooses **Try again** or runs `vandra update --retry-refused`. A newer
+release is tried as usual. When the machine is at fault, as with a full
+disk, nothing is refused: a required release is tried again later by
+itself, any other when someone asks.
+
+The machine's settings and `vandra update` say why a release was not
+installed, also after a restart. `vandra update --json` adds a `failure`
+object. API clients that retry a refused release set `retryRefused` and pass
+the offer's `availableSha256` as `retrySha256`.
+
+## Windows app
+
+- Without the Microsoft Edge WebView2 Runtime the app used to end without a
+  word. It now says the runtime is missing and offers Microsoft's download
+  page. Any other failure of the web view is shown as well.
+- The window opens clear of the taskbar and fits small screens. A position
+  saved by an earlier version is moved into view.
+- The uninstaller says that conversations, identity and settings stay on the
+  PC, and where.
+
+## Browser panel
+
+On a slow or lossy connection, clicks and keys no longer wait behind stale
+pointer moves and scrolling. A burst of delayed video is caught up with
+instead of dropped, and a picture that stands still recovers by itself.
+
+## Fixes
+
+- Model prices load over slow connections that used to time out.
+- Copied diagnostics name the release of the web client.
