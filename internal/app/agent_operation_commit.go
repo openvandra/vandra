@@ -49,7 +49,11 @@ func (m *manager) finish(ctx context.Context, op *apppb.AgentOperation, p apppb.
 				return err
 			}
 		}
-		return m.writePhase(write, op, p, code, msg)
+		err := m.writePhase(write, op, p, code, msg)
+		if err == nil && p == apppb.AgentPhase_AGENT_PHASE_SUCCEEDED {
+			slog.Info("agent operation succeeded", "agent", op.GetAgent(), "action", op.GetAction().String())
+		}
+		return err
 	}
 	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
 	err := save(write)

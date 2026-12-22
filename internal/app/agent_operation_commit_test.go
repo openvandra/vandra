@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
@@ -20,6 +21,7 @@ type failedOperationStore struct {
 	phase      apppb.AgentPhase
 	rejected   atomic.Int32
 	persistent bool
+	onRetry    func() error
 }
 
 func (s *failedOperationStore) Update(ctx context.Context, fn func(state.StoreTx) error) error {
@@ -35,8 +37,13 @@ func (s *failedOperationStore) Update(ctx context.Context, fn func(state.StoreTx
 		if err := proto.Unmarshal(row.Data, &op); err != nil {
 			return err
 		}
-		if op.GetPhase() == s.phase && (s.rejected.Add(1) == 1 || s.persistent) {
-			return context.DeadlineExceeded
+		if op.GetPhase() == s.phase {
+			if s.rejected.Add(1) == 1 || s.persistent {
+				return context.DeadlineExceeded
+			}
+			if s.onRetry != nil {
+				return s.onRetry()
+			}
 		}
 		return nil
 	})
@@ -93,6 +100,38 @@ func TestInstallerDoesNotRunAgainAfterARejectedPhaseCommit(t *testing.T) {
 			if want == apppb.AgentPhase_AGENT_PHASE_FAILED && op.GetError().GetCode() != "exited" {
 				t.Fatalf("lost installer failure: %v", op)
 			}
+		})
+	}
+}
+
+func TestResultRetryStopsOnTerminalStoreError(t *testing.T) {
+	for _, stop := range []error{state.ErrStopped, state.ErrIndeterminate} {
+		t.Run(stop.Error(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				node, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				retried := make(chan struct{})
+				store := &failedOperationStore{MemStore: memStore(), phase: apppb.AgentPhase_AGENT_PHASE_SUCCEEDED, onRetry: func() error {
+					close(retried)
+					return stop
+				}}
+				a := New()
+				srv := openState(a, store)
+				defer func() { _ = srv.Close() }()
+				m := newManager(a, nil, nil, nil, nil)
+				op := &apppb.AgentOperation{Id: op1, Agent: "alpha", Phase: apppb.AgentPhase_AGENT_PHASE_VERIFYING}
+				if err := srv.Update(node, func(tx state.Tx) error { return saveOperation(tx, op) }); err != nil {
+					t.Fatal(err)
+				}
+				m.finish(node, op, store.phase, "", "")
+				<-retried
+				// An indeterminate commit stops State itself. Check the retry
+				// worker before a further attempt can hit the stopped State.
+				synctest.Wait()
+				if node.Err() != nil || m.resultPending(op1) || store.rejected.Load() != 2 {
+					t.Fatalf("retry still active after %v: context %v, attempts %d", stop, node.Err(), store.rejected.Load())
+				}
+			})
 		})
 	}
 }
