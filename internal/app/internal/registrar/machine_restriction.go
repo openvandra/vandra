@@ -1,6 +1,7 @@
 package registrar
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"maps"
@@ -119,8 +120,11 @@ func (m *Machine) retireOverflow(rev Revision, c Command) Result {
 	s := &m.restrictions
 	k := c.Instance + "/" + a.Old
 	cell, ok := s.Cells[k]
-	if !ok || !cell.Overflow || a.Cell != cell.Digest() || a.Epoch != rev.Epoch || c.IfRevision != m.entries[c.Key].Rev || m.active[c.Instance] != a.Old {
+	if !ok || !cell.Overflow || a.Cell != cell.Digest() || a.Epoch != rev.Epoch || c.IfRevision != m.entries[c.Key].Rev {
 		return Result{Code: CodeConflict}
+	}
+	if m.active[c.Instance] != a.Old {
+		return m.retireInactive(rev, c, a, cell)
 	}
 	if s.Blocked(c.Instance, c.Generation) || slices.Contains(cell.Ended, c.Generation) || !slices.Equal(a.Ended, append(slices.Clone(cell.Ended), a.Old)) {
 		return Result{Code: CodeInvalid}
@@ -155,6 +159,32 @@ func (m *Machine) retireOverflow(rev Revision, c Command) Result {
 // covers every delta but a purge. An ordinary end covers the rest except a
 // sticky history overflow: the bounded ended list later forgets the
 // generation, so that overflow must replicate and keep it denied.
+// retireInactive tombstones an overflowed generation that an ordinary
+// replacement already ended. The active generation and its instance stay as
+// they are, and the command binds both.
+func (m *Machine) retireInactive(rev Revision, c Command, a Retirement, cell Isolation) Result {
+	s := &m.restrictions
+	k := c.Instance + "/" + a.Old
+	current := m.entries[c.Key].Value
+	if m.active[c.Instance] != c.Generation || !bytes.Equal(a.Instance, current) {
+		return Result{Code: CodeConflict}
+	}
+	if !slices.Equal(a.Ended, append(slices.Clone(cell.Ended), a.Old)) {
+		return Result{Code: CodeInvalid}
+	}
+	if !fitsTombstone(k) || len(s.Retired) >= MaxRetired {
+		return Result{Code: CodeFull}
+	}
+	if s.Retired == nil {
+		s.Retired = make(map[string]bool)
+	}
+	s.Retired[k] = true
+	delete(s.Cells, k)
+	m.dirty.restrictions = true
+	m.write(rev, c.Key, current)
+	return Result{Code: CodeOK, Revision: rev}
+}
+
 func (m *Machine) Stale(i, g string, d Delta) bool {
 	if d.Record != nil && d.Record.Effect == "purge" {
 		return false

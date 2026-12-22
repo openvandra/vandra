@@ -3,6 +3,7 @@ package registrar
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
@@ -614,5 +615,50 @@ func TestFoldKeepsStickyOverflowOfEndedGeneration(t *testing.T) {
 	}
 	if got := install(11, "revive", "g"); got.Code != CodeReserved {
 		t.Fatal("overflowed generation returned", got)
+	}
+}
+
+// A forced fold kept an overflowed g that k had already replaced. A later
+// recovery or a local retirement with a permanent tombstone for g must
+// converge on that tombstone instead of conflicting with the cell.
+func TestTombstoneClearsInactiveOverflow(t *testing.T) {
+	inactive := func() *Machine {
+		m := NewMachine(epoch1)
+		for i, g := range []string{"g", "k"} {
+			if got := m.Apply(uint64(i+1), Proposal{Op: g, Principal: "person", VerifiedDevice: "person", Command: instanceCmd(m, "x", g)}); got.Err() != nil {
+				t.Fatal(got)
+			}
+		}
+		var held Restrictions
+		r := Restriction{Instance: "x", Generation: "g", Origin: "one", Effect: "isolate", Hi: 1}
+		if held.MergeIsolation("x", "g", Evidence{Overflow: true, Ended: []string{"1", "2", "3", "4", "5", "6", "7"}}, &r) != CodeOK || m.FoldRestrictions(held) != nil {
+			t.Fatal("seed inactive overflow")
+		}
+		return m
+	}
+	m := inactive()
+	if err := m.FoldRestrictions(Restrictions{Retired: map[string]bool{"x/g": true}}); err != nil {
+		t.Fatal("survivor tombstone conflicted with inactive overflow", err)
+	}
+	if _, ok := m.restrictions.Cells["x/g"]; ok || !m.restrictions.Retired["x/g"] || m.active["x"] != "k" {
+		t.Fatal("tombstone did not replace the cell")
+	}
+	if got := m.Apply(3, Proposal{Op: "revive", Principal: "person", VerifiedDevice: "person", Command: instanceCmd(m, "x", "g")}); got.Code != CodeReserved {
+		t.Fatal("revived a retired generation", got)
+	}
+
+	m = inactive()
+	cell := m.restrictions.Cells["x/g"]
+	a := Retirement{Old: "g", Cell: cell.Digest(), Epoch: epoch1, Permanent: true, AllEvidence: true, Instance: m.entries["instance/x"].Value, Ended: append(slices.Clone(cell.Ended), "g")}
+	b, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := Command{Kind: KindRetire, Instance: "x", Generation: "k", Key: "instance/x", IfRevision: m.Get("instance/x").Revision, Value: b}
+	if got := m.Apply(3, Proposal{Op: "retire", Principal: "person", VerifiedDevice: "person", Command: cmd}); got.Err() != nil {
+		t.Fatal("local retirement of an inactive overflow", got)
+	}
+	if _, ok := m.restrictions.Cells["x/g"]; ok || !m.restrictions.Retired["x/g"] || m.active["x"] != "k" {
+		t.Fatal("local retirement did not replace the cell")
 	}
 }

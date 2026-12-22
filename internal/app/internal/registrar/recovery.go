@@ -16,7 +16,8 @@ func (m *Machine) FoldRestrictions(h Restrictions) error {
 	m.PruneEnded(&h)
 	for k := range h.Retired {
 		i, g, _ := strings.Cut(k, "/")
-		if m.ActiveGeneration(i, g) || m.restrictions.Cells[k].Overflow {
+		// A tombstone dominates an inactive overflow, which it clears.
+		if m.ActiveGeneration(i, g) {
 			return ErrConflict
 		}
 	}
