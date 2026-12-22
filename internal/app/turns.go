@@ -471,6 +471,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		defer t.lease.release()
 	}
 	var err error
+	folderUnavailable := false
 	if !t.reattach {
 		err = a.begin(t.ctx, id, t)
 	}
@@ -482,6 +483,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// A turn the agent began is already running there: failing it
 		// would leave the agent awake to begin it again, at once.
 		err = folder(t.ref.Cwd)
+		folderUnavailable = err != nil
 	}
 	if err == nil {
 		err = a.runRecovering(id, t)
@@ -536,6 +538,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		cancelRead()
 	}
 	code := failureCode(err)
+	if folderUnavailable {
+		code = "folder_unavailable"
+	}
 	if t.followingPool && (status == apppb.TurnStatus_TURN_STATUS_FAILED || status == apppb.TurnStatus_TURN_STATUS_INTERRUPTED) {
 		msg = poolRecoveryPaused
 	}
