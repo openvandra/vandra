@@ -29,7 +29,7 @@ import { RelayServing } from "./RelayServing.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
 import { ResourceSummary } from "./ResourceSummary.tsx";
-import { updateOffered, updateStatus } from "./update.ts";
+import { updateFailure, updateOffered, updateRefused, updateStatus } from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
 // NodesPage is one machine: its agents, how it is reached and its own
@@ -124,6 +124,8 @@ function MachineFacts({
     update?.state === UpdateState.DOWNLOADING ||
     update?.state === UpdateState.READY ||
     update?.state === UpdateState.ERROR;
+  const retry = updateRefused(update);
+  const failure = update && updateOffered(update) ? updateFailure(update) : undefined;
   const os = machineOS(node.entry.os, update?.osVersion);
   const masked = useMasking();
   const error = errors[node.entry.key];
@@ -159,9 +161,9 @@ function MachineFacts({
                   size="xs"
                   className="h-auto px-0 text-foreground text-sm"
                   disabled={busy}
-                  onClick={() => void install([node])}
+                  onClick={() => void install([node], false, retry)}
                 >
-                  {t("machine.updateTo", { version: update.available })}
+                  {retry ? t("update.retry") : t("machine.updateTo", { version: update.available })}
                 </Button>,
               ]
             : status && working
@@ -193,10 +195,10 @@ function MachineFacts({
                 />,
               ]
             : []),
-          ...(error
+          ...((error ?? failure)
             ? [
                 <span key="error" role="status" className="text-destructive">
-                  {privateText(error, masked)}
+                  {privateText(error ?? failure ?? "", masked)}
                 </span>,
               ]
             : []),

@@ -6,16 +6,18 @@ import { updateEach, updateOrder } from "./update.ts";
 
 // useUpdateInstall asks Nodes to install their releases, the one this
 // client goes through last, and keeps why each failed; those that refused
-// for agents at work wait in its dialog, to ask again with force.
+// for agents at work wait in its dialog, to ask again with force. With
+// retry they try again a release they refuse since it failed there.
 export function useUpdateInstall(entryKey: string) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [running, setRunning] = useState<NodeClient[]>([]);
+  const [retrying, setRetrying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const install = async (targets: NodeClient[], force = false) => {
+  const install = async (targets: NodeClient[], force = false, retry = false) => {
     setBusy(true);
     const result = await updateEach(
       updateOrder(targets, (n) => n.entry.key === entryKey),
-      (n) => installUpdate(n.client, force),
+      (n) => installUpdate(n.client, force, retry),
       force,
     );
     setErrors((all) => {
@@ -25,6 +27,7 @@ export function useUpdateInstall(entryKey: string) {
       return next;
     });
     setRunning(result.running);
+    setRetrying(retry);
     setBusy(false);
     return result;
   };
@@ -33,7 +36,7 @@ export function useUpdateInstall(entryKey: string) {
       nodes={running}
       busy={busy}
       onCancel={() => setRunning([])}
-      onConfirm={() => void install(running, true)}
+      onConfirm={() => void install(running, true, retrying)}
     />
   );
   // forget drops why targets last failed, as they are asked again.
