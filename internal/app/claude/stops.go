@@ -25,7 +25,7 @@ func (a *Agent) StopSession(ctx context.Context, s app.SessionRef) error {
 		a.mu.Unlock()
 		select {
 		case <-cur.ending:
-			return nil
+			return cur.endErr
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -35,8 +35,7 @@ func (a *Agent) StopSession(ctx context.Context, s app.SessionRef) error {
 	}
 	cur.busy, cur.ending = true, make(chan struct{})
 	a.mu.Unlock()
-	a.finish(s.ID, cur)
-	return nil
+	return a.finish(s.ID, cur)
 }
 
 // StopForArchive ends s's Claude Code only while it has nothing to do and
@@ -64,8 +63,7 @@ func (a *Agent) StopForArchive(ctx context.Context, s app.SessionRef) error {
 	cur.busy, cur.ending = true, make(chan struct{})
 	process.mu.Unlock()
 	a.mu.Unlock()
-	a.finish(s.ID, cur)
-	return nil
+	return a.finish(s.ID, cur)
 }
 
 // StartSession starts s's Claude Code at rest, resuming s with what a turn

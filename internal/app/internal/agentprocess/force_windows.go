@@ -1,0 +1,87 @@
+package agentprocess
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// getPeerPid is SIO_AF_UNIX_GETPEERPID.
+const getPeerPid = 0x58000100
+
+// stillActive is the exit code of a process that has not ended.
+const stillActive = 259
+
+// startOf is when process pid started, and whether it has ended.
+func startOf(pid int) (started uint64, ended bool, err error) {
+	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+			err = errGone
+		}
+		return 0, false, err
+	}
+	defer func() { _ = windows.CloseHandle(p) }()
+	return startOfHandle(p)
+}
+
+func startOfHandle(p windows.Handle) (started uint64, ended bool, err error) {
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(p, &created, &exited, &kernel, &user); err != nil {
+		return 0, false, err
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(p, &code); err != nil {
+		return 0, false, err
+	}
+	return uint64(created.Nanoseconds()), code != stillActive, nil
+}
+
+// kill ends i. What it started is in its holder's job, and ends with that.
+func (i identity) kill(bool) error {
+	if err := i.confirm(); err != nil {
+		return err
+	}
+	p, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(i.pid))
+	if err != nil {
+		return fmt.Errorf("hold: process %d was not ended: %w", i.pid, err)
+	}
+	defer func() { _ = windows.CloseHandle(p) }()
+	// The handle holds on to one process, whatever becomes of its id.
+	switch started, ended, err := startOfHandle(p); {
+	case err != nil:
+		return err
+	case started != i.started:
+		return fmt.Errorf("hold: process %d was not ended: it cannot be told to be the same one", i.pid)
+	case ended:
+		return nil
+	}
+	return windows.TerminateProcess(p, 1)
+}
+
+// agentsOf is empty: what a holder runs ends with its job.
+func agentsOf(context.Context, int) ([]identity, error) { return nil, nil }
+
+// peerPid is the process serving c, zero where the system does not say.
+func peerPid(c net.Conn) int {
+	u, ok := c.(*net.UnixConn)
+	if !ok {
+		return 0
+	}
+	raw, err := u.SyscallConn()
+	if err != nil {
+		return 0
+	}
+	var pid, n uint32
+	_ = raw.Control(func(fd uintptr) {
+		err = windows.WSAIoctl(windows.Handle(fd), getPeerPid, nil, 0, (*byte)(unsafe.Pointer(&pid)), uint32(unsafe.Sizeof(pid)), &n, nil, 0)
+	})
+	if err != nil {
+		return 0
+	}
+	return int(pid)
+}

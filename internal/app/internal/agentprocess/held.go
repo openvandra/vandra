@@ -45,6 +45,10 @@ type Held struct {
 	// parts: the holder commits input sent in parts only when it is whole.
 	parts bool
 
+	// agent and holder are the processes, told from any given their ids
+	// later; holder's id is the system's word.
+	agent, holder identity
+
 	out     *outBuffer
 	writeMu sync.Mutex
 	done    chan struct{}
@@ -159,6 +163,7 @@ func greet(c net.Conn) (*Held, error) {
 		return nil, fmt.Errorf("hold: holder speaks version %d, not %d", hi.Version, holdVersion)
 	}
 	h := &Held{conn: c, Pid: hi.Pid, Tag: hi.Tag, Lost: hi.Lost, Replay: -1, parts: hi.Parts, done: make(chan struct{})}
+	h.agent, h.holder = identify(hi.Pid), identify(peerPid(c))
 	if hi.Output != nil {
 		h.Replay = *hi.Output
 	}

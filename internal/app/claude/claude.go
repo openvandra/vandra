@@ -159,6 +159,8 @@ type session struct {
 	// ending, while its process is being ended, is closed once it has
 	// ended and the session is free for another; busy is set meanwhile.
 	ending chan struct{}
+	// endErr, set before ending closes, says why it may still run.
+	endErr error
 	// doneSince is since when its session has been known to have no
 	// background tasks, as the retire loop last looked; zero while not.
 	doneSince time.Time
@@ -382,7 +384,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	a.procs[s.ID] = slot
 	a.mu.Unlock()
 	if evict != nil {
-		a.finish(evictID, evict)
+		_ = a.finish(evictID, evict)
 	}
 	if stale != nil {
 		stale.close()
@@ -494,27 +496,34 @@ func (a *Agent) noTasks(id string) bool {
 
 // finish ends cur's process, marked as ending for session id, and what
 // its holder leaves; then forgets cur, letting a turn waiting for it go
-// on.
-func (a *Agent) finish(id string, cur *session) {
+// on. An error says that something may still run; the session is free all
+// the same, and stopping it again tries again.
+func (a *Agent) finish(id string, cur *session) error {
 	if finishing != nil {
 		finishing(id)
 	}
+	var err error
 	if cur.proc != nil {
-		cur.proc.close()
+		err = cur.proc.endIdle()
 	}
-	if socket, err := a.socket(id); err == nil {
-		_ = endLeftover(context.Background(), socket)
+	if socket, serr := a.socket(id); serr == nil {
+		err = errors.Join(err, endLeftover(context.Background(), socket))
+	}
+	if err != nil {
+		slog.Warn("a session's Claude Code may still run", "session", id, "error", err)
 	}
 	a.mu.Lock()
 	if a.procs[id] == cur {
 		delete(a.procs, id)
 	}
+	cur.endErr = err
 	settles := a.settles
 	a.mu.Unlock()
 	close(cur.ending)
 	if cur.retire && settles != nil {
 		settles(id)
 	}
+	return err
 }
 
 // PruneAround has room made first from sessions tasked says have no

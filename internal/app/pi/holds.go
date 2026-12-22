@@ -84,7 +84,7 @@ func endHeld(ctx context.Context, h *agentprocess.Held) {
 		select {
 		case <-h.Done():
 		case <-time.After(forceAfter):
-			agentprocess.KillAgent(h.Pid)
+			_ = h.KillAgent()
 		case <-ctx.Done():
 		}
 	}

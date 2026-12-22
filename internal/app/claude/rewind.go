@@ -39,6 +39,5 @@ func (a *Agent) PrepareRewind(s app.SessionRef) error {
 	}
 	cur.busy, cur.ending = true, make(chan struct{})
 	a.mu.Unlock()
-	a.finish(s.ID, cur)
-	return nil
+	return a.finish(s.ID, cur)
 }

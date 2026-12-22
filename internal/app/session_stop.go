@@ -256,16 +256,17 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 	}
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("session process", "session", id, "start", ask.start, "error", err)
-		if ask.start {
-			a.startFailed(ctx, id, err)
+		// An idle-only stop finding the session at work again is no failure.
+		var refused *state.Rejection
+		if ask.start || !errors.As(err, &refused) {
+			a.processFailed(ctx, id, err)
 		}
 	}
 }
 
-// startFailed records, as a failed turn is, why session id's process did
-// not start, refused since it was asked or failing to: the session shows
-// it.
-func (a *App) startFailed(ctx context.Context, id string, why error) {
+// processFailed records, as a failed turn is, why session id's process did
+// not start or may not have ended: the session shows it.
+func (a *App) processFailed(ctx context.Context, id string, why error) {
 	msg := why.Error()
 	var r *state.Rejection
 	if errors.As(why, &r) {
@@ -281,6 +282,6 @@ func (a *App) startFailed(ctx context.Context, id string, why error) {
 		return saveSession(tx, s)
 	})
 	if err != nil && ctx.Err() == nil {
-		slog.Warn("session process start not recorded", "session", id, "error", err)
+		slog.Warn("session process failure not recorded", "session", id, "error", err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,8 @@ const (
 	exitGrace = time.Second
 	// termGrace bounds waiting for Claude Code to stop before killing its tree.
 	termGrace = 2 * time.Second
+	// closeGrace bounds waiting for one at rest to end by itself.
+	closeGrace = 2 * time.Second
 )
 
 // writeTimeout bounds Claude Code taking one frame of input: one that
@@ -863,38 +866,64 @@ func (p *process) takeRecovered() *sent {
 
 // kill ends Claude Code and everything it started, allowing a bounded grace
 // period on platforms that support graceful termination.
-func (p *process) kill() {
-	p.h.CloseInput()
-	p.h.Terminate()
-	select {
-	case <-p.done:
-	case <-time.After(termGrace):
-	}
-	p.h.Kill()
-	<-p.done
-	p.h.Forget()
-}
+func (p *process) kill() { p.logged(p.end()) }
 
 // abort ends Claude Code at once, without a word to it: told its input
 // ended, or asked to end, one waiting on a tool call takes the call for
 // interrupted and asks the model on, before it ends.
-func (p *process) abort() {
-	p.h.Kill()
-	<-p.done
-	p.h.Forget()
-}
+func (p *process) abort() { p.logged(p.endNow()) }
 
 // close lets an idle Claude Code finish writing its transcript, then kills
-// it if it lingers; what it leaves running goes with it. It says whether
-// Claude Code ended by itself.
-func (p *process) close() bool {
-	p.h.CloseInput()
+// it if it lingers; what it leaves running goes with it.
+func (p *process) close() { p.logged(p.endIdle()) }
+
+func (p *process) logged(err error) {
+	if err != nil {
+		slog.Warn("a Claude Code may still run", "pid", p.h.Pid, "error", err)
+	}
+}
+
+// endIdle, end and endNow are close, kill and abort, each within a bound
+// whatever Claude Code or its holder does: an error says what may still
+// run. The holder is told on the side, as one that is wedged takes nothing.
+func (p *process) endIdle() error {
+	go p.h.CloseInput()
+	if p.endsWithin(closeGrace) {
+		p.h.Forget()
+		return nil
+	}
+	return p.end()
+}
+
+func (p *process) end() error {
+	go func() {
+		p.h.CloseInput()
+		p.h.Terminate()
+	}()
+	p.endsWithin(termGrace)
+	return p.endNow()
+}
+
+func (p *process) endNow() error {
+	// What it left running goes too, if it ended by itself.
+	go p.h.Kill()
+	if !p.endsWithin(forceAfter) {
+		if err := p.h.Force(); err != nil {
+			p.h.Release()
+			return fmt.Errorf("claude: %w", err)
+		}
+		// Its output has ended with the connection.
+		p.endsWithin(exitGrace)
+	}
+	p.h.Forget()
+	return nil
+}
+
+func (p *process) endsWithin(d time.Duration) bool {
 	select {
 	case <-p.done:
-		p.h.Forget()
 		return true
-	case <-time.After(2 * time.Second):
-		p.kill()
+	case <-time.After(d):
 		return false
 	}
 }

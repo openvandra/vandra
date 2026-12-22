@@ -113,7 +113,7 @@ func (a *Agent) retireDone() bool {
 		}
 		a.mu.Unlock()
 		if ok {
-			a.finish(id, cur)
+			_ = a.finish(id, cur)
 		}
 	}
 	return true
