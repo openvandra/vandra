@@ -35,14 +35,20 @@ func startTrial(cmd *exec.Cmd) (end func(), err error) {
 }
 
 // exitReason is why a trial that gave no report ended; 0 when its status
-// alone does not say.
-func exitReason(s *os.ProcessState) apppb.UpdateFailureReason {
+// alone does not say. A bad memory access that the Go runtime did not
+// report (faulted) can be the machine's, in loading or reading the program.
+func exitReason(s *os.ProcessState, faulted bool) apppb.UpdateFailureReason {
 	status, ok := s.Sys().(syscall.WaitStatus)
 	if !ok || !status.Signaled() {
 		return 0
 	}
 	switch status.Signal() {
-	case syscall.SIGSEGV, syscall.SIGBUS, syscall.SIGILL:
+	case syscall.SIGSEGV, syscall.SIGBUS:
+		if !faulted {
+			return 0
+		}
+		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED
+	case syscall.SIGILL:
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED
 	}
 	return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_KILLED

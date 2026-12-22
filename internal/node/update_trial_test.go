@@ -81,6 +81,8 @@ func syntheticRelease(mode, starts, addr string) {
 		panic("libc_musl.go:249:mustMalloc:\nTODO OOM")
 	case "panic with an error":
 		panic(os.ErrPermission)
+	case "alarming log":
+		_, _ = os.Stderr.WriteString("fatal error: handled\npanic: runtime error: recovered\nout of memory\n")
 	case "error":
 		os.Exit(1)
 	case "other build":
@@ -137,6 +139,7 @@ func TestTrialTellsABadBuildFromATroubledMachine(t *testing.T) {
 		{"panic without memory", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
 		{"panic without memory, by line", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
 		{"panic with an error", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
+		{"alarming log", 0, 1},
 		// Status alone cannot tell a broken program from a machine failure.
 		{"error", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},
 		{"empty", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, 1},

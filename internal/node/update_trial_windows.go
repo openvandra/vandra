@@ -94,7 +94,7 @@ func resumeIn(job windows.Handle, pid uint32) error {
 	return err
 }
 
-func exitReason(s *os.ProcessState) apppb.UpdateFailureReason {
+func exitReason(s *os.ProcessState, _ bool) apppb.UpdateFailureReason {
 	switch code := windows.NTStatus(uint32(s.ExitCode())); code {
 	case windows.STATUS_NO_MEMORY, windows.STATUS_COMMITMENT_LIMIT:
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_NO_MEMORY

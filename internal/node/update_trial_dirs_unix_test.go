@@ -85,6 +85,32 @@ func TestTrialGroupReuse(t *testing.T) {
 	}
 }
 
+// A bad memory access counts against the release only where the Go runtime
+// reported it.
+func TestTrialKilledBySignal(t *testing.T) {
+	for _, test := range []struct {
+		name, script string
+		reason       apppb.UpdateFailureReason
+	}{
+		{"segv", "kill -SEGV $$", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM},
+		{"bus", "kill -BUS $$", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM},
+		{"reported segv", "echo 'SIGSEGV: segmentation violation' >&2; kill -SEGV $$", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED},
+		{"ill", "kill -ILL $$", apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			base := shortDir(t)
+			exe := filepath.Join(base, "release")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\nulimit -c 0\n"+test.script+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			err := newTrials(base, nil, slog.New(slog.DiscardHandler)).try(t.Context(), exe, selfupdate.Release{Version: "2.0.0", Built: 200})
+			if failure, ok := errors.AsType[*trialError](err); !ok || failure.reason != test.reason {
+				t.Fatalf("%v", err)
+			}
+		})
+	}
+}
+
 func TestTrialRecovery(t *testing.T) {
 	base := shortDir(t)
 	t.Setenv("TMPDIR", base)

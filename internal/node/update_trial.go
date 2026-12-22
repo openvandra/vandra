@@ -220,6 +220,9 @@ func trialResult(ctx context.Context, state *os.ProcessState, out, printed *boun
 			reason = apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_DECLINED
 		}
 		return reason, report.Error
+	case reported && report.Reason == 0 && report.Version == r.Version && report.Built == r.Built && state.Success():
+		// What it logged on the way does not undo that it started.
+		return 0, ""
 	case printed.system || report.Reason == apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_START_FAILED && resourceDiagnostic([]byte(report.Error)):
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_SYSTEM, report.Error
 	case reported && report.Reason != 0:
@@ -232,10 +235,8 @@ func trialResult(ctx context.Context, state *os.ProcessState, out, printed *boun
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_WRONG_BUILD, "it says it is " + report.Version
 	case printed.crashed:
 		return apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, state.String()
-	case reported && state.Success():
-		return 0, ""
 	}
-	if reason := exitReason(state); reason == apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED {
+	if reason := exitReason(state, printed.faulted); reason == apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED {
 		return reason, state.String()
 	}
 	// An exit status or an unreadable report cannot establish a broken build.
@@ -259,13 +260,13 @@ func parseTrialReport(output []byte, truncated bool, report *TrialReport) bool {
 }
 
 // bounded keeps the first and last max bytes written, and whether the Go
-// runtime said there that the code panicked, or that the machine lacked
-// something.
+// runtime said there that the code panicked, that it touched memory it may
+// not, or that the machine lacked something.
 type bounded struct {
-	max             int
-	head, tail      []byte
-	crashed, system bool
-	truncated       bool
+	max                      int
+	head, tail               []byte
+	crashed, faulted, system bool
+	truncated                bool
 }
 
 func (b *bounded) Write(p []byte) (int, error) {
@@ -273,6 +274,7 @@ func (b *bounded) Write(p []byte) (int, error) {
 	seen := append(bytes.Clone(b.tail), p...)
 	b.system = b.system || resourceDiagnostic(seen)
 	b.crashed = b.crashed || !b.truncated && bytes.HasPrefix(seen, []byte(codePanic)) || bytes.Contains(seen, []byte("\n"+codePanic))
+	b.faulted = b.faulted || bytes.Contains(seen, []byte("SIGSEGV: segmentation violation")) || bytes.Contains(seen, []byte("SIGBUS: bus error"))
 	b.truncated = b.truncated || len(seen) > b.max
 	if room := b.max - len(b.head); room > 0 {
 		k := min(room, len(p))
