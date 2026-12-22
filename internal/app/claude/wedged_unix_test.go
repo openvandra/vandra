@@ -13,8 +13,9 @@ import (
 	"time"
 )
 
-// wedge stops the holder of agent, a process of its own, where it is.
-func wedge(t *testing.T, agent int) {
+// wedge stops the holder of agent, a process of its own, where it is, and
+// gives its process id.
+func wedge(t *testing.T, agent int) int {
 	t.Helper()
 	out, err := exec.Command("ps", "-o", "ppid=", "-p", strconv.Itoa(agent)).Output()
 	if err != nil {
@@ -31,6 +32,7 @@ func wedge(t *testing.T, agent int) {
 	if err := syscall.Kill(holder, syscall.SIGSTOP); err != nil {
 		t.Fatal(err)
 	}
+	return holder
 }
 
 // Stopping a session ends its Claude Code in bounded time though the holder

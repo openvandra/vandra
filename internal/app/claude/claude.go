@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 )
@@ -113,6 +114,10 @@ type Agent struct {
 
 	mu    sync.Mutex
 	procs map[string]*session
+	// strays are the holders of Claude Codes not taken on, by session;
+	// adopting has a lock for each socket that is tried again.
+	strays   map[string]agentprocess.Server
+	adopting map[string]*sync.Mutex
 	// woke is told the sessions whose Claude Code begins a turn on its own;
 	// tasked says which have background tasks running, and whether that is
 	// known yet.
@@ -428,8 +433,12 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			}
 			return nil, p.caughtUp, nil
 		}
+		if err != nil {
+			a.markStray(s.ID, socket)
+		}
 	}
 	if err == nil {
+		noteSession(socket, s.ID)
 		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
 		args := a.args(s, settings)
 		resumes = slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--resume=") })
@@ -508,6 +517,12 @@ func (a *Agent) finish(id string, cur *session) error {
 	}
 	if socket, serr := a.socket(id); serr == nil {
 		err = errors.Join(err, endLeftover(context.Background(), socket))
+		if err == nil {
+			_ = os.Remove(socket + sessionFile)
+		} else {
+			// Still listed, to be stopped again.
+			a.markStray(id, socket)
+		}
 	}
 	if err != nil {
 		slog.Warn("a session's Claude Code may still run", "session", id, "error", err)

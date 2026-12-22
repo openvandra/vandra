@@ -37,12 +37,13 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	a.mu.Unlock()
 	defer a.release(s)
 
-	h, err := agentprocess.Attach(ctx, socket)
+	h, err := a.attach(ctx, socket)
 	if err != nil {
 		a.drop(s.ID, slot)
 		if errors.Is(err, agentprocess.ErrNotHeld) {
 			return app.ErrNoTurn
 		}
+		a.markStray(s.ID, socket)
 		return err
 	}
 	p := adopt(h)

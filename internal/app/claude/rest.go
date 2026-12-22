@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -114,35 +116,75 @@ func (a *Agent) adoptResting(ctx context.Context) {
 		return
 	}
 	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if strings.HasSuffix(e.Name(), sessionFile) {
+			pruneNote(path)
+			continue
+		}
 		// A session's socket is named by its id's hash.
 		if b, err := hex.DecodeString(e.Name()); err != nil || len(b) != 8 {
 			continue
 		}
-		a.adoptOne(ctx, filepath.Join(dir, e.Name()))
+		if a.adoptOne(ctx, path) {
+			continue
+		}
+		a.markStray(a.sessionOn(path), path)
+		a.mu.Lock()
+		if a.adopting == nil {
+			a.adopting = map[string]*sync.Mutex{}
+		}
+		again := a.adopting[path] == nil && !a.closing
+		if again {
+			a.adopting[path] = &sync.Mutex{}
+		}
+		a.mu.Unlock()
+		if again {
+			go a.adoptLater(path, strayEvery, strayTries)
+		}
 	}
 }
 
-func (a *Agent) adoptOne(ctx context.Context, socket string) {
+// adoptOne takes on the Claude Code held on socket, however many run
+// already: left alone it would run on unseen. It says whether that is
+// settled, one way or the other; it is not while the holder does not
+// answer, or a turn is at it.
+func (a *Agent) adoptOne(ctx context.Context, socket string) bool {
+	a.mu.Lock()
+	adopting := a.adoptingAt(socket)
+	a.mu.Unlock()
+	if adopting != nil {
+		adopting.Lock()
+		defer adopting.Unlock()
+	}
+	a.mu.Lock()
+	closing, own := a.closing, a.ownLocked(socket)
+	a.mu.Unlock()
+	if closing || own {
+		return closing
+	}
 	ctx, cancel := context.WithTimeout(ctx, adoptTimeout)
 	defer cancel()
 	h, err := agentprocess.Attach(ctx, socket)
 	if err != nil {
-		return
+		return errors.Is(err, agentprocess.ErrNotHeld)
 	}
 	var k kept
 	if json.Unmarshal(h.Tag, &k) != nil || !k.Resting || k.Session == "" {
 		h.Release()
-		return
+		return true
 	}
 	if want, err := a.socket(k.Session); err != nil || want != socket {
 		h.Release()
-		return
+		return true
 	}
+	// One an earlier version started has none.
+	noteSession(socket, k.Session)
 	a.mu.Lock()
-	if a.closing || a.procs[k.Session] != nil || len(a.procs) >= maxWorking {
+	if a.closing || a.procs[k.Session] != nil {
+		closing := a.closing
 		a.mu.Unlock()
 		h.Release()
-		return
+		return closing
 	}
 	if a.procs == nil {
 		a.procs = map[string]*session{}
@@ -156,15 +198,18 @@ func (a *Agent) adoptOne(ctx context.Context, socket string) {
 	go p.read(h.Output())
 	a.mu.Unlock()
 	a.startRetiring()
+	return true
 }
 
 // Processes gives each Claude Code running now, by session id, with the
 // provider it was started with, whether it carries an earlier Node's work,
-// whether it lists background tasks and when it is to wake the session.
+// whether it lists background tasks and when it is to wake the session; and
+// those an earlier Node left that are not taken on.
 func (a *Agent) Processes(context.Context) (map[string]app.Process, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := map[string]app.Process{}
+	a.straysLocked(out)
 	for id, cur := range a.procs {
 		if cur.proc != nil && cur.proc.alive() {
 			cur.proc.mu.Lock()

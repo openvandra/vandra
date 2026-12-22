@@ -20,6 +20,9 @@ import (
 // variable for tests.
 var leftoverTimeout = 30 * time.Second
 
+// takeTimeout bounds taking on, for a turn, what an earlier Node left.
+const takeTimeout = 10 * time.Second
+
 // forceAfter is how long a holder has to end its agent once told to,
 // before the Node ends it itself.
 const forceAfter = 3 * time.Second
@@ -101,8 +104,8 @@ func endHeld(h *agentprocess.Held) {
 // starts p.read, having arranged to be told of a turn in it. It returns nil
 // when there was none.
 func (a *Agent) takeLeftover(ctx context.Context, socket string, s app.SessionRef) (p *process, midTurn bool, err error) {
-	c, cancel := context.WithTimeout(ctx, adoptTimeout)
-	h, err := agentprocess.Attach(c, socket)
+	c, cancel := context.WithTimeout(ctx, takeTimeout)
+	h, err := a.attach(c, socket)
 	cancel()
 	if errors.Is(err, agentprocess.ErrNotHeld) {
 		return nil, false, nil

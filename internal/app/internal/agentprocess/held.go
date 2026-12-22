@@ -141,7 +141,11 @@ func Attach(ctx context.Context, socket string) (*Held, error) {
 		}
 		return nil, fmt.Errorf("hold: %w", err)
 	}
-	h, err := greet(c)
+	by := time.Now().Add(sendTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(by) {
+		by = d
+	}
+	h, err := greet(c, by)
 	if err != nil {
 		_ = c.Close()
 		return nil, err
@@ -149,8 +153,8 @@ func Attach(ctx context.Context, socket string) (*Held, error) {
 	return h, nil
 }
 
-func greet(c net.Conn) (*Held, error) {
-	_ = c.SetReadDeadline(time.Now().Add(sendTimeout))
+func greet(c net.Conn, by time.Time) (*Held, error) {
+	_ = c.SetReadDeadline(by)
 	kind, b, err := readFrame(c)
 	if err != nil {
 		return nil, fmt.Errorf("hold: %w", err)

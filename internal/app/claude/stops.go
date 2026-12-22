@@ -14,13 +14,21 @@ func (a *Agent) StopSession(ctx context.Context, s app.SessionRef) error {
 	a.mu.Lock()
 	cur := a.procs[s.ID]
 	switch {
-	case cur == nil:
+	case cur == nil && a.closing:
 		a.mu.Unlock()
 		socket, err := a.socket(s.ID)
 		if err != nil {
 			return err
 		}
 		return endLeftover(ctx, socket)
+	case cur == nil:
+		// One not taken on, if any: its place is held meanwhile, for a turn
+		// to wait on.
+		cur = &session{retire: true}
+		if a.procs == nil {
+			a.procs = map[string]*session{}
+		}
+		a.procs[s.ID] = cur
 	case cur.ending != nil:
 		a.mu.Unlock()
 		select {
