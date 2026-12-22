@@ -29,7 +29,7 @@ import type { LinkLoss } from "../node/retries.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { privateText } from "../shared/masking.ts";
-import { type MessageKey, t } from "../shared/messages.ts";
+import { t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
@@ -96,7 +96,7 @@ function ownTitle(e: Tool, status: AgentToolCall["status"]): string {
     return status === "error" ? t("tool.failed", { call }) : call;
   }
   const phase = status === "waiting" ? "running" : status;
-  return t(`tool.${kind.verb}.${phase}` as MessageKey, { title: e.title || e.tool });
+  return t(`tool.${kind.verb}.${phase}`, { title: e.title || e.tool });
 }
 
 // ownDetails is what a call of an unknown kind shows opened: its input and
