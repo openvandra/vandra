@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { AgentSchema, ModelIdsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { choiceLabel } from "./choiceLabel.ts";
+import { modelId } from "./modelId.ts";
 import {
   agentNames,
   modelsWith,
@@ -104,8 +105,7 @@ describe("providers", () => {
 });
 
 describe("other models", () => {
-  it("take ids as the Node does", async () => {
-    const { modelId } = await import("./OtherModelDialog.tsx");
+  it("take ids as the Node does", () => {
     for (const id of ["claude-next", "opus[1m]", "qwen/coder:free", "a@b"])
       expect(modelId.test(id)).toBe(true);
     for (const id of ["", "has space", "x".repeat(129), "é"]) expect(modelId.test(id)).toBe(false);
