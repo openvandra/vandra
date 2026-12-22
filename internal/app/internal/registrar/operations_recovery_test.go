@@ -1,8 +1,11 @@
 package registrar
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 )
 
 func complete(m *Machine, op string, value []byte) Proposal {
@@ -89,5 +92,24 @@ func TestTermOutlivesOtherCommands(t *testing.T) {
 		if got, _, _ := replica.Op("device", "run", 1); got.Status != Pending {
 			t.Fatal(name, "lost a running call within its term", got)
 		}
+	}
+}
+
+// A person's confirmation of a recovery outlives a change of leader.
+func TestConfirmationOutlivesALeader(t *testing.T) {
+	m := NewMachine(epoch1)
+	if err := m.Recover(consensus.Epoch{N: 2, Node: 1}, [32]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	m.Reconcile(1)
+	b, err := json.Marshal(Confirmation{Epoch: m.Epoch, Document: m.DocumentDigest(), Permanent: true, MissingResolved: true, LossAccepted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Reconcile(2)
+	m.Skip(2)
+	p := Proposal{Op: "confirm", Principal: "person", VerifiedDevice: "person", At: 1, Command: Command{Kind: KindConfirm, Key: "recovery", Value: b}}
+	if got := m.Apply(3, p); got.Code != CodeOK || m.Recovering() {
+		t.Fatal("a new leader refused the confirmation", got)
 	}
 }

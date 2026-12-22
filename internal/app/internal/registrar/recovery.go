@@ -114,12 +114,14 @@ func (m *Machine) Recover(epoch consensus.Epoch, plan [32]byte) error {
 
 func (m *Machine) Recovering() bool { return m.recovery != nil && m.recovery.Recovering }
 
-// DocumentDigest excludes unrelated ledger churn and leader no-ops.
+// DocumentDigest excludes unrelated ledger churn, leader no-ops and the
+// leader's term.
 func (m *Machine) DocumentDigest() [32]byte {
 	s := m.snapshot()
 	s.Ledger = nil
 	s.Clock = 0
 	s.Applied = 0
+	s.Term = 0
 	b, _ := json.Marshal(s)
 	return sha256.Sum256(b)
 }
