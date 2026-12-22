@@ -91,6 +91,9 @@ func (r *catalogued) HandleQuery(name string, src state.QuerySource, opts ...sta
 			opts = append(opts, state.WithAdmit(queryAdmission(followSlots(), "too many concurrent follows")), state.WithDeadline(QueryTimeout), state.WithMaxPayload(ordinaryQueryArgs))
 		case consensusRecvQuery:
 			opts = append(opts, state.WithAdmit(queryAdmission(consensusSlots, "too many consensus batches")), state.WithDeadline(deliverWait), state.WithMaxPayload(maxConsensusArgs))
+		case archiveActQuery:
+			// Past archiveLimit, so that what it could archive still is.
+			opts = append(opts, state.WithAdmit(r.ordinary), state.WithDeadline(actTimeout), state.WithMaxPayload(ordinaryQueryArgs))
 		default:
 			opts = append(opts, state.WithAdmit(r.ordinary), state.WithDeadline(10*time.Second), state.WithMaxPayload(ordinaryQueryArgs))
 		}

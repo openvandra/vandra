@@ -281,7 +281,7 @@ func (testAgent) CommandPorts(_ context.Context, s app.SessionRef, tasks []strin
 }
 
 func (testAgent) Processes(context.Context) (map[string]app.Process, error) {
-	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343, Tasks: true}}, nil
+	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343, Tasks: true, Wakes: "cron 17 3 * * *"}}, nil
 }
 
 func (testAgent) Forks() {}
@@ -296,6 +296,26 @@ func (testAgent) PrepareRewind(s app.SessionRef) error {
 func (testAgent) CheckFork(s app.SessionRef) error {
 	if s.ForkFrom != "n1" || s.ForkAt != "r1" {
 		return fmt.Errorf("%w: compacted since", app.ErrForkPoint)
+	}
+	return nil
+}
+
+func (testAgent) StopForArchive(_ context.Context, session app.SessionRef) error {
+	if session.ID == "scheduled" {
+		return app.ErrWakesUnknown
+	}
+	if session.ID == "durable" {
+		return app.ErrWakesDurable
+	}
+	if session.ID != "resting" {
+		return errors.New("process has work")
+	}
+	return nil
+}
+
+func (testAgent) CheckWakes(_ context.Context, session app.SessionRef) error {
+	if session.ID == "scheduled" {
+		return app.ErrWakesUnknown
 	}
 	return nil
 }
@@ -315,6 +335,8 @@ func (testAgent) StartSession(_ context.Context, s app.SessionRef) error {
 }
 
 func (testAgent) Awake(s app.SessionRef) bool { return s.Native == "yes" }
+
+func (testAgent) Dormant(_ context.Context, s app.SessionRef) bool { return s.Native == "gone" }
 
 func (testAgent) FollowWoken(_ context.Context, s app.SessionRef, out app.Output) error {
 	if s.Native == "none" {
@@ -579,6 +601,7 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 		reflect.TypeFor[app.PermissionChanger](),
 		reflect.TypeFor[app.Installed](), reflect.TypeFor[app.Shared](),
 		reflect.TypeFor[app.CommandStopping](), reflect.TypeFor[app.CommandPortReporter](), reflect.TypeFor[app.Tasking](), reflect.TypeFor[app.Waker](), reflect.TypeFor[app.Pruner](),
+		reflect.TypeFor[app.ArchiveStopper](), reflect.TypeFor[app.WakesChecker](),
 		reflect.TypeFor[app.Stopping](), reflect.TypeFor[app.Forking](), reflect.TypeFor[app.ForkChecker](),
 	} {
 		if !p.Declares(c) {
@@ -632,10 +655,28 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	if ports, err := p.CommandPorts(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, []string{"web"}); err != nil || len(ports) != 1 || ports[0].GetPort() != 8080 || ports[0].GetTask() != "web" {
 		t.Fatalf("command ports: %v %v", ports, err)
 	}
-	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343, Tasks: true}) || len(got) != 2 {
+	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343, Tasks: true, Wakes: "cron 17 3 * * *"}) || len(got) != 2 {
 		t.Fatalf("processes: %v %v", got, err)
 	}
 
+	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "resting"}); err != nil {
+		t.Fatalf("stop-for-archive: %v", err)
+	}
+	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "s1"}); err == nil {
+		t.Fatal("archive used an unconditional stop")
+	}
+	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "scheduled"}); !errors.Is(err, app.ErrWakesUnknown) {
+		t.Fatalf("stop-for-archive lost why it was refused: %v", err)
+	}
+	if err := p.StopForArchive(t.Context(), app.SessionRef{ID: "durable"}); !errors.Is(err, app.ErrWakesDurable) {
+		t.Fatalf("stop-for-archive lost why it was refused: %v", err)
+	}
+	if err := p.CheckWakes(t.Context(), app.SessionRef{ID: "s1"}); err != nil {
+		t.Fatalf("check-wakes: %v", err)
+	}
+	if err := p.CheckWakes(t.Context(), app.SessionRef{ID: "scheduled"}); !errors.Is(err, app.ErrWakesUnknown) {
+		t.Fatalf("check-wakes: %v", err)
+	}
 	if err := p.StopSession(t.Context(), app.SessionRef{ID: "s1"}); err != nil {
 		t.Fatalf("stop-session: %v", err)
 	}
@@ -648,6 +689,9 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 
 	if !p.Awake(app.SessionRef{Native: "yes"}) || p.Awake(app.SessionRef{Native: "no"}) {
 		t.Fatal("awake did not tell a woken session from a resting one")
+	}
+	if !p.Declares(reflect.TypeFor[app.Dormancy]()) || !p.Dormant(t.Context(), app.SessionRef{Native: "gone"}) || p.Dormant(t.Context(), app.SessionRef{Native: "no"}) {
+		t.Fatal("the plugin did not distinguish a resting process from a stopped one")
 	}
 	followed := &recorded{}
 	if err := p.FollowWoken(t.Context(), app.SessionRef{Native: "s"}, followed); err != nil {

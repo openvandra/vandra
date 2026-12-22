@@ -865,6 +865,11 @@ export const ko = {
   "session.renameLabel": "제목",
   "session.stopArchiveTitle": "중지하고 보관할까요?",
   "session.stopArchive": "중지하고 보관",
+  "session.cascadeTitle": "유휴 하위 세션도 보관할까요?",
+  "session.cascadeHelp":
+    "아래 목록에서 유휴 상태인 세션만 함께 보관합니다. 작업 중이거나 스스로 깨어날 수 있는 세션은 목록에 남습니다.",
+  "session.archiveTogether": "유휴 하위 세션도 보관",
+  "session.archiveKept": "보관했습니다. 하위 세션 {n}개가 목록에 남아 있습니다",
   "session.addToSidebar": "사이드바에 추가",
   "session.addToSidebarTitle": "{title} 사이드바에 추가",
   "session.archive": "보관",

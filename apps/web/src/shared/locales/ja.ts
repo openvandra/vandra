@@ -876,6 +876,11 @@ export const ja = {
   "session.renameLabel": "タイトル",
   "session.stopArchiveTitle": "停止してアーカイブしますか？",
   "session.stopArchive": "停止してアーカイブ",
+  "session.cascadeTitle": "待機中の子孫セッションもアーカイブしますか？",
+  "session.cascadeHelp":
+    "以下のうち待機中のセッションだけを一緒にアーカイブします。作業中または自動で再開できるセッションは一覧に残ります。",
+  "session.archiveTogether": "待機中の子孫もアーカイブ",
+  "session.archiveKept": "アーカイブしました。子孫セッション {n} 件は一覧に残っています",
   "session.addToSidebar": "サイドバーに追加",
   "session.addToSidebarTitle": "{title} をサイドバーに追加",
   "session.archive": "アーカイブ",

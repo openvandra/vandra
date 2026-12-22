@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -17,8 +18,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// memTranscripts is a TranscriptIndex in memory.
+// memTranscripts is a TranscriptIndex in memory, for several transcripts
+// to be indexed at once as the Node's own is.
 type memTranscripts struct {
+	mu    sync.Mutex
 	heads map[string]TranscriptHead
 	marks map[string][]TranscriptMark
 	usage map[string]map[int]Usage
@@ -29,11 +32,15 @@ func newMemTranscripts() *memTranscripts {
 }
 
 func (c *memTranscripts) Head(key string) (TranscriptHead, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	h, ok := c.heads[key]
 	return h, ok, nil
 }
 
 func (c *memTranscripts) Mark(key string, item int) (TranscriptMark, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	marks := c.marks[key]
 	i, found := slices.BinarySearchFunc(marks, item, func(m TranscriptMark, item int) int { return m.Item - item })
 	if found {
@@ -46,6 +53,8 @@ func (c *memTranscripts) Mark(key string, item int) (TranscriptMark, bool, error
 }
 
 func (c *memTranscripts) Usage(key string, from, to int) (map[int]Usage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	out := map[int]Usage{}
 	for i := from; i < to; i++ {
 		if u, ok := c.usage[key][i]; ok {
@@ -56,6 +65,8 @@ func (c *memTranscripts) Usage(key string, from, to int) (map[int]Usage, error) 
 }
 
 func (c *memTranscripts) Save(key string, from int, h TranscriptHead, marks []TranscriptMark, usage map[int]Usage) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.usage[key] == nil {
 		c.usage[key] = map[int]Usage{}
 	}

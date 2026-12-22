@@ -93,6 +93,9 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 			return nil, err
 		}
 	}
+	if m.Name == "session.archive" {
+		return archiveAnswer(answer)
+	}
 	res := dynamicpb.NewMessage(m.Output)
 	if err := proto.Unmarshal(answer, res); err != nil {
 		return nil, tokenRefusal("internal", "the answer could not be read")
@@ -168,9 +171,15 @@ func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Tok
 		}
 	}
 	var b []byte
-	switch tokenRoute(m) {
-	case tokenForwardCommand:
-		b, err = cl.CommandResult(ctx, id, tokenForwardCommand, args)
+	route := tokenRoute(m)
+	if route == tokenArchiveCommand {
+		if err := requireArchiveCascade(ctx, cl); err != nil {
+			return nil, err
+		}
+	}
+	switch route {
+	case tokenForwardCommand, tokenArchiveCommand:
+		b, err = cl.CommandResult(ctx, id, route, args)
 	case tokenFollowQuery:
 		b, err = remoteFollow(ctx, cl, tokenFollowQuery, args)
 	default:
@@ -178,6 +187,9 @@ func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Tok
 	}
 	var f *state.Failure
 	var rej *state.Rejection
+	if route == tokenArchiveCommand && errors.As(err, &rej) && rej.Code == "unknown_command" {
+		return nil, archiveUpgrade()
+	}
 	if err != nil && !errors.As(err, &f) && !errors.As(err, &rej) && ctx.Err() == nil {
 		return nil, &state.Rejection{Code: "unavailable", Message: "the Node " + a.nodeLabel(node) + " cannot be reached"}
 	}
@@ -216,9 +228,13 @@ const (
 	tokenForwardQuery   = "token.query"
 	tokenFollowQuery    = "token.follow"
 	tokenForwardCommand = "token.call"
+	tokenArchiveCommand = "token.archive"
 )
 
 func tokenRoute(m *api.Method) string {
+	if m.Name == "session.archive" {
+		return tokenArchiveCommand
+	}
 	if m.Name == followSessionQuery {
 		return tokenFollowQuery
 	}
@@ -253,6 +269,9 @@ func (q tokenForwarder) Query(ctx context.Context, _ keywire.Peer, args []byte) 
 	}
 	route := tokenRoute(m)
 	if q.route != route {
+		if route == tokenArchiveCommand {
+			return nil, archiveUpgrade()
+		}
 		if route == tokenFollowQuery {
 			return nil, followUpgrade()
 		}

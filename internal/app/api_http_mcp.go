@@ -105,7 +105,7 @@ func (b *tokenTools) Call(ctx context.Context, tool mcp.Tool, args json.RawMessa
 	if err != nil {
 		_, code, msg := apiFailure(err)
 		b.outcome = code
-		return nil, errors.New(code + ": " + truncate(msg, maxErrorMessage))
+		return nil, errors.New(code + ": " + refusalMessage(code, msg))
 	}
 	return out, nil
 }

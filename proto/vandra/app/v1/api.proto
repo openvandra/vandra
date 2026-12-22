@@ -1043,7 +1043,27 @@ service Vandra {
     };
   }
 
-  rpc SessionArchive(.vandra.app.v1.ArchiveSession) returns (.google.protobuf.Empty) {
+  rpc SessionArchiveReviewed(.vandra.app.v1.ArchiveReviewed) returns (.vandra.app.v1.ArchiveResult) {
+    option (method) = {
+      name: "session.archiveReviewed"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      description: "Archives a session and idle descendants only if the reviewed IDs match all listed descendants. With cancelOnly, checks the same list before cancelling the target turn."
+    };
+  }
+
+  rpc SessionArchiveLeaf(.vandra.app.v1.ArchiveLeaf) returns (.google.protobuf.Empty) {
+    option (method) = {
+      name: "session.archiveLeaf"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_GUEST
+      level: SHARE_LEVEL_MANAGE
+      description: "Archives an idle session without listed descendants. With cancelOnly, checks for descendants and cancels the turn without archiving."
+    };
+  }
+
+  rpc SessionArchive(.vandra.app.v1.ArchiveSession) returns (.vandra.app.v1.ArchiveResult) {
     option (method) = {
       name: "session.archive"
       kind: METHOD_KIND_COMMAND
@@ -1054,8 +1074,12 @@ service Vandra {
       token_level: TOKEN_LEVEL_CONTROL
       level: SHARE_LEVEL_MANAGE
       description:
-        "Archive a session: take it, and the sessions it started, out of the "
-        "user's lists, keeping it whole, to be found and reopened. Archive a "
+        "Archive an idle session, keeping it available to reopen. Listed descendants "
+        "are reported and block the archive unless cascade=true. Review them first. "
+        "Returns status, cascaded (id and title of newly archived descendants), and kept "
+        "(id, title and reason for each descendant left listed). The Node stops resting "
+        "processes after confirming background work has finished. "
+        "The retry considers all descendants at execution time. Working descendants and those that may wake stay listed. Archive a "
         "child you started once you need nothing more of it, so it does not "
         "stay in the user's lists. One you started (or one it started) is "
         "archived at once; any other only once the user allows it when asked, "
@@ -1064,9 +1088,10 @@ service Vandra {
         "to. An archived session takes no messages until it is brought back "
         "with session_unarchive."
       token_description:
-        "Archives an idle session and the sessions it started, taking them "
-        "out of the session lists while keeping everything they hold; "
-        "answers nothing."
+        "Archives an idle session. Listed descendants are reported and block the archive "
+        "unless cascade=true. The retry considers all descendants at execution time. Working descendants and those that may wake stay listed. Returns status and "
+        "cascaded (id and title of newly archived descendants) and kept (id, title and reason "
+        "for each descendant left listed)."
     };
   }
 
@@ -1184,8 +1209,17 @@ service Vandra {
       kind: METHOD_KIND_QUERY
       callers: CALLER_KIND_NODE
       description:
-        "Has a session of the asking Node create, cancel, archive or change a "
+        "Has a session of the asking Node create, cancel or change a "
         "session of this one, as one of its tools would here."
+    };
+  }
+
+  rpc SessionArchiveAct(.vandra.app.v1.SessionAct) returns (.vandra.app.v1.SessionActed) {
+    option (method) = {
+      name: "session.archiveAct"
+      kind: METHOD_KIND_QUERY
+      callers: CALLER_KIND_NODE
+      description: "Forwards session_archive with explicit cascade semantics and detailed refusals."
     };
   }
 
@@ -2825,6 +2859,15 @@ service Vandra {
       description:
         "Makes here a command a token made at the asking Node, authorized "
         "as one made here, and answers its result."
+    };
+  }
+
+  rpc TokenArchive(.vandra.app.v1.ForwardTokenCall) returns (.vandra.app.v1.ForwardedAnswer) {
+    option (method) = {
+      name: "token.archive"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_NODE
+      description: "Forwards session.archive with explicit cascade semantics and detailed refusals."
     };
   }
 

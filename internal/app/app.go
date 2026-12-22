@@ -571,7 +571,7 @@ type App struct {
 	pendingAsks map[string]map[string]struct{}
 	sends       map[string]*rate.Limiter
 	wake        chan struct{}
-	turns       sync.WaitGroup
+	turns       workGroup
 	// stall is how long a turn may stay silent; see watch.
 	stall              time.Duration
 	workWait, workPoll time.Duration
@@ -735,8 +735,9 @@ type App struct {
 	// stopAsks are what sessions' processes are asked to do, and stopping
 	// the sessions whose processes are being stopped or started; guarded
 	// by mu.
-	stopAsks map[string]stopAsk
-	stopping map[string]struct{}
+	stopAsks  map[string]stopAsk
+	stopping  map[string]struct{}
+	archiving map[string]bool
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
@@ -829,6 +830,7 @@ func New(offered ...Offered) *App {
 		elsewherePoke:        make(chan struct{}, 1),
 		stopAsks:             map[string]stopAsk{},
 		stopping:             map[string]struct{}{},
+		archiving:            map[string]bool{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
 		backgroundCheck:      make(chan chan error),
@@ -934,7 +936,8 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked(sendCommand, a.sendHandler)
 	r.Handle(waitCommand, resultCommand(messageWaiter{a}.Query))
 	r.HandleUnlocked(fileShowCommand, a.turnShowHandler)
-	r.HandleQuery(actQuery, sessionActor{a})
+	r.HandleQuery(actQuery, sessionActor{a, actQuery})
+	r.HandleQuery(archiveActQuery, sessionActor{a, archiveActQuery})
 	r.HandleQuery(sessionCapabilitiesQuery, sessionCapabilities{a})
 	r.HandleChannel(bridgeChannel, a.serveRemoteBridge)
 	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
@@ -1011,6 +1014,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(tokenChangedQuery, tokensTold{a})
 	r.HandleQuery(tokenForwardQuery, tokenForwarder{a, tokenForwardQuery})
 	r.HandleUnlocked(tokenForwardCommand, unlockedCommand(tokenForwarder{a, tokenForwardCommand}.Query), state.WithDeadline(apiCallLimit))
+	r.HandleUnlocked(tokenArchiveCommand, unlockedCommand(tokenForwarder{a, tokenArchiveCommand}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleQuery(voiceChangedQuery, voiceTold{a})
 	r.HandleQuery(sharedAntigravityQuery, antigravitySharer{a})
 	r.HandleQuery(antigravityChangedQuery, antigravityTold{a})
@@ -1028,6 +1032,9 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(buildQuery, buildTeller{a})
 	r.HandleQuery(consensusRecvQuery, consensusReceiver{a})
 	r.HandleBlobs(consensusBlobs, wholeBlobs{consensusSnapshots{a}})
+	for _, name := range []string{"session.archive", "session.archiveLeaf", "session.archiveReviewed"} {
+		r.HandleUnlocked(name, a.archiveCommand, state.WithDeadline(commandDeadline))
+	}
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {
 			memberHandler := h
@@ -1098,7 +1105,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		a.closeExitConns()
 		a.terminals.shutdown()
-		a.turns.Wait()
+		a.turns.closeAndWait()
 		a.closeOwned(context.Cause(ctx))
 		a.closeExitConns()
 	}()

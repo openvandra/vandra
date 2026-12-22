@@ -107,7 +107,7 @@ type manager struct {
 	// refreshed is when "agent.refresh" last looked, by agent ("" for
 	// all).
 	refreshed map[string]time.Time
-	// found are the programs last found, by agent id.
+	// found is nil until the first completed discovery, even on an empty Node.
 	found map[string][]agentfind.Observation
 	// launched is what each agent the manager started runs, by agent id.
 	launched map[string]launched
@@ -128,7 +128,7 @@ type manager struct {
 
 func newManager(a *App, catalog []agentcatalog.Recipe, find func(context.Context, agentfind.Query) ([]agentfind.Observation, error), launch func(context.Context, AgentLaunch) (Agent, error), given []GivenAgent) *manager {
 	return &manager{a: a, catalog: catalog, find: find, launch: launch, given: given, poke: make(chan struct{}, 1),
-		refreshed: map[string]time.Time{}, found: map[string][]agentfind.Observation{}, launched: map[string]launched{}, published: map[string]bool{},
+		refreshed: map[string]time.Time{}, launched: map[string]launched{}, published: map[string]bool{},
 		runPoke: make(chan struct{}, 1), tasks: a.taskedOf, logs: newOperationLogs(a.logChanged), stops: map[string]context.CancelFunc{}, signing: map[string]bool{},
 		changingAgents: map[string]int{}, changingInstallations: map[string]int{},
 		latestPoke: make(chan struct{}, 1), latest: map[string]map[string]*apppb.AgentLatest{}, problems: map[string]string{}}
@@ -141,6 +141,14 @@ func (m *manager) recipe(id string) (agentcatalog.Recipe, bool) {
 		}
 	}
 	return agentcatalog.Recipe{}, false
+}
+
+func (m *manager) archiveReady() bool {
+	if !m.reconciling.TryLock() {
+		return false
+	}
+	defer m.reconciling.Unlock()
+	return m.found != nil
 }
 
 // wake has the manager look again soon.

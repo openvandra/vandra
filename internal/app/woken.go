@@ -24,6 +24,12 @@ type Waker interface {
 	FollowWoken(ctx context.Context, s SessionRef, out Output) error
 }
 
+// Dormancy is a Waker's guarantee that no independent turn can begin
+// until the Node next starts work or a process for this session.
+type Dormancy interface {
+	Dormant(ctx context.Context, s SessionRef) bool
+}
+
 // listenWoken has a Waker agent touch the sessions that begin a turn on
 // their own, for step to follow, and a Pruner ask which have background
 // tasks running.

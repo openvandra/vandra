@@ -1,0 +1,47 @@
+# Unreleased
+
+**Breaking change** — `session.archive` (CLI and API) and `session_archive` (MCP)
+now refuse to archive a session with listed descendants by default. Review
+the IDs and titles in the `has_descendants` error before retrying with
+`"cascade": true`. Existing access and consent checks still apply.
+
+Success returns `status: "archived"` and a `cascaded` array of IDs and titles
+for newly archived descendants only. The `kept` array gives the ID, title
+and reason for each listed descendant that stayed visible.
+Sessions started independently on other Nodes are outside the tree.
+An explicit cascade applies to the tree at execution time, including any
+new descendants since the previous refusal. Guests cannot archive beyond
+their share. The Web workspace lists descendant titles and IDs for
+confirmation. The Node checks that exact set before cancelling the target
+turn and again before archiving. A change between steps blocks the archive
+but cannot restore a cancelled turn. Guests can only archive leaves.
+
+Upgrade every Node before using the new clients, including Web, CLI and
+MCP. A client connected directly to an old Node still gets that Node's
+implicit cascade behavior. The updated Web uses a dedicated command that
+old Nodes cannot run. Forwarding an archive between Nodes now requires
+both ends to support explicit cascade. The forwarding Node checks the
+target's capabilities before sending the command. Mixed versions refuse it
+without retrying the old operation. Use a fresh CLI `--op` or HTTP
+`Idempotency-Key` when changing the request after a refusal.
+
+Agents that can wake independently must confirm that the session cannot
+wake until restarted. Otherwise the target is refused with `not_idle` or,
+for a descendant, left listed. The Node stops a resting Claude Code process
+automatically once both the transcript and process report no background
+work. If a Monitor is active or task status is unknown, let work finish
+or wait for the transcript to load and retry. New work can prevent the
+archive even after a resting process has stopped.
+A Claude Code session with wakeups scheduled in its process, by
+ScheduleWakeup, CronCreate or `/loop`, is refused or left listed the same
+way, with the time when known. Let them finish, have the session cancel
+them, or stop its process to drop them, then retry. The same goes for one
+that scheduled some before and cannot say whether any are left. One that
+ever made a `durable` schedule with CronCreate, which Claude Code saves in
+the project and does not list, is kept until its process is stopped, even
+if the schedule was cancelled since. Stopping the process leaves such a
+schedule in the project, where another session there may run it. Stopping
+the current turn to archive is refused in all these cases with the turn
+left running. A descendant with watches or timers of its own is left listed
+and keeps them.
+An archived process cannot be started until its session is unarchived.

@@ -51,7 +51,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
-		"session.archive":          a.archiveCmd,
 		"session.unarchive":        handler(a.unarchive),
 		"file.prepare":             handler(a.prepareShown),
 		"voice.save":               peerHandler(a.saveVoice),
@@ -77,21 +76,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 	}
 	maps.Copy(all, a.manageCommands())
 	return all
-}
-
-// archiveCmd archives for a device, or for a token only if its scope
-// reaches every session the archive takes: checked in the transaction
-// that archives, so none started since escapes it.
-func (a *App) archiveCmd(ctx context.Context, c state.Call) error {
-	var m apppb.ArchiveSession
-	if proto.Unmarshal(c.Payload, &m) != nil {
-		return invalid("malformed payload")
-	}
-	var reaches func(*apppb.Session) bool
-	if t, ok := tokenFrom(ctx, c.Peer); ok {
-		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
-	}
-	return a.archiveWithin(c.Tx, &m, reaches)
 }
 
 // handler decodes a command's payload as M.

@@ -3172,7 +3172,7 @@
     },
     "/api/session.archive": {
       "post": {
-        "description": "Archives an idle session and the sessions it started, taking them out of the session lists while keeping everything they hold; answers nothing.",
+        "description": "Archives an idle session. Listed descendants are reported and block the archive unless cascade=true. The retry considers all descendants at execution time. Working descendants and those that may wake stay listed. Returns status and cascaded (id and title of newly archived descendants) and kept (id, title and reason for each descendant left listed).",
         "operationId": "session_archive",
         "requestBody": {
           "content": {
@@ -3180,6 +3180,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "cascade": {
+                    "description": "Required when listed descendants exist. Archives idle descendants only.",
+                    "type": "boolean"
+                  },
                   "session": {
                     "description": "session is the id or uri of the session.",
                     "type": "string"
@@ -3200,7 +3204,49 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": false,
-                  "properties": {},
+                  "properties": {
+                    "cascaded": {
+                      "description": "Only descendants newly archived by this command.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kept": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "Carries a long refusal to the calling Node across the command result channel.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
                   "type": "object"
                 }
               }
@@ -3211,7 +3257,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Archives an idle session and the sessions it started, taking them out of the session lists while keeping everything they hold; answers nothing.",
+        "summary": "Archives an idle session.",
         "x-vandra-level": "control"
       }
     },

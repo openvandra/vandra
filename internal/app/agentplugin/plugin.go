@@ -349,6 +349,12 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capTasking)
 	case reflect.TypeFor[app.Waker]():
 		return has(capWaker)
+	case reflect.TypeFor[app.Dormancy]():
+		return has(capDormant)
+	case reflect.TypeFor[app.ArchiveStopper]():
+		return has(capArchiveStop)
+	case reflect.TypeFor[app.WakesChecker]():
+		return has(capCheckWakes)
 	case reflect.TypeFor[app.Pruner]():
 		return has(capPrune)
 	case reflect.TypeFor[app.CommandPortReporter]():
@@ -525,6 +531,14 @@ func (p *Plugin) StopResting(ctx context.Context) error {
 	return p.call(ctx, "stop-resting", &apppb.PluginEmpty{}, nil)
 }
 
+func (p *Plugin) StopForArchive(ctx context.Context, session app.SessionRef) error {
+	return p.call(ctx, "stop-for-archive", sessionOut(session), nil)
+}
+
+func (p *Plugin) CheckWakes(ctx context.Context, session app.SessionRef) error {
+	return p.call(ctx, "check-wakes", sessionOut(session), nil)
+}
+
 func (p *Plugin) StopSession(ctx context.Context, s app.SessionRef) error {
 	return p.call(ctx, "stop-session", sessionOut(s), nil)
 }
@@ -650,9 +664,14 @@ func (p *Plugin) Processes(ctx context.Context) (map[string]app.Process, error) 
 	}
 	out := make(map[string]app.Process, len(got.GetProcesses()))
 	for _, r := range got.GetProcesses() {
-		out[r.GetId()] = app.Process{Pid: int(r.GetPid()), Provider: r.GetProvider(), ProviderKnown: r.Provider != nil, Carries: r.GetCarries(), Tasks: r.GetTasks()}
+		out[r.GetId()] = app.Process{Pid: int(r.GetPid()), Provider: r.GetProvider(), ProviderKnown: r.Provider != nil, Carries: r.GetCarries(), Tasks: r.GetTasks(), Wakes: r.GetWakes()}
 	}
 	return out, nil
+}
+
+func (p *Plugin) Dormant(ctx context.Context, s app.SessionRef) bool {
+	var got apppb.PluginDormant
+	return p.call(ctx, "dormant", sessionOut(s), &got) == nil && got.GetDormant()
 }
 
 func (p *Plugin) Awake(s app.SessionRef) bool {

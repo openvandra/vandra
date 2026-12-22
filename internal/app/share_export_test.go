@@ -66,13 +66,17 @@ func (h ShareTest) Command(ctx context.Context, peer keywire.Peer, name string, 
 	if err := h.authorize(ctx, peer, name); err != nil {
 		return err
 	}
-	err = h.Server.Update(ctx, func(tx state.Tx) error {
-		c := state.Call{Tx: tx, Peer: peer, Payload: b}
-		if peer.Role == keywire.RoleGuest {
-			return h.App.guestCommand(name)(ctx, c)
-		}
-		return h.App.commands()[name](ctx, c)
-	})
+	if isArchiveCommand(name) {
+		err = h.App.archiveCommand(ctx, state.UnlockedCall{Name: name, Peer: peer, Payload: b})
+	} else {
+		err = h.Server.Update(ctx, func(tx state.Tx) error {
+			c := state.Call{Tx: tx, Peer: peer, Payload: b}
+			if peer.Role == keywire.RoleGuest {
+				return h.App.guestCommand(name)(ctx, c)
+			}
+			return h.App.commands()[name](ctx, c)
+		})
+	}
 	var rejection *state.Rejection
 	if errors.As(err, &rejection) && peer.Role == keywire.RoleGuest {
 		_ = h.App.RefuseGuest(ctx, peer, name, rejection.Code)
