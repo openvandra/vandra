@@ -1,6 +1,7 @@
 package group
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -269,5 +270,57 @@ func TestInstallOverlayKeepsCapturedRoster(t *testing.T) {
 	next, err := n.installOverlay(token, h)
 	if !errors.Is(err, ErrChanged) || next.Roster != token.Roster {
 		t.Fatal("adopted a roster that changed during the install", err)
+	}
+}
+
+// Pending or uncertain local state may differ from what is durable, so an
+// adoption's overlay is not saved over it, even with the version unchanged.
+func TestInstallOverlayRefusesAmbiguousLocalState(t *testing.T) {
+	cases := map[string]func(*testing.T, *Node, func() (registrar.Restriction, error)){
+		"pending denial": func(t *testing.T, n *Node, _ func() (registrar.Restriction, error)) {
+			var h registrar.Restrictions
+			for i := range registrar.MaxCells {
+				r := registrar.Restriction{Instance: fmt.Sprint("i", i), Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
+				if h.MergeIsolation(r.Instance, r.Generation, registrar.Evidence{}, &r) != registrar.CodeOK {
+					t.Fatal("seed cell", i)
+				}
+			}
+			late := registrar.Restriction{Instance: "late", Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
+			n.local.mu.Lock()
+			defer n.local.mu.Unlock()
+			if n.persistHeld(h) != nil || n.deferRestriction(restrictionMessage{late.Instance, late.Generation, registrar.Delta{Record: &late}}) != nil {
+				t.Fatal("seed pending denial")
+			}
+		},
+		"failed narrowing": func(t *testing.T, n *Node, disable func() (registrar.Restriction, error)) {
+			s := n.cfg.Store.(*memStore)
+			s.fail = true
+			if _, err := disable(); err == nil {
+				t.Fatal("narrowing saved through a failing store")
+			}
+			s.fail = false
+		},
+	}
+	for name, ambiguous := range cases {
+		t.Run(name, func(t *testing.T) {
+			n, disable := narrowingNode(t)
+			token, h := heldCut(t, n)
+			extra := registrar.Restriction{Instance: "y", Generation: "g", Origin: "o", Effect: "isolate", Hi: 1}
+			if h.MergeIsolation("y", "g", registrar.Evidence{}, &extra) != registrar.CodeOK {
+				t.Fatal("seed adoption evidence")
+			}
+			ambiguous(t, n, disable)
+			before, err := n.cfg.LoadLocal(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = n.installOverlay(token, h); !errors.Is(err, ErrChanged) {
+				t.Fatal("installed over ambiguous local state", err)
+			}
+			after, err := n.cfg.LoadLocal(context.Background())
+			if err != nil || !bytes.Equal(before["held"], after["held"]) || n.local.held.Blocked("y", "g") {
+				t.Fatal("saved the overlay over ambiguous local state", err)
+			}
+		})
 	}
 }

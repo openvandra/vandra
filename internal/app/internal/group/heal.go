@@ -170,7 +170,8 @@ func (n *Node) bootstrap(from uint64, b []byte) {
 // installOverlay saves h, derived from the held overlay of token's cut, and
 // returns that cut advanced to the held version it leaves. Narrowing may land
 // after the capture: held overlays only grow by it, so their union keeps
-// both, while any other change of the cut aborts. The live roster is compared off the locks, before and after, and
+// both, while any other change of the cut, or an ambiguous local write,
+// aborts. The live roster is compared off the locks, before and after, and
 // is never adopted: the cut keeps the roster it was captured under. The
 // union, its encoding and the shadowed view are prepared off the local gate.
 func (n *Node) installOverlay(token cut, h registrar.Restrictions) (cut, error) {
@@ -188,11 +189,12 @@ func (n *Node) mergeOverlay(token cut, h registrar.Restrictions) (cut, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	l := &n.local
-	// Called under the local gate.
+	// Called under the local gate. Pending or uncertain local state may
+	// differ from what is durable, and only a durable reload settles it.
 	settled := func() bool {
 		now := n.cutLocked(token.Roster)
 		now.Held = token.Held
-		return now == token
+		return now == token && !l.uncertain && l.pending == nil
 	}
 	l.mu.Lock()
 	ok := settled()
@@ -201,6 +203,9 @@ func (n *Node) mergeOverlay(token cut, h registrar.Restrictions) (cut, error) {
 		return token, ErrChanged
 	}
 	prepare := func(o *overlay) error {
+		if o.pending != nil {
+			return ErrChanged
+		}
 		if code := o.held.Merge(h); code != registrar.CodeOK {
 			return (registrar.Result{Code: code}).Err()
 		}
