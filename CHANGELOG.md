@@ -1,3 +1,11 @@
+# Unreleased
+
+## Scheduled wakeups
+
+The list of wakeups Claude Code 2.1.355 gives, some at a fraction of a
+millisecond, is now read. Before, a session whose only ones were scheduled
+by a subagent could be archived, and lost them.
+
 # 0.2.105
 
 ## Archiving

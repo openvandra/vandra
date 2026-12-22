@@ -32,11 +32,13 @@ func workInFlight() any {
 
 // stops ends a turn as Claude Code does, giving the Stop hook what is
 // scheduled and holding the result until it is answered.
-func (f *fake) stops(crons ...any) {
+func (f *fake) stops(crons ...any) { f.stopsListing(append([]any{}, crons...)) }
+
+func (f *fake) stopsListing(crons any) {
 	if f.hook != "" {
 		f.write(map[string]any{"type": "control_request", "request_id": "hook-" + newID(), "request": map[string]any{
 			"subtype": "hook_callback", "callback_id": f.hook, "input": map[string]any{
-				"hook_event_name": "Stop", "session_crons": append([]any{}, crons...), "background_tasks": []any{},
+				"hook_event_name": "Stop", "session_crons": crons, "background_tasks": []any{},
 			},
 		}})
 		if string(<-f.hookAnswers) != "{}" {
@@ -52,14 +54,28 @@ func (f *fake) callsWith(msg, tool string, input map[string]any) {
 	f.assistant(newID(), msg, map[string]any{"type": "tool_use", "id": "toolu_" + newID(), "name": tool, "input": input})
 }
 
+// repeating is what CronCreate repeats, its time as 2.1.355 gives it.
+func repeating() map[string]any {
+	return map[string]any{"id": "job", "schedule": "17 3 * * *", "recurring": true, "prompt": "synthetic",
+		"next_fire_at": float64(time.Now().Add(time.Hour).UnixMilli()) + 0.0283}
+}
+
 // wakeupTurn runs the turns that schedule wakeups, and says whether
 // prompt is one.
 func (f *fake) wakeupTurn(prompt, msg string) bool {
 	switch prompt {
 	case "cron":
 		f.calls(msg, "CronCreate")
-		f.stops(map[string]any{"id": "job", "schedule": "17 3 * * *", "recurring": true, "prompt": "synthetic",
-			"next_fire_at": time.Now().Add(time.Hour).UnixMilli()})
+		f.stops(repeating())
+	case "cron-by-subagent", "cron-by-subagent-unreadable":
+		// Its calls are in a transcript of its own.
+		f.write(map[string]any{"type": "assistant", "uuid": newID(), "session_id": f.session, "parent_tool_use_id": "toolu_x",
+			"message": map[string]any{"id": "msg_sub", "content": []any{map[string]any{"type": "tool_use", "id": "toolu_sub", "name": "CronCreate", "input": map[string]any{}}}}})
+		if prompt == "cron-by-subagent" {
+			f.stops(repeating())
+		} else {
+			f.stopsListing(map[string]any{"jobs": []any{repeating()}})
+		}
 	case "cron-durable":
 		// Saved in the project, and in no list.
 		f.callsWith(msg, "CronCreate", map[string]any{"durable": true})

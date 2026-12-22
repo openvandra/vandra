@@ -144,6 +144,82 @@ func TestArchiveStopHeedsWakeupsListedOnResume(t *testing.T) {
 	h.archives()
 }
 
+// The transcript has none of what a subagent scheduled: the list has, and
+// one that cannot be read does not make it nothing.
+func TestArchiveStopHeedsWhatASubagentScheduled(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.turn(ctx(t), "cron-by-subagent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.wakes(); !strings.HasPrefix(got, "next at ") {
+		t.Fatalf("wakes %q", got)
+	}
+	h.keepsRunning(nil)
+	if _, err := h.turn(ctx(t), "cron-cancelled"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.turn(ctx(t), "cron-by-subagent-unreadable"); err != nil {
+		t.Fatal(err)
+	}
+	h.keepsRunning(app.ErrWakesUnknown)
+}
+
+// What was called is remembered over lists that cannot be read, and only
+// until one can: once the wakeup is deleted, or has fired, none holds the
+// session. With no such list ever, a person can still stop the process,
+// and archive then.
+func TestAnUnreadableListHoldsASessionOnlyForAWhile(t *testing.T) {
+	for _, after := range []string{"cron-cancelled", "wakeup-fired", "stopped"} {
+		t.Run(after, func(t *testing.T) {
+			h := newHarness(t)
+			for range 2 {
+				if _, err := h.turn(ctx(t), "cron-by-subagent-unreadable"); err != nil {
+					t.Fatal(err)
+				}
+				h.keepsRunning(app.ErrWakesUnknown)
+			}
+			if after == "stopped" {
+				h.running(sid).setWakeups([]byte(`{}`))
+				h.keepsRunning(app.ErrWakesUnknown)
+				// With no process left, archiving asks no more of it.
+				if err := h.agent.StopSession(ctx(t), h.ref); err != nil || !h.agent.Dormant(ctx(t), h.ref) {
+					t.Fatalf("not dormant once stopped: %v", err)
+				}
+				return
+			}
+			if _, err := h.turn(ctx(t), after); err != nil {
+				t.Fatal(err)
+			}
+			if w := h.running(sid).wakeups; w.called || !w.known {
+				t.Fatalf("still remembers %+v", w)
+			}
+			h.archives()
+		})
+	}
+}
+
+// A wakeup whose time cannot be read is one at a time not known, and
+// leaves the others as they are.
+func TestAWakeupAtAnUnreadableTimeIsStillListed(t *testing.T) {
+	const due = 4102444800000
+	for _, c := range []struct {
+		list  string
+		count int
+		next  int64
+	}{
+		{`[{"schedule":"* * * * *","next_fire_at":4102444800000.0283}]`, 1, due},
+		{`[{"schedule":"* * * * *","next_fire_at":"soon"},{"schedule":"1 * * * *","next_fire_at":4102444800000}]`, 2, due},
+		{`[{"next_fire_at":{"at":1}},{"next_fire_at":null},{"next_fire_at":-1},{"next_fire_at":1e300},{"next_fire_at":1e999}]`, 5, 0},
+		{`[{"schedule":7,"next_fire_at":4102444800000}]`, 1, due},
+	} {
+		p := &process{}
+		p.setWakeups([]byte(`{"session_crons":` + c.list + `}`))
+		if w := p.wakeups; !w.known || w.count != c.count || w.next != c.next {
+			t.Errorf("%s: %+v", c.list, w)
+		}
+	}
+}
+
 // The answer to initialize is taken after what followed it may have been.
 func TestInitialWakeupsDoNotReplaceLaterOnes(t *testing.T) {
 	p := &process{init: []byte(`{"work_in_flight":{"session_cron_list":[]}}`)}

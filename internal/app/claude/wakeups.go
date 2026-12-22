@@ -122,24 +122,47 @@ func (p *process) initWakeups() {
 	}
 }
 
-// wakeup is one of those Claude Code lists.
+// wakeup is one of those Claude Code lists. 2.1.355 gives the time of
+// what CronCreate repeats with a fraction.
 type wakeup struct {
-	Schedule string `json:"schedule"`
-	Next     int64  `json:"next_fire_at"`
+	Schedule string  `json:"schedule"`
+	Next     float64 `json:"next_fire_at"`
+}
+
+// UnmarshalJSON leaves out a field in another shape, as its time: the list
+// tells what is scheduled all the same.
+func (c *wakeup) UnmarshalJSON(b []byte) error {
+	if b[0] != '{' {
+		return errors.New("not a wakeup")
+	}
+	type plain wakeup
+	_ = json.Unmarshal(b, (*plain)(c))
+	return nil
+}
+
+// due is when c is, in Unix milliseconds, zero where it does not say or
+// says what is no time, as past the year 9999.
+func (c wakeup) due() int64 {
+	if c.Next < 1 || c.Next >= 253402300800000 {
+		return 0
+	}
+	return int64(c.Next)
 }
 
 // take takes the list Claude Code gave. None, or one in another shape, as
-// from an older release, leaves what is scheduled unknown.
+// from an older release, leaves what is scheduled unknown, and what was
+// called since as it was: the transcript has none of a subagent's calls.
 func (w *wakeups) take(crons *[]wakeup) {
 	w.seen++
-	w.known, w.called = crons != nil, false
+	w.known = crons != nil
 	if !w.known {
 		return
 	}
+	w.called = false
 	w.count, w.next, w.schedule = len(*crons), 0, ""
 	for _, c := range *crons {
-		if c.Next > 0 && (w.next == 0 || c.Next < w.next) {
-			w.next = c.Next
+		if next := c.due(); next > 0 && (w.next == 0 || next < w.next) {
+			w.next = next
 		}
 		if w.schedule == "" && len(c.Schedule) <= maxSchedule {
 			w.schedule = c.Schedule
