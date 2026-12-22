@@ -2,16 +2,19 @@
 // lossy link, as the client handled them before and as it does now, in
 // headless Chrome:
 //
-//   node scripts/remote-smooth/run.ts --old <remoteVideo.ts before> [--out dir]
+//   node scripts/remote-smooth/run.ts --old <remoteVideo.ts before> [--seeds 7,8,9] [--out dir]
 //
 // The old video module is the one the change replaced; the old input is
 // each event sent at once, as before. CHROME names the browser, else the
 // usual places are tried. It fails if the new handling loses a press, a
-// release, scrolling or the last position, draws twice a display frame, or
-// stays stuck, or if any video draws nothing. Input goes through
-// agentui's remote page, as in the panel. Video goes in order, as over a
-// connection; it also goes once with a timer a piece, as this comparison
-// first did, to show what that did. Everything it sends is synthetic.
+// release, scrolling or the last position, draws twice a display frame,
+// its decoder fails on pieces in order, or it stays stuck; and if any
+// video draws nothing, any input has no latency to measure, or a lossy
+// link lost no packet: a run that measured nothing is not a result.
+// Input goes through agentui's remote page, as in the panel. Video goes
+// in order, as over a connection; it also goes once with a timer a piece,
+// as this comparison first did, to show what that did. Everything it
+// sends is synthetic.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -30,7 +33,8 @@ const arg = (name: string) => {
 const old = arg("old");
 if (!old || !existsSync(old)) throw new Error("--old <remoteVideo.ts before the change> is needed");
 const out = resolve(arg("out") ?? "remote-smooth-results");
-const seed = Number(arg("seed") ?? 7);
+// seeds are the links each scenario runs on: one run says little.
+const seeds = (arg("seeds") ?? "7,8,9").split(",").map(Number);
 
 const link = (bytesPerMs: number, delayMs: number, loss = 0, rtoMs = [200, 400]) => ({
   bytesPerMs,
@@ -189,30 +193,30 @@ function table(results: {
     "",
     "Delivery: fifo is in order, as over a connection; timers is a timer a piece, as first run.",
     "",
-    "| scenario | delivery | impl | pieces | out of order | first picture ms | draws | extra draws | draw ms | draw latency p50/p95/max ms | shown latency p50/p95/max ms | stutters >100 ms | frozen ms | longest freeze ms | key requests | reopened | superseded | backlogs | stalls | watchdog reopens | decoder errors | last error |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| seed | scenario | delivery | impl | encoded | lost packets | pieces | unshown | picture age p50/p95/mean ms | out of order | first picture ms | draws | extra draws | draw ms | draw latency p50/p95/max ms | shown latency p50/p95/max ms | stutters >100 ms | frozen ms | longest freeze ms | key requests | reopened | superseded | backlogs | stalls | watchdog reopens | decoder errors | last error |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
   ];
   for (const r of results.video as Record<string, never>[])
     lines.push(
-      `| ${r.scenario} | ${r.delivery} | ${r.impl} | ${r.pieces} | ${r.outOfOrder} | ${r.firstPictureMs} | ${r.draws} | ${r.extraDraws} | ${r.drawMainThreadMs} | ${ms(r.latencyMs)} | ${ms(r.shownLatencyMs)} | ${r.stutters} | ${r.frozenMs} | ${r.longestFreezeMs} | ${r.keyRequests} | ${r.reopened} | ${r.superseded} | ${r.backlogs} | ${r.stalls} | ${r.watchdogReopens} | ${r.decoderErrors} | ${r.lastError} |`,
+      `| ${r.seed} | ${r.scenario} | ${r.delivery} | ${r.impl} | ${r.encoded} | ${r.lostPackets} | ${r.pieces} | ${r.unshown} | ${r.ageMs.p50} / ${r.ageMs.p95} / ${r.ageMs.mean} | ${r.outOfOrder} | ${r.firstPictureMs} | ${r.draws} | ${r.extraDraws} | ${r.drawMainThreadMs} | ${ms(r.latencyMs)} | ${ms(r.shownLatencyMs)} | ${r.stutters} | ${r.frozenMs} | ${r.longestFreezeMs} | ${r.keyRequests} | ${r.reopened} | ${r.superseded} | ${r.backlogs} | ${r.stalls} | ${r.watchdogReopens} | ${r.decoderErrors} | ${r.lastError} |`,
     );
   lines.push(
     "",
     "## Input",
     "",
-    "| scenario | impl | dispatched | events | sent | bytes | move latency p50/p95/max ms | click latency p50/p95/max ms | presses kept | scroll kept | last move kept | drained after ms |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| seed | scenario | impl | dispatched | events | sent | bytes | lost packets | move latency p50/p95/max ms | click latency p50/p95/max ms | presses kept | scroll kept | last move kept | drained after ms |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
   );
   for (const r of results.input as Record<string, never>[])
     lines.push(
-      `| ${r.scenario} | ${r.impl} | ${r.dispatched} | ${r.events} | ${r.sent} | ${r.bytes} | ${ms(r.moveLatencyMs)} | ${ms(r.clickLatencyMs)} | ${r.pressesKept} | ${r.scrollKept} | ${r.lastMoveKept} | ${r.drainedAfterMs} |`,
+      `| ${r.seed} | ${r.scenario} | ${r.impl} | ${r.dispatched} | ${r.events} | ${r.sent} | ${r.bytes} | ${r.lostPackets} | ${ms(r.moveLatencyMs)} | ${ms(r.clickLatencyMs)} | ${r.pressesKept} | ${r.scrollKept} | ${r.lastMoveKept} | ${r.drainedAfterMs} |`,
     );
   return `${lines.join("\n")}\n`;
 }
 
 async function main() {
   const code = await bundle();
-  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;width:1200px;height:760px"><script>${code}</script></body>`;
+  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;width:1200px;height:760px"><script>globalThis.benchErrors = []; addEventListener("error", (e) => benchErrors.push(String(e.message)));</script><script>${code}</script></body>`;
   const server = createServer((_, res) => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end(html);
@@ -256,49 +260,66 @@ async function main() {
     }
     const page = await cdp(target.webSocketDebuggerUrl);
     for (let i = 0; (await evaluate(page, "typeof runVideoBench")) !== "function"; i++) {
-      if (i > 100) throw new Error("bench page did not load");
+      if (i > 100)
+        throw new Error(
+          `bench page did not load: ${JSON.stringify(await evaluate(page, "globalThis.benchErrors"))}`,
+        );
       await sleep(100);
     }
-    const runVideos = async (delivery: string, scenarios: typeof video) =>
+    const runVideos = async (seed: number, delivery: string, scenarios: typeof video) =>
       (await evaluate(
         page,
         `runVideoBench(${JSON.stringify({ seed, video: scenarios, delivery })})`,
       )) as { userAgent: string; video: Record<string, unknown>[] };
-    const videoResults = await runVideos("fifo", video);
-    // As first run, a timer a piece, on the lossy link only.
-    const timers = await runVideos("timers", [video[1] as (typeof video)[number]]);
-    videoResults.video.push(...timers.video);
+    let userAgent = "";
+    const videoResults: Record<string, unknown>[] = [];
     const inputResults: Record<string, unknown>[] = [];
-    for (const s of input)
-      for (const impl of ["old", "new"]) {
-        await evaluate(page, `inputStart(${JSON.stringify(impl)}, ${JSON.stringify(s)}, ${seed})`);
-        const dispatched = await drive(page, 5);
-        inputResults.push(
-          (await evaluate(page, `inputFinish(${dispatched})`)) as Record<string, unknown>,
-        );
-      }
+    for (const seed of seeds) {
+      const fifo = await runVideos(seed, "fifo", video);
+      userAgent = fifo.userAgent;
+      // As first run, a timer a piece, on the lossy link only.
+      const timers = await runVideos(seed, "timers", [video[1] as (typeof video)[number]]);
+      for (const r of [...fifo.video, ...timers.video]) videoResults.push({ seed, ...r });
+      for (const s of input)
+        for (const impl of ["old", "new"]) {
+          await evaluate(
+            page,
+            `inputStart(${JSON.stringify(impl)}, ${JSON.stringify(s)}, ${seed})`,
+          );
+          const dispatched = await drive(page, 5);
+          const r = (await evaluate(page, `inputFinish(${dispatched})`)) as Record<string, unknown>;
+          inputResults.push({ seed, ...r });
+        }
+    }
     page.close();
-    const results = {
-      userAgent: videoResults.userAgent,
-      seed,
-      video: videoResults.video,
-      input: inputResults,
-    };
+    const results = { userAgent, seeds, video: videoResults, input: inputResults };
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, "remote-smooth.json"), `${JSON.stringify(results, null, 2)}\n`);
-    const md = `# Remote page smoothness, old and new\n\n${results.userAgent}, seed ${seed}\n\n${table(results)}`;
+    const md = `# Remote page smoothness, old and new\n\n${userAgent}, seeds ${seeds.join(", ")}\n\n${table(results)}`;
     writeFileSync(join(out, "remote-smooth.md"), md);
     process.stdout.write(md);
+    // A run that measured nothing, or on a link that lost nothing where it
+    // should have, fails rather than reading as a good result.
+    const lossy = (name: string) =>
+      [...video, ...input].some((s) => s.name === name && s.link.loss > 0);
     const failures: string[] = [];
-    for (const r of inputResults as Record<string, never>[])
+    for (const r of inputResults as Record<string, never>[]) {
+      const at = `${r.impl} in ${r.scenario}, seed ${r.seed}`;
+      if (r.moveLatencyMs.n === 0 || r.clickLatencyMs.n === 0)
+        failures.push(`no input came, ${at}`);
+      if (lossy(r.scenario) && r.lostPackets === 0) failures.push(`the link lost nothing, ${at}`);
       if (r.impl === "new" && !(r.pressesKept && r.scrollKept && r.lastMoveKept))
-        failures.push(`input lost in ${r.scenario}`);
-    for (const r of results.video as Record<string, never>[]) {
-      if (r.draws === 0) failures.push(`${r.impl} drew nothing in ${r.scenario}`);
+        failures.push(`input lost, ${at}`);
+    }
+    for (const r of videoResults as Record<string, never>[]) {
+      const at = `${r.impl} in ${r.scenario}, ${r.delivery}, seed ${r.seed}`;
+      if (r.draws === 0) failures.push(`drew nothing, ${at}`);
+      if (lossy(r.scenario) && r.lostPackets === 0) failures.push(`the link lost nothing, ${at}`);
       if (r.impl !== "new" || r.delivery !== "fifo") continue;
-      if (r.extraDraws > 0) failures.push(`drew twice a frame in ${r.scenario}`);
+      if (r.extraDraws > 0) failures.push(`drew twice a frame, ${at}`);
+      if (r.decoderErrors > 0) failures.push(`the decoder failed: ${r.lastError}, ${at}`);
       // The watchdog asks for a key piece after 5 s: stuck no longer than that and its way back.
-      if (r.longestFreezeMs > 7000) failures.push(`stayed stuck in ${r.scenario}`);
+      if (r.longestFreezeMs > 7000) failures.push(`stayed stuck, ${at}`);
     }
     if (failures.length) throw new Error(failures.join("; "));
   } finally {

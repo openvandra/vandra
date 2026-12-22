@@ -25,20 +25,36 @@ function rng(seed: number) {
   };
 }
 
+// packet is how much of a write goes in one packet: each has its own
+// fate, so a large piece is likelier to lose one than a small one.
+const packet = 1200;
+
 // wire is one direction of a reliable, ordered connection: it sends at
-// its rate, after its delay; a lost record holds back everything after it
-// until it is sent again, as over TCP.
+// its rate, after its delay; a lost packet comes a timeout after it was
+// first sent and holds back everything after it, as over TCP. stats
+// count the packets and those lost, to show the loss reached the link.
 function wire(link: Link, seed: number) {
   const random = rng(seed);
   let free = 0;
   let last = 0;
-  return (at: number, bytes: number) => {
-    free = Math.max(free, at) + bytes / link.bytesPerMs;
+  const stats = { packets: 0, lost: 0 };
+  const send = (at: number, bytes: number) => {
+    const begin = Math.max(free, at);
+    free = begin + bytes / link.bytesPerMs;
     let arrive = free + link.delayMs;
-    if (random() < link.loss) arrive += link.rtoMs[0] + random() * (link.rtoMs[1] - link.rtoMs[0]);
+    const n = Math.max(1, Math.ceil(bytes / packet));
+    for (let i = 0; i < n; i++) {
+      stats.packets++;
+      if (random() >= link.loss) continue;
+      stats.lost++;
+      const out = begin + Math.min(bytes, (i + 1) * packet) / link.bytesPerMs;
+      const rto = link.rtoMs[0] + random() * (link.rtoMs[1] - link.rtoMs[0]);
+      arrive = Math.max(arrive, out + link.delayMs + rto);
+    }
     last = Math.max(last, arrive);
     return { sent: free, arrive: last };
   };
+  return Object.assign(send, { stats });
 }
 
 // fifo hands items over in the order given, each once its time comes, as
@@ -159,6 +175,9 @@ async function runVideo(
   let outOfOrder = 0;
   let dropKey = false;
   let running = true;
+  // encoded are pieces put on the link; encodeError, why encoding stopped.
+  let encoded = 0;
+  let encodeError = "";
   let video: InstanceType<typeof NewVideo>;
   // view counts the views: pieces sent to one are not given to the next,
   // as the Node starts a new stream for each.
@@ -222,6 +241,7 @@ async function runVideo(
         timestamp: BigInt(chunk.timestamp),
         data,
       };
+      encoded++;
       const now = performance.now();
       const { arrive } = send(now, data.length + 64);
       const item = { view, piece, timestamp: chunk.timestamp };
@@ -229,7 +249,7 @@ async function runVideo(
       else setTimeout(() => give(item), Math.max(0, arrive - now));
     },
     error: (e) => {
-      throw e;
+      encodeError = String(e);
     },
   });
   encoder.configure(config);
@@ -237,6 +257,7 @@ async function runVideo(
   const ctx = canvas.getContext("2d");
   recording = rec;
   const start = performance.now();
+  const firstFrame = frameNo + 1;
   for (let i = 0; performance.now() - start < s.seconds * 1000; i++) {
     const now = performance.now();
     if (s.loseKeyAt !== undefined && !dropKey && i === Math.round(s.loseKeyAt * 60)) {
@@ -264,6 +285,7 @@ async function runVideo(
     const next = start + ((i + 1) * 1000) / 60;
     await sleep(Math.max(0, next - performance.now()));
   }
+  const lastFrame = frameNo;
   await sleep(1500);
   running = false;
   recording = undefined;
@@ -272,6 +294,7 @@ async function runVideo(
   stats.push({ ...(video.stats ?? {}) });
   video.close();
   video.canvas.remove();
+  if (encodeError) throw new Error(`${impl} ${s.name}: encoding failed: ${encodeError}`);
   const draws = rec.draws;
   const frames = new Set(draws.map((d) => d.frame)).size;
   // From the start, so the wait for the first picture counts, to the end.
@@ -280,12 +303,34 @@ async function runVideo(
   const gaps: number[] = [];
   for (let i = 1; i < times.length; i++) gaps.push(times[i] - times[i - 1]);
   const stalls = gaps.filter((g) => g > 100);
+  // age is, at each display frame of the run, how old the picture it
+  // shows is: since the start while none is shown yet. It counts what
+  // was never shown, and the wait for the first picture and after the
+  // last, which latencies of pictures drawn do not.
+  const age: number[] = [];
+  let shown = -1;
+  for (let f = firstFrame; f <= lastFrame; f++) {
+    while (shown + 1 < draws.length && draws[shown + 1].shownIn <= f) shown++;
+    const at = frameStart[f];
+    if (at === undefined) continue;
+    age.push(at - (shown >= 0 ? draws[shown].ts : start));
+  }
+  // Of the draws a display frame shows, only its last is seen.
+  const seen = new Map<number, number>();
+  for (const d of draws) if (d.shownIn <= lastFrame) seen.set(d.shownIn, d.ts);
+  const shownPictures = new Set(seen.values()).size;
   const sum = (k: string) => stats.reduce((a, x) => a + (Number(x[k]) || 0), 0);
   return {
     impl,
     scenario: s.name,
     delivery,
+    encoded,
     pieces,
+    // unshown were put on the link but never shown: dropped, superseded
+    // or late.
+    unshown: encoded - shownPictures,
+    packets: send.stats.packets,
+    lostPackets: send.stats.lost,
     outOfOrder,
     draws: draws.length,
     // drawFrames are display frames with a draw; extraDraws, draws beyond
@@ -299,6 +344,10 @@ async function runVideo(
     shownLatencyMs: summary(
       draws.filter((d) => frameStart[d.shownIn]).map((d) => frameStart[d.shownIn] - d.ts),
     ),
+    ageMs: {
+      ...summary(age),
+      mean: Math.round(age.reduce((a, b) => a + b, 0) / (age.length || 1)),
+    },
     stutters: stalls.length,
     frozenMs: Math.round(stalls.reduce((a, b) => a + b, 0)),
     longestFreezeMs: Math.round(Math.max(...gaps)),
@@ -330,7 +379,14 @@ const messageBytes = 64;
 
 type Event = { at: number; kind: string; seq: number; deltaY?: number };
 let input:
-  | { impl: string; s: InputScenario; events: Event[]; arrivals: Event[]; stop: () => void }
+  | {
+      impl: string;
+      s: InputScenario;
+      events: Event[];
+      arrivals: Event[];
+      link: ReturnType<typeof wire>;
+      stop: () => void;
+    }
   | undefined;
 
 // The page as the panel shows it: agentui's remote page on a canvas, its
@@ -408,6 +464,7 @@ function inputStart(impl: "old" | "new", s: InputScenario, seed: number) {
     s,
     events,
     arrivals,
+    link,
     stop: () => {
       for (const [type, l] of listeners) removeEventListener(type, l, { capture: true });
       onInput = () => {};
@@ -420,7 +477,7 @@ function inputStart(impl: "old" | "new", s: InputScenario, seed: number) {
 async function inputFinish(dispatched: number) {
   await sleep(300);
   if (!input) throw new Error("no input started");
-  const { impl, s, events, arrivals, stop } = input;
+  const { impl, s, events, arrivals, link, stop } = input;
   input = undefined;
   stop();
   const end = Math.max(...events.map((e) => e.at));
@@ -453,6 +510,8 @@ async function inputFinish(dispatched: number) {
     events: events.length,
     sent: arrivals.length,
     bytes: arrivals.length * messageBytes,
+    packets: link.stats.packets,
+    lostPackets: link.stats.lost,
     moveLatencyMs: summary(moveLatency),
     clickLatencyMs: summary(clickLatency),
     // Nothing a person must not lose is lost: every press and release, in
