@@ -43,6 +43,9 @@ var (
 	procSetWindowPos                  = user32.NewProc("SetWindowPos")
 	procGetWindowPlacement            = user32.NewProc("GetWindowPlacement")
 	procSetWindowPlacement            = user32.NewProc("SetWindowPlacement")
+	procMonitorFromWindow             = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW               = user32.NewProc("GetMonitorInfoW")
+	procGetDpiForWindow               = user32.NewProc("GetDpiForWindow")
 	procShellNotifyIconW              = shell32.NewProc("Shell_NotifyIconW")
 	procShellExecuteW                 = shell32.NewProc("ShellExecuteW")
 	procSetAppUserModelID             = shell32.NewProc("SetCurrentProcessExplicitAppUserModelID")
@@ -119,6 +122,8 @@ const (
 	dwmwaDarkMode    = 20
 	dpiPerMonitorV2  = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, -4
 	swShowNoActivate = 4
+	swShowMaximized  = 3
+	nearestMonitor   = 2 // MONITOR_DEFAULTTONEAREST
 )
 
 type wndClassEx struct {
@@ -137,8 +142,6 @@ type wndClassEx struct {
 }
 
 type point struct{ X, Y int32 }
-
-type rect struct{ Left, Top, Right, Bottom int32 }
 
 type msg struct {
 	HWnd    windows.HWND
@@ -164,6 +167,13 @@ type windowPlacement struct {
 	MaxPos  point
 	Normal  rect
 	Device  rect
+}
+
+type monitorInfo struct {
+	Size    uint32
+	Monitor rect
+	Work    rect // what no taskbar covers
+	Flags   uint32
 }
 
 type notifyIconData struct {
@@ -215,6 +225,15 @@ func loadIcon(size int) windows.Handle {
 	inst, _, _ := procGetModuleHandleW.Call(0)
 	h, _, _ := procLoadImageW.Call(inst, ptr(utf16("APP")), imageIcon, uintptr(size), uintptr(size), 0)
 	return windows.Handle(h)
+}
+
+// monitorOf is the monitor hwnd is on, or the nearest one.
+func monitorOf(hwnd windows.HWND) (monitorInfo, bool) {
+	var m monitorInfo
+	m.Size = uint32(unsafe.Sizeof(m))
+	h, _, _ := procMonitorFromWindow.Call(uintptr(hwnd), nearestMonitor)
+	r, _, _ := procGetMonitorInfoW.Call(h, ptr(&m))
+	return m, r != 0
 }
 
 func systemMetric(i int) int {
