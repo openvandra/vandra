@@ -495,7 +495,7 @@ func TestRecoveryCurrentRemovalQuorum(t *testing.T) {
 		return json.Marshal(reply{Nonce: q.Nonce, Plan: q.Reservation.Plan, Raft: q.Reservation.Raft, Source: Survivor{Epoch: p.Epoch, Conf: 9, Members: current}})
 	}
 	raft := voter(laptop).Raft
-	if n.removalQuorum(context.Background(), p, raft, nil) {
+	if _, removed := n.removalQuorum(context.Background(), p, raft, nil); removed {
 		t.Fatal("unattested anchor")
 	}
 	n.cfg.Peers = func() []uint64 { return []uint64{101, 102, 103, 104, 105, nodeA, 5} }
@@ -509,7 +509,7 @@ func TestRecoveryCurrentRemovalQuorum(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if !n.removalQuorum(ctx, p, raft, nil) || ctx.Err() != nil {
+	if _, removed := n.removalQuorum(ctx, p, raft, nil); !removed || ctx.Err() != nil {
 		t.Fatal("current majority rejected")
 	}
 }
@@ -876,7 +876,7 @@ func TestRecoveryRemovalLargeRoster(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if !n.removalQuorum(ctx, p, voter(laptop).Raft, nil) || ctx.Err() != nil {
+	if _, removed := n.removalQuorum(ctx, p, voter(laptop).Raft, nil); !removed || ctx.Err() != nil {
 		t.Fatal("slow majority starved")
 	}
 }

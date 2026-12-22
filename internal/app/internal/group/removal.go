@@ -40,14 +40,16 @@ func (n *Node) removalStatus(ctx context.Context, from uint64, q request) (reply
 }
 
 // A snapshot-only voter knows the replicated preimage digest even when
-// it never received the original signed installation decision.
-func (n *Node) removalQuorum(ctx context.Context, p RecoveryPlan, raft uint64, known []consensus.Member) bool {
+// it never received the original signed installation decision. The proof
+// holds only under the roster version it returns, read before the roster.
+func (n *Node) removalQuorum(ctx context.Context, p RecoveryPlan, raft uint64, known []consensus.Member) (roster uint64, removed bool) {
 	if n.cfg.Peers == nil {
-		return false
+		return 0, false
 	}
+	roster = n.cfg.RosterVersion()
 	peers := slices.Clone(n.cfg.Peers())
 	if len(peers) > maxPeers {
-		return false
+		return roster, false
 	}
 	anchors := map[uint64]bool{}
 	for _, set := range [][]consensus.Member{p.Members, known} {
@@ -102,11 +104,11 @@ func (n *Node) removalQuorum(ctx context.Context, p RecoveryPlan, raft uint64, k
 		key := digest(r.Source)
 		tally := counts[key]
 		if tally.observe(id, r.Source.Members, anchors[id]) {
-			return true
+			return roster, true
 		}
 		counts[key] = tally
 	}
-	return false
+	return roster, false
 }
 
 func (n *Node) checkRemoval(d *decision) {
@@ -121,21 +123,27 @@ func (n *Node) checkRemoval(d *decision) {
 		defer func() { n.mu.Lock(); n.repair.checking = false; n.mu.Unlock() }()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if !n.removalQuorum(ctx, d.Plan, raft, members) {
+		roster, removed := n.removalQuorum(ctx, d.Plan, raft, members)
+		if !removed {
 			return
 		}
+		next := *d
+		next.Removed = true
+		next.Left = nil
 		n.mu.Lock()
-		if n.incarnation == run && n.repair.installed == d && n.local.provisional && n.repair.fence == nil {
-			next := *d
-			next.Removed = true
-			next.Left = nil
-			if err := n.persistDecision(next); err != nil {
-				n.fail(err)
-			} else {
-				n.cons.Stop()
-			}
+		defer n.mu.Unlock()
+		n.local.mu.Lock()
+		if n.incarnation != run || n.repair.installed != d || !n.local.provisional || n.repair.fence != nil || n.cfg.RosterVersion() != roster {
+			n.local.mu.Unlock()
+			return
 		}
-		n.mu.Unlock()
+		err := n.persistDecision(next)
+		n.local.mu.Unlock()
+		if err != nil {
+			n.fail(err)
+			return
+		}
+		n.cons.Stop()
 	})
 }
 
@@ -146,7 +154,8 @@ func (n *Node) retired() bool { return n.repair.installed != nil && n.repair.ins
 func (n *Node) checkPendingRemoval(parent context.Context, a *adoption, raft uint64) {
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
-	if !n.removalQuorum(ctx, a.Pending.Plan, raft, nil) {
+	roster, removed := n.removalQuorum(ctx, a.Pending.Plan, raft, nil)
+	if !removed {
 		return
 	}
 	next := *a
@@ -157,10 +166,14 @@ func (n *Node) checkPendingRemoval(parent context.Context, a *adoption, raft uin
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.repair.fence != a {
+	n.local.mu.Lock()
+	if n.repair.fence != a || n.cfg.RosterVersion() != roster {
+		n.local.mu.Unlock()
 		return
 	}
-	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(LocalCollection, "adoption", b) }); err != nil {
+	err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error { return tx.Put(LocalCollection, "adoption", b) })
+	n.local.mu.Unlock()
+	if err != nil {
 		n.fail(err)
 		return
 	}
