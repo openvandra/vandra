@@ -2,12 +2,70 @@ package app
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
+
+type closingWaker struct {
+	*wakes
+	closing chan struct{}
+	resume  chan struct{}
+}
+
+func (w *closingWaker) Close() {
+	close(w.closing)
+	<-w.resume
+}
+
+func (w *closingWaker) Dormant(_ context.Context, s SessionRef) bool {
+	return !w.Awake(s)
+}
+
+func TestArchiveDuringWakerClose(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return g })
+	create(f)
+	w := &closingWaker{wakes: &wakes{gate: f.agent}, closing: make(chan struct{}), resume: make(chan struct{})}
+	f.app.offerAgent(f.ctx, Offered{ID: "other", Name: "Other", Agent: w}, "", true)
+	resume := sync.OnceFunc(func() { close(w.resume) })
+	defer resume()
+	f.must("session.create", &apppb.CreateSession{Agent: "other", Id: otherSid, Cwd: t.TempDir()})
+	parent := f.app.sessionURI(sid)
+	f.must("session.update", &apppb.UpdateSession{SessionId: otherSid, Parent: &parent})
+	f.app.withdrawAgent(f.ctx, "other")
+	select {
+	case <-w.closing:
+	case <-f.ctx.Done():
+		t.Fatal("retired agent did not enter Close")
+	}
+	// The process woke before its notification reached the Node.
+	w.mu.Lock()
+	w.awake = true
+	w.mu.Unlock()
+	child := &apppb.ArchiveSession{SessionId: otherSid}
+	var rejection *state.Rejection
+	if err := f.do("session.archive", child); !errors.As(err, &rejection) || rejection.Code != codeNotIdle {
+		t.Errorf("direct archive during Close: got %v, want not_idle", err)
+	}
+	f.app.offerAgent(f.ctx, Offered{ID: "other", Name: "Other", Agent: f.agent}, "", false)
+	f.reject(codeNotIdle, "session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: otherSid, CancelOnly: true})
+	err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		out, err := f.app.archiveWithin(tx, &apppb.ArchiveSession{SessionId: sid, Cascade: true}, func(*apppb.Session) error { return nil })
+		if err == nil && len(out.Cascaded) != 0 {
+			t.Errorf("included waking child during Close: %v", out.Cascaded)
+		}
+		return err
+	})
+	if err != nil || !f.session(sid).Unlisted || f.session(otherSid).Unlisted {
+		t.Fatalf("expected only the parent archived during Close: %v", err)
+	}
+	resume()
+	f.eventually("archive after Close", func() bool { return f.do("session.archive", child) == nil })
+}
 
 type archiveWaker struct {
 	*wakes

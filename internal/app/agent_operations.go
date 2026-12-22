@@ -567,9 +567,7 @@ func (m *manager) rest(ctx context.Context, gen *generation) {
 	m.a.gens.stopped(gen)
 	m.a.transcripts.forgetAgent(gen.Agent)
 	m.a.removeGeneration(ctx, gen)
-	if c, ok := gen.Agent.(interface{ Close() }); ok {
-		c.Close()
-	}
+	m.a.gens.closeRetired(gen)
 }
 
 // taskedOf counts the sessions of agent shown with background tasks

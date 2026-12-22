@@ -34,19 +34,18 @@ type Dormancy interface {
 // process request may still be in flight, and Awake only describes an
 // instant. Keep the session listed unless the agent rules out a wake.
 func (a *App) mayWake(ctx context.Context, s *apppb.Session) bool {
-	for _, gen := range a.gens.running() {
-		if gen.ID != s.Agent {
-			continue
-		}
-		if _, ok := as[Waker](gen.Agent); !ok {
-			continue
-		}
-		d, ok := as[Dormancy](gen.Agent)
-		if !ok || a.stopAsked(s.Id) || a.stopBusy(s.Id) || !d.Dormant(ctx, ref(s)) {
-			return true
-		}
+	if a.stopAsked(s.Id) || a.stopBusy(s.Id) {
+		return true
 	}
-	return false
+	gen, closing := a.gens.archiveAgent(s.Agent)
+	if closing || gen == nil {
+		return closing
+	}
+	if _, ok := as[Waker](gen.Agent); !ok {
+		return false
+	}
+	d, ok := as[Dormancy](gen.Agent)
+	return !ok || !d.Dormant(ctx, ref(s))
 }
 
 // listenWoken has a Waker agent touch the sessions that begin a turn on

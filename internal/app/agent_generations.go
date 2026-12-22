@@ -27,6 +27,8 @@ type generations struct {
 	gates map[string]chan struct{}
 	// draining are the generations retired and still leased.
 	draining map[*generation]struct{}
+	// A retired Waker can still wake after its last lease, until Close returns.
+	closingWakers map[*generation]struct{}
 }
 
 // generation is one start of an agent's plugin.
@@ -38,8 +40,9 @@ type generation struct {
 	Installation string
 	// owned says the App closes Agent once the generation is done, set
 	// as it is registered; stop ends its loops, under mu.
-	owned bool
-	stop  func()
+	owned   bool
+	canWake bool
+	stop    func()
 	// poke has its loops ask its agent again now.
 	poke *waker
 	// reported says its account has said, once, the uses it permits.
@@ -62,16 +65,30 @@ type lease struct {
 }
 
 func newGenerations() *generations {
-	return &generations{current: map[string]*generation{}, gates: map[string]chan struct{}{}, draining: map[*generation]struct{}{}}
+	return &generations{
+		current:       map[string]*generation{},
+		gates:         map[string]chan struct{}{},
+		draining:      map[*generation]struct{}{},
+		closingWakers: map[*generation]struct{}{},
+	}
 }
 
 // register makes o, running installation, its agent's current generation,
 // and retires the one it replaces, returned to be closed once drained.
 func (g *generations) register(o Offered, installation string) (now, replaced *generation) {
+	return g.registerLive(o, installation, false)
+}
+
+func (g *generations) registerLive(o Offered, installation string, owned bool) (now, replaced *generation) {
+	// Query plugin capabilities outside the registry lock.
+	_, canWake := as[Waker](o.Agent)
+	now = &generation{
+		Offered: o, Installation: installation, N: 1, owned: owned, canWake: canWake,
+		retiring: make(chan struct{}), done: make(chan struct{}), poke: newWaker(),
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	old := g.current[o.ID]
-	now = &generation{Offered: o, Installation: installation, N: 1, retiring: make(chan struct{}), done: make(chan struct{}), poke: newWaker()}
 	if old != nil {
 		now.N = old.N + 1
 		g.retireLocked(old)
@@ -94,6 +111,9 @@ func (g *generations) retire(id string) *generation {
 }
 
 func (g *generations) retireLocked(old *generation) {
+	if old.canWake {
+		g.closingWakers[old] = struct{}{}
+	}
 	old.retired = true
 	close(old.retiring)
 	if old.leases == 0 {
@@ -101,6 +121,27 @@ func (g *generations) retireLocked(old *generation) {
 	} else {
 		g.draining[old] = struct{}{}
 	}
+}
+
+// Read both under the same lock so retirement cannot fall between checks.
+func (g *generations) archiveAgent(id string) (current *generation, closing bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for old := range g.closingWakers {
+		if old.ID == id {
+			return nil, true
+		}
+	}
+	return g.current[id], false
+}
+
+func (g *generations) closeRetired(gen *generation) {
+	if c, ok := gen.Agent.(interface{ Close() }); ok && gen.owned {
+		c.Close()
+	}
+	g.mu.Lock()
+	delete(g.closingWakers, gen)
+	g.mu.Unlock()
 }
 
 // acquire leases agent id's current generation, waiting while the agent is
@@ -265,8 +306,7 @@ func (g *generations) all() []*generation {
 	return out
 }
 
-// running is every generation whose plugin may still run processes: the
-// current ones and those draining.
+// running lists current generations and retired ones with leases.
 func (g *generations) running() []*generation {
 	g.mu.Lock()
 	defer g.mu.Unlock()
