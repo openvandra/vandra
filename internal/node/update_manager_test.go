@@ -356,6 +356,55 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 			t.Fatalf("retried: file=%q, %+v", installed(exe), info)
 		}
 	})
+	t.Run("decline survives installing an intermediate release", func(t *testing.T) {
+		m, exe := start()
+		now := time.Now()
+		m.now = func() time.Time { return now }
+		m.try = func(_ context.Context, _ string, r selfupdate.Release) error {
+			if r.Built == 300 {
+				return &trialError{reason: apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_DECLINED}
+			}
+			return nil
+		}
+		publish(300, "3", "/a", true)
+		m.CheckUpdate()
+		if settled(m).LastFailure.GetRetryMs() != now.Add(24*time.Hour).UnixMilli() {
+			t.Fatal("missing original wait")
+		}
+		publish(200, "2", "/b", true)
+		m.CheckUpdate()
+		if settled(m); installed(exe) != "b" {
+			t.Fatal("intermediate release was blocked")
+		}
+		publish(300, "3", "/a", true)
+		for _, manual := range []bool{false, true} {
+			reloaded, file := start()
+			state, err := loadUpdateState(m.dir, 200)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reloaded.state = state
+			reloaded.updater.Built, reloaded.info.Built = 200, 200
+			reloaded.info.Version = "2"
+			at := now.Add(24*time.Hour - time.Second)
+			reloaded.now = func() time.Time { return at }
+			reloaded.CheckUpdate()
+			if settled(reloaded); installed(file) != "old" {
+				t.Fatal("automatic install before the deadline")
+			}
+			if manual {
+				if _, err := reloaded.InstallUpdate(t.Context(), ""); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				at = at.Add(time.Second)
+				reloaded.CheckUpdate()
+			}
+			if settled(reloaded); installed(file) != "a" {
+				t.Fatalf("retry blocked, manual=%v", manual)
+			}
+		}
+	})
 	t.Run("decline waits from last manual attempt through recheck", func(t *testing.T) {
 		publish(200, "2.0.0", "/a", true)
 		m, _ := start()

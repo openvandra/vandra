@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -36,6 +37,33 @@ func TestDeviceRetryAfterOfferChanged(t *testing.T) {
 	manager.wg.Wait()
 	if err == nil || tried != 0 || !strings.Contains(err.Error(), "confirm") {
 		t.Fatalf("stale confirmation: %v, trials: %d", err, tried)
+	}
+}
+
+func TestUpdateHistoryLimitAfterReload(t *testing.T) {
+	var state updateState
+	now := time.Now()
+	for i := 1; i <= 10; i++ {
+		r := selfupdate.Release{Version: "3", Built: 300}
+		r.File.SHA256 = fmt.Sprintf("%064x", i)
+		state = state.failed(r, apppb.UpdateStage_UPDATE_STAGE_TRIAL, apppb.UpdateFailureReason_UPDATE_FAILURE_REASON_CRASHED, true, now)
+	}
+	dir := t.TempDir()
+	if err := state.installed(strings.Repeat("f", 64)).save(dir); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadUpdateState(dir, 200)
+	if err != nil || len(loaded.Refused) != 8 || len(loaded.Earlier) != 8 {
+		t.Fatalf("history: %+v %v", loaded, err)
+	}
+	for i := 1; i <= 10; i++ {
+		digest := fmt.Sprintf("%064x", i)
+		if loaded.refuses(digest) != (i > 2) || (loaded.failureFor(digest) != nil) != (i > 2) {
+			t.Errorf("wrong retention for %d", i)
+		}
+	}
+	if current, err := loadUpdateState(dir, 300); err != nil || len(current.Earlier)+len(current.Refused) != 0 {
+		t.Fatalf("obsolete history: %+v %v", current, err)
 	}
 }
 

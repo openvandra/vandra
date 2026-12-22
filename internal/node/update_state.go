@@ -137,6 +137,17 @@ func (s updateState) waits(sha256 string, now time.Time) bool {
 	return now.UnixMilli() < f.Retry
 }
 
+// Preserve the wait for a different package even when this one installs.
+func (s updateState) archiveFailure(sha256 string) updateState {
+	s.Earlier = slices.DeleteFunc(slices.Clone(s.Earlier), func(old failedRelease) bool { return old.SHA256 == sha256 })
+	if previous := s.Failure; previous != nil && previous.SHA256 != sha256 {
+		s.Earlier = append(s.Earlier, *previous)
+		s.Earlier = s.Earlier[max(0, len(s.Earlier)-maxRefused):]
+	}
+	s.Failure = nil
+	return s
+}
+
 // failed is s once installing r failed at now; automatic says the Node
 // tried on its own.
 func (s updateState) failed(r selfupdate.Release, stage apppb.UpdateStage, reason apppb.UpdateFailureReason, automatic bool, now time.Time) updateState {
@@ -145,11 +156,7 @@ func (s updateState) failed(r selfupdate.Release, stage apppb.UpdateStage, reaso
 	if was := s.failureFor(what.SHA256); was != nil {
 		next.Attempts, next.Retry = was.Attempts, was.Retry
 	}
-	s.Earlier = slices.DeleteFunc(slices.Clone(s.Earlier), func(old failedRelease) bool { return old.SHA256 == what.SHA256 })
-	if previous := s.Failure; previous != nil && previous.SHA256 != what.SHA256 {
-		s.Earlier = append(s.Earlier, *previous)
-		s.Earlier = s.Earlier[max(0, len(s.Earlier)-maxRefused):]
-	}
+	s = s.archiveFailure(what.SHA256)
 	refused := stage == apppb.UpdateStage_UPDATE_STAGE_TRIAL && buildAtFault(reason)
 	if refused {
 		s.Refused = append(slices.DeleteFunc(slices.Clone(s.Refused), func(r refusedRelease) bool { return r.SHA256 == what.SHA256 }), what)
@@ -175,10 +182,8 @@ func (s updateState) failed(r selfupdate.Release, stage apppb.UpdateStage, reaso
 
 // installed is s once sha256 took the running build's place.
 func (s updateState) installed(sha256 string) updateState {
-	s.Earlier = slices.DeleteFunc(slices.Clone(s.Earlier), func(old failedRelease) bool { return old.SHA256 == sha256 })
 	s.Refused = slices.DeleteFunc(slices.Clone(s.Refused), func(r refusedRelease) bool { return r.SHA256 == sha256 })
-	s.Failure = nil
-	return s
+	return s.archiveFailure(sha256)
 }
 
 // lastFailure is what clients are told of the last failure.
