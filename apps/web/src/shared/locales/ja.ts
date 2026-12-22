@@ -261,7 +261,7 @@ export const ja = {
   "sharing.event19": "プラグインの権限が確認待ちです",
   "sharing.event20": "プラグインの権限を取り消しました",
   "sharing.event21": "プラグインの権限が使用されました",
-  "sharing.event22": "プラグインの権限の変更を拒否しました",
+  "sharing.event22": "プラグインの操作が拒否されました",
   "sharing.event23": "プロンプトに回答しました",
   "sharing.event24": "プラグインを有効にしました",
   "sharing.event25": "プラグインを無効にしました",

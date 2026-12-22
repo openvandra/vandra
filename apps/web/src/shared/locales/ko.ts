@@ -260,7 +260,7 @@ export const ko = {
   "sharing.event19": "플러그인 권한이 확인을 기다리고 있습니다",
   "sharing.event20": "플러그인 권한을 취소했습니다",
   "sharing.event21": "플러그인 권한을 사용했습니다",
-  "sharing.event22": "플러그인 권한 변경을 거부했습니다",
+  "sharing.event22": "플러그인 작업이 거부되었습니다",
   "sharing.event23": "프롬프트에 답했습니다",
   "sharing.event24": "플러그인을 활성화했습니다",
   "sharing.event25": "플러그인을 비활성화했습니다",

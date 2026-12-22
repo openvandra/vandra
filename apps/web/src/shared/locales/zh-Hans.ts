@@ -256,7 +256,7 @@ export const zhHans = {
   "sharing.event19": "插件权限等待确认",
   "sharing.event20": "插件权限已撤销",
   "sharing.event21": "插件权限已使用",
-  "sharing.event22": "插件权限变更被拒绝",
+  "sharing.event22": "插件操作被拒绝",
   "sharing.event23": "已回答提示",
   "sharing.event24": "插件已启用",
   "sharing.event25": "插件已停用",

@@ -259,7 +259,7 @@ export const en = {
   "sharing.event19": "Plugin permission waiting for confirmation",
   "sharing.event20": "Plugin permission revoked",
   "sharing.event21": "Plugin permission used",
-  "sharing.event22": "Plugin permission change refused",
+  "sharing.event22": "Plugin operation refused",
   "sharing.event23": "Answered a prompt",
   "sharing.event24": "Plugin enabled",
   "sharing.event25": "Plugin disabled",
