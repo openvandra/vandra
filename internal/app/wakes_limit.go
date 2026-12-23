@@ -3,6 +3,8 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"time"
@@ -100,15 +102,15 @@ func wakingOnly(p Process) bool { return p.Wakes != "" && !p.Tasks && !p.Carries
 // with memory short, those of the sessions longest without a turn first.
 // It says how many it asked.
 func (a *App) trimWaking(ctx context.Context, memory uint64, short bool, now time.Time) (asked int, err error) {
-	found, others, err := a.wakingNow(ctx)
-	if err != nil || len(found) <= wakingMost(memory, others) && !short {
-		return 0, err
+	found, others, unsaid := a.wakingNow(ctx)
+	if len(found) <= wakingMost(memory, others) && !short {
+		return 0, unsaid
 	}
 	var kept []waking
 	for _, w := range found {
 		resting, ran, err := a.resting(ctx, w.agent, w.id)
 		if err != nil {
-			return 0, err
+			return 0, errors.Join(unsaid, err)
 		}
 		if !resting {
 			others++
@@ -148,23 +150,14 @@ func (a *App) trimWaking(ctx context.Context, memory uint64, short bool, now tim
 		}
 		asked++
 	}
-	return asked, nil
+	return asked, unsaid
 }
 
 // wakingNow are the processes with a wakeup scheduled and no other work
-// known, and how many others there are, but for those being stopped.
+// known, and how many others there are, but for those being stopped. An
+// error tells of agents that do not say, whose processes are left out.
 func (a *App) wakingNow(ctx context.Context) (found []waking, others int, err error) {
-	ctx, cancel := context.WithTimeout(ctx, processesAsk)
-	defer cancel()
-	for _, gen := range a.gens.running() {
-		r, ok := as[Running](gen.Agent)
-		if !ok {
-			continue
-		}
-		procs, err := r.Processes(ctx)
-		if err != nil {
-			return nil, 0, err
-		}
+	_, err = a.askProcesses(ctx, func(gen *generation, procs map[string]Process) {
 		current := a.gens.currentOf(gen.ID) == gen
 		for id, p := range procs {
 			switch {
@@ -175,8 +168,31 @@ func (a *App) wakingNow(ctx context.Context) (found []waking, others int, err er
 				others++
 			}
 		}
+	})
+	return found, others, err
+}
+
+// askProcesses gives use the processes of each agent running. Each has a
+// time of its own to answer: one that does not holds up no other. Those
+// that do not say are silent, by id, and failed tells why.
+func (a *App) askProcesses(ctx context.Context, use func(*generation, map[string]Process)) (silent map[string]bool, failed error) {
+	silent = map[string]bool{}
+	for _, gen := range a.gens.running() {
+		r, ok := as[Running](gen.Agent)
+		if !ok {
+			continue
+		}
+		asking, cancel := context.WithTimeout(ctx, processesAsk)
+		procs, err := r.Processes(asking)
+		cancel()
+		if err != nil {
+			silent[gen.ID] = true
+			failed = errors.Join(failed, fmt.Errorf("agent %s: %w", gen.ID, err))
+			continue
+		}
+		use(gen, procs)
 	}
-	return found, others, nil
+	return silent, failed
 }
 
 // resting says whether session id has nothing under way that its process

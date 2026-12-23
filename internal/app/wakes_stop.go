@@ -56,7 +56,7 @@ func (a *App) stopWaking(ctx context.Context, id string, why wakesWhy, l *lease)
 	if !wakingOnly(p) {
 		return nil
 	}
-	if err := a.settleWakeStop(ctx, id, procs); err != nil {
+	if err := a.settleWakeStop(ctx, id, procs, nil); err != nil {
 		return err
 	}
 	var r SessionRef
@@ -101,8 +101,9 @@ func (a *App) stopWaking(ctx context.Context, id string, why wakesWhy, l *lease)
 
 // settleWakeStop makes what session id says of its wakeups true, if a stop
 // of its process was left undecided: with the same process still among
-// procs it no longer says they were stopped.
-func (a *App) settleWakeStop(ctx context.Context, id string, procs map[string]Process) error {
+// procs it no longer says they were stopped. procs has none
+// of the silent agents'.
+func (a *App) settleWakeStop(ctx context.Context, id string, procs map[string]Process, silent map[string]bool) error {
 	var stop *wakeStop
 	var r SessionRef
 	var agent string
@@ -131,10 +132,12 @@ func (a *App) settleWakeStop(ctx context.Context, id string, procs map[string]Pr
 	runs := listed && p.Pid == stop.Pid
 	if !listed && r.ID != "" {
 		gen := a.gens.currentOf(agent)
-		if gen == nil {
+		if gen == nil || silent[agent] {
 			return errWakesUnsettled
 		}
-		if d, ok := as[Dormancy](gen.Agent); !ok || !d.Dormant(ctx, r) {
+		asking, cancel := context.WithTimeout(ctx, processesAsk)
+		defer cancel()
+		if d, ok := as[Dormancy](gen.Agent); !ok || !d.Dormant(asking, r) {
 			return errWakesUnsettled
 		}
 	}
@@ -175,24 +178,13 @@ func (a *App) settleWakeStops(ctx context.Context) error {
 	}); err != nil || len(ids) == 0 {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, processesAsk)
-	defer cancel()
 	all := map[string]Process{}
-	for _, gen := range a.gens.running() {
-		if r, ok := as[Running](gen.Agent); ok {
-			procs, err := r.Processes(ctx)
-			if err != nil {
-				return err
-			}
-			maps.Copy(all, procs)
-		}
-	}
-	var failed error
+	silent, failed := a.askProcesses(ctx, func(_ *generation, procs map[string]Process) { maps.Copy(all, procs) })
 	for _, id := range ids {
 		if a.stopAsked(id) || a.stopBusy(id) {
 			continue
 		}
-		if err := a.settleWakeStop(ctx, id, all); err != nil && !errors.Is(err, errWakesUnsettled) {
+		if err := a.settleWakeStop(ctx, id, all, silent); err != nil && !errors.Is(err, errWakesUnsettled) {
 			failed = errors.Join(failed, err)
 		}
 	}

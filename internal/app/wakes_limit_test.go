@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -203,6 +204,38 @@ func TestAStaleListHoldsAProcessForAWhile(t *testing.T) {
 	note := f.session(child).GetLastTurn().GetNote()
 	if !note.GetWakeupsStopped().GetIncomplete() || !strings.Contains(noteText(note), "may be incomplete") {
 		t.Fatalf("says %v", note)
+	}
+}
+
+// muteAgent never says what it runs.
+type muteAgent struct{ *gate }
+
+func (muteAgent) Processes(context.Context) (map[string]Process, error) {
+	return nil, errors.New("no answer")
+}
+
+// An agent that does not say what it runs keeps no other's processes from
+// being stopped, nor from being known to have been.
+func TestASilentAgentHoldsUpNoOther(t *testing.T) {
+	f, agent, child := residentChild(t)
+	// They are asked in no order: of so many some come first.
+	for i := range 20 {
+		f.app.gens.register(Offered{ID: fmt.Sprintf("mute-%d", i), Name: "Mute", Agent: muteAgent{f.agent}}, "")
+	}
+	agent.waits(f, child, keptProcess(), 1000)
+	agent.stopSession = func(id string) error {
+		agent.processes.Delete(id)
+		return errors.New("cut off")
+	}
+	if n, err := f.app.trimWaking(f.ctx, 64<<30, true, time.Now()); n != 1 || err == nil {
+		t.Fatalf("asked %d, %v", n, err)
+	}
+	f.stopsDone()
+	if !f.stopLeft(child) {
+		t.Fatal("nothing to settle")
+	}
+	if err := f.app.settleWakeStops(f.ctx); err == nil || f.stopLeft(child) {
+		t.Fatalf("not settled: %v", err)
 	}
 }
 
