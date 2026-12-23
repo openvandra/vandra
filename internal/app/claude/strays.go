@@ -105,11 +105,7 @@ func (a *Agent) markStray(id, socket string) {
 // adoptLater goes on trying to take on the Claude Code held on socket,
 // until it is or has gone.
 func (a *Agent) adoptLater(socket string, every time.Duration, tries int) {
-	defer func() {
-		a.mu.Lock()
-		delete(a.adopting, socket)
-		a.mu.Unlock()
-	}()
+	defer a.doneAdopting(socket)
 	for range tries {
 		time.Sleep(every)
 		if stuckOn(socket) {
@@ -118,17 +114,17 @@ func (a *Agent) adoptLater(socket string, every time.Duration, tries int) {
 		if a.adoptOne(context.Background(), socket) {
 			return
 		}
-		a.markUnlisted(socket)
+		// That one of no known session cannot be was said the first time.
+		if a.sessionOn(socket) != "" {
+			a.markUnlisted(socket)
+		}
 	}
 }
 
 // markUnlisted has the Claude Code held on socket listed if it is not yet,
-// as it could not be while its holder was stuck.
+// unless it is this Node's own by now.
 func (a *Agent) markUnlisted(socket string) {
 	id := a.sessionOn(socket)
-	if id == "" {
-		return
-	}
 	a.mu.Lock()
 	adopting := a.adoptingAt(socket)
 	a.mu.Unlock()
@@ -146,9 +142,34 @@ func (a *Agent) markUnlisted(socket string) {
 	}
 }
 
+// beginAdopting has whatever connects to socket wait for its turn, until
+// doneAdopting: a holder serves only the last to connect, so taking on or
+// listing the Claude Code there would else cut off a turn's connection. It
+// comes before looking whether a session has that Claude Code already: one
+// whose turn attaches without waiting has its slot by then, and is seen.
+// It says no while closing, or while the same is under way already.
+func (a *Agent) beginAdopting(socket string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closing || a.adopting[socket] != nil {
+		return false
+	}
+	if a.adopting == nil {
+		a.adopting = map[string]*sync.Mutex{}
+	}
+	a.adopting[socket] = &sync.Mutex{}
+	return true
+}
+
+func (a *Agent) doneAdopting(socket string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.adopting, socket)
+}
+
 // adoptingAt is what is held while the Claude Code on socket is being taken
-// on after it did not answer, nil where none is: attaching for a turn
-// meanwhile, either would take it from the other. Called with a.mu held.
+// on or listed, nil where neither is: attaching for a turn meanwhile,
+// either would take it from the other. Called with a.mu held.
 func (a *Agent) adoptingAt(socket string) *sync.Mutex { return a.adopting[socket] }
 
 // attach attaches to the holder on socket for a session with a slot in

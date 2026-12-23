@@ -115,7 +115,7 @@ type Agent struct {
 	mu    sync.Mutex
 	procs map[string]*session
 	// strays are the holders of Claude Codes not taken on, by session;
-	// adopting has a lock for each socket that is tried again.
+	// adopting has a lock for each socket being taken on, or to be again.
 	strays   map[string]agentprocess.Server
 	adopting map[string]*sync.Mutex
 	// woke is told the sessions whose Claude Code begins a turn on its own;

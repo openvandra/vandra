@@ -100,8 +100,17 @@ func (h *harness) takenOn(pid int) {
 // saidStuck has every holder said to be stuck, besides those that are.
 var saidStuck atomic.Bool
 
+// beforeListing is told the socket of one about to be listed, or tried
+// again.
+var beforeListing atomic.Pointer[func(socket string)]
+
 func init() {
-	stuckOn = func(socket string) bool { return saidStuck.Load() || agentprocess.Stuck(socket) }
+	stuckOn = func(socket string) bool {
+		if f := beforeListing.Load(); f != nil {
+			(*f)(socket)
+		}
+		return saidStuck.Load() || agentprocess.Stuck(socket)
+	}
 }
 
 // While a try at a holder has not come back the Node makes no other by

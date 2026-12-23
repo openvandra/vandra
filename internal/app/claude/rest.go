@@ -126,22 +126,17 @@ func (a *Agent) adoptResting(ctx context.Context) {
 		if b, err := hex.DecodeString(e.Name()); err != nil || len(b) != 8 {
 			continue
 		}
-		if a.adoptOne(ctx, path) {
+		// Turns go on meanwhile: one may have this session by now, or come
+		// for it at any point from here on.
+		if !a.beginAdopting(path) {
 			continue
 		}
-		a.markStray(a.sessionOn(path), path)
-		a.mu.Lock()
-		if a.adopting == nil {
-			a.adopting = map[string]*sync.Mutex{}
+		if a.adoptOne(ctx, path) {
+			a.doneAdopting(path)
+			continue
 		}
-		again := a.adopting[path] == nil && !a.closing
-		if again {
-			a.adopting[path] = &sync.Mutex{}
-		}
-		a.mu.Unlock()
-		if again {
-			go a.adoptLater(path, strayEvery, strayTries)
-		}
+		a.markUnlisted(path)
+		go a.adoptLater(path, strayEvery, strayTries)
 	}
 }
 
