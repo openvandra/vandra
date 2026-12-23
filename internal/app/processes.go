@@ -60,6 +60,13 @@ type Process struct {
 	Idle          bool
 }
 
+// processesSoon is r's processes, asked for no longer than processesAsk.
+func processesSoon(ctx context.Context, r Running) (map[string]Process, error) {
+	ctx, cancel := context.WithTimeout(ctx, processesAsk)
+	defer cancel()
+	return r.Processes(ctx)
+}
+
 // processesNow is each agent process running now, by session id, measured.
 func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess, error) {
 	ctx, cancel := context.WithTimeout(ctx, processesAsk)

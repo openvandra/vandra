@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -174,6 +175,35 @@ func TestAStopCutOffWaitsForWhatIsNotTakenOn(t *testing.T) {
 			if n := f.session(child).GetLastTurn().GetNote(); (n != nil) != c.says {
 				t.Fatalf("says %v, want stopped %v", n, c.says)
 			}
+		})
+	}
+}
+
+// slowAgent says what it runs only once it is no longer waited for.
+type slowAgent struct{ *residentAgent }
+
+func (slowAgent) Processes(ctx context.Context) (map[string]Process, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// An agent that does not say what it runs keeps no stop waiting for good.
+func TestAStopWaitsOnlySoLongForWhatRuns(t *testing.T) {
+	// Each waits for all of processesAsk.
+	startsProcesses(t)
+	f, agent, child := residentChild(t)
+	l := &lease{generation: &generation{Offered: Offered{Agent: slowAgent{agent}}}}
+	for name, stop := range map[string]func(context.Context) error{
+		"for its wakeups": func(ctx context.Context) error { return f.app.stopWaking(ctx, child, wakesWhy{}, l) },
+		"idle":            func(ctx context.Context) error { return f.app.stopIdle(ctx, child, l) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(f.ctx, 2*processesAsk)
+			defer cancel()
+			if err := stop(ctx); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+				t.Fatalf("gave %v, waited to the end: %v", err, ctx.Err())
+			}
+			agent.runs(t, child)
 		})
 	}
 }

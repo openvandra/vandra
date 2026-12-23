@@ -72,7 +72,7 @@ func (a *App) stopIdle(ctx context.Context, id string, l *lease) error {
 		return err
 	}
 	// Asked last, to have what was listed meanwhile.
-	procs, err := running.Processes(ctx)
+	procs, err := processesSoon(ctx, running)
 	if err != nil || !idleProcess(procs[id]) {
 		return err
 	}

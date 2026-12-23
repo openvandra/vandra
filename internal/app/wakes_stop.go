@@ -48,7 +48,7 @@ func (a *App) stopWaking(ctx context.Context, id string, why wakesWhy, l *lease)
 	if !stops || !lists {
 		return nil
 	}
-	procs, err := running.Processes(ctx)
+	procs, err := processesSoon(ctx, running)
 	if err != nil {
 		return err
 	}
