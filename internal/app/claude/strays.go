@@ -23,6 +23,15 @@ var (
 	strayTries = 24
 )
 
+// stuckOn says whether an earlier try at a holder never came back: then it
+// is not tried again but by the user, as few tries may be out. A variable
+// for tests.
+var stuckOn = agentprocess.Stuck
+
+// stuckGrace is how long a try given up on has to come back, as one does
+// that only took too long.
+const stuckGrace = time.Second
+
 // sessionFile, beside a holder's socket, names its session, which the
 // socket's own name does not tell and a holder that is silent cannot say.
 const sessionFile = ".session"
@@ -72,6 +81,12 @@ func (a *Agent) markStray(id, socket string) {
 		slog.Warn("a Claude Code whose holder does not answer cannot be listed: its session is not known", "socket", socket)
 		return
 	}
+	for end := time.Now().Add(stuckGrace); stuckOn(socket); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			slog.Warn("a Claude Code whose holder cannot be reached is not listed yet", "session", id)
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), adoptTimeout)
 	defer cancel()
 	holder, err := agentprocess.ServerOf(ctx, socket)
@@ -97,9 +112,37 @@ func (a *Agent) adoptLater(socket string, every time.Duration, tries int) {
 	}()
 	for range tries {
 		time.Sleep(every)
+		if stuckOn(socket) {
+			continue
+		}
 		if a.adoptOne(context.Background(), socket) {
 			return
 		}
+		a.markUnlisted(socket)
+	}
+}
+
+// markUnlisted has the Claude Code held on socket listed if it is not yet,
+// as it could not be while its holder was stuck.
+func (a *Agent) markUnlisted(socket string) {
+	id := a.sessionOn(socket)
+	if id == "" {
+		return
+	}
+	a.mu.Lock()
+	adopting := a.adoptingAt(socket)
+	a.mu.Unlock()
+	if adopting != nil {
+		adopting.Lock()
+		defer adopting.Unlock()
+	}
+	a.mu.Lock()
+	_, listed := a.strays[id]
+	// Asking who serves it would take it from this Node's own process.
+	skip := listed || a.closing || a.ownLocked(socket)
+	a.mu.Unlock()
+	if !skip {
+		a.markStray(id, socket)
 	}
 }
 

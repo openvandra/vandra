@@ -157,7 +157,7 @@ func ForceSocket(ctx context.Context, socket string) error {
 	// Listing is given a time of its own: a busy machine is slow at both.
 	listing, cancel := context.WithTimeout(ctx, forceWait)
 	defer cancel()
-	agents, err := aside(listing, func() ([]identity, error) { return agentsOf(listing, holder) }, func([]identity) {})
+	agents, err := aside(listing, socket, func() ([]identity, error) { return agentsOf(listing, holder) }, func([]identity) {})
 	for _, agent := range agents {
 		err = errors.Join(err, killOnce(agent, true))
 	}

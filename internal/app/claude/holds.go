@@ -60,11 +60,12 @@ var errTurnRunning = errors.New("claude: a turn of this conversation started bef
 
 // endLeftover ends the Claude Code an earlier Node left on socket, which
 // no turn follows: a new one takes its place. A holder that has not let go
-// by leftoverTimeout is ended itself.
+// by leftoverTimeout is ended itself, as is one an earlier try never came
+// back from, at once: asking it again would only cost another try.
 func endLeftover(ctx context.Context, socket string) error {
 	within, cancel := context.WithTimeout(ctx, leftoverTimeout)
 	defer cancel()
-	for {
+	for !stuckOn(socket) && within.Err() == nil {
 		h, err := agentprocess.Attach(within, socket)
 		if errors.Is(err, agentprocess.ErrNotHeld) {
 			return nil
@@ -74,17 +75,17 @@ func endLeftover(ctx context.Context, socket string) error {
 		}
 		select {
 		case <-within.Done():
-			err := ctx.Err()
-			if err == nil {
-				err = agentprocess.ForceSocket(ctx, socket)
-			}
-			if err != nil {
-				return fmt.Errorf("claude: ending the process an earlier Node left: %w", err)
-			}
-			return nil
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+	err := ctx.Err()
+	if err == nil {
+		err = agentprocess.ForceSocket(ctx, socket)
+	}
+	if err != nil {
+		return fmt.Errorf("claude: ending the process an earlier Node left: %w", err)
+	}
+	return nil
 }
 
 // endHeld ends the Claude Code h holds, as kill does.

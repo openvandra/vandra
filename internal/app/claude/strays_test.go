@@ -4,8 +4,11 @@ package claude
 
 import (
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 )
 
 // leftWedged has h's session left with work by an earlier Node, its holder
@@ -72,20 +75,85 @@ func TestAClaudeCodeThatAnswersLateIsTakenOn(t *testing.T) {
 	h := heldHarness(t)
 	pid, holder := leftWedged(t, h)
 	thaw(t, holder)
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if p := h.running(sid); p != nil && p.h.Pid == pid && p.alive() {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("never taken on")
-		}
-	}
+	h.takenOn(pid)
 	if _, err := h.turn(ctx(t), "again"); err != nil {
 		t.Fatal(err)
 	}
 	if n := h.launches(); n != 1 {
 		t.Fatalf("launched %d times", n)
 	}
+}
+
+// takenOn waits for h's Node to have the Claude Code pid as its session's.
+func (h *harness) takenOn(pid int) {
+	h.t.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if p := h.running(sid); p != nil && p.h.Pid == pid && p.alive() {
+			return
+		}
+		if time.Now().After(end) {
+			h.t.Fatal("never taken on")
+		}
+	}
+}
+
+// saidStuck has every holder said to be stuck, besides those that are.
+var saidStuck atomic.Bool
+
+func init() {
+	stuckOn = func(socket string) bool { return saidStuck.Load() || agentprocess.Stuck(socket) }
+}
+
+// While a try at a holder has not come back the Node makes no other by
+// itself, leaving those there are to the user; and goes on once it has.
+func TestAStuckHolderIsNotTriedAgainByItself(t *testing.T) {
+	straysAt(t, 50*time.Millisecond, 400)
+	h := heldHarness(t)
+	saidStuck.Store(true)
+	defer saidStuck.Store(false)
+	pid, holder := leftWedged(t, h)
+	if h.running(sid) != nil {
+		t.Fatal("answered though stopped")
+	}
+	if h.listed(sid) {
+		t.Fatal("asked who serves it")
+	}
+	thaw(t, holder)
+	time.Sleep(500 * time.Millisecond)
+	if h.running(sid) != nil {
+		t.Fatal("tried again")
+	}
+	saidStuck.Store(false)
+	h.takenOn(pid)
+}
+
+// One that could not be listed for being stuck is once that is over.
+func TestAStuckHolderIsListedOnceItCanBe(t *testing.T) {
+	straysAt(t, 50*time.Millisecond, 400)
+	h := heldHarness(t)
+	saidStuck.Store(true)
+	defer saidStuck.Store(false)
+	leftWedged(t, h)
+	saidStuck.Store(false)
+	for end := time.Now().Add(20 * time.Second); !h.listed(sid); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("never listed")
+		}
+	}
+}
+
+// Stopping one that is stuck goes straight to ending it: attaching first
+// would cost the user a try and half a minute.
+func TestStopEndsAStuckHolderAtOnce(t *testing.T) {
+	defer func(d time.Duration) { leftoverTimeout = d }(leftoverTimeout)
+	leftoverTimeout = time.Hour
+	straysAt(t, time.Hour, 0)
+	h := heldHarness(t)
+	pid, _ := leftWedged(t, h)
+	saidStuck.Store(true)
+	defer saidStuck.Store(false)
+	h.stops()
+	h.gone(pid)
 }
 
 // What an earlier Node left is taken on though more run than may: left
