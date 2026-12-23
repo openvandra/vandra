@@ -25,3 +25,12 @@ it("waits for projects and history even when the composer is ready, but not unre
   history.synced = true;
   expect(nodeSync([...mirrors, { collection: AUDIT, synced: false }]).synced).toBe(true);
 });
+
+it("waits for saved conversation choices before the composer becomes ready", () => {
+  const mirrors = collections.map((collection) => ({ collection, synced: true }));
+  const sessions = mirrors.find((m) => m.collection === SESSIONS)!;
+  sessions.synced = false;
+  expect(nodeSync(mirrors).composerSynced).toBe(false);
+  sessions.synced = true;
+  expect(nodeSync(mirrors).composerSynced).toBe(true);
+});
