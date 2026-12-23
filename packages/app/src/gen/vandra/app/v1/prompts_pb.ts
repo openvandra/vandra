@@ -479,4 +479,3 @@ export enum PromptWithdrawal {
  */
 export const PromptWithdrawalSchema: GenEnum<PromptWithdrawal> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_prompts, 1);
-

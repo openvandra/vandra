@@ -1,6 +1,6 @@
 import { type Agent, BaseMode, type CatalogProvider, type ProviderResolution } from "@vandra/app";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
+import { referenceItems, referenceOf, referenceValue } from "./priceReference.ts";
 import { agentNames, agentsOf } from "./providers.ts";
 import {
   type Choice,
@@ -41,6 +43,7 @@ export function ProviderTargetFields({
   wanted,
   dialects,
   resolution,
+  catalogs,
   catalogName,
   onChange,
 }: {
@@ -50,6 +53,8 @@ export function ProviderTargetFields({
   wanted: string[];
   dialects: string[];
   resolution: ProviderResolution | undefined;
+  // catalogs are the catalogued providers a relay can be priced as.
+  catalogs: CatalogProvider[];
   catalogName: (id: string) => string;
   onChange: (draft: TargetDraft) => void;
 }) {
@@ -106,6 +111,18 @@ export function ProviderTargetFields({
               </div>
             </Field>
           )}
+          <ChoiceField
+            id="provider-price-reference"
+            label={t("prices.reference")}
+            description={t("prices.referenceHistory")}
+            value={referenceValue(draft.priceReference)}
+            items={referenceItems(catalogs, referenceValue(draft.priceReference))}
+            onChange={(v) => {
+              const { priceReference: _, ...rest } = draft;
+              const ref = referenceOf(v);
+              onChange(ref ? { ...rest, priceReference: ref } : rest);
+            }}
+          />
         </>
       ) : (
         <CatalogFields draft={draft} catalog={catalog} choices={choices} onChange={onChange} />
@@ -125,7 +142,7 @@ export function ProviderTargetFields({
             </div>
           </Field>
         ) : c.kind === "message" ? (
-          <FieldError key={c.text}>{c.text}</FieldError>
+          <PrivateError key={c.text}>{c.text}</PrivateError>
         ) : null,
       )}
       {offered.length > 0 && (
@@ -273,11 +290,13 @@ function ChoiceField({
   label,
   value,
   items,
+  description,
   invalid = false,
   onChange,
 }: {
   id: string;
   label: string;
+  description?: string;
   value: string;
   items: { value: string; label: string }[];
   invalid?: boolean;
@@ -285,7 +304,10 @@ function ChoiceField({
 }) {
   return (
     <Field orientation="responsive" data-invalid={invalid || undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldContent>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        {description && <FieldDescription>{description}</FieldDescription>}
+      </FieldContent>
       <Select
         items={items}
         value={value}

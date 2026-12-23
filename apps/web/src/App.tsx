@@ -31,6 +31,8 @@ import styles from "./shared/BrandMark.module.css";
 import { BrandWait } from "./shared/BrandWait.tsx";
 import doodle from "./shared/Doodle.module.css";
 import { brandPalette } from "./shared/Doodle.tsx";
+import { useMasking } from "./shared/Masked.tsx";
+import { privateText } from "./shared/masking.ts";
 import { t } from "./shared/messages.ts";
 import { PairAgain, PairAgainContext } from "./shared/PairAgain.tsx";
 import { firstLaunch, reportView } from "./shared/shell.ts";
@@ -188,6 +190,7 @@ function SaveFailed({
   phase: Extract<Phase, { kind: "save-failed" }>;
   onPhase: (phase: Phase) => void;
 }) {
+  const masked = useMasking();
   const [saving, setSaving] = useState(false);
   async function retry() {
     setSaving(true);
@@ -205,7 +208,7 @@ function SaveFailed({
       <div className={`${doodle.enter} flex flex-col items-center gap-6`}>
         <Critter id="here" mood="sad" size={88} umbrella icon={own} />
         <p className="max-w-sm text-center text-muted-foreground text-sm" role="status">
-          {t("pair.saveFailed", { error: phase.error })}
+          {privateText(t("pair.saveFailed", { error: phase.error }), masked)}
         </p>
         <Button disabled={saving} onClick={() => void retry()}>
           {t("pair.retry")}

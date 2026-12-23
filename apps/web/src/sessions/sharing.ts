@@ -8,7 +8,12 @@ import {
   ShareLevel,
   ShareState,
 } from "@vandra/app";
+import { t } from "../shared/messages.ts";
 import type { SharedRow } from "./sharedRows.ts";
+
+// A newer Node can report a kind this page does not know.
+export const auditLabel = (kind: AuditKind) =>
+  t(`sharing.event${kind in AuditKind ? kind : AuditKind.UNSPECIFIED}`);
 
 export const shareHex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");

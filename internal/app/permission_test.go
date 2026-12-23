@@ -119,6 +119,46 @@ func TestPermissionChangeWithinATurn(t *testing.T) {
 	f.waitIdle(sid)
 }
 
+func TestPermissionFailureRecordsFailedRevisionAndResistsStaleApplied(t *testing.T) {
+	var c *changingGate
+	f := newFixtureWith(t, func(g *gate) Agent {
+		c = &changingGate{gate: g, set: make(chan SessionRef, 1)}
+		return c
+	})
+	create(f)
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "a"})
+	f.started("a")
+	f.until("applied ask", appliedIs("ask", 1))
+
+	c.fail = errors.New("refused")
+	f.must("session.update", setPermission("full", 1))
+	<-c.set
+	f.until("refusal reported", func(s *apppb.Session) bool {
+		return s.GetApplied().GetError() == "refused"
+	})
+	s := f.session(sid)
+	if a := s.GetApplied(); a.GetLevel() != "ask" || a.GetRevision() != s.GetPermissionRevision() {
+		t.Fatalf("applied=%v, want level=ask revision=%d", a, s.GetPermissionRevision())
+	}
+	// A stale Applied() for the turn's starting revision must not clear the newer failure.
+	applied(s, "ask", 1, nil)
+	if a := s.GetApplied(); a.GetError() != "refused" || a.GetRevision() != 2 || a.GetLevel() != "ask" {
+		t.Fatalf("stale applied overwrote failure: %v", a)
+	}
+	// Replaying an older permission revision remains strictly rejected.
+	f.reject("stale", "session.update", setPermission("ask", 1))
+	f.agent.release <- nil
+	f.waitIdle(sid)
+
+	// Next turn applies revision 2 and clears the mid-turn error.
+	c.fail = nil
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "b"})
+	f.started("b")
+	f.until("applied full", appliedIs("full", 2))
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
 // When the agent changes level itself the session follows, rather than
 // changing it back.
 func TestAgentMovingLevelIsFollowed(t *testing.T) {

@@ -2,6 +2,8 @@ import type { Remote } from "@bowl42/keywire/state";
 import { Wifi01Icon } from "@hugeicons/core-free-icons";
 import { decodeLan, LAN } from "@vandra/app";
 import { useCollection } from "../node/hooks.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { AccessRow } from "./AccessRow.tsx";
 import { lanUrls } from "./devices.ts";
@@ -13,13 +15,14 @@ export function LanServing({ client, node }: { client: Remote; node?: string | u
   const lan = row && decodeLan(row.data);
   const urls = lan?.urls ?? [];
   const first = urls[lanUrls(urls).primary[0] ?? 0];
+  const masked = useMasking();
   return (
     <AccessRow
       icon={Wifi01Icon}
       title={t("lan.title")}
       value={rows && (lan?.enabled && first ? urlHost(first) : t("lan.off"))}
       tone={lan?.error ? "destructive" : lan?.enabled ? "success" : "neutral"}
-      status={lan?.error || undefined}
+      status={privateText(lan?.error ?? "", masked) || undefined}
       route={{ kind: "devices", page: "lan", ...(node ? { node } : {}) }}
     />
   );

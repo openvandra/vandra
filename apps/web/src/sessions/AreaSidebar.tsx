@@ -18,6 +18,7 @@ import {
   type AppAreaSection,
 } from "@/components/agent-app/agent-app-sidebar";
 import type { NodeClient } from "../node/nodes.ts";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import type { Area } from "./area.ts";
@@ -37,7 +38,7 @@ import {
   placeSections,
   providerPlaces,
 } from "./providerPlaces.ts";
-import { everyAgent, providerReach, spokenDialects } from "./providers.ts";
+import { everyAgent, providerLabel, providerReach, spokenDialects } from "./providers.ts";
 import { type Route, routeHref, sharingViews } from "./route.ts";
 import { sharingLabels } from "./SharingPage.tsx";
 import { type SettingsPageId, settingsLabels } from "./settingsPages.ts";
@@ -79,6 +80,7 @@ export function AreaSidebar({
   onNewConversation: () => void;
   labels: Partial<AgentAppAreaSidebarLabels>;
 }) {
+  const masked = useMasking();
   const href = (r: Route) => routeHref(r, entryKey);
   // The Node this one came in through, which lists the Network's relays.
   const entry = nodes.find((n) => n.entry.key === entryKey) ?? nodes[0]!;
@@ -90,7 +92,7 @@ export function AreaSidebar({
     id: "nodes",
     items: nodes.map((node) => ({
       id: node.entry.key,
-      label: node.entry.name,
+      label: providerLabel(node.entry.name, true, masked),
       icon: <NodeIcon os={node.entry.os} />,
       count: <NodeConnectionMark node={node} />,
       current:
@@ -270,7 +272,7 @@ export function AreaSidebar({
       const off = p.node && ownOffCount(p.node);
       return {
         id: placeKey(p),
-        label: p.name,
+        label: providerLabel(p.name, !!p.node, masked),
         icon: p.node ? (
           <NodeIcon os={p.node.os} />
         ) : (
@@ -285,8 +287,8 @@ export function AreaSidebar({
                 ),
               }
             : p.provider && owners.has(p.provider.id)
-              ? { count: providerReach(ownerName(machines, owners, p.provider.id)) }
-              : p.provider?.keyHint
+              ? { count: providerReach(ownerName(machines, owners, p.provider.id), masked) }
+              : !masked && p.provider?.keyHint
                 ? { count: <span className="font-mono">{p.provider.keyHint}</span> }
                 : {}),
         current:

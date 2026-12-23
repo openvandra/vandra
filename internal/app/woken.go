@@ -24,6 +24,12 @@ type Waker interface {
 	FollowWoken(ctx context.Context, s SessionRef, out Output) error
 }
 
+// Dormancy is a Waker's guarantee that no independent turn can begin
+// until the Node next starts work or a process for this session.
+type Dormancy interface {
+	Dormant(ctx context.Context, s SessionRef) bool
+}
+
 // listenWoken has a Waker agent touch the sessions that begin a turn on
 // their own, for step to follow, and a Pruner ask which have background
 // tasks running.
@@ -90,8 +96,12 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processA
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
 	t := &turn{level: level, agent: agent, ref: r, woken: true, planless: planless, use: apppb.AgentUse_AGENT_USE_SCHEDULED, startRevision: rev, revision: rev,
-		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true, StartReason: apppb.StartReason_START_REASON_WOKEN, Provider: proto.String(providerID(provider))}}
-	priceThrough(provider).record(t.record)
+		record: &apppb.Turn{Id: turnID(s.GetTurns()), Woken: true, StartReason: apppb.StartReason_START_REASON_WOKEN, Provider: proto.String(providerID(provider)), Model: proto.String(s.GetModel()), Effort: proto.String(s.GetEffort())}}
+	price, err := priceThrough(tx, provider)
+	if err != nil {
+		return nil, err
+	}
+	price.record(t.record)
 	if t.record.Via, err = viaThrough(tx, s, providerID(provider)); err != nil {
 		return nil, err
 	}

@@ -48,6 +48,7 @@ const usage = `usage:
                                      on the local network
   vandra discover [--json] [--wait DURATION]
                                      list Nodes on the local network
+  vandra licenses                     print the Vandra license and third-party notices
   vandra update [flags]               check or install signed Node updates
   vandra nodes [--dir DIR]            list owner Nodes
   vandra nodes remove [--dir DIR] <key prefix>
@@ -75,6 +76,14 @@ const usage = `usage:
                                      let this Node's agents use <agent> on <node>, with its own
                                      sign-in or that Node's provider
   vandra providers [--dir DIR]        list this Node's providers
+  vandra providers pools [list]
+  vandra providers pools set --pool NAME --agent ID --members ID,own,... [--policy ordered|remaining]
+  vandra providers pools bind --session ID --pool NAME [--model ID]
+                                     use only the current provider and own sign-in
+                                     unbind all sessions before adding destinations
+  vandra providers pools unbind --session ID
+  vandra providers pools remove --pool NAME
+  vandra providers status [--pool NAME]
   vandra providers add [--dir DIR] [--catalog ID [--site S] [--region R] |
                      --url URL [--mode M] [--base D=URL ...] [--no-key]] --dialects D,...
                      [--models M,...] [--account] <name>
@@ -96,6 +105,9 @@ const usage = `usage:
                      [--scope network|node|project=DIR|session=ID] [--expires 720h]
                                      print a new token once (default: node, read, 30 days)
   vandra tokens revoke [--dir DIR] <id>
+  vandra plugin list|info|stats|enable|disable|grant|revoke|restart|retry [--dir DIR] ...
+                                     manage the Network's plugins from this machine's Node;
+                                     vandra plugin alone shows each command's flags
   vandra api [--node URL] <method> ['<json>' | -]
                                      - reads one JSON object from standard input (up to 1 MiB)
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events
@@ -140,6 +152,8 @@ func main() {
 		err = runPrompts(os.Args[2:], os.Stdout, os.Stderr)
 	case "tokens":
 		err = runTokens(os.Args[2:], os.Stdout)
+	case "plugin":
+		err = runPlugin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	case "api":
 		err = runAPI(os.Args[2:], os.Stdin, os.Stdout)
 	case "mcp":
@@ -158,6 +172,8 @@ func main() {
 		err = runJoin(os.Args[2:])
 	case "discover":
 		err = runDiscover(os.Args[2:])
+	case "licenses":
+		err = runLicenses(os.Args[2:], os.Stdout)
 	case "update":
 		err = runUpdate(os.Args[2:], os.Stdout)
 	case "nodes":
@@ -181,13 +197,13 @@ func main() {
 	case "service":
 		err = runService(os.Args[2:])
 	case holdCommand:
-		err = runHold()
+		err = runHold(os.Args[2:])
 	case browserPipeCommand:
 		err = runBrowserPipe(os.Args[2:])
-	case "router-plugin":
-		err = runRouterPlugin(os.Args[2:])
 	case "admission-plugin":
 		err = runAdmissionPlugin(os.Args[2:])
+	case node.TrialCommand:
+		err = runUpdateTrial(os.Args[2:], os.Stdin, os.Stdout)
 	case pluginCommand:
 		err = runAgentPlugin(os.Args[2:])
 	default:
@@ -311,35 +327,14 @@ func runNode(args []string) error {
 		return err
 	}
 	signIn := app.ClearAgentEnv()
-	fl := flag.NewFlagSet("node", flag.ExitOnError)
-	opts := nodeFlags(fl)
-	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
-	sessionLimits := sessionLimitFlags(fl)
-	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
-	routers := new(stringFlags)
-	fl.Var(routers, "router-plugin", "a router command, as id=command (repeatable)")
-	admissions := new(stringFlags)
-	fl.Var(admissions, "admission-plugin", "an admission plugin command, as id=command (repeatable)")
-	plugins := new(stringFlags)
-	fl.Var(plugins, "plugin", "an external agent plugin to offer, as id=command (repeatable)")
-	acps := new(stringFlags)
-	fl.Var(acps, "acp", "an agent speaking the Agent Client Protocol to offer, as id=command (repeatable)")
-	invite := fl.Bool("invite", true, "print a pairing link at startup")
-	logPath := fl.String("log", "", "write the log to this file, kept to a bounded size, instead of stderr")
-	tethered := fl.Bool("stdin-tether", false, "stop when standard input closes, as when the app that started the Node exits, or says \"stop\"")
-	_ = fl.Parse(args)
-
-	https, err := opts.httpsConfig()
+	o, err := parseNode(args, flag.ExitOnError)
 	if err != nil {
 		return err
 	}
-	relays, err := opts.relayConfig()
-	if err != nil {
-		return err
-	}
+	dir, witness := *o.dir, *o.witness
 	var logOut io.Writer = os.Stderr
-	if *logPath != "" {
-		f, err := openLog(*logPath, maxLog)
+	if *o.log != "" {
+		f, err := openLog(*o.log, maxLog)
 		if err != nil {
 			return err
 		}
@@ -360,26 +355,32 @@ func runNode(args []string) error {
 	if err != nil {
 		return err
 	}
-	manage, err := agentManagement(*agentNames, *plugins, *acps, *dir, signIn)
-	if err != nil {
-		return err
+	var manage *app.AgentManagement
+	if !witness {
+		if manage, err = o.management(signIn); err != nil {
+			return err
+		}
 	}
 	webFS := webui.FS()
-	if *web != "" {
-		webFS = os.DirFS(*web)
+	if *o.web != "" {
+		webFS = os.DirFS(*o.web)
 	}
 	writeStacksOnSignal(ctx)
-	updates := updateConfig(*tethered, stop)
-	if *tethered {
+	updates := updateConfig(args, *o.tethered, stop)
+	if *o.tethered {
 		relaunching := make(chan struct{}, 1)
 		updates.Relaunching = relaunching
 		go func() { stop(tether(os.Stdin, relaunching)) }()
 	}
-	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANAPI: *opts.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	cfg := node.Config{Exit: o.exit.value, NetworkName: *o.networkName, Relays: o.relayURLs, Dir: dir, Scratch: *o.scratch, Listen: *o.listen, HTTPS: o.https, LAN: *o.lan, LANAPI: *o.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
 	cfg.ExitEnv = exitEnv
-	cfg.SessionLimits = sessionLimits()
+	if witness {
+		off := false
+		cfg.Witness, cfg.Exit, cfg.Prices, cfg.ListModels = true, &off, false, false
+	}
+	cfg.SessionLimits = o.sessionLimits()
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
-	if *invite {
+	if *o.invite {
 		cfg.Out = os.Stdout
 	}
 	if cfg.Holder, err = holder(); err != nil {
@@ -388,21 +389,6 @@ func runNode(args []string) error {
 	if cfg.BrowserPipe, err = browserPipe(); err != nil {
 		return err
 	}
-	for _, spec := range *routers {
-		id, command, ok := strings.Cut(spec, "=")
-		argv := strings.Fields(command)
-		if !ok || id == "" || len(argv) == 0 {
-			return fmt.Errorf("invalid router plugin %q", spec)
-		}
-		cfg.RouterPlugins = append(cfg.RouterPlugins, node.RouterPlugin{ID: id, Argv: argv})
-	}
-	for _, spec := range *admissions {
-		id, command, ok := strings.Cut(spec, "=")
-		argv := strings.Fields(command)
-		if !ok || id == "" || id == "password" || len(argv) == 0 {
-			return fmt.Errorf("invalid admission plugin %q", spec)
-		}
-		cfg.AdmissionPlugins = append(cfg.AdmissionPlugins, node.AdmissionPlugin{ID: id, Argv: argv})
-	}
+	cfg.RouterPlugins, cfg.AdmissionPlugins = o.routerPlugins, o.admissionPlugins
 	return updatedExit(ctx, node.Run(ctx, cfg))
 }

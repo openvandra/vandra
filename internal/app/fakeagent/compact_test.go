@@ -101,7 +101,7 @@ func TestNodePublishesCompactionCapability(t *testing.T) {
 		app.Offered{ID: "fake", Agent: agent},
 		app.Offered{ID: "plain", Agent: struct{ app.Agent }{agent}},
 	)
-	srv, err := state.Open(ctx, state.Options{Store: store, Collections: a.Collections(), Feeds: a.Feeds()})
+	srv, err := state.Open(ctx, state.Options{Store: store, Collections: a.Collections(), Feeds: a.Feeds(), Limits: app.Limits()})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,42 +29,19 @@ func bundleOf(exe string) (string, bool) {
 func (u *Updater) installApp(ctx context.Context, f File, bundle string) error {
 	dir, err := workDir(bundle)
 	if err != nil {
-		return fmt.Errorf("prepare update beside %s: %w", bundle, err)
+		return at(StageReplace, fmt.Errorf("prepare update beside %s: %w", bundle, err))
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	archive := filepath.Join(dir, "release.zip")
 	if err := u.download(ctx, f, archive); err != nil {
+		return at(StageDownload, err)
+	}
+	next, err := u.unpackApp(ctx, archive, filepath.Join(dir, "new"), bundle)
+	if err != nil {
+		return at(StageVerify, err)
+	}
+	if err := u.trial(ctx, filepath.Join(next, "Contents", "Helpers", binaryName)); err != nil {
 		return err
-	}
-	unpacked := filepath.Join(dir, "new")
-	unpack := u.Unpack
-	if unpack == nil {
-		unpack = ditto
-	}
-	if err := unpack(ctx, archive, unpacked); err != nil {
-		return fmt.Errorf("unpack release: %w", err)
-	}
-	next := filepath.Join(unpacked, appName)
-	if info, err := os.Stat(next); err != nil || !info.IsDir() {
-		return errors.New("release holds no " + appName)
-	}
-	sign := u.Codesign
-	if sign == nil {
-		sign = codesignTool{}
-	}
-	want, err := sign.Team(ctx, bundle)
-	if err != nil {
-		return fmt.Errorf("running app's team: %w", err)
-	}
-	got, err := sign.Team(ctx, next)
-	if err != nil {
-		return fmt.Errorf("release app's team: %w", err)
-	}
-	if want == "" || got != want {
-		return errors.New("release app is not signed by the running app's team")
-	}
-	if err := sign.Verify(ctx, next, want); err != nil {
-		return fmt.Errorf("release app's signature: %w", err)
 	}
 	resume, err := u.ready(ctx)
 	if err != nil {
@@ -72,9 +49,44 @@ func (u *Updater) installApp(ctx context.Context, f File, bundle string) error {
 	}
 	if err := swap(bundle, next, filepath.Join(dir, "old.app")); err != nil {
 		resume()
-		return err
+		return at(StageReplace, err)
 	}
 	return nil
+}
+
+// unpackApp unpacks the archive's app under unpacked, once it is signed by
+// the same team as bundle.
+func (u *Updater) unpackApp(ctx context.Context, archive, unpacked, bundle string) (string, error) {
+	unpack := u.Unpack
+	if unpack == nil {
+		unpack = ditto
+	}
+	if err := unpack(ctx, archive, unpacked); err != nil {
+		return "", fmt.Errorf("unpack release: %w", err)
+	}
+	next := filepath.Join(unpacked, appName)
+	if info, err := os.Stat(next); err != nil || !info.IsDir() {
+		return "", errors.New("release holds no " + appName)
+	}
+	sign := u.Codesign
+	if sign == nil {
+		sign = codesignTool{}
+	}
+	want, err := sign.Team(ctx, bundle)
+	if err != nil {
+		return "", fmt.Errorf("running app's team: %w", err)
+	}
+	got, err := sign.Team(ctx, next)
+	if err != nil {
+		return "", fmt.Errorf("release app's team: %w", err)
+	}
+	if want == "" || got != want {
+		return "", errors.New("release app is not signed by the running app's team")
+	}
+	if err := sign.Verify(ctx, next, want); err != nil {
+		return "", fmt.Errorf("release app's signature: %w", err)
+	}
+	return next, nil
 }
 
 // swap moves bundle aside to old and next into its place, moving it back

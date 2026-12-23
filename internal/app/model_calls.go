@@ -31,9 +31,16 @@ func countUsage(sum *apppb.TurnUsage, u *apppb.Usage, priced bool) {
 	}
 	if priced {
 		sum.Cost += u.GetCost()
-	} else {
-		sum.Unpriced++
+		if u.GetEstimated() {
+			sum.Estimated += u.GetCost()
+		}
+		return
 	}
+	sum.Unpriced++
+	if sum.Why == nil {
+		sum.Why = &apppb.UnpricedCounts{}
+	}
+	countWhy(sum.Why, u.GetUnpriced())
 }
 
 // modelCalls is what the scan keeps of a session's "model-calls" between
@@ -81,6 +88,22 @@ func (c *modelCalls) drop(n int64) {
 		return
 	}
 	c.changed[n] = nil
+}
+
+// stale returns the row numbers old kept that c does not overwrite.
+func (c *modelCalls) stale(old *modelCalls) []int64 {
+	if old == nil || len(old.keys) == 0 {
+		return nil
+	}
+	last := old.sum.GetUsage().GetRequests()
+	first := last - int64(len(old.keys)) + 1
+	var drop []int64
+	for n := first; n <= last; n++ {
+		if c.changed[n] == nil {
+			drop = append(drop, n)
+		}
+	}
+	return drop
 }
 
 // reset forgets every request, as when the transcript was rewritten.

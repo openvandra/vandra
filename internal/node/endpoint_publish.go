@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -80,11 +82,60 @@ func (p *endpointPublisher) refreshLocked() error {
 	if err != nil {
 		return err
 	}
-	return p.publisher.Set(nodekit.Record{
-		Self:      nodekit.Self{Name: p.id.name(), Meta: nodeMeta(p.app)},
+	return p.publishLocked(user)
+}
+
+func (p *endpointPublisher) publishLocked(user []string) error {
+	return p.publisher.Set(p.record(p.id.name(), user))
+}
+
+func (p *endpointPublisher) record(name string, user []string) nodekit.Record {
+	return nodekit.Record{
+		Self:      nodekit.Self{Name: name, Meta: nodeMeta(p.app)},
 		Endpoints: nodeEndpoints(user, p.https, p.lan),
 		Relays:    p.relays,
-	})
+	}
+}
+
+func (p *endpointPublisher) renameAndAdvertise(name string, lan *lanManager) error {
+	if err := p.rename(name); err != nil {
+		return fmt.Errorf("rename Node: %w", err)
+	}
+	// LAN publication calls setLAN, so the endpoint lock must already be free.
+	lan.changed()
+	return nil
+}
+
+// rename keeps the same name through endpoint changes and restarts.
+func (p *endpointPublisher) rename(name string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !identityOwner(p.id) {
+		return app.ErrNetworkUnavailable
+	}
+	user, err := Endpoints(p.dir)
+	if err != nil {
+		return err
+	}
+	// Validate without waking the running publisher until the file is durable.
+	rec := p.record(name, user)
+	var check nodekit.Publisher
+	if err := check.Set(rec); err != nil {
+		return err
+	}
+	store := identityStore{dir: p.dir, name: &name}
+	if err := store.Save(p.id.Kit.Identity); err != nil {
+		return err
+	}
+	if err = p.publisher.Set(rec); err == nil {
+		err = p.publisher.Flush()
+	}
+	if err != nil {
+		store.name = &p.id.Name
+		return errors.Join(err, p.publishLocked(user), store.Save(p.id.Kit.Identity))
+	}
+	p.id.Name = name
+	return nil
 }
 
 // flush refreshes user settings before a joining Node pulls our record.

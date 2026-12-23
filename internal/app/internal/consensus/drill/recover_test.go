@@ -524,3 +524,37 @@ func TestTwoNodeRecommendation(t *testing.T) {
 		}
 	}
 }
+
+// A snapshot whose body is not the state its ref names is refused at
+// fetch, before raft sees it, and nothing of it is kept.
+func TestFetchValidatesBeforeStaging(t *testing.T) {
+	c := threeMembers(t, true)
+	ld, lp := c.leader(), c.nodes[laptop]
+	c.mustPut(ld.ID, "k", "v")
+	p, err := ld.cons.Propose(Command{Op: nextOp("put"), Kind: KindPut, Key: "j", Value: "w"}.encode())
+	if err != nil || p.Index == 0 || p.Term != ld.Consensus().Term {
+		t.Fatalf("the leader did not say where it appended: %+v %v", p, err)
+	}
+	c.run(time.Second)
+	good := ld.snapshot()
+	good.Members = ld.cons.Members()
+	for name, bad := range map[string]func(*consensus.SnapshotRef){
+		"two voters without a witness": func(r *consensus.SnapshotRef) {
+			r.Members = []consensus.Member{member(nodeA, consensus.Voter), member(nodeB, consensus.Voter)}
+		},
+		"another index": func(r *consensus.SnapshotRef) { r.Index++ },
+		"another epoch": func(r *consensus.SnapshotRef) { r.Epoch.N++ },
+	} {
+		ref := good
+		bad(&ref)
+		if err := lp.Fetch(ld.ID, ref); err == nil {
+			t.Errorf("%s: fetched", name)
+		}
+	}
+	if len(lp.staged) != 0 {
+		t.Fatalf("a refused snapshot was staged")
+	}
+	if err := lp.Fetch(ld.ID, good); err != nil {
+		t.Fatalf("a valid snapshot: %v", err)
+	}
+}

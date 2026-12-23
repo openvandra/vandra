@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"unicode"
 
@@ -123,7 +124,7 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 		if err := cleanRouter(m.GetRouter()); err != nil {
 			return err
 		}
-		if m.GetRouter() != "" && m.GetRouter() != "manual" && a.Routers[m.GetRouter()] == nil {
+		if !a.routerKnown(context.Background(), m.GetRouter()) {
 			return invalid("router unavailable on this Node")
 		}
 		s.Router = m.GetRouter()
@@ -155,6 +156,9 @@ func (a *App) unarchive(tx state.Tx, m *apppb.UnarchiveSession) error {
 	if !s.GetUnlisted() {
 		return nil
 	}
+	if _, terminalOnly := as[TerminalAgent](a.agent(s.GetAgent())); terminalOnly && !s.GetNativeTerminal() {
+		return &state.Rejection{Code: "invalid", Message: "legacy terminal sessions are read-only"}
+	}
 	if err := a.relist(tx, s); err != nil {
 		return err
 	}
@@ -164,49 +168,32 @@ func (a *App) unarchive(tx state.Tx, m *apppb.UnarchiveSession) error {
 	return syncPastTitle(tx, s)
 }
 
-func (a *App) archive(tx state.Tx, m *apppb.ArchiveSession) error {
-	return a.archiveWithin(tx, m, nil)
+func archiveWork(tx state.Tx, s *apppb.Session) (bool, error) {
+	q, err := loadQueue(tx, s.GetId())
+	if err != nil {
+		return false, err
+	}
+	return s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetRetry() != nil || q.starting() != nil ||
+		q.index.GetWaitingForSlot() || q.index.GetWaitingForMemory() || len(q.index.GetOrder()) > 0 && !q.index.GetPaused(), nil
 }
 
-// archiveWithin archives as archive does, but only if reaches, when set,
-// says yes of every session it would take out of the lists: the one
-// named and those it started at rest. Else it archives none.
-func (a *App) archiveWithin(tx state.Tx, m *apppb.ArchiveSession, reaches func(*apppb.Session) bool) error {
-	s, err := loadSession(tx, m.GetSessionId())
-	if err != nil {
-		return err
-	}
-	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-		return &state.Rejection{Code: "running", Message: "stop the running turn before archiving"}
-	}
-	started, err := a.restingDescendants(tx, s)
-	if err != nil {
-		return err
-	}
-	if reaches != nil {
-		for _, c := range append([]*apppb.Session{s}, started...) {
-			if !reaches(c) {
-				return &state.Rejection{Code: "forbidden", Message: "archiving it would archive a session the caller may not reach"}
-			}
-		}
-	}
-	return a.unlistAll(tx, s, started)
-}
+const (
+	codeHasDescendants = "has_descendants"
 
-// restingDescendants are the sessions s started, and theirs, that are
-// listed and at rest: those archiving s archives too.
-func (a *App) restingDescendants(tx state.Tx, s *apppb.Session) ([]*apppb.Session, error) {
-	all, err := a.descendants(tx, s)
-	if err != nil {
-		return nil, err
+	// codeNotIdle refuses to archive a session at work; codeArchived refuses to
+	// hand an archived session a message, which would take it back to
+	// the lists unasked.
+	codeNotIdle  = "not_idle"
+	codeArchived = "archived"
+)
+
+// refuseArchived refuses work handed to s, archived: only the person, on
+// a device, takes it back to the lists by writing in it, or unarchives it.
+func refuseArchived(s *apppb.Session) error {
+	if s.GetUnlisted() {
+		return &state.Rejection{Code: codeArchived, Message: "the session is archived; unarchive it first (session_unarchive)"}
 	}
-	var out []*apppb.Session
-	for _, c := range all {
-		if !c.GetUnlisted() && c.GetState() == apppb.SessionState_SESSION_STATE_IDLE {
-			out = append(out, c)
-		}
-	}
-	return out, nil
+	return nil
 }
 
 // unlistAll takes s, and started, out of the lists.
@@ -249,6 +236,7 @@ func (a *App) unlistOnly(tx state.Tx, s *apppb.Session) error {
 		}
 	}
 	a.terminals.stop(s.GetId())
+	a.plans.archived(s.GetId())
 	a.releaseBridges(s.GetId(), true)
 	if err := tx.Drop(secretRefs(s.GetId())); err != nil {
 		return err

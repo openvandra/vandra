@@ -38,11 +38,49 @@ type Updater struct {
 	Codesign Codesign
 	// Unpack unpacks a macOS app's zip into dir; nil uses ditto.
 	Unpack func(ctx context.Context, zip, dir string) error
-	// Ready, when set, is called once a release is downloaded and checked,
+	// Trial, when set, starts the release's program exe on its own, once it
+	// is downloaded and checked: one it fails is not installed.
+	Trial func(ctx context.Context, exe string) error
+	// Ready, when set, is called once a release has passed all that,
 	// just before it takes the running build's place, after which the Node
 	// restarts: what must end first ends there. resume undoes it when the
 	// release does not take that place after all.
 	Ready func(ctx context.Context) (resume func(), err error)
+}
+
+// Stage is how far an install got.
+type Stage int
+
+const (
+	StageDownload Stage = iota + 1
+	StageVerify
+	StageTrial
+	StageReplace
+)
+
+// StageError is an install's failure and the stage it failed at. What
+// Ready refuses is no failure of the release, and has none.
+type StageError struct {
+	Stage Stage
+	Err   error
+}
+
+func (e *StageError) Error() string { return e.Err.Error() }
+func (e *StageError) Unwrap() error { return e.Err }
+
+func at(stage Stage, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &StageError{Stage: stage, Err: err}
+}
+
+// trial calls Trial, if set.
+func (u *Updater) trial(ctx context.Context, exe string) error {
+	if u.Trial == nil {
+		return nil
+	}
+	return at(StageTrial, u.Trial(ctx, exe))
 }
 
 // ready calls Ready, if set, and gives what undoes it.
@@ -113,7 +151,7 @@ func (u *Updater) Install(ctx context.Context, r Release) error {
 		return errors.New(why)
 	}
 	if r.File.Size > u.limit() {
-		return fmt.Errorf("release file is larger than %d bytes", u.limit())
+		return at(StageDownload, fmt.Errorf("release file is larger than %d bytes", u.limit()))
 	}
 	if strings.HasPrefix(u.Platform, "darwin-") {
 		bundle, _ := bundleOf(u.Exe)

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"strings"
+	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -77,6 +78,9 @@ func (a *App) openBridge(ctx context.Context, m *apppb.OpenBridge) (string, erro
 		return putMessage(tx, bridgeOffers, node.String(), listing)
 	}); err != nil {
 		return "", err
+	}
+	if _, self := a.self(); node != self {
+		a.offers.remember(node, cachedOffer{at: time.Now(), engines: listing})
 	}
 	a.bridging.Lock()
 	defer a.bridging.Unlock()

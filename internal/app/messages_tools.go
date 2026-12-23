@@ -41,6 +41,7 @@ func (a *App) offerMessaging() {
 	a.offerAsking("session_update", a.updateTool)
 	a.offerAsking("turn_cancel", a.stopTool)
 	a.offerAsking("session_archive", a.archiveTool)
+	a.offerAsking("session_unarchive", a.unarchiveTool)
 }
 
 // sent is what session_send and session_wait say of a message.

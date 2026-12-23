@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   InputGroup,
@@ -30,6 +30,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import {
   type CloudflarePlace,
   type ConnectStep,
@@ -234,8 +235,12 @@ function ConnectForm({
           </SetupStep>
         </SetupSteps>
       )}
-      {step.kind === "failed" && <FieldError>{t(step.problem)}</FieldError>}
-      {asking && error && <FieldError>{error}</FieldError>}
+      {step.kind === "failed" && (
+        <PrivateError className="wrap-anywhere">
+          {t(step.problem)} {relays?.cloudflare?.healthDetail}
+        </PrivateError>
+      )}
+      {asking && error && <PrivateError>{error}</PrivateError>}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>
           {asking ? t("dialog.cancel") : t("cloudflare.close")}

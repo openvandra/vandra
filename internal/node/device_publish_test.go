@@ -92,7 +92,7 @@ func registerTestApp(t *testing.T, application *app.App) *state.State {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := state.Open(context.Background(), state.Options{Store: store, Collections: application.Collections(), Feeds: application.Feeds()})
+	srv, err := state.Open(context.Background(), state.Options{Store: store, Limits: app.Limits(), Collections: application.Collections(), Feeds: application.Feeds()})
 	if err != nil {
 		t.Fatal(err)
 	}

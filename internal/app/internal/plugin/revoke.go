@@ -31,9 +31,15 @@ type revokes map[revokeKey]map[string]uint64
 func (g *Grants) seen(in GrantInput) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	held := g.revokes[revokeKey{in.Instance, in.Generation, in.Permission}]
+	key := revokeKey{in.Instance, in.Generation, in.Permission}
+	held := g.revokes[key]
 	for origin, n := range in.After {
-		if h, ok := held[origin]; !ok || n == 0 || n > h {
+		h := held[origin]
+		// Uses are fenced immediately, but grants may acknowledge only durable revokes.
+		if origin == g.Node && g.pending != nil && *g.pending == key {
+			h = g.previous
+		}
+		if n == 0 || n > h {
 			return ErrAfter
 		}
 	}
@@ -73,6 +79,8 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 		return refuse(ErrUnknownPermission)
 	}
 	rec.Tier = p.Tier
+	finish := g.beginWrite()
+	defer finish()
 	// Which generation is active is read under the lock that drops the
 	// others' revokes: a revoke paused across a reinstall must not drop
 	// the new generation's.
@@ -97,7 +105,10 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 		}
 	}
 	if g.revokes[k] == nil && len(g.revokes) >= maxRevokes {
-		if err := g.end(ctx, inst, permission); err != nil {
+		g.mu.Unlock()
+		err := g.end(ctx, inst, permission)
+		g.mu.Lock()
+		if err != nil {
 			return refuse(err)
 		}
 		rec.Reason = "revokes full: grants ended"
@@ -106,8 +117,30 @@ func (g *Grants) Revoke(ctx context.Context, instance string, gen Generation, pe
 	if g.revokes[k] == nil {
 		g.revokes[k] = map[string]uint64{}
 	}
-	g.revokes[k][g.Node]++
-	return Revocation{N: g.revokes[k][g.Node]}, []Record{rec}, nil
+	// One writer at a time. A single floor skips failed numbers without
+	// retaining a map of failed attempts for retired generations.
+	g.previous = g.revokes[k][g.Node]
+	r := Revocation{N: max(g.previous, g.failedNumber) + 1}
+	if r.N == 0 {
+		return refuse(errors.New("plugin: revoke numbers exhausted"))
+	}
+	g.pending = &k
+	g.revokes[k][g.Node] = r.N
+	err = g.keep("")
+	g.pending = nil
+	if err != nil {
+		g.failedNumber = r.N
+		if g.previous == 0 {
+			delete(g.revokes[k], g.Node)
+			if len(g.revokes[k]) == 0 {
+				delete(g.revokes, k)
+			}
+		} else {
+			g.revokes[k][g.Node] = g.previous
+		}
+		return refuse(err)
+	}
+	return r, []Record{rec}, nil
 }
 
 // Revocation is what a revoke took.
@@ -141,6 +174,9 @@ func (g *Grants) retire(inst Instance) {
 			delete(g.revokes, k)
 		}
 	}
+	if gen, ok := g.disabled[inst.ID]; ok && (inst.Removed || gen != inst.Generation) {
+		delete(g.disabled, inst.ID)
+	}
 }
 
 // sweep retires the revokes of every instance held, removed ones
@@ -161,7 +197,7 @@ func (g *Grants) sweep(ctx context.Context) error {
 		}
 		g.retire(inst)
 	}
-	return nil
+	return g.keep("")
 }
 
 // end deletes the grants of permission of inst's active generation, every
@@ -178,6 +214,8 @@ func (g *Grants) end(ctx context.Context, inst Instance, permission string) erro
 // named ended: the instance changed. It reads the instance anew under
 // g.mu, never trusting the read that found it ended.
 func (g *Grants) forget(ctx context.Context, instance string) {
+	finish := g.beginWrite()
+	defer finish()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	inst, err := loadInstance(ctx, g.Registrar, instance)
@@ -188,4 +226,5 @@ func (g *Grants) forget(ctx context.Context, instance string) {
 		return
 	}
 	g.retire(inst)
+	_ = g.keep("")
 }

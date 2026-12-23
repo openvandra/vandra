@@ -229,6 +229,7 @@ var tokenScoped = map[string]bool{
 	updateInstallQuery:   true,
 	updateAllCommand:     true,
 	"api.catalogue":      true,
+	tokenSelfQuery:       true,
 	"session.list":       true,
 	"agent.list":         true,
 	agentOperationsQuery: true,
@@ -239,6 +240,14 @@ var tokenScoped = map[string]bool{
 	"session.search":     true,
 	"session.create":     true,
 	"request.answer":     true,
+	pluginOpQuery:        true,
+	pluginListQuery:      true,
+	pluginInfoQuery:      true,
+	pluginStatsQuery:     true,
+	pluginDisable:        true,
+	pluginRevoke:         true,
+	pluginRestart:        true,
+	pluginRetry:          true,
 }
 
 // authorizeUnnamed scopes the request of a method in tokenScoped.
@@ -257,6 +266,16 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		return a.scopeHere(scope)
 	case limitsListQuery, agentListQuery:
 		return a.scopeHere(scope)
+	case pluginOpQuery, pluginListQuery, pluginInfoQuery, pluginStatsQuery, pluginRestart, pluginRetry:
+		// Plugins are the Network's, run on each Node: a token reaches
+		// them from the whole Network, or on its own Node.
+		if !a.wholeNode(scope) {
+			return errTokenScope
+		}
+	case pluginDisable, pluginRevoke:
+		if scope.GetNetwork() == nil {
+			return errTokenScope
+		}
 	case "node.compactPolicy", agentOperationsQuery:
 		if !a.wholeNode(scope) {
 			return errTokenScope

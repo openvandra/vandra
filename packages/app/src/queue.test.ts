@@ -65,3 +65,15 @@ test("reads durable sent outcomes after all queue entries have gone", () => {
     { sentId: "steered", state: SentMessage_State.STEERED, turn: "1" },
   ]);
 });
+
+test("a pending start only waits for memory when the Node reports a hold", () => {
+  const starting = { id: 1n, text: "held" };
+  const data = toBinary(
+    QueueIndexSchema,
+    create(QueueIndexSchema, { starting, waitingForMemory: true }),
+  );
+  const q = decodeQueue([{ id: "index", data }]);
+  expect(q.starting?.text).toBe("held");
+  expect(q.waitingForMemory).toBe(true);
+  expect(decodeQueue([index([], "ready")]).waitingForMemory).toBe(false);
+});

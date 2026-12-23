@@ -4,13 +4,14 @@ import { UserIcon } from "@hugeicons/core-free-icons";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { Device } from "../node/device.ts";
 import styles from "../shared/BrandMark.module.css";
 import doodle from "../shared/Doodle.module.css";
 import { brandPalette, DoodleBox, Tie } from "../shared/Doodle.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useLetIn } from "../shared/useLetIn.ts";
 import { useOwnIcon } from "../shared/useOwnIcon.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
@@ -177,9 +178,9 @@ export function OpenShare({
           </div>
           <div className="min-h-5">
             {error && motion === "failed" && (
-              <FieldError key={error} role="alert" className={doodle.nudge}>
+              <PrivateError key={error} role="alert" className={doodle.nudge}>
                 {error}
-              </FieldError>
+              </PrivateError>
             )}
           </div>
         </div>

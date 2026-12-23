@@ -9,13 +9,19 @@ import (
 )
 
 func TestNodeOwnerPathJSON(t *testing.T) {
-	for _, path := range []keywire.Path{
+	for _, tc := range []struct {
+		path keywire.Path
+		via  string
+	}{
 		{},
-		{Kind: "direct", RTT: 300 * time.Microsecond},
-		{Kind: "relayed", Via: "wss://relay.example.com/", RTT: 48*time.Millisecond + time.Microsecond},
-		{Kind: "forwarded", Via: "01020304", RTT: 12 * time.Millisecond},
+		{keywire.Path{Kind: "direct", RTT: 300 * time.Microsecond}, ""},
+		{keywire.Path{Kind: "relayed", Via: "wss://user@relay.example.test:443/private?secret=value", RTT: 48*time.Millisecond + time.Microsecond}, "relay.example.test:443"},
+		{keywire.Path{Kind: "relayed", Via: "wss://bad%host/private"}, ""},
+		{keywire.Path{Kind: "forwarded", Via: "01020304", RTT: 12 * time.Millisecond}, "abcdef123456"},
+		{keywire.Path{Kind: "forwarded", Via: "unknown"}, ""},
 	} {
-		row := nodeOwner(keywire.Owner{Name: "Target"}, path)
+		path := tc.path
+		row := nodeOwner(keywire.Owner{Name: "Target"}, path, map[string]string{"01020304": "abcdef123456"})
 		b, err := json.Marshal(row)
 		if err != nil {
 			t.Fatal(err)
@@ -24,7 +30,7 @@ func TestNodeOwnerPathJSON(t *testing.T) {
 		if err := json.Unmarshal(b, &got); err != nil {
 			t.Fatal(err)
 		}
-		if got["path"] != path.Kind || got["via"] != path.Via || got["rtt_ms"] != float64((path.RTT+time.Millisecond-1).Milliseconds()) {
+		if got["path"] != path.Kind || got["via"] != tc.via || got["rtt_ms"] != float64((path.RTT+time.Millisecond-1).Milliseconds()) {
 			t.Fatalf("path JSON = %s", b)
 		}
 	}

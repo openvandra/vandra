@@ -22,6 +22,7 @@ import {
   Item,
   ItemActions,
   ItemContent,
+  ItemDescription,
   ItemGroup,
   ItemLink,
   ItemMedia,
@@ -33,10 +34,12 @@ import { useCollection } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
 import { outOfReach } from "../node/outOfReach.ts";
 import { formatNumber } from "../shared/format.ts";
+import { Masked, MaskedFolder, MaskedText, MaskedTitle, useMasking } from "../shared/Masked.tsx";
+import { copyPrivateText, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PairAgain } from "../shared/PairAgain.tsx";
-import { heaviestFirst, memoryText } from "./agentProcess.ts";
+import { heaviestFirst, memoryText, processBytes } from "./agentProcess.ts";
 import { NodeConnectionMark, NodePathLabel } from "./ConnectionMark.tsx";
 import {
   ConversationLines,
@@ -52,12 +55,17 @@ import {
   inLists,
   pastAtHome,
   projectDir,
+  sessionHeading,
   sessionTitle,
   unlistedOf,
   withArchived,
 } from "./projects.ts";
 import { type ProjectRow, projectsList, visibleProjects } from "./projectsList.ts";
+import { ResourceSummary } from "./ResourceSummary.tsx";
+import { RunningCommandRows } from "./RunningCommandRows.tsx";
+import { type RunningCommand, runningCommands } from "./runningCommands.ts";
 import { ScratchPlace } from "./ScratchPlace.tsx";
+import { SessionProcessItem } from "./SessionProcessItem.tsx";
 import { useSteadyOrder } from "./steadyOrder.ts";
 import { money } from "./usage.ts";
 import { useBranches } from "./useBranches.ts";
@@ -79,6 +87,7 @@ export function MachinePage({
   models,
   nodeKey,
   node: routeNode,
+  onCommand,
   href,
   projectMenu,
   onPick,
@@ -90,12 +99,14 @@ export function MachinePage({
   nodeKey: string;
   // node is the route's, where it is not the entry Node.
   node?: string;
+  onCommand: (command: RunningCommand) => void;
   href: (target: { project: string } | { conversation: string }) => string;
   projectMenu: (project: { id: string; path: string }) => ReactNode;
   onPick: (node: string) => void;
   onAddProject: () => void;
 }) {
   const [now] = useState(() => Date.now());
+  const masked = useMasking();
   const [allFound, setAllFound] = useState(false);
   const [text, setText] = useState("");
   const hours = useMemo(
@@ -180,9 +191,20 @@ export function MachinePage({
     const byId = new Map((model?.sessions ?? []).map((s) => [s.id, s]));
     return heaviestFirst(processRows ?? []).flatMap((r) => {
       const session = byId.get(r.session);
-      return session ? [{ ...r, title: sessionTitle(session) }] : [];
+      return session
+        ? [
+            {
+              ...r,
+              conversation: session,
+              agent: model?.agents.find((a) => a.id === session.agent),
+              ...sessionHeading(session),
+            },
+          ]
+        : [];
     });
-  }, [processRows, model?.sessions]);
+  }, [processRows, model?.sessions, model?.agents]);
+  const background =
+    online && model?.synced ? runningCommands(model.sessions, text, processRows) : [];
   const foundRunning = byTitle(running, text, (r) => r.title);
   const projectRow = (project: ProjectRow) => {
     const status = pressing
@@ -204,16 +226,19 @@ export function MachinePage({
           <ItemTitle>
             {/* The path gives way to the name, and the name to the row. */}
             <ItemLink href={href({ project: project.id })} className="max-w-full shrink-0 truncate">
-              {project.name}
+              <MaskedFolder name={project.name} path={project.path} />
               {project.hint && (
-                <span className="font-normal text-muted-foreground"> {project.hint}</span>
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  <Masked value={project.hint} />
+                </span>
               )}
             </ItemLink>
             <span
               className="truncate font-normal text-muted-foreground text-xs max-sm:hidden @max-lg:hidden"
-              title={project.path}
+              title={masked ? undefined : project.path}
             >
-              {project.path}
+              <MaskedText value={project.path} />
             </span>
           </ItemTitle>
         </ItemContent>
@@ -221,7 +246,9 @@ export function MachinePage({
           {branch && (
             <>
               <HugeiconsIcon icon={GitBranchIcon} strokeWidth={2} className="size-3 shrink-0" />
-              <span className="truncate">{branch}</span>
+              <span className="truncate">
+                <MaskedText value={branch} />
+              </span>
             </>
           )}
         </ItemMeta>
@@ -240,14 +267,14 @@ export function MachinePage({
                     variant="ghost"
                     size="icon-sm"
                     className="relative touch-target"
-                    aria-label={t("projects.menu", { name: project.name })}
+                    aria-label={t("projects.menu", { name: privateText(project.name, masked) })}
                   />
                 }
               >
                 <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sheetTitle={project.name}>
-                <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(project.path)}>
+              <DropdownMenuContent align="end" sheetTitle={masked ? "***" : project.name}>
+                <DropdownMenuItem onClick={() => void copyPrivateText(project.path)}>
                   <HugeiconsIcon icon={Folder01Icon} strokeWidth={2} />
                   {t("projects.copy")}
                 </DropdownMenuItem>
@@ -271,6 +298,7 @@ export function MachinePage({
           />
         </AgentAppProjectSection>
       )}
+      <RunningCommandRows rows={background} onOpen={onCommand} />
       {(!searching || foundListed.length > 0) && (
         <AgentAppProjectSection
           title={t("projects.title")}
@@ -350,7 +378,7 @@ export function MachinePage({
           )}
           {online && foundRunning.length > 0 && (
             <AgentAppProjectSection title={t("machine.processes")}>
-              <ItemGroup columns={2}>
+              <ItemGroup columns={3}>
                 {foundRunning.map((r) => (
                   <Item key={r.session} role="listitem" size="compact">
                     <ItemMedia variant="icon" className="text-muted-foreground">
@@ -359,12 +387,51 @@ export function MachinePage({
                     <ItemContent className="min-w-0">
                       <ItemTitle>
                         <ItemLink href={conversationHref(r.session)} className="truncate">
-                          {r.title}
+                          <MaskedTitle {...r} />
                         </ItemLink>
                       </ItemTitle>
+                      <ItemDescription>
+                        {t("resources.count", { count: formatNumber(r.process.processes) })}
+                      </ItemDescription>
                     </ItemContent>
-                    <ItemMeta>{memoryText(r.process.rssBytes)}</ItemMeta>
-                    <ItemMeta>{relative(Number(r.process.startedMs), now)}</ItemMeta>
+                    <ItemMeta>
+                      {r.process.footprintBytes === undefined
+                        ? t("resources.rss")
+                        : t("resources.footprint")}{" "}
+                      · {memoryText(processBytes(r.process))}
+                    </ItemMeta>
+                    <ItemMeta hideBelow="md">{relative(Number(r.process.startedMs), now)}</ItemMeta>
+                    <ItemActions>
+                      {model && r.agent?.stops && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="relative touch-target"
+                                aria-label={t("chats.menu", {
+                                  conversation: privateText(r.title, masked),
+                                })}
+                              />
+                            }
+                          >
+                            <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            align="end"
+                            sheetTitle={privateText(r.title, masked)}
+                          >
+                            <SessionProcessItem
+                              client={node.client}
+                              commands={model.commands}
+                              session={r.conversation}
+                              agent={r.agent}
+                            />
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </ItemActions>
                   </Item>
                 ))}
               </ItemGroup>
@@ -387,13 +454,13 @@ export function MachinePage({
                   aria-label={t("projects.node")}
                   className="overflow-x-auto"
                 >
-                  {nodes.map(({ entry }) => {
+                  {nodes.map(({ entry }, index) => {
                     const off = entry.state !== "connected";
                     const count = rows.filter((r) => r.node.key === entry.key && r.listed).length;
                     return (
                       <TabsTrigger key={entry.key} value={entry.key}>
                         <NodeIcon os={entry.os} />
-                        {entry.name}
+                        {masked ? `*** #${index + 1}` : entry.name}
                         {off ? (
                           <Badge variant="outline">{t("devices.offline")}</Badge>
                         ) : (
@@ -410,7 +477,9 @@ export function MachinePage({
       title={
         <span className="inline-flex max-w-full items-center gap-2">
           <NodeIcon os={node.entry.os} />
-          <span className="truncate">{node.entry.name}</span>
+          <span className="truncate">
+            <Masked value={node.entry.name} />
+          </span>
         </span>
       }
       actions={
@@ -431,6 +500,7 @@ export function MachinePage({
             ),
           })}
     >
+      {online && <ResourceSummary client={node.client} />}
       {model ? (
         <PageSearch
           text={text}
@@ -441,6 +511,7 @@ export function MachinePage({
             foundUnlisted.length +
             foundLoose.length +
             foundHomePast.length +
+            background.length +
             foundRunning.length
           }
           client={node.client}
@@ -448,7 +519,6 @@ export function MachinePage({
           history={model.history}
           commands={model.commands}
           {...(routeNode ? { node: routeNode } : {})}
-          href={conversationHref}
         >
           {lists}
         </PageSearch>

@@ -1,5 +1,10 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
-import { Folder01Icon, GitBranchIcon, GitBranchPlusIcon } from "@hugeicons/core-free-icons";
+import {
+  CheckListIcon,
+  Folder01Icon,
+  GitBranchIcon,
+  GitBranchPlusIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
@@ -22,14 +27,16 @@ import {
   ComposerSelectValue,
 } from "@/components/composer-select";
 import { Button } from "@/components/ui/button";
-import { FieldDescription, FieldError } from "@/components/ui/field";
+import { FieldDescription } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeEntry } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { draftReason } from "./draftChoices.ts";
+import { FlowDialog } from "./FlowDialog.tsx";
 import { inNewWorktree, lastChoices } from "./lastChoices.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { NewConversationComposer } from "./NewConversationComposer.tsx";
@@ -39,6 +46,7 @@ import { ProjectDialog } from "./ProjectDialog.tsx";
 import type { PlanLimits } from "./planLimits.ts";
 import { rememberedProject } from "./projectPreference.ts";
 import type { ProjectRow } from "./projectsList.ts";
+import { navigate } from "./route.ts";
 import { BridgeNodes } from "./useBridging.ts";
 import { useDraftChoices } from "./useDraftChoices.ts";
 import { useWorktrees } from "./useWorktrees.ts";
@@ -90,6 +98,7 @@ export function NewConversation({
 }) {
   const agents = offeredAgents.filter((a) => !a.newWorkDisabled);
   const terminals = offeredTerminals.filter((a) => !a.newWorkDisabled);
+  const [flowOpen, setFlowOpen] = useState(false);
   const [dialog, setDialog] = useState(false);
   const { models } = useContext(BridgeNodes);
   const model = models.get(nodeKey);
@@ -175,10 +184,10 @@ export function NewConversation({
       : (rows.find((r) => r.node.key === nodeKey && r.path === project)?.name ??
         project.split(/[\\/]/).filter(Boolean).at(-1) ??
         project);
-  const prepareCwd = async () => {
+  const prepareCwd = async (reset = true) => {
     if (!worktree || !cwd) return cwd ?? "";
     const checkout = await addWorktree(client, cwd, worktree.branch, worktree.start);
-    setPlace({ ...place, name: "" });
+    if (reset) setPlace({ ...place, name: "" });
     worktrees.retry();
     return checkout.path;
   };
@@ -338,6 +347,12 @@ export function NewConversation({
               }
             />
           </ComposerPinned>
+          {!agent.terminal && (
+            <ComposerOptionButton onClick={() => setFlowOpen(true)}>
+              <HugeiconsIcon icon={CheckListIcon} strokeWidth={2} />
+              {t("flow.title")}
+            </ComposerOptionButton>
+          )}
           {!agent.terminal && agent.permissions.length > 0 && (
             <PermissionPicker
               agent={agent}
@@ -376,12 +391,12 @@ export function NewConversation({
         </FieldDescription>
       )}
       {worktrees.error && (
-        <FieldError>
+        <PrivateError>
           {worktrees.error}
           <Button variant="ghost" size="sm" onClick={worktrees.retry}>
             {t("draft.retry")}
           </Button>
-        </FieldError>
+        </PrivateError>
       )}
       {worktrees.partial && <FieldDescription>{t("draft.checkoutsPartial")}</FieldDescription>}
     </div>
@@ -414,6 +429,44 @@ export function NewConversation({
         </>
       ) : (
         <AgentAppStart title={t("draft.heading")}>{composer}</AgentAppStart>
+      )}
+      {flowOpen && agent && !agent.terminal && (
+        <FlowDialog
+          key={nodeKey}
+          client={client}
+          sessions={sessions ?? []}
+          openRun={(id) => {
+            setFlowOpen(false);
+            navigate({ kind: "conversation", id, ...(node ? { node } : {}) });
+          }}
+          target={[
+            here?.name,
+            projectName,
+            agent.name || agent.id,
+            choices.model,
+            choices.permission,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          reason={reason}
+          close={() => setFlowOpen(false)}
+          start={async (run, prompts, pauseBefore) => {
+            const { id } = run;
+            const result = await run.start(
+              commands,
+              () => prepareCwd(false),
+              choices,
+              prompts,
+              pauseBefore,
+            );
+            if (result.accepted) {
+              if (worktree) setPlace({ ...place, name: "" });
+              onStarted?.(project, id);
+              navigate({ kind: "conversation", id, ...(node ? { node } : {}) });
+            }
+            return result;
+          }}
+        />
       )}
       <ProjectDialog
         key={nodeKey}

@@ -5,13 +5,15 @@ import { type Invite, openInvite } from "@vandra/app";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
-import { CopyButton, type CopyButtonLabels } from "@/components/copy-button";
+import type { CopyButtonLabels } from "@/components/copy-button";
 import { ToolCallData } from "@/components/tool-call-data";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { downloads, installCommand, type JoinWay, joinWays } from "./addMachine.ts";
 import { linkHost } from "./devices.ts";
 import { SetupStep, SetupSteps } from "./SetupSteps.tsx";
@@ -56,8 +58,9 @@ export function AddMachinePage({ client }: { client: Remote }) {
     invite && !expired && (relays || relaysError)
       ? joinWays(invite.links, relays?.states ?? [])
       : undefined;
+  const masked = useMasking();
   const way = ways?.find((w) => w.key === chosen) ?? ways?.[0];
-  const link = way?.link;
+  const link = masked ? "***" : way?.link;
   const choice = ways && ways.length > 1 && way && (
     <SharingChoice
       label={t("add.through")}
@@ -67,7 +70,7 @@ export function AddMachinePage({ client }: { client: Remote }) {
     />
   );
   const validity = error ? (
-    <FieldError>{error}</FieldError>
+    <PrivateError>{error}</PrivateError>
   ) : invite ? (
     <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
       {expired ? t("add.expired") : t("add.until", { time: clock(Number(invite.expiresMs)) })}

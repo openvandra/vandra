@@ -39,12 +39,17 @@ type Running interface {
 // Process is a process an agent runs for a session: Pid is the root of its
 // tree; Provider, where ProviderKnown, the provider's id it runs with, as
 // it was started, empty for the agent's own configuration; Carries says
-// an earlier Node left it with work that may still be going on.
+// an earlier Node left it with work that may still be going on; Tasks says
+// the process itself lists background tasks at work, false where it does
+// not say; Wakes says when the process is to wake its session, as it
+// scheduled, empty where it has nothing scheduled or does not say.
 type Process struct {
 	Pid           int
 	Provider      string
 	ProviderKnown bool
 	Carries       bool
+	Tasks         bool
+	Wakes         string
 }
 
 // processesNow is each agent process running now, by session id, measured.
@@ -52,6 +57,7 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 	ctx, cancel := context.WithTimeout(ctx, processesAsk)
 	defer cancel()
 	roots := map[string]Process{}
+	agents := map[string]Agent{}
 	gens := a.gens.running()
 	// Older generations first, so that a session's row is its newest.
 	slices.SortFunc(gens, func(x, y *generation) int { return cmp.Compare(x.N, y.N) })
@@ -65,7 +71,8 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 			return nil, err
 		}
 		for _, s := range slices.Sorted(maps.Keys(got)) {
-			if len(roots) < maxProcessRows {
+			if _, exists := roots[s]; exists || len(roots) < maxProcessRows {
+				agents[s] = gen.Agent
 				roots[s] = got[s]
 			}
 		}
@@ -81,14 +88,18 @@ func (a *App) processesNow(ctx context.Context) (map[string]*apppb.AgentProcess,
 	out := map[string]*apppb.AgentProcess{}
 	for s, p := range roots {
 		if u, ok := usage[p.Pid]; ok {
-			row := &apppb.AgentProcess{RssBytes: u.RSS, StartedMs: u.Started.UnixMilli(), Processes: uint32(u.Processes),
+			row := &apppb.AgentProcess{RssBytes: u.RSS, FootprintBytes: u.Footprint, StartedMs: u.Started.UnixMilli(), Processes: uint32(u.Processes),
 				Carries: p.Carries}
 			if p.ProviderKnown {
 				row.Provider = proto.String(p.Provider)
 			}
+
 			a.runningOn(s, row)
 			out[s] = row
 		}
+	}
+	if err := a.commandPorts(ctx, out, agents); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -166,8 +177,10 @@ func processChanges(shown, now map[string]*apppb.AgentProcess) (map[string]*appp
 	set := map[string]*apppb.AgentProcess{}
 	for s, p := range now {
 		if old := shown[s]; old == nil || old.GetStartedMs() != p.GetStartedMs() || old.GetProcesses() != p.GetProcesses() ||
-			old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
-			moved(old.GetRssBytes(), p.GetRssBytes()) {
+			(old.Provider == nil) != (p.Provider == nil) || old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
+			!slices.EqualFunc(old.GetCommandPorts(), p.GetCommandPorts(), sameCommandPort) ||
+			moved(old.GetRssBytes(), p.GetRssBytes()) || (old.FootprintBytes == nil) != (p.FootprintBytes == nil) ||
+			moved(old.GetFootprintBytes(), p.GetFootprintBytes()) {
 			set[s] = p
 		}
 	}

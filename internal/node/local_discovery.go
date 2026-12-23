@@ -107,7 +107,7 @@ func localDiscovery(id identity, password *entry, seen *lanSeen, pages func() []
 			w.Header().Set("Cache-Control", "no-store")
 			_ = json.NewEncoder(w).Encode(localAnswer{Node: localNode{
 				Network: hex.EncodeToString(id.Network[:]), Key: hex.EncodeToString(id.Keypair.Public[:]),
-				Name: id.name(), NetworkName: name, Password: password.enabled(),
+				Name: id.publishedName(), NetworkName: name, Password: password.enabled(),
 			}, Nearby: seen.list()})
 		default:
 			w.Header().Set("Allow", "GET, OPTIONS")

@@ -193,5 +193,5 @@ func Check(dir, version, repo, stage string) ([]string, []byte, error) {
 	if err = checkBinaries(dir, source.Commit); err != nil {
 		return nil, nil, err
 	}
-	return names, signed, nil
+	return names, statement(src, computed), nil
 }

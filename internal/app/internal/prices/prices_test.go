@@ -245,3 +245,55 @@ func TestAProviderOfSeveralCurrenciesIsPricedInDollars(t *testing.T) {
 		t.Fatalf("cost %v", usd)
 	}
 }
+
+// Under no provider, a model is priced at its publisher's prices, where
+// only one of the catalog's publishers has a model of its name, a name of
+// no version included.
+func TestAModelOfNoProviderIsPricedByItsOnePublisher(t *testing.T) {
+	p := dev(t, `{
+		"openai":{"models":{"gpt-zz":{"cost":{"input":3,"output":6}},"shared-x":{"cost":{"input":1,"output":1}}}},
+		"some-relay":{"models":{"gpt-zz":{"cost":{"input":9,"output":9}},"gemini-zz":{"cost":{"input":9,"output":9}}}},
+		"google":{"models":{"gemini-zz":{"cost":{"input":1.5,"output":7.5}}}},
+		"anthropic":{"models":{"shared-x":{"cost":{"input":1,"output":1}}}}}`)
+	listed := priced(t, Embedded, "anthropic", "claude-opus-5-5", Tokens{Input: 1e6})
+	if got := priced(t, p, "", "claude-opus-5-5", Tokens{Input: 1e6}); !near(got, listed) {
+		t.Fatalf("catalog model by publisher %v, want %v", got, listed)
+	}
+	for _, name := range []string{"gpt-zz", "gpt-zz-20260101"} {
+		if got := priced(t, p, "", name, Tokens{Input: 1e6}); !near(got, 3) {
+			t.Fatalf("%s by publisher %v", name, got)
+		}
+	}
+	if got := priced(t, p, "", "gemini-zz", Tokens{Input: 1e6, Output: 1e6}); !near(got, 9) {
+		t.Fatalf("gemini-zz by publisher %v", got)
+	}
+	// Named like gemini-zz, shared-x is refused for its two publishers.
+	for _, name := range []string{"shared-x", "nobody-publishes-this"} {
+		if _, ok := p.Lookup("", name); ok {
+			t.Errorf("%s priced without one publisher", name)
+		}
+	}
+}
+
+// A model the catalog has is its publisher's whoever else models.dev
+// lists it under, and a short alias an agent records, as "opus", names
+// no model: it is not guessed, even where one publisher alone lists it,
+// as "sonnet" and "haiku" here.
+func TestAModelOfNoProviderIsTheCatalogsAndAnAliasNone(t *testing.T) {
+	p := dev(t, `{
+		"openai":{"models":{"claude-opus-5-5":{"cost":{"input":1000,"output":1000}}}},
+		"anthropic":{"models":{"opus":{"cost":{"input":1,"output":1}},"sonnet":{"cost":{"input":1,"output":1}},"haiku-20260101":{"cost":{"input":1,"output":1}}}},
+		"google":{"models":{"opus":{"cost":{"input":1,"output":1}}}}}`)
+	listed := priced(t, Embedded, "anthropic", "claude-opus-5-5", Tokens{Input: 1e6})
+	if got := priced(t, p, "", "claude-opus-5-5", Tokens{Input: 1e6}); !near(got, listed) {
+		t.Fatalf("by publisher %v, want the catalog's %v", got, listed)
+	}
+	for _, name := range []string{"opus", "sonnet", "haiku", "haiku-20260101"} {
+		if _, ok := p.Lookup("", name); ok {
+			t.Errorf("alias %s priced", name)
+		}
+		if _, ok := Embedded.Lookup("anthropic", name); ok {
+			t.Errorf("alias %s priced under anthropic", name)
+		}
+	}
+}

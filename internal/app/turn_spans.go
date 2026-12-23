@@ -61,7 +61,7 @@ func (l *ledger) loadSpans(ctx context.Context, a *App, ids map[string]struct{})
 				t = &turnSpans{session: string(b)}
 				l.spans[id] = t
 			}
-			if err := t.load(tx); err != nil {
+			if err := t.load(tx, l.book); err != nil {
 				return err
 			}
 		}
@@ -69,8 +69,9 @@ func (l *ledger) loadSpans(ctx context.Context, a *App, ids map[string]struct{})
 	})
 }
 
-// load reads the turns t's session added or ended since t.done.
-func (t *turnSpans) load(tx state.Tx) error {
+// load reads the turns t's session added or ended since t.done, priced
+// as book says.
+func (t *turnSpans) load(tx state.Tx, book *priceBook) error {
 	s, err := loadSession(tx, t.session)
 	if isNotFound(err) {
 		return nil
@@ -90,12 +91,12 @@ func (t *turnSpans) load(tx state.Tx) error {
 		// Only the last turn runs; an earlier one never seen to end is
 		// taken to have ended as it began.
 		running := n == s.GetTurns() && (!ok || r.GetOutcome() == nil)
-		if ok && priceOf(r) != (turnPrice{}) {
+		if price := book.turn(r); ok && price != (turnPrice{}) {
 			to := max(r.GetEndedMs(), r.GetStartedMs())
 			if running {
 				to = 0
 			}
-			t.spans = append(t.spans, turnSpan{r.GetStartedMs(), to, priceOf(r)})
+			t.spans = append(t.spans, turnSpan{r.GetStartedMs(), to, price})
 		}
 		if running {
 			return nil

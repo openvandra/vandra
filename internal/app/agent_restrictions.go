@@ -8,13 +8,13 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// useOf is how queued message m is run: a guest's, the Node's own resume,
+// useOf is how queued message m is run: a guest's, the Node's automated work,
 // another session's, or else a person's from one of the Network's devices.
 func useOf(m *apppb.QueuedMessage) apppb.AgentUse {
 	switch {
 	case m.GetGuest() != nil:
 		return apppb.AgentUse_AGENT_USE_GUEST
-	case m.GetRetry() > 0 || m.GetLimit() || m.GetWatch() != nil:
+	case m.GetRetry() > 0 || m.GetLimit() || m.GetWatch() != nil || m.GetFlowStep():
 		return apppb.AgentUse_AGENT_USE_SCHEDULED
 	case len(m.GetMessages()) > 0:
 		return apppb.AgentUse_AGENT_USE_AGENT

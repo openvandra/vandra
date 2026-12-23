@@ -8,16 +8,20 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
-// memTranscripts is a TranscriptIndex in memory.
+// memTranscripts is a TranscriptIndex in memory, for several transcripts
+// to be indexed at once as the Node's own is.
 type memTranscripts struct {
+	mu    sync.Mutex
 	heads map[string]TranscriptHead
 	marks map[string][]TranscriptMark
 	usage map[string]map[int]Usage
@@ -28,11 +32,15 @@ func newMemTranscripts() *memTranscripts {
 }
 
 func (c *memTranscripts) Head(key string) (TranscriptHead, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	h, ok := c.heads[key]
 	return h, ok, nil
 }
 
 func (c *memTranscripts) Mark(key string, item int) (TranscriptMark, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	marks := c.marks[key]
 	i, found := slices.BinarySearchFunc(marks, item, func(m TranscriptMark, item int) int { return m.Item - item })
 	if found {
@@ -45,16 +53,20 @@ func (c *memTranscripts) Mark(key string, item int) (TranscriptMark, bool, error
 }
 
 func (c *memTranscripts) Usage(key string, from, to int) (map[int]Usage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	out := map[int]Usage{}
 	for i := from; i < to; i++ {
 		if u, ok := c.usage[key][i]; ok {
-			out[i] = Usage{Provider: u.Provider, Model: u.Model, Tokens: u.Tokens, Unpriced: u.Unpriced}
+			out[i] = Usage{Provider: u.Provider, Through: u.Through, Model: u.Model, At: u.At, Tokens: u.Tokens, Unpriced: u.Unpriced, Window: u.Window}
 		}
 	}
 	return out, nil
 }
 
 func (c *memTranscripts) Save(key string, from int, h TranscriptHead, marks []TranscriptMark, usage map[int]Usage) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.usage[key] == nil {
 		c.usage[key] = map[int]Usage{}
 	}
@@ -244,5 +256,73 @@ func TestCachedTranscriptRetainsItsTitleAcrossRestart(t *testing.T) {
 	}
 	if n := f.agent.projected.Load(); n != 0 {
 		t.Fatalf("reread %d cached lines", n)
+	}
+}
+
+type throughAgent struct{ listAgent }
+
+func (throughAgent) Project(line []byte) ([]*apppb.Item, error) {
+	id, n, ok := useLine(line)
+	if !ok {
+		return nil, errSkippedLine
+	}
+	return []*apppb.Item{{Id: "usage:" + id, Kind: &apppb.Item_Usage{Usage: &apppb.Usage{Input: n}}}}, nil
+}
+
+func (throughAgent) Ledger(context.Context) ([]LedgerFile, error) { return nil, nil }
+func (throughAgent) Meter() Meter                                 { return throughMeter{} }
+
+type throughMeter struct{}
+
+func (throughMeter) State() []byte       { return nil }
+func (throughMeter) Resume([]byte) error { return nil }
+func (throughMeter) Line(line []byte) []Usage {
+	id, n, ok := useLine(line)
+	if !ok {
+		return nil
+	}
+	return []Usage{{
+		ID:       id,
+		Provider: "vandra-relay",
+		Through:  "relay",
+		Model:    "gpt-5.3-codex",
+		Tokens:   Tokens{Input: n},
+		Window:   128000,
+	}}
+}
+
+// A transcript read back from the cache keeps Through and Window so
+// requests through a Vandra provider are priced with its current book.
+func TestCachedTranscriptKeepsThroughAndWindowForPricing(t *testing.T) {
+	agent := throughAgent{listAgent{dir: t.TempDir()}}
+	if err := os.WriteFile(agent.Transcript(SessionRef{ID: sid}).Path, []byte("use:r1:1000000\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache := newMemTranscripts()
+	tr := newTranscripts(sessionsOf(agent), embedded, newFollower())
+	tr.cache = func() TranscriptIndex { return cache }
+	book := newPriceBook(map[string]*apppb.Provider{
+		"relay": relayAt(&apppb.PriceReference{By: &apppb.PriceReference_Publisher{Publisher: true}}),
+	}, nil)
+	tr.book = func() *priceBook { return book }
+
+	// Warm saves the index to cache and clears in-memory usage.
+	if err := tr.warm(context.Background(), sid); err != nil {
+		t.Fatal(err)
+	}
+	page, err := tr.ReadLog(context.Background(), keywire.Peer{}, transcript(sid), 0, 10, 1<<20)
+	if err != nil || len(page.Entries) != 1 {
+		t.Fatalf("entries %d, err %v", len(page.Entries), err)
+	}
+	it := &apppb.Item{}
+	if err := proto.Unmarshal(page.Entries[0], it); err != nil {
+		t.Fatal(err)
+	}
+	u := it.GetUsage()
+	if !u.GetPriced() || !u.GetEstimated() || u.GetCost() <= 0 || u.GetUnpriced() != apppb.UnpricedReason_UNPRICED_REASON_UNSPECIFIED {
+		t.Fatalf("cached usage through relay was not priced: %v", u)
+	}
+	if u.GetWindow() != 128000 {
+		t.Fatalf("cached usage window = %d, want 128000", u.GetWindow())
 	}
 }

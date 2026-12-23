@@ -97,7 +97,10 @@ try {
   // direct one as plainly connected, followed by its round trip once
   // measured.
   const nodeRow = (name) =>
-    page.getByRole("link").filter({ has: page.getByText(name, { exact: true }) });
+    page
+      .getByRole("navigation")
+      .getByRole("link")
+      .filter({ has: page.getByText(name, { exact: true }) });
   for (const [name, path] of [
     ["node-a", "Connected"],
     ["node-b", "Connected"],

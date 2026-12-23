@@ -50,7 +50,7 @@ export function ReceivedMessage({
           </MessagePartyMeta>
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent data-received-body="">
         <Clamp
           lines={6}
           labels={{

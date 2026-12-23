@@ -23,7 +23,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		listSessionsQuery,
 		readSessionQuery,
 		transcriptFromQuery,
-		transcriptBackQuery,
+		transcriptBackQuery, transcriptFindQuery,
 		partyQuery,
 		actQuery,
 		searchQuery,
@@ -35,6 +35,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 		browserClipboardQuery,
 		browserFrameableQuery,
 		dirsQuery,
+		fileReadQuery,
 		worktreesQuery,
 		branchQuery,
 		changesQuery,
@@ -65,10 +66,10 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 	commands := []string{
 		deliverCommand, sendCommand, waitCommand, fileShowCommand,
 		inviteQuery, handoffQuery, httpsQuery, "relay.set", connectCloudflareQuery, disconnectCloudflareQuery, cancelCloudflareQuery,
-		"network.rename", lanQuery, lanAPIQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
+		"network.rename", "node.rename", lanQuery, lanAPIQuery, updateCheckQuery, updateInstallQuery, updateSetQuery,
 		browserOpenQuery, browserActQuery, browserEvaluateCommand, browserConsoleCommand, browserMediaCommand, browserDownloadQuery, browserSelectedQuery, browserCheckQuery,
 		passwordQuery, "admission.configure", addWorktreeQuery, openQuery, releaseQuery,
-		"agent.discoverModels", "agent.refreshLimits", "file.prepare",
+		"command.stop", "agent.discoverModels", "agent.refreshLimits", "file.prepare",
 		"exit.offer", "exit.revoke", "exit.setExpiry", "exit.add", "exit.remove", "exit.setParticipation", "exit.setErrors",
 		"share.invite", "share.revoke", "share.join", "share.leave",
 	}
@@ -120,7 +121,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 			mustDenyExitOperation(t, err)
 		})
 	}
-	for _, prefix := range []string{imagePrefix, subagentPrefix, faviconPrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
+	for _, prefix := range []string{imagePrefix, subagentPrefix, faviconPrefix, filePrefix, "share/" + hexShare(peer.Guest.Share) + "/"} {
 		t.Run("blob/"+prefix, func(t *testing.T) {
 			_, err := cl.ReadBlob(f.ctx, prefix+"synthetic", io.Discard, state.BlobRead{})
 			mustDenyExitOperation(t, err)

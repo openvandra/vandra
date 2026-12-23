@@ -1,7 +1,7 @@
 import { Failure } from "@bowl42/keywire/state";
-import { type Update, UpdateState } from "@vandra/app";
+import { type Update, UpdateFailureReason, UpdateState } from "@vandra/app";
 import type { StatusTone } from "@/components/status-mark";
-import { t } from "../shared/messages.ts";
+import { type MessageKey, t } from "../shared/messages.ts";
 
 // updateOffered says whether the Node has a release it can install now.
 export function updateOffered(update: Update | undefined): boolean {
@@ -14,13 +14,48 @@ export function updateOffered(update: Update | undefined): boolean {
   );
 }
 
+// updateRefused says the Node installs the release it offers only when a
+// person asks it to try again, as it failed to start there.
+export const updateRefused = (update: Update | undefined): boolean => !!update?.availableRefused;
+
+const failureReasons: Partial<Record<UpdateFailureReason, MessageKey>> = {
+  [UpdateFailureReason.OPTIONS]: "update.reason.options",
+  [UpdateFailureReason.START_FAILED]: "update.reason.startFailed",
+  [UpdateFailureReason.CRASHED]: "update.reason.crashed",
+  [UpdateFailureReason.WRONG_BUILD]: "update.reason.wrongBuild",
+  [UpdateFailureReason.NOT_RUNNABLE]: "update.reason.notRunnable",
+  [UpdateFailureReason.TIMED_OUT]: "update.reason.timedOut",
+  [UpdateFailureReason.KILLED]: "update.reason.killed",
+  [UpdateFailureReason.NO_SPACE]: "update.reason.noSpace",
+  [UpdateFailureReason.NO_MEMORY]: "update.reason.noMemory",
+  [UpdateFailureReason.SYSTEM]: "update.reason.system",
+  [UpdateFailureReason.DOWNLOAD_FAILED]: "update.reason.download",
+  [UpdateFailureReason.BAD_PACKAGE]: "update.reason.package",
+  [UpdateFailureReason.REPLACE_FAILED]: "update.reason.replace",
+  [UpdateFailureReason.NEEDS_UPDATER]: "update.reason.needsUpdater",
+  [UpdateFailureReason.NEEDS_BACKUP]: "update.reason.needsBackup",
+  [UpdateFailureReason.DECLINED]: "update.reason.declined",
+};
+
+// updateFailure words why the release a Node offers is not installed,
+// undefined where it has not failed there.
+export function updateFailure(update: Update): string | undefined {
+  const failure = update.lastFailure;
+  if (!failure || !update.available || failure.version !== update.available) return undefined;
+  const key = failureReasons[failure.reason];
+  return t(failure.required ? "update.requiredNotInstalled" : "update.notInstalled", {
+    version: failure.version,
+    reason: key ? t(key) : failure.detail,
+  });
+}
+
 // statusShown says whether a Node's list row says where it is, rather
 // than the release it offers: always in the full list; in the pending
 // one while it installs, and when this client just asked it to check,
 // unless that found a release, as a check that failed may leave the
 // one found before offered.
 export function statusShown(update: Update, pending: boolean, checked: boolean): boolean {
-  if (!pending || installing(update)) return true;
+  if (!pending || installing(update) || updateFailure(update)) return true;
   return checked && (update.state === UpdateState.ERROR || !updateOffered(update));
 }
 
@@ -45,9 +80,16 @@ export function updateStatus(
         tone: "success",
         busy: update.restarts,
       };
-    case UpdateState.ERROR:
-      return { text: update.error, tone: "destructive", busy: false };
+    case UpdateState.ERROR: {
+      // A failed install is said in the reader's language; any other error, as
+      // of a later check, as the Node told it.
+      const detail = update.lastFailure?.detail;
+      const failed = detail && update.error.includes(detail) ? updateFailure(update) : undefined;
+      return { text: failed ?? update.error, tone: "destructive", busy: false };
+    }
   }
+  const failure = updateFailure(update);
+  if (failure) return { text: failure, tone: "destructive", busy: false };
   if (update.available)
     return {
       text: update.unsupported

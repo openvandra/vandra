@@ -30,6 +30,11 @@ export function deviceName(typed: string): string | undefined {
     : undefined;
 }
 
+export function validMachineName(typed: string) {
+  const name = deviceName(typed);
+  return !!name && (name.length <= 6 || !name.toLowerCase().endsWith(".local"));
+}
+
 function parseLink(link: string): URL | undefined {
   try {
     return new URL(link);

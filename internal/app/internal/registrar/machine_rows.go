@@ -1,0 +1,273 @@
+package registrar
+
+import (
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+)
+
+// The machine is kept in the Node's store as rows of one collection: its
+// state, and its entries and ledger hashed into buckets. A bucket is
+// written whole when anything in it changed, split into chunks under the
+// store's bound on a row, so a batch writes few rows and installing a
+// snapshot writes a bounded number however many entries it holds.
+const (
+	Collection = "registrar"
+	buckets    = 64
+	chunkSize  = 256 << 10
+	metaRow    = "meta"
+)
+
+func bucketOf(s string) int {
+	h := fnv.New32a()
+	h.Write([]byte(s))
+	return int(h.Sum32() % buckets)
+}
+
+// Tx is the store transaction a batch of entries is applied in, with the
+// applied index.
+type Tx interface {
+	Put(collection, id string, data []byte) error
+	Delete(collection, id string) error
+	Drop(collection string) error
+}
+
+type dirty struct {
+	meta    bool
+	entries map[string]bool
+	ledger  map[int]bool
+}
+
+func newDirty() dirty { return dirty{entries: map[string]bool{}, ledger: map[int]bool{}} }
+
+// state is the machine's own row.
+type state struct {
+	Term    uint64            `json:"term,omitempty"`
+	Epoch   consensus.Epoch   `json:"epoch"`
+	Applied uint64            `json:"applied"`
+	Clock   int64             `json:"clock"`
+	Active  map[string]string `json:"active"`
+	// Chunks is how many rows each bucket holds.
+	Chunks map[string]int `json:"chunks"`
+}
+
+// Flush writes what changed since the last Flush.
+func (m *Machine) Flush(tx Tx) error {
+	eb := map[int]bool{}
+	for k := range m.dirty.entries {
+		eb[bucketOf(k)] = true
+	}
+	for b := range eb {
+		if err := putBucket(m, tx, "e", b, m.entryBucket(b)); err != nil {
+			return err
+		}
+	}
+	for b := range m.dirty.ledger {
+		if err := putBucket(m, tx, "l", b, m.ledgerBucket(b)); err != nil {
+			return err
+		}
+	}
+	if m.dirty.meta || len(eb) > 0 || len(m.dirty.ledger) > 0 {
+		if err := m.putMeta(tx); err != nil {
+			return err
+		}
+	}
+	m.dirty = newDirty()
+	return nil
+}
+
+// Save replaces every row with the machine's state, as installing a
+// snapshot does.
+func (m *Machine) Save(tx Tx) error {
+	if err := tx.Drop(Collection); err != nil {
+		return err
+	}
+	m.chunks = map[string]int{}
+	for b := range buckets {
+		if err := putBucket(m, tx, "e", b, m.entryBucket(b)); err != nil {
+			return err
+		}
+		if err := putBucket(m, tx, "l", b, m.ledgerBucket(b)); err != nil {
+			return err
+		}
+	}
+	m.dirty = newDirty()
+	return m.putMeta(tx)
+}
+
+func (m *Machine) putMeta(tx Tx) error {
+	b, err := json.Marshal(state{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Chunks: m.chunks})
+	if err != nil {
+		return err
+	}
+	return tx.Put(Collection, metaRow, b)
+}
+
+// keyed is an entry in a bucket's row.
+type keyed struct {
+	Key string `json:"key"`
+	stored
+}
+
+func (m *Machine) entryBucket(b int) []keyed {
+	var out []keyed
+	for k, e := range m.entries {
+		if bucketOf(k) == b {
+			out = append(out, keyed{k, e})
+		}
+	}
+	slices.SortFunc(out, func(x, y keyed) int { return strings.Compare(x.Key, y.Key) })
+	return out
+}
+
+func (m *Machine) ledgerBucket(b int) []ledgerEntry {
+	var out []ledgerEntry
+	for _, e := range m.ledger.list() {
+		if bucketOf(e.Principal+"\x00"+e.Op) == b {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// putBucket writes a bucket as rows of at most chunkSize, none if it is
+// empty, and deletes the rows it no longer needs.
+func putBucket[T any](m *Machine, tx Tx, kind string, b int, v []T) error {
+	var data []byte
+	if len(v) > 0 {
+		var err error
+		if data, err = json.Marshal(v); err != nil {
+			return err
+		}
+	}
+	name := fmt.Sprintf("%s%02x", kind, b)
+	n := 0
+	for ; len(data) > 0; n++ {
+		c := data[:min(len(data), chunkSize)]
+		data = data[len(c):]
+		if err := tx.Put(Collection, name+"/"+strconv.Itoa(n), c); err != nil {
+			return err
+		}
+	}
+	for i := n; i < m.chunks[name]; i++ {
+		if err := tx.Delete(Collection, name+"/"+strconv.Itoa(i)); err != nil {
+			return err
+		}
+	}
+	m.chunks[name] = n
+	return nil
+}
+
+// LoadMachine rebuilds a machine from its rows; false if there are none.
+func LoadMachine(rows map[string][]byte) (*Machine, bool, error) {
+	mb, ok := rows[metaRow]
+	if !ok {
+		return nil, false, nil
+	}
+	var st state
+	if err := json.Unmarshal(mb, &st); err != nil {
+		return nil, false, err
+	}
+	m := NewMachine(st.Epoch)
+	m.term = st.Term
+	m.Applied, m.active, m.chunks = st.Applied, st.Active, st.Chunks
+	if m.active == nil {
+		m.active = map[string]string{}
+	}
+	if m.chunks == nil {
+		m.chunks = map[string]int{}
+	}
+	var ledger []ledgerEntry
+	for _, name := range slices.Sorted(maps.Keys(m.chunks)) {
+		var data []byte
+		for i := range m.chunks[name] {
+			c, ok := rows[name+"/"+strconv.Itoa(i)]
+			if !ok {
+				return nil, false, fmt.Errorf("registrar: row %s/%d missing", name, i)
+			}
+			data = append(data, c...)
+		}
+		if len(data) == 0 {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(name, "e"):
+			var es []keyed
+			if err := json.Unmarshal(data, &es); err != nil {
+				return nil, false, err
+			}
+			for _, e := range es {
+				m.entries[e.Key] = e.stored
+				m.total += len(e.Key) + len(e.Value)
+			}
+		case strings.HasPrefix(name, "l"):
+			var es []ledgerEntry
+			if err := json.Unmarshal(data, &es); err != nil {
+				return nil, false, err
+			}
+			ledger = append(ledger, es...)
+		}
+	}
+	m.ledger.load(ledger, st.Clock)
+	if err := m.validateLedger(); err != nil {
+		return nil, false, err
+	}
+	return m, true, nil
+}
+
+// snapshot is the machine as one value: what a snapshot blob holds and
+// what its hash covers.
+type snapshot struct {
+	Term    uint64            `json:"term,omitempty"`
+	Epoch   consensus.Epoch   `json:"epoch"`
+	Applied uint64            `json:"applied"`
+	Clock   int64             `json:"clock"`
+	Active  map[string]string `json:"active"`
+	Entries map[string]stored `json:"entries"`
+	Ledger  []ledgerEntry     `json:"ledger"`
+}
+
+func (m *Machine) snapshot() snapshot {
+	return snapshot{Epoch: m.Epoch, Term: m.term, Applied: m.Applied, Clock: m.ledger.clock, Active: m.active, Entries: m.entries, Ledger: m.ledger.list()}
+}
+
+// Encode is the machine as a snapshot blob.
+func (m *Machine) Encode() []byte {
+	b, err := json.Marshal(m.snapshot())
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// DecodeMachine reads a snapshot blob.
+func DecodeMachine(b []byte) (*Machine, error) {
+	var s snapshot
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, err
+	}
+	m := NewMachine(s.Epoch)
+	m.term = s.Term
+	m.Applied, m.ledger.clock = s.Applied, s.Clock
+	if s.Active != nil {
+		m.active = s.Active
+	}
+	for k, e := range s.Entries {
+		m.entries[k] = e
+		m.total += len(k) + len(e.Value)
+	}
+	if m.total > MaxTotal {
+		return nil, fmt.Errorf("registrar: snapshot over %d bytes", MaxTotal)
+	}
+	m.ledger.load(s.Ledger, s.Clock)
+	if err := m.validateLedger(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}

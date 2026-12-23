@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/Bowl42/vandra/internal/app"
 )
@@ -29,6 +30,36 @@ func (a *Agent) watchWoken(s app.SessionRef, p *process) {
 			woke(id)
 		}
 	})
+}
+
+// Dormant rules out both a process here and a holder left by an earlier
+// Node, including one not yet adopted. A resting process can wake itself.
+func (a *Agent) Dormant(ctx context.Context, s app.SessionRef) bool {
+	socket, err := a.socket(s.ID)
+	if err != nil {
+		return false
+	}
+	a.mu.Lock()
+	if cur := a.procs[s.ID]; cur != nil && !cur.busy && cur.ending == nil && cur.proc != nil && !cur.proc.alive() && ctx.Err() == nil {
+		// EOF alone can also mean a lost connection to a surviving holder.
+		// Only a confirmed exit lets us release its socket here.
+		select {
+		case <-cur.proc.h.Done():
+			if _, lost := cur.proc.h.Exit(); lost == nil {
+				cur.busy, cur.ending = true, make(chan struct{})
+				a.mu.Unlock()
+				a.finish(s.ID, cur)
+				a.mu.Lock()
+			}
+		default:
+		}
+	}
+	defer a.mu.Unlock()
+	if cur := a.procs[s.ID]; cur != nil && (cur.busy || cur.ending != nil || cur.proc != nil && cur.proc.alive()) {
+		return false
+	}
+	_, err = os.Lstat(socket)
+	return os.IsNotExist(err) && ctx.Err() == nil
 }
 
 // Awake says whether s's Claude Code began a turn on its own that no turn

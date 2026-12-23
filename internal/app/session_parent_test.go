@@ -38,7 +38,7 @@ func TestMoveSessionBoundaries(t *testing.T) {
 	}
 	f.childAtRest(root, dir)
 	f.reject("child_limit", "session.update", move(root, parent))
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: root})
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: root, Cascade: true})
 	if f.session(leaf).Unlisted {
 		t.Fatal("the old owner archived the moved subtree")
 	}

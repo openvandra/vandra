@@ -183,4 +183,3 @@ export type ProviderRemoved = Message<"vandra.app.v1.ProviderRemoved"> & {
  */
 export const ProviderRemovedSchema: GenMessage<ProviderRemoved> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_provider_sync, 7);
-

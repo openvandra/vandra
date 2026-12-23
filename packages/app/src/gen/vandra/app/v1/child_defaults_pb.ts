@@ -195,4 +195,3 @@ export type ChildDefaultsChanged = Message<"vandra.app.v1.ChildDefaultsChanged">
  */
 export const ChildDefaultsChangedSchema: GenMessage<ChildDefaultsChanged> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_child_defaults, 6);
-

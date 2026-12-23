@@ -25,6 +25,7 @@ func (f *fake) initialize(id string, raw json.RawMessage) {
 		} `json:"sdkMcpServerConfigs"`
 	}
 	_ = json.Unmarshal(raw, &req)
+	f.registerHooks(raw)
 	if len(req.Servers) == 0 && (req.Servers != nil || req.Configs != nil) {
 		os.Exit(5)
 	}
@@ -40,7 +41,7 @@ func (f *fake) initialize(id string, raw json.RawMessage) {
 		f.mcpExchange("tools/call", json.RawMessage(`"idle"`), map[string]any{"name": "echo"})
 	}
 	f.write(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id,
-		"response": map[string]any{"account": json.RawMessage(os.Getenv("VANDRA_FAKE_ACCOUNT")), "models": []any{
+		"response": map[string]any{"account": json.RawMessage(os.Getenv("VANDRA_FAKE_ACCOUNT")), "work_in_flight": workInFlight(), "models": []any{
 			map[string]any{"value": "default", "resolvedModel": "model-swift", "displayName": "Default", "supportedEffortLevels": []string{"low", "medium", "high"}},
 			map[string]any{"value": "swift", "resolvedModel": "model-swift", "displayName": "Swift", "description": "A synthetic model", "supportedEffortLevels": []string{"low", "medium", "high"}},
 			// A second row naming the same model, listed as its own.

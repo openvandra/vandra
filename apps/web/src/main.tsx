@@ -4,8 +4,9 @@ import { App } from "./App.tsx";
 import { FirstLaunch } from "./sessions/FirstLaunch.tsx";
 import { CatchCrash } from "./shared/Crashed.tsx";
 import { initializeLanguage } from "./shared/language.ts";
+import { maskSelection } from "./shared/masking.ts";
 import "./shared/pageState.ts";
-import { appPage, describeError, reportError } from "./shared/shell.ts";
+import { appPage, reportError } from "./shared/shell.ts";
 import { followStandaloneViewport } from "./shared/standaloneViewport.ts";
 import "./shared/theme.ts";
 import { followUpdates } from "./shared/update.ts";
@@ -19,10 +20,12 @@ for (const el of [document.documentElement, document.body]) {
   el.style.overscrollBehavior = "none";
 }
 
+addEventListener("copy", maskSelection, true);
+addEventListener("cut", maskSelection, true);
 followStandaloneViewport();
 followUpdates();
-addEventListener("error", (e) => reportError(describeError(e.error ?? e.message)));
-addEventListener("unhandledrejection", (e) => reportError(describeError(e.reason)));
+addEventListener("error", (e) => reportError(e.error ?? e.message, "runtime"));
+addEventListener("unhandledrejection", (e) => reportError(e.reason, "rejection"));
 
 export async function start() {
   await initializeLanguage();

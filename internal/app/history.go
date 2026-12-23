@@ -135,9 +135,20 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 			if err != nil {
 				return err
 			}
-			title, err := pastTitle(tx, string(session), p.Title)
+			bound, err := pastSession(tx, string(session))
 			if err != nil {
 				return err
+			}
+			home := w.home || bound.GetScratch()
+			if !home && bound == nil {
+				home, err = a.isScratch(tx, filepath.Clean(p.Cwd))
+				if err != nil {
+					return err
+				}
+			}
+			title := bound.GetTitle()
+			if title == "" {
+				title = TranscriptTitle(p.Title)
 			}
 			b, err := proto.Marshal(&apppb.PastSession{
 				Id:        id,
@@ -148,7 +159,7 @@ func (a *App) publishHistory(ctx context.Context, agent string, past []Past) err
 				UpdatedMs: p.Updated.UnixMilli(),
 				Session:   string(session),
 				Checkout:  w.checkout,
-				Home:      w.home,
+				Home:      home,
 				Gone:      w.gone,
 				Elsewhere: outside[id],
 				Removed:   w.removed,
@@ -231,20 +242,19 @@ func (a *App) pokeHistory() {
 	}
 }
 
-// pastTitle is the title of the Vandra session continuing a past one, which
-// can have been renamed or named by the Node, or else the agent's own.
-func pastTitle(tx state.Tx, session, agentTitle string) (string, error) {
-	if session != "" {
-		b, ok, err := tx.Get(sessions, session)
-		if err != nil {
-			return "", err
-		}
-		s := &apppb.Session{}
-		if ok && proto.Unmarshal(b, s) == nil && s.GetTitle() != "" {
-			return s.GetTitle(), nil
-		}
+func pastSession(tx state.Tx, session string) (*apppb.Session, error) {
+	if session == "" {
+		return nil, nil
 	}
-	return TranscriptTitle(agentTitle), nil
+	b, ok, err := tx.Get(sessions, session)
+	if err != nil || !ok {
+		return nil, err
+	}
+	s := &apppb.Session{}
+	if proto.Unmarshal(b, s) != nil {
+		return nil, nil
+	}
+	return s, nil
 }
 
 // syncPastTitle gives the history entry s continues s's title, so that

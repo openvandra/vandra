@@ -28,6 +28,7 @@ func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
 		"session.createWithFiles":  a.createSessionWithFilesCmd,
+		"session.startFlow":        peerHandler(a.startFlow),
 		"session.send":             a.sendCmd,
 		"node.compactPolicy":       a.compactPolicyCmd,
 		"session.compactPolicy":    a.readCompactPolicy,
@@ -47,11 +48,9 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"session.takeOver":         handler(a.takeOver),
 		"project.refreshHistory":   handler(a.refreshHistory),
 		"session.update":           a.updateCmd,
-		"router.save":              peerHandler(a.saveRouter),
 		"queue.remove":             a.unqueueCmd,
-		"queue.edit":               handler(a.editQueued),
+		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
-		"session.archive":          a.archiveCmd,
 		"session.unarchive":        handler(a.unarchive),
 		"file.prepare":             handler(a.prepareShown),
 		"voice.save":               peerHandler(a.saveVoice),
@@ -65,8 +64,10 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"project.add":              handler(a.addProject),
 		"project.remove":           handler(a.removeProject),
 		"node.setPriceSource":      handler(a.setPriceSource),
+		"node.setPriceReference":   handler(a.setPriceReference),
 		"node.setScratch":          handler(a.setScratch),
 		"agent.setOwn":             handler(a.setAgentOwn),
+		"node.setMemoryPolicy":     handler(a.setMemoryPolicy),
 		"node.setStart":            handler(a.setStartSettings),
 		"childDefaults.save":       peerHandler(a.saveChildDefaults),
 		"project.setChildDefaults": peerHandler(a.setProjectDefaults),
@@ -75,21 +76,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 	}
 	maps.Copy(all, a.manageCommands())
 	return all
-}
-
-// archiveCmd archives for a device, or for a token only if its scope
-// reaches every session the archive takes: checked in the transaction
-// that archives, so none started since escapes it.
-func (a *App) archiveCmd(ctx context.Context, c state.Call) error {
-	var m apppb.ArchiveSession
-	if proto.Unmarshal(c.Payload, &m) != nil {
-		return invalid("malformed payload")
-	}
-	var reaches func(*apppb.Session) bool
-	if t, ok := tokenFrom(ctx, c.Peer); ok {
-		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
-	}
-	return a.archiveWithin(c.Tx, &m, reaches)
 }
 
 // handler decodes a command's payload as M.
@@ -251,6 +237,9 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 // createChild creates the session m asks for, started by the session
 // whose URI is parent, if one.
 func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) error {
+	if a.Witness {
+		return &state.Rejection{Code: "unavailable", Message: "this Node is a witness: it hosts no sessions"}
+	}
 	if parent != "" {
 		if _, err := a.walkParents(tx, m.GetId(), parent, ""); err != nil {
 			return err
@@ -403,7 +392,7 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 	}
 	if s.GetNative() != "" {
-		if err := bindNative(tx, s); err != nil {
+		if err := a.bindNative(tx, s); err != nil {
 			return err
 		}
 	}
@@ -503,9 +492,13 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 }
 
 // bindNative records that s continues its agent's session s.Native, which
-// no other session may continue.
-func bindNative(tx state.Tx, s *apppb.Session) error {
+// no other session may continue (including one reserved in memory by an
+// unconfirmed provider handoff).
+func (a *App) bindNative(tx state.Tx, s *apppb.Session) error {
 	id := pastID(s.GetAgent(), s.GetNative())
+	if owner := a.handoffOwner(s.GetAgent(), s.GetNative()); owner != "" && owner != s.GetId() {
+		return &state.Rejection{Code: "bound", Message: "session " + owner + " already continues it"}
+	}
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil {
 		return err
@@ -533,6 +526,9 @@ func bindNative(tx state.Tx, s *apppb.Session) error {
 
 // unbindNative releases the agent's session that s continues.
 func unbindNative(tx state.Tx, s *apppb.Session) error {
+	if s.GetNative() == "" {
+		return nil
+	}
 	id := pastID(s.GetAgent(), s.GetNative())
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil || !ok || string(cur) != s.GetId() {
@@ -597,6 +593,11 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	if err != nil {
 		return err
 	}
+	if guest != nil || via != nil {
+		if err := refuseArchived(s); err != nil {
+			return err
+		}
+	}
 	if len(m.GetAttachments()) > 0 && a.Uploads == "" {
 		return invalid("this Node takes no files")
 	}
@@ -618,7 +619,7 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		}
 	}
 	dirty := s.GetUnlisted() || wrote || withdrew
-	if err := a.relist(tx, s); err != nil {
+	if err := a.writeIn(tx, s, guest == nil && via == nil); err != nil {
 		return err
 	}
 	if a.agent(s.GetAgent()) == nil {
@@ -695,12 +696,16 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 	switch {
 	case starting != nil:
 		// Not yet handed to the agent, so it ends here.
+		if q.index.WaitingForMemory {
+			// The step observes the committed cancellation before retiring its waiter.
+			a.touch(s.Id)
+		}
 		stopped(s)
 		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
 			return err
 		}
 		q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
-		if err := q.clearStarting(); err != nil {
+		if err := q.clearStarting(""); err != nil {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
