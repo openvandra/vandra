@@ -109,13 +109,13 @@ const allowedCommands = new Set([
   "session.update",
   "session.compact",
   "session.archive",
-  "queue.reorder",
+  "session.archiveLeaf",
 ]);
 const manageCommands = new Set([
   "session.update",
   "session.compact",
   "session.archive",
-  "queue.reorder",
+  "session.archiveLeaf",
 ]);
 
 export function guestCommands(client: Remote, id: Uint8Array, level: ShareLevel) {

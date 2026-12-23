@@ -136,8 +136,13 @@ type process struct {
 	// running, until that turn is followed again; under mu.
 	recovered *sent
 
-	mu   sync.Mutex
-	sink *listener
+	mu           sync.Mutex
+	sink         *listener
+	commandsLive liveCommands
+	// tasks says Claude Code last listed background tasks of the
+	// session's at work.
+	tasks   bool
+	wakeups wakeups
 	// idle holds frames read while no turn listened, from the first of a
 	// turn Claude Code began on its own; woke is told as it begins.
 	idle  []frame
@@ -191,6 +196,7 @@ type kept struct {
 	Session     string          `json:"session,omitempty"`
 	Native      string          `json:"native,omitempty"`
 	Resting     bool            `json:"resting,omitempty"`
+	Tasks       bool            `json:"tasks,omitempty"`
 	// Installed is the program it runs, as Installed named it.
 	Installed string `json:"installed,omitempty"`
 }
@@ -222,6 +228,9 @@ func start(ctx context.Context, holder []string, socket, name string, args, env 
 	p.mcp.tools, p.mcp.key, p.mcp.engine = copyTools(tools), toolsKey(tools), engine
 	go p.read(h.Output())
 	request := map[string]any{"subtype": "initialize", "hooks": nil}
+	if !engine {
+		request["hooks"] = map[string]any{"Stop": []any{map[string]any{"hookCallbackIds": []string{stopHook}, "timeout": hookTimeout}}}
+	}
 	if len(tools) != 0 {
 		request["sdkMcpServers"] = []string{"vandra"}
 		config := map[string]any{"timeout": (2 * time.Hour).Milliseconds(), "disableAutoBackground": true}
@@ -246,7 +255,11 @@ func start(ctx context.Context, holder []string, socket, name string, args, env 
 	}
 	_ = json.Unmarshal(p.init, &init)
 	p.account = account(init.Account)
+	p.initWakeups()
 	p.mu.Lock()
+	// Initialization can succeed but binding or publishing commands can
+	// fail before the first input. No turn has started on this process yet.
+	p.resting = true
 	if !p.commandsChanged {
 		p.commands, p.nativeCommands = decodeCommands(init.Commands), init.Commands
 	}
@@ -301,7 +314,7 @@ func adopt(h *agentprocess.Held) *process {
 	p.environment = k.Environment
 	p.commands, p.nativeCommands = decodeCommands(k.Commands), k.Commands
 	p.mcp.tools, p.mcp.key = k.Tools, k.ToolsKey
-	p.woken, p.session, p.resting, p.native = k.Woken, k.Session, k.Resting, k.Native
+	p.woken, p.session, p.resting, p.native, p.tasks = k.Woken, k.Session, k.Resting, k.Native, k.Tasks
 	p.replayUnknown = h.Replay < 0
 	p.inherited = true
 	var init struct {
@@ -315,7 +328,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Installed: p.installed})
+	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)
@@ -341,6 +354,7 @@ func (p *process) read(out io.Reader) {
 			p.heard.Store(time.Now().UnixNano())
 		}
 		if errors.Is(err, errLongFrame) {
+			p.setLiveCommands(liveCommands{})
 			continue
 		}
 		if err != nil {
@@ -350,12 +364,27 @@ func (p *process) read(out io.Reader) {
 		if json.Unmarshal(line, &f) != nil {
 			continue
 		}
+		if f.Type == "system" && f.Subtype == "background_tasks_changed" {
+			if some, ok := liveTasks(line); ok {
+				p.setTasks(some)
+			}
+			// A holder may replay old snapshots. Only a live one authorizes control.
+			if p.caughtUpNow() {
+				p.setLiveCommands(decodeLiveCommands(line))
+			}
+			continue
+		}
 		if f.Type == "control_response" {
 			p.reply(f.Response)
 			continue
 		}
-		if p.mcpFrame(f, line) {
+		if p.mcpFrame(f, line) || p.hookFrame(f) {
 			continue
+		}
+		if f.Type == "assistant" {
+			if called, durable := schedules(f.Message); called {
+				p.scheduling(durable)
+			}
 		}
 		// A turn's result is taken as ending it only once routed, below,
 		// so that no turn taking the process meanwhile is given it.
@@ -692,6 +721,10 @@ func (p *process) control(ctx context.Context, request map[string]any) (controlR
 
 // controlWithin is control, waiting for the reply up to timeout.
 func (p *process) controlWithin(ctx context.Context, timeout time.Duration, request map[string]any) (controlReply, error) {
+	return p.checkedControl(ctx, timeout, request, nil)
+}
+
+func (p *process) checkedControl(ctx context.Context, timeout time.Duration, request map[string]any, check func() error) (controlReply, error) {
 	id := newID()
 	ch := make(chan controlReply, 1)
 	p.mu.Lock()
@@ -706,7 +739,19 @@ func (p *process) controlWithin(ctx context.Context, timeout time.Duration, requ
 		delete(p.replies, id)
 		p.mu.Unlock()
 	}()
-	if err := p.send(map[string]any{"type": "control_request", "request_id": id, "request": request}); err != nil {
+	// A stop request identifies only the task on the wire. Keep its
+	// snapshot stable through the write, never while awaiting the reply.
+	send := func() error {
+		if check != nil {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if err := check(); err != nil {
+				return err
+			}
+		}
+		return p.send(map[string]any{"type": "control_request", "request_id": id, "request": request})
+	}
+	if err := send(); err != nil {
 		return controlReply{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

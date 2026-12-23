@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -12,7 +13,22 @@ import (
 // not for people to run.
 const holdCommand = "agent-hold"
 
-func runHold() error {
+func agentHolder() ([]string, error) {
+	command, err := holder()
+	mib := os.Getenv("VANDRA_AGENT_MEMORY_MIB")
+	if err != nil || mib == "" {
+		return command, err
+	}
+	return scopeAgent(command, mib)
+}
+
+func runHold(args []string) error {
+	if len(args) != 0 {
+		if err := checkScope(args); err != nil {
+			_, _ = fmt.Fprintf(os.Stdout, "error: %v\n", err)
+			return err
+		}
+	}
 	// The holder outlives the terminal or app the Node ran from.
 	signal.Ignore(syscall.SIGHUP, syscall.SIGINT)
 	return app.RunHolder(os.Stdin, readyOut{os.Stdout})

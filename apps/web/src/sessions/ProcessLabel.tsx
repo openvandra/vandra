@@ -5,7 +5,7 @@ import { decodeAgentProcess, PROCESSES } from "@vandra/app";
 import { DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { useCollection } from "../node/hooks.ts";
 import { t } from "../shared/messages.ts";
-import { memoryText } from "./agentProcess.ts";
+import { memoryText, processBytes } from "./agentProcess.ts";
 import { relative } from "./PastSessions.tsx";
 
 // ProcessLabel says, in a conversation's menu, whether an agent process
@@ -21,7 +21,7 @@ export function ProcessLabel({ client, session }: { client: Remote; session: str
       <HugeiconsIcon icon={CpuIcon} strokeWidth={2} className="size-3 shrink-0" />
       {process
         ? t("process.running", {
-            memory: memoryText(process.rssBytes),
+            memory: memoryText(processBytes(process)),
             since: relative(Number(process.startedMs)),
           })
         : t("process.none")}

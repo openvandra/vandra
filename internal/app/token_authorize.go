@@ -221,23 +221,33 @@ func inProject(s *apppb.Session, dir string) bool {
 
 // tokenScoped are the methods open to tokens that name no session: each
 // is scoped below, by what it makes, or where it answers (session.list
-// lists only what the token's scope reaches); agent.list says only what
-// any session of the Node may run with.
+// and prompt.list list only what the token's scope reaches); agent.list
+// says only what any session of the Node may run with.
 var tokenScoped = map[string]bool{
 	"node.compactPolicy": true,
 	updateCheckQuery:     true,
 	updateInstallQuery:   true,
 	updateAllCommand:     true,
 	"api.catalogue":      true,
+	tokenSelfQuery:       true,
 	"session.list":       true,
 	"agent.list":         true,
 	agentOperationsQuery: true,
 	processListQuery:     true,
 	limitsListQuery:      true,
 	"request.list":       true,
+	promptListQuery:      true,
 	"session.search":     true,
 	"session.create":     true,
 	"request.answer":     true,
+	pluginOpQuery:        true,
+	pluginListQuery:      true,
+	pluginInfoQuery:      true,
+	pluginStatsQuery:     true,
+	pluginDisable:        true,
+	pluginRevoke:         true,
+	pluginRestart:        true,
+	pluginRetry:          true,
 }
 
 // authorizeUnnamed scopes the request of a method in tokenScoped.
@@ -256,6 +266,16 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		return a.scopeHere(scope)
 	case limitsListQuery, agentListQuery:
 		return a.scopeHere(scope)
+	case pluginOpQuery, pluginListQuery, pluginInfoQuery, pluginStatsQuery, pluginRestart, pluginRetry:
+		// Plugins are the Network's, run on each Node: a token reaches
+		// them from the whole Network, or on its own Node.
+		if !a.wholeNode(scope) {
+			return errTokenScope
+		}
+	case pluginDisable, pluginRevoke:
+		if scope.GetNetwork() == nil {
+			return errTokenScope
+		}
 	case "node.compactPolicy", agentOperationsQuery:
 		if !a.wholeNode(scope) {
 			return errTokenScope

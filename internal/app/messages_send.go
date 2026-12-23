@@ -20,8 +20,6 @@ const (
 	expireAfter = 24 * time.Hour
 	// retryAfter is how long until an undelivered message is tried again.
 	retryAfter = 15 * time.Second
-	// maxOutbox bounds the messages waiting for their Node.
-	maxOutbox = 1000
 	// partyTimeout bounds asking another Node what a session is.
 	partyTimeout = 10 * time.Second
 )
@@ -64,17 +62,12 @@ func (a *App) post(ctx context.Context, o outgoing) (*apppb.Message, error) {
 	m := &apppb.Message{Id: o.id, Session: o.session, To: o.to, Kind: o.kind, Text: o.text, ReplyTo: o.replyTo,
 		CreatedMs: now.UnixMilli(), Status: apppb.MessageStatus_MESSAGE_STATUS_QUEUED, Target: o.resolved, Hops: o.hops,
 		RetryMs: now.UnixMilli(), ExpiresMs: now.Add(expireAfter).UnixMilli(), Started: o.started, Call: o.call}
-	a.mu.Lock()
-	full := len(a.outbox) >= maxOutbox
-	if !full {
-		a.outbox[m.GetId()] = struct{}{}
-	}
-	a.mu.Unlock()
-	if full {
-		return nil, &state.Rejection{Code: "busy", Message: "too many messages wait for their Nodes"}
+	release, err := a.makeOutboxRoom(ctx, m)
+	if err != nil {
+		return nil, err
 	}
 	var existing *apppb.Message
-	if err := a.update(ctx, func(tx state.Tx) error {
+	err = a.update(ctx, func(tx state.Tx) error {
 		if got, ok, err := loadMessage(tx, m.GetId()); err != nil {
 			return err
 		} else if ok {
@@ -82,11 +75,19 @@ func (a *App) post(ctx context.Context, o outgoing) (*apppb.Message, error) {
 			return nil
 		}
 		return a.saveMessage(tx, m)
-	}); err != nil {
+	})
+	if err != nil {
+		// Out of the outbox before the hold ends, so nothing gives it up.
 		a.dequeue(m.GetId())
+		if release != nil {
+			release()
+		}
 		return nil, err
 	}
 	if existing != nil {
+		if release != nil {
+			release()
+		}
 		if existing.GetStatus() != apppb.MessageStatus_MESSAGE_STATUS_QUEUED {
 			a.dequeue(existing.GetId())
 			return existing, nil
@@ -94,7 +95,12 @@ func (a *App) post(ctx context.Context, o outgoing) (*apppb.Message, error) {
 		return a.deliverOut(ctx, existing.GetId())
 	}
 	a.pend(m)
-	return a.deliverOut(ctx, m.GetId())
+	if release == nil {
+		return a.deliverOut(ctx, m.GetId())
+	}
+	// The hold passes to the delivery, so a full outbox cannot give m up
+	// between its record and its first try.
+	return a.deliverHeld(ctx, m.GetId(), release)
 }
 
 // resolve says what the session at target is, as far as can be learned
@@ -135,11 +141,17 @@ func (a *App) deliverOut(ctx context.Context, id string) (*apppb.Message, error)
 	}
 	a.delivering[id] = struct{}{}
 	a.mu.Unlock()
-	defer func() {
+	return a.deliverHeld(ctx, id, func() {
 		a.mu.Lock()
 		delete(a.delivering, id)
 		a.mu.Unlock()
-	}()
+	})
+}
+
+// deliverHeld is deliverOut for id already held as being tried; release
+// ends the hold.
+func (a *App) deliverHeld(ctx context.Context, id string, release func()) (*apppb.Message, error) {
+	defer release()
 	m, err := a.message(ctx, id)
 	if err != nil || m.GetStatus() != apppb.MessageStatus_MESSAGE_STATUS_QUEUED {
 		return m, err

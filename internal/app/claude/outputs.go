@@ -38,6 +38,12 @@ func (a *Agent) CommandOutput(_ context.Context, s app.SessionRef, task string, 
 	if !commandTask.MatchString(task) || limit <= 0 {
 		return app.Printed{}, false, nil
 	}
+	out, ok, err := a.readOutput(s, task, at, limit)
+	_, out.StopRun = a.commandRun(s, task)
+	return out, ok, err
+}
+
+func (a *Agent) readOutput(s app.SessionRef, task string, at int64, limit int) (app.Printed, bool, error) {
 	path, ok := a.outputFile(s, task)
 	if !ok {
 		return app.Printed{}, false, nil

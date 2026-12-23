@@ -2,7 +2,15 @@ import { create } from "@bufbuild/protobuf";
 import { AgentSchema, ModelIdsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { choiceLabel } from "./choiceLabel.ts";
-import { agentNames, modelsWith, providersFor, usersOf } from "./providers.ts";
+import { modelId } from "./modelId.ts";
+import {
+  agentNames,
+  modelsWith,
+  providerLabel,
+  providerReach,
+  providersFor,
+  usersOf,
+} from "./providers.ts";
 
 const agent = create(AgentSchema, {
   id: "claude",
@@ -97,8 +105,7 @@ describe("providers", () => {
 });
 
 describe("other models", () => {
-  it("take ids as the Node does", async () => {
-    const { modelId } = await import("./OtherModelDialog.tsx");
+  it("take ids as the Node does", () => {
     for (const id of ["claude-next", "opus[1m]", "qwen/coder:free", "a@b"])
       expect(modelId.test(id)).toBe(true);
     for (const id of ["", "has space", "x".repeat(129), "é"]) expect(modelId.test(id)).toBe(false);
@@ -109,4 +116,11 @@ describe("other models", () => {
       "claude-next",
     );
   });
+});
+
+it("masks provider accounts and machine identifiers without hiding scope", () => {
+  expect(providerLabel("Example · help@example.invalid", false, true)).toBe("Example · ***");
+  expect(providerLabel("Sample", true, true)).toBe("***");
+  expect(providerReach("Sample", true)).toBe(providerReach("***"));
+  expect(providerReach(undefined, true)).toBe(providerReach(undefined));
 });

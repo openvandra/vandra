@@ -54,7 +54,7 @@ func (g stopGate) during() string {
 	return ""
 }
 
-func (g stopGate) Processes(context.Context) (map[string]int, error) { return nil, nil }
+func (g stopGate) Processes(context.Context) (map[string]Process, error) { return nil, nil }
 
 func stopFixture(t *testing.T) (*fixture, chan string) {
 	calls := make(chan string, 4)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -77,4 +78,106 @@ func TestExitSwitchChecksSelectedModelQuota(t *testing.T) {
 	p := addRouterExit(t, host, f)
 	f.reject("unavailable", "session.update", &apppb.UpdateSession{SessionId: sidA, Provider: &p.Id, Model: proto.String("opus")})
 	f.must("session.update", &apppb.UpdateSession{SessionId: sidA, Provider: &p.Id, Model: proto.String("sonnet")})
+}
+
+func TestSessionUpdateNonExitProviderAndModelClearIncompatibleInheritedChoices(t *testing.T) {
+	f := newProvidedFixture(t)
+	create(f)
+	f.must("provider.save", endpoint("relay-a", "relay-b"))
+	// Start on own model "big" with effort "high".
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("big"), Effort: proto.String("high")})
+	// Switching only provider to an endpoint that does not offer "big" or efforts
+	// must reset model to the endpoint's default and clear incompatible effort.
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(pid)})
+	if s := f.session(sid); s.GetProvider() != pid || s.GetModel() != "relay-a" || s.GetEffort() != "" || s.GetCustomModel() {
+		t.Fatalf("after switching to endpoint: provider=%q model=%q effort=%q custom=%v", s.GetProvider(), s.GetModel(), s.GetEffort(), s.GetCustomModel())
+	}
+	// Switching back to own configuration without naming a model clears the
+	// endpoint-only model instead of carrying it back as a custom model.
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String("")})
+	if s := f.session(sid); s.GetProvider() != "" || s.GetModel() != "" || s.GetEffort() != "" || s.GetCustomModel() {
+		t.Fatalf("after switching back to own: provider=%q model=%q effort=%q custom=%v", s.GetProvider(), s.GetModel(), s.GetEffort(), s.GetCustomModel())
+	}
+	// Switching only model to one without efforts clears inherited effort,
+	// whereas explicitly requesting an unsupported effort is still rejected.
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("big"), Effort: proto.String("high")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String(""), Effort: proto.String("high")})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("")})
+	if s := f.session(sid); s.GetModel() != "" || s.GetEffort() != "" {
+		t.Fatalf("after switching to model without effort: model=%q effort=%q", s.GetModel(), s.GetEffort())
+	}
+}
+
+func TestUnknownBridgeRejectsExplicitEffortAndPreservesKnownSemantics(t *testing.T) {
+	f := newProvidedFixture(t)
+	create(f)
+	bridgeID := "bridgeaaaaaaaaaaaaaaaaaaaa"
+	bridgeNode := "node-remote-synthetic"
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		b, err := proto.Marshal(&apppb.Provider{
+			Id:     bridgeID,
+			Name:   "Remote Bridge",
+			Kind:   apppb.ProviderKind_PROVIDER_KIND_BRIDGE,
+			Node:   bridgeNode,
+			Engine: "gate",
+		})
+		if err != nil {
+			return err
+		}
+		return tx.Put(providers, bridgeID, b)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Explicit effort on an unknown bridge is rejected (including long and control-char values).
+	for _, badEffort := range []string{"high", strings.Repeat("x", 512), "low\x00bad"} {
+		f.reject("invalid", "session.create", &apppb.CreateSession{
+			Agent: "gate", Id: "c" + sid[1:], Title: "t", Cwd: t.TempDir(),
+			Provider: bridgeID, Model: "m1", Effort: badEffort,
+		})
+	}
+
+	// Switching from own model+effort to an unknown bridge with effort=nil clears
+	// inherited effort and leaves CustomModel=false.
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("big"), Effort: proto.String("high")})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Provider: proto.String(bridgeID)})
+	if s := f.session(sid); s.GetProvider() != bridgeID || s.GetModel() != "" || s.GetEffort() != "" || s.GetCustomModel() {
+		t.Fatalf("after switching to unknown bridge: provider=%q model=%q effort=%q custom=%v", s.GetProvider(), s.GetModel(), s.GetEffort(), s.GetCustomModel())
+	}
+
+	// Explicit effort on session.update while bridge models are unknown is rejected.
+	for _, badEffort := range []string{"high", strings.Repeat("x", 512), "low\nbad"} {
+		f.reject("invalid", "session.update", &apppb.UpdateSession{
+			SessionId: sid, Provider: proto.String(bridgeID), Model: proto.String("m1"), Effort: proto.String(badEffort),
+		})
+	}
+
+	// Once bridge offers are known, valid offered (model, effort) succeeds and invalid effort is rejected.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		b, err := proto.Marshal(&apppb.Engines{
+			Engines: []*apppb.Engine{{
+				Agent: "gate",
+				Models: []*apppb.Model{{
+					Id:      "m1",
+					Name:    "Model 1",
+					Efforts: []*apppb.Effort{{Id: "high", Name: "High"}},
+				}},
+			}},
+		})
+		if err != nil {
+			return err
+		}
+		return tx.Put(bridgeOffers, bridgeNode, b)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.reject("invalid", "session.update", &apppb.UpdateSession{
+		SessionId: sid, Provider: proto.String(bridgeID), Model: proto.String("m1"), Effort: proto.String("max"),
+	})
+	f.must("session.update", &apppb.UpdateSession{
+		SessionId: sid, Provider: proto.String(bridgeID), Model: proto.String("m1"), Effort: proto.String("high"),
+	})
+	if s := f.session(sid); s.GetProvider() != bridgeID || s.GetModel() != "m1" || s.GetEffort() != "high" || s.GetCustomModel() {
+		t.Fatalf("after known bridge update: provider=%q model=%q effort=%q custom=%v", s.GetProvider(), s.GetModel(), s.GetEffort(), s.GetCustomModel())
+	}
 }

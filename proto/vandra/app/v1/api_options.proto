@@ -119,6 +119,8 @@ message Surface {
   string row = 4;
   repeated CallerKind callers = 5;
   string description = 6;
+  // permanent refuses a device paired only for a while.
+  bool permanent = 7;
 }
 
 extend google.protobuf.MethodOptions {

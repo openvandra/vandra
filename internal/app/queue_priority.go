@@ -31,7 +31,8 @@ func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool
 			return err
 		}
 	}
-	if !advance || a.stopPending(s.GetId()) {
+	// One waiting for earlier work starts as it ends.
+	if !advance || a.stopPending(s.GetId()) || q.index.WaitingForEarlierWork {
 		return nil
 	}
 	reason := apppb.StartReason_START_REASON_QUEUE
@@ -42,6 +43,10 @@ func (a *App) finishQueue(tx state.Tx, s *apppb.Session, cancelled, advance bool
 }
 
 func (a *App) advanceQueue(q *sessionQueue, s *apppb.Session, reason apppb.StartReason) error {
+	// What an archived session has queued waits for it to be listed.
+	if s.GetUnlisted() {
+		return nil
+	}
 	c, err := q.choose(s, nil)
 	if err != nil {
 		return err

@@ -47,7 +47,7 @@ func (n *cleanupChainNodes) remove(id keywire.NodeID) {
 	n.mu.Unlock()
 }
 
-func newCleanupChain(t *testing.T) (a, b, c *fixture, toA, toB *testNodes, members *cleanupChainNodes) {
+func newNodeChain(t *testing.T, makeNode func(Nodes) *fixture) (a, b, c *fixture, toA, toB *testNodes, members *cleanupChainNodes) {
 	ab := newNodePair(t)
 	signer := keywire.NewSigner([32]byte{9})
 	keys, _ := keywire.GenerateKeypair()
@@ -63,9 +63,7 @@ func newCleanupChain(t *testing.T) (a, b, c *fixture, toA, toB *testNodes, membe
 	toC.setDown(true)
 	toB.setDown(true)
 	members = &cleanupChainNodes{Nodes: toA, routes: map[keywire.NodeID]*testNodes{toA.other.ID: toA, toC.other.ID: toC}, removed: map[keywire.NodeID]bool{}}
-	a = newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Nodes = fromA; a.Secrets = t.TempDir() })
-	b = newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Nodes = members; a.Secrets = t.TempDir() })
-	c = newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Nodes = toB; a.Secrets = t.TempDir() })
+	a, b, c = makeNode(fromA), makeNode(members), makeNode(toB)
 	// Stop every app before closing any of the Networks serving its State.
 	defer t.Cleanup(func() { a.stop(); b.stop(); c.stop() })
 	urls := []string{
@@ -87,6 +85,13 @@ func newCleanupChain(t *testing.T) (a, b, c *fixture, toA, toB *testNodes, membe
 	for _, n := range []*testNodes{fromA, toA, toC, toB} {
 		ab.waitConnected(n)
 	}
+	return a, b, c, toA, toB, members
+}
+
+func newCleanupChain(t *testing.T) (a, b, c *fixture, toA, toB *testNodes, members *cleanupChainNodes) {
+	a, b, c, toA, toB, members = newNodeChain(t, func(nodes Nodes) *fixture {
+		return newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Nodes = nodes; a.Secrets = t.TempDir() })
+	})
 	a.must("provider.save", localEndpoint())
 	onB := localEndpoint()
 	onB.Id = movedPID

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -73,6 +74,148 @@ func setCompactSession(f *fixture, change func(*apppb.Session)) {
 	}
 }
 
+func readOne(f *fixture, before string) *apppb.SessionRead {
+	f.t.Helper()
+	req := &apppb.ReadSession{Id: sid, Limit: 1, Before: before}
+	b, err := (sessionReader{f.app}).Query(f.ctx, keywire.Peer{}, mustMarshal(req))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var page apppb.SessionRead
+	if err := proto.Unmarshal(b, &page); err != nil {
+		f.t.Fatal(err)
+	}
+	return &page
+}
+
+func TestReadFailureAfterRetryDropped(t *testing.T) {
+	f, _ := recoveryFixture(t, errors.New("503 Service Unavailable"), 1)
+	f.must("session.send", send("pending"))
+	f.waitIdle(sid)
+	if f.session(sid).Retry == nil || len(readOne(f, "").Turns) != 0 {
+		t.Fatal("expected a pending retry without a terminal notice")
+	}
+	f.must("session.retry", &apppb.RetrySession{SessionId: sid, Drop: true})
+	if page := readOne(f, ""); len(page.Turns) != 1 || page.Turns[0].Role != "notice" {
+		t.Fatalf("dropped retry hid the failure: %v", page)
+	}
+}
+
+func TestReadRetryWaitingForSlot(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent {
+		return recoveringGate{g, new(atomic.Int32), errors.New("503 Service Unavailable"), 1}
+	}, func(a *App) { a.SessionLimits.MaxActive = 1 })
+	create(f)
+	f.must("session.create", &apppb.CreateSession{Id: sidB, Agent: "gate", Cwd: t.TempDir()})
+	f.send(sid, "pending")
+	f.waitIdle(sid)
+	f.send(sidB, "occupy slot")
+	f.started("occupy slot")
+	f.must("session.retry", &apppb.RetrySession{SessionId: sid})
+	f.eventually("retry queued for a slot", func() bool {
+		return f.queueIndex(sid).WaitingForSlot && f.session(sid).Retry == nil
+	})
+	q := f.queue(sid)
+	if len(q) != 1 || q[0].Retry == 0 || len(readOne(f, "").Turns) != 0 {
+		t.Fatalf("queued retry reported as terminal: %v", q)
+	}
+	f.send(sid, "unrelated")
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: q[0].Id})
+	if page := readOne(f, ""); len(page.Turns) != 1 || page.Turns[0].Role != "notice" {
+		t.Fatalf("ordinary queued message hid the failure: %v", page)
+	}
+}
+
+func TestReadColdFailureAfterCompaction(t *testing.T) {
+	f, g := newCompactFixture(t)
+	f.must("session.compact", compactNow())
+	f.started("compact")
+	g.release <- nil
+	f.waitIdle(sid)
+	f.stop()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sid)
+		if err != nil {
+			return err
+		}
+		f.app.transcripts.forget(sid)
+		return f.app.failStarting(tx, s, &apppb.QueuedMessage{Text: "pending"}, "private failure")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn(2).GetEpoch()) != 0 {
+		t.Fatal("expected an unindexed transcript")
+	}
+	page := readOne(f, "")
+	if len(page.Turns) != 1 || page.Turns[0].Role != "notice" || strings.Contains(page.Turns[0].Text, "private failure") || page.Before == "" {
+		t.Fatalf("missing or unsafe failure notice: %v", page)
+	}
+	if prev := readOne(f, page.Before); len(prev.Turns) != 1 || prev.Turns[0].Role != "compaction" {
+		t.Fatalf("missing prior compaction: %v", prev)
+	}
+	// An external exchange changes the native log without a Node turn.
+	setCompactSession(f, func(s *apppb.Session) { s.Elsewhere = &apppb.Elsewhere{Busy: true} })
+	ref := SessionRef{ID: sid, Native: f.session(sid).Native}
+	if err := g.write(ref, "user", "outside", "question"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.write(ref, "agent", "reply", "external answer"); err != nil {
+		t.Fatal(err)
+	}
+	setCompactSession(f, func(s *apppb.Session) { s.Elsewhere = nil })
+	f.app.transcripts.forget(sid)
+	if latest := readOne(f, ""); len(latest.Turns) != 1 || latest.Turns[0].Text != "external answer" {
+		t.Fatalf("old failure hid an external reply: %v", latest)
+	}
+}
+
+func TestPendingMessageAfterPromotedCompaction(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		name := "available"
+		if missing {
+			name = "missing"
+		}
+		t.Run(name, func(t *testing.T) {
+			f, g := newCompactFixture(t)
+			f.must("session.send", send("working"))
+			f.started("working")
+			f.must("session.send", send("pending"))
+			f.must("session.compact", urgentCompact())
+			g.release <- nil
+			f.started("compact")
+			if missing {
+				setCompactSession(f, func(s *apppb.Session) { s.Cwd = filepath.Join(s.Cwd, "missing") })
+			}
+			g.release <- nil
+			if !missing {
+				f.started("pending")
+				g.release <- nil
+			}
+			f.waitIdle(sid)
+			if f.session(sid).Turns != 3 || f.turn(3).GetPrompt() != "pending" || len(f.queue(sid)) != 0 {
+				t.Fatalf("pending message was not dispatched once: %v", f.turn(3))
+			}
+			if !missing {
+				if f.turn(3).GetOutcome().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+					t.Fatal(f.turn(3))
+				}
+				return
+			}
+			page := readOne(f, "")
+			if len(page.Turns) != 1 || page.Before == "" {
+				t.Fatalf("missing failure or cursor: %v", page)
+			}
+			last := page.Turns[0]
+			if last.Role != "notice" || !strings.Contains(last.Text, "folder") || strings.Contains(last.Text, f.session(sid).Cwd) {
+				t.Fatal(last)
+			}
+			if prev := readOne(f, page.Before); len(prev.Turns) != 1 || prev.Turns[0].Role != "compaction" {
+				t.Fatal("failure hid the preceding compaction")
+			}
+		})
+	}
+}
+
 func TestCompactionRunsAsATurn(t *testing.T) {
 	f, g := newCompactFixture(t)
 	f.must("session.compact", &apppb.CompactSession{SessionId: sid})
@@ -133,9 +276,9 @@ func TestCompactionRejections(t *testing.T) {
 	setCompactSession(full, func(s *apppb.Session) { s.State = apppb.SessionState_SESSION_STATE_RUNNING })
 	if err := full.srv.Update(full.ctx, func(tx state.Tx) error {
 		q, err := loadQueue(tx, sid)
-		for range maxQueued {
+		for range testQueueRoom.entries {
 			if err == nil {
-				err = q.add(&apppb.QueuedMessage{Text: "queued"}, false, false)
+				err = q.add(&apppb.QueuedMessage{Text: "queued"}, false, false, testQueueRoom)
 			}
 		}
 		return err
@@ -143,7 +286,7 @@ func TestCompactionRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	full.reject("busy", "session.compact", &apppb.CompactSession{SessionId: sid})
-	if len(full.queue(sid)) != maxQueued {
+	if len(full.queue(sid)) != testQueueRoom.entries {
 		t.Fatal("rejected compaction changed the queue")
 	}
 	f := newFixture(t)

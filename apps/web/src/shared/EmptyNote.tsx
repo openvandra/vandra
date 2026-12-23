@@ -3,7 +3,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/em
 
 // EmptyNote says there is nothing to show where a list or a page would
 // be, with what can be done about it.
-export function EmptyNote({ label, children }: { label: string; children?: ReactNode }) {
+export function EmptyNote({ label, children }: { label: ReactNode; children?: ReactNode }) {
   return (
     <Empty>
       <EmptyHeader>

@@ -92,10 +92,25 @@ func queuedBytes(m *apppb.QueuedMessage) int64 {
 	return int64(len(m.GetText()) + len(m.GetCommand().GetCompact().GetInstructions()))
 }
 
+// full says whether one more entry m would take q past room: steering,
+// kept in the index, counts as much as what is queued.
+func (q *sessionQueue) full(m *apppb.QueuedMessage, room queueRoom) bool {
+	return len(q.index.GetOrder())+len(q.index.GetSteering()) >= room.entries || q.held()+queuedBytes(m) > room.bytes
+}
+
+// held is the bytes q keeps: queued and steering.
+func (q *sessionQueue) held() int64 {
+	n := q.index.GetBytes()
+	for _, s := range q.index.GetSteering() {
+		n += queuedBytes(s)
+	}
+	return n
+}
+
 // add names m and keeps it: as the starting entry, or queued, first with
-// ahead, within the queue's bounds.
-func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool) error {
-	if !start && (len(q.index.GetOrder()) >= maxQueued || q.index.GetBytes()+queuedBytes(m) > maxQueuedBytes) {
+// ahead, within room.
+func (q *sessionQueue) add(m *apppb.QueuedMessage, start, ahead bool, room queueRoom) error {
+	if !start && q.full(m, room) {
 		return &state.Rejection{Code: "busy", Message: "a turn is running and the queue is full"}
 	}
 	q.index.Last++
@@ -127,11 +142,13 @@ func (q *sessionQueue) unlink(m *apppb.QueuedMessage) {
 	if len(q.index.Order) == 0 {
 		q.index.Paused = false
 		q.index.WaitingForSlot = false
+		q.index.WaitingForEarlierWork = false
 	}
 }
 
 // remove drops queued entry m.
 func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
+	q.finishFlowEntry(m.GetId(), "")
 	q.sent(m.GetSender(), m.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
 	q.unlink(m)
 	if err := q.tx.Delete(queueCollection(q.session), turnID(m.GetId())); err != nil {
@@ -141,7 +158,9 @@ func (q *sessionQueue) remove(m *apppb.QueuedMessage) error {
 }
 
 func (q *sessionQueue) selectStarting(m *apppb.QueuedMessage) {
-	m.KeepQueuePaused = q.index.GetPaused() && m.GetCommand().GetCompact() != nil
+	// A compaction run while paused keeps the pause, also one that waited
+	// for a slot with the pause lifted (runWhenAdmitted).
+	m.KeepQueuePaused = (q.index.GetPaused() || m.GetKeepQueuePaused()) && m.GetCommand().GetCompact() != nil
 	q.index.WaitingForSlot = false
 	q.index.Starting = m
 }
@@ -158,7 +177,9 @@ func (q *sessionQueue) start(m *apppb.QueuedMessage) error {
 
 // clearStarting drops the starting entry, handed to the agent or
 // cancelled before it was.
-func (q *sessionQueue) clearStarting() error {
+func (q *sessionQueue) clearStarting(turn string) error {
+	q.finishFlowEntry(q.starting().GetId(), turn)
 	q.index.Starting = nil
+	q.index.WaitingForMemory = false
 	return q.save()
 }

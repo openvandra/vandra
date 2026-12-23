@@ -28,9 +28,15 @@ func validUpdateID(id string) bool {
 	return len(id) > 0 && len(id) <= 128 && strings.TrimSpace(id) != "" && printable(id)
 }
 
+// updateConsent is what the caller of an install explicitly allowed.
+type updateConsent struct {
+	force       bool
+	retrySHA256 string
+}
+
 // inspectAndApply reuses the CLI's signed plan. A check never calls
 // CheckUpdate, which can automatically install a required release.
-func (a *App) inspectAndApply(ctx context.Context, id keywire.NodeID, install, force bool) (*apppb.Update, error) {
+func (a *App) inspectAndApply(ctx context.Context, id keywire.NodeID, install bool, consent updateConsent) (*apppb.Update, error) {
 	plan, err := a.OwnerUpdate(ctx, id, true, nil)
 	if err != nil {
 		return nil, err
@@ -47,11 +53,22 @@ func (a *App) inspectAndApply(ctx context.Context, id keywire.NodeID, install, f
 		return u, nil
 	}
 	u.Available = plan.GetTarget().GetVersion()
+	u.AvailableSha256 = plan.GetTarget().GetSha256()
+	if plan.Target == nil {
+		u.AvailableRefused = false
+		u.LastFailure = nil
+	}
 	u.CheckedMs = time.Now().UnixMilli()
+	if consent.retrySHA256 != "" && consent.retrySHA256 != plan.GetTarget().GetSha256() {
+		return nil, updateChanged
+	}
 	if !install || plan.Target == nil {
 		return u, nil
 	}
-	plan.Target.Force = force
+	if u.AvailableRefused && consent.retrySHA256 == "" {
+		return nil, updateRefused
+	}
+	plan.Target.Force, plan.Target.RetryRefused = consent.force, consent.retrySHA256 != ""
 	result, err := a.OwnerUpdate(ctx, id, false, plan.Target)
 	if err != nil {
 		return nil, err
@@ -106,7 +123,7 @@ func (a *App) updateBatch(ctx context.Context, peer keywire.Peer, args []byte) (
 				err = proto.Unmarshal(b, row.Update)
 			}
 		} else {
-			row.Update, err = a.inspectAndApply(ctx, id, true, q.Force)
+			row.Update, err = a.inspectAndApply(ctx, id, true, updateConsent{force: q.Force})
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

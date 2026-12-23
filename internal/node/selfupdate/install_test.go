@@ -6,8 +6,21 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestCanonicalDigest(t *testing.T) {
+	server := newReleaseServer(t, []byte("package"))
+	file := server.fileEntry()
+	file.SHA256 = strings.ToUpper(file.SHA256)
+	server.publishFile(100, server.key, file)
+	updater := server.updater("linux-amd64", filepath.Join(t.TempDir(), "vandra"))
+	release, ok, err := updater.Check(t.Context())
+	if err != nil || !ok || release.File.SHA256 != strings.ToLower(file.SHA256) {
+		t.Fatalf("digest: %q %v", release.File.SHA256, err)
+	}
+}
 
 func TestInstallRejectsTamperedFile(t *testing.T) {
 	file := []byte("the release")
@@ -163,5 +176,52 @@ func TestUpdateToolEnvironment(t *testing.T) {
 		if v == "VANDRA_SYNTHETIC_PRIVATE=not-for-tools" {
 			t.Fatal("update tool inherited a private variable")
 		}
+	}
+}
+
+// A release that fails its trial start is given up before anything of the
+// running Node stops, and is started under the name the system needs.
+func TestInstallGivesUpAReleaseThatDoesNotStart(t *testing.T) {
+	for _, test := range []struct {
+		platform, exe, program string
+		file                   []byte
+	}{
+		{"linux-amd64", "vandra", "vandra", targz(t, map[string]string{"vandra": "new"})},
+		{"darwin-arm64", "Vandra.app/Contents/Helpers/vandra", "Vandra.app/Contents/Helpers/vandra", []byte("zip")},
+		{"windows-amd64", "vandra.exe", "vandra.exe", zipped(t, "vandra.exe")},
+		{"windows-amd64", "bin/vandra.exe", "bin/vandra.exe", zipped(t, "Vandra.exe", "bin/vandra.exe")},
+	} {
+		s := newReleaseServer(t, test.file)
+		dir := t.TempDir()
+		exe := writeFile(t, filepath.Join(dir, test.exe), "old")
+		if test.exe == "bin/vandra.exe" {
+			writeFile(t, filepath.Join(dir, "Vandra.exe"), "old")
+		}
+		u := s.updater(test.platform, exe)
+		if test.platform == "darwin-arm64" {
+			u.Codesign = fakeCodesign{bundle: filepath.Join(dir, appName), team: "TEAM1"}
+			u.Unpack = func(_ context.Context, _, destination string) error {
+				writeFile(t, filepath.Join(destination, test.exe), "new")
+				return nil
+			}
+		}
+		u.Trial = func(_ context.Context, program string) error {
+			if !strings.HasSuffix(filepath.ToSlash(program), "/"+test.program) {
+				t.Errorf("%s: starts %s", test.exe, program)
+			}
+			return errors.New("synthetic")
+		}
+		u.Ready = func(context.Context) (func(), error) {
+			t.Errorf("%s: the Node made ready to restart", test.exe)
+			return func() {}, nil
+		}
+		r, _, err := u.Check(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if failed, ok := errors.AsType[*StageError](u.Install(t.Context(), r)); !ok || failed.Stage != StageTrial {
+			t.Errorf("%s: installed, or failed elsewhere: %+v", test.exe, failed)
+		}
+		assertFile(t, exe, "old")
 	}
 }

@@ -83,7 +83,7 @@ func (n *appNodes) Client(_ context.Context, node keywire.NodeID) (*state.Client
 	cl := n.clients[key]
 	if cl == nil {
 		var err error
-		cl, err = state.NewClient(state.ForPeer(n.net, key), state.ClientOptions{RequestTimeout: nodeConnectTimeout})
+		cl, err = state.NewClient(state.ForPeer(n.net, key), state.ClientOptions{RequestTimeout: nodeConnectTimeout, Limits: app.Limits()})
 		if err != nil {
 			return nil, err
 		}

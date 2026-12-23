@@ -27,3 +27,19 @@ func (e *exitHostErrors) listenerFailure() string {
 	}
 	return ""
 }
+
+// lastLines is the end of what the child wrote, for the Node's own log
+// only: its last few lines, as a fatal error or a crash's, bounded.
+func (e *exitHostErrors) lastLines() string {
+	const maxLines, maxBytes = 8, 1024
+	tail := e.tail
+	if len(tail) > maxBytes {
+		tail = tail[len(tail)-maxBytes:]
+	}
+	text := strings.TrimSpace(strings.ToValidUTF8(string(tail), "?"))
+	lines := strings.Split(text, "\n")
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return strings.Join(lines, "\n")
+}

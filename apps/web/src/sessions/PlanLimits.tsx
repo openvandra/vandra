@@ -7,11 +7,14 @@ import {
   limitPercent,
   limitReset,
   limitResetIn,
+  limitSummary,
   staleAfterMs,
+  windowPassed,
+  windowReached,
 } from "./planLimits.ts";
 
 function statusText(window: LimitWindow): string {
-  return window.status === LimitStatus.REACHED
+  return windowReached(window)
     ? t("limits.reached")
     : window.status === LimitStatus.WARNING
       ? t("limits.warning")
@@ -19,7 +22,7 @@ function statusText(window: LimitWindow): string {
 }
 
 const meterTone = (window: LimitWindow) =>
-  window.status === LimitStatus.REACHED
+  windowReached(window)
     ? "destructive"
     : window.status === LimitStatus.WARNING
       ? "warning"
@@ -44,13 +47,21 @@ export function LimitBar({ window }: { window: LimitWindow }) {
   );
 }
 
+// LimitPercentage names a plan's tightest window and how much of it is
+// used, or that it is used up and when it is back: "5h 95%".
 export function LimitPercentage({ window }: { window: LimitWindow }) {
   return (
     <span className={`text-xs tabular-nums ${textTone[meterTone(window)]}`}>
-      {window.usedFraction === undefined ? t("limits.unknown") : limitPercent(window.usedFraction)}
-      {statusText(window) && <span className="sr-only">{` · ${statusText(window)}`}</span>}
+      {limitSummary(window, Date.now())}
+      {!windowReached(window) && statusText(window) && (
+        <span className="sr-only">{` · ${statusText(window)}`}</span>
+      )}
     </span>
   );
+}
+
+export function LimitUnknown() {
+  return <span className="text-muted-foreground text-xs">{t("limits.unknown")}</span>;
 }
 
 // Reset times describe the observation; only a new Node row changes status.
@@ -87,10 +98,10 @@ export function PlanLimitsList({
         meters={row.windows.map((window) => ({
           key: window.id,
           label: window.label || window.id,
-          value: Math.min(100, (window.usedFraction ?? 0) * 100),
-          tone: meterTone(window),
+          value: windowPassed(window, now) ? 0 : Math.min(100, (window.usedFraction ?? 0) * 100),
+          tone: windowPassed(window, now) ? "default" : meterTone(window),
           valueText:
-            window.usedFraction === undefined
+            window.usedFraction === undefined || windowPassed(window, now)
               ? t("limits.unknown")
               : [limitPercent(window.usedFraction), statusText(window)].filter(Boolean).join(" · "),
           detail:

@@ -33,6 +33,8 @@ import {
 } from "@/components/ui/item";
 import { useCollections } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
@@ -50,10 +52,17 @@ import {
 } from "./bulkUpdate.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
 import { type AgentLine, machineAgents } from "./machineAgents.ts";
+import { MachineLink } from "./NodeLabel.tsx";
 import { relative } from "./PastSessions.tsx";
 import { routeHref } from "./route.ts";
 import { UpdateConfirm } from "./UpdateConfirm.tsx";
-import { updateError, updateOffered, updateStatus } from "./update.ts";
+import {
+  updateError,
+  updateFailure,
+  updateOffered,
+  updateRefused,
+  updateStatus,
+} from "./update.ts";
 
 // AllMachinesPage is every machine's Vandra and agents: a section each
 // machine, a row each agent, and updating every one that has a newer
@@ -69,6 +78,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
+  const masked = useMasking();
   const [agentErrors, setAgentErrors] = useState<Record<string, string>>({});
   // checkAll has every machine look for its Vandra's and its agents'
   // releases now.
@@ -175,6 +185,7 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
       m.node.entry.state === "connected" &&
       m.update &&
       updateOffered(m.update) &&
+      !updateRefused(m.update) &&
       !underway(plan, m.node.entry.key),
   );
   const agentUpdates = machines.flatMap((m) =>
@@ -256,23 +267,24 @@ export function AllMachinesPage({ nodes, entryKey }: { nodes: NodeClient[]; entr
           {/* A section each machine, its agents under it: a table of a
               column each agent scrolled sideways, on a phone and wider. */}
           <div className="flex flex-col gap-4">
-            {machines.map(({ node, update, lines }) => (
+            {machines.map(({ node, update, lines }, index) => (
               <ItemGroup key={node.entry.key} className="tabular-nums">
-                <Item
-                  size="compact"
-                  render={<a href={routeHref({ kind: "nodes", node: node.entry.key }, entryKey)} />}
-                >
+                <Item size="compact">
                   <ItemMedia variant="icon" className="text-muted-foreground">
                     <NodeIcon os={node.entry.os} />
                   </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>
-                      <span className="min-w-0 truncate">{node.entry.name}</span>
+                      <MachineLink
+                        name={node.entry.name}
+                        index={index}
+                        href={routeHref({ kind: "nodes", node: node.entry.key }, entryKey)}
+                      />
                       <NodeConnectionMark node={node} />
                     </ItemTitle>
                     {agentErrors[node.entry.key] && (
                       <ItemDescription role="alert" className="text-destructive">
-                        {agentErrors[node.entry.key]}
+                        {privateText(agentErrors[node.entry.key]!, masked)}
                       </ItemDescription>
                     )}
                   </ItemContent>
@@ -320,10 +332,11 @@ function VandraCell({
   waiting: boolean;
   error: string | undefined;
 }) {
+  const masked = useMasking();
   if (!update)
     return error ? (
       <span className="inline-flex items-center gap-2">
-        <StatusMark tone="destructive" label={error} />
+        <StatusMark tone="destructive" label={privateText(error, masked)} />
         <span className="text-destructive">{t("agents.failed")}</span>
       </span>
     ) : (
@@ -333,26 +346,37 @@ function VandraCell({
   return (
     <span className="inline-flex items-center gap-2">
       {error ? (
-        <StatusMark tone="destructive" label={error} />
+        <StatusMark tone="destructive" label={privateText(error, masked)} />
       ) : (
-        <StatusMark tone={status.tone} busy={status.busy || waiting} label={status.text} />
+        <StatusMark
+          tone={status.tone}
+          busy={status.busy || waiting}
+          label={privateText(status.text, masked)}
+        />
       )}
       <span className={update.available ? "text-foreground" : "text-muted-foreground"}>
         {t("machine.vandraColumn")} {update.version}
       </span>
-      {error && <span className="text-destructive">{t("agents.failed")}</span>}
+      {(error || updateFailure(update)) && (
+        <span className="text-destructive">{t("agents.failed")}</span>
+      )}
     </span>
   );
 }
 
 function VersionCell({ line, error }: { line: AgentLine | undefined; error: string | undefined }) {
+  const masked = useMasking();
   if (!line?.version) return <span className="text-muted-foreground">—</span>;
   return (
     <span className="inline-flex items-center gap-2">
       {error ? (
-        <StatusMark tone="destructive" label={error} />
+        <StatusMark tone="destructive" label={privateText(error, masked)} />
       ) : (
-        <StatusMark tone={line.status.tone} busy={line.status.busy} label={line.status.label} />
+        <StatusMark
+          tone={line.status.tone}
+          busy={line.status.busy}
+          label={privateText(line.status.label, masked)}
+        />
       )}
       <span className={line.latest ? "text-foreground" : "text-muted-foreground"}>
         {line.version}

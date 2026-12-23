@@ -2,8 +2,11 @@ import type { TurnOutcome } from "@vandra/app";
 import type { ComponentProps, ReactNode } from "react";
 import { MessageError } from "@/components/message-error";
 import { Button } from "@/components/ui/button";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { moment } from "./moment.ts";
+import { TurnRoute } from "./TurnRoute.tsx";
 import type { ViaName } from "./turnVia.ts";
 
 export function TurnFailure({
@@ -24,6 +27,7 @@ export function TurnFailure({
   onResumeAtReset?: (() => void) | undefined;
   onStop?: (() => void) | undefined;
 }) {
+  const masked = useMasking();
   const provider = outcome.code === "provider_unavailable";
   const model = outcome.code === "model_unavailable";
   const bridge = outcome.code === "bridge_unavailable";
@@ -55,10 +59,12 @@ export function TurnFailure({
       }
       description={withVia(
         provider
-          ? outcome.providerName || undefined
+          ? outcome.providerName && <MaskedText value={outcome.providerName} />
           : earlier || model || bridge
             ? undefined
-            : outcome.error && <span className="whitespace-pre-wrap">{outcome.error}</span>,
+            : outcome.error && (
+                <span className="whitespace-pre-wrap">{privateText(outcome.error, masked)}</span>
+              ),
         via,
       )}
       action={
@@ -83,7 +89,12 @@ export function TurnFailure({
 // withVia says, under what a failure says, where its requests left from.
 function withVia(said: ReactNode, via: ViaName | undefined): ReactNode {
   if (!via) return said;
-  const where = t("turn.viaTooltip", { where: via.full });
+  const where = (
+    <>
+      {t("turn.viaTooltip", { where: "" })}
+      <TurnRoute via={via} />
+    </>
+  );
   return said ? (
     <>
       {said}

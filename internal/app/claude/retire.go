@@ -17,14 +17,15 @@ var retireQuiet = 30 * time.Second
 
 // settled says whether cur's process shows no work of its own: it has
 // ended, or is at rest with no turn begun on its own, its session known
-// to have no tasks and it silent for retireQuiet, and what its holder
-// replayed read, where that can be known. Called with a.mu held.
+// to have no tasks and Claude Code listing none, it silent for
+// retireQuiet, and what its holder replayed read, where that can be
+// known. Called with a.mu held.
 func settled(cur *session) bool {
 	p := cur.proc
 	if !p.alive() {
 		return true
 	}
-	return !p.isAwake() && !p.isOutstanding() && p.quietFor() >= retireQuiet &&
+	return !p.isAwake() && !p.isOutstanding() && !p.hasTasks() && p.quietFor() >= retireQuiet &&
 		!cur.doneSince.IsZero() && time.Since(cur.doneSince) >= retireQuiet &&
 		(p.caughtUpNow() || p.replayUnknown)
 }
@@ -116,4 +117,26 @@ func (a *Agent) retireDone() bool {
 		}
 	}
 	return true
+}
+
+// Settles keeps settles, to tell the sessions whose Claude Code an earlier
+// Node left has ended or is known done with its work: as the retire loop
+// ends it, or it is stopped.
+func (a *Agent) Settles(settles func(id string)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.settles = settles
+}
+
+// retireOnExit has the retire loop look at p, taken on from an earlier
+// Node, as soon as it exits, rather than at its next round.
+func (a *Agent) retireOnExit(p *process) {
+	go func() {
+		<-p.done
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if !a.closing {
+			a.pokeRetireLocked()
+		}
+	}()
 }

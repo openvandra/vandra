@@ -120,9 +120,36 @@ func checkTarget(t *apppb.ProviderTarget) (*apppb.ProviderTarget, error) {
 			}
 			bases[d] = &apppb.DialectBase{BaseUrl: url, Mode: b.GetMode()}
 		}
-		return &apppb.ProviderTarget{Target: &apppb.ProviderTarget_Manual{Manual: &apppb.ManualTarget{BaseUrl: raw, Mode: m.GetMode(), Bases: bases}}}, nil
+		ref, err := checkReference(m.GetPriceReference())
+		if err != nil {
+			return nil, err
+		}
+		return &apppb.ProviderTarget{Target: &apppb.ProviderTarget_Manual{Manual: &apppb.ManualTarget{BaseUrl: raw, Mode: m.GetMode(), Bases: bases, PriceReference: ref}}}, nil
 	}
 	return nil, invalid("an endpoint needs a catalog or a manual target")
+}
+
+// checkReference checks a price reference, given back normalised: nil
+// for one that names nothing.
+func checkReference(r *apppb.PriceReference) (*apppb.PriceReference, error) {
+	switch {
+	case r.GetPublisher():
+		return &apppb.PriceReference{By: &apppb.PriceReference_Publisher{Publisher: true}}, nil
+	case r.GetCatalog() == "":
+		return nil, nil
+	}
+	id := r.GetCatalog()
+	if !targetKey(id) {
+		return nil, invalid("a price reference names a catalog provider by key")
+	}
+	cat, err := modelCatalog()
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := cat.Provider(id); !ok {
+		return nil, invalid("a price reference names a provider of the catalog")
+	}
+	return &apppb.PriceReference{By: &apppb.PriceReference_Catalog{Catalog: id}}, nil
 }
 
 // manualBase checks a relay's base URL as typed, which modelwire reads,

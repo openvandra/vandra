@@ -88,7 +88,7 @@ func runRelays(args []string) error {
 		if len(short) > 0 {
 			kind += " +" + strings.Join(short, ",")
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", r.URL, kind, state)
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", r.Host, kind, state)
 	}
 	return w.Flush()
 }

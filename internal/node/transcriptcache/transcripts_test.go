@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/node/sqlitedb"
@@ -58,7 +59,7 @@ func TestTranscriptIndexKeptInParts(t *testing.T) {
 // without their tables.
 func TestCacheOfAnEarlierVersionIsMadeAnew(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache.db")
-	old, err := sqlitedb.OpenCache(path, `CREATE TABLE files (path TEXT PRIMARY KEY)`, version-1)
+	old, err := sqlitedb.OpenCache(path, `CREATE TABLE files (path TEXT PRIMARY KEY)`, 15)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,5 +125,100 @@ func TestTranscriptIndexOfAnEarlierRunIsTakenUp(t *testing.T) {
 	x.format++
 	if _, ok, err := x.Head("k"); err != nil || ok {
 		t.Fatalf("head of another format taken up: %v %v", ok, err)
+	}
+}
+
+// Cached usage preserves every field pricing reads, including Through and
+// Window, both before and after reopening the cache.
+func TestTranscriptUsageKeepsThroughAndWindow(t *testing.T) {
+	x, path := open(t)
+	at := time.UnixMilli(1797775200000)
+	want := app.Usage{
+		At:       at,
+		Provider: "vandra-relay1",
+		Through:  "relay1",
+		Model:    "gpt-5.3-codex",
+		Tokens: app.Tokens{
+			Input:              1000,
+			CacheRead:          200,
+			CacheWrite:         30,
+			CacheWriteHour:     40,
+			CacheWriteUnstated: 50,
+			Output:             60,
+		},
+		Unpriced: true,
+		Window:   258400,
+	}
+	save(t, x, 0, app.TranscriptHead{Items: 2, Segments: []app.TranscriptSegment{{Size: 10}}},
+		[]app.TranscriptMark{{Item: 0}}, map[int]app.Usage{1: want})
+
+	check := func(c *Cache) {
+		t.Helper()
+		got, err := c.Usage("k", 0, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got[1], want) {
+			t.Fatalf("usage got %+v, want %+v", got[1], want)
+		}
+	}
+	check(x)
+
+	if err := x.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	check(reopened)
+}
+
+func TestUsageAfterCacheUpgrade(t *testing.T) {
+	x, path := open(t)
+	save(t, x, 0, app.TranscriptHead{Items: 1, Segments: []app.TranscriptSegment{{Size: 10}}}, nil, map[int]app.Usage{0: usageOf("old", 1)})
+	downgradeCache(t, x)
+	x = reopenCache(t, x, path)
+	h, ok, err := x.Head("k")
+	if err != nil || !ok || !h.Reindex {
+		t.Fatalf("missing replay marker: %+v %v", h, err)
+	}
+	h.Items = 1
+	save(t, x, 0, h, nil, map[int]app.Usage{0: usageOf("partial", 1)})
+	if got, ok, err := x.Head("k"); err != nil || !ok || !got.Reindex {
+		t.Fatalf("chunk published as complete: %+v %v", got, err)
+	}
+	want := app.Usage{Provider: "vandra-relay1", Through: "relay1", Model: "gpt-5.3-codex", Tokens: app.Tokens{Input: 100, Output: 10}, Window: 200000}
+	save(t, x, 0, app.TranscriptHead{Items: 2, Segments: []app.TranscriptSegment{{Size: 10}}},
+		[]app.TranscriptMark{{Item: 0}}, map[int]app.Usage{1: want})
+	got, err := x.Usage("k", 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got[1], want) {
+		t.Fatalf("usage after v16 rebuild: got %+v, want %+v", got[1], want)
+	}
+}
+
+func TestV16OriginWithoutUsage(t *testing.T) {
+	x, path := open(t)
+	h := app.TranscriptHead{Epoch: []byte{1}, Begun: true, Items: 2, Tailed: true, Cut: 10, Start: 9,
+		Segments: []app.TranscriptSegment{{Size: 20, Probe: []byte{2}}}}
+	save(t, x, 0, h, nil, nil)
+	if err := x.Save("unknown", 0, h, nil, map[int]app.Usage{1: usageOf("old", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	downgradeCache(t, x)
+	if _, err := x.w.Exec("UPDATE transcripts SET format = 99 WHERE key = 'unknown'"); err != nil {
+		t.Fatal(err)
+	}
+	x = reopenCache(t, x, path)
+	if _, ok, err := x.Head("unknown"); err != nil || ok {
+		t.Fatalf("unknown format accepted: %v %v", ok, err)
+	}
+	h.Items, h.Reindex = 0, true
+	if got, ok, err := x.Head("k"); err != nil || !ok || !reflect.DeepEqual(got, h) {
+		t.Fatalf("lost origin without usage: %+v %v", got, err)
 	}
 }

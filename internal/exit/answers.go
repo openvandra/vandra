@@ -121,7 +121,7 @@ func (s *Answers) join(key [32]byte, from int, resume bool, attest *apppb.ExitAt
 	if s.byKey == nil {
 		s.byKey = map[[32]byte]*answer{}
 	}
-	if want == apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_NONE {
+	if want == apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_UNSPECIFIED {
 		// Run without asking for protection, it holds none, whatever the
 		// engine could have declared: a protected request may not join it.
 		attest = &apppb.ExitAttestation{Version: 1, Level: apppb.EngineProtection_ENGINE_PROTECTION_STANDARD}

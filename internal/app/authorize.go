@@ -53,12 +53,14 @@ func (a *App) Authorize(ctx context.Context, r state.AuthRequest) error {
 		if !ok {
 			return fmt.Errorf("%s %q is not declared", kind, r.Name)
 		}
-		callers = s.Callers
+		callers, permanent = s.Callers, s.Permanent
 	}
 	if !callers.Has(caller) {
 		return fmt.Errorf("%s is not open to this caller", r.Name)
 	}
-	if permanent && !a.pairedForGood(r.Peer) {
+	// Only a device may be paired for a while; a token or a Node is not
+	// on the roster at all.
+	if permanent && caller == api.ByDevice && !a.pairedForGood(r.Peer) {
 		return fmt.Errorf("%s is not open to a device paired for a while", r.Name)
 	}
 	if caller == api.ByToken {

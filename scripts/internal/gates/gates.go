@@ -92,7 +92,7 @@ func Inspect(commit, version string) (Source, bool, error) {
 	slices.Sort(paths)
 	h := sha256.New()
 	for _, p := range paths {
-		fmt.Fprintf(h, "%s\t%s\x00", objects[p], p)
+		_, _ = fmt.Fprintf(h, "%s\t%s\x00", objects[p], p)
 	}
 	src.Digest = hex.EncodeToString(h.Sum(nil))
 	return src, on, nil
@@ -105,14 +105,14 @@ func Check(commit, version string) (Source, error) {
 	}
 	b, err := Git("show", src.Commit+":"+Path)
 	if err != nil {
-		return src, errors.New("Exit acceptance record required")
+		return src, errors.New("an Exit acceptance record is required")
 	}
 	if err = Validate(src.Digest, b); err != nil {
 		return src, err
 	}
 	sig, err := Git("show", src.Commit+":"+SignaturePath)
 	if err != nil {
-		return src, errors.New("Exit acceptance signature required")
+		return src, errors.New("an Exit acceptance signature is required")
 	}
 	if err = verifyAcceptance(b, sig); err != nil {
 		return src, err

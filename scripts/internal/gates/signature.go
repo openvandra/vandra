@@ -26,7 +26,7 @@ func AcceptanceStatement(record []byte) []byte {
 func verifyAcceptance(record, signature []byte) error {
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(signature)))
 	if err != nil || !ed25519.Verify(releaseKey(), AcceptanceStatement(record), sig) {
-		return errors.New("Exit acceptance is not signed with the release key")
+		return errors.New("the Exit acceptance is not signed with the release key")
 	}
 	return nil
 }

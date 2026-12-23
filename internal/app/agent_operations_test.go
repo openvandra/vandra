@@ -240,7 +240,7 @@ func TestAnUpdateWaitsForBackgroundTasksThenStopsTheIdleAgent(t *testing.T) {
 	in := &installer{script: "true", planned: make(chan *apppb.AgentOperation, 8)}
 	f, machine := newManagedWith(t, func(m *manager, machine *fakeMachine) {
 		m.plan = in.plan
-		m.tasks = func(context.Context, string) int { return int(tasks.Load()) }
+		m.tasks = func(context.Context, string) (int, error) { return int(tasks.Load()), nil }
 		machine.wrap = func(g *gate) Agent { return closingGate{g, closed} }
 	})
 	devices := newFakeDevices()
@@ -635,17 +635,17 @@ type reservingUpdates struct {
 	a *App
 }
 
-func (u *reservingUpdates) InstallUpdate(ctx context.Context) (UpdateInfo, error) {
+func (u *reservingUpdates) InstallUpdate(ctx context.Context, retry string) (UpdateInfo, error) {
 	release, err := u.a.ReserveUpdate(ctx)
 	if err != nil {
 		return UpdateInfo{}, err
 	}
 	release()
-	return u.fakeUpdates.InstallUpdate(ctx)
+	return u.fakeUpdates.InstallUpdate(ctx, retry)
 }
 
 func (u *reservingUpdates) ApplyUpdate(ctx context.Context, _ *apppb.PlannedUpdate) (UpdateInfo, error) {
-	return u.InstallUpdate(ctx)
+	return u.InstallUpdate(ctx, "")
 }
 
 func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {
@@ -658,7 +658,7 @@ func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {
 	t.Run("owner", func(t *testing.T) {
 		testUpdateDuringInstall(t, func(f *fixture, force bool) error {
 			_, self := f.app.self()
-			_, err := f.app.inspectAndApply(f.ctx, self, true, force)
+			_, err := f.app.inspectAndApply(f.ctx, self, true, updateConsent{force: force})
 			return err
 		})
 	})

@@ -47,7 +47,7 @@ async function waitFor(name, seconds = 60) {
   throw new Error(`timed out waiting for the shell's ${name}`);
 }
 
-// On the new conversation page, the machine's mark ends with its round trip.
+// Once measured, the machine's status ends with its round trip time.
 const status = (text) =>
   page
     .getByRole("status")

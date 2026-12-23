@@ -1,6 +1,7 @@
 import type { Row } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
 import {
+  type FlowStep,
   type QueuedMessage,
   QueuedMessageSchema,
   QueueIndexSchema,
@@ -16,16 +17,24 @@ export const queueCollection = (session: string) => `queue/${session}`;
 export interface SessionQueue {
   entries: QueuedMessage[];
   starting: QueuedMessage | undefined;
+  waitingForMemory: boolean;
   // steering are the messages waiting to be handed to the running turn.
   steering: QueuedMessage[];
   sent: SentMessage[];
+  // waitingForEarlierWork says the queue waits for work the session's
+  // process, left by an earlier Node, carries to end.
+  waitingForEarlierWork: boolean;
+  flow: FlowStep[];
 }
 
 export const emptyQueue: SessionQueue = {
   entries: [],
   starting: undefined,
+  waitingForMemory: false,
   steering: [],
   sent: [],
+  waitingForEarlierWork: false,
+  flow: [],
 };
 
 // decodeQueue reads a session's queue from its collection's rows. An entry
@@ -44,7 +53,10 @@ export function decodeQueue(rows: readonly Pick<Row, "id" | "data">[]): SessionQ
   return {
     entries: order.order.flatMap((id) => byId.get(id) ?? []),
     starting: order.starting,
+    waitingForMemory: order.waitingForMemory,
     steering: order.steering,
     sent: order.sent,
+    waitingForEarlierWork: order.waitingForEarlierWork,
+    flow: order.flow,
   };
 }

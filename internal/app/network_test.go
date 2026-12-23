@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -49,5 +51,51 @@ func TestNetworkRename(t *testing.T) {
 		if !errors.As(err, &rejection) || rejection.Code != "unavailable" {
 			t.Fatalf("non-owner rename: %v", err)
 		}
+	}
+}
+
+func TestRenameNodeValidation(t *testing.T) {
+	var renamed string
+	a := &App{RenameNode: func(s string) error { renamed = s; return nil }}
+	rename := func(name string) error {
+		args, _ := proto.Marshal(&apppb.RenameNode{Name: name})
+		_, err := a.renameNode(context.Background(), keywire.Peer{}, args)
+		return err
+	}
+	for _, name := range []string{"  ", "x\ny", strings.Repeat("界", 22), "node.LOCAL"} {
+		if err := rename(name); rejected(err) != "invalid" || renamed != "" {
+			t.Fatalf("invalid name %q: %v", name, err)
+		}
+	}
+	if err := rename("  Build machine  "); err != nil || renamed != "Build machine" {
+		t.Fatalf("renamed %q: %v", renamed, err)
+	}
+	a.RenameNode = func(string) error { return fmt.Errorf("publish: %w", ErrNetworkUnavailable) }
+	if err := rename("Builder"); rejected(err) != "unavailable" || !errors.Is(err, ErrNetworkUnavailable) {
+		t.Fatalf("lost ownership rejection: %v", err)
+	}
+}
+
+func TestRenameNodeCanRefreshExitPolicy(t *testing.T) {
+	f := newFixture(t)
+	f.app.Devices = permanentDevices{newFakeDevices()}
+	f.app.RenameNode = func(string) error {
+		// A hosted Exit reads policy in its own transaction. Bound the wait
+		// so a regression releases the command transaction during cleanup.
+		done := make(chan int, 1)
+		go func() { done <- len(f.app.ExitPolicy(f.ctx)) }()
+		select {
+		case n := <-done:
+			if n == 0 {
+				return errors.New("missing Exit policy")
+			}
+			return nil
+		case <-time.After(5 * time.Second):
+			return errors.New("rename blocked the Exit policy transaction")
+		}
+	}
+	args, _ := proto.Marshal(&apppb.RenameNode{Name: "Builder"})
+	if _, err := f.srv.Call(f.ctx, peerOf(1, keywire.RoleMember), state.KindCommand, [16]byte{1}, "node.rename", args); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -156,17 +156,30 @@ func newWindow() (*window, error) {
 		return nil, err
 	}
 	hwnd, _, err := procCreateWindowExW.Call(0, ptr(utf16(windowClass)), ptr(utf16("Vandra")), wsOverlappedWin,
-		cwUseDefault, cwUseDefault, 1280, 820, 0, 0, inst, 0)
+		cwUseDefault, cwUseDefault, firstWidth, firstHeight, 0, 0, inst, 0)
 	if hwnd == 0 {
 		return nil, err
 	}
 	w.hwnd = windows.HWND(hwnd)
 	w.setDark(systemDark())
+	placeFirst(w.hwnd)
 	restorePlacement(w.hwnd)
 	tc, _, _ := procRegisterWindowMessageW.Call(ptr(utf16("TaskbarCreated")))
 	w.trayCreated = uint32(tc)
 	w.addTray()
 	return w, nil
+}
+
+// placeFirst sizes the window, still hidden, for the monitor Windows put it on.
+func placeFirst(hwnd windows.HWND) {
+	m, ok := monitorOf(hwnd)
+	if !ok {
+		return
+	}
+	dpi, _, _ := procGetDpiForWindow.Call(uintptr(hwnd))
+	r := firstRect(m.Work, uint32(dpi))
+	_, _, _ = procSetWindowPos.Call(uintptr(hwnd), 0, uintptr(r.Left), uintptr(r.Top),
+		uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
 }
 
 // do runs f on the window's thread.

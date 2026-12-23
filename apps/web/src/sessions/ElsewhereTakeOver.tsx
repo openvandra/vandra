@@ -1,16 +1,12 @@
 import type { CommandOutcome } from "@bowl42/keywire/state";
 import type { Elsewhere } from "@vandra/app";
 import { useState } from "react";
-import {
-  AgentRequest,
-  AgentRequestError,
-  AgentRequestFooter,
-  AgentRequestTitle,
-} from "@/components/agent-request";
+import { AgentRequest, AgentRequestFooter, AgentRequestTitle } from "@/components/agent-request";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "../shared/messages.ts";
+import { PrivateRequestError } from "../shared/PrivateError.tsx";
 
 // ElsewhereTakeOver stands in the composer's place while a process outside
 // the Node runs the conversation: where it runs, and taking it over here.
@@ -50,7 +46,7 @@ export function ElsewhereTakeOver({
       <AgentRequestTitle>
         {t(elsewhere.busy ? `elsewhere.${where}Busy` : `elsewhere.${where}Idle`)}
       </AgentRequestTitle>
-      {error && <AgentRequestError>{error}</AgentRequestError>}
+      {error && <PrivateRequestError>{error}</PrivateRequestError>}
       <AgentRequestFooter>
         <Button size="sm" disabled={taking} onClick={() => void take()}>
           {taking && <Spinner />}

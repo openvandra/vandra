@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ChipList } from "@/components/chip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { quotaGrid } from "./QuotaAxes.tsx";
 import { QuotaFigures, QuotaTrack } from "./QuotaBar.tsx";
@@ -36,12 +37,15 @@ export function QuotaSourceRow({
   onMoveHere: (() => void) | undefined;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: source.id, disabled: !accepts });
+  const masked = useMasking();
   const groups = planGroups(source.limits);
   const name = (group: string, first: boolean) => (
     <div className="col-span-2 flex min-w-0 flex-col gap-1 py-3 sm:col-span-1 sm:row-span-2 sm:pe-4">
       {first && (
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium">{source.name}</span>
+          <span className="truncate text-sm font-medium">
+            <Masked value={source.name} />
+          </span>
           {source.exit && <Badge variant="outline">{t("quota.exit")}</Badge>}
         </div>
       )}
@@ -51,7 +55,7 @@ export function QuotaSourceRow({
   return (
     <section
       ref={setNodeRef}
-      aria-label={source.name}
+      aria-label={masked ? "***" : source.name}
       className={cn("border-b", isOver && accepts && "bg-muted")}
     >
       {groups.length === 0 ? (

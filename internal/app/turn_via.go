@@ -9,10 +9,15 @@ import (
 // viaOf is where a turn of s starting now sends its model requests, as
 // its provider says: nil from this Node's agent.
 func viaOf(tx state.Tx, s *apppb.Session) (*apppb.TurnVia, error) {
-	if s.GetProvider() == "" {
+	return viaThrough(tx, s, s.GetProvider())
+}
+
+// viaThrough is viaOf a turn of s on provider, which may not be s's now.
+func viaThrough(tx state.Tx, s *apppb.Session, provider string) (*apppb.TurnVia, error) {
+	if provider == "" {
 		return nil, nil
 	}
-	p, err := loadProvider(tx, s.GetProvider())
+	p, err := loadProvider(tx, provider)
 	if isNotFound(err) || err == nil && p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
 		return nil, nil
 	}

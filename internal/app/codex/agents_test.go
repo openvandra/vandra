@@ -102,7 +102,11 @@ func threadRollout(t *testing.T, home, thread string, items ...string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	var lines []string
+	meta, err := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]any{"id": thread}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{string(meta)}
 	for _, it := range items {
 		lines = append(lines, completedLine(it))
 	}
@@ -147,7 +151,12 @@ func TestSubagentModelComesFromItsOwnTurnContext(t *testing.T) {
 	threadRollout(t, home, "parent", rolloutSpawn)
 	threadRollout(t, home, "child")
 	path := (&Agent{Home: home}).TranscriptPath(app.SessionRef{Native: "child"})
-	data := `{"type":"turn_context","payload":{"model":"gpt-child"}}` + "\n" +
+	childMeta, err := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]any{"id": "child"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := string(childMeta) + "\n" +
+		`{"type":"turn_context","payload":{"model":"gpt-child"}}` + "\n" +
 		`{"type":"response_item","payload":{"model":"wrong"}}` + "\n" +
 		`{"type":"turn_context","payload":{"model":"gpt-child-latest"}}` + "\n" +
 		`{"type":"turn_context","payload":{"model":"` + strings.Repeat("x", 257) + `"}}` + "\n"

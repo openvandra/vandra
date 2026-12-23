@@ -455,12 +455,17 @@ func (a *App) stopTool(ctx context.Context, session string, ask asker, args json
 
 type stopArgs struct{ Session string }
 
+type archiveArgs struct {
+	Session string
+	Cascade bool
+}
+
 func (a *App) archiveTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
 	var q apppb.ArchiveSession
 	if err := toolRequest("session_archive", args, &q); err != nil {
 		return "", err
 	}
-	in := stopArgs{Session: q.GetSessionId()}
+	in := archiveArgs{Session: a.ownURI(q.GetSessionId()), Cascade: q.GetCascade()}
 	target, here, err := a.sessionOn(in.Session)
 	if err != nil {
 		return "", err
@@ -469,41 +474,82 @@ func (a *App) archiveTool(ctx context.Context, session string, ask asker, args j
 	if err != nil {
 		return "", err
 	}
-	return a.withConsent(ctx, ask, c, "session_archive", target, "archive", "", in, func(c starter) (string, error) {
-		if !here {
-			return a.actOn(ctx, keywire.NodeID(target.Node), c, "session_archive", in)
+	after := ""
+	if in.Cascade {
+		after = " and its idle descendants"
+	}
+	return a.withConsent(ctx, ask, c, "session_archive", target, "archive", after, in, func(c starter) (string, error) {
+		var out *apppb.ArchiveResult
+		var err error
+		if here {
+			out, err = a.archiveSession(ctx, c, target.Session.String(), in.Cascade)
+		} else {
+			var answer string
+			answer, err = a.actOn(ctx, keywire.NodeID(target.Node), c, "session_archive", in)
+			if err == nil {
+				out = &apppb.ArchiveResult{}
+				err = json.Unmarshal([]byte(answer), out)
+			}
 		}
-		if err := a.archiveSession(ctx, c, target.Session.String()); err != nil {
+		if err != nil {
 			return "", err
 		}
-		return result(map[string]string{"status": "archived"})
+		b, err := marshalArchive(out)
+		return string(b), err
 	})
 }
 
-// archiveSession archives session id of this Node, and those it started,
-// for c.
-func (a *App) archiveSession(ctx context.Context, c starter, id string) error {
+// ownURI is u, a session's URI or the bare id of one of this Node's
+// sessions, as a URI.
+func (a *App) ownURI(u string) string {
+	if validID(u) {
+		return a.sessionURI(u)
+	}
+	return u
+}
+
+func (a *App) archiveSession(ctx context.Context, caller starter, id string, cascade bool) (*apppb.ArchiveResult, error) {
+	request := archiveRequest{id: id, cascade: cascade, caller: &caller}
+	return a.archive(withActor(ctx, sessionEventActor(caller.uri)), &request)
+}
+
+func (a *App) unarchiveTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
+	var q apppb.UnarchiveSession
+	if err := toolRequest("session_unarchive", args, &q); err != nil {
+		return "", err
+	}
+	in := stopArgs{Session: a.ownURI(q.GetSessionId())}
+	target, here, err := a.sessionOn(in.Session)
+	if err != nil {
+		return "", err
+	}
+	c, err := a.callerOf(ctx, session)
+	if err != nil {
+		return "", err
+	}
+	return a.withConsent(ctx, ask, c, "session_unarchive", target, "unarchive", "", in, func(c starter) (string, error) {
+		if !here {
+			return a.actOn(ctx, keywire.NodeID(target.Node), c, "session_unarchive", in)
+		}
+		if err := a.unarchiveSession(ctx, c, target.Session.String()); err != nil {
+			return "", err
+		}
+		return result(map[string]string{"status": "listed"})
+	})
+}
+
+// unarchiveSession lists session id of this Node again for c: one c
+// started, or one started under it, or any the user let it.
+func (a *App) unarchiveSession(ctx context.Context, c starter, id string) error {
 	return a.updateFrom(ctx, c.uri, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
 		}
-		if a.mayActOn(tx, c, s) {
-			return a.archive(tx, &apppb.ArchiveSession{SessionId: id})
+		if !a.mayActOn(tx, c, s) && !a.startedRemotely(tx, c, s) {
+			return notStartedRefusal("unarchives only those it started")
 		}
-		if !a.startedRemotely(tx, c, s) {
-			return notStartedRefusal("archives only those it started")
-		}
-		// Archiving takes the sessions s started too: those its
-		// starter has no say over.
-		started, err := a.restingDescendants(tx, s)
-		if err != nil {
-			return err
-		}
-		if len(started) > 0 {
-			return notStartedRefusal("archives others' sessions only with nothing under them")
-		}
-		return a.archive(tx, &apppb.ArchiveSession{SessionId: id})
+		return a.unarchive(tx, &apppb.UnarchiveSession{SessionId: id})
 	})
 }
 

@@ -118,7 +118,7 @@ func TestHostedExitWaitsForAStartingChild(t *testing.T) {
 			_, _ = c.Write([]byte("ok\n"))
 		}
 	}()
-	h := &hostedExit{dir: dir, cancel: func() {}}
+	h := &hostedExit{dir: dir, cancel: func(error) {}}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if answer, err := h.ask(ctx, ExitRequest{Command: "name", Name: "Synthetic Node"}); err != nil || answer != "ok" {

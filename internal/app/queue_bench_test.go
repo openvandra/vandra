@@ -32,6 +32,7 @@ func benchApp(b *testing.B) (*state.State, *App, *holder) {
 	b.Helper()
 	h := &holder{listAgent: listAgent{dir: b.TempDir()}, started: make(chan struct{}), release: make(chan struct{})}
 	a := New(Offered{ID: "gate", Name: "Gate", Agent: h})
+	a.queueLimit = testQueueRoom
 	srv := openState(a, memStore())
 	go func() { _ = a.Run(b.Context()) }()
 	run(b, srv, a, "session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Title: "t", Cwd: b.TempDir()})
@@ -99,7 +100,7 @@ func BenchmarkEnqueue(b *testing.B) {
 	n := 0
 	for b.Loop() {
 		run(b, srv, a, "session.send", send(text))
-		if n++; n == maxQueued {
+		if n++; n == testQueueRoom.entries {
 			b.StopTimer()
 			for _, q := range benchQueue(b, srv) {
 				run(b, srv, a, "queue.remove", &apppb.Unqueue{SessionId: sid, Id: q.GetId()})

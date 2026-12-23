@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/Bowl42/vandra/internal/app"
 )
@@ -71,6 +72,21 @@ func (t *listedTurn) started(s app.SessionRef) bool {
 	}
 	for _, it := range t.Items {
 		if it.Type == "userMessage" && it.ClientID == s.Turn {
+			return true
+		}
+	}
+	return false
+}
+
+// ownedBy reports whether t's client user message id belongs to Vandra session
+// sessionID ("<sessionID>/<turnID>").
+func (t *listedTurn) ownedBy(sessionID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	prefix := sessionID + "/"
+	for _, it := range t.Items {
+		if it.Type == "userMessage" && strings.HasPrefix(it.ClientID, prefix) {
 			return true
 		}
 	}

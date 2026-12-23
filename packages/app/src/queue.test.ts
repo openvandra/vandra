@@ -28,6 +28,18 @@ test("orders entries by the index and skips ones not arrived yet", () => {
   expect(q.starting?.text).toBe("first");
 });
 
+test("says the queue waits for earlier work", () => {
+  const waiting = {
+    id: "index",
+    data: toBinary(
+      QueueIndexSchema,
+      create(QueueIndexSchema, { order: [1n], waitingForEarlierWork: true }),
+    ),
+  };
+  expect(decodeQueue([entry(1n, "held"), waiting]).waitingForEarlierWork).toBe(true);
+  expect(decodeQueue([entry(1n, "first"), index([1n])]).waitingForEarlierWork).toBe(false);
+});
+
 test("reads no queue before the index arrives", () => {
   expect(decodeQueue([entry(1n, "first")])).toEqual(emptyQueue);
 });
@@ -52,4 +64,16 @@ test("reads durable sent outcomes after all queue entries have gone", () => {
     { sentId: "removed", state: SentMessage_State.REMOVED },
     { sentId: "steered", state: SentMessage_State.STEERED, turn: "1" },
   ]);
+});
+
+test("a pending start only waits for memory when the Node reports a hold", () => {
+  const starting = { id: 1n, text: "held" };
+  const data = toBinary(
+    QueueIndexSchema,
+    create(QueueIndexSchema, { starting, waitingForMemory: true }),
+  );
+  const q = decodeQueue([{ id: "index", data }]);
+  expect(q.starting?.text).toBe("held");
+  expect(q.waitingForMemory).toBe(true);
+  expect(decodeQueue([index([], "ready")]).waitingForMemory).toBe(false);
 });

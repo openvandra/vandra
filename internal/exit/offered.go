@@ -3,6 +3,7 @@ package exit
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -24,7 +25,10 @@ func (h Server) offers(ctx context.Context, agent string, engine *bridge.Provide
 		}
 		return nil
 	}
-	models := h.Catalog.Models(ctx)[agent]
+	models, err := h.listed(ctx, agent)
+	if err != nil {
+		return err
+	}
 	if len(models) == 0 {
 		return noModels(agent)
 	}
@@ -32,6 +36,28 @@ func (h Server) offers(ctx context.Context, agent string, engine *bridge.Provide
 		return notOffered(model)
 	}
 	return nil
+}
+
+// catalogPoll is how often a turn waiting on a catalog still being read
+// looks again.
+const catalogPoll = 100 * time.Millisecond
+
+// listed is agent's catalog. One listing none before CatalogBy is still
+// being read, as by an Exit just started: the turn waits for it, until
+// then or its own end, rather than being refused a model the Exit will
+// list a moment later.
+func (h Server) listed(ctx context.Context, agent string) ([]*apppb.Model, error) {
+	for {
+		models := h.Catalog.Models(ctx)[agent]
+		if len(models) > 0 || !time.Now().Before(h.CatalogBy) {
+			return models, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(min(catalogPoll, time.Until(h.CatalogBy))):
+		}
+	}
 }
 
 func noModels(agent string) error {

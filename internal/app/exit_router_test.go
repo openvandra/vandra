@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +9,6 @@ import (
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/router"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -97,13 +95,8 @@ func TestExitRouterCandidatesRequireLiveGrant(t *testing.T) {
 }
 
 func TestExitRouterGrantIdentitySurvivesResume(t *testing.T) {
-	plugin, err := router.Start(t.Context(), "sticky", []string{os.Args[0], "router-sticky-fixture"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer plugin.Close()
 	f := exitHost(t)
-	asking, _, _, _ := newNodeFixtures(t, withBridges(t), func(a *App) { a.Routers = map[string]*router.Plugin{"sticky": plugin} })
+	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
 	p := addRouterExit(t, f, asking)
 	asking.must("router.save", &apppb.SaveRouter{Router: "sticky"})
 	asking.send(sidA, "hold")

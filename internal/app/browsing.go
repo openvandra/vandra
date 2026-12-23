@@ -480,7 +480,7 @@ func (bs *browsing) download(ctx context.Context) (*apppb.Browser, error) {
 	if err := bs.publish(ctx); err != nil {
 		return nil, err
 	}
-	bs.a.turns.Go(func() {
+	begun := bs.a.turns.begin(func() {
 		dctx, cancel := context.WithTimeout(WithoutTx(context.WithoutCancel(ctx)), 30*time.Minute)
 		defer cancel()
 		_, err := browser.Download(dctx, http.DefaultClient, bs.dir())
@@ -493,6 +493,12 @@ func (bs *browsing) download(ctx context.Context) (*apppb.Browser, error) {
 		bs.mu.Unlock()
 		_ = bs.publish(dctx)
 	})
+	if !begun {
+		bs.mu.Lock()
+		bs.downloading = false
+		bs.mu.Unlock()
+		return nil, &state.Rejection{Code: "unavailable", Message: "the Node is stopping"}
+	}
 	return bs.row(), nil
 }
 

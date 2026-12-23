@@ -37,6 +37,26 @@ message Token {
   int64 last_used_ms = 7;
   // created_by is the key of the device that made it.
   string created_by = 8;
+  // request_input lets a READ token read, in "request.list" at the Node
+  // holding a request, the raw input of the permission requests its scope
+  // reaches. It grants nothing else: no answer, control or write.
+  bool request_input = 9;
+}
+
+// TokenSelf is what a personal access token may read of itself via
+// "token.self": its identity, permissions, lifetime, and prior use,
+// without the creating device's key or any other token.
+message TokenSelf {
+  string id = 1;
+  string name = 2;
+  TokenScope scope = 3;
+  TokenLevel level = 4;
+  int64 created_ms = 5;
+  int64 expires_ms = 6;
+  // last_used_ms is when a non-introspection call last presented this token,
+  // to the minute; 0 if never used before.
+  int64 last_used_ms = 7;
+  bool request_input = 8;
 }
 
 // TokenScope is what a token reaches, wherever it is presented: a call is
@@ -77,8 +97,9 @@ message TokenProject {
 // token as the caller presents it, expires_ms after now and at most a year
 // from it; else it fails as "invalid". A scope of a Node, a project or a
 // session is made at that Node: the Node it names is the one that keeps
-// it, a session one of its own, named by id or URI. The Network keeps at
-// most 1000 tokens; one more fails as "full".
+// it, a session one of its own, named by id or URI. request_input is
+// for a READ token alone. The Network keeps at most 1000 tokens; one more
+// fails as "full".
 message CreateToken {
   string id = 1;
   bytes hash = 2;
@@ -86,6 +107,7 @@ message CreateToken {
   TokenScope scope = 4;
   TokenLevel level = 5;
   int64 expires_ms = 6;
+  bool request_input = 7;
 }
 
 // Command "token.revoke" ends a token at once, at any Node: its next call
@@ -114,6 +136,9 @@ message TokenCall {
   string address = 7;
   // node is the Node the call was made at, when not this one: its id.
   string node = 8;
+  // request_input is whether the answer carried the raw input of a
+  // permission request. The input itself is never recorded.
+  bool request_input = 9;
 }
 
 // The Nodes of a Network share their tokens. Each asks the others for

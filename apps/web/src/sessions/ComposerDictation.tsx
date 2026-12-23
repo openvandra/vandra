@@ -2,6 +2,7 @@ import type { Remote } from "@bowl42/keywire/state";
 import { decodeVoice, openDictation, VOICE, type Voice } from "@vandra/app";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ComposerVoice, type ComposerVoiceLabels } from "@/components/composer";
+import { streamsOf } from "../node/streams.ts";
 import { timeTake } from "../shared/dictationTimes.ts";
 import { type MessageKey, t } from "../shared/messages.ts";
 import { chosenMicrophone } from "../shared/microphone.ts";
@@ -40,7 +41,7 @@ export function useVoice(client: Remote | undefined): Voice | undefined {
   useEffect(() => {
     setVoice(undefined);
     if (!client) return;
-    const mirror = client.mirror(VOICE, () => {
+    const mirror = streamsOf(client).mirror(VOICE, () => {
       if (!mirror.synced) return;
       const row = [...mirror.rows()].find((r) => r.id === VOICE);
       setVoice(row && decodeVoice(row.data));

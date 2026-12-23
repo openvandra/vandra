@@ -50,8 +50,27 @@ type Options struct {
 	FailModel map[string]int
 	// IgnoreModel takes the choice of this model but runs the one before.
 	IgnoreModel string
+	// IgnoreEffort takes the choice of this effort but runs the one before.
+	IgnoreEffort string
+	// OmitEffortOnSet omits thought_level from session/set_config_option replies.
+	OmitEffortOnSet bool
+	// OmitEffortOnce omits thought_level from only the first session/set_config_option reply.
+	OmitEffortOnce bool
+	// OmitModelOnSet omits model from session/set_config_option replies.
+	OmitModelOnSet bool
+	// OmitModelOnce omits model from only the first session/set_config_option reply.
+	OmitModelOnce bool
+	// ModelDefaultEfforts, if set, overrides the initial effort when a
+	// session opens on a model (default "high").
+	ModelDefaultEfforts map[string]string
+	// EmptyEffort, if true, starts sessions with empty current effort.
+	EmptyEffort bool
 	// HangModel never answers the choice of this model.
 	HangModel string
+	// HangModelOnce hangs only the first choice of this model.
+	HangModelOnce string
+	// GateModel waits for the file named for a model to exist before replying.
+	GateModel map[string]string
 	// SwitchedModelID, if set, is the model option's ID once a model has
 	// been chosen, as an agent whose models each offer a selector of their
 	// own.
@@ -80,9 +99,9 @@ type session struct {
 	Cwd   string
 	Title string
 	mode  string
-	// Model is kept, so a session resumed by another program runs it.
+	// Model and Effort are kept, so a session resumed by another program runs them.
 	Model  string
-	effort string
+	Effort string
 	// modelID is the model option's ID; empty, "model".
 	modelID string
 	Turns   [][2]string // prompt, reply
@@ -240,7 +259,12 @@ func (a *agent) handle(m message) {
 		}
 		if len(a.o.Models) > 0 {
 			s.Model = a.o.Models[0]
-			s.effort = "high"
+			if !a.o.EmptyEffort {
+				s.Effort = "high"
+				if def, ok := a.o.ModelDefaultEfforts[s.Model]; ok {
+					s.Effort = def
+				}
+			}
 		}
 		a.sessions[sid] = s
 		a.order = append(a.order, sid)
@@ -281,6 +305,12 @@ func (a *agent) handle(m message) {
 		a.mu.Unlock()
 		a.reply(m.ID, map[string]any{"sessions": list})
 	case "session/close":
+		if a.o.Dir != "" && p.SessionID != "" {
+			if f, err := os.OpenFile(filepath.Join(a.o.Dir, "closed.log"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600); err == nil {
+				_, _ = f.WriteString(p.SessionID + "\n")
+				_ = f.Close()
+			}
+		}
 		a.reply(m.ID, map[string]any{})
 	case "session/set_mode":
 		a.mu.Lock()
@@ -292,6 +322,7 @@ func (a *agent) handle(m message) {
 	case "session/set_config_option":
 		a.mu.Lock()
 		s := a.sessions[p.SessionID]
+		var gateFile string
 		if s != nil {
 			switch p.ConfigID {
 			case modelID(s):
@@ -305,6 +336,12 @@ func (a *agent) handle(m message) {
 					a.mu.Unlock()
 					return
 				}
+				if p.Value != "" && p.Value == a.o.HangModelOnce {
+					a.o.HangModelOnce = ""
+					a.mu.Unlock()
+					return
+				}
+				gateFile = a.o.GateModel[p.Value]
 				if p.Value == "" || p.Value != a.o.IgnoreModel {
 					s.Model = p.Value
 					a.keep()
@@ -313,19 +350,59 @@ func (a *agent) handle(m message) {
 					s.modelID = a.o.SwitchedModelID
 				}
 			case a.effortID(s.Model):
-				s.effort = p.Value
+				if p.Value == "" || p.Value != a.o.IgnoreEffort {
+					s.Effort = p.Value
+					a.keep()
+				}
 			default:
 				a.mu.Unlock()
 				a.fail(m.ID, "unknown config option "+p.ConfigID)
 				return
 			}
 		}
+		omitEffort := a.o.OmitEffortOnSet
+		if !omitEffort && a.o.OmitEffortOnce {
+			omitEffort = true
+			a.o.OmitEffortOnce = false
+		}
+		omitModel := a.o.OmitModelOnSet
+		if !omitModel && a.o.OmitModelOnce {
+			omitModel = true
+			a.o.OmitModelOnce = false
+		}
 		a.mu.Unlock()
 		if s == nil {
 			a.fail(m.ID, "no such session")
 			return
 		}
-		a.reply(m.ID, map[string]any{"configOptions": a.setup(s)["configOptions"]})
+		if gateFile != "" {
+			for {
+				if _, err := os.Stat(gateFile); err == nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		a.mu.Lock()
+		opts := a.setup(s)["configOptions"]
+		a.mu.Unlock()
+		if list, ok := opts.([]any); ok && (omitEffort || omitModel) {
+			filtered := make([]any, 0, len(list))
+			for _, item := range list {
+				if m, ok := item.(map[string]any); ok {
+					cat, _ := m["category"].(string)
+					if omitEffort && cat == "thought_level" {
+						continue
+					}
+					if omitModel && cat == "model" {
+						continue
+					}
+				}
+				filtered = append(filtered, item)
+			}
+			opts = filtered
+		}
+		a.reply(m.ID, map[string]any{"configOptions": opts})
 	case "session/cancel":
 		a.mu.Lock()
 		if s := a.sessions[p.SessionID]; s != nil && s.cancel != nil {
@@ -383,14 +460,14 @@ func (a *agent) setup(s *session) map[string]any {
 					for _, e := range list {
 						eopts = append(eopts, map[string]any{"value": e, "name": strings.ToUpper(e[:1]) + e[1:]})
 					}
-					config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort, "options": eopts})
+					config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.Effort, "options": eopts})
 				}
 			} else {
-				config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
+				config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.Effort,
 					"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}})
 			}
 		} else {
-			config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.effort,
+			config = append(config, map[string]any{"id": a.effortID(s.Model), "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": s.Effort,
 				"options": []any{map[string]any{"value": "low", "name": "Low"}, map[string]any{"value": "high", "name": "High"}}})
 		}
 		res["configOptions"] = config

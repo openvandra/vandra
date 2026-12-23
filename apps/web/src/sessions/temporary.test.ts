@@ -1,7 +1,14 @@
 import { create } from "@bufbuild/protobuf";
 import { DeviceSchema } from "@vandra/app";
 import { expect, test } from "vitest";
-import { countdown, handedOffBy, lapsing, ownTemporary, timeLeft } from "./temporary.ts";
+import {
+  countdown,
+  handedOffBy,
+  lapsing,
+  ownTemporary,
+  pairedForGood,
+  timeLeft,
+} from "./temporary.ts";
 
 const now = 1_800_000_000_000;
 const hour = 3_600_000;
@@ -24,6 +31,10 @@ test("finds this device only while the Node lists it as temporary and live", () 
   expect(ownTemporary([device(false, now + hour)], own, now)).toBeUndefined();
   expect(ownTemporary([device(true, now)], own, now)).toBeUndefined();
   expect(ownTemporary([device(true, now + hour, "b".repeat(64))], own, now)).toBeUndefined();
+  // Paired for good only once its row says so, not while rows load.
+  expect(pairedForGood([device(false, 0)], own)).toBe(true);
+  expect(pairedForGood([device(true, now + hour)], own)).toBe(false);
+  expect(pairedForGood([], own)).toBe(false);
 });
 
 test("names the device that used a handoff only by its id", () => {

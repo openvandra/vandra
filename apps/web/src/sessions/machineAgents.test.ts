@@ -168,6 +168,18 @@ describe("machineAgents", () => {
     expect(both({ updatable: false }).action?.kind).toBe("signIn");
   });
 
+  it("words an operation whose phase, or its queue head's, is from a newer Node", () => {
+    const newer = 99 as AgentPhase;
+    for (const op of [
+      { phase: newer },
+      { phase: AgentPhase.WAITING, wait: { operation: "op", phase: newer } },
+    ]) {
+      const operations = [create(AgentOperationSchema, { id: "op", agent: "alpha", ...op })];
+      const [line] = machineAgents(input({ operations }));
+      expect(line?.status).toMatchObject({ label: "Waiting", busy: true });
+    }
+  });
+
   it("offers to cancel an operation only while it waits or runs", () => {
     const op = (phase: AgentPhase) =>
       create(AgentOperationSchema, { id: "op", agent: "alpha", phase, createdMs: 1n });

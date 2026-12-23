@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // sharedToken makes a token at one, and waits until two holds it.
@@ -147,6 +149,7 @@ func TestATokensScopeAndLevelHoldAtEveryNode(t *testing.T) {
 		label, token, method, body string
 		want                       int
 	}{
+		{"node token cannot read another Node's operation", node, pluginOpQuery, `{"node":"two","op":"restart"}`, 403},
 		{"node token lists limits at its Node", node, "limits.list", "{}", 200},
 		{"node token names another Node for limits", node, "limits.list", `{"node":"two"}`, 403},
 		{"network read token lists limits at two", reads, "limits.list", `{"node":"two"}`, 200},
@@ -220,6 +223,35 @@ func TestTokenSyncKeepsRemovalsAndRefusesClashes(t *testing.T) {
 	}
 }
 
+// A copy of a token below or above READ that claims requestInput is one
+// token.create would have refused: no Node takes it, though it takes the
+// same token at READ.
+func TestTokenSyncDropsRequestInputAboveRead(t *testing.T) {
+	f := newFixture(t)
+	_, made := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	share := func(id string, level apppb.TokenLevel) bool {
+		t.Helper()
+		copied := proto.CloneOf(made)
+		copied.Id, copied.Level, copied.RequestInput = id, level, true
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			_, err := f.app.takeToken(tx, nil, &apppb.SharedToken{Token: copied, Hash: make([]byte, 32)}, time.Now())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, ok := f.app.keptToken(f.ctx, id)
+		return ok
+	}
+	for i, level := range []apppb.TokenLevel{apppb.TokenLevel_TOKEN_LEVEL_MESSAGE, apppb.TokenLevel_TOKEN_LEVEL_CONTROL, apppb.TokenLevel_TOKEN_LEVEL_MANAGE} {
+		if share(fmt.Sprintf("00000000000000a%d", i), level) {
+			t.Fatalf("a %v copy with requestInput was taken", level)
+		}
+	}
+	if !share("00000000000000b0", apppb.TokenLevel_TOKEN_LEVEL_READ) {
+		t.Fatal("a READ copy with requestInput was not taken")
+	}
+}
+
 // A token kept before scopes named their Node (a Node's token with none)
 // ends, rather than reach every Node's events.
 func TestATokenWhoseScopeNamesNoNodeEnds(t *testing.T) {
@@ -231,5 +263,80 @@ func TestATokenWhoseScopeNamesNoNodeEnds(t *testing.T) {
 	}
 	if _, ok := f.app.keptToken(f.ctx, kept.GetId()); ok {
 		t.Fatal("a Node's token naming no Node still works")
+	}
+}
+
+func TestTokenSessionListResumesEachNode(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope())
+	want := map[string]bool{}
+	for _, f := range []*fixture{one, two} {
+		for _, id := range []string{sidA, sidB} {
+			want[f.app.sessionURI(id)] = true
+		}
+	}
+	cursor := ""
+	for len(want) > 0 {
+		code, out := one.api(loopback, token, "session.list", `{"limit":1,"cursor":"`+cursor+`"}`)
+		rows, _ := out["sessions"].([]any)
+		if code != 200 || len(rows) != 1 {
+			t.Fatalf("page: %d %v", code, out)
+		}
+		u := rows[0].(map[string]any)["uri"].(string)
+		if !want[u] {
+			t.Fatalf("unexpected or duplicate %s", u)
+		}
+		delete(want, u)
+		cursor, _ = out["nextCursor"].(string)
+		if (cursor == "") != (len(want) == 0) {
+			t.Fatalf("cursor %q with %d left", cursor, len(want))
+		}
+	}
+}
+
+func TestTokenSessionListBeyondDefaultLimit(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	oldest := uri.NewID().String()
+	if err := f.srv.Update(t.Context(), func(tx state.Tx) error {
+		for i := range maxListed + 1 {
+			id := uri.NewID().String()
+			if i == 0 {
+				id = oldest
+			}
+			if err := tx.Put(sessions, id, mustMarshal(&apppb.Session{Id: id, CreatedMs: int64(i + 1)})); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, first := f.api(loopback, token, "session.list", `{"limit":0}`)
+	rows, _ := first["sessions"].([]any)
+	cursor, _ := first["nextCursor"].(string)
+	if code != 200 || len(rows) != maxListed || cursor == "" {
+		t.Fatalf("first: status %d, %d sessions, cursor %q", code, len(rows), cursor)
+	}
+	code, last := f.api(loopback, token, "session.list", `{"cursor":"`+cursor+`"}`)
+	rows, _ = last["sessions"].([]any)
+	if code != 200 || len(rows) != 1 || rows[0].(map[string]any)["id"] != oldest || last["nextCursor"] != nil {
+		t.Fatalf("last: %d %v", code, last)
+	}
+}
+
+func TestTokenPluginOpNamedOwner(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	token, _ := sharedToken(one, two, apppb.TokenLevel_TOKEN_LEVEL_MANAGE, networkScope())
+	if code, out := one.api(loopback, token, pluginRestart, `{"instance":"sticky"}`, "Idempotency-Key", "restart"); code != 200 {
+		t.Fatal(code, out)
+	}
+	for _, caller := range []*fixture{one, two} {
+		for _, node := range []string{"one", one.app.nodeURI(), one.app.selfID()} {
+			query := pluginJSON(map[string]any{"node": node, "op": "restart"})
+			if code, out := caller.api(loopback, token, pluginOpQuery, query); code != 200 || out["status"] != "done" {
+				t.Fatal(code, out)
+			}
+		}
 	}
 }

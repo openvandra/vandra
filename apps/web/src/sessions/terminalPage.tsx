@@ -5,6 +5,7 @@ import { newId, openWorkspaceTerminal } from "@vandra/app";
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { BrowserPage, useBrowser } from "@/components/browser";
 import { toast } from "@/components/ui/toast";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 
 const SessionTerminal = lazy(() => import("./SessionTerminal.tsx"));
@@ -18,7 +19,7 @@ export function closePanelTab(browser: Browser, tabId: string) {
   const page = tab?.pages[tab.index];
   browser.close(tabId);
   if (page && "closeShell" in page && typeof page.closeShell === "function") {
-    void page.closeShell().catch((err: unknown) => toast.add({ title: String(err) }));
+    void page.closeShell().catch((err: unknown) => toast.add({ title: privateText(String(err)) }));
   }
 }
 
@@ -108,7 +109,7 @@ export function useTerminalStart(client: Remote, session: string | undefined, br
           if (live && screen.terminals) setList({ client, session, items: screen.terminals.items });
         }
       } catch (err) {
-        if (live) toast.add({ title: String(err) });
+        if (live) toast.add({ title: privateText(String(err)) });
       } finally {
         channel?.end();
       }

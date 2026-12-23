@@ -54,6 +54,9 @@ func TestSentOutcomesSurviveUnobservedRemoteQueueChanges(t *testing.T) {
 			remote("queue.remove", &apppb.Unqueue{SessionId: sid, Id: 2, Run: steer})
 			if steer {
 				f.steered("edited remotely")
+				f.eventually("steer acknowledged", func() bool {
+					return f.sentMessages()[1].GetState() == apppb.SentMessage_STATE_STEERED
+				})
 			}
 
 			// A fresh snapshot alone contains the outcome: no observation
@@ -90,7 +93,7 @@ func TestSentOutcomesBoundHistoryAndFollowStartingAndCompaction(t *testing.T) {
 		}
 		for i := 0; i < 65; i++ {
 			m := &apppb.QueuedMessage{Text: "queued", SentId: fmt.Sprint(i), Sender: (keywire.Key{}).String()}
-			if err := q.add(m, false, false); err != nil {
+			if err := q.add(m, false, false, testQueueRoom); err != nil {
 				return err
 			}
 			if err := q.remove(m); err != nil {

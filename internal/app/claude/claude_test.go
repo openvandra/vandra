@@ -29,7 +29,7 @@ type harness struct {
 	log   string
 	// answer answers permission requests; nil leaves them waiting.
 	answer   func(*apppb.Request) app.Answer
-	askedMu  sync.Mutex
+	outputMu sync.Mutex
 	asked    []*apppb.Request
 	bound    []string
 	applied  int          // calls to Applied
@@ -68,6 +68,8 @@ func (r *recorder) Live(l app.Live) error {
 }
 
 func (r *recorder) Bind(native string) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.bound = append(r.h.bound, native)
 	return nil
 }
@@ -75,6 +77,8 @@ func (r *recorder) Bind(native string) error {
 func (r *recorder) Submitted() {}
 
 func (r *recorder) Applied() error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.applied++
 	return nil
 }
@@ -103,24 +107,30 @@ func (r *recorder) Call(ctx context.Context, tool string, args json.RawMessage) 
 }
 
 func (r *recorder) Account(a *apppb.AgentAccount, _ *apppb.AgentRestrictions) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.accounts = append(r.h.accounts, a)
 	return nil
 }
 
 func (r *recorder) Commands(list []*apppb.Command) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.commands = append(r.h.commands, list)
 	return nil
 }
 
 func (r *recorder) Moved(level string) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.moved = append(r.h.moved, level)
 	return nil
 }
 
 func (r *recorder) Ask(ctx context.Context, req *apppb.Request) (app.Answer, error) {
-	r.h.askedMu.Lock()
+	r.h.outputMu.Lock()
 	r.h.asked = append(r.h.asked, req)
-	r.h.askedMu.Unlock()
+	r.h.outputMu.Unlock()
 	if r.h.answer == nil {
 		<-ctx.Done()
 		return app.Answer{}, ctx.Err()
@@ -150,8 +160,8 @@ func newHarness(t *testing.T) *harness {
 
 // askedYet says whether the turn has asked anything.
 func (h *harness) askedYet() bool {
-	h.askedMu.Lock()
-	defer h.askedMu.Unlock()
+	h.outputMu.Lock()
+	defer h.outputMu.Unlock()
 	return len(h.asked) > 0
 }
 
@@ -262,6 +272,25 @@ func TestPromptIsGivenAsTheUsersOwnTurn(t *testing.T) {
 	// The fake fails a turn whose input is not of human origin.
 	if _, err := h.turn(ctx(t), "hi there"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDormantRequiresStoppedProcess(t *testing.T) {
+	h := newHarness(t)
+	if !h.agent.Dormant(t.Context(), h.ref) {
+		t.Fatal("a new session cannot wake")
+	}
+	if _, err := h.turn(ctx(t), "one"); err != nil {
+		t.Fatal(err)
+	}
+	if h.agent.Dormant(t.Context(), h.ref) {
+		t.Fatal("a resting process can wake")
+	}
+	if err := h.agent.StopSession(ctx(t), h.ref); err != nil {
+		t.Fatal(err)
+	}
+	if !h.agent.Dormant(t.Context(), h.ref) {
+		t.Fatal("a stopped session cannot wake")
 	}
 }
 
@@ -561,6 +590,8 @@ func TestMissingCommandFailsTurn(t *testing.T) {
 }
 
 func (r *recorder) Limits(w []*apppb.LimitWindow) error {
+	r.h.outputMu.Lock()
+	defer r.h.outputMu.Unlock()
 	r.h.limits = append(r.h.limits, w)
 	return nil
 }

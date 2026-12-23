@@ -1,0 +1,122 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/plugin"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/router"
+)
+
+// inprocRouters are the shipped routers, run in the Node as instances of
+// the plugins of the same id.
+func inprocRouters() map[string]router.Router {
+	return map[string]router.Router{"sticky": router.NewSticky()}
+}
+
+// hosted reports whether this Node runs in as a plugin: the shipped
+// routers, in process.
+func hosted(in plugin.Instance) bool {
+	m := in.Manifest()
+	return m != nil && in.Kind() == plugin.KindRouter && m.Driver == plugin.DriverInproc
+}
+
+// Why a turn was routed by the person's pick though a router was named.
+const (
+	routeMissing     = "missing"
+	routeDisabled    = "disabled"
+	routeNotHosted   = "not hosted"
+	routeUnavailable = "unavailable"
+)
+
+// routerFor answers the router id names on this Node: nil for the
+// person's pick ("" or "manual"), or with why it cannot answer. instance
+// says id names a plugin instance.
+func (a *App) routerFor(ctx context.Context, id string) (r router.Router, instance bool, why string) {
+	if id == "" || id == "manual" {
+		return nil, false, ""
+	}
+	if r, ok := a.inproc[id]; ok {
+		p, err := a.pluginsLoaded()
+		if err != nil {
+			return nil, true, routeUnavailable
+		}
+		in, err := p.grants.Enabled(ctx, id)
+		switch {
+		case errors.Is(err, plugin.ErrDisabled):
+			return nil, true, routeDisabled
+		case err != nil:
+			return nil, true, routeUnavailable
+		case !hosted(in):
+			return nil, true, routeNotHosted
+		}
+		return r, true, ""
+	}
+	if r := a.Routers[id]; r != nil {
+		return r, false, ""
+	}
+	return nil, false, routeMissing
+}
+
+// routerKnown reports whether id may be chosen as a router on this Node.
+func (a *App) routerKnown(ctx context.Context, id string) bool {
+	if _, ok := a.inproc[id]; ok {
+		return true
+	}
+	r, _, _ := a.routerFor(ctx, id)
+	return r != nil || id == "" || id == "manual"
+}
+
+func (a *App) publishRouters(ctx context.Context) error {
+	a.routerMu.Lock()
+	defer a.routerMu.Unlock()
+	return a.publishRoutersLocked(ctx)
+}
+
+func (a *App) publishRoutersLocked(ctx context.Context) error {
+	ready := map[string]router.Router{}
+	for id := range a.inproc {
+		ready[id], _, _ = a.routerFor(ctx, id)
+	}
+	return a.srv.Update(ctx, func(tx state.Tx) error {
+		for id, r := range ready {
+			if r == nil {
+				if err := tx.Delete(routersName, id); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := putRouterInfo(tx, id, r); err != nil {
+				return err
+			}
+		}
+		for id, r := range a.Routers {
+			if err := putRouterInfo(tx, id, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func putRouterInfo(tx state.Tx, id string, r router.Router) error {
+	info := r.Info()
+	return putMessage(tx, routersName, id, &apppb.RouterInfo{Id: id, Name: info.Name, Capabilities: info.Capabilities})
+}
+
+// routeCounted adds one decision of instance id to its stats.
+func (a *App) routeCounted(id string, took time.Duration, err error) {
+	p, perr := a.pluginsLoaded()
+	if perr != nil {
+		return
+	}
+	why := ""
+	if err != nil {
+		why = routerFailure(err)
+	}
+	timedOut := errors.Is(err, context.DeadlineExceeded)
+	p.stats.get(id).call(took, why, err != nil && !timedOut, timedOut)
+}

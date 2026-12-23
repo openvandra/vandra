@@ -68,7 +68,7 @@ var shipped = map[string]agentplugin.Open{
 			return nil, err
 		}
 		p.Holds = filepath.Join(node.HoldsDir(filepath.Dir(filepath.Dir(dir))), "pi")
-		if p.Holder, err = holder(); err != nil {
+		if p.Holder, err = agentHolder(); err != nil {
 			return nil, err
 		}
 		// One too old cannot run, as one not installed.
@@ -113,7 +113,7 @@ var shipped = map[string]agentplugin.Open{
 			return nil, err
 		}
 		c.Holds = node.HoldsDir(nodeDir)
-		if c.Holder, err = holder(); err != nil {
+		if c.Holder, err = agentHolder(); err != nil {
 			return nil, err
 		}
 		return c, nil
@@ -171,7 +171,7 @@ func runAgentPlugin(args []string) error {
 const acpPlugin = "acp"
 
 func acpHolds(dir string) (string, []string, error) {
-	h, err := holder()
+	h, err := agentHolder()
 	if err != nil {
 		return "", nil, err
 	}

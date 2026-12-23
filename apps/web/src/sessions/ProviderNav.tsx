@@ -10,6 +10,7 @@ import {
   ItemMeta,
   ItemTitle,
 } from "@/components/ui/item";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
@@ -25,7 +26,7 @@ import {
   placeRoute,
   placeSections,
 } from "./providerPlaces.ts";
-import { agentNames, providerAddress, providerReach, usersOf } from "./providers.ts";
+import { agentNames, providerAddress, providerLabel, providerReach, usersOf } from "./providers.ts";
 import { type Route, routeHref } from "./route.ts";
 
 type Props = {
@@ -76,6 +77,8 @@ function ProviderLink({
   const users = about ? usersOf(about, agents) : [];
   const strong = provider || place.node || selected;
   const window = provider && tightestWindow(accountLimits(limits, provider));
+  const masked = useMasking();
+  const label = providerLabel(place.name, !!place.node, masked);
   const owner = provider && ownerName(provider.id);
   return (
     <Item
@@ -93,21 +96,17 @@ function ProviderLink({
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className={strong ? undefined : "font-normal"}>
-          <ItemLink
-            href={href}
-            aria-label={place.name}
-            aria-current={selected ? "page" : undefined}
-          >
-            {place.name}
+          <ItemLink href={href} aria-label={label} aria-current={selected ? "page" : undefined}>
+            {label}
           </ItemLink>
           {owner !== undefined && (
             <span className="shrink-0 font-normal text-muted-foreground text-xs">
-              {providerReach(owner)}
+              {providerReach(owner, masked)}
             </span>
           )}
           {about && (
             <span className="truncate font-normal text-muted-foreground text-xs max-sm:hidden">
-              {providerAddress(about)}
+              {providerLabel(providerAddress(about), false, masked)}
             </span>
           )}
         </ItemTitle>
@@ -122,7 +121,7 @@ function ProviderLink({
         ))}
       </ItemMeta>
       <ItemMeta align="start" className="font-mono">
-        {provider?.keyHint}
+        {!masked && provider?.keyHint}
       </ItemMeta>
       <ItemMeta align="start">{window && <LimitPercentage window={window} />}</ItemMeta>
       <ItemMeta className="max-sm:hidden">

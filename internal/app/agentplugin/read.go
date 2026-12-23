@@ -191,22 +191,28 @@ func stream(ctx context.Context, c *conn, a app.Agent, in *apppb.PluginStream) e
 		return invalid(errors.New("no range to stream"))
 	}
 	ctx, stop := context.WithCancel(ctx)
-	defer stop()
+	// The producer may be blocked on a full window when credit expires.
+	// Release it and join all projections before returning the service slot.
+	var workers sync.WaitGroup
+	defer func() {
+		stop()
+		workers.Wait()
+	}()
 	read := &apppb.PluginRead{Project: in.GetProject(), Meter: in.GetMeter(), Images: in.GetImages()}
 	// Projecting ahead asks only whether to meter, while sending moves
 	// read's meter state on: it keeps a request of its own.
 	project := &apppb.PluginRead{Project: read.Project, Meter: read.Meter, Images: read.Images}
-	ahead := make(chan *projecting, max(in.GetWindow(), 1))
-	go func() {
+	ahead := make(chan *projecting, min(max(in.GetWindow(), 1), maxWindow))
+	workers.Go(func() {
 		defer close(ahead)
-		for from := r.GetFrom(); ; {
+		for from := r.GetFrom(); ctx.Err() == nil; {
 			lines, sizes, err := readRange(&apppb.PluginRange{Path: r.GetPath(), From: from, To: r.GetTo(), MaxLines: r.GetMaxLines(), MaxBytes: r.GetMaxBytes()})
 			p := &projecting{lines: lines, err: err, done: make(chan struct{})}
 			if err == nil {
-				go func() {
+				workers.Go(func() {
 					defer close(p.done)
 					p.read = projectLines(a, project, lines, sizes)
-				}()
+				})
 			} else {
 				close(p.done)
 			}
@@ -222,7 +228,7 @@ func stream(ctx context.Context, c *conn, a app.Agent, in *apppb.PluginStream) e
 				from += n
 			}
 		}
-	}()
+	})
 	// left holds lines projected and not yet sent: those that did not fit
 	// in a chunk start the next.
 	var left *projecting

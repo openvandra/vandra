@@ -10,8 +10,8 @@ import {
 } from "@vandra/app";
 import { useState } from "react";
 import { ComposerQueue, type ComposerQueueLabels } from "@/components/composer-queue";
-import { FieldError } from "@/components/ui/field";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { compactText } from "./compact.ts";
 import { useImageSources } from "./images.tsx";
@@ -31,9 +31,13 @@ export function QueuedMessages({
   onLoad,
   canReorder = true,
   canSteer = true,
+  waitingFor,
 }: {
   canReorder?: boolean;
   canSteer?: boolean;
+  // waitingFor says why the queue waits while the session is idle, where
+  // it is not that the last turn did not complete.
+  waitingFor?: string;
   session: Session;
   queue: QueuedMessage[];
   commands: AppCommands;
@@ -79,7 +83,7 @@ export function QueuedMessages({
   };
   return (
     <div className="grid grid-cols-1 gap-2">
-      {error && <FieldError>{error}</FieldError>}
+      {error && <PrivateError>{error}</PrivateError>}
       <ComposerQueue
         items={queue.map((q) => ({
           id: String(q.id),
@@ -98,7 +102,7 @@ export function QueuedMessages({
           attachments: queueThumbs(q.attachments, srcs),
         }))}
         paused={idle}
-        {...(idle ? { pausedReason: t("queue.waiting") } : {})}
+        {...(idle ? { pausedReason: waitingFor ?? t("queue.waiting") } : {})}
         {...(idle || canSteer ? { onSendNow: (id: string) => void act(id, true) } : {})}
         onRemove={(ids) => {
           for (const id of ids) void act(id, false);

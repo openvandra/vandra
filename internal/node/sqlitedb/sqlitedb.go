@@ -28,6 +28,13 @@ func (d *DB) Close() error { return errors.Join(d.R.Close(), d.W.Close()) }
 // another version is thrown away and made anew from schema. version is
 // above 0, which is that of a new file.
 func OpenCache(path, schema string, version int) (*DB, error) {
+	return OpenCacheWithUpgrade(path, schema, version, nil)
+}
+
+// OpenCacheWithUpgrade upgrades a cache that holds information worth
+// keeping instead of discarding it: atomically, by the statements upgrades
+// has for its version, each leading straight to the one wanted.
+func OpenCacheWithUpgrade(path, schema string, version int, upgrades map[int]string) (*DB, error) {
 	d, err := open(path, "OFF")
 	if err != nil {
 		return nil, err
@@ -36,6 +43,13 @@ func OpenCache(path, schema string, version int) (*DB, error) {
 	if err := d.W.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		_ = d.Close()
 		return nil, fmt.Errorf("sqlitedb: open %s: %w", path, err)
+	}
+	if upgrade, ok := upgrades[v]; ok {
+		if err := upgradeCache(d.W, upgrade, version); err != nil {
+			_ = d.Close()
+			return nil, fmt.Errorf("sqlitedb: upgrade %s: %w", path, err)
+		}
+		return d, nil
 	}
 	if v == version {
 		return d, nil
@@ -56,6 +70,18 @@ func OpenCache(path, schema string, version int) (*DB, error) {
 		return nil, fmt.Errorf("sqlitedb: make %s: %w", path, err)
 	}
 	return d, nil
+}
+
+func upgradeCache(w *sql.DB, upgrade string, version int) error {
+	tx, err := w.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(upgrade + fmt.Sprintf("; PRAGMA user_version = %d", version)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func open(path, synchronous string) (*DB, error) {
