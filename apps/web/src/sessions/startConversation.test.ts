@@ -1,6 +1,6 @@
 import { Uncertain } from "@bowl42/keywire/state";
 import { expect, it, vi } from "vitest";
-import { startConversation, uncertainCode } from "./startConversation.ts";
+import { flowRun, startConversation, uncertainCode } from "./startConversation.ts";
 
 const start = {
   prepareCwd: async () => "/work",
@@ -35,4 +35,19 @@ it("says a lost answer is uncertain, not refused, and does not start again", asy
   });
   expect(out).toMatchObject({ accepted: false, code: uncertainCode });
   expect(createSession).toHaveBeenCalledTimes(1);
+});
+
+it("a flow retry reuses both the session id and the prepared checkout", async () => {
+  const startFlow = vi
+    .fn()
+    .mockRejectedValueOnce(new Uncertain(new Uint8Array(16), "lost"))
+    .mockResolvedValueOnce({ accepted: false, code: "exists" });
+  const prepare = vi.fn().mockResolvedValue("/work");
+  const attempt = flowRun("same");
+  const send = () => attempt.start({ startFlow }, prepare, start.choices, ["Plan", "Review"], [2]);
+  expect(await send()).toMatchObject({ accepted: false, code: uncertainCode });
+  expect(startFlow).toHaveBeenCalledTimes(1);
+  expect(await send()).toMatchObject({ accepted: false, code: "exists" });
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(startFlow.mock.calls[1]).toEqual(startFlow.mock.calls[0]);
 });

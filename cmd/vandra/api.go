@@ -47,12 +47,12 @@ func apiClient(node, token string) (*apiclient.Client, error) {
 // runAPI is vandra api: one call of the HTTP API, its answer printed.
 //
 //	vandra api <method> ['<json>' | -]
-//	vandra api events [--cursor C] [--limit N]
+//	vandra api events|session.list [--cursor C] [--limit N]
 func runAPI(args []string, stdin io.Reader, stdout io.Writer) error {
 	fl := flag.NewFlagSet("api", flag.ContinueOnError)
 	node, token := apiFlags(fl)
-	cursor := fl.String("cursor", "", "for events: read after this cursor")
-	limit := fl.Int("limit", 0, "for events: at most this many")
+	cursor := fl.String("cursor", "", "for events or session.list: read after this cursor")
+	limit := fl.Int("limit", 0, "for events or session.list: at most this many")
 	// Flags may follow the method too, as the usage writes events' own.
 	var pos []string
 	for {
@@ -66,9 +66,15 @@ func runAPI(args []string, stdin io.Reader, stdout io.Writer) error {
 		args = fl.Args()[1:]
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("usage: vandra api [--node URL] <method> ['<json>' | -], or vandra api events [--cursor C] [--limit N]")
+		return errors.New("usage: vandra api [--node URL] <method> ['<json>' | -], or vandra api events|session.list [--cursor C] [--limit N]")
 	}
 	var request json.RawMessage
+	if pos[0] == "session.list" && (*cursor != "" || *limit != 0) {
+		if len(pos) > 1 || *limit < 0 {
+			return errors.New("session.list takes a JSON body or --cursor and a non-negative --limit")
+		}
+		request, _ = json.Marshal(map[string]any{"cursor": *cursor, "limit": *limit})
+	}
 	if len(pos) == 2 {
 		if pos[0] == "events" {
 			return errors.New("api events takes no request body")

@@ -17,7 +17,7 @@ const (
 
 // load takes up what the cache kept of the index, if its files still hold
 // the bytes it was read from. Files changed since are indexed again, under
-// an epoch chained from the one kept. A cache that fails is not used.
+// an epoch chained from the one kept.
 func (x *index) load() {
 	x.loaded = true
 	if x.cache == nil {
@@ -41,6 +41,12 @@ func (x *index) load() {
 		x.rewritten()
 		return
 	}
+	if h.Reindex {
+		x.restoreOrigin(h)
+		x.replay = &h
+		x.based = !h.Tailed
+		return
+	}
 	if x.meter != nil && x.meter.Resume(h.Meter) != nil || x.tasks.resume(h.Tasks) != nil {
 		x.newMeter()
 		_ = x.tasks.resume(nil)
@@ -58,10 +64,8 @@ func (x *index) load() {
 		x.segs[i].size, x.segs[i].full = s.Size, s.Full
 		x.segs[i].probe, x.segs[i].probed = s.Probe, s.Size
 	}
-	x.epoch, x.begun, x.chained = h.Epoch, h.Begun, h.Chained
+	x.restoreOrigin(h)
 	x.items, x.saved, x.dirty = h.Items, h.Items, false
-	x.tailed, x.cut, x.base = h.Tailed, h.Cut, h.Start
-	x.prev, x.prevBase = h.Prev, h.PrevStart
 	x.agentTitle = TranscriptTitle(h.Title)
 	if x.agentTitle != "" {
 		title := x.agentTitle
@@ -70,6 +74,12 @@ func (x *index) load() {
 	}
 	x.takenUp = true
 	x.based = !h.Tailed || x.segs[len(x.segs)-1].size >= h.Cut && x.copiedRead()
+}
+
+func (x *index) restoreOrigin(h TranscriptHead) {
+	x.epoch, x.begun, x.chained = h.Epoch, h.Begun, h.Chained
+	x.tailed, x.cut, x.base = h.Tailed, h.Cut, h.Start
+	x.prev, x.prevBase = h.Prev, h.PrevStart
 }
 
 // copiedRead says whether each copied part is read whole.
@@ -128,6 +138,11 @@ func (x *index) save() {
 			s.probe, s.probed = probe(s.path, s.size), s.size
 		}
 		h.Segments = append(h.Segments, TranscriptSegment{Size: s.size, Full: s.full, Probe: s.probe})
+	}
+	if x.replay != nil {
+		// A restart must verify the full original files, not just this chunk.
+		h = *x.replay
+		h.Items = x.items
 	}
 	if x.cache.Save(x.key, x.saved, h, x.marks, x.usage) != nil {
 		return

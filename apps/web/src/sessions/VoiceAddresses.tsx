@@ -4,11 +4,13 @@ import { decodeVoiceReach, VOICE_ROUTES, type Voice } from "@vandra/app";
 import { useMemo } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
-import { Field, FieldContent, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useCollections } from "../node/hooks.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { noneReaches, reachOf } from "./voiceReach.ts";
 
 // VoiceAddresses edits an engine's addresses, one field each, with always
@@ -63,7 +65,7 @@ export function VoiceAddresses({
             {t("voice.addAddress")}
           </Button>
         </div>
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </FieldContent>
     </Field>
   );
@@ -97,7 +99,9 @@ export function VoiceMachines({ nodes, held }: { nodes: NodeClient[]; held: Voic
             return (
               <li key={n.entry.key} className="flex min-w-0 items-center gap-2 text-sm">
                 <StatusMark tone={at ? "success" : "neutral"} label={at ?? t("voice.unreached")} />
-                <span className="max-w-1/2 shrink-0 truncate">{n.entry.name}</span>
+                <span className="max-w-1/2 shrink-0 truncate">
+                  <Masked value={n.entry.name} />
+                </span>
                 {at && (
                   <span className="ms-auto flex min-w-0 gap-1 text-muted-foreground" title={at}>
                     <span className="min-w-0 truncate">{address}</span>
@@ -108,7 +112,7 @@ export function VoiceMachines({ nodes, held }: { nodes: NodeClient[]; held: Voic
             );
           })}
         </ul>
-        {noneReaches(reaches, held) && <FieldError>{t("voice.noneReaches")}</FieldError>}
+        {noneReaches(reaches, held) && <PrivateError>{t("voice.noneReaches")}</PrivateError>}
       </FieldContent>
     </Field>
   );

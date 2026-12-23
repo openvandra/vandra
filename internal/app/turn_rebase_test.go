@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"errors"
+	"os"
 	"testing"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -9,12 +11,24 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Install the synthetic destination after the background scanner has stopped.
+func rebaseHead(t *testing.T, f *fixture, epoch, prev []byte, shift uint64) transcriptHead {
+	t.Helper()
+	x, err := f.app.transcripts.index(f.ctx, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.epoch, x.prev, x.base = epoch, prev, shift
+	return f.app.transcripts.heads()[sid]
+}
+
 // The records of a session's turns, its own and those found, move to the
 // epoch its transcript's tail was found again under, shifted on, and the
 // scan goes on where it was; records under another epoch stay.
 func TestTurnsMoveToTheEpochOfATailFoundAgain(t *testing.T) {
 	f := newFixture(t)
 	create(f)
+	f.stop()
 	e1, e2, other := []byte("e1"), []byte("e2"), []byte("other")
 	end := uint64(9)
 	own := &apppb.Turn{Id: turnID(1), Epoch: e1, Start: 5, End: &end}
@@ -31,7 +45,8 @@ func TestTurnsMoveToTheEpochOfATailFoundAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := &scanning{state: &apppb.TurnScan{Epoch: e1, Scanned: 20, Owner: found.GetId()}, turns: nodeTurnLog{node: map[string]nodeTurn{}}}
-	if err := f.app.rebaseTurns(f.ctx, sid, transcriptHead{epoch: e2, prev: e1, shift: 100}, k); err != nil {
+	h := rebaseHead(t, f, e2, e1, 100)
+	if err := f.app.rebaseTurns(f.ctx, sid, h, k); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]*apppb.Turn{}
@@ -64,6 +79,7 @@ func TestTurnsMoveToTheEpochOfATailFoundAgain(t *testing.T) {
 func TestManyFoundTurnsMoveAndGo(t *testing.T) {
 	f := newFixture(t)
 	create(f)
+	f.stop()
 	e1, e2 := []byte("e1"), []byte("e2")
 	const n = 5000
 	for from := 0; from < n; from += 1000 {
@@ -100,16 +116,71 @@ func TestManyFoundTurnsMoveAndGo(t *testing.T) {
 		}
 	}
 	k := &scanning{state: &apppb.TurnScan{Epoch: e1, Scanned: n}, turns: nodeTurnLog{node: map[string]nodeTurn{}}}
-	if err := f.app.rebaseTurns(f.ctx, sid, transcriptHead{epoch: e2, prev: e1, shift: 1 << 20}, k); err != nil {
+	h := rebaseHead(t, f, e2, e1, 1<<20)
+	if err := f.app.rebaseTurns(f.ctx, sid, h, k); err != nil {
 		t.Fatal(err)
 	}
 	if found, under2 := count(); found != n || under2 != n {
 		t.Fatalf("after moving: %d turns, %d under the new epoch", found, under2)
 	}
-	if err := f.app.dropExternal(f.ctx, sid); err != nil {
+	if err := f.app.dropExternal(f.ctx, sid, h); err != nil {
 		t.Fatal(err)
 	}
 	if found, _ := count(); found != 0 {
 		t.Fatalf("%d found turns left", found)
+	}
+}
+
+func TestStaleHeadCannotDropFoundTurns(t *testing.T) {
+	for _, change := range []string{"bind", "rewrite", "forget"} {
+		t.Run(change, func(t *testing.T) {
+			f := newFixture(t)
+			create(f)
+			f.stop()
+			tr := f.app.transcripts
+			ref := SessionRef{ID: sid}
+			if err := f.agent.write(ref, "user", "old", "old"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tr.warm(f.ctx, sid); err != nil {
+				t.Fatal(err)
+			}
+			h := tr.heads()[sid]
+			found := &apppb.Turn{Id: externalID(7), Start: 7, Epoch: []byte("current"), External: true}
+			if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+				if change == "bind" {
+					// The native id has committed but Bind has yet to forget the index.
+					s, err := loadSession(tx, sid)
+					if err != nil {
+						return err
+					}
+					s.Native = "new"
+					if err := saveSession(tx, s); err != nil {
+						return err
+					}
+				}
+				if err := saveTurn(tx, sid, found); err != nil {
+					return err
+				}
+				return saveScan(tx, sid, &apppb.TurnScan{Epoch: found.Epoch, Owner: found.Id, Scanned: 8})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			switch change {
+			case "rewrite":
+				if err := os.Truncate(f.agent.TranscriptPath(ref), 0); err != nil {
+					t.Fatal(err)
+				}
+			case "forget":
+				tr.forget(sid)
+			}
+			err := f.app.scanTurns(f.ctx, sid, h, tr.snapshot(), map[string]*scanning{})
+			if !errors.Is(err, errStaleHead) {
+				t.Fatalf("stale scan: %v", err)
+			}
+			if !proto.Equal(readAllTurns(t, f, sid)[found.Id], found) || readTurnScanState(t, f, sid).GetOwner() != found.Id {
+				t.Fatal("stale scan discarded the current turn")
+			}
+		})
 	}
 }

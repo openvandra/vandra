@@ -37,7 +37,11 @@ type Token struct {
 	// minute; 0 never. Another Node's use shows within minutes.
 	LastUsedMs int64 `protobuf:"varint,7,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"`
 	// created_by is the key of the device that made it.
-	CreatedBy     string `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedBy string `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	// request_input lets a READ token read, in "request.list" at the Node
+	// holding a request, the raw input of the permission requests its scope
+	// reaches. It grants nothing else: no answer, control or write.
+	RequestInput  bool `protobuf:"varint,9,opt,name=request_input,json=requestInput,proto3" json:"request_input,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -128,6 +132,118 @@ func (x *Token) GetCreatedBy() string {
 	return ""
 }
 
+func (x *Token) GetRequestInput() bool {
+	if x != nil {
+		return x.RequestInput
+	}
+	return false
+}
+
+// TokenSelf is what a personal access token may read of itself via
+// "token.self": its identity, permissions, lifetime, and prior use,
+// without the creating device's key or any other token.
+type TokenSelf struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Scope     *TokenScope            `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
+	Level     TokenLevel             `protobuf:"varint,4,opt,name=level,proto3,enum=vandra.app.v1.TokenLevel" json:"level,omitempty"`
+	CreatedMs int64                  `protobuf:"varint,5,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
+	ExpiresMs int64                  `protobuf:"varint,6,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
+	// last_used_ms is when a non-introspection call last presented this token,
+	// to the minute; 0 if never used before.
+	LastUsedMs    int64 `protobuf:"varint,7,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"`
+	RequestInput  bool  `protobuf:"varint,8,opt,name=request_input,json=requestInput,proto3" json:"request_input,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TokenSelf) Reset() {
+	*x = TokenSelf{}
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TokenSelf) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TokenSelf) ProtoMessage() {}
+
+func (x *TokenSelf) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TokenSelf.ProtoReflect.Descriptor instead.
+func (*TokenSelf) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *TokenSelf) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TokenSelf) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TokenSelf) GetScope() *TokenScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *TokenSelf) GetLevel() TokenLevel {
+	if x != nil {
+		return x.Level
+	}
+	return TokenLevel_TOKEN_LEVEL_UNSPECIFIED
+}
+
+func (x *TokenSelf) GetCreatedMs() int64 {
+	if x != nil {
+		return x.CreatedMs
+	}
+	return 0
+}
+
+func (x *TokenSelf) GetExpiresMs() int64 {
+	if x != nil {
+		return x.ExpiresMs
+	}
+	return 0
+}
+
+func (x *TokenSelf) GetLastUsedMs() int64 {
+	if x != nil {
+		return x.LastUsedMs
+	}
+	return 0
+}
+
+func (x *TokenSelf) GetRequestInput() bool {
+	if x != nil {
+		return x.RequestInput
+	}
+	return false
+}
+
 // TokenScope is what a token reaches, wherever it is presented: a call is
 // made at the Node of the session it names, and refused there unless the
 // scope reaches it.
@@ -146,7 +262,7 @@ type TokenScope struct {
 
 func (x *TokenScope) Reset() {
 	*x = TokenScope{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[1]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -158,7 +274,7 @@ func (x *TokenScope) String() string {
 func (*TokenScope) ProtoMessage() {}
 
 func (x *TokenScope) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[1]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -171,7 +287,7 @@ func (x *TokenScope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenScope.ProtoReflect.Descriptor instead.
 func (*TokenScope) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{1}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *TokenScope) GetKind() isTokenScope_Kind {
@@ -258,7 +374,7 @@ type TokenNetwork struct {
 
 func (x *TokenNetwork) Reset() {
 	*x = TokenNetwork{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[2]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -270,7 +386,7 @@ func (x *TokenNetwork) String() string {
 func (*TokenNetwork) ProtoMessage() {}
 
 func (x *TokenNetwork) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[2]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -283,7 +399,7 @@ func (x *TokenNetwork) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenNetwork.ProtoReflect.Descriptor instead.
 func (*TokenNetwork) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{2}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{3}
 }
 
 type TokenNode struct {
@@ -297,7 +413,7 @@ type TokenNode struct {
 
 func (x *TokenNode) Reset() {
 	*x = TokenNode{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[3]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -309,7 +425,7 @@ func (x *TokenNode) String() string {
 func (*TokenNode) ProtoMessage() {}
 
 func (x *TokenNode) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[3]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -322,7 +438,7 @@ func (x *TokenNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenNode.ProtoReflect.Descriptor instead.
 func (*TokenNode) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{3}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *TokenNode) GetNode() string {
@@ -345,7 +461,7 @@ type TokenProject struct {
 
 func (x *TokenProject) Reset() {
 	*x = TokenProject{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +473,7 @@ func (x *TokenProject) String() string {
 func (*TokenProject) ProtoMessage() {}
 
 func (x *TokenProject) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[4]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,7 +486,7 @@ func (x *TokenProject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenProject.ProtoReflect.Descriptor instead.
 func (*TokenProject) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{4}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TokenProject) GetNode() string {
@@ -392,8 +508,9 @@ func (x *TokenProject) GetDir() string {
 // token as the caller presents it, expires_ms after now and at most a year
 // from it; else it fails as "invalid". A scope of a Node, a project or a
 // session is made at that Node: the Node it names is the one that keeps
-// it, a session one of its own, named by id or URI. The Network keeps at
-// most 1000 tokens; one more fails as "full".
+// it, a session one of its own, named by id or URI. request_input is
+// for a READ token alone. The Network keeps at most 1000 tokens; one more
+// fails as "full".
 type CreateToken struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -402,13 +519,14 @@ type CreateToken struct {
 	Scope         *TokenScope            `protobuf:"bytes,4,opt,name=scope,proto3" json:"scope,omitempty"`
 	Level         TokenLevel             `protobuf:"varint,5,opt,name=level,proto3,enum=vandra.app.v1.TokenLevel" json:"level,omitempty"`
 	ExpiresMs     int64                  `protobuf:"varint,6,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
+	RequestInput  bool                   `protobuf:"varint,7,opt,name=request_input,json=requestInput,proto3" json:"request_input,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateToken) Reset() {
 	*x = CreateToken{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -420,7 +538,7 @@ func (x *CreateToken) String() string {
 func (*CreateToken) ProtoMessage() {}
 
 func (x *CreateToken) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[5]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -433,7 +551,7 @@ func (x *CreateToken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateToken.ProtoReflect.Descriptor instead.
 func (*CreateToken) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{5}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateToken) GetId() string {
@@ -478,6 +596,13 @@ func (x *CreateToken) GetExpiresMs() int64 {
 	return 0
 }
 
+func (x *CreateToken) GetRequestInput() bool {
+	if x != nil {
+		return x.RequestInput
+	}
+	return false
+}
+
 // Command "token.revoke" ends a token at once, at any Node: its next call
 // there is refused, and every Node the revoking one reaches is told at
 // once; one out of reach, when it next reaches it.
@@ -490,7 +615,7 @@ type RevokeToken struct {
 
 func (x *RevokeToken) Reset() {
 	*x = RevokeToken{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -502,7 +627,7 @@ func (x *RevokeToken) String() string {
 func (*RevokeToken) ProtoMessage() {}
 
 func (x *RevokeToken) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -515,7 +640,7 @@ func (x *RevokeToken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeToken.ProtoReflect.Descriptor instead.
 func (*RevokeToken) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{6}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RevokeToken) GetId() string {
@@ -544,14 +669,17 @@ type TokenCall struct {
 	// address is where the call came from.
 	Address string `protobuf:"bytes,7,opt,name=address,proto3" json:"address,omitempty"`
 	// node is the Node the call was made at, when not this one: its id.
-	Node          string `protobuf:"bytes,8,opt,name=node,proto3" json:"node,omitempty"`
+	Node string `protobuf:"bytes,8,opt,name=node,proto3" json:"node,omitempty"`
+	// request_input is whether the answer carried the raw input of a
+	// permission request. The input itself is never recorded.
+	RequestInput  bool `protobuf:"varint,9,opt,name=request_input,json=requestInput,proto3" json:"request_input,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TokenCall) Reset() {
 	*x = TokenCall{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -563,7 +691,7 @@ func (x *TokenCall) String() string {
 func (*TokenCall) ProtoMessage() {}
 
 func (x *TokenCall) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -576,7 +704,7 @@ func (x *TokenCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenCall.ProtoReflect.Descriptor instead.
 func (*TokenCall) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{7}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TokenCall) GetSeq() uint64 {
@@ -635,6 +763,13 @@ func (x *TokenCall) GetNode() string {
 	return ""
 }
 
+func (x *TokenCall) GetRequestInput() bool {
+	if x != nil {
+		return x.RequestInput
+	}
+	return false
+}
+
 // Query "token.stamps" answers TokenStamps.
 type ListTokenStamps struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -644,7 +779,7 @@ type ListTokenStamps struct {
 
 func (x *ListTokenStamps) Reset() {
 	*x = ListTokenStamps{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -656,7 +791,7 @@ func (x *ListTokenStamps) String() string {
 func (*ListTokenStamps) ProtoMessage() {}
 
 func (x *ListTokenStamps) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -669,7 +804,7 @@ func (x *ListTokenStamps) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTokenStamps.ProtoReflect.Descriptor instead.
 func (*ListTokenStamps) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{8}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{9}
 }
 
 type TokenStamps struct {
@@ -681,7 +816,7 @@ type TokenStamps struct {
 
 func (x *TokenStamps) Reset() {
 	*x = TokenStamps{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -693,7 +828,7 @@ func (x *TokenStamps) String() string {
 func (*TokenStamps) ProtoMessage() {}
 
 func (x *TokenStamps) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -706,7 +841,7 @@ func (x *TokenStamps) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenStamps.ProtoReflect.Descriptor instead.
 func (*TokenStamps) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{9}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TokenStamps) GetStamps() []*TokenStamp {
@@ -730,7 +865,7 @@ type TokenStamp struct {
 
 func (x *TokenStamp) Reset() {
 	*x = TokenStamp{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -742,7 +877,7 @@ func (x *TokenStamp) String() string {
 func (*TokenStamp) ProtoMessage() {}
 
 func (x *TokenStamp) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -755,7 +890,7 @@ func (x *TokenStamp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenStamp.ProtoReflect.Descriptor instead.
 func (*TokenStamp) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{10}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TokenStamp) GetId() string {
@@ -803,7 +938,7 @@ type PullTokens struct {
 
 func (x *PullTokens) Reset() {
 	*x = PullTokens{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -815,7 +950,7 @@ func (x *PullTokens) String() string {
 func (*PullTokens) ProtoMessage() {}
 
 func (x *PullTokens) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -828,7 +963,7 @@ func (x *PullTokens) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullTokens.ProtoReflect.Descriptor instead.
 func (*PullTokens) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{11}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PullTokens) GetIds() []string {
@@ -847,7 +982,7 @@ type SharedTokens struct {
 
 func (x *SharedTokens) Reset() {
 	*x = SharedTokens{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +994,7 @@ func (x *SharedTokens) String() string {
 func (*SharedTokens) ProtoMessage() {}
 
 func (x *SharedTokens) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +1007,7 @@ func (x *SharedTokens) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedTokens.ProtoReflect.Descriptor instead.
 func (*SharedTokens) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{12}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SharedTokens) GetTokens() []*SharedToken {
@@ -892,7 +1027,7 @@ type SharedToken struct {
 
 func (x *SharedToken) Reset() {
 	*x = SharedToken{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -904,7 +1039,7 @@ func (x *SharedToken) String() string {
 func (*SharedToken) ProtoMessage() {}
 
 func (x *SharedToken) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -917,7 +1052,7 @@ func (x *SharedToken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedToken.ProtoReflect.Descriptor instead.
 func (*SharedToken) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{13}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SharedToken) GetToken() *Token {
@@ -943,7 +1078,7 @@ type TokensChanged struct {
 
 func (x *TokensChanged) Reset() {
 	*x = TokensChanged{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -955,7 +1090,7 @@ func (x *TokensChanged) String() string {
 func (*TokensChanged) ProtoMessage() {}
 
 func (x *TokensChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -968,7 +1103,7 @@ func (x *TokensChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokensChanged.ProtoReflect.Descriptor instead.
 func (*TokensChanged) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{14}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{15}
 }
 
 // TokenRemoved is a removal a Node keeps, private, until expires_ms.
@@ -982,7 +1117,7 @@ type TokenRemoved struct {
 
 func (x *TokenRemoved) Reset() {
 	*x = TokenRemoved{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -994,7 +1129,7 @@ func (x *TokenRemoved) String() string {
 func (*TokenRemoved) ProtoMessage() {}
 
 func (x *TokenRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1007,7 +1142,7 @@ func (x *TokenRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenRemoved.ProtoReflect.Descriptor instead.
 func (*TokenRemoved) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{15}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TokenRemoved) GetId() string {
@@ -1041,7 +1176,7 @@ type ForwardTokenCall struct {
 
 func (x *ForwardTokenCall) Reset() {
 	*x = ForwardTokenCall{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1188,7 @@ func (x *ForwardTokenCall) String() string {
 func (*ForwardTokenCall) ProtoMessage() {}
 
 func (x *ForwardTokenCall) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1201,7 @@ func (x *ForwardTokenCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardTokenCall.ProtoReflect.Descriptor instead.
 func (*ForwardTokenCall) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{16}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ForwardTokenCall) GetToken() string {
@@ -1107,7 +1242,7 @@ type ForwardedAnswer struct {
 
 func (x *ForwardedAnswer) Reset() {
 	*x = ForwardedAnswer{}
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1119,7 +1254,7 @@ func (x *ForwardedAnswer) String() string {
 func (*ForwardedAnswer) ProtoMessage() {}
 
 func (x *ForwardedAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_tokens_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_tokens_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1132,7 +1267,7 @@ func (x *ForwardedAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardedAnswer.ProtoReflect.Descriptor instead.
 func (*ForwardedAnswer) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{17}
+	return file_vandra_app_v1_tokens_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ForwardedAnswer) GetAnswer() []byte {
@@ -1146,7 +1281,7 @@ var File_vandra_app_v1_tokens_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/tokens.proto\x12\rvandra.app.v1\x1a\x1fvandra/app/v1/api_options.proto\"\x8c\x02\n" +
+	"\x1avandra/app/v1/tokens.proto\x12\rvandra.app.v1\x1a\x1fvandra/app/v1/api_options.proto\"\xb1\x02\n" +
 	"\x05Token\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -1159,7 +1294,20 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\flast_used_ms\x18\a \x01(\x03R\n" +
 	"lastUsedMs\x12\x1d\n" +
 	"\n" +
-	"created_by\x18\b \x01(\tR\tcreatedBy\"\xd2\x01\n" +
+	"created_by\x18\b \x01(\tR\tcreatedBy\x12#\n" +
+	"\rrequest_input\x18\t \x01(\bR\frequestInput\"\x96\x02\n" +
+	"\tTokenSelf\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
+	"\x05scope\x18\x03 \x01(\v2\x19.vandra.app.v1.TokenScopeR\x05scope\x12/\n" +
+	"\x05level\x18\x04 \x01(\x0e2\x19.vandra.app.v1.TokenLevelR\x05level\x12\x1d\n" +
+	"\n" +
+	"created_ms\x18\x05 \x01(\x03R\tcreatedMs\x12\x1d\n" +
+	"\n" +
+	"expires_ms\x18\x06 \x01(\x03R\texpiresMs\x12 \n" +
+	"\flast_used_ms\x18\a \x01(\x03R\n" +
+	"lastUsedMs\x12#\n" +
+	"\rrequest_input\x18\b \x01(\bR\frequestInput\"\xd2\x01\n" +
 	"\n" +
 	"TokenScope\x127\n" +
 	"\anetwork\x18\x01 \x01(\v2\x1b.vandra.app.v1.TokenNetworkH\x00R\anetwork\x12.\n" +
@@ -1172,7 +1320,7 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\x04node\x18\x01 \x01(\tR\x04node\"4\n" +
 	"\fTokenProject\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x10\n" +
-	"\x03dir\x18\x02 \x01(\tR\x03dir\"\xc6\x01\n" +
+	"\x03dir\x18\x02 \x01(\tR\x03dir\"\xeb\x01\n" +
 	"\vCreateToken\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04hash\x18\x02 \x01(\fR\x04hash\x12\x12\n" +
@@ -1180,9 +1328,10 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\x05scope\x18\x04 \x01(\v2\x19.vandra.app.v1.TokenScopeR\x05scope\x12/\n" +
 	"\x05level\x18\x05 \x01(\x0e2\x19.vandra.app.v1.TokenLevelR\x05level\x12\x1d\n" +
 	"\n" +
-	"expires_ms\x18\x06 \x01(\x03R\texpiresMs\"\x1d\n" +
+	"expires_ms\x18\x06 \x01(\x03R\texpiresMs\x12#\n" +
+	"\rrequest_input\x18\a \x01(\bR\frequestInput\"\x1d\n" +
 	"\vRevokeToken\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xc2\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xe7\x01\n" +
 	"\tTokenCall\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x14\n" +
@@ -1191,7 +1340,8 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\asession\x18\x05 \x01(\tR\asession\x12\x18\n" +
 	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x18\n" +
 	"\aaddress\x18\a \x01(\tR\aaddress\x12\x12\n" +
-	"\x04node\x18\b \x01(\tR\x04node\"\x11\n" +
+	"\x04node\x18\b \x01(\tR\x04node\x12#\n" +
+	"\rrequest_input\x18\t \x01(\bR\frequestInput\"\x11\n" +
 	"\x0fListTokenStamps\"@\n" +
 	"\vTokenStamps\x121\n" +
 	"\x06stamps\x18\x01 \x03(\v2\x19.vandra.app.v1.TokenStampR\x06stamps\"\x8b\x01\n" +
@@ -1238,44 +1388,47 @@ func file_vandra_app_v1_tokens_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_tokens_proto_rawDescData
 }
 
-var file_vandra_app_v1_tokens_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_vandra_app_v1_tokens_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_vandra_app_v1_tokens_proto_goTypes = []any{
 	(*Token)(nil),            // 0: vandra.app.v1.Token
-	(*TokenScope)(nil),       // 1: vandra.app.v1.TokenScope
-	(*TokenNetwork)(nil),     // 2: vandra.app.v1.TokenNetwork
-	(*TokenNode)(nil),        // 3: vandra.app.v1.TokenNode
-	(*TokenProject)(nil),     // 4: vandra.app.v1.TokenProject
-	(*CreateToken)(nil),      // 5: vandra.app.v1.CreateToken
-	(*RevokeToken)(nil),      // 6: vandra.app.v1.RevokeToken
-	(*TokenCall)(nil),        // 7: vandra.app.v1.TokenCall
-	(*ListTokenStamps)(nil),  // 8: vandra.app.v1.ListTokenStamps
-	(*TokenStamps)(nil),      // 9: vandra.app.v1.TokenStamps
-	(*TokenStamp)(nil),       // 10: vandra.app.v1.TokenStamp
-	(*PullTokens)(nil),       // 11: vandra.app.v1.PullTokens
-	(*SharedTokens)(nil),     // 12: vandra.app.v1.SharedTokens
-	(*SharedToken)(nil),      // 13: vandra.app.v1.SharedToken
-	(*TokensChanged)(nil),    // 14: vandra.app.v1.TokensChanged
-	(*TokenRemoved)(nil),     // 15: vandra.app.v1.TokenRemoved
-	(*ForwardTokenCall)(nil), // 16: vandra.app.v1.ForwardTokenCall
-	(*ForwardedAnswer)(nil),  // 17: vandra.app.v1.ForwardedAnswer
-	(TokenLevel)(0),          // 18: vandra.app.v1.TokenLevel
+	(*TokenSelf)(nil),        // 1: vandra.app.v1.TokenSelf
+	(*TokenScope)(nil),       // 2: vandra.app.v1.TokenScope
+	(*TokenNetwork)(nil),     // 3: vandra.app.v1.TokenNetwork
+	(*TokenNode)(nil),        // 4: vandra.app.v1.TokenNode
+	(*TokenProject)(nil),     // 5: vandra.app.v1.TokenProject
+	(*CreateToken)(nil),      // 6: vandra.app.v1.CreateToken
+	(*RevokeToken)(nil),      // 7: vandra.app.v1.RevokeToken
+	(*TokenCall)(nil),        // 8: vandra.app.v1.TokenCall
+	(*ListTokenStamps)(nil),  // 9: vandra.app.v1.ListTokenStamps
+	(*TokenStamps)(nil),      // 10: vandra.app.v1.TokenStamps
+	(*TokenStamp)(nil),       // 11: vandra.app.v1.TokenStamp
+	(*PullTokens)(nil),       // 12: vandra.app.v1.PullTokens
+	(*SharedTokens)(nil),     // 13: vandra.app.v1.SharedTokens
+	(*SharedToken)(nil),      // 14: vandra.app.v1.SharedToken
+	(*TokensChanged)(nil),    // 15: vandra.app.v1.TokensChanged
+	(*TokenRemoved)(nil),     // 16: vandra.app.v1.TokenRemoved
+	(*ForwardTokenCall)(nil), // 17: vandra.app.v1.ForwardTokenCall
+	(*ForwardedAnswer)(nil),  // 18: vandra.app.v1.ForwardedAnswer
+	(TokenLevel)(0),          // 19: vandra.app.v1.TokenLevel
 }
 var file_vandra_app_v1_tokens_proto_depIdxs = []int32{
-	1,  // 0: vandra.app.v1.Token.scope:type_name -> vandra.app.v1.TokenScope
-	18, // 1: vandra.app.v1.Token.level:type_name -> vandra.app.v1.TokenLevel
-	2,  // 2: vandra.app.v1.TokenScope.network:type_name -> vandra.app.v1.TokenNetwork
-	3,  // 3: vandra.app.v1.TokenScope.node:type_name -> vandra.app.v1.TokenNode
-	4,  // 4: vandra.app.v1.TokenScope.project:type_name -> vandra.app.v1.TokenProject
-	1,  // 5: vandra.app.v1.CreateToken.scope:type_name -> vandra.app.v1.TokenScope
-	18, // 6: vandra.app.v1.CreateToken.level:type_name -> vandra.app.v1.TokenLevel
-	10, // 7: vandra.app.v1.TokenStamps.stamps:type_name -> vandra.app.v1.TokenStamp
-	13, // 8: vandra.app.v1.SharedTokens.tokens:type_name -> vandra.app.v1.SharedToken
-	0,  // 9: vandra.app.v1.SharedToken.token:type_name -> vandra.app.v1.Token
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	2,  // 0: vandra.app.v1.Token.scope:type_name -> vandra.app.v1.TokenScope
+	19, // 1: vandra.app.v1.Token.level:type_name -> vandra.app.v1.TokenLevel
+	2,  // 2: vandra.app.v1.TokenSelf.scope:type_name -> vandra.app.v1.TokenScope
+	19, // 3: vandra.app.v1.TokenSelf.level:type_name -> vandra.app.v1.TokenLevel
+	3,  // 4: vandra.app.v1.TokenScope.network:type_name -> vandra.app.v1.TokenNetwork
+	4,  // 5: vandra.app.v1.TokenScope.node:type_name -> vandra.app.v1.TokenNode
+	5,  // 6: vandra.app.v1.TokenScope.project:type_name -> vandra.app.v1.TokenProject
+	2,  // 7: vandra.app.v1.CreateToken.scope:type_name -> vandra.app.v1.TokenScope
+	19, // 8: vandra.app.v1.CreateToken.level:type_name -> vandra.app.v1.TokenLevel
+	11, // 9: vandra.app.v1.TokenStamps.stamps:type_name -> vandra.app.v1.TokenStamp
+	14, // 10: vandra.app.v1.SharedTokens.tokens:type_name -> vandra.app.v1.SharedToken
+	0,  // 11: vandra.app.v1.SharedToken.token:type_name -> vandra.app.v1.Token
+	12, // [12:12] is the sub-list for method output_type
+	12, // [12:12] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_tokens_proto_init() }
@@ -1284,7 +1437,7 @@ func file_vandra_app_v1_tokens_proto_init() {
 		return
 	}
 	file_vandra_app_v1_api_options_proto_init()
-	file_vandra_app_v1_tokens_proto_msgTypes[1].OneofWrappers = []any{
+	file_vandra_app_v1_tokens_proto_msgTypes[2].OneofWrappers = []any{
 		(*TokenScope_Network)(nil),
 		(*TokenScope_Node)(nil),
 		(*TokenScope_Project)(nil),
@@ -1296,7 +1449,7 @@ func file_vandra_app_v1_tokens_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_tokens_proto_rawDesc), len(file_vandra_app_v1_tokens_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

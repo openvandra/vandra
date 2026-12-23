@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/router.proto.
  */
 export const file_vandra_app_v1_router: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3JvdXRlci5wcm90bxINdmFuZHJhLmFwcC52MSI8CgpSb3V0ZXJJbmZvEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSFAoMY2FwYWJpbGl0aWVzGAMgAygJIjQKDlJvdXRlclNldHRpbmdzEg4KBnJvdXRlchgBIAEoCRISCgpjaGFuZ2VkX21zGAIgASgDIhwKClNhdmVSb3V0ZXISDgoGcm91dGVyGAEgASgJIhEKD0dldFNoYXJlZFJvdXRlciIPCg1Sb3V0ZXJDaGFuZ2VkQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3JvdXRlci5wcm90bxINdmFuZHJhLmFwcC52MSI8CgpSb3V0ZXJJbmZvEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSFAoMY2FwYWJpbGl0aWVzGAMgAygJIrUBCg5Sb3V0ZXJTZXR0aW5ncxIOCgZyb3V0ZXIYASABKAkSEgoKY2hhbmdlZF9tcxgCIAEoAxI3CgVub2RlcxgDIAMoCzIoLnZhbmRyYS5hcHAudjEuUm91dGVyU2V0dGluZ3MuTm9kZXNFbnRyeRIYChBleHBsaWNpdF9kZWZhdWx0GAQgASgIGiwKCk5vZGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKQAQoKU2F2ZVJvdXRlchIOCgZyb3V0ZXIYASABKAkSMwoFbm9kZXMYAiADKAsyJC52YW5kcmEuYXBwLnYxLlNhdmVSb3V0ZXIuTm9kZXNFbnRyeRIPCgdjb25maXJtGAMgASgIGiwKCk5vZGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASIeCgtDaGVja1JvdXRlchIPCgdiaW5kaW5nGAEgASgJIjMKDlJvdXRlckNvdmVyYWdlEhAKCHNlc3Npb25zGAEgASgIEg8KB2VuYWJsZWQYAiABKAgiEQoPR2V0U2hhcmVkUm91dGVyIg8KDVJvdXRlckNoYW5nZWRCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
 
 /**
  * Collection "routers" describes the configured processes on this Node.
@@ -56,6 +56,16 @@ export type RouterSettings = Message<"vandra.app.v1.RouterSettings"> & {
    * @generated from field: int64 changed_ms = 2;
    */
   changedMs: bigint;
+
+  /**
+   * @generated from field: map<string, string> nodes = 3;
+   */
+  nodes: { [key: string]: string };
+
+  /**
+   * @generated from field: bool explicit_default = 4;
+   */
+  explicitDefault: boolean;
 };
 
 /**
@@ -75,6 +85,18 @@ export type SaveRouter = Message<"vandra.app.v1.SaveRouter"> & {
    * @generated from field: string router = 1;
    */
   router: string;
+
+  /**
+   * Confirm the full table, qualifying each external id as id@node.
+   *
+   * @generated from field: map<string, string> nodes = 2;
+   */
+  nodes: { [key: string]: string };
+
+  /**
+   * @generated from field: bool confirm = 3;
+   */
+  confirm: boolean;
 };
 
 /**
@@ -83,6 +105,45 @@ export type SaveRouter = Message<"vandra.app.v1.SaveRouter"> & {
  */
 export const SaveRouterSchema: GenMessage<SaveRouter> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_router, 2);
+
+/**
+ * @generated from message vandra.app.v1.CheckRouter
+ */
+export type CheckRouter = Message<"vandra.app.v1.CheckRouter"> & {
+  /**
+   * @generated from field: string binding = 1;
+   */
+  binding: string;
+};
+
+/**
+ * Describes the message vandra.app.v1.CheckRouter.
+ * Use `create(CheckRouterSchema)` to create a new message.
+ */
+export const CheckRouterSchema: GenMessage<CheckRouter> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_router, 3);
+
+/**
+ * @generated from message vandra.app.v1.RouterCoverage
+ */
+export type RouterCoverage = Message<"vandra.app.v1.RouterCoverage"> & {
+  /**
+   * @generated from field: bool sessions = 1;
+   */
+  sessions: boolean;
+
+  /**
+   * @generated from field: bool enabled = 2;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message vandra.app.v1.RouterCoverage.
+ * Use `create(RouterCoverageSchema)` to create a new message.
+ */
+export const RouterCoverageSchema: GenMessage<RouterCoverage> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_router, 4);
 
 /**
  * Only Network Nodes may query or announce shared router settings.
@@ -97,7 +158,7 @@ export type GetSharedRouter = Message<"vandra.app.v1.GetSharedRouter"> & {
  * Use `create(GetSharedRouterSchema)` to create a new message.
  */
 export const GetSharedRouterSchema: GenMessage<GetSharedRouter> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_router, 3);
+  messageDesc(file_vandra_app_v1_router, 5);
 
 /**
  * @generated from message vandra.app.v1.RouterChanged
@@ -110,5 +171,4 @@ export type RouterChanged = Message<"vandra.app.v1.RouterChanged"> & {
  * Use `create(RouterChangedSchema)` to create a new message.
  */
 export const RouterChangedSchema: GenMessage<RouterChanged> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_router, 4);
-
+  messageDesc(file_vandra_app_v1_router, 6);

@@ -134,6 +134,7 @@ function WatchRow({
       <ItemContent>
         <ItemTitle className="truncate">{watch.name}</ItemTitle>
         <ItemDescription>
+          {watch.newSession && <>{t("watch.newSession")} · </>}
           {watch.running
             ? t("watch.running")
             : watch.nextMs > 0n
@@ -142,7 +143,9 @@ function WatchRow({
           {watch.lastResult && (
             <>
               {" · "}
-              {watchResultLabel(watch.lastResult)}
+              {watch.newSession && watch.lastResult === "matched"
+                ? t("watch.started")
+                : watchResultLabel(watch.lastResult)}
               {watch.lastExit !== undefined && ` · ${t("watch.exit", { code: watch.lastExit })}`}
             </>
           )}

@@ -59,3 +59,42 @@ it("opens the browser picker synchronously and respects cancellation", async () 
   expect(picker).toHaveBeenCalledWith({ suggestedName: "app.json" });
   expect(await saving).toBeUndefined();
 });
+
+it("buffers and downloads a file within the memory cap when no save picker exists", async () => {
+  const clicked: { href: string; download: string }[] = [];
+  const fakeWindow = { top: undefined as unknown };
+  fakeWindow.top = fakeWindow;
+  vi.stubGlobal("window", fakeWindow);
+  vi.stubGlobal("document", {
+    createElement: () => ({
+      href: "",
+      download: "",
+      rel: "",
+      click() {
+        clicked.push({ href: this.href, download: this.download });
+      },
+      remove() {},
+    }),
+    body: { append() {} },
+  });
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:saved-1");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+  const sink = await saveFile("report.bin", { maxBytes: 16 });
+  expect(sink).toBeDefined();
+  await sink!.write(new Uint8Array([1, 2, 3, 4]));
+  await sink!.write(new Uint8Array([5, 6, 7, 8]));
+  await sink!.close();
+  expect(clicked).toEqual([{ href: "blob:saved-1", download: "report.bin" }]);
+});
+
+it("rejects in-memory buffering once bytes exceed the cap without a save picker", async () => {
+  const fakeWindow = { top: undefined as unknown };
+  fakeWindow.top = fakeWindow;
+  vi.stubGlobal("window", fakeWindow);
+
+  const sink = await saveFile("huge.bin", { maxBytes: 8 });
+  expect(sink).toBeDefined();
+  await sink!.write(new Uint8Array(6));
+  await expect(sink!.write(new Uint8Array(4))).rejects.toThrow(/too large/);
+});

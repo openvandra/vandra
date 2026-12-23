@@ -1200,4 +1200,3 @@ export enum NodeUpdateKind {
  */
 export const NodeUpdateKindSchema: GenEnum<NodeUpdateKind> = /*@__PURE__*/
   enumDesc(file_vandra_app_v1_events, 4);
-

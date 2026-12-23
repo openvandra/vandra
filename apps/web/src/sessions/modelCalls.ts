@@ -5,6 +5,7 @@ import {
   MODEL_CALLS_SUM,
   type ModelCall,
   type ModelCalls,
+  UnpricedReason,
 } from "@vandra/app";
 
 // Call is one request to the model as the Usage view shows it.
@@ -20,8 +21,11 @@ export interface Call {
   // shrank since the request before, unknown for the first one kept.
   context: number;
   change: number | undefined;
-  // cost is undefined where it is not priced.
+  // cost is undefined where it is not priced, and unpriced says why;
+  // estimated, that it is at a reference's public prices.
   cost: number | undefined;
+  estimated: boolean;
+  unpriced: UnpricedReason;
   window: number;
 }
 
@@ -60,6 +64,8 @@ export function callsOf(rows: readonly Row[]): Calls {
       // Only from the request just before it.
       change: before && before.n === c.n - 1n ? context - prompt(before) : undefined,
       cost: u?.priced ? u.cost : undefined,
+      estimated: u?.estimated ?? false,
+      unpriced: u?.unpriced ?? UnpricedReason.UNSPECIFIED,
       window: Number(u?.window ?? 0n),
     };
   });

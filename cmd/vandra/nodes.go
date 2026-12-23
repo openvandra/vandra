@@ -57,7 +57,7 @@ func printNodes(out io.Writer, list []node.NodeOwner) error {
 		if status == "direct" {
 			status = "online"
 		}
-		if owner.Path == "relayed" && owner.Via != "" {
+		if owner.Via != "" {
 			status += " via " + owner.Via
 		}
 		if owner.RTTMs > 0 {

@@ -49,10 +49,16 @@ func (a *App) waitForSlot(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage,
 }
 
 func (a *App) resumeReplies(tx state.Tx, s *apppb.Session) error {
-	if s.Elsewhere != nil || sessionRunning(s.State) {
+	if s.Elsewhere != nil || s.GetUnlisted() {
 		return nil
 	}
 	q, err := loadQueue(tx, s.Id)
+	if err == nil && sessionRunning(s.State) {
+		if q.index.WaitingForMemory {
+			a.touch(s.Id)
+		}
+		return nil
+	}
 	if err != nil || !q.index.WaitingForSlot {
 		return err
 	}

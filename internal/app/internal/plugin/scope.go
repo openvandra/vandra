@@ -12,7 +12,7 @@ type Scope struct {
 // Network is the scope of the whole Network.
 var Network = Scope{Kind: "network"}
 
-func (s Scope) check() error {
+func (s Scope) Validate() error {
 	switch s.Kind {
 	case "network":
 		if s.ID != "" {

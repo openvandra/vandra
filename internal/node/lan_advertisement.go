@@ -16,7 +16,7 @@ const lanService = "_vandra._tcp"
 
 // advertiser maps the web listeners onto the Node's discovery advertisement.
 type advertiser struct {
-	name        string
+	name        func() string
 	networkName func() string
 	network     keywire.NetworkID
 	key         keywire.Key
@@ -36,7 +36,7 @@ func (a *advertiser) update(info app.LANInfo) {
 	}
 	err := a.advert.Set(lan.Advert{
 		Service: lanService, Network: a.network, Key: a.key,
-		Name: a.name, NetworkName: a.networkName(),
+		Name: a.name(), NetworkName: a.networkName(),
 		Port: served[0].Port(), Path: "/ws", Addrs: addrs,
 	})
 	if err != nil {

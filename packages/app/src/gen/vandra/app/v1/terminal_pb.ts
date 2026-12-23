@@ -185,4 +185,3 @@ export type TerminalScreen = Message<"vandra.app.v1.TerminalScreen"> & {
  */
 export const TerminalScreenSchema: GenMessage<TerminalScreen> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_terminal, 5);
-

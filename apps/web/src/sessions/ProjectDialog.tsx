@@ -5,6 +5,8 @@ import { useState } from "react";
 import { ProjectPicker } from "@/components/agent-app/project-picker";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDialogFocus } from "../shared/focusOnOpen.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { relative } from "./PastSessions.tsx";
 import { ProjectFolders } from "./ProjectFolders.tsx";
@@ -71,6 +73,7 @@ function ProjectDialogBody({
   );
   const selected = rows.find((row) => row.node.key === nodeKey && row.path === project);
   const dialogFocus = useDialogFocus();
+  const masked = useMasking();
   return (
     <>
       {browse === null && (
@@ -89,8 +92,10 @@ function ProjectDialogBody({
             open={pickerOpen}
             onOpenChange={setPickerOpen}
             none={onNone !== undefined}
-            projects={matches.map((row) => pickerProject(row, branches?.get(row.path)))}
-            selected={selected ? pickerProject(selected, branches?.get(selected.path)) : undefined}
+            projects={matches.map((row) => pickerProject(row, masked, branches?.get(row.path)))}
+            selected={
+              selected ? pickerProject(selected, masked, branches?.get(selected.path)) : undefined
+            }
             value={selected?.id ?? null}
             onQueryChange={setText}
             onValueChange={(id) => {
@@ -137,7 +142,7 @@ function ProjectDialogBody({
   );
 }
 
-function pickerProject(row: ProjectRow, branch: string | undefined) {
+function pickerProject(row: ProjectRow, masked: boolean, branch: string | undefined) {
   return {
     id: row.id,
     path: row.path,
@@ -154,6 +159,6 @@ function pickerProject(row: ProjectRow, branch: string | undefined) {
       </span>
     ),
     ...(row.hint ? { hint: row.hint } : {}),
-    ...(row.unavailable ? { unavailable: row.unavailable } : {}),
+    ...(row.unavailable ? { unavailable: privateText(row.unavailable, masked) } : {}),
   };
 }

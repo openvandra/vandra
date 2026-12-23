@@ -1,9 +1,11 @@
 import type { AppCommands, Session } from "@vandra/app";
 import { useState } from "react";
 import { FieldDialog } from "@/components/field-dialog";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { fitsTitle } from "./projects.ts";
 
 // RenameDialog gives session another title.
@@ -17,6 +19,7 @@ export function RenameDialog({
   onClose: () => void;
 }) {
   const [title, setTitle] = useState("");
+  const masked = useMasking();
   const [error, setError] = useState("");
   // Each opening starts from the title the session has then, kept while
   // the dialog closes; the session's updates meanwhile leave what is typed.
@@ -50,12 +53,13 @@ export function RenameDialog({
       <Field data-invalid={!!error}>
         <FieldLabel htmlFor="session-title">{t("session.renameLabel")}</FieldLabel>
         <Input
+          type={masked ? "password" : "text"}
           id="session-title"
           value={title}
           autoComplete="off"
           onChange={(e) => setTitle(e.target.value)}
         />
-        {error && <FieldError>{error}</FieldError>}
+        {error && <PrivateError>{error}</PrivateError>}
       </Field>
     </FieldDialog>
   );

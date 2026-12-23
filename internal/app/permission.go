@@ -73,6 +73,7 @@ func applied(s *apppb.Session, level string, revision int64, err error) {
 		if s.Applied == nil {
 			s.Applied = &apppb.AppliedPermission{}
 		}
+		s.Applied.Revision = revision
 		s.Applied.Error = err.Error()
 		return
 	}
@@ -137,7 +138,7 @@ func (a *App) applyChange(ctx context.Context, id string, t *turn, c *change) {
 }
 
 func (o *output) Applied() error {
-	return o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
+	err := o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, o.id)
 		if err != nil {
 			return err
@@ -145,6 +146,10 @@ func (o *output) Applied() error {
 		applied(s, o.t.level, o.t.startRevision, nil)
 		return saveSession(tx, s)
 	})
+	if err == nil {
+		o.a.releasePendingHandoff(o.t)
+	}
+	return err
 }
 
 func (o *output) Moved(level string) error {

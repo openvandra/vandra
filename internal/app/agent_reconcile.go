@@ -328,6 +328,15 @@ func (m *manager) run(ctx context.Context, c *apppb.AgentConfig, found []agentfi
 	} else {
 		return "its recipe is not in this Node's catalog"
 	}
+	g := m.a.gens
+	g.mu.Lock()
+	g.launching = id
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		g.launching = ""
+		g.mu.Unlock()
+	}()
 	start, cancel := context.WithTimeout(ctx, launchTimeout)
 	agent, err := m.launch(start, l)
 	cancel()

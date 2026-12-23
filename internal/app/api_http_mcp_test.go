@@ -282,3 +282,43 @@ func TestTokenCannotTransferAnOutOfScopeDescendant(t *testing.T) {
 		t.Fatalf("unexpected transfer: %d %v", code, got)
 	}
 }
+
+func TestMCPSessionListCursor(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	_, older := f.tempProject()
+	_, newer := f.tempProject()
+	if f.session(older).GetCreatedMs() == f.session(newer).GetCreatedMs() && older < newer {
+		older, newer = newer, older
+	}
+	page := func(args string) map[string]any {
+		t.Helper()
+		w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"session_list","arguments":`+args+`}}`)
+		var res struct {
+			Result struct{ Content []struct{ Text string } }
+		}
+		var out map[string]any
+		if json.Unmarshal(w.Body.Bytes(), &res) != nil || len(res.Result.Content) != 1 || json.Unmarshal([]byte(res.Result.Content[0].Text), &out) != nil {
+			t.Fatal(w.Body)
+		}
+		return out
+	}
+	first := page(`{"limit":1}`)
+	cursor, ok := first["nextCursor"].(string)
+	if !ok || len(first["sessions"].([]any)) != 1 || first["sessions"].([]any)[0].(map[string]any)["id"] != newer {
+		t.Fatalf("first page: %v", first)
+	}
+	f.tempProject()
+	if code, out := f.api(loopback, token, "session.update", `{"session":"`+older+`","title":"renamed"}`); code != 200 {
+		t.Fatal(out)
+	}
+	other, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	args := `{"limit":0,"cursor":"` + cursor + `"}`
+	if code, _ := f.api(loopback, other, "session.list", args); code != 400 {
+		t.Fatalf("another token resumed the listing: %d", code)
+	}
+	last := page(args)
+	if last["nextCursor"] != nil || len(last["sessions"].([]any)) != 1 || last["sessions"].([]any)[0].(map[string]any)["id"] != older {
+		t.Fatalf("last page: %v", last)
+	}
+}

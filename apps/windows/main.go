@@ -57,6 +57,9 @@ func main() {
 	}
 	_, _, _ = procSetProcessDpiAwarenessContext.Call(dpiPerMonitorV2)
 	_, _, _ = procSetAppUserModelID.Call(ptr(utf16("Vandra.App")))
+	if !haveWebView() {
+		os.Exit(1)
+	}
 	a, err := newApp()
 	if err != nil {
 		messageBox(0, "Vandra could not start: "+err.Error(), "Vandra", mbOK|mbIconError)
@@ -161,7 +164,7 @@ func newApp() (*app, error) {
 	if a.w, err = newWindow(); err != nil {
 		return nil, err
 	}
-	a.v = newView(a.w, env("VANDRA_WEBVIEW", filepath.Join(local, "Vandra", "WebView")), filepath.Join(home, "web"), a.log)
+	a.v = newView(a.w, env("VANDRA_WEBVIEW", filepath.Join(local, "Vandra", "WebView")), filepath.Join(home, "web"), logs, a.log)
 	return a, nil
 }
 
@@ -177,7 +180,10 @@ func (a *app) run(link string, background bool) {
 			a.w.show()
 		}
 	}
-	a.w.onEnd = func() { a.node.detach() }
+	a.w.onEnd = func() {
+		a.v.failure.ending.Store(true)
+		a.node.detach()
+	}
 	a.v.onRequest = a.request
 	a.node.onLink = func(k appKey) { a.w.do(func() { a.linked(k) }) }
 	a.node.onFailure = func(why string) { a.w.do(func() { a.failed(why) }) }
@@ -272,6 +278,7 @@ func (a *app) quit() {
 		return
 	}
 	a.quitting = true
+	a.v.failure.ending.Store(true)
 	if a.setup != nil {
 		a.setup.cancel()
 	}
@@ -323,6 +330,7 @@ func (a *app) relaunch(next os.FileInfo) {
 	if a.quitting {
 		return
 	}
+	a.v.failure.ending.Store(true)
 	shown := a.w.visible()
 	if !a.stopForRestart() {
 		return

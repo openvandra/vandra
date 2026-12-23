@@ -7,18 +7,18 @@ import (
 	"testing"
 )
 
-func put(key string, rev uint64, v string) Command {
+func put(key string, rev Revision, v string) Command {
 	return Command{Kind: KindPut, Key: key, IfRevision: rev, Value: []byte(v)}
 }
 
 func TestLocalRefusesStaleWritesAndKeepsItsBounds(t *testing.T) {
 	ctx := context.Background()
 	l := NewLocal()
-	rev, err := l.Commit(ctx, put("a", 0, "1"))
+	rev, err := l.Commit(ctx, put("a", Revision{}, "1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.Commit(ctx, put("a", 0, "2")); !errors.Is(err, ErrConflict) {
+	if _, err := l.Commit(ctx, put("a", Revision{}, "2")); !errors.Is(err, ErrConflict) {
 		t.Errorf("write that did not see the entry: %v", err)
 	}
 	if _, err := l.Commit(ctx, put("a", rev, "3")); err != nil {
@@ -27,13 +27,13 @@ func TestLocalRefusesStaleWritesAndKeepsItsBounds(t *testing.T) {
 	if e, _ := l.Get(ctx, "a"); !bytes.Equal(e.Value, []byte("3")) {
 		t.Errorf("a = %q", e.Value)
 	}
-	if _, err := l.Commit(ctx, put("big", 0, string(make([]byte, MaxEntry)))); !errors.Is(err, ErrFull) {
+	if _, err := l.Commit(ctx, put("big", Revision{}, string(make([]byte, MaxEntry)))); !errors.Is(err, ErrFull) {
 		t.Errorf("entry over its bound: %v", err)
 	}
 	chunk := string(make([]byte, MaxEntry-16))
 	var full error
 	for i := 0; i < MaxTotal/len(chunk)+1 && full == nil; i++ {
-		_, full = l.Commit(ctx, put(string(rune('b'+i)), 0, chunk))
+		_, full = l.Commit(ctx, put(string(rune('b'+i)), Revision{}, chunk))
 	}
 	if !errors.Is(full, ErrFull) {
 		t.Errorf("document over its bound: %v", full)
@@ -73,7 +73,7 @@ func TestGrantAppliesOnlyToTheActiveGeneration(t *testing.T) {
 	}
 	// Checked against the manifest before an update of the same
 	// generation, a grant does not land after it.
-	if _, err := l.Commit(ctx, Command{Kind: KindGrant, Key: GrantPrefix("x", "g2") + "p", Value: []byte("g"), Instance: "x", Generation: "g2", IfRevision: e.Revision - 1}); !errors.Is(err, ErrStaleInstance) {
+	if _, err := l.Commit(ctx, Command{Kind: KindGrant, Key: GrantPrefix("x", "g2") + "p", Value: []byte("g"), Instance: "x", Generation: "g2", IfRevision: Revision{Epoch: e.Revision.Epoch, Index: e.Revision.Index - 1}}); !errors.Is(err, ErrStaleInstance) {
 		t.Errorf("a grant checked against an older manifest: %v", err)
 	}
 }
@@ -83,7 +83,7 @@ func TestPutCannotWriteGrantsOrInstances(t *testing.T) {
 	ctx := context.Background()
 	l := NewLocal()
 	for _, key := range []string{"instance/x", GrantPrefix("x", "g1") + "p"} {
-		if _, err := l.Commit(ctx, put(key, 0, "v")); !errors.Is(err, ErrReserved) {
+		if _, err := l.Commit(ctx, put(key, Revision{}, "v")); !errors.Is(err, ErrReserved) {
 			t.Errorf("put %s: %v", key, err)
 		}
 	}

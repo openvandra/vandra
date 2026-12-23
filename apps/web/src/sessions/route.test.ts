@@ -2,11 +2,18 @@ import { describe, expect, it } from "vitest";
 import { parseRoute, type Route, routeHref } from "./route.ts";
 
 describe("routes", () => {
+  it("keeps a search term out of conversation links", () => {
+    const href = routeHref({ kind: "conversation", id: "sample", find: "sensitive query" });
+    expect(decodeURIComponent(href)).not.toContain("sensitive");
+    expect(parseRoute(href)).toMatchObject({ find: "sensitive query" });
+  });
   it("round-trip through the address", () => {
     const routes: Route[] = [
       { kind: "home" },
       { kind: "shared", id: "09".repeat(16) },
       { kind: "conversation", id: "0123abcd" },
+      { kind: "conversation", id: "0123abcd", find: "a/b #1 & 中文" },
+      { kind: "conversation", id: "0123abcd", find: "a/b", findItem: "turn/1#2" },
       { kind: "conversation", id: "0123abcd", subagent: "toolu_01/a/b c" },
       { kind: "project", path: "/home/me/my project#1" },
       { kind: "new" },

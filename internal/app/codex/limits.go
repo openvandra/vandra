@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -105,14 +107,64 @@ func parseLimits(raw json.RawMessage) []*apppb.LimitWindow {
 		slog.Warn("Codex rateLimits notification unreadable", "count", limitParseFailures.Add(1), "shape", limitShape(raw))
 		return []*apppb.LimitWindow{app.UnreadLimitWindow("event")}
 	}
-	windows, dropped := codexWindows(p.Limits)
+	return snapshotWindows(p.Limits, raw)
+}
+
+// snapshotWindows keeps the usable windows of one limit's snapshot. What
+// was dropped is reported as unread windows, so the Node can tell it from
+// a snapshot without windows.
+func snapshotWindows(n rateLimitSnapshot, raw json.RawMessage) []*apppb.LimitWindow {
+	windows, dropped := codexWindows(n)
 	if len(dropped) > 0 {
 		slog.Warn("Codex rateLimits notification incomplete", "count", limitParseFailures.Add(1), "kept", len(windows), "dropped", dropped, "shape", limitShape(raw))
 	}
-	// What was dropped is reported as unread windows, so the Node can tell
-	// it from a notification without windows.
 	for _, name := range dropped {
 		windows = append(windows, app.UnreadLimitWindow(name))
+	}
+	return windows
+}
+
+// parseLimitsRead accepts an account/rateLimits/read reply: the sign-in's
+// own limits, each metered limit's by its id, the general one first.
+func parseLimitsRead(raw json.RawMessage) []*apppb.LimitWindow {
+	var p struct {
+		Limits json.RawMessage            `json:"rateLimits"`
+		ByID   map[string]json.RawMessage `json:"rateLimitsByLimitId"`
+	}
+	if len(raw) > 64<<10 || json.Unmarshal(raw, &p) != nil || len(p.ByID) > app.MaxLimitWindows {
+		slog.Warn("Codex rateLimits read unreadable", "count", limitParseFailures.Add(1), "size", len(raw))
+		return []*apppb.LimitWindow{app.UnreadLimitWindow("event")}
+	}
+	buckets := map[string]json.RawMessage{"": p.Limits}
+	if len(p.ByID) > 0 {
+		buckets = p.ByID
+	}
+	// The general limit first, as the Node keeps a few windows only.
+	ids := slices.SortedFunc(maps.Keys(buckets), func(a, b string) int {
+		if (a == "codex") != (b == "codex") {
+			if a == "codex" {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	var windows []*apppb.LimitWindow
+	for _, id := range ids {
+		// Read as a notification of its own, so that it is logged as one.
+		one := json.RawMessage(`{"rateLimits":` + string(buckets[id]) + `}`)
+		var n struct {
+			Limits rateLimitSnapshot `json:"rateLimits"`
+		}
+		if len(buckets[id]) == 0 || json.Unmarshal(one, &n) != nil {
+			slog.Warn("Codex rateLimits read unreadable", "count", limitParseFailures.Add(1), "shape", limitShape(one))
+			windows = append(windows, app.UnreadLimitWindow("event"))
+			continue
+		}
+		if n.Limits.ID == "" {
+			n.Limits.ID = id
+		}
+		windows = append(windows, snapshotWindows(n.Limits, one)...)
 	}
 	return windows
 }

@@ -15,6 +15,7 @@ export interface Followed {
   exitCode?: number;
   endedAt?: number;
   recorded: boolean;
+  stopRun?: string;
   text: string;
   // truncated says earlier output was left out.
   truncated: boolean;
@@ -45,6 +46,7 @@ export function followed(prev: Followed | undefined, m: CommandOutput): Followed
     ...(m.exitCode !== undefined ? { exitCode: m.exitCode } : {}),
     ...(m.endedMs ? { endedAt: Number(m.endedMs) } : {}),
     recorded: m.recorded,
+    ...(!m.ended && m.stopRun ? { stopRun: m.stopRun } : {}),
     text,
     truncated,
     decoder,

@@ -2,6 +2,7 @@ import { t } from "../shared/messages.ts";
 
 export function watchResultLabel(reason: string): string {
   switch (reason) {
+    case "skipped":
     case "checked":
     case "matched":
     case "changed":

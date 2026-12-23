@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import type { QuotaSession, QuotaSource } from "./quotaSources.ts";
 
@@ -28,9 +29,10 @@ export function OtherAgentDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const masked = useMasking();
   return (
     <AlertDialog
-      open={to !== undefined}
+      open={!masked && to !== undefined}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

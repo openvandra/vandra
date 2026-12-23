@@ -1,3 +1,11 @@
+// normalizeNodePath drops trailing separators while keeping root paths
+// ("/" or "C:\\") intact so cleanAbs on the Node accepts directory links.
+export function normalizeNodePath(path: string): string {
+  if (/^[A-Za-z]:[\\/]+$/.test(path)) return path.slice(0, 3);
+  const trimmed = path.replace(/[\\/]+$/, "");
+  return trimmed === "" && path.startsWith("/") ? "/" : trimmed || path;
+}
+
 // In agent replies a single leading slash denotes a path on the agent's
 // machine. Two slashes are reserved for protocol-relative web addresses.
 // A query, a fragment or a trailing line, such as "#L42" or ":42:7", is
@@ -6,9 +14,9 @@ export function localLinkPath(href: string): string | undefined {
   if (!href.startsWith("/") || href.length === 1 || /^\/[/\\]/.test(href)) return undefined;
   const raw = href.replace(/[?#].*$/, "").replace(/:\d+(:\d+)?$/, "");
   try {
-    return decodeURIComponent(raw);
+    return normalizeNodePath(decodeURIComponent(raw));
   } catch {
-    return raw;
+    return normalizeNodePath(raw);
   }
 }
 

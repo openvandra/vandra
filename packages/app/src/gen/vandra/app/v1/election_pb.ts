@@ -58,4 +58,3 @@ export type NodeBuild = Message<"vandra.app.v1.NodeBuild"> & {
  */
 export const NodeBuildSchema: GenMessage<NodeBuild> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_election, 1);
-

@@ -69,7 +69,17 @@ func transcriptRef(s *apppb.Session) SessionRef {
 }
 
 func ref(s *apppb.Session) SessionRef {
-	return SessionRef{ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(), Rewinds: s.GetRewinds(),
+	var priors []PriorNative
+	if list := s.GetPriorNatives(); len(list) > 0 {
+		start := max(0, len(list)-maxCopied)
+		priors = make([]PriorNative, 0, len(list)-start)
+		for _, p := range list[start:] {
+			if p.GetNative() != "" && p.GetSize() >= 0 {
+				priors = append(priors, PriorNative{Native: p.GetNative(), Size: p.GetSize()})
+			}
+		}
+	}
+	return SessionRef{ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), PriorNatives: priors, ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(), Rewinds: s.GetRewinds(),
 		Permission: s.GetPermission(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: s.GetClaudeAutoMemory()}
 }
 

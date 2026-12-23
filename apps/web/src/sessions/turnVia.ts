@@ -1,4 +1,5 @@
 import type { TurnVia } from "@vandra/app";
+import { maskText, placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 
 // ViaMachine is a machine of the Network as this device knows it: its
@@ -13,7 +14,12 @@ export interface ViaMachine {
 // ViaName says where a turn's model requests left from: short names only
 // what differs from the conversation's own machine and agent; full names
 // the machine, its agent and the provider it used.
-export interface ViaName {
+export interface ViaName extends RouteLabels {
+  masked: RouteLabels;
+  parts: { kind: string; value: string; replacement: string }[];
+}
+
+interface RouteLabels {
   short: string;
   full: string;
 }
@@ -30,11 +36,23 @@ export function viaName(
   const otherAgent = via.agent !== here.agent;
   if (!otherMachine && !otherAgent) return undefined;
   const m = machines.find((m) => m.node === via.node);
-  const machine = m?.name || via.exitName || t("turn.unknownMachine");
+  const machine = m?.name || via.exitName;
   const agent = m?.agents?.find((a) => a.id === via.agent)?.name || via.agent;
   const provider = via.provider ? m?.providers?.find((p) => p.id === via.provider)?.name : "";
-  return {
-    short: [otherMachine ? machine : "", otherAgent ? agent : ""].filter(Boolean).join(" · "),
-    full: [machine, agent, provider].filter(Boolean).join(" · "),
+  const unknown = t("turn.unknownMachine");
+  const host = {
+    kind: "machine",
+    value: machine || unknown,
+    replacement: machine ? placeholder : unknown,
   };
+  const parts = [host, { kind: "agent", value: agent, replacement: agent }];
+  if (provider) parts.push({ kind: "provider", value: provider, replacement: maskText(provider) });
+  const names = (field: "value" | "replacement"): RouteLabels => ({
+    short: [otherMachine ? host[field] : "", otherAgent ? agent : ""].filter(Boolean).join(" · "),
+    full: parts
+      .map((p) => p[field])
+      .filter(Boolean)
+      .join(" · "),
+  });
+  return { ...names("value"), masked: names("replacement"), parts };
 }

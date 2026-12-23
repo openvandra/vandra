@@ -29,20 +29,37 @@ describe("viaName", () => {
         here,
         machines,
       ),
-    ).toEqual({ short: "linux-b · Claude Code", full: "linux-b · Claude Code · Work account" });
-    expect(viaName(create(TurnViaSchema, { node: "n2", agent: "codex" }), here, machines)).toEqual({
+    ).toMatchObject({
+      short: "linux-b · Claude Code",
+      full: "linux-b · Claude Code · Work account",
+    });
+    expect(
+      viaName(create(TurnViaSchema, { node: "n2", agent: "codex" }), here, machines),
+    ).toMatchObject({
       short: "linux-b",
       full: "linux-b · codex",
     });
   });
 
   it("names another agent of this machine without the machine", () => {
-    expect(viaName(create(TurnViaSchema, { node: "n1", agent: "claude" }), here, machines)).toEqual(
-      {
-        short: "Claude Code",
-        full: "mac-a · Claude Code",
-      },
+    expect(
+      viaName(create(TurnViaSchema, { node: "n1", agent: "claude" }), here, machines),
+    ).toMatchObject({
+      short: "Claude Code",
+      full: "mac-a · Claude Code",
+    });
+  });
+
+  it("conceals machine and account identifiers without hiding the route's agent", () => {
+    const labels = viaName(
+      create(TurnViaSchema, { node: "n2", agent: "claude", provider: "acct" }),
+      here,
+      [{ ...machines[1]!, providers: [{ id: "acct", name: "demo@example.test" }] }],
     );
+    expect(labels?.masked).toEqual({ short: "*** · Claude Code", full: "*** · Claude Code · ***" });
+    expect(labels?.full).toBe("linux-b · Claude Code · demo@example.test");
+    const local = viaName(create(TurnViaSchema, { node: "n1", agent: "claude" }), here, machines);
+    expect(local?.masked).toEqual({ short: "Claude Code", full: "*** · Claude Code" });
   });
 
   it("still says a machine has gone from the Network", () => {
@@ -57,6 +74,8 @@ describe("viaName", () => {
       exitId: "e1",
       exitName: "lender-mini",
     });
-    expect(viaName(exit, here, machines)?.short).toBe("lender-mini · claude");
+    const labels = viaName(exit, here, machines);
+    expect(labels?.short).toBe("lender-mini · claude");
+    expect(labels?.masked.short).toBe("*** · claude");
   });
 });

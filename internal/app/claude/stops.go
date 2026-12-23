@@ -39,6 +39,35 @@ func (a *Agent) StopSession(ctx context.Context, s app.SessionRef) error {
 	return nil
 }
 
+// StopForArchive ends s's Claude Code only while it has nothing to do and
+// nothing scheduled that would wake it.
+func (a *Agent) StopForArchive(ctx context.Context, s app.SessionRef) error {
+	// Reading the transcript may take a while, so not under the locks.
+	checked, seen, err := a.checkWakeups(ctx, s)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	cur := a.procs[s.ID]
+	if cur == nil || cur.busy || cur.ending != nil || cur.retire || cur.proc == nil || cur.proc != checked || ctx.Err() != nil {
+		a.mu.Unlock()
+		return errors.New("claude: cannot confirm a resting process")
+	}
+	process := cur.proc
+	process.mu.Lock()
+	if process.awake || process.tasks || process.inTurn || process.outstanding || !process.resting ||
+		process.wakeups.count > 0 || process.wakeups.seen != seen {
+		process.mu.Unlock()
+		a.mu.Unlock()
+		return errors.New("claude: process has work")
+	}
+	cur.busy, cur.ending = true, make(chan struct{})
+	process.mu.Unlock()
+	a.mu.Unlock()
+	a.finish(s.ID, cur)
+	return nil
+}
+
 // StartSession starts s's Claude Code at rest, resuming s with what a turn
 // gives it, for the next turn to take; one running with that already is
 // kept.

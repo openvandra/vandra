@@ -44,6 +44,8 @@ import {
   ItemsSchema,
   type Lan,
   LanSchema,
+  type MachineResources,
+  MachineResourcesSchema,
   type MissingAgent,
   MissingAgentSchema,
   type ModelCall,
@@ -57,6 +59,9 @@ import {
   PasswordSchema,
   type PastSession,
   PastSessionSchema,
+  type PathEntry,
+  type PathInfo,
+  PathKind,
   type Prices,
   PricesSchema,
   type Provider,
@@ -155,6 +160,10 @@ export const LOADING = "loading";
 // PROCESSES holds a row, by session id, for each agent process the Node
 // runs for a session now.
 export const PROCESSES = "processes";
+export const RESOURCES = "resources";
+export const MEMORY_POLICY = "memory-policy";
+export const decodeMachineResources = (data: Uint8Array): MachineResources =>
+  fromBinary(MachineResourcesSchema, data);
 // usageId names a session's row in USAGE.
 export const usageId = (agent: string, native: string) => `${agent}:${native}`;
 export const transcriptLog = (session: string) => `transcript/${session}`;
@@ -167,6 +176,8 @@ export const MODEL_CALLS_SUM = "sum";
 export const turnId = (n: bigint) => n.toString(16).padStart(16, "0");
 
 export const decodeUnqueueResult = (data: Uint8Array) => fromBinary(API.queueRemove.output, data);
+export const decodeArchiveResult = (data: Uint8Array) =>
+  fromBinary(API.sessionArchiveReviewed.output, data);
 export const decodeAgent = (data: Uint8Array): Agent => fromBinary(AgentSchema, data);
 export const decodeMissingAgent = (data: Uint8Array): MissingAgent =>
   fromBinary(MissingAgentSchema, data);
@@ -271,6 +282,15 @@ export async function listDirectories(
   hidden = false,
 ): Promise<Directories> {
   return query(client, API.fileList, { path, hidden });
+}
+
+// readPath inspects a file or directory on the Node's machine.
+export async function readPath(
+  client: Pick<Remote, "query">,
+  path: string,
+  hidden = false,
+): Promise<PathInfo> {
+  return query(client, API.fileRead, { path, hidden });
 }
 
 // listWorktrees lists a repository's checkouts, main first; a directory
@@ -391,6 +411,11 @@ export async function renameNetwork(client: Pick<Remote, "command">, name: strin
   await commandResult(client, declared(API.networkRename).name, args);
 }
 
+// renameNode publishes the machine's name to the Network.
+export async function renameNode(client: Pick<Remote, "command">, name: string): Promise<void> {
+  await command(client, API.nodeRename, { name });
+}
+
 // setLan turns serving devices on the local network over plain HTTP on or
 // off.
 export async function setLan(client: Pick<Remote, "command">, enabled: boolean): Promise<Lan> {
@@ -487,6 +512,17 @@ export class AppCommands {
     return this.#send(API.sessionCreateWithFiles, { session, attachments: files });
   }
 
+  startFlow(
+    id: string,
+    title: string,
+    cwd: string,
+    prompts: string[],
+    choices: { agent: string; permission: string; provider: string; model: string; effort: string },
+    pauseBefore: number[],
+  ): Promise<CommandOutcome> {
+    return this.#send(API.sessionStartFlow, { id, title, cwd, prompts, pauseBefore, ...choices });
+  }
+
   // continuePast starts session id from an agent's past session, which it
   // goes on with in place, or as a copy if fork.
   continuePast(id: string, from: string, fork: boolean, permission = ""): Promise<CommandOutcome> {
@@ -577,10 +613,18 @@ export class AppCommands {
     return this.#send(API.nodeSetScratch, { path });
   }
 
-  // archive takes a session, and those it started, out of the lists; its
-  // agent's past session stands for it until a message is sent to it.
-  archive(sessionId: string): Promise<CommandOutcome> {
-    return this.#send(API.sessionArchive, { sessionId });
+  // Older Nodes cannot check descendants before cancelling a turn.
+  archiveLeaf(sessionId: string, cancelOnly = false): Promise<CommandOutcome> {
+    return this.#send(API.sessionArchiveLeaf, { sessionId, cancelOnly });
+  }
+
+  archiveReviewed(sessionId: string, descendants: string[], cancelOnly = false) {
+    return this.#send(API.sessionArchiveReviewed, { sessionId, descendants, cancelOnly });
+  }
+
+  // Listed descendants block archiving unless the caller includes idle ones.
+  archive(sessionId: string, cascade = false): Promise<CommandOutcome> {
+    return this.#send(API.sessionArchive, { sessionId, cascade });
   }
 
   // unarchive restores an archived session to the lists.
@@ -663,9 +707,15 @@ export class AppCommands {
     return this.#send(API.sessionUnwatch, { sessionId, id });
   }
 
-  // With run, a compaction may defer delivery. See decodeUnqueueResult.
-  unqueue(sessionId: string, id: bigint, run = false): Promise<CommandOutcome> {
-    return this.#send(API.queueRemove, { sessionId, id, run });
+  // A decision accompanies the run in one command so the checked step
+  // cannot be edited or run on another device between writes.
+  unqueue(
+    sessionId: string,
+    id: bigint,
+    run = false,
+    decision?: { prompt: string; text: string },
+  ): Promise<CommandOutcome> {
+    return this.#send(API.queueRemove, { sessionId, id, run, ...(decision ? { decision } : {}) });
   }
 
   // editQueued changes a queued message's text, keeping its attachments.
@@ -804,6 +854,7 @@ export * from "./start.ts";
 export * from "./voice.ts";
 export { WEB_APP } from "./webapp.ts";
 export * from "./workspace-terminal.ts";
+export { type PathEntry, type PathInfo, PathKind };
 
 export const ADMISSION = "admission";
 export const decodeAdmission = (data: Uint8Array): AdmissionSettings =>

@@ -277,4 +277,5 @@ func TestLegacyTerminalSessionCanBeOpenedToRead(t *testing.T) {
 		t.Fatalf("read-only legacy session: %v", session)
 	}
 	f.reject("invalid", "session.send", &apppb.SendMessage{SessionId: sidA, Text: "must not run"})
+	f.reject("invalid", "session.unarchive", &apppb.UnarchiveSession{SessionId: sidA})
 }

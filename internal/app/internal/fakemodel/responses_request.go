@@ -26,6 +26,11 @@ type inputItem struct {
 	Content []struct{ Type, Text string }
 }
 
+// Pi sends user messages without the optional message type.
+func (item inputItem) userMessage() bool {
+	return item.Role == "user" && (item.Type == "" || item.Type == "message")
+}
+
 // FunctionOutputs returns tool outputs after the last user message.
 func (r ResponsesRequest) FunctionOutputs() []string {
 	var outputs []string
@@ -34,7 +39,7 @@ func (r ResponsesRequest) FunctionOutputs() []string {
 		if json.Unmarshal(raw, &item) != nil {
 			continue
 		}
-		if item.Type == "message" && item.Role == "user" {
+		if item.userMessage() {
 			outputs = nil
 		}
 		if !strings.HasSuffix(item.Type, "_output") {
@@ -61,7 +66,7 @@ func (r ResponsesRequest) FunctionOutputs() []string {
 func (r ResponsesRequest) LastUserText() string {
 	for i := len(r.Input) - 1; i >= 0; i-- {
 		var item inputItem
-		if json.Unmarshal(r.Input[i], &item) != nil || item.Type != "message" || item.Role != "user" {
+		if json.Unmarshal(r.Input[i], &item) != nil || !item.userMessage() {
 			continue
 		}
 		var texts []string

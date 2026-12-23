@@ -45,27 +45,32 @@ func appBeside(exe string) (string, bool) {
 func (u *Updater) installBinary(ctx context.Context, f File) error {
 	info, err := os.Stat(u.Exe)
 	if err != nil {
-		return err
+		return at(StageReplace, err)
 	}
 	dir, err := workDir(u.Exe)
 	if err != nil {
-		return fmt.Errorf("prepare update beside %s: %w", u.Exe, err)
+		return at(StageReplace, fmt.Errorf("prepare update beside %s: %w", u.Exe, err))
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	archive := filepath.Join(dir, "release")
 	if err := u.download(ctx, f, archive); err != nil {
-		return err
+		return at(StageDownload, err)
 	}
 	next := filepath.Join(dir, binaryName)
 	if strings.HasPrefix(u.Platform, "windows-") {
 		if app, ok := appBeside(u.Exe); ok {
 			return u.installWindowsApp(ctx, archive, dir, app)
 		}
+		// Windows runs no program without its extension.
+		next = filepath.Join(dir, windowsName)
 		err = unpackZip(archive, u.limit(), map[string]string{windowsName: next})
 	} else {
 		err = unpackBinary(archive, next, u.limit(), info.Mode().Perm())
 	}
 	if err != nil {
+		return at(StageVerify, err)
+	}
+	if err := u.trial(ctx, next); err != nil {
 		return err
 	}
 	resume, err := u.ready(ctx)
@@ -75,14 +80,20 @@ func (u *Updater) installBinary(ctx context.Context, f File) error {
 	if _, err = replace(next, u.Exe); err != nil {
 		resume()
 	}
-	return err
+	return at(StageReplace, err)
 }
 
 // installWindowsApp puts the app and its Node from the archive in place of
 // app and the running Node, both or neither.
 func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app string) error {
-	nextApp, nextNode := filepath.Join(dir, "app"), filepath.Join(dir, "node")
+	nextApp, nextNode := filepath.Join(dir, windowsApp), filepath.Join(dir, filepath.FromSlash(windowsAppNode))
+	if err := os.Mkdir(filepath.Dir(nextNode), 0o700); err != nil {
+		return at(StageVerify, err)
+	}
 	if err := unpackZip(archive, u.limit(), map[string]string{windowsApp: nextApp, windowsAppNode: nextNode}); err != nil {
+		return at(StageVerify, err)
+	}
+	if err := u.trial(ctx, nextNode); err != nil {
 		return err
 	}
 	resume, err := u.ready(ctx)
@@ -94,15 +105,15 @@ func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app strin
 	aside, err := replaceWindows(nextNode, u.Exe)
 	if err != nil {
 		resume()
-		return err
+		return at(StageReplace, err)
 	}
 	if _, err := replaceWindows(nextApp, app); err != nil {
 		back := restoreNode(aside, u.Exe, os.Rename)
 		resume()
 		if back != nil {
-			return fmt.Errorf("%w; restoring the Node failed: %w", err, back)
+			err = fmt.Errorf("%w; restoring the Node failed: %w", err, back)
 		}
-		return err
+		return at(StageReplace, err)
 	}
 	return nil
 }

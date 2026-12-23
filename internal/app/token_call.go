@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -11,6 +12,7 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
@@ -63,6 +65,11 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 		}
 		id = updateCommandID(t.GetId(), m.Name, operation)
 	}
+	if m.Name == requestListQuery {
+		read := &atomic.Bool{}
+		ctx = context.WithValue(ctx, requestInputReadKey{}, read)
+		defer func() { call.RequestInput = read.Load() }()
+	}
 	var answer []byte
 	if fanned[m.Name] {
 		var err error
@@ -85,6 +92,9 @@ func (a *App) callMethodAsToken(ctx context.Context, t *apppb.Token, m *api.Meth
 		if answer, err = a.tokenCallAt(ctx, node, t, m, id, payload, field != nil && req.Has(field)); err != nil {
 			return nil, err
 		}
+	}
+	if m.Name == "session.archive" {
+		return archiveAnswer(answer)
 	}
 	res := dynamicpb.NewMessage(m.Output)
 	if err := proto.Unmarshal(answer, res); err != nil {
@@ -121,6 +131,14 @@ func (a *App) tokenCallNode(t *apppb.Token, m *api.Method, req *dynamicpb.Messag
 		return self, nil
 	}
 	named := req.Get(f).String()
+	if m.Name == pluginOpQuery && named != "" {
+		node, err := a.tokenNode(t.GetScope(), named)
+		if err != nil {
+			return node, err
+		}
+		req.Set(f, protoreflect.ValueOfString(uri.ID(node).String()))
+		return node, nil
+	}
 	req.Clear(f)
 	return a.tokenNode(t.GetScope(), named)
 }
@@ -153,9 +171,15 @@ func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Tok
 		}
 	}
 	var b []byte
-	switch tokenRoute(m) {
-	case tokenForwardCommand:
-		b, err = cl.CommandResult(ctx, id, tokenForwardCommand, args)
+	route := tokenRoute(m)
+	if route == tokenArchiveCommand {
+		if err := requireArchiveCascade(ctx, cl); err != nil {
+			return nil, err
+		}
+	}
+	switch route {
+	case tokenForwardCommand, tokenArchiveCommand:
+		b, err = cl.CommandResult(ctx, id, route, args)
 	case tokenFollowQuery:
 		b, err = remoteFollow(ctx, cl, tokenFollowQuery, args)
 	default:
@@ -163,6 +187,9 @@ func (a *App) tokenCallAt(ctx context.Context, node keywire.NodeID, t *apppb.Tok
 	}
 	var f *state.Failure
 	var rej *state.Rejection
+	if route == tokenArchiveCommand && errors.As(err, &rej) && rej.Code == "unknown_command" {
+		return nil, archiveUpgrade()
+	}
 	if err != nil && !errors.As(err, &f) && !errors.As(err, &rej) && ctx.Err() == nil {
 		return nil, &state.Rejection{Code: "unavailable", Message: "the Node " + a.nodeLabel(node) + " cannot be reached"}
 	}
@@ -201,9 +228,13 @@ const (
 	tokenForwardQuery   = "token.query"
 	tokenFollowQuery    = "token.follow"
 	tokenForwardCommand = "token.call"
+	tokenArchiveCommand = "token.archive"
 )
 
 func tokenRoute(m *api.Method) string {
+	if m.Name == "session.archive" {
+		return tokenArchiveCommand
+	}
 	if m.Name == followSessionQuery {
 		return tokenFollowQuery
 	}
@@ -238,6 +269,9 @@ func (q tokenForwarder) Query(ctx context.Context, _ keywire.Peer, args []byte) 
 	}
 	route := tokenRoute(m)
 	if q.route != route {
+		if route == tokenArchiveCommand {
+			return nil, archiveUpgrade()
+		}
 		if route == tokenFollowQuery {
 			return nil, followUpgrade()
 		}

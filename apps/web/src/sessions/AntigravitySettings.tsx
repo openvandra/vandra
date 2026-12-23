@@ -1,9 +1,10 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { type Antigravity, saveAntigravity, usesACP } from "@vandra/app";
 import { useState } from "react";
-import { Field, FieldError, FieldGroup, FieldTitle } from "@/components/ui/field";
+import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 
 export function AntigravitySettings({
   client,
@@ -19,7 +20,7 @@ export function AntigravitySettings({
         <FieldTitle id="antigravity-mode">Antigravity</FieldTitle>
         <AntigravityToggle held={held} mode={mode} labelledBy="antigravity-mode" />
       </Field>
-      {mode.error && <FieldError>{mode.error}</FieldError>}
+      {mode.error && <PrivateError>{mode.error}</PrivateError>}
     </FieldGroup>
   );
 }
@@ -41,7 +42,7 @@ export function AntigravityMode({
     <div className="flex basis-full flex-wrap items-center gap-2 px-2">
       <span id={id}>{t("agents.antigravityMode")}</span>
       <AntigravityToggle held={held} mode={mode} labelledBy={id} />
-      {mode.error && <FieldError>{mode.error}</FieldError>}
+      {mode.error && <PrivateError>{mode.error}</PrivateError>}
     </div>
   );
 }

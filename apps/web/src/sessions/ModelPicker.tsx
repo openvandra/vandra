@@ -20,8 +20,9 @@ import {
 } from "@/components/model-picker";
 import { InputGroupSheetContext } from "@/components/ui/input-group";
 import { toast } from "@/components/ui/toast";
+import { Masked, useMasking } from "../shared/Masked.tsx";
+import { maskText, placeholder, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
-import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { useNow } from "./BackgroundWorkButton.tsx";
 import {
@@ -38,8 +39,10 @@ import {
 } from "./bridge.ts";
 import { effortFor, effortSteps, type ModelChoice } from "./modelChoice.ts";
 import { familyHeading } from "./modelFamily.ts";
+import { modelId } from "./modelId.ts";
+import { maskedGroup, pickerPlace } from "./modelPickerMask.tsx";
 import { agentFolds, viaLabel } from "./modelVia.ts";
-import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
+import { OtherModelDialog } from "./OtherModelDialog.tsx";
 import { LimitBar, LimitPercentage, LimitUnknown, PlanLimitsHeader } from "./PlanLimits.tsx";
 import { bridgePicks, type OpenedBridge } from "./pickerBridge.ts";
 import { effortOnly, settle, type Told } from "./pickerDone.ts";
@@ -53,6 +56,7 @@ import {
 } from "./planLimits.ts";
 import {
   hiddenOwnModelIds,
+  modelsForChoice,
   modelsWith,
   ownModelProviders,
   providersFor,
@@ -86,8 +90,7 @@ export const noChoice: ModelChoice = { provider: AGENT, model: "", effort: "" };
 // effortName names how hard a choice has its model think, its default
 // where none is picked; "" for a model that takes no effort.
 export function effortName(agent: Agent, providers: Provider[], choice: ModelChoice): string {
-  const provider = providers.find((p) => p.id === choice.provider);
-  const model = modelsWith(agent, provider).find((m) => m.id === choice.model);
+  const model = resolvedModel(modelsForChoice(agent, providers, choice.provider), choice.model);
   if (!model || model.efforts.length === 0) return "";
   const effort = model.efforts.find((e) => e.id === (choice.effort || model.defaultEffort));
   return effort ? effort.name || effort.id : t("model.default");
@@ -100,15 +103,20 @@ function defaultOf(listed: Model[]): Model | undefined {
   return own && listed.find((m) => m.id !== "" && m.name === own.standsFor);
 }
 
+// resolvedModel returns the model row backing modelId, using the collapsed
+// default row when modelId is the model the agent's own default stands for.
+function resolvedModel(listed: Model[], modelId: string): Model | undefined {
+  const target = defaultOf(listed);
+  if (target && modelId === target.id) {
+    return listed.find((m) => m.id === "") ?? target;
+  }
+  return listed.find((m) => m.id === modelId);
+}
+
 // pickedId is the picker's row for a choice: a model the default stands
 // for is the default's row.
 export function pickedId(agent: Agent, providers: Provider[], value: ModelChoice): string {
-  const target = defaultOf(
-    modelsWith(
-      agent,
-      providers.find((p) => p.id === value.provider),
-    ),
-  );
+  const target = defaultOf(modelsForChoice(agent, providers, value.provider));
   return pickId(value.provider, target && value.model === target.id ? "" : value.model);
 }
 
@@ -481,6 +489,7 @@ export function ModelPicker({
   field?: boolean;
 }) {
   const bridging = useBridging(node);
+  const masked = useMasking();
   // On one line: the trigger is a row of the add button's sheet.
   const line = useContext(InputGroupSheetContext) !== null;
   const [other, setOther] = useState<Other>();
@@ -563,10 +572,10 @@ export function ModelPicker({
       const bridge = bridgeOf(bridging?.providers ?? providers, said.choice.provider);
       const m = bridge
         ? bridgeModel(bridging?.machines ?? [], bridge, said.choice.model)
-        : modelsWith(
-            runner,
-            providers.find((p) => p.id === said.choice.provider),
-          ).find((m) => m.id === said.choice.model);
+        : resolvedModel(
+            modelsForChoice(runner, providers, said.choice.provider),
+            said.choice.model,
+          );
       return effortFor(m, effort);
     });
     if (!out) return;
@@ -632,7 +641,7 @@ export function ModelPicker({
             chosenBridgeGroup(
               on.bridge,
               on.model,
-              providers.find((p) => p.id === value.provider)?.name,
+              masked ? undefined : providers.find((p) => p.id === value.provider)?.name,
               known,
               machineOf(on.bridge.node),
             ),
@@ -665,10 +674,9 @@ export function ModelPicker({
   const viaNode = current?.node ?? here;
   const place = placeShown ?? viaNode;
   const inScope = (g: ModelGroup) => !scopes || g.scope === scope.id;
-  const places: ModelPlace[] | undefined = bridging?.machines.map((m) => ({
+  const places: ModelPlace[] | undefined = bridging?.machines.map((m, index) => ({
     id: m.node,
-    label: m.node.startsWith("exit:") ? t("exits.through", { machine: m.name }) : m.name,
-    icon: <NodeIcon os={m.os} />,
+    ...pickerPlace(m, index, masked),
     ...(m.node === here ? { dot: true } : {}),
     ...((bridging.loading || !m.known) && !groups.some((g) => g.place === m.node && inScope(g))
       ? { loading: true }
@@ -682,10 +690,7 @@ export function ModelPicker({
     folded,
   );
 
-  const models = modelsWith(
-    agent,
-    providers.find((p) => p.id === value.provider),
-  );
+  const models = modelsForChoice(agent, providers, value.provider);
   const row = limitsFor(limits, { provider: value.provider, agent: agent.id }, providers);
   const localValue = agent.terminal
     ? terminalPick(agent.id)
@@ -716,7 +721,7 @@ export function ModelPicker({
       : groups;
   const model = current
     ? bridgeModel(bridging?.machines ?? [], current, value.model)
-    : models.find((m) => m.id === value.model);
+    : resolvedModel(models, value.model);
   const effort = model?.efforts.find((e) => e.id === value.effort);
   const machine = current && machineOf(current.node);
   // A bridge's plan is its account's, wherever on the Network it was seen.
@@ -741,11 +746,19 @@ export function ModelPicker({
     effort: effort && { id: effort.id, name: effort.name || effort.id },
     defaultEffort: model?.defaultEffort,
   });
+  // A saved bridge label can itself contain the remote machine name.
+  const maskRoute = masked && label.machine !== undefined;
+  const visible = (text: string) => (masked ? maskText(text) : text);
+  const localName = machineOf(here)?.name;
   const chosenLabel = agent.terminal
     ? t("terminal.launch")
     : unset?.chosen
       ? unset.label
-      : label.full;
+      : maskRoute
+        ? [placeholder, chosenModel?.label || model?.name || value.model]
+            .filter(Boolean)
+            .join(" · ")
+        : label.full;
 
   const bridgeLabel = (bridge: Bridge) => {
     const m = machineOf(bridge.node);
@@ -765,7 +778,7 @@ export function ModelPicker({
       // The Node keeps the session's choice as it was: say so.
       toast.add({
         title: t("model.bridgeFailed"),
-        description: error instanceof Error ? error.message : String(error),
+        description: privateText(error instanceof Error ? error.message : String(error)),
       });
     }
   };
@@ -805,22 +818,37 @@ export function ModelPicker({
   const leadLabel = [scopes ? agent.name || agent.id : "", label.machine ?? ""]
     .filter(Boolean)
     .join(" · ");
-  const lead = leadLabel
+  const icon = scopes ? (
+    agentIcon(agent.id)
+  ) : (
+    <HugeiconsIcon icon={ArrowDataTransferHorizontalIcon} strokeWidth={2} />
+  );
+  const lead = maskRoute
     ? {
-        icon: scopes ? (
-          agentIcon(agent.id)
-        ) : (
-          <HugeiconsIcon icon={ArrowDataTransferHorizontalIcon} strokeWidth={2} />
+        icon: (
+          <>
+            {icon}
+            {scopes && `${agent.name || agent.id} · `}
+            {label.machine ? <Masked value={label.machine} /> : t("turn.unknownMachine")}
+            {" · "}
+          </>
         ),
-        label: leadLabel,
       }
-    : undefined;
+    : leadLabel
+      ? { icon, label: leadLabel }
+      : undefined;
 
   return (
     <>
       <Picker
-        groups={shownGroups}
-        valueLabel={chosenModel?.label ?? (model?.name || value.model || t("model.default"))}
+        groups={
+          masked
+            ? shownGroups.map((group) => maskedGroup(group, machineOf(group.place ?? here)?.name))
+            : shownGroups
+        }
+        valueLabel={visible(
+          chosenModel?.label ?? (model?.name || value.model || t("model.default")),
+        )}
         {...(unset ? { unset: { label: unset.label, onSelect: unset.choose } } : {})}
         field={field}
         {...(scopes
@@ -831,8 +859,15 @@ export function ModelPicker({
                 icon: agentIcon(a.id),
               })),
               scope: scope.id,
-              ...(machineOf(here)
-                ? { scopesSubtitle: t("model.installedOn", { machine: machineOf(here)!.name }) }
+              ...(localName
+                ? {
+                    scopesSubtitle: (
+                      <Masked
+                        value={t("model.installedOn", { machine: localName })}
+                        replacement={t("model.installedOn", { machine: placeholder })}
+                      />
+                    ),
+                  }
                 : {}),
               onScopeChange: (id: string) => {
                 setScopeShown({ over: agent.id, id });
@@ -855,6 +890,7 @@ export function ModelPicker({
         // Another agent's provider is said by the agent's mark.
         showGroupIcon={label.agent !== undefined}
         showGroup={
+          !maskRoute &&
           !agent.terminal &&
           // A change of effort alone must not change which source is shown.
           !!(via.provider || label.agent || account)
@@ -899,7 +935,9 @@ export function ModelPicker({
             title: t("model.label"),
             trigger: () =>
               t("model.button", {
-                choice: scopes ? `${agent.name || agent.id} · ${chosenLabel}` : chosenLabel,
+                choice: visible(
+                  scopes ? `${agent.name || agent.id} · ${chosenLabel}` : chosenLabel,
+                ),
               }) + (window ? `, ${limitSummary(window, Date.now())}` : ""),
             scope: t("agent.label"),
             places: t("model.machines"),
@@ -943,7 +981,7 @@ export function ModelPicker({
       <OtherModelDialog
         open={other !== undefined}
         onOpenChange={(open) => !open && setOther(undefined)}
-        agent={other?.name ?? ""}
+        agent={visible(other?.name ?? "")}
         value={other?.id ?? ""}
         onChoose={(id) => other && chooseModel(other.target, id)}
       />

@@ -10,6 +10,7 @@ import {
   phoneLinks,
   sameOrigin,
   scannable,
+  validMachineName,
 } from "./devices.ts";
 
 const device = (key: string, pairedMs = 1n, app = false) =>
@@ -199,4 +200,10 @@ it("takes a device name as the Node does", () => {
   expect(deviceName("折".repeat(21))).toBe("折".repeat(21));
   for (const bad of ["", "   ", "折".repeat(22), "a\nb", "a\u0085b"])
     expect(deviceName(bad)).toBeUndefined();
+});
+
+it("rejects a .local suffix on a machine name only", () => {
+  expect(validMachineName(" Sample ")).toBe(true);
+  expect(validMachineName(" Sample.LOCAL ")).toBe(false);
+  expect(deviceName(" Sample.LOCAL ")).toBe("Sample.LOCAL");
 });

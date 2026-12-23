@@ -88,6 +88,7 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 		fmt.Sprintf(`call turn_cancel {"session":%q}`, grandchild),
 		fmt.Sprintf(`call session_archive {"session":%q}`, grandchild),
 		fmt.Sprintf(`call session_archive {"session":%q}`, child),
+		fmt.Sprintf(`call session_archive {"session":%q,"cascade":true}`, child),
 	} {
 		if _, said := one.consent(sidA, call, consentDeny); !strings.Contains(said, "refused (declined)") {
 			t.Fatalf("%s: A said %q", call, said)

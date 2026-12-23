@@ -21,7 +21,7 @@ import (
 // A Node started by a test runs this binary as its shipped plugins and as
 // its Exit, a synthetic one.
 func init() {
-	plugins := map[string]func([]string) error{"admission-plugin": runAdmissionPlugin, "router-plugin": runRouterPlugin}
+	plugins := map[string]func([]string) error{"admission-plugin": runAdmissionPlugin}
 	if len(os.Args) == 3 && plugins[os.Args[1]] != nil {
 		if plugins[os.Args[1]](os.Args[2:]) != nil {
 			os.Exit(1)

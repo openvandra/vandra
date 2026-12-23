@@ -203,7 +203,7 @@ func TestATokenCommandRunsOncePerIdempotencyKey(t *testing.T) {
 	body := `{"cwd":"` + dir + `","agent":"gate","title":"once"}`
 	var ids []any
 	for range 2 {
-		code, got := f.api(loopback, token, "session.create", body, "Idempotency-Key", "k1")
+		code, got := f.api(loopback, token, "session.create", body, "Idempotency-Key", "session:create:1")
 		if code != http.StatusOK {
 			t.Fatalf("create: %d %v", code, got)
 		}
@@ -212,7 +212,7 @@ func TestATokenCommandRunsOncePerIdempotencyKey(t *testing.T) {
 	if ids[0] != ids[1] || ids[0] == nil {
 		t.Fatalf("a retried create made %v", ids)
 	}
-	if code, _ := f.api(loopback, token, "session.create", `{"cwd":"`+dir+`","agent":"gate","title":"other"}`, "Idempotency-Key", "k1"); code != http.StatusConflict {
+	if code, _ := f.api(loopback, token, "session.create", `{"cwd":"`+dir+`","agent":"gate","title":"other"}`, "Idempotency-Key", "session:create:1"); code != http.StatusConflict {
 		t.Fatalf("another command under the same key: %d", code)
 	}
 	created := 0
@@ -951,5 +951,55 @@ func TestOwnerCallsStayOffTheTokenAPI(t *testing.T) {
 				t.Errorf("guest allowed %s", m.Name)
 			}
 		}
+	}
+}
+
+func TestAPITokenSelf(t *testing.T) {
+	f := newFixture(t)
+	token, msg := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), 2*time.Hour)
+
+	code, out := f.api(loopback, token, "token.self", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("token.self: %d %v", code, out)
+	}
+	if out["id"] != msg.GetId() || out["name"] != msg.GetName() || out["level"] != "TOKEN_LEVEL_READ" {
+		t.Fatalf("unexpected token.self identity/level: %v", out)
+	}
+	if _, leaked := out["createdBy"]; leaked {
+		t.Fatalf("token.self must not expose createdBy: %v", out)
+	}
+	if out["expiresMs"] == nil || out["createdMs"] == nil || out["scope"] == nil {
+		t.Fatalf("token.self missing lifetime or scope: %v", out)
+	}
+	if _, used := out["lastUsedMs"]; used {
+		t.Fatalf("unused token should not report lastUsedMs: %v", out)
+	}
+
+	// Self-introspection is audited, but does not refresh lastUsedMs.
+	calls := f.tokenCalls()
+	if len(calls) != 1 || calls[0].GetMethod() != "token.self" || calls[0].GetOutcome() != "ok" {
+		t.Fatalf("token-calls after token.self = %v", calls)
+	}
+	code, second := f.api(loopback, token, "token.self", "{}")
+	if code != http.StatusOK {
+		t.Fatalf("second token.self: %d %v", code, second)
+	}
+	if _, used := second["lastUsedMs"]; used {
+		t.Fatalf("token.self should not have updated lastUsedMs: %v", second)
+	}
+
+	// A real API call updates lastUsedMs, which a subsequent token.self reflects.
+	if code, _ := f.api(loopback, token, "session.list", "{}"); code != http.StatusOK {
+		t.Fatalf("session.list: %d", code)
+	}
+	code, after := f.api(loopback, token, "token.self", "{}")
+	if code != http.StatusOK || after["lastUsedMs"] == nil {
+		t.Fatalf("token.self after business call: %d %v", code, after)
+	}
+
+	// Revoking the token immediately rejects token.self.
+	f.must("token.revoke", &apppb.RevokeToken{Id: msg.GetId()})
+	if code, _ := f.api(loopback, token, "token.self", "{}"); code != http.StatusUnauthorized {
+		t.Fatalf("token.self after revoke = %d, want 401", code)
 	}
 }

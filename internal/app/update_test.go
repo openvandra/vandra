@@ -19,7 +19,7 @@ type fakeUpdates struct {
 
 func (u *fakeUpdates) CheckUpdate() UpdateInfo { return UpdateInfo{State: UpdateChecking} }
 
-func (u *fakeUpdates) InstallUpdate(context.Context) (UpdateInfo, error) {
+func (u *fakeUpdates) InstallUpdate(context.Context, string) (UpdateInfo, error) {
 	u.installs++
 	return UpdateInfo{State: UpdateDownloading}, u.err
 }
@@ -135,7 +135,7 @@ func (u *fakeUpdates) ApplyUpdate(ctx context.Context, plan *apppb.PlannedUpdate
 	if plan.Version != "2" {
 		return UpdateInfo{}, errors.New("wrong release")
 	}
-	return u.InstallUpdate(ctx)
+	return u.InstallUpdate(ctx, plan.Sha256)
 }
 
 func TestUpdateOverOwnerConnection(t *testing.T) {
@@ -152,5 +152,32 @@ func TestUpdateOverOwnerConnection(t *testing.T) {
 	result, err := one.app.OwnerUpdate(one.ctx, target, false, plan.Target)
 	if err != nil || result.GetCurrent().GetState() != apppb.UpdateState_UPDATE_STATE_DOWNLOADING {
 		t.Fatalf("apply: %v %v", result, err)
+	}
+}
+
+type refusingUpdates struct{ countedUpdates }
+
+func (u *refusingUpdates) InspectUpdate(ctx context.Context, check bool) (UpdateInfo, string, *apppb.PlannedUpdate, error) {
+	info, platform, target, err := u.countedUpdates.InspectUpdate(ctx, check)
+	info.AvailableRefused = true
+	info.AvailableSHA256 = strings.Repeat("a", 64)
+	info.State, info.Error = UpdateError, "trial failed"
+	return info, platform, target, err
+}
+
+// Updating every Node passes over one that refuses the release, and says
+// so; only a retry asked of that Node installs it.
+func TestUpdateAllLeavesARefusedRelease(t *testing.T) {
+	u := &refusingUpdates{}
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Updates = u })
+	args := mustMarshal(&apppb.UpdateAll{OperationId: "all", Force: true})
+	b, err := f.app.updateBatch(f.ctx, keywire.Peer{}, args)
+	var all apppb.UpdateAllResult
+	if err != nil || proto.Unmarshal(b, &all) != nil || len(all.Results) != 1 || all.Results[0].Code != "refused" || u.applied.Load() != 0 {
+		t.Fatalf("update all: %v, %v, %d installs", &all, err, u.applied.Load())
+	}
+	_, self := f.app.self()
+	if _, err := f.app.inspectAndApply(f.ctx, self, true, updateConsent{retrySHA256: strings.Repeat("a", 64)}); err != nil || u.applied.Load() != 1 {
+		t.Fatalf("retry: %v, %d installs", err, u.applied.Load())
 	}
 }

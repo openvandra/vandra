@@ -91,7 +91,7 @@ func (a *App) allowNetwork(url, network string, allow bool) error {
 	_, err := a.editRelays(func(held SharedRelays) (SharedRelays, bool, error) {
 		c, ok := held.Cloudflare[url]
 		if !ok {
-			return held, false, fmt.Errorf("%s is not one of the Network's relay Workers", url)
+			return held, false, fmt.Errorf("%s is not one of the Network's relay Workers", RelayHost(url))
 		}
 		if slices.Contains(c.Networks, network) == allow {
 			return held, false, nil

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,7 +69,6 @@ func manageCommands() []struct {
 		{"session.update", &apppb.UpdateSession{SessionId: sessionID, Provider: proto.String(providerID), Model: proto.String("configured-model"), Effort: proto.String("")}},
 		{"session.update", &apppb.UpdateSession{SessionId: sessionID, Permission: proto.String("ask")}},
 		{"session.update", &apppb.UpdateSession{SessionId: sessionID, Title: proto.String("Managed title")}},
-		{"queue.reorder", &apppb.ReorderQueue{SessionId: sessionID, Ids: []int64{2, 1}}},
 		{"queue.edit", &apppb.EditQueued{SessionId: sessionID, Id: 1, Text: "edited by manager"}},
 		{"queue.remove", &apppb.Unqueue{SessionId: sessionID, Id: 2}},
 		{"session.compact", &apppb.CompactSession{SessionId: sessionID}},
@@ -111,12 +111,8 @@ func TestManageCommandsAffectOnlyTheirShareSession(t *testing.T) {
 			if q.Title != nil && s.GetTitle() != "Managed title" {
 				t.Fatal("title did not change")
 			}
-		case "queue.reorder":
-			if f.queue(t)[0].GetId() != 2 {
-				t.Fatal("queue not reordered")
-			}
 		case "queue.edit":
-			if f.queue(t)[1].GetText() != "edited by manager" {
+			if f.queue(t)[0].GetText() != "edited by manager" {
 				t.Fatal("owner queue not editable")
 			}
 		case "queue.remove":
@@ -225,7 +221,15 @@ func TestAGuestArchivesOnlyTheSharedSession(t *testing.T) {
 	c := proto.CloneOf(s)
 	c.Id, c.Title, c.Cwd = child, "Started by it", t.TempDir()
 	must(t, f.NoteChild(f.ctx, sessionID, c))
-	refused(t, "forbidden", f.command(p, "session.archive", &apppb.ArchiveSession{SessionId: sessionID}))
+	for _, cascade := range []bool{false, true} {
+		err := f.command(p, "session.archive", &apppb.ArchiveSession{SessionId: sessionID, Cascade: cascade})
+		refused(t, "forbidden", err)
+		if strings.Contains(err.Error(), child) || strings.Contains(err.Error(), c.Title) {
+			t.Fatal("archive revealed a private session")
+		}
+	}
+	refused(t, "forbidden", f.command(p, "session.archiveReviewed", &apppb.ArchiveReviewed{SessionId: sessionID, Descendants: []string{child}}))
+	refused(t, "has_descendants", f.command(p, "session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: sessionID, CancelOnly: true}))
 	for _, id := range []string{sessionID, child} {
 		got := &apppb.Session{}
 		must(t, f.Get(f.ctx, "sessions", id, got))
@@ -239,7 +243,7 @@ func TestManageGuestCannotPromoteCompaction(t *testing.T) {
 	f, p := managed(t)
 	refused(t, "forbidden", f.command(p, "session.compact", &apppb.CompactSession{SessionId: sessionID, Priority: "urgent"}))
 	must(t, f.Enqueue(f.ctx, sessionID, &apppb.QueuedMessage{Command: &apppb.QueuedCommand{Kind: &apppb.QueuedCommand_Compact{Compact: &apppb.CompactSession{SessionId: sessionID}}}}))
-	must(t, f.command(p, "queue.reorder", &apppb.ReorderQueue{SessionId: sessionID, Ids: []int64{3, 1, 2}}))
+	refused(t, "forbidden", f.command(p, "queue.reorder", &apppb.ReorderQueue{SessionId: sessionID, Ids: []int64{3, 1, 2}}))
 	if f.queue(t)[0].Id != 1 {
 		t.Fatal("guest promoted compaction")
 	}

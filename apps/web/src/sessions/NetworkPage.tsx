@@ -11,6 +11,7 @@ import {
   EXITS,
   ExitGrantSchema,
   ExitSchema,
+  RESOURCES,
 } from "@vandra/app";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
@@ -34,6 +35,8 @@ import {
   type Tell,
 } from "./network.ts";
 import { RenameDeviceDialog } from "./RenameDeviceDialog.tsx";
+import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
+import { memoryIndicator } from "./ResourceSummary.tsx";
 import { RevokeDeviceDialog } from "./RevokeDeviceDialog.tsx";
 import { type Route, routeHref } from "./route.ts";
 import { ownTemporary } from "./temporary.ts";
@@ -101,11 +104,13 @@ export function NetworkPage({
     CONNECTIONS,
   );
   const clients = useMemo(() => nodes.map((n) => n.client), [nodes]);
+  const resourceRows = useCollections(clients, RESOURCES);
   const exitRows = useCollections(clients, EXITS);
   const grantRows = useCollections(clients, EXIT_GRANTS);
   const statuses = useExitStatuses(clients);
   const { relays, save } = useRelays(client);
   const [revoking, setRevoking] = useState<string>();
+  const [renamingMachine, setRenamingMachine] = useState<string>();
   const [renaming, setRenaming] = useState<string>();
   const devices = useMemo(
     () => byDevice((deviceRows ?? []).map((r) => decodeDevice(r.data))),
@@ -174,6 +179,7 @@ export function NetworkPage({
     if (relays) void save(relays.urls.filter((saved) => saved !== url));
   };
   const revoked = devices.find((d) => d.key === revoking);
+  const target = nodes.find((n) => n.entry.key === renamingMachine);
   const renamed = devices.find((d) => d.key === renaming);
   const route = (d: { key: string }) => (
     <RouteText label={deviceRoute(graph, d.key)} machine={machineName} />
@@ -231,10 +237,23 @@ export function NetworkPage({
               action={add(t("nodes.add"), { kind: "nodes", add: true })}
             >
               <MachineRows
+                onRename={temporary ? undefined : setRenamingMachine}
+                connected={(key) =>
+                  nodes.some((n) => n.entry.key === key && n.entry.state === "connected")
+                }
                 graph={graph}
                 latency={nodes[0]?.latency}
                 machine={machineName}
-                appName={(key) => appName(key) ?? t("network.noApp")}
+                appName={(key) => {
+                  const index = nodes.findIndex((n) => n.entry.key === key);
+                  const indicator =
+                    nodes[index]?.entry.state === "connected"
+                      ? memoryIndicator(resourceRows[index]?.[0])
+                      : undefined;
+                  return [indicator, appName(key) ?? t("network.noApp")]
+                    .filter(Boolean)
+                    .join(" · ");
+                }}
                 open={(key) => routeHref(machineRoute(key))}
               />
             </AgentAppProjectSection>
@@ -281,6 +300,13 @@ export function NetworkPage({
           </>
         )}
       </AgentAppPage>
+      {target && (
+        <RenameMachineDialog
+          node={target}
+          key={target.entry.key}
+          onClose={() => setRenamingMachine(undefined)}
+        />
+      )}
       {renamed && (
         <RenameDeviceDialog
           key={renamed.key}

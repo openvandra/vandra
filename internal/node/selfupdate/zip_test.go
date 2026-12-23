@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -129,7 +130,7 @@ func TestInstallWindowsAppRelease(t *testing.T) {
 }
 
 func TestWindowsAppKeepsBothExecutablesOnFailure(t *testing.T) {
-	for _, missing := range []string{"node", "app", "ready"} {
+	for _, missing := range []string{windowsAppNode, windowsApp, "ready", "trial"} {
 		t.Run(missing, func(t *testing.T) {
 			dir, stage := t.TempDir(), t.TempDir()
 			if err := os.Mkdir(filepath.Join(dir, "bin"), 0o700); err != nil {
@@ -139,7 +140,18 @@ func TestWindowsAppKeepsBothExecutablesOnFailure(t *testing.T) {
 			app := writeFile(t, filepath.Join(dir, "Vandra.exe"), "old app")
 			archive := writeFile(t, filepath.Join(stage, "release"), string(zipped(t, windowsApp, windowsAppNode)))
 			resumed := false
-			u := Updater{Exe: node, Ready: func(context.Context) (func(), error) {
+			u := Updater{Exe: node}
+			u.Trial = func(_ context.Context, exe string) error {
+				assertFile(t, exe, "new bin/vandra.exe")
+				if missing == "trial" {
+					return errors.New("trial failed")
+				}
+				return nil
+			}
+			u.Ready = func(context.Context) (func(), error) {
+				if missing == "trial" {
+					t.Fatal("stopped the running Node after a failed trial")
+				}
 				if missing == "ready" {
 					return nil, context.Canceled
 				}
@@ -147,9 +159,21 @@ func TestWindowsAppKeepsBothExecutablesOnFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 				return func() { resumed = true }, nil
-			}}
-			if err := u.installWindowsApp(t.Context(), archive, stage, app); err == nil || resumed != (missing != "ready") {
-				t.Fatalf("failed update: %v, resumed: %t", err, resumed)
+			}
+			err := u.installWindowsApp(t.Context(), archive, stage, app)
+			var failure *StageError
+			if missing == "ready" {
+				if !errors.Is(err, context.Canceled) || errors.As(err, &failure) || resumed {
+					t.Fatalf("ready refusal: %v, resumed: %t", err, resumed)
+				}
+			} else {
+				want := StageReplace
+				if missing == "trial" {
+					want = StageTrial
+				}
+				if !errors.As(err, &failure) || failure.Stage != want || resumed != (want == StageReplace) {
+					t.Fatalf("failed update: %+v, resumed: %t, want stage %d", failure, resumed, want)
+				}
 			}
 			assertFile(t, node, "old node")
 			assertFile(t, app, "old app")
