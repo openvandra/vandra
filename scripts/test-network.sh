@@ -475,14 +475,23 @@ kept() {
   shift
   before=$(mktemp) after=$(mktemp)
   at "$machine_kept" kept | sort >"$before"
+  [ -s "$before" ] || fail "could not read what ${machine_kept%%=*} has"
   began=$(date +%s)
   at "$machine_kept" "$@"
   echo "${machine_kept%%=*}: $1 took $(($(date +%s) - began)) s"
-  # The Nodes find each other again within moments of a restart.
-  at "$machine_kept" kept | sort >"$after"
-  lost=$(comm -23 "$before" "$after")
+  # Just after a restart the history can read incomplete, and the Nodes
+  # have yet to find each other: only what stays missing is lost.
+  reads=1
+  while :; do
+    at "$machine_kept" kept | sort >"$after"
+    lost=$(comm -23 "$before" "$after")
+    [ -n "$lost" ] && [ "$reads" -lt 6 ] || break
+    reads=$((reads + 1))
+    sleep 5
+  done
   rm -f "$before" "$after"
-  [ -z "$lost" ] || fail "lost by $1: $lost"
+  [ -z "$lost" ] || fail "lost by $1, after $reads reads: $lost"
+  [ "$reads" -eq 1 ] || echo "${machine_kept%%=*}: all there at read $reads"
   at "$machine_kept" talk "$1-$(date +%s)"
   echo "${machine_kept%%=*}: kept its Network, Nodes, devices, session and replies, and answers"
 }
