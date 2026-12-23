@@ -176,7 +176,9 @@ func (a *App) settleWakeStops(ctx context.Context) error {
 	if err := a.readRows(ctx, wakeStops, func(b []byte) error {
 		var stop wakeStop
 		if err := json.Unmarshal(b, &stop); err != nil {
-			return err
+			// It keeps none of the others from being settled.
+			slog.Warn("a stop left undecided cannot be read", "error", err)
+			return nil
 		}
 		ids = append(ids, stop.Session)
 		return nil

@@ -179,6 +179,23 @@ func TestAStopCutOffWaitsForWhatIsNotTakenOn(t *testing.T) {
 	}
 }
 
+// A stop that cannot be read keeps none of the others from being settled.
+func TestAStopThatCannotBeReadHoldsUpNoOther(t *testing.T) {
+	f, agent, child := residentChild(t)
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return tx.Put(wakeStops, sidA, []byte("{")) }); err != nil {
+		t.Fatal(err)
+	}
+	agent.waits(f, child, keptProcess(), 1000)
+	agent.stopSession = func(string) error { return errors.New("cut off") }
+	f.trims(true)
+	if !f.stopLeft(child) {
+		t.Fatal("nothing to settle")
+	}
+	if err := f.app.settleWakeStops(f.ctx); err != nil || f.stopLeft(child) {
+		t.Fatalf("not settled: %v", err)
+	}
+}
+
 // slowAgent says what it runs only once it is no longer waited for.
 type slowAgent struct{ *residentAgent }
 
