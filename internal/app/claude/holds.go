@@ -15,14 +15,17 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 )
 
-const (
-	// leftoverTimeout bounds ending a process an earlier Node left: long
-	// enough for a holder slow to greet to be tried again.
-	leftoverTimeout = 30 * time.Second
-	// forceAfter is how long a holder has to end its agent once told to,
-	// before the Node ends it itself.
-	forceAfter = 3 * time.Second
-)
+// leftoverTimeout bounds ending a process an earlier Node left through its
+// holder: long enough for a holder slow to greet to be tried again. A
+// variable for tests.
+var leftoverTimeout = 30 * time.Second
+
+// takeTimeout bounds taking on, for a turn, what an earlier Node left.
+const takeTimeout = 10 * time.Second
+
+// forceAfter is how long a holder has to end its agent once told to,
+// before the Node ends it itself.
+const forceAfter = 3 * time.Second
 
 // holds is the directory of the sockets Claude Code's holders serve on,
 // made on first use.
@@ -56,49 +59,40 @@ func (a *Agent) socket(id string) (string, error) {
 var errTurnRunning = errors.New("claude: a turn of this conversation started before the Node restarted is still running; send the message again when it finishes")
 
 // endLeftover ends the Claude Code an earlier Node left on socket, which
-// no turn follows: a new one takes its place.
+// no turn follows: a new one takes its place. A holder that has not let go
+// by leftoverTimeout is ended itself, as is one an earlier try never came
+// back from, at once: asking it again would only cost another try.
 func endLeftover(ctx context.Context, socket string) error {
-	ctx, cancel := context.WithTimeout(ctx, leftoverTimeout)
+	within, cancel := context.WithTimeout(ctx, leftoverTimeout)
 	defer cancel()
-	for {
-		h, err := agentprocess.Attach(ctx, socket)
+	for !stuckOn(socket) && within.Err() == nil {
+		h, err := agentprocess.Attach(within, socket)
 		if errors.Is(err, agentprocess.ErrNotHeld) {
 			return nil
 		}
 		if err == nil {
-			endHeld(ctx, h)
+			endHeld(h)
 		}
 		select {
-		case <-ctx.Done():
-			return fmt.Errorf("claude: ending the process an earlier Node left: %w", ctx.Err())
+		case <-within.Done():
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+	err := ctx.Err()
+	if err == nil {
+		err = agentprocess.ForceSocket(ctx, socket)
+	}
+	if err != nil {
+		return fmt.Errorf("claude: ending the process an earlier Node left: %w", err)
+	}
+	return nil
 }
 
-// endHeld ends the Claude Code h holds through its holder, or, should the
-// holder not see to it, by its process id; then lets the holder go.
-func endHeld(ctx context.Context, h *agentprocess.Held) {
+// endHeld ends the Claude Code h holds, as kill does.
+func endHeld(h *agentprocess.Held) {
 	p := adopt(h)
 	go p.read(h.Output())
-	h.CloseInput()
-	h.Terminate()
-	select {
-	case <-p.done:
-	case <-time.After(termGrace):
-		h.Kill()
-	}
-	select {
-	case <-p.done:
-	case <-time.After(forceAfter):
-		agentprocess.KillAgent(h.Pid)
-		select {
-		case <-p.done:
-		case <-time.After(forceAfter):
-		case <-ctx.Done():
-		}
-	}
-	h.Forget()
+	p.kill()
 }
 
 // takeLeftover takes on the Claude Code an earlier Node left for s,
@@ -111,8 +105,8 @@ func endHeld(ctx context.Context, h *agentprocess.Held) {
 // starts p.read, having arranged to be told of a turn in it. It returns nil
 // when there was none.
 func (a *Agent) takeLeftover(ctx context.Context, socket string, s app.SessionRef) (p *process, midTurn bool, err error) {
-	c, cancel := context.WithTimeout(ctx, adoptTimeout)
-	h, err := agentprocess.Attach(c, socket)
+	c, cancel := context.WithTimeout(ctx, takeTimeout)
+	h, err := a.attach(c, socket)
 	cancel()
 	if errors.Is(err, agentprocess.ErrNotHeld) {
 		return nil, false, nil
@@ -122,7 +116,7 @@ func (a *Agent) takeLeftover(ctx context.Context, socket string, s app.SessionRe
 	}
 	var k kept
 	if json.Unmarshal(h.Tag, &k) != nil || k.Session != s.ID {
-		endHeld(ctx, h)
+		endHeld(h)
 		return nil, false, endLeftover(ctx, socket)
 	}
 	p = adopt(h)

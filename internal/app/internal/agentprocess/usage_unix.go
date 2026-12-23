@@ -23,6 +23,15 @@ func Measure(ctx context.Context, roots []int) (map[int]Usage, error) {
 	if len(roots) == 0 {
 		return map[int]Usage{}, nil
 	}
+	procs, err := list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return trees(procs, roots), nil
+}
+
+// list is every process, as ps lists them now.
+func list(ctx context.Context) ([]listed, error) {
 	cmd := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,pgid=,rss=,lstart=")
 	// lstart is in the C locale's words, in local time.
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
@@ -38,7 +47,7 @@ func Measure(ctx context.Context, roots []int) (map[int]Usage, error) {
 	if err := cmd.Wait(); err != nil {
 		return nil, fmt.Errorf("agentprocess: ps: %w", err)
 	}
-	return trees(procs, roots), nil
+	return procs, nil
 }
 
 // parseListing reads ps's lines of pid, parent, group, resident KiB and

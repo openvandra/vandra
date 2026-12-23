@@ -122,6 +122,7 @@ import {
 import type { ModelChange } from "./modelChoice.ts";
 import { moment } from "./moment.ts";
 import { NameVia } from "./NameVia.ts";
+import { NodeNote } from "./NodeNote.tsx";
 import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
@@ -167,6 +168,7 @@ import { TranscriptLoading } from "./TranscriptLoading.tsx";
 import { TranscriptReading } from "./TranscriptReading.tsx";
 import { TurnFailure } from "./TurnFailure.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
+import { sessionNote } from "./turnNote.ts";
 import {
   elsewhereSince,
   keptByFork,
@@ -566,6 +568,7 @@ export function SessionView({
   // The questions set aside, by their request: new ones show.
   const [aside, setAside] = useState("");
   const notice = turnNotice(session);
+  const note = sessionNote(session);
   const { page: changes, open: openChanges } = useChangesPage(client, session);
   const usageTitle = t("usage.title");
   const usageView = useMemo(
@@ -1245,6 +1248,11 @@ export function SessionView({
                                   <MarkerContent>{t(notice.key)}</MarkerContent>
                                 </Marker>
                               )}
+                            </MessageScrollerItem>
+                          )}
+                          {note && (
+                            <MessageScrollerItem>
+                              <NodeNote note={note} />
                             </MessageScrollerItem>
                           )}
                         </AgentAppColumn>

@@ -48,7 +48,7 @@ func (a *Agent) Dormant(ctx context.Context, s app.SessionRef) bool {
 			if _, lost := cur.proc.h.Exit(); lost == nil {
 				cur.busy, cur.ending = true, make(chan struct{})
 				a.mu.Unlock()
-				a.finish(s.ID, cur)
+				_ = a.finish(s.ID, cur)
 				a.mu.Lock()
 			}
 		default:

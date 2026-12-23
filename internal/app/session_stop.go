@@ -11,8 +11,14 @@ import (
 )
 
 // maxStops bounds the sessions whose processes are asked to stop or start
-// and not yet done.
-const maxStops = 16
+// and not yet done, and maxRoomStops those of them for want of room, which
+// leaves the user some.
+const (
+	maxStops     = 16
+	maxRoomStops = maxStops / 2
+)
+
+var errRoomStops = errors.New("enough processes are being stopped for want of room")
 
 // Stopping is an agent that keeps a process of each session's own between
 // turns, which the user may stop and start.
@@ -29,7 +35,16 @@ type Stopping interface {
 type stopAsk struct {
 	start    bool
 	idleOnly bool
+	// wakes, if set, is why the process is not to be kept for its wakeups.
+	wakes wakesWhy
+	// spare says it goes for want of memory, having nothing to lose.
+	spare bool
 }
+
+func (s stopAsk) forWakes() bool { return s.wakes != wakesWhy{} }
+
+// forRoom says whether the Node itself asks, for want of room.
+func (s stopAsk) forRoom() bool { return s.forWakes() || s.spare }
 
 func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 	var m apppb.StopSession
@@ -131,10 +146,28 @@ func (a *App) stoppable(tx state.Tx, id string) (*apppb.Session, error) {
 }
 
 // askStop records what session id's process is asked to do, the last ask
-// replacing one not yet taken, for step to take once no turn runs.
+// replacing one not yet taken, for step to take once no turn runs; but one
+// for want of room replaces none.
 func (a *App) askStop(id string, ask stopAsk) error {
 	a.mu.Lock()
 	_, asked := a.stopAsks[id]
+	if ask.forRoom() {
+		room := 0
+		for _, asks := range []map[string]stopAsk{a.stopAsks, a.stopping} {
+			for _, other := range asks {
+				if other.forRoom() {
+					room++
+				}
+			}
+		}
+		if asked || room >= maxRoomStops {
+			a.mu.Unlock()
+			if asked {
+				return nil
+			}
+			return errRoomStops
+		}
+	}
 	if !asked && len(a.stopAsks)+len(a.stopping) >= maxStops {
 		a.mu.Unlock()
 		return &state.Rejection{Code: "busy", Message: "too many processes are being stopped or started"}
@@ -172,7 +205,7 @@ func (a *App) takeStop(id string) (stopAsk, bool) {
 		return stopAsk{}, false
 	}
 	delete(a.stopAsks, id)
-	a.stopping[id] = struct{}{}
+	a.stopping[id] = ask
 	return ask, true
 }
 
@@ -205,6 +238,18 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 		a.touch(id)
 		a.pokeProcesses()
 	}()
+	if ask.forWakes() {
+		if err := a.stopWaking(ctx, id, ask.wakes, l); err != nil && ctx.Err() == nil {
+			slog.Warn("a process kept for its wakeups not stopped", "session", id, "error", err)
+		}
+		return
+	}
+	if ask.spare {
+		if err := a.stopIdle(ctx, id, l); err != nil && ctx.Err() == nil {
+			slog.Warn("an idle process not stopped", "session", id, "error", err)
+		}
+		return
+	}
 	st, ok := as[Stopping](l.Agent)
 	if !ok {
 		return
@@ -256,16 +301,17 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 	}
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("session process", "session", id, "start", ask.start, "error", err)
-		if ask.start {
-			a.startFailed(ctx, id, err)
+		// An idle-only stop finding the session at work again is no failure.
+		var refused *state.Rejection
+		if ask.start || !errors.As(err, &refused) {
+			a.processFailed(ctx, id, err)
 		}
 	}
 }
 
-// startFailed records, as a failed turn is, why session id's process did
-// not start, refused since it was asked or failing to: the session shows
-// it.
-func (a *App) startFailed(ctx context.Context, id string, why error) {
+// processFailed records, as a failed turn is, why session id's process did
+// not start or may not have ended: the session shows it.
+func (a *App) processFailed(ctx context.Context, id string, why error) {
 	msg := why.Error()
 	var r *state.Rejection
 	if errors.As(why, &r) {
@@ -281,6 +327,6 @@ func (a *App) startFailed(ctx context.Context, id string, why error) {
 		return saveSession(tx, s)
 	})
 	if err != nil && ctx.Err() == nil {
-		slog.Warn("session process start not recorded", "session", id, "error", err)
+		slog.Warn("session process failure not recorded", "session", id, "error", err)
 	}
 }

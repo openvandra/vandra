@@ -42,7 +42,11 @@ type Running interface {
 // an earlier Node left it with work that may still be going on; Tasks says
 // the process itself lists background tasks at work, false where it does
 // not say; Wakes says when the process is to wake its session, as it
-// scheduled, empty where it has nothing scheduled or does not say.
+// scheduled, empty where it has nothing scheduled or does not say. Wakeups
+// are the first due of what Wakes tells of, and MoreWakeups counts the
+// others; none where the agent only says Wakes. WakeupsStale says they may
+// have changed since the agent listed them. Idle says it is known to have
+// no work of its own and nothing scheduled, false where that is not known.
 type Process struct {
 	Pid           int
 	Provider      string
@@ -50,6 +54,17 @@ type Process struct {
 	Carries       bool
 	Tasks         bool
 	Wakes         string
+	Wakeups       []*apppb.ScheduledWakeup
+	MoreWakeups   int
+	WakeupsStale  bool
+	Idle          bool
+}
+
+// processesSoon is r's processes, asked for no longer than processesAsk.
+func processesSoon(ctx context.Context, r Running) (map[string]Process, error) {
+	ctx, cancel := context.WithTimeout(ctx, processesAsk)
+	defer cancel()
+	return r.Processes(ctx)
 }
 
 // processesNow is each agent process running now, by session id, measured.

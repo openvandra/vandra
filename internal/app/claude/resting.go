@@ -20,7 +20,7 @@ func (a *Agent) StopResting(context.Context) error {
 	a.mu.Unlock()
 	var wg sync.WaitGroup
 	for id, cur := range ending {
-		wg.Go(func() { a.finish(id, cur) })
+		wg.Go(func() { _ = a.finish(id, cur) })
 	}
 	wg.Wait()
 	return nil

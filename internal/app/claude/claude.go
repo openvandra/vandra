@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 )
@@ -113,6 +114,10 @@ type Agent struct {
 
 	mu    sync.Mutex
 	procs map[string]*session
+	// strays are the holders of Claude Codes not taken on, by session;
+	// adopting has a lock for each socket being taken on, or to be again.
+	strays   map[string]agentprocess.Server
+	adopting map[string]*sync.Mutex
 	// woke is told the sessions whose Claude Code begins a turn on its own;
 	// tasked says which have background tasks running, and whether that is
 	// known yet.
@@ -159,6 +164,8 @@ type session struct {
 	// ending, while its process is being ended, is closed once it has
 	// ended and the session is free for another; busy is set meanwhile.
 	ending chan struct{}
+	// endErr, set before ending closes, says why it may still run.
+	endErr error
 	// doneSince is since when its session has been known to have no
 	// background tasks, as the retire loop last looked; zero while not.
 	doneSince time.Time
@@ -351,9 +358,10 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		case c.carries && !c.sameRun:
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case c.carries || alive && !cur.retire && same && current:
+		case c.carries || alive && same && (!cur.retire && current || waking(cur)):
 			// One that woke, or may be about to, carries the turn it begins;
-			// one carrying work, with the tools and program it has.
+			// one carrying work, or with a wakeup scheduled, with the tools
+			// and program it has.
 			cur.busy = true
 			a.mu.Unlock()
 			return cur.proc, nil, nil
@@ -382,7 +390,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	a.procs[s.ID] = slot
 	a.mu.Unlock()
 	if evict != nil {
-		a.finish(evictID, evict)
+		_ = a.finish(evictID, evict)
 	}
 	if stale != nil {
 		stale.close()
@@ -426,8 +434,12 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			}
 			return nil, p.caughtUp, nil
 		}
+		if err != nil {
+			a.markStray(s.ID, socket)
+		}
 	}
 	if err == nil {
+		noteSession(socket, s.ID)
 		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
 		args := a.args(s, settings)
 		resumes = slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--resume=") })
@@ -494,27 +506,40 @@ func (a *Agent) noTasks(id string) bool {
 
 // finish ends cur's process, marked as ending for session id, and what
 // its holder leaves; then forgets cur, letting a turn waiting for it go
-// on.
-func (a *Agent) finish(id string, cur *session) {
+// on. An error says that something may still run; the session is free all
+// the same, and stopping it again tries again.
+func (a *Agent) finish(id string, cur *session) error {
 	if finishing != nil {
 		finishing(id)
 	}
+	var err error
 	if cur.proc != nil {
-		cur.proc.close()
+		err = cur.proc.endIdle()
 	}
-	if socket, err := a.socket(id); err == nil {
-		_ = endLeftover(context.Background(), socket)
+	if socket, serr := a.socket(id); serr == nil {
+		err = errors.Join(err, endLeftover(context.Background(), socket))
+		if err == nil {
+			_ = os.Remove(socket + sessionFile)
+		} else {
+			// Still listed, to be stopped again.
+			a.markStray(id, socket)
+		}
+	}
+	if err != nil {
+		slog.Warn("a session's Claude Code may still run", "session", id, "error", err)
 	}
 	a.mu.Lock()
 	if a.procs[id] == cur {
 		delete(a.procs, id)
 	}
+	cur.endErr = err
 	settles := a.settles
 	a.mu.Unlock()
 	close(cur.ending)
 	if cur.retire && settles != nil {
 		settles(id)
 	}
+	return err
 }
 
 // PruneAround has room made first from sessions tasked says have no
@@ -528,12 +553,14 @@ func (a *Agent) PruneAround(tasked func(id string) (tasked, known bool)) {
 // idlest is the session whose process has gone longest without a turn,
 // among those that may be ended to make room: ended already, or at rest
 // and known done with any work of their own, as settled says. One that may
-// carry work, or whose tasks are not known, is never ended for room.
+// carry work, or whose tasks are not known, is never ended for room, nor
+// one with a wakeup scheduled: the Node, which can tell its session, ends
+// those there are too many of.
 // Called with a.mu held.
 func (a *Agent) idlest() string {
 	var id string
 	for k, cur := range a.procs {
-		if cur.busy || cur.ending != nil || cur.proc == nil || !settled(cur) {
+		if cur.busy || cur.ending != nil || cur.proc == nil || !settled(cur) || waking(cur) {
 			continue
 		}
 		if id == "" || cur.used.Before(a.procs[id].used) {

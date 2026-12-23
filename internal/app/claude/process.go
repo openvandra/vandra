@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,8 @@ const (
 	exitGrace = time.Second
 	// termGrace bounds waiting for Claude Code to stop before killing its tree.
 	termGrace = 2 * time.Second
+	// closeGrace bounds waiting for one at rest to end by itself.
+	closeGrace = 2 * time.Second
 )
 
 // writeTimeout bounds Claude Code taking one frame of input: one that
@@ -199,6 +202,9 @@ type kept struct {
 	Tasks       bool            `json:"tasks,omitempty"`
 	// Installed is the program it runs, as Installed named it.
 	Installed string `json:"installed,omitempty"`
+	// Wakeups is what it was known to have scheduled at rest: what changed
+	// since is in the output the holder replays.
+	Wakeups *keptWakeups `json:"wakeups,omitempty"`
 }
 
 type listener struct {
@@ -315,6 +321,7 @@ func adopt(h *agentprocess.Held) *process {
 	p.commands, p.nativeCommands = decodeCommands(k.Commands), k.Commands
 	p.mcp.tools, p.mcp.key = k.Tools, k.ToolsKey
 	p.woken, p.session, p.resting, p.native, p.tasks = k.Woken, k.Session, k.Resting, k.Native, k.Tasks
+	p.wakeups = k.Wakeups.wakeups()
 	p.replayUnknown = h.Replay < 0
 	p.inherited = true
 	var init struct {
@@ -328,7 +335,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed})
+	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed, Wakeups: p.wakeups.keep()})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)
@@ -382,8 +389,8 @@ func (p *process) read(out io.Reader) {
 			continue
 		}
 		if f.Type == "assistant" {
-			if called, durable := schedules(f.Message); called {
-				p.scheduling(durable)
+			if tools := schedules(f.Message); tools.any() {
+				p.scheduling(tools)
 			}
 		}
 		// A turn's result is taken as ending it only once routed, below,
@@ -863,38 +870,64 @@ func (p *process) takeRecovered() *sent {
 
 // kill ends Claude Code and everything it started, allowing a bounded grace
 // period on platforms that support graceful termination.
-func (p *process) kill() {
-	p.h.CloseInput()
-	p.h.Terminate()
-	select {
-	case <-p.done:
-	case <-time.After(termGrace):
-	}
-	p.h.Kill()
-	<-p.done
-	p.h.Forget()
-}
+func (p *process) kill() { p.logged(p.end()) }
 
 // abort ends Claude Code at once, without a word to it: told its input
 // ended, or asked to end, one waiting on a tool call takes the call for
 // interrupted and asks the model on, before it ends.
-func (p *process) abort() {
-	p.h.Kill()
-	<-p.done
-	p.h.Forget()
-}
+func (p *process) abort() { p.logged(p.endNow()) }
 
 // close lets an idle Claude Code finish writing its transcript, then kills
-// it if it lingers; what it leaves running goes with it. It says whether
-// Claude Code ended by itself.
-func (p *process) close() bool {
-	p.h.CloseInput()
+// it if it lingers; what it leaves running goes with it.
+func (p *process) close() { p.logged(p.endIdle()) }
+
+func (p *process) logged(err error) {
+	if err != nil {
+		slog.Warn("a Claude Code may still run", "pid", p.h.Pid, "error", err)
+	}
+}
+
+// endIdle, end and endNow are close, kill and abort, each within a bound
+// whatever Claude Code or its holder does: an error says what may still
+// run. The holder is told on the side, as one that is wedged takes nothing.
+func (p *process) endIdle() error {
+	go p.h.CloseInput()
+	if p.endsWithin(closeGrace) {
+		p.h.Forget()
+		return nil
+	}
+	return p.end()
+}
+
+func (p *process) end() error {
+	go func() {
+		p.h.CloseInput()
+		p.h.Terminate()
+	}()
+	p.endsWithin(termGrace)
+	return p.endNow()
+}
+
+func (p *process) endNow() error {
+	// What it left running goes too, if it ended by itself.
+	go p.h.Kill()
+	if !p.endsWithin(forceAfter) {
+		if err := p.h.Force(); err != nil {
+			p.h.Release()
+			return fmt.Errorf("claude: %w", err)
+		}
+		// Its output has ended with the connection.
+		p.endsWithin(exitGrace)
+	}
+	p.h.Forget()
+	return nil
+}
+
+func (p *process) endsWithin(d time.Duration) bool {
 	select {
 	case <-p.done:
-		p.h.Forget()
 		return true
-	case <-time.After(2 * time.Second):
-		p.kill()
+	case <-time.After(d):
 		return false
 	}
 }

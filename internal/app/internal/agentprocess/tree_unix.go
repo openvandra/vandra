@@ -32,7 +32,3 @@ func StartTied(cmd *exec.Cmd) (*Tree, error) {
 
 func (t *Tree) Terminate() { _ = syscall.Kill(-t.pid, syscall.SIGTERM) }
 func (t *Tree) Kill()      { _ = syscall.Kill(-t.pid, syscall.SIGKILL) }
-
-// KillAgent stops the agent a holder runs as pid, with what it started,
-// for when its holder does not.
-func KillAgent(pid int) { _ = syscall.Kill(-pid, syscall.SIGKILL) }

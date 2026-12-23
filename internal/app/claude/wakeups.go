@@ -29,46 +29,6 @@ const stopHook = "stop"
 // answer, as while no Node is there to give one, before it goes on.
 const hookTimeout = 5
 
-// maxSchedule bounds the schedule shown of a wakeup.
-const maxSchedule = 40
-
-// wakeups is what is known of those a process has scheduled.
-type wakeups struct {
-	// known says the list is as Claude Code last gave it, and nothing was
-	// scheduled since, or that there was never a turn to schedule any.
-	known bool
-	// called says a tool that schedules was called since, which the
-	// transcript may not tell of yet.
-	called bool
-	// durable says one was saved in the project, which no list has: only
-	// the end of the process clears it.
-	durable bool
-	// fresh says the process began its conversation, so that all it
-	// scheduled was seen; of any other the transcript tells.
-	fresh bool
-	count int
-	// next is when the first is due, in Unix milliseconds, zero where
-	// Claude Code does not say; schedule is one's cron expression.
-	next     int64
-	schedule string
-	// seen moves on with all that is learnt of them.
-	seen int
-}
-
-// text says when the session is to wake, empty with nothing scheduled as
-// far as known.
-func (w wakeups) text(now time.Time) string {
-	switch at := time.UnixMilli(w.next); {
-	case w.count == 0:
-		return ""
-	case at.After(now):
-		return "next at " + at.Format("2006-01-02 15:04 -07:00")
-	case w.schedule != "":
-		return "cron " + w.schedule
-	}
-	return "time unknown"
-}
-
 // hookFrame consumes the hooks registered at start. Each is answered at
 // once, as Claude Code holds its turn open for the answer.
 func (p *process) hookFrame(f frame) bool {
@@ -122,54 +82,48 @@ func (p *process) initWakeups() {
 	}
 }
 
-// wakeup is one of those Claude Code lists.
-type wakeup struct {
-	Schedule string `json:"schedule"`
-	Next     int64  `json:"next_fire_at"`
-}
-
-// take takes the list Claude Code gave. None, or one in another shape, as
-// from an older release, leaves what is scheduled unknown.
-func (w *wakeups) take(crons *[]wakeup) {
+// scheduling notes that Claude Code scheduled something, with tools: until
+// its next Stop hook, which an interrupted turn never gets to, what is not
+// known.
+func (p *process) scheduling(tools schedulers) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	w := &p.wakeups
+	w.known, w.called = false, true
+	w.durable = w.durable || tools.Durable
+	w.since.Cron, w.since.Self = w.since.Cron || tools.Cron, w.since.Self || tools.Self
 	w.seen++
-	w.known, w.called = crons != nil, false
-	if !w.known {
-		return
-	}
-	w.count, w.next, w.schedule = len(*crons), 0, ""
-	for _, c := range *crons {
-		if c.Next > 0 && (w.next == 0 || c.Next < w.next) {
-			w.next = c.Next
-		}
-		if w.schedule == "" && len(c.Schedule) <= maxSchedule {
-			w.schedule = c.Schedule
-		}
-	}
 }
 
-// scheduling notes that Claude Code scheduled something: until its next
-// Stop hook, which an interrupted turn never gets to, what is not known.
-func (p *process) scheduling(durable bool) {
+// wakesNow has out say when p is to wake its session, as far as known, and
+// whether it is known to be never.
+func (p *process) wakesNow(out *app.Process) (never bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.wakeups.known, p.wakeups.called = false, true
-	p.wakeups.durable = p.wakeups.durable || durable
-	p.wakeups.seen++
+	out.Wakes = p.wakeups.text(time.Now())
+	out.Wakeups, out.MoreWakeups = p.wakeups.scheduled()
+	out.WakeupsStale = p.wakeups.count > 0 && !p.wakeups.known
+	return p.wakeups.known && p.wakeups.count == 0 && !p.wakeups.durable
 }
 
-// wakesNow says when p is to wake its session, empty if not known to.
-func (p *process) wakesNow() string {
+// waking says whether cur's process is known to have a wakeup scheduled,
+// which ends with it: it is work of its own to come, though it is settled.
+func waking(cur *session) bool {
+	p := cur.proc
+	if p == nil || !p.alive() {
+		return false
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.wakeups.text(time.Now())
+	return p.wakeups.count > 0
 }
 
-// schedules says whether message, an assistant's, calls a tool that
-// schedules a wakeup, and whether to save it in the project. One that
-// cannot be read and names the tool may schedule.
-func schedules(message []byte) (called, durable bool) {
+// schedules says which tools that schedule a wakeup message, an
+// assistant's, calls. One that cannot be read and names one may have
+// called any.
+func schedules(message []byte) (called schedulers) {
 	if !namesSchedule(message) {
-		return false, false
+		return called
 	}
 	var m struct {
 		Content []struct {
@@ -179,22 +133,25 @@ func schedules(message []byte) (called, durable bool) {
 		} `json:"content"`
 	}
 	if json.Unmarshal(message, &m) != nil {
-		return true, false
+		return schedulers{Cron: true, Self: true}
 	}
 	for _, c := range m.Content {
-		if c.Type != "tool_use" || c.Name != "CronCreate" && c.Name != "ScheduleWakeup" {
-			continue
-		}
-		called = true
-		var in struct {
-			Durable json.RawMessage `json:"durable"`
-		}
-		if c.Name == "CronCreate" && json.Unmarshal(c.Input, &in) == nil {
-			// Claude Code takes the word for the value.
-			durable = durable || string(in.Durable) == `true` || string(in.Durable) == `"true"`
+		switch {
+		case c.Type != "tool_use":
+		case c.Name == "ScheduleWakeup":
+			called.Self = true
+		case c.Name == "CronCreate":
+			called.Cron = true
+			var in struct {
+				Durable json.RawMessage `json:"durable"`
+			}
+			if json.Unmarshal(c.Input, &in) == nil {
+				// Claude Code takes the word for the value.
+				called.Durable = called.Durable || string(in.Durable) == `true` || string(in.Durable) == `"true"`
+			}
 		}
 	}
-	return called, durable
+	return called
 }
 
 func namesSchedule(b []byte) bool {
@@ -241,11 +198,11 @@ func everScheduled(ctx context.Context, path string) (ever, durable bool, err er
 		if e.Type != "assistant" {
 			continue
 		}
-		called, saved := schedules(e.Message)
-		if saved {
+		called := schedules(e.Message)
+		if called.Durable {
 			return true, true, nil
 		}
-		ever = ever || called
+		ever = ever || called.any()
 	}
 }
 

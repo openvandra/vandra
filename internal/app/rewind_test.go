@@ -109,7 +109,7 @@ func TestRewindRefusesPendingProcessChanges(t *testing.T) {
 				if strings.HasPrefix(phase, "asked") {
 					f.app.stopAsks[sid] = stopAsk{start: phase == "asked start"}
 				} else {
-					f.app.stopping[sid] = struct{}{}
+					f.app.stopping[sid] = stopAsk{}
 				}
 				f.app.mu.Unlock()
 				defer func() {

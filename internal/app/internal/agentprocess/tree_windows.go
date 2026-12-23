@@ -101,14 +101,3 @@ func (t *Tree) Terminate() { t.Kill() }
 func (t *Tree) Kill() {
 	t.once.Do(func() { _ = windows.CloseHandle(t.job) })
 }
-
-// KillAgent stops the agent a holder runs as pid, for when its holder does
-// not; what it started goes with the holder's job.
-func KillAgent(pid int) {
-	p, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, uint32(pid))
-	if err != nil {
-		return
-	}
-	defer func() { _ = windows.CloseHandle(p) }()
-	_ = windows.TerminateProcess(p, 1)
-}

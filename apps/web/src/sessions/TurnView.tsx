@@ -43,6 +43,7 @@ import { messageEnvelope } from "./messageEnvelope.ts";
 import type { Entry, TaskNews } from "./model.ts";
 import { modelLabel } from "./modelLabel.ts";
 import { NameVia } from "./NameVia.ts";
+import { NodeNote } from "./NodeNote.tsx";
 import { nodeToolStep } from "./NodeToolStep.tsx";
 import { OpenBeside } from "./OpenBeside.tsx";
 import { Plan } from "./Plan.tsx";
@@ -485,8 +486,9 @@ export const TurnView = memo(function TurnView({
       via={row.entries.length === 0 ? via : undefined}
     />
   );
+  const note = row.note && <NodeNote note={row.note} />;
   // A turn that failed before its agent showed anything is only why.
-  if (failed && row.entries.length === 0) return failed;
+  if ((failed || note) && row.entries.length === 0) return failed || note;
   const running = row.state === "running";
   const stopped = row.state === "stopped";
   const answer = running ? "" : answerText(row.entries);
@@ -538,6 +540,7 @@ export const TurnView = memo(function TurnView({
         />
         {read.length > 0 && <Sources sources={read} />}
         {failed}
+        {note}
         {!running && (
           <AgentTurnFooter visibility={last ? "always" : "hover"}>
             {answer && (

@@ -3964,7 +3964,19 @@ type PluginProcess struct {
 	Tasks bool `protobuf:"varint,5,opt,name=tasks,proto3" json:"tasks,omitempty"`
 	// wakes says when the process is to wake its session, as scheduled in
 	// it, for a person to read; empty with nothing known to be scheduled.
-	Wakes         string `protobuf:"bytes,6,opt,name=wakes,proto3" json:"wakes,omitempty"`
+	Wakes string `protobuf:"bytes,6,opt,name=wakes,proto3" json:"wakes,omitempty"`
+	// wakeups are at most 32 of those wakes tells of, and more_wakeups
+	// counts the others. None with wakes set is a plugin that does not say.
+	Wakeups     []*ScheduledWakeup `protobuf:"bytes,7,rep,name=wakeups,proto3" json:"wakeups,omitempty"`
+	MoreWakeups uint32             `protobuf:"varint,8,opt,name=more_wakeups,json=moreWakeups,proto3" json:"more_wakeups,omitempty"`
+	// wakeups_stale says those are as they were before something changed
+	// them that the agent has not listed yet, as in a turn cut short: there
+	// may be others by now, and some may be gone.
+	WakeupsStale bool `protobuf:"varint,9,opt,name=wakeups_stale,json=wakeupsStale,proto3" json:"wakeups_stale,omitempty"`
+	// idle says the process is known to have no work of its own and nothing
+	// scheduled, so that nothing is lost as it ends. Unset where that is not
+	// known, as with a plugin that does not say.
+	Idle          bool `protobuf:"varint,10,opt,name=idle,proto3" json:"idle,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4039,6 +4051,34 @@ func (x *PluginProcess) GetWakes() string {
 		return x.Wakes
 	}
 	return ""
+}
+
+func (x *PluginProcess) GetWakeups() []*ScheduledWakeup {
+	if x != nil {
+		return x.Wakeups
+	}
+	return nil
+}
+
+func (x *PluginProcess) GetMoreWakeups() uint32 {
+	if x != nil {
+		return x.MoreWakeups
+	}
+	return 0
+}
+
+func (x *PluginProcess) GetWakeupsStale() bool {
+	if x != nil {
+		return x.WakeupsStale
+	}
+	return false
+}
+
+func (x *PluginProcess) GetIdle() bool {
+	if x != nil {
+		return x.Idle
+	}
+	return false
 }
 
 // PluginSettled names a session whose process an earlier Node left has
@@ -5348,14 +5388,19 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x02ok\x18\x04 \x01(\bR\x02ok\x12\x19\n" +
 	"\bstop_run\x18\x05 \x01(\tR\astopRun\"R\n" +
 	"\x12PluginLiveSessions\x12<\n" +
-	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"\xa5\x01\n" +
+	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"\xbb\x02\n" +
 	"\rPluginProcess\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03pid\x18\x02 \x01(\x03R\x03pid\x12\x1f\n" +
 	"\bprovider\x18\x03 \x01(\tH\x00R\bprovider\x88\x01\x01\x12\x18\n" +
 	"\acarries\x18\x04 \x01(\bR\acarries\x12\x14\n" +
 	"\x05tasks\x18\x05 \x01(\bR\x05tasks\x12\x14\n" +
-	"\x05wakes\x18\x06 \x01(\tR\x05wakesB\v\n" +
+	"\x05wakes\x18\x06 \x01(\tR\x05wakes\x128\n" +
+	"\awakeups\x18\a \x03(\v2\x1e.vandra.app.v1.ScheduledWakeupR\awakeups\x12!\n" +
+	"\fmore_wakeups\x18\b \x01(\rR\vmoreWakeups\x12#\n" +
+	"\rwakeups_stale\x18\t \x01(\bR\fwakeupsStale\x12\x12\n" +
+	"\x04idle\x18\n" +
+	" \x01(\bR\x04idleB\v\n" +
 	"\t_provider\"\x1f\n" +
 	"\rPluginSettled\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"#\n" +
@@ -5526,7 +5571,8 @@ var file_vandra_app_v1_agent_plugin_proto_goTypes = []any{
 	(*BridgeTurn)(nil),                 // 92: vandra.app.v1.BridgeTurn
 	(*ExitAttestation)(nil),            // 93: vandra.app.v1.ExitAttestation
 	(*BridgeEvent)(nil),                // 94: vandra.app.v1.BridgeEvent
-	(*CommandPort)(nil),                // 95: vandra.app.v1.CommandPort
+	(*ScheduledWakeup)(nil),            // 95: vandra.app.v1.ScheduledWakeup
+	(*CommandPort)(nil),                // 96: vandra.app.v1.CommandPort
 }
 var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
 	80, // 0: vandra.app.v1.PluginInfo.permissions:type_name -> vandra.app.v1.PermissionLevel
@@ -5574,17 +5620,18 @@ var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
 	53, // 42: vandra.app.v1.PluginOutside.sessions:type_name -> vandra.app.v1.PluginOutsideSession
 	3,  // 43: vandra.app.v1.PluginCommandOutputRequest.session:type_name -> vandra.app.v1.PluginSessionRef
 	56, // 44: vandra.app.v1.PluginLiveSessions.sessions:type_name -> vandra.app.v1.PluginLiveSession
-	60, // 45: vandra.app.v1.PluginProcesses.processes:type_name -> vandra.app.v1.PluginProcess
-	3,  // 46: vandra.app.v1.PluginFollowWoken.session:type_name -> vandra.app.v1.PluginSessionRef
-	76, // 47: vandra.app.v1.PluginContextWindows.entries:type_name -> vandra.app.v1.PluginContextWindow
-	3,  // 48: vandra.app.v1.PluginStopCommand.session:type_name -> vandra.app.v1.PluginSessionRef
-	3,  // 49: vandra.app.v1.PluginCommandPortsRequest.session:type_name -> vandra.app.v1.PluginSessionRef
-	95, // 50: vandra.app.v1.PluginCommandPorts.ports:type_name -> vandra.app.v1.CommandPort
-	51, // [51:51] is the sub-list for method output_type
-	51, // [51:51] is the sub-list for method input_type
-	51, // [51:51] is the sub-list for extension type_name
-	51, // [51:51] is the sub-list for extension extendee
-	0,  // [0:51] is the sub-list for field type_name
+	95, // 45: vandra.app.v1.PluginProcess.wakeups:type_name -> vandra.app.v1.ScheduledWakeup
+	60, // 46: vandra.app.v1.PluginProcesses.processes:type_name -> vandra.app.v1.PluginProcess
+	3,  // 47: vandra.app.v1.PluginFollowWoken.session:type_name -> vandra.app.v1.PluginSessionRef
+	76, // 48: vandra.app.v1.PluginContextWindows.entries:type_name -> vandra.app.v1.PluginContextWindow
+	3,  // 49: vandra.app.v1.PluginStopCommand.session:type_name -> vandra.app.v1.PluginSessionRef
+	3,  // 50: vandra.app.v1.PluginCommandPortsRequest.session:type_name -> vandra.app.v1.PluginSessionRef
+	96, // 51: vandra.app.v1.PluginCommandPorts.ports:type_name -> vandra.app.v1.CommandPort
+	52, // [52:52] is the sub-list for method output_type
+	52, // [52:52] is the sub-list for method input_type
+	52, // [52:52] is the sub-list for extension type_name
+	52, // [52:52] is the sub-list for extension extendee
+	0,  // [0:52] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_agent_plugin_proto_init() }

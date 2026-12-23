@@ -281,7 +281,8 @@ func (testAgent) CommandPorts(_ context.Context, s app.SessionRef, tasks []strin
 }
 
 func (testAgent) Processes(context.Context) (map[string]app.Process, error) {
-	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343, Tasks: true, Wakes: "cron 17 3 * * *"}}, nil
+	return map[string]app.Process{"s1": {Pid: 4242, Provider: "", ProviderKnown: true, Carries: true}, "s2": {Pid: 4343, Tasks: true, Wakes: "cron 17 3 * * *",
+		Wakeups: []*apppb.ScheduledWakeup{{Kind: apppb.WakeupKind_WAKEUP_KIND_SELF, DueMs: 7}}, MoreWakeups: 2, WakeupsStale: true}, "s3": {Pid: 4444, Idle: true}}, nil
 }
 
 func (testAgent) Forks() {}
@@ -655,7 +656,15 @@ func TestClaudesInterfacesRunThroughThePlugin(t *testing.T) {
 	if ports, err := p.CommandPorts(t.Context(), app.SessionRef{ID: "s1", Native: "n1"}, []string{"web"}); err != nil || len(ports) != 1 || ports[0].GetPort() != 8080 || ports[0].GetTask() != "web" {
 		t.Fatalf("command ports: %v %v", ports, err)
 	}
-	if got, err := p.Processes(t.Context()); err != nil || got["s1"] != (app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) || got["s2"] != (app.Process{Pid: 4343, Tasks: true, Wakes: "cron 17 3 * * *"}) || len(got) != 2 {
+	got, err := p.Processes(t.Context())
+	s2 := got["s2"]
+	if w := s2.Wakeups; len(w) != 1 || w[0].GetKind() != apppb.WakeupKind_WAKEUP_KIND_SELF || w[0].GetDueMs() != 7 {
+		t.Fatalf("wakeups: %v", w)
+	}
+	s2.Wakeups = nil
+	if err != nil || !reflect.DeepEqual(got["s1"], app.Process{Pid: 4242, ProviderKnown: true, Carries: true}) ||
+		!reflect.DeepEqual(s2, app.Process{Pid: 4343, Tasks: true, Wakes: "cron 17 3 * * *", MoreWakeups: 2, WakeupsStale: true}) ||
+		!reflect.DeepEqual(got["s3"], app.Process{Pid: 4444, Idle: true}) || len(got) != 3 {
 		t.Fatalf("processes: %v %v", got, err)
 	}
 
