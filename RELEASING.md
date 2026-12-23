@@ -334,6 +334,59 @@ release key. To try a real update without any Node seeing it:
 
 Don't open a second Vandra app to test: apps share one state directory.
 
+### On a Network of its own
+
+`scripts/test-network.sh` keeps a separate Network on other machines, running
+the signed packages of published releases, to take an update there first and
+only then on the Nodes in use. Name the machines as `ssh` knows them, a Linux
+one first; a Mac that has a Vandra of its own is named `mac-node=HOST` and runs
+only the command there:
+
+```sh
+export VANDRA_TEST_NETWORK="linux=HOST mac=HOST"
+scripts/test-network.sh up 0.2.0         # install, start and join them
+scripts/test-network.sh upgrade 0.2.1    # through the Nodes' own updates
+scripts/test-network.sh watch 10         # nothing may change for 10 minutes
+scripts/test-network.sh rollback 0.2.0   # put the older packages back
+scripts/test-network.sh down             # stop it and delete its directories
+```
+
+It needs `gh`, `jq` and OpenSSL 3 here (macOS's own `openssl` is LibreSSL and
+cannot check the signatures), `jq` on the machines, and someone signed in at
+the screen of a `mac=` one, as the user `ssh` signs in as. A machine keeps the
+kind it was set up as: named as another, every command refuses before
+touching any of them.
+
+`upgrade` and `rollback` fail unless each Node then runs the official build
+and still has its Network, Nodes, devices, session and replies. `watch` fails
+where a Node is stopped or cannot be reached. Only the fake agent is offered,
+and no Node there signs in to anything. The Nodes are told of the one release
+named, not of the latest, also after a rollback. Run again on a Node that has
+the version already, either says that there is nothing to compare with.
+
+`rollback` goes on where an update broke something: a Node that is stopped, or
+has lost its session, is rolled back too, with nothing to compare with, which
+it says. It fails at the end where the session is still missing. A Node that
+runs but does not answer cannot say whether a turn is running, so `rollback`
+stops there, after up to two minutes; `rollback 0.2.0 --unanswered` ends that
+Node, with any turn in it, and goes on. An `upgrade` of a `mac-node=` cut off
+between installing and restarting refuses to run again: `rollback` undoes it.
+
+`down` deletes `~/vandra-test-network` and nothing else. What the app keeps
+under its bundle id in `~/Library`, and in the login keychain, is any
+Vandra's on that Mac: `down` names what it finds and leaves it, and the next
+`up` there refuses until someone has removed it.
+
+The script as it is now has run only in containers, against real Linux Nodes
+and a stand-in for the Mac app. It has not been tried with:
+
+- a real Mac: starting the app, the app's own update, the check for someone at
+  the screen and the signature checks;
+- a real `mac-node=`: `upgrade` and `rollback`;
+- an `ssh` connection or a download that really breaks off;
+- `mark` on a real machine;
+- `rollback --unanswered` on a Mac app that hangs.
+
 ## Linux service
 
 A Node exits for systemd to restart it only under a unit that marks it as
