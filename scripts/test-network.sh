@@ -8,7 +8,8 @@
 #   scripts/test-network.sh watch [MINUTES]    see that each stays as it is, 10
 #   scripts/test-network.sh upgrade VERSION    update each, as its owner would
 #   scripts/test-network.sh rollback VERSION   put an older release back
-#   scripts/test-network.sh down               stop and delete all of it
+#   scripts/test-network.sh down               stop it and delete its directories
+#   scripts/test-network.sh mark               name the kind in markers without
 #
 # The machines come from VANDRA_TEST_NETWORK, names ssh knows, such as
 # "linux=one mac=two": the first is a Linux one, whose Node starts the
@@ -21,13 +22,16 @@
 # offered.
 #
 # Everything is under ~/vandra-test-network on each machine, which holds a
-# marker this script wrote; without it nothing there is touched. Each
-# command can be run again. Needs gh, OpenSSL 3, ssh and jq, and jq on the
+# marker this script wrote, naming the kind the machine was set up as; without
+# it, or named as another kind, nothing there is touched. "mark" adds the kind
+# to a marker of before it was kept, once what runs there shows it. Each
+# command can be run again. Needs gh, jq, ssh and OpenSSL here, and jq on the
 # machines. VANDRA_TEST_PORT changes the port, 17978.
 #
-# The app keeps what is not its Node's in the places app_leftovers lists,
-# which cannot be moved: they are checked to be empty before the first
-# start, and so are this Network's to delete.
+# The app keeps things of its pages under its bundle id in ~/Library, which
+# cannot be moved and are any Vandra's on that Mac. They are checked to be
+# absent before the first start. down deletes the directory and nothing
+# else: what it finds outside, it names.
 set -eu
 
 port=${VANDRA_TEST_PORT:-17978}
@@ -46,21 +50,40 @@ checked_version() {
 sha() {
   if [ "$kind" = mac ]; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1
 }
-# owned refuses to go on in a folder this script did not make.
+marker() { printf '%s\n%s\n' "$root" "$named"; }
+# owned says whether this script made the directory, for this kind of machine.
 owned() {
-  [ -d "$root" ] && [ ! -L "$root" ] && [ "$(cat "$root/.vandra-test-network" 2>/dev/null)" = "$root" ]
+  [ -d "$root" ] && [ ! -L "$root" ] && [ "$(cat "$root/.vandra-test-network" 2>/dev/null)" = "$(marker)" ]
 }
-# app_leftovers are what the app keeps outside its own directories.
-app_leftovers() {
+# app_places are where the app keeps things under its bundle id, and those of
+# any Vandra, which the app here is told not to use. None is this Network's
+# to delete.
+app_places() {
   for path in "WebKit/$bundle" "Caches/$bundle" "HTTPStorages/$bundle" "HTTPStorages/$bundle.binarycookies" \
-    "Preferences/$bundle.plist" "Saved Application State/$bundle.savedState" "Logs/Vandra" "Application Support/vandra"; do
+    "Preferences/$bundle.plist" "Saved Application State/$bundle.savedState"; do
     printf '%s\n' "$HOME/Library/$path"
   done
-  printf '%s\n' "$HOME/Vandra" "$(getconf DARWIN_USER_TEMP_DIR)$bundle" "$(getconf DARWIN_USER_CACHE_DIR)$bundle"
+  for name in DARWIN_USER_TEMP_DIR DARWIN_USER_CACHE_DIR; do
+    directory=$(getconf "$name") || continue
+    case "$directory" in /*/) printf '%s\n' "$directory$bundle" ;; esac
+  done
+  printf '%s\n' "$HOME/Vandra" "$HOME/Library/Logs/Vandra" "$HOME/Library/Application Support/vandra"
 }
+present() {
+  while IFS= read -r path; do
+    if [ -e "$path" ] || [ -L "$path" ]; then printf '%s\n' "$path"; fi
+  done
+}
+# shellcheck disable=SC2009 # Told by the program alone, not by arguments.
 installed_vandra() {
   [ -e /Applications/Vandra.app ] || [ -e "$HOME/Applications/Vandra.app" ] ||
-    [ -e "$HOME/Library/Application Support/vandra" ]
+    [ -e "$HOME/Library/Application Support/vandra" ] || [ -e "$HOME/Library/LaunchAgents/vandra.node.plist" ] ||
+    ps -ww -Ao comm= | grep '/Vandra[.]app/Contents/MacOS/Vandra$' | grep -qvF "$root/"
+}
+# only_vandra is asked before anything that opens the app.
+only_vandra() {
+  [ "$app" = yes ] || return 0
+  if installed_vandra; then fail "this Mac has a Vandra of its own; it can only be mac-node="; fi
 }
 # listening says whether anything has the port.
 listening() {
@@ -72,8 +95,11 @@ listening() {
 }
 node_pid() { pgrep -f "^$program node --dir $root/state " || true; }
 app_pid() { pgrep -f "^$root/app/Vandra.app/Contents/MacOS/Vandra" || true; }
+# loops are what keeps a command running: between two starts of its Node there
+# is nothing else to see of it.
+loops() { pgrep -f "vandra-test-network $program node " || true; }
 # ours are all processes of this Network's programs, holders and plugins too.
-ours() { pgrep -f "^$root/(app|bin)/" || true; }
+ours() { pgrep -f "^$root/(app|bin)/" || true; loops; }
 vandra() {
   # shellcheck disable=SC2086
   env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 TMPDIR="$root/tmp" "$program" "$@" </dev/null
@@ -92,20 +118,39 @@ answers() { call update; }
 running_version() { call update | jq -r '.. | .version? // empty' | head -1; }
 runs() { [ "$(running_version)" = "$1" ]; }
 gone() { [ -z "$(ours)" ]; }
+no_loops() { [ -z "$(loops)" ]; }
+
+# host_fits passes where this machine can be, or is, set up as its kind:
+# on_host has checked it.
+host_fits() { command -v jq >/dev/null || fail "jq is missing on this machine"; }
+
+# host_mark adds the kind to a marker that has none. It writes only that, and
+# only where what runs is what this kind runs.
+host_mark() {
+  if owned; then echo "already marked as $named"; return; fi
+  [ -d "$root" ] && [ ! -L "$root" ] && [ "$(cat "$root/.vandra-test-network" 2>/dev/null)" = "$root" ] ||
+    fail "$root has no marker without a kind"
+  [ -n "$(node_pid)" ] || fail "no $named Node runs in $root, so its kind cannot be told"
+  if [ "$app" = yes ]; then
+    if [ -z "$(app_pid)" ] || ! no_loops; then fail "what runs in $root is not the app: it is a mac-node"; fi
+  else
+    if [ -n "$(app_pid)" ] || no_loops; then fail "what runs in $root is not a command kept running: it is not a $named"; fi
+  fi
+  marker >"$root/.marker.next"
+  mv "$root/.marker.next" "$root/.vandra-test-network"
+  echo "marked as $named"
+}
 
 host_prepare() {
-  if [ -e "$root" ] || [ -L "$root" ]; then
-    owned || fail "$root is not this script's"
-  else
+  only_vandra
+  if [ ! -e "$root" ]; then
     if [ "$app" = yes ]; then
-      if installed_vandra; then fail "this Mac has a Vandra of its own; name it mac-node="; fi
-      app_leftovers | while IFS= read -r path; do
-        [ ! -e "$path" ] || fail "$path is there already, from another Vandra"
-      done
+      found=$(app_places | present)
+      [ -z "$found" ] || fail "there already, from another Vandra or an earlier test; if no Vandra here needs them, remove them yourself: $found"
     fi
     [ "$(df -Pk "$HOME" | awk 'END {print $4}')" -gt 5242880 ] || fail "less than 5 GB free"
     mkdir -m 700 "$root"
-    printf '%s\n' "$root" >"$root/.vandra-test-network"
+    marker >"$root/.vandra-test-network"
   fi
   mkdir -p "$root/home" "$root/tmp" "$root/logs" "$root/scratch" "$root/packages"
 }
@@ -156,14 +201,20 @@ manifest() { printf 'https://github.com/%s/releases/download/v%s/stable.json\n' 
 
 host_start() {
   owned || fail "no test network here"
+  only_vandra
   want=$(manifest "$1")
-  if [ -n "$(node_pid)" ]; then
-    [ "$(cat "$root/manifest" 2>/dev/null)" = "$want" ] && { wait_for 30 "the Node does not answer" answers; return; }
-    host_stop
+  kept_by=1
+  [ "$app" = no ] || kept_by=0
+  if [ -n "$(node_pid)" ] && [ "$(loops | grep -c .)" = "$kept_by" ] && [ "$(cat "$root/manifest" 2>/dev/null)" = "$want" ]; then
+    wait_for 30 "the Node does not answer" answers
+    return
   fi
+  # Even with no Node: a loop may be about to start one.
+  host_stop
   if listening; then fail "port $port is in use"; fi
   printf '%s\n' "$want" >"$root/manifest"
   if [ "$app" = yes ]; then
+    [ "$(stat -f %Su /dev/console)" = "$(id -un)" ] || fail "nobody is signed in at this Mac's screen as $(id -un)"
     open -n -g --env VANDRA_DIR="$root/state" --env VANDRA_LISTEN="127.0.0.1:$port" --env VANDRA_LOGS="$root/logs" \
       --env VANDRA_SCRATCH="$root/scratch" --env VANDRA_AGENTS=fake --env VANDRA_UPDATE_MANIFEST="$want" \
       "$root/app/Vandra.app"
@@ -177,7 +228,6 @@ host_start() {
       "$program" node --dir "$root/state" --listen "127.0.0.1:$port" --agents fake --exit=false --invite=false \
       --scratch "$root/scratch" --network-name "Vandra test network" --log "$root/logs/node.log" \
       >>"$root/logs/node.out" 2>&1 </dev/null &
-    printf '%s\n' "$!" >"$root/supervisor.pid"
   fi
   wait_for 60 "the Node did not start" answers
   # The app takes no such option.
@@ -186,25 +236,20 @@ host_start() {
 
 host_stop() {
   owned || return 0
-  if [ "$app" = yes ]; then
-    pid=$(app_pid)
-  else
-    pid=$(cat "$root/supervisor.pid" 2>/dev/null || true)
-    # The number may be another process's by now.
-    if [ -n "$pid" ]; then
-      ps -o args= -p "$pid" 2>/dev/null | grep -qF "vandra-test-network $program" || pid=""
-    fi
-    pid="$pid $(node_pid)"
-  fi
+  # The loops first, for them to start no other Node meanwhile.
+  pids=$(loops)
   # shellcheck disable=SC2086
-  [ -z "${pid# }" ] || kill $pid 2>/dev/null || true
+  [ -z "$pids" ] || kill $pids 2>/dev/null || true
+  wait_for 10 "what keeps the Node running did not stop" no_loops
+  if [ "$app" = yes ]; then pids=$(app_pid); else pids=$(node_pid); fi
+  # shellcheck disable=SC2086
+  [ -z "$pids" ] || kill $pids 2>/dev/null || true
   seconds=30
   while [ -n "$(node_pid)$(app_pid)" ]; do
     seconds=$((seconds - 1))
     [ "$seconds" -gt 0 ] || fail "the Node did not stop"
     sleep 1
   done
-  rm -f "$root/supervisor.pid"
 }
 
 host_invite() {
@@ -236,33 +281,51 @@ host_allow() { vandra pair allow --dir "$root/state" "$1"; }
 host_rename() { call node.rename "{\"name\":\"$1\"}" >/dev/null; }
 
 session_id() {
-  call sessions | jq -r --arg title "$title" '[.. | objects | select(.title? == $title) | .id][0] // empty'
+  listed=$(call sessions) || return 1
+  printf '%s\n' "$listed" | jq -r --arg title "$title" '[.. | objects | select(.title? == $title) | .id][0] // empty'
 }
+has_session() { [ -n "$(session_id)" ]; }
+has_agent() { call agents | jq -e '.rows[] | select(.id == "fake")'; }
 replies() {
   call session.read "{\"session\":\"$1\",\"limit\":100}" | grep -cF "You said: $2" || true
 }
 replied() { [ "$(replies "$1" "$2")" -gt 0 ]; }
-# host_talk sends a message to this Node's one session, made if missing,
-# and waits for the fake agent's answer.
+# host_session makes this Node's one session if it has none. Only up asks for
+# it: anywhere else a missing session is a lost one.
+host_session() {
+  id=$(session_id) || fail "could not list the sessions"
+  [ -z "$id" ] || return 0
+  # A Node answers a little before its agents are there.
+  wait_for 30 "the fake agent is missing" has_agent
+  call session.create "{\"agent\":\"fake\",\"title\":\"$title\"}" >/dev/null
+  wait_for 10 "the session is missing" has_session
+}
+# host_talk sends a message to that session and waits for the fake agent's
+# answer.
 host_talk() {
-  id=$(session_id)
-  if [ -z "$id" ]; then
-    call session.create "{\"agent\":\"fake\",\"title\":\"$title\"}" >/dev/null
-    wait_for 10 "the session is missing" session_id
-    id=$(session_id)
-  fi
+  id=$(session_id) || fail "could not list the sessions"
+  [ -n "$id" ] || fail "the session is missing"
   call session.send "{\"session\":\"$id\",\"text\":\"$1\"}" >/dev/null
   wait_for 30 "the agent did not answer $1" replied "$id" "$1"
 }
 
-# host_kept lists what an update must leave as it was, a line for each.
+# host_kept lists what an update must leave as it was, a line for each. It
+# fails unless it could read all of it and there is some of each kind.
 host_kept() {
-  printf 'network %s\n' "$(jq -r .network "$root/state/identity.json")"
-  vandra nodes --dir "$root/state" | awk 'NR > 1 {print "node", $1, $2}'
-  vandra devices --dir "$root/state" | awk 'NR > 1 {print "device", $1, $2}'
-  id=$(session_id)
-  [ -z "$id" ] || printf 'session %s\n' "$id"
-  [ -z "$id" ] || call session.read "{\"session\":\"$id\",\"limit\":100}" | grep -oE 'You said: [a-z0-9.-]+' | sort -u | sed 's/^/reply /'
+  [ -n "$(node_pid)" ] || fail "the Node is not running"
+  network=$(jq -er .network "$root/state/identity.json") || fail "could not read the Network"
+  nodes=$(vandra nodes --dir "$root/state") || fail "could not list the Nodes"
+  devices=$(vandra devices --dir "$root/state") || fail "could not list the devices"
+  id=$(session_id) || fail "could not list the sessions"
+  [ -n "$id" ] || fail "the session is missing"
+  said=$(call session.read "{\"session\":\"$id\",\"limit\":100}") || fail "could not read the session"
+  nodes=$(printf '%s\n' "$nodes" | awk 'NR > 1 && NF {print "node", $1, $2}')
+  devices=$(printf '%s\n' "$devices" | awk 'NR > 1 && NF {print "device", $1, $2}')
+  said=$(printf '%s\n' "$said" | grep -oE 'You said: [a-z0-9.-]+' | sort -u | sed 's/^/reply /')
+  [ -n "$nodes" ] || fail "no Node is listed"
+  [ -n "$devices" ] || fail "no device is listed"
+  [ -n "$said" ] || fail "the session has no reply"
+  printf 'network %s\n%s\n%s\nsession %s\n%s\n' "$network" "$nodes" "$devices" "$id" "$said"
 }
 
 # running_sha is the digest of the program the Node runs, not only of the
@@ -290,14 +353,37 @@ host_status() {
   echo "version $version, official build: $official"
   echo "program $digest"
   echo "pid $(node_pid), started $(LC_ALL=C ps -o lstart= -p "$(node_pid)")"
-  host_kept
+  # What cannot be read is said, and the rest shown.
+  (host_kept) || true
   vandra nodes --dir "$root/state"
 }
+# host_steady is what may not change while a machine is watched. It fails
+# where there is no Node at work to watch.
+host_steady() {
+  owned || fail "no test network here"
+  pid=$(node_pid)
+  [ -n "$pid" ] || fail "the Node is not running"
+  version=$(running_version)
+  [ -n "$version" ] || fail "the Node does not answer"
+  checked "$version" || fail "the Node does not run the official $version"
+  echo "version $version, official build: yes"
+  echo "program $(running_sha)"
+  echo "pid $pid, started $(LC_ALL=C ps -o lstart= -p "$pid")"
+  host_kept
+}
 
+# offered says whether that version is the one the Node looks for updates to.
+offered() {
+  offer=$(vandra update --dir "$root/state" --dry-run --json) || return 1
+  [ "$(printf '%s\n' "$offer" | jq -r '.[] | select(.local) | .target')" = "$1" ]
+}
 # checked says whether the Node runs the official build of a version.
-checked() { runs "$1" && [ "$(running_sha)" = "$(cat "$root/packages/$1.sha256")" ]; }
+checked() { runs "$1" && [ -s "$root/packages/$1.sha256" ] && [ "$(running_sha)" = "$(cat "$root/packages/$1.sha256")" ]; }
+host_checked() { checked "$1" || fail "it runs $(running_version), not the official $1: use upgrade or rollback"; }
 
-host_update() {
+host_upgrade() {
+  # Offered this release, it may have to be started again first.
+  host_start "$1"
   if runs "$1"; then
     echo "already $1"
   elif [ "$kind" = mac ] && [ "$app" = no ]; then
@@ -312,72 +398,68 @@ host_update() {
   fi
   wait_for 60 "the Node does not run the official $1" checked "$1"
 }
+host_running() { if [ -n "$(node_pid)" ]; then echo yes; else echo no; fi; }
+# host_rollback works on a stopped Node too: the newer build may not start.
 host_rollback() {
-  if checked "$1"; then echo "already $1"; return; fi
-  busy=$(call sessions | grep -oE 'SESSION_STATE_[A-Z_]+' | grep -vc '_IDLE$' || true)
-  [ "$busy" = 0 ] || fail "a session is not idle"
-  if [ "$app" = yes ]; then
-    # The app sees the older one in its place and opens it by itself.
-    place "$1"
-  else
+  only_vandra
+  if [ -n "$(node_pid)" ]; then
+    listed=$(call sessions) || fail "could not list the sessions"
+    busy=$(printf '%s\n' "$listed" | grep -oE 'SESSION_STATE_[A-Z_]+' | grep -vc '_IDLE$' || true)
+    [ "$busy" = 0 ] || fail "a session is not idle"
+  fi
+  # Started anew also when that version is there already: the older release
+  # is then what it is offered, not the one it came from.
+  if ! checked "$1" || ! offered "$1"; then
     host_stop
     place "$1"
-    host_start "$2"
+    host_start "$1"
   fi
   wait_for 60 "the Node does not run the official $1" checked "$1"
+  wait_for 20 "the Node still looks for another release than $1" offered "$1"
 }
 
 host_down() {
-  if [ ! -e "$root" ]; then echo "nothing to remove"; return; fi
-  owned || fail "$root is not this script's"
-  host_stop
-  # Holders and plugins outlive their Node for a while.
-  pids=$(ours)
-  # shellcheck disable=SC2086
-  [ -z "$pids" ] || kill $pids 2>/dev/null || true
-  wait_for 20 "some of its processes did not stop" gone
-  if [ "$app" = yes ]; then
-    if installed_vandra; then
-      echo "kept what the app left in ~/Library: this Mac has a Vandra of its own now"
-      app=no
-    else
-      defaults delete "$bundle" >/dev/null 2>&1 || true
-      app_leftovers | while IFS= read -r path; do rm -rf "$path"; done
+  if [ -e "$root" ]; then
+    host_stop
+    # Holders and plugins outlive their Node for a while.
+    pids=$(ours)
+    # shellcheck disable=SC2086
+    [ -z "$pids" ] || kill $pids 2>/dev/null || true
+    wait_for 20 "some of its processes did not stop" gone
+    if [ "$app" = yes ]; then
+      /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+        -u "$root/app/Vandra.app" >/dev/null 2>&1 || true
     fi
-    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
-      -u "$root/app/Vandra.app" >/dev/null 2>&1 || true
+    rm -rf "$root"
+    said="removed"
+  else
+    said="nothing to remove"
   fi
-  rm -rf "$root"
-  # A process of the app's pages could still write something back.
-  sleep 2
-  left=$(leftovers)
+  left=$([ ! -e "$root" ] || echo "$root"; ours; ! listening || echo "port $port")
   [ -z "$left" ] || fail "still there: $left"
-  echo "removed, nothing left"
-}
-# leftovers are what down should have removed and did not.
-leftovers() {
-  [ ! -e "$root" ] || echo "$root"
-  ours
-  ! listening || echo "port $port"
-  [ "$app" = yes ] || return 0
-  app_leftovers | while IFS= read -r path; do
-    [ ! -e "$path" ] || echo "$path"
-  done
-  find "$HOME/Library" -maxdepth 2 -name "$bundle*" 2>/dev/null || true
+  others=""
+  [ "$app" = no ] || others=$(app_places | present)
+  [ -z "$others" ] || said="$said; left alone, for they may be another Vandra's: $others"
+  echo "$said"
 }
 
 on_host() {
-  kind=$1 releases=$2 port=$3 command=$4
+  kind=$1 named=$1 releases=$2 port=$3 command=$4
   shift 4
   root=$HOME/$folder
   app=no
   home=$root/home
   program=$root/app/Vandra.app/Contents/Helpers/vandra
   case "$kind" in
-    mac) app=yes home=$HOME ;;
-    mac-node) kind=mac ;;
-    linux) program=$root/bin/vandra ;;
+    mac) app=yes home=$HOME system=Darwin ;;
+    mac-node) kind=mac system=Darwin ;;
+    linux) program=$root/bin/vandra system=Linux ;;
+    *) fail "no such kind: $kind" ;;
   esac
+  [ "$(uname -s)" = "$system" ] || fail "this machine is $(uname -s), not $named"
+  if [ "$command" != mark ] && { [ -e "$root" ] || [ -L "$root" ]; }; then
+    owned || fail "$root is not this script's, or not of a $named: its marker says \"$(sed -n 2p "$root/.vandra-test-network" 2>/dev/null)\""
+  fi
   "host_$command" "$@"
 }
 
@@ -399,11 +481,14 @@ quoted() {
     printf " '%s'" "$(printf '%s' "$word" | sed "s/'/'\\\\''/g")"
   done
 }
+# A connection that died is noticed within a minute.
+reach="-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3"
 # at runs a command of the part above on machine $1, "KIND=HOST".
 at() {
   target=$1
   shift
-  ssh -o BatchMode=yes -o ConnectTimeout=10 "${target#*=}" \
+  # shellcheck disable=SC2086,SC2029
+  ssh $reach "${target#*=}" \
     "sh -s -- host$(quoted "${target%%=*}" "$releases" "$port" "$@")" <"$self"
 }
 
@@ -428,7 +513,10 @@ fetch() {
   release=$cache/v$1
   mkdir -p "$release"
   for name in SOURCE SHA256SUMS RELEASE.sig "$2"; do
-    [ -f "$release/$name" ] || gh release download "v$1" --repo "$releases" --pattern "$name" --dir "$release"
+    [ ! -f "$release/$name" ] || continue
+    # Under another name until it is whole.
+    gh release download "v$1" --repo "$releases" --pattern "$name" --output "$release/$name.part" --clobber
+    mv "$release/$name.part" "$release/$name"
   done
   work=$(mktemp -d)
   key=$(sed -n 's/^const ReleaseKey = "\(.*\)"$/\1/p' internal/node/selfupdate/release.go)
@@ -450,7 +538,7 @@ fetch() {
 steady() {
   for machine in $machines; do
     echo "== $machine"
-    at "$machine" status | sed "/^KEY /,\$d"
+    at "$machine" steady || fail "$machine is not at work"
   done
 }
 
@@ -458,14 +546,16 @@ steady() {
 provide() {
   arch=""
   case "$1" in linux=*)
-    case "$(ssh -o BatchMode=yes -o ConnectTimeout=10 "${1#*=}" uname -m </dev/null)" in
+    # shellcheck disable=SC2086
+    case "$(ssh $reach "${1#*=}" uname -m </dev/null)" in
       x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) fail "no package for this machine" ;;
     esac ;;
   esac
   name=$(asset "${1%%=*}" "$arch")
   fetch "$2" "$name"
   at "$1" has "$2" "$digest" && return
-  scp -q -o BatchMode=yes "$release/$name" "${1#*=}:$folder/packages/$2.new"
+  # shellcheck disable=SC2086
+  scp -q $reach "$release/$name" "${1#*=}:$folder/packages/$2.new"
   at "$1" package "$2" "$digest"
 }
 
@@ -474,16 +564,27 @@ kept() {
   machine_kept=$1
   shift
   before=$(mktemp) after=$(mktemp)
-  at "$machine_kept" kept | sort >"$before"
-  [ -s "$before" ] || fail "could not read what ${machine_kept%%=*} has"
+  # Read before anything is started again, and twice alike: just after a
+  # restart it can read incomplete, and what is missing here is not missed.
+  reads=0
+  while :; do
+    at "$machine_kept" kept >"$after" || fail "could not read all that ${machine_kept%%=*} has"
+    sort -o "$after" "$after"
+    if [ "$reads" -gt 0 ] && cmp -s "$before" "$after"; then break; fi
+    reads=$((reads + 1))
+    [ "$reads" -lt 6 ] || fail "what ${machine_kept%%=*} has does not stay the same"
+    cp "$after" "$before"
+    sleep 5
+  done
   began=$(date +%s)
   at "$machine_kept" "$@"
   echo "${machine_kept%%=*}: $1 took $(($(date +%s) - began)) s"
-  # Just after a restart the history can read incomplete, and the Nodes
-  # have yet to find each other: only what stays missing is lost.
+  # Only what stays missing is lost. A read that fails says why, and has
+  # nothing of what there was.
   reads=1
   while :; do
-    at "$machine_kept" kept | sort >"$after"
+    at "$machine_kept" kept >"$after" || : >"$after"
+    sort -o "$after" "$after"
     lost=$(comm -23 "$before" "$after")
     [ -n "$lost" ] && [ "$reads" -lt 6 ] || break
     reads=$((reads + 1))
@@ -497,10 +598,25 @@ kept() {
 }
 
 command=${1:-}
-[ "$#" -gt 0 ] && shift
+[ "$#" -eq 0 ] || shift
+for tool in gh jq ssh scp openssl; do command -v "$tool" >/dev/null || fail "$tool is missing here"; done
+case "$command" in up | upgrade | rollback)
+  checked_version "${1:-}"
+  # LibreSSL, macOS's own openssl, cannot check the releases' signatures.
+  openssl pkeyutl -help 2>&1 | grep -q -e -rawin || fail "$(openssl version) cannot check signatures; put OpenSSL 3 first in PATH"
+  ;;
+esac
+if [ "$command" = mark ]; then
+  for machine in $machines; do
+    said=$(at "$machine" mark) || fail "$machine is not marked"
+    echo "$machine: $said"
+  done
+  exit
+fi
+# A machine named wrongly stops all of it, before any other is touched.
+for machine in $machines; do at "$machine" fits || fail "nothing was done, for $machine"; done
 case "$command" in
   up)
-    checked_version "${1:-}"
     number=0
     for machine in $machines; do
       number=$((number + 1))
@@ -517,6 +633,8 @@ case "$command" in
       fi
       at "$machine" start "$1"
       [ "$machine" != "$first" ] || at "$machine" rename "test-$kind-$number"
+      at "$machine" checked "$1"
+      at "$machine" session
       at "$machine" talk "up-$(date +%s)"
       echo "$kind: ready"
     done
@@ -529,36 +647,43 @@ case "$command" in
     ;;
   watch)
     minutes=${1:-10}
-    at_start=$(steady)
+    printf '%s\n' "$minutes" | grep -Eqx '[1-9][0-9]{0,3}' || fail "expected a number of minutes, such as 10"
+    at_start=$(steady) || exit 1
     printf '%s\n' "$at_start" | grep -E "^(==|version|pid)"
     passed=0
     while [ "$passed" -lt "$minutes" ]; do
       sleep 60
       passed=$((passed + 1))
-      now=$(steady)
+      now=$(steady) || fail "it did not last $passed minutes"
       [ "$now" = "$at_start" ] || { printf '%s\n' "$now" >&2; fail "something changed within $passed minutes"; }
     done
-    echo "unchanged for $minutes minutes: builds, processes, Networks, Nodes, devices, sessions"
+    for machine in $machines; do at "$machine" talk "watch-$(date +%s)"; done
+    echo "unchanged for $minutes minutes, and each answers: builds, processes, Networks, Nodes, devices, sessions"
     ;;
   upgrade)
-    checked_version "${1:-}"
     for machine in $machines; do
       provide "$machine" "$1"
-      at "$machine" start "$1"
-      kept "$machine" update "$1"
+      kept "$machine" upgrade "$1"
     done
     ;;
   rollback)
-    checked_version "${1:-}"
     for machine in $machines; do
       provide "$machine" "$1"
-      kept "$machine" rollback "$1" "$1"
+      running=$(at "$machine" running) || fail "could not reach $machine"
+      if [ "$running" = yes ]; then
+        kept "$machine" rollback "$1"
+      else
+        at "$machine" rollback "$1"
+        at "$machine" talk "rollback-$(date +%s)"
+        echo "${machine%%=*}: was stopped, so what it had could not be compared; it answers"
+      fi
     done
     ;;
   down)
     for machine in $machines; do
-      echo "${machine%%=*}: $(at "$machine" down)"
+      said=$(at "$machine" down) || fail "$machine is not removed, nor any after it"
+      echo "${machine%%=*}: $said"
     done
     ;;
-  *) fail "usage: scripts/test-network.sh up|upgrade|rollback VERSION, or status|watch|down" ;;
+  *) fail "usage: scripts/test-network.sh up|upgrade|rollback VERSION, or status|watch|down|mark" ;;
 esac

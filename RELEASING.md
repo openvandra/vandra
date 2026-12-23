@@ -348,14 +348,26 @@ scripts/test-network.sh up 0.2.0         # install, start and join them
 scripts/test-network.sh upgrade 0.2.1    # through the Nodes' own updates
 scripts/test-network.sh watch 10         # nothing may change for 10 minutes
 scripts/test-network.sh rollback 0.2.0   # put the older packages back
-scripts/test-network.sh down             # stop and delete all of it
+scripts/test-network.sh down             # stop it and delete its directories
 ```
 
+It needs `gh`, `jq` and OpenSSL 3 here (macOS's own `openssl` is LibreSSL and
+cannot check the signatures), `jq` on the machines, and someone signed in at
+the screen of a `mac=` one, as the user `ssh` signs in as. A machine keeps the
+kind it was set up as: named as another, every command refuses before
+touching any of them.
+
 `upgrade` and `rollback` fail unless each Node then runs the official build
-and still has its Network, Nodes, devices and session. Only the fake agent is
-offered, and no Node there signs in to anything. The Nodes are told of the
-one release named, not of the latest. `down` does not look in the login
-keychain, where macOS may keep a key it made for the app's pages.
+and still has its Network, Nodes, devices, session and replies. `watch` fails
+where a Node is stopped or cannot be reached. Only the fake agent is offered,
+and no Node there signs in to anything. The Nodes are told of the one release
+named, not of the latest, also after a rollback. `rollback` works on a
+stopped Node too, but then has nothing to compare with, and says so.
+
+`down` deletes `~/vandra-test-network` and nothing else. What the app keeps
+under its bundle id in `~/Library`, and in the login keychain, is any
+Vandra's on that Mac: `down` names what it finds and leaves it, and the next
+`up` there refuses until someone has removed it.
 
 ## Linux service
 
