@@ -145,6 +145,39 @@ func TestAStopCutOffIsSettled(t *testing.T) {
 	}
 }
 
+// A process the next Node has not taken on yet is listed by another id than
+// its own: it is not held to be another until it is known.
+func TestAStopCutOffWaitsForWhatIsNotTakenOn(t *testing.T) {
+	for name, c := range map[string]struct {
+		taken *Process
+		says  bool
+	}{
+		"the same":        {taken: &Process{Pid: 7}},
+		"another":         {taken: &Process{Pid: 8}, says: true},
+		"ended after all": {says: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, agent, child := residentChild(t)
+			agent.waits(f, child, keptProcess(), 1000)
+			agent.stopSession = func(string) error { return errors.New("cut off") }
+			f.trims(true)
+			agent.processes.Store(child, Process{Pid: 6, Carries: true})
+			if err := f.app.settleWakeStops(f.ctx); err != nil || !f.stopLeft(child) {
+				t.Fatalf("settled before it was taken on: %v", err)
+			}
+			if agent.processes.Delete(child); c.taken != nil {
+				agent.processes.Store(child, *c.taken)
+			}
+			if err := f.app.settleWakeStops(f.ctx); err != nil || f.stopLeft(child) {
+				t.Fatalf("not settled: %v", err)
+			}
+			if n := f.session(child).GetLastTurn().GetNote(); (n != nil) != c.says {
+				t.Fatalf("says %v, want stopped %v", n, c.says)
+			}
+		})
+	}
+}
+
 // The stop is taken back from the turn that has it once others follow,
 // and from no other.
 func TestAStopCutOffIsSettledAfterAnotherTurn(t *testing.T) {

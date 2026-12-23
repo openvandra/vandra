@@ -130,6 +130,11 @@ func (a *App) settleWakeStop(ctx context.Context, id string, procs map[string]Pr
 	}
 	p, listed := procs[id]
 	runs := listed && p.Pid == stop.Pid
+	if listed && !runs && p.Carries && r.ID != "" {
+		// Left by an earlier Node and not taken on: listed by the id of its
+		// holder, it may well be the one that was to stop.
+		return errWakesUnsettled
+	}
 	if !listed && r.ID != "" {
 		gen := a.gens.currentOf(agent)
 		if gen == nil || silent[agent] {
