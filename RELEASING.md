@@ -377,6 +377,16 @@ under its bundle id in `~/Library`, and in the login keychain, is any
 Vandra's on that Mac: `down` names what it finds and leaves it, and the next
 `up` there refuses until someone has removed it.
 
+The script as it is now has run only in containers, against real Linux Nodes
+and a stand-in for the Mac app. It has not been tried with:
+
+- a real Mac: starting the app, the app's own update, the check for someone at
+  the screen and the signature checks;
+- a real `mac-node=`: `upgrade` and `rollback`;
+- an `ssh` connection or a download that really breaks off;
+- `mark` on a real machine;
+- `rollback --unanswered` on a Mac app that hangs.
+
 ## Linux service
 
 A Node exits for systemd to restart it only under a unit that marks it as
