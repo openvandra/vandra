@@ -38,10 +38,12 @@ func wakesSoon(p Process, ran lastRun, now time.Time) bool {
 			return true
 		}
 		// That such a list has nothing due soon proves nothing; what it has
-		// due soon may yet fire.
+		// due soon may yet fire, and one that repeats fires again after what
+		// was listed.
 		return slices.ContainsFunc(p.Wakeups, func(w *apppb.ScheduledWakeup) bool {
-			due := time.UnixMilli(w.GetDueMs())
-			return due.After(now) && !due.After(now.Add(wakeSoon))
+			soon := func(due time.Time) bool { return due.After(now) && !due.After(now.Add(wakeSoon)) }
+			c, ok := parseCron(w.GetSchedule())
+			return soon(time.UnixMilli(w.GetDueMs())) || ok && soon(c.next(now))
 		})
 	}
 	if len(p.Wakeups) == 0 {

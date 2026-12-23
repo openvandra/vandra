@@ -177,26 +177,29 @@ func (f *fixture) ranUntil(id string, at time.Time) {
 // process for good. The session then says that there may have been others.
 func TestAStaleListHoldsAProcessForAWhile(t *testing.T) {
 	f, agent, child := residentChild(t)
-	stale := func(due time.Time) Process {
-		// Its schedule cannot be read, and would hold it for good.
+	// Its schedule cannot be read, and would hold it for good.
+	const unread = "not cron"
+	stale := func(due time.Time, schedule string) Process {
 		return Process{Pid: 7, Wakes: "next at some time", WakeupsStale: true,
-			Wakeups: []*apppb.ScheduledWakeup{{Schedule: "not cron", DueMs: due.UnixMilli()}}}
+			Wakeups: []*apppb.ScheduledWakeup{{Schedule: schedule, DueMs: due.UnixMilli()}}}
 	}
 	now := time.Now()
 	for name, c := range map[string]struct {
 		ended, due time.Time
+		schedule   string
 	}{
-		"ran within the hour": {now.Add(-69 * time.Minute), now.Add(24 * time.Hour)},
-		"due soon as listed":  {now.Add(-2 * time.Hour), now.Add(time.Minute)},
+		"ran within the hour": {now.Add(-69 * time.Minute), now.Add(24 * time.Hour), unread},
+		"due soon as listed":  {now.Add(-2 * time.Hour), now.Add(time.Minute), unread},
+		"due soon once more":  {now.Add(-2 * time.Hour), now.Add(-time.Hour), "* * * * *"},
 	} {
-		agent.waits(f, child, stale(c.due), 1000)
+		agent.waits(f, child, stale(c.due, c.schedule), 1000)
 		f.ranUntil(child, c.ended)
 		if n := f.trims(true); n != 0 {
 			t.Errorf("%s: stopped", name)
 		}
 		agent.runs(t, child)
 	}
-	agent.waits(f, child, stale(now.Add(-time.Minute)), 1000)
+	agent.waits(f, child, stale(now.Add(-time.Minute), unread), 1000)
 	f.ranUntil(child, now.Add(-71*time.Minute))
 	if n := f.trims(true); n != 1 {
 		t.Fatalf("stopped %d of one long unused", n)
