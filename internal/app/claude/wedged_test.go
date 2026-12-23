@@ -5,6 +5,7 @@ package claude
 import (
 	"context"
 	"os"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -24,6 +25,23 @@ func wedge(t *testing.T, agent int) int {
 	})
 	freeze(t, holder)
 	return holder
+}
+
+// stops has h's session stopped within half a minute, or tells where
+// everything is.
+func (h *harness) stops() {
+	h.t.Helper()
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.agent.StopSession(context.Background(), h.ref) }()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			h.t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		all := make([]byte, 1<<20)
+		h.t.Fatalf("still stopping after 30 s:\n%s", all[:runtime.Stack(all, true)])
+	}
 }
 
 // Stopping a session ends its Claude Code in bounded time though the holder
@@ -48,16 +66,7 @@ func TestStopEndsAClaudeCodeWhoseHolderIsWedged(t *testing.T) {
 				h.agent = next
 			}
 			wedge(t, pid)
-			stopped := make(chan error, 1)
-			go func() { stopped <- h.agent.StopSession(context.Background(), h.ref) }()
-			select {
-			case err := <-stopped:
-				if err != nil {
-					t.Fatal(err)
-				}
-			case <-time.After(30 * time.Second):
-				t.Fatal("still stopping")
-			}
+			h.stops()
 			h.gone(pid)
 			if _, err := h.turn(ctx(t), "again"); err != nil {
 				t.Fatal(err)

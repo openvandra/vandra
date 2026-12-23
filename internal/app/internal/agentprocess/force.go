@@ -72,9 +72,13 @@ func killOnce(i identity, group bool) error {
 
 // Force ends the agent by its process id, and its holder too should it not
 // notice: one that is wedged would keep the socket, and with it the session,
-// from being used again. An error says what may still run.
+// from being used again. An error says what may still run; it can be tried
+// again then.
 func (h *Held) Force() error {
 	err := h.KillAgent()
+	if err != nil && !holderTakesAgent {
+		return err
+	}
 	ended := []identity{h.agent}
 	select {
 	case <-h.done:
@@ -85,7 +89,7 @@ func (h *Held) Force() error {
 			ended = append(ended, h.holder)
 		}
 	}
-	_ = h.conn.Close()
+	letGo(h.conn)
 	if err != nil {
 		return err
 	}
@@ -119,32 +123,30 @@ func (s Server) Running() bool { return s.id.running() }
 
 // ServerOf finds the holder serving on socket, ErrNotHeld without one.
 func ServerOf(ctx context.Context, socket string) (Server, error) {
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "unix", socket)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || refused(err) {
-			_ = os.Remove(socket)
-			return Server{}, ErrNotHeld
+	type server struct {
+		conn net.Conn
+		Server
+	}
+	s, err := reach(ctx, socket, func(c net.Conn, holder identity) (server, error) {
+		if holder.pid == os.Getpid() {
+			return server{}, errors.New("hold: the holder is this process")
 		}
-		return Server{}, fmt.Errorf("hold: %w", err)
-	}
-	defer func() { _ = c.Close() }()
-	holder := identify(peerPid(c))
-	if holder.pid == os.Getpid() {
-		return Server{}, errors.New("hold: the holder is this process")
-	}
-	if err := holder.confirm(); err != nil {
+		return server{c, Server{holder}}, holder.confirm()
+	}, func(s server) { letGo(s.conn) })
+	if err != nil {
 		return Server{}, err
 	}
-	return Server{holder}, nil
+	letGo(s.conn)
+	return s.Server, nil
 }
 
 // ForceSocket ends the holder serving on socket, and the agent it runs, for
-// one that takes connections and says nothing.
+// one that takes connections and says nothing. An error says what may
+// still run; it can be tried again then.
 func ForceSocket(ctx context.Context, socket string) error {
-	ctx, cancel := context.WithTimeout(ctx, forceWait)
+	asking, cancel := context.WithTimeout(ctx, forceWait)
 	defer cancel()
-	server, err := ServerOf(ctx, socket)
+	server, err := ServerOf(asking, socket)
 	if errors.Is(err, ErrNotHeld) {
 		return nil
 	}
@@ -152,9 +154,15 @@ func ForceSocket(ctx context.Context, socket string) error {
 		return err
 	}
 	holder := server.id
-	agents, err := agentsOf(ctx, holder.pid)
+	// Listing is given a time of its own: a busy machine is slow at both.
+	listing, cancel := context.WithTimeout(ctx, forceWait)
+	defer cancel()
+	agents, err := aside(listing, func() ([]identity, error) { return agentsOf(listing, holder) }, func([]identity) {})
 	for _, agent := range agents {
 		err = errors.Join(err, killOnce(agent, true))
+	}
+	if err != nil && !holderTakesAgent {
+		return fmt.Errorf("hold: holder %d is left, as its agent may still run: %w", holder.pid, err)
 	}
 	err = errors.Join(err, killOnce(holder, false))
 	if err == nil {

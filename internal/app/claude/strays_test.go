@@ -3,7 +3,6 @@
 package claude
 
 import (
-	"context"
 	"os"
 	"testing"
 	"time"
@@ -57,9 +56,7 @@ func TestAClaudeCodeNotTakenOnIsListedAndStopped(t *testing.T) {
 	if !h.listed(sid) {
 		t.Fatal("runs on unlisted")
 	}
-	if err := h.agent.StopSession(context.Background(), h.ref); err != nil {
-		t.Fatal(err)
-	}
+	h.stops()
 	h.gone(pid)
 	if h.listed(sid) {
 		t.Fatal("still listed once stopped")

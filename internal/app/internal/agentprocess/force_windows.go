@@ -73,30 +73,37 @@ func (i identity) kill(bool) error {
 	return nil
 }
 
-// agentsOf is what process holder runs. That ends with the holder's job,
-// but only some time after the holder: it is given to be waited for.
-func agentsOf(ctx context.Context, holder int) ([]identity, error) {
+// holderTakesAgent says whether the agent ends with its holder, as here it
+// does with the holder's job.
+const holderTakesAgent = true
+
+// agentsOf is what holder runs. That ends with the holder's job, but only
+// some time after the holder: it is given to be waited for.
+func agentsOf(ctx context.Context, holder identity) ([]identity, error) {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = windows.CloseHandle(snapshot) }()
-	from := identify(holder)
 	var agents []identity
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if int(entry.ParentProcessID) != holder {
+		if int(entry.ParentProcessID) != holder.pid {
 			continue
 		}
 		// A child outlives its parent, whose id may since be the holder's.
-		if i := identify(int(entry.ProcessID)); i.started >= from.started && i.started != 0 && from.started != 0 {
+		if i := identify(int(entry.ProcessID)); i.started >= holder.started && i.started != 0 && holder.started != 0 {
 			agents = append(agents, i)
 		}
 	}
 	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, err
+	}
+	// Were its id another's by now, these would be that one's.
+	if err := holder.confirm(); err != nil {
 		return nil, err
 	}
 	return agents, nil

@@ -18,24 +18,38 @@ func (i identity) kill(group bool) error {
 	if group {
 		pid = -pid
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
+	switch err := syscall.Kill(pid, syscall.SIGKILL); {
+	case err == nil, err == syscall.ESRCH:
+		return nil
+	case err == syscall.EPERM && !i.running():
+		// It has ended and is not reaped, its holder being wedged: macOS
+		// then refuses, where nothing else of its group is left.
+		return nil
+	default:
 		return err
 	}
-	return nil
 }
 
-// agentsOf is what process holder runs, each leading a group of its own as
-// Start has it.
-func agentsOf(ctx context.Context, holder int) ([]identity, error) {
+// holderTakesAgent says whether the agent ends with its holder. Here it
+// goes on by itself, and with its holder gone nothing would find it.
+const holderTakesAgent = false
+
+// agentsOf is what holder runs, each leading a group of its own as Start
+// has it.
+func agentsOf(ctx context.Context, holder identity) ([]identity, error) {
 	procs, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var agents []identity
 	for _, p := range procs {
-		if p.parent == holder && p.group == p.pid {
+		if p.parent == holder.pid && p.group == p.pid {
 			agents = append(agents, identify(p.pid))
 		}
+	}
+	// Were its id another's by now, these would be that one's.
+	if err := holder.confirm(); err != nil {
+		return nil, err
 	}
 	return agents, nil
 }
