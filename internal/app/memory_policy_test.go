@@ -161,7 +161,7 @@ func TestRejectedStopPreservesMemoryWait(t *testing.T) {
 
 	f.app.mu.Lock()
 	for i := range maxStops {
-		f.app.stopping[fmt.Sprintf("other-%d", i)] = struct{}{}
+		f.app.stopping[fmt.Sprintf("other-%d", i)] = stopAsk{}
 	}
 	f.app.mu.Unlock()
 	f.reject("busy", "process.stop", &apppb.StopSession{SessionId: sid})

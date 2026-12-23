@@ -144,6 +144,10 @@ func (a *App) trimWaking(ctx context.Context, memory uint64, short bool, now tim
 			}
 			return a.askStop(w.id, stopAsk{idleOnly: true, wakes: why})
 		})
+		if errors.Is(err, errRoomStops) {
+			// The others are looked at again once these are done.
+			break
+		}
 		if err != nil {
 			slog.Info("a process is kept for its wakeups though it should go", "session", w.id, "why", why.reason, "error", err)
 			continue

@@ -230,7 +230,7 @@ func (a *App) prepareArchive(ctx context.Context, candidate *archiveCandidate) s
 		a.mu.Unlock()
 		return archiveChanging
 	}
-	a.stopping[session.Id] = struct{}{}
+	a.stopping[session.Id] = stopAsk{}
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()

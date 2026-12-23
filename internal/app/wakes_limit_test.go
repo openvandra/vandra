@@ -260,6 +260,26 @@ func TestATokenStopsWhatHasWakeupsScheduled(t *testing.T) {
 	}
 }
 
+// However many are to go for want of room, and get nowhere, the user can
+// stop others.
+func TestStopsForRoomLeaveTheUserSome(t *testing.T) {
+	f := newFixture(t)
+	f.stop()
+	room := stopAsk{idleOnly: true, wakes: wakesWhy{apppb.WakeupsStopReason_WAKEUPS_STOP_REASON_TOO_MANY, 32}}
+	f.app.stopping["stuck"] = room
+	for i := range maxStops {
+		err := f.app.askStop(fmt.Sprintf("room-%d", i), room)
+		if left := i < maxStops/2-1; (err == nil) != left {
+			t.Fatalf("after %d: %v", i+1, err)
+		}
+	}
+	for i := range maxStops / 2 {
+		if err := f.app.askStop(fmt.Sprintf("user-%d", i), stopAsk{}); err != nil {
+			t.Fatalf("the user's: %v", err)
+		}
+	}
+}
+
 func TestAStopForRoomReplacesNoOther(t *testing.T) {
 	f := newFixture(t)
 	f.stop()

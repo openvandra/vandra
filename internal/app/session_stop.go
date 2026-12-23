@@ -11,8 +11,14 @@ import (
 )
 
 // maxStops bounds the sessions whose processes are asked to stop or start
-// and not yet done.
-const maxStops = 16
+// and not yet done, and maxRoomStops those of them for want of room, which
+// leaves the user some.
+const (
+	maxStops     = 16
+	maxRoomStops = maxStops / 2
+)
+
+var errRoomStops = errors.New("enough processes are being stopped for want of room")
 
 // Stopping is an agent that keeps a process of each session's own between
 // turns, which the user may stop and start.
@@ -34,6 +40,9 @@ type stopAsk struct {
 }
 
 func (s stopAsk) forWakes() bool { return s.wakes != wakesWhy{} }
+
+// forRoom says whether the Node itself asks, for want of room.
+func (s stopAsk) forRoom() bool { return s.forWakes() }
 
 func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 	var m apppb.StopSession
@@ -140,9 +149,22 @@ func (a *App) stoppable(tx state.Tx, id string) (*apppb.Session, error) {
 func (a *App) askStop(id string, ask stopAsk) error {
 	a.mu.Lock()
 	_, asked := a.stopAsks[id]
-	if asked && ask.forWakes() {
-		a.mu.Unlock()
-		return nil
+	if ask.forRoom() {
+		room := 0
+		for _, asks := range []map[string]stopAsk{a.stopAsks, a.stopping} {
+			for _, other := range asks {
+				if other.forRoom() {
+					room++
+				}
+			}
+		}
+		if asked || room >= maxRoomStops {
+			a.mu.Unlock()
+			if asked {
+				return nil
+			}
+			return errRoomStops
+		}
 	}
 	if !asked && len(a.stopAsks)+len(a.stopping) >= maxStops {
 		a.mu.Unlock()
@@ -181,7 +203,7 @@ func (a *App) takeStop(id string) (stopAsk, bool) {
 		return stopAsk{}, false
 	}
 	delete(a.stopAsks, id)
-	a.stopping[id] = struct{}{}
+	a.stopping[id] = ask
 	return ask, true
 }
 

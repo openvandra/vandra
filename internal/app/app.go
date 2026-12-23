@@ -733,10 +733,9 @@ type App struct {
 	takeOvers     chan takeOverAsk
 	elsewherePoke chan struct{}
 	// stopAsks are what sessions' processes are asked to do, and stopping
-	// the sessions whose processes are being stopped or started; guarded
-	// by mu.
+	// what is being done of it; guarded by mu.
 	stopAsks  map[string]stopAsk
-	stopping  map[string]struct{}
+	stopping  map[string]stopAsk
 	archiving map[string]bool
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
@@ -829,7 +828,7 @@ func New(offered ...Offered) *App {
 		takeOvers:            make(chan takeOverAsk, 16),
 		elsewherePoke:        make(chan struct{}, 1),
 		stopAsks:             map[string]stopAsk{},
-		stopping:             map[string]struct{}{},
+		stopping:             map[string]stopAsk{},
 		archiving:            map[string]bool{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
