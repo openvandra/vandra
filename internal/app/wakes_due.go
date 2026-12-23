@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -12,12 +13,37 @@ const (
 	// wakeLate is how long past its minute one of a cron expression may
 	// yet fire: Claude Code puts some off, by half an hour at most.
 	wakeLate = 30 * time.Minute
+	// wakeUnlisted is how long after a session last ran one it scheduled
+	// and that was not listed since may be about to fire: ScheduleWakeup
+	// sets one an hour ahead at most. One further ahead is not told of, and
+	// would else hold its process for good.
+	wakeUnlisted = 70 * time.Minute
 )
 
+// lastRun is when a session last ran: from when its latest turn started
+// until it ended.
+type lastRun struct{ from, until time.Time }
+
+func lastRunOf(s *apppb.Session, latest *apppb.Turn) lastRun {
+	from := s.GetActiveMs()
+	return lastRun{time.UnixMilli(from), time.UnixMilli(max(from, latest.GetEndedMs()))}
+}
+
 // wakesSoon says whether a wakeup of p's is about to fire, as is taken to
-// be where that cannot be told. since is when the session last ran: what
-// was due before then has fired.
-func wakesSoon(p Process, since, now time.Time) bool {
+// be where that cannot be told. What was due before its session last ran
+// has fired.
+func wakesSoon(p Process, ran lastRun, now time.Time) bool {
+	if p.WakeupsStale {
+		if now.Before(ran.until.Add(wakeUnlisted)) {
+			return true
+		}
+		// That such a list has nothing due soon proves nothing; what it has
+		// due soon may yet fire.
+		return slices.ContainsFunc(p.Wakeups, func(w *apppb.ScheduledWakeup) bool {
+			due := time.UnixMilli(w.GetDueMs())
+			return due.After(now) && !due.After(now.Add(wakeSoon))
+		})
+	}
 	if len(p.Wakeups) == 0 {
 		return true
 	}
@@ -33,7 +59,7 @@ func wakesSoon(p Process, since, now time.Time) bool {
 			}
 			continue
 		}
-		if !missed(w, now) && scheduleSoon(w.GetSchedule(), since, now) {
+		if !missed(w, now) && scheduleSoon(w.GetSchedule(), ran.from, now) {
 			return true
 		}
 	}

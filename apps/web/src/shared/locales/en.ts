@@ -1679,6 +1679,7 @@ export const en = {
   "note.due": "due {at}",
   "note.dueUnknown": "time unknown",
   "note.moreWakeups": "{n} more",
+  "note.wakeupsIncomplete": "This list may be incomplete.",
   "note.wakeupsBack":
     "Send a message to bring back recurring wakeups and one-time ones not yet due. Those the agent set for itself do not come back.",
   "tool.call": "{tool}: {title}",

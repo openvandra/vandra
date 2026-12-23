@@ -1699,6 +1699,7 @@ export const ja = {
   "note.due": "予定 {at}",
   "note.dueUnknown": "時刻不明",
   "note.moreWakeups": "ほか {n} 件",
+  "note.wakeupsIncomplete": "この一覧には漏れがある可能性があります。",
   "note.wakeupsBack":
     "メッセージを送信すると、繰り返しの予約と、まだ時刻になっていない 1 回限りの予約が戻ります。エージェントが自分用に設定した予約は戻りません。",
   "tool.call": "{tool}: {title}",

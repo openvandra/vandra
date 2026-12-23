@@ -37,6 +37,12 @@ test("a note is told of a turn however it ended, and is no failure", () => {
   expect(turnNotice(idle(TurnStatus.FAILED))?.error).toBe("");
   // What happened, each wakeup, those not listed and how to go on.
   expect(noteText(stopped).split("\n")).toHaveLength(5);
+  // And that there may have been others.
+  const { atMs, kind } = stopped;
+  if (kind.case !== "wakeupsStopped") throw new Error("another kind");
+  const value = { ...kind.value, incomplete: true };
+  const incomplete = create(TurnNoteSchema, { atMs, kind: { case: "wakeupsStopped", value } });
+  expect(noteText(incomplete).split("\n")).toHaveLength(6);
 });
 
 test("a note of a kind from a later Node is left out", () => {

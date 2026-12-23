@@ -39,6 +39,29 @@ func TestHowAWakeupWasScheduled(t *testing.T) {
 	}
 }
 
+// What a turn cut short scheduled is in no list: the last one is told of
+// as such, until a turn completes.
+func TestAListIsStaleOnceMoreIsScheduled(t *testing.T) {
+	h := newHarness(t)
+	stale := func(want bool) {
+		t.Helper()
+		got, err := h.agent.Processes(ctx(t))
+		if p := got[sid]; err != nil || p.WakeupsStale != want || len(p.Wakeups) != 1 {
+			t.Fatalf("listed as %+v, %v, want stale %v", p, err, want)
+		}
+	}
+	if _, err := h.turn(ctx(t), "cron"); err != nil {
+		t.Fatal(err)
+	}
+	stale(false)
+	h.running(sid).scheduling(schedulers{Self: true})
+	stale(true)
+	if _, err := h.turn(ctx(t), "cron"); err != nil {
+		t.Fatal(err)
+	}
+	stale(false)
+}
+
 // unheld has no holder left for session id.
 func (h *harness) unheld(id string) {
 	h.t.Helper()

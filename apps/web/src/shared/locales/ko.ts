@@ -1679,6 +1679,7 @@ export const ko = {
   "note.due": "예정 {at}",
   "note.dueUnknown": "시간 알 수 없음",
   "note.moreWakeups": "{n}개 더",
+  "note.wakeupsIncomplete": "이 목록은 완전하지 않을 수 있습니다.",
   "note.wakeupsBack":
     "메시지를 보내면 반복 예약과 아직 시간이 되지 않은 일회성 예약이 복원됩니다. 에이전트가 스스로 설정한 예약은 복원되지 않습니다.",
   "tool.call": "{tool}: {title}",

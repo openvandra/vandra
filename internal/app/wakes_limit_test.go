@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,6 +156,56 @@ func TestMemoryShortSparesWhatIsAtWork(t *testing.T) {
 	f.must("session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: child})
 }
 
+// ranUntil has session id's latest turn have ended at.
+func (f *fixture) ranUntil(id string, at time.Time) {
+	f.t.Helper()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		_, r, err := lastRecord(tx, id)
+		if err != nil {
+			return err
+		}
+		r.EndedMs = at.UnixMilli()
+		return saveTurn(tx, id, r)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// A list that may have changed since is no proof that nothing is about to
+// fire, until what could have been set by itself is past; and it holds no
+// process for good. The session then says that there may have been others.
+func TestAStaleListHoldsAProcessForAWhile(t *testing.T) {
+	f, agent, child := residentChild(t)
+	stale := func(due time.Time) Process {
+		// Its schedule cannot be read, and would hold it for good.
+		return Process{Pid: 7, Wakes: "next at some time", WakeupsStale: true,
+			Wakeups: []*apppb.ScheduledWakeup{{Schedule: "not cron", DueMs: due.UnixMilli()}}}
+	}
+	now := time.Now()
+	for name, c := range map[string]struct {
+		ended, due time.Time
+	}{
+		"ran within the hour": {now.Add(-69 * time.Minute), now.Add(24 * time.Hour)},
+		"due soon as listed":  {now.Add(-2 * time.Hour), now.Add(time.Minute)},
+	} {
+		agent.waits(f, child, stale(c.due), 1000)
+		f.ranUntil(child, c.ended)
+		if n := f.trims(true); n != 0 {
+			t.Errorf("%s: stopped", name)
+		}
+		agent.runs(t, child)
+	}
+	agent.waits(f, child, stale(now.Add(-time.Minute)), 1000)
+	f.ranUntil(child, now.Add(-71*time.Minute))
+	if n := f.trims(true); n != 1 {
+		t.Fatalf("stopped %d of one long unused", n)
+	}
+	note := f.session(child).GetLastTurn().GetNote()
+	if !note.GetWakeupsStopped().GetIncomplete() || !strings.Contains(noteText(note), "may be incomplete") {
+		t.Fatalf("says %v", note)
+	}
+}
+
 // A token stops a session with wakeups scheduled, forced or not.
 func TestATokenStopsWhatHasWakeupsScheduled(t *testing.T) {
 	f, agent, child := residentChild(t)
@@ -244,7 +295,7 @@ func TestAWakeupLongPastIsNotSoon(t *testing.T) {
 		"others not listed":      {list: []*apppb.ScheduledWakeup{at(31*time.Minute, self)}, more: 1, want: true},
 		"others after a far one": {list: []*apppb.ScheduledWakeup{at(31*time.Minute, self), far}, more: 1},
 	} {
-		if got := wakesSoon(Process{Wakeups: c.list, MoreWakeups: c.more}, now.Add(-3*time.Hour), now); got != c.want {
+		if got := wakesSoon(Process{Wakeups: c.list, MoreWakeups: c.more}, lastRun{from: now.Add(-3 * time.Hour)}, now); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}

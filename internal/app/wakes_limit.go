@@ -89,9 +89,8 @@ type waking struct {
 	id      string
 	process Process
 	agent   Agent
-	// active is when its session's latest turn started, in Unix
-	// milliseconds.
-	active int64
+	// ran is when its session last did.
+	ran lastRun
 }
 
 func wakingOnly(p Process) bool { return p.Wakes != "" && !p.Tasks && !p.Carries }
@@ -107,7 +106,7 @@ func (a *App) trimWaking(ctx context.Context, memory uint64, short bool, now tim
 	}
 	var kept []waking
 	for _, w := range found {
-		resting, active, err := a.resting(ctx, w.agent, w.id)
+		resting, ran, err := a.resting(ctx, w.agent, w.id)
 		if err != nil {
 			return 0, err
 		}
@@ -115,11 +114,11 @@ func (a *App) trimWaking(ctx context.Context, memory uint64, short bool, now tim
 			others++
 			continue
 		}
-		w.active = active
+		w.ran = ran
 		kept = append(kept, w)
 	}
 	slices.SortFunc(kept, func(x, y waking) int {
-		return cmp.Or(cmp.Compare(x.active, y.active), cmp.Compare(x.id, y.id))
+		return cmp.Or(x.ran.from.Compare(y.ran.from), cmp.Compare(x.id, y.id))
 	})
 	most := wakingMost(memory, others)
 	over, why := len(kept)-most, wakesWhy{apppb.WakeupsStopReason_WAKEUPS_STOP_REASON_TOO_MANY, most}
@@ -130,7 +129,7 @@ func (a *App) trimWaking(ctx context.Context, memory uint64, short bool, now tim
 		if asked >= over {
 			break
 		}
-		if wakesSoon(w.process, time.UnixMilli(w.active), now) {
+		if wakesSoon(w.process, w.ran, now) {
 			continue
 		}
 		err := a.srv.Update(ctx, func(tx state.Tx) error {
@@ -181,8 +180,8 @@ func (a *App) wakingNow(ctx context.Context) (found []waking, others int, err er
 }
 
 // resting says whether session id has nothing under way that its process
-// is needed for, and when its latest turn started.
-func (a *App) resting(ctx context.Context, agent Agent, id string) (resting bool, active int64, err error) {
+// is needed for, and when it last ran.
+func (a *App) resting(ctx context.Context, agent Agent, id string) (resting bool, ran lastRun, err error) {
 	err = a.srv.Update(ctx, func(tx state.Tx) error {
 		resting = false
 		s, err := loadSession(tx, id)
@@ -192,9 +191,13 @@ func (a *App) resting(ctx context.Context, agent Agent, id string) (resting bool
 		if err != nil {
 			return err
 		}
+		latest, _, err := loadTurn(tx, id, turnID(s.GetTurns()))
+		if err != nil {
+			return err
+		}
 		resting = s.GetRetry() == nil && requireIdleProcess(agent, s) == nil
-		active = s.GetActiveMs()
+		ran = lastRunOf(s, latest)
 		return nil
 	})
-	return resting, active, err
+	return resting, ran, err
 }

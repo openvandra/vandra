@@ -51,7 +51,8 @@ func putNote(tx state.Tx, s *apppb.Session, r *apppb.Turn, note *apppb.TurnNote)
 // stoppedNote tells of p's wakeups stopped at now for why.
 func stoppedNote(p Process, why wakesWhy, now time.Time) *apppb.TurnNote {
 	listed := p.Wakeups[:min(len(p.Wakeups), maxNoted)]
-	out := &apppb.WakeupsStopped{Reason: why.reason, Most: uint32(why.most), More: uint32(p.MoreWakeups + len(p.Wakeups) - len(listed))}
+	out := &apppb.WakeupsStopped{Reason: why.reason, Most: uint32(why.most), More: uint32(p.MoreWakeups + len(p.Wakeups) - len(listed)),
+		Incomplete: p.WakeupsStale}
 	for _, w := range listed {
 		s := &apppb.ScheduledWakeup{Kind: w.GetKind(), DueMs: dueMs(w, now)}
 		if len(w.GetSchedule()) <= maxNotedSchedule {
@@ -83,9 +84,13 @@ func noteText(n *apppb.TurnNote) string {
 	if more := w.GetMore(); more > 0 {
 		each = append(each, fmt.Sprintf("%d more", more))
 	}
-	return fmt.Sprintf("At %s Vandra stopped this session's idle process%s, and what it had scheduled: %s. "+
+	incomplete := ""
+	if w.GetIncomplete() {
+		incomplete = "This list may be incomplete. "
+	}
+	return fmt.Sprintf("At %s Vandra stopped this session's idle process%s, and what it had scheduled: %s. %s"+
 		"A message starts it again: recurring wakeups then come back, and one-time ones not yet due, but not those the agent set for itself.",
-		noteTime(n.GetAtMs()), why, strings.Join(each, "; "))
+		noteTime(n.GetAtMs()), why, strings.Join(each, "; "), incomplete)
 }
 
 func wakeupText(w *apppb.ScheduledWakeup) string {

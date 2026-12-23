@@ -25,7 +25,7 @@ export function sessionNote(s: Session): TurnNote | undefined {
 // get it back, each on a line.
 export function noteText(note: TurnNote): string {
   if (note.kind.case !== "wakeupsStopped") return "";
-  const { reason, most, wakeups, more } = note.kind.value;
+  const { reason, most, wakeups, more, incomplete } = note.kind.value;
   const at = moment(Number(note.atMs));
   const lines = [
     reason === WakeupsStopReason.TOO_MANY
@@ -36,6 +36,7 @@ export function noteText(note: TurnNote): string {
     ...wakeups.map((w) => `· ${wakeupText(w)}`),
   ];
   if (more > 0) lines.push(`· ${t("note.moreWakeups", { n: more })}`);
+  if (incomplete) lines.push(t("note.wakeupsIncomplete"));
   lines.push(t("note.wakeupsBack"));
   return lines.join("\n");
 }

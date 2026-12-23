@@ -1643,6 +1643,7 @@ export const zhHans = {
   "note.due": "原定 {at}",
   "note.dueUnknown": "时间未知",
   "note.moreWakeups": "另有 {n} 个",
+  "note.wakeupsIncomplete": "清单可能不全。",
   "note.wakeupsBack":
     "发送一条消息，即可恢复重复的定时和尚未到期的一次性定时。Agent 为自己设定的不会恢复。",
   "tool.call": "{tool}: {title}",

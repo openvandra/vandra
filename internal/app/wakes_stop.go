@@ -68,7 +68,7 @@ func (a *App) stopWaking(ctx context.Context, id string, why wakesWhy, l *lease)
 		if err := requireIdleProcess(l.Agent, s); err != nil {
 			return err
 		}
-		if wakesSoon(p, time.UnixMilli(s.GetActiveMs()), time.Now()) {
+		if wakesSoon(p, lastRunOf(s, record), time.Now()) {
 			return errWakesSoon
 		}
 		r = ref(s)

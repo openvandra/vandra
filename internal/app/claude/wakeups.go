@@ -101,6 +101,7 @@ func (p *process) wakesNow(out *app.Process) {
 	defer p.mu.Unlock()
 	out.Wakes = p.wakeups.text(time.Now())
 	out.Wakeups, out.MoreWakeups = p.wakeups.scheduled()
+	out.WakeupsStale = p.wakeups.count > 0 && !p.wakeups.known
 }
 
 // waking says whether cur's process is known to have a wakeup scheduled,
