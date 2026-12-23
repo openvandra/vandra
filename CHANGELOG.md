@@ -14,12 +14,13 @@ process for each GiB of memory, at least 32 and at most 112, and fewer
 while many other sessions run. Past that, or while memory stays short, the
 Node stops those unused the longest, never one at work, with background
 tasks or about to wake. While memory stays short, an idle process known to
-have nothing scheduled goes before one with wakeups; its session's next
-message starts another. The conversation then says what wakeups were
-stopped, when they were due and how to get them back, also where the
-command line or an agent reads it, and says so if the list may be
-incomplete; where that cannot be written, the process is kept. Clients
-from before this release do not show it, and guests are not told.
+have nothing scheduled goes before one with wakeups, if one is found within
+10 seconds; its session's next message starts another. The conversation
+then says what wakeups were stopped, when they were due and how to get
+them back, also where the command line or an agent reads it, and says so
+if the list may be incomplete; where that cannot be written, the process
+is kept. Clients from before this release do not show it, and guests are
+not told.
 
 On Windows the memory in use cannot be read, and 32 are kept whatever the
 machine has. Updating Claude Code, or having Vandra update an agent, still
