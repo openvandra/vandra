@@ -37,12 +37,14 @@ type stopAsk struct {
 	idleOnly bool
 	// wakes, if set, is why the process is not to be kept for its wakeups.
 	wakes wakesWhy
+	// spare says it goes for want of memory, having nothing to lose.
+	spare bool
 }
 
 func (s stopAsk) forWakes() bool { return s.wakes != wakesWhy{} }
 
 // forRoom says whether the Node itself asks, for want of room.
-func (s stopAsk) forRoom() bool { return s.forWakes() }
+func (s stopAsk) forRoom() bool { return s.forWakes() || s.spare }
 
 func (a *App) stopProcess(ctx context.Context, c state.Call) error {
 	var m apppb.StopSession
@@ -239,6 +241,12 @@ func (a *App) doStop(ctx context.Context, id string, ask stopAsk, l *lease) {
 	if ask.forWakes() {
 		if err := a.stopWaking(ctx, id, ask.wakes, l); err != nil && ctx.Err() == nil {
 			slog.Warn("a process kept for its wakeups not stopped", "session", id, "error", err)
+		}
+		return
+	}
+	if ask.spare {
+		if err := a.stopIdle(ctx, id, l); err != nil && ctx.Err() == nil {
+			slog.Warn("an idle process not stopped", "session", id, "error", err)
 		}
 		return
 	}

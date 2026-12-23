@@ -3,6 +3,7 @@ package claude
 import (
 	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,6 +61,51 @@ func TestAListIsStaleOnceMoreIsScheduled(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale(false)
+}
+
+// A process is said to be idle only once it is known to have nothing to
+// lose: the Node ends such a one for its memory.
+func TestAProcessIsIdleOnceItHasNothingToLose(t *testing.T) {
+	retireAt(t, 5*time.Millisecond, 0)
+	for name, c := range map[string]struct {
+		prompt string
+		change func(*process)
+		want   bool
+	}{
+		"nothing scheduled":   {prompt: "cron-cancelled", want: true},
+		"a wakeup scheduled":  {prompt: "cron"},
+		"one saved elsewhere": {prompt: "cron-durable"},
+		"one not listed yet":  {prompt: "cron-cancelled", change: func(p *process) { p.scheduling(schedulers{Self: true}) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			var tasks atomic.Bool
+			h.agent.PruneAround(func(string) (bool, bool) { return tasks.Load(), true })
+			if _, err := h.turn(ctx(t), c.prompt); err != nil {
+				t.Fatal(err)
+			}
+			knownDone(t, h.agent, sid)
+			if c.change != nil {
+				c.change(h.running(sid))
+			}
+			idle := func() bool {
+				got, err := h.agent.Processes(ctx(t))
+				if err != nil || got[sid].Pid == 0 {
+					t.Fatalf("listed as %+v, %v", got[sid], err)
+				}
+				return got[sid].Idle
+			}
+			if got := idle(); got != c.want {
+				t.Fatalf("idle: %v, want %v", got, c.want)
+			}
+			tasks.Store(true)
+			for end := time.Now().Add(5 * time.Second); idle(); time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("idle with background tasks")
+				}
+			}
+		})
+	}
 }
 
 // unheld has no holder left for session id.

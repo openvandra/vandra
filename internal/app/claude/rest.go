@@ -217,7 +217,8 @@ func (a *Agent) Processes(context.Context) (map[string]app.Process, error) {
 			provider := providerOf(cur.proc.provider)
 			cur.proc.mu.Unlock()
 			row := app.Process{Pid: cur.proc.h.Pid, Provider: provider, ProviderKnown: true, Carries: cur.retire && !settled(cur), Tasks: cur.proc.hasTasks()}
-			cur.proc.wakesNow(&row)
+			never := cur.proc.wakesNow(&row)
+			row.Idle = never && !cur.busy && cur.ending == nil && settled(cur)
 			out[id] = row
 		}
 	}

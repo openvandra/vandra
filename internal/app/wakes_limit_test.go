@@ -81,7 +81,7 @@ func TestWakeupsPastTheMostKeptAreStoppedAndSaid(t *testing.T) {
 	if n := f.trims(false); n != 0 {
 		t.Fatalf("stopped %d with room for them", n)
 	}
-	_, others, err := f.app.wakingNow(f.ctx)
+	_, _, others, err := f.app.wakingNow(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -86,12 +86,13 @@ func (a *App) wakesLoop(ctx context.Context) {
 	}
 }
 
-// waking is a process with a wakeup scheduled and no other work known.
-type waking struct {
+// atRest is a process with no work known but the wakeups it may have.
+type atRest struct {
 	id      string
 	process Process
 	agent   Agent
-	// ran is when its session last did.
+	// Of its session, once resting has looked.
+	ref SessionRef
 	ran lastRun
 }
 
@@ -100,31 +101,23 @@ func wakingOnly(p Process) bool { return p.Wakes != "" && !p.Tasks && !p.Carries
 // trimWaking asks to stop as many of the processes kept for their wakeups
 // alone as are past the most a machine with memory bytes keeps, or one
 // with memory short, those of the sessions longest without a turn first.
-// It says how many it asked.
+// For memory alone it is an idle one instead where there is any. It says
+// how many it asked.
 func (a *App) trimWaking(ctx context.Context, memory uint64, short bool, now time.Time) (asked int, err error) {
-	found, others, unsaid := a.wakingNow(ctx)
+	found, idle, others, unsaid := a.wakingNow(ctx)
 	if len(found) <= wakingMost(memory, others) && !short {
 		return 0, unsaid
 	}
-	var kept []waking
-	for _, w := range found {
-		resting, ran, err := a.resting(ctx, w.agent, w.id)
-		if err != nil {
-			return 0, errors.Join(unsaid, err)
-		}
-		if !resting {
-			others++
-			continue
-		}
-		w.ran = ran
-		kept = append(kept, w)
+	kept, busy, err := a.resting(ctx, found)
+	if err != nil {
+		return 0, errors.Join(unsaid, err)
 	}
-	slices.SortFunc(kept, func(x, y waking) int {
-		return cmp.Or(x.ran.from.Compare(y.ran.from), cmp.Compare(x.id, y.id))
-	})
-	most := wakingMost(memory, others)
+	most := wakingMost(memory, others+busy)
 	over, why := len(kept)-most, wakesWhy{apppb.WakeupsStopReason_WAKEUPS_STOP_REASON_TOO_MANY, most}
 	if over <= 0 && short {
+		if asked, err := a.spareIdle(ctx, idle); err != nil || asked > 0 {
+			return asked, errors.Join(unsaid, err)
+		}
 		over, why = 1, wakesWhy{reason: apppb.WakeupsStopReason_WAKEUPS_STOP_REASON_MEMORY}
 	}
 	for _, w := range kept {
@@ -158,22 +151,26 @@ func (a *App) trimWaking(ctx context.Context, memory uint64, short bool, now tim
 }
 
 // wakingNow are the processes with a wakeup scheduled and no other work
-// known, and how many others there are, but for those being stopped. An
-// error tells of agents that do not say, whose processes are left out.
-func (a *App) wakingNow(ctx context.Context) (found []waking, others int, err error) {
+// known, and how many others there are, the idle among them, but for those
+// being stopped. An error tells of agents that do not say, whose processes
+// are left out.
+func (a *App) wakingNow(ctx context.Context) (found, idle []atRest, others int, err error) {
 	_, err = a.askProcesses(ctx, func(gen *generation, procs map[string]Process) {
 		current := a.gens.currentOf(gen.ID) == gen
 		for id, p := range procs {
 			switch {
 			case a.stopAsked(id) || a.stopBusy(id):
 			case current && wakingOnly(p):
-				found = append(found, waking{id: id, process: p, agent: gen.Agent})
+				found = append(found, atRest{id: id, process: p, agent: gen.Agent})
 			default:
 				others++
+				if current && idleProcess(p) {
+					idle = append(idle, atRest{id: id, process: p, agent: gen.Agent})
+				}
 			}
 		}
 	})
-	return found, others, err
+	return found, idle, others, err
 }
 
 // askProcesses gives use the processes of each agent running. Each has a
@@ -199,25 +196,39 @@ func (a *App) askProcesses(ctx context.Context, use func(*generation, map[string
 	return silent, failed
 }
 
-// resting says whether session id has nothing under way that its process
-// is needed for, and when it last ran.
-func (a *App) resting(ctx context.Context, agent Agent, id string) (resting bool, ran lastRun, err error) {
-	err = a.srv.Update(ctx, func(tx state.Tx) error {
-		resting = false
-		s, err := loadSession(tx, id)
-		if isNotFound(err) {
+// resting are those of found whose session has nothing under way that its
+// process is needed for, the longest without a turn first; busy counts the
+// others.
+func (a *App) resting(ctx context.Context, found []atRest) (rest []atRest, busy int, err error) {
+	for _, w := range found {
+		resting := false
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			resting = false
+			s, err := loadSession(tx, w.id)
+			if isNotFound(err) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			latest, _, err := loadTurn(tx, w.id, turnID(s.GetTurns()))
+			if err != nil {
+				return err
+			}
+			resting = s.GetRetry() == nil && requireIdleProcess(w.agent, s) == nil
+			w.ref, w.ran = ref(s), lastRunOf(s, latest)
 			return nil
+		}); err != nil {
+			return nil, 0, err
 		}
-		if err != nil {
-			return err
+		if resting {
+			rest = append(rest, w)
+		} else {
+			busy++
 		}
-		latest, _, err := loadTurn(tx, id, turnID(s.GetTurns()))
-		if err != nil {
-			return err
-		}
-		resting = s.GetRetry() == nil && requireIdleProcess(agent, s) == nil
-		ran = lastRunOf(s, latest)
-		return nil
+	}
+	slices.SortFunc(rest, func(x, y atRest) int {
+		return cmp.Or(x.ran.from.Compare(y.ran.from), cmp.Compare(x.id, y.id))
 	})
-	return resting, ran, err
+	return rest, busy, nil
 }
