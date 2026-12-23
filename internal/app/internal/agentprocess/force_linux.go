@@ -10,22 +10,32 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// startOf is when process pid started, and whether it has ended.
-func startOf(pid int) (started uint64, ended bool, err error) {
+// statOf is what the system tells of process pid after its name: its state,
+// its parent, its group and more.
+func statOf(pid int) ([][]byte, error) {
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
-		return 0, false, errGone
+		return nil, errGone
 	}
+	if err != nil {
+		return nil, err
+	}
+	// The name is in parentheses and may hold any byte.
+	fields := bytes.Fields(stat[bytes.LastIndexByte(stat, ')')+1:])
+	if len(fields) < 20 {
+		return nil, errors.New("hold: unreadable process status")
+	}
+	return fields, nil
+}
+
+// startOf is when process pid started, and whether it has ended.
+func startOf(pid int) (started uint64, ended bool, err error) {
+	fields, err := statOf(pid)
 	if err != nil {
 		return 0, false, err
 	}
-	// The name is in parentheses and may hold any byte. After it come the
-	// state and, as the 18th and 20th fields, how many threads it has and
-	// the start in ticks since boot.
-	fields := bytes.Fields(stat[bytes.LastIndexByte(stat, ')')+1:])
-	if len(fields) < 20 {
-		return 0, false, errors.New("hold: unreadable process status")
-	}
+	// How many threads it has is the 18th, the start in ticks since boot
+	// the 20th.
 	started, err = strconv.ParseUint(string(fields[19]), 10, 64)
 	// The first thread may be done before the others, which hold on to the
 	// process's files, its socket among them, until they are too.

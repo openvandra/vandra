@@ -34,18 +34,19 @@ func (i identity) kill(group bool) error {
 // goes on by itself, and with its holder gone nothing would find it.
 const holderTakesAgent = false
 
+// findAgents lists what a holder runs; a variable for tests.
+var findAgents = ledBy
+
 // agentsOf is what holder runs, each leading a group of its own as Start
 // has it.
 func agentsOf(ctx context.Context, holder identity) ([]identity, error) {
-	procs, err := list(ctx)
+	pids, err := findAgents(ctx, holder.pid)
 	if err != nil {
 		return nil, err
 	}
 	var agents []identity
-	for _, p := range procs {
-		if p.parent == holder.pid && p.group == p.pid {
-			agents = append(agents, identify(p.pid))
-		}
+	for _, pid := range pids {
+		agents = append(agents, identify(pid))
 	}
 	// Were its id another's by now, these would be that one's.
 	if err := holder.confirm(); err != nil {

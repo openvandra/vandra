@@ -4,7 +4,8 @@ package agentprocess
 
 import (
 	"context"
-	"os"
+	"errors"
+	"runtime"
 	"testing"
 )
 
@@ -13,13 +14,24 @@ import (
 func TestForceSocketLeavesAHolderWhoseAgentIsNotFound(t *testing.T) {
 	h, spec := wedgedHolder(t)
 	h.Release()
-	path := os.Getenv("PATH")
-	// Processes are listed with ps.
-	t.Setenv("PATH", t.TempDir())
+	find := findAgents
+	defer func() { findAgents = find }()
+	findAgents = func(context.Context, int) ([]int, error) { return nil, errors.New("not listed") }
 	if err := ForceSocket(context.Background(), spec.Socket); err == nil {
 		t.Fatal("said to have ended")
 	}
 	stay(t, h.agent, h.holder)
-	t.Setenv("PATH", path)
+	findAgents = find
+	endsOn(t, h, spec)
+}
+
+// A container may have no ps.
+func TestForceSocketNeedsNoPsOnLinux(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("processes are listed with ps here")
+	}
+	h, spec := wedgedHolder(t)
+	h.Release()
+	t.Setenv("PATH", t.TempDir())
 	endsOn(t, h, spec)
 }
