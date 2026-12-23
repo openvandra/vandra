@@ -225,6 +225,31 @@ func TestMemoryIsShortAfterAWhile(t *testing.T) {
 	}
 }
 
+// One due once and long past does not fire any more, and keeps nothing.
+func TestAWakeupLongPastIsNotSoon(t *testing.T) {
+	now := time.Date(2030, 1, 2, 10, 0, 0, 0, time.UTC)
+	at := func(ago time.Duration, kind apppb.WakeupKind) *apppb.ScheduledWakeup {
+		return &apppb.ScheduledWakeup{Kind: kind, DueMs: now.Add(-ago).UnixMilli()}
+	}
+	self, far := apppb.WakeupKind_WAKEUP_KIND_SELF, at(-time.Hour, 0)
+	for name, c := range map[string]struct {
+		list []*apppb.ScheduledWakeup
+		more int
+		want bool
+	}{
+		"long past":              {list: []*apppb.ScheduledWakeup{at(31*time.Minute, self)}},
+		"just past":              {list: []*apppb.ScheduledWakeup{at(29*time.Minute, self)}, want: true},
+		"at no known time":       {list: []*apppb.ScheduledWakeup{{Kind: self}}, want: true},
+		"one that repeats":       {list: []*apppb.ScheduledWakeup{at(31*time.Minute, apppb.WakeupKind_WAKEUP_KIND_RECURRING)}, want: true},
+		"others not listed":      {list: []*apppb.ScheduledWakeup{at(31*time.Minute, self)}, more: 1, want: true},
+		"others after a far one": {list: []*apppb.ScheduledWakeup{at(31*time.Minute, self), far}, more: 1},
+	} {
+		if got := wakesSoon(Process{Wakeups: c.list, MoreWakeups: c.more}, now.Add(-3*time.Hour), now); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 func TestScheduleSoon(t *testing.T) {
 	// A Wednesday.
 	now := time.Date(2030, 1, 2, 10, 0, 30, 0, time.Local)

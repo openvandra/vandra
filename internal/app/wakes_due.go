@@ -21,19 +21,32 @@ func wakesSoon(p Process, since, now time.Time) bool {
 	if len(p.Wakeups) == 0 {
 		return true
 	}
+	var last time.Time
 	for _, w := range p.Wakeups {
-		if due := time.UnixMilli(w.GetDueMs()); due.After(now) {
+		due := time.UnixMilli(w.GetDueMs())
+		if due.After(last) {
+			last = due
+		}
+		if due.After(now) {
 			if !due.After(now.Add(wakeSoon)) {
 				return true
 			}
 			continue
 		}
-		// Those not listed are due after those that are, if all say when.
-		if p.MoreWakeups > 0 || scheduleSoon(w.GetSchedule(), since, now) {
+		if !missed(w, now) && scheduleSoon(w.GetSchedule(), since, now) {
 			return true
 		}
 	}
-	return false
+	// Those not listed are due after those that are, if all say when.
+	return p.MoreWakeups > 0 && !last.After(now.Add(wakeSoon))
+}
+
+// missed says whether w was due at a time so long past, and at no other,
+// that it does not fire any more.
+func missed(w *apppb.ScheduledWakeup, now time.Time) bool {
+	_, repeats := parseCron(w.GetSchedule())
+	return !repeats && w.GetKind() != apppb.WakeupKind_WAKEUP_KIND_RECURRING &&
+		w.GetDueMs() > 0 && now.Sub(time.UnixMilli(w.GetDueMs())) > wakeLate
 }
 
 // scheduleSoon says whether the cron expression schedule is about to fire,
