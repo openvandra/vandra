@@ -39,12 +39,17 @@ type Running interface {
 // Process is a process an agent runs for a session: Pid is the root of its
 // tree; Provider, where ProviderKnown, the provider's id it runs with, as
 // it was started, empty for the agent's own configuration; Carries says
-// an earlier Node left it with work that may still be going on.
+// an earlier Node left it with work that may still be going on; Tasks says
+// the process itself lists background tasks at work, false where it does
+// not say; Wakes says when the process is to wake its session, as it
+// scheduled, empty where it has nothing scheduled or does not say.
 type Process struct {
 	Pid           int
 	Provider      string
 	ProviderKnown bool
 	Carries       bool
+	Tasks         bool
+	Wakes         string
 }
 
 // processesNow is each agent process running now, by session id, measured.
@@ -172,7 +177,7 @@ func processChanges(shown, now map[string]*apppb.AgentProcess) (map[string]*appp
 	set := map[string]*apppb.AgentProcess{}
 	for s, p := range now {
 		if old := shown[s]; old == nil || old.GetStartedMs() != p.GetStartedMs() || old.GetProcesses() != p.GetProcesses() ||
-			old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
+			(old.Provider == nil) != (p.Provider == nil) || old.GetProvider() != p.GetProvider() || old.GetCarries() != p.GetCarries() ||
 			!slices.EqualFunc(old.GetCommandPorts(), p.GetCommandPorts(), sameCommandPort) ||
 			moved(old.GetRssBytes(), p.GetRssBytes()) || (old.FootprintBytes == nil) != (p.FootprintBytes == nil) ||
 			moved(old.GetFootprintBytes(), p.GetFootprintBytes()) {

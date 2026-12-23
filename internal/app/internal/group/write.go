@@ -165,8 +165,8 @@ func (n *Node) Write(ctx context.Context, p registrar.Proposal) (registrar.Resul
 func (n *Node) Commit(ctx context.Context, c registrar.Command) (registrar.Revision, error) {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
-	res, err := n.Write(ctx, registrar.Proposal{Op: hex.EncodeToString(b[:]), Principal: n.principal(),
-		At: time.Now().UnixMilli(), Command: c})
+	res, err := n.Write(ctx, registrar.ForCaller(ctx, registrar.Proposal{Op: hex.EncodeToString(b[:]), Principal: n.principal(),
+		At: time.Now().UnixMilli(), Command: c}))
 	return res.Revision, err
 }
 

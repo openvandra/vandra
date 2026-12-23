@@ -12,7 +12,7 @@ type memStore struct {
 	fail error
 }
 
-func (m *memStore) Save(changed []Entry) error {
+func (m *memStore) Save(changed []Entry, _ map[string][]byte) error {
 	if m.fail != nil {
 		return m.fail
 	}

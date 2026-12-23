@@ -16,7 +16,7 @@ import (
 // The digest of the fixtures below under app.TranscriptFormat. Changing
 // one without the other fails the test.
 const (
-	goldenFormat = 6
+	goldenFormat = 7
 	goldenDigest = `claude e8aca9e51986ef20aedb5fafba4a7af94036f7455f73bf5b18636f4af70d0157
 codex 65d513c570538e3379b1e7704ebc3ce627bc385804df9f4a08118b77b979a315
 pi 06a37f38e461defe39f87becff4660568b3cc25731744b8f3361a45e90ed0f66

@@ -39,9 +39,10 @@ import {
 } from "./bridge.ts";
 import { effortFor, effortSteps, type ModelChoice } from "./modelChoice.ts";
 import { familyHeading } from "./modelFamily.ts";
+import { modelId } from "./modelId.ts";
 import { maskedGroup, pickerPlace } from "./modelPickerMask.tsx";
 import { agentFolds, viaLabel } from "./modelVia.ts";
-import { modelId, OtherModelDialog } from "./OtherModelDialog.tsx";
+import { OtherModelDialog } from "./OtherModelDialog.tsx";
 import { LimitBar, LimitPercentage, LimitUnknown, PlanLimitsHeader } from "./PlanLimits.tsx";
 import { bridgePicks, type OpenedBridge } from "./pickerBridge.ts";
 import { effortOnly, settle, type Told } from "./pickerDone.ts";
@@ -56,6 +57,7 @@ import {
 import { canDiscoverModels, modelRefreshRoute } from "./providerPlaces.ts";
 import {
   hiddenOwnModelIds,
+  modelsForChoice,
   modelsWith,
   ownModelProviders,
   providersFor,
@@ -91,8 +93,7 @@ export const noChoice: ModelChoice = { provider: AGENT, model: "", effort: "" };
 // effortName names how hard a choice has its model think, its default
 // where none is picked; "" for a model that takes no effort.
 export function effortName(agent: Agent, providers: Provider[], choice: ModelChoice): string {
-  const provider = providers.find((p) => p.id === choice.provider);
-  const model = modelsWith(agent, provider).find((m) => m.id === choice.model);
+  const model = resolvedModel(modelsForChoice(agent, providers, choice.provider), choice.model);
   if (!model || model.efforts.length === 0) return "";
   const effort = model.efforts.find((e) => e.id === (choice.effort || model.defaultEffort));
   return effort ? effort.name || effort.id : t("model.default");
@@ -105,15 +106,20 @@ function defaultOf(listed: Model[]): Model | undefined {
   return own && listed.find((m) => m.id !== "" && m.name === own.standsFor);
 }
 
+// resolvedModel returns the model row backing modelId, using the collapsed
+// default row when modelId is the model the agent's own default stands for.
+function resolvedModel(listed: Model[], modelId: string): Model | undefined {
+  const target = defaultOf(listed);
+  if (target && modelId === target.id) {
+    return listed.find((m) => m.id === "") ?? target;
+  }
+  return listed.find((m) => m.id === modelId);
+}
+
 // pickedId is the picker's row for a choice: a model the default stands
 // for is the default's row.
 export function pickedId(agent: Agent, providers: Provider[], value: ModelChoice): string {
-  const target = defaultOf(
-    modelsWith(
-      agent,
-      providers.find((p) => p.id === value.provider),
-    ),
-  );
+  const target = defaultOf(modelsForChoice(agent, providers, value.provider));
   return pickId(value.provider, target && value.model === target.id ? "" : value.model);
 }
 
@@ -580,10 +586,10 @@ export function ModelPicker({
       const bridge = bridgeOf(bridging?.providers ?? providers, said.choice.provider);
       const m = bridge
         ? bridgeModel(bridging?.machines ?? [], bridge, said.choice.model)
-        : modelsWith(
-            runner,
-            providers.find((p) => p.id === said.choice.provider),
-          ).find((m) => m.id === said.choice.model);
+        : resolvedModel(
+            modelsForChoice(runner, providers, said.choice.provider),
+            said.choice.model,
+          );
       return effortFor(m, effort);
     });
     if (!out) return;
@@ -707,10 +713,7 @@ export function ModelPicker({
     folded,
   );
 
-  const models = modelsWith(
-    agent,
-    providers.find((p) => p.id === value.provider),
-  );
+  const models = modelsForChoice(agent, providers, value.provider);
   const row = limitsFor(limits, { provider: value.provider, agent: agent.id }, providers);
   const localValue = agent.terminal
     ? terminalPick(agent.id)
@@ -741,7 +744,7 @@ export function ModelPicker({
       : groups;
   const model = current
     ? bridgeModel(bridging?.machines ?? [], current, value.model)
-    : models.find((m) => m.id === value.model);
+    : resolvedModel(models, value.model);
   const effort = model?.efforts.find((e) => e.id === value.effort);
   const machine = current && machineOf(current.node);
   // A bridge's plan is its account's, wherever on the Network it was seen.

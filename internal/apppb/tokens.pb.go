@@ -37,7 +37,11 @@ type Token struct {
 	// minute; 0 never. Another Node's use shows within minutes.
 	LastUsedMs int64 `protobuf:"varint,7,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"`
 	// created_by is the key of the device that made it.
-	CreatedBy     string `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedBy string `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	// request_input lets a READ token read, in "request.list" at the Node
+	// holding a request, the raw input of the permission requests its scope
+	// reaches. It grants nothing else: no answer, control or write.
+	RequestInput  bool `protobuf:"varint,9,opt,name=request_input,json=requestInput,proto3" json:"request_input,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -128,6 +132,13 @@ func (x *Token) GetCreatedBy() string {
 	return ""
 }
 
+func (x *Token) GetRequestInput() bool {
+	if x != nil {
+		return x.RequestInput
+	}
+	return false
+}
+
 // TokenSelf is what a personal access token may read of itself via
 // "token.self": its identity, permissions, lifetime, and prior use,
 // without the creating device's key or any other token.
@@ -142,6 +153,7 @@ type TokenSelf struct {
 	// last_used_ms is when a non-introspection call last presented this token,
 	// to the minute; 0 if never used before.
 	LastUsedMs    int64 `protobuf:"varint,7,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"`
+	RequestInput  bool  `protobuf:"varint,8,opt,name=request_input,json=requestInput,proto3" json:"request_input,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -223,6 +235,13 @@ func (x *TokenSelf) GetLastUsedMs() int64 {
 		return x.LastUsedMs
 	}
 	return 0
+}
+
+func (x *TokenSelf) GetRequestInput() bool {
+	if x != nil {
+		return x.RequestInput
+	}
+	return false
 }
 
 // TokenScope is what a token reaches, wherever it is presented: a call is
@@ -489,8 +508,9 @@ func (x *TokenProject) GetDir() string {
 // token as the caller presents it, expires_ms after now and at most a year
 // from it; else it fails as "invalid". A scope of a Node, a project or a
 // session is made at that Node: the Node it names is the one that keeps
-// it, a session one of its own, named by id or URI. The Network keeps at
-// most 1000 tokens; one more fails as "full".
+// it, a session one of its own, named by id or URI. request_input is
+// for a READ token alone. The Network keeps at most 1000 tokens; one more
+// fails as "full".
 type CreateToken struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -499,6 +519,7 @@ type CreateToken struct {
 	Scope         *TokenScope            `protobuf:"bytes,4,opt,name=scope,proto3" json:"scope,omitempty"`
 	Level         TokenLevel             `protobuf:"varint,5,opt,name=level,proto3,enum=vandra.app.v1.TokenLevel" json:"level,omitempty"`
 	ExpiresMs     int64                  `protobuf:"varint,6,opt,name=expires_ms,json=expiresMs,proto3" json:"expires_ms,omitempty"`
+	RequestInput  bool                   `protobuf:"varint,7,opt,name=request_input,json=requestInput,proto3" json:"request_input,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -575,6 +596,13 @@ func (x *CreateToken) GetExpiresMs() int64 {
 	return 0
 }
 
+func (x *CreateToken) GetRequestInput() bool {
+	if x != nil {
+		return x.RequestInput
+	}
+	return false
+}
+
 // Command "token.revoke" ends a token at once, at any Node: its next call
 // there is refused, and every Node the revoking one reaches is told at
 // once; one out of reach, when it next reaches it.
@@ -641,7 +669,10 @@ type TokenCall struct {
 	// address is where the call came from.
 	Address string `protobuf:"bytes,7,opt,name=address,proto3" json:"address,omitempty"`
 	// node is the Node the call was made at, when not this one: its id.
-	Node          string `protobuf:"bytes,8,opt,name=node,proto3" json:"node,omitempty"`
+	Node string `protobuf:"bytes,8,opt,name=node,proto3" json:"node,omitempty"`
+	// request_input is whether the answer carried the raw input of a
+	// permission request. The input itself is never recorded.
+	RequestInput  bool `protobuf:"varint,9,opt,name=request_input,json=requestInput,proto3" json:"request_input,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -730,6 +761,13 @@ func (x *TokenCall) GetNode() string {
 		return x.Node
 	}
 	return ""
+}
+
+func (x *TokenCall) GetRequestInput() bool {
+	if x != nil {
+		return x.RequestInput
+	}
+	return false
 }
 
 // Query "token.stamps" answers TokenStamps.
@@ -1243,7 +1281,7 @@ var File_vandra_app_v1_tokens_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/tokens.proto\x12\rvandra.app.v1\x1a\x1fvandra/app/v1/api_options.proto\"\x8c\x02\n" +
+	"\x1avandra/app/v1/tokens.proto\x12\rvandra.app.v1\x1a\x1fvandra/app/v1/api_options.proto\"\xb1\x02\n" +
 	"\x05Token\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -1256,7 +1294,8 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\flast_used_ms\x18\a \x01(\x03R\n" +
 	"lastUsedMs\x12\x1d\n" +
 	"\n" +
-	"created_by\x18\b \x01(\tR\tcreatedBy\"\xf1\x01\n" +
+	"created_by\x18\b \x01(\tR\tcreatedBy\x12#\n" +
+	"\rrequest_input\x18\t \x01(\bR\frequestInput\"\x96\x02\n" +
 	"\tTokenSelf\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -1267,7 +1306,8 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\n" +
 	"expires_ms\x18\x06 \x01(\x03R\texpiresMs\x12 \n" +
 	"\flast_used_ms\x18\a \x01(\x03R\n" +
-	"lastUsedMs\"\xd2\x01\n" +
+	"lastUsedMs\x12#\n" +
+	"\rrequest_input\x18\b \x01(\bR\frequestInput\"\xd2\x01\n" +
 	"\n" +
 	"TokenScope\x127\n" +
 	"\anetwork\x18\x01 \x01(\v2\x1b.vandra.app.v1.TokenNetworkH\x00R\anetwork\x12.\n" +
@@ -1280,7 +1320,7 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\x04node\x18\x01 \x01(\tR\x04node\"4\n" +
 	"\fTokenProject\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x10\n" +
-	"\x03dir\x18\x02 \x01(\tR\x03dir\"\xc6\x01\n" +
+	"\x03dir\x18\x02 \x01(\tR\x03dir\"\xeb\x01\n" +
 	"\vCreateToken\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04hash\x18\x02 \x01(\fR\x04hash\x12\x12\n" +
@@ -1288,9 +1328,10 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\x05scope\x18\x04 \x01(\v2\x19.vandra.app.v1.TokenScopeR\x05scope\x12/\n" +
 	"\x05level\x18\x05 \x01(\x0e2\x19.vandra.app.v1.TokenLevelR\x05level\x12\x1d\n" +
 	"\n" +
-	"expires_ms\x18\x06 \x01(\x03R\texpiresMs\"\x1d\n" +
+	"expires_ms\x18\x06 \x01(\x03R\texpiresMs\x12#\n" +
+	"\rrequest_input\x18\a \x01(\bR\frequestInput\"\x1d\n" +
 	"\vRevokeToken\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xc2\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xe7\x01\n" +
 	"\tTokenCall\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x13\n" +
 	"\x05at_ms\x18\x02 \x01(\x03R\x04atMs\x12\x14\n" +
@@ -1299,7 +1340,8 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\asession\x18\x05 \x01(\tR\asession\x12\x18\n" +
 	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x18\n" +
 	"\aaddress\x18\a \x01(\tR\aaddress\x12\x12\n" +
-	"\x04node\x18\b \x01(\tR\x04node\"\x11\n" +
+	"\x04node\x18\b \x01(\tR\x04node\x12#\n" +
+	"\rrequest_input\x18\t \x01(\bR\frequestInput\"\x11\n" +
 	"\x0fListTokenStamps\"@\n" +
 	"\vTokenStamps\x121\n" +
 	"\x06stamps\x18\x01 \x03(\v2\x19.vandra.app.v1.TokenStampR\x06stamps\"\x8b\x01\n" +

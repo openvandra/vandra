@@ -41,6 +41,71 @@ message Update {
   // The host and architecture of this running build.
   string hostname = 12;
   string arch = 13;
+  // last_failure describes the offered package, or the last failure
+  // before the first check after a restart.
+  UpdateFailure last_failure = 14;
+  // available_refused says the available release twice failed to start
+  // here before it was installed: the Node installs it only when asked to
+  // with retry_refused.
+  bool available_refused = 15;
+  // SHA-256 of the available package. Empty when no update is available.
+  string available_sha256 = 16 [json_name = "availableSha256"];
+}
+
+// UpdateFailure says why a release was not installed; the Node went on
+// running its own build.
+message UpdateFailure {
+  string version = 1;
+  int64 built = 2;
+  UpdateStage stage = 3;
+  UpdateFailureReason reason = 4;
+  // detail words reason, in English. What the release itself printed stays
+  // in the Node's log.
+  string detail = 5;
+  int64 failed_ms = 6;
+  // required says the release was one the Node installs on its own.
+  bool required = 7;
+  // refused says the Node no longer installs that package unless asked to
+  // with retry_refused.
+  bool refused = 8;
+  // retry_ms is when the Node next tries it on its own, 0 if it will not.
+  int64 retry_ms = 9;
+}
+
+enum UpdateStage {
+  UPDATE_STAGE_UNSPECIFIED = 0;
+  UPDATE_STAGE_DOWNLOAD = 1;
+  // Unpacking the package and checking its signature.
+  UPDATE_STAGE_VERIFY = 2;
+  // Starting the release on its own, beside the running Node.
+  UPDATE_STAGE_TRIAL = 3;
+  UPDATE_STAGE_REPLACE = 4;
+}
+
+enum UpdateFailureReason {
+  UPDATE_FAILURE_REASON_UNSPECIFIED = 0;
+  // The release does not accept the options this Node runs with.
+  UPDATE_FAILURE_REASON_OPTIONS = 1;
+  UPDATE_FAILURE_REASON_START_FAILED = 2;
+  UPDATE_FAILURE_REASON_CRASHED = 3;
+  // The program is not the version or build the release is signed as.
+  UPDATE_FAILURE_REASON_WRONG_BUILD = 4;
+  // The system cannot load the program.
+  UPDATE_FAILURE_REASON_NOT_RUNNABLE = 5;
+  UPDATE_FAILURE_REASON_TIMED_OUT = 6;
+  UPDATE_FAILURE_REASON_KILLED = 7;
+  UPDATE_FAILURE_REASON_NO_SPACE = 8;
+  UPDATE_FAILURE_REASON_NO_MEMORY = 9;
+  // Permissions, security software or another limit of the system.
+  UPDATE_FAILURE_REASON_SYSTEM = 10;
+  UPDATE_FAILURE_REASON_DOWNLOAD_FAILED = 11;
+  UPDATE_FAILURE_REASON_BAD_PACKAGE = 12;
+  UPDATE_FAILURE_REASON_REPLACE_FAILED = 13;
+  // The release itself said not to install it here. The Node keeps no
+  // refusal for it: it asks again a day later.
+  UPDATE_FAILURE_REASON_NEEDS_UPDATER = 14;
+  UPDATE_FAILURE_REASON_NEEDS_BACKUP = 15;
+  UPDATE_FAILURE_REASON_DECLINED = 16;
 }
 
 enum UpdateState {
@@ -69,7 +134,9 @@ message CheckUpdate {
 // when there is nothing to install or the Node cannot install it. It
 // fails as "installing" while an AgentOperation has not ended, as the
 // restart would cut its installer off; forced, it first cancels those
-// not ended, and fails so only if one has still not ended 20 s later.
+// not ended, and fails so only if one has still not ended 20 s later. It
+// fails as "refused" for a release that twice failed to start here, unless
+// retry_refused is set.
 message InstallUpdate {
   // Update anyway. Restarting may interrupt active turns.
   bool force = 1;
@@ -77,6 +144,11 @@ message InstallUpdate {
   string operation_id = 2 [json_name = "operationId", (required) = true];
   // Node name, ID or URI. Defaults to the token's Node or the receiving Node.
   string node = 3;
+  // Try again a release this Node refuses since it failed to start here.
+  bool retry_refused = 4 [json_name = "retryRefused"];
+  // Required with retryRefused. Copy availableSha256 from the confirmed
+  // offer. If the package changes, check again and confirm the new offer.
+  string retry_sha256 = 5 [json_name = "retrySha256"];
 }
 
 // Query "update.set" turns the Node's own checks on or off and answers
@@ -97,6 +169,8 @@ message PlannedUpdate {
   string sha256 = 3;
   // The caller explicitly confirmed restarting over active turns.
   bool force = 4;
+  // The caller asked to try again a release this Node refuses.
+  bool retry_refused = 5;
 }
 
 message UpdateInspection {

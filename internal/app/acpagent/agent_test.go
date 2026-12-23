@@ -7,10 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/acp"
@@ -54,7 +56,7 @@ func fake(t *testing.T, o fakeacp.Options) *Agent {
 	b, _ := json.Marshal(o)
 	a, err := New(ctx(t), Config{
 		Name:    "Fake",
-		Command: acp.Command{Path: os.Args[0], Env: append(os.Environ(), fakeEnv+"="+string(b))},
+		Command: acp.Command{Path: os.Args[0], Env: fakeChildEnv(fakeEnv + "=" + string(b))},
 		Dir:     t.TempDir(),
 		Version: "1.2.3",
 	})
@@ -63,6 +65,78 @@ func fake(t *testing.T, o fakeacp.Options) *Agent {
 	}
 	t.Cleanup(a.Close)
 	return a
+}
+
+// withFastRaceExit sets atexit_sleep_ms=0 in GORACE unless already configured.
+// Under -race on Linux, TSan's default 1s atexit sleep runs on every spawned
+// fakeacp/acp-mcp/agent-hold subprocess exit, turning -count=10 into >10m.
+func withFastRaceExit(cur string) string {
+	tokens := splitGoRaceOptions(cur)
+	for _, tok := range tokens {
+		if strings.HasPrefix(tok, "atexit_sleep_ms=") {
+			return cur
+		}
+	}
+	if len(tokens) == 0 {
+		return "atexit_sleep_ms=0"
+	}
+	return cur + " atexit_sleep_ms=0"
+}
+
+// splitGoRaceOptions splits GORACE options on whitespace, ':' and ',' outside
+// single or double quotes, matching TSan's flag parser.
+func splitGoRaceOptions(s string) []string {
+	var tokens []string
+	var cur strings.Builder
+	var quote rune
+	flush := func() {
+		if cur.Len() > 0 {
+			tokens = append(tokens, cur.String())
+			cur.Reset()
+		}
+	}
+	for _, r := range s {
+		if quote != 0 {
+			cur.WriteRune(r)
+			if r == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch {
+		case r == '\'' || r == '"':
+			quote = r
+			cur.WriteRune(r)
+		case r == ':' || r == ',' || unicode.IsSpace(r):
+			flush()
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	flush()
+	return tokens
+}
+
+func isGoRaceKey(k string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(k, "GORACE")
+	}
+	return k == "GORACE"
+}
+
+func fakeChildEnv(extra ...string) []string {
+	base := os.Environ()
+	env := make([]string, 0, len(base)+len(extra)+1)
+	cur := ""
+	for _, kv := range base {
+		if k, v, ok := strings.Cut(kv, "="); ok && isGoRaceKey(k) {
+			cur = v
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, "GORACE="+withFastRaceExit(cur))
+	return append(env, extra...)
 }
 
 func ctx(t *testing.T) context.Context {
@@ -437,5 +511,47 @@ func TestRejectedSelectionNamesOptionAndPreservesRPCError(t *testing.T) {
 		if !errors.As(err, &rpc) || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("expected rejection of %s, got %v", tc.want, err)
 		}
+	}
+}
+
+func TestFakeChildEnvSetsFastRaceExitWithoutDuplicates(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"", "atexit_sleep_ms=0"},
+		{"   ", "atexit_sleep_ms=0"},
+		{"halt_on_error=1", "halt_on_error=1 atexit_sleep_ms=0"},
+		{"atexit_sleep_ms=250 halt_on_error=1", "atexit_sleep_ms=250 halt_on_error=1"},
+		{"halt_on_error=1:atexit_sleep_ms=250", "halt_on_error=1:atexit_sleep_ms=250"},
+		{"halt_on_error=1,atexit_sleep_ms=250", "halt_on_error=1,atexit_sleep_ms=250"},
+		{`log_path="/tmp/atexit_sleep_ms=1"`, `log_path="/tmp/atexit_sleep_ms=1" atexit_sleep_ms=0`},
+		{`log_path="/tmp/a:atexit_sleep_ms=1"`, `log_path="/tmp/a:atexit_sleep_ms=1" atexit_sleep_ms=0`},
+		{`log_path='/tmp/a,atexit_sleep_ms=1'`, `log_path='/tmp/a,atexit_sleep_ms=1' atexit_sleep_ms=0`},
+	} {
+		if got := withFastRaceExit(tc.in); got != tc.want {
+			t.Errorf("withFastRaceExit(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	t.Setenv("GORACE", "halt_on_error=1")
+	if runtime.GOOS != "windows" {
+		t.Setenv("gorace", "exitcode=0")
+	}
+	env := fakeChildEnv("X=1")
+	var gorace, lower []string
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		switch {
+		case isGoRaceKey(k):
+			gorace = append(gorace, v)
+		case k == "gorace":
+			lower = append(lower, v)
+		}
+	}
+	if len(gorace) != 1 || gorace[0] != "halt_on_error=1 atexit_sleep_ms=0" {
+		t.Fatalf("GORACE entries = %q, want single merged entry", gorace)
+	}
+	if runtime.GOOS != "windows" && (len(lower) != 1 || lower[0] != "exitcode=0") {
+		t.Fatalf("lowercase gorace entries = %q, want preserved [exitcode=0]", lower)
 	}
 }

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/plugin.proto.
  */
 export const file_vandra_app_v1_plugin: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSKzAQoOUGx1Z2luSW5zdGFuY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEgwKBGtpbmQYBCABKAkSDgoGZHJpdmVyGAUgASgJEhIKCmdlbmVyYXRpb24YBiABKAkSDwoHZW5hYmxlZBgHIAEoCBIVCg1kaXNhYmxlZF9oZXJlGAggASgIEg4KBmhvc3RlZBgJIAEoCBIMCgRhc2tzGAogAygJIqEBCgtQbHVnaW5HcmFudBISCgpwZXJtaXNzaW9uGAEgASgJEgwKBHRpZXIYAiABKAkSEgoKc2NvcGVfa2luZBgDIAEoCRIQCghzY29wZV9pZBgEIAEoCRISCgpleHBpcmVzX21zGAUgASgDEhEKCXBlcm1hbmVudBgGIAEoCBISCgptYXhfYWdlX21zGAcgASgDEg8KB3Jldm9rZWQYCCABKAgiDQoLTGlzdFBsdWdpbnMiPwoNTGlzdGVkUGx1Z2lucxIuCgdwbHVnaW5zGAEgAygLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5JbnN0YW5jZSIeCgpSZWFkUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJIngKDFBsdWdpbkRldGFpbBItCgZwbHVnaW4YASABKAsyHS52YW5kcmEuYXBwLnYxLlBsdWdpbkluc3RhbmNlEioKBmdyYW50cxgCIAMoCzIaLnZhbmRyYS5hcHAudjEuUGx1Z2luR3JhbnQSDQoFZnJlc2gYAyABKAgisAEKC1BsdWdpblN0YXRzEhAKCGluc3RhbmNlGAEgASgJEg0KBWNhbGxzGAIgASgEEhAKCGZhaWx1cmVzGAMgASgEEhAKCHRpbWVvdXRzGAQgASgEEhEKCWZhbGxiYWNrcxgFIAEoBBIOCgZwNTBfdXMYBiABKAQSDgoGcDk5X3VzGAcgASgEEhIKCmxhc3RfZXJyb3IYCCABKAkSFQoNbGFzdF9lcnJvcl9tcxgJIAEoAyIgCgxFbmFibGVQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkiMgoNRGlzYWJsZVBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRIPCgdjb25maXJtGAIgASgJIh8KCERpc2FibGVkEhMKC25vdF93cml0dGVuGAEgASgJIuECCgtHcmFudFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCRISCgpnZW5lcmF0aW9uGAIgASgJEhIKCnBlcm1pc3Npb24YAyABKAkSFwoKc2NvcGVfa2luZBgEIAEoCUgAiAEBEhAKCHNjb3BlX2lkGAUgASgJEhMKBmZvcl9tcxgGIAEoA0gBiAEBEhEKCXBlcm1hbmVudBgHIAEoCBIXCgptYXhfYWdlX21zGAggASgDSAKIAQESNAoFYWZ0ZXIYCSADKAsyJS52YW5kcmEuYXBwLnYxLkdyYW50UGx1Z2luLkFmdGVyRW50cnkSDQoFdHlwZWQYCiABKAkSEAoIcHJvcG9zYWwYCyABKAkaLAoKQWZ0ZXJFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAQ6AjgBQg0KC19zY29wZV9raW5kQgkKB19mb3JfbXNCDQoLX21heF9hZ2VfbXMiUQoNR3JhbnRlZFBsdWdpbhIQCghwcm9wb3NhbBgBIAEoCRIMCgR0aWVyGAIgASgJEgwKBHJpc2sYAyABKAkSEgoKZXhwaXJlc19tcxgEIAEoAyJZCgxSZXZva2VQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkSEgoKZ2VuZXJhdGlvbhgCIAEoCRISCgpwZXJtaXNzaW9uGAMgASgJEg8KB2NvbmZpcm0YBCABKAkiNwoNUmV2b2tlZFBsdWdpbhIJCgFuGAEgASgEEgwKBG5vZGUYAiABKAkSDQoFZW5kZWQYAyABKAgiIQoNUmVzdGFydFBsdWdpbhIQCghpbnN0YW5jZRgBIAEoCSJICgxSZWFkUGx1Z2luT3ASCgoCb3AYASABKAkSDAoEbm9kZRgCIAEoCRIRCglwcmluY2lwYWwYAyABKAkSCwoDYWNrGAQgASgIIlkKDVBsdWdpbk91dGNvbWUSCgoCb3AYASABKAkSDgoGbWV0aG9kGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIMCgRjb2RlGAQgASgJEg4KBnJlc3VsdBgFIAEoDEIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3BsdWdpbi5wcm90bxINdmFuZHJhLmFwcC52MSKzAQoOUGx1Z2luSW5zdGFuY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJEgwKBGtpbmQYBCABKAkSDgoGZHJpdmVyGAUgASgJEhIKCmdlbmVyYXRpb24YBiABKAkSDwoHZW5hYmxlZBgHIAEoCBIVCg1kaXNhYmxlZF9oZXJlGAggASgIEg4KBmhvc3RlZBgJIAEoCBIMCgRhc2tzGAogAygJIqEBCgtQbHVnaW5HcmFudBISCgpwZXJtaXNzaW9uGAEgASgJEgwKBHRpZXIYAiABKAkSEgoKc2NvcGVfa2luZBgDIAEoCRIQCghzY29wZV9pZBgEIAEoCRISCgpleHBpcmVzX21zGAUgASgDEhEKCXBlcm1hbmVudBgGIAEoCBISCgptYXhfYWdlX21zGAcgASgDEg8KB3Jldm9rZWQYCCABKAgiDQoLTGlzdFBsdWdpbnMiPwoNTGlzdGVkUGx1Z2lucxIuCgdwbHVnaW5zGAEgAygLMh0udmFuZHJhLmFwcC52MS5QbHVnaW5JbnN0YW5jZSIeCgpSZWFkUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJIngKDFBsdWdpbkRldGFpbBItCgZwbHVnaW4YASABKAsyHS52YW5kcmEuYXBwLnYxLlBsdWdpbkluc3RhbmNlEioKBmdyYW50cxgCIAMoCzIaLnZhbmRyYS5hcHAudjEuUGx1Z2luR3JhbnQSDQoFZnJlc2gYAyABKAgikwIKC1BsdWdpblN0YXRzEhAKCGluc3RhbmNlGAEgASgJEg0KBWNhbGxzGAIgASgEEhAKCGZhaWx1cmVzGAMgASgEEhAKCHRpbWVvdXRzGAQgASgEEhEKCWZhbGxiYWNrcxgFIAEoBBIOCgZwNTBfdXMYBiABKAQSDgoGcDk5X3VzGAcgASgEEhIKCmxhc3RfZXJyb3IYCCABKAkSFQoNbGFzdF9lcnJvcl9tcxgJIAEoAxItCgdsYXRlbmN5GAogAygLMhwudmFuZHJhLmFwcC52MS5QbHVnaW5MYXRlbmN5EhgKEGJyZWFrZXJfdW50aWxfbXMYCyABKAMSGAoQbGVkZ2VyX2V2aWN0aW9ucxgMIAEoBCLEAQoNUGx1Z2luTGF0ZW5jeRIOCgZtZXRob2QYASABKAkSEAoIdXBwZXJfdXMYAiADKAQSEgoKZW5kX3RvX2VuZBgDIAMoBBIOCgZwbHVnaW4YBCADKAQSPAoIb3V0Y29tZXMYBSADKAsyKi52YW5kcmEuYXBwLnYxLlBsdWdpbkxhdGVuY3kuT3V0Y29tZXNFbnRyeRovCg1PdXRjb21lc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoBDoCOAEiIAoMRW5hYmxlUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJIjIKDURpc2FibGVQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkSDwoHY29uZmlybRgCIAEoCSIfCghEaXNhYmxlZBITCgtub3Rfd3JpdHRlbhgBIAEoCSLhAgoLR3JhbnRQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkSEgoKZ2VuZXJhdGlvbhgCIAEoCRISCgpwZXJtaXNzaW9uGAMgASgJEhcKCnNjb3BlX2tpbmQYBCABKAlIAIgBARIQCghzY29wZV9pZBgFIAEoCRITCgZmb3JfbXMYBiABKANIAYgBARIRCglwZXJtYW5lbnQYByABKAgSFwoKbWF4X2FnZV9tcxgIIAEoA0gCiAEBEjQKBWFmdGVyGAkgAygLMiUudmFuZHJhLmFwcC52MS5HcmFudFBsdWdpbi5BZnRlckVudHJ5Eg0KBXR5cGVkGAogASgJEhAKCHByb3Bvc2FsGAsgASgJGiwKCkFmdGVyRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgEOgI4AUINCgtfc2NvcGVfa2luZEIJCgdfZm9yX21zQg0KC19tYXhfYWdlX21zIlEKDUdyYW50ZWRQbHVnaW4SEAoIcHJvcG9zYWwYASABKAkSDAoEdGllchgCIAEoCRIMCgRyaXNrGAMgASgJEhIKCmV4cGlyZXNfbXMYBCABKAMiWQoMUmV2b2tlUGx1Z2luEhAKCGluc3RhbmNlGAEgASgJEhIKCmdlbmVyYXRpb24YAiABKAkSEgoKcGVybWlzc2lvbhgDIAEoCRIPCgdjb25maXJtGAQgASgJIjcKDVJldm9rZWRQbHVnaW4SCQoBbhgBIAEoBBIMCgRub2RlGAIgASgJEg0KBWVuZGVkGAMgASgIIiEKDVJlc3RhcnRQbHVnaW4SEAoIaW5zdGFuY2UYASABKAkiSAoMUmVhZFBsdWdpbk9wEgoKAm9wGAEgASgJEgwKBG5vZGUYAiABKAkSEQoJcHJpbmNpcGFsGAMgASgJEgsKA2FjaxgEIAEoCCJPCg9Gb3J3YXJkUGx1Z2luT3ASDgoGZGV2aWNlGAEgASgMEiwKB3JlcXVlc3QYAiABKAsyGy52YW5kcmEuYXBwLnYxLlJlYWRQbHVnaW5PcCJnCg1QbHVnaW5PdXRjb21lEgoKAm9wGAEgASgJEg4KBm1ldGhvZBgCIAEoCRIOCgZzdGF0dXMYAyABKAkSDAoEY29kZRgEIAEoCRIOCgZyZXN1bHQYBSABKAwSDAoEY2FsbBgGIAEoCUIpWidnaXRodWIuY29tL0Jvd2w0Mi92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
 
 /**
  * PluginInstance is a plugin installed in the Network, as this Node's
@@ -280,6 +280,21 @@ export type PluginStats = Message<"vandra.app.v1.PluginStats"> & {
    * @generated from field: int64 last_error_ms = 9;
    */
   lastErrorMs: bigint;
+
+  /**
+   * @generated from field: repeated vandra.app.v1.PluginLatency latency = 10;
+   */
+  latency: PluginLatency[];
+
+  /**
+   * @generated from field: int64 breaker_until_ms = 11;
+   */
+  breakerUntilMs: bigint;
+
+  /**
+   * @generated from field: uint64 ledger_evictions = 12;
+   */
+  ledgerEvictions: bigint;
 };
 
 /**
@@ -288,6 +303,43 @@ export type PluginStats = Message<"vandra.app.v1.PluginStats"> & {
  */
 export const PluginStatsSchema: GenMessage<PluginStats> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_plugin, 6);
+
+/**
+ * @generated from message vandra.app.v1.PluginLatency
+ */
+export type PluginLatency = Message<"vandra.app.v1.PluginLatency"> & {
+  /**
+   * @generated from field: string method = 1;
+   */
+  method: string;
+
+  /**
+   * @generated from field: repeated uint64 upper_us = 2;
+   */
+  upperUs: bigint[];
+
+  /**
+   * @generated from field: repeated uint64 end_to_end = 3;
+   */
+  endToEnd: bigint[];
+
+  /**
+   * @generated from field: repeated uint64 plugin = 4;
+   */
+  plugin: bigint[];
+
+  /**
+   * @generated from field: map<string, uint64> outcomes = 5;
+   */
+  outcomes: { [key: string]: bigint };
+};
+
+/**
+ * Describes the message vandra.app.v1.PluginLatency.
+ * Use `create(PluginLatencySchema)` to create a new message.
+ */
+export const PluginLatencySchema: GenMessage<PluginLatency> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_plugin, 7);
 
 /**
  * @generated from message vandra.app.v1.EnablePlugin
@@ -304,7 +356,7 @@ export type EnablePlugin = Message<"vandra.app.v1.EnablePlugin"> & {
  * Use `create(EnablePluginSchema)` to create a new message.
  */
 export const EnablePluginSchema: GenMessage<EnablePlugin> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 7);
+  messageDesc(file_vandra_app_v1_plugin, 8);
 
 /**
  * @generated from message vandra.app.v1.DisablePlugin
@@ -329,7 +381,7 @@ export type DisablePlugin = Message<"vandra.app.v1.DisablePlugin"> & {
  * Use `create(DisablePluginSchema)` to create a new message.
  */
 export const DisablePluginSchema: GenMessage<DisablePlugin> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 8);
+  messageDesc(file_vandra_app_v1_plugin, 9);
 
 /**
  * Disabled is what a disable took: always on this Node at once; written
@@ -349,7 +401,7 @@ export type Disabled = Message<"vandra.app.v1.Disabled"> & {
  * Use `create(DisabledSchema)` to create a new message.
  */
 export const DisabledSchema: GenMessage<Disabled> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 9);
+  messageDesc(file_vandra_app_v1_plugin, 10);
 
 /**
  * @generated from message vandra.app.v1.GrantPlugin
@@ -437,7 +489,7 @@ export type GrantPlugin = Message<"vandra.app.v1.GrantPlugin"> & {
  * Use `create(GrantPluginSchema)` to create a new message.
  */
 export const GrantPluginSchema: GenMessage<GrantPlugin> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 10);
+  messageDesc(file_vandra_app_v1_plugin, 11);
 
 /**
  * @generated from message vandra.app.v1.GrantedPlugin
@@ -474,7 +526,7 @@ export type GrantedPlugin = Message<"vandra.app.v1.GrantedPlugin"> & {
  * Use `create(GrantedPluginSchema)` to create a new message.
  */
 export const GrantedPluginSchema: GenMessage<GrantedPlugin> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 11);
+  messageDesc(file_vandra_app_v1_plugin, 12);
 
 /**
  * @generated from message vandra.app.v1.RevokePlugin
@@ -509,7 +561,7 @@ export type RevokePlugin = Message<"vandra.app.v1.RevokePlugin"> & {
  * Use `create(RevokePluginSchema)` to create a new message.
  */
 export const RevokePluginSchema: GenMessage<RevokePlugin> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 12);
+  messageDesc(file_vandra_app_v1_plugin, 13);
 
 /**
  * @generated from message vandra.app.v1.RevokedPlugin
@@ -541,7 +593,7 @@ export type RevokedPlugin = Message<"vandra.app.v1.RevokedPlugin"> & {
  * Use `create(RevokedPluginSchema)` to create a new message.
  */
 export const RevokedPluginSchema: GenMessage<RevokedPlugin> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 13);
+  messageDesc(file_vandra_app_v1_plugin, 14);
 
 /**
  * @generated from message vandra.app.v1.RestartPlugin
@@ -558,7 +610,7 @@ export type RestartPlugin = Message<"vandra.app.v1.RestartPlugin"> & {
  * Use `create(RestartPluginSchema)` to create a new message.
  */
 export const RestartPluginSchema: GenMessage<RestartPlugin> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 14);
+  messageDesc(file_vandra_app_v1_plugin, 15);
 
 /**
  * @generated from message vandra.app.v1.ReadPluginOp
@@ -590,7 +642,29 @@ export type ReadPluginOp = Message<"vandra.app.v1.ReadPluginOp"> & {
  * Use `create(ReadPluginOpSchema)` to create a new message.
  */
 export const ReadPluginOpSchema: GenMessage<ReadPluginOp> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 15);
+  messageDesc(file_vandra_app_v1_plugin, 16);
+
+/**
+ * @generated from message vandra.app.v1.ForwardPluginOp
+ */
+export type ForwardPluginOp = Message<"vandra.app.v1.ForwardPluginOp"> & {
+  /**
+   * @generated from field: bytes device = 1;
+   */
+  device: Uint8Array;
+
+  /**
+   * @generated from field: vandra.app.v1.ReadPluginOp request = 2;
+   */
+  request?: ReadPluginOp | undefined;
+};
+
+/**
+ * Describes the message vandra.app.v1.ForwardPluginOp.
+ * Use `create(ForwardPluginOpSchema)` to create a new message.
+ */
+export const ForwardPluginOpSchema: GenMessage<ForwardPluginOp> = /*@__PURE__*/
+  messageDesc(file_vandra_app_v1_plugin, 17);
 
 /**
  * @generated from message vandra.app.v1.PluginOutcome
@@ -620,6 +694,11 @@ export type PluginOutcome = Message<"vandra.app.v1.PluginOutcome"> & {
    * @generated from field: bytes result = 5;
    */
   result: Uint8Array;
+
+  /**
+   * @generated from field: string call = 6;
+   */
+  call: string;
 };
 
 /**
@@ -627,4 +706,4 @@ export type PluginOutcome = Message<"vandra.app.v1.PluginOutcome"> & {
  * Use `create(PluginOutcomeSchema)` to create a new message.
  */
 export const PluginOutcomeSchema: GenMessage<PluginOutcome> = /*@__PURE__*/
-  messageDesc(file_vandra_app_v1_plugin, 16);
+  messageDesc(file_vandra_app_v1_plugin, 18);

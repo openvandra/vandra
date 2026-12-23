@@ -15,6 +15,7 @@ import (
 // and is served to the peers the declaration names. Once all are
 // registered, done says which declared ones have no handler.
 type catalogued struct {
+	channels map[string]state.ChannelHandler
 	srv      *state.State
 	served   map[string]bool
 	errs     []error
@@ -90,6 +91,9 @@ func (r *catalogued) HandleQuery(name string, src state.QuerySource, opts ...sta
 			opts = append(opts, state.WithAdmit(queryAdmission(followSlots(), "too many concurrent follows")), state.WithDeadline(QueryTimeout), state.WithMaxPayload(ordinaryQueryArgs))
 		case consensusRecvQuery:
 			opts = append(opts, state.WithAdmit(queryAdmission(consensusSlots, "too many consensus batches")), state.WithDeadline(deliverWait), state.WithMaxPayload(maxConsensusArgs))
+		case archiveActQuery:
+			// Past archiveLimit, so that what it could archive still is.
+			opts = append(opts, state.WithAdmit(r.ordinary), state.WithDeadline(actTimeout), state.WithMaxPayload(ordinaryQueryArgs))
 		default:
 			opts = append(opts, state.WithAdmit(r.ordinary), state.WithDeadline(10*time.Second), state.WithMaxPayload(ordinaryQueryArgs))
 		}
@@ -111,6 +115,12 @@ func (r *catalogued) HandleUnlocked(name string, h state.UnlockedHandler, opts .
 
 func (r *catalogued) HandleChannel(name string, h state.ChannelHandler, opts ...state.HandleOption) {
 	if a, ok := r.method(name, apppb.MethodKind_METHOD_KIND_CHANNEL); ok {
+		if a&state.Members != 0 {
+			if r.channels == nil {
+				r.channels = make(map[string]state.ChannelHandler)
+			}
+			r.channels[name] = h
+		}
 		r.add(r.srv.HandleChannel(name, h, a, opts...))
 	}
 }

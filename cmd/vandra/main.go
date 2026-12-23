@@ -202,6 +202,8 @@ func main() {
 		err = runBrowserPipe(os.Args[2:])
 	case "admission-plugin":
 		err = runAdmissionPlugin(os.Args[2:])
+	case node.TrialCommand:
+		err = runUpdateTrial(os.Args[2:], os.Stdin, os.Stdout)
 	case pluginCommand:
 		err = runAgentPlugin(os.Args[2:])
 	default:
@@ -325,41 +327,14 @@ func runNode(args []string) error {
 		return err
 	}
 	signIn := app.ClearAgentEnv()
-	fl := flag.NewFlagSet("node", flag.ExitOnError)
-	opts := nodeFlags(fl)
-	dir, listen, agentNames := opts.dir, opts.listen, opts.agents
-	sessionLimits := sessionLimitFlags(fl)
-	web := fl.String("web", "", "serve the web client from this directory instead of the built-in one")
-	routers := new(stringFlags)
-	fl.Var(routers, "router-plugin", "a router command, as id=command (repeatable)")
-	admissions := new(stringFlags)
-	fl.Var(admissions, "admission-plugin", "an admission plugin command, as id=command (repeatable)")
-	plugins := new(stringFlags)
-	fl.Var(plugins, "plugin", "an external agent plugin to offer, as id=command (repeatable)")
-	acps := new(stringFlags)
-	fl.Var(acps, "acp", "an agent speaking the Agent Client Protocol to offer, as id=command (repeatable)")
-	invite := fl.Bool("invite", true, "print a pairing link at startup")
-	witness := fl.Bool("witness", false, "run only for the Network's consensus group: no sessions, agents, Exit or plugins")
-	logPath := fl.String("log", "", "write the log to this file, kept to a bounded size, instead of stderr")
-	tethered := fl.Bool("stdin-tether", false, "stop when standard input closes, as when the app that started the Node exits, or says \"stop\"")
-	_ = fl.Parse(args)
-	if *witness {
-		if err := witnessOnly(fl); err != nil {
-			return err
-		}
-	}
-
-	https, err := opts.httpsConfig()
+	o, err := parseNode(args, flag.ExitOnError)
 	if err != nil {
 		return err
 	}
-	relays, err := opts.relayConfig()
-	if err != nil {
-		return err
-	}
+	dir, witness := *o.dir, *o.witness
 	var logOut io.Writer = os.Stderr
-	if *logPath != "" {
-		f, err := openLog(*logPath, maxLog)
+	if *o.log != "" {
+		f, err := openLog(*o.log, maxLog)
 		if err != nil {
 			return err
 		}
@@ -381,31 +356,31 @@ func runNode(args []string) error {
 		return err
 	}
 	var manage *app.AgentManagement
-	if !*witness {
-		if manage, err = agentManagement(*agentNames, *plugins, *acps, *dir, signIn); err != nil {
+	if !witness {
+		if manage, err = o.management(signIn); err != nil {
 			return err
 		}
 	}
 	webFS := webui.FS()
-	if *web != "" {
-		webFS = os.DirFS(*web)
+	if *o.web != "" {
+		webFS = os.DirFS(*o.web)
 	}
 	writeStacksOnSignal(ctx)
-	updates := updateConfig(*tethered, stop)
-	if *tethered {
+	updates := updateConfig(args, *o.tethered, stop)
+	if *o.tethered {
 		relaunching := make(chan struct{}, 1)
 		updates.Relaunching = relaunching
 		go func() { stop(tether(os.Stdin, relaunching)) }()
 	}
-	cfg := node.Config{Exit: opts.exit.value, NetworkName: *opts.networkName, Relays: relays, Dir: *dir, Scratch: *opts.scratch, Listen: *listen, HTTPS: https, LAN: *opts.lan, LANAPI: *opts.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	cfg := node.Config{Exit: o.exit.value, NetworkName: *o.networkName, Relays: o.relayURLs, Dir: dir, Scratch: *o.scratch, Listen: *o.listen, HTTPS: o.https, LAN: *o.lan, LANAPI: *o.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
 	cfg.ExitEnv = exitEnv
-	if *witness {
+	if witness {
 		off := false
 		cfg.Witness, cfg.Exit, cfg.Prices, cfg.ListModels = true, &off, false, false
 	}
-	cfg.SessionLimits = sessionLimits()
+	cfg.SessionLimits = o.sessionLimits()
 	cfg.PairingTrustedHosts = os.Getenv("VANDRA_PAIRING_TRUSTED_HOSTS")
-	if *invite {
+	if *o.invite {
 		cfg.Out = os.Stdout
 	}
 	if cfg.Holder, err = holder(); err != nil {
@@ -414,21 +389,6 @@ func runNode(args []string) error {
 	if cfg.BrowserPipe, err = browserPipe(); err != nil {
 		return err
 	}
-	for _, spec := range *routers {
-		id, command, ok := strings.Cut(spec, "=")
-		argv := strings.Fields(command)
-		if !ok || id == "" || len(argv) == 0 {
-			return fmt.Errorf("invalid router plugin %q", spec)
-		}
-		cfg.RouterPlugins = append(cfg.RouterPlugins, node.RouterPlugin{ID: id, Argv: argv})
-	}
-	for _, spec := range *admissions {
-		id, command, ok := strings.Cut(spec, "=")
-		argv := strings.Fields(command)
-		if !ok || id == "" || id == "password" || len(argv) == 0 {
-			return fmt.Errorf("invalid admission plugin %q", spec)
-		}
-		cfg.AdmissionPlugins = append(cfg.AdmissionPlugins, node.AdmissionPlugin{ID: id, Argv: argv})
-	}
+	cfg.RouterPlugins, cfg.AdmissionPlugins = o.routerPlugins, o.admissionPlugins
 	return updatedExit(ctx, node.Run(ctx, cfg))
 }

@@ -2,8 +2,13 @@
 
 check: private layers generated lint test windows
 
+.PHONY: test-fleet
+test-fleet:
+	ci-runner test --fleet --wait --env VANDRA_TEST_REMOTE=1
+
 test:
 	VANDRA_TEST_REMOTE=1 go test -race ./...
+	go test -run '^$$' -bench '^BenchmarkBroker$$' -benchtime=100000x ./internal/app/internal/broker
 	pnpm test
 
 lint:

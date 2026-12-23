@@ -32,11 +32,12 @@ func shortTempDir(t *testing.T) string {
 
 func heldAgent(t *testing.T, pluginDir, holdsDir string, o fakeacp.Options) *Agent {
 	t.Helper()
+	t.Setenv("GORACE", withFastRaceExit(os.Getenv("GORACE")))
 	b, _ := json.Marshal(o)
 	a, err := New(ctx(t), Config{
 		Name:    "Fake",
 		Lazy:    true,
-		Command: acp.Command{Path: os.Args[0], Env: append(os.Environ(), fakeEnv+"="+string(b))},
+		Command: acp.Command{Path: os.Args[0], Env: fakeChildEnv(fakeEnv + "=" + string(b))},
 		Dir:     pluginDir,
 		Version: "1.2.3",
 		Holds:   holdsDir,

@@ -59,6 +59,7 @@ func main() {
 	base := flag.String("base", "", "the URL the files' names are appended to")
 	attest := flag.String("attest", "", "release repository for the complete release signature")
 	acceptance := flag.Bool("acceptance", false, "sign HEAD's Exit acceptance record into "+gates.SignaturePath)
+	dir := flag.String("dir", "", "release asset directory for attestation")
 	flag.Parse()
 	if *acceptance {
 		if err := signAcceptance(); err != nil {
@@ -68,7 +69,7 @@ func main() {
 		return
 	}
 	if *attest != "" {
-		if err := signRelease(*version, *attest); err != nil {
+		if err := signRelease(*version, *attest, *dir); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -160,8 +161,10 @@ func readReleaseKey() (ed25519.PrivateKey, error) {
 	return key, nil
 }
 
-func signRelease(version, repo string) error {
-	dir := filepath.Join("bin", "release", "v"+version)
+func signRelease(version, repo, dir string) error {
+	if dir == "" {
+		dir = filepath.Join("bin", "release", "v"+version)
+	}
 	_, signed, err := release.Check(dir, version, repo, "sign")
 	if err != nil {
 		return err

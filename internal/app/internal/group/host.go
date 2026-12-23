@@ -65,6 +65,7 @@ func (n *Node) committed(ents []consensus.Entry) {
 			if e.Index <= n.m.Applied {
 				continue
 			}
+			n.m.Reconcile(e.Term)
 			if s.Leads && e.Term == s.Term {
 				n.readyTerm = e.Term
 			}

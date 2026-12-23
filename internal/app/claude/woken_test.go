@@ -67,6 +67,41 @@ func TestTurnBegunOnItsOwnIsFollowed(t *testing.T) {
 	}
 }
 
+func TestDormantCleansAProcessThatExitedAtRest(t *testing.T) {
+	h := heldHarness(t)
+	if _, err := h.turn(ctx(t), "one"); err != nil {
+		t.Fatal(err)
+	}
+	p := h.running(sid)
+	p.h.Kill()
+	select {
+	case <-p.done:
+	case <-ctx(t).Done():
+		t.Fatal("process did not exit")
+	}
+	if !h.agent.Dormant(ctx(t), h.ref) {
+		t.Fatal("exited resting process still blocks dormancy")
+	}
+	if h.running(sid) != nil {
+		t.Fatal("dead process was not removed")
+	}
+}
+
+type failedArchiveBind struct{ *recorder }
+
+func (failedArchiveBind) Bind(string) error { return context.Canceled }
+
+func TestArchiveAfterFirstBindFails(t *testing.T) {
+	h := heldHarness(t)
+	output := failedArchiveBind{&recorder{h: h}}
+	if err := h.agent.Turn(ctx(t), h.ref, app.Prompt{Text: "one"}, output); err != context.Canceled {
+		t.Fatalf("bind: %v", err)
+	}
+	if err := h.agent.StopForArchive(ctx(t), h.ref); err != nil || !h.agent.Dormant(ctx(t), h.ref) {
+		t.Fatalf("archive after failed bind: %v", err)
+	}
+}
+
 // A turn of the Node's given while one Claude Code began on its own goes
 // unfollowed takes that one in and ends with its own reply, not the
 // other's.

@@ -27,6 +27,11 @@ type KeptModels struct {
 	// empty, not known. It is not saved, as the agent's settings may
 	// choose another by the next run.
 	def string
+	// defEfforts remembers the default effort a clean session reported for
+	// each model (and "" when no model option exists). defEffortsKnown
+	// tracks probed models, including those that reported no default effort.
+	defEfforts      map[string]string
+	defEffortsKnown map[string]bool
 }
 
 type keptModels struct {
@@ -115,6 +120,24 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 	if setDefault && k.effort != "" {
 		cp := append([]acp.ConfigValue{}, efforts...)
 		k.kept.Effort = &cp
+		if effortOpt == nil {
+			// A fresh session offering no effort option invalidates any
+			// earlier default effort cache from this run.
+			k.defEfforts = map[string]string{}
+			k.defEffortsKnown = map[string]bool{k.def: true, "": true}
+		} else {
+			if k.defEfforts == nil {
+				k.defEfforts = map[string]string{}
+			}
+			if k.defEffortsKnown == nil {
+				k.defEffortsKnown = map[string]bool{}
+			}
+			cur := effortOpt.Current()
+			k.defEfforts[k.def] = cur
+			k.defEfforts[""] = cur
+			k.defEffortsKnown[k.def] = true
+			k.defEffortsKnown[""] = true
+		}
 	}
 	if modelOpt != nil {
 		prev := make(map[string]*[]acp.ConfigValue, len(k.kept.Models))
@@ -146,6 +169,33 @@ func (k *KeptModels) DefaultModel() string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.def
+}
+
+// DefaultEffort returns the default effort observed for model on a clean
+// session, and whether model has been observed (empty with known=true is a
+// negative cache entry).
+func (k *KeptModels) DefaultEffort(model string) (string, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !k.defEffortsKnown[model] {
+		return "", false
+	}
+	return k.defEfforts[model], true
+}
+
+// KeepDefaultEffort caches the default effort observed for model on a clean
+// session, including empty for negative caching.
+func (k *KeptModels) KeepDefaultEffort(model, effort string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.defEfforts == nil {
+		k.defEfforts = map[string]string{}
+	}
+	if k.defEffortsKnown == nil {
+		k.defEffortsKnown = map[string]bool{}
+	}
+	k.defEfforts[model] = effort
+	k.defEffortsKnown[model] = true
 }
 
 // Complete says the default and every remembered model have their own

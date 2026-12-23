@@ -162,6 +162,18 @@ message Session {
   uint32 prompt_count = 59;
   // A prompt flow started this session. Its queue holds the step references.
   bool prompt_flow = 60;
+  // prior_natives holds read-only native session segments left behind by
+  // earlier provider handoffs, oldest first (at most 16), so Vandra keeps
+  // showing prior conversation history locally after starting a fresh native
+  // thread on another provider without sending that history to it.
+  repeated PriorNative prior_natives = 61;
+}
+
+// PriorNative is a native session from an earlier provider handoff, read
+// through its complete-line byte cutoff so Vandra preserves local history.
+message PriorNative {
+  string native = 1;
+  int64 size = 2;
 }
 
 // Subagent is one that a session's agent ran within a tool call.
@@ -1053,6 +1065,11 @@ message Turn {
   optional string provider = 40;
   // Queue id of a steer awaiting acknowledgement, retained on lost receipt.
   int64 unconfirmed_steer = 43;
+  // model and effort are the session's chosen model and effort when the
+  // turn started ("" for the agent's default). Unset for a turn recorded
+  // without them.
+  optional string model = 44;
+  optional string effort = 45;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
@@ -1781,13 +1798,42 @@ message UpdateSession {
   optional string exit_privacy = 12 [(token_omit) = true];
 }
 
-// Command "session.archive" unlists a session, and those it started at
-// rest, while no turn runs; its past session, where the agent has one,
-// stands for it on its Node. Sessions are never deleted: what the Node
-// keeps of them stays.
+message ArchiveReviewed {
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  bool cancel_only = 2;
+  repeated string descendants = 3;
+}
+
+message ArchiveLeaf {
+  string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  // Stop only after checking for listed descendants in the same transaction.
+  bool cancel_only = 2;
+}
+
+// Command "session.archive" unlists an idle session without deleting it.
 message ArchiveSession {
   // session is the id or uri of the session.
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
+  // Required when listed descendants exist. Archives idle descendants only.
+  bool cascade = 2;
+}
+
+message ArchiveResult {
+  message Descendant {
+    string id = 1;
+    string title = 2;
+  }
+  string status = 1;
+  // Only descendants newly archived by this command.
+  repeated Descendant cascaded = 2;
+  // Carries a long refusal to the calling Node across the command result channel.
+  optional string refusal = 3;
+  message Kept {
+    string id = 1;
+    string title = 2;
+    string reason = 3;
+  }
+  repeated Kept kept = 4;
 }
 
 // Command "session.unarchive" restores an archived session to the lists.
@@ -2246,7 +2292,8 @@ message ListedPermission {
   string detail = 3;
   repeated Option options = 4;
   // Only on the Node receiving the token. Raw tool arguments may contain
-  // secrets and are visible only to in-scope CONTROL or higher tokens.
+  // secrets and are visible only to in-scope CONTROL or higher tokens, or
+  // READ tokens made with request_input.
   optional string input = 5;
   // Present even when false whenever input is included. A truncated input may be empty.
   optional bool input_truncated = 6;
@@ -3713,6 +3760,7 @@ enum AuditKind {
   // disabled as a whole: plugin names no permission.
   AUDIT_KIND_PLUGIN_ENABLED = 24;
   AUDIT_KIND_PLUGIN_DISABLED = 25;
+  AUDIT_KIND_PLUGIN_OPERATION = 26;
 }
 
 // PluginGrantAudit is the grant a PLUGIN_ audit event is about.
@@ -3736,6 +3784,12 @@ message PluginGrantAudit {
   int64 max_age_ms = 10;
   // proposal is the critical proposal made, confirmed or refused.
   string proposal = 11;
+  string op = 12;
+  string method = 13;
+  string status = 14;
+  string call = 15;
+  string digest = 16;
+  string principal = 17;
 }
 
 // Collection "audit" holds, by id, this Node's share, auto-approval,
@@ -4554,6 +4608,7 @@ message GetCompactPolicy {
 // SessionCapabilities are session settings supported by this Node and plugin.
 message SessionCapabilities {
   bool claude_auto_memory = 1;
+  bool archive_cascade = 2;
 }
 
 // StartFlow runs a person's ordered prompts in one new session.

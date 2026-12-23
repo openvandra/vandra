@@ -31,15 +31,16 @@ const (
 
 func (r *catalogued) registerPlugins(a *App) {
 	r.HandleQuery(pluginOpQuery, pluginQuery(a.pluginOp))
+	r.HandleQuery("plugin.forwardOp", pluginQuery(a.forwardPluginOp))
 	r.HandleQuery(pluginListQuery, pluginQuery(a.listPlugins))
 	r.HandleQuery(pluginInfoQuery, pluginQuery(a.pluginInfo))
 	r.HandleQuery(pluginStatsQuery, pluginQuery(a.pluginStats))
-	r.HandleUnlocked(pluginEnableCommand, unlockedCommand(a.enablePlugin))
+	r.HandleUnlocked(pluginEnableCommand, a.controlOperation(unlockedCommand(a.enablePlugin)))
 	r.HandleUnlocked(pluginDisable, unlockedCommand(a.disablePlugin))
-	r.HandleUnlocked(pluginGrantCommand, unlockedCommand(a.grantPlugin))
+	r.HandleUnlocked(pluginGrantCommand, a.controlOperation(unlockedCommand(a.grantPlugin)))
 	r.HandleUnlocked(pluginRevoke, unlockedCommand(a.revokePlugin))
-	r.HandleUnlocked(pluginRestart, unlockedCommand(a.restartPlugin))
-	r.HandleUnlocked(pluginRetry, unlockedCommand(a.retryPlugin))
+	r.HandleUnlocked(pluginRestart, a.runPluginOperation)
+	r.HandleUnlocked(pluginRetry, a.runPluginOperation)
 }
 
 type pluginQuery func(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error)
@@ -78,6 +79,10 @@ func pluginError(err error) error {
 		return &state.Rejection{Code: "forbidden", Message: err.Error()}
 	case errors.Is(err, registrar.ErrUnavailable):
 		return &state.Rejection{Code: "unavailable", Message: "this Node cannot widen what plugins may do: it needs the consensus group"}
+	case errors.Is(err, registrar.ErrLedgerFull):
+		return &state.Rejection{Code: registrar.CodeLedgerFull, Message: err.Error()}
+	case errors.Is(err, registrar.ErrOpConflict):
+		return &state.Rejection{Code: registrar.CodeOpConflict, Message: err.Error()}
 	case errors.Is(err, plugin.ErrStaleGeneration):
 		return &state.Rejection{Code: "not_found", Message: "no such plugin, or not its active generation"}
 	case errors.Is(err, plugin.ErrNoProposal):
@@ -215,7 +220,9 @@ func (a *App) pluginStats(ctx context.Context, _ keywire.Peer, args []byte) ([]b
 	if err != nil {
 		return nil, err
 	}
-	return proto.Marshal(p.stats.get(in.ID).proto(in.ID))
+	out := p.stats.get(in.ID).proto(in.ID)
+	out.LedgerEvictions = p.reg.Evictions() + p.local.Evictions()
+	return proto.Marshal(out)
 }
 
 func (a *App) enablePlugin(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
@@ -397,26 +404,6 @@ func (a *App) runnable(ctx context.Context, args []byte) (*plugins, plugin.Insta
 		return nil, in, &state.Rejection{Code: "failed_precondition", Message: err.Error()}
 	}
 	return p, in, nil
-}
-
-func (a *App) restartPlugin(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
-	p, in, err := a.runnable(ctx, args)
-	if err != nil {
-		return nil, err
-	}
-	// An in-process plugin holds no process to start again: a restart
-	// forgets its failures.
-	p.stats.get(in.ID).reset()
-	a.pluginChanged(in.ID)
-	return nil, nil
-}
-
-func (a *App) retryPlugin(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
-	if _, _, err := a.runnable(ctx, args); err != nil {
-		return nil, err
-	}
-	// Nothing in process fails to start, and no migration runs yet.
-	return nil, &state.Rejection{Code: "failed_precondition", Message: "nothing to retry"}
 }
 
 // pluginChanged tells what runs plugins that instance id changed.

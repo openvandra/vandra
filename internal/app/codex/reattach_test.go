@@ -172,8 +172,10 @@ func TestDetachedCompactionUsesItsNativeTurn(t *testing.T) {
 
 func detachedCompaction(t *testing.T, early bool) {
 	a, s := newServer(t)
+	prov := &app.Provider{ID: "p", Name: "Relay", BaseURL: "https://p.example.invalid/v1", SecretFile: "/synthetic/p"}
+	s.threadProviders = map[string]string{"thr-1": providerID(prov)}
 	ref := session
-	ref.Native, ref.Turn = "thr-1", "synthetic-session/1"
+	ref.Native, ref.Turn, ref.Provider = "thr-1", "synthetic-session/1", prov
 	parent := ctx(t)
 	c, stop := context.WithCancelCause(parent)
 	defer stop(nil)

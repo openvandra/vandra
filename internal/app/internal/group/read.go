@@ -28,6 +28,27 @@ type read struct {
 	epoch consensus.Epoch
 }
 
+func (n *Node) Lookup(ctx context.Context, principal, op string, at int64) (registrar.Operation, bool, error) {
+	if _, err := n.GetLinear(ctx, ""); err != nil {
+		return registrar.Operation{}, false, err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.failed != nil || n.m == nil {
+		return registrar.Operation{}, false, registrar.ErrUnavailable
+	}
+	return n.m.Lookup(principal, op, at)
+}
+
+func (n *Node) Evictions() uint64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.m == nil {
+		return 0
+	}
+	return n.m.Evictions()
+}
+
 func newIncarnation() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])

@@ -57,11 +57,19 @@ func TestTimerWatchSurvivesRestartAndWakesOnce(t *testing.T) {
 	}
 }
 
-// Stop the Node before sweeping so even a wait still starting at Fatal
-// has a holder we can kill and forget. A normal stop preserves waits.
 func waitFixture(t *testing.T, finish string, setup ...func(*App)) (*fixture, string, func() []int) {
 	t.Helper()
 	shell, groups := testwait.Shell(t, finish)
+	f, _ := newMessagingFixture(t, append(setup, watchHolds(t))...)
+	return f, shell, groups
+}
+
+// watchHolds gives an App somewhere to hold the commands of its watches.
+// Call it before the fixture starts: the Node stops before the sweep, so
+// even a wait still starting at Fatal has a holder we can kill and forget.
+// A normal stop preserves waits.
+func watchHolds(t *testing.T) func(*App) {
+	t.Helper()
 	holds, err := os.MkdirTemp("", "vw")
 	if err != nil {
 		t.Fatal(err)
@@ -71,8 +79,7 @@ func waitFixture(t *testing.T, finish string, setup ...func(*App)) (*fixture, st
 		a := &App{TerminalHolds: holds}
 		a.sweepWatchHolders(context.Background(), nil, nil, time.Now().Add(time.Second))
 	})
-	f, _ := newMessagingFixture(t, append(setup, func(a *App) { a.TerminalHolds = holds })...)
-	return f, shell, groups
+	return func(a *App) { a.TerminalHolds = holds }
 }
 
 func TestWaitWatchReattachesToTheSameCommandAndExit(t *testing.T) {

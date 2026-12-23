@@ -59,7 +59,7 @@ func listenControl(dir string) (net.Listener, error) {
 }
 
 // serveControl answers requests from local commands until ln closes.
-func serveControl(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error), localCall func(context.Context, string, []byte) ([]byte, error)) {
+func serveControl(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error), local *localAPI) {
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -76,16 +76,21 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 			defer func() { <-busy }()
 			defer func() { _ = c.Close() }()
 			_ = c.SetDeadline(time.Now().Add(controlTimeout))
-			line, err := bufio.NewReader(io.LimitReader(c, int64(maxCallLine))).ReadString('\n')
-			if err != nil || ctx.Err() != nil || len(line) > maxControlLine && !strings.HasPrefix(line, "call ") {
+			limit := &io.LimitedReader{R: c, N: int64(maxCallLine)}
+			reader := bufio.NewReader(limit)
+			line, err := reader.ReadString('\n')
+			if err != nil || ctx.Err() != nil || len(line) > maxControlLine && !strings.HasPrefix(line, "call ") && !strings.HasPrefix(line, "stream ") {
 				return
 			}
 			request := strings.TrimSpace(line)
 			timeout := requestTimeout(request)
 			_ = c.SetDeadline(time.Now().Add(timeout))
 			switch {
-			case strings.HasPrefix(request, "call ") && localCall != nil:
-				serveLocalCall(ctx, c, strings.TrimPrefix(request, "call "), localCall)
+			case strings.HasPrefix(request, "stream ") && local != nil:
+				limit.N = 1<<63 - 1
+				serveStream(ctx, c, reader, strings.TrimPrefix(request, "stream "), local.stream)
+			case strings.HasPrefix(request, "call ") && local != nil:
+				serveLocalCall(ctx, c, strings.TrimPrefix(request, "call "), local.call)
 			case request == "endpoints changed" && endpointsChanged != nil:
 				endpointsChanged()
 				_, _ = fmt.Fprintln(c, "ok")
@@ -184,21 +189,11 @@ func ask(dir, request string, maxRequest, maxAnswer int) (string, error) {
 	if len(request)+1 > maxRequest || strings.ContainsAny(request, "\r\n") {
 		return "", errors.New("invalid control request: too long or contains a newline")
 	}
-	if err := checkControlDir(dir); err != nil {
-		return "", err
-	}
-	path := filepath.Join(dir, controlName)
-	if err := checkControlPeer(path); err != nil {
-		return "", err
-	}
-	c, err := net.DialTimeout("unix", path, controlTimeout)
+	c, err := dialControl(dir)
 	if err != nil {
-		return "", fmt.Errorf("no Node is running in %s: %w", dir, err)
+		return "", err
 	}
 	defer func() { _ = c.Close() }()
-	if err := checkControlUID(c, os.Geteuid()); err != nil {
-		return "", err
-	}
 	_ = c.SetDeadline(time.Now().Add(requestTimeout(request)))
 	if _, err := fmt.Fprintln(c, request); err != nil {
 		return "", err
@@ -212,4 +207,23 @@ func ask(dir, request string, maxRequest, maxAnswer int) (string, error) {
 		return "", errors.New(msg)
 	}
 	return answer, nil
+}
+
+func dialControl(dir string) (net.Conn, error) {
+	if err := checkControlDir(dir); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, controlName)
+	if err := checkControlPeer(path); err != nil {
+		return nil, err
+	}
+	conn, err := net.DialTimeout("unix", path, controlTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("no Node is running in %s: %w", dir, err)
+	}
+	if err := checkControlUID(conn, os.Geteuid()); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }

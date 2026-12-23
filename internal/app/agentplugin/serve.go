@@ -53,6 +53,9 @@ const (
 	capShared         = "shared"
 	capTasking        = "tasking"
 	capWaker          = "waker"
+	capDormant        = "dormant"
+	capArchiveStop    = "stop-for-archive"
+	capCheckWakes     = "check-wakes"
 	capPrune          = "prune"
 	capRecord         = "command-output"
 	capCommandStop    = "command-stop"
@@ -297,6 +300,22 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		if r, ok := a.(app.Resting); ok {
 			return nil, r.StopResting(ctx)
 		}
+	case capArchiveStop:
+		if stopper, ok := a.(app.ArchiveStopper); ok {
+			var session apppb.PluginSessionRef
+			if err := decode(params, &session); err != nil {
+				return nil, err
+			}
+			return nil, stopper.StopForArchive(ctx, sessionIn(&session))
+		}
+	case capCheckWakes:
+		if checker, ok := a.(app.WakesChecker); ok {
+			var session apppb.PluginSessionRef
+			if err := decode(params, &session); err != nil {
+				return nil, err
+			}
+			return nil, checker.CheckWakes(ctx, sessionIn(&session))
+		}
 	case "stop-session", "start-session":
 		if st, ok := a.(app.Stopping); ok {
 			var in apppb.PluginSessionRef
@@ -408,6 +427,14 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			live, err := tk.Live(ctx)
 			return liveOut(live), err
 		}
+	case "dormant":
+		if d, ok := a.(app.Dormancy); ok {
+			var in apppb.PluginSessionRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return &apppb.PluginDormant{Dormant: d.Dormant(ctx, sessionIn(&in))}, nil
+		}
 	case "awake":
 		if w, ok := a.(app.Waker); ok {
 			var in apppb.PluginSessionRef
@@ -464,7 +491,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			got, err := r.Processes(ctx)
 			out := &apppb.PluginProcesses{}
 			for id, p := range got {
-				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries}
+				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries, Tasks: p.Tasks, Wakes: p.Wakes}
 				if p.ProviderKnown {
 					row.Provider = proto.String(p.Provider)
 				}
@@ -578,6 +605,12 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(tasking, capTasking)
 	_, waker := a.(app.Waker)
 	has(waker, capWaker)
+	_, dormant := a.(app.Dormancy)
+	has(dormant, capDormant)
+	_, archiveStop := a.(app.ArchiveStopper)
+	has(archiveStop, capArchiveStop)
+	_, checkWakes := a.(app.WakesChecker)
+	has(checkWakes, capCheckWakes)
 	_, prune := a.(app.Pruner)
 	has(prune, capPrune)
 	_, record := a.(app.Recording)
@@ -648,6 +681,14 @@ func (o *output) BindTurn(native string) error {
 
 func (o *output) Bind(native string) error {
 	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native}, nil)
+}
+
+func (o *output) BindHandoff(native string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: native, PreserveHistory: true}, nil)
+}
+
+func (o *output) RollbackHandoff(previous string) error {
+	return o.c.call(context.Background(), "output/bind", &apppb.PluginBind{Out: o.out, Native: previous, Rollback: true}, nil)
 }
 
 // Once submitted, even a typed denial cannot certify non-execution.

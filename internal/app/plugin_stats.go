@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app/internal/broker"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -13,6 +14,7 @@ const statsWindow = 256
 
 // pluginStats are how one instance has run on this Node since it started.
 type pluginStats struct {
+	broker                               broker.Instance
 	mu                                   sync.Mutex
 	calls, failures, timeouts, fallbacks uint64
 	recent                               [statsWindow]time.Duration
@@ -64,6 +66,7 @@ func (s *pluginStats) call(took time.Duration, why string, failed, timedOut bool
 
 // reset forgets the last error, as a restart does.
 func (s *pluginStats) reset() {
+	s.broker.Reset()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastError, s.lastErrorAt = "", time.Time{}
@@ -73,6 +76,7 @@ func (s *pluginStats) proto(id string) *apppb.PluginStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := &apppb.PluginStats{Instance: id, Calls: s.calls, Failures: s.failures, Timeouts: s.timeouts, Fallbacks: s.fallbacks, LastError: s.lastError}
+	s.broker.Stats(out)
 	if !s.lastErrorAt.IsZero() {
 		out.LastErrorMs = s.lastErrorAt.UnixMilli()
 	}

@@ -1,6 +1,27 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { type SharedMirror as Mirror, streamsOf } from "../node/streams.ts";
 
+// Traverse archived intermediates too. Only listed rows need confirmation.
+export function archiveDescendants<T extends { unlisted: boolean }>(
+  root: string,
+  parents: ReadonlyMap<string, string>,
+  sessions: { id: string; row: T }[],
+) {
+  const children = new Map<string, string[]>();
+  for (const [child, parent] of parents) {
+    const list = children.get(parent) ?? [];
+    list.push(child);
+    children.set(parent, list);
+  }
+  const seen = new Set([root]);
+  for (const id of seen) {
+    for (const child of children.get(id) ?? []) seen.add(child);
+  }
+  return sessions.flatMap(({ id, row }) =>
+    id !== root && seen.has(id) && !row.unlisted ? [row] : [],
+  );
+}
+
 // Observe a fresh Node mirror, never a cached row or a command ack.
 export function observeStopped(
   client: Remote,
@@ -36,7 +57,7 @@ export function observeStopped(
 }
 
 export async function stopAndArchive(
-  commands: { cancel(): Promise<CommandOutcome>; archive(): Promise<CommandOutcome> },
+  commands: { cancelForArchive(): Promise<CommandOutcome>; archive(): Promise<CommandOutcome> },
   observe?: () => { ready: Promise<void>; close(): void },
   signal?: AbortSignal,
 ): Promise<CommandOutcome> {
@@ -44,7 +65,7 @@ export async function stopAndArchive(
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     if (waiting) {
-      const out = await commands.cancel();
+      const out = await commands.cancelForArchive();
       if (!out.accepted) return out;
       const expired = new Promise<CommandOutcome>((resolve) => {
         timeout = setTimeout(

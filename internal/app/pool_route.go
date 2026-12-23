@@ -179,6 +179,8 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 		}
 		record := proto.CloneOf(t.record)
 		record.Provider = proto.String(s.GetProvider())
+		record.Model = proto.String(s.GetModel())
+		record.Effort = proto.String(s.GetEffort())
 		record.Via = via
 		record.Priced = nil
 		price, err := priceThrough(tx, provider)
@@ -200,6 +202,8 @@ func (a *App) nextMember(id string, t *turn) (func(), error) {
 			t.ref.Provider = provider
 			t.homeVersion = string(version)
 			t.record.Provider = record.Provider
+			t.record.Model = record.Model
+			t.record.Effort = record.Effort
 			t.record.Via = record.Via
 			t.record.Priced = record.Priced
 			a.mu.Unlock()

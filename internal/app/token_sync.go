@@ -285,7 +285,8 @@ func (a *App) validSharedToken(t *apppb.Token, hash []byte, now time.Time) bool 
 	case !validTokenID(t.GetId()), len(hash) != 32, t.GetName() == "", len(t.GetName()) > maxTokenName,
 		t.GetLevel() < apppb.TokenLevel_TOKEN_LEVEL_READ, t.GetLevel() > apppb.TokenLevel_TOKEN_LEVEL_MANAGE,
 		t.GetExpiresMs() <= now.UnixMilli(), t.GetExpiresMs() > now.Add(maxTokenAge+maxRelaySkew).UnixMilli(),
-		t.GetCreatedBy() == "", t.GetLastUsedMs() > now.Add(maxRelaySkew).UnixMilli():
+		t.GetCreatedBy() == "", t.GetLastUsedMs() > now.Add(maxRelaySkew).UnixMilli(),
+		t.GetRequestInput() && t.GetLevel() != apppb.TokenLevel_TOKEN_LEVEL_READ:
 		return false
 	}
 	return a.validScope(t.GetScope())

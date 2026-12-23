@@ -51,7 +51,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
-		"session.archive":          a.archiveCmd,
 		"session.unarchive":        handler(a.unarchive),
 		"file.prepare":             handler(a.prepareShown),
 		"voice.save":               peerHandler(a.saveVoice),
@@ -77,21 +76,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 	}
 	maps.Copy(all, a.manageCommands())
 	return all
-}
-
-// archiveCmd archives for a device, or for a token only if its scope
-// reaches every session the archive takes: checked in the transaction
-// that archives, so none started since escapes it.
-func (a *App) archiveCmd(ctx context.Context, c state.Call) error {
-	var m apppb.ArchiveSession
-	if proto.Unmarshal(c.Payload, &m) != nil {
-		return invalid("malformed payload")
-	}
-	var reaches func(*apppb.Session) bool
-	if t, ok := tokenFrom(ctx, c.Peer); ok {
-		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
-	}
-	return a.archiveWithin(c.Tx, &m, reaches)
 }
 
 // handler decodes a command's payload as M.
@@ -408,7 +392,7 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 	}
 	if s.GetNative() != "" {
-		if err := bindNative(tx, s); err != nil {
+		if err := a.bindNative(tx, s); err != nil {
 			return err
 		}
 	}
@@ -508,9 +492,13 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 }
 
 // bindNative records that s continues its agent's session s.Native, which
-// no other session may continue.
-func bindNative(tx state.Tx, s *apppb.Session) error {
+// no other session may continue (including one reserved in memory by an
+// unconfirmed provider handoff).
+func (a *App) bindNative(tx state.Tx, s *apppb.Session) error {
 	id := pastID(s.GetAgent(), s.GetNative())
+	if owner := a.handoffOwner(s.GetAgent(), s.GetNative()); owner != "" && owner != s.GetId() {
+		return &state.Rejection{Code: "bound", Message: "session " + owner + " already continues it"}
+	}
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil {
 		return err
@@ -538,6 +526,9 @@ func bindNative(tx state.Tx, s *apppb.Session) error {
 
 // unbindNative releases the agent's session that s continues.
 func unbindNative(tx state.Tx, s *apppb.Session) error {
+	if s.GetNative() == "" {
+		return nil
+	}
 	id := pastID(s.GetAgent(), s.GetNative())
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil || !ok || string(cur) != s.GetId() {

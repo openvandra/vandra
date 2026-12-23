@@ -24,6 +24,8 @@ ShowUninstDetails nevershow
 !define MUI_FINISHPAGE_RUN_TEXT "Open Vandra"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+; What the Node keeps stays for a later install to take up; say so.
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Your conversations, identity and settings stay on this PC, in:$\r$\n$APPDATA\vandra$\r$\n$LOCALAPPDATA\Vandra"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"

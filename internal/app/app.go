@@ -56,6 +56,10 @@ type SessionRef struct {
 	// Native is what the agent last passed to Output.Bind for the session,
 	// or the agent's session it continues.
 	Native string
+	// PriorNatives are read-only native session segments from earlier provider
+	// handoffs, oldest first (at most maxCopied), used locally to preserve
+	// displayed transcript history without sharing it with a new provider.
+	PriorNatives []PriorNative
 	// ForkFrom is the agent's session this one is a copy of. A turn that
 	// finds no copy yet makes one, and binds it if Native is empty.
 	ForkFrom string
@@ -108,6 +112,13 @@ type Transcript struct {
 type Part struct {
 	Path string
 	Size int64
+}
+
+// PriorNative is a native session from an earlier provider handoff, cut at
+// its last complete line when the handoff occurred.
+type PriorNative struct {
+	Native string
+	Size   int64
 }
 
 // Past is a session in an agent's own history.
@@ -374,6 +385,7 @@ type Missing struct {
 }
 
 type App struct {
+	localChannels map[string]state.ChannelHandler
 	SessionLimits SessionLimits
 	// Consensus is the directory of this Node's consensus log, set before
 	// Run; empty runs no consensus group.
@@ -385,10 +397,12 @@ type App struct {
 	slots   sessionSlots
 	// queueLimit and outboxLimit, if set, take the place of what the
 	// host's memory allows.
-	queueLimit  queueRoom
-	outboxLimit int
-	watchLimit  int
-	nativeMu    sync.Mutex
+	queueLimit      queueRoom
+	outboxLimit     int
+	watchLimit      int
+	nativeMu        sync.Mutex
+	handoffMu       sync.Mutex
+	handoffReserves map[string]string
 	// Routers are configured by the owning Node before Run.
 	Routers map[string]router.Router
 	// inproc are the shipped routers, run here as plugin instances.
@@ -429,8 +443,9 @@ type App struct {
 	afterExitRedeem func() error
 	ExitHost        ExitHost
 
-	routerMu sync.Mutex
-	srv      *state.State
+	routerMu        sync.RWMutex
+	routerPreparing atomic.Int32
+	srv             *state.State
 	// CommandResult reads the same durable outcomes used for command replay.
 	CommandResult func(context.Context, state.CommandKey) (state.Outcome, []byte, bool, error)
 	// gens holds the agents registered now, each as its current
@@ -556,7 +571,7 @@ type App struct {
 	pendingAsks map[string]map[string]struct{}
 	sends       map[string]*rate.Limiter
 	wake        chan struct{}
-	turns       sync.WaitGroup
+	turns       workGroup
 	// stall is how long a turn may stay silent; see watch.
 	stall              time.Duration
 	workWait, workPoll time.Duration
@@ -720,8 +735,9 @@ type App struct {
 	// stopAsks are what sessions' processes are asked to do, and stopping
 	// the sessions whose processes are being stopped or started; guarded
 	// by mu.
-	stopAsks map[string]stopAsk
-	stopping map[string]struct{}
+	stopAsks  map[string]stopAsk
+	stopping  map[string]struct{}
+	archiving map[string]bool
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
@@ -735,6 +751,9 @@ type App struct {
 	// tasked are the sessions shown with background tasks running, as the
 	// background loop last left them.
 	tasked atomic.Pointer[map[string]struct{}]
+	// outlived are the sessions whose process runs none of the tasks their
+	// transcript, as read then, has running: an earlier one began them.
+	outlived atomic.Pointer[map[string]taskSnapshot]
 	// outside is what the elsewhere loop last found running outside this
 	// Node, by past id, for the history loop to keep on its entries.
 	outside atomic.Pointer[map[string]*apppb.Elsewhere]
@@ -811,6 +830,7 @@ func New(offered ...Offered) *App {
 		elsewherePoke:        make(chan struct{}, 1),
 		stopAsks:             map[string]stopAsk{},
 		stopping:             map[string]struct{}{},
+		archiving:            map[string]bool{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
 		backgroundCheck:      make(chan chan error),
@@ -916,7 +936,8 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked(sendCommand, a.sendHandler)
 	r.Handle(waitCommand, resultCommand(messageWaiter{a}.Query))
 	r.HandleUnlocked(fileShowCommand, a.turnShowHandler)
-	r.HandleQuery(actQuery, sessionActor{a})
+	r.HandleQuery(actQuery, sessionActor{a, actQuery})
+	r.HandleQuery(archiveActQuery, sessionActor{a, archiveActQuery})
 	r.HandleQuery(sessionCapabilitiesQuery, sessionCapabilities{a})
 	r.HandleChannel(bridgeChannel, a.serveRemoteBridge)
 	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
@@ -993,6 +1014,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(tokenChangedQuery, tokensTold{a})
 	r.HandleQuery(tokenForwardQuery, tokenForwarder{a, tokenForwardQuery})
 	r.HandleUnlocked(tokenForwardCommand, unlockedCommand(tokenForwarder{a, tokenForwardCommand}.Query), state.WithDeadline(apiCallLimit))
+	r.HandleUnlocked(tokenArchiveCommand, unlockedCommand(tokenForwarder{a, tokenArchiveCommand}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleQuery(voiceChangedQuery, voiceTold{a})
 	r.HandleQuery(sharedAntigravityQuery, antigravitySharer{a})
 	r.HandleQuery(antigravityChangedQuery, antigravityTold{a})
@@ -1010,6 +1032,9 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(buildQuery, buildTeller{a})
 	r.HandleQuery(consensusRecvQuery, consensusReceiver{a})
 	r.HandleBlobs(consensusBlobs, wholeBlobs{consensusSnapshots{a}})
+	for _, name := range []string{"session.archive", "session.archiveLeaf", "session.archiveReviewed"} {
+		r.HandleUnlocked(name, a.archiveCommand, state.WithDeadline(commandDeadline))
+	}
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {
 			memberHandler := h
@@ -1027,6 +1052,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked("router.save", unlockedCommand(a.saveRouter))
 	r.registerPlugins(a)
 	a.registerSharing(r)
+	a.localChannels = r.channels
 	return r.done()
 }
 
@@ -1079,7 +1105,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		a.closeExitConns()
 		a.terminals.shutdown()
-		a.turns.Wait()
+		a.turns.closeAndWait()
 		a.closeOwned(context.Cause(ctx))
 		a.closeExitConns()
 	}()
