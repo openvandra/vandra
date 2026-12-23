@@ -785,6 +785,7 @@ export const zhHans = {
   "flow.progress": "按原始顺序列出步骤。回合完整加载后，会显示该回合的最后一条回复。",
   "flow.decision": "请在对话中回答待处理的请求以继续。",
   "flow.step": "第 {n} 步",
+  "flow.close": "关闭",
   "flow.add": "添加步骤",
   "flow.remove": "移除最后一步",
   "flow.limit": "请使用纯文本，每步最多 64 KiB，总计最多 256 KiB。",

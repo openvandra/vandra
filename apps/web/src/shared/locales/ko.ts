@@ -799,6 +799,7 @@ export const ko = {
     "원래 순서대로 단계를 표시합니다. 각 턴을 모두 불러오면 마지막 답변이 표시됩니다.",
   "flow.decision": "계속하려면 대화에서 대기 중인 요청에 답하세요.",
   "flow.step": "{n}단계",
+  "flow.close": "닫기",
   "flow.add": "단계 추가",
   "flow.remove": "마지막 단계 삭제",
   "flow.limit": "일반 텍스트를 단계당 64 KiB, 전체 256 KiB까지 입력하세요.",

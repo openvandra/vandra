@@ -1,4 +1,6 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { newId, type Session } from "@vandra/app";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -86,9 +88,22 @@ export function FlowDialog({
         if (!open && !pending) close();
       }}
     >
-      <DialogContent showCloseButton={!pending}>
+      <DialogContent showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{t("flow.title")}</DialogTitle>
+          <div className="flex items-center justify-between gap-2">
+            <DialogTitle>{t("flow.title")}</DialogTitle>
+            {!pending && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t("flow.close")}
+                onClick={close}
+              >
+                <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+              </Button>
+            )}
+          </div>
           <DialogDescription className="break-words">
             {t("flow.description", { target })}
           </DialogDescription>
