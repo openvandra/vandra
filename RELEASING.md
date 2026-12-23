@@ -361,8 +361,16 @@ touching any of them.
 and still has its Network, Nodes, devices, session and replies. `watch` fails
 where a Node is stopped or cannot be reached. Only the fake agent is offered,
 and no Node there signs in to anything. The Nodes are told of the one release
-named, not of the latest, also after a rollback. `rollback` works on a
-stopped Node too, but then has nothing to compare with, and says so.
+named, not of the latest, also after a rollback. Run again on a Node that has
+the version already, either says that there is nothing to compare with.
+
+`rollback` goes on where an update broke something: a Node that is stopped, or
+has lost its session, is rolled back too, with nothing to compare with, which
+it says. It fails at the end where the session is still missing. A Node that
+runs but does not answer cannot say whether a turn is running, so `rollback`
+stops there, after up to two minutes; `rollback 0.2.0 --unanswered` ends that
+Node, with any turn in it, and goes on. An `upgrade` of a `mac-node=` cut off
+between installing and restarting refuses to run again: `rollback` undoes it.
 
 `down` deletes `~/vandra-test-network` and nothing else. What the app keeps
 under its bundle id in `~/Library`, and in the login keychain, is any

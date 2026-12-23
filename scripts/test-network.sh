@@ -7,7 +7,8 @@
 #   scripts/test-network.sh status             what each runs and still has
 #   scripts/test-network.sh watch [MINUTES]    see that each stays as it is, 10
 #   scripts/test-network.sh upgrade VERSION    update each, as its owner would
-#   scripts/test-network.sh rollback VERSION   put an older release back
+#   scripts/test-network.sh rollback VERSION   put an older release back; with
+#                         --unanswered also where the Node does not answer
 #   scripts/test-network.sh down               stop it and delete its directories
 #   scripts/test-network.sh mark               name the kind in markers without
 #
@@ -85,6 +86,10 @@ only_vandra() {
   [ "$app" = yes ] || return 0
   if installed_vandra; then fail "this Mac has a Vandra of its own; it can only be mac-node="; fi
 }
+# at_screen is asked before what runs is stopped: the app could not be opened.
+at_screen() {
+  [ "$app" = no ] || [ "$(stat -f %Su /dev/console)" = "$(id -un)" ] || fail "nobody is signed in at this Mac's screen as $(id -un)"
+}
 # listening says whether anything has the port.
 listening() {
   if [ "$kind" = mac ]; then
@@ -96,8 +101,10 @@ listening() {
 node_pid() { pgrep -f "^$program node --dir $root/state " || true; }
 app_pid() { pgrep -f "^$root/app/Vandra.app/Contents/MacOS/Vandra" || true; }
 # loops are what keeps a command running: between two starts of its Node there
-# is nothing else to see of it.
-loops() { pgrep -f "vandra-test-network $program node " || true; }
+# is nothing else to see of it. All of its text is matched, from the start:
+# a command that only mentions it, as one looking for it does, is not one.
+loop='while :; do "$@" && exit; sleep 10; done'
+loops() { pgrep -f "^sh -c while :; do \"[$]@\" && exit; sleep 10; done vandra-test-network $program node " || true; }
 # ours are all processes of this Network's programs, holders and plugins too.
 ours() { pgrep -f "^$root/(app|bin)/" || true; loops; }
 vandra() {
@@ -193,6 +200,12 @@ place() {
     mv "$root/bin/vandra.next" "$root/bin/vandra"
   fi
 }
+# host_free passes where nothing is installed yet, or that version is: up
+# asks it of every machine before it touches any.
+host_free() {
+  [ ! -x "$program" ] || [ "$(sha "$program")" = "$(cat "$root/packages/$1.sha256" 2>/dev/null)" ] ||
+    fail "what is installed is not the official $1: use upgrade or rollback"
+}
 host_install() { owned || fail "no test network here"; [ -x "$program" ] || place "$1"; }
 
 # manifest is the one release the Nodes here are offered, rather than the
@@ -209,22 +222,21 @@ host_start() {
     wait_for 30 "the Node does not answer" answers
     return
   fi
+  at_screen
   # Even with no Node: a loop may be about to start one.
   host_stop
   if listening; then fail "port $port is in use"; fi
   printf '%s\n' "$want" >"$root/manifest"
   if [ "$app" = yes ]; then
-    [ "$(stat -f %Su /dev/console)" = "$(id -un)" ] || fail "nobody is signed in at this Mac's screen as $(id -un)"
     open -n -g --env VANDRA_DIR="$root/state" --env VANDRA_LISTEN="127.0.0.1:$port" --env VANDRA_LOGS="$root/logs" \
       --env VANDRA_SCRATCH="$root/scratch" --env VANDRA_AGENTS=fake --env VANDRA_UPDATE_MANIFEST="$want" \
       "$root/app/Vandra.app"
   else
     # As the systemd unit does: started again when it fails, which is also
     # how a Node that installed an update asks for the new build.
-    # shellcheck disable=SC2016
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 TMPDIR="$root/tmp" \
       VANDRA_SERVICE=systemd VANDRA_UPDATE_MANIFEST="$want" \
-      nohup sh -c 'while :; do "$@" && exit; sleep 10; done' vandra-test-network \
+      nohup sh -c "$loop" vandra-test-network \
       "$program" node --dir "$root/state" --listen "127.0.0.1:$port" --agents fake --exit=false --invite=false \
       --scratch "$root/scratch" --network-name "Vandra test network" --log "$root/logs/node.log" \
       >>"$root/logs/node.out" 2>&1 </dev/null &
@@ -234,6 +246,7 @@ host_start() {
   if [ "$app" = yes ]; then call exit.setParticipation '{"off":true}' >/dev/null; fi
 }
 
+# host_stop asks what runs to end; "force" ends it where it does not.
 host_stop() {
   owned || return 0
   # The loops first, for them to start no other Node meanwhile.
@@ -247,7 +260,11 @@ host_stop() {
   seconds=30
   while [ -n "$(node_pid)$(app_pid)" ]; do
     seconds=$((seconds - 1))
-    [ "$seconds" -gt 0 ] || fail "the Node did not stop"
+    if [ "$seconds" -eq 0 ] && [ "${1:-}" = force ]; then
+      # shellcheck disable=SC2046
+      kill -KILL $(app_pid) $(node_pid) 2>/dev/null || true
+    fi
+    [ "$seconds" -gt 0 ] || { [ "${1:-}" = force ] && [ "$seconds" -gt -10 ]; } || fail "the Node did not stop"
     sleep 1
   done
 }
@@ -303,8 +320,9 @@ host_session() {
 # host_talk sends a message to that session and waits for the fake agent's
 # answer.
 host_talk() {
+  # Just after a restart it may not be listed yet.
+  wait_for 20 "the session is missing" has_session
   id=$(session_id) || fail "could not list the sessions"
-  [ -n "$id" ] || fail "the session is missing"
   call session.send "{\"session\":\"$id\",\"text\":\"$1\"}" >/dev/null
   wait_for 30 "the agent did not answer $1" replied "$id" "$1"
 }
@@ -398,19 +416,35 @@ host_upgrade() {
   fi
   wait_for 60 "the Node does not run the official $1" checked "$1"
 }
-host_running() { if [ -n "$(node_pid)" ]; then echo yes; else echo no; fi; }
-# host_rollback works on a stopped Node too: the newer build may not start.
+host_runs() { if runs "$1"; then echo yes; else echo no; fi; }
+# host_asked says whether the Node is stopped, answers or is unanswered. One
+# that hangs is given up by the command itself, after two minutes.
+host_asked() {
+  [ -n "$(node_pid)" ] || { echo stopped; return; }
+  began=$(date +%s)
+  until call sessions >/dev/null 2>&1; do
+    [ $(($(date +%s) - began)) -lt 20 ] || { echo unanswered; return; }
+    sleep 2
+  done
+  echo answers
+}
+# host_rollback works on a stopped Node too, and on one unanswered: the newer
+# build may not start, or hang.
 host_rollback() {
   only_vandra
-  if [ -n "$(node_pid)" ]; then
+  force=""
+  if [ "$2" = unanswered ]; then
+    force=force
+  elif [ -n "$(node_pid)" ]; then
     listed=$(call sessions) || fail "could not list the sessions"
     busy=$(printf '%s\n' "$listed" | grep -oE 'SESSION_STATE_[A-Z_]+' | grep -vc '_IDLE$' || true)
     [ "$busy" = 0 ] || fail "a session is not idle"
   fi
   # Started anew also when that version is there already: the older release
   # is then what it is offered, not the one it came from.
-  if ! checked "$1" || ! offered "$1"; then
-    host_stop
+  if [ -n "$force" ] || ! checked "$1" || ! offered "$1"; then
+    at_screen
+    host_stop "$force"
     place "$1"
     host_start "$1"
   fi
@@ -430,6 +464,9 @@ host_down() {
       /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
         -u "$root/app/Vandra.app" >/dev/null 2>&1 || true
     fi
+    # The marker last: without it what is left of an interrupted down would
+    # be refused.
+    find "$root" -mindepth 1 -maxdepth 1 ! -name .vandra-test-network -exec rm -rf {} +
     rm -rf "$root"
     said="removed"
   else
@@ -470,6 +507,24 @@ if [ "${1:-}" = host ]; then
 fi
 
 # --- Here.
+
+usage() { fail "usage: scripts/test-network.sh up|upgrade VERSION, rollback VERSION [--unanswered], watch [MINUTES], or status|down|mark"; }
+command=${1:-}
+[ "$#" -eq 0 ] || shift
+unanswered=""
+case "$command" in
+  up | upgrade) [ "$#" -eq 1 ] || usage ;;
+  rollback)
+    case "$#:${2:-}" in 1:) ;; 2:--unanswered) unanswered=yes ;; *) usage ;; esac
+    ;;
+  watch)
+    [ "$#" -le 1 ] || usage
+    printf '%s\n' "${1:-10}" | grep -Eqx '[1-9][0-9]{0,3}' || fail "expected a number of minutes, such as 10"
+    ;;
+  status | down | mark) [ "$#" -eq 0 ] || usage ;;
+  *) usage ;;
+esac
+case "$command" in up | upgrade | rollback) checked_version "$1" ;; esac
 
 self=$0
 cd "$(dirname "$0")/.."
@@ -559,26 +614,30 @@ provide() {
   at "$1" package "$2" "$digest"
 }
 
-# kept runs a step on a machine and requires all it had to be there after.
-kept() {
-  machine_kept=$1
-  shift
+# baseline reads what a machine has into $before, twice alike: just after a
+# restart it can read incomplete, and what is missing here is not missed.
+baseline() {
   before=$(mktemp) after=$(mktemp)
-  # Read before anything is started again, and twice alike: just after a
-  # restart it can read incomplete, and what is missing here is not missed.
   reads=0
   while :; do
-    at "$machine_kept" kept >"$after" || fail "could not read all that ${machine_kept%%=*} has"
+    at "$1" kept >"$after" || { echo "${1%%=*}: could not read all it has" >&2; return 1; }
     sort -o "$after" "$after"
-    if [ "$reads" -gt 0 ] && cmp -s "$before" "$after"; then break; fi
+    if [ "$reads" -gt 0 ] && cmp -s "$before" "$after"; then return; fi
     reads=$((reads + 1))
-    [ "$reads" -lt 6 ] || fail "what ${machine_kept%%=*} has does not stay the same"
+    [ "$reads" -lt 6 ] || { echo "${1%%=*}: what it has does not stay the same" >&2; return 1; }
     cp "$after" "$before"
     sleep 5
   done
+}
+# kept runs a step to a version on a machine and requires all of its baseline
+# to be there after.
+kept() {
+  machine_kept=$1
+  shift
+  ran=$(at "$machine_kept" runs "$2")
   began=$(date +%s)
   at "$machine_kept" "$@"
-  echo "${machine_kept%%=*}: $1 took $(($(date +%s) - began)) s"
+  [ "$ran" = yes ] || echo "${machine_kept%%=*}: $1 took $(($(date +%s) - began)) s"
   # Only what stays missing is lost. A read that fails says why, and has
   # nothing of what there was.
   reads=1
@@ -594,14 +653,16 @@ kept() {
   [ -z "$lost" ] || fail "lost by $1, after $reads reads: $lost"
   [ "$reads" -eq 1 ] || echo "${machine_kept%%=*}: all there at read $reads"
   at "$machine_kept" talk "$1-$(date +%s)"
-  echo "${machine_kept%%=*}: kept its Network, Nodes, devices, session and replies, and answers"
+  if [ "$ran" = yes ]; then
+    # What an earlier, interrupted run lost is not in the baseline.
+    echo "${machine_kept%%=*}: ran $2 already, so this was no $1 and there is nothing to compare with; it answers"
+  else
+    echo "${machine_kept%%=*}: kept its Network, Nodes, devices, session and replies, and answers"
+  fi
 }
 
-command=${1:-}
-[ "$#" -eq 0 ] || shift
 for tool in gh jq ssh scp openssl; do command -v "$tool" >/dev/null || fail "$tool is missing here"; done
 case "$command" in up | upgrade | rollback)
-  checked_version "${1:-}"
   # LibreSSL, macOS's own openssl, cannot check the releases' signatures.
   openssl pkeyutl -help 2>&1 | grep -q -e -rawin || fail "$(openssl version) cannot check signatures; put OpenSSL 3 first in PATH"
   ;;
@@ -617,6 +678,7 @@ fi
 for machine in $machines; do at "$machine" fits || fail "nothing was done, for $machine"; done
 case "$command" in
   up)
+    for machine in $machines; do at "$machine" free "$1" || fail "nothing was done, for $machine"; done
     number=0
     for machine in $machines; do
       number=$((number + 1))
@@ -647,7 +709,6 @@ case "$command" in
     ;;
   watch)
     minutes=${1:-10}
-    printf '%s\n' "$minutes" | grep -Eqx '[1-9][0-9]{0,3}' || fail "expected a number of minutes, such as 10"
     at_start=$(steady) || exit 1
     printf '%s\n' "$at_start" | grep -E "^(==|version|pid)"
     passed=0
@@ -663,21 +724,35 @@ case "$command" in
   upgrade)
     for machine in $machines; do
       provide "$machine" "$1"
+      baseline "$machine" || fail "$machine is not upgraded, nor any after it"
       kept "$machine" upgrade "$1"
     done
     ;;
   rollback)
+    broken=""
     for machine in $machines; do
       provide "$machine" "$1"
-      running=$(at "$machine" running) || fail "could not reach $machine"
-      if [ "$running" = yes ]; then
-        kept "$machine" rollback "$1"
+      state=$(at "$machine" asked) || fail "could not reach $machine"
+      if [ "$state" = unanswered ] && [ -z "$unanswered" ]; then
+        fail "the Node of $machine runs but does not answer, so whether a turn is running there cannot be told; to end it all the same: rollback $1 --unanswered"
+      fi
+      if [ "$state" = answers ] && baseline "$machine"; then
+        kept "$machine" rollback "$1" "$state"
+        continue
+      fi
+      # What is broken is what a rollback is for: it goes on, and says that
+      # it cannot tell what was lost.
+      at "$machine" rollback "$1" "$state"
+      why="it was not all there before"
+      case "$state" in stopped) why="it was stopped" ;; unanswered) why="it did not answer" ;; esac
+      if at "$machine" talk "rollback-$(date +%s)"; then
+        echo "${machine%%=*}: rolled back to $1; $why, so there is nothing to compare with; it answers"
       else
-        at "$machine" rollback "$1"
-        at "$machine" talk "rollback-$(date +%s)"
-        echo "${machine%%=*}: was stopped, so what it had could not be compared; it answers"
+        echo "${machine%%=*}: rolled back to $1; $why, so there is nothing to compare with; its session is missing or does not answer"
+        broken="$broken $machine"
       fi
     done
+    [ -z "$broken" ] || fail "rolled back to $1, but without a session that answers:$broken"
     ;;
   down)
     for machine in $machines; do
@@ -685,5 +760,4 @@ case "$command" in
       echo "${machine%%=*}: $said"
     done
     ;;
-  *) fail "usage: scripts/test-network.sh up|upgrade|rollback VERSION, or status|watch|down|mark" ;;
 esac
