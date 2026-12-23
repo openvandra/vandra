@@ -44,7 +44,9 @@ type Running interface {
 // not say; Wakes says when the process is to wake its session, as it
 // scheduled, empty where it has nothing scheduled or does not say. Wakeups
 // are the first due of what Wakes tells of, and MoreWakeups counts the
-// others; none where the agent only says Wakes.
+// others; none where the agent only says Wakes. WakeupsStale says they may
+// have changed since the agent listed them. Idle says it is known to have
+// no work of its own and nothing scheduled, false where that is not known.
 type Process struct {
 	Pid           int
 	Provider      string
@@ -54,6 +56,8 @@ type Process struct {
 	Wakes         string
 	Wakeups       []*apppb.ScheduledWakeup
 	MoreWakeups   int
+	WakeupsStale  bool
+	Idle          bool
 }
 
 // processesNow is each agent process running now, by session id, measured.

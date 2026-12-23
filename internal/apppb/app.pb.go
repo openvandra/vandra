@@ -6442,8 +6442,11 @@ type WakeupsStopped struct {
 	// then, with WAKEUPS_STOP_REASON_TOO_MANY.
 	Most uint32 `protobuf:"varint,2,opt,name=most,proto3" json:"most,omitempty"`
 	// wakeups are at most 32 of those stopped, and more counts the others.
-	Wakeups       []*ScheduledWakeup `protobuf:"bytes,3,rep,name=wakeups,proto3" json:"wakeups,omitempty"`
-	More          uint32             `protobuf:"varint,4,opt,name=more,proto3" json:"more,omitempty"`
+	Wakeups []*ScheduledWakeup `protobuf:"bytes,3,rep,name=wakeups,proto3" json:"wakeups,omitempty"`
+	More    uint32             `protobuf:"varint,4,opt,name=more,proto3" json:"more,omitempty"`
+	// incomplete says they are as last listed, and the session may have
+	// scheduled others since, or have fewer left.
+	Incomplete    bool `protobuf:"varint,5,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6504,6 +6507,13 @@ func (x *WakeupsStopped) GetMore() uint32 {
 		return x.More
 	}
 	return 0
+}
+
+func (x *WakeupsStopped) GetIncomplete() bool {
+	if x != nil {
+		return x.Incomplete
+	}
+	return false
 }
 
 // ScheduledWakeup is one time, or a recurring one, at which a session's
@@ -28249,12 +28259,15 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bTurnNote\x12\x13\n" +
 	"\x05at_ms\x18\x01 \x01(\x03R\x04atMs\x12H\n" +
 	"\x0fwakeups_stopped\x18\x02 \x01(\v2\x1d.vandra.app.v1.WakeupsStoppedH\x00R\x0ewakeupsStoppedB\x06\n" +
-	"\x04kind\"\xac\x01\n" +
+	"\x04kind\"\xcc\x01\n" +
 	"\x0eWakeupsStopped\x128\n" +
 	"\x06reason\x18\x01 \x01(\x0e2 .vandra.app.v1.WakeupsStopReasonR\x06reason\x12\x12\n" +
 	"\x04most\x18\x02 \x01(\rR\x04most\x128\n" +
 	"\awakeups\x18\x03 \x03(\v2\x1e.vandra.app.v1.ScheduledWakeupR\awakeups\x12\x12\n" +
-	"\x04more\x18\x04 \x01(\rR\x04more\"s\n" +
+	"\x04more\x18\x04 \x01(\rR\x04more\x12\x1e\n" +
+	"\n" +
+	"incomplete\x18\x05 \x01(\bR\n" +
+	"incomplete\"s\n" +
 	"\x0fScheduledWakeup\x12-\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.vandra.app.v1.WakeupKindR\x04kind\x12\x1a\n" +
 	"\bschedule\x18\x02 \x01(\tR\bschedule\x12\x15\n" +

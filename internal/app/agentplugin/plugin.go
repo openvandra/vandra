@@ -665,7 +665,7 @@ func (p *Plugin) Processes(ctx context.Context) (map[string]app.Process, error) 
 	out := make(map[string]app.Process, len(got.GetProcesses()))
 	for _, r := range got.GetProcesses() {
 		out[r.GetId()] = app.Process{Pid: int(r.GetPid()), Provider: r.GetProvider(), ProviderKnown: r.Provider != nil, Carries: r.GetCarries(), Tasks: r.GetTasks(), Wakes: r.GetWakes(),
-			Wakeups: r.GetWakeups(), MoreWakeups: int(r.GetMoreWakeups())}
+			Wakeups: r.GetWakeups(), MoreWakeups: int(r.GetMoreWakeups()), WakeupsStale: r.GetWakeupsStale(), Idle: r.GetIdle()}
 	}
 	return out, nil
 }

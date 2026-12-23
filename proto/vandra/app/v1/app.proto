@@ -957,6 +957,9 @@ message WakeupsStopped {
   // wakeups are at most 32 of those stopped, and more counts the others.
   repeated ScheduledWakeup wakeups = 3;
   uint32 more = 4;
+  // incomplete says they are as last listed, and the session may have
+  // scheduled others since, or have fewer left.
+  bool incomplete = 5;
 }
 
 enum WakeupsStopReason {

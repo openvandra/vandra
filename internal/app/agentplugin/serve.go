@@ -492,7 +492,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 			out := &apppb.PluginProcesses{}
 			for id, p := range got {
 				row := &apppb.PluginProcess{Id: id, Pid: int64(p.Pid), Carries: p.Carries, Tasks: p.Tasks, Wakes: p.Wakes,
-					Wakeups: p.Wakeups, MoreWakeups: uint32(p.MoreWakeups)}
+					Wakeups: p.Wakeups, MoreWakeups: uint32(p.MoreWakeups), WakeupsStale: p.WakeupsStale, Idle: p.Idle}
 				if p.ProviderKnown {
 					row.Provider = proto.String(p.Provider)
 				}

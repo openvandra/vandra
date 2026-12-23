@@ -3967,8 +3967,16 @@ type PluginProcess struct {
 	Wakes string `protobuf:"bytes,6,opt,name=wakes,proto3" json:"wakes,omitempty"`
 	// wakeups are at most 32 of those wakes tells of, and more_wakeups
 	// counts the others. None with wakes set is a plugin that does not say.
-	Wakeups       []*ScheduledWakeup `protobuf:"bytes,7,rep,name=wakeups,proto3" json:"wakeups,omitempty"`
-	MoreWakeups   uint32             `protobuf:"varint,8,opt,name=more_wakeups,json=moreWakeups,proto3" json:"more_wakeups,omitempty"`
+	Wakeups     []*ScheduledWakeup `protobuf:"bytes,7,rep,name=wakeups,proto3" json:"wakeups,omitempty"`
+	MoreWakeups uint32             `protobuf:"varint,8,opt,name=more_wakeups,json=moreWakeups,proto3" json:"more_wakeups,omitempty"`
+	// wakeups_stale says those are as they were before something changed
+	// them that the agent has not listed yet, as in a turn cut short: there
+	// may be others by now, and some may be gone.
+	WakeupsStale bool `protobuf:"varint,9,opt,name=wakeups_stale,json=wakeupsStale,proto3" json:"wakeups_stale,omitempty"`
+	// idle says the process is known to have no work of its own and nothing
+	// scheduled, so that nothing is lost as it ends. Unset where that is not
+	// known, as with a plugin that does not say.
+	Idle          bool `protobuf:"varint,10,opt,name=idle,proto3" json:"idle,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4057,6 +4065,20 @@ func (x *PluginProcess) GetMoreWakeups() uint32 {
 		return x.MoreWakeups
 	}
 	return 0
+}
+
+func (x *PluginProcess) GetWakeupsStale() bool {
+	if x != nil {
+		return x.WakeupsStale
+	}
+	return false
+}
+
+func (x *PluginProcess) GetIdle() bool {
+	if x != nil {
+		return x.Idle
+	}
+	return false
 }
 
 // PluginSettled names a session whose process an earlier Node left has
@@ -5366,7 +5388,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x02ok\x18\x04 \x01(\bR\x02ok\x12\x19\n" +
 	"\bstop_run\x18\x05 \x01(\tR\astopRun\"R\n" +
 	"\x12PluginLiveSessions\x12<\n" +
-	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"\x82\x02\n" +
+	"\bsessions\x18\x01 \x03(\v2 .vandra.app.v1.PluginLiveSessionR\bsessions\"\xbb\x02\n" +
 	"\rPluginProcess\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03pid\x18\x02 \x01(\x03R\x03pid\x12\x1f\n" +
@@ -5375,7 +5397,10 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x05tasks\x18\x05 \x01(\bR\x05tasks\x12\x14\n" +
 	"\x05wakes\x18\x06 \x01(\tR\x05wakes\x128\n" +
 	"\awakeups\x18\a \x03(\v2\x1e.vandra.app.v1.ScheduledWakeupR\awakeups\x12!\n" +
-	"\fmore_wakeups\x18\b \x01(\rR\vmoreWakeupsB\v\n" +
+	"\fmore_wakeups\x18\b \x01(\rR\vmoreWakeups\x12#\n" +
+	"\rwakeups_stale\x18\t \x01(\bR\fwakeupsStale\x12\x12\n" +
+	"\x04idle\x18\n" +
+	" \x01(\bR\x04idleB\v\n" +
 	"\t_provider\"\x1f\n" +
 	"\rPluginSettled\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"#\n" +
