@@ -443,7 +443,12 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	if row.GetMoveSource() != nil {
 		signal(a.providerCleanup)
 	}
-	return tx.Put(providers, m.GetId(), b)
+	if err := tx.Put(providers, m.GetId(), b); err != nil {
+		return err
+	}
+	a.pokeLedger()
+	a.pokeScan()
+	return nil
 }
 
 func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
@@ -487,7 +492,12 @@ func (a *App) removeProvider(tx state.Tx, id string) error {
 	if err := clearLocalPlan(tx, id); err != nil {
 		return err
 	}
-	return tx.Delete(providers, id)
+	if err := tx.Delete(providers, id); err != nil {
+		return err
+	}
+	a.pokeLedger()
+	a.pokeScan()
+	return nil
 }
 
 // keyOf is the secret m saves: the one given, or for an endpoint taking

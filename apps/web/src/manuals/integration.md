@@ -28,11 +28,19 @@ previous one, subject to the same scope restrictions.
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Read    | List sessions, read transcripts and follow events                                                                                                                                                      |
 | Message | Send messages in existing sessions, edit queued messages and stop turns                                                                                                                                |
-| Control | Create, change and archive sessions, start or stop their agent processes and answer agent requests, including approvals                                                                                |
+| Control | Create, change and archive sessions, start or stop agent processes and answer an agent’s questions and permission requests for its own turn                                                            |
 | Manage  | **High privilege.** With machine or Network scope, change the Node’s compaction policy and check or install signed updates. Only whole-Network scope can update all owner Nodes with `node.updateAll`. |
 
-A one-conversation token cannot create sessions. Only a paired device can
-answer requests for secrets or approve actions on another session.
+A one-conversation token cannot create sessions. Even with **Manage**,
+a token cannot use `request.answer` to choose the settings for an agent’s
+proposed session or approve an action on another session. Use a paired
+device for those decisions and for requests for secrets.
+
+On Nodes that support link prompts, a **Read** token can use `prompt.list`
+to check the status of a sign-in link within its scope. The response omits
+the URL and the prompt text. Only a permanently paired device can open or
+dismiss the link through `prompt.answer`.
+
 For `node.checkUpdate`, `node.installUpdate` and `node.updateAll`, include
 an `operationId` in the request body and reuse it for retries of that operation.
 
@@ -60,6 +68,11 @@ The first command lists up to five recent sessions. Use a returned
 `uri` to identify a session across machines. The second reads a batch of
 events. To continue, run `vandra api events --cursor "$cursor" --limit 10`
 with the previous response's `cursor` saved in that variable.
+
+If the Node lists `/api/token.self` in its OpenAPI document, run
+`vandra api token.self '{}'` in the same shell to check the token’s level,
+scope and expiry. The response omits the secret but may include a private
+project path. The examples above also work without this newer method.
 
 Both `vandra api` and `vandra mcp` default to the local address above.
 Use `VANDRA_NODE` or `--node` with the HTTPS base URL of a remote Node
@@ -117,7 +130,11 @@ An empty list is normal before you create a session. For failures,
 inspect the response's `code` and `message`. Check the token and expiry
 for HTTP 401, permissions and transport for 403, and back off for 429.
 For a command that changes state, set a fresh `Idempotency-Key` header
-and reuse it only for retries of that same command.
+and reuse it only for retries of that same command. For `plugin.*`
+methods, use a single key of 1 to 64 ASCII letters, digits, dots, hyphens
+or underscores. To look up the retained local result, pass that key
+(for example, `run.1`) as `op` to `plugin.op` with the same token.
+Other methods still accept keys such as `session:create:1`.
 
 ## Follow changes
 

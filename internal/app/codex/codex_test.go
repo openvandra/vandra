@@ -22,6 +22,11 @@ type recorder struct {
 	live         []string
 	asked        []*apppb.Request
 	bound        []string
+	handoffs     []string
+	rollbacks    []string
+	onBind       func(string)
+	failBind     error
+	failRollback error
 	answer       string       // option chosen for every request
 	reply        *app.Answer  // the answer to every request, if set
 	replies      []app.Answer // answers to the first requests, before reply or answer
@@ -76,8 +81,43 @@ func (r *recorder) Ask(ctx context.Context, req *apppb.Request) (app.Answer, err
 }
 
 func (r *recorder) Bind(native string) error {
+	r.mu.Lock()
+	if r.failBind != nil {
+		err := r.failBind
+		r.mu.Unlock()
+		return err
+	}
 	r.bound = append(r.bound, native)
+	fn := r.onBind
+	r.mu.Unlock()
+	if fn != nil {
+		fn(native)
+	}
 	return nil
+}
+
+func (r *recorder) BindHandoff(native string) error {
+	r.mu.Lock()
+	if r.failBind != nil {
+		err := r.failBind
+		r.mu.Unlock()
+		return err
+	}
+	r.bound = append(r.bound, native)
+	r.handoffs = append(r.handoffs, native)
+	fn := r.onBind
+	r.mu.Unlock()
+	if fn != nil {
+		fn(native)
+	}
+	return nil
+}
+
+func (r *recorder) RollbackHandoff(previous string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rollbacks = append(r.rollbacks, previous)
+	return r.failRollback
 }
 
 func (r *recorder) Submitted() {}
@@ -216,7 +256,7 @@ func TestTurnStreamsAndBindsTheThread(t *testing.T) {
 	if err := a.Turn(ctx(t), bound, app.Prompt{Text: "hi"}, &recorder{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(s.methods, ","); got != "initialize,account/read,thread/start,skills/list,config/read,turn/start,skills/list,config/read,turn/start,initialize,account/read,config/read,thread/resume,skills/list,config/read,turn/start" {
+	if got := strings.Join(s.methods, ","); got != "initialize,account/read,thread/start,skills/list,config/read,turn/start,config/read,skills/list,config/read,turn/start,initialize,account/read,config/read,thread/read,thread/resume,skills/list,config/read,turn/start" {
 		t.Fatalf("methods %s", got)
 	}
 }

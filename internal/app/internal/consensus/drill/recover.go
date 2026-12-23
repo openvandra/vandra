@@ -114,7 +114,9 @@ func recoveryMembers(self uint64, reach []*Node) ([]consensus.Member, error) {
 		if role == 0 {
 			role = consensus.Learner
 		}
-		members = append(members, consensus.Member{ID: p.ID, Role: role})
+		// A recovery forms a new epoch, another raft group: each survivor
+		// takes its Node's id there.
+		members = append(members, consensus.Member{ID: p.ID, Raft: p.ID, Role: role})
 	}
 	switch Validate(members) {
 	case ErrNoVoter:
@@ -159,7 +161,7 @@ func (n *Node) reform(doc *Doc, members []consensus.Member) error {
 	n.doc, n.joining = doc, consensus.Epoch{}
 	ref := n.snapshot()
 	n.lastSnap, n.pinned = doc.Applied, ref.Digest
-	return n.cons.Start(consensus.Start{Epoch: doc.Epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
+	return n.cons.Start(consensus.Start{Dir: n.dir, Epoch: doc.Epoch, Self: n.ID, Members: members, Snapshot: ref, Force: true})
 }
 
 func majority(members []consensus.Member, reach []*Node) bool {
@@ -200,7 +202,9 @@ func (n *Node) adopt(p *Node) {
 	n.cons.Stop()
 	n.volatile()
 	n.joining = p.doc.Epoch
-	_ = n.cons.Start(consensus.Start{Epoch: p.doc.Epoch, Self: n.ID, Members: p.cons.Members(), Force: true})
+	// It joins under its Node's id, which the leader's change names: a
+	// drill Node joins an epoch at most once.
+	_ = n.cons.Start(consensus.Start{Dir: n.dir, Epoch: p.doc.Epoch, Self: n.ID, Members: p.cons.Members(), Force: true, Join: n.ID})
 }
 
 // discard sets Lost to the applied ranges of this Node's history that
@@ -259,7 +263,7 @@ func (n *Node) gossipStatus() {
 			}
 		}
 		if n.Ready() && !slices.ContainsFunc(n.cons.Members(), func(m consensus.Member) bool { return m.ID == p.ID }) {
-			_ = n.cons.Change(consensus.Change{Node: p.ID, Role: consensus.Learner})
+			_ = n.cons.Change([]consensus.Change{{Node: p.ID, Raft: p.ID, Role: consensus.Learner}})
 		}
 	}
 }

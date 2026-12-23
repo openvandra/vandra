@@ -43,6 +43,7 @@ import "vandra/app/v1/bridge.proto";
 //   take-over       PluginTakeOver, PluginEmpty          capability "shared"
 //   live            PluginEmpty, PluginLiveSessions      capability "tasking"
 //   awake           PluginSessionRef, PluginAwake        capability "waker"
+//   dormant         PluginSessionRef, PluginDormant      capability "dormant"
 //   follow-woken    PluginFollowWoken, PluginEmpty       capability "waker"
 //   woken           PluginEmpty, PluginEmpty             capability "waker"
 //   prune           PluginEmpty, PluginEmpty             capability "prune"
@@ -125,7 +126,7 @@ import "vandra/app/v1/bridge.proto";
 //
 //   output/live      PluginLive, PluginEmpty
 //   output/ask       PluginAsk, PluginAnswer
-//   output/bind      PluginBind, PluginEmpty
+//   output/bind      PluginBind, PluginEmpty (optional preserve_history/rollback)
 //   output/bind-turn PluginBind, PluginEmpty
 //   output/applied   PluginOut, PluginEmpty
 //   output/alive     PluginOut, a notification
@@ -490,6 +491,8 @@ message PluginUsage {
   string model = 4;
   string cwd = 5;
   PluginTokens tokens = 6;
+  // unpriced marks a request billed in a way the prices do not cover,
+  // such as at a faster speed.
   bool unpriced = 7;
   bool subagent = 8;
   // window is the most tokens the model's context held; 0 if not known.
@@ -498,6 +501,9 @@ message PluginUsage {
   // apart from tokens; 0 is their prompt, below 0 unknown.
   int64 context = 10;
   bool compacted = 11;
+  // through is the id of the Vandra provider the request went through,
+  // where the agent's record names it.
+  string through = 12;
 }
 
 message PluginOut {
@@ -526,6 +532,12 @@ message PluginAnswer {
 message PluginBind {
   string out = 1;
   string native = 2;
+  // preserve_history records the session's previous native transcript as a
+  // read-only prefix of this session's local history during a provider handoff.
+  bool preserve_history = 3;
+  // rollback restores native after a handoff was rejected before starting a
+  // turn, reverting the prefix recorded by that handoff.
+  bool rollback = 4;
 }
 
 message PluginMoved {
@@ -553,10 +565,13 @@ message PluginPlanRead {
 }
 
 // PluginLimits is one limits event. A window the agent saw but could not
-// read is sent with only its id; the Node counts it as dropped.
+// read is sent with only its id; the Node counts it as dropped. Answering
+// a plan read after a turn, later_ms says a read is due that the agent may
+// not ask before that many milliseconds have passed.
 message PluginLimits {
   string out = 1;
   repeated LimitWindow windows = 2;
+  int64 later_ms = 3;
 }
 
 // PluginCall runs a tool; call is the agent's id for the tool call.
@@ -709,6 +724,12 @@ message PluginProcess {
   int64 pid = 2;
   optional string provider = 3;
   bool carries = 4;
+  // tasks says the process itself lists background tasks at work, which
+  // the session's transcript may not tell of.
+  bool tasks = 5;
+  // wakes says when the process is to wake its session, as scheduled in
+  // it, for a person to read; empty with nothing known to be scheduled.
+  string wakes = 6;
 }
 
 // PluginSettled names a session whose process an earlier Node left has
@@ -732,6 +753,11 @@ message PluginProcesses {
 // began on its own and that no one follows.
 message PluginAwake {
   bool awake = 1;
+}
+
+message PluginDormant {
+  // No turn can begin independently until the Node starts the session again.
+  bool dormant = 1;
 }
 
 // PluginFollowWoken follows the turn a session began on its own, from

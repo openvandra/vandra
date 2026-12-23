@@ -46,6 +46,17 @@ func TestProcessPublishesPortChangesWithSteadyMemory(t *testing.T) {
 	}
 }
 
+func TestProcessPublishesProviderKnownEvenWhenEmpty(t *testing.T) {
+	unknown := map[string]*apppb.AgentProcess{"one": {Processes: 1}}
+	own := map[string]*apppb.AgentProcess{"one": {Processes: 1, Provider: proto.String("")}}
+	if set, _ := processChanges(unknown, own); len(set) != 1 {
+		t.Fatal("empty known provider did not publish")
+	}
+	if set, _ := processChanges(own, unknown); len(set) != 1 {
+		t.Fatal("cleared known provider did not publish")
+	}
+}
+
 func TestCommandPortsRejectUnrelatedOrInvalidReports(t *testing.T) {
 	tasks := []string{"web"}
 	for _, bad := range [][]*apppb.CommandPort{

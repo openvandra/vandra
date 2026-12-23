@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -44,7 +45,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{loadingName, processesName, resourcesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
+var Volatile = []string{consensusName, loadingName, processesName, resourcesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
 
 func transcript(session string) string { return transcriptPrefix + session }
 
@@ -55,6 +56,10 @@ type SessionRef struct {
 	// Native is what the agent last passed to Output.Bind for the session,
 	// or the agent's session it continues.
 	Native string
+	// PriorNatives are read-only native session segments from earlier provider
+	// handoffs, oldest first (at most maxCopied), used locally to preserve
+	// displayed transcript history without sharing it with a new provider.
+	PriorNatives []PriorNative
 	// ForkFrom is the agent's session this one is a copy of. A turn that
 	// finds no copy yet makes one, and binds it if Native is empty.
 	ForkFrom string
@@ -99,12 +104,21 @@ var commandDeadline = 30 * time.Second
 type Transcript struct {
 	Copied []Part
 	Path   string
+	// Unavailable means lookup failed. A successful lookup may have no path.
+	Unavailable bool
 }
 
 // Part is the first Size bytes of a file, ending after a newline.
 type Part struct {
 	Path string
 	Size int64
+}
+
+// PriorNative is a native session from an earlier provider handoff, cut at
+// its last complete line when the handoff occurred.
+type PriorNative struct {
+	Native string
+	Size   int64
 }
 
 // Past is a session in an agent's own history.
@@ -323,8 +337,11 @@ type Usage struct {
 	At time.Time
 	// Provider and Model name the model, as the prices know it.
 	Provider, Model string
-	Cwd             string
-	Tokens          Tokens
+	// Through is the id of the Vandra provider the request went through,
+	// where the agent's record names it.
+	Through string
+	Cwd     string
+	Tokens  Tokens
 	// Unpriced marks a request billed in a way the prices do not cover,
 	// such as at a faster speed.
 	Unpriced bool
@@ -368,16 +385,28 @@ type Missing struct {
 }
 
 type App struct {
+	localChannels map[string]state.ChannelHandler
 	SessionLimits SessionLimits
-	slots         sessionSlots
+	// Consensus is the directory of this Node's consensus log, set before
+	// Run; empty runs no consensus group.
+	Consensus string
+	// Witness runs the Node for its consensus group only: it hosts no
+	// sessions.
+	Witness bool
+	group   appGroup
+	slots   sessionSlots
 	// queueLimit and outboxLimit, if set, take the place of what the
 	// host's memory allows.
-	queueLimit  queueRoom
-	outboxLimit int
-	watchLimit  int
-	nativeMu    sync.Mutex
+	queueLimit      queueRoom
+	outboxLimit     int
+	watchLimit      int
+	nativeMu        sync.Mutex
+	handoffMu       sync.Mutex
+	handoffReserves map[string]string
 	// Routers are configured by the owning Node before Run.
-	Routers                   map[string]*router.Plugin
+	Routers map[string]router.Router
+	// inproc are the shipped routers, run here as plugin instances.
+	inproc                    map[string]router.Router
 	routerChanged, routerPull chan struct{}
 	terminals                 terminals
 	followers                 shareFollowers
@@ -414,7 +443,11 @@ type App struct {
 	afterExitRedeem func() error
 	ExitHost        ExitHost
 
-	srv *state.State
+	routerMu        sync.RWMutex
+	routerPreparing atomic.Int32
+	srv             *state.State
+	// CommandResult reads the same durable outcomes used for command replay.
+	CommandResult func(context.Context, state.CommandKey) (state.Outcome, []byte, bool, error)
 	// gens holds the agents registered now, each as its current
 	// generation; runCtx is Run's, set while it runs, under mu.
 	gens *generations
@@ -538,7 +571,7 @@ type App struct {
 	pendingAsks map[string]map[string]struct{}
 	sends       map[string]*rate.Limiter
 	wake        chan struct{}
-	turns       sync.WaitGroup
+	turns       workGroup
 	// stall is how long a turn may stay silent; see watch.
 	stall              time.Duration
 	workWait, workPoll time.Duration
@@ -572,7 +605,7 @@ type App struct {
 	bridging sync.Mutex
 	// bridgeUsers are, by session id, the engines its agent used through
 	// bridges; guarded by mu.
-	bridgeUsers map[string]map[usedEngine]struct{}
+	bridgeUsers map[string]*bridgeUse
 	// bridgeWindows are, by bridge and model, the context window its
 	// engine said the model has.
 	bridgeWindows map[string]int64
@@ -666,6 +699,8 @@ type App struct {
 	ledgerPoke chan struct{}
 	// prices are those spending is estimated with.
 	prices atomic.Pointer[prices.Prices]
+	// priceBook is how each provider is priced, as the ledger last read.
+	priceBook atomic.Pointer[priceBook]
 	// LedgerCache is where the ledger keeps how far it has read the
 	// agents' records, so that starting again it reads only what they
 	// gained; without it every record is read on starting.
@@ -700,8 +735,9 @@ type App struct {
 	// stopAsks are what sessions' processes are asked to do, and stopping
 	// the sessions whose processes are being stopped or started; guarded
 	// by mu.
-	stopAsks map[string]stopAsk
-	stopping map[string]struct{}
+	stopAsks  map[string]stopAsk
+	stopping  map[string]struct{}
+	archiving map[string]bool
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
@@ -715,6 +751,9 @@ type App struct {
 	// tasked are the sessions shown with background tasks running, as the
 	// background loop last left them.
 	tasked atomic.Pointer[map[string]struct{}]
+	// outlived are the sessions whose process runs none of the tasks their
+	// transcript, as read then, has running: an earlier one began them.
+	outlived atomic.Pointer[map[string]taskSnapshot]
 	// outside is what the elsewhere loop last found running outside this
 	// Node, by past id, for the history loop to keep on its entries.
 	outside atomic.Pointer[map[string]*apppb.Elsewhere]
@@ -735,6 +774,11 @@ type App struct {
 	// sessionAccounts keeps a slower startup probe from replacing a
 	// session's report. Only touched inside store transactions.
 	sessionAccounts map[string]uint64
+	// plugins are the Network's plugins as this Node knows them, once Run
+	// has loaded them.
+	plugins atomic.Pointer[plugins]
+	// offers are what the Nodes lately said they offer, for routers.
+	offers offerCache
 }
 
 func New(offered ...Offered) *App {
@@ -762,6 +806,7 @@ func New(offered ...Offered) *App {
 		providersPull:        make(chan struct{}, 1),
 		providerCleanup:      make(chan struct{}, 1),
 		routerChanged:        make(chan struct{}, 1),
+		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
@@ -785,6 +830,7 @@ func New(offered ...Offered) *App {
 		elsewherePoke:        make(chan struct{}, 1),
 		stopAsks:             map[string]stopAsk{},
 		stopping:             map[string]struct{}{},
+		archiving:            map[string]bool{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
 		backgroundCheck:      make(chan chan error),
@@ -839,11 +885,13 @@ func New(offered ...Offered) *App {
 	a.badTokens = newBadTokens()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)
+	a.transcripts.book = a.priceBook.Load
 	a.liveLogs = newLiveLogs()
 	a.transcripts.cache = func() TranscriptIndex { return a.TranscriptIndex }
 	a.transcripts.turns = a.readNodeTurns
 	a.transcripts.tasksChanged = a.pokeBackground
 	a.transcripts.loadStarted = a.pokeLoading
+	a.transcripts.ready = a.pokeScan
 	a.browse = newBrowsing(a)
 	return a
 }
@@ -888,7 +936,8 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked(sendCommand, a.sendHandler)
 	r.Handle(waitCommand, resultCommand(messageWaiter{a}.Query))
 	r.HandleUnlocked(fileShowCommand, a.turnShowHandler)
-	r.HandleQuery(actQuery, sessionActor{a})
+	r.HandleQuery(actQuery, sessionActor{a, actQuery})
+	r.HandleQuery(archiveActQuery, sessionActor{a, archiveActQuery})
 	r.HandleQuery(sessionCapabilitiesQuery, sessionCapabilities{a})
 	r.HandleChannel(bridgeChannel, a.serveRemoteBridge)
 	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
@@ -965,12 +1014,14 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(tokenChangedQuery, tokensTold{a})
 	r.HandleQuery(tokenForwardQuery, tokenForwarder{a, tokenForwardQuery})
 	r.HandleUnlocked(tokenForwardCommand, unlockedCommand(tokenForwarder{a, tokenForwardCommand}.Query), state.WithDeadline(apiCallLimit))
+	r.HandleUnlocked(tokenArchiveCommand, unlockedCommand(tokenForwarder{a, tokenArchiveCommand}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleQuery(voiceChangedQuery, voiceTold{a})
 	r.HandleQuery(sharedAntigravityQuery, antigravitySharer{a})
 	r.HandleQuery(antigravityChangedQuery, antigravityTold{a})
 	r.HandleUnlocked("agent.discoverModels", unlockedCommand(modelDiscoverer{a}.Query))
 	r.Handle("agent.refreshLimits", resultCommand(limitsReader{a}.Query))
 	r.HandleQuery(sharedDefaultsQuery, defaultsSharer{a})
+	r.HandleQuery(routerCheckQuery, pluginQuery(a.checkRouter))
 	r.HandleQuery(sharedRouterQuery, routerSharer{a})
 	r.HandleQuery(routerChangedQuery, routerTold{a})
 	r.HandleQuery(defaultsChangedQuery, defaultsTold{a})
@@ -979,6 +1030,11 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(cloudflareChangedQuery, cloudflareTold{a})
 	r.HandleQuery(releaseNotesQuery, newReleaseNotesReader(a.Version))
 	r.HandleQuery(buildQuery, buildTeller{a})
+	r.HandleQuery(consensusRecvQuery, consensusReceiver{a})
+	r.HandleBlobs(consensusBlobs, wholeBlobs{consensusSnapshots{a}})
+	for _, name := range []string{"session.archive", "session.archiveLeaf", "session.archiveReviewed"} {
+		r.HandleUnlocked(name, a.archiveCommand, state.WithDeadline(commandDeadline))
+	}
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {
 			memberHandler := h
@@ -993,7 +1049,10 @@ func (a *App) Register(srv *state.State) error {
 		r.Handle(name, acted(h), state.WithDeadline(commandDeadline))
 	}
 	a.registerExitGrants(r)
+	r.HandleUnlocked("router.save", unlockedCommand(a.saveRouter))
+	r.registerPlugins(a)
 	a.registerSharing(r)
+	a.localChannels = r.channels
 	return r.done()
 }
 
@@ -1046,7 +1105,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		a.closeExitConns()
 		a.terminals.shutdown()
-		a.turns.Wait()
+		a.turns.closeAndWait()
 		a.closeOwned(context.Cause(ctx))
 		a.closeExitConns()
 	}()
@@ -1054,6 +1113,12 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	if err := a.pruneLimits(ctx); err != nil {
+		return err
+	}
+	if a.Witness {
+		a.inproc = nil
+	}
+	if err := a.loadPlugins(ctx); err != nil {
 		return err
 	}
 	if err := a.publishRouters(ctx); err != nil {
@@ -1078,6 +1143,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { <-ctx.Done(); a.browse.shutdown(context.Cause(ctx)) })
 	if a.PriceCache != "" {
 		a.cachedPricesFirst(ctx)
+	}
+	if book, err := a.loadPriceBook(ctx); err == nil {
+		a.priceBook.Store(book)
 	}
 	if err := a.placeProjects(ctx); err != nil {
 		return err
@@ -1131,12 +1199,16 @@ func (a *App) Run(ctx context.Context) error {
 	if a.ListModels {
 		a.turns.Go(func() { a.listingLoop(ctx) })
 	}
+	if err := a.startGroup(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("starting the consensus group failed", "err", err)
+	}
 	a.turns.Go(func() { a.relaySyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceSyncLoop(ctx) })
 	a.turns.Go(func() { a.tokenSyncLoop(ctx) })
 	a.turns.Go(func() { a.childDefaultsSyncLoop(ctx) })
 	a.turns.Go(func() { a.antigravitySyncLoop(ctx) })
 	a.turns.Go(func() { a.routerSyncLoop(ctx) })
+	a.turns.Go(func() { a.routerOfferLoop(ctx) })
 	a.turns.Go(func() { a.voiceRouteLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareSyncLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareLoop(ctx) })

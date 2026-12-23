@@ -130,7 +130,7 @@ func (a *App) refreshTerminalTitle(ctx context.Context, id string, w *terminalTi
 				}
 			}
 			s.Native = conversation
-			if err := bindNative(tx, s); err != nil {
+			if err := a.bindNative(tx, s); err != nil {
 				return err
 			}
 		}

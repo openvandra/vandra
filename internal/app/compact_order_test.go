@@ -174,7 +174,7 @@ type refusingCompactSteer struct{ *compactGate }
 func (g refusingCompactSteer) Steer(ctx context.Context, _ SessionRef, _ Prompt) error {
 	g.started <- "steering"
 	<-ctx.Done()
-	return ctx.Err()
+	return ErrNoTurn
 }
 
 func TestRestoreSteerBeforeLaterNormalCompact(t *testing.T) {

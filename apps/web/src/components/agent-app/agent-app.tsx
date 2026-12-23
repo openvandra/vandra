@@ -99,7 +99,8 @@ const TABLETOP = "(vertical-viewport-segments: 2)"
  * screen too (its 32px items' targets 44px, unseen).
  */
 const RAIL_WIDTH = 48
-const LABELED_RAIL_WIDTH = 192
+/** With names beside the icons, also the folded sheet's start. */
+const LABELLED_RAIL_WIDTH = 192
 /** The sidebar's width at first; on a touch screen 28px more: rows are larger. */
 const SIDEBAR_WIDTH = 240
 const TOUCH_SIDEBAR_WIDTH = SIDEBAR_WIDTH + 28
@@ -157,7 +158,7 @@ type Layout = {
    * on a touch screen too.
    */
   railControls: boolean
-  /** Whether the column actually shows labels at this width. */
+  /** The rail is a column with names beside its icons. */
   railLabels: boolean
   /** The sidebar's button's name. */
   toggleLabel: string
@@ -520,6 +521,7 @@ function Titlebar({
 function AgentApp({
   sidebar,
   rail,
+  railLabels = false,
   children,
   defaultSidebarWidth,
   minSidebarWidth = 208,
@@ -530,7 +532,6 @@ function AgentApp({
   minTouchMainWidth = 432,
   foldForPanel = true,
   railPlacement = "column",
-  railLabels = false,
   shellBar = false,
   onPanelTrigger,
   titlebar: titlebarProp,
@@ -546,7 +547,7 @@ function AgentApp({
   sidebar: React.ReactNode
   /** An `AgentAppRail`: the app's areas, e.g. chat and files. */
   rail?: React.ReactNode
-  /** Show names beside icons in the rail column. */
+  /** Show names beside the icons in the rail's column. A book keeps the narrow column. */
   railLabels?: boolean
   /** The sidebar's width at first, in pixels: e.g. the one kept. Default 240, 268 on a touch screen. */
   defaultSidebarWidth?: number
@@ -648,9 +649,11 @@ function AgentApp({
   // Its width: none known before it is on the page.
   const [area, setArea] = React.useState<number | null>(null)
   const railInSidebar = railPlacement === "sidebar"
-  const labeled = railLabels && !phone && !book && !railInSidebar && !!rail
-  const railWidth = labeled ? LABELED_RAIL_WIDTH : RAIL_WIDTH
-  const columnWidth = !railInSidebar && rail ? railWidth : 0
+  // The app's rail as a column at the window's edge.
+  const column = !railInSidebar && Boolean(rail)
+  const labelled = railLabels && column && !phone && !book
+  const railWidth = labelled ? LABELLED_RAIL_WIDTH : RAIL_WIDTH
+  const columnWidth = column ? railWidth : 0
   // On a touch screen with no room for the main area's narrowest beside
   // the sidebar and the rail: a list and its page, the rail kept a
   // column, while the main area has a touch screen's narrowest.
@@ -662,8 +665,6 @@ function AgentApp({
     area !== null &&
     area - columnWidth - GUTTER - minSidebarWidth < minMainWidth &&
     area - columnWidth - GUTTER - minSidebarWidth >= minTouchMainWidth
-  // The app's rail as a column at the window's edge.
-  const column = !railInSidebar && rail !== undefined && rail !== null
   const [sidebarActions, setSidebarActions] =
     React.useState<SidebarActions | null>(null)
   const [sidebarVariant, setSidebarVariant] = React.useState<string | null>(
@@ -793,7 +794,7 @@ function AgentApp({
     phone,
     folded,
     railControls,
-    railLabels: labeled,
+    railLabels: labelled,
     toggleLabel: labels?.toggleSidebar ?? "Toggle Sidebar",
     sidebarActions,
     setSidebarActions,
@@ -825,7 +826,6 @@ function AgentApp({
             ref={observed}
             data-slot="agent-app"
             data-phone={phone ? "" : undefined}
-            data-rail-labels={labeled ? "" : undefined}
             data-inset={card ? "" : undefined}
             data-resizing={dragging ? "" : undefined}
             data-titlebar={titlebar ? "" : undefined}
@@ -840,7 +840,9 @@ function AgentApp({
             sheet={sheet}
             style={
               {
-                ...(labeled ? { "--sidebar-width-icon": `${railWidth}px` } : {}),
+                "--agent-app-rail-width": labelled
+                  ? `${railWidth}px`
+                  : "var(--sidebar-width-icon)",
                 "--sidebar-width": `${pinnedWidth ?? shown.width}px`,
                 ...(pinned && screens
                   ? {
@@ -866,7 +868,7 @@ function AgentApp({
               // After a rail: the sidebar, fixed at the window's edge, moved
               // past it; closed, it is under it.
               column &&
-                "sm:[&>[data-slot=sidebar][data-side=left]>[data-slot=sidebar-container]]:ms-(--sidebar-width-icon)",
+                "sm:[&>[data-slot=sidebar][data-side=left]>[data-slot=sidebar-container]]:ms-(--agent-app-rail-width)",
               // Under the titlebar, on the window's colour (`frame`): the
               // rail, and a card of the sidebar and the main area, both on
               // the page's colour, its corner rounded, a rule between them.

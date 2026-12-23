@@ -18,7 +18,7 @@ func TestUpdateAllowsTurnsDuringBackgroundWork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, machine, in := newInstalling(t, "true")
 			var tasks atomic.Int32
-			f.app.mgr.tasks = func(context.Context, string) int { return int(tasks.Load()) }
+			f.app.mgr.tasks = func(context.Context, string) (int, error) { return int(tasks.Load()), nil }
 			machine.install("alpha", alphaInst, "1")
 			machine.mu.Lock()
 			inst := machine.programs["alpha"][0].Installation
@@ -149,7 +149,7 @@ func TestUpdateSlowBackgroundRefresh(t *testing.T) {
 	openState(a, memStore())
 	gen, _ := a.gens.register(Offered{ID: "alpha"}, "")
 	gen.owned = true
-	m := &manager{a: a, logs: newOperationLogs(func(string) {}), tasks: func(context.Context, string) int { return 0 }}
+	m := &manager{a: a, logs: newOperationLogs(func(string) {}), tasks: func(context.Context, string) (int, error) { return 0, nil }}
 	done := make(chan error, 1)
 	go func() {
 		_, err := m.drain(ctx, &apppb.AgentOperation{Id: op1, Agent: "alpha"}, []string{"alpha"}, func(g *generation) bool { return g == gen })

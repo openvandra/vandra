@@ -48,12 +48,30 @@ func restorePlacement(hwnd windows.HWND) {
 		return
 	}
 	copy(unsafe.Slice((*byte)(unsafe.Pointer(&p)), unsafe.Sizeof(p)), b)
+	setPlacement(hwnd, p)
+	// The monitors, their scale or the taskbar may have changed since, and
+	// earlier versions kept places under the taskbar.
 	p.Length = uint32(unsafe.Sizeof(p))
-	if p.ShowCmd != 3 { // SW_SHOWMAXIMIZED stays; any other is shown later
+	m, ok := monitorOf(hwnd)
+	if r, _, _ := procGetWindowPlacement.Call(uintptr(hwnd), ptr(&p)); r == 0 || !ok {
+		return
+	}
+	// A placement counts from the work area's corner, not the monitor's.
+	x, y := m.Work.Left-m.Monitor.Left, m.Work.Top-m.Monitor.Top
+	if fitted := within(p.Normal.moved(x, y), m.Work).moved(-x, -y); fitted != p.Normal {
+		p.Normal = fitted
+		setPlacement(hwnd, p)
+	}
+}
+
+// setPlacement puts the window at p, hidden.
+func setPlacement(hwnd windows.HWND, p windowPlacement) {
+	p.Length = uint32(unsafe.Sizeof(p))
+	if p.ShowCmd != swShowMaximized { // that stays; any other is shown later
 		p.ShowCmd = swHide
 	}
 	_, _, _ = procSetWindowPlacement.Call(uintptr(hwnd), ptr(&p))
-	if p.ShowCmd == 3 {
+	if p.ShowCmd == swShowMaximized {
 		_, _, _ = procShowWindow.Call(uintptr(hwnd), swHide)
 	}
 }
@@ -84,4 +102,8 @@ func setOpenAtLogin(on bool) error {
 		return err
 	}
 	return k.SetStringValue(runValue, `"`+exe+`" `+backgroundFlag)
+}
+
+func (r rect) moved(x, y int32) rect {
+	return rect{r.Left + x, r.Top + y, r.Right + x, r.Bottom + y}
 }

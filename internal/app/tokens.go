@@ -47,6 +47,8 @@ func (a *App) createToken(ctx context.Context, c state.Call) error {
 		return invalid("unknown level")
 	case m.GetExpiresMs() <= now.UnixMilli() || m.GetExpiresMs() > now.Add(maxTokenAge).UnixMilli():
 		return invalid("a token expires, within a year")
+	case m.GetRequestInput() && m.GetLevel() != apppb.TokenLevel_TOKEN_LEVEL_READ:
+		return invalid("requestInput is for a READ token alone")
 	}
 	if err := a.checkTokenScope(c.Tx, m.GetScope()); err != nil {
 		return err
@@ -67,7 +69,8 @@ func (a *App) createToken(ctx context.Context, c state.Call) error {
 		return &state.Rejection{Code: "full", Message: "the Network keeps at most 1000 tokens: revoke one first"}
 	}
 	t := &apppb.Token{Id: m.GetId(), Name: m.GetName(), Scope: m.GetScope(), Level: m.GetLevel(),
-		CreatedMs: now.UnixMilli(), ExpiresMs: m.GetExpiresMs(), CreatedBy: c.Peer.Key.String()}
+		CreatedMs: now.UnixMilli(), ExpiresMs: m.GetExpiresMs(), CreatedBy: c.Peer.Key.String(),
+		RequestInput: m.GetRequestInput()}
 	if err := c.Tx.Put(tokenHashes, t.GetId(), m.GetHash()); err != nil {
 		return err
 	}
@@ -350,13 +353,14 @@ func (tokenSelf) Query(ctx context.Context, peer keywire.Peer, _ []byte) ([]byte
 		return nil, forbidden()
 	}
 	return proto.Marshal(&apppb.TokenSelf{
-		Id:         t.GetId(),
-		Name:       t.GetName(),
-		Scope:      t.GetScope(),
-		Level:      t.GetLevel(),
-		CreatedMs:  t.GetCreatedMs(),
-		ExpiresMs:  t.GetExpiresMs(),
-		LastUsedMs: t.GetLastUsedMs(),
+		Id:           t.GetId(),
+		Name:         t.GetName(),
+		Scope:        t.GetScope(),
+		Level:        t.GetLevel(),
+		CreatedMs:    t.GetCreatedMs(),
+		ExpiresMs:    t.GetExpiresMs(),
+		LastUsedMs:   t.GetLastUsedMs(),
+		RequestInput: t.GetRequestInput(),
 	})
 }
 

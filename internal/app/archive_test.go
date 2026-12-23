@@ -2,16 +2,109 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestArchiveReviewedBindsBothPhasesToListedIDs(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	dir := f.session(sid).Cwd
+	child := f.childAtRest(sid, dir)
+	grandchild := f.childAtRest(child, dir)
+	f.must("session.send", send("work"))
+	f.started("work")
+	const command = "session.archiveReviewed"
+	m := &apppb.ArchiveReviewed{SessionId: sid, CancelOnly: true, Descendants: []string{child, child}}
+	f.reject(codeHasDescendants, command, m)
+	if f.session(sid).State != apppb.SessionState_SESSION_STATE_RUNNING {
+		t.Fatal("stale preview cancelled work")
+	}
+	m.Descendants = []string{grandchild, child}
+	f.must(command, m)
+	f.waitIdle(sid)
+	busy := f.childRequest(sid, dir)
+	f.must("session.create", busy)
+	f.started("work")
+	m.CancelOnly = false
+	f.reject(codeHasDescendants, command, m)
+	if f.session(sid).Unlisted || f.session(child).Unlisted {
+		t.Fatal("stale preview archived sessions")
+	}
+	m.Descendants = append(m.Descendants, busy.Id)
+	f.must(command, m)
+	if !f.session(sid).Unlisted || !f.session(child).Unlisted || !f.session(grandchild).Unlisted || f.session(busy.Id).Unlisted {
+		t.Fatal("expected only the reviewed idle sessions to be archived")
+	}
+	f.agent.release <- nil
+	f.waitIdle(busy.Id)
+}
+
+func TestArchiveLeafChecksBeforeCancelAndAgainBeforeArchive(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	dir := f.session(sid).Cwd
+	child := f.childAtRest(sid, dir)
+	f.must("session.send", send("work"))
+	f.started("work")
+	stop := &apppb.ArchiveLeaf{SessionId: sid, CancelOnly: true}
+	f.reject(codeHasDescendants, "session.archiveLeaf", stop)
+	if f.session(sid).State != apppb.SessionState_SESSION_STATE_RUNNING || f.session(child).Unlisted {
+		t.Fatal("refused archive stopped the parent or hid a child")
+	}
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: child})
+	f.must("session.archiveLeaf", stop)
+	f.waitIdle(sid)
+	if f.session(sid).Unlisted {
+		t.Fatal("cancel alone archived the parent")
+	}
+	f.must("session.unarchive", &apppb.UnarchiveSession{SessionId: child})
+	archive := &apppb.ArchiveLeaf{SessionId: sid}
+	f.reject(codeHasDescendants, "session.archiveLeaf", archive)
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: child})
+	f.must("session.archiveLeaf", archive)
+	if !f.session(sid).Unlisted {
+		t.Fatal("idle leaf was not archived")
+	}
+}
+
+func TestArchiveLeafDoesNotCancelBeforeBackgroundRefusal(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.must("session.send", send("work"))
+	f.started("work")
+	f.edit(sid, func(s *apppb.Session) {
+		s.Background = []*apppb.BackgroundTask{{Task: "monitor", Call: "monitor"}}
+	})
+	f.reject(codeNotIdle, "session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: sid, CancelOnly: true})
+	if f.session(sid).State != apppb.SessionState_SESSION_STATE_RUNNING {
+		t.Fatal("background refusal cancelled the current turn")
+	}
+	f.agent.release <- nil
+	f.waitIdle(sid)
+}
+
+func TestArchiveDeviceRefusalFitsWire(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	child := f.childAtRest(sid, f.session(sid).Cwd)
+	title := strings.Repeat("€", 66)
+	f.must("session.update", &apppb.UpdateSession{SessionId: child, Title: &title})
+	err := f.do("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	_, code, msg := apiFailure(err)
+	if code != codeHasDescendants || len(msg) > 256 || !utf8.ValidString(msg) || !strings.Contains(msg, child) {
+		t.Fatalf("invalid device refusal: %v", err)
+	}
+}
 
 // startedChild starts a child of sidA on prompt and returns its id.
 func (f *fixture) startedChild(prompt string, wait int) string {
@@ -58,7 +151,7 @@ func TestArchiveOnlyWhatYouStarted(t *testing.T) {
 	if f.session(child).GetUnlisted() {
 		t.Fatal("a declined archive archived it")
 	}
-	if got := f.call(sidA, "session_archive", map[string]any{"session": ref}); got["status"] != "archived" {
+	if got := f.call(sidA, "session_archive", map[string]any{"session": ref}); got["status"] != "archived" || len(got["cascaded"].([]any)) != 0 {
 		t.Fatalf("archive: %v", got)
 	}
 	if !f.session(child).GetUnlisted() {
@@ -77,7 +170,22 @@ func TestArchivingTakesWhatASessionStarted(t *testing.T) {
 	}
 	f.waitIdle(sidA)
 	f.recorded(sidA, done, working)
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+	args := map[string]any{"session": sidA}
+	if failed, got := f.mcpCall(token, "session_archive", args); !failed || !strings.Contains(got, "has_descendants") ||
+		!strings.Contains(got, done) || !strings.Contains(got, working) || !strings.Contains(got, f.session(done).Title) {
+		t.Fatalf("missing descendants: %s", got)
+	}
+	if f.session(sidA).Unlisted || f.session(done).Unlisted {
+		t.Fatal("a refused archive changed the tree")
+	}
+	args["cascade"] = true
+	failed, got := f.mcpCall(token, "session_archive", args)
+	var out apppb.ArchiveResult
+	if failed || json.Unmarshal([]byte(got), &out) != nil || out.Status != "archived" || len(out.Cascaded) != 1 ||
+		out.Cascaded[0].Id != done || out.Cascaded[0].Title != f.session(done).Title {
+		t.Fatalf("unexpected archive result: %s", got)
+	}
 	if !f.session(sidA).GetUnlisted() || !f.session(done).GetUnlisted() {
 		t.Fatal("not archived with what it started")
 	}
@@ -86,6 +194,52 @@ func TestArchivingTakesWhatASessionStarted(t *testing.T) {
 	}
 	if f.session(sidB).GetUnlisted() {
 		t.Fatal("another session was archived")
+	}
+}
+
+func TestArchiveRemoteTree(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	child := two.startedChild("review", 4)
+	two.waitIdle(child)
+	two.waitIdle(sidA)
+	two.must("session.update", &apppb.UpdateSession{SessionId: child, Title: proto.String("Reviewer")})
+	leaf := two.startedChild("report", 4)
+	two.waitIdle(leaf)
+	two.waitIdle(sidA)
+	two.must("session.update", &apppb.UpdateSession{SessionId: leaf, Parent: proto.String(two.app.sessionURI(child)), Title: proto.String("Report")})
+	target := two.app.sessionURI(sidA)
+	_, said := one.consent(sidB, `call session_archive {"session":"`+target+`"}`, consentAllow)
+	for _, want := range []string{"has_descendants", child, "Reviewer", leaf, "Report"} {
+		if !strings.Contains(said, want) {
+			t.Fatalf("missing %q in %s", want, said)
+		}
+	}
+	_, said = one.consent(sidB, `call session_archive {"session":"`+target+`","cascade":true}`, consentAllow)
+	for _, want := range []string{"cascaded", child, "Reviewer", leaf, "Report"} {
+		if !strings.Contains(said, want) {
+			t.Fatalf("missing %q in %s", want, said)
+		}
+	}
+	if !two.session(sidA).Unlisted || !two.session(child).Unlisted || !two.session(leaf).Unlisted || one.session(sidA).Unlisted {
+		t.Fatal("archived the wrong tree")
+	}
+}
+
+func TestArchiveDoesNotFollowRemoteStarts(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	got := one.call(sidA, "session_create", map[string]any{
+		"prompt": "review", "node": "two", "cwd": realDir(t.TempDir()), "wait_seconds": 4,
+	})
+	remote, err := uri.Parse(got["session"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := remote.Session.String()
+	one.waitIdle(sidA)
+	two.waitIdle(id)
+	one.must("session.archive", &apppb.ArchiveSession{SessionId: sidA, Cascade: true})
+	if !one.session(sidA).Unlisted || two.session(id).Unlisted {
+		t.Fatal("the remote session must remain independent")
 	}
 }
 
@@ -276,14 +430,19 @@ func TestATokenArchivesOnlyWhatItsScopeReaches(t *testing.T) {
 	f.waitIdle(sidA)
 	f.recorded(sidA, child)
 	narrow, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, &apppb.TokenScope{Kind: &apppb.TokenScope_Session{Session: sidA}}, time.Hour)
-	if code, got := f.api(loopback, narrow, "session.archive", `{"session":"`+sidA+`"}`); code != http.StatusForbidden {
-		t.Fatalf("archiving with its child out of scope: %d %v", code, got)
+	title := "Private descendant"
+	f.must("session.update", &apppb.UpdateSession{SessionId: child, Title: &title})
+	for _, cascade := range []bool{false, true} {
+		code, got := f.api(loopback, narrow, "session.archive", fmt.Sprintf(`{"session":%q,"cascade":%t}`, sidA, cascade))
+		if code != http.StatusForbidden || strings.Contains(fmt.Sprint(got), child) || strings.Contains(fmt.Sprint(got), title) {
+			t.Fatalf("archiving with its child out of scope: %d %v", code, got)
+		}
 	}
 	if f.session(sidA).GetUnlisted() || f.session(child).GetUnlisted() {
 		t.Fatal("a refused archive archived a session")
 	}
 	wide, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
-	if code, got := f.api(loopback, wide, "session.archive", `{"session":"`+sidA+`"}`); code != http.StatusOK {
+	if code, got := f.api(loopback, wide, "session.archive", `{"session":"`+sidA+`","cascade":true}`); code != http.StatusOK || got["cascaded"].([]any)[0].(map[string]any)["id"] != child {
 		t.Fatalf("archiving within scope: %d %v", code, got)
 	}
 	if !f.session(sidA).GetUnlisted() || !f.session(child).GetUnlisted() {
@@ -337,7 +496,7 @@ func TestArchivingLeavesAChildWithWorkWaiting(t *testing.T) {
 	f.waitIdle(child)
 	f.waitIdle(sidA)
 	f.queued(child, false, true)
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA})
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sidA, Cascade: true})
 	if !f.session(sidA).GetUnlisted() {
 		t.Fatal("the parent was not archived")
 	}
@@ -370,7 +529,7 @@ func TestArchiveToolsTakeABareID(t *testing.T) {
 // A turn an archived session's agent begins on its own is not followed:
 // following it would list the session again.
 func TestAnArchivedSessionsWokenTurnIsNotFollowed(t *testing.T) {
-	w := &wakes{}
+	w := &archiveWaker{wakes: &wakes{}}
 	f := newFixtureWith(t, func(g *gate) Agent { w.gate = g; return w })
 	create(f)
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
@@ -399,7 +558,7 @@ func TestAnArchivedSessionsWokenTurnIsNotFollowed(t *testing.T) {
 // A session whose agent began a turn on its own, before the Node has
 // followed it, is at work: it is not archived, alone or with its parent.
 func TestAnAwakeSessionIsNotArchived(t *testing.T) {
-	w := &wakes{}
+	w := &archiveWaker{wakes: &wakes{}}
 	f := newFixtureWith(t, func(g *gate) Agent { w.gate = g; return w })
 	create(f)
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: otherSid, Title: "child", Cwd: f.t.TempDir()})
@@ -408,7 +567,7 @@ func TestAnAwakeSessionIsNotArchived(t *testing.T) {
 	w.awake, w.only = true, otherSid
 	w.mu.Unlock()
 	f.reject(codeNotIdle, "session.archive", &apppb.ArchiveSession{SessionId: otherSid})
-	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
+	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid, Cascade: true})
 	if !f.session(sid).GetUnlisted() || f.session(otherSid).GetUnlisted() {
 		t.Fatal("an awake child was archived with its parent")
 	}

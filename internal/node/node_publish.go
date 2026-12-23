@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"net"
 	"sync"
 
 	"github.com/Bowl42/keywire/go/discovery"
@@ -20,6 +21,7 @@ type nodeHooks struct {
 	lanSetup   func(*lanManager)
 	password   func(app.Password, *entry)
 	publisher  func(*discovery.Publisher)
+	serving    func(net.Addr)
 }
 
 func publishState(ctx context.Context, application *app.App, devs *devices, waiting *pairings, cfg Config) {

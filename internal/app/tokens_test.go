@@ -24,12 +24,18 @@ import (
 // Node gets its hash. It answers the token and what the Node kept.
 func (f *fixture) newToken(level apppb.TokenLevel, scope *apppb.TokenScope, expires time.Duration) (string, *apppb.Token) {
 	f.t.Helper()
+	return f.makeToken(&apppb.CreateToken{Scope: scope, Level: level, ExpiresMs: time.Now().Add(expires).UnixMilli()})
+}
+
+// makeToken makes the token m asks for, its id, hash and name drawn here.
+func (f *fixture) makeToken(m *apppb.CreateToken) (string, *apppb.Token) {
+	f.t.Helper()
 	var raw [tokenBytes]byte
 	_, _ = rand.Read(raw[:])
 	token := formatToken(raw)
 	h := tokenHash(token)
-	f.must("token.create", &apppb.CreateToken{Id: hex.EncodeToString(raw[:tokenIDBytes]), Hash: h[:], Name: "ci",
-		Scope: scope, Level: level, ExpiresMs: time.Now().Add(expires).UnixMilli()})
+	m.Id, m.Hash, m.Name = hex.EncodeToString(raw[:tokenIDBytes]), h[:], "ci"
+	f.must("token.create", m)
 	t, ok := f.app.liveToken(f.ctx, token)
 	if !ok {
 		f.t.Fatal("a token just made is not live")

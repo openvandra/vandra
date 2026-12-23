@@ -10,6 +10,11 @@ func TestGoImportAllowed(t *testing.T) {
 	}{
 		{m + "internal/admission", m + "internal/node", false},
 		{m + "internal/admission", m + "internal/app", false},
+		{m + "internal/provider/endpoint", m + "internal/app/internal/provideregress", false},
+		{m + "internal/provider/claudeaccount", m + "internal/app/internal/secretstore", false},
+		{m + "internal/provider/bridge", m + "internal/app/internal/lease", false},
+		{m + "internal/provider", m + "internal/app", false},
+		{m + "internal/app/internal/provideregress", m + "internal/provider", true},
 		{m + "internal/node", m + "internal/admission", true},
 		{m + "cmd/vandra", m + "internal/admission", true},
 		{m + "internal/exit", m + "internal/app", false},

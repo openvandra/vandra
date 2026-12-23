@@ -1,0 +1,14 @@
+name: release-handshake
+inputs:
+  workspace:
+    type: source
+    required: true
+jobs:
+  handshake:
+    runs-on: [os=darwin, arch=arm64, chrome=true]
+    timeout-minutes: 7
+    steps:
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: |
+          /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network-outbound)
+            (allow network-outbound (remote ip "localhost:*") (remote unix-socket))' node release.mjs

@@ -2,8 +2,13 @@
 
 check: private layers generated lint test windows
 
+.PHONY: test-fleet
+test-fleet:
+	ci-runner test --fleet --wait --env VANDRA_TEST_REMOTE=1
+
 test:
-	go test -race ./...
+	VANDRA_TEST_REMOTE=1 go test -race ./...
+	go test -run '^$$' -bench '^BenchmarkBroker$$' -benchtime=100000x ./internal/app/internal/broker
 	pnpm test
 
 lint:
@@ -30,6 +35,7 @@ private:
 gen:
 	buf generate
 	buf generate --template packages/app/buf.gen.yaml
+	python3 -I scripts/normalize-proto-ts.py
 	buf build --path proto/vandra/app/v1/api.proto --as-file-descriptor-set -o internal/app/internal/api/catalogue.binpb
 	go run ./internal/app/internal/api/openapigen internal/app/internal/api/openapi.json
 

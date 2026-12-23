@@ -34,8 +34,7 @@ func (a *App) offeredNow() []Offered {
 // is closed, if owned, once the work that leased it ends. owned says the
 // App closes o's Agent when it is done with it.
 func (a *App) offerAgent(ctx context.Context, o Offered, installation string, owned bool) *generation {
-	now, old := a.gens.register(o, installation)
-	now.owned = owned
+	now, old := a.gens.registerLive(o, installation, owned)
 	a.startedLive(now)
 	if old != nil {
 		a.drain(old)
@@ -72,9 +71,7 @@ func (a *App) drain(gen *generation) {
 	a.transcripts.forgetAgent(gen.Agent)
 	go func() {
 		<-gen.done
-		if c, ok := gen.Agent.(interface{ Close() }); ok && gen.owned {
-			c.Close()
-		}
+		a.gens.closeRetired(gen)
 	}()
 }
 

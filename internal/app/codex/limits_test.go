@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -159,4 +160,255 @@ func TestLimitsKeepReadableWindowAndLogOnlyShape(t *testing.T) {
 			t.Fatalf("log holds a value %q: %q", value, line)
 		}
 	}
+}
+
+func planConnection() (*Agent, *pipe) {
+	wire := &pipe{in: make(chan []byte), out: make(chan []byte, 8), done: make(chan struct{})}
+	return &Agent{rpc: newRPC(wire)}, wire
+}
+
+func TestLimitsReadAfterHomeCompletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent, wire := planConnection()
+		conn := agent.rpc
+		defer conn.close()
+		provider, stopProvider := conn.subscribe("provider", "provider-a")
+		defer stopProvider()
+		_, stopHome := conn.subscribe("home", "")
+		update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+		conn.route(update)
+		conn.route(message{Method: "turn/completed", Params: []byte(`{"threadId":"home","turn":{"id":"first"}}`)})
+		stopHome()
+		if windows, err := agent.PlanLimits(t.Context(), false); err != nil || len(windows) != 0 {
+			t.Fatalf("manual read without home: %v, %v", windows, err)
+		}
+		result := make(chan []*apppb.LimitWindow, 1)
+		go func() {
+			windows, err := agent.PlanLimits(t.Context(), true)
+			if err != nil {
+				t.Error(err)
+			}
+			result <- windows
+		}()
+		var request message
+		if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "account/rateLimits/read" {
+			t.Fatalf("read request: %v, %v", request, err)
+		}
+		home, stopNext := conn.subscribe("next", "")
+		defer stopNext()
+		conn.setActive("next", "running")
+		conn.route(update)
+		if windows, err := agent.PlanLimits(t.Context(), true); err != nil || len(windows) != 0 {
+			t.Fatalf("concurrent read: %v, %v", windows, err)
+		}
+		wire.in <- []byte(`{"id":` + string(request.ID) + `,"result":{"rateLimits":{"primary":{"usedPercent":90}},"rateLimitsByLimitId":{"spark":{"primary":{"usedPercent":100}},"codex":{"primary":{"usedPercent":40}}}}}`)
+		windows := <-result
+		if len(windows) != 2 || windows[0].GetId() != "codex:primary" || windows[0].GetUsedFraction() != .4 || windows[1].GetId() != "spark:primary" || windows[1].GetStatus() != apppb.LimitStatus_LIMIT_STATUS_REACHED {
+			t.Fatalf("plan windows: %v", windows)
+		}
+		<-time.After(time.Minute)
+		if windows, err := agent.PlanLimits(t.Context(), true); err != nil || len(windows) != 0 || len(wire.out) != 0 {
+			t.Fatalf("duplicate read: %v, %v", windows, err)
+		}
+		if active, _ := conn.activeTurn("next"); active != "running" || len(home)+len(provider) != 0 {
+			t.Fatalf("read affected turns: active %q, queues %d and %d", active, len(home), len(provider))
+		}
+	})
+}
+
+func TestLimitsSkipProvidersAndClosedConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent, wire := planConnection()
+		conn := agent.rpc
+		_, stopFirst := conn.subscribe("first", "provider-a")
+		defer stopFirst()
+		_, stopSecond := conn.subscribe("second", "provider-b")
+		defer stopSecond()
+		update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+		check := func() {
+			t.Helper()
+			synctest.Wait()
+			if windows, err := agent.PlanLimits(t.Context(), true); err != nil || len(windows) != 0 || len(wire.out) != 0 {
+				t.Fatalf("unexpected plan read: %v, %v", windows, err)
+			}
+		}
+		conn.route(update)
+		check()
+		_, stopHome := conn.subscribe("home", "")
+		defer stopHome()
+		conn.route(update)
+		conn.close()
+		check()
+	})
+}
+
+// readAfterTurn begins a read after a turn and answers the request it sends.
+func readAfterTurn(t *testing.T, agent *Agent, wire *pipe, between func()) []*apppb.LimitWindow {
+	t.Helper()
+	done := make(chan []*apppb.LimitWindow, 1)
+	go func() {
+		windows, err := agent.PlanLimits(t.Context(), true)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- windows
+	}()
+	var request message
+	if err := json.Unmarshal(<-wire.out, &request); err != nil || request.Method != "account/rateLimits/read" {
+		t.Fatalf("read request: %v, %v", request, err)
+	}
+	between()
+	wire.in <- []byte(`{"id":` + string(request.ID) + `,"result":` + limitUpdate + `}`)
+	return <-done
+}
+
+// TestLimitsReadAfterAnotherHomeAbandoned: a home turn ending normally
+// has the sign-in's limits read after it, however another home turn on
+// the connection gave up, before or after it ended, or while it read.
+func TestLimitsReadAfterAnotherHomeAbandoned(t *testing.T) {
+	for _, order := range []string{"abandoned first", "abandoned after", "abandoned while reading"} {
+		t.Run(order, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				agent, wire := planConnection()
+				conn := agent.rpc
+				defer conn.close()
+				_, stopProvider := conn.subscribe("provider", "provider-a")
+				defer stopProvider()
+				_, stopDone := conn.subscribe("done", "")
+				defer stopDone()
+				_, stopAbandoned := conn.subscribe("abandoned", "")
+				conn.route(message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)})
+				if order == "abandoned first" {
+					stopAbandoned()
+				}
+				conn.route(message{Method: "turn/completed", Params: []byte(`{"threadId":"done","turn":{"id":"first"}}`)})
+				if order == "abandoned after" {
+					stopAbandoned()
+				}
+				windows := readAfterTurn(t, agent, wire, func() {
+					if order == "abandoned while reading" {
+						stopAbandoned()
+					}
+				})
+				if len(windows) != 2 {
+					t.Fatalf("read after the turn: %v", windows)
+				}
+			})
+		})
+	}
+}
+
+func TestLimitsReadAfterTurnReportsDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent, wire := planConnection()
+		conn := agent.rpc
+		defer conn.close()
+		_, stopProvider := conn.subscribe("provider", "provider-a")
+		defer stopProvider()
+		_, stopHome := conn.subscribe("home", "")
+		defer stopHome()
+		update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+		conn.route(update)
+		if windows := readAfterTurn(t, agent, wire, func() {}); len(windows) != 2 {
+			t.Fatalf("first read: %v", windows)
+		}
+		conn.route(update)
+		time.Sleep(time.Second)
+		if windows, err := agent.PlanLimits(t.Context(), false); err != nil || len(windows) != 0 {
+			t.Fatalf("manual read during cooldown: %v, %v", windows, err)
+		}
+		_, err := agent.PlanLimits(t.Context(), true)
+		later, ok := err.(*app.PlanLater)
+		if !ok || later.After != planReadGap-time.Second || len(wire.out) != 0 {
+			t.Fatalf("delay: %v, requests: %d", err, len(wire.out))
+		}
+		time.Sleep(later.After)
+		if windows := readAfterTurn(t, agent, wire, func() {}); len(windows) != 2 {
+			t.Fatalf("late read: %v", windows)
+		}
+	})
+}
+
+func TestLimitsUpdateAfterBufferedReply(t *testing.T) {
+	agent, _ := planConnection()
+	conn := agent.rpc
+	defer conn.close()
+	_, stopProvider := conn.subscribe("provider", "provider-a")
+	defer stopProvider()
+	_, stopHome := conn.subscribe("home", "")
+	defer stopHome()
+	conn.mu.Lock()
+	conn.plan = planRead{busy: true, reading: true, asked: 1}
+	conn.calls[1] = make(chan message, 1)
+	conn.mu.Unlock()
+	conn.reply(message{ID: []byte("1")})
+	conn.route(message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)})
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	if !conn.plan.due {
+		t.Fatal("update after the reply was lost")
+	}
+}
+
+func TestLimitsReadBacksOffWithoutLoggingServerText(t *testing.T) {
+	var logged strings.Builder
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	synctest.Test(t, func(t *testing.T) {
+		agent, server := newServer(t)
+		conn, err := agent.connect(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, stopProvider := conn.subscribe("provider", "provider-a")
+		defer stopProvider()
+		_, stopHome := conn.subscribe("home", "")
+		defer stopHome()
+		update := message{Method: "account/rateLimits/updated", Params: []byte(limitUpdate)}
+		reads := func() int {
+			synctest.Wait()
+			server.mu.Lock()
+			defer server.mu.Unlock()
+			return strings.Count(strings.Join(server.methods, " "), "account/rateLimits/read")
+		}
+		read := func() ([]*apppb.LimitWindow, error) { return agent.PlanLimits(t.Context(), false) }
+		conn.route(update)
+		if _, err := read(); err == nil || reads() != 1 {
+			t.Fatalf("first read: %v, %d reads", err, reads())
+		}
+		for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour} {
+			time.Sleep(wait - time.Second)
+			if _, err := read(); err != nil || reads() != i+1 {
+				t.Fatalf("read %d before its backoff of %v: %v, %d reads", i+2, wait, err, reads())
+			}
+			time.Sleep(time.Second)
+			if _, err := read(); err == nil || reads() != i+2 {
+				t.Fatalf("read %d after its backoff of %v: %v, %d reads", i+2, wait, err, reads())
+			}
+		}
+		line := logged.String()
+		if !strings.Contains(line, "reason=rpc_-32600 count=9") || strings.Contains(line, "SECRET-MARKER-123") {
+			t.Fatalf("failure log: %q", line)
+		}
+		server.mu.Lock()
+		server.rateLimits = json.RawMessage(limitUpdate)
+		server.mu.Unlock()
+		time.Sleep(time.Hour)
+		if windows, err := read(); err != nil || len(windows) != 2 || reads() != 10 {
+			t.Fatalf("read after failures: %v, %v", windows, err)
+		}
+		conn.route(update)
+		time.Sleep(planReadGap - time.Second)
+		if windows, err := read(); err != nil || len(windows) != 0 || reads() != 10 {
+			t.Fatalf("read within the gap: %v, %v", windows, err)
+		}
+		time.Sleep(time.Second)
+		if windows, err := read(); err != nil || len(windows) != 2 || reads() != 11 {
+			t.Fatalf("read after the gap: %v, %v", windows, err)
+		}
+		time.Sleep(time.Hour)
+		if windows, err := read(); err != nil || len(windows) != 0 || reads() != 11 {
+			t.Fatalf("read with none due: %v, %v", windows, err)
+		}
+	})
 }

@@ -68,6 +68,9 @@ type Config struct {
 	Relays *[]string
 	// Exit, when given, fixes participation in Exits for this run.
 	Exit *bool
+	// Witness runs the Node for its consensus group only: no sessions,
+	// agents, Exit or plugins.
+	Witness bool
 	// ExitEnv carries the selected native homes and scoped Claude sign-in.
 	ExitEnv []string
 	// LAN, when true, turns on serving the local network and cannot be
@@ -111,8 +114,11 @@ type Config struct {
 	Updates *UpdateConfig
 
 	disablePeerDialer bool
-	pairTimeout       time.Duration
-	hooks             *nodeHooks
+	// isolated keeps the Node from mapping ports, asking STUN servers and
+	// finding or telling others where it is.
+	isolated    bool
+	pairTimeout time.Duration
+	hooks       *nodeHooks
 }
 
 // Run serves the Node until ctx ends, then stops the application, which
@@ -180,6 +186,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.Updates != nil {
 		application.Version = cfg.Updates.Version
 	}
+	application.CommandResult = durable.OutcomeResult
 	application.SessionLimits = cfg.SessionLimits
 	application.ManageAgents = cfg.ManageAgents
 	srv, err := state.Open(ctx, state.Options{
@@ -222,6 +229,8 @@ func Run(ctx context.Context, cfg Config) error {
 	application.DataDir = cfg.Dir
 	application.Worktrees = resolved(filepath.Join(cfg.Dir, "worktrees"))
 	application.Secrets = filepath.Join(cfg.Dir, "secrets")
+	application.Consensus = filepath.Join(cfg.Dir, "consensus")
+	application.Witness = cfg.Witness
 	application.BridgesAddr = filepath.Join(cfg.Dir, "bridges.addr")
 	application.Cloudflare = cloudflareDeployer{}
 	application.CloudflareFile = filepath.Join(cfg.Dir, "cloudflare.json")
@@ -252,11 +261,13 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if err := startRouters(ctx, application, cfg, exe); err != nil {
+	plan := shipped(cfg, exe)
+	cfg.RouterPlugins = plan.routers
+	if err := startRouters(ctx, application, cfg); err != nil {
 		return err
 	}
 	defer closeRouters(application)
-	cfg.AdmissionPlugins = append([]AdmissionPlugin{{ID: "oidc", Argv: []string{exe, "admission-plugin", "oidc"}}}, cfg.AdmissionPlugins...)
+	cfg.AdmissionPlugins = plan.admission
 	settings, err := loadAdmissionSettings(cfg.Dir)
 	if err != nil {
 		return err
@@ -267,10 +278,12 @@ func Run(ctx context.Context, cfg Config) error {
 	waiting := &pairings{wait: pairingAppears}
 	waiting.init()
 	publishState(ctx, application, devs, waiting, cfg)
-	password, err := loadEntry(cfg.Dir)
-	if err != nil {
-		cfg.Log.Error("password admission plugin unavailable", "err", err)
-		password = &entry{}
+	password := &entry{}
+	if plan.password {
+		if password, err = loadEntry(cfg.Dir); err != nil {
+			cfg.Log.Error("password admission plugin unavailable", "err", err)
+			password = &entry{}
+		}
 	}
 	if password.plugin != nil {
 		defer password.plugin.Close()
@@ -315,6 +328,10 @@ func Run(ctx context.Context, cfg Config) error {
 		if startupInvite, _, err = hub.open(inviteTTL); err != nil {
 			return err
 		}
+	}
+	stun := publicSTUN
+	if cfg.isolated {
+		stun = nil
 	}
 	limits := keywire.DefaultLimits()
 	if cfg.pairTimeout != 0 {
@@ -375,8 +392,8 @@ func Run(ctx context.Context, cfg Config) error {
 	network, err := keywire.New(keywire.Config{Domain: app.Domain,
 		App:      appName,
 		Passive:  cfg.disablePeerDialer,
-		MapPorts: true,
-		STUN:     publicSTUN,
+		MapPorts: !cfg.isolated,
+		STUN:     stun,
 		Relays:   relays.URLs,
 		// Why connections and streams end, without content.
 		Observer: observe.Log(slog.Default()),
@@ -416,15 +433,19 @@ func Run(ctx context.Context, cfg Config) error {
 		cfg.hooks.publisher(publisher)
 	}
 	listing := newRelayListing(publisher, id, password)
-	if err := listing.publish(); err != nil {
-		return err
+	if !cfg.isolated {
+		if err := listing.publish(); err != nil {
+			return err
+		}
 	}
 	stopListing, err := id.Roster.Watch(listing.poke)
 	if err != nil {
 		return err
 	}
 	defer stopListing()
-	go listing.run(ctx, func(err error) { cfg.Log.Error("publishing discovery failed", "err", err) })
+	if !cfg.isolated {
+		go listing.run(ctx, func(err error) { cfg.Log.Error("publishing discovery failed", "err", err) })
+	}
 	application.ShareTokens = network
 	application.Admission = settings
 	if err := application.RefreshAdmission(ctx); err != nil {
@@ -523,7 +544,11 @@ func Run(ctx context.Context, cfg Config) error {
 		return knockingOrigin(r, publisher.Pages) || (pairingOverHTTPS(r) && hub.admission.hasHTTP())
 	}
 	mux.Handle("/ws", pairingWebSocket(network, localMayKnock, trustedPairing))
-	mux.Handle("/discovery", localDiscovery(id, password, newLANSeen(ctx, id.Keypair.Public), publisher.Pages))
+	seen := newLANSeen(ctx, id.Keypair.Public)
+	if cfg.isolated {
+		seen.deafen()
+	}
+	mux.Handle("/discovery", localDiscovery(id, password, seen, publisher.Pages))
 	mux.Handle("/vandra", nodeProbe(id, password, nil, trustedPairing, settings))
 	registerAdmissionHTTP(mux, id, hub.admission)
 	apiHandler := apiFromPages(application.APIHandler(), names, trustedPairing)
@@ -675,6 +700,9 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.hooks != nil && cfg.hooks.lanReady != nil {
 		cfg.hooks.lanReady(lan)
 	}
+	if cfg.hooks != nil && cfg.hooks.serving != nil {
+		cfg.hooks.serving(ln.Addr())
+	}
 	printOut("Vandra is serving on %s\nPair a browser within %v by opening:\n  %s\n",
 		servingAddresses(bases()), inviteTTL, pairingLinks(bases(), id, startupInvite, "", true, nil)[0])
 
@@ -702,7 +730,7 @@ func Run(ctx context.Context, cfg Config) error {
 		}, func() (string, error) {
 			return devs.appKey(id, bases()[0], cfg.Log)
 		}, devs, waiting, &nodeOwners{application: application, roster: id.Roster, networkID: id.Network, signer: id.Signer, network: network}, cfg.Log, endpoints.notify, application.Control,
-			func(ctx context.Context, name string, request []byte) ([]byte, error) {
+			&localAPI{call: func(ctx context.Context, name string, request []byte) ([]byte, error) {
 				key, err := cli.key()
 				if err != nil {
 					return nil, err
@@ -710,7 +738,13 @@ func Run(ctx context.Context, cfg Config) error {
 				answer, err := application.CallAsDevice(ctx, key, name, request)
 				cfg.Log.Info("control socket call", "method", name, "device", key.String()[:12], "ok", err == nil)
 				return answer, err
-			})
+			}, stream: func(ctx context.Context, name string, request []byte, ch state.Channel) error {
+				key, err := cli.key()
+				if err != nil {
+					return err
+				}
+				return application.StreamAsDevice(ctx, key, name, request, ch)
+			}})
 	})
 	wg.Go(func() {
 		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {

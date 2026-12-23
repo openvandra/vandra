@@ -47,7 +47,7 @@ func (n *testNodes) Client(_ context.Context, node keywire.NodeID) (*state.Clien
 		return nil, errors.New("unreachable")
 	}
 	if n.client == nil {
-		cl, err := state.NewClient(state.ForPeer(n.net, n.key), state.ClientOptions{RequestTimeout: time.Second})
+		cl, err := state.NewClient(state.ForPeer(n.net, n.key), state.ClientOptions{RequestTimeout: time.Second, Limits: Limits()})
 		if err != nil {
 			return nil, err
 		}

@@ -176,6 +176,8 @@ export const MODEL_CALLS_SUM = "sum";
 export const turnId = (n: bigint) => n.toString(16).padStart(16, "0");
 
 export const decodeUnqueueResult = (data: Uint8Array) => fromBinary(API.queueRemove.output, data);
+export const decodeArchiveResult = (data: Uint8Array) =>
+  fromBinary(API.sessionArchiveReviewed.output, data);
 export const decodeAgent = (data: Uint8Array): Agent => fromBinary(AgentSchema, data);
 export const decodeMissingAgent = (data: Uint8Array): MissingAgent =>
   fromBinary(MissingAgentSchema, data);
@@ -611,10 +613,18 @@ export class AppCommands {
     return this.#send(API.nodeSetScratch, { path });
   }
 
-  // archive takes a session, and those it started, out of the lists; its
-  // agent's past session stands for it until a message is sent to it.
-  archive(sessionId: string): Promise<CommandOutcome> {
-    return this.#send(API.sessionArchive, { sessionId });
+  // Older Nodes cannot check descendants before cancelling a turn.
+  archiveLeaf(sessionId: string, cancelOnly = false): Promise<CommandOutcome> {
+    return this.#send(API.sessionArchiveLeaf, { sessionId, cancelOnly });
+  }
+
+  archiveReviewed(sessionId: string, descendants: string[], cancelOnly = false) {
+    return this.#send(API.sessionArchiveReviewed, { sessionId, descendants, cancelOnly });
+  }
+
+  // Listed descendants block archiving unless the caller includes idle ones.
+  archive(sessionId: string, cascade = false): Promise<CommandOutcome> {
+    return this.#send(API.sessionArchive, { sessionId, cascade });
   }
 
   // unarchive restores an archived session to the lists.

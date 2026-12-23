@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -368,6 +369,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	if len(a.procs) >= maxProcesses {
 		if evictID = a.idlest(); evictID != "" {
 			evict = a.procs[evictID]
+			slog.Info("a Claude Code at rest is ended to make room for another session's", "session", evictID, "for", s.ID,
+				"processes", len(a.procs), "most", maxProcesses, "rested", time.Since(evict.used).Round(time.Second), "alive", evict.proc.alive())
 			evict.busy, evict.ending = true, make(chan struct{})
 		}
 		if evict == nil && len(a.procs) >= maxWorking {
@@ -398,6 +401,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		err = serr
 	}
 	var p *process
+	var resumes bool
 	switch {
 	case err != nil:
 	case stale != nil:
@@ -425,7 +429,9 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	}
 	if err == nil {
 		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
-		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s, settings), env, s.Cwd, s.Tools, false)
+		args := a.args(s, settings)
+		resumes = slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--resume=") })
+		p, err = start(ctx, a.Holder, socket, a.Command, args, env, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
 		if err = checkSettings(ctx, p, s); err != nil {
@@ -441,6 +447,10 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.installed = installed
 		p.environment = launch.digest
 		p.session = s.ID
+		// Claude Code takes up some of what a resumed conversation scheduled;
+		// one that does not list it as it starts leaves it unknown.
+		p.wakeups.known = p.wakeups.known || !resumes
+		p.wakeups.fresh = !resumes
 		p.mu.Unlock()
 		p.keep()
 	}

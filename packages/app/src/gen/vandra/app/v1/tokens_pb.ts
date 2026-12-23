@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/tokens.proto.
  */
 export const file_vandra_app_v1_tokens: GenFile = /*@__PURE__*/
-  fileDesc("Chp2YW5kcmEvYXBwL3YxL3Rva2Vucy5wcm90bxINdmFuZHJhLmFwcC52MSLHAQoFVG9rZW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIoCgVzY29wZRgDIAEoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TY29wZRIoCgVsZXZlbBgEIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbBISCgpjcmVhdGVkX21zGAUgASgDEhIKCmV4cGlyZXNfbXMYBiABKAMSFAoMbGFzdF91c2VkX21zGAcgASgDEhIKCmNyZWF0ZWRfYnkYCCABKAkitwEKCVRva2VuU2VsZhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEigKBXNjb3BlGAMgASgLMhkudmFuZHJhLmFwcC52MS5Ub2tlblNjb3BlEigKBWxldmVsGAQgASgOMhkudmFuZHJhLmFwcC52MS5Ub2tlbkxldmVsEhIKCmNyZWF0ZWRfbXMYBSABKAMSEgoKZXhwaXJlc19tcxgGIAEoAxIUCgxsYXN0X3VzZWRfbXMYByABKAMisQEKClRva2VuU2NvcGUSLgoHbmV0d29yaxgBIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5OZXR3b3JrSAASKAoEbm9kZRgCIAEoCzIYLnZhbmRyYS5hcHAudjEuVG9rZW5Ob2RlSAASLgoHcHJvamVjdBgDIAEoCzIbLnZhbmRyYS5hcHAudjEuVG9rZW5Qcm9qZWN0SAASEQoHc2Vzc2lvbhgEIAEoCUgAQgYKBGtpbmQiDgoMVG9rZW5OZXR3b3JrIhkKCVRva2VuTm9kZRIMCgRub2RlGAEgASgJIikKDFRva2VuUHJvamVjdBIMCgRub2RlGAEgASgJEgsKA2RpchgCIAEoCSKdAQoLQ3JlYXRlVG9rZW4SCgoCaWQYASABKAkSDAoEaGFzaBgCIAEoDBIMCgRuYW1lGAMgASgJEigKBXNjb3BlGAQgASgLMhkudmFuZHJhLmFwcC52MS5Ub2tlblNjb3BlEigKBWxldmVsGAUgASgOMhkudmFuZHJhLmFwcC52MS5Ub2tlbkxldmVsEhIKCmV4cGlyZXNfbXMYBiABKAMiGQoLUmV2b2tlVG9rZW4SCgoCaWQYASABKAkihwEKCVRva2VuQ2FsbBILCgNzZXEYASABKAQSDQoFYXRfbXMYAiABKAMSDQoFdG9rZW4YAyABKAkSDgoGbWV0aG9kGAQgASgJEg8KB3Nlc3Npb24YBSABKAkSDwoHb3V0Y29tZRgGIAEoCRIPCgdhZGRyZXNzGAcgASgJEgwKBG5vZGUYCCABKAkiEQoPTGlzdFRva2VuU3RhbXBzIjgKC1Rva2VuU3RhbXBzEikKBnN0YW1wcxgBIAMoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TdGFtcCJhCgpUb2tlblN0YW1wEgoKAmlkGAEgASgJEgwKBGhhc2gYAiABKAwSEgoKZXhwaXJlc19tcxgDIAEoAxIUCgxsYXN0X3VzZWRfbXMYBCABKAMSDwoHcmVtb3ZlZBgFIAEoCCIZCgpQdWxsVG9rZW5zEgsKA2lkcxgBIAMoCSI6CgxTaGFyZWRUb2tlbnMSKgoGdG9rZW5zGAEgAygLMhoudmFuZHJhLmFwcC52MS5TaGFyZWRUb2tlbiJACgtTaGFyZWRUb2tlbhIjCgV0b2tlbhgBIAEoCzIULnZhbmRyYS5hcHAudjEuVG9rZW4SDAoEaGFzaBgCIAEoDCIPCg1Ub2tlbnNDaGFuZ2VkIi4KDFRva2VuUmVtb3ZlZBIKCgJpZBgBIAEoCRISCgpleHBpcmVzX21zGAIgASgDIlYKEEZvcndhcmRUb2tlbkNhbGwSDQoFdG9rZW4YASABKAkSDgoGbWV0aG9kGAIgASgJEg8KB3BheWxvYWQYAyABKAwSEgoKY29tbWFuZF9pZBgEIAEoDCIhCg9Gb3J3YXJkZWRBbnN3ZXISDgoGYW5zd2VyGAEgASgMQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z", [file_vandra_app_v1_api_options]);
+  fileDesc("Chp2YW5kcmEvYXBwL3YxL3Rva2Vucy5wcm90bxINdmFuZHJhLmFwcC52MSLeAQoFVG9rZW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIoCgVzY29wZRgDIAEoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TY29wZRIoCgVsZXZlbBgEIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbBISCgpjcmVhdGVkX21zGAUgASgDEhIKCmV4cGlyZXNfbXMYBiABKAMSFAoMbGFzdF91c2VkX21zGAcgASgDEhIKCmNyZWF0ZWRfYnkYCCABKAkSFQoNcmVxdWVzdF9pbnB1dBgJIAEoCCLOAQoJVG9rZW5TZWxmEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSKAoFc2NvcGUYAyABKAsyGS52YW5kcmEuYXBwLnYxLlRva2VuU2NvcGUSKAoFbGV2ZWwYBCABKA4yGS52YW5kcmEuYXBwLnYxLlRva2VuTGV2ZWwSEgoKY3JlYXRlZF9tcxgFIAEoAxISCgpleHBpcmVzX21zGAYgASgDEhQKDGxhc3RfdXNlZF9tcxgHIAEoAxIVCg1yZXF1ZXN0X2lucHV0GAggASgIIrEBCgpUb2tlblNjb3BlEi4KB25ldHdvcmsYASABKAsyGy52YW5kcmEuYXBwLnYxLlRva2VuTmV0d29ya0gAEigKBG5vZGUYAiABKAsyGC52YW5kcmEuYXBwLnYxLlRva2VuTm9kZUgAEi4KB3Byb2plY3QYAyABKAsyGy52YW5kcmEuYXBwLnYxLlRva2VuUHJvamVjdEgAEhEKB3Nlc3Npb24YBCABKAlIAEIGCgRraW5kIg4KDFRva2VuTmV0d29yayIZCglUb2tlbk5vZGUSDAoEbm9kZRgBIAEoCSIpCgxUb2tlblByb2plY3QSDAoEbm9kZRgBIAEoCRILCgNkaXIYAiABKAkitAEKC0NyZWF0ZVRva2VuEgoKAmlkGAEgASgJEgwKBGhhc2gYAiABKAwSDAoEbmFtZRgDIAEoCRIoCgVzY29wZRgEIAEoCzIZLnZhbmRyYS5hcHAudjEuVG9rZW5TY29wZRIoCgVsZXZlbBgFIAEoDjIZLnZhbmRyYS5hcHAudjEuVG9rZW5MZXZlbBISCgpleHBpcmVzX21zGAYgASgDEhUKDXJlcXVlc3RfaW5wdXQYByABKAgiGQoLUmV2b2tlVG9rZW4SCgoCaWQYASABKAkingEKCVRva2VuQ2FsbBILCgNzZXEYASABKAQSDQoFYXRfbXMYAiABKAMSDQoFdG9rZW4YAyABKAkSDgoGbWV0aG9kGAQgASgJEg8KB3Nlc3Npb24YBSABKAkSDwoHb3V0Y29tZRgGIAEoCRIPCgdhZGRyZXNzGAcgASgJEgwKBG5vZGUYCCABKAkSFQoNcmVxdWVzdF9pbnB1dBgJIAEoCCIRCg9MaXN0VG9rZW5TdGFtcHMiOAoLVG9rZW5TdGFtcHMSKQoGc3RhbXBzGAEgAygLMhkudmFuZHJhLmFwcC52MS5Ub2tlblN0YW1wImEKClRva2VuU3RhbXASCgoCaWQYASABKAkSDAoEaGFzaBgCIAEoDBISCgpleHBpcmVzX21zGAMgASgDEhQKDGxhc3RfdXNlZF9tcxgEIAEoAxIPCgdyZW1vdmVkGAUgASgIIhkKClB1bGxUb2tlbnMSCwoDaWRzGAEgAygJIjoKDFNoYXJlZFRva2VucxIqCgZ0b2tlbnMYASADKAsyGi52YW5kcmEuYXBwLnYxLlNoYXJlZFRva2VuIkAKC1NoYXJlZFRva2VuEiMKBXRva2VuGAEgASgLMhQudmFuZHJhLmFwcC52MS5Ub2tlbhIMCgRoYXNoGAIgASgMIg8KDVRva2Vuc0NoYW5nZWQiLgoMVG9rZW5SZW1vdmVkEgoKAmlkGAEgASgJEhIKCmV4cGlyZXNfbXMYAiABKAMiVgoQRm9yd2FyZFRva2VuQ2FsbBINCgV0b2tlbhgBIAEoCRIOCgZtZXRob2QYAiABKAkSDwoHcGF5bG9hZBgDIAEoDBISCgpjb21tYW5kX2lkGAQgASgMIiEKD0ZvcndhcmRlZEFuc3dlchIOCgZhbnN3ZXIYASABKAxCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM", [file_vandra_app_v1_api_options]);
 
 /**
  * Token is what a Node keeps of a token, in collection "tokens" by id:
@@ -69,6 +69,15 @@ export type Token = Message<"vandra.app.v1.Token"> & {
    * @generated from field: string created_by = 8;
    */
   createdBy: string;
+
+  /**
+   * request_input lets a READ token read, in "request.list" at the Node
+   * holding a request, the raw input of the permission requests its scope
+   * reaches. It grants nothing else: no answer, control or write.
+   *
+   * @generated from field: bool request_input = 9;
+   */
+  requestInput: boolean;
 };
 
 /**
@@ -123,6 +132,11 @@ export type TokenSelf = Message<"vandra.app.v1.TokenSelf"> & {
    * @generated from field: int64 last_used_ms = 7;
    */
   lastUsedMs: bigint;
+
+  /**
+   * @generated from field: bool request_input = 8;
+   */
+  requestInput: boolean;
 };
 
 /**
@@ -252,8 +266,9 @@ export const TokenProjectSchema: GenMessage<TokenProject> = /*@__PURE__*/
  * token as the caller presents it, expires_ms after now and at most a year
  * from it; else it fails as "invalid". A scope of a Node, a project or a
  * session is made at that Node: the Node it names is the one that keeps
- * it, a session one of its own, named by id or URI. The Network keeps at
- * most 1000 tokens; one more fails as "full".
+ * it, a session one of its own, named by id or URI. request_input is
+ * for a READ token alone. The Network keeps at most 1000 tokens; one more
+ * fails as "full".
  *
  * @generated from message vandra.app.v1.CreateToken
  */
@@ -287,6 +302,11 @@ export type CreateToken = Message<"vandra.app.v1.CreateToken"> & {
    * @generated from field: int64 expires_ms = 6;
    */
   expiresMs: bigint;
+
+  /**
+   * @generated from field: bool request_input = 7;
+   */
+  requestInput: boolean;
 };
 
 /**
@@ -377,6 +397,14 @@ export type TokenCall = Message<"vandra.app.v1.TokenCall"> & {
    * @generated from field: string node = 8;
    */
   node: string;
+
+  /**
+   * request_input is whether the answer carried the raw input of a
+   * permission request. The input itself is never recorded.
+   *
+   * @generated from field: bool request_input = 9;
+   */
+  requestInput: boolean;
 };
 
 /**
@@ -612,4 +640,3 @@ export type ForwardedAnswer = Message<"vandra.app.v1.ForwardedAnswer"> & {
  */
 export const ForwardedAnswerSchema: GenMessage<ForwardedAnswer> = /*@__PURE__*/
   messageDesc(file_vandra_app_v1_tokens, 18);
-

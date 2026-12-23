@@ -74,6 +74,11 @@ type fake struct {
 	// steers takes words the user gives a "steerable" turn as it runs; nil
 	// while none does.
 	steers chan string
+	// hook is the callback registered for Stop, empty for none; fire has
+	// the wakeup scheduled come due.
+	hook        string
+	hookAnswers chan json.RawMessage
+	fire        chan struct{}
 }
 
 func fakeClaude() {
@@ -98,7 +103,7 @@ func fakeClaude() {
 	if os.Getenv("VANDRA_FAKE_ACCOUNT") == "" {
 		_ = os.Setenv("VANDRA_FAKE_ACCOUNT", "null")
 	}
-	f := &fake{out: bufio.NewWriter(os.Stdout), interrupt: make(chan struct{}, 1), answers: make(chan json.RawMessage, 1), mcpAnswers: make(chan fakeMCPAnswer, frameQueue)}
+	f := &fake{out: bufio.NewWriter(os.Stdout), interrupt: make(chan struct{}, 1), answers: make(chan json.RawMessage, 1), mcpAnswers: make(chan fakeMCPAnswer, frameQueue), hookAnswers: make(chan json.RawMessage, 1), fire: make(chan struct{}, 1)}
 	var resume, at string
 	fork := false
 	for _, a := range os.Args[1:] {
@@ -217,6 +222,8 @@ func fakeClaude() {
 				f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{}})
 			case "change_commands":
 				f.changeCommands()
+			case "fire":
+				f.fire <- struct{}{}
 			case "set_model":
 				f.model, f.effort = req.Model, "low"
 			case "apply_flag_settings":
@@ -261,6 +268,10 @@ func fakeClaude() {
 					os.Exit(5)
 				}
 				f.mcpAnswers <- fakeMCPAnswer{id: msg.Response.RequestID, response: msg.Response.Response}
+				continue
+			}
+			if strings.HasPrefix(msg.Response.RequestID, "hook-") {
+				f.hookAnswers <- msg.Response.Response
 				continue
 			}
 			f.answers <- msg.Response.Response
@@ -411,6 +422,9 @@ func (f *fake) turn(userUUID, prompt string) {
 		f.mcpTurn(prompt, msg)
 		return
 	}
+	if f.wakeupTurn(prompt, msg) {
+		return
+	}
 	switch prompt {
 	case "window-small", "window-large":
 		n := 128_000
@@ -424,6 +438,19 @@ func (f *fake) turn(userUUID, prompt string) {
 			map[string]any{"task_type": "local_bash", "task_id": "job", "run_id": "run2"},
 			map[string]any{"task_type": "local_agent", "task_id": "helper", "run_id": "run3"},
 			map[string]any{"task_type": "local_bash", "task_id": "legacy"},
+		}})
+		f.result("success", false, "")
+	case "monitor":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{
+			map[string]any{"task_type": "local_bash", "task_id": "watch", "run_id": "run1"},
+		}})
+		f.result("success", false, "")
+	case "monitor-ends":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{}})
+		f.result("success", false, "")
+	case "housekeeping":
+		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{
+			map[string]any{"task_type": "monitor_ws", "task_id": "own", "run_id": "run1", "ambient": true},
 		}})
 		f.result("success", false, "")
 	case "flaky":

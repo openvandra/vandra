@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -220,7 +221,15 @@ func TestAGuestArchivesOnlyTheSharedSession(t *testing.T) {
 	c := proto.CloneOf(s)
 	c.Id, c.Title, c.Cwd = child, "Started by it", t.TempDir()
 	must(t, f.NoteChild(f.ctx, sessionID, c))
-	refused(t, "forbidden", f.command(p, "session.archive", &apppb.ArchiveSession{SessionId: sessionID}))
+	for _, cascade := range []bool{false, true} {
+		err := f.command(p, "session.archive", &apppb.ArchiveSession{SessionId: sessionID, Cascade: cascade})
+		refused(t, "forbidden", err)
+		if strings.Contains(err.Error(), child) || strings.Contains(err.Error(), c.Title) {
+			t.Fatal("archive revealed a private session")
+		}
+	}
+	refused(t, "forbidden", f.command(p, "session.archiveReviewed", &apppb.ArchiveReviewed{SessionId: sessionID, Descendants: []string{child}}))
+	refused(t, "has_descendants", f.command(p, "session.archiveLeaf", &apppb.ArchiveLeaf{SessionId: sessionID, CancelOnly: true}))
 	for _, id := range []string{sessionID, child} {
 		got := &apppb.Session{}
 		must(t, f.Get(f.ctx, "sessions", id, got))

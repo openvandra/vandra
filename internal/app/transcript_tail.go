@@ -224,6 +224,9 @@ func (x *index) catchUp(gen int) {
 	x.tail, x.back = nil, nil
 	x.save()
 	x.takeTasks()
+	if x.isReady() && x.ready != nil {
+		x.ready()
+	}
 	slog.Info("a transcript was indexed behind its tail", "file", filepath.Base(x.growing()), "took", time.Since(begun).Round(time.Millisecond))
 }
 

@@ -27,6 +27,7 @@ func (a *App) guestTurns(ctx context.Context, g *apppb.Grant) ([]state.Row, erro
 			return nil, err
 		}
 	}
+	manage := g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE
 	var shown []*apppb.Turn
 	for after := uint64(0); ; {
 		page, err := a.srv.Read(ctx, turnsOf(g.GetSession()), after, 256, 4<<20)
@@ -39,7 +40,7 @@ func (a *App) guestTurns(ctx context.Context, g *apppb.Grant) ([]state.Row, erro
 			if e.Deleted || proto.Unmarshal(e.Data, r) != nil || r.GetStart() < start {
 				continue
 			}
-			shown = append(shown, guestTurn(r, start))
+			shown = append(shown, guestTurn(r, start, manage))
 		}
 		if !page.More {
 			break
@@ -59,12 +60,19 @@ func (a *App) guestTurns(ctx context.Context, g *apppb.Grant) ([]state.Row, erro
 }
 
 // guestTurn is what a guest is told of r, at offsets from start: not what
-// started it, nor who, nor why it failed.
-func guestTurn(r *apppb.Turn, start uint64) *apppb.Turn {
+// started it, nor who, nor why it failed. For a MANAGE guest's running turn,
+// its starting provider/model/effort are projected so mid-turn edits distinguish
+// the active turn from the next turn without leaking other fields.
+func guestTurn(r *apppb.Turn, start uint64, manage bool) *apppb.Turn {
 	out := &apppb.Turn{
 		Id: r.GetId(), StartedMs: r.GetStartedMs(), EndedMs: r.GetEndedMs(), Epoch: r.GetEpoch(),
 		Start: r.GetStart() - start, Usage: r.GetUsage(),
 		Woken: r.GetWoken(), External: r.GetExternal(), Compaction: r.GetCompaction(),
+	}
+	if manage && r.GetOutcome() == nil {
+		out.Provider = r.Provider
+		out.Model = r.Model
+		out.Effort = r.Effort
 	}
 	priceOf(r).record(out)
 	if r.End != nil {

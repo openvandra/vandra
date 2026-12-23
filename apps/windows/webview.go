@@ -32,6 +32,7 @@ type view struct {
 	onRequest func(origin string, req request, reply func(any, error))
 
 	reloaded time.Time
+	failure  *webviewFailure
 }
 
 // request is what the page asks of the app.
@@ -46,8 +47,8 @@ type request struct {
 	Link   string `json:"link"`
 }
 
-func newView(w *window, data, web string, log *slog.Logger) *view {
-	v := &view{w: w, log: log}
+func newView(w *window, data, web, logs string, log *slog.Logger) *view {
+	v := &view{w: w, log: log, failure: &webviewFailure{log: log, logs: logs}}
 	c := edge.NewChromium()
 	c.DataPath = data
 	// Ctrl+N is handled by the page's keydown listener. go-webview2's
@@ -61,7 +62,7 @@ func newView(w *window, data, web string, log *slog.Logger) *view {
 			log.Warn("page did not load", "status", status)
 		}
 	}
-	c.SetErrorCallback(func(err error) { log.Warn("web view", "err", err) })
+	c.SetErrorCallback(v.failure.handle)
 	c.MessageCallback = func(message string, _ *edge.ICoreWebView2, args *edge.ICoreWebView2WebMessageReceivedEventArgs) {
 		v.message(message, comString(unsafe.Pointer(args), webMessageSource))
 	}

@@ -36,6 +36,15 @@ test("a process still on another provider than chosen says which it runs with", 
   expect(runningElsewhere(create(AgentProcessSchema, { provider: "py" }), "py")).toBeUndefined();
   expect(runningElsewhere(create(AgentProcessSchema, {}), "py")).toBeUndefined();
   expect(runningElsewhere(undefined, "py")).toBeUndefined();
+  // Agents without process.provider (Codex, ACP) fall back to the running turn's provider.
+  expect(runningElsewhere(undefined, "py", "")).toEqual({ running: "", carries: false });
+  expect(runningElsewhere(create(AgentProcessSchema, {}), "", "pro-e2")).toEqual({
+    running: "pro-e2",
+    carries: false,
+  });
+  expect(runningElsewhere(undefined, "py", "py")).toBeUndefined();
+  // An explicit process provider takes precedence over the turn fallback.
+  expect(runningElsewhere(old, "py", "py")).toEqual({ running: "pro-e2", carries: true });
 });
 
 test("tree footprint takes precedence over RSS when available", () => {

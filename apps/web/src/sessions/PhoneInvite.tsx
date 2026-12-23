@@ -3,7 +3,7 @@ import { SmartPhone01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { type Device, decodeLan, LAN, openInvite, setLan } from "@vandra/app";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { railItem } from "@/components/agent-app/agent-app-rail";
+import { AgentAppRailLabel, railItem } from "@/components/agent-app/agent-app-rail";
 import { QrCode } from "@/components/qr-code";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -63,7 +63,7 @@ export function PhoneInvite({ client }: { client: Remote }) {
           }
         >
           <HugeiconsIcon icon={SmartPhone01Icon} strokeWidth={2} />
-          <span>{t("devices.connectPhone")}</span>
+          <AgentAppRailLabel>{t("devices.connectPhone")}</AgentAppRailLabel>
         </PopoverTrigger>
         <PopoverContent side="inline-end" align="end" sheet={false} className="w-auto">
           <PopoverHeader>
