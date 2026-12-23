@@ -334,6 +334,29 @@ release key. To try a real update without any Node seeing it:
 
 Don't open a second Vandra app to test: apps share one state directory.
 
+### On a Network of its own
+
+`scripts/test-network.sh` keeps a separate Network on other machines, running
+the signed packages of published releases, to take an update there first and
+only then on the Nodes in use. Name the machines as `ssh` knows them, a Linux
+one first; a Mac that has a Vandra of its own is named `mac-node=HOST` and runs
+only the command there:
+
+```sh
+export VANDRA_TEST_NETWORK="linux=HOST mac=HOST"
+scripts/test-network.sh up 0.2.0         # install, start and join them
+scripts/test-network.sh upgrade 0.2.1    # through the Nodes' own updates
+scripts/test-network.sh watch 10         # nothing may change for 10 minutes
+scripts/test-network.sh rollback 0.2.0   # put the older packages back
+scripts/test-network.sh down             # stop and delete all of it
+```
+
+`upgrade` and `rollback` fail unless each Node then runs the official build
+and still has its Network, Nodes, devices and session. Only the fake agent is
+offered, and no Node there signs in to anything. The Nodes are told of the
+one release named, not of the latest. `down` does not look in the login
+keychain, where macOS may keep a key it made for the app's pages.
+
 ## Linux service
 
 A Node exits for systemd to restart it only under a unit that marks it as
