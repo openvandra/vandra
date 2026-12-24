@@ -113,6 +113,8 @@ export const zhHans = {
   "scheme.option.system": "系统",
   "scheme.option.light": "浅色",
   "scheme.option.dark": "深色",
+  "rail.hideLabels": "隐藏标签",
+  "rail.showLabels": "显示标签",
   "rail.more": "更多",
   "enter.sends": "按 Enter 发送",
   "quality.title": "画质",

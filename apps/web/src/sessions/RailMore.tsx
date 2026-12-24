@@ -2,7 +2,11 @@ import type { Remote } from "@bowl42/keywire/state";
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useState, useSyncExternalStore } from "react";
-import { AgentAppRailItem, railItem } from "@/components/agent-app/agent-app-rail";
+import {
+  AgentAppRailItem,
+  AgentAppRailLabel,
+  railItem,
+} from "@/components/agent-app/agent-app-rail";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -48,7 +52,12 @@ export function RailMore({ invite, bar = false }: { invite?: Remote | undefined;
             )
           }
         >
-          {bar ? undefined : icon}
+          {bar ? undefined : (
+            <>
+              {icon}
+              <AgentAppRailLabel>{t("rail.more")}</AgentAppRailLabel>
+            </>
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end">
           {bar && (

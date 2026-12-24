@@ -113,6 +113,7 @@ import type { OwnNode } from "./providerPlaces.ts";
 import { everyAgent, providersFor } from "./providers.ts";
 import { RelayPage } from "./RelayPage.tsx";
 import { RenameDialog } from "./RenameDialog.tsx";
+import { readRailLabels, rememberRailLabels } from "./railLabels.ts";
 import { navigate, type Route, resolveNode, routeHref, useRoute } from "./route.ts";
 import type { RunningCommand } from "./runningCommands.ts";
 import { SearchDialog } from "./SearchDialog.tsx";
@@ -237,6 +238,7 @@ export function Workspace({
   }, [key, route.kind]);
   const selected = nodes.find((n) => n.entry.key === key) ?? entry;
   const routeNode = selected.entry.key === entryKey ? {} : { node: selected.entry.key };
+  const [railLabels, setRailLabels] = useState(readRailLabels);
   // searching is the search dialog open, from the sidebar or command-K.
   const [searching, setSearching] = useState(false);
   const empty = useMemo(() => emptyNodeModel(selected.client), [selected.client]);
@@ -988,6 +990,7 @@ export function Workspace({
         {!masked && <Toaster />}
         <SidebarEdge />
         <AgentApp
+          railLabels={railLabels}
           // A foldable's inner screen (~700px CSS) keeps the sidebar docked
           // beside the main area rather than folding it to a sheet.
           minTouchMainWidth={368}
@@ -1103,6 +1106,11 @@ export function Workspace({
           rail={
             shellBar ? undefined : (
               <WorkspaceRail
+                labels={railLabels}
+                onLabelsChange={(shown) => {
+                  rememberRailLabels(shown);
+                  setRailLabels(shown);
+                }}
                 area={area}
                 nodes={nodes}
                 entryKey={entryKey}
