@@ -2,6 +2,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,21 +15,49 @@ import (
 	"text/tabwriter"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/node"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
-// runProviders lists the running Node's providers or adds one. The key is
-// read from standard input so that it never appears among a process's
+type providerClient struct {
+	ask    func(dir, request string) (string, error)
+	call   func(dir, name string, request []byte) ([]byte, error)
+	stream func(ctx context.Context, dir, name string, request []byte, input io.Reader, output io.Writer) error
+}
+
+var defaultProviderClient = providerClient{
+	ask:    node.Ask,
+	call:   node.Call,
+	stream: node.Stream,
+}
+
+// runProviders lists the running Node's providers or manages them. Keys are
+// read from standard input so that they never appear among a process's
 // arguments.
 func runProviders(args []string) error {
-	if len(args) > 0 && (args[0] == "pools" || args[0] == "status") {
-		return runPool(args)
+	return runProvidersIO(context.Background(), args, os.Stdin, os.Stdout, os.Stderr, defaultProviderClient)
+}
+
+func runProvidersIO(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, cli providerClient) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "pools", "status":
+			return runPool(args)
+		case "login":
+			return runProvidersLogin(ctx, args[1:], stdin, stdout, stderr, cli)
+		case "rename":
+			return runProvidersRename(args[1:], cli)
+		case "remove":
+			return runProvidersRemove(args[1:], cli)
+		}
 	}
 	add := len(args) > 0 && args[0] == "add"
 	if add {
 		args = args[1:]
 	}
 	fl := flag.NewFlagSet("providers", flag.ContinueOnError)
+	fl.SetOutput(stderr)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
 	catalog := fl.String("catalog", "", "the model catalog's id of the provider")
 	site := fl.String("site", "", "the catalogued provider's site")
@@ -45,35 +76,82 @@ func runProviders(args []string) error {
 	})
 	models := fl.String("models", "", "comma-separated models to offer with it")
 	account := fl.Bool("account", false, "a Claude account, by a token from `claude setup-token`")
+	agent := fl.String("agent", "", "agent id for a local agent account, such as agy-acp")
+	noLogin := fl.Bool("no-login", false, "create a local agent account without signing in yet")
 	noKey := fl.Bool("no-key", false, "a relay or local server that takes no key, none read")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
 	if !add {
 		if fl.NArg() != 0 {
-			return errors.New("usage: vandra providers [add ...] [--dir DIR]")
+			return errors.New("usage: vandra providers [add|login|rename|remove ...] [--dir DIR]")
 		}
-		answer, err := node.Ask(*dir, "providers")
+		list, err := listProvidersInfo(*dir, cli)
 		if err != nil {
 			return err
 		}
-		var list []app.ProviderInfo
-		if err := json.Unmarshal([]byte(answer), &list); err != nil {
-			return err
-		}
-		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		w := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 		for _, p := range list {
-			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", p.ID, p.Name, p.Kind, p.Catalog+p.BaseURL, strings.Join(p.Dialects, ","), strings.Join(p.Models, ","))
+			if p.Kind == "agent_account" {
+				var info []string
+				if p.Agent != "" {
+					info = append(info, plain(p.Agent))
+				}
+				if p.AccountLabel != "" {
+					info = append(info, plain(p.AccountLabel))
+				}
+				if p.Email != "" {
+					info = append(info, plain(p.Email))
+				}
+				state := cmp.Or(plain(p.AccountState), "signed_out")
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
+					plain(p.ID), plain(p.Name), plain(p.Kind),
+					strings.Join(info, " · "), state, plain(strings.Join(p.Models, ",")))
+				continue
+			}
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
+				plain(p.ID), plain(p.Name), plain(p.Kind),
+				plain(p.Catalog+p.BaseURL), plain(strings.Join(p.Dialects, ",")), plain(strings.Join(p.Models, ",")))
 		}
 		return w.Flush()
 	}
+	if *agent != "" || *noLogin {
+		if *agent == "" {
+			return errors.New("--no-login requires --agent")
+		}
+		if *account || *catalog != "" || *site != "" || *region != "" || *base != "" || *dialects != "" || *models != "" || len(bases) > 0 || *noKey {
+			return errors.New("--agent cannot be combined with endpoint or Claude account flags")
+		}
+		if fl.NArg() != 1 || strings.TrimSpace(fl.Arg(0)) == "" {
+			return errors.New("usage: vandra providers add --agent <agent> [--no-login] [--dir DIR] <name>")
+		}
+		id := drawOp()
+		body, err := protojson.Marshal(&apppb.SaveProvider{
+			Id:    id,
+			Name:  strings.TrimSpace(fl.Arg(0)),
+			Kind:  apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+			Local: true,
+			Agent: strings.TrimSpace(*agent),
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := cli.call(*dir, "provider.save", body); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(stdout, id)
+		if *noLogin {
+			return nil
+		}
+		return runProviderSignIn(ctx, *dir, id, stdin, stdout, stderr, cli)
+	}
 	if fl.NArg() != 1 {
-		return errors.New("usage: vandra providers add [--catalog ID [--site S] [--region R] | --url URL [--mode M] [--base D=URL ...] [--no-key]] --dialects D,... [--models M,...] [--account] [--dir DIR] <name>")
+		return errors.New("usage: vandra providers add [--catalog ID [--site S] [--region R] | --url URL [--mode M] [--base D=URL ...] [--no-key]] --dialects D,... [--models M,...] [--account] [--agent ID [--no-login]] [--dir DIR] <name>")
 	}
 	var line string
 	if !*noKey {
 		var err error
-		line, err = bufio.NewReader(io.LimitReader(os.Stdin, 16<<10)).ReadString('\n')
+		line, err = bufio.NewReader(io.LimitReader(stdin, 16<<10)).ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
@@ -89,10 +167,235 @@ func runProviders(args []string) error {
 	if err != nil {
 		return err
 	}
-	answer, err := node.Ask(*dir, "providers add "+string(b))
+	answer, err := cli.ask(*dir, "providers add "+string(b))
 	if err != nil {
 		return err
 	}
-	fmt.Println(answer)
+	_, _ = fmt.Fprintln(stdout, answer)
+	return nil
+}
+
+func runProvidersLogin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, cli providerClient) error {
+	fl := flag.NewFlagSet("providers login", flag.ContinueOnError)
+	fl.SetOutput(stderr)
+	dir := fl.String("dir", defaultDir(), "directory of the running Node")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() != 1 {
+		return errors.New("usage: vandra providers login [--dir DIR] <id|name>")
+	}
+	p, err := resolveLocalAgentAccount(*dir, fl.Arg(0), cli)
+	if err != nil {
+		return err
+	}
+	return runProviderSignIn(ctx, *dir, p.ID, stdin, stdout, stderr, cli)
+}
+
+func runProvidersRename(args []string, cli providerClient) error {
+	fl := flag.NewFlagSet("providers rename", flag.ContinueOnError)
+	dir := fl.String("dir", defaultDir(), "directory of the running Node")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() != 2 || strings.TrimSpace(fl.Arg(1)) == "" {
+		return errors.New("usage: vandra providers rename [--dir DIR] <id|name> <new-name>")
+	}
+	p, err := resolveLocalAgentAccount(*dir, fl.Arg(0), cli)
+	if err != nil {
+		return err
+	}
+	body, err := protojson.Marshal(&apppb.SaveProvider{
+		Id:    p.ID,
+		Name:  strings.TrimSpace(fl.Arg(1)),
+		Kind:  apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+		Local: true,
+		Agent: p.Agent,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = cli.call(*dir, "provider.save", body)
+	return err
+}
+
+func runProvidersRemove(args []string, cli providerClient) error {
+	fl := flag.NewFlagSet("providers remove", flag.ContinueOnError)
+	dir := fl.String("dir", defaultDir(), "directory of the running Node")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() != 1 {
+		return errors.New("usage: vandra providers remove [--dir DIR] <id|name>")
+	}
+	p, err := resolveLocalAgentAccount(*dir, fl.Arg(0), cli)
+	if err != nil {
+		return err
+	}
+	body, err := protojson.Marshal(&apppb.DeleteProvider{
+		Id: p.ID,
+		Expected: &apppb.ProviderRevision{
+			UpdatedMs:  p.UpdatedMs,
+			KeyVersion: p.KeyVersion,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = cli.call(*dir, "provider.delete", body)
+	return err
+}
+
+func listProvidersInfo(dir string, cli providerClient) ([]app.ProviderInfo, error) {
+	answer, err := cli.ask(dir, "providers")
+	if err != nil {
+		return nil, err
+	}
+	var list []app.ProviderInfo
+	if err := json.Unmarshal([]byte(answer), &list); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func resolveLocalAgentAccount(dir, target string, cli providerClient) (app.ProviderInfo, error) {
+	list, err := listProvidersInfo(dir, cli)
+	if err != nil {
+		return app.ProviderInfo{}, err
+	}
+	for _, p := range list {
+		if p.ID == target {
+			if p.Kind != "agent_account" {
+				return app.ProviderInfo{}, fmt.Errorf("provider %s is not a local agent account", plain(target))
+			}
+			return p, nil
+		}
+	}
+	var match *app.ProviderInfo
+	for i := range list {
+		if list[i].Kind == "agent_account" && list[i].Name == target {
+			if match != nil {
+				return app.ProviderInfo{}, fmt.Errorf("more than one local agent account is named %q: use its id", plain(target))
+			}
+			match = &list[i]
+		}
+	}
+	if match == nil {
+		return app.ProviderInfo{}, fmt.Errorf("no local agent account %q", plain(target))
+	}
+	return *match, nil
+}
+
+func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Reader, stdout, stderr io.Writer, cli providerClient) error {
+	req, err := protojson.Marshal(&apppb.ProviderSignIn{Provider: providerID})
+	if err != nil {
+		return err
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	defer func() {
+		_ = inW.Close()
+		_ = outR.Close()
+	}()
+	streamErrCh := make(chan error, 1)
+	go func() {
+		err := cli.stream(streamCtx, dir, "provider.signIn", req, inR, outW)
+		_ = outW.Close()
+		streamErrCh <- err
+	}()
+
+	stdinReader := bufio.NewReader(io.LimitReader(stdin, 16<<10))
+	events := bufio.NewScanner(outR)
+	events.Buffer(nil, 256<<10)
+	var (
+		doneSeen bool
+		doneErr  error
+	)
+	for events.Scan() {
+		var ev apppb.ProviderSignInEvent
+		if err := protojson.Unmarshal(events.Bytes(), &ev); err != nil {
+			cancel()
+			_ = inW.Close()
+			_ = outR.Close()
+			<-streamErrCh
+			return errors.New("invalid sign-in event from Node")
+		}
+		switch kind := ev.Event.(type) {
+		case *apppb.ProviderSignInEvent_Challenge:
+			c := kind.Challenge
+			if url := plain(c.GetUrl()); url != "" {
+				_, _ = fmt.Fprintf(stdout, "Open this link in your browser:\n  %s\n", url)
+			}
+			if code := plain(c.GetCode()); code != "" {
+				_, _ = fmt.Fprintf(stdout, "Code: %s\n", code)
+			}
+			_, _ = fmt.Fprint(stderr, "Paste the authorization code or callback URL: ")
+			line, readErr := stdinReader.ReadString('\n')
+			if readErr != nil && !errors.Is(readErr, io.EOF) {
+				cancel()
+				_ = inW.Close()
+				_ = outR.Close()
+				<-streamErrCh
+				return readErr
+			}
+			code := strings.TrimSpace(line)
+			if code == "" {
+				cancel()
+				_ = inW.Close()
+				_ = outR.Close()
+				<-streamErrCh
+				return errors.New("sign-in cancelled: no authorization code provided")
+			}
+			reply, err := protojson.Marshal(&apppb.ProviderSignInReply{Code: code})
+			if err != nil {
+				cancel()
+				_ = inW.Close()
+				_ = outR.Close()
+				<-streamErrCh
+				return err
+			}
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, reply); err != nil {
+				cancel()
+				_ = inW.Close()
+				_ = outR.Close()
+				<-streamErrCh
+				return err
+			}
+			compact.WriteByte('\n')
+			if _, err := inW.Write(compact.Bytes()); err != nil {
+				cancel()
+				_ = inW.Close()
+				_ = outR.Close()
+				<-streamErrCh
+				return err
+			}
+			_ = inW.Close()
+		case *apppb.ProviderSignInEvent_Done:
+			doneSeen = true
+			if kind.Done.GetSignedIn() {
+				_, _ = fmt.Fprintln(stdout, "Signed in.")
+			} else {
+				doneErr = errors.New(plain(cmp.Or(kind.Done.GetProblem(), "sign-in failed")))
+			}
+		}
+	}
+	_ = inW.Close()
+	_ = outR.Close()
+	streamErr := <-streamErrCh
+	if doneErr != nil {
+		return doneErr
+	}
+	if err := events.Err(); err != nil {
+		return err
+	}
+	if streamErr != nil {
+		return streamErr
+	}
+	if !doneSeen {
+		return errors.New("sign-in ended before completing")
+	}
 	return nil
 }
