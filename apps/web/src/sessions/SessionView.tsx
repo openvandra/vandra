@@ -1093,18 +1093,6 @@ export function SessionView({
         <ShareSelectionContext value={selectionContext}>
           <ImageOverlay rows={shown} dock={agent?.terminal ? null : composerBox(false)}>
             <div ref={transcriptRoot} className="relative flex min-h-0 flex-1 flex-col">
-              <TranscriptFind
-                rows={shown}
-                container={transcriptRoot}
-                client={client}
-                session={session.id}
-                base={base}
-                epoch={epoch}
-                head={base + BigInt(logEntries.length)}
-                live={live}
-                loading={loading}
-                loadEarlier={loadEarlier}
-              />
               {epoch.length === 0 ? (
                 <TranscriptLoading
                   client={client}
@@ -1124,6 +1112,18 @@ export function SessionView({
               <SubagentsContext value={subagents}>
                 <TasksContext value={taskIndex}>
                   <MessageScrollerProvider autoScroll>
+                    <TranscriptFind
+                      rows={shown}
+                      container={transcriptRoot}
+                      client={client}
+                      session={session.id}
+                      base={base}
+                      epoch={epoch}
+                      head={base + BigInt(logEntries.length)}
+                      live={live}
+                      loading={loading}
+                      loadEarlier={loadEarlier}
+                    />
                     <EndOnSend last={lastUser(shown)} sends={sends} />
                     <ScrollHandle into={scrollToRow} />
                     <MessageScroller className="min-h-0 flex-1">

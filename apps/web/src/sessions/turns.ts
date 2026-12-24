@@ -429,6 +429,16 @@ export function startsTurn(entry: Uint8Array): boolean {
   return kind === "user" || kind === "compaction";
 }
 
+// A search match names the message. The scroller knows the row it
+// belongs to, which can be a whole turn for replies and steers.
+export function messageRow(rows: Row[], item: string) {
+  return rows.find((row) =>
+    row.kind === "turn"
+      ? row.entries.some((entry) => entry.id === item)
+      : row.kind === "user" && row.entry.id === item,
+  );
+}
+
 // forkPoint is the item a copy of the conversation through this turn
 // keeps through: its last message from the agent, once written down.
 export function forkPoint(row: Row & { kind: "turn" }): string | undefined {
