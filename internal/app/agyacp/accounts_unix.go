@@ -731,9 +731,10 @@ func (a *Agent) runSignInProcess(
 	stop := context.AfterFunc(lctx, tree.Kill)
 	defer stop()
 
-	waitCh := make(chan error, 1)
+	type waitResult struct{ err error }
+	waitCh := make(chan waitResult, 1)
 	go func() {
-		waitCh <- cmd.Wait()
+		waitCh <- waitResult{err: cmd.Wait()}
 	}()
 
 	type urlEvent struct {
@@ -837,12 +838,12 @@ func (a *Agent) runSignInProcess(
 	}
 	_ = stdin.Close()
 
-	waitErr := <-waitCh
+	waitRes := <-waitCh
 	finish(true)
 	if !stop() {
 		return ctxProblem()
 	}
-	if waitErr != nil {
+	if waitRes.err != nil {
 		return errSignInFailed
 	}
 	return ""

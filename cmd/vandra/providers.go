@@ -299,12 +299,19 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 		_ = inW.Close()
 		_ = outR.Close()
 	}()
-	streamErrCh := make(chan error, 1)
+	type streamResult struct{ err error }
+	streamErrCh := make(chan streamResult, 1)
 	go func() {
 		err := cli.stream(streamCtx, dir, "provider.signIn", req, inR, outW)
 		_ = outW.Close()
-		streamErrCh <- err
+		streamErrCh <- streamResult{err: err}
 	}()
+	stopStream := func() {
+		cancel()
+		_ = inW.Close()
+		_ = outR.Close()
+		<-streamErrCh
+	}
 
 	stdinReader := bufio.NewReader(io.LimitReader(stdin, 16<<10))
 	events := bufio.NewScanner(outR)
@@ -316,10 +323,7 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 	for events.Scan() {
 		var ev apppb.ProviderSignInEvent
 		if err := protojson.Unmarshal(events.Bytes(), &ev); err != nil {
-			cancel()
-			_ = inW.Close()
-			_ = outR.Close()
-			<-streamErrCh
+			stopStream()
 			return errors.New("invalid sign-in event from Node")
 		}
 		switch kind := ev.Event.(type) {
@@ -334,42 +338,27 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 			_, _ = fmt.Fprint(stderr, "Paste the authorization code or callback URL: ")
 			line, readErr := stdinReader.ReadString('\n')
 			if readErr != nil && !errors.Is(readErr, io.EOF) {
-				cancel()
-				_ = inW.Close()
-				_ = outR.Close()
-				<-streamErrCh
+				stopStream()
 				return readErr
 			}
 			code := strings.TrimSpace(line)
 			if code == "" {
-				cancel()
-				_ = inW.Close()
-				_ = outR.Close()
-				<-streamErrCh
+				stopStream()
 				return errors.New("sign-in cancelled: no authorization code provided")
 			}
 			reply, err := protojson.Marshal(&apppb.ProviderSignInReply{Code: code})
 			if err != nil {
-				cancel()
-				_ = inW.Close()
-				_ = outR.Close()
-				<-streamErrCh
+				stopStream()
 				return err
 			}
 			var compact bytes.Buffer
 			if err := json.Compact(&compact, reply); err != nil {
-				cancel()
-				_ = inW.Close()
-				_ = outR.Close()
-				<-streamErrCh
+				stopStream()
 				return err
 			}
 			compact.WriteByte('\n')
 			if _, err := inW.Write(compact.Bytes()); err != nil {
-				cancel()
-				_ = inW.Close()
-				_ = outR.Close()
-				<-streamErrCh
+				stopStream()
 				return err
 			}
 			_ = inW.Close()
@@ -384,7 +373,7 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 	}
 	_ = inW.Close()
 	_ = outR.Close()
-	streamErr := <-streamErrCh
+	streamErr := (<-streamErrCh).err
 	if doneErr != nil {
 		return doneErr
 	}

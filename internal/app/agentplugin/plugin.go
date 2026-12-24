@@ -65,7 +65,7 @@ type Plugin struct {
 	signIns        sync.Map // out id → func(app.SignInChallenge) error
 	accountSignIns sync.Map // out id → func(context.Context, app.SignInChallenge) (string, error)
 	bridges        sync.Map // out id → func(*apppb.BridgeEvent) error
-	nextOut atomic.Int64
+	nextOut        atomic.Int64
 }
 
 // ErrStartupPanic identifies a fault in the plugin's code, reported as it

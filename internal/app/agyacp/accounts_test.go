@@ -1319,9 +1319,10 @@ func TestDeleteInterleavedWithRuntimeInitAndDetachWithSignIn(t *testing.T) {
 	<-chStarted
 
 	// Concurrent turn on another account racing with Detach must not race under -race.
-	turnDone := make(chan error, 1)
+	turnDone := make(chan struct{})
 	go func() {
-		turnDone <- a2.Turn(ctx(t), app.SessionRef{ID: "race", Cwd: t.TempDir(), Provider: accountProvider(uri.NewID().String())}, app.Prompt{Text: "hi"}, &output{})
+		defer close(turnDone)
+		_ = a2.Turn(ctx(t), app.SessionRef{ID: "race", Cwd: t.TempDir(), Provider: accountProvider(uri.NewID().String())}, app.Prompt{Text: "hi"}, &output{})
 	}()
 	a2.Detach()
 	if !chCanceled.Load() || !chReturned.Load() {
