@@ -1,5 +1,5 @@
 import type { LogHandler, Remote, Row } from "@bowl42/keywire/state";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { heldLog, holdLog, type KeptLog, loadLog, saveLog } from "./logCache.ts";
 import { heldMirror, keepMirror, loadMirror } from "./mirrorCache.ts";
 import { type SharedMirror, streamsOf } from "./streams.ts";
@@ -133,6 +133,20 @@ export function needsFill(
   );
 }
 
+// A tail cut through an old group may already hold whole groups. Open
+// there and keep the fragment for loadEarlier: completing it can fetch
+// megabytes unrelated to the latest messages. Keep at least the previous
+// group with the latest, so a new prompt still shows what it follows.
+function openingCut(view: LogView, starts?: (entry: Uint8Array) => boolean): number {
+  if (!starts || view.base === 0n) return 0;
+  const cut = view.entries.findIndex(starts);
+  if (cut <= 0) return 0;
+  for (let i = cut + 1; i < view.entries.length; i++) {
+    if (starts(view.entries[i]!)) return cut;
+  }
+  return 0;
+}
+
 // groupCut is where, in entries whose first read were read back, a view
 // may start: at the latest group start that keeps at least want of them,
 // at their first without groups, or -1 if none of them starts one.
@@ -186,7 +200,14 @@ export function caughtUp(
     stop();
     const whole = held;
     held = undefined;
-    if (whole) show(() => whole);
+    if (!whole) return;
+    // A reader of a cached tail may already have loaded an earlier page
+    // while waiting for the Node. Append only what came since that tail.
+    show((v) =>
+      from && whole.epoch === from.epoch && v.epoch === from.epoch && v.base < from.base
+        ? { ...v, entries: [...v.entries, ...whole.entries.slice(from.entries.length)] }
+        : whole,
+    );
   };
   const wait = () => {
     stop();
@@ -205,7 +226,7 @@ export function caughtUp(
         show((v) => ({ ...v, entries: [...v.entries, ...batch] }));
         return;
       }
-      held = { ...held, entries: [...held.entries, ...batch] };
+      if (batch.length) held = { ...held, entries: [...held.entries, ...batch] };
       holding?.(held);
       if (synced) release();
       else if (timer === undefined) wait();
@@ -219,8 +240,8 @@ const keepAfterMs = 2000;
 
 // useLog follows a log while the component is mounted, from its last tail
 // entries; loadEarlier pages back step entries at a time. With starts,
-// which says whether an entry begins a group (such as a turn), it reads
-// on back until the first entry it holds does, so no group is cut short.
+// which says whether an entry begins a group (such as a turn), it opens
+// at a group start, reading back to one if the tail holds too little.
 // With keep, its latest entries are kept under that name: shown from there
 // at once next time, and followed on from them. With opening, a log held
 // nowhere is followed from where it says, if it can: so many bytes of its
@@ -258,7 +279,18 @@ export function useLog(
   const [behind, setBehind] = useState(true);
   const current = useRef(view);
   current.current = view;
-  const filled = useRef<Uint8Array | null>(null);
+  const [filled, setFilled] = useState<Uint8Array | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Appends leave the opening in place. Scan only when a different tail arrives.
+  const cut = useMemo(
+    () => (filled === view.epoch ? 0 : openingCut(view, starts)),
+    [view.epoch, view.base, view.entries[0], filled, starts],
+  );
+  const shown = useMemo(
+    () =>
+      cut ? { ...view, base: view.base + BigInt(cut), entries: view.entries.slice(cut) } : view,
+    [view, cut],
+  );
+  const generation = useRef(0);
   const openingRef = useRef(opening);
   openingRef.current = opening;
   const earlierRef = useRef(earlier);
@@ -289,6 +321,7 @@ export function useLog(
     };
     // fresh follows a log held nowhere, from where opening says.
     const fresh = () => {
+      if (closed) return;
       const open = openingRef.current;
       if (!open) return follow();
       open().then(
@@ -297,6 +330,7 @@ export function useLog(
       );
     };
     setArrived(undefined);
+    setLoading(false);
     setBehind(true);
     const held = heldOf();
     if (held) follow(held);
@@ -308,6 +342,7 @@ export function useLog(
     } else fresh();
     return () => {
       closed = true;
+      generation.current++;
       stopHold();
       sub?.close();
     };
@@ -332,13 +367,16 @@ export function useLog(
   }, [keep, view, client, log]);
   useEffect(() => () => unkept.current?.(), []);
 
-  // readBack reads at least want entries before the view, then on to
-  // where a group starts, asking for more each time: a long group is
-  // read in a few asks, not one for each step.
+  // Read a page, or just fill the leading fragment, back to a group
+  // start. Never continue a series of reads after the reader has left.
   const readBack = useCallback(
-    async (want: number) => {
+    async (fill: boolean) => {
       const from = current.current;
+      const started = generation.current;
+      const stale = () => started !== generation.current || current.current.epoch !== from.epoch;
       let { base, entries } = from;
+      const want = fill ? 0 : ((await earlierRef.current?.(from.epoch, base)) ?? step);
+      if (stale()) return;
       let read = 0;
       // Reading back to where a group starts asks for few at first: the
       // start is often near, and entries can be large.
@@ -346,6 +384,7 @@ export function useLog(
       let cut = groupCut(entries, read, want, starts);
       while (base > 0n && (read < want || (cut < 0 && read < want + maxBack))) {
         const earlier = await client.readLog(log, from.epoch, base, ask);
+        if (stale()) return;
         ask = Math.min(ask * 2, maxAsk);
         if (!sameBytes(earlier.epoch, from.epoch) || earlier.entries.length === 0) break;
         base = earlier.offset;
@@ -375,25 +414,22 @@ export function useLog(
 
   const loadEarlier = useCallback(() => {
     if (current.current.base === 0n || loading) return;
+    const started = generation.current;
+    const fill = needsFill(current.current, filled, starts);
+    if (fill) setFilled(current.current.epoch);
     setLoading(true);
-    const { epoch, base } = current.current;
-    (earlierRef.current?.(epoch, base) ?? Promise.resolve(undefined))
-      .then((n) => readBack(n ?? step))
+    readBack(fill)
       .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [readBack, step, loading]);
+      .finally(() => {
+        if (generation.current === started) setLoading(false);
+      });
+  }, [readBack, loading, filled, starts]);
 
-  // The latest entries may start within a group: it is read whole, once.
   useEffect(() => {
-    if (loading || !needsFill(view, filled.current, starts)) return;
-    filled.current = view.epoch;
-    setLoading(true);
-    readBack(0)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [view, starts, loading, readBack]);
+    if (!cut && needsFill(view, filled, starts)) loadEarlier();
+  }, [view, cut, starts, filled, loadEarlier]);
 
-  return { ...view, loadEarlier, loading, behind, ...(arrived !== undefined && { arrived }) };
+  return { ...shown, loadEarlier, loading, behind, ...(arrived !== undefined && { arrived }) };
 }
 
 // keptFor says kept is a copy of log on the Node whose key is node.

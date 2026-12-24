@@ -371,6 +371,12 @@ describe("startsTurn", () => {
   it("cuts before a user's message or a compaction only", () => {
     expect(startsTurn(item({ id: "u", kind: { case: "user", value: { text: "hi" } } }))).toBe(true);
     expect(startsTurn(item({ id: "c", kind: { case: "compaction", value: {} } }))).toBe(true);
+    expect(startsTurn(item({ id: "s", kind: { case: "user", value: { steer: true } } }))).toBe(
+      false,
+    );
+    expect(startsTurn(item({ id: "i", kind: { case: "user", value: { attachedTo: "u" } } }))).toBe(
+      false,
+    );
     expect(startsTurn(item({ id: "a", kind: { case: "agent", value: { text: "hi" } } }))).toBe(
       false,
     );

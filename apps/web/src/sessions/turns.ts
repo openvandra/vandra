@@ -425,8 +425,11 @@ export function clock(ms: number, now = new Date()): string {
 // startsTurn says whether a transcript entry begins a row: a user's
 // message or a compaction, before which the conversation can be cut.
 export function startsTurn(entry: Uint8Array): boolean {
-  const kind = decodeItem(entry).kind.case;
-  return kind === "user" || kind === "compaction";
+  const kind = decodeItem(entry).kind;
+  return (
+    kind.case === "compaction" ||
+    (kind.case === "user" && !kind.value.steer && !kind.value.attachedTo)
+  );
 }
 
 // forkPoint is the item a copy of the conversation through this turn
