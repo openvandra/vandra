@@ -16,6 +16,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 func newKeptTestAgent(t *testing.T) *Agent {
@@ -446,27 +447,22 @@ func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
 	}
 	parentID := parent.kept.ID
 
-	// Record Turn 1 as a forkable point from the fake engine's transcript file.
-	prefix1, err := os.ReadFile(filepath.Join(parent.project, parent.claude+".jsonl"))
-	if err != nil || len(prefix1) == 0 {
-		t.Fatalf("parent transcript missing: len=%d err=%v", len(prefix1), err)
+	// Both waits will have U1,A1,U2,A2,U3. A caller can omit only A2
+	// without changing its own messages or any previous call IDs.
+	turn1.Items = append(turn1.Items, assistant(ans1.text), user("second"))
+	second := serve(t, a, turn1)
+	if second.err != nil || second.text != "message 2" {
+		t.Fatalf("second turn failed: %+v", second)
 	}
-	a.mu.Lock()
-	parent.points = []point{{
-		state:    parent.conv.State(),
-		settings: settings,
-		size:     len(prefix1),
-		digest:   sha256.Sum256(prefix1),
-	}}
-	a.mu.Unlock()
+	history := append(slices.Clone(turn1.Items), assistant(second.text))
 
-	// Turn 2 parks the parent waiting on a tool call.
+	// Park the parent waiting on a tool call.
 	turn2 := &apppb.BridgeTurn{
 		Conversation: "side-fork-resend",
 		System:       "SYS",
 		Model:        "claude-fake",
 		Tools:        echoTool,
-		Items:        []*apppb.BridgeItem{user("first"), assistant(ans1.text), user("use the tool")},
+		Items:        append(slices.Clone(history), user("use the tool")),
 	}
 	ans2 := serve(t, a, turn2)
 	if ans2.err != nil || len(ans2.calls) != 1 {
@@ -494,7 +490,7 @@ func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
 		System:       "SYS",
 		Model:        "claude-fake",
 		Tools:        echoTool,
-		Items:        []*apppb.BridgeItem{user("first"), assistant(ans1.text), user("side: use the tool")},
+		Items:        append(slices.Clone(history), user("side: use the tool")),
 	}
 	sideAns1 := serve(t, a, sideTurn)
 	if sideAns1.err != nil || len(sideAns1.calls) != 1 {
@@ -513,7 +509,7 @@ func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
 		System:       "SYS",
 		Model:        "claude-fake",
 		Tools:        echoTool,
-		Items:        []*apppb.BridgeItem{user("first"), assistant(ans1.text), user("different side query")},
+		Items:        append(slices.Clone(history), user("different side query")),
 	}
 	diffSettingsSide := &apppb.BridgeTurn{
 		Conversation: "side-fork-resend",
@@ -556,6 +552,16 @@ func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
 		prevFork = pendingForks[0]
 	}
 
+	// Omitting A2 rolls the request back a turn. It must leave both
+	// the parked parent and the current fork able to receive results.
+	for _, pending := range []*apppb.BridgeTurn{turn2, sideTurn} {
+		rollback := proto.CloneOf(pending)
+		rollback.Items = slices.Delete(rollback.Items, 3, 4)
+		if a.branch(group, "", settings, rollback) != nil || !parent.Alive() || !prevFork.Alive() {
+			t.Fatal("partial history rollback took a waiting run")
+		}
+	}
+
 	// Both the latest pending side fork and the parked parent must still answer
 	// their tool results on their live processes.
 	sideCont := &apppb.BridgeTurn{
@@ -565,7 +571,7 @@ func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
 		Tools:        echoTool,
 		Items:        append(slices.Clone(sideTurn.Items), call(latestSideAns.calls[0]), result(latestSideAns.calls[0].Id, "side-ok")),
 	}
-	if got := serve(t, a, sideCont); got.err != nil || got.text != "got side-ok" {
+	if got := serve(t, a, sideCont); got.err != nil || got.text != "got side-ok" || !prevFork.Alive() || len(prevFork.conv.Pending()) != 0 {
 		t.Fatalf("latest side fork continuation failed: %+v", got)
 	}
 	// If dropping just the idle fork gets below the budget, its parked
@@ -584,7 +590,7 @@ func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
 		Tools:        echoTool,
 		Items:        append(slices.Clone(turn2.Items), call(ans2.calls[0]), result(ans2.calls[0].Id, "main-ok")),
 	}
-	if got := serve(t, a, mainCont); got.err != nil || got.text != "got main-ok" {
+	if got := serve(t, a, mainCont); got.err != nil || got.text != "got main-ok" || !parent.Alive() || len(parent.conv.Pending()) != 0 {
 		t.Fatalf("parked parent continuation failed: %+v", got)
 	}
 
