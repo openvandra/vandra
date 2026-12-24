@@ -12,22 +12,16 @@ import (
 // The Node already keeps the sessions created through this plugin.
 func (a *Agent) History(context.Context, int) ([]app.Past, error) { return nil, nil }
 
-// Transcript reads only this plugin's recordings belonging to s.Provider's
-// account, without loading native history or querying any running agy process.
+// Transcript reads only this plugin's recordings for s's native session,
+// without loading native history, checking account ownership, or querying any
+// running agy process. Account ownership is enforced by Turn, Compact, and
+// Reattach.
 func (a *Agent) Transcript(s app.SessionRef) app.Transcript {
-	id, err := accountIDOf(s.Provider)
-	if err != nil {
-		return app.Transcript{}
-	}
 	native := s.Native
 	if native == "" {
 		native = s.ID
 	}
-	tr := acpagent.SavedTranscript(a.dir, native)
-	if owner, exists := acpagent.RecordingAccount(tr.Path); exists && owner != id {
-		return app.Transcript{}
-	}
-	return tr
+	return acpagent.SavedTranscript(a.dir, native)
 }
 
 // Turn resumes only sessions previously recorded by this plugin for the same

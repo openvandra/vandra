@@ -1389,17 +1389,17 @@ func TestRecordingOwnershipPreventsCrossAccountReadsAndResumes(t *testing.T) {
 	}
 	nativeA := outA.bound
 
-	// Owner A sees its transcript and can resume/compact.
-	if tr := a.Transcript(app.SessionRef{ID: "sA", Native: nativeA, Provider: accountProvider(idA)}); tr.Path == "" {
-		t.Fatal("owner A could not see its own transcript")
+	// Transcript reads by native regardless of Provider (the Node's transcriptRef
+	// omits Provider and sessions may carry PriorNatives from an earlier account).
+	for _, p := range []*app.Provider{nil, accountProvider(idA), accountProvider(idB)} {
+		if tr := a.Transcript(app.SessionRef{ID: "sA", Native: nativeA, Provider: p}); tr.Path == "" {
+			t.Fatalf("Transcript could not read A's recording with provider %v", p)
+		}
 	}
 
-	// Default ("") and account B MUST treat A's recording as absent across Transcript, Turn, Compact, Reattach.
+	// Default ("") and account B MUST still be refused for Turn, Compact, and Reattach on A's recording.
 	for _, wrong := range []*app.Provider{nil, accountProvider(idB)} {
 		ref := app.SessionRef{ID: "cross", Native: nativeA, Cwd: t.TempDir(), Provider: wrong}
-		if tr := a.Transcript(ref); tr.Path != "" {
-			t.Fatalf("Transcript leaked A's recording to %v: %q", wrong, tr.Path)
-		}
 		if err := a.Turn(ctx(t), ref, app.Prompt{Text: "steal"}, &output{}); err == nil {
 			t.Fatalf("Turn resumed A's recording under %v", wrong)
 		}
@@ -1411,7 +1411,8 @@ func TestRecordingOwnershipPreventsCrossAccountReadsAndResumes(t *testing.T) {
 		}
 	}
 
-	// Legacy recording without an account field belongs to default (""), not to idA.
+	// Legacy recording without an account field belongs to default ("") for execution,
+	// while Transcript still resolves its recording file by native id.
 	legacyNative := "legacy-default-session"
 	legacyPath := filepath.Join(pluginDir, "transcripts", legacyNative+".jsonl")
 	if err := os.WriteFile(legacyPath, []byte(`{"id":"1","kind":"user","text":"legacy"}`+"\n"), 0o600); err != nil {
@@ -1420,8 +1421,11 @@ func TestRecordingOwnershipPreventsCrossAccountReadsAndResumes(t *testing.T) {
 	if tr := a.Transcript(app.SessionRef{ID: "leg", Native: legacyNative}); tr.Path == "" {
 		t.Fatal("default login could not read legacy recording")
 	}
-	if tr := a.Transcript(app.SessionRef{ID: "leg", Native: legacyNative, Provider: accountProvider(idA)}); tr.Path != "" {
-		t.Fatalf("added account read legacy default recording: %q", tr.Path)
+	if tr := a.Transcript(app.SessionRef{ID: "leg", Native: legacyNative, Provider: accountProvider(idA)}); tr.Path == "" {
+		t.Fatal("Transcript could not read legacy recording by native id")
+	}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "leg", Native: legacyNative, Cwd: t.TempDir(), Provider: accountProvider(idA)}, app.Prompt{Text: "steal"}, &output{}); err == nil {
+		t.Fatal("added account resumed legacy default recording in Turn")
 	}
 }
 
