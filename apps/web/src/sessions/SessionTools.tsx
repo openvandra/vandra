@@ -110,6 +110,11 @@ export function SessionTools({
   ].filter(Boolean);
   // With nothing to fold, nothing is.
   const Fold = rows.length > 0 ? ComposerOptionsFold : Fragment;
+  const accountLocked = Boolean(
+    agent?.agentAccounts &&
+      context?.session &&
+      (context.session.native !== "" || context.session.turns > 0n),
+  );
   return (
     <>
       <ComposerPinned>
@@ -121,6 +126,7 @@ export function SessionTools({
           value={base?.choice ?? choice}
           onValueChange={onChoiceChange}
           onEffortOnly={onChoiceChange}
+          accountLocked={accountLocked}
           {...opener("model")}
           {...(modelOpen !== undefined ? { open: modelOpen, onOpenChange: onModelOpenChange } : {})}
         />

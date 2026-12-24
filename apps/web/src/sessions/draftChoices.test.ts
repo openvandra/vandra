@@ -217,3 +217,41 @@ it("uses the level marked default rather than the first level", () => {
     permission: "default",
   });
 });
+
+it("never auto-stands-in a local agent account when default is signed out or turned off", () => {
+  const agyOut = create(AgentSchema, {
+    id: "agy-acp",
+    agentAccounts: true,
+    state: AgentState.SIGNED_OUT,
+    models: [{ id: "default-model" }],
+    permissions: [{ id: "default", default: true }],
+  });
+  const agyOff = create(AgentSchema, { ...agyOut, state: AgentState.READY, ownOff: true });
+  const acct = create(ProviderSchema, {
+    id: "acct-a",
+    name: "Work",
+    kind: ProviderKind.AGENT_ACCOUNT,
+    local: true,
+    agent: "agy-acp",
+    state: AgentState.READY,
+    accountModels: [{ id: "acct-model" }],
+  });
+  expect(draftChoices([agyOut], [acct], [])).toMatchObject({ agent: "agy-acp", provider: "" });
+  expect(draftChoices([agyOff], [acct], [])).toMatchObject({
+    agent: "agy-acp",
+    provider: "",
+    model: "",
+  });
+  // Choosing the local agent account explicitly picks its own model (or "" if empty).
+  expect(draftChoices([agyOut], [acct], [], { provider: "acct-a" })).toMatchObject({
+    agent: "agy-acp",
+    provider: "acct-a",
+    model: "acct-model",
+  });
+  const emptyAcct = create(ProviderSchema, { ...acct, id: "acct-b", accountModels: [] });
+  expect(draftChoices([agyOut], [emptyAcct], [], { provider: "acct-b" })).toMatchObject({
+    agent: "agy-acp",
+    provider: "acct-b",
+    model: "",
+  });
+});

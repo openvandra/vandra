@@ -48,10 +48,12 @@ export function draftChoices(
   const providerId = picked.provider ?? ofAgent[0]?.provider;
   const usable = providersFor(providers, agent);
   // A signed-out agent's own configuration cannot run, nor one turned
-  // off: its first provider stands in.
+  // off: its first non-local-account provider stands in. Local agent accounts
+  // are explicit choices only and never stand in for the default sign-in.
+  const standIns = usable.filter((p) => p.kind !== ProviderKind.AGENT_ACCOUNT);
   const provider =
     usable.find((p) => p.id === providerId) ??
-    (agent.ownOff || agent.state === AgentState.SIGNED_OUT ? usable[0] : undefined);
+    (agent.ownOff || agent.state === AgentState.SIGNED_OUT ? standIns[0] : undefined);
   const providerKey = provider?.id ?? "";
   // A model picked for the own configuration is not the stand-in's.
   const kept = provider && provider.id !== providerId ? {} : picked;
@@ -64,15 +66,18 @@ export function draftChoices(
   const ofProvider = ofAgent.filter((u) => u.provider === providerKey);
   const remembered = kept.model ?? ofProvider.find((u) => !hidden?.has(u.model))?.model;
   // Through a provider a model is named, never the agent's default; a
-  // bridge's models and efforts are its engine's, whose default is one.
+  // bridge's or local agent account's models include its own default.
   const bridged = provider?.kind === ProviderKind.BRIDGE;
+  const agentAccount = provider?.kind === ProviderKind.AGENT_ACCOUNT;
   const model = ownUnavailable
     ? ""
     : bridged
       ? (remembered ?? "")
-      : provider
-        ? remembered || models[0]?.id || ""
-        : (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "");
+      : agentAccount
+        ? (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "")
+        : provider
+          ? remembered || models[0]?.id || ""
+          : (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "");
   const effort = kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "";
   const permission = picked.permission ?? ofAgent[0]?.permission;
   return {

@@ -1,15 +1,17 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentSchema, ModelIdsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
+import { AgentSchema, AgentState, ModelIdsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { choiceLabel } from "./choiceLabel.ts";
 import { modelId } from "./modelId.ts";
 import {
   agentNames,
   modelsWith,
+  providerAddress,
   providerLabel,
   providerReach,
   providersFor,
   usersOf,
+  usesProviders,
 } from "./providers.ts";
 
 const agent = create(AgentSchema, {
@@ -101,6 +103,43 @@ describe("providers", () => {
     expect(usersOf(account, agents)).toEqual([agent]);
     expect(usersOf(other, [agent])).toEqual([]);
     expect(agentNames([{ ...agent, name: "" }])).toBe("claude");
+  });
+
+  it("scopes local agent accounts to their owning agent and never borrows default models", () => {
+    const agy = create(AgentSchema, {
+      id: "agy-acp",
+      name: "Antigravity",
+      agentAccounts: true,
+      models: [{ id: "default-only", name: "Default Only" }],
+    });
+    const noAccounts = create(AgentSchema, { id: "agy-acp", agentAccounts: false });
+    const readyAcct = create(ProviderSchema, {
+      id: "acct-a",
+      name: "Work",
+      kind: ProviderKind.AGENT_ACCOUNT,
+      local: true,
+      agent: "agy-acp",
+      state: AgentState.READY,
+      account: { label: "Google AI Pro", email: "work@example.com" },
+      accountModels: [{ id: "gemini-2.5-pro", name: "Gemini 2.5 Pro" }],
+    });
+    const emptyAcct = create(ProviderSchema, {
+      id: "acct-b",
+      name: "Empty",
+      kind: ProviderKind.AGENT_ACCOUNT,
+      local: true,
+      agent: "agy-acp",
+      state: AgentState.SIGNED_OUT,
+    });
+    expect(usesProviders(agy)).toBe(true);
+    expect(usesProviders(noAccounts)).toBe(false);
+    expect(providersFor([readyAcct, account], agy).map((p) => p.id)).toEqual(["acct-a"]);
+    expect(providersFor([readyAcct], codex)).toEqual([]);
+    expect(providersFor([readyAcct], noAccounts)).toEqual([]);
+    expect(modelsWith(agy, readyAcct).map((m) => m.id)).toEqual(["gemini-2.5-pro"]);
+    expect(modelsWith(agy, emptyAcct)).toEqual([]);
+    expect(providerAddress(readyAcct)).toBe("Google AI Pro · work@example.com");
+    expect(providerAddress(emptyAcct)).toBe("Signed out");
   });
 });
 

@@ -1,9 +1,10 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { equals } from "@bufbuild/protobuf";
-import { ApiIcon } from "@hugeicons/core-free-icons";
+import { ApiIcon, LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
+  AgentState,
   type AppCommands,
   type CatalogProvider,
   newId,
@@ -37,7 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Masked, useMasking } from "../shared/Masked.tsx";
+import { Masked, MaskedText, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PrivateError } from "../shared/PrivateError.tsx";
@@ -65,6 +66,7 @@ import {
 } from "./providers.ts";
 import { dialectsOf, draftOf, loopbackHost, type TargetDraft, targetOf } from "./providerTarget.ts";
 import { navigate, type Route, routeHref } from "./route.ts";
+import { useProviderSignIn } from "./useProviderSignIn.ts";
 
 // ProviderMachine is a machine of the Network a provider can be kept on,
 // with its Node's client and commands, which save it there.
@@ -114,17 +116,22 @@ export function ProviderForm({
   const [destinationId] = useState(newId);
   const kind = provider?.kind ?? preset?.kind ?? ProviderKind.ENDPOINT;
   const endpoint = kind === ProviderKind.ENDPOINT;
+  const agentAccount = kind === ProviderKind.AGENT_ACCOUNT;
+  const agentId = provider?.agent ?? preset?.agent ?? "";
   const [name, setName] = useState(provider?.name ?? preset?.name ?? "");
   const [draft, setDraft] = useState<TargetDraft>(() => draftOf(provider, preset?.catalog?.id));
   const [secret, setSecret] = useState("");
   const [noKey, setNoKey] = useState(provider?.noKey ?? false);
-  const [keep, setKeep] = useState<Home>(home);
+  const localHome: Home = "node" in home ? home : { node: selected };
+  const [keep, setKeep] = useState<Home>(agentAccount ? localHome : home);
+  const effectiveKeep: Home = agentAccount ? localHome : keep;
   const [models, setModels] = useState<Chosen>(() =>
     Object.fromEntries(Object.entries(provider?.models ?? {}).map(([d, m]) => [d, m.ids])),
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [signInCode, setSignInCode] = useState("");
   const catalog =
     draft.kind === "catalog" ? catalogs.find((c) => c.id === draft.provider) : undefined;
   const wanted = spokenDialects(agents);
@@ -135,20 +142,31 @@ export function ProviderForm({
   const resolution = useResolution(client, asked ? target : undefined, dialects);
   const resolves = resolution !== undefined && resolution.problems.length === 0;
   const machine = (key: string) => machines.find((m) => m.key === key);
-  const plan = savePlan(provider?.id, home, keep, selected, machines);
+  const plan = savePlan(
+    provider?.id,
+    agentAccount ? localHome : home,
+    effectiveKeep,
+    selected,
+    machines,
+  );
   // Only a relay or a local server can take no key.
   const keyless = endpoint && draft.kind === "manual" && noKey;
   // One that took none needs its key once it takes one.
   const needsKey =
-    plan.kind !== "unreachable" && !keyless && (plan.needsKey || provider?.noKey === true);
+    !agentAccount &&
+    plan.kind !== "unreachable" &&
+    !keyless &&
+    (plan.needsKey || provider?.noKey === true);
   // fetcher lists the models: the Node that saves, never another.
   const fetcher = fetchVia(plan, id, machines);
   const ready =
     name.trim() !== "" &&
     (!endpoint || (asked && resolves)) &&
+    (!agentAccount || agentId !== "") &&
     plan.kind !== "unreachable" &&
     (!needsKey || secret.trim() !== "");
-  const keptOn = "node" in keep ? machine(keep.node) : undefined;
+  const keptOn = "node" in effectiveKeep ? machine(effectiveKeep.node) : undefined;
+  const signIn = useProviderSignIn(agentAccount ? (keptOn?.client ?? client) : undefined);
   const destinations = machines.map((m, index) => ({
     value: m.key,
     label: masked ? `#${index + 1} ***` : m.name,
@@ -156,9 +174,14 @@ export function ProviderForm({
   // Kept on every machine, a URL naming the machine it is used on reaches
   // each one's own server.
   const ownHost =
-    endpoint && !("node" in keep) && machines.length > 1 ? loopbackHost(draft) : undefined;
-  const users = usersOf({ kind, dialects }, agents);
-  const address = providerAddress({ kind, target });
+    endpoint && !("node" in effectiveKeep) && machines.length > 1 ? loopbackHost(draft) : undefined;
+  const users = usersOf({ kind, dialects, ...(agentId ? { agent: agentId } : {}) }, agents);
+  const address = providerAddress({
+    kind,
+    target,
+    ...(provider?.account ? { account: provider.account } : {}),
+    ...(provider ? { state: provider.state } : {}),
+  });
   const catalogName = (id: string) => catalogs.find((c) => c.id === id)?.name || id;
   // A live machine's reach, when a command is about to be sent.
   const reachable = (key: string) => machine(key)?.client.state === "connected";
@@ -173,12 +196,14 @@ export function ProviderForm({
       save: (to, saved) =>
         machine(to)!.commands.saveProvider({
           ...saved,
+          local: agentAccount ? true : saved.local,
           name: name.trim(),
           kind,
           ...(endpoint ? { target } : {}),
+          ...(agentAccount ? { agent: agentId } : {}),
           dialects: endpoint ? dialects : [],
-          secret: keyless ? "" : secret.trim(),
-          noKey: keyless,
+          secret: agentAccount || keyless ? "" : secret.trim(),
+          noKey: agentAccount ? false : keyless,
           // Models of a dialect no longer used go with it.
           models: endpoint ? chosenFor(models, dialects) : {},
         }),
@@ -265,7 +290,7 @@ export function ProviderForm({
             <Switch id="provider-no-key" checked={noKey} onCheckedChange={setNoKey} />
           </Field>
         )}
-        {!keyless && (
+        {!keyless && !agentAccount && (
           <Field orientation="responsive">
             <FieldLabel htmlFor="provider-secret">
               {t(endpoint ? "providers.key" : "providers.token")}
@@ -291,61 +316,213 @@ export function ProviderForm({
             )}
           </Field>
         )}
-        <Field orientation="responsive">
-          <FieldLabel>{t("providers.keptOn")}</FieldLabel>
-          <Select
-            items={[{ value: allMachines, label: t("providers.everywhere") }, ...destinations]}
-            value={"node" in keep ? keep.node : allMachines}
-            onValueChange={(v) => {
-              if (typeof v === "string") setKeep(v === allMachines ? everywhere : { node: v });
-            }}
-          >
-            <SelectTrigger className="w-full min-w-0" aria-label={t("providers.keptOn")}>
-              <SelectValue>
-                {keptOn ? (
-                  <span className="flex items-center gap-2">
-                    <NodeIcon os={keptOn.os} />
-                    {destinations.find((d) => d.value === keptOn.key)?.label}
+        {agentAccount ? (
+          <Field orientation="responsive">
+            <FieldLabel>{t("providers.keptOn")}</FieldLabel>
+            <div className="flex flex-col gap-1">
+              <span className="flex items-center gap-2 text-sm">
+                {keptOn && <NodeIcon os={keptOn.os} />}
+                {providerReach(keptOn?.name, masked)}
+              </span>
+              <FieldDescription>{t("providers.agentAccountLocalHint")}</FieldDescription>
+              {plan.kind === "unreachable" && (
+                <PrivateError>
+                  {t("providers.unreachable", {
+                    node: masked ? "***" : (machine(plan.node)?.name ?? plan.node),
+                  })}
+                </PrivateError>
+              )}
+            </div>
+          </Field>
+        ) : (
+          <Field orientation="responsive">
+            <FieldLabel>{t("providers.keptOn")}</FieldLabel>
+            <Select
+              items={[{ value: allMachines, label: t("providers.everywhere") }, ...destinations]}
+              value={"node" in keep ? keep.node : allMachines}
+              onValueChange={(v) => {
+                if (typeof v === "string") setKeep(v === allMachines ? everywhere : { node: v });
+              }}
+            >
+              <SelectTrigger className="w-full min-w-0" aria-label={t("providers.keptOn")}>
+                <SelectValue>
+                  {keptOn ? (
+                    <span className="flex items-center gap-2">
+                      <NodeIcon os={keptOn.os} />
+                      {destinations.find((d) => d.value === keptOn.key)?.label}
+                    </span>
+                  ) : (
+                    t("providers.everywhere")
+                  )}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={allMachines}>{t("providers.everywhere")}</SelectItem>
+                {machines.map((m, index) => (
+                  <SelectItem key={m.key} value={m.key}>
+                    <NodeIcon os={m.os} />
+                    {destinations[index]!.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {masked && machines.length > 0 && (
+              <FieldDescription className="flex flex-wrap gap-2">
+                {machines.map((m, index) => (
+                  <span key={m.key}>
+                    #{index + 1} <Masked value={m.name} />
                   </span>
-                ) : (
-                  t("providers.everywhere")
-                )}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={allMachines}>{t("providers.everywhere")}</SelectItem>
-              {machines.map((m, index) => (
-                <SelectItem key={m.key} value={m.key}>
-                  <NodeIcon os={m.os} />
-                  {destinations[index]!.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {masked && machines.length > 0 && (
-            <FieldDescription className="flex flex-wrap gap-2">
-              {machines.map((m, index) => (
-                <span key={m.key}>
-                  #{index + 1} <Masked value={m.name} />
-                </span>
-              ))}
-            </FieldDescription>
-          )}
-          {ownHost && (
-            <FieldDescription>
-              {t("providers.loopbackEverywhere", { host: ownHost })}
-            </FieldDescription>
-          )}
-          {plan.kind === "unreachable" && (
-            <PrivateError>
-              {t("providers.unreachable", {
-                node: masked ? "***" : (machine(plan.node)?.name ?? plan.node),
-              })}
-            </PrivateError>
-          )}
-        </Field>
+                ))}
+              </FieldDescription>
+            )}
+            {ownHost && (
+              <FieldDescription>
+                {t("providers.loopbackEverywhere", { host: ownHost })}
+              </FieldDescription>
+            )}
+            {plan.kind === "unreachable" && (
+              <PrivateError>
+                {t("providers.unreachable", {
+                  node: masked ? "***" : (machine(plan.node)?.name ?? plan.node),
+                })}
+              </PrivateError>
+            )}
+          </Field>
+        )}
         {error && <PrivateError>{error}</PrivateError>}
       </FieldGroup>
+      {agentAccount && provider && (
+        <AgentAppProjectSection title={t("providers.accountSignIn")}>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-muted-foreground text-sm">
+                {provider.state === AgentState.READY ? (
+                  <MaskedText
+                    value={
+                      [provider.account?.label, provider.account?.email]
+                        .filter(Boolean)
+                        .join(" · ") || t("providers.keepSecretPlain")
+                    }
+                  />
+                ) : (
+                  t("providers.ownSignedOut")
+                )}
+              </span>
+              {!signIn.state && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || plan.kind === "unreachable"}
+                  onClick={() => {
+                    setSignInCode("");
+                    void signIn.start(provider.id);
+                  }}
+                >
+                  {t(provider.state === AgentState.READY ? "providers.reSignIn" : "agents.signIn")}
+                </Button>
+              )}
+            </div>
+            {signIn.state && (
+              <div className="flex flex-col gap-3 rounded-lg bg-muted p-4">
+                {signIn.state.phase === "failed" ? (
+                  <>
+                    <PrivateError>
+                      {t("agents.signInFailed", { problem: signIn.state.problem ?? "" })}
+                    </PrivateError>
+                    <div>
+                      <Button type="button" size="sm" variant="ghost" onClick={signIn.cancel}>
+                        {t("dialog.cancel")}
+                      </Button>
+                    </div>
+                  </>
+                ) : signIn.state.phase === "starting" ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground text-sm">
+                      {t("providers.signInStarting")}
+                    </span>
+                    <Button type="button" size="sm" variant="ghost" onClick={signIn.cancel}>
+                      {t("dialog.cancel")}
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-muted-foreground text-xs">{t("providers.signInStepOpen")}</p>
+                    {!masked && signIn.state.challenge?.url && (
+                      <a
+                        href={signIn.state.challenge.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-w-0 items-center gap-1 text-foreground text-sm underline underline-offset-4"
+                      >
+                        <span className="truncate">
+                          {shownSignInUrl(signIn.state.challenge.url)}
+                        </span>
+                        <HugeiconsIcon
+                          icon={LinkSquare02Icon}
+                          strokeWidth={2}
+                          className="size-3 shrink-0"
+                        />
+                      </a>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        id="provider-signin-code"
+                        type="password"
+                        value={signInCode}
+                        placeholder={t("providers.signInCodePlaceholder")}
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={signIn.state.phase === "submitting"}
+                        onChange={(e) => setSignInCode(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const trimmed = signInCode.trim();
+                            if (trimmed && signIn.state?.phase === "challenge") {
+                              setSignInCode("");
+                              void signIn.submit(trimmed);
+                            }
+                          }
+                        }}
+                        className="min-w-0 flex-1"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={signIn.state.phase === "submitting" || signInCode.trim() === ""}
+                        onClick={() => {
+                          const trimmed = signInCode.trim();
+                          if (!trimmed) return;
+                          setSignInCode("");
+                          void signIn.submit(trimmed);
+                        }}
+                      >
+                        {t(
+                          signIn.state.phase === "submitting"
+                            ? "providers.signInSubmitting"
+                            : "providers.signInSubmit",
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setSignInCode("");
+                          signIn.cancel();
+                        }}
+                      >
+                        {t("dialog.cancel")}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </AgentAppProjectSection>
+      )}
       {endpoint && (
         <ProviderModels
           client={fetcher && machine(fetcher.node)?.client}
@@ -398,7 +575,9 @@ export function ProviderForm({
               <AlertDialogTitle>
                 {t("providers.deleteTitle", { name: providerLabel(provider.name, false, masked) })}
               </AlertDialogTitle>
-              <AlertDialogDescription>{t("providers.deleteHint")}</AlertDialogDescription>
+              <AlertDialogDescription>
+                {t(agentAccount ? "providers.deleteAgentAccountHint" : "providers.deleteHint")}
+              </AlertDialogDescription>
             </AlertDialogHeader>
             {error && <PrivateError>{error}</PrivateError>}
             <AlertDialogFooter>
@@ -412,6 +591,15 @@ export function ProviderForm({
       )}
     </form>
   );
+}
+
+function shownSignInUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+  } catch {
+    return url;
+  }
 }
 
 // useResolution is the Node's resolution of target for dialects, asked

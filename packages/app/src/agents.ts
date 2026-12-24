@@ -27,7 +27,13 @@ import {
   RemoveAgentSchema,
   UpdateAgentSchema,
 } from "./gen/vandra/app/v1/agent_manage_pb.ts";
-import type { Agent } from "./gen/vandra/app/v1/app_pb.ts";
+import {
+  type Agent,
+  type ProviderSignInEvent,
+  ProviderSignInEventSchema,
+  ProviderSignInReplySchema,
+  ProviderSignInSchema,
+} from "./gen/vandra/app/v1/app_pb.ts";
 import { encode } from "./uri.ts";
 
 export * from "./gen/vandra/app/v1/agent_manage_pb.ts";
@@ -116,6 +122,40 @@ export async function signInAgent(
     async next() {
       const data = await ch.recv();
       return data === null ? null : fromBinary(AgentSignInEventSchema, data);
+    },
+    end: () => ch.abandon(),
+  };
+}
+
+// ProviderSignInFollow is a local agent account's sign-in, for this device alone.
+export interface ProviderSignInFollow {
+  // next resolves with the Node's next event, or null once it has ended
+  // the channel.
+  next(): Promise<ProviderSignInEvent | null>;
+  // reply submits the authorization code or callback URL to the Node.
+  reply(code: string): Promise<void>;
+  // end cancels the sign-in.
+  end(): void;
+}
+
+// signInProvider starts a local agent account's sign-in on the Node.
+export async function signInProvider(
+  client: Pick<Remote, "openChannel">,
+  provider: string,
+): Promise<ProviderSignInFollow> {
+  const ch = await client.openChannel(
+    declared(API.providerSignIn).name,
+    toBinary(ProviderSignInSchema, create(ProviderSignInSchema, { provider })),
+  );
+  return {
+    async next() {
+      const data = await ch.recv();
+      return data === null ? null : fromBinary(ProviderSignInEventSchema, data);
+    },
+    async reply(code: string) {
+      await ch.send(
+        toBinary(ProviderSignInReplySchema, create(ProviderSignInReplySchema, { code })),
+      );
     },
     end: () => ch.abandon(),
   };

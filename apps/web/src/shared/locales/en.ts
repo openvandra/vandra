@@ -1379,7 +1379,18 @@ export const en = {
   "providers.title": "Providers",
   "providers.services": "Services",
   "providers.compatible": "Compatible",
-  "providers.accounts": "Claude accounts",
+  "providers.accounts": "Accounts",
+  "providers.agentAccountName": "{agent} account",
+  "providers.accountSignIn": "Sign-in",
+  "providers.reSignIn": "Re-sign in",
+  "providers.signInStarting": "Starting sign-in…",
+  "providers.signInStepOpen":
+    "Open the sign-in link in your browser, then paste the authorization code or callback URL below.",
+  "providers.signInCodePlaceholder": "Authorization code or callback URL",
+  "providers.signInSubmit": "Continue",
+  "providers.signInSubmitting": "Signing in…",
+  "providers.agentAccountLocalHint":
+    "Stays on this machine only and is never shared with other machines.",
   "providers.add": "Add",
   "providers.own": "Own configuration",
   "providers.ownOff": "Off",
@@ -1408,6 +1419,8 @@ export const en = {
   "providers.deleteTitle": "Delete {name}?",
   "providers.deleteHint":
     "Its key leaves every machine. Conversations using it need another provider.",
+  "providers.deleteAgentAccountHint":
+    "Only this account's isolated login on this machine is removed. The agent's default sign-in is unchanged.",
   "providers.noAgents": "No agent here can use a provider",
   "providers.name": "Name",
   "providers.baseUrl": "Base URL",

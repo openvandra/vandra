@@ -1399,7 +1399,17 @@ export const ja = {
   "providers.title": "プロバイダー",
   "providers.services": "サービス",
   "providers.compatible": "互換性あり",
-  "providers.accounts": "Claude アカウント",
+  "providers.accounts": "アカウント",
+  "providers.agentAccountName": "{agent} アカウント",
+  "providers.accountSignIn": "サインイン",
+  "providers.reSignIn": "再サインイン",
+  "providers.signInStarting": "サインインを開始しています…",
+  "providers.signInStepOpen":
+    "ブラウザでサインインリンクを開き、認可コードまたはコールバック URL を下に貼り付けてください。",
+  "providers.signInCodePlaceholder": "認可コードまたはコールバック URL",
+  "providers.signInSubmit": "続行",
+  "providers.signInSubmitting": "サインイン中…",
+  "providers.agentAccountLocalHint": "このマシンにのみ保存され、他のマシンには共有されません。",
   "providers.add": "追加",
   "providers.own": "独自設定",
   "providers.ownOff": "オフ",
@@ -1428,6 +1438,8 @@ export const ja = {
   "providers.deleteTitle": "{name} を削除しますか？",
   "providers.deleteHint":
     "キーはすべてのマシンから削除されます。そのキーを使用している会話には別のプロバイダーが必要です。",
+  "providers.deleteAgentAccountHint":
+    "このマシン上のこのアカウントの分離ログインのみを削除します。エージェントの既定サインインは変更されません。",
   "providers.noAgents": "このマシンではプロバイダーを使用できるエージェントがありません",
   "providers.name": "名前",
   "providers.baseUrl": "ベース URL",

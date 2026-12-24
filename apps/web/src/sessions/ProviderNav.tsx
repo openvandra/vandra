@@ -1,5 +1,5 @@
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { Agent, Provider } from "@vandra/app";
+import { type Agent, type Provider, ProviderKind } from "@vandra/app";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";
 import {
   Item,
@@ -61,7 +61,10 @@ export function ProviderNav({ agents, limits, places, route, ownerName }: Props)
   );
 }
 
-const modelCount = (p: Provider) => new Set(Object.values(p.models).flatMap((m) => m.ids)).size;
+const modelCount = (p: Provider) =>
+  p.kind === ProviderKind.AGENT_ACCOUNT
+    ? p.accountModels.filter((m) => m.id !== "").length
+    : new Set(Object.values(p.models).flatMap((m) => m.ids)).size;
 
 function ProviderLink({
   agents,
