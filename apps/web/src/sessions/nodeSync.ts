@@ -10,6 +10,6 @@ export function nodeSync(mirrors: readonly Pick<Mirror, "collection" | "synced">
     mirrors.some((m) => m.collection === collection && m.synced);
   return {
     synced: viewCollections.every(synced),
-    composerSynced: synced(AGENTS) && synced(PROVIDERS),
+    composerSynced: synced(AGENTS) && synced(PROVIDERS) && synced(SESSIONS),
   };
 }

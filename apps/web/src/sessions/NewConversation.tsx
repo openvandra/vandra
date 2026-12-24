@@ -326,7 +326,7 @@ export function NewConversation({
           </PopoverContent>
         </Popover>
       )}
-      {agent && (
+      {synced && agent && (
         <>
           <ComposerPinned>
             <ModelPicker
