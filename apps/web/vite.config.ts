@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { buildVersion } from "./src/shared/buildVersion.ts";
 
 const preloadApp: Plugin = {
   name: "preload-app",
@@ -34,6 +35,8 @@ const publishManuals: Plugin = {
 
 // The Node serves the build from internal/webui/dist.
 export default defineConfig({
+  // Only a release number from the build may reach a browser report.
+  define: { "import.meta.env.VANDRA_RELEASE": JSON.stringify(buildVersion(process.env.VERSION)) },
   plugins: [react(), tailwindcss(), preloadApp, publishManuals],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: { outDir: "../../internal/webui/dist", emptyOutDir: true },

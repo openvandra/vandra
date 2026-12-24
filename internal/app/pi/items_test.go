@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -176,5 +178,20 @@ func TestSessionInfoNamesTheSession(t *testing.T) {
 	}
 	if got := a.LineTitle([]byte(`{"type":"message","name":"session_info"}`)); got != "" {
 		t.Fatalf("a message named %q", got)
+	}
+}
+
+func TestLargeCatalogKeepsLaterProvidersSelectable(t *testing.T) {
+	var models []availableModel
+	for i := range 3 * app.MaxOfferedModels {
+		models = append(models, availableModel{Provider: "large", ID: fmt.Sprint(i)})
+	}
+	models = append(models, availableModel{Provider: "small", ID: "only"})
+	catalog := (&Agent{}).catalog(models)
+	if len(catalog.Models) != app.MaxOfferedModels || catalog.Models[0].Id != "large/0" || catalog.Models[app.MaxOfferedModels-1].Id != "small/only" {
+		t.Fatalf("got %d models ending with %q", len(catalog.Models), catalog.Models[len(catalog.Models)-1].Id)
+	}
+	if len(catalog.OwnProviders) != 2 || !slices.Equal(catalog.OwnProviders[1].Models, []string{"small/only"}) {
+		t.Fatal("missing provider association")
 	}
 }

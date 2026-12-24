@@ -11,7 +11,7 @@ import (
 
 func manageName(name string) bool {
 	switch name {
-	case "session.update", "session.compact", "session.archive":
+	case "session.update", "session.compact":
 		return true
 	}
 	return false
@@ -24,8 +24,6 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 		m = &apppb.UpdateSession{}
 	case "session.compact":
 		m = &apppb.CompactSession{}
-	case "session.archive":
-		m = &apppb.ArchiveSession{}
 	default:
 		return forbidden()
 	}
@@ -52,10 +50,6 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 		return a.updateSessionCmd(c.Tx, c.Peer, v, nil)
 	case *apppb.CompactSession:
 		return a.compactCall(c, v, &apppb.QueuedMessage{Guest: guest})
-	case *apppb.ArchiveSession:
-		// The share covers its session alone, not those it started, which
-		// archiving it would archive too.
-		return a.archiveWithin(c.Tx, v, func(s *apppb.Session) bool { return s.GetId() == g.GetSession() })
 	default:
 		return forbidden()
 	}

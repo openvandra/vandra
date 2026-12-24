@@ -21,7 +21,22 @@ func capabilitiesFor(id string, agent Agent) *apppb.SessionCapabilities {
 type sessionCapabilities struct{ a *App }
 
 func (q sessionCapabilities) Query(_ context.Context, _ keywire.Peer, _ []byte) ([]byte, error) {
-	return proto.Marshal(capabilitiesFor("claude", q.a.agent("claude")))
+	return proto.Marshal(&apppb.SessionCapabilities{
+		ClaudeAutoMemory: capabilitiesFor("claude", q.a.agent("claude")).GetClaudeAutoMemory(),
+		ArchiveCascade:   true,
+	})
+}
+
+func requireArchiveCascade(ctx context.Context, cl *state.Client) error {
+	b, err := cl.Query(ctx, sessionCapabilitiesQuery, nil)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var caps apppb.SessionCapabilities
+	if err != nil || proto.Unmarshal(b, &caps) != nil || !caps.GetArchiveCascade() {
+		return archiveUpgrade()
+	}
+	return nil
 }
 
 // Older Nodes discard unknown fields in both JSON session actions and

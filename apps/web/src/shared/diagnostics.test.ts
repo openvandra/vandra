@@ -33,6 +33,18 @@ it("keeps the redacted render failure when import recovery starts but cannot nav
   expect(report).not.toContain("hidden.js");
 });
 
+it("reports the web release when there is no shell version", () => {
+  const now = () => 5000;
+  const log = diagnostics(now, "1.2.3");
+  expect(log.report("Linux")).toContain("OS=Linux version=1.2.3");
+  expect(log.report("Android", "1.2.4")).toContain("OS=Android version=1.2.4");
+  for (const version of ["", "1.2.3-private", "1.2.3?token=private"]) {
+    const report = diagnostics(now, version).report("Linux");
+    expect(report).toContain("OS=Linux version=unknown");
+    expect(report).not.toContain("private");
+  }
+});
+
 it("allows bounded clock skew for live Node events and recently completed turns", () => {
   const log = diagnostics(() => 600000);
   log.nodeEvent(

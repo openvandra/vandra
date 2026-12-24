@@ -571,7 +571,7 @@ type App struct {
 	pendingAsks map[string]map[string]struct{}
 	sends       map[string]*rate.Limiter
 	wake        chan struct{}
-	turns       sync.WaitGroup
+	turns       workGroup
 	// stall is how long a turn may stay silent; see watch.
 	stall              time.Duration
 	workWait, workPoll time.Duration
@@ -733,10 +733,10 @@ type App struct {
 	takeOvers     chan takeOverAsk
 	elsewherePoke chan struct{}
 	// stopAsks are what sessions' processes are asked to do, and stopping
-	// the sessions whose processes are being stopped or started; guarded
-	// by mu.
-	stopAsks map[string]stopAsk
-	stopping map[string]struct{}
+	// what is being done of it; guarded by mu.
+	stopAsks  map[string]stopAsk
+	stopping  map[string]stopAsk
+	archiving map[string]bool
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
@@ -750,6 +750,9 @@ type App struct {
 	// tasked are the sessions shown with background tasks running, as the
 	// background loop last left them.
 	tasked atomic.Pointer[map[string]struct{}]
+	// outlived are the sessions whose process runs none of the tasks their
+	// transcript, as read then, has running: an earlier one began them.
+	outlived atomic.Pointer[map[string]taskSnapshot]
 	// outside is what the elsewhere loop last found running outside this
 	// Node, by past id, for the history loop to keep on its entries.
 	outside atomic.Pointer[map[string]*apppb.Elsewhere]
@@ -825,7 +828,8 @@ func New(offered ...Offered) *App {
 		takeOvers:            make(chan takeOverAsk, 16),
 		elsewherePoke:        make(chan struct{}, 1),
 		stopAsks:             map[string]stopAsk{},
-		stopping:             map[string]struct{}{},
+		stopping:             map[string]stopAsk{},
+		archiving:            map[string]bool{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
 		backgroundCheck:      make(chan chan error),
@@ -931,7 +935,8 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked(sendCommand, a.sendHandler)
 	r.Handle(waitCommand, resultCommand(messageWaiter{a}.Query))
 	r.HandleUnlocked(fileShowCommand, a.turnShowHandler)
-	r.HandleQuery(actQuery, sessionActor{a})
+	r.HandleQuery(actQuery, sessionActor{a, actQuery})
+	r.HandleQuery(archiveActQuery, sessionActor{a, archiveActQuery})
 	r.HandleQuery(sessionCapabilitiesQuery, sessionCapabilities{a})
 	r.HandleChannel(bridgeChannel, a.serveRemoteBridge)
 	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
@@ -1008,6 +1013,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(tokenChangedQuery, tokensTold{a})
 	r.HandleQuery(tokenForwardQuery, tokenForwarder{a, tokenForwardQuery})
 	r.HandleUnlocked(tokenForwardCommand, unlockedCommand(tokenForwarder{a, tokenForwardCommand}.Query), state.WithDeadline(apiCallLimit))
+	r.HandleUnlocked(tokenArchiveCommand, unlockedCommand(tokenForwarder{a, tokenArchiveCommand}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleQuery(voiceChangedQuery, voiceTold{a})
 	r.HandleQuery(sharedAntigravityQuery, antigravitySharer{a})
 	r.HandleQuery(antigravityChangedQuery, antigravityTold{a})
@@ -1025,6 +1031,9 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(buildQuery, buildTeller{a})
 	r.HandleQuery(consensusRecvQuery, consensusReceiver{a})
 	r.HandleBlobs(consensusBlobs, wholeBlobs{consensusSnapshots{a}})
+	for _, name := range []string{"session.archive", "session.archiveLeaf", "session.archiveReviewed"} {
+		r.HandleUnlocked(name, a.archiveCommand, state.WithDeadline(commandDeadline))
+	}
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {
 			memberHandler := h
@@ -1095,7 +1104,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		a.closeExitConns()
 		a.terminals.shutdown()
-		a.turns.Wait()
+		a.turns.closeAndWait()
 		a.closeOwned(context.Cause(ctx))
 		a.closeExitConns()
 	}()
@@ -1164,6 +1173,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.processesLoop(ctx) })
 	if a.DataDir != "" {
 		a.startResources(ctx)
+		a.turns.Go(func() { a.wakesLoop(ctx) })
 	}
 	a.turns.Go(func() { a.turnScanLoop(ctx) })
 	a.turns.Go(func() { a.ledgerLoop(ctx) })

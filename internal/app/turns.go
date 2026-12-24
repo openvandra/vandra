@@ -572,6 +572,11 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	var agentID string
+	// Before the end commits, so that whoever sees the session idle finds
+	// nothing of the turn still live.
+	if a.liveLogs.end(id, t) {
+		a.liveChanged(id)
+	}
 	committed := a.recordEnd(ctx, id, t, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
@@ -646,9 +651,6 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		return saveSession(tx, s)
 	})
-	if a.liveLogs.end(id, t) {
-		a.liveChanged(id)
-	}
 	// What the turn used of its agent's own plan may be worth reading.
 	if committed && !unconfirmed && agentID != "" && t.ref.Provider == nil {
 		a.readPlanAfterTurn(ctx, id, agentID, t.homeVersion)

@@ -25,18 +25,20 @@ type ModelCataloger interface {
 }
 
 const (
-	// maxOffered bounds the models an agent offers: one that runs on its own
+	// MaxOfferedModels bounds the models an agent offers: one that runs on its own
 	// configuration offers its every provider's, which run past a few dozen.
-	maxOffered      = 256
-	maxEfforts      = 16
-	maxModelText    = 256
-	maxOwnProviders = 256
+	MaxOfferedModels = 256
+	maxEfforts       = 16
+	// MaxOfferedModelID is the byte limit for a model selection sent back to an agent.
+	MaxOfferedModelID = 256
+	maxModelText      = MaxOfferedModelID
+	maxOwnProviders   = 256
 )
 
 func bounded(list []*apppb.Model) []*apppb.Model {
-	list = list[:min(len(list), maxOffered)]
+	list = list[:min(len(list), MaxOfferedModels)]
 	for _, m := range list {
-		m.Id, m.Name, m.Description = truncate(m.GetId(), maxModelText), truncate(m.GetName(), maxModelText), truncate(m.GetDescription(), maxModelText)
+		m.Id, m.Name, m.Description = truncate(m.GetId(), MaxOfferedModelID), truncate(m.GetName(), maxModelText), truncate(m.GetDescription(), maxModelText)
 		m.StandsFor, m.Price = truncate(m.GetStandsFor(), maxModelText), truncate(m.GetPrice(), maxModelText)
 		m.Resolved = truncate(m.GetResolved(), maxModelText)
 		m.Efforts = m.Efforts[:min(len(m.Efforts), maxEfforts)]
@@ -62,11 +64,11 @@ func boundedOwnProviders(list []*apppb.AgentOwnProvider, models []*apppb.Model) 
 			continue
 		}
 		seen[id] = true
-		ids := make([]string, 0, min(len(provider.GetModels()), maxOffered))
+		ids := make([]string, 0, min(len(provider.GetModels()), MaxOfferedModels))
 		modelSeen := map[string]bool{}
 		for _, model := range provider.GetModels() {
-			model = truncate(model, maxModelText)
-			if known[model] && !modelSeen[model] && len(ids) < maxOffered {
+			model = truncate(model, MaxOfferedModelID)
+			if known[model] && !modelSeen[model] && len(ids) < MaxOfferedModels {
 				ids = append(ids, model)
 				modelSeen[model] = true
 			}
@@ -182,9 +184,14 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 		}
 	} else if model != "" || effort != "" {
 		i := slices.IndexFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
+		// An agent with its own provider catalog can take a typed id
+		// while its first list is still being discovered.
+		if len(list) == 0 && provider == "" {
+			if _, ok := as[ModelCataloger](a.agent(s.GetAgent())); !ok {
+				return invalid("agent " + s.GetAgent() + " offers no choice of model")
+			}
+		}
 		switch {
-		case i < 0 && len(list) == 0 && provider == "":
-			return invalid("agent " + s.GetAgent() + " offers no choice of model")
 		case i < 0 && effort != "":
 			return invalid("model " + model + " has no effort " + effort)
 		case i < 0 && !validModel(model):

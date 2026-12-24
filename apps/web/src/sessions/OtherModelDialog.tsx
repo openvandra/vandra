@@ -3,9 +3,7 @@ import { FieldDialog } from "@/components/field-dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { t } from "../shared/messages.ts";
-
-// modelId is how the Node takes a model's id.
-export const modelId = /^[A-Za-z0-9._\-:/@[\]]{1,128}$/;
+import { modelId } from "./modelId.ts";
 
 // OtherModelDialog takes the id of a model the agent does not list.
 export function OtherModelDialog({

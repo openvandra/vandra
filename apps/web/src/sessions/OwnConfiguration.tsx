@@ -1,13 +1,7 @@
 import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { CheckmarkCircle02Icon, RefreshIcon, Settings01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  type Agent,
-  AgentState,
-  type AppCommands,
-  ownProvidersOf,
-  refreshAgents,
-} from "@vandra/app";
+import { type Agent, AgentState, type AppCommands, ownProvidersOf } from "@vandra/app";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,7 +26,7 @@ import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PrivateError } from "../shared/PrivateError.tsx";
 import { agentIcon } from "./agentIcon.tsx";
-import { type OwnNode, ownAgents } from "./providerPlaces.ts";
+import { type OwnNode, ownAgents, refreshOwnConfiguration } from "./providerPlaces.ts";
 
 // OwnConfigurations are a Node's agents' own configurations, as a
 // provider's page: how each signs in, and whether conversations may run
@@ -110,7 +104,7 @@ function OwnSwitch({
     setRefreshAccepted(false);
     onError("");
     try {
-      const out = await refreshAgents(client, agent.id);
+      const out = await refreshOwnConfiguration(client, agent);
       if (!out.accepted) {
         onError(t("command.rejected", { message: out.message }));
         return;

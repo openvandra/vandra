@@ -40,6 +40,8 @@ type shell struct {
 	done    chan struct{}
 	mu      sync.Mutex
 	history [terminalHistory]byte
+	modes   terminalModes
+	redrawn bool
 	written int64
 	changed chan struct{}
 	ended   bool
@@ -164,6 +166,9 @@ func (s *shell) write(stop <-chan struct{}) {
 		case <-stop:
 			return
 		case b := <-s.input:
+			s.mu.Lock()
+			s.redrawn = false
+			s.mu.Unlock()
 			if _, err := s.stream.Write(b); err != nil {
 				return
 			}
@@ -172,11 +177,13 @@ func (s *shell) write(stop <-chan struct{}) {
 }
 
 func (s *shell) read() {
+	s.modes.init()
 	buf := make([]byte, 8192)
 	for {
 		n, err := s.stream.Read(buf)
 		if n > 0 {
 			s.mu.Lock()
+			s.modes.track(buf[:n], s.written)
 			pos := int(s.written % terminalHistory)
 			copied := copy(s.history[pos:], buf[:n])
 			copy(s.history[:], buf[copied:n])
@@ -196,12 +203,25 @@ func (s *shell) screen(at int64) (*apppb.TerminalScreen, int64, <-chan struct{})
 	defer s.mu.Unlock()
 	first := max(0, s.written-terminalHistory)
 	reset := at < first
+	var prefix string
+	if reset && first > 0 && !s.ended {
+		var redraw bool
+		prefix, redraw = s.modes.restore(first)
+		// The retained output can contain only incremental edits. Ask the
+		// editor to redraw without sending any input. Until new input or a
+		// new attachment, a large repaint cannot itself trigger another.
+		if redraw && (at < 0 || !s.redrawn) {
+			s.pty.Redraw()
+			s.redrawn = true
+		}
+	}
 	at = max(at, first)
 	n := int(s.written - at)
 	pos := int(at % terminalHistory)
 	head := min(n, terminalHistory-pos)
-	data := make([]byte, n)
-	copy(data, s.history[pos:pos+head])
-	copy(data[head:], s.history[:n-head])
+	data := make([]byte, 0, len(prefix)+n)
+	data = append(data, prefix...)
+	data = append(data, s.history[pos:pos+head]...)
+	data = append(data, s.history[:n-head]...)
 	return &apppb.TerminalScreen{Data: data, Running: !s.ended, Restart: reset, Shell: s.name}, s.written, s.changed
 }

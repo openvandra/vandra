@@ -1,6 +1,13 @@
+import type { Remote } from "@bowl42/keywire/state";
 import { ApiIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
-import { type Agent, type Provider, ProviderKind } from "@vandra/app";
+import {
+  type Agent,
+  discoverAgentModels,
+  type Provider,
+  ProviderKind,
+  refreshAgents,
+} from "@vandra/app";
 import { t } from "../shared/messages.ts";
 import { type ProviderPreset, presetOf } from "./providerCatalog.ts";
 import { byName, usesProviders } from "./providers.ts";
@@ -90,6 +97,44 @@ export const placeRoute = (place: ProviderPlace, at?: string): Route => {
   const node = place.node ? place.node.route : at;
   return { kind: "providers", selection: place.selection, ...(node ? { node } : {}) };
 };
+
+export const canDiscoverModels = (agent: Agent) =>
+  agent.ownProvidersSupported && !agent.ownOff && !agent.terminal;
+
+// A picker can close or switch agents before discovery finishes. The
+// Node may still publish models, but its reply belongs to the old view.
+export function discoverForPicker(
+  client: Pick<Remote, "command">,
+  agent: string,
+  finish: (status: "ready" | "failed") => void,
+) {
+  let live = true;
+  void discoverAgentModels(client, agent).then(
+    () => live && finish("ready"),
+    () => live && finish("failed"),
+  );
+  return () => {
+    live = false;
+  };
+}
+
+// Refresh the normal catalog first so it can update even when starting an
+// extension takes time. Only agents with their own provider list need the
+// picker request here.
+export async function refreshOwnConfiguration(client: Pick<Remote, "command">, agent: Agent) {
+  const out = await refreshAgents(client, agent.id);
+  if (out.accepted && canDiscoverModels(agent)) await discoverAgentModels(client, agent.id);
+  return out;
+}
+
+// A touch picker keeps its machine and agent choices private until Done.
+// Offer the host Node's own settings, where the reader chooses which
+// agent to refresh. Shared conversations have no workspace Node here.
+export function modelRefreshRoute(node: string | undefined, agents: Agent[]): Route | undefined {
+  if (!node || !agents.some((a) => !a.terminal && a.ownProvidersSupported && usesProviders(a)))
+    return undefined;
+  return { kind: "providers", node, selection: { own: true } };
+}
 
 // ownOffLabel says how many of a Node's own configurations are off: "Off"
 // for all.

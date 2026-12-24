@@ -98,6 +98,34 @@ func TestStopEndsTheTurnThenTheProcessAndStartResumes(t *testing.T) {
 	f.started("next")
 }
 
+// stopFails is a stopGate that cannot tell its process has ended.
+type stopFails struct{ stopGate }
+
+func (g stopFails) StopSession(ctx context.Context, s SessionRef) error {
+	_ = g.stopGate.StopSession(ctx, s)
+	return errors.New("process 7 is still running")
+}
+
+// The session says so, and takes messages again.
+func TestAStopThatMayHaveFailedIsShownAndFreesTheSession(t *testing.T) {
+	calls := make(chan string, 4)
+	f := newFixtureWith(t, func(g *gate) Agent {
+		g.bind = true
+		return stopFails{stopGate{gate: g, calls: calls, turning: new(atomic.Int32)}}
+	})
+	create(f)
+	f.must("process.stop", &apppb.StopSession{SessionId: sid})
+	f.called(calls, "stop:")
+	for f.lastTurn(sid) != "TURN_STATUS_FAILEDprocess 7 is still running" {
+		if f.ctx.Err() != nil {
+			t.Fatalf("last turn %q", f.lastTurn(sid))
+		}
+		time.Sleep(time.Millisecond)
+	}
+	f.must("session.send", send("hello"))
+	f.started("hello")
+}
+
 func TestStartNeedsAConversationAndStopsAnAgentThatKeepsProcesses(t *testing.T) {
 	f, _ := stopFixture(t)
 	create(f)

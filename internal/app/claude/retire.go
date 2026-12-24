@@ -17,14 +17,15 @@ var retireQuiet = 30 * time.Second
 
 // settled says whether cur's process shows no work of its own: it has
 // ended, or is at rest with no turn begun on its own, its session known
-// to have no tasks and it silent for retireQuiet, and what its holder
-// replayed read, where that can be known. Called with a.mu held.
+// to have no tasks and Claude Code listing none, it silent for
+// retireQuiet, and what its holder replayed read, where that can be
+// known. Called with a.mu held.
 func settled(cur *session) bool {
 	p := cur.proc
 	if !p.alive() {
 		return true
 	}
-	return !p.isAwake() && !p.isOutstanding() && p.quietFor() >= retireQuiet &&
+	return !p.isAwake() && !p.isOutstanding() && !p.hasTasks() && p.quietFor() >= retireQuiet &&
 		!cur.doneSince.IsZero() && time.Since(cur.doneSince) >= retireQuiet &&
 		(p.caughtUpNow() || p.replayUnknown)
 }
@@ -75,7 +76,8 @@ func (a *Agent) retireLoop(every time.Duration, poke <-chan struct{}) {
 
 // retireDone learns, for each Claude Code at rest, since when its session
 // is known to have no background tasks, and ends those taken on from an
-// earlier Node that have settled; it says whether any is left to look at
+// earlier Node that have settled, but for those with a wakeup scheduled,
+// which stay as any this Node started; it says whether any is left to look at
 // again. One is marked as ending before it is, so that no turn takes it
 // meanwhile, and a turn waits for it to end before starting another.
 func (a *Agent) retireDone() bool {
@@ -106,13 +108,22 @@ func (a *Agent) retireDone() bool {
 		case cur.doneSince.IsZero():
 			cur.doneSince = time.Now()
 		}
-		ok := !a.closing && cur.retire && settled(cur)
-		if ok {
+		done := !a.closing && cur.retire && settled(cur)
+		kept := done && waking(cur)
+		settles := a.settles
+		switch {
+		case kept:
+			// Only what it scheduled is left: it is this Node's own now.
+			cur.retire = false
+		case done:
 			cur.busy, cur.ending = true, make(chan struct{})
 		}
 		a.mu.Unlock()
-		if ok {
-			a.finish(id, cur)
+		switch {
+		case kept && settles != nil:
+			settles(id)
+		case done && !kept:
+			_ = a.finish(id, cur)
 		}
 	}
 	return true

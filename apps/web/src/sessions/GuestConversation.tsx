@@ -299,8 +299,8 @@ function GuestContent({
       await act(
         stopAndArchive(
           {
-            cancel: () => commands.cancel(session.id),
-            archive: () => commands.archive(session.id),
+            cancelForArchive: () => commands.archiveLeaf(session.id, true),
+            archive: () => commands.archiveLeaf(session.id),
           },
           view.running
             ? () =>
@@ -557,7 +557,11 @@ function GuestContent({
           <div className="relative flex min-h-0 flex-1 flex-col">
             <MessageScrollerProvider autoScroll>
               <MessageScroller className="min-h-0 flex-1">
-                <MessageScrollerViewport aria-label={t("session.conversation")} lang={contentLang}>
+                <MessageScrollerViewport
+                  aria-label={t("session.conversation")}
+                  lang={contentLang}
+                  className="overflow-x-hidden"
+                >
                   <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
                     {epoch.length === 0 && (
                       <MessageScrollerItem>

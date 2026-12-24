@@ -45,6 +45,10 @@ type Held struct {
 	// parts: the holder commits input sent in parts only when it is whole.
 	parts bool
 
+	// agent and holder are the processes, told from any given their ids
+	// later; holder's id is the system's word.
+	agent, holder identity
+
 	out     *outBuffer
 	writeMu sync.Mutex
 	done    chan struct{}
@@ -128,25 +132,24 @@ func spawnHolder(command []string, spec Spec, ready chan<- error) error {
 // Attach serves as the Node of the holder on socket, which then lets go
 // of any Node before.
 func Attach(ctx context.Context, socket string) (*Held, error) {
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "unix", socket)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || refused(err) {
-			_ = os.Remove(socket)
-			return nil, ErrNotHeld
+	ctx, cancel := context.WithTimeout(ctx, 2*sendTimeout)
+	defer cancel()
+	return reach(ctx, socket, func(c net.Conn, holder identity) (*Held, error) {
+		by := time.Now().Add(sendTimeout)
+		if d, ok := ctx.Deadline(); ok && d.Before(by) {
+			by = d
 		}
-		return nil, fmt.Errorf("hold: %w", err)
-	}
-	h, err := greet(c)
-	if err != nil {
-		_ = c.Close()
-		return nil, err
-	}
-	return h, nil
+		h, err := greet(c, by)
+		if err != nil {
+			return nil, err
+		}
+		h.holder = holder
+		return h, nil
+	}, (*Held).Release)
 }
 
-func greet(c net.Conn) (*Held, error) {
-	_ = c.SetReadDeadline(time.Now().Add(sendTimeout))
+func greet(c net.Conn, by time.Time) (*Held, error) {
+	_ = c.SetReadDeadline(by)
 	kind, b, err := readFrame(c)
 	if err != nil {
 		return nil, fmt.Errorf("hold: %w", err)
@@ -159,6 +162,7 @@ func greet(c net.Conn) (*Held, error) {
 		return nil, fmt.Errorf("hold: holder speaks version %d, not %d", hi.Version, holdVersion)
 	}
 	h := &Held{conn: c, Pid: hi.Pid, Tag: hi.Tag, Lost: hi.Lost, Replay: -1, parts: hi.Parts, done: make(chan struct{})}
+	h.agent = identify(hi.Pid)
 	if hi.Output != nil {
 		h.Replay = *hi.Output
 	}
@@ -190,7 +194,7 @@ func (h *Held) read(w *outBuffer) {
 			if _, err := w.Write(b); errors.Is(err, errBehind) {
 				h.err = err
 				w.CloseWithError(io.EOF)
-				_ = h.conn.Close()
+				letGo(h.conn)
 				return
 			} else if err != nil {
 				// Nobody reads any more: the Node let go.
@@ -248,21 +252,23 @@ func (h *Held) Kill()      { _ = h.frame(frameKill, nil) }
 // Forget lets the holder go once the agent has ended, and waits, a while
 // at most, for it to hang up, which it does once no Node can attach.
 func (h *Held) Forget() {
-	_ = h.frame(frameQuit, nil)
-	select {
-	case <-h.done:
-		// Nothing else reads the connection now.
-		_ = h.conn.SetReadDeadline(time.Now().Add(sendTimeout))
-		_, _ = io.Copy(io.Discard, h.conn)
-	default:
-	}
+	within(2*sendTimeout, func() {
+		_ = h.frame(frameQuit, nil)
+		select {
+		case <-h.done:
+			// Nothing else reads the connection now.
+			_ = h.conn.SetReadDeadline(time.Now().Add(sendTimeout))
+			_, _ = io.Copy(io.Discard, h.conn)
+		default:
+		}
+	})
 	h.Release()
 }
 
 // Release lets go of the holder, leaving the agent running for the next
 // Node to attach.
 func (h *Held) Release() {
-	_ = h.conn.Close()
+	letGo(h.conn)
 	_ = h.out.Close()
 }
 
@@ -293,7 +299,7 @@ func (h *Held) WriteContext(ctx context.Context, b []byte) error {
 	}
 	err := write(h.conn, b)
 	if err != nil {
-		_ = h.conn.Close()
+		letGo(h.conn)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()

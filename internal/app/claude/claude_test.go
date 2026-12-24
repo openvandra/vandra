@@ -275,6 +275,25 @@ func TestPromptIsGivenAsTheUsersOwnTurn(t *testing.T) {
 	}
 }
 
+func TestDormantRequiresStoppedProcess(t *testing.T) {
+	h := newHarness(t)
+	if !h.agent.Dormant(t.Context(), h.ref) {
+		t.Fatal("a new session cannot wake")
+	}
+	if _, err := h.turn(ctx(t), "one"); err != nil {
+		t.Fatal(err)
+	}
+	if h.agent.Dormant(t.Context(), h.ref) {
+		t.Fatal("a resting process can wake")
+	}
+	if err := h.agent.StopSession(ctx(t), h.ref); err != nil {
+		t.Fatal(err)
+	}
+	if !h.agent.Dormant(t.Context(), h.ref) {
+		t.Fatal("a stopped session cannot wake")
+	}
+}
+
 func TestProcessOutlivesTurnsAndResumesAfterRestart(t *testing.T) {
 	h := newHarness(t)
 	for _, p := range []string{"one", "two"} {

@@ -29,7 +29,7 @@ import type { LinkLoss } from "../node/retries.ts";
 import { dateTimeFormat, formatNumber } from "../shared/format.ts";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { privateText } from "../shared/masking.ts";
-import { type MessageKey, t } from "../shared/messages.ts";
+import { t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
@@ -43,6 +43,7 @@ import { messageEnvelope } from "./messageEnvelope.ts";
 import type { Entry, TaskNews } from "./model.ts";
 import { modelLabel } from "./modelLabel.ts";
 import { NameVia } from "./NameVia.ts";
+import { NodeNote } from "./NodeNote.tsx";
 import { nodeToolStep } from "./NodeToolStep.tsx";
 import { OpenBeside } from "./OpenBeside.tsx";
 import { Plan } from "./Plan.tsx";
@@ -96,7 +97,7 @@ function ownTitle(e: Tool, status: AgentToolCall["status"]): string {
     return status === "error" ? t("tool.failed", { call }) : call;
   }
   const phase = status === "waiting" ? "running" : status;
-  return t(`tool.${kind.verb}.${phase}` as MessageKey, { title: e.title || e.tool });
+  return t(`tool.${kind.verb}.${phase}`, { title: e.title || e.tool });
 }
 
 // ownDetails is what a call of an unknown kind shows opened: its input and
@@ -320,7 +321,7 @@ export function parts(
                     </AttachmentContent>
                   </Attachment>
                 ))}
-                <span className="whitespace-pre-wrap">{e.text}</span>
+                <span className="wrap-anywhere whitespace-pre-wrap">{e.text}</span>
                 {e.viaToken !== undefined && (
                   <span className="block text-muted-foreground text-xs">
                     {t("message.viaToken", { name: e.viaToken })}
@@ -365,8 +366,10 @@ export function parts(
           content: e.error ? (
             <NoticeError text={e.text} />
           ) : (
-            <Alert>
-              <AlertDescription className="whitespace-pre-wrap">{e.text}</AlertDescription>
+            <Alert className="min-w-0">
+              <AlertDescription className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+                {e.text}
+              </AlertDescription>
             </Alert>
           ),
         });
@@ -485,8 +488,9 @@ export const TurnView = memo(function TurnView({
       via={row.entries.length === 0 ? via : undefined}
     />
   );
+  const note = row.note && <NodeNote note={row.note} />;
   // A turn that failed before its agent showed anything is only why.
-  if (failed && row.entries.length === 0) return failed;
+  if ((failed || note) && row.entries.length === 0) return failed || note;
   const running = row.state === "running";
   const stopped = row.state === "stopped";
   const answer = running ? "" : answerText(row.entries);
@@ -538,6 +542,7 @@ export const TurnView = memo(function TurnView({
         />
         {read.length > 0 && <Sources sources={read} />}
         {failed}
+        {note}
         {!running && (
           <AgentTurnFooter visibility={last ? "always" : "hover"}>
             {answer && (
@@ -671,8 +676,10 @@ function NoticeError({ text }: { text: string }) {
   const more = rest.join("\n").trim();
   return (
     <MessageError
-      title={title}
-      {...(more ? { description: <span className="whitespace-pre-wrap">{more}</span> } : {})}
+      title={<span className="wrap-anywhere">{title}</span>}
+      {...(more
+        ? { description: <span className="wrap-anywhere whitespace-pre-wrap">{more}</span> }
+        : {})}
     />
   );
 }

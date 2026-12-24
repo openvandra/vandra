@@ -9,6 +9,7 @@ import {
   TurnEnd,
   TurnStatus,
 } from "@vandra/app";
+import { buildVersion } from "./buildVersion.ts";
 import { browserError, type ErrorSource, nodeError } from "./diagnosticErrors.ts";
 import { type DiagnosticRefs, diagnosticLabels, diagnosticRefs } from "./diagnosticRefs.ts";
 
@@ -16,10 +17,6 @@ const windowMs = 5 * 60_000;
 const clockSkewMs = 60_000;
 const maxEvents = 32;
 const maxBytes = 8192;
-
-function buildVersion(value?: string) {
-  return value && /^v?\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(value) ? value : "unknown";
-}
 
 function turnResult(outcome: Turn["outcome"]) {
   const status = outcome ? (TurnStatus[outcome.status] ?? "unknown") : "started";
@@ -65,7 +62,7 @@ function allowed(value: string, options: string[]) {
 
 type Entry = { at: number; message: string; refs?: DiagnosticRefs; seq?: bigint };
 
-export function diagnostics(now = Date.now) {
+export function diagnostics(now = Date.now, release?: string) {
   const events: Entry[] = [];
   let view: Entry | undefined;
   let lastFailure: Entry | undefined;
@@ -187,7 +184,7 @@ export function diagnostics(now = Date.now) {
       const snapshot = view && recent(view) ? [format(view)] : [];
       const header = [
         "Vandra diagnostics · redaction v4",
-        `Captured ${new Date(at).toISOString()} OS=${os} version=${buildVersion(version)}`,
+        `Captured ${new Date(at).toISOString()} OS=${os} version=${buildVersion(version ?? release)}`,
         ...snapshot,
         "Recent UI and Node events (5 minutes)",
       ].join("\n");
@@ -218,4 +215,4 @@ export function diagnostics(now = Date.now) {
     },
   };
 }
-export const pageDiagnostics = diagnostics();
+export const pageDiagnostics = diagnostics(Date.now, import.meta.env.VANDRA_RELEASE);

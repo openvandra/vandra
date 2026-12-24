@@ -21,7 +21,14 @@ import { bulkCheck } from "./bulkCheck.ts";
 import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { relative } from "./PastSessions.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
-import { installing, statusShown, updateOffered, updateStatus } from "./update.ts";
+import {
+  installing,
+  statusShown,
+  updateFailure,
+  updateOffered,
+  updateRefused,
+  updateStatus,
+} from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
 // useUpdates is where the Nodes this client reaches, and the app it runs
@@ -37,7 +44,11 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
   // pending until settle, whatever they found.
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const connected = nodes.filter((n) => n.entry.state === "connected" && updates[n.entry.key]);
-  const offered = connected.filter((n) => updateOffered(updates[n.entry.key]));
+  // One that failed to start on a Node is tried again there alone.
+  const offered = connected.filter((n) => {
+    const u = updates[n.entry.key];
+    return updateOffered(u) && !updateRefused(u);
+  });
   const pending = connected.filter((n) => {
     const u = updates[n.entry.key]!;
     return updateOffered(u) || installing(u) || checked.has(n.entry.key);
@@ -130,6 +141,7 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
           : undefined;
         const error = errors[n.entry.key];
         const offered = updateOffered(u);
+        const retry = updateRefused(u);
         const working = u.state === UpdateState.CHECKING || installing(u);
         return (
           <Item key={n.entry.key} size="sm" variant={pending ? "default" : "outline"}>
@@ -152,7 +164,7 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                 )}
                 <span
                   role="status"
-                  className={`min-w-0 ${pending && !error ? "truncate" : "break-words"}`}
+                  className={`min-w-0 ${pending && !error && !updateFailure(u) ? "truncate" : "break-words"}`}
                 >
                   {privateText(
                     error ??
@@ -183,9 +195,9 @@ export function UpdateList({ state, pending }: { state: Updates; pending?: boole
                   size="sm"
                   variant="outline"
                   disabled={busy || !offered}
-                  onClick={() => void install([n])}
+                  onClick={() => void install([n], false, retry ? u?.availableSha256 : "")}
                 >
-                  {t("updates.one")}
+                  {t(retry ? "update.retry" : "updates.one")}
                 </Button>
               )}
             </ItemActions>

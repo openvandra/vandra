@@ -63,7 +63,9 @@ export function TurnFailure({
           : earlier || model || bridge
             ? undefined
             : outcome.error && (
-                <span className="whitespace-pre-wrap">{privateText(outcome.error, masked)}</span>
+                <span className="wrap-anywhere whitespace-pre-wrap">
+                  {privateText(outcome.error, masked)}
+                </span>
               ),
         via,
       )}

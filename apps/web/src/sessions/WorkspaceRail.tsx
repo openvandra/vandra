@@ -4,6 +4,7 @@ import {
   CloudServerIcon,
   Folder01Icon,
   LaptopPhoneSyncIcon,
+  MenuCollapseIcon,
   Settings01Icon,
   Share01Icon,
 } from "@hugeicons/core-free-icons";
@@ -13,6 +14,7 @@ import {
   AgentAppRail,
   AgentAppRailBrand,
   AgentAppRailFooter,
+  AgentAppRailItem,
 } from "@/components/agent-app/agent-app-rail";
 import type { NodeClient } from "../node/nodes.ts";
 import { BrandMark } from "../shared/BrandMark.tsx";
@@ -33,12 +35,16 @@ import { SchemeToggle } from "./SchemeToggle.tsx";
 // area too, as icons alone where their names have no room.
 export function WorkspaceRail({
   area,
+  labels,
+  onLabelsChange,
   invite,
   handoff,
   nodes,
   entryKey,
 }: {
   area: Area;
+  labels: boolean;
+  onLabelsChange: (shown: boolean) => void;
   // nodes are those whose releases the rail offers to install, through
   // entryKey's last.
   nodes: NodeClient[];
@@ -105,6 +111,13 @@ export function WorkspaceRail({
         {t("usage.title")}
       </PageLink>
       <AgentAppRailFooter>
+        {!bar && !layout.book && (
+          <AgentAppRailItem
+            icon={<HugeiconsIcon icon={MenuCollapseIcon} strokeWidth={2} />}
+            label={t(labels ? "rail.hideLabels" : "rail.showLabels")}
+            onClick={() => onLabelsChange(!labels)}
+          />
+        )}
         <RailUpdates nodes={nodes} entryKey={entryKey} bar={bar} />
         <PageLink
           to={{ kind: "settings" }}

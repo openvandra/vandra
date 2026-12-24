@@ -10,18 +10,22 @@ import (
 )
 
 // relayLog logs what plugin p writes to its standard error. An Exit's
-// plugin may say only its registered events; a Node's own, anything.
-func (p *Plugin) relayLog(r io.Reader) {
+// plugin may say only its registered events; a Node's own, anything. It
+// says whether a Node's own reported a fault in its code: other panics
+// carry any error, the machine's included.
+func (p *Plugin) relayLog(r io.Reader) bool {
 	if !p.init.Exit {
+		panicked := false
 		sc := bufio.NewScanner(r)
 		sc.Buffer(make([]byte, 0, 4096), maxLogLine)
 		for sc.Scan() {
+			panicked = panicked || bytes.HasPrefix(sc.Bytes(), []byte("panic: runtime error:"))
 			p.log.Info("agent plugin", "said", sc.Text())
 		}
 		// A line too long ends the scan; drain the rest so the plugin never
 		// blocks writing it.
 		_, _ = io.Copy(io.Discard, r)
-		return
+		return panicked
 	}
 	sc := bufio.NewReaderSize(r, maxLogLine)
 	var lines, size int64
@@ -48,6 +52,7 @@ func (p *Plugin) relayLog(r io.Reader) {
 	if lines > 0 {
 		p.log.Warn("agent plugin log dropped", "lines", lines, "bytes", size)
 	}
+	return false
 }
 
 func (p *Plugin) event(line []byte) bool {

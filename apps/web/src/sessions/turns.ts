@@ -5,6 +5,7 @@ import {
   type Session,
   SessionState,
   type Turn,
+  type TurnNote,
   TurnStatus,
   type TurnVia,
   turnId,
@@ -13,6 +14,7 @@ import { mcpToolName } from "@/components/tool-call-data";
 import { formatNumber, numberFormat } from "../shared/format.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { type Entry, runningTurnStart } from "./model.ts";
+import { noteOf, sessionNote } from "./turnNote.ts";
 import { countReason, noUnpriced, type Unpriced, unpricedOf } from "./unpriced.ts";
 
 // unmarkedSteers are the agents whose steers look like prompts.
@@ -48,6 +50,9 @@ export type Row =
       // conversation.
       error?: string;
       failure?: Turn["outcome"];
+      // note is what the Node says happened after the turn, unless the
+      // session says it below the conversation.
+      note?: TurnNote;
       entries: Entry[];
     }
   | { kind: "compaction"; entry: Entry & { kind: "compaction" } };
@@ -166,6 +171,8 @@ export function rows(
     !(record.id === turnId(s.turns) && s.state === SessionState.IDLE)
       ? record.outcome.error
       : undefined;
+  const note = (record: Turn | undefined) =>
+    record?.id === turnId(s.turns) && sessionNote(s) ? undefined : noteOf(record?.outcome);
   for (const r of here) {
     if (r.start < base) continue;
     const at = Number(r.start - base);
@@ -222,6 +229,15 @@ export function rows(
           ...(record.via ? { via: record.via } : {}),
           entries: [],
         });
+      const said = note(record);
+      if (opened && record && said)
+        out.push({
+          kind: "turn",
+          id: `noted:${record.id}`,
+          state: ended(record.outcome?.status) ?? "done",
+          note: said,
+          entries: [],
+        });
       return;
     }
     turn.state = interrupted ? "stopped" : (ended(record?.outcome?.status) ?? "done");
@@ -230,6 +246,8 @@ export function rows(
       turn.error = error;
       turn.failure = record?.outcome;
     }
+    const said = note(record);
+    if (said) turn.note = said;
     if (turn.state === "stopped" && record?.outcome?.status !== TurnStatus.INTERRUPTED)
       turn.byYou = true;
     const last = Math.max(...turn.entries.map((e) => e.timeMs ?? -Infinity));

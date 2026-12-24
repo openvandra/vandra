@@ -49,7 +49,7 @@ func (w *waker) wake() {
 // its program is upgraded and when it is woken, failing sooner; it keeps it
 // bounded through keep under the lifecycle and application locks, publishing
 // the agents when it changes, until ctx ends. keep reports whether it is unchanged.
-func offerLoop[T proto.Message](ctx context.Context, a *App, gen *generation, fetch func(context.Context) ([]T, error), bound func([]T) []T, keep func([]T) bool) {
+func offerLoop[T proto.Message](ctx context.Context, a *App, gen *generation, poke *waker, fetch func(context.Context) ([]T, error), bound func([]T) []T, keep func([]T) bool) {
 	agent, id := gen.Agent, gen.ID
 	installed, _ := as[Installed](agent)
 	stamp := func() string {
@@ -68,7 +68,7 @@ func offerLoop[T proto.Message](ctx context.Context, a *App, gen *generation, fe
 	defer due.Stop()
 	retry := offerRetry
 	asked := ""
-	woken := gen.poke.wait()
+	woken := poke.wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -79,7 +79,7 @@ func offerLoop[T proto.Message](ctx context.Context, a *App, gen *generation, fe
 				continue
 			}
 		case <-woken:
-			woken = gen.poke.wait()
+			woken = poke.wait()
 		}
 		asked = stamp()
 		c, cancel := context.WithTimeout(ctx, offerTimeout)

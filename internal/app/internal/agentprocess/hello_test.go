@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"testing"
+	"time"
 )
 
 // A holder says how much output it replays, even none; one of an earlier
@@ -20,7 +21,7 @@ func TestReplayLengthIsKnownOnlyWhereTheHolderSaysIt(t *testing.T) {
 	} {
 		node, holder := net.Pipe()
 		go func() { _ = writeFrame(holder, frameHello, []byte(tc.hello)) }()
-		h, err := greet(node)
+		h, err := greet(node, time.Now().Add(sendTimeout))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +46,7 @@ func TestAHolderWithoutPartsGetsWholeWriteFrames(t *testing.T) {
 	} {
 		node, holder := net.Pipe()
 		go func() { _ = writeFrame(holder, frameHello, []byte(tc.hello)) }()
-		h, err := greet(node)
+		h, err := greet(node, time.Now().Add(sendTimeout))
 		if err != nil {
 			t.Fatal(err)
 		}

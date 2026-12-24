@@ -283,6 +283,19 @@ describe("an endpoint's models", () => {
 });
 
 describe("a provider listing no models", () => {
+  it("routes a typed id to the only local catalogue while a bridge still needs an offer", () => {
+    const own = create(AgentSchema, { id: "pi", ownProvidersSupported: true });
+    const value = { provider: "", model: "", effort: "" };
+    const [source] = agentGroups(own, [], value, true);
+    expect(customTarget({ group: source!.id }, { agent: "other", provider: "r" })).toEqual({
+      agent: "pi",
+      provider: "",
+    });
+    expect(agentGroups(own, [], value, true, undefined, [])).toEqual([]);
+    own.ownOff = true;
+    expect(agentGroups(own, [], value, true)).toEqual([]);
+  });
+
   it("stays a tab for a signed-out agent with none of its own, where one is named", () => {
     const out = create(AgentSchema, { id: "p", state: AgentState.SIGNED_OUT });
     const bare = create(ProviderSchema, { id: "r", name: "Relay" });

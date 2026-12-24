@@ -77,6 +77,40 @@ link from `vandra pair` on the phone, or choose **Invite a device** on the
 paired machine and scan its QR code. A link starting with `127.0.0.1`
 points back to the phone itself. Check the code as above.
 
+## Connecting from the hosted web app
+
+[app.vandra.live](https://app.vandra.live) can connect directly to a LAN
+Node without a relay in browsers that allow local
+network access from an HTTPS page.
+
+For automatic LAN discovery, the web page asks a Node on the computer
+running your browser which machines it has heard from over multicast
+DNS (mDNS). If you have no Node on this device or the network blocks
+multicast, you can still try the other machine's private IP address.
+
+1. On a paired device, open **Network → Machines**, choose the machine and check
+   **Local network**. Copy its LAN IP address and port.
+2. On the other device, enter that address (for example,
+   `<LAN-IP>:7878`) in **Pairing link, code or address** and choose
+   **Connect**. A bare machine name such as `desk` can take a different
+   path even if it resolves to the same IP.
+3. Allow local network access for the site if you trust it. Compare and
+   approve the pairing code as above. If you previously denied access,
+   check the site's permissions in the browser.
+
+If you see **Open … to pair there**, the hosted page could not connect
+directly. This can happen in WebKit or when you deny local network
+access. On a trusted LAN, open the Node's HTTP page at the address you
+copied. For an HTTPS-only setup, use an HTTPS invitation from a Node
+with a certificate trusted by the browser. If the devices cannot reach
+each other, use an invitation through a relay configured on the Node.
+
+When reporting a failure, include the browser and version, whether you
+entered an IP or a name, and whether opening the Node's page worked.
+In the browser's Network panel, check `GET /vandra` and the `/ws`
+WebSocket separately. Note any mixed-content block, permission denial,
+timeout or certificate error. Leave out invitation links, codes and tokens.
+
 ## Start a conversation
 
 1. Choose **Add project**, select the machine running the Node and pick a
@@ -104,6 +138,24 @@ position, remove its chip and paste the image at the new position.
 If the composer shows attachments in a separate row, the agent receives
 the files together. To make the order clear, attach them in the desired
 order and refer to them by filename in your prompt.
+
+### If Claude Code cannot sign in
+
+First check which account handled the request. A local conversation can use
+Claude Code's own sign-in or a selected provider. A borrowed run can use the
+Exit owner's sign-in. Ask that owner to check the account privately.
+
+If Claude Code asks you to sign in again, use its own sign-in flow on the
+machine running it. For a configured provider, check the account status
+with that provider. If access is still blocked, stop retrying and ask the
+account owner to check for notices from Anthropic.
+
+Anthropic's official terms and policies apply to Anthropic accounts,
+including when an account is used through a bridge.
+
+For a Vandra bug report, include the Node and Claude Code versions, whether
+the run was local or borrowed, and the error category. Omit account details,
+tokens, transcripts and raw logs.
 
 ## Settings and updates
 

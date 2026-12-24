@@ -43,6 +43,7 @@ import "vandra/app/v1/bridge.proto";
 //   take-over       PluginTakeOver, PluginEmpty          capability "shared"
 //   live            PluginEmpty, PluginLiveSessions      capability "tasking"
 //   awake           PluginSessionRef, PluginAwake        capability "waker"
+//   dormant         PluginSessionRef, PluginDormant      capability "dormant"
 //   follow-woken    PluginFollowWoken, PluginEmpty       capability "waker"
 //   woken           PluginEmpty, PluginEmpty             capability "waker"
 //   prune           PluginEmpty, PluginEmpty             capability "prune"
@@ -723,6 +724,24 @@ message PluginProcess {
   int64 pid = 2;
   optional string provider = 3;
   bool carries = 4;
+  // tasks says the process itself lists background tasks at work, which
+  // the session's transcript may not tell of.
+  bool tasks = 5;
+  // wakes says when the process is to wake its session, as scheduled in
+  // it, for a person to read; empty with nothing known to be scheduled.
+  string wakes = 6;
+  // wakeups are at most 32 of those wakes tells of, and more_wakeups
+  // counts the others. None with wakes set is a plugin that does not say.
+  repeated ScheduledWakeup wakeups = 7;
+  uint32 more_wakeups = 8;
+  // wakeups_stale says those are as they were before something changed
+  // them that the agent has not listed yet, as in a turn cut short: there
+  // may be others by now, and some may be gone.
+  bool wakeups_stale = 9;
+  // idle says the process is known to have no work of its own and nothing
+  // scheduled, so that nothing is lost as it ends. Unset where that is not
+  // known, as with a plugin that does not say.
+  bool idle = 10;
 }
 
 // PluginSettled names a session whose process an earlier Node left has
@@ -746,6 +765,11 @@ message PluginProcesses {
 // began on its own and that no one follows.
 message PluginAwake {
   bool awake = 1;
+}
+
+message PluginDormant {
+  // No turn can begin independently until the Node starts the session again.
+  bool dormant = 1;
 }
 
 // PluginFollowWoken follows the turn a session began on its own, from

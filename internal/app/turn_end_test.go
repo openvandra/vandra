@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -68,6 +69,70 @@ func TestAFailedEndCommitIsRetriedAfterStop(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// liveAtEndStore notes what is live the moment a turn's end has committed,
+// before the turn's own goroutine goes on.
+type liveAtEndStore struct {
+	state.FeedStore
+	live func() []*apppb.Item
+	seen chan []*apppb.Item
+}
+
+func (s *liveAtEndStore) Update(ctx context.Context, fn func(state.StoreTx) error) error {
+	ended := false
+	err := s.FeedStore.Update(ctx, func(tx state.StoreTx) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		row, ok, err := tx.Get(turnsOf(sid), turnID(1))
+		if err != nil || !ok {
+			return err
+		}
+		var r apppb.Turn
+		if err := proto.Unmarshal(row.Data, &r); err != nil {
+			return err
+		}
+		ended = r.GetEndedMs() != 0
+		return nil
+	})
+	if err == nil && ended {
+		select {
+		case s.seen <- s.live():
+		default:
+		}
+	}
+	return err
+}
+
+func TestNothingIsLiveOnceATurnsEndCommits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	store := memStore()
+	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1)}
+	a := New(Offered{ID: "gate", Name: "Gate", Agent: g})
+	watched := &liveAtEndStore{FeedStore: store, live: func() []*apppb.Item { return a.liveLogs.held(sid) }, seen: make(chan []*apppb.Item, 1)}
+	srv := openState(a, watched)
+	f := &fixture{t: t, ctx: ctx, store: store, srv: srv, app: a, agent: g}
+	f.start()
+	create(f)
+	f.must("session.send", send("hello"))
+	f.started("hello")
+	for len(a.liveLogs.held(sid)) == 0 {
+		if ctx.Err() != nil {
+			t.Fatal("the turn showed nothing live")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	g.release <- errors.New("boom")
+	select {
+	case live := <-watched.seen:
+		if len(live) != 0 {
+			t.Fatalf("the session is idle with %v still live", live)
+		}
+	case <-ctx.Done():
+		t.Fatal("the turn never ended")
 	}
 }
 

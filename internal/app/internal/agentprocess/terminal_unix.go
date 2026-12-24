@@ -78,3 +78,22 @@ func killTerminalJobs(sid int) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// Redraw asks the kernel to signal the foreground group on this PTY.
+// Changing only the unused pixel size triggers SIGWINCH without resizing
+// the character grid or targeting a process group by a possibly stale ID.
+func (p *PTY) Redraw() {
+	p.sizeMu.Lock()
+	defer p.sizeMu.Unlock()
+	_ = p.terminal.(pty.UnixPty).Control(func(fd uintptr) {
+		size, err := unix.IoctlGetWinsize(int(fd), unix.TIOCGWINSZ)
+		if err != nil {
+			return
+		}
+		changed := *size
+		changed.Xpixel ^= 1
+		if unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &changed) == nil {
+			_ = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, size)
+		}
+	})
+}

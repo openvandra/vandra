@@ -124,6 +124,29 @@ results and limits.
 - [User manual](apps/web/src/manuals/user.md) — run a Node, pair a device and start a conversation.
 - [Integration manual](apps/web/src/manuals/integration.md) — choose token permissions and connect a script or MCP client.
 
+## Claude Code web access
+
+If model calls work but WebFetch reports a verification error or HTTP 403,
+check the proxy settings of the Claude Code process on the requesting
+Node first. Even when you borrow a model through an Exit, the Exit
+forwards tool calls to the requester, where WebFetch runs. A model
+gateway or provider handles model requests. Claude Code can still contact
+`api.anthropic.com` separately to check a domain.
+
+Vandra passes through `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and
+`NO_PROXY`. When the Claude Code engine runs with user settings disabled,
+Vandra also reads missing proxy variables from the `env` section of
+`~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`).
+An existing process variable takes precedence, even with different casing.
+
+A desktop app or service may have a different environment from your shell.
+Check that the process has the intended proxy and that `NO_PROXY` matches
+your network policy. After changing the launch environment, restart the
+requesting Node and try a fresh session. If the failure persists,
+compare with standalone Claude Code on the same machine. Report the OS,
+versions, launch method and whether both attempts failed. Omit proxy
+addresses, credentials and environment dumps.
+
 ## Running a relay
 
 When a Node and a device cannot reach each other directly, they can meet at
@@ -170,6 +193,10 @@ A Node lends through a separate Exit process with its own identity, Network,
 listener and grants. Guests cannot reach the Node through it. The process
 uses its own agent plugins and may lend the person’s existing sign-ins.
 
+When a session uses local tools through an Exit, the requesting Node
+shares its operating system with the Exit so the model can choose the
+right command syntax. Strict Exit privacy omits this platform note.
+
 Each Node can turn Exits off in its machine settings. It then neither lends
 nor uses cross-Network Exits; retained grants resume when it turns them back
 on. `vandra node --exit=false` fixes Exits off for that run; `--exit=true`
@@ -190,6 +217,20 @@ conversation, are removed as the run ends, and may remain if the Exit
 crashes. A private session can still send what it holds to a session that
 is not private, with `message_send`: privacy is per session, and that
 message is the sender's choice.
+
+### Sizing a Claude Code Exit
+
+Allow roughly 150–350 MB of RAM per live Claude Code process, plus room
+for the OS, Vandra and other work. Parallel subagents can each need a
+process, and a run can stay in memory between turns. For example, four
+live runs can use 0.6–1.4 GB on their own. The engine keeps up to 24
+runs, so on a small host start with a few and check memory and swap use
+before increasing parallelism.
+
+On a standalone Exit, run `vandra exit status` (add `--dir DIR` if
+needed). The `cache rewrite` line shows the share of prompt cache tokens
+written across all grants over the past hour and day. A high rate can
+help flag lost cache reuse, but does not identify the cause.
 
 ## Pairing through a trusted address
 
