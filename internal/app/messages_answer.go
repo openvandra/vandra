@@ -102,9 +102,7 @@ func unanswered(status apppb.TurnStatus) string {
 
 // queueReply records session's reply to in for the outbox to deliver.
 func (a *App) queueReply(tx state.Tx, session string, in *apppb.Inbound, kind apppb.MessageKind, text string) error {
-	if len(text) > maxMessageText {
-		text = text[:maxMessageText]
-	}
+	text = truncate(text, maxMessageText)
 	now := time.Now()
 	m := &apppb.Message{Id: uri.NewID().String(), Session: session, To: in.GetFrom().GetUri(), Kind: kind,
 		Text: text, ReplyTo: in.GetUri(), CreatedMs: now.UnixMilli(), Status: apppb.MessageStatus_MESSAGE_STATUS_QUEUED,
@@ -113,7 +111,7 @@ func (a *App) queueReply(tx state.Tx, session string, in *apppb.Inbound, kind ap
 		return err
 	}
 	a.mu.Lock()
-	a.outbox[m.GetId()] = struct{}{}
+	a.outbox[m.GetId()] = m.GetCreatedMs()
 	a.mu.Unlock()
 	signal(a.outboxPoke)
 	return nil

@@ -66,3 +66,30 @@ func TestOnlyARecipesAgentTakesAProgramPath(t *testing.T) {
 	f, _ := newManaged(t)
 	f.rejectManage("invalid", "agent.add", &apppb.AddAgent{Id: "mine", Source: &apppb.AddAgent_Custom{Custom: &apppb.CustomAgent{Executable: "/opt/mine"}}, Path: proto.String("/opt/other")})
 }
+
+func TestChoosingAnotherPathToTheSameProgramSwitchesInstallation(t *testing.T) {
+	const alias = "bbbbbbbbbbbbbbbb"
+	f, machine := newManagedWith(t, func(_ *manager, machine *fakeMachine) {
+		machine.install("alpha", "aaaaaaaaaaaaaaaa", "1")
+		machine.programs["alpha"] = append(machine.programs["alpha"], agentfind.Observation{
+			Installation: &apppb.AgentInstallation{Id: alias, Path: "/opt/bin/alpha", Availability: apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE},
+			Fingerprint:  "1",
+		})
+	})
+	f.app.mgr.reconcile(f.ctx)
+	if err := f.manage("agent.configure", member, &apppb.ConfigureAgent{Id: "alpha", ExpectedRevision: 1, Installation: proto.String(alias)}); err != nil {
+		t.Fatal(err)
+	}
+	f.app.mgr.reconcile(f.ctx)
+	f.app.mgr.reconcile(f.ctx)
+	machine.mu.Lock()
+	launches := append([]AgentLaunch(nil), machine.launches...)
+	machine.mu.Unlock()
+	if len(launches) != 2 || launches[1].Program != "/opt/bin/alpha" {
+		t.Fatalf("after choosing the alias: launched %+v", launches)
+	}
+	var row apppb.Agent
+	if err := proto.Unmarshal(f.rows(agents)["alpha"], &row); err != nil || row.GetInstallation() != alias {
+		t.Fatalf("offered installation %q, want %q: %v", row.GetInstallation(), alias, err)
+	}
+}

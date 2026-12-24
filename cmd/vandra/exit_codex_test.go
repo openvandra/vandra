@@ -65,7 +65,10 @@ func TestStandaloneCodexStartupReportsHomeRefusal(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("CODEX_HOME", "")
-	engines, err := openExitEngines(t.Context(), dir, "", false, app.NativeSignIn{}, "")
+	// A standalone Exit links Claude Code's sessions into its RAM area.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	engines, err := openExitEngines(t.Context(), dir, "", false, app.NativeSignIn{}, "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

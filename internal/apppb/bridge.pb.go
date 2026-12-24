@@ -209,6 +209,7 @@ const (
 	EngineProtection_ENGINE_PROTECTION_UNSPECIFIED         EngineProtection = 0
 	EngineProtection_ENGINE_PROTECTION_STANDARD            EngineProtection = 1
 	EngineProtection_ENGINE_PROTECTION_PROTECTED_EPHEMERAL EngineProtection = 2
+	EngineProtection_ENGINE_PROTECTION_AT_REST_SEALED      EngineProtection = 3
 )
 
 // Enum value maps for EngineProtection.
@@ -217,11 +218,13 @@ var (
 		0: "ENGINE_PROTECTION_UNSPECIFIED",
 		1: "ENGINE_PROTECTION_STANDARD",
 		2: "ENGINE_PROTECTION_PROTECTED_EPHEMERAL",
+		3: "ENGINE_PROTECTION_AT_REST_SEALED",
 	}
 	EngineProtection_value = map[string]int32{
 		"ENGINE_PROTECTION_UNSPECIFIED":         0,
 		"ENGINE_PROTECTION_STANDARD":            1,
 		"ENGINE_PROTECTION_PROTECTED_EPHEMERAL": 2,
+		"ENGINE_PROTECTION_AT_REST_SEALED":      3,
 	}
 )
 
@@ -252,6 +255,107 @@ func (EngineProtection) EnumDescriptor() ([]byte, []int) {
 	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{3}
 }
 
+type ProtectionRequirement int32
+
+const (
+	ProtectionRequirement_PROTECTION_REQUIREMENT_UNSPECIFIED    ProtectionRequirement = 0
+	ProtectionRequirement_PROTECTION_REQUIREMENT_EPHEMERAL_OK   ProtectionRequirement = 1
+	ProtectionRequirement_PROTECTION_REQUIREMENT_AT_REST_SEALED ProtectionRequirement = 2
+)
+
+// Enum value maps for ProtectionRequirement.
+var (
+	ProtectionRequirement_name = map[int32]string{
+		0: "PROTECTION_REQUIREMENT_UNSPECIFIED",
+		1: "PROTECTION_REQUIREMENT_EPHEMERAL_OK",
+		2: "PROTECTION_REQUIREMENT_AT_REST_SEALED",
+	}
+	ProtectionRequirement_value = map[string]int32{
+		"PROTECTION_REQUIREMENT_UNSPECIFIED":    0,
+		"PROTECTION_REQUIREMENT_EPHEMERAL_OK":   1,
+		"PROTECTION_REQUIREMENT_AT_REST_SEALED": 2,
+	}
+)
+
+func (x ProtectionRequirement) Enum() *ProtectionRequirement {
+	p := new(ProtectionRequirement)
+	*p = x
+	return p
+}
+
+func (x ProtectionRequirement) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ProtectionRequirement) Descriptor() protoreflect.EnumDescriptor {
+	return file_vandra_app_v1_bridge_proto_enumTypes[4].Descriptor()
+}
+
+func (ProtectionRequirement) Type() protoreflect.EnumType {
+	return &file_vandra_app_v1_bridge_proto_enumTypes[4]
+}
+
+func (x ProtectionRequirement) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ProtectionRequirement.Descriptor instead.
+func (ProtectionRequirement) EnumDescriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{4}
+}
+
+type SwapStatus int32
+
+const (
+	SwapStatus_SWAP_STATUS_UNSPECIFIED SwapStatus = 0
+	SwapStatus_SWAP_STATUS_DISABLED    SwapStatus = 1
+	SwapStatus_SWAP_STATUS_ENCRYPTED   SwapStatus = 2
+	SwapStatus_SWAP_STATUS_UNENCRYPTED SwapStatus = 3
+)
+
+// Enum value maps for SwapStatus.
+var (
+	SwapStatus_name = map[int32]string{
+		0: "SWAP_STATUS_UNSPECIFIED",
+		1: "SWAP_STATUS_DISABLED",
+		2: "SWAP_STATUS_ENCRYPTED",
+		3: "SWAP_STATUS_UNENCRYPTED",
+	}
+	SwapStatus_value = map[string]int32{
+		"SWAP_STATUS_UNSPECIFIED": 0,
+		"SWAP_STATUS_DISABLED":    1,
+		"SWAP_STATUS_ENCRYPTED":   2,
+		"SWAP_STATUS_UNENCRYPTED": 3,
+	}
+)
+
+func (x SwapStatus) Enum() *SwapStatus {
+	p := new(SwapStatus)
+	*p = x
+	return p
+}
+
+func (x SwapStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SwapStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_vandra_app_v1_bridge_proto_enumTypes[5].Descriptor()
+}
+
+func (SwapStatus) Type() protoreflect.EnumType {
+	return &file_vandra_app_v1_bridge_proto_enumTypes[5]
+}
+
+func (x SwapStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SwapStatus.Descriptor instead.
+func (SwapStatus) EnumDescriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{5}
+}
+
 // BridgeTurn is one model request: the whole conversation so far, the
 // tools the model may call and how to answer.
 type BridgeTurn struct {
@@ -271,6 +375,7 @@ type BridgeTurn struct {
 	MaxTokens int32 `protobuf:"varint,7,opt,name=max_tokens,json=maxTokens,proto3" json:"max_tokens,omitempty"`
 	// native is a checkpoint reference; data is sent only when requested.
 	Native        *BridgeNative `protobuf:"bytes,8,opt,name=native,proto3" json:"native,omitempty"`
+	SealKey       []byte        `protobuf:"bytes,9,opt,name=seal_key,json=sealKey,proto3" json:"seal_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -357,6 +462,13 @@ func (x *BridgeTurn) GetMaxTokens() int32 {
 func (x *BridgeTurn) GetNative() *BridgeNative {
 	if x != nil {
 		return x.Native
+	}
+	return nil
+}
+
+func (x *BridgeTurn) GetSealKey() []byte {
+	if x != nil {
+		return x.SealKey
 	}
 	return nil
 }
@@ -1029,6 +1141,10 @@ type BridgeUsage struct {
 	// context_window is the context window of the model answering, in
 	// tokens, where the engine knows it.
 	ContextWindow int64 `protobuf:"varint,6,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	// cache_write_5m and cache_write_1h split cache_write by how long it is
+	// kept, where the engine says: unset where it does not.
+	CacheWrite_5M *int64 `protobuf:"varint,7,opt,name=cache_write_5m,json=cacheWrite5m,proto3,oneof" json:"cache_write_5m,omitempty"`
+	CacheWrite_1H *int64 `protobuf:"varint,8,opt,name=cache_write_1h,json=cacheWrite1h,proto3,oneof" json:"cache_write_1h,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1101,6 +1217,20 @@ func (x *BridgeUsage) GetReasoning() int64 {
 func (x *BridgeUsage) GetContextWindow() int64 {
 	if x != nil {
 		return x.ContextWindow
+	}
+	return 0
+}
+
+func (x *BridgeUsage) GetCacheWrite_5M() int64 {
+	if x != nil && x.CacheWrite_5M != nil {
+		return *x.CacheWrite_5M
+	}
+	return 0
+}
+
+func (x *BridgeUsage) GetCacheWrite_1H() int64 {
+	if x != nil && x.CacheWrite_1H != nil {
+		return *x.CacheWrite_1H
 	}
 	return 0
 }
@@ -1253,9 +1383,11 @@ type EngineOpen struct {
 	Session string `protobuf:"bytes,3,opt,name=session,proto3" json:"session,omitempty"`
 	// resume_from is, on channel "bridge.resume", how many of the answer's
 	// events the opening side has: the answer goes on after them.
-	ResumeFrom    uint32 `protobuf:"varint,4,opt,name=resume_from,json=resumeFrom,proto3" json:"resume_from,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ResumeFrom        uint32                `protobuf:"varint,4,opt,name=resume_from,json=resumeFrom,proto3" json:"resume_from,omitempty"`
+	RequireProtection ProtectionRequirement `protobuf:"varint,5,opt,name=require_protection,json=requireProtection,proto3,enum=vandra.app.v1.ProtectionRequirement" json:"require_protection,omitempty"`
+	AttestVersion     uint32                `protobuf:"varint,6,opt,name=attest_version,json=attestVersion,proto3" json:"attest_version,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *EngineOpen) Reset() {
@@ -1312,6 +1444,20 @@ func (x *EngineOpen) GetSession() string {
 func (x *EngineOpen) GetResumeFrom() uint32 {
 	if x != nil {
 		return x.ResumeFrom
+	}
+	return 0
+}
+
+func (x *EngineOpen) GetRequireProtection() ProtectionRequirement {
+	if x != nil {
+		return x.RequireProtection
+	}
+	return ProtectionRequirement_PROTECTION_REQUIREMENT_UNSPECIFIED
+}
+
+func (x *EngineOpen) GetAttestVersion() uint32 {
+	if x != nil {
+		return x.AttestVersion
 	}
 	return 0
 }
@@ -1506,9 +1652,12 @@ type Engine struct {
 	// them answering a turn on each: none until it has.
 	Windows []*EngineWindow `protobuf:"bytes,8,rep,name=windows,proto3" json:"windows,omitempty"`
 	// Informational only. A missing or expired report is unverified.
-	Protection    EngineProtection `protobuf:"varint,9,opt,name=protection,proto3,enum=vandra.app.v1.EngineProtection" json:"protection,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Protection EngineProtection `protobuf:"varint,9,opt,name=protection,proto3,enum=vandra.app.v1.EngineProtection" json:"protection,omitempty"`
+	// plaintext_fallback says the Exit runs the agent without its protected
+	// storage, so a borrowed turn may persist in plaintext on its disk.
+	PlaintextFallback bool `protobuf:"varint,10,opt,name=plaintext_fallback,json=plaintextFallback,proto3" json:"plaintext_fallback,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Engine) Reset() {
@@ -1604,6 +1753,147 @@ func (x *Engine) GetProtection() EngineProtection {
 	return EngineProtection_ENGINE_PROTECTION_UNSPECIFIED
 }
 
+func (x *Engine) GetPlaintextFallback() bool {
+	if x != nil {
+		return x.PlaintextFallback
+	}
+	return false
+}
+
+type ExitAttestation struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Version     uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Level       EngineProtection       `protobuf:"varint,2,opt,name=level,proto3,enum=vandra.app.v1.EngineProtection" json:"level,omitempty"`
+	Agent       string                 `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
+	Provider    string                 `protobuf:"bytes,4,opt,name=provider,proto3" json:"provider,omitempty"`
+	PluginGen   []byte                 `protobuf:"bytes,5,opt,name=plugin_gen,json=pluginGen,proto3" json:"plugin_gen,omitempty"`
+	RootId      []byte                 `protobuf:"bytes,6,opt,name=root_id,json=rootId,proto3" json:"root_id,omitempty"`
+	VaultId     []byte                 `protobuf:"bytes,7,opt,name=vault_id,json=vaultId,proto3" json:"vault_id,omitempty"`
+	Swap        SwapStatus             `protobuf:"varint,8,opt,name=swap,proto3,enum=vandra.app.v1.SwapStatus" json:"swap,omitempty"`
+	CliVersion  string                 `protobuf:"bytes,9,opt,name=cli_version,json=cliVersion,proto3" json:"cli_version,omitempty"`
+	CliVerified bool                   `protobuf:"varint,10,opt,name=cli_verified,json=cliVerified,proto3" json:"cli_verified,omitempty"`
+	Build       string                 `protobuf:"bytes,11,opt,name=build,proto3" json:"build,omitempty"`
+	// plaintext_fallback says the Exit's protected storage is unavailable to
+	// this engine: a turn it answered may persist in plaintext.
+	PlaintextFallback bool `protobuf:"varint,12,opt,name=plaintext_fallback,json=plaintextFallback,proto3" json:"plaintext_fallback,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ExitAttestation) Reset() {
+	*x = ExitAttestation{}
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExitAttestation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExitAttestation) ProtoMessage() {}
+
+func (x *ExitAttestation) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExitAttestation.ProtoReflect.Descriptor instead.
+func (*ExitAttestation) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ExitAttestation) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ExitAttestation) GetLevel() EngineProtection {
+	if x != nil {
+		return x.Level
+	}
+	return EngineProtection_ENGINE_PROTECTION_UNSPECIFIED
+}
+
+func (x *ExitAttestation) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *ExitAttestation) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *ExitAttestation) GetPluginGen() []byte {
+	if x != nil {
+		return x.PluginGen
+	}
+	return nil
+}
+
+func (x *ExitAttestation) GetRootId() []byte {
+	if x != nil {
+		return x.RootId
+	}
+	return nil
+}
+
+func (x *ExitAttestation) GetVaultId() []byte {
+	if x != nil {
+		return x.VaultId
+	}
+	return nil
+}
+
+func (x *ExitAttestation) GetSwap() SwapStatus {
+	if x != nil {
+		return x.Swap
+	}
+	return SwapStatus_SWAP_STATUS_UNSPECIFIED
+}
+
+func (x *ExitAttestation) GetCliVersion() string {
+	if x != nil {
+		return x.CliVersion
+	}
+	return ""
+}
+
+func (x *ExitAttestation) GetCliVerified() bool {
+	if x != nil {
+		return x.CliVerified
+	}
+	return false
+}
+
+func (x *ExitAttestation) GetBuild() string {
+	if x != nil {
+		return x.Build
+	}
+	return ""
+}
+
+func (x *ExitAttestation) GetPlaintextFallback() bool {
+	if x != nil {
+		return x.PlaintextFallback
+	}
+	return false
+}
+
 // EngineWindow is the context window, in tokens, of model (as asked, ""
 // for the default) answered with provider, "" for the agent's own sign-in.
 type EngineWindow struct {
@@ -1617,7 +1907,7 @@ type EngineWindow struct {
 
 func (x *EngineWindow) Reset() {
 	*x = EngineWindow{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1629,7 +1919,7 @@ func (x *EngineWindow) String() string {
 func (*EngineWindow) ProtoMessage() {}
 
 func (x *EngineWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1642,7 +1932,7 @@ func (x *EngineWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EngineWindow.ProtoReflect.Descriptor instead.
 func (*EngineWindow) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{16}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *EngineWindow) GetProvider() string {
@@ -1679,7 +1969,7 @@ type EngineProvider struct {
 
 func (x *EngineProvider) Reset() {
 	*x = EngineProvider{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1691,7 +1981,7 @@ func (x *EngineProvider) String() string {
 func (*EngineProvider) ProtoMessage() {}
 
 func (x *EngineProvider) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1704,7 +1994,7 @@ func (x *EngineProvider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EngineProvider.ProtoReflect.Descriptor instead.
 func (*EngineProvider) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{17}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *EngineProvider) GetId() string {
@@ -1751,7 +2041,7 @@ type OpenBridge struct {
 
 func (x *OpenBridge) Reset() {
 	*x = OpenBridge{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[18]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1763,7 +2053,7 @@ func (x *OpenBridge) String() string {
 func (*OpenBridge) ProtoMessage() {}
 
 func (x *OpenBridge) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[18]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1776,7 +2066,7 @@ func (x *OpenBridge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenBridge.ProtoReflect.Descriptor instead.
 func (*OpenBridge) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{18}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *OpenBridge) GetNode() string {
@@ -1817,7 +2107,7 @@ type BridgeOpened struct {
 
 func (x *BridgeOpened) Reset() {
 	*x = BridgeOpened{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[19]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1829,7 +2119,7 @@ func (x *BridgeOpened) String() string {
 func (*BridgeOpened) ProtoMessage() {}
 
 func (x *BridgeOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[19]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1842,7 +2132,7 @@ func (x *BridgeOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeOpened.ProtoReflect.Descriptor instead.
 func (*BridgeOpened) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{19}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *BridgeOpened) GetProvider() string {
@@ -1869,7 +2159,7 @@ type BridgeNative struct {
 
 func (x *BridgeNative) Reset() {
 	*x = BridgeNative{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1881,7 +2171,7 @@ func (x *BridgeNative) String() string {
 func (*BridgeNative) ProtoMessage() {}
 
 func (x *BridgeNative) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[20]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1894,7 +2184,7 @@ func (x *BridgeNative) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeNative.ProtoReflect.Descriptor instead.
 func (*BridgeNative) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{20}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *BridgeNative) GetData() []byte {
@@ -1943,7 +2233,7 @@ type BridgeNativeDelta struct {
 
 func (x *BridgeNativeDelta) Reset() {
 	*x = BridgeNativeDelta{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[21]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1955,7 +2245,7 @@ func (x *BridgeNativeDelta) String() string {
 func (*BridgeNativeDelta) ProtoMessage() {}
 
 func (x *BridgeNativeDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[21]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1968,7 +2258,7 @@ func (x *BridgeNativeDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeNativeDelta.ProtoReflect.Descriptor instead.
 func (*BridgeNativeDelta) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{21}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BridgeNativeDelta) GetOffset() uint64 {
@@ -2009,7 +2299,7 @@ type BridgeNativeNeeded struct {
 
 func (x *BridgeNativeNeeded) Reset() {
 	*x = BridgeNativeNeeded{}
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[22]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2021,7 +2311,7 @@ func (x *BridgeNativeNeeded) String() string {
 func (*BridgeNativeNeeded) ProtoMessage() {}
 
 func (x *BridgeNativeNeeded) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_bridge_proto_msgTypes[22]
+	mi := &file_vandra_app_v1_bridge_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2034,14 +2324,14 @@ func (x *BridgeNativeNeeded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeNativeNeeded.ProtoReflect.Descriptor instead.
 func (*BridgeNativeNeeded) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{22}
+	return file_vandra_app_v1_bridge_proto_rawDescGZIP(), []int{23}
 }
 
 var File_vandra_app_v1_bridge_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/bridge.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"\xac\x02\n" +
+	"\x1avandra/app/v1/bridge.proto\x12\rvandra.app.v1\x1a\x17vandra/app/v1/app.proto\"\xc7\x02\n" +
 	"\n" +
 	"BridgeTurn\x12\"\n" +
 	"\fconversation\x18\x01 \x01(\tR\fconversation\x12\x16\n" +
@@ -2052,7 +2342,8 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x06effort\x18\x06 \x01(\tR\x06effort\x12\x1d\n" +
 	"\n" +
 	"max_tokens\x18\a \x01(\x05R\tmaxTokens\x123\n" +
-	"\x06native\x18\b \x01(\v2\x1b.vandra.app.v1.BridgeNativeR\x06native\"\xab\x02\n" +
+	"\x06native\x18\b \x01(\v2\x1b.vandra.app.v1.BridgeNativeR\x06native\x12\x19\n" +
+	"\bseal_key\x18\t \x01(\fR\asealKey\"\xab\x02\n" +
 	"\n" +
 	"BridgeItem\x12\x14\n" +
 	"\x04user\x18\x01 \x01(\tH\x00R\x04user\x12\x1e\n" +
@@ -2095,7 +2386,7 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\rnative_needed\x18\t \x01(\v2!.vandra.app.v1.BridgeNativeNeededH\x00R\fnativeNeeded\x12,\n" +
 	"\x12exit_processing_us\x18\n" +
 	" \x01(\x03R\x10exitProcessingUsB\x06\n" +
-	"\x04kind\"\xd3\x01\n" +
+	"\x04kind\"\xcf\x02\n" +
 	"\vBridgeUsage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x03R\x05input\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\x03R\x06output\x12\x1d\n" +
@@ -2104,9 +2395,13 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\vcache_write\x18\x04 \x01(\x03R\n" +
 	"cacheWrite\x12!\n" +
 	"\treasoning\x18\x05 \x01(\x03H\x00R\treasoning\x88\x01\x01\x12%\n" +
-	"\x0econtext_window\x18\x06 \x01(\x03R\rcontextWindowB\f\n" +
+	"\x0econtext_window\x18\x06 \x01(\x03R\rcontextWindow\x12)\n" +
+	"\x0ecache_write_5m\x18\a \x01(\x03H\x01R\fcacheWrite5m\x88\x01\x01\x12)\n" +
+	"\x0ecache_write_1h\x18\b \x01(\x03H\x02R\fcacheWrite1h\x88\x01\x01B\f\n" +
 	"\n" +
-	"_reasoning\"E\n" +
+	"_reasoningB\x11\n" +
+	"\x0f_cache_write_5mB\x11\n" +
+	"\x0f_cache_write_1h\"E\n" +
 	"\n" +
 	"BridgeStop\x127\n" +
 	"\x06reason\x18\x01 \x01(\x0e2\x1f.vandra.app.v1.BridgeStopReasonR\x06reason\"\xe0\x01\n" +
@@ -2116,14 +2411,16 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\breset_ms\x18\x03 \x01(\x03R\aresetMs\x128\n" +
 	"\x06reason\x18\x04 \x01(\x0e2 .vandra.app.v1.BridgeErrorReasonR\x06reason\x12\x16\n" +
 	"\x06tokens\x18\x05 \x01(\x03R\x06tokens\x12\x16\n" +
-	"\x06window\x18\x06 \x01(\x03R\x06window\"y\n" +
+	"\x06window\x18\x06 \x01(\x03R\x06window\"\xf5\x01\n" +
 	"\n" +
 	"EngineOpen\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x18\n" +
 	"\asession\x18\x03 \x01(\tR\asession\x12\x1f\n" +
 	"\vresume_from\x18\x04 \x01(\rR\n" +
-	"resumeFrom\"U\n" +
+	"resumeFrom\x12S\n" +
+	"\x12require_protection\x18\x05 \x01(\x0e2$.vandra.app.v1.ProtectionRequirementR\x11requireProtection\x12%\n" +
+	"\x0eattest_version\x18\x06 \x01(\rR\rattestVersion\"U\n" +
 	"\rReleaseBridge\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
@@ -2132,7 +2429,7 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\aEngines\x12/\n" +
 	"\aengines\x18\x01 \x03(\v2\x15.vandra.app.v1.EngineR\aengines\x125\n" +
 	"\x06limits\x18\x02 \x03(\v2\x1d.vandra.app.v1.ProviderLimitsR\x06limits\x12%\n" +
-	"\x0ereports_limits\x18\x03 \x01(\bR\rreportsLimits\"\x95\x03\n" +
+	"\x0ereports_limits\x18\x03 \x01(\bR\rreportsLimits\"\xc4\x03\n" +
 	"\x06Engine\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
@@ -2144,7 +2441,25 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\awindows\x18\b \x03(\v2\x1b.vandra.app.v1.EngineWindowR\awindows\x12?\n" +
 	"\n" +
 	"protection\x18\t \x01(\x0e2\x1f.vandra.app.v1.EngineProtectionR\n" +
-	"protection\"X\n" +
+	"protection\x12-\n" +
+	"\x12plaintext_fallback\x18\n" +
+	" \x01(\bR\x11plaintextFallback\"\x9f\x03\n" +
+	"\x0fExitAttestation\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x125\n" +
+	"\x05level\x18\x02 \x01(\x0e2\x1f.vandra.app.v1.EngineProtectionR\x05level\x12\x14\n" +
+	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x1a\n" +
+	"\bprovider\x18\x04 \x01(\tR\bprovider\x12\x1d\n" +
+	"\n" +
+	"plugin_gen\x18\x05 \x01(\fR\tpluginGen\x12\x17\n" +
+	"\aroot_id\x18\x06 \x01(\fR\x06rootId\x12\x19\n" +
+	"\bvault_id\x18\a \x01(\fR\avaultId\x12-\n" +
+	"\x04swap\x18\b \x01(\x0e2\x19.vandra.app.v1.SwapStatusR\x04swap\x12\x1f\n" +
+	"\vcli_version\x18\t \x01(\tR\n" +
+	"cliVersion\x12!\n" +
+	"\fcli_verified\x18\n" +
+	" \x01(\bR\vcliVerified\x12\x14\n" +
+	"\x05build\x18\v \x01(\tR\x05build\x12-\n" +
+	"\x12plaintext_fallback\x18\f \x01(\bR\x11plaintextFallback\"X\n" +
 	"\fEngineWindow\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x16\n" +
@@ -2190,11 +2505,22 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x11BridgeErrorReason\x12#\n" +
 	"\x1fBRIDGE_ERROR_REASON_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"BRIDGE_ERROR_REASON_CONTEXT_LENGTH\x10\x01\x12)\n" +
-	"%BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED\x10\x02*\x80\x01\n" +
+	"%BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED\x10\x02*\xa6\x01\n" +
 	"\x10EngineProtection\x12!\n" +
 	"\x1dENGINE_PROTECTION_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aENGINE_PROTECTION_STANDARD\x10\x01\x12)\n" +
-	"%ENGINE_PROTECTION_PROTECTED_EPHEMERAL\x10\x02B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"%ENGINE_PROTECTION_PROTECTED_EPHEMERAL\x10\x02\x12$\n" +
+	" ENGINE_PROTECTION_AT_REST_SEALED\x10\x03*\x93\x01\n" +
+	"\x15ProtectionRequirement\x12&\n" +
+	"\"PROTECTION_REQUIREMENT_UNSPECIFIED\x10\x00\x12'\n" +
+	"#PROTECTION_REQUIREMENT_EPHEMERAL_OK\x10\x01\x12)\n" +
+	"%PROTECTION_REQUIREMENT_AT_REST_SEALED\x10\x02*{\n" +
+	"\n" +
+	"SwapStatus\x12\x1b\n" +
+	"\x17SWAP_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14SWAP_STATUS_DISABLED\x10\x01\x12\x19\n" +
+	"\x15SWAP_STATUS_ENCRYPTED\x10\x02\x12\x1b\n" +
+	"\x17SWAP_STATUS_UNENCRYPTED\x10\x03B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_bridge_proto_rawDescOnce sync.Once
@@ -2208,72 +2534,78 @@ func file_vandra_app_v1_bridge_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_bridge_proto_rawDescData
 }
 
-var file_vandra_app_v1_bridge_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_vandra_app_v1_bridge_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_vandra_app_v1_bridge_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_vandra_app_v1_bridge_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_vandra_app_v1_bridge_proto_goTypes = []any{
 	(BridgeStopReason)(0),      // 0: vandra.app.v1.BridgeStopReason
 	(BridgeErrorKind)(0),       // 1: vandra.app.v1.BridgeErrorKind
 	(BridgeErrorReason)(0),     // 2: vandra.app.v1.BridgeErrorReason
 	(EngineProtection)(0),      // 3: vandra.app.v1.EngineProtection
-	(*BridgeTurn)(nil),         // 4: vandra.app.v1.BridgeTurn
-	(*BridgeItem)(nil),         // 5: vandra.app.v1.BridgeItem
-	(*BridgeThinking)(nil),     // 6: vandra.app.v1.BridgeThinking
-	(*BridgeToolCall)(nil),     // 7: vandra.app.v1.BridgeToolCall
-	(*BridgeToolResult)(nil),   // 8: vandra.app.v1.BridgeToolResult
-	(*BridgeImage)(nil),        // 9: vandra.app.v1.BridgeImage
-	(*BridgeTool)(nil),         // 10: vandra.app.v1.BridgeTool
-	(*BridgeEvent)(nil),        // 11: vandra.app.v1.BridgeEvent
-	(*BridgeUsage)(nil),        // 12: vandra.app.v1.BridgeUsage
-	(*BridgeStop)(nil),         // 13: vandra.app.v1.BridgeStop
-	(*BridgeError)(nil),        // 14: vandra.app.v1.BridgeError
-	(*EngineOpen)(nil),         // 15: vandra.app.v1.EngineOpen
-	(*ReleaseBridge)(nil),      // 16: vandra.app.v1.ReleaseBridge
-	(*ListEngines)(nil),        // 17: vandra.app.v1.ListEngines
-	(*Engines)(nil),            // 18: vandra.app.v1.Engines
-	(*Engine)(nil),             // 19: vandra.app.v1.Engine
-	(*EngineWindow)(nil),       // 20: vandra.app.v1.EngineWindow
-	(*EngineProvider)(nil),     // 21: vandra.app.v1.EngineProvider
-	(*OpenBridge)(nil),         // 22: vandra.app.v1.OpenBridge
-	(*BridgeOpened)(nil),       // 23: vandra.app.v1.BridgeOpened
-	(*BridgeNative)(nil),       // 24: vandra.app.v1.BridgeNative
-	(*BridgeNativeDelta)(nil),  // 25: vandra.app.v1.BridgeNativeDelta
-	(*BridgeNativeNeeded)(nil), // 26: vandra.app.v1.BridgeNativeNeeded
-	(*ProviderLimits)(nil),     // 27: vandra.app.v1.ProviderLimits
-	(*Model)(nil),              // 28: vandra.app.v1.Model
-	(ProviderKind)(0),          // 29: vandra.app.v1.ProviderKind
+	(ProtectionRequirement)(0), // 4: vandra.app.v1.ProtectionRequirement
+	(SwapStatus)(0),            // 5: vandra.app.v1.SwapStatus
+	(*BridgeTurn)(nil),         // 6: vandra.app.v1.BridgeTurn
+	(*BridgeItem)(nil),         // 7: vandra.app.v1.BridgeItem
+	(*BridgeThinking)(nil),     // 8: vandra.app.v1.BridgeThinking
+	(*BridgeToolCall)(nil),     // 9: vandra.app.v1.BridgeToolCall
+	(*BridgeToolResult)(nil),   // 10: vandra.app.v1.BridgeToolResult
+	(*BridgeImage)(nil),        // 11: vandra.app.v1.BridgeImage
+	(*BridgeTool)(nil),         // 12: vandra.app.v1.BridgeTool
+	(*BridgeEvent)(nil),        // 13: vandra.app.v1.BridgeEvent
+	(*BridgeUsage)(nil),        // 14: vandra.app.v1.BridgeUsage
+	(*BridgeStop)(nil),         // 15: vandra.app.v1.BridgeStop
+	(*BridgeError)(nil),        // 16: vandra.app.v1.BridgeError
+	(*EngineOpen)(nil),         // 17: vandra.app.v1.EngineOpen
+	(*ReleaseBridge)(nil),      // 18: vandra.app.v1.ReleaseBridge
+	(*ListEngines)(nil),        // 19: vandra.app.v1.ListEngines
+	(*Engines)(nil),            // 20: vandra.app.v1.Engines
+	(*Engine)(nil),             // 21: vandra.app.v1.Engine
+	(*ExitAttestation)(nil),    // 22: vandra.app.v1.ExitAttestation
+	(*EngineWindow)(nil),       // 23: vandra.app.v1.EngineWindow
+	(*EngineProvider)(nil),     // 24: vandra.app.v1.EngineProvider
+	(*OpenBridge)(nil),         // 25: vandra.app.v1.OpenBridge
+	(*BridgeOpened)(nil),       // 26: vandra.app.v1.BridgeOpened
+	(*BridgeNative)(nil),       // 27: vandra.app.v1.BridgeNative
+	(*BridgeNativeDelta)(nil),  // 28: vandra.app.v1.BridgeNativeDelta
+	(*BridgeNativeNeeded)(nil), // 29: vandra.app.v1.BridgeNativeNeeded
+	(*ProviderLimits)(nil),     // 30: vandra.app.v1.ProviderLimits
+	(*Model)(nil),              // 31: vandra.app.v1.Model
+	(ProviderKind)(0),          // 32: vandra.app.v1.ProviderKind
 }
 var file_vandra_app_v1_bridge_proto_depIdxs = []int32{
-	5,  // 0: vandra.app.v1.BridgeTurn.items:type_name -> vandra.app.v1.BridgeItem
-	10, // 1: vandra.app.v1.BridgeTurn.tools:type_name -> vandra.app.v1.BridgeTool
-	24, // 2: vandra.app.v1.BridgeTurn.native:type_name -> vandra.app.v1.BridgeNative
-	6,  // 3: vandra.app.v1.BridgeItem.thinking:type_name -> vandra.app.v1.BridgeThinking
-	7,  // 4: vandra.app.v1.BridgeItem.call:type_name -> vandra.app.v1.BridgeToolCall
-	8,  // 5: vandra.app.v1.BridgeItem.result:type_name -> vandra.app.v1.BridgeToolResult
-	9,  // 6: vandra.app.v1.BridgeItem.image:type_name -> vandra.app.v1.BridgeImage
-	9,  // 7: vandra.app.v1.BridgeToolResult.images:type_name -> vandra.app.v1.BridgeImage
-	6,  // 8: vandra.app.v1.BridgeEvent.thinking:type_name -> vandra.app.v1.BridgeThinking
-	7,  // 9: vandra.app.v1.BridgeEvent.call:type_name -> vandra.app.v1.BridgeToolCall
-	12, // 10: vandra.app.v1.BridgeEvent.usage:type_name -> vandra.app.v1.BridgeUsage
-	13, // 11: vandra.app.v1.BridgeEvent.stop:type_name -> vandra.app.v1.BridgeStop
-	14, // 12: vandra.app.v1.BridgeEvent.error:type_name -> vandra.app.v1.BridgeError
-	25, // 13: vandra.app.v1.BridgeEvent.native:type_name -> vandra.app.v1.BridgeNativeDelta
-	26, // 14: vandra.app.v1.BridgeEvent.native_needed:type_name -> vandra.app.v1.BridgeNativeNeeded
+	7,  // 0: vandra.app.v1.BridgeTurn.items:type_name -> vandra.app.v1.BridgeItem
+	12, // 1: vandra.app.v1.BridgeTurn.tools:type_name -> vandra.app.v1.BridgeTool
+	27, // 2: vandra.app.v1.BridgeTurn.native:type_name -> vandra.app.v1.BridgeNative
+	8,  // 3: vandra.app.v1.BridgeItem.thinking:type_name -> vandra.app.v1.BridgeThinking
+	9,  // 4: vandra.app.v1.BridgeItem.call:type_name -> vandra.app.v1.BridgeToolCall
+	10, // 5: vandra.app.v1.BridgeItem.result:type_name -> vandra.app.v1.BridgeToolResult
+	11, // 6: vandra.app.v1.BridgeItem.image:type_name -> vandra.app.v1.BridgeImage
+	11, // 7: vandra.app.v1.BridgeToolResult.images:type_name -> vandra.app.v1.BridgeImage
+	8,  // 8: vandra.app.v1.BridgeEvent.thinking:type_name -> vandra.app.v1.BridgeThinking
+	9,  // 9: vandra.app.v1.BridgeEvent.call:type_name -> vandra.app.v1.BridgeToolCall
+	14, // 10: vandra.app.v1.BridgeEvent.usage:type_name -> vandra.app.v1.BridgeUsage
+	15, // 11: vandra.app.v1.BridgeEvent.stop:type_name -> vandra.app.v1.BridgeStop
+	16, // 12: vandra.app.v1.BridgeEvent.error:type_name -> vandra.app.v1.BridgeError
+	28, // 13: vandra.app.v1.BridgeEvent.native:type_name -> vandra.app.v1.BridgeNativeDelta
+	29, // 14: vandra.app.v1.BridgeEvent.native_needed:type_name -> vandra.app.v1.BridgeNativeNeeded
 	0,  // 15: vandra.app.v1.BridgeStop.reason:type_name -> vandra.app.v1.BridgeStopReason
 	1,  // 16: vandra.app.v1.BridgeError.kind:type_name -> vandra.app.v1.BridgeErrorKind
 	2,  // 17: vandra.app.v1.BridgeError.reason:type_name -> vandra.app.v1.BridgeErrorReason
-	19, // 18: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
-	27, // 19: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
-	28, // 20: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
-	21, // 21: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
-	28, // 22: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
-	20, // 23: vandra.app.v1.Engine.windows:type_name -> vandra.app.v1.EngineWindow
-	3,  // 24: vandra.app.v1.Engine.protection:type_name -> vandra.app.v1.EngineProtection
-	29, // 25: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
-	26, // [26:26] is the sub-list for method output_type
-	26, // [26:26] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	4,  // 18: vandra.app.v1.EngineOpen.require_protection:type_name -> vandra.app.v1.ProtectionRequirement
+	21, // 19: vandra.app.v1.Engines.engines:type_name -> vandra.app.v1.Engine
+	30, // 20: vandra.app.v1.Engines.limits:type_name -> vandra.app.v1.ProviderLimits
+	31, // 21: vandra.app.v1.Engine.models:type_name -> vandra.app.v1.Model
+	24, // 22: vandra.app.v1.Engine.providers:type_name -> vandra.app.v1.EngineProvider
+	31, // 23: vandra.app.v1.Engine.catalog:type_name -> vandra.app.v1.Model
+	23, // 24: vandra.app.v1.Engine.windows:type_name -> vandra.app.v1.EngineWindow
+	3,  // 25: vandra.app.v1.Engine.protection:type_name -> vandra.app.v1.EngineProtection
+	3,  // 26: vandra.app.v1.ExitAttestation.level:type_name -> vandra.app.v1.EngineProtection
+	5,  // 27: vandra.app.v1.ExitAttestation.swap:type_name -> vandra.app.v1.SwapStatus
+	32, // 28: vandra.app.v1.EngineProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_bridge_proto_init() }
@@ -2307,8 +2639,8 @@ func file_vandra_app_v1_bridge_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_bridge_proto_rawDesc), len(file_vandra_app_v1_bridge_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   23,
+			NumEnums:      6,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

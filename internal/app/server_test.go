@@ -18,6 +18,9 @@ func memStore() *state.MemStore {
 // openState opens a State over store and wires a's handlers onto it, as a
 // Node does at startup.
 func openState(a *App, store state.Store) *state.State {
+	if results, ok := store.(state.ResultStore); ok {
+		a.CommandResult = results.OutcomeResult
+	}
 	srv, err := state.Open(context.Background(), state.Options{
 		Store:        store,
 		Limits:       Limits(),

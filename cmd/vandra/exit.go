@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/node"
 )
 
@@ -29,6 +31,8 @@ func runExit(args []string) error {
 	// agent discovery, admission, browser or update options.
 	opts := nodeOptions{dir: fl.String("dir", defaultExitDir(), "directory for the Exit's identity and grants"), listen: fl.String("listen", "127.0.0.1:7879", "address to serve on"), lan: fl.Bool("lan", false, "serve the local network over plain HTTP"), httpsListen: fl.String("https-listen", "", "additional HTTPS address"), tlsCert: fl.String("tls-cert", "", "PEM certificate chain"), tlsKey: fl.String("tls-key", "", "PEM private key"), relays: new(stringFlags)}
 	fl.Var(opts.relays, "relay", "relay registration URL (repeatable)")
+	legacy := fl.Bool("legacy-migrate", false, "quarantine legacy Claude runs for recovery and delete quarantined sources after 24 hours")
+	ramDir := fl.String("ram-dir", "", "private tmpfs for engine state on Linux")
 	name := fl.String("name", "", "name borrowers see the Exit by (default: this machine's name)")
 	hideErrors := fl.Bool("hide-engine-errors", false, "tell borrowers a failure only in the Exit's own words, not its engine's")
 	personal := fl.Bool("node-hosted", false, "use personal agent homes for Node lending")
@@ -40,13 +44,15 @@ func runExit(args []string) error {
 	}
 	home := os.Getenv("CODEX_HOME")
 	signIn := app.ClearAgentEnv()
+	var out io.Writer = diagnostics
 	if *logPath != "" {
 		f, err := openLog(*logPath, maxLog)
 		if err != nil {
 			return err
 		}
-		slog.SetDefault(slog.New(slog.NewTextHandler(f, nil)))
+		out = f
 	}
+	slog.SetDefault(slog.New(bridge.FilterDiagnostics(slog.NewTextHandler(out, nil))))
 	if runtime.GOOS == "windows" && !*personal {
 		return errors.New("standalone Exit hosting is not supported on Windows")
 	}
@@ -55,7 +61,7 @@ func runExit(args []string) error {
 	}
 	https, err := opts.httpsConfig()
 	if err != nil {
-		return err
+		return node.ErrExitTLS
 	}
 	relays, err := opts.relayConfig()
 	if err != nil {
@@ -69,8 +75,8 @@ func runExit(args []string) error {
 	if *tethered {
 		go func() { stop(tether(os.Stdin, nil)) }()
 	}
-	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Name: *name, HideEngineErrors: *hideErrors, Listen: *opts.listen, LAN: *opts.lan, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
-		engines, err := openExitEngines(ctx, *opts.dir, *providers, *personal, signIn, home)
+	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Name: *name, HideEngineErrors: *hideErrors, Listen: *opts.listen, LAN: *opts.lan, NodeHosted: *personal, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
+		engines, err := openExitEngines(ctx, *opts.dir, *providers, *personal, signIn, home, *ramDir, *legacy)
 		if err != nil {
 			return node.ExitServices{}, err
 		}

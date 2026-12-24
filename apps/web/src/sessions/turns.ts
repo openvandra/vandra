@@ -5,6 +5,7 @@ import {
   type Session,
   SessionState,
   type Turn,
+  type TurnNote,
   TurnStatus,
   type TurnVia,
   turnId,
@@ -13,6 +14,8 @@ import { mcpToolName } from "@/components/tool-call-data";
 import { formatNumber, numberFormat } from "../shared/format.ts";
 import { getMessageLocale, t } from "../shared/messages.ts";
 import { type Entry, runningTurnStart } from "./model.ts";
+import { noteOf, sessionNote } from "./turnNote.ts";
+import { countReason, noUnpriced, type Unpriced, unpricedOf } from "./unpriced.ts";
 
 // unmarkedSteers are the agents whose steers look like prompts.
 const unmarkedSteers = new Set(["codex", "pi"]);
@@ -47,14 +50,18 @@ export type Row =
       // conversation.
       error?: string;
       failure?: Turn["outcome"];
+      // note is what the Node says happened after the turn, unless the
+      // session says it below the conversation.
+      note?: TurnNote;
       entries: Entry[];
     }
   | { kind: "compaction"; entry: Entry & { kind: "compaction" } };
 
 // TurnUsage is what a turn's requests used: the prompt read uncached,
 // read from the cache and written to it, the output, the models asked in
-// the order first asked, and what the priced requests cost in dollars.
-type TurnUsage = {
+// the order first asked, and what the priced requests cost in dollars,
+// estimated the part at a reference's public prices; the others by why.
+export type TurnUsage = {
   requests: number;
   input: number;
   cacheRead: number;
@@ -62,7 +69,13 @@ type TurnUsage = {
   output: number;
   models: string[];
   cost: number;
+  estimated: number;
   unpriced: number;
+  why: Unpriced;
+  // snapshot says it is the Node's sum as the turn ended, priced as the
+  // providers were then; else it is summed from the requests, priced as
+  // they are configured now.
+  snapshot: boolean;
 };
 
 // addUsage counts a request's usage into what came before it.
@@ -75,7 +88,10 @@ function addUsage(before: TurnUsage | undefined, e: Entry & { kind: "usage" }): 
     output: 0,
     models: [],
     cost: 0,
+    estimated: 0,
     unpriced: 0,
+    why: noUnpriced,
+    snapshot: false,
   };
   return {
     requests: sum.requests + 1,
@@ -85,7 +101,10 @@ function addUsage(before: TurnUsage | undefined, e: Entry & { kind: "usage" }): 
     output: sum.output + e.output,
     models: e.model && !sum.models.includes(e.model) ? [...sum.models, e.model] : sum.models,
     cost: sum.cost + (e.cost ?? 0),
+    estimated: sum.estimated + (e.estimated ? (e.cost ?? 0) : 0),
     unpriced: sum.unpriced + (e.cost === undefined ? 1 : 0),
+    why: e.cost === undefined ? countReason(sum.why, e.unpriced) : sum.why,
+    snapshot: false,
   };
 }
 
@@ -101,7 +120,10 @@ const recordedUsage = (u: NonNullable<Turn["usage"]>): TurnUsage | undefined =>
         output: Number(u.output),
         models: u.models,
         cost: u.cost,
+        estimated: u.estimated,
         unpriced: Number(u.unpriced),
+        why: unpricedOf(u.unpriced, u.why),
+        snapshot: true,
       };
 
 const ended = (status: TurnStatus | undefined): TurnState | undefined => {
@@ -149,6 +171,8 @@ export function rows(
     !(record.id === turnId(s.turns) && s.state === SessionState.IDLE)
       ? record.outcome.error
       : undefined;
+  const note = (record: Turn | undefined) =>
+    record?.id === turnId(s.turns) && sessionNote(s) ? undefined : noteOf(record?.outcome);
   for (const r of here) {
     if (r.start < base) continue;
     const at = Number(r.start - base);
@@ -205,6 +229,15 @@ export function rows(
           ...(record.via ? { via: record.via } : {}),
           entries: [],
         });
+      const said = note(record);
+      if (opened && record && said)
+        out.push({
+          kind: "turn",
+          id: `noted:${record.id}`,
+          state: ended(record.outcome?.status) ?? "done",
+          note: said,
+          entries: [],
+        });
       return;
     }
     turn.state = interrupted ? "stopped" : (ended(record?.outcome?.status) ?? "done");
@@ -213,6 +246,8 @@ export function rows(
       turn.error = error;
       turn.failure = record?.outcome;
     }
+    const said = note(record);
+    if (said) turn.note = said;
     if (turn.state === "stopped" && record?.outcome?.status !== TurnStatus.INTERRUPTED)
       turn.byYou = true;
     const last = Math.max(...turn.entries.map((e) => e.timeMs ?? -Infinity));
@@ -413,23 +448,37 @@ export function rewindPoint(
   const row = rows[i];
   if (row?.kind !== "user") return undefined;
   const turn = row.turn ?? "";
-  const before = rows.slice(0, i).findLast((r) => r.kind === "turn");
-  if (!before) return base === 0n ? { at: "", turn } : undefined;
-  const at = forkPoint(before);
-  return at ? { at, turn } : undefined;
+  for (let j = i - 1; j >= 0; j--) {
+    const before = rows[j]!;
+    if (before.kind !== "turn") continue;
+    const at = forkPoint(before);
+    return at ? { at, turn } : undefined;
+  }
+  return base === 0n ? { at: "", turn } : undefined;
 }
 
-// turnRecords are a session's turn records, from its rows, but those its
-// conversation was taken back from before: what they said is gone.
-export const turnRecords = (rows: readonly { data: Uint8Array }[]): Turn[] =>
-  rows.map((r) => decodeTurn(r.data)).filter((t) => !t.rewound);
+// The session can name the new native session before the log switches
+// to its transcript. A rewound turn identifies the discarded log epoch.
+export function turnRecords(rows: readonly { data: Uint8Array }[], epoch?: Uint8Array) {
+  const records: Turn[] = [];
+  let rewoundLog = false;
+  for (const row of rows) {
+    const turn = decodeTurn(row.data);
+    if (!turn.rewound) records.push(turn);
+    else if (epoch?.length && sameBytes(turn.epoch, epoch)) rewoundLog = true;
+  }
+  return { records, rewoundLog };
+}
 
-// keptByFork is what a session shows of its transcript: a copy its first
-// turn has yet to make shows its original's, through the item it keeps.
-// Read back from its end, the original's items before it are those shown;
-// none, while the item is earlier than what was read.
-export function keptByFork<T extends { id: string }>(items: T[], s: Session): T[] {
-  if (s.native || !s.forkFrom || !s.forkAt) return items;
+// Keep showing only the original's retained prefix until the replacement
+// log arrives. The cut can precede the loaded window.
+export function keptByFork<T extends { id: string }>(
+  items: T[],
+  s: Pick<Session, "native" | "forkFrom" | "forkAt" | "rewinds">,
+  rewoundLog = false,
+): T[] {
+  if (s.native && !rewoundLog) return items;
+  if (!s.forkFrom || !s.forkAt) return s.rewinds && rewoundLog ? [] : items;
   const at = items.findIndex((it) => it.id === s.forkAt);
   return at < 0 ? [] : items.slice(0, at + 1);
 }

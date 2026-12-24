@@ -82,7 +82,7 @@ func (a *Agent) Release(_ context.Context, session string, ended bool) error {
 }
 
 func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
-	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns} })
+	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns, Exit: a.EngineOnly} })
 	return a.runs
 }
 

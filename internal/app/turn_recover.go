@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -11,14 +12,18 @@ import (
 )
 
 // Waiting uses the session's existing bounded queue: one pending turn and
-// at most maxQueued behind it. No prompt is submitted twice to the queue.
+// what its queueRoom holds behind it. No prompt is submitted twice to the queue.
 func (a *App) runRecovering(id string, t *turn) error {
 	out := &output{a: a, id: id, t: t}
 	if t.reattach {
+		// Losing the Node also loses any proof the turn never ran.
+		out.Submitted()
+		a.admitAttempt(id, t, false)
 		a.liveLogs.adopt(id, t)
 		return t.agent.(Reattacher).Reattach(t.ctx, t.ref, out)
 	}
 	if t.woken {
+		a.admitAttempt(id, t, false)
 		return t.agent.(Waker).FollowWoken(t.ctx, t.ref, out)
 	}
 	wait, poll := a.workWait, a.workPoll
@@ -29,16 +34,28 @@ func (a *App) runRecovering(id string, t *turn) error {
 		poll = time.Second
 	}
 	var until time.Time
+	var retryCause error
 	retried := t.retry > 0
 	for {
 		if err := t.ctx.Err(); err != nil {
 			return err
 		}
-		if err := a.checkTurnChoice(t.ctx, id, t); err != nil {
+		if retryCause != nil && t.pool != nil && !a.poolQuiet(id, t) {
+			return retryCause
+		}
+		err := a.checkTurnChoice(t.ctx, id, t)
+		if err != nil && (t.pool == nil || !RejectedBeforeExecution(err)) {
 			return err
 		}
-		var err error
+		if t.pool != nil && len(t.pool.tried) > 1 && !time.Now().Before(t.pool.until) {
+			return errors.New("pool retry deadline reached")
+		}
+		if err == nil && !a.admitAttempt(id, t, retryCause != nil) {
+			return retryCause
+		}
 		switch {
+		case err != nil:
+			// The plan changed between queue admission and dispatch.
 		case t.record.GetCompaction() && t.record.GetCompactInstructions() != "":
 			err = t.agent.(InstructedCompactor).CompactWithInstructions(t.ctx, t.ref, out, t.record.GetCompactInstructions())
 		case t.record.GetCompaction():
@@ -49,13 +66,22 @@ func (a *App) runRecovering(id string, t *turn) error {
 		if err == nil || t.ctx.Err() != nil {
 			return err
 		}
+		retryCause = err
+		if t.pool != nil && (RejectedBeforeExecution(err) || errors.Is(err, ErrEarlierWork)) && !a.poolQuiet(id, t) {
+			return err
+		}
 		if errors.Is(err, ErrEarlierWork) {
+			if t.pool != nil && t.submitted.Load() {
+				return err
+			}
 			if until.IsZero() {
 				until = time.Now().Add(wait)
 			}
 			if !time.Now().Before(until) {
 				return err
 			}
+			// Waiting for an earlier process is expected silence, not a stall.
+			out.Alive()
 			timer := time.NewTimer(min(poll, time.Until(until)))
 			select {
 			case <-t.ctx.Done():
@@ -63,8 +89,18 @@ func (a *App) runRecovering(id string, t *turn) error {
 				return t.ctx.Err()
 			case <-timer.C:
 			}
-			// Waiting for an earlier process is expected silence, not a stall.
-			out.Alive()
+			continue
+		}
+		if t.pool != nil {
+			if !RejectedBeforeExecution(err) || t.submitted.Load() || t.record.GetCompaction() || !time.Now().Before(t.pool.until) {
+				return err
+			}
+			apply, next := a.nextMember(id, t)
+			if next != nil {
+				return errors.Join(err, next)
+			}
+			t.notePoolAttempt("rejected_before_execution")
+			apply()
 			continue
 		}
 		if !t.submitted.Load() && !retried && errors.Is(err, ErrTransient) {
@@ -76,12 +112,75 @@ func (a *App) runRecovering(id string, t *turn) error {
 	}
 }
 
+// Check again after waiting: a receipt can land before its live callback.
+func (a *App) poolQuiet(id string, t *turn) bool {
+	if t.submitted.Load() {
+		return false
+	}
+	err := a.publish(t.ctx, id, t)
+	epoch, head := a.transcripts.head(id)
+	if err != nil || head != t.record.GetStart() || !bytes.Equal(epoch, t.record.GetEpoch()) {
+		t.submitted.Store(true)
+	}
+	return !t.submitted.Load()
+}
+
+// Order a retry against takeSteering without holding a lock across agent I/O.
+func (a *App) admitAttempt(id string, t *turn, retry bool) bool {
+	a.mu.Lock()
+	if retry && t.submitted.Load() {
+		a.mu.Unlock()
+		return false
+	}
+	pending := t.steeringPending
+	t.steeringClosed, t.steeringPending = false, false
+	a.mu.Unlock()
+	// A spurious touch could restart a failed agent-initiated turn.
+	if pending {
+		a.touch(id)
+	}
+	return true
+}
+
 func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 	var node string
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
 			return err
+		}
+		if t.pool != nil {
+			if err := t.checkPoolPolicy(tx, s); err != nil {
+				return err
+			}
+			if err := a.mayRun(tx, s, t.use); err != nil {
+				return err
+			}
+			member := providerID(t.ref.Provider)
+			if member == "" {
+				member = "own"
+			}
+			if !t.pool.tried[member] {
+				return errProviderUnavailable
+			}
+			policy := t.pool.pool
+			policy.Members = []string{member}
+			routes, err := a.poolMembers(tx, policy)
+			if err != nil {
+				return err
+			}
+			if member != "own" && (routes[0].destination != t.pool.binding.Destination || poolDestination(t.ref.Provider) != t.pool.binding.Destination) {
+				return errProviderUnavailable
+			}
+			switch routes[0].Status {
+			case "limited":
+				return ErrBeforeLimited
+			case "revoked":
+				return ErrBeforeRevoked
+			case "unknown":
+			default:
+				return errProviderUnavailable
+			}
 		}
 		a.mu.Lock()
 		t.ref.Native = s.GetNative()

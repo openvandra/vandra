@@ -77,6 +77,9 @@ func (h ownerUpdate) apply(ctx context.Context, _ keywire.Peer, b []byte) ([]byt
 	if errors.Is(err, ErrAgentsInstalling) {
 		return nil, &state.Rejection{Code: "installing", Message: err.Error()}
 	}
+	if errors.Is(err, ErrUpdateRefused) {
+		return nil, updateRefused
+	}
 	if err != nil {
 		return nil, invalid(truncate(err.Error(), maxUpdateText))
 	}

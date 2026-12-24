@@ -7,9 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -45,6 +46,7 @@ type Answers struct {
 // answer is one answer's events, as its requester is sent them. All its
 // fields but key are guarded by Answers.mu.
 type answer struct {
+	attest   *apppb.ExitAttestation
 	key      [32]byte
 	cancel   context.CancelFunc
 	events   [][]byte
@@ -67,7 +69,11 @@ type answer struct {
 // asked again by the same requester is the same answer.
 func AnswerKey(peer keywire.Key, open *apppb.EngineOpen, turn []byte) ([32]byte, error) {
 	open = proto.CloneOf(open)
+	// Connection policy is checked against the original level in join.
+	// Including it in the key would turn a policy change into a cache miss.
 	open.ResumeFrom = 0
+	open.RequireProtection = 0
+	open.AttestVersion = 0
 	head, err := proto.MarshalOptions{Deterministic: true}.Marshal(open)
 	if err != nil {
 		return [32]byte{}, err
@@ -84,7 +90,7 @@ func AnswerKey(peer keywire.Key, open *apppb.EngineOpen, turn []byte) ([32]byte,
 // whether the caller is to start it: none was kept, or the one kept
 // failed and is not resumed. Resuming one not kept, past its start, is
 // errAnswerGone.
-func (s *Answers) join(key [32]byte, from int, resume bool) (a *answer, start bool, err error) {
+func (s *Answers) join(key [32]byte, from int, resume bool, attest *apppb.ExitAttestation, want apppb.ProtectionRequirement) (a *answer, start bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if a = s.byKey[key]; a != nil && a.done && !a.whole && !resume {
@@ -92,6 +98,9 @@ func (s *Answers) join(key [32]byte, from int, resume bool) (a *answer, start bo
 		a = nil
 	}
 	if a != nil {
+		if !bridge.AllowsProtection(want, a.attest.GetLevel()) {
+			return nil, false, protectionChanged
+		}
 		// More than it has is another answer's events.
 		if from > len(a.events) {
 			return nil, false, errAnswerGone
@@ -112,7 +121,12 @@ func (s *Answers) join(key [32]byte, from int, resume bool) (a *answer, start bo
 	if s.byKey == nil {
 		s.byKey = map[[32]byte]*answer{}
 	}
-	a = &answer{key: key, cancel: func() {}, more: make(chan struct{}), following: 1}
+	if want == apppb.ProtectionRequirement_PROTECTION_REQUIREMENT_UNSPECIFIED {
+		// Run without asking for protection, it holds none, whatever the
+		// engine could have declared: a protected request may not join it.
+		attest = &apppb.ExitAttestation{Version: 1, Level: apppb.EngineProtection_ENGINE_PROTECTION_STANDARD}
+	}
+	a = &answer{attest: attest, key: key, cancel: func() {}, more: make(chan struct{}), following: 1}
 	s.byKey[key] = a
 	return a, true, nil
 }

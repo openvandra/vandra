@@ -1,4 +1,4 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import {
   ItemSchema,
   SessionSchema,
@@ -9,6 +9,7 @@ import {
   TurnUsageSchema,
   TurnViaSchema,
   turnId,
+  UnpricedReason,
 } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import type { Entry } from "./model.ts";
@@ -272,6 +273,38 @@ describe("failed turns", () => {
       "user",
     ]);
   });
+
+  it("keep saying what happened after them, but the latest", () => {
+    const note = (atMs: bigint) => ({
+      atMs,
+      kind: { case: "wakeupsStopped" as const, value: {} },
+    });
+    const noted = (n: bigint, start: number, prompt?: string) =>
+      create(TurnSchema, {
+        id: turnId(n),
+        start: BigInt(start),
+        epoch,
+        outcome: { status: TurnStatus.COMPLETED, note: note(n) },
+        ...(prompt ? { prompt, unrecorded: true } : {}),
+      });
+    const records = [noted(1n, 0), noted(2n, 2, "go"), noted(3n, 2)];
+    const entries = [user("u1", 0), agent("a1", 1), prompt(2n, 2), user("u3", 2), agent("a3", 3)];
+    const notes = (lastTurn: MessageInitShape<typeof TurnOutcomeSchema>) =>
+      rows(
+        entries,
+        create(SessionSchema, { state: SessionState.IDLE, turns: 3n, lastTurn }),
+        records,
+        0n,
+        epoch,
+      ).flatMap((r) => (r.kind === "turn" ? [`${r.state}:${r.error}:${r.note?.atMs}`] : []));
+    const earlier = ["done:undefined:1", "done:undefined:2"];
+    expect(notes({ note: note(3n) })).toEqual([...earlier, "done:undefined:undefined"]);
+    // The process then failed to start, which the session says instead.
+    expect(notes({ status: TurnStatus.FAILED, error: "no" })).toEqual([
+      ...earlier,
+      "done:undefined:3",
+    ]);
+  });
 });
 
 describe("rows without records", () => {
@@ -348,7 +381,14 @@ describe("startsTurn", () => {
 });
 
 describe("a turn's usage", () => {
-  const used = (id: string, input: number, output: number, model = "", cost?: number): Entry => ({
+  const used = (
+    id: string,
+    input: number,
+    output: number,
+    model = "",
+    cost?: number,
+    more: { estimated?: true; unpriced?: UnpricedReason } = {},
+  ): Entry => ({
     kind: "usage",
     id,
     live: false,
@@ -358,6 +398,7 @@ describe("a turn's usage", () => {
     output,
     model,
     ...(cost === undefined ? {} : { cost }),
+    ...more,
   });
   it("sums its requests', shown with no entry of their own", () => {
     const got = rows(
@@ -388,7 +429,11 @@ describe("a turn's usage", () => {
           output: 30,
           models: ["claude-x", "claude-y"],
           cost: 1.5,
+          estimated: 0,
           unpriced: 1,
+          // A request of no reason given, as from an older Node.
+          why: { endpoint: 0, cacheLifetime: 0, speed: 0, model: 0, unknown: 1 },
+          snapshot: false,
         },
       ],
       [["a3"], undefined],
@@ -412,7 +457,9 @@ describe("a turn's usage", () => {
           output: 4n,
           models: ["claude-x"],
           cost: 0.5,
-          unpriced: 1n,
+          estimated: 0.25,
+          unpriced: 3n,
+          why: { endpoint: 1n, speed: 1n },
         }),
       },
     ];
@@ -432,7 +479,47 @@ describe("a turn's usage", () => {
       output: 4,
       models: ["claude-x"],
       cost: 0.5,
-      unpriced: 1,
+      estimated: 0.25,
+      unpriced: 3,
+      // Those of no other reason are the model's.
+      why: { endpoint: 1, cacheLifetime: 0, speed: 1, model: 1, unknown: 0 },
+      snapshot: true,
+    });
+    // A record older than reasons gives none: unknown, not the model's.
+    const old = record(0, TurnStatus.COMPLETED, 5);
+    old.usage = create(TurnUsageSchema, { requests: 2n, unpriced: 2n });
+    const [, before] = rows([user("u1", 0), agent("a1", 1)], idle(), [old], 0n, epoch);
+    expect(before?.kind === "turn" && before.usage && before.usage.why).toEqual({
+      endpoint: 0,
+      cacheLifetime: 0,
+      speed: 0,
+      model: 0,
+      unknown: 2,
+    });
+  });
+
+  it("counts each request not priced by why, and the estimated part of the cost", () => {
+    const [, turn] = rows(
+      [
+        user("u1", 0),
+        agent("a1", 1),
+        used("r1", 1, 1, "m", 2, { estimated: true }),
+        used("r2", 1, 1, "m", 1),
+        used("r3", 1, 1, "m", undefined, { unpriced: UnpricedReason.ENDPOINT }),
+        used("r4", 1, 1, "m", undefined, { unpriced: UnpricedReason.ENDPOINT }),
+        used("r5", 1, 1, "m", undefined, { unpriced: UnpricedReason.CACHE_LIFETIME }),
+      ],
+      idle(),
+      [],
+      0n,
+      epoch,
+    );
+    expect(turn?.kind === "turn" && turn.usage).toMatchObject({
+      cost: 3,
+      estimated: 2,
+      unpriced: 3,
+      why: { endpoint: 2, cacheLifetime: 1, speed: 0, model: 0, unknown: 0 },
+      snapshot: false,
     });
   });
 });
@@ -681,9 +768,27 @@ describe("rewinding", () => {
     expect(rewindPoint(shown, 2, 20n)).toEqual({ at: "a1", turn: turnId(2n) });
   });
 
+  it("keeps the discarded suffix hidden when the new native id arrives before its log", () => {
+    const s = create(SessionSchema, {
+      native: "new",
+      forkFrom: "original",
+      forkAt: "a1",
+      rewinds: 1,
+    });
+    const old = create(TurnSchema, { id: turnId(2n), rewound: true, epoch });
+    const rows = [{ data: toBinary(TurnSchema, old) }];
+    const before = ["u1", "a1", "u2", "a2"].map((id) => ({ id }));
+    const after = ["u1", "a1", "edited", "new-answer"].map((id) => ({ id }));
+    const previous = turnRecords(rows, epoch.slice()).rewoundLog;
+    expect(keptByFork(before, s, previous)).toEqual(before.slice(0, 2));
+    expect(keptByFork(after, s, turnRecords(rows, new Uint8Array([2])).rewoundLog)).toEqual(after);
+    const first = create(SessionSchema, { native: "new", rewinds: 1 });
+    expect(keptByFork(before, first, previous)).toEqual([]);
+  });
+
   it("leaves out the records of turns taken back", () => {
     const rewound = create(TurnSchema, { id: turnId(3n), rewound: true });
-    const kept = turnRecords(
+    const { records: kept } = turnRecords(
       [records[0]!, rewound].map((r) => ({ data: toBinary(TurnSchema, r) })),
     );
     expect(kept.map((r) => r.id)).toEqual([turnId(1n)]);

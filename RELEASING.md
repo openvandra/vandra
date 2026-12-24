@@ -18,7 +18,10 @@ themselves; vandra.live links to the same files. Nothing else hosts them.
 | `vandra-windows-amd64.zip`, `vandra-windows-arm64.zip`   | Windows without the app, each holding the one file `vandra.exe`, unsigned    |
 | `Vandra.apk`                                             | the Android app (Android 11 or later), signed with the Android release key   |
 | `stable.json`                                            | the update manifest Nodes check                                              |
-| `SHA256SUMS`                                             | every file's digest                                                          |
+| `SHA256SUMS`                                             | digests of all payloads, SOURCE and stable.json                              |
+| `SOURCE`                                                 | version, commit, tree, input digest and acceptance record digest             |
+| `RELEASE.sig`                                            | Ed25519 signature binding SOURCE and SHA256SUMS                              |
+| `NOTES.md`                                               | public release notes, editable after signing                                 |
 
 These names are fixed. Nodes fetch
 `https://github.com/Bowl42/vandra-releases/releases/latest/download/stable.json`,
@@ -31,6 +34,52 @@ for each `GOOS-GOARCH` (and the Windows app's `windows-<arch>-app` and
 `android`), the file's URL, size and SHA-256; the signature is
 Ed25519 over the manifest's bytes with the release key, whose public half is
 `selfupdate.ReleaseKey` in `internal/node/selfupdate/release.go`.
+
+## Source acceptance and publishing
+
+Build only from a clean checkout at the newly fetched tip of origin/main.
+The release script runs checkgates on that commit. With Exit protection
+disabled, no acceptance record is needed. Enabling it requires a separate
+approval and a passing fleet acceptance run with the switch enabled.
+
+For the enabled tree, the pipeline reads the digest with
+`go run ./scripts/checkgates -inputs`. After all required tests pass on
+the hosted macOS and Linux configurations and both Docker configurations,
+it pipes private JSON evidence into `go run ./scripts/checkgates -generate`.
+The evidence supplies Digest, Enabled, Platforms, Versions (claude and codex),
+Passed (test numbers mapped to successful run IDs), and Approval (the
+approval message ID). Commit only the generated `gates/exit-protection.json`.
+It contains hashes of the private identifiers. Keep the original evidence
+private.
+
+The record counts only once the release key signs it. With the record
+committed, its owner runs, at the repository root,
+
+```sh
+security find-generic-password -s vandra-release-key -w | go run ./scripts/releasesign -acceptance
+```
+
+which signs `vandra-exit-acceptance-v1`, a newline and the record's bytes
+into `gates/exit-protection.sig`, and commits that file. checkgates
+refuses an enabled tree whose record is unsigned or signed with another key.
+
+Any change to tracked inputs other than the record, its signature,
+Markdown at the root or the root LICENSE requires fresh
+acceptance. checkgates refuses code that embeds one of those files.
+
+The release script checks binary stamps before signing and at publish.
+It checks the Node in each archive, mounted disk image and extracted
+installer against SOURCE. The release signature covers the bytes of
+`vandra-release-attest-v1` followed by a newline, SOURCE, another newline
+and SHA256SUMS. The public verifier checks both signatures, every asset,
+the repository URL and version, main ancestry, tree and acceptance.
+Docker images (`deploy/*/Dockerfile`) are not release assets: they are
+outside the release gate, RELEASE.sig and the binary stamp checks, and
+their builds carry no VCS stamp. Publishing an image would need source
+checks of its own first.
+
+Publish only with the release script and separate release approval.
+A tag or a manual upload cannot produce a valid update signature.
 
 ## Once per Mac
 
@@ -52,7 +101,7 @@ Ed25519 over the manifest's bytes with the release key, whose public half is
    with, which must equal `selfupdate.ReleaseKey`.
 4. **GitHub.** `gh` signed in with permission to create releases in
    `Bowl42/vandra-releases`.
-5. **Windows installer.** `makensis`, from `brew install makensis`.
+5. **Windows installer.** `makensis`, from `brew install makensis`, and `7zz` from `brew install sevenzip`.
 6. **Android release key.** A PKCS12 keystore at
    `~/.config/vandra-signing/android-release.p12` (or
    `VANDRA_ANDROID_KEYSTORE`), mode 600, with its password as the generic
@@ -61,6 +110,46 @@ Ed25519 over the manifest's bytes with the release key, whose public half is
    installed app must be removed and installed again, so keep a copy of
    both apart from the Mac. Without it, `make android` signs with the
    machine's debug key, which cannot update a released app.
+
+## Browser handshake gates
+
+Run `make test-fleet` on the release tree. It supplies
+`VANDRA_TEST_REMOTE=1` to `ci-runner test --fleet --wait`. Keep the Go and Node
+workspace in the same run so the Go worker has Node 24 or newer and the
+frozen pnpm dependencies. A Go package filter omits the workspace install.
+Use `ci-runner run tests RUN_ID --filter TestFrameBound` and require passes for
+`TestFrameBoundDefaultClient`, `TestFrameBoundRemote/member` and
+`TestFrameBoundRemote/guest`. A skip or missing result fails acceptance.
+
+Keep the latest stable release's `Vandra.app.zip`, `SOURCE`, `SHA256SUMS`
+and `RELEASE.sig` together in `bin/release/vVERSION/`, or set
+`VANDRA_PREVIOUS_ZIP` to the ZIP in another such directory. The release
+script looks up the latest stable tag with `gh` and submits the two archives
+to a PL runner with `os=darwin`, `arch=arm64` and `chrome=true`. It needs
+Chrome, Go, Node 24 or newer and npm. Keep logs and run IDs private.
+
+Build signs the same private snapshot it checks and installs the complete
+signed directory atomically. Publish takes a new private copy, including the
+edited notes, and uploads directly from that checked copy.
+
+After `releasecheck -prepare`, the gate uses the checked source and ZIP
+digest before signing the manifest. Publish repeats the gate after verifying
+the signed release and before uploading. Both runs verify the predecessor's
+release signature, both Developer ID signatures, versions and source stamps.
+To repeat with two signed releases, run from the checkout root
+
+```sh
+scripts/test-release-handshake.sh 0.2.101 bin/release/v0.2.101/Vandra.app.zip \
+  0.2.100 bin/release/v0.2.100/Vandra.app.zip
+```
+
+Headless Chrome pairs with an isolated fake-agent Node and exchanges a
+message in a new session. A second profile pairs with the previous build.
+The candidate must reopen that profile at the same origin, retain the
+device, network, Node and device count, and exchange messages in the old
+and a new session. Version 0.2.100 can persist pairing while offline, so
+only for that predecessor the local command creates the session and the
+first browser message waits for the upgrade.
 
 ## Each release
 
@@ -127,6 +216,13 @@ email address, an `@mention`, an IP address or a `.local` host name, but
 reading the notes is still the release's last step.
 
 ## How Nodes update
+
+Linux and macOS Nodes run `update-trial` before replacing the installed build.
+Hotfixes branched from code predating this command lack it and fail that check.
+Build hotfixes from a revision that includes the command. Windows keeps its
+previous installation flow pending native startup and timeout cleanup tests.
+A release refused for the Node's own start options stays refused after they
+change, until someone installs it again by hand or a newer one is published.
 
 - A Node checks `stable.json` a minute after it starts and then daily,
   unless "Check automatically" is off in its settings. It sends nothing but
@@ -209,7 +305,8 @@ release key. To try a real update without any Node seeing it:
 1. From a clean checkout newer than the last release, build a test version:
    `VANDRA_NOTARY_PROFILE=vandra-notary scripts/release.sh 0.2.0-test`.
 2. Upload only what a Mac needs, as a prerelease, which never becomes the
-   latest release:
+   latest release. `scripts/release.sh VERSION publish` refuses a test
+   version, which Nodes would take as the latest release:
 
    ```sh
    cd bin/release/v0.2.0-test
@@ -236,6 +333,59 @@ release key. To try a real update without any Node seeing it:
    `gh release delete v0.2.0-test --repo Bowl42/vandra-releases --yes --cleanup-tag`.
 
 Don't open a second Vandra app to test: apps share one state directory.
+
+### On a Network of its own
+
+`scripts/test-network.sh` keeps a separate Network on other machines, running
+the signed packages of published releases, to take an update there first and
+only then on the Nodes in use. Name the machines as `ssh` knows them, a Linux
+one first; a Mac that has a Vandra of its own is named `mac-node=HOST` and runs
+only the command there:
+
+```sh
+export VANDRA_TEST_NETWORK="linux=HOST mac=HOST"
+scripts/test-network.sh up 0.2.0         # install, start and join them
+scripts/test-network.sh upgrade 0.2.1    # through the Nodes' own updates
+scripts/test-network.sh watch 10         # nothing may change for 10 minutes
+scripts/test-network.sh rollback 0.2.0   # put the older packages back
+scripts/test-network.sh down             # stop it and delete its directories
+```
+
+It needs `gh`, `jq` and OpenSSL 3 here (macOS's own `openssl` is LibreSSL and
+cannot check the signatures), `jq` on the machines, and someone signed in at
+the screen of a `mac=` one, as the user `ssh` signs in as. A machine keeps the
+kind it was set up as: named as another, every command refuses before
+touching any of them.
+
+`upgrade` and `rollback` fail unless each Node then runs the official build
+and still has its Network, Nodes, devices, session and replies. `watch` fails
+where a Node is stopped or cannot be reached. Only the fake agent is offered,
+and no Node there signs in to anything. The Nodes are told of the one release
+named, not of the latest, also after a rollback. Run again on a Node that has
+the version already, either says that there is nothing to compare with.
+
+`rollback` goes on where an update broke something: a Node that is stopped, or
+has lost its session, is rolled back too, with nothing to compare with, which
+it says. It fails at the end where the session is still missing. A Node that
+runs but does not answer cannot say whether a turn is running, so `rollback`
+stops there, after up to two minutes; `rollback 0.2.0 --unanswered` ends that
+Node, with any turn in it, and goes on. An `upgrade` of a `mac-node=` cut off
+between installing and restarting refuses to run again: `rollback` undoes it.
+
+`down` deletes `~/vandra-test-network` and nothing else. What the app keeps
+under its bundle id in `~/Library`, and in the login keychain, is any
+Vandra's on that Mac: `down` names what it finds and leaves it, and the next
+`up` there refuses until someone has removed it.
+
+The script as it is now has run only in containers, against real Linux Nodes
+and a stand-in for the Mac app. It has not been tried with:
+
+- a real Mac: starting the app, the app's own update, the check for someone at
+  the screen and the signature checks;
+- a real `mac-node=`: `upgrade` and `rollback`;
+- an `ssh` connection or a download that really breaks off;
+- `mark` on a real machine;
+- `rollback --unanswered` on a Mac app that hangs.
 
 ## Linux service
 

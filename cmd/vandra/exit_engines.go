@@ -18,6 +18,7 @@ import (
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/Bowl42/vandra/internal/app/claude"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/bridge"
 	"github.com/Bowl42/vandra/internal/exit"
@@ -30,30 +31,57 @@ type exitAgentStatus struct {
 	// NoModels says its own sign-in lists no models, so that no guest can
 	// name one.
 	NoModels bool `json:",omitempty"`
+	// PlaintextFallback says it runs without the Exit's protected
+	// storage: borrowed turns may persist in plaintext.
+	PlaintextFallback bool `json:",omitempty"`
+	// StoragePending says its storage is not checked yet: its plugin is
+	// starting or restarting.
+	StoragePending bool `json:",omitempty"`
 }
 type exitProvider struct {
 	Agent    string
 	Provider bridge.Provider
 }
 type exitEngines struct {
+	legacyDir       string
 	plugins         map[string]*agentplugin.Plugin
+	cli             map[string]*exitCLI
 	providers       []exitProvider
 	providerSources map[string]string
 	homeSources     map[string]string
 	mu              sync.Mutex
 	models          map[string][]*apppb.Model
-	states          map[string]exitAgentStatus
-	nodeHosted      bool
-	policy          map[string]exit.LendingPolicy
-	database        *exit.Database
+	// storage is each agent's storage as last checked: "fallback",
+	// "pending", or absent when protected.
+	storage        map[string]string
+	states         map[string]exitAgentStatus
+	nodeHosted     bool
+	ram            *ramDisk
+	lock           *os.File
+	vaultID, ramID []byte
+	policy         map[string]exit.LendingPolicy
+	database       *exit.Database
 	// windows are the context windows of the models its agents answered.
 	windows exit.Windows
 	// answers are the answers given, kept as a requester's link drops.
 	answers exit.Answers
+	// catalogBy is when its agents' models are expected listed: a turn
+	// arriving before waits for them, and a probe failing is retried
+	// often until then.
+	catalogBy time.Time
 }
 
-func openExitEngines(ctx context.Context, dir, providers string, personal bool, signIn app.NativeSignIn, codexHome string) (*exitEngines, error) {
-	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
+// exitCatalogWait is how long after it starts an Exit's catalog may still
+// be read: a native probe can take seconds, more on a machine busy with
+// the runs a restart just ended.
+const exitCatalogWait = 45 * time.Second
+
+// exitCatalogRetry is how often, until catalogBy, a model probe that
+// failed is tried again.
+const exitCatalogRetry = 2 * time.Second
+
+func openExitEngines(ctx context.Context, dir, providers string, personal bool, signIn app.NativeSignIn, codexHome, ramDir string, legacy bool) (*exitEngines, error) {
+	e := &exitEngines{nodeHosted: personal, plugins: map[string]*agentplugin.Plugin{}, cli: map[string]*exitCLI{}, models: map[string][]*apppb.Model{}, states: map[string]exitAgentStatus{}}
 	var err error
 	e.providers, err = loadExitProviders(providers)
 	if err != nil {
@@ -63,6 +91,30 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool, 
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
+	}
+	if status := swapStatus(); status == "unknown" || status == "unencrypted" {
+		slog.Warn("Exit swap protection unverified")
+	}
+	var legacyIDs []string
+	pluginDir, vault := dir, ""
+	e.ram, e.lock = exitStorage(dir, ramDir)
+	if e.ram != nil && !personal {
+		if err := dedicateClaudeSessions(e.ram.Path); err != nil {
+			e.ram.Close()
+			e.ram = nil
+		}
+	}
+	if e.ram != nil {
+		pluginDir = e.ram.Path
+		vault = filepath.Join(dir, "vault", "claude")
+		e.vaultID = bridge.RootID(vault)
+		e.ramID = bridge.RootID(pluginDir)
+		if legacy {
+			e.legacyDir = dir
+			legacyIDs = claude.PrepareLegacy(dir, time.Now())
+		}
+	} else {
+		slog.Warn("Exit storage unavailable, plaintext may persist")
 	}
 	for _, id := range []string{"claude", "codex"} {
 		e.states[id] = exitAgentStatus{Agent: id, State: "not installed"}
@@ -83,7 +135,24 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool, 
 		if personal {
 			mode = "exit-personal"
 		}
-		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id}, dir, agentplugin.Init{Program: program, Exit: true, ExtraEnv: extra})
+		if e.ram != nil {
+			if err := os.MkdirAll(filepath.Join(pluginDir, "agents", id, "engine"), 0700); err != nil {
+				e.close()
+				return nil, err
+			}
+		}
+		var eligible []string
+		if id == "claude" {
+			eligible = legacyIDs
+		}
+		// A version read while the file changed belongs to neither.
+		before, _ := identify(program)
+		version := exitCLIVersion(ctx, program, id)
+		if after, ok := identify(program); !ok || !before.same(after) {
+			version = ""
+		}
+		e.cli[id] = newExitCLI(program, version, func(ctx context.Context, program string) string { return exitCLIVersion(ctx, program, id) })
+		p, err := startPlugin(ctx, id, []string{exe, pluginCommand, mode, id, vault}, pluginDir, agentplugin.Init{LegacyIDs: eligible, Program: program, Version: version, Exit: true, ExtraEnv: extra})
 		if err != nil {
 			slog.Warn("Exit agent unavailable", "agent", id)
 			continue
@@ -115,6 +184,8 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool, 
 		return nil, err
 	}
 	e.refresh(ctx)
+	// The wait counts from when it serves, its first probes done.
+	e.catalogBy = time.Now().Add(exitCatalogWait)
 	return e, nil
 }
 func (e *exitEngines) close() {
@@ -123,6 +194,10 @@ func (e *exitEngines) close() {
 	}
 	for _, p := range e.plugins {
 		p.Close()
+	}
+	e.ram.Close()
+	if e.lock != nil {
+		_ = e.lock.Close()
 	}
 }
 
@@ -147,6 +222,7 @@ func (e *exitEngines) probeModels(ctx context.Context, id string, p *agentplugin
 }
 
 func (e *exitEngines) refresh(ctx context.Context) {
+	e.refreshStorage()
 	for id, p := range e.plugins {
 		e.probeModels(ctx, id, p)
 		probe, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -156,12 +232,28 @@ func (e *exitEngines) refresh(ctx context.Context) {
 	}
 }
 func (e *exitEngines) refreshLoop(ctx context.Context) {
+	expiry := time.NewTicker(time.Hour)
+	defer expiry.Stop()
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
+	relist := time.NewTicker(exitCatalogRetry)
+	defer relist.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case now := <-relist.C:
+			if !now.Before(e.catalogBy) {
+				relist.Stop()
+				continue
+			}
+			for id, p := range e.plugins {
+				e.probeModels(ctx, id, p)
+			}
+		case now := <-expiry.C:
+			if e.legacyDir != "" {
+				claude.SweepLegacy(e.legacyDir, now)
+			}
 		case <-tick.C:
 			e.refresh(ctx)
 		}
@@ -171,11 +263,15 @@ func (e *exitEngines) status(ctx context.Context) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	rows := []exitAgentStatus{e.states["claude"], e.states["codex"]}
+	for i := range rows {
+		rows[i].PlaintextFallback = e.storage[rows[i].Agent] == "fallback"
+		rows[i].StoragePending = e.storage[rows[i].Agent] == "pending"
+	}
 	b, err := json.Marshal(rows)
 	return string(b), err
 }
 func (e *exitEngines) server() exit.Server {
-	return exit.Server{Engines: e, Providers: e, Limits: e, Catalog: e, Windows: &e.windows, Answers: &e.answers, Database: e.database}
+	return exit.Server{Attest: e.attest, Engines: e, Providers: e, Limits: e, Catalog: e, CatalogBy: e.catalogBy, Windows: &e.windows, Answers: &e.answers, Database: e.database}
 }
 func (e *exitEngines) Available(_ context.Context, id string) (bool, bool) {
 	e.mu.Lock()
@@ -194,10 +290,13 @@ func (e *exitEngines) Engine(id string) bridge.Engine {
 	return nil
 }
 func (e *exitEngines) Offered() []exit.Offered {
+	e.mu.Lock()
+	storage := e.storage
+	e.mu.Unlock()
 	out := []exit.Offered{}
 	for _, id := range []string{"claude", "codex"} {
 		if p := e.plugins[id]; p != nil {
-			out = append(out, exit.Offered{ID: id, Protection: apppb.EngineProtection_ENGINE_PROTECTION_STANDARD, Name: id, GlobalInstructions: p.BridgeGlobalInstructions()})
+			out = append(out, exit.Offered{ID: id, Protection: apppb.EngineProtection_ENGINE_PROTECTION_STANDARD, Name: id, GlobalInstructions: p.BridgeGlobalInstructions(), PlaintextFallback: storage[id] == "fallback"})
 		}
 	}
 	return out

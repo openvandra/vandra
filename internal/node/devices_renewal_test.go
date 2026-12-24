@@ -27,7 +27,7 @@ func TestConnectedRenewalPublishesDeviceState(t *testing.T) {
 		var publications atomic.Int64
 		d.onChange = func() { _ = d.info(); publications.Add(1) }
 		stopped := make(chan struct{})
-		go func() { d.watchRoster(ctx, func() {}); close(stopped) }()
+		go func() { d.watchRoster(ctx, func() {}, nil); close(stopped) }()
 		renewed := make(chan struct{})
 		go func() { d.renewal.Run(ctx, d.memberConnected, func(err error) { t.Error(err) }); close(renewed) }()
 		synctest.Wait()

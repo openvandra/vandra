@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/fakeagent"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -124,5 +126,34 @@ func TestCommandOutputOnlyOfTheSessionsCommands(t *testing.T) {
 		if len(ch.sent) != 0 {
 			t.Fatalf("%s: sent what it printed", task)
 		}
+	}
+}
+
+type stoppingCommands struct {
+	fakeagent.Agent
+	stopped []string
+}
+
+func (a *stoppingCommands) StopCommand(_ context.Context, s app.SessionRef, task, run string) error {
+	a.stopped = append(a.stopped, s.ID+"/"+task+"/"+run)
+	return nil
+}
+
+func TestCommandStopRequiresCapabilityAndLiveCommand(t *testing.T) {
+	f := sharing(t)
+	writeTranscript(t, f, commandTranscript)
+	m := &apppb.StopCommand{Session: sessionID, Task: "b1", Run: "run"}
+	refused(t, "unsupported", f.StopCommand(f.ctx, m))
+	st := &stoppingCommands{Agent: f.agent}
+	h := app.NewShareTest(st)
+	must(t, h.Put(f.ctx, "sessions", sessionID, &apppb.Session{Id: sessionID, Agent: "fake", Cwd: t.TempDir(), State: apppb.SessionState_SESSION_STATE_IDLE}))
+	for _, task := range []string{"missing", "a2"} {
+		refused(t, "not_found", h.StopCommand(f.ctx, &apppb.StopCommand{Session: sessionID, Task: task, Run: "run"}))
+	}
+	must(t, h.StopCommand(f.ctx, m))
+	writeTranscript(t, f, commandTranscript+`{"id":"n1","role":"task","call_id":"call-1","task":"b1","text":"done"}`+"\n")
+	refused(t, "ended", h.StopCommand(f.ctx, m))
+	if len(st.stopped) != 1 || st.stopped[0] != sessionID+"/b1/run" {
+		t.Fatalf("agent received %v", st.stopped)
 	}
 }

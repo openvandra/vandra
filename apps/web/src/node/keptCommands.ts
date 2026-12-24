@@ -1,8 +1,11 @@
 import {
   type CommandOutcome,
+  Failure,
   newCommandId,
   type PendingCommand,
   type Remote,
+  type RemoteState,
+  Uncertain,
 } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { newId, SendMessageSchema, type SentFile, type SentMessage } from "@vandra/app";
@@ -35,6 +38,49 @@ const putWaitMs = 5000;
 // maxUploadWaitMs, or until the client links again.
 const minUploadWaitMs = 1000;
 const maxUploadWaitMs = 30_000;
+// maxUploadTries bounds the uploads of a file that fail while the Node is
+// linked: past it, its message is shown failed, to be sent again.
+export const maxUploadTries = 6;
+
+// answerWaitMs bounds the wait for the Node's answer while it is linked,
+// past the Node's own deadline for a command: one out of reach is waited
+// for, one linked that does not answer has the message shown failed.
+export const answerWaitMs = 45_000;
+
+// A message the Node failed without running it, or whose outcome is
+// unknown, goes again under its id, which the Node answers once, up to
+// maxTries in all, waiting retryWaitMs doubling between.
+export const maxTries = 3;
+const retryWaitMs = 1000;
+
+// failedCode answers a send that failed and is kept, shown with the
+// messages unsent to be sent again or let go: the caller has nothing to
+// restore. unansweredCode is why, when the Node did not answer in time.
+export const failedCode = "failed";
+export const unansweredCode = "unanswered";
+
+class Unanswered extends Error {
+  readonly code = unansweredCode;
+  constructor() {
+    super("the Node did not answer in time");
+  }
+}
+
+// again says whether a send that failed with err may go again under its
+// id: the Node ran nothing (internal, timeout), or its outcome is unknown.
+const again = (err: unknown) =>
+  err instanceof Uncertain ||
+  (err instanceof Failure && (err.code === "internal" || err.code === "timeout"));
+
+// failure is the outcome a send that failed with err is kept with.
+const failure = (err: unknown): { accepted: false; code: string; message: string } => {
+  const code = err instanceof Uncertain ? "uncertain" : (err as { code?: unknown }).code;
+  return {
+    accepted: false,
+    code: typeof code === "string" ? code : unansweredCode,
+    message: err instanceof Error ? err.message : String(err),
+  };
+};
 
 // MessageFile is a file of a message, where it sits in its text: uploaded
 // as blob, or its data, still being uploaded as upload if it is.
@@ -64,6 +110,9 @@ interface Stored extends PendingCommand {
   // rejectedCode the refusal's code, if it had one.
   rejected?: string;
   rejectedCode?: string;
+  // unanswered marks a refusal no answer of the Node's made: it goes
+  // again under its id.
+  unanswered?: true;
   // files, while any is yet to be uploaded, are its message's files, all
   // put in its payload once uploaded.
   files?: KeptFile[];
@@ -89,6 +138,8 @@ export interface Unsent {
   rejected?: string;
   // code is the refusal's, if it had one.
   code?: string;
+  // unanswered is a send that failed without the Node's refusing it.
+  unanswered?: true;
   // taken is a message the Node took whose outcome has yet to arrive.
   taken: boolean;
 }
@@ -115,6 +166,15 @@ const sendPayload = (
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
+// sessionOf is the session s goes to, whose messages go in order.
+const sessionOf = (s: Stored) => {
+  try {
+    return fromBinary(SendMessageSchema, s.payload).sessionId;
+  } catch {
+    return "";
+  }
+};
+
 // KeptCommands submits a Node's commands through client, keeping the ones
 // the user wrote in the browser until the Node answers them. Those kept
 // from before go again, under the same ids, when started.
@@ -134,12 +194,16 @@ export class KeptCommands {
   // #waking end the waits between uploads, as closing does.
   readonly #waking = new Set<() => void>();
   readonly #unwatch: () => void;
+  readonly #unwatchState: () => void;
+  #state: RemoteState | undefined;
   readonly #held = new Map<string, Stored>();
   readonly #settled = new WeakSet<Stored>();
   #onChange: () => void = () => {};
-  // #turn settles once the kept command sent last is answered: they go one
-  // at a time, so the Node takes them in the order written.
-  #turn: Promise<unknown> = Promise.resolve();
+  // #turns settle, by session, once the kept command sent last to it is
+  // answered: a session's go one at a time, so the Node takes them in the
+  // order written, and one held up holds up no other session's. A
+  // session's is let go once its last is answered.
+  readonly #turns = new Map<string, Promise<void>>();
 
   constructor(
     node: string,
@@ -160,6 +224,9 @@ export class KeptCommands {
         Object.assign(s, p);
         await this.#put(s);
       }
+    });
+    this.#unwatchState = client.watch((state) => {
+      this.#state = state;
     });
   }
 
@@ -263,6 +330,7 @@ export class KeptCommands {
     this.#closed = true;
     clearTimeout(this.#expiry);
     this.#unwatch();
+    this.#unwatchState();
     for (const wake of [...this.#waking]) wake();
   }
 
@@ -299,6 +367,7 @@ export class KeptCommands {
             stale: s.takenAtMs === undefined && now - s.atMs >= staleAfterMs,
             ...(s.rejected ? { rejected: s.rejected } : {}),
             ...(s.rejectedCode ? { code: s.rejectedCode } : {}),
+            ...(s.unanswered ? { unanswered: true as const } : {}),
             taken: s.takenAtMs !== undefined,
           },
         ];
@@ -345,19 +414,22 @@ export class KeptCommands {
     this.#onChange();
   }
 
-  // send sends a stale or refused message now: a refused one as a new
-  // command, as the Node keeps its answer to the old.
+  // send sends a stale, failed or refused message now: a refused one as a
+  // new command, as the Node keeps its answer to the old; a failed one
+  // under its id, so that it goes once if it went already, but as new to
+  // keywire, whose outcome window it may have outlived.
   send(id: string): void {
     const s = this.#held.get(id);
     if (!s || s.takenAtMs !== undefined) return;
-    const { rejected, rejectedCode: _, ...rest } = s;
+    const { rejected, rejectedCode: _, unanswered, ...rest } = s;
+    const renew = rejected !== undefined && !unanswered;
     const again: Stored = {
       ...rest,
       atMs: this.#now(),
-      ...(rejected ? { id: newCommandId(), sinceMs: this.#now() } : {}),
+      ...(renew ? { id: newCommandId(), sinceMs: this.#now() } : {}),
     };
-    if (rejected) {
-      delete again.epoch;
+    if (rejected !== undefined) delete again.epoch;
+    if (renew) {
       this.#held.delete(id);
       void this.#delete(id);
       const memory = this.#memory.get(id);
@@ -372,13 +444,15 @@ export class KeptCommands {
 
   // #submit sends s and settles it by the Node's answer: taken, it goes;
   // refused, it goes too if one waits to hear so, or else stays to say
-  // why. Unanswered, as when the client closes, it stays for next time.
-  // One removed before the Node answers is told withdrawn.
+  // why. Failed, it stays too, shown failed, and is told failedCode.
+  // Unanswered as the client closes, it stays for next time. One removed
+  // before the Node answers is told withdrawn.
   async #submit(s: Stored, heard: boolean): Promise<CommandOutcome> {
     const key = hex(s.id);
-    const before = this.#turn;
+    const session = sessionOf(s);
+    const before = this.#turns.get(session);
     const { promise: answered, resolve: next } = Promise.withResolvers<void>();
-    this.#turn = answered;
+    this.#turns.set(session, answered);
     let out: CommandOutcome;
     try {
       await before;
@@ -388,11 +462,18 @@ export class KeptCommands {
       const refused = s.files && (await this.#uploadFiles(s));
       // Closed before its files are uploaded, it stays for next time.
       if (this.#held.get(key) !== s || this.#closed) return withdrawn;
-      out = refused || (await this.#client.resume(s));
+      out = refused || (await this.#answer(s));
     } catch (err) {
-      if (this.#held.get(key) !== s) return withdrawn;
-      throw err;
+      if (this.#held.get(key) !== s || this.#closed) return withdrawn;
+      const failed = failure(err);
+      s.rejected = failed.message;
+      s.rejectedCode = failed.code;
+      s.unanswered = true;
+      void this.#put(s);
+      this.#onChange();
+      return { accepted: false, code: failedCode, message: failed.message };
     } finally {
+      if (this.#turns.get(session) === answered) this.#turns.delete(session);
       next();
     }
     if (this.#held.get(key) !== s) return out;
@@ -411,6 +492,48 @@ export class KeptCommands {
     }
     this.#onChange();
     return out;
+  }
+
+  // #answer sends s and waits for the Node's answer: again, under its id,
+  // while the Node may answer otherwise, up to maxTries.
+  async #answer(s: Stored): Promise<CommandOutcome> {
+    const key = hex(s.id);
+    for (let tried = 1; ; tried++) {
+      try {
+        return await this.#answered(s);
+      } catch (err) {
+        if (tried >= maxTries || !again(err)) throw err;
+        await this.#linkedOr(retryWaitMs * 2 ** (tried - 1));
+        if (this.#closed || this.#held.get(key) !== s) throw err;
+      }
+    }
+  }
+
+  // #answered sends s once, failing Unanswered if the Node, linked, does
+  // not answer within answerWaitMs of time linked, summed over links; one
+  // out of reach is waited for.
+  async #answered(s: Stored): Promise<CommandOutcome> {
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let left = answerWaitMs;
+    let since: number | undefined;
+    const unwatch = this.#client.watch((state) => {
+      clearTimeout(timer);
+      if (since !== undefined) left -= performance.now() - since;
+      since = undefined;
+      if (state !== "connected") return;
+      since = performance.now();
+      timer = setTimeout(() => abort.abort(new Unanswered()), Math.max(0, left));
+    });
+    try {
+      return await this.#client.resume(s, { signal: abort.signal });
+    } catch (err) {
+      // Aborted once sent, keywire says its outcome is unknown.
+      throw abort.signal.aborted ? abort.signal.reason : err;
+    } finally {
+      clearTimeout(timer);
+      unwatch();
+    }
   }
 
   // Accepted copies wait for a durable Node outcome, including steers
@@ -463,8 +586,9 @@ export class KeptCommands {
   // #uploadFiles uploads s's files yet to be, one at a time, and puts
   // them all in its payload. A failed upload is tried again, unless the
   // Node said the file is too large or its disk full, or the file was
-  // held in memory before a reload: that refuses the message. It gives up
-  // once s is let go or the commands close.
+  // held in memory before a reload: that refuses the message. Failing
+  // maxUploadTries times while linked, it throws, so the message fails. It
+  // gives up once s is let go or the commands close.
   async #uploadFiles(s: Stored): Promise<CommandOutcome | undefined> {
     const key = hex(s.id);
     const files = s.files ?? [];
@@ -474,6 +598,7 @@ export class KeptCommands {
       const data = f.data ?? this.#memory.get(key)?.get(i);
       if (!data) return { accepted: false, code: lostCode, message: f.name };
       let wait = minUploadWaitMs;
+      let failed = 0;
       for (;;) {
         if (this.#closed || this.#held.get(key) !== s) return undefined;
         try {
@@ -488,6 +613,8 @@ export class KeptCommands {
           const code = (err as { code?: string }).code;
           if (code === "too_large" || code === "full")
             return { accepted: false, code, message: (err as Error).message };
+          // Failing while linked, it is given up in time, to be sent again.
+          if (this.#state === "connected" && ++failed >= maxUploadTries) throw err;
           await this.#linkedOr(wait);
           wait = Math.min(wait * 2, maxUploadWaitMs);
         }

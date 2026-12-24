@@ -153,7 +153,7 @@ func (w *Writer) Send(ev *apppb.BridgeEvent) (err error) {
 		}
 	case *apppb.BridgeEvent_Usage:
 		u := e.Usage
-		w.response.Usage = &neutral.Usage{InputTokens: int(u.GetInput() + u.GetCacheRead() + u.GetCacheWrite()), OutputTokens: int(u.GetOutput()), CacheReadTokens: int(u.GetCacheRead()), CacheWriteTokens: map[string]int{"": int(u.GetCacheWrite())}, Reported: neutral.UsageInputTokens | neutral.UsageOutputTokens | neutral.UsageCacheReadTokens}
+		w.response.Usage = &neutral.Usage{InputTokens: int(u.GetInput() + u.GetCacheRead() + u.GetCacheWrite()), OutputTokens: int(u.GetOutput()), CacheReadTokens: int(u.GetCacheRead()), CacheWriteTokens: cacheWrites(u), Reported: neutral.UsageInputTokens | neutral.UsageOutputTokens | neutral.UsageCacheReadTokens}
 		if u.Reasoning != nil {
 			w.response.Usage.ReasoningTokens = int(u.GetReasoning())
 			w.response.Usage.Reported |= neutral.UsageReasoningTokens
@@ -203,4 +203,14 @@ func (w *Writer) fail(e *neutral.Error) error {
 		return w.emit(neutral.Event{Type: neutral.EventError, Error: e})
 	}
 	return w.writeError(e)
+}
+
+// cacheWrites are u's cache writes by lifetime, as the engine split them;
+// where it did not, of no lifetime, which the requester is not told as a
+// split of zeros.
+func cacheWrites(u *apppb.BridgeUsage) map[string]int {
+	if u.CacheWrite_5M == nil || u.CacheWrite_1H == nil || u.GetCacheWrite_5M()+u.GetCacheWrite_1H() != u.GetCacheWrite() {
+		return map[string]int{"": int(u.GetCacheWrite())}
+	}
+	return map[string]int{"5m": int(u.GetCacheWrite_5M()), "1h": int(u.GetCacheWrite_1H())}
 }

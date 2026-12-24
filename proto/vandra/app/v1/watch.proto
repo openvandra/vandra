@@ -17,7 +17,7 @@ message WatchSession {
   }
   // Seconds from creation, default 86400, up to 604800.
   uint32 expires_s = 5;
-  // Command watches fire once unless repeat is true. At most 20 fires.
+  // Timers and poll watches fire once unless repeat is true. At most 20 fires.
   bool repeat = 6;
   uint32 max_fires = 7;
   // Show this session as running while the watch is live.
@@ -45,8 +45,18 @@ message WatchCommand {
 }
 
 message WatchTimer {
-  // When to wake, in Unix milliseconds.
+  // First wake, in Unix milliseconds.
   int64 at_ms = 1 [(required) = true];
+  // For repeat only, seconds between scheduled wakes, from 15 to 86400.
+  uint32 every_s = 2;
+  // Optional reminder included at each wake. At most 4096 bytes.
+  string prompt = 3;
+  // Instead of every_s, repeat at the local time of at_ms in this IANA
+  // time zone. Skip nonexistent times and fire once on a repeated hour.
+  string daily_zone = 4;
+  // For repeat with a prompt, start each run in a new child session.
+  // Skip a run while the previous child is busy.
+  bool new_session = 5;
 }
 
 message WatchView {
@@ -60,6 +70,9 @@ message WatchView {
   bool hold = 8;
   string attention = 9;
   bool running = 10;
+  bool new_session = 11;
+  // Most recent child started by this schedule, if any.
+  string last_session_id = 12;
 }
 
 message WatchCreated {

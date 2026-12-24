@@ -17,23 +17,42 @@ type KeptModels struct {
 	path   string
 	model  string
 	effort string
+	// probed says each model's levels are learned by probing it, so a
+	// model not yet probed has no levels rather than the default's.
+	probed bool
 
 	mu   sync.Mutex
 	kept keptModels
+	// def is the model the last new session of this run started on;
+	// empty, not known. It is not saved, as the agent's settings may
+	// choose another by the next run.
+	def string
+	// defEfforts remembers the default effort a clean session reported for
+	// each model (and "" when no model option exists). defEffortsKnown
+	// tracks probed models, including those that reported no default effort.
+	defEfforts      map[string]string
+	defEffortsKnown map[string]bool
 }
 
 type keptModels struct {
-	Models []*keptModel      `json:"models,omitempty"`
-	Effort []acp.ConfigValue `json:"effort,omitempty"`
+	// Version is the agent's version the levels were learned from, kept
+	// for an agent whose models are probed.
+	Version string       `json:"version,omitempty"`
+	Models  []*keptModel `json:"models,omitempty"`
+	// Effort are the default model's levels; nil, not yet known.
+	Effort *[]acp.ConfigValue `json:"effort,omitempty"`
 }
 
 type keptModel struct {
-	ID      string             `json:"id"`
-	Name    string             `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Efforts are the model's own levels; nil, not yet known.
 	Efforts *[]acp.ConfigValue `json:"efforts,omitempty"`
 }
 
-// NewKeptModels loads any models and thinking levels last saved at path.
+// NewKeptModels loads any models and thinking levels last saved at path,
+// for an agent whose models share the default's levels until a session
+// says their own.
 func NewKeptModels(path, modelOption, effortOption string) *KeptModels {
 	k := &KeptModels{path: path, model: modelOption, effort: effortOption}
 	if b, err := os.ReadFile(path); err == nil {
@@ -42,10 +61,23 @@ func NewKeptModels(path, modelOption, effortOption string) *KeptModels {
 	return k
 }
 
-// Keep updates the remembered models and thinking levels from a new or
-// resumed session and saves them to disk.
-func (k *KeptModels) Keep(s acp.SessionSetup) {
-	k.keep(s.ConfigOptions, true)
+// NewProbedModels is NewKeptModels for an agent that probes each model
+// for its levels: one not yet probed offers none, and what was saved is
+// used only if learned from the same known version of the agent, as
+// another version may offer other levels.
+func NewProbedModels(path, modelOption, effortOption, version string) *KeptModels {
+	k := NewKeptModels(path, modelOption, effortOption)
+	k.probed = true
+	if version == "" || k.kept.Version != version {
+		k.kept = keptModels{Version: version}
+	}
+	return k
+}
+
+// Keep updates the remembered models and thinking levels from a session
+// opened, its levels the default's only if it is new, and saves them.
+func (k *KeptModels) Keep(s acp.SessionSetup, fresh bool) {
+	k.keep(s.ConfigOptions, fresh)
 }
 
 // KeepConfig updates the remembered thinking levels for the model active
@@ -69,15 +101,43 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 			effortOpt = o
 		}
 	}
-	if modelOpt == nil && effortOpt == nil {
+	// A new session says the default's model and levels together, even
+	// in saying none: neither is kept from a session before.
+	if modelOpt == nil && effortOpt == nil && !setDefault {
 		return
 	}
+	// A session offering no levels says its model has none.
 	efforts := []acp.ConfigValue{}
 	if effortOpt != nil {
 		efforts = append(efforts, effortOpt.Options...)
 	}
-	if setDefault && effortOpt != nil {
-		k.kept.Effort = efforts
+	if setDefault {
+		k.def = ""
+		if modelOpt != nil {
+			k.def = modelOpt.Current()
+		}
+	}
+	if setDefault && k.effort != "" {
+		cp := append([]acp.ConfigValue{}, efforts...)
+		k.kept.Effort = &cp
+		if effortOpt == nil {
+			// A fresh session offering no effort option invalidates any
+			// earlier default effort cache from this run.
+			k.defEfforts = map[string]string{}
+			k.defEffortsKnown = map[string]bool{k.def: true, "": true}
+		} else {
+			if k.defEfforts == nil {
+				k.defEfforts = map[string]string{}
+			}
+			if k.defEffortsKnown == nil {
+				k.defEffortsKnown = map[string]bool{}
+			}
+			cur := effortOpt.Current()
+			k.defEfforts[k.def] = cur
+			k.defEfforts[""] = cur
+			k.defEffortsKnown[k.def] = true
+			k.defEffortsKnown[""] = true
+		}
 	}
 	if modelOpt != nil {
 		prev := make(map[string]*[]acp.ConfigValue, len(k.kept.Models))
@@ -87,6 +147,9 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 		cur := modelOpt.Current()
 		k.kept.Models = k.kept.Models[:0]
 		for _, v := range modelOpt.Options {
+			if v.Value == "" {
+				continue
+			}
 			m := &keptModel{ID: v.Value, Name: v.Name, Efforts: prev[v.Value]}
 			if v.Value == cur && k.effort != "" {
 				cp := append([]acp.ConfigValue{}, efforts...)
@@ -100,36 +163,83 @@ func (k *KeptModels) keep(opts []acp.ConfigOption, setDefault bool) {
 	}
 }
 
-// Complete says every remembered model has its own thinking levels
-// recorded, so discovery need not probe them again.
-func (k *KeptModels) Complete() bool {
+// DefaultModel is the model a new session starts on, as the last one of
+// this run said; empty if none has.
+func (k *KeptModels) DefaultModel() string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if len(k.kept.Models) == 0 {
-		return false
+	return k.def
+}
+
+// DefaultEffort returns the default effort observed for model on a clean
+// session, and whether model has been observed (empty with known=true is a
+// negative cache entry).
+func (k *KeptModels) DefaultEffort(model string) (string, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !k.defEffortsKnown[model] {
+		return "", false
 	}
+	return k.defEfforts[model], true
+}
+
+// KeepDefaultEffort caches the default effort observed for model on a clean
+// session, including empty for negative caching.
+func (k *KeptModels) KeepDefaultEffort(model, effort string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.defEfforts == nil {
+		k.defEfforts = map[string]string{}
+	}
+	if k.defEffortsKnown == nil {
+		k.defEffortsKnown = map[string]bool{}
+	}
+	k.defEfforts[model] = effort
+	k.defEffortsKnown[model] = true
+}
+
+// Complete says the default and every remembered model have their own
+// thinking levels recorded, so discovery need not probe them again.
+func (k *KeptModels) Complete() bool {
+	unprobed, known := k.Unprobed()
+	return known && len(unprobed) == 0
+}
+
+// Unprobed are the remembered models whose own thinking levels are not
+// recorded; known says the catalog and the default's levels are.
+func (k *KeptModels) Unprobed() (models []string, known bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	if k.effort == "" {
-		return true
+		return nil, len(k.kept.Models) > 0
 	}
 	for _, m := range k.kept.Models {
 		if m.Efforts == nil {
-			return false
+			models = append(models, m.ID)
 		}
 	}
-	return true
+	return models, len(k.kept.Models) > 0 && k.kept.Effort != nil
 }
 
 // Models are the agent's own default and the models its sessions last
-// offered, each with the thinking levels they offered.
+// offered, each with the thinking levels they offered. A model whose
+// levels are not known offers none, so none is asked for, unless the
+// agent's models share the default's.
 func (k *KeptModels) Models(context.Context) ([]*apppb.Model, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	def := toEfforts(k.kept.Effort)
+	var def []*apppb.Effort
+	if k.kept.Effort != nil {
+		def = toEfforts(*k.kept.Effort)
+	}
 	out := []*apppb.Model{{Name: "Default", Efforts: def}}
 	for _, m := range k.kept.Models {
-		efforts := def
-		if m.Efforts != nil {
+		var efforts []*apppb.Effort
+		switch {
+		case m.Efforts != nil:
 			efforts = toEfforts(*m.Efforts)
+		case !k.probed:
+			efforts = def
 		}
 		out = append(out, &apppb.Model{Id: m.ID, Name: m.Name, Efforts: efforts})
 	}

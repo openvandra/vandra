@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
@@ -23,6 +24,11 @@ const (
 	consentDeny  = "deny"
 	maxConsent   = 512
 )
+
+// consentTimeout bounds how long a consent request waits for the user.
+var consentTimeout = 2 * time.Minute
+
+var errConsentTimeout = errors.New("consent request timed out")
 
 // mayActOn decides, in tx, whether c's agent may stop, change or archive
 // session s without asking the user: s is one it started, or one started
@@ -68,8 +74,15 @@ func (a *App) withConsentInput(ctx context.Context, ask asker, c starter, tool s
 	} else {
 		p.InputTruncated = true
 	}
-	got, err := ask(ctx, &apppb.Request{Id: uri.NewID().String(), Kind: &apppb.Request_Permission{Permission: p}})
+	// The calling turn is held while the user decides; one who does not
+	// look must not hold it, and a batch of such calls, indefinitely.
+	askCtx, cancel := context.WithTimeoutCause(ctx, consentTimeout, errConsentTimeout)
+	defer cancel()
+	got, err := ask(askCtx, &apppb.Request{Id: uri.NewID().String(), Kind: &apppb.Request_Permission{Permission: p}})
 	if err != nil {
+		if ctx.Err() == nil && errors.Is(context.Cause(askCtx), errConsentTimeout) {
+			return "", &state.Rejection{Code: "consent_timeout", Message: fmt.Sprintf("the user did not answer within %s; the request was withdrawn, ask again when they are there", consentTimeout)}
+		}
 		return "", err
 	}
 	if got.Option != consentAllow {
@@ -139,6 +152,7 @@ func changeSummary(in updateArgs) string {
 			out = append(out, fmt.Sprintf("%s to %q", name, *v))
 		}
 	}
+	add("parent", in.Parent, "no parent")
 	add("title", in.Title, `""`)
 	add("provider", in.Provider, "the agent's own")
 	add("model", in.Model, "the default")

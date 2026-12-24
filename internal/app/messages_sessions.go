@@ -2,11 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"path/filepath"
+
 	"strings"
-	"sync"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -14,7 +15,6 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
 // listTimeout bounds asking another Node for its sessions.
@@ -22,6 +22,8 @@ const listTimeout = 5 * time.Second
 
 // listed is a row of session_list.
 type listed struct {
+	Parent           string          `json:"parent,omitempty"`
+	Depth            uint32          `json:"depth,omitempty"`
 	ClaudeAutoMemory string          `json:"claude_auto_memory,omitempty"`
 	Compactions      json.RawMessage `json:"compactions,omitempty"`
 	URI              string          `json:"uri"`
@@ -58,81 +60,92 @@ func (a *App) sessionsTool(ctx context.Context, session string, args json.RawMes
 	}); err != nil {
 		return "", err
 	}
-	_, self := a.self()
-	rows, err := a.listOn(ctx, self, "this Node", sessionLister{a}.Query)
+	network, self := a.self()
+	fetch := func(ctx context.Context, node keywire.NodeID, args []byte) ([]byte, error) {
+		if node == self {
+			return sessionLister{a}.Query(ctx, keywire.Peer{}, args)
+		}
+		if a.Nodes == nil {
+			return nil, errors.New("node unavailable")
+		}
+		ctx, cancel := context.WithTimeout(ctx, listTimeout)
+		defer cancel()
+		cl, err := a.Nodes.Client(ctx, node)
+		if err != nil {
+			return nil, err
+		}
+		return cl.Query(ctx, listSessionsQuery, args)
+	}
+	owner := "session:" + session
+	filter := sha256.Sum256([]byte(in.Scope + "\x00" + in.Query))
+	saved := sessionCursor{token: owner, filter: filter}
+	if req.GetCursor() != "" {
+		var err error
+		saved, err = a.mergedLists.resume(req.GetCursor(), owner)
+		if err != nil {
+			return "", err
+		}
+		if saved.filter != filter {
+			return "", invalid("session filters changed; start over")
+		}
+	} else {
+		nodes := []keywire.NodeID{self}
+		if in.Scope != "node" && a.Nodes != nil {
+			for _, n := range a.Nodes.Others() {
+				nodes = append(nodes, n.ID)
+			}
+		}
+		for _, ans := range queryNodes(ctx, nodes, nil, fetch) {
+			if ans.err != nil {
+				if ans.node == self {
+					return "", ans.err
+				}
+				saved.unreachable = append(saved.unreachable, a.nodeLabel(ans.node))
+				continue
+			}
+			src := sessionSource{node: ans.node}
+			if err := src.read(ans.answer); err != nil {
+				return "", err
+			}
+			saved.nodes = append(saved.nodes, src)
+		}
+	}
+	q := strings.ToLower(in.Query)
+	keep := func(s *apppb.ListedSession) bool {
+		project := ""
+		if s.GetCwd() != "" {
+			project = filepath.Base(s.GetCwd())
+		}
+		if (in.Scope == "" || in.Scope == "project") && project != mine {
+			return false
+		}
+		return q == "" || strings.Contains(strings.ToLower(s.GetTitle()), q) || strings.Contains(strings.ToLower(project), q)
+	}
+	got, err := a.mergeSessions(ctx, saved, req.GetLimit(), fetch, keep)
 	if err != nil {
 		return "", err
 	}
-	if in.Scope != "node" && a.Nodes != nil {
-		rows = append(rows, a.listOthers(ctx)...)
-	}
-	me := a.sessionURI(session)
-	out := rows[:0]
-	q := strings.ToLower(in.Query)
-	for _, r := range rows {
-		r.Self = r.URI == me
-		if (in.Scope == "" || in.Scope == "project") && r.Project != mine {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(r.Title), q) && !strings.Contains(strings.ToLower(r.Project), q) {
-			continue
-		}
-		out = append(out, r)
-	}
-	return result(out)
-}
-
-// listOthers asks every other Node for its sessions at once; one that
-// cannot be reached shows none.
-func (a *App) listOthers(ctx context.Context) []listed {
-	ctx, cancel := context.WithTimeout(ctx, listTimeout)
-	defer cancel()
-	var mu sync.Mutex
-	var all []listed
-	var wg sync.WaitGroup
-	for _, n := range a.Nodes.Others() {
-		wg.Go(func() {
-			rows, err := a.listOn(ctx, n.ID, n.Name, func(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
-				cl, err := a.Nodes.Client(ctx, n.ID)
-				if err != nil {
-					return nil, err
-				}
-				return cl.Query(ctx, listSessionsQuery, args)
-			})
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			all = append(all, rows...)
-			mu.Unlock()
-		})
-	}
-	wg.Wait()
-	return all
-}
-
-func (a *App) listOn(ctx context.Context, node keywire.NodeID, name string, query func(context.Context, keywire.Peer, []byte) ([]byte, error)) ([]listed, error) {
-	b, err := query(ctx, keywire.Peer{}, nil)
-	if err != nil {
-		return nil, err
-	}
-	var got apppb.ListedSessions
-	if err := proto.Unmarshal(b, &got); err != nil {
-		return nil, err
-	}
-	network, _ := a.self()
 	rows := make([]listed, 0, len(got.GetSessions()))
 	for _, s := range got.GetSessions() {
+		u, err := uri.Parse(s.GetUri())
+		if err != nil {
+			continue
+		}
+		node := keywire.NodeID(u.Node)
+		name := a.nodeName(node)
+		if node == self {
+			name = "this Node"
+		}
 		id, err := uri.ParseID(s.GetId())
 		if err != nil {
 			continue
 		}
-		r := listed{URI: uri.URI{Kind: uri.KindSession, Network: uri.Network(network), Node: uri.ID(node), Session: id}.String(),
+		r := listed{Parent: s.Parent, Depth: s.Depth, URI: uri.URI{Kind: uri.KindSession, Network: uri.Network(network), Node: uri.ID(node), Session: id}.String(),
 			Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), ClaudeAutoMemory: s.GetClaudeAutoMemory(), Node: name, State: "idle"}
 		if s.Compactions != nil {
 			r.Compactions, err = protojson.Marshal(s.Compactions)
 			if err != nil {
-				return nil, err
+				return "", err
 			}
 		}
 		if s.GetCwd() != "" {
@@ -142,7 +155,13 @@ func (a *App) listOn(ctx context.Context, node keywire.NodeID, name string, quer
 			r.State = "working"
 		}
 		r.Ref = sessionRef(r.URI, r.Title, r.Agent, r.Cwd, a.nodeName(node))
+		r.Self = node == self && s.GetId() == session
 		rows = append(rows, r)
 	}
-	return rows, nil
+	return result(struct {
+		Sessions    []listed `json:"sessions"`
+		NextCursor  string   `json:"nextCursor,omitempty"`
+		Truncated   bool     `json:"truncated,omitempty"`
+		Unreachable []string `json:"unreachable,omitempty"`
+	}{rows, got.GetNextCursor(), got.GetTruncated(), got.GetUnreachable()})
 }

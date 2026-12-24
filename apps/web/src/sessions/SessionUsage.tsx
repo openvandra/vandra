@@ -3,6 +3,7 @@ import { UsageMeterBreakdown } from "@/components/usage-meter";
 import { formatNumber } from "../shared/format.ts";
 import { t } from "../shared/messages.ts";
 import { compactAction } from "./compact.ts";
+import { reasons } from "./unpriced.ts";
 import { compact, money, percent, share, total } from "./usage.ts";
 
 // shown says whether a session has used anything to show.
@@ -56,8 +57,14 @@ export function SessionUsage({
         { label: t("usage.output"), value: formatNumber(spent.output) },
         { label: t("usage.requests"), value: formatNumber(spent.requests) },
         { label: t("usage.cost"), value: money(spent.cost), separator: true },
+        ...(spent.estimated > 0
+          ? [{ label: t("usage.estimatedRow"), value: money(spent.estimated) }]
+          : []),
         ...(spent.unpriced > 0
-          ? [{ label: t("usage.unpricedRow"), value: formatNumber(spent.unpriced) }]
+          ? [
+              { label: t("usage.unpricedRow"), value: formatNumber(spent.unpriced) },
+              ...reasons(spent.why).map((r) => ({ label: r.label, value: formatNumber(r.n) })),
+            ]
           : []),
       ]}
       {...(action.visible

@@ -77,14 +77,23 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	if err != nil {
 		return err
 	}
+	// A reply to an archived session's ask stays with the ask, settled;
+	// it starts no turn, which would list the session again. Any other
+	// message is refused, before anything else is said of the session.
+	if s.GetUnlisted() {
+		if in.GetReplyTo() != "" {
+			return nil
+		}
+		return refuseArchived(s)
+	}
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on that Node"}
 	}
-	// Also one archived while it runs, as a turn the Node recovered may
-	// be, which a queued message would not list again.
-	dirty := s.GetUnlisted()
-	s.Unlisted = false
-	changed, err := a.submit(tx, s, &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}, false)
+	m := &apppb.QueuedMessage{Text: envelope(in, a.startedBy(tx, s, in.GetFrom().GetUri())), Messages: []string{id}}
+	changed, err := a.submit(tx, s, m, false)
+	if admissionFull(err) && (in.Kind == apppb.MessageKind_MESSAGE_KIND_REPLY || in.Kind == apppb.MessageKind_MESSAGE_KIND_NOTICE) {
+		changed, err = a.waitForSlot(tx, s, m, false)
+	}
 	if err != nil {
 		return err
 	}
@@ -99,7 +108,7 @@ func (a *App) hand(tx state.Tx, id string, in *apppb.Inbound) error {
 	if err := tx.Put(inbox, id, b); err != nil {
 		return err
 	}
-	return saveIf(tx, s, dirty || changed)
+	return saveIf(tx, s, changed)
 }
 
 // deliverHandler serves "message.deliver": another Node of the Network

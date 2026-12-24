@@ -3,10 +3,12 @@ import { Archive02Icon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
+  decodeArchiveResult,
   decodeSession,
   mergePairings,
   ReachSchema,
   SESSIONS,
+  type Session,
   SessionState,
   scopedId,
   usageId,
@@ -28,11 +30,8 @@ import {
   type AgentAppPanelTriggerState,
   agentAppTitlebarControls,
 } from "@/components/agent-app/agent-app";
-import {
-  AgentAppSidebar,
-  type AgentAppSidebarLabels,
-  type AppTarget,
-} from "@/components/agent-app/agent-app-sidebar";
+import type { AgentAppSidebarLabels, AppTarget } from "@/components/agent-app/agent-app-sidebar";
+import { ProjectLabelContext } from "@/components/agent-app/project-picker";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -42,11 +41,15 @@ import { Toaster, toast } from "@/components/ui/toast";
 import { FoldProvider } from "@/hooks/use-fold";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { NodeClient } from "../node/nodes.ts";
+import { outOfReach } from "../node/outOfReach.ts";
 import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { useBackForward } from "../shared/backForward.ts";
 import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { Masked, MaskedTitle, useMasking } from "../shared/Masked.tsx";
+import { maskFolder, maskText, placeholder, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PairAgain } from "../shared/PairAgain.tsx";
 import { SidebarEdge } from "../shared/SidebarEdge.tsx";
 import { desktopWindow, firstLaunch, moveWindowByTitlebar } from "../shared/shell.ts";
 import { useBarEdge } from "../shared/shellBar.ts";
@@ -55,7 +58,7 @@ import { AddMachinePage } from "./AddMachinePage.tsx";
 import { AllMachinesPage } from "./AllMachinesPage.tsx";
 import { ArchiveDialog } from "./ArchiveDialog.tsx";
 import { AreaSidebar } from "./AreaSidebar.tsx";
-import { observeStopped, stopAndArchive } from "./archive.ts";
+import { archiveDescendants, observeStopped, stopAndArchive } from "./archive.ts";
 import { areaOf } from "./area.ts";
 import { projectPage } from "./barProjects.ts";
 import { NodeConnectionMark } from "./ConnectionMark.tsx";
@@ -98,8 +101,8 @@ import {
   pastAtHome,
   projectDir,
   projectsOf,
+  sessionHeading,
   sessionRunning,
-  sessionTitle,
   unlistedOf,
   waitingSessions,
   withArchived,
@@ -111,17 +114,20 @@ import { everyAgent, providersFor } from "./providers.ts";
 import { RelayPage } from "./RelayPage.tsx";
 import { RenameDialog } from "./RenameDialog.tsx";
 import { navigate, type Route, resolveNode, routeHref, useRoute } from "./route.ts";
+import type { RunningCommand } from "./runningCommands.ts";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { SearchPage } from "./SearchPage.tsx";
 import { type SessionAction, SessionMenuItems } from "./SessionMenuItems.tsx";
 import { SessionProcessItem } from "./SessionProcessItem.tsx";
+import { SessionSidebar } from "./SessionSidebar.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { SharingPage } from "./SharingPage.tsx";
 import { ShellBar } from "./ShellBar.tsx";
 import { FilesContext } from "./ShownFiles.tsx";
 import { subagentOfRow, subagentRowId } from "./subagents.ts";
+import { UnarchiveButton } from "./UnarchiveButton.tsx";
 import { BridgeNodes } from "./useBridging.ts";
-import { useMinute, useOwnTemporary } from "./useOwnTemporary.ts";
+import { useMinute, useOwnPermanent, useOwnTemporary } from "./useOwnTemporary.ts";
 import { useProjectActions } from "./useProjectActions.tsx";
 import { useSharedCatalog } from "./useSharedRows.ts";
 import { WorkspaceRail } from "./WorkspaceRail.tsx";
@@ -177,6 +183,8 @@ const barSidebarWidth = 320;
 // than a desktop's. A panel and the sidebar's folding keep theirs.
 const barMainWidth = 432;
 
+const privateLabels = { name: maskFolder, path: maskText, hint: () => placeholder };
+
 export function Workspace({
   nodes,
   guests,
@@ -200,6 +208,7 @@ export function Workspace({
     }, 100);
     return () => clearTimeout(warm);
   }, []);
+  const masked = useMasking();
   const route = useRoute();
   const models = useNodeModels(nodes, ownKey);
   const bridgeNodes = useMemo(() => ({ nodes, models, network }), [nodes, models, network]);
@@ -258,8 +267,8 @@ export function Workspace({
   const locale = useMessageLocale();
   // biome-ignore lint/correctness/useExhaustiveDependencies: Conversation fallbacks are catalog text.
   const views = useMemo(
-    () => nodeProjects(nodes, models, { here: entryKey }),
-    [nodes, models, entryKey, locale],
+    () => nodeProjects(nodes, models, { network, here: entryKey, masked }),
+    [nodes, models, network, entryKey, locale, masked],
   );
   const mentionable = useMemo(
     () =>
@@ -271,8 +280,6 @@ export function Workspace({
       ),
     [network, nodes, views],
   );
-  // The sidebar lists the conversations each started that want the reader,
-  // and the latest few others.
   const shownId =
     route.kind === "conversation"
       ? route.subagent === undefined
@@ -280,14 +287,15 @@ export function Workspace({
         : subagentRowId(scopedId(selected.entry.key, route.id), route.subagent)
       : undefined;
   const sidebarProjects = useMemo(() => {
-    // The sidebar lists every machine's projects together: one name on two
-    // machines is told apart by the machine.
+    // The sidebar lists every machine's projects together: remote projects
+    // name their machine, and one name on two machines is told apart by it.
     const byKey = new Map(nodes.map(({ entry }) => [entry.key, entry]));
     const hints = machineHints(
       views.projects.flatMap((p) => {
         const node = byKey.get(p.id.slice(0, 64));
         return node ? [{ id: p.id, path: p.path, node }] : [];
       }),
+      nodes.length > 1 ? entryKey : undefined,
     );
     return views.projects.map((p) => {
       const hint = hints.get(p.id);
@@ -297,11 +305,14 @@ export function Workspace({
         conversations: fewerChildren(p.conversations, shownId),
       };
     });
-  }, [nodes, views.projects, shownId]);
+  }, [nodes, views.projects, shownId, entryKey]);
   const sidebarLoose = useMemo(() => fewerChildren(views.loose, shownId), [views.loose, shownId]);
   // Usage is not shown on a new conversation, so no hours are needed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Project conversations include translated fallbacks.
-  const draftRows = useMemo(() => projectsList(nodes, models, new Map()), [nodes, models, locale]);
+  const draftRows = useMemo(
+    () => projectsList(nodes, models, new Map(), network),
+    [nodes, models, network, locale],
+  );
   const [draftKey, setDraftKey] = useState(0);
   // Bumped when the devices step ends, to show the machine page.
   const [, setMetCount] = useState(0);
@@ -342,23 +353,31 @@ export function Workspace({
     archiveLifetime.current = lifetime;
     return () => lifetime.abort();
   }, []);
-  const [archiving, setArchiving] = useState<string>();
+  type ArchiveReview = { id: string; running: boolean; descendants: Session[] };
+  const [archiving, setArchiving] = useState<ArchiveReview>();
   const archiveBusy = useRef(new Set<string>());
-  const archive = async (id: string, confirmed = false) => {
+  const archive = async (id: string, confirmed?: ArchiveReview) => {
     const source = views.sessions.find((s) => s.id === id);
     if (!source || archiveBusy.current.has(id)) return;
     const running = sessionRunning(source.row);
-    if (running && !confirmed) {
-      setArchiving(id);
+    const descendants =
+      confirmed?.descendants ?? archiveDescendants(id, views.parents, views.sessions);
+    if ((!confirmed && descendants.length) || (running && !confirmed?.running)) {
+      setArchiving({ id, running, descendants });
       return;
     }
     const model = models.get(source.node.key)!;
+    const reviewed = descendants.map((row) => row.id);
+    const submit = (cancelOnly: boolean) =>
+      reviewed.length
+        ? model.commands.archiveReviewed(source.row.id, reviewed, cancelOnly)
+        : model.commands.archiveLeaf(source.row.id, cancelOnly);
     archiveBusy.current.add(id);
     try {
       const out = await stopAndArchive(
         {
-          cancel: () => model.commands.cancel(source.row.id),
-          archive: () => model.commands.archive(source.row.id),
+          cancelForArchive: () => submit(true),
+          archive: () => submit(false),
         },
         running
           ? () =>
@@ -375,8 +394,20 @@ export function Workspace({
           : undefined,
         archiveLifetime.current.signal,
       );
-      if (!out.accepted) toast.add({ title: out.message });
-      else if (location.hash === sidebarHref({ conversation: id })) navigate({ kind: "home" });
+      if (!out.accepted) {
+        toast.add({ title: privateText(out.message) });
+        return;
+      }
+      if (out.result) {
+        const { kept } = decodeArchiveResult(out.result);
+        if (kept.length) {
+          toast.add({
+            title: t("session.archiveKept", { n: kept.length }),
+            description: privateText([...new Set(kept.map((child) => child.reason))].join(" ")),
+          });
+        }
+      }
+      if (location.hash === sidebarHref({ conversation: id })) navigate({ kind: "home" });
     } catch {
       toast.add({ title: t("guest.unreachable") });
     } finally {
@@ -409,9 +440,13 @@ export function Workspace({
       </>
     );
   };
-  // opening is an action the sidebar's menu asked of a conversation, taken
-  // once its page shows.
-  const [opening, setOpening] = useState<{ id: string; action: SessionAction }>();
+  // The conversation takes a menu or background command action once its page shows.
+  const [opening, setOpening] = useState<{ id: string; action: SessionAction | RunningCommand }>();
+  const openCommand = (action: RunningCommand) => {
+    const id = scopedId(selected.entry.key, action.session);
+    setOpening({ id, action });
+    navigate(sidebarRoute({ conversation: id }));
+  };
   const onOpened = useCallback(() => setOpening(undefined), []);
   const conversationMenu = (c: { id: string }) => {
     // A subagent is its conversation's: nothing to do with it on its own.
@@ -423,7 +458,7 @@ export function Workspace({
     const compact = async () => {
       try {
         const out = await model.commands.compact(source.row.id);
-        if (!out.accepted) toast.add({ title: out.message });
+        if (!out.accepted) toast.add({ title: privateText(out.message) });
       } catch {
         toast.add({ title: t("guest.unreachable") });
       }
@@ -461,6 +496,10 @@ export function Workspace({
   const draftProject = route.kind === "new" ? (route.project ?? null) : null;
   // What a new conversation needs but its project, here or on a project's page.
   const temporary = useOwnTemporary(client, ownKey, useMinute());
+  const permanent = useOwnPermanent(client, ownKey);
+  // started is the conversation just started here, until its row arrives:
+  // the Node's answer can come before its mirror shows it.
+  const [started, setStarted] = useState<string>();
   const draft = {
     terminals: temporary ? [] : agents.filter((a) => a.terminal && !a.ownOff),
     ...routeNode,
@@ -475,7 +514,8 @@ export function Workspace({
       // A project is started in from its page; none, from its machine's.
       navigate(path ? { kind: "project", path, ...there } : { kind: "new", ...there });
     },
-    onStarted: (path: string | null) => {
+    onStarted: (path: string | null, id: string) => {
+      setStarted(scopedId(selected.entry.key, id));
       rememberNode(selected.entry.key);
       if (!path) return;
       rememberProject(selected.entry.key, path);
@@ -486,7 +526,6 @@ export function Workspace({
     onOpenPath: (path: string) => addAndOpen(path, selected.entry.key, "new"),
     client,
     commands,
-    ...(model.kept ? { kept: model.kept } : {}),
     agents: agents.filter((a) => !a.terminal),
     providers,
     limits,
@@ -501,6 +540,9 @@ export function Workspace({
 
   const session =
     route.kind === "conversation" ? sessions.find((s) => s.id === route.id) : undefined;
+  useEffect(() => {
+    if (session && shownId === started) setStarted(undefined);
+  }, [session, shownId, started]);
   // A device let in for a while does not hand a conversation on.
   const project =
     route.kind === "project"
@@ -617,6 +659,7 @@ export function Workspace({
   } else if (route.kind === "nodes") {
     main = (
       <NodesPage
+        canRename={!temporary}
         key={selected.entry.key}
         node={selected}
         entry={entry.client}
@@ -638,6 +681,8 @@ export function Workspace({
           header={<AgentAppHeader />}
         >
           <MachinePage
+            network={network}
+            onCommand={openCommand}
             {...routeNode}
             nodes={nodes}
             models={models}
@@ -657,7 +702,16 @@ export function Workspace({
   } else if (session?.nativeTerminal && session.unlisted) {
     main = (
       <>
-        <AgentAppHeader title={sessionTitle(session)} />
+        <AgentAppHeader
+          title={<MaskedTitle {...sessionHeading(session)} />}
+          actions={
+            <UnarchiveButton
+              title={sessionHeading(session).title}
+              commands={commands}
+              session={session.id}
+            />
+          }
+        />
         <EmptyNote label={t("messages.status.archived")} />
       </>
     );
@@ -668,7 +722,7 @@ export function Workspace({
           key={scopedId(selected.entry.key, session.id)}
           client={client}
           session={session.id}
-          title={sessionTitle(session)}
+          title={<MaskedTitle {...sessionHeading(session)} />}
           {...(project
             ? {
                 project,
@@ -725,6 +779,7 @@ export function Workspace({
         )}
         project={project}
         requests={requests}
+        prompts={model.prompts}
         usage={session.native ? usage.get(usageId(session.agent, session.native)) : undefined}
         menu={renameArchive(scopedId(selected.entry.key, session.id))}
         {...(opening?.id === scopedId(selected.entry.key, session.id) && {
@@ -738,6 +793,7 @@ export function Workspace({
   } else if (route.kind === "project" && project) {
     main = (
       <ProjectView
+        onCommand={openCommand}
         key={`${draftKey}:${selected.entry.key}:${project.path}`}
         project={project}
         node={selected}
@@ -790,7 +846,7 @@ export function Workspace({
   } else if (route.kind === "devices") {
     // How a machine is reached is set on its page.
     const machine: Route = { kind: "nodes", ...routeNode };
-    const backLabel = selected.entry.name;
+    const backLabel = masked ? placeholder : selected.entry.name;
     main =
       route.page === "pair" ? (
         <PairPage key={selected.entry.key} client={selected.client} />
@@ -863,10 +919,11 @@ export function Workspace({
     );
   } else if (
     !model.synced ||
-    (route.kind === "conversation" && model.unsent.some((u) => u.session === route.id))
+    (route.kind === "conversation" &&
+      (shownId === started || model.unsent.some((u) => u.session === route.id)))
   ) {
-    // Not known yet, rather than missing: as when just started here, its
-    // first message on its way.
+    // Not known yet, rather than missing: as when just started here, or
+    // its first message on its way.
     main = <AgentAppHeader />;
   } else {
     main = (
@@ -926,302 +983,320 @@ export function Workspace({
     );
 
   return (
-    <FoldProvider>
-      <Toaster />
-      <SidebarEdge />
-      <AgentApp
-        // A foldable's inner screen (~700px CSS) keeps the sidebar docked
-        // beside the main area rather than folding it to a sheet.
-        minTouchMainWidth={368}
-        sidebar={
-          area === "projects" ? (
-            <AgentAppSidebar
-              onSearch={() => setSearching(true)}
-              header={sidebarHeader}
-              projects={sidebarProjects}
-              // Each project opens to its conversations; those in no project
-              // follow.
-              layout="tree"
-              newConversationProject="none"
-              conversations={sidebarLoose}
-              // Past ones alone are left to the machine page: a group of
-              // only "Show all" would go to the page the reader is on.
-              {...(views.loose.length > 0 && homePast.length > 0
-                ? { conversationCount: views.loose.length + homePast.length }
-                : {})}
-              onSelect={(target) => {
-                if ("noProject" in target) showNoProject();
-              }}
-              current={
-                route.kind === "conversation" && shownId
-                  ? { conversation: shownId }
-                  : route.kind === "project"
-                    ? { project: scopedId(selected.entry.key, route.path) }
-                    : (route.kind === "new" || route.kind === "home") && draftProject === null
-                      ? { noProject: true }
-                      : {}
-              }
-              href={sidebarHref}
-              onNewConversation={(p) => {
-                if (!p) return newConversation();
-                setDraftKey((key) => key + 1);
-                const target = sidebarRoute({ project: p });
-                if (target.kind === "project") navigate(target);
-              }}
-              onAddProject={startAdding}
-              conversationMenu={conversationMenu}
-              // A project's row folds it; its page opens from here.
-              projectMenu={(project) => (
-                <>
-                  <OpenProjectItem href={sidebarHref({ project: project.id })} />
-                  {projectMenu(project)}
-                </>
-              )}
-              labels={
-                {
+    <ProjectLabelContext value={masked ? privateLabels : undefined}>
+      <FoldProvider>
+        {!masked && <Toaster />}
+        <SidebarEdge />
+        <AgentApp
+          // A foldable's inner screen (~700px CSS) keeps the sidebar docked
+          // beside the main area rather than folding it to a sheet.
+          minTouchMainWidth={368}
+          sidebar={
+            area === "projects" ? (
+              <SessionSidebar
+                onSearch={() => setSearching(true)}
+                header={sidebarHeader}
+                projects={sidebarProjects}
+                // Each project opens to its conversations; those in no project
+                // follow.
+                layout="tree"
+                newConversationProject="none"
+                conversations={sidebarLoose}
+                // Past ones alone are left to the machine page: a group of
+                // only "Show all" would go to the page the reader is on.
+                {...(views.loose.length > 0 && homePast.length > 0
+                  ? { conversationCount: views.loose.length + homePast.length }
+                  : {})}
+                onSelect={(target) => {
+                  if ("noProject" in target) showNoProject();
+                }}
+                current={
+                  route.kind === "conversation" && shownId
+                    ? { conversation: shownId }
+                    : route.kind === "project"
+                      ? { project: scopedId(selected.entry.key, route.path) }
+                      : (route.kind === "new" || route.kind === "home") && draftProject === null
+                        ? { noProject: true }
+                        : {}
+                }
+                href={sidebarHref}
+                onNewConversation={(p) => {
+                  if (!p) return newConversation();
+                  setDraftKey((key) => key + 1);
+                  const target = sidebarRoute({ project: p });
+                  if (target.kind === "project") navigate(target);
+                }}
+                onAddProject={startAdding}
+                conversationMenu={conversationMenu}
+                // A project's row folds it; its page opens from here.
+                projectMenu={(project) => (
+                  <>
+                    <OpenProjectItem href={sidebarHref({ project: project.id })} />
+                    {projectMenu(project)}
+                  </>
+                )}
+                labels={
+                  {
+                    newConversation: t("sessions.new"),
+                    addProject: t("project.add"),
+                    navigation: t("app.navigation"),
+                    status: {
+                      running: t("projects.running"),
+                      waiting: t("projects.waiting"),
+                      error: t("projects.error"),
+                      unread: t("chats.unread"),
+                    },
+                    search: t("search.title"),
+                    projects: t("projects.title"),
+                    groupBy: t("app.groupBy"),
+                    groupByProject: t("projects.title"),
+                    groupByGroup: t("app.groupByNode"),
+                    groupEmpty: t("app.groupEmpty"),
+                    addProjectIn: (group) => t("project.addIn", { group }),
+                    conversations: t("chats.title"),
+                    noConversations: t("chats.noConversations"),
+                    conversationMenu: (conversation) => t("chats.menu", { conversation }),
+                    projectMenu: (project) => t("projects.menu", { name: project }),
+                    newConversationIn: (project) => t("chats.newIn", { project }),
+                    showAll: (n) => t("chats.showAll", { n }),
+                    showLess: t("chats.showLess"),
+                    childCount: (n, running) =>
+                      `${t("chats.children", { n })} · ${t("sidebar.running", { n: running })}`,
+                    hideChildren: (conversation, n) => t("chats.hideChildren", { conversation, n }),
+                    showChildren: (conversation, n) => t("chats.showChildren", { conversation, n }),
+                    hideProject: (project) => t("chats.hideProject", { project }),
+                    showProject: (project) => t("chats.showProject", { project }),
+                    unavailable: (reason) =>
+                      t("chats.unavailableReason", { reason: privateText(reason, masked) }),
+                    resize: t("app.resizeSidebar"),
+                  } satisfies AgentAppSidebarLabels
+                }
+              />
+            ) : (
+              <AreaSidebar
+                area={area}
+                route={route}
+                nodes={nodes}
+                models={models}
+                selected={selected.entry.key}
+                entryKey={entryKey}
+                header={sidebarHeader}
+                onSearch={() => setSearching(true)}
+                onNewConversation={newConversation}
+                labels={{
                   newConversation: t("sessions.new"),
-                  addProject: t("project.add"),
                   navigation: t("app.navigation"),
-                  status: {
-                    running: t("projects.running"),
-                    waiting: t("projects.waiting"),
-                    error: t("projects.error"),
-                    unread: t("chats.unread"),
-                  },
                   search: t("search.title"),
-                  projects: t("projects.title"),
-                  groupBy: t("app.groupBy"),
-                  groupByProject: t("projects.title"),
-                  groupByGroup: t("app.groupByNode"),
-                  groupEmpty: t("app.groupEmpty"),
-                  addProjectIn: (group) => t("project.addIn", { group }),
-                  conversations: t("chats.title"),
-                  noConversations: t("chats.noConversations"),
-                  conversationMenu: (conversation) => t("chats.menu", { conversation }),
-                  projectMenu: (project) => t("projects.menu", { name: project }),
-                  newConversationIn: (project) => t("chats.newIn", { project }),
-                  showAll: (n) => t("chats.showAll", { n }),
-                  showLess: t("chats.showLess"),
-                  childCount: (n) => t("chats.children", { n }),
-                  hideChildren: (conversation, n) => t("chats.hideChildren", { conversation, n }),
-                  showChildren: (conversation, n) => t("chats.showChildren", { conversation, n }),
-                  hideProject: (project) => t("chats.hideProject", { project }),
-                  showProject: (project) => t("chats.showProject", { project }),
-                  unavailable: (reason) => t("chats.unavailableReason", { reason }),
                   resize: t("app.resizeSidebar"),
-                } satisfies AgentAppSidebarLabels
+                }}
+              />
+            )
+          }
+          shellBar={shellBar}
+          {...(shellBar
+            ? {
+                onPanelTrigger: setPanelTrigger,
+                defaultSidebarWidth: barSidebarWidth,
+                minMainWidthBesideSidebar: barMainWidth,
               }
-            />
-          ) : (
-            <AreaSidebar
-              area={area}
-              route={route}
-              nodes={nodes}
-              models={models}
-              selected={selected.entry.key}
-              entryKey={entryKey}
-              header={sidebarHeader}
-              onSearch={() => setSearching(true)}
-              onNewConversation={newConversation}
-              labels={{
-                newConversation: t("sessions.new"),
-                navigation: t("app.navigation"),
-                search: t("search.title"),
-                resize: t("app.resizeSidebar"),
-              }}
-            />
-          )
-        }
-        shellBar={shellBar}
-        {...(shellBar
-          ? {
-              onPanelTrigger: setPanelTrigger,
-              defaultSidebarWidth: barSidebarWidth,
-              minMainWidthBesideSidebar: barMainWidth,
-            }
-          : {})}
-        rail={
-          shellBar ? undefined : (
-            <WorkspaceRail
-              area={area}
-              nodes={nodes}
-              entryKey={entryKey}
-              // Not on the phone itself.
-              {...(phone ? {} : { invite: entry.client })}
-              handoff={
-                session && !session.nativeTerminal && !temporary
-                  ? { client, session: session.id, machine: selected.entry }
-                  : undefined
-              }
-            />
-          )
-        }
-        // The app's back and forward go through its own pages, in a window
-        // or a browser's tab; a phone has the browser's; the iOS app's bar
-        // has its own.
-        {...(desktopWindow() || !phone
-          ? {
-              titlebar: shellBar || {
-                back: { onClick: () => window.history.back(), disabled: !backForward.back },
-                forward: {
-                  onClick: () => window.history.forward(),
-                  disabled: !backForward.forward,
+            : {})}
+          rail={
+            shellBar ? undefined : (
+              <WorkspaceRail
+                area={area}
+                nodes={nodes}
+                entryKey={entryKey}
+                // Not on the phone itself.
+                {...(phone ? {} : { invite: entry.client })}
+                handoff={
+                  session && !session.nativeTerminal && !temporary
+                    ? { client, session: session.id, machine: selected.entry }
+                    : undefined
+                }
+              />
+            )
+          }
+          // The app's back and forward go through its own pages, in a window
+          // or a browser's tab; a phone has the browser's; the iOS app's bar
+          // has its own.
+          {...(desktopWindow() || !phone
+            ? {
+                titlebar: shellBar || {
+                  back: { onClick: () => window.history.back(), disabled: !backForward.back },
+                  forward: {
+                    onClick: () => window.history.forward(),
+                    disabled: !backForward.forward,
+                  },
                 },
-              },
-            }
-          : {})}
-        labels={
-          {
-            skip: t("app.skip"),
-            toggleSidebar: t("app.toggleSidebar"),
-            back: t("app.back"),
-            forward: t("app.forward"),
-          } satisfies AgentAppLabels
-        }
-      >
-        {shellBar && (
-          <ShellBar
-            area={area}
-            projectPage={projectPage(route, routeNode)}
-            panel={panelTrigger}
-            nodes={nodes}
-            entryKey={entryKey}
-          />
-        )}
-        <MessageParties nodes={nodes} models={models} entry={entryKey}>
-          <ImagesContext value={images}>
-            <FilesContext value={files}>
-              <FaviconsContext value={favicons}>
-                <PreviewPanels client={client} session={session?.id} allowTerminal={!temporary}>
-                  {error && (
-                    <Alert variant="destructive">
-                      <AlertDescription>{error}</AlertDescription>
-                    </Alert>
-                  )}
-                  <ConnectionGate
-                    key={selected.entry.key}
-                    // A machine's page says itself that it is offline, and
-                    // leads to the others.
-                    synced={open || model.synced}
-                    state={open ? "connected" : selected.entry.state}
-                    offline={
-                      unreachable && (
-                        <EmptyNote
-                          label={t("machine.offlineNamed", { name: selected.entry.name })}
-                        />
-                      )
-                    }
+              }
+            : {})}
+          labels={
+            {
+              skip: t("app.skip"),
+              toggleSidebar: t("app.toggleSidebar"),
+              back: t("app.back"),
+              forward: t("app.forward"),
+            } satisfies AgentAppLabels
+          }
+        >
+          {shellBar && (
+            <ShellBar
+              area={area}
+              projectPage={projectPage(route, routeNode)}
+              panel={panelTrigger}
+              nodes={nodes}
+              entryKey={entryKey}
+            />
+          )}
+          <MessageParties nodes={nodes} models={models} entry={entryKey}>
+            <ImagesContext value={images}>
+              <FilesContext value={files}>
+                <FaviconsContext value={favicons}>
+                  <PreviewPanels
+                    nodeKey={selected.entry.key}
+                    client={client}
+                    session={session?.id}
+                    allowTerminal={!temporary}
+                    allowNodePath={!temporary}
+                    onNodeMachine={desktopWindow() && selected.entry.key === entryKey}
                   >
-                    <MentionConversations value={mentions}>
-                      <BridgeNodes value={bridgeNodes}>
-                        <LocalPathShowing.Provider
-                          value={
-                            desktopWindow() &&
-                            route.kind === "conversation" &&
-                            selected.entry.key === entryKey
-                          }
-                        >
-                          <Suspense
-                            fallback={
-                              <Empty>
-                                <Spinner />
-                              </Empty>
+                    {error && (
+                      <Alert variant="destructive">
+                        <AlertDescription>{privateText(error, masked)}</AlertDescription>
+                      </Alert>
+                    )}
+                    <ConnectionGate
+                      key={selected.entry.key}
+                      // A machine's page says itself that it is offline, and
+                      // leads to the others.
+                      synced={open || model.synced}
+                      state={open ? "connected" : selected.entry.state}
+                      offline={
+                        unreachable && (
+                          <EmptyNote
+                            label={
+                              <Masked
+                                value={t("machine.offlineNamed", { name: selected.entry.name })}
+                                replacement={t("machine.offlineNamed", { name: "***" })}
+                              />
                             }
                           >
-                            <ComposerFocusCovered
-                              value={
-                                searching ||
-                                adding !== null ||
-                                renaming !== undefined ||
-                                archiving !== undefined ||
-                                pairings.some(({ row }) => row.expiresMs > BigInt(Date.now()))
+                            {outOfReach(nodes.map((n) => n.entry)) && <PairAgain />}
+                          </EmptyNote>
+                        )
+                      }
+                    >
+                      <MentionConversations value={mentions}>
+                        <BridgeNodes value={bridgeNodes}>
+                          <LocalPathShowing.Provider value={route.kind === "conversation"}>
+                            <Suspense
+                              fallback={
+                                <Empty>
+                                  <Spinner />
+                                </Empty>
                               }
                             >
-                              {main}
-                            </ComposerFocusCovered>
-                          </Suspense>
-                        </LocalPathShowing.Provider>
-                      </BridgeNodes>
-                    </MentionConversations>
-                  </ConnectionGate>
-                </PreviewPanels>
-              </FaviconsContext>
-            </FilesContext>
-          </ImagesContext>
-        </MessageParties>
-      </AgentApp>
-      {approval}
-      {nodes.map(({ entry }) => {
-        const model = models.get(entry.key);
-        return (
-          model && (
-            <NodeNotices
-              key={entry.key}
-              model={model}
-              node={entry.key === entryKey ? undefined : entry.key}
-              viewing={
-                selected.entry.key === entry.key && route.kind === "conversation"
-                  ? route.id
-                  : undefined
-              }
-            />
-          )
-        );
-      })}
-      <SearchDialog
-        open={searching}
-        onOpenChange={setSearching}
-        rows={draftRows}
-        sessions={views.sessions}
-        machines={nodes.map((n) => ({ key: n.entry.key, name: n.entry.name, os: n.entry.os }))}
-        nodeKey={selected.entry.key}
-        onProject={(row) => {
-          if (row.listed)
+                              <ComposerFocusCovered
+                                value={
+                                  searching ||
+                                  adding !== null ||
+                                  renaming !== undefined ||
+                                  archiving !== undefined ||
+                                  pairings.some(({ row }) => row.expiresMs > BigInt(Date.now()))
+                                }
+                              >
+                                {main}
+                              </ComposerFocusCovered>
+                            </Suspense>
+                          </LocalPathShowing.Provider>
+                        </BridgeNodes>
+                      </MentionConversations>
+                    </ConnectionGate>
+                  </PreviewPanels>
+                </FaviconsContext>
+              </FilesContext>
+            </ImagesContext>
+          </MessageParties>
+        </AgentApp>
+        {approval}
+        {nodes.map(({ entry }) => {
+          const model = models.get(entry.key);
+          return (
+            model && (
+              <NodeNotices
+                key={entry.key}
+                model={model}
+                links={permanent}
+                node={entry.key}
+                primary={entry.key === entryKey}
+                viewing={
+                  selected.entry.key === entry.key && route.kind === "conversation"
+                    ? route.id
+                    : undefined
+                }
+              />
+            )
+          );
+        })}
+        <SearchDialog
+          open={searching}
+          onOpenChange={setSearching}
+          rows={draftRows}
+          sessions={views.sessions}
+          machines={nodes.map((n) => ({ key: n.entry.key, name: n.entry.name, os: n.entry.os }))}
+          nodeKey={selected.entry.key}
+          onProject={(row) => {
+            if (row.listed)
+              navigate({
+                kind: "project",
+                path: row.path,
+                ...(row.node.key === entryKey ? {} : { node: row.node.key }),
+              });
+            else void addAndOpen(row.path, row.node.key);
+          }}
+          onConversation={(id) => navigate(sidebarRoute({ conversation: id }))}
+          onAddPath={(path) => void addAndOpen(path, selected.entry.key)}
+          onMessages={(text) => navigate({ kind: "search", text })}
+        />
+        <ProjectDialog
+          key={addingOn}
+          client={nodes.find((n) => n.entry.key === addingOn)?.client ?? client}
+          rows={draftRows}
+          nodeKey={addingOn}
+          project={addingOn === selected.entry.key ? draftProject : null}
+          open={adding !== null}
+          onOpenChange={(open) => {
+            if (!open) setAdding(null);
+          }}
+          onPick={(path) => {
+            rememberProject(addingOn, path);
             navigate({
               kind: "project",
-              path: row.path,
-              ...(row.node.key === entryKey ? {} : { node: row.node.key }),
+              path,
+              ...(addingOn === entryKey ? {} : { node: addingOn }),
             });
-          else void addAndOpen(row.path, row.node.key);
-        }}
-        onConversation={(id) => navigate(sidebarRoute({ conversation: id }))}
-        onAddPath={(path) => void addAndOpen(path, selected.entry.key)}
-        onMessages={(text) => navigate({ kind: "search", text })}
-      />
-      <ProjectDialog
-        key={addingOn}
-        client={nodes.find((n) => n.entry.key === addingOn)?.client ?? client}
-        rows={draftRows}
-        nodeKey={addingOn}
-        project={addingOn === selected.entry.key ? draftProject : null}
-        open={adding !== null}
-        onOpenChange={(open) => {
-          if (!open) setAdding(null);
-        }}
-        onPick={(path) => {
-          rememberProject(addingOn, path);
-          navigate({ kind: "project", path, ...(addingOn === entryKey ? {} : { node: addingOn }) });
-        }}
-        onOpenPath={(path) => addAndOpen(path, addingOn)}
-      />
-      <ArchiveDialog
-        open={archiving !== undefined}
-        onClose={() => setArchiving(undefined)}
-        onConfirm={() => {
-          const id = archiving!;
-          setArchiving(undefined);
-          void archive(id, true);
-        }}
-      />
-      <RenameDialog
-        session={views.sessions.find((s) => s.id === renaming)?.row}
-        commands={
-          models.get(views.sessions.find((s) => s.id === renaming)?.node.key ?? "")?.commands ??
-          commands
-        }
-        onClose={() => setRenaming(undefined)}
-      />
-    </FoldProvider>
+          }}
+          onOpenPath={(path) => addAndOpen(path, addingOn)}
+        />
+        <ArchiveDialog
+          open={archiving !== undefined}
+          review={archiving}
+          onClose={() => setArchiving(undefined)}
+          onConfirm={() => {
+            setArchiving(undefined);
+            if (archiving) void archive(archiving.id, archiving);
+          }}
+        />
+        <RenameDialog
+          session={views.sessions.find((s) => s.id === renaming)?.row}
+          commands={
+            models.get(views.sessions.find((s) => s.id === renaming)?.node.key ?? "")?.commands ??
+            commands
+          }
+          onClose={() => setRenaming(undefined)}
+        />
+      </FoldProvider>
+    </ProjectLabelContext>
   );
 }
 

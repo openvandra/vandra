@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"image"
 	pngenc "image/png"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -172,7 +173,7 @@ func fakeModel(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"step": "Write the tests", "status": "in_progress"},
 			map[string]any{"step": "Fix the parser", "status": "pending"},
 		}}))
-	case prompt == "search":
+	case prompt == "search" || strings.HasSuffix(prompt, " search"):
 		items = append(items, map[string]any{"type": "web_search_call", "id": "ws_" + id, "status": "completed",
 			"action": map[string]any{"type": "search", "query": "vandra agents"}}, reply)
 	case strings.HasPrefix(prompt, "plain "):
@@ -798,16 +799,22 @@ func TestRealTurnsUseTheModelChosen(t *testing.T) {
 
 func TestRealTurnsUseTheProviderChosen(t *testing.T) {
 	a := realAgent(t)
+	type seenReq struct {
+		auth string
+		body string
+	}
 	var mu sync.Mutex
-	var keys []string
-	requested := make(chan struct{}, 1)
+	var reqs []seenReq
+	requested := make(chan struct{}, 16)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
 		mu.Lock()
-		keys = append(keys, r.Header.Get("Authorization"))
+		reqs = append(reqs, seenReq{auth: r.Header.Get("Authorization"), body: string(raw)})
 		mu.Unlock()
 		select {
 		case requested <- struct{}{}:
@@ -825,30 +832,53 @@ func TestRealTurnsUseTheProviderChosen(t *testing.T) {
 		return &app.Provider{ID: id, Name: "Relay " + id, Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
 			BaseURL: "http://" + ln.Addr().String() + "/v1", SecretFile: file}
 	}
-	seen := func() []string {
+	seen := func() ([]string, []string) {
 		mu.Lock()
 		defer mu.Unlock()
-		k := keys
-		keys = nil
-		return k
+		var keys, bodies []string
+		for _, r := range reqs {
+			keys = append(keys, r.auth)
+			bodies = append(bodies, r.body)
+		}
+		reqs = nil
+		return keys, bodies
+	}
+	drain := func() {
+		for {
+			select {
+			case <-requested:
+			default:
+				return
+			}
+		}
 	}
 	s := realSession(t)
 	s.Provider = provider("a", "key-a")
 	r := &recorder{}
-	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "search"}, r); err != nil {
+	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "alpha-secret-history search"}, r); err != nil {
 		t.Fatal(err)
 	}
 	s.Native = r.bound[0]
-	// Another provider, for the thread still loaded.
+	// Switch custom A -> custom B: must start a fresh thread without leaking
+	// provider A's history or credentials.
 	s.Provider = provider("b", "key-b")
-	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "search"}, &recorder{}); err != nil {
+	switchedB := &recorder{}
+	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "beta-secret-history search"}, switchedB); err != nil {
 		t.Fatal(err)
 	}
-	if got := seen(); !slices.Equal(got, []string{"Bearer key-a", "Bearer key-b"}) {
-		t.Fatalf("keys %v", got)
+	if len(switchedB.handoffs) != 1 || switchedB.handoffs[0] == s.Native {
+		t.Fatalf("expected fresh handoff from %q to provider b, got handoffs=%v bound=%v", s.Native, switchedB.handoffs, switchedB.bound)
+	}
+	s.Native = switchedB.handoffs[0]
+	keys, bodies := seen()
+	if !slices.Equal(keys, []string{"Bearer key-a", "Bearer key-b"}) {
+		t.Fatalf("keys %v", keys)
+	}
+	if strings.Contains(bodies[1], "alpha-secret-history") || strings.Contains(bodies[1], "key-a") {
+		t.Fatalf("provider b received prior provider history or secret")
 	}
 	// Leave a provider turn running without a Vandra turn following it.
-	<-requested
+	drain()
 	left := &recorder{}
 	c, detach := context.WithCancelCause(realCtx(t))
 	ended := make(chan error, 1)
@@ -858,27 +888,64 @@ func TestRealTurnsUseTheProviderChosen(t *testing.T) {
 	if err := <-ended; !errors.Is(err, app.ErrDetached) {
 		t.Fatalf("detached turn: %v", err)
 	}
-	if got := seen(); !slices.Equal(got, []string{"Bearer key-b"}) {
+	if got, _ := seen(); !slices.Equal(got, []string{"Bearer key-b"}) {
 		t.Fatalf("leftover turn keys %v", got)
 	}
-	// Back to Codex's own, on a new connection, as after the Node
-	// restarts: the daemon still has the thread with provider b.
+	// Switch custom B -> Codex's own provider on a new connection (after Node
+	// restart): the daemon still has the thread with provider b.
 	a.Close()
 	s.Provider = nil
-	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "search"}, &recorder{}); err != nil {
+	backOwn := &recorder{}
+	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "own-secret-history search"}, backOwn); err != nil {
 		t.Fatal(err)
 	}
-	if got := seen(); len(got) != 0 {
+	if len(backOwn.handoffs) != 1 || backOwn.handoffs[0] == s.Native {
+		t.Fatalf("expected fresh handoff back to own provider, got handoffs=%v bound=%v", backOwn.handoffs, backOwn.bound)
+	}
+	s.Native = backOwn.handoffs[0]
+	if got, _ := seen(); len(got) != 0 {
 		t.Fatalf("Codex's own provider went to the relay: %v", got)
 	}
-	// A fork runs with the provider given.
-	f := realSession(t)
-	f.ForkFrom, f.Provider = s.Native, provider("c", "key-c")
-	if err := a.Turn(realCtx(t), f, app.Prompt{Text: "search"}, &recorder{}); err != nil {
+	// Switch Codex's own provider -> custom C after reconnect too: must start
+	// a fresh thread without leaking own-provider history or earlier keys.
+	a.Close()
+	provC := provider("c", "key-c")
+	s.Provider = provC
+	switchedC := &recorder{}
+	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "gamma-turn search"}, switchedC); err != nil {
 		t.Fatal(err)
 	}
-	if got := seen(); !slices.Equal(got, []string{"Bearer key-c"}) {
-		t.Fatalf("fork keys %v", got)
+	if len(switchedC.handoffs) != 1 || switchedC.handoffs[0] == s.Native {
+		t.Fatalf("expected fresh handoff from own to provider c, got handoffs=%v bound=%v", switchedC.handoffs, switchedC.bound)
+	}
+	s.Native = switchedC.handoffs[0]
+	keysC, bodiesC := seen()
+	if !slices.Equal(keysC, []string{"Bearer key-c"}) {
+		t.Fatalf("own->custom keys %v", keysC)
+	}
+	for _, leaked := range []string{"own-secret-history", "alpha-secret-history", "beta-secret-history", "key-a", "key-b"} {
+		if strings.Contains(bodiesC[0], leaked) {
+			t.Fatalf("provider c received leaked content %q", leaked)
+		}
+	}
+	// Same-provider explicit fork succeeds on provider C.
+	fSame := realSession(t)
+	fSame.ForkFrom, fSame.Provider = s.Native, provC
+	if err := a.Turn(realCtx(t), fSame, app.Prompt{Text: "search"}, &recorder{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := seen(); !slices.Equal(got, []string{"Bearer key-c"}) {
+		t.Fatalf("same-provider fork keys %v", got)
+	}
+	// Cross-provider explicit fork is refused with zero requests to provider D
+	// so provider C's conversation history is never leaked to provider D.
+	fCross := realSession(t)
+	fCross.ForkFrom, fCross.Provider = s.Native, provider("d", "key-d")
+	if err := a.Turn(realCtx(t), fCross, app.Prompt{Text: "search"}, &recorder{}); err == nil || !strings.Contains(err.Error(), "cannot fork thread") {
+		t.Fatalf("expected cross-provider fork refusal, got %v", err)
+	}
+	if gotKeys, gotBodies := seen(); len(gotKeys) != 0 || len(gotBodies) != 0 {
+		t.Fatalf("cross-provider fork sent requests to provider d: keys=%v bodies=%d", gotKeys, len(gotBodies))
 	}
 }
 

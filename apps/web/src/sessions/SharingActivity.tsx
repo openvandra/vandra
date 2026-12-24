@@ -16,12 +16,14 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { type MessageKey, t } from "../shared/messages.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { t } from "../shared/messages.ts";
 import { GuestName } from "./GuestName.tsx";
 import { routeHref } from "./route.ts";
 import { SharingChoice } from "./SharingChoice.tsx";
 import {
   type AuditFilter,
+  auditLabel,
   filterAudit,
   guestPersonKey,
   type Located,
@@ -30,7 +32,6 @@ import {
 } from "./sharing.ts";
 import { clock } from "./turns.ts";
 
-const eventLabel = (kind: AuditKind) => t(`sharing.event${kind}` as MessageKey);
 export function SharingActivity({
   events,
   shares,
@@ -42,6 +43,7 @@ export function SharingActivity({
   person?: string;
   title: (node: string, session: string) => string;
 }) {
+  const masked = useMasking();
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<AuditFilter>({});
   const people = new Map<string, { name: string; anonymous: boolean }>();
@@ -82,7 +84,7 @@ export function SharingActivity({
               { value: "all", label: t("sharing.allPeople") },
               ...[...people].map(([value, person]) => ({
                 value,
-                label: person.name,
+                label: masked ? "***" : person.name,
                 content: <GuestName name={person.name} anonymous={person.anonymous} />,
               })),
             ]}
@@ -113,7 +115,7 @@ export function SharingActivity({
             { value: "all", label: t("sharing.allEvents") },
             ...Object.values(AuditKind)
               .filter((v): v is AuditKind => typeof v === "number" && v > 0)
-              .map((v) => ({ value: String(v), label: eventLabel(v) })),
+              .map((v) => ({ value: String(v), label: auditLabel(v) })),
           ]}
           onChange={(value) => {
             setPage(0);
@@ -148,7 +150,7 @@ export function SharingActivity({
                       />
                     </a>
                   )}
-                  <span className="font-normal">{eventLabel(row.kind)}</span>
+                  <span className="font-normal">{auditLabel(row.kind)}</span>
                 </ItemTitle>
                 <ItemDescription className="truncate">
                   <a href={routeHref({ kind: "conversation", id: row.session, node })}>
@@ -157,7 +159,7 @@ export function SharingActivity({
                 </ItemDescription>
                 {(row.path || row.reason) && (
                   <ItemDescription className="line-clamp-none break-all text-xs">
-                    {[row.path, row.reason].filter(Boolean).join(" · ")}
+                    {masked ? "***" : [row.path, row.reason].filter(Boolean).join(" · ")}
                   </ItemDescription>
                 )}
               </ItemContent>

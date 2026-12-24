@@ -16,6 +16,7 @@ import (
 
 func (a *App) sharedExits(ctx context.Context, peer keywire.Peer) ([]byte, error) {
 	out := &apppb.SharedExits{}
+	defer clearSharedRoots(out)
 	err := a.eachEntity(ctx, exits, func(b []byte) {
 		e := &apppb.Exit{}
 		if proto.Unmarshal(b, e) != nil {
@@ -26,6 +27,10 @@ func (a *App) sharedExits(ctx context.Context, peer keywire.Peer) ([]byte, error
 			var err error
 			record.PrivateKey, err = os.ReadFile(a.exitKeyPath(e.Id))
 			if err != nil {
+				return
+			}
+			record.SealRoot, err = a.readSealRoot(e.Id)
+			if err != nil && !os.IsNotExist(err) {
 				return
 			}
 			_ = a.srv.Update(ctx, func(tx state.Tx) error {
@@ -51,8 +56,11 @@ func validateSharedExit(s *apppb.SharedExit) error {
 			return invalid("invalid Exit provider")
 		}
 	}
+	if len(s.SealRoot) != 0 && len(s.SealRoot) != 32 {
+		return invalid("invalid Exit seal root")
+	}
 	if e.Removed {
-		if len(s.PrivateKey) != 0 || s.Engines != nil {
+		if len(s.SealRoot) != 0 || len(s.PrivateKey) != 0 || s.Engines != nil {
 			return invalid("removed Exit carries an identity")
 		}
 		return nil
@@ -89,7 +97,9 @@ func (a *App) exitsLoop(ctx context.Context) {
 				if err != nil {
 					return
 				}
+				defer clear(b)
 				all := &apppb.SharedExits{}
+				defer clearSharedRoots(all)
 				if proto.Unmarshal(b, all) != nil || len(all.Exits) > maxExits {
 					return
 				}
@@ -122,6 +132,13 @@ func (a *App) mergeExit(ctx context.Context, s *apppb.SharedExit) error {
 				return err
 			}
 		}
+		if !e.Removed && len(s.SealRoot) == 32 {
+			root, mergeErr := a.sealRoot(e.Id, s.SealRoot)
+			clear(root)
+			if mergeErr != nil {
+				return mergeErr
+			}
+		}
 		if err == nil && old.ChangedMs >= e.ChangedMs {
 			return nil
 		}
@@ -145,8 +162,14 @@ func (a *App) mergeExit(ctx context.Context, s *apppb.SharedExit) error {
 		return a.saveExit(tx, e, s.PrivateKey)
 	})
 	if err == nil && s.Exit.Removed {
-		_ = os.Remove(a.exitKeyPath(s.Exit.Id))
+		a.removeExitKeys(s.Exit.Id)
 		a.closeExitConn(s.Exit.Id)
 	}
 	return err
+}
+
+func clearSharedRoots(all *apppb.SharedExits) {
+	for _, s := range all.Exits {
+		clear(s.GetSealRoot())
+	}
 }

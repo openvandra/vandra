@@ -12,8 +12,10 @@ import {
   decodeItem,
   decodeRequest,
   followLive,
+  SessionState,
   type Shared,
   SharedSessionSchema,
+  turnId,
 } from "@vandra/app";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -24,6 +26,7 @@ import {
 } from "@/components/agent-app/agent-app";
 import { MessageScrollerLoadEarlier } from "@/components/message-scroller-load-earlier";
 import { ConversationSkeleton } from "@/components/skeleton-layouts";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,7 +35,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FieldError } from "@/components/ui/field";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
   MessageScroller,
@@ -42,13 +44,19 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
+import { toast } from "@/components/ui/toast";
 import { wholeBlobs } from "../node/blobs.ts";
 import { noRows, useCollection } from "../node/hooks.ts";
 import { linkLoss } from "../node/retries.ts";
 import { ConnectionGate } from "../shared/BrandWait.tsx";
 import { contentLang } from "../shared/contentLang.ts";
+import { EmptyNote } from "../shared/EmptyNote.tsx";
+import { MaskedText, useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ArchiveDialog } from "./ArchiveDialog.tsx";
+import { runningElsewhere } from "./agentProcess.ts";
 import { observeStopped, stopAndArchive } from "./archive.ts";
 import { uploader } from "./attachments.ts";
 import { noAsksSent, TasksContext, useTasks } from "./backgroundTasks.ts";
@@ -70,9 +78,19 @@ import { guestConversationRows, guestTranscriptLimit } from "./guestTranscript.t
 import { ImageOverlay } from "./ImageOverlay.tsx";
 import { ImageCache } from "./imageCache.ts";
 import { ImagesContext } from "./images.tsx";
+import { commandsWaitForNextMessage } from "./levelNotice.ts";
 import { MentionSuggestions } from "./MentionSuggestions.tsx";
 import { canSend } from "./model.ts";
+import type { ModelChange } from "./modelChoice.ts";
 import { PermissionRequest } from "./PermissionRequest.tsx";
+import { levelName } from "./Permissions.tsx";
+import { LatestGuard, PermissionQueue } from "./paramQueue.ts";
+import {
+  hasPendingModelOrEffort,
+  joinNotices,
+  pendingPermissionNotice,
+  permissionApplyFailure,
+} from "./pendingTurnSettings.ts";
 import { usePanelPlaces } from "./preview.tsx";
 import { QuestionsRequest } from "./QuestionsRequest.tsx";
 import { QueuedMessages } from "./QueuedMessages.tsx";
@@ -148,10 +166,10 @@ function ConnectedGuest({
       failure={
         <>
           <AgentAppHeader
-            title={shared.grant!.title}
+            title={<MaskedText value={shared.grant!.title} />}
             actions={<GuestMenu onRemove={onRemove} onError={setNotice} />}
           />
-          {notice && <FieldError role="alert">{notice}</FieldError>}
+          {notice && <PrivateError role="alert">{notice}</PrivateError>}
           <ShareEnded />
         </>
       }
@@ -187,7 +205,7 @@ function GuestContent({
   const namespace = `share/${shareId(shared.id)}`;
   const requestsRows = useCollection(client, `${namespace}/requests`) ?? noRows;
   const turnRows = useCollection(client, `${namespace}/turns`) ?? noRows;
-  const records = useMemo(() => turnRecords(turnRows), [turnRows]);
+  const { records } = useMemo(() => turnRecords(turnRows), [turnRows]);
   const frozen = shared.grant!.scope?.kind.case === "snapshot";
   const { entries, base, epoch, loading, loadEarlier } = useGuestTranscript(
     client,
@@ -236,6 +254,32 @@ function GuestContent({
   );
   const taskIndex = useTasks(shown, view.backgroundCalls, view.session?.asks ?? noAsksSent);
   const [notice, setNotice] = useState("");
+  const [modelError, setModelError] = useState("");
+  const [permissionError, setPermissionError] = useState("");
+  const permissionQueue = useRef<PermissionQueue | null>(null);
+  if (!permissionQueue.current) {
+    permissionQueue.current = new PermissionQueue(session.permissionRevision);
+  }
+  const choiceGuard = useRef(new LatestGuard());
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  useEffect(() => {
+    permissionQueue.current?.sync(session.permissionRevision);
+  }, [session.permissionRevision]);
+  useEffect(() => {
+    if (!session.id) return;
+    const queue = permissionQueue.current;
+    const guard = choiceGuard.current;
+    queue?.reset(sessionRef.current.permissionRevision);
+    guard.reset();
+    setNotice("");
+    setModelError("");
+    setPermissionError("");
+    return () => {
+      queue?.invalidate();
+      guard.reset();
+    };
+  }, [session.id]);
   const archiveLifetime = useRef(new AbortController());
   useEffect(() => {
     const lifetime = new AbortController();
@@ -255,8 +299,8 @@ function GuestContent({
       await act(
         stopAndArchive(
           {
-            cancel: () => commands.cancel(session.id),
-            archive: () => commands.archive(session.id),
+            cancelForArchive: () => commands.archiveLeaf(session.id, true),
+            archive: () => commands.archiveLeaf(session.id),
           },
           view.running
             ? () =>
@@ -288,6 +332,99 @@ function GuestContent({
       setNotice(t("guest.unreachable"));
     }
   };
+  const setChoice = async (choice: ModelChange) => {
+    const seq = choiceGuard.current.next();
+    try {
+      const out = await commands.updateSession(session.id, choice);
+      if (!choiceGuard.current.isCurrent(seq)) return;
+      setModelError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+    } catch {
+      if (!choiceGuard.current.isCurrent(seq)) return;
+      setModelError(t("guest.unreachable"));
+    }
+  };
+  const setPermission = (level: string) => {
+    const agentId = session.agent;
+    void permissionQueue.current!.submit(
+      level,
+      session.permissionRevision,
+      (nextLevel, rev) => commands.setPermission(session.id, nextLevel, rev),
+      (result) => {
+        if (!result.accepted) {
+          setPermissionError(
+            result.conflict
+              ? t("permission.conflict")
+              : result.transportError
+                ? t("guest.unreachable")
+                : t("command.rejected", { message: result.message }),
+          );
+          return;
+        }
+        setPermissionError("");
+        if (
+          commandsWaitForNextMessage(
+            agentId,
+            result.level,
+            sessionRef.current.state === SessionState.RUNNING,
+          )
+        ) {
+          toast.add({ title: t("permission.nextMessage") });
+        }
+      },
+    );
+  };
+  const masked = useMasking();
+  const applyFailure = permissionApplyFailure(session);
+  const applyError = applyFailure
+    ? applyFailure.activeLevel
+      ? t("permission.failedGuestKeeping", {
+          level: view.agent
+            ? levelName(view.agent, applyFailure.activeLevel)
+            : applyFailure.activeLevel,
+        })
+      : t("permission.failedGuest")
+    : "";
+  const activeTurn =
+    session.state === SessionState.RUNNING && session.turns > 0n
+      ? records.find((r) => r.id === turnId(session.turns) && !r.outcome)
+      : undefined;
+  const guestProviderLabel = (id: string) =>
+    id === ""
+      ? t("model.own", { agent: view.agent?.name ?? session.agent })
+      : view.providers.find((p) => p.id === id)?.name || t("model.unknownProvider");
+  const elsewhere =
+    actions.manage && !session.elsewhere
+      ? runningElsewhere(undefined, session.provider, activeTurn?.provider)
+      : undefined;
+  const pendingPermission = actions.manage ? pendingPermissionNotice(session) : undefined;
+  const pendingChoice = actions.manage && hasPendingModelOrEffort(session, activeTurn);
+  const pendingTurnText = [
+    elsewhere
+      ? t("session.runningElsewhere", {
+          chosen: guestProviderLabel(session.provider),
+          running: guestProviderLabel(elsewhere.running),
+        })
+      : "",
+    pendingPermission
+      ? t("permission.runningElsewhere", {
+          chosen: view.agent
+            ? levelName(view.agent, pendingPermission.chosen)
+            : pendingPermission.chosen,
+          running: view.agent
+            ? levelName(view.agent, pendingPermission.running)
+            : pendingPermission.running,
+        })
+      : "",
+    pendingChoice ? t("session.modelNextTurn") : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const guestNotice = joinNotices({
+    permissionError,
+    applyError,
+    modelError,
+    otherNotice: notice,
+  });
   const last = shown.at(-1);
   const ready = snapshot.state === "connected" && !!snapshot.view;
   const composerState = useComposerState(uploader(commands));
@@ -300,14 +437,23 @@ function GuestContent({
       state={composerState}
       history={composerHistory}
       status={view.running && stoppable ? "running" : "ready"}
-      canSend={(text, files) => ready && canSend(session, view.queued.length, text, files)}
+      canSend={(text, files) => ready && canSend(session, text, files)}
       onSend={(text, attachments, steer) =>
         commands.send(session.id, text, attachments, steer && stoppable)
       }
       upload={uploader(commands)}
       inlineFiles={view.agent?.inlineFiles ?? false}
       {...(stoppable ? { onStop: () => void act(commands.cancel(session.id)) } : {})}
-      notice={notice}
+      {...(pendingTurnText
+        ? {
+            above: (
+              <Alert variant="info">
+                <AlertDescription>{pendingTurnText}</AlertDescription>
+              </Alert>
+            ),
+          }
+        : {})}
+      notice={privateText(guestNotice, masked)}
       {...(actions.manage
         ? {
             suggestions: (
@@ -326,11 +472,9 @@ function GuestContent({
                   model: session.model,
                   effort: session.effort,
                 }}
-                onChoiceChange={(choice) => void act(commands.setModel(session.id, choice))}
+                onChoiceChange={(choice) => void setChoice(choice)}
                 level={session.permission}
-                onLevelChange={(level) =>
-                  void act(commands.setPermission(session.id, level, session.permissionRevision))
-                }
+                onLevelChange={(level) => setPermission(level)}
               />
             ),
           }
@@ -356,11 +500,18 @@ function GuestContent({
         : {})}
     />
   );
+  if (masked)
+    return (
+      <>
+        <AgentAppHeader />
+        <EmptyNote label="***" />
+      </>
+    );
   return (
     <ImagesContext value={cache}>
       <TasksContext value={taskIndex}>
         <AgentAppHeader
-          title={view.title}
+          title={<MaskedText value={view.title} />}
           actions={
             <>
               <GuestLabels sharer={view.sharer} level={view.level} expiresMs={view.expiresMs} />
@@ -501,14 +652,14 @@ function GuestContent({
                   session={session}
                   queue={view.queued}
                   commands={commands}
-                  canReorder={actions.manage}
+                  canReorder={false}
                   canSteer={stoppable}
                   onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                 />
                 {composerBox(true)}
               </AgentAppDock>
             )}
-            {!actions.send && notice && <FieldError>{notice}</FieldError>}
+            {!actions.send && notice && <PrivateError>{notice}</PrivateError>}
           </div>
         </ImageOverlay>
         <ArchiveDialog

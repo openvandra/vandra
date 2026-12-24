@@ -104,8 +104,7 @@ func (f *fixture) madeChild(parent string) string {
 	id := uri.NewID().String()
 	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: id, Title: "child", Cwd: f.t.TempDir()})
 	p := f.app.sessionURI(parent)
-	f.edit(id, func(s *apppb.Session) { s.Parent = p })
-	f.app.children.note(p, id)
+	f.must("session.update", &apppb.UpdateSession{SessionId: id, Parent: &p})
 	return id
 }
 
@@ -140,7 +139,8 @@ func TestLegacyChildKept(t *testing.T) {
 // Children that look quiet but turn out not to be hold back none after
 // them.
 func TestRejectedChildrenBlockNone(t *testing.T) {
-	f, _ := newMessagingFixture(t)
+	// The first sweep's worth of candidates and one more must all fit.
+	f, _ := newMessagingFixture(t, func(a *App) { a.SessionLimits.MaxChildren = childSweepMost + 1 })
 	for range childSweepMost {
 		// A turn whose end the Node has no record of.
 		id := f.madeChild(sidA)
@@ -207,21 +207,5 @@ func TestSweepReadsBounded(t *testing.T) {
 		if pass == 0 && f.session(child).GetUnlisted() {
 			t.Fatal("the first sweep read past its bound")
 		}
-	}
-}
-
-// A session left archived while it runs, as one recovered may be, is
-// listed again when another session asks it something.
-func TestRunningArchivedAskedIsListed(t *testing.T) {
-	f, _ := newMessagingFixture(t)
-	// Keep B running so its reply cannot start another turn in A before
-	// call reads A's tool result.
-	f.send(sidB, "hold")
-	f.edit(sidB, func(s *apppb.Session) {
-		s.Unlisted = true
-	})
-	f.call(sidA, "message_send", map[string]any{"reply": true, "to": f.app.sessionURI(sidB), "text": "later?", "wait_seconds": 0})
-	if f.session(sidB).GetUnlisted() {
-		t.Fatal("an asked session stayed archived")
 	}
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -146,7 +147,16 @@ func (a *App) syncExitProviders(ctx context.Context) error {
 	if err != nil {
 		providers = nil
 	}
-	return a.ExitHost.SyncProviders(ctx, providers)
+	err = a.ExitHost.SyncProviders(ctx, providers)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		if !a.exitSyncFailing.Swap(true) {
+			slog.Warn("the hosted Exit's providers could not be synced; retrying", "err", err)
+		}
+	case err == nil && a.exitSyncFailing.Swap(false):
+		slog.Info("the hosted Exit's providers are synced again")
+	}
+	return err
 }
 
 func (a *App) exitLendingLoop(ctx context.Context, collection string) {
@@ -208,7 +218,7 @@ func appendPolicyPlan(tx state.Tx, p *exit.LendingPolicy, id string) {
 	if err != nil || !ok || proto.Unmarshal(b, row) != nil || !validLimits(row.Windows) {
 		return
 	}
-	plan := &apppb.ProviderLimits{Provider: id, RefreshFailedAtMs: row.RefreshFailedAtMs}
+	plan := &apppb.ProviderLimits{Provider: id, RefreshFailedAtMs: row.RefreshFailedAtMs, EventAtMs: row.EventAtMs, DroppedAtMs: row.DroppedAtMs}
 	for _, w := range row.Windows {
 		if w.Agent == p.Agent && (w.ResetsAtMs == 0 || w.ResetsAtMs > time.Now().UnixMilli()) {
 			// The owner-only policy and Exit database use native keys until

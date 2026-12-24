@@ -4,6 +4,8 @@ import { cn } from "cn";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StatusMark } from "@/components/status-mark";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useMasking } from "../shared/Masked.tsx";
+import { placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { dashes, RouteGlyph } from "./NetworkRoute.tsx";
@@ -246,13 +248,14 @@ function MapNode({
   onPoint: (on: boolean) => void;
   children: ReactNode;
 }) {
+  const masked = useMasking();
   return (
     <Popover open={open} onOpenChange={onOpen}>
       <PopoverTrigger
         render={
           <button
             type="button"
-            aria-label={shown.name}
+            aria-label={masked ? undefined : shown.name}
             className={cn(
               "group absolute flex -translate-x-1/2 flex-col items-center gap-1 rounded-md outline-none motion-fade transition-opacity focus-visible:ring-2 focus-visible:ring-ring",
               dim && "opacity-30",
@@ -290,7 +293,7 @@ function MapNode({
             !shown.online && "text-muted-foreground",
           )}
         >
-          {shown.name}
+          {masked ? placeholder : shown.name}
         </span>
         {shown.sub && (
           <span className="-mt-1 max-w-full truncate rounded-sm bg-background px-1 text-center text-xs text-muted-foreground">
@@ -298,7 +301,7 @@ function MapNode({
           </span>
         )}
       </PopoverTrigger>
-      <PopoverContent sheetTitle={shown.name}>{children}</PopoverContent>
+      <PopoverContent sheetTitle={masked ? "***" : shown.name}>{children}</PopoverContent>
     </Popover>
   );
 }

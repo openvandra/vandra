@@ -26,7 +26,7 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	cid := p.Session.String()
-	if s := two.session(cid); s.GetParent() != one.app.sessionURI(sidA) || s.GetDepth() != 1 || s.GetCwd() != dir || s.GetPermission() != "ask" {
+	if s := two.session(cid); s.GetParent() != "" || s.GetDepth() != 1 || s.GetCwd() != dir || s.GetPermission() != "ask" {
 		t.Fatalf("started: %v", s)
 	}
 	if got := one.call(sidA, "session_update", map[string]any{"session": child, "title": "Reviewer"}); got["title"] != "Reviewer" || two.session(cid).GetTitle() != "Reviewer" {
@@ -40,13 +40,23 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 	}{
 		// No riskier there than the starter is here.
 		{sidA, `call session_create {"prompt":"go","node":"two","cwd":` + strconv.Quote(dir) + `,"permission":"full"}`, "refused (forbidden)"},
-		{sidA, fmt.Sprintf(`call session_update {"session":%q,"permission":"full"}`, child), "refused (forbidden)"},
+		{sidA, `call session_create {"prompt":"go","node":"two","child":true}`, "refused (unsupported)"},
 		{sidA, `call session_create {"prompt":"go","node":"three"}`, "there are this Node, two"},
 	} {
 		one.send(tc.from, tc.call)
 		one.waitIdle(tc.from)
 		if said := one.said(tc.from); !strings.Contains(said, tc.want) {
 			t.Fatalf("%s said %q, want %q", tc.call, said, tc.want)
+		}
+	}
+	// Its starter renames, stops and archives it, nothing more, unless
+	// the user lets it.
+	for _, call := range []string{
+		fmt.Sprintf(`call session_update {"session":%q,"permission":"full"}`, child),
+		fmt.Sprintf(`call session_update {"session":%q,"title":"Again","model":"other"}`, child),
+	} {
+		if _, said := one.consent(sidA, call, consentDeny); !strings.Contains(said, "refused (declined)") {
+			t.Fatalf("%s: A said %q", call, said)
 		}
 	}
 	// Not another session's child, though on the same Node as its
@@ -69,6 +79,26 @@ func TestStartOnAnotherNodeKeepsItsStartersBounds(t *testing.T) {
 	}
 	if !strings.Contains(said, `"title":"Mine"`) || two.session(sidB).GetTitle() != "Mine" {
 		t.Fatalf("A said %q", said)
+	}
+	// What it starts there is its own: its starter gains nothing over it,
+	// nor archives it along with the session it started.
+	grandchild := two.call(cid, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})["session"].(string)
+	for _, call := range []string{
+		fmt.Sprintf(`call session_update {"session":%q,"title":"Mine"}`, grandchild),
+		fmt.Sprintf(`call turn_cancel {"session":%q}`, grandchild),
+		fmt.Sprintf(`call session_archive {"session":%q}`, grandchild),
+		fmt.Sprintf(`call session_archive {"session":%q}`, child),
+		fmt.Sprintf(`call session_archive {"session":%q,"cascade":true}`, child),
+	} {
+		if _, said := one.consent(sidA, call, consentDeny); !strings.Contains(said, "refused (declined)") {
+			t.Fatalf("%s: A said %q", call, said)
+		}
+	}
+	if got := two.call(cid, "session_archive", map[string]any{"session": grandchild}); got["status"] != "archived" {
+		t.Fatalf("child archive: %v", got)
+	}
+	if got := one.call(sidA, "session_archive", map[string]any{"session": child}); got["status"] != "archived" || !two.session(cid).Unlisted {
+		t.Fatalf("archive: %v", got)
 	}
 }
 
@@ -153,3 +183,108 @@ type levelled struct {
 }
 
 func (l levelled) Permissions() []*apppb.PermissionLevel { return l.levels }
+
+func TestAStartersRightEndsWithALocalParent(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	dir := realDir(t.TempDir())
+	child := one.call(sidA, "session_create", map[string]any{"prompt": "over there", "node": "two", "cwd": dir, "wait_seconds": 4})["session"].(string)
+	p, err := uri.Parse(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid := p.Session.String()
+	starter := func() bool {
+		t.Helper()
+		_, ok, err := two.srv.Get(two.ctx, sessionEdges, starterKey(cid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	renames := func() bool {
+		t.Helper()
+		return one.call(sidA, "session_update", map[string]any{"session": child, "title": "Same"})["title"] == "Same"
+	}
+	if !starter() || !renames() {
+		t.Fatal("the starter cannot rename what it started")
+	}
+	// A move that fails leaves the right where it was.
+	grandchild := two.call(cid, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})["session"].(string)
+	if err := two.do("session.update", &apppb.UpdateSession{SessionId: cid, Parent: proto.String(grandchild)}); err == nil {
+		t.Fatal("a session moved under its own child")
+	}
+	if !starter() || !renames() {
+		t.Fatal("a failed move took the right away")
+	}
+	if got := two.call(cid, "session_archive", map[string]any{"session": grandchild}); got["status"] != "archived" {
+		t.Fatalf("grandchild archive: %v", got)
+	}
+	// Under a parent here, and again free of it, the starter must ask.
+	denied := func(when string) {
+		t.Helper()
+		title := two.session(cid).GetTitle()
+		for _, call := range []string{
+			fmt.Sprintf(`call session_update {"session":%q,"title":"Taken"}`, child),
+			fmt.Sprintf(`call turn_cancel {"session":%q}`, child),
+			fmt.Sprintf(`call session_archive {"session":%q}`, child),
+		} {
+			if _, said := one.consent(sidA, call, consentDeny); !strings.Contains(said, "refused (declined)") {
+				t.Fatalf("%s: %s: A said %q", when, call, said)
+			}
+		}
+		if s := two.session(cid); s.GetTitle() != title || s.Unlisted {
+			t.Fatalf("%s: changed: %v", when, s)
+		}
+	}
+	two.must("session.update", &apppb.UpdateSession{SessionId: cid, Parent: proto.String(two.app.sessionURI(sidB))})
+	if starter() {
+		t.Fatal("the right outlived the move under a parent")
+	}
+	denied("attached")
+	two.must("session.update", &apppb.UpdateSession{SessionId: cid, Parent: proto.String("")})
+	if two.session(cid).GetParent() != "" || starter() {
+		t.Fatal("the right came back")
+	}
+	denied("detached")
+}
+
+// A private session's starts keep its Exit privacy: on this Node, child or
+// not; on another Node, which would not know to keep it, they are refused.
+func TestStartKeepsTheStartersExitPrivacy(t *testing.T) {
+	one, two, _, _ := newNodeFixtures(t)
+	dir := realDir(t.TempDir())
+	plain := one.call(sidA, "session_create", map[string]any{"prompt": "open", "child": false, "wait_seconds": 4})
+	p, err := uri.Parse(plain["session"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := one.session(p.Session.String()).GetExitPrivacy(); got != "" {
+		t.Fatalf("plain start private: %q", got)
+	}
+	if err := one.app.srv.Update(one.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sidA)
+		if err != nil {
+			return err
+		}
+		s.ExitPrivacy = "sealed"
+		return saveSession(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, child := range []bool{false, true} {
+		got := one.call(sidA, "session_create", map[string]any{"prompt": "private", "child": child, "wait_seconds": 4})
+		p, err := uri.Parse(got["session"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if privacy := one.session(p.Session.String()).GetExitPrivacy(); privacy != "sealed" {
+			t.Fatalf("child %t: privacy %q", child, privacy)
+		}
+	}
+	before := len(two.rows(sessions))
+	one.send(sidA, `call session_create {"prompt":"over there","node":"two","cwd":"`+dir+`","wait_seconds":4}`)
+	one.waitIdle(sidA)
+	if said := one.said(sidA); !strings.Contains(said, "refused (unsupported)") || len(two.rows(sessions)) != before {
+		t.Fatalf("remote start of a private session: %q", said)
+	}
+}

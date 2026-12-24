@@ -20,6 +20,7 @@ import {
   levelsOf,
   rowOf,
   rowOverridden,
+  withModel,
   withRow,
 } from "./childDefaults.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -154,7 +155,7 @@ function AgentRow({
               choose: () => onChange({ effort: own.effort }),
             }}
             onValueChange={(c) =>
-              onChange({ ...own, model: { provider: c.provider, model: c.model } })
+              onChange(withModel(agent, providers, own, { provider: c.provider, model: c.model }))
             }
           />
           {levels.length > 0 && (

@@ -27,6 +27,8 @@ const (
 func (a *App) commands() map[string]state.CommandHandler {
 	all := map[string]state.CommandHandler{
 		"session.create":           a.createSessionCmd,
+		"session.createWithFiles":  a.createSessionWithFilesCmd,
+		"session.startFlow":        peerHandler(a.startFlow),
 		"session.send":             a.sendCmd,
 		"node.compactPolicy":       a.compactPolicyCmd,
 		"session.compactPolicy":    a.readCompactPolicy,
@@ -42,14 +44,13 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"request.answer":           a.answerRequest,
 		"request.secret":           a.openSecretRequestCmd,
 		"request.answerSecret":     peerHandler(a.answerSecret),
+		promptAnswerCommand:        a.answerPrompt,
 		"session.takeOver":         handler(a.takeOver),
 		"project.refreshHistory":   handler(a.refreshHistory),
-		"session.update":           peerHandler(a.updateSessionCmd),
-		"router.save":              peerHandler(a.saveRouter),
+		"session.update":           a.updateCmd,
 		"queue.remove":             a.unqueueCmd,
-		"queue.edit":               handler(a.editQueued),
+		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
-		"session.archive":          a.archiveCmd,
 		"session.unarchive":        handler(a.unarchive),
 		"file.prepare":             handler(a.prepareShown),
 		"voice.save":               peerHandler(a.saveVoice),
@@ -63,8 +64,10 @@ func (a *App) commands() map[string]state.CommandHandler {
 		"project.add":              handler(a.addProject),
 		"project.remove":           handler(a.removeProject),
 		"node.setPriceSource":      handler(a.setPriceSource),
+		"node.setPriceReference":   handler(a.setPriceReference),
 		"node.setScratch":          handler(a.setScratch),
 		"agent.setOwn":             handler(a.setAgentOwn),
+		"node.setMemoryPolicy":     handler(a.setMemoryPolicy),
 		"node.setStart":            handler(a.setStartSettings),
 		"childDefaults.save":       peerHandler(a.saveChildDefaults),
 		"project.setChildDefaults": peerHandler(a.setProjectDefaults),
@@ -73,21 +76,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 	}
 	maps.Copy(all, a.manageCommands())
 	return all
-}
-
-// archiveCmd archives for a device, or for a token only if its scope
-// reaches every session the archive takes: checked in the transaction
-// that archives, so none started since escapes it.
-func (a *App) archiveCmd(ctx context.Context, c state.Call) error {
-	var m apppb.ArchiveSession
-	if proto.Unmarshal(c.Payload, &m) != nil {
-		return invalid("malformed payload")
-	}
-	var reaches func(*apppb.Session) bool
-	if t, ok := tokenFrom(ctx, c.Peer); ok {
-		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
-	}
-	return a.archiveWithin(c.Tx, &m, reaches)
 }
 
 // handler decodes a command's payload as M.
@@ -139,8 +127,29 @@ func (a *App) createSessionCmd(ctx context.Context, c state.Call) error {
 	if err := proto.Unmarshal(c.Payload, m); err != nil {
 		return invalid("malformed payload")
 	}
+	return a.createAndSend(ctx, c, m, nil)
+}
+
+func (a *App) createSessionWithFilesCmd(ctx context.Context, c state.Call) error {
+	m := &apppb.CreateSessionWithFiles{}
+	if err := proto.Unmarshal(c.Payload, m); err != nil {
+		return invalid("malformed payload")
+	}
+	if m.GetSession() == nil || len(m.GetAttachments()) == 0 {
+		return invalid("session and attachments are required")
+	}
+	return a.createAndSend(ctx, c, m.GetSession(), m.GetAttachments())
+}
+
+// createAndSend creates the session m asks for and, in the same
+// transaction, sends it its prompt with files as its first message, so
+// that a caller gone before the answer leaves both or neither.
+func (a *App) createAndSend(ctx context.Context, c state.Call, m *apppb.CreateSession, files []*apppb.Attachment) error {
 	if m.GetNode() != "" || m.Child != nil || m.GetVia() != nil || m.WaitSeconds != nil {
 		return invalid("node, child, via and wait_seconds are for sessions' agents")
+	}
+	if m.ExitPrivacy != nil && !device(c.Peer) {
+		return forbidden()
 	}
 	if m.GetNativeTerminal() && !a.terminalDevice(c.Peer) {
 		return terminalForbidden()
@@ -165,15 +174,13 @@ func (a *App) createSessionCmd(ctx context.Context, c state.Call) error {
 		if !here {
 			return &state.Rejection{Code: "unsupported", Message: "parent must be a session on this Node"}
 		}
+		parent = p.String()
 		if p.Session.String() == m.GetId() {
-			return invalid("a session cannot be its own parent")
+			return parentCycle()
 		}
 		parentSess, err := loadSession(c.Tx, p.Session.String())
 		if err != nil {
 			return err
-		}
-		if parentSess.GetDepth() >= maxDepth {
-			return &state.Rejection{Code: "too_deep", Message: "a session started by another cannot start more"}
 		}
 		parentAgent := a.agent(parentSess.GetAgent())
 		if parentAgent == nil {
@@ -189,7 +196,7 @@ func (a *App) createSessionCmd(ctx context.Context, c state.Call) error {
 			}
 		}
 	}
-	if m.GetPrompt() != "" && m.GetNativeTerminal() {
+	if (m.GetPrompt() != "" || len(files) > 0) && m.GetNativeTerminal() {
 		return invalid("use terminal_prompt for native terminal sessions")
 	}
 	if err := a.createChild(c.Tx, m, parent); err != nil {
@@ -203,13 +210,13 @@ func (a *App) createSessionCmd(ctx context.Context, c state.Call) error {
 		if parentLimit != apppb.PermissionRisk_PERMISSION_RISK_UNSPECIFIED && risk(a.agent(s.GetAgent()), s.GetPermission()) > parentLimit {
 			return &state.Rejection{Code: "forbidden", Message: "a started session runs at no riskier a level than its starter's"}
 		}
-		s.Depth = parentDepth + 1
+		s.Depth = childDepth(parentDepth)
 		if err := saveSession(c.Tx, s); err != nil {
 			return err
 		}
 	}
-	if m.GetPrompt() != "" {
-		if err := a.sendOwn(c.Tx, c.Peer, viaToken(ctx, c.Peer), &apppb.SendMessage{SessionId: m.GetId(), Text: m.GetPrompt()}); err != nil {
+	if m.GetPrompt() != "" || len(files) > 0 {
+		if err := a.sendOwn(c.Tx, c.Peer, viaToken(ctx, c.Peer), &apppb.SendMessage{SessionId: m.GetId(), Text: m.GetPrompt(), Attachments: files}); err != nil {
 			return err
 		}
 	}
@@ -230,6 +237,17 @@ func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
 // createChild creates the session m asks for, started by the session
 // whose URI is parent, if one.
 func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) error {
+	if a.Witness {
+		return &state.Rejection{Code: "unavailable", Message: "this Node is a witness: it hosts no sessions"}
+	}
+	if parent != "" {
+		if _, err := a.walkParents(tx, m.GetId(), parent, ""); err != nil {
+			return err
+		}
+		if err := a.childSlot(tx, parent, m.GetId()); err != nil {
+			return err
+		}
+	}
 	if m.GetFrom() == "" && m.GetCopy() == "" {
 		mode, err := loadAntigravity(tx)
 		if err != nil {
@@ -330,6 +348,14 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 		s.NativeTerminal = true
 	}
+	if err := chooseExitPrivacy(s, m.ExitPrivacy); err != nil {
+		return err
+	}
+	if parent != "" {
+		if err := a.inheritExitPrivacy(tx, s, parent, m.ExitPrivacy != nil); err != nil {
+			return err
+		}
+	}
 	memory := m.ClaudeAutoMemory
 	if memory == nil && s.GetClaudeAutoMemory() != "" {
 		memory = &s.ClaudeAutoMemory
@@ -359,8 +385,14 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		}
 		return err
 	}
+	// Refuse before allocating a directory for a session with a first turn.
+	if m.GetPrompt() != "" {
+		if err := a.activeSlot(tx, s.Id, false); err != nil {
+			return err
+		}
+	}
 	if s.GetNative() != "" {
-		if err := bindNative(tx, s); err != nil {
+		if err := a.bindNative(tx, s); err != nil {
 			return err
 		}
 	}
@@ -393,6 +425,11 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 			return err
 		}
 		s.UserSent = proto.Bool(true)
+	}
+	if parent != "" {
+		if err := a.writeParent(tx, s.Id, parent); err != nil {
+			return err
+		}
 	}
 	if err := saveSession(tx, s); err != nil {
 		return err
@@ -443,6 +480,7 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 		return &state.Rejection{Code: "invalid", Message: "the session has no transcript to copy yet"}
 	}
 	s.Agent, s.Cwd, s.ForkFrom = o.GetAgent(), o.GetCwd(), o.GetNative()
+	s.ExitPrivacy = o.ExitPrivacy
 	s.ClaudeAutoMemory = o.GetClaudeAutoMemory()
 	// The copied transcript carries the original's titles, which a person's
 	// name for it outranks, even when the copy is given a new title.
@@ -454,9 +492,13 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 }
 
 // bindNative records that s continues its agent's session s.Native, which
-// no other session may continue.
-func bindNative(tx state.Tx, s *apppb.Session) error {
+// no other session may continue (including one reserved in memory by an
+// unconfirmed provider handoff).
+func (a *App) bindNative(tx state.Tx, s *apppb.Session) error {
 	id := pastID(s.GetAgent(), s.GetNative())
+	if owner := a.handoffOwner(s.GetAgent(), s.GetNative()); owner != "" && owner != s.GetId() {
+		return &state.Rejection{Code: "bound", Message: "session " + owner + " already continues it"}
+	}
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil {
 		return err
@@ -484,6 +526,9 @@ func bindNative(tx state.Tx, s *apppb.Session) error {
 
 // unbindNative releases the agent's session that s continues.
 func unbindNative(tx state.Tx, s *apppb.Session) error {
+	if s.GetNative() == "" {
+		return nil
+	}
 	id := pastID(s.GetAgent(), s.GetNative())
 	cur, ok, err := tx.Get(natives, id)
 	if err != nil || !ok || string(cur) != s.GetId() {
@@ -548,6 +593,11 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	if err != nil {
 		return err
 	}
+	if guest != nil || via != nil {
+		if err := refuseArchived(s); err != nil {
+			return err
+		}
+	}
 	if len(m.GetAttachments()) > 0 && a.Uploads == "" {
 		return invalid("this Node takes no files")
 	}
@@ -559,8 +609,19 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 		return invalid("a message needs text or files")
 	}
 	wrote := wroteIn(s)
-	dirty := s.GetUnlisted() || wrote
-	s.Unlisted = false
+	// The person's next message, from a device of the Network or its
+	// command line, withdraws what the agent offered before it; a guest's
+	// or a token's does not.
+	withdrew := false
+	if guest == nil && via == nil {
+		if withdrew, err = a.withdrawPrompts(tx, s, apppb.PromptWithdrawal_PROMPT_WITHDRAWAL_SUPERSEDED); err != nil {
+			return err
+		}
+	}
+	dirty := s.GetUnlisted() || wrote || withdrew
+	if err := a.writeIn(tx, s, guest == nil && via == nil); err != nil {
+		return err
+	}
 	if a.agent(s.GetAgent()) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
 	}
@@ -635,12 +696,16 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 	switch {
 	case starting != nil:
 		// Not yet handed to the agent, so it ends here.
+		if q.index.WaitingForMemory {
+			// The step observes the committed cancellation before retiring its waiter.
+			a.touch(s.Id)
+		}
 		stopped(s)
 		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
 			return err
 		}
 		q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
-		if err := q.clearStarting(); err != nil {
+		if err := q.clearStarting(""); err != nil {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")

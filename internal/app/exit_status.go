@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -135,6 +136,7 @@ func (a *App) exitRows(ctx context.Context) ([]exitRow, error) {
 			switch {
 			case rec.GetEngines() != nil && time.Since(fetched) < exitDiscoveryTTL && fetched.After(entry.invalid):
 				row.Reachability, row.CheckedMs, row.Via = "reachable", rec.FetchedMs, entry.via
+				row.PlaintextFallback = slices.ContainsFunc(rec.Engines.GetEngines(), (*apppb.Engine).GetPlaintextFallback)
 			case !entry.invalid.IsZero() || rec.GetTriedMs() > 0:
 				row.Reachability, row.CheckedMs = "unreachable", max(entry.invalid.UnixMilli(), rec.GetTriedMs())
 			default:

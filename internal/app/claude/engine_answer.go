@@ -104,7 +104,13 @@ func (a *answering) learn(f frame) {
 	}
 }
 
-type usage struct{ Input, Output, CacheRead, CacheWrite int64 }
+type usage struct {
+	Input, Output, CacheRead, CacheWrite int64
+	// CacheWrite5m and CacheWrite1h split CacheWrite by lifetime, where
+	// split says the model said so and their sum is CacheWrite.
+	CacheWrite5m, CacheWrite1h int64
+	split                      bool
+}
 
 type callBlock struct {
 	id, name string
@@ -141,6 +147,11 @@ type eventUsage struct {
 	Output      *int64 `json:"output_tokens"`
 	CacheRead   *int64 `json:"cache_read_input_tokens"`
 	CacheCreate *int64 `json:"cache_creation_input_tokens"`
+	// CacheCreation splits CacheCreate by lifetime.
+	CacheCreation *struct {
+		Minutes *int64 `json:"ephemeral_5m_input_tokens"`
+		Hour    *int64 `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
 }
 
 func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
@@ -194,14 +205,15 @@ func (a *answering) frame(f frame) (apppb.BridgeStopReason, error) {
 			return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: bridge.TooLong(tokens, window)}})
 		}
 		a.settled = true
-		low := strings.ToLower(msg)
 		switch {
-		case a.reset != 0 || cause.Class == bridge.CauseUsageLimit || strings.Contains(low, "limit"):
+		case a.reset != 0 || cause.Class == bridge.CauseUsageLimit:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_QUOTA
 			cause.Class = bridge.CauseUsageLimit
-		case cause.Class == bridge.CauseAuth || strings.Contains(low, "auth") || strings.Contains(low, "log in") || strings.Contains(low, "login"):
+		case cause.Class == bridge.CauseInvalidRequest:
+			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID
+		case cause.Class == bridge.CauseAuth:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_AUTH
-		case strings.Contains(low, "overloaded"):
+		case cause.Class == bridge.CauseOverloaded:
 			kind = apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_BUSY
 		}
 		return 0, a.fail(kind, msg, cause)
@@ -247,6 +259,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		a.visible = false
 		clear(a.blocks)
 		a.usage.Input, a.usage.CacheRead, a.usage.CacheWrite = 0, 0, 0
+		a.usage.CacheWrite5m, a.usage.CacheWrite1h, a.usage.split = 0, 0, false
 		a.addUsage(ev.Message.Usage)
 		if ev.Message.Model != "" {
 			a.model = ev.Message.Model
@@ -321,9 +334,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 		if a.r.windows != nil {
 			window = a.r.windows.Of(a.r.model)
 		}
-		return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Usage{Usage: &apppb.BridgeUsage{
-			Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, ContextWindow: window,
-		}}})
+		return 0, a.send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Usage{Usage: u.bridgeUsage(window)}})
 	case "message_stop":
 		a.started = false
 		switch a.reason {
@@ -356,6 +367,22 @@ func (a *answering) addUsage(u eventUsage) {
 	set(&a.usage.Output, u.Output)
 	set(&a.usage.CacheRead, u.CacheRead)
 	set(&a.usage.CacheWrite, u.CacheCreate)
+	if c := u.CacheCreation; c != nil && (c.Minutes != nil || c.Hour != nil) {
+		a.usage.CacheWrite5m, a.usage.CacheWrite1h = 0, 0
+		set(&a.usage.CacheWrite5m, c.Minutes)
+		set(&a.usage.CacheWrite1h, c.Hour)
+	}
+	a.usage.split = u.CacheCreation != nil || a.usage.split
+}
+
+// bridgeUsage is u as the requester is told it: the split of its cache
+// writes only where it accounts for them all.
+func (u usage) bridgeUsage(window int64) *apppb.BridgeUsage {
+	out := &apppb.BridgeUsage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, ContextWindow: window}
+	if u.split && u.CacheWrite5m >= 0 && u.CacheWrite1h >= 0 && u.CacheWrite5m+u.CacheWrite1h == u.CacheWrite {
+		out.CacheWrite_5M, out.CacheWrite_1H = &u.CacheWrite5m, &u.CacheWrite1h
+	}
+	return out
 }
 
 // observe keeps what Claude Code says of its plan's limits: when a sign-in
@@ -369,10 +396,9 @@ func (a *answering) observe(raw json.RawMessage) {
 	if a.limits == nil {
 		return
 	}
-	if windows := parseLimits(raw); len(windows) > 0 {
-		if err := a.limits(a.ctx, windows); err != nil {
-			slog.Warn("bridge plan limits not kept", "agent", "claude")
-		}
+	// An event whose windows were all dropped still says one arrived.
+	if err := a.limits(a.ctx, parseLimits(raw)); err != nil {
+		slog.Warn("bridge plan limits not kept", "agent", "claude")
 	}
 }
 

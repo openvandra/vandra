@@ -72,6 +72,7 @@ var engineVars = []string{
 // MCP server, each call parked until the conversation's next request
 // carries its result.
 func (a *Agent) Serve(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) (result error) {
+	defer clear(turn.SealKey)
 	if a.EngineOnly {
 		send = bridge.ExitEvents(send)
 		defer bridge.ExitResult(ctx, &result)
@@ -145,6 +146,11 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		}
 		a.trimKept()
 	}()
+	r.sealMu.Lock()
+	r.sealKey = turn.SealKey
+	r.sealMu.Unlock()
+	turn.SealKey = nil
+	defer r.clearSealKey()
 	if r.retryKey != "" {
 		r.retryAnchor = retryDigest(turn.GetItems())
 		if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
@@ -178,6 +184,9 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		}
 		return nil
 	})
+	if r.forkKeptID != "" && r.served == 0 {
+		_ = os.Remove(r.forkSeed())
+	}
 	if err == nil && stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED && settled && ctx.Err() == nil && r.Alive() {
 		// The model's request failed, Claude Code's session intact: its
 		// retry goes on in this run, its cache warm.
@@ -190,7 +199,7 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 	}
 	r.conv.Served(turn, emitted, stop)
 	r.served++
-	if err := a.exportNative(r, turn.GetNative(), stop, send); err != nil {
+	if err := a.exportNative(ctx, r, turn.GetNative(), stop, send); err != nil {
 		return err
 	}
 	if terminal != nil {
@@ -232,7 +241,7 @@ func (a *Agent) Release(_ context.Context, session string, ended bool) error {
 }
 
 func (a *Agent) bridgeRuns() *bridgeconv.Runs[*run] {
-	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns} })
+	a.runsOnce.Do(func() { a.runs = &bridgeconv.Runs[*run]{Max: maxRuns, Exit: a.EngineOnly} })
 	return a.runs
 }
 
@@ -240,9 +249,9 @@ func bridgeError(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 	return &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: kind, Message: msg}}}
 }
 
-// engineArgs starts session, resuming its transcript where resumed, else
-// anew; env is set above the provider's.
-func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, appended bool, session string, resumed bool, env map[string]string) []string {
+// engineArgs starts a session from a fork seed, its own transcript, or
+// a new conversation. env is set above the provider's.
+func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, appended bool, session string, resumed bool, seed string, env map[string]string) []string {
 	// The user's hooks are for their own sessions, not this one.
 	settings := providerSettings(p)
 	vars, _ := settings["env"].(map[string]string)
@@ -284,7 +293,9 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, a
 	} else {
 		args = append(args, "--system-prompt-file", system)
 	}
-	if resumed {
+	if seed != "" {
+		args = append(args, "--resume", seed, "--fork-session", "--session-id", session)
+	} else if resumed {
 		args = append(args, "--resume", session)
 	} else {
 		args = append(args, "--session-id", session)
@@ -371,5 +382,9 @@ func engineEnv(env []string, dir string) []string {
 		k, _, _ := strings.Cut(entry, "=")
 		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") })
 	}
-	return append(append(env, exitQuiet...), "CLAUDE_CODE_TMPDIR="+dir, "TMPDIR="+dir)
+	// Claude Code's caches, MCP logs among them, go where its temporary
+	// files do: the run's own folder, on an Exit in RAM. (macOS keeps them
+	// in ~/Library/Caches regardless.)
+	env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, "XDG_CACHE_HOME=") })
+	return append(append(env, exitQuiet...), "CLAUDE_CODE_TMPDIR="+dir, "TMPDIR="+dir, "XDG_CACHE_HOME="+dir)
 }

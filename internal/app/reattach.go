@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -57,38 +58,76 @@ type Reattacher interface {
 // sessionPage bounds the sessions read at once on starting.
 const sessionPage = 256
 
-// recoverTurns looks at every session left running by the last Node: each
-// turn is followed again or ended. It also learns which sessions started
-// which.
-func (a *App) recoverTurns(ctx context.Context) error {
+// indexSessions rebuilds the admission indexes before clients can submit work.
+func (a *App) indexSessions(ctx context.Context) error {
+	_, imported, err := a.srv.Get(ctx, edgeState, "imported")
+	if err != nil {
+		return err
+	}
+	rows := make(map[string]*parentRow)
 	var after uint64
 	for {
 		page, err := a.srv.Read(ctx, sessions, after, sessionPage, 4<<20)
 		if err != nil {
 			return err
 		}
-		for _, e := range page.Rows {
-			after = e.Version
-			if e.Deleted {
-				continue
-			}
-			s := &apppb.Session{}
-			if proto.Unmarshal(e.Data, s) != nil {
-				continue
-			}
-			if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
-				a.touch(s.GetId())
-			}
-			a.children.note(s.GetParent(), s.GetId())
-			if r := s.GetRetry(); r != nil {
-				a.scheduleRetry(s.GetId(), time.UnixMilli(r.GetAtMs()))
-			}
-			a.recent.note(s.GetAgent(), s.GetProvider(), s.GetModel(), s.GetCreatedMs())
+		if len(page.Rows) == 0 {
+			break
 		}
-		if len(page.Rows) == 0 || after >= page.Head {
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			for _, e := range page.Rows {
+				after = e.Version
+				if e.Deleted {
+					continue
+				}
+				s := &apppb.Session{}
+				if err := proto.Unmarshal(e.Data, s); err != nil {
+					slog.Warn("skipping unreadable session during indexing", "session", e.ID)
+					continue
+				}
+				r, err := a.readParentRow(tx, s, !imported)
+				if err != nil {
+					return err
+				}
+				rows[s.Id] = r
+				q, err := loadQueue(tx, s.Id)
+				if err != nil {
+					return err
+				}
+				if q.index.WaitingForSlot || q.index.WaitingForEarlierWork {
+					a.scheduleRetry(s.Id, time.Now())
+				}
+				if sessionRunning(s.State) || q.occupiesSlot() {
+					a.slots.ids[s.Id] = false
+				}
+			}
 			return nil
+		}); err != nil {
+			return err
+		}
+		if after >= page.Head {
+			break
 		}
 	}
+	return a.restoreParents(ctx, rows, !imported)
+}
+
+// recoverTurns looks at every session left running by the last Node: each
+// turn is followed again or ended.
+func (a *App) recoverTurns(ctx context.Context) error {
+	return a.eachEntity(ctx, sessions, func(data []byte) {
+		s := &apppb.Session{}
+		if proto.Unmarshal(data, s) != nil {
+			return
+		}
+		if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE {
+			a.touch(s.GetId())
+		}
+		if r := s.GetRetry(); r != nil {
+			a.scheduleRetry(s.GetId(), time.UnixMilli(r.GetAtMs()))
+		}
+		a.recent.note(s.GetAgent(), s.GetProvider(), s.GetModel(), s.GetCreatedMs())
+	})
 }
 
 // detached says whether t was left running for the next Node, as its
@@ -108,9 +147,35 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 	if err != nil || !ok || record.GetOutcome() != nil {
 		return nil, false, err
 	}
-	provider, gone, err := a.provider(tx, s)
+	// On the plan the turn started on, which its process still runs with.
+	on := s.GetProvider()
+	if record.Provider != nil {
+		on = record.GetProvider()
+	}
+	destination, followingPool, err := activePoolTurn(tx, s.GetId(), record.GetId())
+	if err != nil {
+		return nil, false, err
+	}
+	if followingPool && on != "" {
+		// Never follow an old provider id through a move or a new bridge.
+		p, err := loadProvider(tx, on)
+		if isNotFound(err) {
+			return nil, false, nil
+		}
+		if err != nil || !poolProvider(p) {
+			return nil, false, err
+		}
+		resolved, err := movedProvider(tx, on)
+		if err != nil || resolved != on {
+			return nil, false, err
+		}
+	}
+	provider, planless, gone, err := a.startedOn(tx, s, on)
 	if err != nil || gone {
 		return nil, false, err
+	}
+	if followingPool && poolDestination(provider) != destination {
+		return nil, false, nil
 	}
 	r := ref(s)
 	r.Provider = provider
@@ -129,5 +194,5 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 	r.NativeTurn = record.GetNativeTurn()
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
-	return &turn{level: level, managed: managed, agent: agent, ref: r, reattach: true, startRevision: rev, revision: rev, record: record}, true, nil
+	return &turn{level: level, managed: managed, agent: agent, ref: r, reattach: true, followingPool: followingPool, planless: planless, startRevision: rev, revision: rev, record: record}, true, nil
 }

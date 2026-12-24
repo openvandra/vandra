@@ -43,10 +43,14 @@ import "vandra/app/v1/bridge.proto";
 //   take-over       PluginTakeOver, PluginEmpty          capability "shared"
 //   live            PluginEmpty, PluginLiveSessions      capability "tasking"
 //   awake           PluginSessionRef, PluginAwake        capability "waker"
+//   dormant         PluginSessionRef, PluginDormant      capability "dormant"
 //   follow-woken    PluginFollowWoken, PluginEmpty       capability "waker"
 //   woken           PluginEmpty, PluginEmpty             capability "waker"
 //   prune           PluginEmpty, PluginEmpty             capability "prune"
 //   processes       PluginEmpty, PluginProcesses         capability "processes"
+//   command-output  PluginCommandOutputRequest, PluginCommandOutput    capability "command-output"
+//   command-stop    PluginStopCommand, PluginEmpty                     capability "command-stop"
+//   command-ports   PluginCommandPortsRequest, PluginCommandPorts      capability "command-ports"
 //   detach          PluginEmpty, PluginEmpty
 //   sign-in         PluginSignIn, PluginSignInResult     capability "sign_in"
 //   stop-resting    PluginEmpty, PluginEmpty             capability "resting"
@@ -54,6 +58,8 @@ import "vandra/app/v1/bridge.proto";
 //   start-session   PluginSessionRef, PluginEmpty        capability "stops"
 //   plan-limits     PluginPlanRead, PluginLimits         capability "plan_limits"
 //   check-fork      PluginSessionRef, PluginEmpty        capability "fork_points"
+//   settles         PluginEmpty, PluginEmpty             capability "settles"
+//   holds           PluginSessionRef, PluginHolds        capability "holds"
 //
 // "plan-limits" reads the plan of the agent's own sign-in, for an agent
 // that says it only when asked rather than with its turns: when a person
@@ -95,6 +101,21 @@ import "vandra/app/v1/bridge.proto";
 // its agent cannot continue from, reading only what the agent wrote, and
 // the session is left as it was.
 //
+// A plugin that refuses a turn with "earlier_work" while a process an
+// earlier Node left carries work declares "holds": before a turn of a
+// session starts, the Node calls "holds" with the session as the turn
+// would be given it, and the plugin answers whether it would refuse it so.
+// One held stays queued, with what was queued behind it, until the plugin
+// answers otherwise. A plugin that also declares "settles", once the Node
+// has called "settles", reports each session whose such process has
+// ended, or is known done with its work, and the Node asks again on any
+// report; a plugin started again may have none to make. Without "settles"
+// the Node asks again every second, and leaves the message queued and
+// failed after two minutes. Its "processes" say which carry work, and
+// with which provider.
+//
+//   settled          PluginSettled, a notification
+//
 // A plugin whose account may permit only some uses also declares
 // "restricts": until its "account" first answers, the Node starts no turn
 // on it but a person's. One that does not is never waited on.
@@ -105,7 +126,7 @@ import "vandra/app/v1/bridge.proto";
 //
 //   output/live      PluginLive, PluginEmpty
 //   output/ask       PluginAsk, PluginAnswer
-//   output/bind      PluginBind, PluginEmpty
+//   output/bind      PluginBind, PluginEmpty (optional preserve_history/rollback)
 //   output/bind-turn PluginBind, PluginEmpty
 //   output/applied   PluginOut, PluginEmpty
 //   output/alive     PluginOut, a notification
@@ -146,8 +167,11 @@ import "vandra/app/v1/bridge.proto";
 // flight for the next Node rather than end them; it may still ask the
 // Node's methods until it answers. An error's data, where it means more than its
 // message, names it in "kind": "signed_out" (account), "no_turn",
-// "transient" (an unexpected process exit), "canceled", "earlier_work" (stop the session process before changing settings),
-// "fork_point" (check-fork).
+// "transient" (an unexpected process exit), "canceled", "earlier_work" (a process an earlier Node left still carries work, with other settings),
+// "fork_point" (check-fork), "oauth_expired" or "oauth_revoked" (turn),
+// "turn_stopped" (ended at the user's request, shown as completed).
+// OAuth errors also set "signed_out": true when the agent's own
+// configuration needs signing in.
 
 // PluginInitialize starts the conversation.
 message PluginInitialize {
@@ -167,6 +191,7 @@ message PluginInitialize {
   // version is the program's version as the Node found it, empty if it
   // found none.
   string version = 5;
+  repeated string legacy_ids = 6;
 }
 
 // PluginInfo is what the plugin is and can do.
@@ -198,6 +223,8 @@ message PluginInfo {
   string terminal_prompt_flag = 11;
   // Optional CLI flag accepting a conversation id as --flag=id.
   string terminal_resume_flag = 12;
+  bytes plugin_gen = 13;
+  string engine_root = 14;
 }
 
 message PluginEmpty {}
@@ -464,6 +491,8 @@ message PluginUsage {
   string model = 4;
   string cwd = 5;
   PluginTokens tokens = 6;
+  // unpriced marks a request billed in a way the prices do not cover,
+  // such as at a faster speed.
   bool unpriced = 7;
   bool subagent = 8;
   // window is the most tokens the model's context held; 0 if not known.
@@ -472,6 +501,9 @@ message PluginUsage {
   // apart from tokens; 0 is their prompt, below 0 unknown.
   int64 context = 10;
   bool compacted = 11;
+  // through is the id of the Vandra provider the request went through,
+  // where the agent's record names it.
+  string through = 12;
 }
 
 message PluginOut {
@@ -500,6 +532,12 @@ message PluginAnswer {
 message PluginBind {
   string out = 1;
   string native = 2;
+  // preserve_history records the session's previous native transcript as a
+  // read-only prefix of this session's local history during a provider handoff.
+  bool preserve_history = 3;
+  // rollback restores native after a handoff was rejected before starting a
+  // turn, reverting the prefix recorded by that handoff.
+  bool rollback = 4;
 }
 
 message PluginMoved {
@@ -526,9 +564,14 @@ message PluginPlanRead {
   bool after_turn = 1;
 }
 
+// PluginLimits is one limits event. A window the agent saw but could not
+// read is sent with only its id; the Node counts it as dropped. Answering
+// a plan read after a turn, later_ms says a read is due that the agent may
+// not ask before that many milliseconds have passed.
 message PluginLimits {
   string out = 1;
   repeated LimitWindow windows = 2;
+  int64 later_ms = 3;
 }
 
 // PluginCall runs a tool; call is the agent's id for the tool call.
@@ -594,6 +637,7 @@ message PluginServe {
   BridgeTurn turn = 4;
   string session = 5;
   string grant_id = 6;
+  ExitAttestation attest = 7;
 }
 
 // PluginRelease ends the runs answering session's conversations: all of
@@ -658,6 +702,8 @@ message PluginCommandOutput {
   int64 at = 2;
   int64 size = 3;
   bool ok = 4;
+  // stop_run is independent of whether output was recorded.
+  string stop_run = 5;
 }
 
 // PluginLiveSessions lists the sessions some process runs now, on this
@@ -668,9 +714,46 @@ message PluginLiveSessions {
 
 // PluginProcess is a process the agent runs for a session now: pid is the
 // root of its process tree.
+// provider is the provider it runs with, as it was started, which may not
+// be the session's now: empty for the agent's own configuration; unset
+// where the plugin does not say. carries
+// says it was left by an earlier Node and may still be working: a turn
+// with other settings than it runs with waits until it is done.
 message PluginProcess {
   string id = 1;
   int64 pid = 2;
+  optional string provider = 3;
+  bool carries = 4;
+  // tasks says the process itself lists background tasks at work, which
+  // the session's transcript may not tell of.
+  bool tasks = 5;
+  // wakes says when the process is to wake its session, as scheduled in
+  // it, for a person to read; empty with nothing known to be scheduled.
+  string wakes = 6;
+  // wakeups are at most 32 of those wakes tells of, and more_wakeups
+  // counts the others. None with wakes set is a plugin that does not say.
+  repeated ScheduledWakeup wakeups = 7;
+  uint32 more_wakeups = 8;
+  // wakeups_stale says those are as they were before something changed
+  // them that the agent has not listed yet, as in a turn cut short: there
+  // may be others by now, and some may be gone.
+  bool wakeups_stale = 9;
+  // idle says the process is known to have no work of its own and nothing
+  // scheduled, so that nothing is lost as it ends. Unset where that is not
+  // known, as with a plugin that does not say.
+  bool idle = 10;
+}
+
+// PluginSettled names a session whose process an earlier Node left has
+// ended or is known done with its work.
+message PluginSettled {
+  string id = 1;
+}
+
+// PluginHolds says whether a turn of a session starting now would be
+// refused for the work a process an earlier Node left carries.
+message PluginHolds {
+  bool holds = 1;
 }
 
 // PluginProcesses lists the processes the agent runs for its sessions now.
@@ -682,6 +765,11 @@ message PluginProcesses {
 // began on its own and that no one follows.
 message PluginAwake {
   bool awake = 1;
+}
+
+message PluginDormant {
+  // No turn can begin independently until the Node starts the session again.
+  bool dormant = 1;
 }
 
 // PluginFollowWoken follows the turn a session began on its own, from
@@ -769,4 +857,21 @@ message PluginContextWindow {
   int64 reported_window = 5;
   int64 catalog_window = 6;
   string session_id = 7;
+}
+
+message PluginStopCommand {
+  PluginSessionRef session = 1;
+  string task = 2;
+  string run = 3;
+}
+
+// Command ports are sampled with the agent process. Only include TCP
+// listeners that belong to the named commands in this session.
+message PluginCommandPortsRequest {
+  PluginSessionRef session = 1;
+  repeated string tasks = 2;
+}
+
+message PluginCommandPorts {
+  repeated CommandPort ports = 1;
 }

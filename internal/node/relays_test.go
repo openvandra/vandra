@@ -211,3 +211,35 @@ func TestExistingRelayListKeepsEveryURL(t *testing.T) {
 		t.Fatalf("loading rewrote the list: %s, %v", kept, err)
 	}
 }
+
+// A newer revision of the same addresses, as a Node receives after an
+// outage, is kept without redialing or telling the Exit; a new order is
+// a change.
+func TestRelayRevisionOfTheSameAddressesChangesNothing(t *testing.T) {
+	m, err := newRelaysManager(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	urls := []string{"wss://relay.example/", "wss://backup.example/"}
+	if _, err := m.SetRelays(app.SharedRelays{URLs: urls, ChangedMs: 1}); err != nil {
+		t.Fatal(err)
+	}
+	var changes [][]string
+	m.changed = func(urls []string) { changes = append(changes, urls) }
+	worker := app.CloudflareSource{Account: strings.Repeat("0a", 16), Script: "relay"}
+	if _, err := m.SetRelays(app.SharedRelays{URLs: urls, ChangedMs: 2, Cloudflare: map[string]app.CloudflareSource{urls[0]: worker}}); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := m.SharedRelays(); err != nil || held.ChangedMs != 2 || len(held.Cloudflare) != 1 {
+		t.Fatalf("revision not kept: %+v, %v", held, err)
+	}
+	if len(changes) != 0 {
+		t.Fatalf("same addresses published: %v", changes)
+	}
+	if _, err := m.SetRelays(app.SharedRelays{URLs: []string{urls[1], urls[0]}, ChangedMs: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0][0] != urls[1] {
+		t.Fatalf("new order not published: %v", changes)
+	}
+}

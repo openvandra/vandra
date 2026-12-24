@@ -115,6 +115,12 @@ func (a *App) authorizeTokenScope(ctx context.Context, t *apppb.Token, m *api.Me
 		req.Set(m.Session, protoreflect.ValueOfString(named))
 	}
 	out.session = named
+	if m.Name == "session.update" {
+		parent := req.Get(m.Input.Fields().ByName("parent")).String()
+		if err := a.authorizeParent(ctx, t.GetScope(), parent); err != nil {
+			return out, err
+		}
+	}
 	return out, a.sessionInScope(ctx, t.GetScope(), named)
 }
 
@@ -134,6 +140,20 @@ func tokenSets(m *api.Method, req *dynamicpb.Message) error {
 		}
 	}
 	return nil
+}
+
+func (a *App) authorizeParent(ctx context.Context, scope *apppb.TokenScope, parent string) error {
+	if parent == "" {
+		return nil
+	}
+	p, here, err := a.sessionOn(parent)
+	if err != nil {
+		return err
+	}
+	if !here {
+		return tokenRefusal("unsupported", "a parent must be a session of this Node")
+	}
+	return a.sessionInScope(ctx, scope, p.Session.String())
 }
 
 // sessionInScope refuses session id of this Node unless scope reaches it;
@@ -201,23 +221,33 @@ func inProject(s *apppb.Session, dir string) bool {
 
 // tokenScoped are the methods open to tokens that name no session: each
 // is scoped below, by what it makes, or where it answers (session.list
-// lists only what the token's scope reaches); agent.list says only what
-// any session of the Node may run with.
+// and prompt.list list only what the token's scope reaches); agent.list
+// says only what any session of the Node may run with.
 var tokenScoped = map[string]bool{
 	"node.compactPolicy": true,
 	updateCheckQuery:     true,
 	updateInstallQuery:   true,
 	updateAllCommand:     true,
 	"api.catalogue":      true,
+	tokenSelfQuery:       true,
 	"session.list":       true,
 	"agent.list":         true,
 	agentOperationsQuery: true,
 	processListQuery:     true,
 	limitsListQuery:      true,
 	"request.list":       true,
+	promptListQuery:      true,
 	"session.search":     true,
 	"session.create":     true,
 	"request.answer":     true,
+	pluginOpQuery:        true,
+	pluginListQuery:      true,
+	pluginInfoQuery:      true,
+	pluginStatsQuery:     true,
+	pluginDisable:        true,
+	pluginRevoke:         true,
+	pluginRestart:        true,
+	pluginRetry:          true,
 }
 
 // authorizeUnnamed scopes the request of a method in tokenScoped.
@@ -236,6 +266,16 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		return a.scopeHere(scope)
 	case limitsListQuery, agentListQuery:
 		return a.scopeHere(scope)
+	case pluginOpQuery, pluginListQuery, pluginInfoQuery, pluginStatsQuery, pluginRestart, pluginRetry:
+		// Plugins are the Network's, run on each Node: a token reaches
+		// them from the whole Network, or on its own Node.
+		if !a.wholeNode(scope) {
+			return errTokenScope
+		}
+	case pluginDisable, pluginRevoke:
+		if scope.GetNetwork() == nil {
+			return errTokenScope
+		}
 	case "node.compactPolicy", agentOperationsQuery:
 		if !a.wholeNode(scope) {
 			return errTokenScope
@@ -254,10 +294,8 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 			return err
 		}
 		project, inProject := k.(*apppb.TokenScope_Project)
-		// A session made with a parent is recorded as that session's,
-		// which a project's token does not name.
-		if inProject && c.GetParent() != "" {
-			return errTokenScope
+		if err := a.authorizeParent(ctx, scope, c.GetParent()); err != nil {
+			return err
 		}
 		// A copy takes the directory of the session it copies, which
 		// must be in scope; any other session is made in the directory
@@ -283,14 +321,20 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if r.GetRemember() || r.GetStart() != nil {
 			return errDeviceOnly
 		}
+		// Scope is checked before dispatch. Do not reveal whether the
+		// request exists to a token below the method's level.
+		if t.GetLevel() < m.TokenLevel {
+			return errTokenLevel
+		}
 		row, ok, err := a.srv.Get(ctx, requests, r.GetRequestId())
 		if err != nil {
 			return err
 		}
+		// A request outside the token's scope is indistinguishable from
+		// a missing one, even when only a device may answer it.
 		q := &apppb.Request{}
-		if !ok || proto.Unmarshal(row.Data, q) != nil {
-			// Reviews of guests' messages are a device's to answer.
-			return errTokenScope
+		if !ok || proto.Unmarshal(row.Data, q) != nil || a.sessionInScope(ctx, scope, q.GetSessionId()) != nil {
+			return tokenRefusal("not_found", "no pending request "+r.GetRequestId())
 		}
 		// The Node's own asks are the user's to answer, on a device: a
 		// consent to act on another session, a session to start (on any
@@ -299,7 +343,7 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		if q.GetPermission().GetNode() || q.GetStart() != nil || q.GetSecret() != nil {
 			return errDeviceOnly
 		}
-		return a.sessionInScope(ctx, scope, q.GetSessionId())
+		return nil
 	case "session.search":
 		// It finds past sessions of any agent, not only this Node's: a
 		// project's token finds its project's, a session's none.

@@ -92,3 +92,17 @@ func TestFlashFallbackForModelsDiscoveredByTheExtension(t *testing.T) {
 		}
 	}
 }
+
+// A bridge's model id is its answering Node's whole: a vendor prefix is not
+// pi's to strip, or the bridge would be asked for another model.
+func TestABridgedModelKeepsItsVendor(t *testing.T) {
+	for _, tc := range []struct {
+		bridged bool
+		want    string
+	}{{true, "vendor/model"}, {false, "model"}} {
+		p, picked := providerFor(&app.Provider{ID: "b", Bridged: tc.bridged}, "vendor/model")
+		if picked != p.ID+"/"+tc.want || !slices.Contains(p.Models, tc.want) {
+			t.Errorf("bridged %v: picked %q among %v, want %q", tc.bridged, picked, p.Models, tc.want)
+		}
+	}
+}

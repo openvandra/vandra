@@ -2,6 +2,7 @@ import { ComputerIcon, SmartPhone01Icon } from "@hugeicons/core-free-icons";
 import type { Device } from "@vandra/app";
 import styles from "../shared/Doodle.module.css";
 import { brandPalette } from "../shared/Doodle.tsx";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { nodeIcon } from "../shared/nodeIcon.ts";
 import { Critter } from "./Critter.tsx";
@@ -26,7 +27,7 @@ export function DeviceArrivals({ devices }: { devices: Device[] }) {
             />
           </div>
           <span className={`${styles.tick} max-w-full truncate font-semibold text-sm`}>
-            {device.name || t("devices.app")}
+            <Masked value={device.name || t("devices.app")} />
           </span>
         </li>
       ))}

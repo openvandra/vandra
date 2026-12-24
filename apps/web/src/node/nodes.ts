@@ -14,6 +14,7 @@ export interface NodeEntry {
   endpoints: string[];
   state: RemoteState;
   retries: number;
+  lastSeen?: number;
   path: NodePath | undefined;
   via: string | undefined;
 }
@@ -58,6 +59,9 @@ export class Nodes {
   readonly latency = new Latency();
   readonly ready: Promise<void>;
   readonly #running = new Map<string, Running>();
+  // This device's own last connection, independent of roster changes.
+  readonly #seen = new Map<string, number>();
+  #keys = new Set<string>();
   readonly #listeners = new Set<() => void>();
   readonly #unwatch: (() => void)[] = [];
   #snapshot: NodeClient[] = [];
@@ -110,6 +114,8 @@ export class Nodes {
     if (this.#closed || !this.#network) return;
     const entries = nodeEntries(owners, this.device);
     const keys = new Set(entries.map((entry) => entry.key));
+    this.#keys = keys;
+    this.#saveSeen();
     for (const [key, running] of this.#running) {
       if (keys.has(key)) continue;
       this.#running.delete(key);
@@ -125,9 +131,11 @@ export class Nodes {
       const client = this.#network.remote(
         Uint8Array.from(entry.key.match(/../g)!, (b) => Number.parseInt(b, 16)),
       );
+      const lastSeen = this.#seen.get(entry.key);
       const added: Running = {
         entry: {
           ...entry,
+          ...(lastSeen ? { lastSeen } : {}),
           state: client.state,
           retries: 0,
           path: undefined,
@@ -139,6 +147,7 @@ export class Nodes {
       };
       this.#running.set(entry.key, added);
       added.unwatch = client.watch((state) => {
+        if (state === "connected" || added.entry.state === "connected") this.#remember(added);
         added.entry = { ...added.entry, state };
         this.#emit();
       });
@@ -155,6 +164,30 @@ export class Nodes {
     this.#running.clear();
     this.#emit();
     this.#listeners.clear();
+  }
+  #remember(running: Running): void {
+    const now = Date.now();
+    this.#seen.set(running.entry.key, now);
+    running.entry = { ...running.entry, lastSeen: now };
+    this.#saveSeen();
+  }
+  #saveSeen(): void {
+    for (const key of this.#seen.keys()) if (!this.#keys.has(key)) this.#seen.delete(key);
+    try {
+      // Another tab may have seen a machine more recently. Only the
+      // current roster (at most 32 entries) can contribute to the file.
+      const saved = localStorage.getItem("vandra.lastSeen");
+      const previous = saved ? JSON.parse(saved) : {};
+      for (const key of this.#keys) {
+        const at = previous?.[key];
+        if (typeof at === "number" && at > (this.#seen.get(key) ?? 0) && at <= Date.now())
+          this.#seen.set(key, at);
+      }
+      const next = JSON.stringify(Object.fromEntries(this.#seen));
+      if (next !== saved) localStorage.setItem("vandra.lastSeen", next);
+    } catch {
+      // Still available until this page closes.
+    }
   }
   #refreshLatency(): void {
     if (!this.#network) return;

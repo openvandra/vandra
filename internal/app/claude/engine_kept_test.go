@@ -119,11 +119,11 @@ func TestForkAndBranchTranscriptRewriteRace(t *testing.T) {
 
 		wg.Go(func() {
 			<-start
-			gotFork = a.fork(group, settings, sideTurn)
+			gotFork = a.fork(group, "", settings, sideTurn)
 		})
 		wg.Go(func() {
 			<-start
-			gotBranch = a.branch(group, settings, turn2)
+			gotBranch = a.branch(group, "", settings, turn2)
 			if gotBranch != nil {
 				// Simulate launchRun immediately truncating and rewriting <keptID>.jsonl
 				// with different/shorter bytes as soon as branch() returns.
@@ -165,11 +165,11 @@ func TestForkAndBranchTranscriptRewriteRace(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), tampered, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if f := a.fork(group, settings, sideTurn); f != nil {
+	if f := a.fork(group, "", settings, sideTurn); f != nil {
 		a.releaseKeptRef(f.keptID)
 		t.Fatal("fork accepted tampered transcript")
 	}
-	if b := a.branch(group, settings, turn2); b != nil {
+	if b := a.branch(group, "", settings, turn2); b != nil {
 		a.releaseKeptRef(b.ID)
 		t.Fatal("branch accepted tampered transcript")
 	}
@@ -193,24 +193,24 @@ func TestBranchTakesBackPendingRunOnResendAndForksSideQuery(t *testing.T) {
 	origID := r.kept.ID
 
 	// Side query must NOT take back the pending run, and must fork cleanly.
-	if b := a.branch("g-pending", settings, sideTurn); b != nil {
+	if b := a.branch("g-pending", "", settings, sideTurn); b != nil {
 		a.releaseKeptRef(b.ID)
 		t.Fatal("branch killed live tool-waiting run for side query")
 	}
-	f := a.fork("g-pending", settings, sideTurn)
+	f := a.fork("g-pending", "", settings, sideTurn)
 	if f == nil || f.keptID != origID || !bytes.Equal(f.data, prefix1) {
 		t.Fatalf("fork failed on live tool-waiting run: %+v", f)
 	}
 	a.releaseKeptRef(f.keptID)
 
 	// Same items with different settings (e.g. no tools) must also leave the pending run alive.
-	if b := a.branch("g-pending", bridgeconv.Settings(diffSettingsTurn), diffSettingsTurn); b != nil {
+	if b := a.branch("g-pending", "", bridgeconv.Settings(diffSettingsTurn), diffSettingsTurn); b != nil {
 		a.releaseKeptRef(b.ID)
 		t.Fatal("branch killed live tool-waiting run for different-settings request")
 	}
 
 	// Exact resend of Turn 2 must take back the dead pending run to pt1 and end it.
-	branched := a.branch("g-pending", settings, turn2)
+	branched := a.branch("g-pending", "", settings, turn2)
 	if branched == nil {
 		t.Fatal("branch did not take back pending run on exact resend")
 	}
@@ -245,7 +245,7 @@ func TestBranchTakesBackPendingRunOnResendAndForksSideQuery(t *testing.T) {
 	}
 	a.bridgeRuns().Release(claimed1, true)
 
-	if b := a.branch("g-first", firstSettings, firstToolTurn); b != nil {
+	if b := a.branch("g-first", "", firstSettings, firstToolTurn); b != nil {
 		a.releaseKeptRef(b.ID)
 		t.Fatalf("unexpected rewind on first turn with no earlier stop: %+v", b)
 	}
@@ -273,7 +273,7 @@ func TestHoldForkCleanupPreservesParentRetryReplay(t *testing.T) {
 		t.Fatal("parent retry point not saved")
 	}
 
-	fork := a.fork("g-retry", settings, sideTurn)
+	fork := a.fork("g-retry", "", settings, sideTurn)
 	if fork == nil {
 		t.Fatal("fork returned nil")
 	}
@@ -320,7 +320,7 @@ func TestKeptRefRetentionAccountingAndTrim(t *testing.T) {
 	parent, _ := registerSyntheticKeptRun(t, a, "g-ret", settings, turn1, turn2, []string{"toolu_01"}, apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL, prefix1, suffix2)
 	parentID := parent.kept.ID
 
-	fork := a.fork("g-ret", settings, sideTurn)
+	fork := a.fork("g-ret", "", settings, sideTurn)
 	if fork == nil {
 		t.Fatal("fork returned nil")
 	}
@@ -336,9 +336,9 @@ func TestKeptRefRetentionAccountingAndTrim(t *testing.T) {
 	refs := a.keptRefs[parentID]
 	keyID := sha256.Sum256(a.nativeKey)
 	b := nativeBinding{
-		ID: parentID, Group: "g-ret", Account: "synthetic-account", Provider: "synthetic-provider",
+		Ver: 2, ID: parentID, Group: "g-ret", Account: "synthetic-account", Provider: "synthetic-provider",
 		Model: "claude-fake", Settings: settings, Agent: "claude",
-		Work: filepath.Join(a.keptStore().dir(parentID), "work"), KeyID: hex.EncodeToString(keyID[:]),
+		Work: "kept/" + parentID + "/work", KeyID: hex.EncodeToString(keyID[:]),
 		Stop: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END, State: bridgeconv.State{Digest: "d"},
 		Digest: sha256.Sum256(prefix1), Used: time.Now(),
 	}
@@ -521,11 +521,11 @@ func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
 		Model:        "claude-fake",
 		Items:        sideTurn.Items,
 	}
-	if b := a.branch(group, settings, otherSide); b != nil {
+	if b := a.branch(group, "", settings, otherSide); b != nil {
 		a.releaseKeptRef(b.ID)
 		t.Fatal("branch took back a run for a non-resend side query")
 	}
-	if b := a.branch(group, bridgeconv.Settings(diffSettingsSide), diffSettingsSide); b != nil {
+	if b := a.branch(group, "", bridgeconv.Settings(diffSettingsSide), diffSettingsSide); b != nil {
 		a.releaseKeptRef(b.ID)
 		t.Fatal("branch took back a run for a different-settings query")
 	}
@@ -567,6 +567,15 @@ func TestSideForkPendingResendDiscardsStrandedFork(t *testing.T) {
 	}
 	if got := serve(t, a, sideCont); got.err != nil || got.text != "got side-ok" {
 		t.Fatalf("latest side fork continuation failed: %+v", got)
+	}
+	// If dropping just the idle fork gets below the budget, its parked
+	// parent must still be able to receive the result on the same run.
+	if err := os.Truncate(filepath.Join(prevFork.project, prevFork.claude+".jsonl"), maxKeptBytes); err != nil {
+		t.Fatal(err)
+	}
+	a.trimKept()
+	if prevFork.Alive() || !parent.Alive() {
+		t.Fatal("trimming should end only the idle fork")
 	}
 	mainCont := &apppb.BridgeTurn{
 		Conversation: "side-fork-resend",

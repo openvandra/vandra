@@ -48,8 +48,7 @@ func TestRealDeepSeekSessionsWorkAcrossNodes(t *testing.T) {
 		t.Fatalf("read across and said %q", got)
 	}
 
-	// Started across: a child on the other Node, under the session that
-	// started it, renamed there at once.
+	// The starter can rename its remote session without a parent edge.
 	const starter = "sessionstartertwoaaaaaaaaa"
 	two.create("codex", starter)
 	from = two.ask(starter, "Use session_create with node one and agent claude to start one session there, prompt: Reply with the single word FARREADY. "+
@@ -60,11 +59,11 @@ func TestRealDeepSeekSessionsWorkAcrossNodes(t *testing.T) {
 	}
 	var child *apppb.Session
 	for _, s := range one.Sessions() {
-		if s.GetParent() == two.SessionURI(starter) {
+		if s.GetTitle() == "Child on one" {
 			child = s
 		}
 	}
-	if child == nil || child.GetAgent() != "claude" || child.GetDepth() != 1 || child.GetTitle() != "Child on one" {
+	if child == nil || child.GetAgent() != "claude" || child.GetDepth() != 1 || child.GetParent() != "" {
 		t.Fatalf("child on one %v", child)
 	}
 

@@ -3,7 +3,7 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { UpdateSchema } from "@vandra/app";
 import { describe, expect, it, vi } from "vitest";
 import type { NodeClient } from "../node/nodes.ts";
-import { bulkCheck, type CheckAnswer } from "./bulkCheck.ts";
+import { bulkCheck, bulkRefreshAgents, type CheckAnswer } from "./bulkCheck.ts";
 
 const machine = (key: string, command: Remote["command"], state = "connected") =>
   ({ entry: { key, state }, client: { command } }) as NodeClient;
@@ -60,5 +60,22 @@ describe("bulkCheck", () => {
       error: expect.stringContaining("release unavailable"),
     });
     expect(answers.get("unreachable")).toEqual({ error: expect.stringContaining("disconnected") });
+  });
+
+  it("has every connected machine look for agent releases, a refusal kept apart", async () => {
+    const refused = new Map<string, string>();
+    const ok = vi.fn().mockResolvedValue({ accepted: true, result: new Uint8Array() });
+    const offline = vi.fn();
+    await bulkRefreshAgents(
+      [
+        machine("ok", ok),
+        machine("busy", vi.fn().mockResolvedValue({ accepted: false, code: "busy", message: "" })),
+        machine("offline", offline, "disconnected"),
+      ],
+      (key, why) => refused.set(key, why),
+    );
+    expect(ok).toHaveBeenCalledWith("agent.refresh", expect.any(Uint8Array));
+    expect(offline).not.toHaveBeenCalled();
+    expect([...refused]).toEqual([["busy", "busy"]]);
   });
 });

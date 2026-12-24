@@ -30,7 +30,8 @@ type Agent struct {
 	Home string
 	// EngineState is Vandra's directory for the state DB of engine
 	// processes, never Home.
-	EngineState string
+	EngineState  string
+	engineRootID []byte
 	// Private runs app-server as the Node's own process rather than the
 	// shared daemon, which Codex will not start with administrator rights.
 	Private bool
@@ -40,6 +41,9 @@ type Agent struct {
 	// loaded holds the threads this connection has started or resumed,
 	// with the provider each runs with.
 	loaded map[string]string
+	// owned records the latest turn id this Agent started on each thread
+	// (value: sessionID + "\x00" + turnID), bounded by maxActive.
+	owned map[string]string
 	// paths caches rollout files by thread id.
 	paths map[string]string
 	// children are the subagents' threads, by the call that spawned each.
@@ -183,7 +187,8 @@ func less(a, b [3]int) bool {
 }
 
 // TranscriptPath is the rollout file of s's thread. Before the thread
-// exists, or while its file cannot be found, it names no file.
+// exists, or while its file cannot be found or does not match s.Native in its
+// session_meta, it names no file.
 func (a *Agent) TranscriptPath(s app.SessionRef) string {
 	if !validThread(s.Native) {
 		return filepath.Join(a.Home, "sessions", "none")
@@ -192,14 +197,63 @@ func (a *Agent) TranscriptPath(s app.SessionRef) string {
 	p := a.paths[s.Native]
 	a.mu.Unlock()
 	if p != "" {
+		if st, err := os.Stat(p); err == nil && st.Size() > 0 {
+			if _, ok := readRolloutMeta(p, s.Native); !ok {
+				a.forgetPath(s.Native, p)
+				return filepath.Join(a.Home, "sessions", "none")
+			}
+		}
 		return p
 	}
 	matches, _ := filepath.Glob(filepath.Join(a.Home, "sessions", "*", "*", "*", "rollout-*-"+s.Native+".jsonl"))
 	if len(matches) != 1 {
 		return filepath.Join(a.Home, "sessions", "none")
 	}
+	if _, ok := readRolloutMeta(matches[0], s.Native); !ok {
+		return filepath.Join(a.Home, "sessions", "none")
+	}
 	a.remember(s.Native, matches[0])
 	return matches[0]
+}
+
+// resolveUniqueRollout locates threadID's rollout on disk, always re-checking
+// glob uniqueness (even if a path was cached) and verifying that the file's
+// leading session_meta.payload.id matches threadID.
+func (a *Agent) resolveUniqueRollout(threadID string) (string, rolloutMeta, bool) {
+	if !validThread(threadID) {
+		return "", rolloutMeta{}, false
+	}
+	a.mu.Lock()
+	cached := a.paths[threadID]
+	a.mu.Unlock()
+
+	matches, _ := filepath.Glob(filepath.Join(a.Home, "sessions", "*", "*", "*", "rollout-*-"+threadID+".jsonl"))
+	if len(matches) > 1 {
+		a.forgetPath(threadID, cached)
+		return "", rolloutMeta{}, false
+	}
+	var candidate string
+	switch {
+	case len(matches) == 1:
+		candidate = matches[0]
+		if cached != "" && filepath.Clean(cached) != filepath.Clean(candidate) {
+			if _, err := os.Stat(cached); err == nil {
+				a.forgetPath(threadID, cached)
+				return "", rolloutMeta{}, false
+			}
+		}
+	case cached != "":
+		candidate = cached
+	default:
+		return "", rolloutMeta{}, false
+	}
+	meta, ok := readRolloutMeta(candidate, threadID)
+	if !ok {
+		a.forgetPath(threadID, cached)
+		return "", rolloutMeta{}, false
+	}
+	a.remember(threadID, candidate)
+	return candidate, meta, true
 }
 
 // validThread reports whether id can name a rollout file.
@@ -219,4 +273,36 @@ func (a *Agent) remember(thread, path string) {
 	a.paths[thread] = path
 }
 
+func (a *Agent) forgetPath(thread, path string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if cur, ok := a.paths[thread]; ok && (path == "" || cur == path) {
+		delete(a.paths, thread)
+	}
+}
+
+func (a *Agent) noteOwnedTurn(sessionID, thread, turnID string) {
+	if thread == "" || turnID == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.owned == nil || len(a.owned) >= maxActive {
+		a.owned = map[string]string{}
+	}
+	a.owned[thread] = sessionID + "\x00" + turnID
+}
+
+func (a *Agent) ownsTurn(sessionID, thread, turnID string) bool {
+	if thread == "" || turnID == "" {
+		return false
+	}
+	a.mu.Lock()
+	got := a.owned[thread]
+	a.mu.Unlock()
+	return got == sessionID+"\x00"+turnID
+}
+
 var errPolicy = errors.New("codex: thread does not have the policy Vandra asked for")
+
+func (a *Agent) ExitStorage() (string, string) { return a.EngineState, "" }

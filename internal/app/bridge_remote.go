@@ -94,7 +94,7 @@ func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(co
 			close()
 		}
 	}()
-	if err := bridge.WriteChunked(ctx, ch, b); err != nil {
+	if err := writeBridgeTurn(ctx, ch, open, b); err != nil {
 		stop = false
 		return broke("send", err)
 	}
@@ -108,6 +108,10 @@ func exchangeBridgeChannel(ctx context.Context, ch state.Channel, redial func(co
 		for lost != nil && ctx.Err() == nil && !remoteFailure(lost) {
 			again, closeConn, rerr := reattach(ctx, redial, open, b, events, until)
 			if rerr != nil {
+				if rerr == unprotectedExit {
+					stop = false
+					return fail(rerr)
+				}
 				slog.Info("bridge answer not resumed", linkAttrs(ctx, "resume", events, time.Since(began), rerr)...)
 				break
 			}
@@ -183,7 +187,7 @@ func reattach(ctx context.Context, redial func(context.Context) (*state.Client, 
 		if err == nil {
 			var ch state.Channel
 			if ch, err = openAnswer(ctx, c, resumeChannel, head); err == nil {
-				if err = bridge.WriteChunked(ctx, ch, turn); err == nil {
+				if err = writeBridgeTurn(ctx, ch, open, turn); err == nil {
 					return ch, closeConn, nil
 				}
 				_ = ch.Close()

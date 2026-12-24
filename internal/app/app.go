@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/Bowl42/vandra/internal/exit"
 	"github.com/Bowl42/vandra/internal/router"
+	"golang.org/x/time/rate"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -43,7 +45,7 @@ const (
 
 // Volatile lists the prefixes of collections holding runtime state, which
 // agents rebuild after a restart and need not be stored durably.
-var Volatile = []string{loadingName, processesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
+var Volatile = []string{consensusName, loadingName, processesName, resourcesName, requests, agents, history, usage, usageHours, commands, devicesName, pairings, connectionsName, httpsName, lanName, passwordName, admissionName, missingAgents, browserName, browserTabsName, routersName, updateName, agentCatalog, agentInstallations, exitParticipation, exitGrants, voiceReachName}
 
 func transcript(session string) string { return transcriptPrefix + session }
 
@@ -54,6 +56,10 @@ type SessionRef struct {
 	// Native is what the agent last passed to Output.Bind for the session,
 	// or the agent's session it continues.
 	Native string
+	// PriorNatives are read-only native session segments from earlier provider
+	// handoffs, oldest first (at most maxCopied), used locally to preserve
+	// displayed transcript history without sharing it with a new provider.
+	PriorNatives []PriorNative
 	// ForkFrom is the agent's session this one is a copy of. A turn that
 	// finds no copy yet makes one, and binds it if Native is empty.
 	ForkFrom string
@@ -87,18 +93,32 @@ type SessionRef struct {
 // maxCopied bounds the parts a transcript copies from other files.
 const maxCopied = 16
 
+// commandDeadline bounds a device's command from its admission: one still
+// waiting for the State then never runs and is answered timeout, so a
+// message the sender was told failed does not go in late.
+var commandDeadline = 30 * time.Second
+
 // Transcript is where a session's transcript is: fixed stretches of other
 // files, then the file the agent appends to. A fork may keep the history it
 // copies in the original's file rather than its own.
 type Transcript struct {
 	Copied []Part
 	Path   string
+	// Unavailable means lookup failed. A successful lookup may have no path.
+	Unavailable bool
 }
 
 // Part is the first Size bytes of a file, ending after a newline.
 type Part struct {
 	Path string
 	Size int64
+}
+
+// PriorNative is a native session from an earlier provider handoff, cut at
+// its last complete line when the handoff occurred.
+type PriorNative struct {
+	Native string
+	Size   int64
 }
 
 // Past is a session in an agent's own history.
@@ -167,7 +187,9 @@ type Output interface {
 	// fails when those uses do not include how the turn was asked for:
 	// the agent then ends the turn before sending its prompt.
 	Account(account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) error
-	// Limits merges observed plan windows; absent windows retain their last observation.
+	// Limits merges observed plan windows; absent windows retain their last
+	// observation. A window the agent saw but could not read is sent as
+	// UnreadLimitWindow; an event without windows is sent with none.
 	Limits(windows []*apppb.LimitWindow) error
 	// Call runs one of the turn's Tools with args, a JSON object, and
 	// returns what the model is to read; an error's text is for the model
@@ -315,8 +337,11 @@ type Usage struct {
 	At time.Time
 	// Provider and Model name the model, as the prices know it.
 	Provider, Model string
-	Cwd             string
-	Tokens          Tokens
+	// Through is the id of the Vandra provider the request went through,
+	// where the agent's record names it.
+	Through string
+	Cwd     string
+	Tokens  Tokens
 	// Unpriced marks a request billed in a way the prices do not cover,
 	// such as at a faster speed.
 	Unpriced bool
@@ -360,9 +385,28 @@ type Missing struct {
 }
 
 type App struct {
-	nativeMu sync.Mutex
+	localChannels map[string]state.ChannelHandler
+	SessionLimits SessionLimits
+	// Consensus is the directory of this Node's consensus log, set before
+	// Run; empty runs no consensus group.
+	Consensus string
+	// Witness runs the Node for its consensus group only: it hosts no
+	// sessions.
+	Witness bool
+	group   appGroup
+	slots   sessionSlots
+	// queueLimit and outboxLimit, if set, take the place of what the
+	// host's memory allows.
+	queueLimit      queueRoom
+	outboxLimit     int
+	watchLimit      int
+	nativeMu        sync.Mutex
+	handoffMu       sync.Mutex
+	handoffReserves map[string]string
 	// Routers are configured by the owning Node before Run.
-	Routers                   map[string]*router.Plugin
+	Routers map[string]router.Router
+	// inproc are the shipped routers, run here as plugin instances.
+	inproc                    map[string]router.Router
 	routerChanged, routerPull chan struct{}
 	terminals                 terminals
 	followers                 shareFollowers
@@ -383,9 +427,13 @@ type App struct {
 	// exitAnswers are the answers this Node's agents give through bridges,
 	// kept as a requester's link drops.
 	exitAnswers  exit.Answers
+	sealMu       sync.Mutex
 	exitMu       sync.Mutex
 	exitToggleMu sync.Mutex
 	exitOff      atomic.Bool
+	// exitSyncFailing says the last sync of the hosted Exit's providers
+	// failed, so that a run of failures is logged once, and its end.
+	exitSyncFailing atomic.Bool
 	// exitHideErrors is the lender's choice that its Exit tell borrowers
 	// a failure only in its own words.
 	exitHideErrors  atomic.Bool
@@ -395,7 +443,11 @@ type App struct {
 	afterExitRedeem func() error
 	ExitHost        ExitHost
 
-	srv *state.State
+	routerMu        sync.RWMutex
+	routerPreparing atomic.Int32
+	srv             *state.State
+	// CommandResult reads the same durable outcomes used for command replay.
+	CommandResult func(context.Context, state.CommandKey) (state.Outcome, []byte, bool, error)
 	// gens holds the agents registered now, each as its current
 	// generation; runCtx is Run's, set while it runs, under mu.
 	gens *generations
@@ -409,21 +461,23 @@ type App struct {
 	accountProbesPending map[string]chan struct{}
 	accountProbesAhead   []string
 	accountsPoke         chan struct{}
-	// gated are the sessions waiting on each gated agent, by agent id;
+	// gated holds sessions waiting on an agent or the memory gate,
 	// under mu.
 	gated       map[string]map[string]struct{}
 	replacing   map[string]bool
 	transcripts *transcripts
 	liveLogs    *liveLogs
+	findCache   findCache
 	imageFit    *imageFit
 	// uploadUse is what of the uploads is in use.
 	uploadUse storeUse
 	// prep hashes the files shown by reference clients ask for.
-	prep       preparer
-	follower   *follower
-	tokenCalls *tokenCalls
-	tokenSync  tokenSync
-	badTokens  *badTokens
+	prep                    preparer
+	follower                *follower
+	tokenCalls              *tokenCalls
+	localLists, mergedLists sessionCursors
+	tokenSync               tokenSync
+	badTokens               *badTokens
 	// apiBodies bounds the request bodies the API holds at once.
 	apiBodies bodyBudget
 	// ManageAgents, set before Register, has the App manage the agents it
@@ -453,10 +507,11 @@ type App struct {
 	toolFuncs   map[string]askingFunc
 	// waiters are tool calls waiting for replies; guarded by mu.
 	waiters map[*waiter]struct{}
-	// outbox holds the messages still to be delivered, and delivering
-	// those being tried; guarded by mu.
-	outbox, delivering map[string]struct{}
-	outboxPoke         chan struct{}
+	// outbox holds the messages still to be delivered, with when each
+	// was made, and delivering those being tried; guarded by mu.
+	outbox     map[string]int64
+	delivering map[string]struct{}
+	outboxPoke chan struct{}
 	// providersChanged says this Node's shared providers changed, to tell
 	// the other Nodes; providersPull, that another Node's did.
 	providersChanged, providersPull chan struct{}
@@ -474,6 +529,7 @@ type App struct {
 	retries     map[string]time.Time
 	retryPoke   chan struct{}
 	watchPoke   chan struct{}
+	prompts     promptClock
 	watchFirst  sync.Map // watch id to buffered first output channel
 	retryDelays []time.Duration
 	// limitSlack is how long after a plan limit resets a turn stopped at
@@ -508,19 +564,32 @@ type App struct {
 	// Build is when this Node's build was committed, in unix seconds; 0 if
 	// the build does not say. The newest build does the Network's chores.
 	// Set it before Run.
-	Build int64
+	Build   int64
+	Version string
 	// pendingAsks are, by session, the asks not yet settled, and sends
-	// when each session sent lately; guarded by mu.
+	// the pace each session sends at lately; guarded by mu.
 	pendingAsks map[string]map[string]struct{}
-	sends       map[string][]time.Time
+	sends       map[string]*rate.Limiter
 	wake        chan struct{}
-	turns       sync.WaitGroup
+	turns       workGroup
 	// stall is how long a turn may stay silent; see watch.
 	stall              time.Duration
 	workWait, workPoll time.Duration
+	// earlierSince is, by session, since when its queue waits for earlier
+	// work; guarded by mu, at most a session each.
+	earlierSince map[string]time.Time
+	// earlierUnanswered is, by session, since when its agent has not said
+	// whether earlier work holds its waiting queue; guarded by mu.
+	earlierUnanswered map[string]time.Time
+	// StateDir is the Node's own state directory, holding identity keys and
+	// private state; file.read refuses paths inside it other than Scratch
+	// and Worktrees. Set it before the Node serves.
+	StateDir string
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string
+	// DataDir is the Node storage volume to measure.
+	DataDir string
 	// Worktrees holds linked worktrees; without it the Node cannot add
 	// them. Set it before the Node serves.
 	Worktrees string
@@ -536,7 +605,7 @@ type App struct {
 	bridging sync.Mutex
 	// bridgeUsers are, by session id, the engines its agent used through
 	// bridges; guarded by mu.
-	bridgeUsers map[string]map[usedEngine]struct{}
+	bridgeUsers map[string]*bridgeUse
 	// bridgeWindows are, by bridge and model, the context window its
 	// engine said the model has.
 	bridgeWindows map[string]int64
@@ -580,6 +649,8 @@ type App struct {
 	Relays Relays
 	// Network names the Network through this Node's owner signer.
 	Network Network
+	// RenameNode changes this Node's own name in the roster.
+	RenameNode func(string) error
 	// LAN is whether the Node serves devices on its local network; without
 	// it clients cannot change it. Set it before the Node serves.
 	LAN LAN
@@ -598,6 +669,16 @@ type App struct {
 	deviceListsMu  sync.Mutex
 	devicesListed  map[string]struct{}
 	pairingsListed map[string]struct{}
+	// presentNodes is the latest owner NodeID set passed to PruneRemovedNodes
+	// (under mu), used by outboxLoop to fail persisted messages on startup.
+	presentNodes map[keywire.NodeID]struct{}
+	// sessionKeysMu serializes bridge session-key creation with post-prune
+	// session-key cleanup so a recreated bridge never loses its new key.
+	sessionKeysMu sync.Mutex
+	// Test hooks for PruneRemovedNodes race and rollback coverage.
+	beforePruneDelete       func()
+	afterFirstPruneDelete   func() error
+	beforeSessionKeyCleanup func()
 	// connectionsMu serializes replacement of the published connections.
 	connectionsMu     sync.Mutex
 	connectionsListed map[string]struct{}
@@ -618,6 +699,8 @@ type App struct {
 	ledgerPoke chan struct{}
 	// prices are those spending is estimated with.
 	prices atomic.Pointer[prices.Prices]
+	// priceBook is how each provider is priced, as the ledger last read.
+	priceBook atomic.Pointer[priceBook]
 	// LedgerCache is where the ledger keeps how far it has read the
 	// agents' records, so that starting again it reads only what they
 	// gained; without it every record is read on starting.
@@ -650,10 +733,10 @@ type App struct {
 	takeOvers     chan takeOverAsk
 	elsewherePoke chan struct{}
 	// stopAsks are what sessions' processes are asked to do, and stopping
-	// the sessions whose processes are being stopped or started; guarded
-	// by mu.
-	stopAsks map[string]stopAsk
-	stopping map[string]struct{}
+	// what is being done of it; guarded by mu.
+	stopAsks  map[string]stopAsk
+	stopping  map[string]stopAsk
+	archiving map[string]bool
 	// processesPoke asks the processes loop to measure them again now.
 	processesPoke chan struct{}
 	// backgroundPoke asks the background loop to look again now.
@@ -667,6 +750,9 @@ type App struct {
 	// tasked are the sessions shown with background tasks running, as the
 	// background loop last left them.
 	tasked atomic.Pointer[map[string]struct{}]
+	// outlived are the sessions whose process runs none of the tasks their
+	// transcript, as read then, has running: an earlier one began them.
+	outlived atomic.Pointer[map[string]taskSnapshot]
 	// outside is what the elsewhere loop last found running outside this
 	// Node, by past id, for the history loop to keep on its entries.
 	outside atomic.Pointer[map[string]*apppb.Elsewhere]
@@ -687,6 +773,11 @@ type App struct {
 	// sessionAccounts keeps a slower startup probe from replacing a
 	// session's report. Only touched inside store transactions.
 	sessionAccounts map[string]uint64
+	// plugins are the Network's plugins as this Node knows them, once Run
+	// has loaded them.
+	plugins atomic.Pointer[plugins]
+	// offers are what the Nodes lately said they offer, for routers.
+	offers offerCache
 }
 
 func New(offered ...Offered) *App {
@@ -707,13 +798,14 @@ func New(offered ...Offered) *App {
 		toolFuncs:            map[string]askingFunc{},
 		toolSchemas:          map[string]json.RawMessage{},
 		waiters:              map[*waiter]struct{}{},
-		outbox:               map[string]struct{}{},
+		outbox:               map[string]int64{},
 		delivering:           map[string]struct{}{},
 		outboxPoke:           make(chan struct{}, 1),
 		providersChanged:     make(chan struct{}, 1),
 		providersPull:        make(chan struct{}, 1),
 		providerCleanup:      make(chan struct{}, 1),
 		routerChanged:        make(chan struct{}, 1),
+		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),
 		childDefaultsChanged: make(chan struct{}, 1),
 		childDefaultsPull:    make(chan struct{}, 1),
@@ -725,17 +817,19 @@ func New(offered ...Offered) *App {
 		retries:              map[string]time.Time{},
 		retryPoke:            make(chan struct{}, 1),
 		watchPoke:            make(chan struct{}, 1),
+		prompts:              promptClock{poke: make(chan struct{}, 1)},
 		retryDelays:          defaultRetryDelays,
 		limitSlack:           defaultLimitSlack,
 		relaysChanged:        make(chan struct{}, 1),
 		relaysPull:           make(chan struct{}, 1),
 		pendingAsks:          map[string]map[string]struct{}{},
-		sends:                map[string][]time.Time{},
+		sends:                map[string]*rate.Limiter{},
 		refresh:              make(chan struct{}, 1),
 		takeOvers:            make(chan takeOverAsk, 16),
 		elsewherePoke:        make(chan struct{}, 1),
 		stopAsks:             map[string]stopAsk{},
-		stopping:             map[string]struct{}{},
+		stopping:             map[string]stopAsk{},
+		archiving:            map[string]bool{},
 		processesPoke:        make(chan struct{}, 1),
 		backgroundPoke:       make(chan struct{}, 1),
 		backgroundCheck:      make(chan chan error),
@@ -782,26 +876,35 @@ func New(offered ...Offered) *App {
 	a.offerAsking("session_watch", a.watchTool)
 	a.offer("session_unwatch", a.unwatchTool)
 	a.offer("session_watches", a.watchesTool)
+	a.offer("request_link", a.linkTool)
+	a.offer("request_status", a.statusTool)
 	a.follower = newFollower()
 	a.tokenCalls = newTokenCalls()
 	a.tokenSync = newTokenSync()
 	a.badTokens = newBadTokens()
 	a.imageFit = newImageFit()
 	a.transcripts = newTranscripts(a.lookup, a.prices.Load, a.follower)
+	a.transcripts.book = a.priceBook.Load
 	a.liveLogs = newLiveLogs()
 	a.transcripts.cache = func() TranscriptIndex { return a.TranscriptIndex }
 	a.transcripts.turns = a.readNodeTurns
 	a.transcripts.tasksChanged = a.pokeBackground
 	a.transcripts.loadStarted = a.pokeLoading
+	a.transcripts.ready = a.pokeScan
 	a.browse = newBrowsing(a)
 	return a
 }
 
 // Register wires the App's handlers onto srv. It runs before srv's
-// extension is made, while registrations are still open; it fails only
-// on a name registered twice or not valid.
+// extension is made, while registrations are still open. It indexes
+// existing sessions before admitting work.
 func (a *App) Register(srv *state.State) error {
 	a.srv = srv
+	a.slots.memory = sessionMemory()
+	a.slots.ids = make(map[string]bool)
+	if err := a.indexSessions(context.Background()); err != nil {
+		return err
+	}
 	if a.ManageAgents != nil && a.mgr == nil {
 		a.mgr = a.ownManager(a.ManageAgents)
 		a.manager = a.mgr
@@ -817,6 +920,8 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleBlobWrites(uploadPrefix, uploadSink{a})
 	r.HandleBlobs(subagentPrefix, wholeBlobs{subagents{a}})
 	r.HandleBlobs(faviconPrefix, wholeBlobs{newFavicons(func() string { return a.Favicons })})
+	pf := newPathFiles()
+	r.HandleBlobs(filePrefix, fileBlobs{a, pf})
 	r.HandleQuery(catalogueQuery, catalogue{a})
 	r.HandleQuery(listSessionsQuery, sessionLister{a})
 	r.HandleQuery("session.watches", watchLister{a})
@@ -824,12 +929,14 @@ func (a *App) Register(srv *state.State) error {
 	r.registerFollow(a)
 	r.HandleQuery(transcriptFromQuery, transcriptFrom{a})
 	r.HandleQuery(transcriptBackQuery, transcriptBack{a})
+	r.HandleQuery(transcriptFindQuery, transcriptFind{a})
 	r.HandleQuery(partyQuery, partyLookup{a})
 	r.HandleUnlocked(deliverCommand, a.deliverHandler)
 	r.HandleUnlocked(sendCommand, a.sendHandler)
 	r.Handle(waitCommand, resultCommand(messageWaiter{a}.Query))
 	r.HandleUnlocked(fileShowCommand, a.turnShowHandler)
-	r.HandleQuery(actQuery, sessionActor{a})
+	r.HandleQuery(actQuery, sessionActor{a, actQuery})
+	r.HandleQuery(archiveActQuery, sessionActor{a, archiveActQuery})
 	r.HandleQuery(sessionCapabilitiesQuery, sessionCapabilities{a})
 	r.HandleChannel(bridgeChannel, a.serveRemoteBridge)
 	r.HandleChannel(resumeChannel, a.resumeRemoteBridge)
@@ -839,6 +946,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(processListQuery, processLister{a})
 	r.HandleQuery(limitsListQuery, limitsLister{a})
 	r.HandleQuery(requestListQuery, requestLister{a})
+	r.HandleQuery(promptListQuery, promptLister{a})
 	r.HandleQuery(filesQuery, filer{a})
 	r.Handle(inviteQuery, resultCommand(inviter{a}.Query))
 	r.Handle(handoffQuery, resultCommand(handoffOpener{a}.Query))
@@ -848,6 +956,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleUnlocked(connectCloudflareQuery, unlockedCommand(cloudflareConnector{a}.Query))
 	r.HandleUnlocked(disconnectCloudflareQuery, unlockedCommand(cloudflareDisconnector{a}.Query))
 	r.HandleUnlocked(cancelCloudflareQuery, unlockedCommand(cloudflareCanceller{a}.Query))
+	r.HandleUnlocked("node.rename", unlockedCommand(a.renameNode))
 	r.Handle("network.rename", resultCommand(networkRename{a}.Query))
 	r.Handle(lanQuery, resultCommand(lanSetter{a}.Query))
 	r.Handle(lanAPIQuery, resultCommand(lanAPISetter{a}.Query))
@@ -873,9 +982,11 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel(browserViewChannel, a.browse.viewBrowser)
 	r.HandleChannel("terminal.view", a.viewTerminal)
 	r.HandleChannel(commandOutputChannel, a.followCommand)
+	r.HandleUnlocked("command.stop", unlockedCommand(a.stopCommand), state.WithDeadline(commandDeadline))
 	r.Handle(passwordQuery, resultCommand(passwordSetter{a}.Query))
 	r.HandleUnlocked("admission.configure", unlockedCommand(admissionSetter{a}.Query))
 	r.HandleQuery(dirsQuery, dirLister{a})
+	r.HandleQuery(fileReadQuery, fileReader{a, pf})
 	r.HandleQuery(worktreesQuery, worktreeLister{})
 	r.HandleQuery(branchQuery, branchReader{})
 	r.HandleQuery(changesQuery, changeLister{a})
@@ -896,24 +1007,33 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleChannel("agent.signIn", a.signIn)
 	r.HandleLogs(operationLogPrefix, operationLogSource{a})
 	r.HandleQuery(sharedVoiceQuery, voiceSharer{a})
+	r.HandleQuery(tokenSelfQuery, tokenSelf{})
 	r.HandleQuery(tokenStampsQuery, tokenStamper{a})
 	r.HandleQuery(tokenPullQuery, tokenPuller{a})
 	r.HandleQuery(tokenChangedQuery, tokensTold{a})
 	r.HandleQuery(tokenForwardQuery, tokenForwarder{a, tokenForwardQuery})
 	r.HandleUnlocked(tokenForwardCommand, unlockedCommand(tokenForwarder{a, tokenForwardCommand}.Query), state.WithDeadline(apiCallLimit))
+	r.HandleUnlocked(tokenArchiveCommand, unlockedCommand(tokenForwarder{a, tokenArchiveCommand}.Query), state.WithDeadline(apiCallLimit))
 	r.HandleQuery(voiceChangedQuery, voiceTold{a})
 	r.HandleQuery(sharedAntigravityQuery, antigravitySharer{a})
 	r.HandleQuery(antigravityChangedQuery, antigravityTold{a})
 	r.HandleUnlocked("agent.discoverModels", unlockedCommand(modelDiscoverer{a}.Query))
 	r.Handle("agent.refreshLimits", resultCommand(limitsReader{a}.Query))
 	r.HandleQuery(sharedDefaultsQuery, defaultsSharer{a})
+	r.HandleQuery(routerCheckQuery, pluginQuery(a.checkRouter))
 	r.HandleQuery(sharedRouterQuery, routerSharer{a})
 	r.HandleQuery(routerChangedQuery, routerTold{a})
 	r.HandleQuery(defaultsChangedQuery, defaultsTold{a})
 	r.HandleQuery(voiceReachQuery, voiceReachTeller{a})
 	r.HandleQuery(sharedCloudflareQuery, cloudflareSharer{a})
 	r.HandleQuery(cloudflareChangedQuery, cloudflareTold{a})
+	r.HandleQuery(releaseNotesQuery, newReleaseNotesReader(a.Version))
 	r.HandleQuery(buildQuery, buildTeller{a})
+	r.HandleQuery(consensusRecvQuery, consensusReceiver{a})
+	r.HandleBlobs(consensusBlobs, wholeBlobs{consensusSnapshots{a}})
+	for _, name := range []string{"session.archive", "session.archiveLeaf", "session.archiveReviewed"} {
+		r.HandleUnlocked(name, a.archiveCommand, state.WithDeadline(commandDeadline))
+	}
 	for name, h := range a.commands() {
 		if guestAllowedCommand(name) {
 			memberHandler := h
@@ -925,10 +1045,13 @@ func (a *App) Register(srv *state.State) error {
 				return memberHandler(ctx, c)
 			}
 		}
-		r.Handle(name, acted(h))
+		r.Handle(name, acted(h), state.WithDeadline(commandDeadline))
 	}
 	a.registerExitGrants(r)
+	r.HandleUnlocked("router.save", unlockedCommand(a.saveRouter))
+	r.registerPlugins(a)
 	a.registerSharing(r)
+	a.localChannels = r.channels
 	return r.done()
 }
 
@@ -981,7 +1104,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		a.closeExitConns()
 		a.terminals.shutdown()
-		a.turns.Wait()
+		a.turns.closeAndWait()
 		a.closeOwned(context.Cause(ctx))
 		a.closeExitConns()
 	}()
@@ -989,6 +1112,12 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	if err := a.pruneLimits(ctx); err != nil {
+		return err
+	}
+	if a.Witness {
+		a.inproc = nil
+	}
+	if err := a.loadPlugins(ctx); err != nil {
 		return err
 	}
 	if err := a.publishRouters(ctx); err != nil {
@@ -1013,6 +1142,9 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { <-ctx.Done(); a.browse.shutdown(context.Cause(ctx)) })
 	if a.PriceCache != "" {
 		a.cachedPricesFirst(ctx)
+	}
+	if book, err := a.loadPriceBook(ctx); err == nil {
+		a.priceBook.Store(book)
 	}
 	if err := a.placeProjects(ctx); err != nil {
 		return err
@@ -1039,6 +1171,10 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.taskReadLoop(ctx) })
 	a.turns.Go(func() { a.loadingLoop(ctx) })
 	a.turns.Go(func() { a.processesLoop(ctx) })
+	if a.DataDir != "" {
+		a.startResources(ctx)
+		a.turns.Go(func() { a.wakesLoop(ctx) })
+	}
 	a.turns.Go(func() { a.turnScanLoop(ctx) })
 	a.turns.Go(func() { a.ledgerLoop(ctx) })
 	a.turns.Go(func() { a.followLoop(ctx) })
@@ -1047,6 +1183,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.outboxLoop(ctx) })
 	a.turns.Go(func() { a.retryLoop(ctx) })
 	a.turns.Go(func() { a.watchLoop(ctx) })
+	a.turns.Go(func() { a.promptLoop(ctx) })
 	a.turns.Go(func() { a.childArchiveLoop(ctx) })
 	if err := a.failPrepares(ctx); err != nil {
 		return err
@@ -1062,12 +1199,16 @@ func (a *App) Run(ctx context.Context) error {
 	if a.ListModels {
 		a.turns.Go(func() { a.listingLoop(ctx) })
 	}
+	if err := a.startGroup(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("starting the consensus group failed", "err", err)
+	}
 	a.turns.Go(func() { a.relaySyncLoop(ctx) })
 	a.turns.Go(func() { a.voiceSyncLoop(ctx) })
 	a.turns.Go(func() { a.tokenSyncLoop(ctx) })
 	a.turns.Go(func() { a.childDefaultsSyncLoop(ctx) })
 	a.turns.Go(func() { a.antigravitySyncLoop(ctx) })
 	a.turns.Go(func() { a.routerSyncLoop(ctx) })
+	a.turns.Go(func() { a.routerOfferLoop(ctx) })
 	a.turns.Go(func() { a.voiceRouteLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareSyncLoop(ctx) })
 	a.turns.Go(func() { a.cloudflareLoop(ctx) })

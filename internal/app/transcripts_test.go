@@ -53,6 +53,34 @@ func (listAgent) Project(line []byte) ([]*apppb.Item, error) {
 	return items, nil
 }
 
+type recoveringTranscript struct {
+	listAgent
+	calls int
+}
+
+func (a *recoveringTranscript) Transcript(SessionRef) Transcript {
+	a.calls++
+	return Transcript{Unavailable: a.calls == 1}
+}
+
+func TestUnavailableTranscriptCannotAuthorizePoolRetry(t *testing.T) {
+	agent := &recoveringTranscript{}
+	tr := newTranscripts(sessionsOf(agent), embedded, newFollower())
+	a := &App{transcripts: tr}
+	attempt := &turn{ctx: t.Context(), record: &apppb.Turn{}}
+	if a.poolQuiet(sid, attempt) || !attempt.submitted.Load() {
+		t.Fatal("failed lookup treated as a quiet transcript")
+	}
+	for range 2 {
+		if x, err := tr.index(t.Context(), sid); err != nil || x == nil || x.growing() != "" {
+			t.Fatalf("valid empty transcript unavailable: %v", err)
+		}
+	}
+	if agent.calls != 2 {
+		t.Fatalf("got %d lookups, want a retry followed by a cache hit", agent.calls)
+	}
+}
+
 type transcriptFixture struct {
 	t     *testing.T
 	agent listAgent

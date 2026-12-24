@@ -27,23 +27,35 @@ type NodeOwner struct {
 type nodeOwners struct {
 	application *app.App
 	roster      *keywire.Roster
+	networkID   keywire.NetworkID
 	signer      keywire.Signer
 	network     *keywire.Network
 }
 
 func (n *nodeOwners) list() []NodeOwner {
 	owners := n.roster.Owners()
+	prefixes := make(map[string]string, len(owners))
+	for _, o := range owners {
+		prefixes[hex.EncodeToString(o.NoiseKey[:])] = hex.EncodeToString(o.SigningKey[:6])
+	}
 	list := make([]NodeOwner, 0, len(owners))
 	for _, o := range owners {
-		list = append(list, nodeOwner(o, n.path(o.NoiseKey)))
+		list = append(list, nodeOwner(o, n.path(o.NoiseKey), prefixes))
 	}
 	return list
 }
 
-func nodeOwner(owner keywire.Owner, path keywire.Path) NodeOwner {
+func nodeOwner(owner keywire.Owner, path keywire.Path, prefixes map[string]string) NodeOwner {
+	var via string
+	switch path.Kind {
+	case "forwarded":
+		via = prefixes[path.Via]
+	case "relayed":
+		via = app.RelayHost(path.Via)
+	}
 	return NodeOwner{
 		Name: owner.Name, SigningKey: hex.EncodeToString(owner.SigningKey[:]), Endpoints: owner.Endpoints,
-		Path: path.Kind, Via: path.Via, RTTMs: (path.RTT + time.Millisecond - 1).Milliseconds(),
+		Path: path.Kind, Via: via, RTTMs: (path.RTT + time.Millisecond - 1).Milliseconds(),
 	}
 }
 
@@ -64,11 +76,11 @@ func (n *nodeOwners) remove(prefix string) (string, error) {
 			return "", errors.New("key prefix must contain only hex characters")
 		}
 	}
-	var key [32]byte
+	var target keywire.Owner
 	matches := 0
 	for _, owner := range n.roster.Owners() {
 		if strings.HasPrefix(hex.EncodeToString(owner.SigningKey[:]), prefix) {
-			key = owner.SigningKey
+			target = owner
 			matches++
 		}
 	}
@@ -78,10 +90,10 @@ func (n *nodeOwners) remove(prefix string) (string, error) {
 	if matches > 1 {
 		return "", fmt.Errorf("prefix %s matches %d owners", prefix, matches)
 	}
-	if err := n.roster.RemoveOwner(n.signer, key); err != nil {
+	if err := removeOwnerWithApp(n.roster, n.networkID, n.signer, target, nil); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("removed %.12s", hex.EncodeToString(key[:])), nil
+	return fmt.Sprintf("removed %.12s", hex.EncodeToString(target.SigningKey[:])), nil
 }
 
 func answerNodes(owners *nodeOwners, request string) (string, error) {

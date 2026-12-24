@@ -3,7 +3,6 @@ import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 
 import {
   AgentRequest,
   AgentRequestContent,
-  AgentRequestError,
   AgentRequestFooter,
   AgentRequestHeader,
 } from "@/components/agent-request";
@@ -22,6 +21,7 @@ import {
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import { t } from "../shared/messages.ts";
+import { PrivateRequestError } from "../shared/PrivateError.tsx";
 import { GuestAttribution } from "./GuestAttribution.tsx";
 import { useCardKeys } from "./promptKeys.ts";
 import { questionsIcon } from "./Requests.tsx";
@@ -138,7 +138,7 @@ export function QuestionsRequest({
             </QuestionnaireItem>
           ))}
         </AgentRequestContent>
-        {error && <AgentRequestError>{error}</AgentRequestError>}
+        {error && <PrivateRequestError>{error}</PrivateRequestError>}
         <AgentRequestFooter>
           <QuestionnaireProgress />
           <QuestionnaireNavigation

@@ -5,12 +5,37 @@ Standalone hosting is supported on Linux and macOS, not Windows.
 Build locally from the repository root:
 
 ```sh
-docker build -f deploy/exit/Dockerfile -t vandra-exit .
+docker build --build-arg COMMIT="$(git rev-parse HEAD)" -f deploy/exit/Dockerfile -t vandra-exit .
 docker volume create exit-account-one
+docker run --rm --user 0 -v exit-account-one:/home/vandra vandra-exit chown -R 1001:1001 /home/vandra
 docker run -d --name exit-account-one \
+  --tmpfs /run/vandra-exit:rw,noexec,nosuid,nodev,size=1g,mode=0700,uid=1001,gid=1001 \
+  --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
   -p 7879:7879 -v exit-account-one:/home/vandra \
   vandra-exit
 ```
+
+Alternatively, when overriding the command, use a larger shared memory mount.
+
+```sh
+docker run -d --name exit-account-one --shm-size=1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+  -p 7879:7879 -v exit-account-one:/home/vandra vandra-exit \
+  vandra exit --listen 0.0.0.0:7879 --ram-dir /dev/shm
+```
+
+Without an explicit RAM directory, the Exit tries /run/vandra-exit and then
+/dev/shm. It needs a private directory on tmpfs with at least 256 MiB free.
+The container shares host swap. Check host swap encryption separately.
+Mount /tmp on tmpfs too: Claude Code leaves a socket per process there,
+which no setting moves; the sockets hold nothing, but nothing of a
+borrowed turn's processes should stay in the container's layer.
+
+The image sets `VANDRA_EXIT_DEDICATED_CONFIG=1`: its Claude Code configuration
+belongs to the Exit, so the Exit links Claude Code's per-process session
+records into RAM, replacing what was there. Outside the image, leave it
+unset unless the configuration (`~/.claude` or `CLAUDE_CONFIG_DIR`) is used by
+nothing but this Exit. Unset, the Exit leaves the folder alone and removes
+only its own runs' records as each ends.
 
 The image contains Vandra, Claude Code 2.1.318 and Codex 0.163.0. It runs as
 UID 1001. Its single home volume holds the agents' own sign-in and the Exit's
@@ -61,7 +86,13 @@ a grant's end in place, while it has not ended: the caller's Network picks up
 the new end on its next check of the Exit, without a new offer.
 
 Revocation cancels active turns and closes the caller's connections. Expiry
-also ends active turns. The Exit keeps usage counters, not conversations.
+also ends active turns. In RAM mode active sessions live on tmpfs. Persistent
+Claude session snapshots are encrypted with borrower keys. Codex uses
+temporary scratch space. If RAM or vault checks fail, startup warns that
+plaintext may persist. The Exit then uses baseline storage: it refuses turns
+that ask for protection, and `vandra exit status` and the engine list it
+gives borrowers say that turns may persist in plaintext. This build
+advertises STANDARD even in RAM mode until release acceptance is complete.
 
 When a turn fails, the caller sees the failure as the Exit's engine reported
 it: its kind, numbers and own message, which may name this machine's paths or
@@ -77,8 +108,8 @@ same transport flags as a Node:
 
 ```sh
 docker run -d --name exit-account-one \
-  -v exit-account-one:/home/vandra vandra-exit \
-  vandra exit --listen 0.0.0.0:7879 --relay wss://relay.example
+  --shm-size=1g --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -v exit-account-one:/home/vandra vandra-exit \
+  vandra exit --listen 0.0.0.0:7879 --ram-dir /dev/shm --relay wss://relay.example
 ```
 
 Additional flags: `--dir`, `--lan`, `--https-listen`, `--tls-cert`, `--tls-key`.

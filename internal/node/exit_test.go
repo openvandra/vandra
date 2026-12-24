@@ -139,6 +139,9 @@ func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) 
 	e := standaloneEngine{entered: make(chan struct{}), ended: make(chan struct{})}
 	x := runStandaloneExit(t, ctx, e)
 	dir, ask, dial, cl := x.dir, x.ask, x.dial, x.cl
+	if _, err := ask(ExitRequest{Command: "relays", Relays: []string{"ws://127.0.0.1:1/"}}); err == nil {
+		t.Fatal("a standalone Exit took relays from its control socket")
+	}
 	var err error
 	if _, err = cl.Query(ctx, "bridge.engines", nil); err != nil {
 		t.Fatal(err)

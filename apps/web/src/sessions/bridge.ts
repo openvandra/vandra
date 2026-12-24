@@ -106,3 +106,34 @@ export function bridgeModel(
   if (bridge.engineProvider) return undefined;
   return engine.models.find((m) => m.id === model);
 }
+
+// accountName is a label that reads as the agent's name, such as
+// "Claude Max". A provider's sign-in, alone or in a list, is the
+// account's detail, not a name: using it would hide the agent behind it.
+export function accountName(agent: Agent): string | undefined {
+  const label = agent.account?.label;
+  if (!label || label.includes(", ") || /\s+\((API key|sign-in)\)$/.test(label)) return undefined;
+  return label;
+}
+
+// bridgeSource names a bridge's agent, source and model as its machine's
+// mirror on this device does, where it has them: what the picker shows
+// before the machine has said what it offers. An agent's own default is
+// the model it stands for there; a provider's is no model of its own.
+export function bridgeSource(
+  bridge: Bridge,
+  model: string,
+  machine?: { agents?: Agent[] | undefined; providers?: Provider[] | undefined },
+): { agent?: string | undefined; provider?: string | undefined; model?: string | undefined } {
+  const agent = machine?.agents?.find((a) => a.id === bridge.engine);
+  if (bridge.engineProvider) {
+    const provider = machine?.providers?.find((p) => p.id === bridge.engineProvider);
+    return { agent: agent?.name || undefined, provider: provider?.name || undefined };
+  }
+  const named = agent?.models.find((m) => m.id === model);
+  return {
+    agent: agent?.name || undefined,
+    provider: agent && (accountName(agent) || agent.name || agent.id),
+    model: (model ? named?.name : named?.standsFor) || undefined,
+  };
+}

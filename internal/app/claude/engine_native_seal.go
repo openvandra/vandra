@@ -2,14 +2,18 @@ package claude
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -22,6 +26,7 @@ const maxNative = 8 << 20
 const nativeChunk = 1 << 20
 
 type nativeBinding struct {
+	Ver                                                                        int
 	ID, Group, GrantID, Account, Provider, Model, Settings, Work, Agent, KeyID string
 	Stop                                                                       apppb.BridgeStopReason
 	State                                                                      bridgeconv.State
@@ -51,26 +56,60 @@ type nativeAuthority struct {
 }
 
 func (a *Agent) writeNativeKey(key []byte, account string) error {
-	path := filepath.Join(a.keptRoot, "native.key")
+	root, err := os.OpenRoot(cmp.Or(a.Vault, a.keptRoot))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
 	b, err := json.Marshal(nativeAuthority{Key: key, Account: account})
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+	defer clear(b)
+	const tmp = "native.key.tmp"
+	if err := root.Remove(tmp); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.Rename(path+".tmp", path); err != nil {
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
 		return err
+	}
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := root.Rename(tmp, "native.key"); err != nil {
+		return err
+	}
+	// Bindings MACed with a key whose name is lost in a crash could not be
+	// resumed; the rename is durable before the key is used.
+	if runtime.GOOS != "windows" {
+		d, err := root.Open(".")
+		if err != nil {
+			return err
+		}
+		if err = errors.Join(d.Sync(), d.Close()); err != nil {
+			return err
+		}
 	}
 	a.nativeKey, a.nativeAccount = key, account
 	return nil
 }
 
 func (a *Agent) loadNativeKey() error {
-	f, err := os.Open(filepath.Join(a.keptRoot, "native.key"))
+	root, err := os.OpenRoot(cmp.Or(a.Vault, a.keptRoot))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if st, err := root.Lstat("native.key"); err == nil && st.Mode() != 0600 && a.Vault != "" {
+		return errors.New("unsafe native key")
+	}
+	f, err := root.Open("native.key")
 	var b []byte
 	if err == nil {
 		b, err = io.ReadAll(io.LimitReader(f, 4097))
+		defer clear(b)
 		_ = f.Close()
 	}
 	var record nativeAuthority
@@ -131,6 +170,8 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 	switch {
 	case json.Unmarshal(blob.Binding, &b) != nil || b.Agent != "claude" || !validKeptID(b.ID) || b.State.Digest == "":
 		return nil, "binding"
+	case b.Ver != 2:
+		return nil, "version"
 	case !checkpointStop(b.Stop, b.State.Pending):
 		return nil, "stop"
 	case b.GrantID != grantID:
@@ -149,12 +190,12 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 		return nil, "key"
 	case !reference && sha256.Sum256(blob.Data) != b.Digest:
 		return nil, "digest"
-	case b.Work != filepath.Join(a.keptStore().dir(b.ID), "work"):
+	case b.Work != "kept/"+b.ID+"/work":
 		return nil, "work"
 	case a.engineSessions[b.ID] || a.kept[b.ID] != nil || a.keptRefs[b.ID] > 0:
 		return nil, "live"
 	}
-	return &keptRun{ID: b.ID, GrantID: b.GrantID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}, "ok"
+	return &keptRun{digest: b.Digest, ID: b.ID, GrantID: b.GrantID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}, "ok"
 }
 
 // checkpointStop tells whether a session stopped for stop, waiting on
@@ -205,7 +246,7 @@ func (r *run) recorded(data []byte, pending []string) bool {
 	return true
 }
 
-func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.BridgeStopReason, send func(*apppb.BridgeEvent) error) error {
+func (a *Agent) exportNative(ctx context.Context, r *run, previous *apppb.BridgeNative, stop apppb.BridgeStopReason, send func(*apppb.BridgeEvent) error) error {
 	if r.kept == nil {
 		return nil
 	}
@@ -254,13 +295,17 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 	}
 	a.mu.Lock()
 	sum := sha256.Sum256(a.nativeKey)
-	binding, err := json.Marshal(nativeBinding{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: r.work, Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: digest, Used: k.Used})
+	binding, err := json.Marshal(nativeBinding{Ver: 2, ID: k.ID, GrantID: k.GrantID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: "kept/" + k.ID + "/work", Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: digest, Used: k.Used})
 	mac := a.nativeMAC(binding)
 	a.mu.Unlock()
 	if err != nil || len(binding) > 1<<20 {
 		return nil
 	}
 	offset := 0
+	if k.origin == "legacy" {
+		previous = nil
+		k.origin = ""
+	}
 	if previous != nil && len(previous.Data) <= len(data) && bytes.Equal(previous.Data, data[:len(previous.Data)]) {
 		offset = len(previous.Data)
 	}
@@ -285,6 +330,9 @@ func (a *Agent) exportNative(r *run, previous *apppb.BridgeNative, stop apppb.Br
 			return err
 		}
 		if end == len(data) {
+			r.sealMu.Lock()
+			a.sealNative(ctx, k, r.sealKey, data, binding)
+			r.sealMu.Unlock()
 			return nil
 		}
 		offset = end

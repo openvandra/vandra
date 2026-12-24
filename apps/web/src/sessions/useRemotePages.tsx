@@ -21,6 +21,8 @@ import {
   type useBrowser,
 } from "@/components/browser";
 import { useCollection } from "../node/hooks.ts";
+import { privateText } from "../shared/masking.ts";
+import { asksBeforeFraming } from "./deviceAddress.ts";
 import { GetBrowser } from "./GetBrowser.tsx";
 import { NotFramed } from "./NotFramed.tsx";
 import { type RemoteFeed, RemotePage } from "./RemotePage.tsx";
@@ -68,6 +70,9 @@ export function useRemotePages(
   // everywhere are the pages open in any conversation's panel: the others
   // are closed.
   everywhere: Set<string>,
+  // onNodeMachine says this device is the Node's own machine, where its
+  // local addresses are this device's too.
+  onNodeMachine: boolean,
 ) {
   const row = useCollection(client, browserCollection)?.[0];
   // Where it cannot run one, pages stay in frames; elsewhere the Node is
@@ -98,6 +103,8 @@ export function useRemotePages(
       <GetBrowser
         client={client}
         url={url}
+        // Here, the address would be this device's: showing it asks first.
+        newTab={!asksBeforeFraming(url, onNodeMachine)}
         ready={() => latest.current(remotePage(page, id))}
         frame={() => latest.current(framed({ ...page, id }))}
       />
@@ -106,10 +113,20 @@ export function useRemotePages(
   };
 
   // framed is page in a frame, which becomes a way to open it elsewhere if
-  // its site says it may not be framed.
-  const framed = (page: BrowserPage): BrowserPage => {
+  // its site says it may not be framed. An address on whichever machine
+  // opens it is shown here only once asked for, as here it is this
+  // device's and not the Node's.
+  const framed = (page: BrowserPage, asked = false): BrowserPage => {
     if (page.content.type !== "web") return page;
     const url = page.content.url;
+    if (!asked && asksBeforeFraming(url, onNodeMachine))
+      return {
+        ...page,
+        content: {
+          type: "custom",
+          element: <NotFramed url={url} onShow={() => latest.current(framed(page, true))} />,
+        },
+      };
     frameable(client, url).then(
       (ok) => {
         if (!ok)
@@ -154,7 +171,7 @@ export function useRemotePages(
               remote,
               ...(agent ? { agent } : {}),
               ...(console ? { console } : {}),
-              ...(error ? { error } : {}),
+              ...(error ? { error: privateText(error) } : {}),
             },
           };
           latest.current(r.page);

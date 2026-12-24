@@ -16,6 +16,15 @@ describe("followed", () => {
     expect(f.text).toBe("aé\n");
   });
 
+  it("drops stop permission as soon as a live run is no longer offered", () => {
+    const first = followed(undefined, msg(bytes(""), { stopRun: "run1" }));
+    expect(first.stopRun).toBe("run1");
+    expect(followed(first, msg(bytes(""))).stopRun).toBeUndefined();
+    expect(
+      followed(first, msg(bytes(""), { stopRun: "run1", ended: true })).stopRun,
+    ).toBeUndefined();
+  });
+
   it("starts again where the Node does", () => {
     let f = followed(undefined, msg(bytes("old\n"), { restart: true }));
     f = followed(f, msg(bytes("new\n"), { restart: true, truncated: true }));

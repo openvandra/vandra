@@ -2,7 +2,7 @@ package node
 
 import (
 	"errors"
-	"fmt"
+
 	"net"
 	"os"
 	"path/filepath"
@@ -17,7 +17,7 @@ func listenExit(dir, requested string) (net.Listener, error) {
 		if b, err := os.ReadFile(path); err == nil {
 			address = string(b)
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("exit listener: %w", err)
+			return nil, listenerError(err)
 		}
 	}
 	ln, err := net.Listen("tcp", address)
@@ -27,18 +27,39 @@ func listenExit(dir, requested string) (net.Listener, error) {
 			// Keep this across restarts: older direct-only grants still have the old port.
 			if saveErr := writeFile(filepath.Join(dir, "port-changed"), []byte("true")); saveErr != nil {
 				_ = ln.Close()
-				return nil, fmt.Errorf("exit listener: %w", saveErr)
+				return nil, listenerError(saveErr)
 			}
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("exit listener: %w", err)
+		return nil, listenerError(err)
 	}
 	if ephemeral {
 		if err := writeFile(path, []byte(ln.Addr().String())); err != nil {
 			_ = ln.Close()
-			return nil, fmt.Errorf("exit listener: %w", err)
+			return nil, listenerError(err)
 		}
 	}
 	return ln, nil
+}
+
+var ErrExitTLS = errors.New("exit listener: code=tls")
+
+func listenerError(err error) error {
+	switch {
+	case errors.Is(err, syscall.EADDRINUSE):
+		return errors.New("exit listener: code=in_use")
+	case errors.Is(err, os.ErrPermission):
+		return errors.New("exit listener: code=permission")
+	default:
+		return errors.New("exit listener: code=unknown")
+	}
+}
+
+func IsListenerFailure(msg string) bool {
+	switch msg {
+	case "exit listener: code=in_use", "exit listener: code=permission", "exit listener: code=unknown", ErrExitTLS.Error():
+		return true
+	}
+	return false
 }

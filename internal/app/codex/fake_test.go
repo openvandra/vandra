@@ -1,9 +1,11 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"sync"
 	"testing"
@@ -57,24 +59,59 @@ type server struct {
 	// held is the provider a loaded thread keeps, whatever a resume asks,
 	// as Codex may; "" applies the one asked.
 	held string
+	// configProvider is model_provider returned by config/read ("" -> "openai").
+	configProvider string
+	// threadProviders records the modelProvider of each thread for thread/read.
+	threadProviders map[string]string
+	// readProvider, readID, readStatus, when non-nil, override thread/read fields.
+	readProvider *string
+	readID       *string
+	readPath     string
+	readStatus   *string
+	readEmpty    bool
+	readError    *rpcError
+	// resumeStatus, when non-nil, overrides thread/resume's status.type.
+	resumeStatus *string
+	// onTurnsList, when non-nil, supplies thread/turns/list data.
+	onTurnsList func(map[string]any) []any
+	// onSkillsList, when non-nil, runs before skills/list replies.
+	onSkillsList func()
+	// silentSwitchAfterUnload simulates older Codex accepting a new provider
+	// on thread/resume once the thread has been unsubscribed.
+	silentSwitchAfterUnload bool
+	resumeError             *rpcError
+	onResume                func(map[string]any) *rpcError
+	startError              *rpcError
+	turnStartError          *rpcError
+	turnStartDrop           bool
+	compactError            *rpcError
+	compactDrop             bool
+	unsubscribeError        *rpcError
+	// rateLimits answers account/rateLimits/read; nil fails it.
+	rateLimits any
 
-	mu          sync.Mutex
-	methods     []string // client requests, in order
-	replies     map[string]chan message
-	answers     []string         // client replies to server requests
-	lists       []map[string]any // thread/list params
-	threads     []map[string]any // thread/start, resume and fork params
-	turns       []map[string]any // turn/start params
-	steers      []map[string]any // turn/steer params
-	skillLists  []map[string]any // skills/list params
-	skills      []nativeSkill
-	skillsError *rpcError
-	thread      string
-	turnN       int
-	inter       chan struct{}
-	active      string         // turn in progress
-	last        map[string]any // the turn that ended last
-	clients     map[string]any // clientUserMessageId by turn
+	mu             sync.Mutex
+	methods        []string // client requests, in order
+	replies        map[string]chan message
+	replyCounts    map[string]int
+	answers        []string         // client replies to server requests
+	lists          []map[string]any // thread/list params
+	threads        []map[string]any // thread/start, resume and fork params
+	threadMethods  []string         // thread/start, resume and fork methods, in order
+	unsubscribed   []string         // thread/unsubscribe threadIds, in order
+	turns          []map[string]any // turn/start params
+	steers         []map[string]any // turn/steer params
+	skillLists     []map[string]any // skills/list params
+	skills         []nativeSkill
+	skillsError    *rpcError
+	thread         string
+	threadN        int
+	turnN          int
+	inter          chan struct{}
+	active         string            // turn in progress (single-thread tests)
+	activeByThread map[string]string // turn in progress per threadId
+	last           map[string]any    // the turn that ended last
+	clients        map[string]any    // clientUserMessageId by turn
 	// startDelay holds back the reply to turn/start, initDelay to initialize.
 	startDelay chan struct{}
 	initDelay  chan struct{}
@@ -114,7 +151,14 @@ func (s *server) send(v any) {
 }
 
 func (s *server) notify(method string, params map[string]any) {
-	params["threadId"] = s.thread
+	s.mu.Lock()
+	thread := s.thread
+	s.mu.Unlock()
+	s.notifyThread(thread, method, params)
+}
+
+func (s *server) notifyThread(thread, method string, params map[string]any) {
+	params["threadId"] = thread
 	s.send(map[string]any{"method": method, "params": params})
 }
 
@@ -130,13 +174,26 @@ func (s *server) ask(id, method string, params map[string]any) message {
 }
 
 func (s *server) request(id, method string, params map[string]any) <-chan message {
-	ch := make(chan message, 1)
+	s.mu.Lock()
+	thread := s.thread
+	s.mu.Unlock()
+	return s.requestThread(thread, id, method, params)
+}
+
+func (s *server) requestThread(thread, id, method string, params map[string]any) <-chan message {
+	ch := make(chan message, 4)
 	s.mu.Lock()
 	s.replies[id] = ch
 	s.mu.Unlock()
-	params["threadId"] = s.thread
+	params["threadId"] = thread
 	s.send(map[string]any{"id": json.RawMessage(id), "method": method, "params": params})
 	return ch
+}
+
+func (s *server) replyCount(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.replyCounts[id]
 }
 
 func (s *server) serve(p *pipe) {
@@ -151,7 +208,12 @@ func (s *server) serve(p *pipe) {
 		_ = json.Unmarshal(b, &m)
 		if m.Method == "" {
 			s.mu.Lock()
-			ch := s.replies[string(m.ID)]
+			id := string(m.ID)
+			ch := s.replies[id]
+			if s.replyCounts == nil {
+				s.replyCounts = map[string]int{}
+			}
+			s.replyCounts[id]++
 			s.answers = append(s.answers, string(m.Result)+string(errText(m)))
 			s.mu.Unlock()
 			if ch != nil {
@@ -203,13 +265,32 @@ func (s *server) handle(m message) {
 			return
 		}
 		s.reply(m, map[string]any{"account": account, "requiresOpenaiAuth": true})
+	case "account/rateLimits/read":
+		s.mu.Lock()
+		limits := s.rateLimits
+		s.mu.Unlock()
+		if limits == nil {
+			s.send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "SECRET-MARKER-123"}})
+			return
+		}
+		s.reply(m, limits)
 	case "config/read":
-		s.reply(m, map[string]any{"config": map[string]any{"model": "configured", "model_reasoning_effort": nil}})
+		s.mu.Lock()
+		cp := s.configProvider
+		s.mu.Unlock()
+		cfg := map[string]any{"model": "configured", "model_reasoning_effort": nil}
+		if cp != "" {
+			cfg["model_provider"] = cp
+		}
+		s.reply(m, map[string]any{"config": cfg})
 	case "skills/list":
 		s.mu.Lock()
 		s.skillLists = append(s.skillLists, p)
-		skills, failure := s.skills, s.skillsError
+		skills, failure, hook := s.skills, s.skillsError, s.onSkillsList
 		s.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
 		if failure != nil {
 			s.send(map[string]any{"id": m.ID, "error": failure})
 			return
@@ -241,14 +322,38 @@ func (s *server) handle(m message) {
 			}, "nextCursor": nil})
 		}
 	case "thread/start", "thread/resume", "thread/fork":
-		id := "thr-1"
+		s.mu.Lock()
+		s.threads = append(s.threads, p)
+		s.threadMethods = append(s.threadMethods, m.Method)
+		onResume, resumeErr, startErr := s.onResume, s.resumeError, s.startError
+		s.mu.Unlock()
+		if m.Method == "thread/resume" {
+			if onResume != nil {
+				if err := onResume(p); err != nil {
+					s.send(map[string]any{"id": m.ID, "error": err})
+					return
+				}
+			} else if resumeErr != nil {
+				s.send(map[string]any{"id": m.ID, "error": resumeErr})
+				return
+			}
+		}
+		if m.Method == "thread/start" && startErr != nil {
+			s.send(map[string]any{"id": m.ID, "error": startErr})
+			return
+		}
+		var id string
 		switch m.Method {
+		case "thread/start":
+			s.mu.Lock()
+			s.threadN++
+			id = fmt.Sprintf("thr-%d", s.threadN)
+			s.mu.Unlock()
 		case "thread/resume":
 			id, _ = p["threadId"].(string)
 		case "thread/fork":
 			id = "fork-of-" + p["threadId"].(string)
 		}
-		s.thread = id
 		sandbox := s.sandbox
 		if sandbox == nil {
 			sandbox = map[string]map[string]any{
@@ -258,27 +363,64 @@ func (s *server) handle(m message) {
 			}[p["sandbox"].(string)]
 		}
 		s.mu.Lock()
-		s.threads = append(s.threads, p)
+		s.thread = id
 		status := map[string]any{"type": "idle"}
-		if s.active != "" {
+		if m.Method != "thread/start" && s.activeForLocked(id) != "" {
 			status = map[string]any{"type": "active", "activeFlags": []any{}}
 		}
+		if m.Method == "thread/resume" && s.resumeStatus != nil {
+			status = map[string]any{"type": *s.resumeStatus}
+		}
+		held := s.held
+		cp := s.configProvider
 		s.mu.Unlock()
 		provider := p["modelProvider"]
-		if s.held != "" && m.Method == "thread/resume" {
-			provider = s.held
+		if provider == nil || provider == "" {
+			provider = cmp.Or(cp, "openai")
+		}
+		if held != "" && m.Method == "thread/resume" {
+			provider = held
+		}
+		if ps, ok := provider.(string); ok && ps != "" && m.Method != "thread/resume" {
+			s.mu.Lock()
+			if s.threadProviders == nil {
+				s.threadProviders = map[string]string{}
+			}
+			s.threadProviders[id] = ps
+			s.mu.Unlock()
 		}
 		s.reply(m, map[string]any{
 			"thread": map[string]any{"id": id, "status": status}, "cwd": p["cwd"], "approvalPolicy": p["approvalPolicy"], "sandbox": sandbox,
 			"modelProvider": provider,
 		})
 	case "thread/unsubscribe":
+		s.mu.Lock()
+		unsubErr := s.unsubscribeError
+		if tid, _ := p["threadId"].(string); tid != "" {
+			s.unsubscribed = append(s.unsubscribed, tid)
+			if s.silentSwitchAfterUnload && unsubErr == nil {
+				s.held = ""
+			}
+		}
+		s.mu.Unlock()
+		if unsubErr != nil {
+			s.send(map[string]any{"id": m.ID, "error": unsubErr})
+			return
+		}
 		s.reply(m, map[string]any{"status": "unsubscribed"})
 	case "thread/turns/list":
+		tid, _ := p["threadId"].(string)
+		s.mu.Lock()
+		customList := s.onTurnsList
+		s.mu.Unlock()
+		if customList != nil {
+			s.reply(m, map[string]any{"data": customList(p)})
+			return
+		}
 		s.mu.Lock()
 		data := []any{}
-		if s.active != "" {
-			data = append(data, map[string]any{"id": s.active, "status": "inProgress"})
+		if active := s.activeForLocked(tid); active != "" {
+			data = append(data, map[string]any{"id": active, "status": "inProgress"})
 		} else if s.last != nil {
 			data = append(data, maps.Clone(s.last))
 		}
@@ -289,13 +431,50 @@ func (s *server) handle(m message) {
 		s.mu.Unlock()
 		s.reply(m, map[string]any{"data": data})
 	case "thread/read":
+		tid, _ := p["threadId"].(string)
 		s.mu.Lock()
+		if tid == "" {
+			tid = s.thread
+		}
+		readErr := s.readError
+		readEmpty := s.readEmpty
+		replyID := tid
+		if s.readID != nil {
+			replyID = *s.readID
+		}
+		replyPath := s.readPath
 		status := "idle"
-		if s.active != "" {
+		if s.activeForLocked(tid) != "" {
 			status = "active"
 		}
+		if s.readStatus != nil {
+			status = *s.readStatus
+		}
+		var prov string
+		switch {
+		case s.readProvider != nil:
+			prov = *s.readProvider
+		case s.held != "":
+			prov = s.held
+		case s.threadProviders != nil && s.threadProviders[tid] != "":
+			prov = s.threadProviders[tid]
+		default:
+			prov = cmp.Or(s.configProvider, "openai")
+		}
 		s.mu.Unlock()
-		s.reply(m, map[string]any{"thread": map[string]any{"id": s.thread, "status": map[string]any{"type": status}}})
+		if readErr != nil {
+			s.send(map[string]any{"id": m.ID, "error": readErr})
+			return
+		}
+		if readEmpty {
+			s.reply(m, map[string]any{})
+			return
+		}
+		th := map[string]any{"id": replyID, "modelProvider": prov, "status": map[string]any{"type": status}}
+		if replyPath != "" {
+			th["path"] = replyPath
+		}
+		s.reply(m, map[string]any{"thread": th})
 	case "turn/steer":
 		s.mu.Lock()
 		s.steers = append(s.steers, p)
@@ -308,24 +487,54 @@ func (s *server) handle(m message) {
 		s.reply(m, map[string]any{})
 		s.inter <- struct{}{}
 	case "thread/compact/start":
-		s.compact(m)
+		s.mu.Lock()
+		compactErr, drop, fn := s.compactError, s.compactDrop, s.compact
+		s.mu.Unlock()
+		if drop {
+			_ = s.conn().close()
+			return
+		}
+		if compactErr != nil {
+			s.send(map[string]any{"id": m.ID, "error": compactErr})
+			return
+		}
+		fn(m)
 	case "turn/start":
 		s.mu.Lock()
-		s.turnN++
-		turn := "turn-" + string(rune('0'+s.turnN))
-		s.active = turn
 		s.turns = append(s.turns, p)
+		turnErr, drop := s.turnStartError, s.turnStartDrop
+		delay := s.startDelay
+		s.mu.Unlock()
+		if drop {
+			_ = s.conn().close()
+			return
+		}
+		if turnErr != nil {
+			s.send(map[string]any{"id": m.ID, "error": turnErr})
+			return
+		}
+		s.mu.Lock()
+		s.turnN++
+		turn := fmt.Sprintf("turn-%d", s.turnN)
+		threadID, _ := p["threadId"].(string)
+		if threadID == "" {
+			threadID = s.thread
+		}
+		s.active = turn
+		if s.activeByThread == nil {
+			s.activeByThread = map[string]string{}
+		}
+		s.activeByThread[threadID] = turn
 		if s.clients == nil {
 			s.clients = map[string]any{}
 		}
 		s.clients[turn] = p["clientUserMessageId"]
-		delay := s.startDelay
 		s.mu.Unlock()
 		if delay != nil {
 			<-delay
 		}
 		s.reply(m, map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress"}})
-		s.notify("turn/started", map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress"}})
+		s.notifyThread(threadID, "turn/started", map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress"}})
 		input, _ := p["input"].([]any)
 		var text string
 		for _, item := range input {
@@ -333,7 +542,7 @@ func (s *server) handle(m message) {
 				text, _ = item.(map[string]any)["text"].(string)
 			}
 		}
-		s.play(turn, text)
+		s.playThread(threadID, turn, text)
 	}
 }
 
@@ -341,7 +550,33 @@ func (s *server) item(method, turn string, item map[string]any) {
 	s.notify(method, map[string]any{"turnId": turn, "item": item})
 }
 
+func (s *server) itemOn(thread, method, turn string, item map[string]any) {
+	s.notifyThread(thread, method, map[string]any{"turnId": turn, "item": item})
+}
+
 func (s *server) done(turn, status string, errMsg string) {
+	s.mu.Lock()
+	thread := s.thread
+	s.mu.Unlock()
+	s.doneOn(thread, turn, status, errMsg)
+}
+
+func (s *server) activeForLocked(thread string) string {
+	if s.activeByThread != nil {
+		if t := s.activeByThread[thread]; t != "" {
+			return t
+		}
+		// Only fall back to s.active when a test set it directly without a thread.
+		for _, t := range s.activeByThread {
+			if t == s.active {
+				return ""
+			}
+		}
+	}
+	return s.active
+}
+
+func (s *server) doneOn(thread, turn, status, errMsg string) {
 	t := map[string]any{"id": turn, "status": status}
 	if errMsg != "" {
 		t["error"] = map[string]any{"message": errMsg}
@@ -350,15 +585,18 @@ func (s *server) done(turn, status string, errMsg string) {
 	if s.active == turn {
 		s.active = ""
 	}
+	if s.activeByThread[thread] == turn {
+		delete(s.activeByThread, thread)
+	}
 	s.last = t
 	s.mu.Unlock()
-	s.notify("turn/completed", map[string]any{"turn": t})
+	s.notifyThread(thread, "turn/completed", map[string]any{"turn": t})
 }
 
-func (s *server) play(turn, prompt string) {
+func (s *server) playThread(thread, turn, prompt string) {
 	user := map[string]any{"type": "userMessage", "id": "u-" + turn, "content": []any{map[string]any{"type": "text", "text": prompt}}}
-	s.item("item/started", turn, user)
-	s.item("item/completed", turn, user)
+	s.itemOn(thread, "item/started", turn, user)
+	s.itemOn(thread, "item/completed", turn, user)
 	cmd := func(status string, output any) map[string]any {
 		return map[string]any{"type": "commandExecution", "id": "call-" + turn, "command": "/bin/bash -lc 'ls'",
 			"commandActions": []any{map[string]any{"type": "listFiles", "command": "ls"}}, "status": status, "aggregatedOutput": output}
@@ -367,25 +605,25 @@ func (s *server) play(turn, prompt string) {
 	case "tool", "tool-hang", "tool-twice", "tool-other", "tool-bad":
 		s.playTool(turn, prompt)
 	case "hi", "/name hi":
-		s.item("item/started", "other-turn", map[string]any{"type": "agentMessage", "id": "stray", "text": "not mine"})
-		s.item("item/started", turn, map[string]any{"type": "agentMessage", "id": "m-" + turn, "text": ""})
-		s.notify("item/agentMessage/delta", map[string]any{"turnId": turn, "itemId": "m-" + turn, "delta": "Hel"})
-		s.notify("item/agentMessage/delta", map[string]any{"turnId": turn, "itemId": "m-" + turn, "delta": "lo"})
-		s.item("item/completed", turn, map[string]any{"type": "agentMessage", "id": "m-" + turn, "text": "Hello"})
-		s.done(turn, "completed", "")
+		s.itemOn(thread, "item/started", "other-turn", map[string]any{"type": "agentMessage", "id": "stray", "text": "not mine"})
+		s.itemOn(thread, "item/started", turn, map[string]any{"type": "agentMessage", "id": "m-" + turn, "text": ""})
+		s.notifyThread(thread, "item/agentMessage/delta", map[string]any{"turnId": turn, "itemId": "m-" + turn, "delta": "Hel"})
+		s.notifyThread(thread, "item/agentMessage/delta", map[string]any{"turnId": turn, "itemId": "m-" + turn, "delta": "lo"})
+		s.itemOn(thread, "item/completed", turn, map[string]any{"type": "agentMessage", "id": "m-" + turn, "text": "Hello"})
+		s.doneOn(thread, turn, "completed", "")
 	case "ls":
-		s.item("item/started", turn, cmd("inProgress", nil))
+		s.itemOn(thread, "item/started", turn, cmd("inProgress", nil))
 		ans := s.ask("0", "item/commandExecution/requestApproval", map[string]any{
 			"turnId": turn, "itemId": "call-" + turn, "command": "/bin/bash -lc 'ls'", "cwd": "/w", "reason": "list",
 			"commandActions": []any{map[string]any{"command": "ls"}},
 		})
 		if string(ans.Result) == `{"decision":"cancel"}` {
-			s.done(turn, "interrupted", "")
+			s.doneOn(thread, turn, "interrupted", "")
 			return
 		}
-		s.notify("serverRequest/resolved", map[string]any{"requestId": 0})
-		s.item("item/completed", turn, cmd("completed", "a.txt\n"))
-		s.done(turn, "completed", "")
+		s.notifyThread(thread, "serverRequest/resolved", map[string]any{"requestId": 0})
+		s.itemOn(thread, "item/completed", turn, cmd("completed", "a.txt\n"))
+		s.doneOn(thread, turn, "completed", "")
 	case "network":
 		s.ask("1", "item/commandExecution/requestApproval", map[string]any{
 			"turnId": turn, "itemId": "c", "command": "curl x", "networkApprovalContext": map[string]any{"host": "x"},
@@ -393,44 +631,44 @@ func (s *server) play(turn, prompt string) {
 		s.ask("2", "item/tool/requestUserInput", map[string]any{"turnId": turn, "itemId": "q", "isBlocking": true, "questions": []any{
 			map[string]any{"id": "token", "header": "Token", "question": "API token?", "isOther": true, "isSecret": true, "options": nil},
 		}})
-		s.done(turn, "completed", "")
+		s.doneOn(thread, turn, "completed", "")
 	case "question":
 		s.ask("3", "item/tool/requestUserInput", map[string]any{"turnId": turn, "itemId": "q", "isBlocking": true, "questions": []any{
 			map[string]any{"id": "db", "header": "Database", "question": "Which database?", "isOther": true, "isSecret": false,
 				"options": []any{map[string]any{"label": "SQLite", "description": "One file"}, map[string]any{"label": "Postgres", "description": "A server"}}},
 			map[string]any{"id": "name", "header": "Name", "question": "Project name?", "isOther": false, "isSecret": false, "options": nil},
 		}})
-		s.done(turn, "completed", "")
+		s.doneOn(thread, turn, "completed", "")
 	case "bridge limits":
 		s.send(map[string]any{"method": "account/rateLimits/updated", "params": json.RawMessage(limitUpdate)})
-		s.done(turn, "completed", "")
+		s.doneOn(thread, turn, "completed", "")
 	case "quiet":
 		// A command's output, each delta a sign of life.
 		for range 3 {
-			s.notify("item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "c", "delta": "."})
+			s.notifyThread(thread, "item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "c", "delta": "."})
 		}
-		s.done(turn, "completed", "")
+		s.doneOn(thread, turn, "completed", "")
 	case "flaky":
 		// Retries its model, then runs a command that prints as it goes.
-		s.notify("error", map[string]any{"turnId": turn, "willRetry": true, "error": map[string]any{"message": "stream disconnected"}})
-		s.item("item/started", turn, cmd("inProgress", nil))
-		s.notify("item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "call-" + turn, "delta": "one\n"})
+		s.notifyThread(thread, "error", map[string]any{"turnId": turn, "willRetry": true, "error": map[string]any{"message": "stream disconnected"}})
+		s.itemOn(thread, "item/started", turn, cmd("inProgress", nil))
+		s.notifyThread(thread, "item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "call-" + turn, "delta": "one\n"})
 		time.Sleep(3 * streamInterval)
-		s.notify("item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "call-" + turn, "delta": "two\n"})
+		s.notifyThread(thread, "item/commandExecution/outputDelta", map[string]any{"turnId": turn, "itemId": "call-" + turn, "delta": "two\n"})
 		time.Sleep(3 * streamInterval)
-		s.item("item/completed", turn, cmd("completed", "one\ntwo\n"))
+		s.itemOn(thread, "item/completed", turn, cmd("completed", "one\ntwo\n"))
 		time.Sleep(3 * streamInterval)
-		s.done(turn, "completed", "")
+		s.doneOn(thread, turn, "completed", "")
 	case "stubborn":
 		// Ignores interrupts until the test lets it end.
 	case "hang", "finish-anyway":
 		<-s.inter
 		if prompt == "hang" {
-			s.done(turn, "interrupted", "")
+			s.doneOn(thread, turn, "interrupted", "")
 		} else {
-			s.done(turn, "completed", "")
+			s.doneOn(thread, turn, "completed", "")
 		}
 	case "fail":
-		s.done(turn, "failed", "model unavailable")
+		s.doneOn(thread, turn, "failed", "model unavailable")
 	}
 }

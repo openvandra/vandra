@@ -14,7 +14,7 @@ it.each([
   ["http:", "ws"],
 ])("uses the page's scheme for %s", (protocol, scheme) => {
   vi.stubGlobal("location", { protocol, host: "node.example.test" });
-  expect(nodeURL()).toBe(scheme + "://node.example.test/ws");
+  expect(nodeURL()).toBe(`${scheme}://node.example.test/ws`);
 });
 
 it("opens the sealed device through keywire and rejects malformed roster records", async () => {

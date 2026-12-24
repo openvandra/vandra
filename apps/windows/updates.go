@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/apps/windows/relaunch"
+	"golang.org/x/sys/windows"
 )
 
 // updates notices a new version installed in place of this app, as the
@@ -17,9 +18,23 @@ import (
 // file has stopped changing.
 type updates struct{ stop chan struct{} }
 
+// fileInfo is what is at path now, the file's identity read with it: one
+// from os.Stat is read only when first compared, by which time an update
+// may have put another file there. It lets the file be moved meanwhile.
+func fileInfo(path string) (os.FileInfo, error) {
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
+	h, err := windows.CreateFile(utf16(path), windows.FILE_READ_ATTRIBUTES, share, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(h), path)
+	defer func() { _ = f.Close() }()
+	return f.Stat()
+}
+
 func watchUpdates(exe string, onUpdate func()) *updates {
 	u := &updates{stop: make(chan struct{})}
-	first, err := os.Stat(exe)
+	first, err := fileInfo(exe)
 	if err != nil {
 		return u
 	}
@@ -33,7 +48,7 @@ func watchUpdates(exe string, onUpdate func()) *updates {
 				return
 			case <-tick.C:
 			}
-			now, err := os.Stat(exe)
+			now, err := fileInfo(exe)
 			if err != nil || os.SameFile(first, now) {
 				last = nil
 				continue

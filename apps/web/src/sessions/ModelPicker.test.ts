@@ -1,15 +1,17 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentSchema, AgentState, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
+import { t } from "../shared/messages.ts";
 import { choiceLabel } from "./choiceLabel.ts";
 import {
   agentGroups,
   customTarget,
-  effortFor,
+  effortName,
   pickedId,
   pickerGroups,
   typedTarget,
 } from "./ModelPicker.tsx";
+import { effortFor } from "./modelChoice.ts";
 
 const agent = create(AgentSchema, {
   id: "a",
@@ -35,6 +37,66 @@ describe("model choice", () => {
     expect(choiceLabel(agent, [], { provider: "", model: "plain", effort: "" })).toBe("plain");
     expect(choiceLabel(agent, [], { provider: "", model: "gone", effort: "x" })).toBe("gone");
   });
+
+  it("does not fall back to own models when a chosen provider is missing", () => {
+    const own = create(AgentSchema, {
+      id: "a",
+      models: [
+        {
+          id: "",
+          name: "Default",
+          standsFor: "Big 2",
+          defaultEffort: "low",
+          efforts: [{ id: "low", name: "Low" }],
+        },
+        {
+          id: "big",
+          name: "Big 2",
+          defaultEffort: "high",
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+        },
+      ],
+    });
+    const missing = { provider: "deleted-provider", model: "big", effort: "high" };
+    expect(effortName(own, [], missing)).toBe("");
+    const label = choiceLabel(own, [], missing);
+    expect(label).toBe(`${t("model.unknownProvider")} · ${own.models[1]!.name}`);
+    expect(label).not.toContain(own.models[1]!.efforts[1]!.name);
+    expect(pickedId(own, [], missing)).toBe("deleted-provider\u0000big");
+  });
+
+  it("uses the collapsed default row's effort consistently for its target model", () => {
+    const own = create(AgentSchema, {
+      id: "a",
+      models: [
+        {
+          id: "",
+          name: "Default",
+          standsFor: "Big 2",
+          defaultEffort: "low",
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+        },
+        {
+          id: "big",
+          name: "Big 2",
+          defaultEffort: "high",
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+        },
+      ],
+    });
+    expect(effortName(own, [], { provider: "", model: "big", effort: "" })).toBe(
+      own.models[0]!.efforts[0]!.name,
+    );
+  });
 });
 
 describe("picker groups", () => {
@@ -48,7 +110,10 @@ describe("picker groups", () => {
     ];
     const groups = pickerGroups(agent, providers, { provider: "r", model: "glm-5", effort: "" });
     expect(
-      groups.map((g) => [g.label, g.models.map((m) => [m.label, m.efforts?.length ?? 0])]),
+      groups.map((g) => [
+        g.label,
+        g.models.map((m) => [m.label, m.efforts?.filter((e) => e.value).length ?? 0]),
+      ]),
     ).toEqual([
       [
         "a's own configuration",
@@ -68,6 +133,16 @@ describe("picker groups", () => {
     ]);
     // Ids keep a provider's model apart from the agent's of the same name.
     expect(new Set(groups.flatMap((g) => g.models.map((m) => m.id))).size).toBe(5);
+  });
+
+  it("can select the lowest effort separately from an unspecified default", () => {
+    const own = create(AgentSchema, {
+      models: [{ id: "neon", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] }],
+    });
+    const [group] = pickerGroups(own, [], { provider: "", model: "neon", effort: "" });
+    const row = group?.models[0];
+    expect(row?.defaultEffort).toBe("");
+    expect(row?.efforts?.map((e) => e.value)).toEqual(["", "low", "medium", "high"]);
   });
 
   it("shows the default as the model it stands for, marked", () => {

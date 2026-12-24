@@ -34,8 +34,7 @@ func (a *App) offeredNow() []Offered {
 // is closed, if owned, once the work that leased it ends. owned says the
 // App closes o's Agent when it is done with it.
 func (a *App) offerAgent(ctx context.Context, o Offered, installation string, owned bool) *generation {
-	now, old := a.gens.register(o, installation)
-	now.owned = owned
+	now, old := a.gens.registerLive(o, installation, owned)
 	a.startedLive(now)
 	if old != nil {
 		a.drain(old)
@@ -72,9 +71,7 @@ func (a *App) drain(gen *generation) {
 	a.transcripts.forgetAgent(gen.Agent)
 	go func() {
 		<-gen.done
-		if c, ok := gen.Agent.(interface{ Close() }); ok && gen.owned {
-			c.Close()
-		}
+		a.gens.closeRetired(gen)
 	}()
 }
 
@@ -156,6 +153,16 @@ func (a *App) waitGate(agent, session string) {
 	// The gate may have lifted between tryAcquire and registration.
 	if a.gens.gateOf(agent) == nil {
 		a.lifted(agent)
+	}
+}
+
+// waitAccount has session looked at again once gen's account says what
+// it permits, or gen is no longer its agent's current generation.
+func (a *App) waitAccount(gen *generation, session string) {
+	a.waitForAgent(gen.ID, session)
+	// The account may have said so between the check and registration.
+	if a.gens.currentOf(gen.ID) != gen || !a.gens.unreported(gen) {
+		a.lifted(gen.ID)
 	}
 }
 

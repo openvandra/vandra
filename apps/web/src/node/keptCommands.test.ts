@@ -1,4 +1,10 @@
-import type { CommandOutcome, PendingCommand, RemoteState } from "@bowl42/keywire/state";
+import {
+  type CommandOutcome,
+  Failure,
+  type PendingCommand,
+  type RemoteState,
+  Uncertain,
+} from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import {
   decodeQueue,
@@ -11,22 +17,53 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { conversation } from "../sessions/model.ts";
 import { pendingUnsent, settledSentIds, unsentEntry } from "../sessions/unsent.ts";
-import { KeptCommands, maxKeptFileBytes, staleAfterMs, takenForMs } from "./keptCommands.ts";
+import {
+  answerWaitMs,
+  failedCode,
+  KeptCommands,
+  maxKeptFileBytes,
+  maxTries,
+  maxUploadTries,
+  staleAfterMs,
+  takenForMs,
+} from "./keptCommands.ts";
 import { OUTBOX, transaction } from "./storage.ts";
 import { storage } from "./storageFixture.ts";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
-const message = (text: string, more: { sentId?: string; steer?: boolean } = {}) =>
-  toBinary(SendMessageSchema, create(SendMessageSchema, { sessionId: "s1", text, ...more }));
+const message = (
+  text: string,
+  more: { sentId?: string; steer?: boolean; sessionId?: string } = {},
+) => toBinary(SendMessageSchema, create(SendMessageSchema, { sessionId: "s1", text, ...more }));
+
+// texts are the texts of the messages sent, in the order sent.
+const texts = (sent: { payload?: Uint8Array }[]) =>
+  sent.map((s) => fromBinary(SendMessageSchema, s.payload!).text);
+
+const fakeTimers = () =>
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
 
 // A client whose commands wait until answered by hand.
 function client(onSend: () => void = () => {}) {
-  const sent: { name: string; id: Uint8Array | undefined; answer: (o: CommandOutcome) => void }[] =
-    [];
+  const sent: {
+    name: string;
+    id: Uint8Array | undefined;
+    payload?: Uint8Array;
+    answer: (o: CommandOutcome) => void;
+    fail: (err: unknown) => void;
+  }[] = [];
   const pending = new Map<string, PendingCommand>();
   const watchers = new Set<(pending: PendingCommand[]) => void | Promise<void>>();
   const states = new Set<(state: RemoteState) => void>();
+  let state: RemoteState = "waiting";
+  const tell = (s: RemoteState) => {
+    state = s;
+    for (const f of [...states]) f(s);
+  };
   const notify = async () => {
     for (const watcher of watchers) await watcher(structuredClone([...pending.values()]));
   };
@@ -34,12 +71,12 @@ function client(onSend: () => void = () => {}) {
     sent,
     // link tells the watchers the client is linked again.
     link: () => {
-      for (const f of [...states]) f("waiting");
-      for (const f of [...states]) f("connected");
+      tell("waiting");
+      tell("connected");
     },
     watch: (f: (state: RemoteState) => void) => {
       states.add(f);
-      f("waiting");
+      f(state);
       return () => {
         states.delete(f);
       };
@@ -51,24 +88,39 @@ function client(onSend: () => void = () => {}) {
         watchers.delete(watcher);
       };
     },
-    resume: async (p: PendingCommand) => {
+    resume: async (p: PendingCommand, opts: { signal?: AbortSignal } = {}) => {
       pending.set(String(p.id), { ...p, epoch: new Uint8Array(16).fill(7) });
       await notify();
       onSend();
-      return new Promise<CommandOutcome>((answer) =>
+      return new Promise<CommandOutcome>((answer, fail) => {
+        const end = () => {
+          pending.delete(String(p.id));
+          void notify();
+        };
+        // Aborted once sent, as keywire does, its outcome is unknown.
+        opts.signal?.addEventListener("abort", () => {
+          end();
+          fail(new Uncertain(p.id, "aborted after it was sent"));
+        });
         sent.push({
           name: p.name,
           id: p.id,
+          payload: p.payload,
           answer: (out) => {
-            pending.delete(String(p.id));
-            void notify();
+            end();
             answer(out);
           },
-        }),
-      );
+          fail: (err) => {
+            end();
+            fail(err);
+          },
+        });
+      });
     },
     command: (name: string, _payload?: Uint8Array) =>
-      new Promise<CommandOutcome>((answer) => sent.push({ name, id: undefined, answer })),
+      new Promise<CommandOutcome>((answer, fail) =>
+        sent.push({ name, id: undefined, answer, fail }),
+      ),
   };
 }
 
@@ -541,4 +593,112 @@ it("sends a message even while device storage never answers", async () => {
   expect(c.sent.map((s) => s.name)).toEqual(["session.send"]);
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("sends again under its id a message the Node failed, then shows it failed, to send again", async () => {
+  fakeTimers();
+  storage();
+  const c = client();
+  const kept = new KeptCommands("n", "device", c);
+  await kept.start(() => {});
+  const out = kept.command("session.send", message("hi"));
+  for (let i = 0; i < maxTries; i++) {
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(c.sent).toHaveLength(i + 1);
+    c.sent[i]!.fail(
+      i === 0 ? new Failure("internal", "storage failed") : new Uncertain(c.sent[i]!.id!, "lost"),
+    );
+  }
+  // Told so, the composer restores nothing: the message stays, shown failed.
+  expect(await out).toMatchObject({ accepted: false, code: failedCode });
+  expect(c.sent.every((s) => String(s.id) === String(c.sent[0]!.id))).toBe(true);
+  const [failed] = kept.unsent();
+  expect(failed).toMatchObject({ text: "hi", code: "uncertain", unanswered: true });
+  expect(pendingUnsent(kept.unsent(), "s1")).toEqual([]);
+  // Sent again by the reader, it goes under its id, so it goes once.
+  kept.send(failed!.id);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(String(c.sent[maxTries]!.id)).toEqual(String(c.sent[0]!.id));
+  c.sent[maxTries]!.answer({ accepted: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(kept.unsent()).toEqual([]);
+});
+
+it("shows failed a message the linked Node does not answer in time, waiting for one out of reach", async () => {
+  fakeTimers();
+  storage();
+  const c = client();
+  const kept = new KeptCommands("n", "device", c);
+  await kept.start(() => {});
+  const out = kept.command("session.send", message("hi"));
+  await vi.advanceTimersByTimeAsync(answerWaitMs * 2);
+  expect(pendingUnsent(kept.unsent(), "s1")).toHaveLength(1);
+  c.link();
+  await vi.advanceTimersByTimeAsync(answerWaitMs);
+  expect(await out).toMatchObject({ code: failedCode });
+  expect(kept.unsent()).toMatchObject([{ text: "hi", code: "unanswered", unanswered: true }]);
+  expect(pendingUnsent(kept.unsent(), "s1")).toEqual([]);
+  expect(c.sent).toHaveLength(1);
+});
+
+it("counts the time linked across reconnects, so a link that keeps dropping still fails a message", async () => {
+  fakeTimers();
+  storage();
+  const c = client();
+  const kept = new KeptCommands("n", "device", c);
+  await kept.start(() => {});
+  c.link();
+  const out = kept.command("session.send", message("hi"));
+  let settled = false;
+  void out.then(() => (settled = true));
+  for (let linked = 0; linked < answerWaitMs; linked += answerWaitMs / 3) {
+    await vi.advanceTimersByTimeAsync(answerWaitMs / 3 - 1);
+    c.link();
+  }
+  await vi.advanceTimersByTimeAsync(10);
+  expect(settled).toBe(true);
+  expect(await out).toMatchObject({ code: failedCode });
+  expect(c.sent).toHaveLength(1);
+});
+
+it("holds up no other conversation behind a message unanswered, each one's kept in order", async () => {
+  storage();
+  const c = client();
+  const kept = new KeptCommands("n", "device", c);
+  await kept.start(() => {});
+  void kept.command("session.send", message("a1"));
+  void kept.command("session.send", message("a2"));
+  void kept.command("session.send", message("b1", { sessionId: "s2" }));
+  await settle();
+  expect(texts(c.sent)).toEqual(["a1", "b1"]);
+  c.sent[1]!.answer({ accepted: true });
+  await settle();
+  expect(texts(c.sent)).toEqual(["a1", "b1"]);
+  c.sent[0]!.answer({ accepted: true });
+  await settle();
+  expect(texts(c.sent)).toEqual(["a1", "b1", "a2"]);
+});
+
+it("gives up a file failing to upload while linked, holding up no other conversation", async () => {
+  fakeTimers();
+  storage();
+  const c = client();
+  let tries = 0;
+  const kept = new KeptCommands("n", "device", c, Date.now, async () => {
+    tries++;
+    throw Object.assign(new Error("keeping other files"), { code: "busy" });
+  });
+  await kept.start(() => {});
+  c.link();
+  const out = kept.sendMessage("s1", "look", [{ name: "f", at: 0, data: new Blob(["f"]) }]);
+  void kept.command("session.send", message("other", { sessionId: "s2" }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(texts(c.sent)).toEqual(["other"]);
+  c.sent[0]!.answer({ accepted: true });
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(await out).toMatchObject({ code: failedCode });
+  expect(tries).toBe(maxUploadTries);
+  expect(kept.unsent()).toMatchObject([
+    { text: "look", code: "busy", unanswered: true, waiting: [{ name: "f" }] },
+  ]);
 });

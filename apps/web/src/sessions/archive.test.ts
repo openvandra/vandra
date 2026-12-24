@@ -1,6 +1,25 @@
 import type { CommandOutcome, Mirror, Remote } from "@bowl42/keywire/state";
 import { describe, expect, it, vi } from "vitest";
-import { observeStopped, stopAndArchive } from "./archive.ts";
+import { archiveDescendants, observeStopped, stopAndArchive } from "./archive.ts";
+
+it("reviews listed descendants through archived parents within the owning Node", () => {
+  const parents = new Map([
+    ["a/child", "a/root"],
+    ["a/hidden", "a/root"],
+    ["a/deep", "a/hidden"],
+    ["a/root", "a/deep"],
+    ["b/child", "b/root"],
+  ]);
+  const sessions = [...parents.keys()].map((id) => ({
+    id,
+    row: { id, unlisted: id === "a/hidden" },
+  }));
+  expect(archiveDescendants("a/root", parents, sessions).map((s) => s.id)).toEqual([
+    "a/child",
+    "a/deep",
+  ]);
+  expect(archiveDescendants("a/child", parents, sessions)).toEqual([]);
+});
 
 const accepted: CommandOutcome = { accepted: true };
 const refused: CommandOutcome = {
@@ -16,7 +35,7 @@ function setup() {
   });
   const close = vi.fn();
   const commands = {
-    cancel: vi.fn(async (): Promise<CommandOutcome> => accepted),
+    cancelForArchive: vi.fn(async (): Promise<CommandOutcome> => accepted),
     archive: vi.fn(async (): Promise<CommandOutcome> => accepted),
   };
   return { commands, stopped, close, observe: () => ({ ready, close }) };
@@ -27,7 +46,7 @@ describe("stop and archive", () => {
     const s = setup();
     const result = stopAndArchive(s.commands, s.observe);
     await Promise.resolve();
-    expect(s.commands.cancel).toHaveBeenCalledOnce();
+    expect(s.commands.cancelForArchive).toHaveBeenCalledOnce();
     expect(s.commands.archive).not.toHaveBeenCalled();
     s.stopped();
     expect(await result).toEqual(accepted);
@@ -36,7 +55,7 @@ describe("stop and archive", () => {
   });
   it("returns stop refusal without archiving or waiting", async () => {
     const s = setup();
-    s.commands.cancel.mockResolvedValue(refused);
+    s.commands.cancelForArchive.mockResolvedValue(refused);
     expect(await stopAndArchive(s.commands, s.observe)).toEqual(refused);
     expect(s.commands.archive).not.toHaveBeenCalled();
     expect(s.close).toHaveBeenCalledOnce();
@@ -52,11 +71,11 @@ describe("stop and archive", () => {
   it("archives idle conversations directly", async () => {
     const s = setup();
     expect(await stopAndArchive(s.commands)).toEqual(accepted);
-    expect(s.commands.cancel).not.toHaveBeenCalled();
+    expect(s.commands.cancelForArchive).not.toHaveBeenCalled();
   });
   it("closes observation on a transport error", async () => {
     const s = setup();
-    s.commands.cancel.mockRejectedValue(new Error("Disconnected"));
+    s.commands.cancelForArchive.mockRejectedValue(new Error("Disconnected"));
     await expect(stopAndArchive(s.commands, s.observe)).rejects.toThrow("Disconnected");
     expect(s.commands.archive).not.toHaveBeenCalled();
     expect(s.close).toHaveBeenCalledOnce();

@@ -6,6 +6,7 @@ import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { toast } from "@/components/ui/toast";
 import type { NodeClient } from "../node/nodes.ts";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { bridgeName } from "./bridge.ts";
 import type { NodeModel } from "./nodeModels.ts";
@@ -115,7 +116,7 @@ export function QuotaPage({
     } catch (error) {
       toast.add({
         title: t("quota.moveFailed"),
-        description: error instanceof Error ? error.message : String(error),
+        description: privateText(error instanceof Error ? error.message : String(error)),
       });
       return false;
     }

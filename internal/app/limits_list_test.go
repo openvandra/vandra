@@ -57,7 +57,7 @@ func TestLimitsListExit(t *testing.T) {
 	p := addRouterExit(t, host, f)
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 	row := readPlans(t, f, token)[p.Id]
-	if row["lastRefreshError"] != "collection_failed" || row["lastAttemptAtMs"] != strconv.FormatInt(now.UnixMilli(), 10) || row["name"] != p.Name || row["isExit"] != true || row["availability"] != "available" {
+	if row["loginStatus"] != "unknown" || row["lastRefreshError"] != "collection_failed" || row["lastAttemptAtMs"] != strconv.FormatInt(now.UnixMilli(), 10) || row["name"] != p.Name || row["isExit"] != true || row["availability"] != "available" {
 		t.Fatalf("Exit provider: %v", row)
 	}
 	windows := row["windows"].([]any)
@@ -332,7 +332,9 @@ func TestLimitsListFailedReadPreservesObservation(t *testing.T) {
 	f, c := newMessagingFixture(t, withBridges(t))
 	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
 	read := func(windows []*apppb.LimitWindow, err error) map[string]any {
-		f.app.readPlan(f.ctx, "gate", &planGate{gate: c.gate, windows: windows, err: err}, false)
+		reader := &planGate{gate: c.gate, windows: windows, err: err}
+		f.app.gens.register(Offered{ID: "gate", Agent: reader}, "")
+		f.app.readPlan(f.ctx, "gate", "", false)
 		return readPlans(t, f, token)["home:gate"]
 	}
 	windows := []*apppb.LimitWindow{testWindow("weekly")}
@@ -346,5 +348,22 @@ func TestLimitsListFailedReadPreservesObservation(t *testing.T) {
 	}
 	if recovered := read(windows, nil); recovered["lastAttemptAtMs"] != nil || recovered["lastRefreshError"] != nil {
 		t.Fatal(recovered)
+	}
+}
+
+func TestLimitsListShowsEventAndDropTimes(t *testing.T) {
+	f := newProvidedFixture(t)
+	token, _ := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	bridge := f.app.bridgeLimits("gate", nil)
+	// An event of status alone shows that the agent reports, and no drop.
+	limitsMust(t, bridge(f.ctx, nil))
+	home := readPlans(t, f, token)["home:gate"]
+	if home == nil || home["eventAtMs"] == nil || home["droppedAtMs"] != nil {
+		t.Fatalf("status-only event: %v", home)
+	}
+	limitsMust(t, bridge(f.ctx, []*apppb.LimitWindow{UnreadLimitWindow("five_hour")}))
+	home = readPlans(t, f, token)["home:gate"]
+	if windows, _ := home["windows"].([]any); home["droppedAtMs"] == nil || len(windows) != 0 {
+		t.Fatalf("dropped window: %v", home)
 	}
 }

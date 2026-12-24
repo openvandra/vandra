@@ -4,6 +4,7 @@ package vandra.app.v1;
 
 import "vandra/app/v1/agent_manage.proto";
 import "vandra/app/v1/app.proto";
+import "vandra/app/v1/prompts.proto";
 
 option go_package = "github.com/Bowl42/vandra/internal/apppb";
 
@@ -20,7 +21,8 @@ option go_package = "github.com/Bowl42/vandra/internal/apppb";
 // "session.compacted", "queue.decision", "turn.started", "turn.ended", "request.opened",
 // "request.closed", "message.received", "message.settled",
 // "pairing.requested", "pairing.answered", "device.revoked",
-// "device.renamed", "agent.updated", "node.updated", "watch.attention".
+// "device.renamed", "agent.updated", "node.updated", "watch.attention",
+// "prompt.opened", "prompt.closed".
 message Event {
   // seq and at_ms are the feed entry's, not stored in the event.
   uint64 seq = 1;
@@ -64,6 +66,8 @@ message Event {
     NodeUpdated node_updated = 28;
     WatchAttention watch_attention = 29;
     QueueDecision queue_decision = 30;
+    PromptOpened prompt_opened = 31;
+    PromptClosed prompt_closed = 32;
   }
 }
 
@@ -128,10 +132,11 @@ message SessionCompacted {
 }
 
 // SessionUpdated names the fields that changed: "title", "permission",
-// "model", "effort", "provider", "claude_auto_memory" or "router".
+// "model", "effort", "provider", "claude_auto_memory", "router" or "parent".
 message SessionUpdated {
   repeated string fields = 1;
   string title = 2;
+  string parent = 3;
 }
 
 message TurnStarted {
@@ -202,6 +207,22 @@ enum RequestOutcome {
 message RequestClosed {
   string request = 1;
   RequestOutcome outcome = 2;
+}
+
+// PromptOpened and PromptClosed name a prompt by its id in the prompts
+// collection and its kind, as "link"; never what it says or links to.
+message PromptOpened {
+  string prompt = 1;
+  string kind = 2;
+}
+
+message PromptClosed {
+  string prompt = 1;
+  string kind = 2;
+  PromptOutcome outcome = 3;
+  // action is the answer, for ANSWERED; reason, for WITHDRAWN.
+  string action = 4;
+  PromptWithdrawal reason = 5;
 }
 
 // MessageReceived: the subject session was sent a message, by its user or

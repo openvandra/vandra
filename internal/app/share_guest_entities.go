@@ -25,7 +25,7 @@ func (a *App) ViewRows(ctx context.Context, peer keywire.Peer, name string, afte
 				return err
 			}
 			if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE {
-				view.Session = proto.CloneOf(session)
+				view.Session = guestSessionCopy(session)
 			}
 			if g.GetScope().GetSnapshot() == "" {
 				view.Running = session.GetState() != apppb.SessionState_SESSION_STATE_IDLE
@@ -167,6 +167,21 @@ func (a *App) shareReach() *apppb.Reach {
 	}
 	r := a.ShareNetwork.ShareReach()
 	return &apppb.Reach{Network: r.Network[:], NodeKey: r.NodeKey[:], Endpoints: r.Endpoints, Relays: r.Relays}
+}
+
+// guestSessionCopy clones s for a MANAGE guest, replacing raw plugin error
+// details in applied permissions with a fixed failure marker so internal
+// diagnostics never leave the Node to a guest, and leaving out what the
+// Node tells its own of the session.
+func guestSessionCopy(s *apppb.Session) *apppb.Session {
+	out := proto.CloneOf(s)
+	if o := out.GetLastTurn(); o != nil {
+		o.Note = nil
+	}
+	if a := out.GetApplied(); a != nil && a.GetError() != "" {
+		a.Error = "failed"
+	}
+	return out
 }
 
 // withoutToken is q without the token its owner sent it with: a guest is

@@ -14,6 +14,7 @@ import (
 const (
 	listSessionsQuery = "session.list"
 	maxListed         = 500
+	maxSessionRanks   = 100000
 )
 
 func listedMemory(s *apppb.Session) string {
@@ -21,6 +22,12 @@ func listedMemory(s *apppb.Session) string {
 		return ""
 	}
 	return cmp.Or(s.GetClaudeAutoMemory(), "default")
+}
+
+type changedSession struct {
+	native    string
+	compacted int64
+	s         *apppb.ListedSession
 }
 
 type sessionLister struct{ a *App }
@@ -37,16 +44,13 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	if limit == 0 || limit > maxListed {
 		limit = maxListed
 	}
-	type changed struct {
-		version   uint64
-		native    string
-		compacted int64
-		s         *apppb.ListedSession
-	}
 	// A token lists the sessions its scope reaches, kept before the limit
 	// is: what it does not reach neither takes its place nor is counted.
 	reaches := func(*apppb.Session) bool { return true }
-	if t, ok := tokenFrom(ctx, peer); ok {
+	t, token := tokenFrom(ctx, peer)
+	owner := "peer:" + peer.Key.String()
+	if token {
+		owner = t.GetId()
 		reaches = func(s *apppb.Session) bool { return l.a.scopeReaches(t.GetScope(), s) }
 	}
 	enabled := true
@@ -61,42 +65,81 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 		}
 		enabled = policy.GetEnabled()
 	}
-	var all []changed
-	var after uint64
-	for {
-		page, err := l.a.srv.Read(ctx, sessions, after, sessionPage, 4<<20)
+	makeRow := func(s *apppb.Session, active int64) changedSession {
+		mode := s.GetCompactPriority()
+		if mode == "" {
+			mode = "inherit"
+		}
+		effective := mode == "on" || mode == "inherit" && enabled
+		return changedSession{s.GetNative(), s.GetCompactedMs(), &apppb.ListedSession{
+			Compactions: &apppb.CompactStatus{Mode: mode, Enabled: proto.Bool(effective), CompactedBefore: proto.Bool(s.CompactedBefore), Count: proto.Uint32(0)},
+			Id:          s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: listedMemory(s),
+			Parent: s.Parent, Depth: s.Depth, State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
+			Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
+			Uri: l.a.sessionURI(s.GetId()), ActiveMs: active,
+		}}
+	}
+	var order []sessionRank
+	var key string
+	var offset int
+	var truncated bool
+	if q.GetCursor() != "" {
+		key, offset, err = splitPosition(q.GetCursor())
 		if err != nil {
 			return nil, err
 		}
-		for _, e := range page.Rows {
-			after = e.Version
-			var s apppb.Session
-			if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetUnlisted() || !reaches(&s) {
-				continue
-			}
-			mode := s.GetCompactPriority()
-			if mode == "" {
-				mode = "inherit"
-			}
-			effective := mode == "on" || mode == "inherit" && enabled
-			all = append(all, changed{e.Version, s.GetNative(), s.GetCompactedMs(), &apppb.ListedSession{
-				Compactions: &apppb.CompactStatus{Mode: mode, Enabled: proto.Bool(effective), CompactedBefore: proto.Bool(s.CompactedBefore), Count: proto.Uint32(0)},
-				Id:          s.GetId(), Title: s.GetTitle(), Agent: s.GetAgent(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: listedMemory(&s),
-				State: s.GetState(), Cwd: s.GetCwd(), CreatedMs: s.GetCreatedMs(),
-				Provider: s.GetProvider(), Permission: s.GetPermission(), PermissionRevision: s.GetPermissionRevision(),
-				Uri: l.a.sessionURI(s.GetId()), ActiveMs: max(s.GetCreatedMs(), s.GetActiveMs(), s.GetStoppedMs()),
-			}})
+		saved, err := l.a.localLists.resume(key, owner)
+		if err != nil {
+			return nil, err
 		}
-		// Kept to the latest as the pages go by, one more than the limit to
-		// tell whether it left any out.
-		slices.SortFunc(all, func(x, y changed) int { return cmp.Compare(y.version, x.version) })
-		all = all[:min(len(all), limit+1)]
-		if len(page.Rows) == 0 || after >= page.Head {
-			break
+		if offset >= len(saved.local) {
+			return nil, invalid("invalid session offset")
+		}
+		order, truncated = saved.local, saved.truncated
+	} else {
+		ranks := make(map[string]int64)
+		var after uint64
+		for {
+			batch, err := l.a.srv.Read(ctx, sessions, after, sessionPage, 4<<20)
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range batch.Rows {
+				after = e.Version
+				rankSession(ranks, e, reaches)
+			}
+			// Versions arrive oldest first. Bound the working set in batches
+			// without excluding more active sessions later in the scan.
+			if len(ranks) >= maxSessionRanks+maxSessionRanks/4 {
+				for _, r := range sortedSessionRanks(ranks)[maxSessionRanks:] {
+					delete(ranks, r.id)
+				}
+				truncated = true
+			}
+			if len(batch.Rows) == 0 || after >= batch.Head {
+				break
+			}
+		}
+		order = sortedSessionRanks(ranks)
+		if len(order) > maxSessionRanks {
+			order = slices.Clone(order[:maxSessionRanks])
+			truncated = true
 		}
 	}
+	page := make([]changedSession, 0, limit)
+	for _, r := range order[offset:min(len(order), offset+limit)] {
+		e, ok, err := l.a.srv.Get(ctx, sessions, r.id)
+		if err != nil {
+			return nil, err
+		}
+		var s apppb.Session
+		if !ok || e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != r.id || s.GetUnlisted() || !reaches(&s) {
+			return nil, invalid("session listing changed; start over")
+		}
+		page = append(page, makeRow(&s, r.active))
+	}
 	batches := map[string]*windowBatch{}
-	for _, c := range all[:min(len(all), limit)] {
+	for _, c := range page {
 		if c.native == "" {
 			continue
 		}
@@ -128,24 +171,52 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 	}
 	out := &apppb.ListedSessions{}
 	size := 0
-	for _, c := range all {
-		if len(out.Sessions) == limit {
-			out.Partial = true
-			break
-		}
+	for _, c := range page {
 		if err := l.addPending(ctx, c.s); err != nil {
 			return nil, err
 		}
 		// Each entry costs its size plus a tag and a length prefix.
-		n := proto.Size(c.s) + 4
-		if len(out.Sessions) == limit || size+n > state.DefaultLimits().MaxQueryResult-16 {
-			out.Partial = true
+		n := proto.Size(c.s) + 6
+		if size+n > state.DefaultLimits().MaxQueryResult-128 {
 			break
 		}
 		out.Sessions = append(out.Sessions, c.s)
 		size += n
 	}
+	out.Truncated = truncated
+	end := offset + len(out.Sessions)
+	out.Partial = end < len(order)
+	if out.Partial && len(out.Sessions) == 0 {
+		return nil, invalid("session exceeds the answer size limit")
+	}
+	if len(order) > 0 {
+		if key == "" {
+			key = l.a.localLists.save(sessionCursor{token: owner, local: order, truncated: truncated})
+		}
+		out.PageCursor = position(key, offset)
+		if out.Partial {
+			out.NextCursor = position(key, end)
+		}
+	}
 	return proto.Marshal(out)
+}
+
+func sortedSessionRanks(ranks map[string]int64) []sessionRank {
+	order := make([]sessionRank, 0, len(ranks))
+	for id, active := range ranks {
+		order = append(order, sessionRank{id, active})
+	}
+	slices.SortFunc(order, func(x, y sessionRank) int { return cmp.Or(cmp.Compare(y.active, x.active), cmp.Compare(x.id, y.id)) })
+	return order
+}
+
+func rankSession(ranks map[string]int64, e state.Row, reaches func(*apppb.Session) bool) {
+	var s apppb.Session
+	if e.Deleted || proto.Unmarshal(e.Data, &s) != nil || s.GetId() != e.ID || s.GetUnlisted() || !reaches(&s) {
+		delete(ranks, e.ID)
+		return
+	}
+	ranks[e.ID] = max(s.GetCreatedMs(), s.GetActiveMs(), s.GetStoppedMs())
 }
 
 func addContext(s *apppb.ListedSession, data []byte, compacted int64) *apppb.SessionUsage {

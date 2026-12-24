@@ -71,7 +71,8 @@ type evictFirst interface {
 // recently used makes room. A run is not ended for being idle; one ended
 // is the engine's to resume where it can.
 type Runs[R Run] struct {
-	Max int
+	Max  int
+	Exit bool
 
 	mu   sync.Mutex
 	runs []*held[R]
@@ -85,6 +86,7 @@ type Runs[R Run] struct {
 }
 
 type held[R Run] struct {
+	idle    *time.Timer
 	run     R
 	id      string
 	started bool
@@ -100,7 +102,14 @@ type held[R Run] struct {
 	used      time.Time
 	ready     chan struct{}
 	cancel    context.CancelFunc
+	// rebuilds counts runs started in a row for its thread while the one
+	// before waited on calls: a turn its next request never continued.
+	rebuilds int
 }
+
+// maxRebuilds bounds the runs an Exit starts anew within one turn, for a
+// request that should have continued the run waiting on its calls.
+const maxRebuilds = 3
 
 // goneRun is a run ended, as its thread's next turn is told: no content.
 type goneRun struct {
@@ -113,6 +122,7 @@ const maxGone = 64
 // ended logs h's end for reason, with why where it says more, and
 // remembers it; mu is held.
 func (t *Runs[R]) ended(h *held[R], reason string, why ...any) {
+	h.stopIdle()
 	slog.Info("bridge run ended", append([]any{"reason", reason, "group", short(h.group), "run", h.id}, why...)...)
 	if len(t.gone) == maxGone {
 		t.gone = slices.Delete(t.gone, 0, 1)
@@ -184,7 +194,8 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 			continue
 		}
 		if fits(h.run) {
-			h.busy, h.used, h.answering = true, now, answering
+			h.stopIdle()
+			h.busy, h.used, h.answering, h.rebuilds = true, now, answering, 0
 			t.mu.Unlock()
 			t.end(drop, false)
 			return h.run, in, nil
@@ -197,6 +208,19 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 		break
 	}
 	attrs := []any{"group", short(group), "siblings", siblings}
+	rebuilds := 0
+	if own != nil && own.started && !own.busy && len(own.run.Conv().Pending()) != 0 {
+		rebuilds = own.rebuilds + 1
+		if t.Exit && rebuilds > maxRebuilds {
+			t.mu.Unlock()
+			t.end(drop, false)
+			slog.Info("bridge turn not continued", "group", short(group), "reason", reason, "rebuilds", rebuilds)
+			return r, in, &Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED, Msg: "the conversation could not be continued"}
+		}
+	}
+	if rebuilds > 0 {
+		attrs = append(attrs, "rebuilds", rebuilds)
+	}
 	if own != nil {
 		attrs = append(attrs, "previous", own.id)
 		if reason == "history_changed" && !own.busy {
@@ -272,7 +296,7 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 	// Held while starting, so that it counts against Max.
 	startCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	slot := &held[R]{id: newRunID(), group: group, session: session, busy: true, answering: answering, used: now, ready: make(chan struct{}), cancel: cancel}
+	slot := &held[R]{id: newRunID(), group: group, session: session, busy: true, answering: answering, used: now, ready: make(chan struct{}), cancel: cancel, rebuilds: rebuilds}
 	attrs = append([]any{"reason", reason, "run", slot.id}, attrs...)
 	defer close(slot.ready)
 	t.runs = append(t.runs, slot)
@@ -303,7 +327,7 @@ func (t *Runs[R]) Claim(ctx context.Context, group, session string, turn *apppb.
 	slot.run, slot.started, slot.thread = r, true, r.Conv().digest
 	t.mu.Unlock()
 	if o, ok := any(r).(interface{ Origin() string }); ok {
-		attrs = append(attrs, "from", o.Origin())
+		attrs = append(attrs, "origin", o.Origin())
 	}
 	slog.Info("bridge run started", attrs...)
 	return r, in, nil
@@ -355,6 +379,7 @@ func (t *Runs[R]) Release(r R, ok bool, why ...any) {
 		if h.started && any(h.run) == any(r) {
 			// Its holder is done with its conversation.
 			h.busy, h.used, h.answering, h.thread = false, time.Now(), "", r.Conv().digest
+			t.startIdle(h)
 			if !ok {
 				t.ended(h, "request_failed", why...)
 				t.remove(h)
@@ -421,6 +446,7 @@ func (t *Runs[R]) Retry(r R, why ...any) {
 	for _, h := range t.runs {
 		if h.started && any(h.run) == any(r) {
 			h.busy, h.used, h.answering, h.thread = false, time.Now(), "", r.Conv().digest
+			t.startIdle(h)
 			slog.Info("bridge run kept", append([]any{"reason", "request_failed", "group", short(h.group), "run", h.id}, why...)...)
 			break
 		}
@@ -494,6 +520,9 @@ func (t *Runs[R]) CloseAll() {
 		if h.started {
 			drop = append(drop, h)
 		}
+	}
+	for _, h := range t.runs {
+		h.stopIdle()
 	}
 	t.runs, t.gone = nil, nil
 	t.mu.Unlock()

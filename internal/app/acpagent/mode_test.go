@@ -2,8 +2,11 @@ package acpagent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -128,4 +131,829 @@ func TestALevelChosenMidTurnAllowsWhatItAllows(t *testing.T) {
 	if got := ask("edit"); got != "deny" || len(out.asked) != 3 {
 		t.Fatalf("an edit after ask was chosen again: %q, asked %d", got, len(out.asked))
 	}
+}
+
+// A model that offers its levels under an option ID of its own is set to
+// a level by that ID, not the one the session's first model used.
+func TestALevelIsSetByTheChosenModelsOwnOption(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:         []string{"fast", "planner"},
+		ModelEffortIDs: map[string]string{"planner": "planner_reasoning"},
+		ModelEfforts:   map[string][]string{"planner": {"low", "medium", "high"}},
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner", Effort: "medium"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if id, cur := a.cur.Load().open.optionID(out.bound, "thought_level"); id != "planner_reasoning" || cur != "medium" {
+		t.Fatalf("effort option %q at %q", id, cur)
+	}
+}
+
+// A session choosing no model after another is returned to the model a
+// new session starts on, and a level is set for that one.
+func TestChoosingNoModelReturnsToTheDefault(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:       []string{"fast", "planner"},
+		ModelEfforts: map[string][]string{"fast": {"low", "medium"}, "planner": {}},
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+	a.Setup, a.DefaultModel = kept.Keep, kept.DefaultModel
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+		t.Fatal(err)
+	}
+	s.Native, s.Model, s.Effort = out.bound, "", "medium"
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	open := a.cur.Load().open
+	if _, model := open.optionID(s.Native, "model"); model != "fast" {
+		t.Errorf("model after choosing the default: %q", model)
+	}
+	if _, effort := open.optionID(s.Native, "thought_level"); effort != "medium" {
+		t.Errorf("effort after choosing the default: %q", effort)
+	}
+}
+
+// A session resumed by a program that has not yet seen a new session,
+// as after agy is upgraded, may be on any model: choosing no model, it is
+// returned to the one a new session says is the default, or, where none
+// says, the turn ends before any prompt is sent.
+func TestAResumedSessionChoosingNoModelRunsNoOtherModel(t *testing.T) {
+	for _, learns := range []bool{true, false} {
+		o := fakeacp.Options{Dir: t.TempDir(), Modes: []string{"default"}, Models: []string{"fast", "planner"}}
+		first := fake(t, o)
+		first.ModelOption = "model"
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner"}
+		out := &output{}
+		if err := first.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+			t.Fatal(err)
+		}
+		first.Close()
+
+		a := fake(t, o)
+		a.ModelOption = "model"
+		kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+		a.Setup, a.DefaultModel = kept.Keep, kept.DefaultModel
+		if !learns {
+			a.Setup = func(acp.SessionSetup, bool) {}
+		}
+		s.Native = out.bound
+		// Chosen again, planner is not set, the session being on it.
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+			t.Fatal(err)
+		}
+		s.Model = ""
+		err := a.Turn(ctx(t), s, app.Prompt{Text: "three"}, &output{})
+		got := summary(items(t, a, s))
+		if !learns {
+			if err == nil || !strings.Contains(err.Error(), "default") {
+				t.Errorf("no default known: %v", err)
+			}
+			if strings.Contains(got, "three") {
+				t.Errorf("prompt sent with no default known: %s", got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The reply names the model the prompt ran on.
+		if _, ran, _ := strings.Cut(got, "Heard: three ["); !strings.HasPrefix(ran, " fast]") {
+			t.Errorf("transcript %s", got)
+		}
+	}
+}
+
+// A session offering no choice of model is not asked to run the default
+// a session before said.
+func TestASessionOfferingNoModelIsNotMovedToTheDefault(t *testing.T) {
+	a := fake(t, fakeacp.Options{})
+	a.ModelOption = "model"
+	a.DefaultModel = func() string { return "fast" }
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A model the agent takes but does not run ends the turn: no level is
+// set, nor prompt sent, for another model.
+func TestATurnStopsWhenTheAgentRunsAnotherModel(t *testing.T) {
+	a := fake(t, fakeacp.Options{Models: []string{"fast", "planner"}, IgnoreModel: "planner"})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "planner", Effort: "low"}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hi"}, &output{}); err == nil || !strings.Contains(err.Error(), "planner") {
+		t.Fatalf("turn on the wrong model: %v", err)
+	}
+}
+
+// Clearing effort back to default ("") returns an open session to its
+// model's default effort rather than keeping the previous turn's level.
+func TestChoosingNoEffortReturnsToTheDefault(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:       []string{"fast"},
+		ModelEfforts: map[string][]string{"fast": {"low", "medium", "high"}},
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+	a.Setup, a.Config, a.DefaultModel, a.DefaultEffort, a.KeepDefaultEffort = kept.Keep, kept.KeepConfig, kept.DefaultModel, kept.DefaultEffort, kept.KeepDefaultEffort
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+		t.Fatal(err)
+	}
+	open := a.cur.Load().open
+	if _, effort := open.optionID(out.bound, "thought_level"); effort != "low" {
+		t.Fatalf("effort after first turn: %q", effort)
+	}
+	s.Native, s.Effort = out.bound, ""
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, effort := open.optionID(out.bound, "thought_level"); effort != "high" {
+		t.Fatalf("effort after resetting to default: %q, want high", effort)
+	}
+}
+
+// Switching models on a dirty session whose agent carries over effort must not
+// overwrite the recorded default effort for either model.
+func TestDirtyMultiModelEffortRoundTripRestoresDefault(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models: []string{"fast", "deep"},
+		ModelEfforts: map[string][]string{
+			"fast": {"low", "high"},
+			"deep": {"low", "high"},
+		},
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+	a.Setup, a.Config, a.DefaultModel, a.DefaultEffort, a.KeepDefaultEffort = kept.Keep, kept.KeepConfig, kept.DefaultModel, kept.DefaultEffort, kept.KeepDefaultEffort
+
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+		t.Fatal(err)
+	}
+	s.Native = out.bound
+
+	// Switch to deep while session effort is dirty ("low").
+	s.Model, s.Effort = "deep", "low"
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Returning to fast with empty effort must restore "high", not polluted "low".
+	s.Model, s.Effort = "fast", ""
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "three"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	open := a.cur.Load().open
+	if _, effort := open.optionID(out.bound, "thought_level"); effort != "high" {
+		t.Fatalf("fast effort after dirty round-trip: %q, want high", effort)
+	}
+
+	// Clearing effort on deep probes clean default ("high") once and applies it.
+	s.Model, s.Effort = "deep", ""
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "four"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, effort := open.optionID(out.bound, "thought_level"); effort != "high" {
+		t.Fatalf("deep effort after clearing: %q, want high", effort)
+	}
+}
+
+// Reopening a session after restart on a non-default model resets effort to
+// that model's default via a single probe session and never repeats session/new.
+func TestReopenedNonDefaultModelResetsEffortWithoutRepeatNewSession(t *testing.T) {
+	dir := t.TempDir()
+	opts := fakeacp.Options{
+		Dir:    dir,
+		Models: []string{"fast", "deep"},
+		ModelEfforts: map[string][]string{
+			"fast": {"low", "high"},
+			"deep": {"low", "high"},
+		},
+	}
+	cwd := t.TempDir()
+	a1 := fake(t, opts)
+	a1.ModelOption, a1.EffortOption = "model", "thought_level"
+	kept1 := NewKeptModels(filepath.Join(t.TempDir(), "m1.json"), "model", "thought_level")
+	a1.Setup, a1.Config, a1.DefaultModel, a1.DefaultEffort, a1.KeepDefaultEffort = kept1.Keep, kept1.KeepConfig, kept1.DefaultModel, kept1.DefaultEffort, kept1.KeepDefaultEffort
+
+	out := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: cwd, Model: "deep", Effort: "low"}
+	if err := a1.Turn(ctx(t), s, app.Prompt{Text: "before restart"}, out); err != nil {
+		t.Fatal(err)
+	}
+	a1.Close()
+
+	// Fresh process reopens session on non-default model "deep" with empty effort.
+	a2 := fake(t, opts)
+	a2.ModelOption, a2.EffortOption = "model", "thought_level"
+	kept2 := NewKeptModels(filepath.Join(t.TempDir(), "m2.json"), "model", "thought_level")
+	a2.Setup, a2.Config, a2.DefaultModel, a2.DefaultEffort, a2.KeepDefaultEffort = kept2.Keep, kept2.KeepConfig, kept2.DefaultModel, kept2.DefaultEffort, kept2.KeepDefaultEffort
+
+	s.Native, s.Effort = out.bound, ""
+	if err := a2.Turn(ctx(t), s, app.Prompt{Text: "after restart 1"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	open := a2.cur.Load().open
+	if _, effort := open.optionID(out.bound, "thought_level"); effort != "high" {
+		t.Fatalf("reopened deep effort: %q, want high", effort)
+	}
+	list1, err := a2.History(ctx(t), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Subsequent turn with empty effort must not open another probe session.
+	if err := a2.Turn(ctx(t), s, app.Prompt{Text: "after restart 2"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	list2, err := a2.History(ctx(t), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list2) != len(list1) {
+		t.Fatalf("repeated session/new on subsequent turn: sessions %d -> %d", len(list1), len(list2))
+	}
+}
+
+// If the agent ignores an effort reset request, the turn fails explicitly.
+func TestEffortResetVerifiesReceipt(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:       []string{"fast"},
+		ModelEfforts: map[string][]string{"fast": {"low", "high"}},
+		IgnoreEffort: "high",
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+	a.Setup, a.Config, a.DefaultModel, a.DefaultEffort, a.KeepDefaultEffort = kept.Keep, kept.KeepConfig, kept.DefaultModel, kept.DefaultEffort, kept.KeepDefaultEffort
+
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+		t.Fatal(err)
+	}
+	s.Native, s.Effort = out.bound, ""
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err == nil || !strings.Contains(err.Error(), "effort") {
+		t.Fatalf("expected explicit error on ignored effort reset, got %v", err)
+	}
+}
+
+// If the agent's set_config_option reply omits the effort option, both setting
+// and resetting effort fail before updating open.config or sending a prompt.
+func TestEffortSetMissingOptionFailsWithoutPrompt(t *testing.T) {
+	a := fake(t, fakeacp.Options{
+		Models:          []string{"fast"},
+		ModelEfforts:    map[string][]string{"fast": {"low", "high"}},
+		OmitEffortOnSet: true,
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+	out := &output{}
+	err := a.Turn(ctx(t), s, app.Prompt{Text: "must-not-send"}, out)
+	if err == nil || !strings.Contains(err.Error(), "effort") {
+		t.Fatalf("expected error when effort option is omitted from reply, got %v", err)
+	}
+	if _, statErr := os.Stat(a.transcriptPath(out.bound)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected no transcript/prompt written after missing effort receipt, stat err=%v", statErr)
+	}
+	// Open session config must still retain its pre-call effort option.
+	if _, cur := a.cur.Load().open.optionID(out.bound, "thought_level"); cur != "high" {
+		t.Fatalf("open.config clobbered on invalid reply: effort=%q, want high", cur)
+	}
+}
+
+// learnDefaultEffort refuses to cache defaults when the probe reply omits or
+// mismatches the target model, and only writes a negative cache entry once the
+// target model is confirmed with no effort option.
+func TestLearnDefaultEffortRequiresConfirmedModel(t *testing.T) {
+	t.Run("missing model option", func(t *testing.T) {
+		a := fake(t, fakeacp.Options{
+			Models:         []string{"fast", "deep"},
+			OmitModelOnSet: true,
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		p, err := a.process(ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.learnDefaultEffort(ctx(t), p, t.TempDir(), "deep"); err == nil {
+			t.Fatalf("expected error when probe reply omits model option")
+		}
+		if _, known := a.defaultEffortFor("deep"); known {
+			t.Fatalf("cache polluted for deep after missing model option")
+		}
+	})
+
+	t.Run("mismatched model option", func(t *testing.T) {
+		a := fake(t, fakeacp.Options{
+			Models:      []string{"fast", "deep"},
+			IgnoreModel: "deep",
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		p, err := a.process(ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.learnDefaultEffort(ctx(t), p, t.TempDir(), "deep"); err == nil {
+			t.Fatalf("expected error when probe reply stays on fast")
+		}
+		if _, known := a.defaultEffortFor("deep"); known {
+			t.Fatalf("cache polluted for deep after mismatched model")
+		}
+	})
+
+	t.Run("confirmed model without effort hits negative cache", func(t *testing.T) {
+		a := fake(t, fakeacp.Options{
+			Models: []string{"fast", "deep"},
+			ModelEfforts: map[string][]string{
+				"fast": {"low", "high"},
+				"deep": {},
+			},
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		p, err := a.process(ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		def, err := a.learnDefaultEffort(ctx(t), p, t.TempDir(), "deep")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if def != "" {
+			t.Fatalf("got default effort %q, want empty", def)
+		}
+		if got, known := a.defaultEffortFor("deep"); !known || got != "" {
+			t.Fatalf("expected negative cache hit (empty, true), got (%q, %v)", got, known)
+		}
+		list1, err := a.History(ctx(t), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.learnDefaultEffort(ctx(t), p, t.TempDir(), "deep"); err != nil {
+			t.Fatal(err)
+		}
+		list2, err := a.History(ctx(t), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list2) != len(list1) {
+			t.Fatalf("negative cache missed and created another probe session: %d -> %d", len(list1), len(list2))
+		}
+	})
+}
+
+// Canceling the caller context while a probe session is switching models must
+// still send session/close for the probe session using an independent context.
+func TestLearnDefaultEffortClosesProbeOnCancel(t *testing.T) {
+	dir := t.TempDir()
+	a := fake(t, fakeacp.Options{
+		Dir:       dir,
+		Models:    []string{"fast", "deep"},
+		HangModel: "deep",
+	})
+	a.ModelOption, a.EffortOption = "model", "thought_level"
+	p, err := a.process(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeCtx, cancelProbe := context.WithCancel(ctx(t))
+	defer cancelProbe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.learnDefaultEffort(probeCtx, p, t.TempDir(), "deep")
+		done <- err
+	}()
+
+	// Wait until session/new created the probe session and SetConfigOption is in flight.
+	var probeID string
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		list, err := a.History(ctx(t), 10)
+		if err == nil && len(list) > 0 {
+			probeID = list[0].Native
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if probeID == "" {
+		t.Fatal("probe session was not created")
+	}
+
+	cancelProbe()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	closedPath := filepath.Join(dir, "closed.log")
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(closedPath); err == nil && strings.Contains(string(b), probeID) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("probe session %q was not closed after ctx cancellation", probeID)
+}
+
+func readFakeSession(t *testing.T, dir, id string) (model, effort string, turns int) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "sessions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept struct {
+		Sessions map[string]struct {
+			Model  string
+			Effort string
+			Turns  [][2]string
+		}
+	}
+	if err := json.Unmarshal(b, &kept); err != nil {
+		t.Fatal(err)
+	}
+	s, ok := kept.Sessions[id]
+	if !ok {
+		t.Fatalf("session %q not found in sessions.json", id)
+	}
+	return s.Model, s.Effort, len(s.Turns)
+}
+
+// If setting effort fails after the agent may have mutated server-side effort,
+// subsequent turns must not short-circuit on the stale cached effort value.
+func TestUncertainEffortBlocksShortCircuitAndRecovers(t *testing.T) {
+	t.Run("explicit high recovers", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{
+			Dir:            dir,
+			Models:         []string{"fast"},
+			ModelEfforts:   map[string][]string{"fast": {"low", "high"}},
+			OmitEffortOnce: true,
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+		out := &output{}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err == nil {
+			t.Fatal("expected turn 1 to fail when effort option omitted")
+		}
+		if _, effort, turns := readFakeSession(t, dir, out.bound); effort != "low" || turns != 0 {
+			t.Fatalf("after failed turn 1: effort=%q turns=%d, want low/0", effort, turns)
+		}
+
+		// Cached effort is still "high", but effort is uncertain so turn 2 must re-apply "high".
+		s.Native, s.Effort = out.bound, "high"
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+			t.Fatalf("turn 2 recovery failed: %v", err)
+		}
+		if _, effort, turns := readFakeSession(t, dir, out.bound); effort != "high" || turns != 1 {
+			t.Fatalf("after recovery turn 2: effort=%q turns=%d, want high/1", effort, turns)
+		}
+	})
+
+	t.Run("reset to default recovers", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{
+			Dir:            dir,
+			Models:         []string{"fast"},
+			ModelEfforts:   map[string][]string{"fast": {"low", "high"}},
+			OmitEffortOnce: true,
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+		a.Setup, a.Config, a.DefaultModel, a.DefaultEffort, a.KeepDefaultEffort = kept.Keep, kept.KeepConfig, kept.DefaultModel, kept.DefaultEffort, kept.KeepDefaultEffort
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+		out := &output{}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err == nil {
+			t.Fatal("expected turn 1 to fail when effort option omitted")
+		}
+		if _, effort, turns := readFakeSession(t, dir, out.bound); effort != "low" || turns != 0 {
+			t.Fatalf("after failed turn 1: effort=%q turns=%d, want low/0", effort, turns)
+		}
+
+		s.Native, s.Effort = out.bound, ""
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+			t.Fatalf("turn 2 reset recovery failed: %v", err)
+		}
+		if _, effort, turns := readFakeSession(t, dir, out.bound); effort != "high" || turns != 1 {
+			t.Fatalf("after reset turn 2: effort=%q turns=%d, want high/1", effort, turns)
+		}
+	})
+
+	t.Run("continued missing option keeps blocking", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{
+			Dir:             dir,
+			Models:          []string{"fast"},
+			ModelEfforts:    map[string][]string{"fast": {"low", "high"}},
+			OmitEffortOnSet: true,
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+		out := &output{}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err == nil {
+			t.Fatal("expected turn 1 to fail")
+		}
+		s.Native, s.Effort = out.bound, "high"
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err == nil {
+			t.Fatal("expected turn 2 to keep failing when reply still omits effort")
+		}
+		if _, statErr := os.Stat(a.transcriptPath(out.bound)); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("prompt written despite continued missing effort receipt, stat=%v", statErr)
+		}
+	})
+}
+
+// Effort uncertainty is scoped to the model where setting effort failed:
+// switching to an effortless model succeeds, while returning to the original
+// model still requires re-verifying effort without short-circuiting or treating
+// a missing effort reply as unsupported.
+func TestUncertainEffortCrossModelRecovery(t *testing.T) {
+	t.Run("switch to effortless planner succeeds and returning to fast re-verifies", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{
+			Dir:            dir,
+			Modes:          []string{"default"},
+			Models:         []string{"fast", "planner"},
+			ModelEfforts:   map[string][]string{"fast": {"low", "high"}, "planner": {}},
+			OmitEffortOnce: true,
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+		a.Setup, a.Config, a.DefaultModel, a.DefaultEffort, a.KeepDefaultEffort = kept.Keep, kept.KeepConfig, kept.DefaultModel, kept.DefaultEffort, kept.KeepDefaultEffort
+
+		// Turn 1: fast sets low, reply omits effort -> blocked, 0 prompts, fast marked uncertain.
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+		out := &output{}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err == nil {
+			t.Fatal("expected turn 1 on fast to fail when effort option omitted")
+		}
+		if model, effort, turns := readFakeSession(t, dir, out.bound); model != "fast" || effort != "low" || turns != 0 {
+			t.Fatalf("after turn 1: model=%q effort=%q turns=%d, want fast/low/0", model, effort, turns)
+		}
+		open := a.cur.Load().open
+		if !open.isEffortUncertain(out.bound, "fast") {
+			t.Fatal("expected fast effort to be marked uncertain after turn 1")
+		}
+
+		// Turn 2: switch same session to planner (no effort), Effort="" -> must succeed,
+		// while preserving fast's uncertain effort obligation.
+		s.Native, s.Model, s.Effort = out.bound, "planner", ""
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+			t.Fatalf("turn 2 on effortless planner failed: %v", err)
+		}
+		if model, _, turns := readFakeSession(t, dir, out.bound); model != "planner" || turns != 1 {
+			t.Fatalf("after turn 2: model=%q turns=%d, want planner/1", model, turns)
+		}
+		if got := summary(items(t, a, s)); !strings.Contains(got, "Heard: two [default planner]") {
+			t.Fatalf("turn 2 did not run on planner: %s", got)
+		}
+		if !open.isEffortUncertain(out.bound, "fast") {
+			t.Fatal("switching to planner must not clear fast's uncertain effort flag")
+		}
+
+		// Turn 3: return to fast choosing "low" (same value reported by model switch reply) ->
+		// must NOT short-circuit; must call setConfig(effort, low) to confirm and clear uncertain flag.
+		s.Model, s.Effort = "fast", "low"
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "three"}, &output{}); err != nil {
+			t.Fatalf("turn 3 back on fast failed: %v", err)
+		}
+		if open.isEffortUncertain(out.bound, "fast") {
+			t.Fatal("expected fast uncertain effort flag to clear only after confirmed setConfig")
+		}
+		if model, effort, turns := readFakeSession(t, dir, out.bound); model != "fast" || effort != "low" || turns != 2 {
+			t.Fatalf("after turn 3: model=%q effort=%q turns=%d, want fast/low/2", model, effort, turns)
+		}
+	})
+
+	t.Run("returning to fast with missing effort reply stays blocked", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{
+			Dir:             dir,
+			Models:          []string{"fast", "planner"},
+			ModelEfforts:    map[string][]string{"fast": {"low", "high"}, "planner": {}},
+			OmitEffortOnSet: true,
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
+		a.Setup, a.Config, a.DefaultModel, a.DefaultEffort, a.KeepDefaultEffort = kept.Keep, kept.KeepConfig, kept.DefaultModel, kept.DefaultEffort, kept.KeepDefaultEffort
+
+		// Turn 1: fast fails with missing effort receipt.
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+		out := &output{}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err == nil {
+			t.Fatal("expected turn 1 on fast to fail")
+		}
+
+		// Turn 2: planner genuinely has no effort and succeeds.
+		s.Native, s.Model, s.Effort = out.bound, "planner", ""
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+			t.Fatalf("turn 2 on planner failed: %v", err)
+		}
+		if _, _, turns := readFakeSession(t, dir, out.bound); turns != 1 {
+			t.Fatalf("after turn 2: turns=%d, want 1", turns)
+		}
+
+		// Turn 3: back to fast with Effort="" where reply still omits effort ->
+		// must NOT treat fast as unsupported; must stay blocked with 0 new prompts.
+		s.Model, s.Effort = "fast", ""
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "three"}, &output{}); err == nil {
+			t.Fatal("expected turn 3 back on fast to stay blocked when effort reply is omitted")
+		}
+		if _, _, turns := readFakeSession(t, dir, out.bound); turns != 1 {
+			t.Fatalf("prompt sent on fast despite omitted effort receipt: turns=%d, want 1", turns)
+		}
+	})
+}
+
+// If switching models fails after the agent may have mutated server-side model,
+// switching back to the previously cached model must not short-circuit.
+func TestUncertainModelBlocksShortCircuitAndRecovers(t *testing.T) {
+	t.Run("model switch back recovers", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{
+			Dir:           dir,
+			Modes:         []string{"default"},
+			Models:        []string{"fast", "deep"},
+			OmitModelOnce: true,
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "deep"}
+		out := &output{}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err == nil {
+			t.Fatal("expected turn 1 to fail when model option omitted")
+		}
+		if model, _, turns := readFakeSession(t, dir, out.bound); model != "deep" || turns != 0 {
+			t.Fatalf("after failed turn 1: model=%q turns=%d, want deep/0", model, turns)
+		}
+
+		// Cached model is still "fast", but model is uncertain so turn 2 must re-apply "fast".
+		s.Native, s.Model = out.bound, "fast"
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+			t.Fatalf("turn 2 recovery failed: %v", err)
+		}
+		if model, _, turns := readFakeSession(t, dir, out.bound); model != "fast" || turns != 1 {
+			t.Fatalf("after recovery turn 2: model=%q turns=%d, want fast/1", model, turns)
+		}
+		if got := summary(items(t, a, s)); !strings.Contains(got, "Heard: two [default fast]") {
+			t.Fatalf("turn 2 did not run on fast: %s", got)
+		}
+	})
+
+	t.Run("continued missing model keeps blocking", func(t *testing.T) {
+		dir := t.TempDir()
+		a := fake(t, fakeacp.Options{
+			Dir:            dir,
+			Models:         []string{"fast", "deep"},
+			OmitModelOnSet: true,
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "deep"}
+		out := &output{}
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err == nil {
+			t.Fatal("expected turn 1 to fail")
+		}
+		s.Native, s.Model = out.bound, "fast"
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err == nil {
+			t.Fatal("expected turn 2 to keep failing when reply still omits model")
+		}
+		if _, statErr := os.Stat(a.transcriptPath(out.bound)); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("prompt written despite continued missing model receipt, stat=%v", statErr)
+		}
+	})
+}
+
+// Concurrent cold-cache probes for the same model coalesce into one probe;
+// if the leader is canceled, an active waiter retries and succeeds; if a waiter
+// cancels, the leader and other waiters still succeed with one probe session.
+func TestProbeFlightCoalescingAndCancellation(t *testing.T) {
+	waitFlight := func(a *Agent, model string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			a.defEffortsMu.Lock()
+			inFlight := a.probeFlight[model] != nil
+			a.defEffortsMu.Unlock()
+			if inFlight {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("probeFlight[%q] never started", model)
+	}
+
+	t.Run("leader cancel hands off to waiter", func(t *testing.T) {
+		a := fake(t, fakeacp.Options{
+			Models:        []string{"fast", "deep"},
+			HangModelOnce: "deep",
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		p, err := a.process(ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cwd := t.TempDir()
+		leaderCtx, cancelLeader := context.WithCancel(ctx(t))
+		defer cancelLeader()
+
+		type res struct {
+			effort string
+			err    error
+		}
+		leaderCh := make(chan res, 1)
+		waiterCh := make(chan res, 1)
+		go func() {
+			e, err := a.learnDefaultEffort(leaderCtx, p, cwd, "deep")
+			leaderCh <- res{e, err}
+		}()
+		waitFlight(a, "deep")
+		go func() {
+			e, err := a.learnDefaultEffort(ctx(t), p, cwd, "deep")
+			waiterCh <- res{e, err}
+		}()
+
+		// Wait until the leader's probe session is created, then cancel the leader.
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if list, err := a.History(ctx(t), 10); err == nil && len(list) > 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancelLeader()
+
+		if r := <-leaderCh; !errors.Is(r.err, context.Canceled) {
+			t.Fatalf("leader got (%q, %v), want context.Canceled", r.effort, r.err)
+		}
+		if r := <-waiterCh; r.err != nil || r.effort != "high" {
+			t.Fatalf("waiter takeover got (%q, %v), want (high, nil)", r.effort, r.err)
+		}
+	})
+
+	t.Run("waiter cancel does not disturb leader or sibling", func(t *testing.T) {
+		gateFile := filepath.Join(t.TempDir(), "release")
+		a := fake(t, fakeacp.Options{
+			Models:    []string{"fast", "deep"},
+			GateModel: map[string]string{"deep": gateFile},
+		})
+		a.ModelOption, a.EffortOption = "model", "thought_level"
+		p, err := a.process(ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cwd := t.TempDir()
+		type res struct {
+			effort string
+			err    error
+		}
+		leaderCh := make(chan res, 1)
+		w1Ch := make(chan res, 1)
+		w2Ch := make(chan res, 1)
+
+		go func() {
+			e, err := a.learnDefaultEffort(ctx(t), p, cwd, "deep")
+			leaderCh <- res{e, err}
+		}()
+		waitFlight(a, "deep")
+
+		w1Ctx, cancelW1 := context.WithCancel(ctx(t))
+		go func() {
+			e, err := a.learnDefaultEffort(w1Ctx, p, cwd, "deep")
+			w1Ch <- res{e, err}
+		}()
+		go func() {
+			e, err := a.learnDefaultEffort(ctx(t), p, cwd, "deep")
+			w2Ch <- res{e, err}
+		}()
+
+		cancelW1()
+		if r := <-w1Ch; !errors.Is(r.err, context.Canceled) {
+			t.Fatalf("canceled waiter got (%q, %v), want context.Canceled", r.effort, r.err)
+		}
+
+		// Release the single gated probe; both leader and sibling waiter must succeed.
+		if err := os.WriteFile(gateFile, []byte("go"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if r := <-leaderCh; r.err != nil || r.effort != "high" {
+			t.Fatalf("leader got (%q, %v), want (high, nil)", r.effort, r.err)
+		}
+		if r := <-w2Ch; r.err != nil || r.effort != "high" {
+			t.Fatalf("sibling waiter got (%q, %v), want (high, nil)", r.effort, r.err)
+		}
+		list, err := a.History(ctx(t), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) != 1 {
+			t.Fatalf("expected 1 coalesced probe session, got %d", len(list))
+		}
+	})
 }

@@ -67,6 +67,41 @@ func TestTurnBegunOnItsOwnIsFollowed(t *testing.T) {
 	}
 }
 
+func TestDormantCleansAProcessThatExitedAtRest(t *testing.T) {
+	h := heldHarness(t)
+	if _, err := h.turn(ctx(t), "one"); err != nil {
+		t.Fatal(err)
+	}
+	p := h.running(sid)
+	p.h.Kill()
+	select {
+	case <-p.done:
+	case <-ctx(t).Done():
+		t.Fatal("process did not exit")
+	}
+	if !h.agent.Dormant(ctx(t), h.ref) {
+		t.Fatal("exited resting process still blocks dormancy")
+	}
+	if h.running(sid) != nil {
+		t.Fatal("dead process was not removed")
+	}
+}
+
+type failedArchiveBind struct{ *recorder }
+
+func (failedArchiveBind) Bind(string) error { return context.Canceled }
+
+func TestArchiveAfterFirstBindFails(t *testing.T) {
+	h := heldHarness(t)
+	output := failedArchiveBind{&recorder{h: h}}
+	if err := h.agent.Turn(ctx(t), h.ref, app.Prompt{Text: "one"}, output); err != context.Canceled {
+		t.Fatalf("bind: %v", err)
+	}
+	if err := h.agent.StopForArchive(ctx(t), h.ref); err != nil || !h.agent.Dormant(ctx(t), h.ref) {
+		t.Fatalf("archive after failed bind: %v", err)
+	}
+}
+
 // A turn of the Node's given while one Claude Code began on its own goes
 // unfollowed takes that one in and ends with its own reply, not the
 // other's.
@@ -249,5 +284,27 @@ func TestInputDuringPendingWake(t *testing.T) {
 				t.Fatal("still awake")
 			}
 		})
+	}
+}
+
+func TestResumedInputWaitsForItsReplyAfterBackgroundCleanup(t *testing.T) {
+	h := newHarness(t)
+	got, err := h.turn(ctx(t), "after-background")
+	if err != nil || !replied(got, "after-background") {
+		t.Fatalf("resumed turn ended at background cleanup: %v, %q", err, got)
+	}
+}
+
+func TestQueuedInputDoesNotHideFailureOrItsOwnEmptyResult(t *testing.T) {
+	for _, tc := range []struct{ started, failed bool }{{false, true}, {true, false}} {
+		tr := &turn{ctx: t.Context(), inputID: "mine"}
+		_, _ = tr.handle(frame{Type: "command_lifecycle", CommandUUID: "mine", State: "queued"})
+		if tc.started {
+			_, _ = tr.handle(frame{Type: "command_lifecycle", CommandUUID: "mine", State: "started"})
+		}
+		done, err := tr.handle(frame{Type: "result", Subtype: "success", IsError: tc.failed, Turns: new(int)})
+		if !done || (err != nil) != tc.failed {
+			t.Fatalf("input %+v: done=%v err=%v", tc, done, err)
+		}
 	}
 }

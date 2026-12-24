@@ -51,22 +51,21 @@ func TestAStartedSessionIsNoRiskierThanItsStarter(t *testing.T) {
 	}
 }
 
-func TestStartsGoAtMostTwoDeep(t *testing.T) {
+func TestAgentStartsAtAnyDepth(t *testing.T) {
 	f, _ := newMessagingFixture(t)
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		s, err := loadSession(tx, sidA)
+	id := sidA
+	for range 5 {
+		got := f.call(id, "session_create", map[string]any{"parent": f.app.sessionURI(id), "prompt": "go", "wait_seconds": 4})
+		child, err := uri.Parse(got["session"].(string))
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		s.Depth = maxDepth
-		return saveSession(tx, s)
-	}); err != nil {
-		t.Fatal(err)
+		id = child.Session.String()
 	}
-	f.send(sidA, `call session_create {"prompt":"go"}`)
-	f.waitIdle(sidA)
-	if said := f.said(sidA); !strings.Contains(said, "refused (too_deep)") {
-		t.Fatalf("A said %q", said)
+	f.send(id, `call session_create {"prompt":"go","permission":"full"}`)
+	f.waitIdle(id)
+	if said := f.said(id); !strings.Contains(said, "refused (forbidden)") {
+		t.Fatalf("deep starter said %q", said)
 	}
 }
 
@@ -129,7 +128,7 @@ func TestAStartedSessionOfItsOwnIsStoppedOnlyAsTheUserLets(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := f.session(p.Session.String())
-	// It still counts toward how deep A's sessions go.
+	// An independent start still records its depth.
 	if s.GetParent() != "" || s.GetDepth() != 1 {
 		t.Fatalf("started: %v", s)
 	}

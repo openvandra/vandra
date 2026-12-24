@@ -22,9 +22,8 @@ import {
   removeAgent,
   updateAgent,
 } from "@vandra/app";
-import { useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { CodeReadout } from "@/components/code-readout";
-import { CopyButton } from "@/components/copy-button";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +35,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FieldError } from "@/components/ui/field";
 import {
   Item,
   ItemActions,
@@ -51,12 +49,18 @@ import {
 } from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { Masked, MaskedText, useMasking } from "../shared/Masked.tsx";
+import { copyPrivateText, privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { ItemsSkeleton } from "../shared/Skeletons.tsx";
 import { CustomAgentDialog, ProgramPathDialog } from "./AgentDialogs.tsx";
+import { AntigravityMode } from "./AntigravitySettings.tsx";
 import { agentIcon } from "./agentIcon.tsx";
 import { Facts } from "./Facts.tsx";
 import {
+  type AddableRecipe,
   type AgentAction,
   type AgentLine,
   addable,
@@ -64,7 +68,9 @@ import {
   foundName,
   phaseProgress,
 } from "./machineAgents.ts";
+import { networkAntigravity } from "./nodeModels.ts";
 import { type SignInState, useAgentSignIn } from "./useAgentSignIn.ts";
+import { BridgeNodes } from "./useBridging.ts";
 import { useMachineAgents } from "./useMachineAgents.ts";
 
 type Dialog = { kind: "path"; line: AgentLine } | { kind: "custom"; acp: boolean } | undefined;
@@ -77,6 +83,7 @@ export function MachineAgents({ client }: { client: Remote }) {
   const [open, setOpen] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>();
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { models } = useContext(BridgeNodes);
   // run sends an intent; what comes of it shows in the Node's rows, and
   // a refusal under the row it was for.
   const run = async (id: string, intent: Promise<CommandOutcome>) => {
@@ -155,6 +162,15 @@ export function MachineAgents({ client }: { client: Remote }) {
               )
             }
             onAnotherPath={() => setDialog({ kind: "path", line })}
+            antigravity={
+              antigravityAgent(line) && (
+                <AntigravityMode
+                  client={client}
+                  held={networkAntigravity(models.values())}
+                  id={`antigravity-mode-${line.id}`}
+                />
+              )
+            }
             signIn={signIn.state?.agent === line.id ? signIn.state : undefined}
             onSignInCancel={signIn.cancel}
             error={errors[line.id]}
@@ -166,7 +182,7 @@ export function MachineAgents({ client }: { client: Remote }) {
             void run(
               "+",
               addAgent(client, {
-                id: r.id,
+                id: r.agentId,
                 name: r.name,
                 source: { case: "recipe", value: r.id },
                 enabled: true,
@@ -175,7 +191,7 @@ export function MachineAgents({ client }: { client: Remote }) {
           }
           onCustom={(acp) => setDialog({ kind: "custom", acp })}
         />
-        {errors["+"] && <FieldError className="col-span-full">{errors["+"]}</FieldError>}
+        {errors["+"] && <PrivateError className="col-span-full">{errors["+"]}</PrivateError>}
       </ItemGroup>
       {dialog?.kind === "path" && (
         <ProgramPathDialog
@@ -234,6 +250,11 @@ function Version({ line }: { line: AgentLine }) {
   );
 }
 
+// The Network's Antigravity mode belongs to both of its agents: the one
+// that runs in a terminal and the one over ACP.
+const antigravityAgent = (line: AgentLine) =>
+  line.recipe?.id === "agy" || line.recipe?.id === "agy-acp";
+
 function AgentRow({
   line,
   open,
@@ -243,6 +264,7 @@ function AgentRow({
   onRefresh,
   onRemove,
   onAnotherPath,
+  antigravity,
   signIn,
   onSignInCancel,
   error,
@@ -255,17 +277,21 @@ function AgentRow({
   onRefresh: () => void;
   onRemove: () => void;
   onAnotherPath: () => void;
+  antigravity: ReactNode;
   signIn: SignInState;
   onSignInCancel: () => void;
   error: string | undefined;
 }) {
+  const masked = useMasking();
   const { action, operation } = line;
   // The account, or else what stands in the agent's way.
   const said =
     line.account ||
-    (line.status.tone === "destructive" || line.status.tone === "neutral"
-      ? line.status.label
-      : line.note);
+    (masked
+      ? "***"
+      : line.status.tone === "destructive" || line.status.tone === "neutral"
+        ? line.status.label
+        : line.note);
   // A phone's second line: under a progress bar, the version alone.
   const phoneSaid = operation ? "" : said;
   const versioned = !!(line.version || line.latest);
@@ -287,13 +313,13 @@ function AgentRow({
           </ItemTitle>
           {operation?.phase === AgentPhase.WAITING && operation.wait && (
             <ItemDescription className="line-clamp-none wrap-anywhere">
-              {line.status.label}
+              {privateText(line.status.label, masked)}
             </ItemDescription>
           )}
           {operation && (
             <Progress
               value={phaseProgress(operation.phase)}
-              aria-label={line.status.label}
+              aria-label={privateText(line.status.label, masked)}
               className="w-full"
             />
           )}
@@ -303,7 +329,7 @@ function AgentRow({
             <ItemDescription phoneOnly className="tabular-nums">
               <Version line={line} />
               {phoneSaid && versioned && " · "}
-              {phoneSaid}
+              <MaskedText value={phoneSaid} />
             </ItemDescription>
           )}
         </ItemContent>
@@ -316,8 +342,13 @@ function AgentRow({
         <ItemMeta align="start" hideBelow="lg">
           {line.method}
         </ItemMeta>
-        <ItemMeta align="start" hideBelow="md" className="max-w-48 truncate" title={said}>
-          {said}
+        <ItemMeta
+          align="start"
+          hideBelow="md"
+          className="max-w-48 truncate"
+          title={masked ? undefined : said}
+        >
+          <MaskedText value={said} />
         </ItemMeta>
         <ItemActions>
           {action && !(action.kind === "signIn" && signIn) && (
@@ -329,7 +360,11 @@ function AgentRow({
               {actionLabel(action)}
             </Button>
           )}
-          <StatusMark tone={line.status.tone} busy={line.status.busy} label={line.status.label} />
+          <StatusMark
+            tone={line.status.tone}
+            busy={line.status.busy}
+            label={privateText(line.status.label, masked)}
+          />
           <AgentMenu
             line={line}
             onSignIn={
@@ -343,8 +378,15 @@ function AgentRow({
         </ItemActions>
       </Item>
       {signIn && <SignInPanel state={signIn} onCancel={onSignInCancel} />}
-      {open && <AgentDetail line={line} onConfigure={onConfigure} onAnotherPath={onAnotherPath} />}
-      {error && <FieldError className="col-span-full ps-8">{error}</FieldError>}
+      {open && (
+        <AgentDetail
+          line={line}
+          onConfigure={onConfigure}
+          onAnotherPath={onAnotherPath}
+          antigravity={antigravity}
+        />
+      )}
+      {error && <PrivateError className="col-span-full ps-8">{error}</PrivateError>}
     </>
   );
 }
@@ -388,7 +430,7 @@ function AgentMenu({
           {t("agents.check")}
         </DropdownMenuItem>
         {path && (
-          <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(path)}>
+          <DropdownMenuItem onClick={() => void copyPrivateText(path)}>
             <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} />
             {t("agents.copyPath")}
           </DropdownMenuItem>
@@ -436,12 +478,15 @@ function SignInPanel({
   onCancel: () => void;
 }) {
   const now = useNow();
+  const masked = useMasking();
   const c = state.challenge;
   return (
     <div className="col-span-full my-2 flex flex-wrap items-end gap-4 rounded-lg bg-muted p-4">
       <div className="flex min-w-0 flex-col gap-2">
         {state.problem !== undefined ? (
-          <FieldError>{t("agents.signInFailed", { problem: state.problem })}</FieldError>
+          <PrivateError>{t("agents.signInFailed", { problem: state.problem })}</PrivateError>
+        ) : masked ? (
+          "***"
         ) : c ? (
           <>
             <span className="flex items-center gap-2 text-muted-foreground text-sm tabular-nums">
@@ -497,11 +542,14 @@ function AgentDetail({
   line,
   onConfigure,
   onAnotherPath,
+  antigravity,
 }: {
   line: AgentLine;
   onConfigure: (change: { enabled?: boolean; installation?: string }) => void;
   onAnotherPath: () => void;
+  antigravity: ReactNode;
 }) {
+  const masked = useMasking();
   const c = line.current;
   const program = line.custom
     ? [line.custom.executable, ...line.custom.args].join(" ")
@@ -509,7 +557,9 @@ function AgentDetail({
   return (
     <div className="col-span-full flex flex-wrap items-center gap-x-2 gap-y-1 ps-8 pb-2 text-muted-foreground text-sm">
       {line.custom ? (
-        <span className="min-w-0 truncate px-2 font-mono text-foreground">{program}</span>
+        <span className="min-w-0 truncate px-2 font-mono text-foreground">
+          <MaskedText value={program} />
+        </span>
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -522,7 +572,9 @@ function AgentDetail({
               />
             }
           >
-            <span className="truncate">{program || t("agents.automatic")}</span>
+            <span className="truncate">
+              <MaskedText value={program || t("agents.automatic")} />
+            </span>
             <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" sheetTitle={t("agents.program")}>
@@ -533,7 +585,7 @@ function AgentDetail({
               <DropdownMenuRadioItem value="">{t("agents.automatic")}</DropdownMenuRadioItem>
               {line.candidates.map((p) => (
                 <DropdownMenuRadioItem key={p.id} value={p.id} className="font-mono">
-                  {p.path}
+                  <MaskedText value={p.path} />
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -543,11 +595,16 @@ function AgentDetail({
         </DropdownMenu>
       )}
       <Facts
-        items={[...(c ? [foundName(c.found), c.runtime] : []), line.method, line.email].filter(
-          Boolean,
-        )}
+        items={[
+          ...(c ? [foundName(c.found), c.runtime] : []),
+          line.method,
+          line.email && <Masked value={line.email} />,
+        ].filter(Boolean)}
       />
-      {line.note && <p className="order-last basis-full px-2 break-words">{line.note}</p>}
+      {line.note && (
+        <p className="order-last basis-full px-2 break-words">{privateText(line.note, masked)}</p>
+      )}
+      {antigravity}
       <span className="ms-auto flex items-center gap-2">
         <label htmlFor={`agent-on-${line.id}`}>{t("agents.on")}</label>
         <Switch
@@ -565,8 +622,8 @@ function AddAgentMenu({
   onRecipe,
   onCustom,
 }: {
-  recipes: { id: string; name: string }[];
-  onRecipe: (r: { id: string; name: string }) => void;
+  recipes: AddableRecipe[];
+  onRecipe: (r: AddableRecipe) => void;
   onCustom: (acp: boolean) => void;
 }) {
   return (

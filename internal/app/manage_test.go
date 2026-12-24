@@ -37,7 +37,7 @@ func TestClosedSessionsAreListedAgainWhenSentTo(t *testing.T) {
 	f.must("session.send", send("one"))
 	f.started("one")
 	// Not while its turn runs.
-	f.reject("running", "session.archive", &apppb.ArchiveSession{SessionId: sid})
+	f.reject(codeNotIdle, "session.archive", &apppb.ArchiveSession{SessionId: sid})
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	f.must("session.archive", &apppb.ArchiveSession{SessionId: sid})
@@ -144,7 +144,7 @@ func TestSessionCreateWithParentAndPrompt(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(otherSid)
 
-	// Valid grandchild at depth 2 succeeds, but depth 3 (parent.Depth >= maxDepth) is refused.
+	// Depth is recorded across successive starts.
 	grandchildID := "grandchildaaaaaaaaaaaaaaaa"
 	f.must("session.create", &apppb.CreateSession{
 		Id:     grandchildID,
@@ -160,12 +160,21 @@ func TestSessionCreateWithParentAndPrompt(t *testing.T) {
 	f.agent.release <- nil
 	f.waitIdle(grandchildID)
 
-	f.reject("too_deep", "session.create", &apppb.CreateSession{
+	great := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{
+		Id:     great,
 		Agent:  "gate",
 		Cwd:    dir,
 		Parent: f.app.sessionURI(grandchildID),
-		Prompt: "too deep",
+		Prompt: "great grandchild",
 	})
+	f.started("great grandchild")
+	f.agent.release <- nil
+	f.waitIdle(great)
+	if got := f.session(great); got.Depth != 3 || got.Permission != "ask" {
+		t.Fatalf("great grandchild: %v", got)
+	}
+	f.reject("forbidden", "session.create", &apppb.CreateSession{Agent: "gate", Cwd: dir, Parent: f.app.sessionURI(great), Permission: "full", Prompt: "go"})
 }
 
 type unleveledAgent struct{ Agent }
@@ -201,4 +210,22 @@ func TestSessionCreateWithUnleveledParentHasNoPermissionCap(t *testing.T) {
 	f.started("child of unleveled parent")
 	f.agent.release <- nil
 	f.waitIdle(otherSid)
+}
+
+func TestChildSessionKeepsExitPrivacy(t *testing.T) {
+	f := newFixture(t)
+	dir := f.t.TempDir()
+	sealed := "sealed"
+	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Cwd: dir, ExitPrivacy: &sealed})
+	parent := f.app.sessionURI(sid)
+	const inherits = "inheritsaaaaaaaaaaaaaaaaaa"
+	f.must("session.create", &apppb.CreateSession{Id: inherits, Agent: "gate", Cwd: dir, Parent: parent, Prompt: "hi"})
+	if got := f.session(inherits).GetExitPrivacy(); got != sealed {
+		t.Fatalf("child privacy %q", got)
+	}
+	for _, weaker := range []string{"", "private", "private-strict"} {
+		f.reject("invalid", "session.create", &apppb.CreateSession{Agent: "gate", Cwd: dir, Parent: parent, Prompt: "hi", ExitPrivacy: &weaker})
+	}
+	stricter := "sealed-strict"
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Cwd: dir, Parent: parent, Prompt: "hi", ExitPrivacy: &stricter})
 }

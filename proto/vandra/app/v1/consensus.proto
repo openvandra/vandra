@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+option go_package = "github.com/Bowl42/vandra/internal/apppb";
+
+// The Nodes of a Network that are members of its consensus group send one
+// another the group's messages; only the Network's other Nodes may.
+
+// Query "consensus.recv" hands this Node a batch of the group's messages
+// from the asking Node: at most 256, each at most 1 MiB and 1 byte.
+message ConsensusMessages {
+  repeated bytes messages = 1;
+}
+
+// ConsensusStatus is this Node's place in the consensus group, the row
+// "status" of collection "consensus".
+message ConsensusStatus {
+  // member is false for a Node that holds no configuration yet.
+  bool member = 1;
+  // epoch_n and epoch_node name the group's epoch.
+  uint64 epoch_n = 2;
+  uint64 epoch_node = 3;
+  // role is "voter", "learner" or "witness".
+  string role = 4;
+  uint64 term = 5;
+  // leader is the consensus id of the member this Node follows, 0 if none.
+  uint64 leader = 6;
+  bool leads = 7;
+  uint64 commit = 8;
+  uint64 applied = 9;
+  // fresh is whether this Node may widen from the document, and
+  // stamp_age_ms how old its proof of that is.
+  bool fresh = 10;
+  int64 stamp_age_ms = 11;
+  // diverged is a state hash that differed from a member's.
+  bool diverged = 12;
+  // stopped is a Node whose store or log failed.
+  bool stopped = 13;
+  // id is this Node's consensus id.
+  uint64 id = 14;
+}

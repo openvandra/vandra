@@ -89,10 +89,6 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	t.inputID = input["uuid"].(string)
 	err = a.follow(t, s, frames)
 	p.rest(err)
-	if s.Provider == nil && needsSignIn(err) {
-		a.loginFailed.Store(time.Now().UnixNano())
-		return signInError{err}
-	}
 	return err
 }
 
@@ -120,13 +116,19 @@ func (a *Agent) follow(t *turn, s app.SessionRef, frames <-chan frame) error {
 			case !done && err != nil:
 				p.failed()
 				return err
-			case done && err != nil && grace != nil:
-				return ctx.Err()
-			case done:
-				if err == nil && !t.stopped.Load() {
-					a.learnWindow(s, t, f)
+			case done && err == app.ErrTurnStopped:
+				return err
+			case done && err != nil:
+				// The Node shows cancellation from the turn context. Keep
+				// an explicit OAuth denial received during interrupt grace.
+				err = a.turnFailure(s, f, err)
+				if grace != nil && !errors.Is(err, app.ErrOAuthRevoked) && !errors.Is(err, app.ErrOAuthExpired) {
+					return ctx.Err()
 				}
 				return err
+			case done:
+				a.learnWindow(s, t, f)
+				return nil
 			}
 		case <-tick.C:
 			if err := t.flush(); err != nil {
@@ -178,6 +180,7 @@ type turn struct {
 	// come before this turn's.
 	owed    int
 	inputID string
+	queued  bool
 	// retrying and compacting say a retry or a compaction shows live.
 	retrying, compacting bool
 }
@@ -207,9 +210,16 @@ func (t *turn) handle(f frame) (bool, error) {
 	// Claude Code can take our input between steps of the last pending
 	// turn. Its result then answers both. A queued command alone may
 	// still run separately.
-	if t.owed == 1 && (f.Type == "user" && f.IsReplay && f.UUID == t.inputID ||
-		f.Type == "command_lifecycle" && f.State == "completed" && f.CommandUUID == t.inputID) {
-		t.owed = 0
+	lifecycle := f.Type == "command_lifecycle" && t.inputID != "" && f.CommandUUID == t.inputID
+	if lifecycle {
+		t.queued = f.State == "queued"
+	}
+	replayed := f.Type == "user" && f.IsReplay && t.inputID != "" && f.UUID == t.inputID
+	if replayed || lifecycle && f.State == "completed" {
+		t.queued = false
+		if t.owed == 1 {
+			t.owed = 0
+		}
 	}
 	switch f.Type {
 	case "rate_limit_event":
@@ -236,7 +246,13 @@ func (t *turn) handle(f frame) (bool, error) {
 			return false, nil
 		}
 		if t.stopped.Load() {
-			return true, nil // ended as the user asked, which Claude Code reports as an error
+			return true, app.ErrTurnStopped
+		}
+		// On resume Claude Code can finish reporting an interrupted
+		// background task while our input still waits in its queue.
+		if t.queued && t.ctx.Err() == nil && f.Subtype == "success" && !f.IsError &&
+			f.Turns != nil && *f.Turns == 0 {
+			return false, nil
 		}
 		switch {
 		case f.Subtype != "success":
@@ -432,7 +448,7 @@ func (t *turn) results(f frame) error {
 		if c.Type != "tool_result" {
 			continue
 		}
-		if it := toolResult(itemID(f.UUID, j), c); it != nil {
+		if it := toolResult(itemID(f.UUID, j), c, nil); it != nil {
 			if err := t.out.Live(app.Live{Item: it}); err != nil {
 				return err
 			}

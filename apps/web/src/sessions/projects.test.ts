@@ -22,6 +22,7 @@ import {
   pastIn,
   projectsOf,
   resumeCommand,
+  sessionHeading,
   sessionStatus,
   sessionTitle,
   unlistedOf,
@@ -38,6 +39,13 @@ it("distinguishes unbound native sessions and preserves native and manual titles
   const base = { nativeTerminal: true, cwd: "/work/orchard", title: "Antigravity CLI terminal" };
   const a = create(SessionSchema, { ...base, id: "aaaaaa1" });
   const b = create(SessionSchema, { ...base, id: "bbbbbb2" });
+  const user = "alex";
+  const home = { ...a, cwd: `/home/${user}` };
+  expect(sessionHeading(home)).toEqual({ title: "alex · aaaaaa", maskedTitle: "*** · aaaaaa" });
+  expect(sessionHeading({ ...home, named: true, title: "My terminal" })).toEqual({
+    title: "My terminal",
+  });
+  expect(sessionHeading({ ...home, branch: "feature" })).toEqual({ title: "feature · aaaaaa" });
   expect(sessionTitle(a)).toBe("orchard · aaaaaa");
   expect(sessionTitle(b)).toBe("orchard · bbbbbb");
   expect(sessionTitle({ ...a, named: true })).toBe(base.title);
@@ -356,6 +364,19 @@ describe("nestUnder", () => {
     ]);
     // One the person added stays, empty.
     expect(emptiedByNesting(before[1]!, after[1]!, true)).toBe(false);
+  });
+
+  it("keeps every member of a cycle reachable exactly once, including its descendants", () => {
+    const parents: Record<string, string> = { a: "b", b: "c", c: "a", d: "a" };
+    const [rows] = nestUnder([["a", "b", "c", "d"].map(row)], (id) => parents[id]);
+    expect(tree(rows!)).toEqual([{ a: [{ c: ["b"] }, "d"] }]);
+  });
+
+  it("summarizes a deep chain without recursive traversal", () => {
+    const rows = Array.from({ length: 12000 }, (_, i) => row(String(i)));
+    const [nested] = nestUnder([rows], (id) => (id === "0" ? undefined : String(Number(id) - 1)));
+    const [root] = fewerChildren(nested!, "11999");
+    expect(root?.summary).toMatchObject({ total: 11999, current: true });
   });
 
   it("keeps at the top one whose starter is elsewhere or itself", () => {

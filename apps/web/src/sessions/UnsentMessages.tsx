@@ -1,6 +1,8 @@
 import type { SentFile } from "@vandra/app";
 import { ComposerQueue } from "@/components/composer-queue";
 import type { Unsent } from "../node/keptCommands.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { useImageSources } from "./images.tsx";
 import { queueLabels } from "./QueuedMessages.tsx";
@@ -27,6 +29,7 @@ export function UnsentMessages({
   onRemove: (id: string) => void;
   onLoad: (text: string, attachments: SentFile[], waiting: Unsent["waiting"]) => void;
 }) {
+  const masked = useMasking();
   const shown = shownUnsent(unsent, session);
   const srcs = useImageSources(queuedImages(shown.flatMap((u) => u.attachments)));
   if (shown.length === 0) return null;
@@ -36,7 +39,13 @@ export function UnsentMessages({
         id: u.id,
         text: u.text,
         ...(u.rejected
-          ? { time: uploadFailure({ code: u.code, message: u.rejected }, machine) ?? u.rejected }
+          ? {
+              time: privateText(
+                uploadFailure({ code: u.code, message: u.rejected }, machine) ??
+                  (u.unanswered ? t("unsent.failed", { name: machine }) : u.rejected),
+                masked,
+              ),
+            }
           : {}),
         attachments: queueThumbs(u.attachments, srcs),
       }))}

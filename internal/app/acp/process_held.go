@@ -58,7 +58,7 @@ func AttachHeld(h *agentprocess.Held, handler Handler, opts ConnOptions) *Proces
 		}
 		go func() { _, _ = io.Copy(io.Discard, h.Output()) }()
 		h.CloseInput()
-		for _, next := range []func(){h.Terminate, h.Kill, func() { agentprocess.KillAgent(h.Pid) }} {
+		for _, next := range []func(){h.Terminate, h.Kill, func() { _ = h.KillAgent() }} {
 			select {
 			case <-p.exited:
 				h.Forget()

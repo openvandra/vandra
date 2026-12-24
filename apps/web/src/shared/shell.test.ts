@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { masking } from "./masking.ts";
 import {
   askToNotify,
   deviceKey,
@@ -13,6 +14,7 @@ import {
 } from "./shell.ts";
 
 afterEach(() => {
+  masking.set(false);
   vi.unstubAllGlobals();
 });
 
@@ -238,6 +240,19 @@ describe("shell bridge", () => {
 });
 
 describe("browser notifications", () => {
+  it("keeps a masked failure notification actionable without sending raw text", () => {
+    const postMessage = vi.fn(async () => {});
+    vi.stubGlobal("window", { webkit: { messageHandlers: { vandra: { postMessage } } } });
+    masking.set(true);
+    notify("Private session", "Unknown machine orchard", "#/devices");
+    expect(postMessage).toHaveBeenCalledWith({
+      kind: "notify",
+      title: "***",
+      body: "***",
+      target: "#/devices",
+    });
+  });
+
   it("skips unavailable notifications", () => {
     vi.stubGlobal("window", {});
     vi.stubGlobal("Notification", undefined);

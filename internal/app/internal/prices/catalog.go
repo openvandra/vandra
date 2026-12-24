@@ -147,9 +147,13 @@ func (p *Prices) Count() int {
 // dated is a model name's release date suffix, as in "claude-x-20250101".
 var dated = regexp.MustCompile(`-\d{8}$`)
 
+// aliases are the names agents record for a family's latest model.
+var aliases = []string{"opus", "sonnet", "haiku"}
+
 // Lookup finds provider's model, by its name or the name without a date:
 // as the catalog lists it, by id, alias or retired id, under the provider
-// that serves it, else as models.dev does.
+// that serves it, else as models.dev does. Under no provider, it is its
+// publisher's, where only one publishes a model of that name.
 func (p *Prices) Lookup(provider, name string) (*Model, bool) {
 	key := named{provider, name}
 	p.mu.Lock()
@@ -169,6 +173,11 @@ func (p *Prices) Lookup(provider, name string) (*Model, bool) {
 
 func (p *Prices) lookup(provider, name string) *Model {
 	short := dated.ReplaceAllString(name, "")
+	if provider == "" {
+		if provider = p.publisher(name, short); provider == "" {
+			return nil
+		}
+	}
 	dev, ok := p.dev[provider][name]
 	if !ok {
 		dev, ok = p.dev[provider][short]
@@ -235,3 +244,30 @@ func perM(m Meter, per float64, when ...Clause) Rule {
 }
 
 func over(n int64) Clause { return Clause{Attr: ContextTokens, Op: ">", Num: n} }
+
+// publisher is the provider that publishes the model name, or short,
+// names: as the catalog says, else the one of the catalog's publishers
+// models.dev lists it under; "" for none or several, and for an alias,
+// as "opus", which names whichever model is latest.
+func (p *Prices) publisher(name, short string) string {
+	for _, n := range []string{name, short} {
+		if k := listedPublisher(n); k != "" {
+			return k
+		}
+	}
+	if slices.Contains(aliases, short) {
+		return ""
+	}
+	found := ""
+	for _, k := range publishers() {
+		_, ok := p.dev[k][name]
+		if _, okShort := p.dev[k][short]; !ok && !okShort {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = k
+	}
+	return found
+}

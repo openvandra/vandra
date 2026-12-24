@@ -3,6 +3,7 @@ package agyacp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -64,6 +65,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// agyVersion is the agy the tests' plugins say they run.
+const agyVersion = "1.0.0"
+
 var googleTier = json.RawMessage(`{"name":"Google AI Pro","id":"g1-pro-tier","upgradeUri":"https://example.invalid/upgrade"}`)
 
 func fakeOptions(t *testing.T, tier json.RawMessage) fakeacp.Options {
@@ -90,7 +94,7 @@ func startIn(t *testing.T, dir string, o fakeacp.Options, settings string, env .
 		}
 	}
 	b, _ := json.Marshal(o)
-	a, err := New(ctx(t), Config{Path: os.Args[0], Dir: dir, Version: "1.2.3", Home: home,
+	a, err := New(ctx(t), Config{Path: os.Args[0], Dir: dir, Version: "1.2.3", AgyVersion: agyVersion, Home: home,
 		Env: append(append(os.Environ(), fakeEnv+"="+string(b)), env...)})
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +362,7 @@ func TestPickerLearnsModelsAndKeepsThemWithoutStartingAtDiscovery(t *testing.T) 
 	}
 	a.Close()
 	// A new plugin has the catalog; even a picker needs no process.
-	b, err := New(ctx(t), Config{Path: "/missing/agy", Dir: dir, Home: t.TempDir()})
+	b, err := New(ctx(t), Config{Path: "/missing/agy", Dir: dir, AgyVersion: agyVersion, Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,9 +377,9 @@ func TestPickerLearnsModelsAndKeepsThemWithoutStartingAtDiscovery(t *testing.T) 
 
 func TestDiscoverModelsLearnsEffortsPerModel(t *testing.T) {
 	dir := t.TempDir()
-	// Pre-populate an older flat catalog without per-model efforts so
-	// DiscoverModels must re-probe rather than trusting the stale file.
-	old := `{"models":[{"id":"gemini-a","name":"GEMINI-A"},{"id":"orchestrator","name":"ORCHESTRATOR"}],"effort":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}`
+	// Pre-populate a catalog that lent the default's levels to every
+	// model, so DiscoverModels must re-probe rather than trust it.
+	old := `{"version":"` + agyVersion + `","models":[{"id":"gemini-a","name":"GEMINI-A"},{"id":"orchestrator","name":"ORCHESTRATOR"}],"effort":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}`
 	if err := os.WriteFile(filepath.Join(dir, keptFile), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -438,5 +442,159 @@ func TestOnlyAnAPIKeySignInIsSaidToUseAKey(t *testing.T) {
 		if got := SignsInWithKey(home, c.env); got != c.want {
 			t.Errorf("%s with %v: %v", c.settings, c.env, got)
 		}
+	}
+}
+
+// A model whose probe fails offers no levels rather than the default's,
+// and is not probed again, however often the picker opens, until a wait
+// doubling with each failure is over.
+func TestAModelWhoseProbeFailsWaitsLongerEachTime(t *testing.T) {
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "orchestrator"}
+	o.ModelEfforts = map[string][]string{
+		"gemini-a":     {"low", "medium", "high"},
+		"orchestrator": {"low", "high"},
+	}
+	o.FailModel = map[string]int{"orchestrator": 2}
+	a := start(t, o, "")
+	first := time.Now()
+	at := first
+	a.now = func() time.Time { return at }
+	for _, step := range []struct {
+		after time.Duration
+		want  []string
+	}{
+		{0, nil}, // fails: a minute's wait
+		{30 * time.Second, nil},
+		{time.Minute, nil}, // fails again: two minutes' wait
+		{2*time.Minute + 59*time.Second, nil},
+		{3 * time.Minute, []string{"low", "high"}},
+	} {
+		at = first.Add(step.after)
+		if got := effortsAfterPicker(t, a, "orchestrator"); !slices.Equal(got, step.want) {
+			t.Fatalf("%v after the first probe: levels %v, want %v", step.after, got, step.want)
+		}
+	}
+}
+
+// Levels learned from one agy are not trusted for another, which may
+// offer others.
+func TestAnotherAgyVersionIsProbedAgain(t *testing.T) {
+	dir := t.TempDir()
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "orchestrator"}
+	o.ModelEfforts = map[string][]string{"gemini-a": {"low", "high"}, "orchestrator": {"low", "high"}}
+	old := startIn(t, dir, o, "")
+	if got := effortsAfterPicker(t, old, "orchestrator"); !slices.Equal(got, []string{"low", "high"}) {
+		t.Fatalf("levels: %v", got)
+	}
+	old.Close()
+	o.ModelEfforts["orchestrator"] = []string{"low", "medium", "high"}
+	b, _ := json.Marshal(o)
+	upgraded, err := New(ctx(t), Config{Path: os.Args[0], Dir: dir, AgyVersion: "1.1.0", Home: t.TempDir(),
+		Env: append(os.Environ(), fakeEnv+"="+string(b))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	if got := effortsAfterPicker(t, upgraded, "orchestrator"); !slices.Equal(got, []string{"low", "medium", "high"}) {
+		t.Fatalf("levels after upgrade: %v", got)
+	}
+}
+
+func effortsAfterPicker(t *testing.T, a *Agent, model string) []string {
+	t.Helper()
+	if err := a.DiscoverModels(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	models, err := a.Models(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range models {
+		if m.GetId() == model {
+			var ids []string
+			for _, e := range m.GetEfforts() {
+				ids = append(ids, e.GetId())
+			}
+			return ids
+		}
+	}
+	t.Fatalf("no model %q in %v", model, models)
+	return nil
+}
+
+// A probe that fails slowly waits from when it failed, not from when
+// discovery began.
+func TestAFailedProbeWaitsFromWhenItFailed(t *testing.T) {
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "orchestrator"}
+	o.ModelEfforts = map[string][]string{"gemini-a": {"low"}, "orchestrator": {"low", "high"}}
+	o.FailModel = map[string]int{"orchestrator": 1}
+	a := start(t, o, "")
+	first := time.Now()
+	// Discovery begins at first; the probe fails seventy seconds on.
+	times := []time.Time{first, first.Add(70 * time.Second)}
+	a.now = func() time.Time {
+		next := times[0]
+		if len(times) > 1 {
+			times = times[1:]
+		}
+		return next
+	}
+	for _, step := range []struct {
+		after time.Duration
+		want  []string
+	}{
+		{0, nil},
+		{90 * time.Second, nil},
+		{130 * time.Second, []string{"low", "high"}},
+	} {
+		if step.after > 0 {
+			times = []time.Time{first.Add(step.after)}
+		}
+		if got := effortsAfterPicker(t, a, "orchestrator"); !slices.Equal(got, step.want) {
+			t.Fatalf("%v on: levels %v, want %v", step.after, got, step.want)
+		}
+	}
+}
+
+// Discovery cut short stops at once and says so: the models it did not
+// probe are not taken to have failed.
+func TestDiscoveryCutShortBlamesNoModel(t *testing.T) {
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "slow", "later"}
+	o.HangModel = "slow"
+	a := start(t, o, "")
+	if _, err := a.Process(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(ctx(t), time.Second)
+	defer cancel()
+	if err := a.DiscoverModels(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("discovery cut short: %v", err)
+	}
+	if len(a.waits) != 0 {
+		t.Fatalf("waits after discovery was cut short: %v", a.waits)
+	}
+}
+
+// Each model is chosen by the model option as the agent last offered it,
+// and counts as probed only once agy runs it.
+func TestAProbeFollowsTheModelOptionAndChecksTheModelRuns(t *testing.T) {
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "b", "c", "d"}
+	o.ModelEfforts = map[string][]string{"gemini-a": {"low"}, "b": {"low"}, "c": {"high"}, "d": {"medium"}}
+	o.SwitchedModelID = "selector"
+	o.IgnoreModel = "c"
+	a := start(t, o, "")
+	if got := effortsAfterPicker(t, a, "d"); !slices.Equal(got, []string{"medium"}) {
+		t.Errorf("d, chosen after the option moved: levels %v", got)
+	}
+	if got := effortsAfterPicker(t, a, "c"); len(got) != 0 {
+		t.Errorf("c, never run: levels %v", got)
+	}
+	if !a.waits.waiting(probeKey{agyVersion, "c"}, a.now()) {
+		t.Error("c, never run, is probed again at once")
 	}
 }

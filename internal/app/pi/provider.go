@@ -68,7 +68,9 @@ func providerFor(p *app.Provider, model string) (*turnProvider, string) {
 	t := &turnProvider{ID: providerPrefix + p.ID, Name: p.Name, API: api, BaseURL: p.BaseURL, KeyFile: p.SecretFile, Models: slices.Clone(p.Models), ContextWindow: p.ContextWindow}
 	picked := ""
 	if model != "" {
-		if _, own, ok := strings.Cut(model, "/"); ok && !slices.Contains(t.Models, model) {
+		// A bridge's ids are its answering Node's, whole: a vendor before
+		// the slash is part of the id, not pi's.
+		if _, own, ok := strings.Cut(model, "/"); ok && !p.Bridged && !slices.Contains(t.Models, model) {
 			model = own
 		}
 		if !slices.Contains(t.Models, model) {

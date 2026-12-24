@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // reachableBridgeNodes lets the synthetic agent use its remote bridge;
@@ -124,5 +126,176 @@ func TestBridgedStartsRespectViaAndRejectUnavailableRoutes(t *testing.T) {
 		if said := one.said(sidA); !strings.Contains(said, tc.want) || len(one.rows(sessions)) != before {
 			t.Fatalf("%s: %s", tc.args, said)
 		}
+	}
+}
+
+// A started session's default effort is fitted to what the answering
+// Node offers for its model, not to this Node's catalog.
+func TestStartedSessionsFitEffortToTheAnsweringNode(t *testing.T) {
+	one, _, _, remote := newNodeFixtures(t, withBridges(t))
+	bridge, _ := bridgeTo(t, one, remote.self, "gate", "")
+	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
+		return putMessage(tx, bridgeOffers, remote.self.String(), &apppb.Engines{Engines: []*apppb.Engine{{
+			Agent:  "gate",
+			Models: []*apppb.Model{{Id: "shared", Efforts: []*apppb.Effort{{Id: "remote"}}}},
+		}}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ effort, want string }{{"remote", "remote"}, {"elsewhere", ""}} {
+		one.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+			{Agent: "gate", Effort: tc.effort},
+		}}})
+		got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "provider": bridge, "model": "shared", "wait_seconds": 4})
+		p, err := uri.Parse(fmt.Sprint(got["session"]))
+		if err != nil {
+			t.Fatalf("default effort %q: %v", tc.effort, got)
+		}
+		if s := one.session(p.Session.String()); s.GetProvider() != bridge || s.GetEffort() != tc.want {
+			t.Errorf("default effort %q: %q through %q, want %q", tc.effort, s.GetEffort(), s.GetProvider(), tc.want)
+		}
+	}
+}
+
+// A saved default naming a model its bridge no longer offers is passed
+// over for the next default, rather than failing the start.
+func TestStartedSessionsPassOverADelistedBridgeDefault(t *testing.T) {
+	one, _, _, remote := bridgeNodes(t)
+	bridge, _ := bridgeTo(t, one, remote.self, "gate", relay)
+	defaults := func(model string) *apppb.ChildDefaults {
+		return &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+			{Agent: "gate", Model: &apppb.DefaultModel{Provider: bridge, Model: model}},
+		}}
+	}
+	one.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: defaults("m-2")})
+	cwd := one.session(sidA).GetCwd()
+	for _, tc := range []struct{ project, want string }{{"m-1", "m-1"}, {"retired", "m-2"}} {
+		one.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: defaults(tc.project)})
+		got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})
+		p, err := uri.Parse(fmt.Sprint(got["session"]))
+		if err != nil {
+			t.Fatalf("project model %q: %v", tc.project, got)
+		}
+		if s := one.session(p.Session.String()); s.GetProvider() != bridge || s.GetModel() != tc.want {
+			t.Errorf("project model %q: %q through %q, want %q", tc.project, s.GetModel(), s.GetProvider(), tc.want)
+		}
+	}
+}
+
+// A saved default on a route its answering Node has since stopped
+// listing, its provider gone from a listing that is otherwise known, is
+// passed over too, whether or not it names a model.
+func TestStartedSessionsPassOverARouteNoLongerListed(t *testing.T) {
+	one, _, _, remote := bridgeNodes(t)
+	gone, _ := bridgeTo(t, one, remote.self, "gate", relay)
+	own, _ := bridgeTo(t, one, remote.self, "gate", "")
+	defaults := func(provider, model string) *apppb.ChildDefaults {
+		return &apppb.ChildDefaults{Agents: []*apppb.AgentDefault{
+			{Agent: "gate", Model: &apppb.DefaultModel{Provider: provider, Model: model}},
+		}}
+	}
+	one.must("childDefaults.save", &apppb.SaveChildDefaults{Defaults: defaults(own, "")})
+	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
+		b, _, err := tx.Get(bridgeOffers, remote.self.String())
+		if err != nil {
+			return err
+		}
+		listing := &apppb.Engines{}
+		if err := proto.Unmarshal(b, listing); err != nil {
+			return err
+		}
+		for _, e := range listing.GetEngines() {
+			e.Providers = slices.DeleteFunc(e.Providers, func(p *apppb.EngineProvider) bool { return p.GetId() == relay })
+		}
+		return putMessage(tx, bridgeOffers, remote.self.String(), listing)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cwd := one.session(sidA).GetCwd()
+	for _, model := range []string{"m-1", ""} {
+		one.must("project.setChildDefaults", &apppb.SetProjectChildDefaults{Path: cwd, Defaults: defaults(gone, model)})
+		got := one.call(sidA, "session_create", map[string]any{"prompt": "go", "wait_seconds": 4})
+		p, err := uri.Parse(fmt.Sprint(got["session"]))
+		if err != nil {
+			t.Fatalf("project model %q: %v", model, got)
+		}
+		if s := one.session(p.Session.String()); s.GetProvider() != own {
+			t.Errorf("project model %q on a route gone: through %q, want the Network default %q", model, s.GetProvider(), own)
+		}
+	}
+}
+
+// An Exit's default model fits a default effort as the model it names,
+// which is what the session then runs.
+func TestAnExitDefaultFitsEffortAsTheModelItNames(t *testing.T) {
+	lender := exitHost(t)
+	asking, _, _, _ := newNodeFixtures(t, withBridges(t))
+	p := addRouterExit(t, lender, asking)
+	if asking.app.cachedExitEngines(asking.ctx, p.ExitId) == nil {
+		t.Fatal("no offer")
+	}
+	if err := asking.srv.Update(asking.ctx, func(tx state.Tx) error {
+		rec, err := loadExitOffer(tx, p.ExitId)
+		if err != nil {
+			return err
+		}
+		for _, e := range rec.GetEngines().GetEngines() {
+			if e.GetAgent() == p.GetEngine() {
+				e.Models = []*apppb.Model{
+					{StandsFor: "Named", Efforts: []*apppb.Effort{{Id: "low"}}},
+					{Id: "named", Name: "Named", Efforts: []*apppb.Effort{{Id: "high"}}},
+				}
+			}
+		}
+		if err := putMessage(tx, exitOffers, p.ExitId, rec); err != nil {
+			return err
+		}
+		for effort, want := range map[string]bool{"high": true, "low": false} {
+			if got := asking.app.hasEffort(tx, p.GetEngine(), p.GetId(), "", effort); got != want {
+				t.Errorf("default with effort %q: fits %v, want %v", effort, got, want)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A turn a router moves keeps the session's effort only where its new
+// route offers it for the model picked: a provider's bare ids offer none.
+func TestARoutedTurnKeepsOnlyAnEffortItsRouteOffers(t *testing.T) {
+	one, _, _, remote := newNodeFixtures(t, withBridges(t))
+	node := remote.self.String()
+	route := func(provider string) *apppb.Provider {
+		return &apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: node, Engine: "gate", EngineProvider: provider}
+	}
+	if err := one.srv.Update(one.ctx, func(tx state.Tx) error {
+		if err := putMessage(tx, bridgeOffers, node, &apppb.Engines{Engines: []*apppb.Engine{{
+			Agent:     "gate",
+			Models:    []*apppb.Model{{Id: "m", Efforts: []*apppb.Effort{{Id: "high"}}}},
+			Providers: []*apppb.EngineProvider{{Id: "bare", Models: []string{"m"}}},
+		}}}); err != nil {
+			return err
+		}
+		for _, tc := range []struct {
+			p           *apppb.Provider
+			model, want string
+		}{
+			{route(""), "m", "high"},
+			{route(""), "other", ""},
+			{route("bare"), "m", ""},
+			{&apppb.Provider{Kind: apppb.ProviderKind_PROVIDER_KIND_BRIDGE, Node: "unlisted", Engine: "gate"}, "m", "high"},
+		} {
+			turn := &apppb.BridgeTurn{Model: tc.model, Effort: "high"}
+			if err := fitBridgeEffort(tx, tc.p, turn); err != nil {
+				return err
+			}
+			if turn.GetEffort() != tc.want {
+				t.Errorf("%s/%s on %s: effort %q, want %q", tc.p.GetEngineProvider(), tc.model, tc.p.GetNode(), turn.GetEffort(), tc.want)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

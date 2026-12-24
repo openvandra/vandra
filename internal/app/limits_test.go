@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
@@ -33,15 +37,47 @@ func TestLimitsMergeBoundAndRejectMalformed(t *testing.T) {
 	if row.Windows[0].GetAgent() != "gate" || row.Windows[0].GetObservedAtMs() == 0 {
 		t.Fatalf("missing provenance: %v", row)
 	}
-	before := string(f.rows(limits)["home:gate"])
+	windows := func() []*apppb.LimitWindow {
+		row := &apppb.ProviderLimits{}
+		limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], row))
+		return row.GetWindows()
+	}
 	nan := testWindow("nan")
 	nan.UsedFraction = proto.Float64(math.NaN())
 	long := testWindow(strings.Repeat("x", 129))
-	for _, bad := range [][]*apppb.LimitWindow{{nil}, {nan}, {long}, {testWindow("duplicate"), testWindow("duplicate")}, make([]*apppb.LimitWindow, 9)} {
-		limitsMust(t, o.Limits(bad))
-		if string(f.rows(limits)["home:gate"]) != before {
-			t.Fatal("invalid observation changed the store")
+	for _, tc := range []struct {
+		windows []*apppb.LimitWindow
+		dropped bool
+	}{
+		{nil, false}, // an event of status alone
+		{[]*apppb.LimitWindow{UnreadLimitWindow("five_hour")}, true},
+		{[]*apppb.LimitWindow{nil}, true},
+		{[]*apppb.LimitWindow{nan}, true},
+		{[]*apppb.LimitWindow{long}, true},
+		{make([]*apppb.LimitWindow, 9), true},
+	} {
+		before := windows()
+		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error {
+			return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: before, RefreshFailedAtMs: 1})
+		}))
+		limitsMust(t, o.Limits(tc.windows))
+		after := &apppb.ProviderLimits{}
+		limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], after))
+		// The event is noted, a drop only when a window was left out, and
+		// a failed collection stays until windows arrive.
+		if !slices.EqualFunc(after.GetWindows(), before, func(a, b *apppb.LimitWindow) bool { return proto.Equal(a, b) }) ||
+			after.GetEventAtMs() == 0 || (after.GetDroppedAtMs() != 0) != tc.dropped || after.GetRefreshFailedAtMs() != 1 {
+			t.Fatalf("observation %v: %v", tc.windows, after)
 		}
+	}
+	// Invalid windows are dropped alone; the valid ones in the same event are kept.
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{nan, testWindow("kept"), testWindow("kept"), long, UnreadLimitWindow("seven_day")}))
+	w := windows()
+	kept := slices.IndexFunc(w, func(w *apppb.LimitWindow) bool { return w.GetId() == "kept" })
+	if kept != 0 || slices.ContainsFunc(w[1:], func(w *apppb.LimitWindow) bool {
+		return w.GetId() == "kept" || w.GetId() == "nan" || w.GetId() == long.GetId() || w.GetId() == "seven_day"
+	}) {
+		t.Fatalf("mixed observation: %v", w)
 	}
 	sparse := testWindow("11")
 	sparse.UsedFraction = nil
@@ -109,6 +145,31 @@ func limitsMust(t *testing.T, err error) {
 	}
 }
 
+// A window the agent stops reporting, as one recorded on the wrong plan,
+// goes with the next event after it resets, not only as the Node starts.
+func TestLimitsEventDropsResetWindows(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	now := time.Now().UnixMilli()
+	passed, coming := testWindow("five_hour"), testWindow("seven_day")
+	passed.ResetsAtMs, coming.ResetsAtMs = now-1, now+86_400_000
+	passed.Status = apppb.LimitStatus_LIMIT_STATUS_REACHED
+	limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putMessage(tx, limits, "home:gate", &apppb.ProviderLimits{Provider: "home:gate", Windows: []*apppb.LimitWindow{passed, coming}})
+	}))
+	o := &output{a: f.app, id: sid, t: &turn{ctx: f.ctx}}
+	limitsMust(t, o.Limits([]*apppb.LimitWindow{testWindow("other")}))
+	row := &apppb.ProviderLimits{}
+	limitsMust(t, proto.Unmarshal(f.rows(limits)["home:gate"], row))
+	var ids []string
+	for _, w := range row.GetWindows() {
+		ids = append(ids, w.GetId())
+	}
+	if !slices.Equal(ids, []string{"other", "seven_day"}) {
+		t.Fatalf("kept %v", ids)
+	}
+}
+
 // A plan's windows outlast a restart, but not their own reset: one that
 // reset while the Node was down no longer says what is used.
 func TestLimitsOutlastARestartButNotTheirReset(t *testing.T) {
@@ -142,6 +203,10 @@ func TestLimitsOutlastARestartButNotTheirReset(t *testing.T) {
 }
 
 func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
+	// What became of each event is logged, by plan and reason, never by usage.
+	var logged lockedBuffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	f := newFixture(t)
 	create(f)
 	change := func(label string) {
@@ -156,7 +221,15 @@ func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
 	f.app.mu.Unlock()
 	o := &output{a: f.app, id: sid, t: active}
 	bridge := f.app.bridgeLimits("gate", nil)
-	windows := []*apppb.LimitWindow{testWindow("weekly")}
+	weekly := testWindow("weekly")
+	weekly.UsedFraction = proto.Float64(0.73129)
+	weekly.ResetsAtMs = 4102444800123
+	windows := []*apppb.LimitWindow{weekly}
+	planless := &output{a: f.app, id: sid, t: &turn{ctx: f.ctx, planless: true, homeVersion: active.homeVersion}}
+	limitsMust(t, planless.Limits(windows))
+	if f.rows(limits)["home:gate"] != nil {
+		t.Fatal("planless turn updated the home plan")
+	}
 	limitsMust(t, o.Limits(windows))
 	if f.rows(limits)["home:gate"] == nil {
 		t.Fatal("current turn lost its plan")
@@ -171,6 +244,19 @@ func TestHomePlanRejectsLateTurnAndBridge(t *testing.T) {
 	if f.rows(limits)["home:gate"] != nil {
 		t.Fatal("previous account repopulated the plan")
 	}
+	logLimitsEvent("session", sid, "gate", 1, true, limitsOutcome{}, errors.New("SECRET-MARKER-123"))
+	log := logged.String()
+	if !strings.Contains(log, `msg="limits event" session=`+sid+` agent=gate plan=home:gate kept=1`) ||
+		!strings.Contains(log, `level=INFO msg="limits event not kept" session=`+sid+` received=1 kept=0 reason=planless`) ||
+		!strings.Contains(log, `level=WARN msg="limits event not kept" session=`+sid+` agent=gate kept=1 dropped=true reason=store`) ||
+		strings.Count(log, `msg="limits event not kept"`) != 4 || strings.Count(log, `reason="sign-in replaced or signed out"`) != 2 {
+		t.Fatalf("log:\n%s", log)
+	}
+	for _, forbidden := range []string{"used", "reset", "0.73129", "4102444800123", "secret-marker-123"} {
+		if strings.Contains(strings.ToLower(log), forbidden) {
+			t.Fatalf("limits log contains %q:\n%s", forbidden, log)
+		}
+	}
 	f.agent.release <- nil
 	f.waitIdle(sid)
 }
@@ -184,7 +270,8 @@ func TestHomePlanRejectsLateRead(t *testing.T) {
 		}
 		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil) }))
 		done := make(chan struct{})
-		go func() { defer close(done); f.app.readPlan(f.ctx, "gate", read, false) }()
+		f.app.gens.register(Offered{ID: "gate", Agent: read}, "")
+		go func() { defer close(done); f.app.readPlan(f.ctx, "gate", "", false) }()
 		f.eventually("read to start", func() bool { return read.waiting.Load() })
 		limitsMust(t, f.srv.Update(f.ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "Second"}, nil) }))
 		limitsMust(t, f.app.bridgeLimits("gate", nil)(f.ctx, []*apppb.LimitWindow{testWindow("new")}))
@@ -196,4 +283,80 @@ func TestHomePlanRejectsLateRead(t *testing.T) {
 			t.Fatalf("late read failed=%v: %v", failed, &row)
 		}
 	}
+}
+
+// TestPlanReadKeepsWindowsChangedSince: a plan read that answers after
+// an event of the same sign-in neither puts back what the event replaced
+// nor crowds out what it added; what no event changed, it replaces.
+func TestPlanReadKeepsWindowsChangedSince(t *testing.T) {
+	used := func(id string, fraction float64) *apppb.LimitWindow {
+		w := testWindow(id)
+		w.UsedFraction = proto.Float64(fraction)
+		return w
+	}
+	var full []*apppb.LimitWindow
+	for i := range MaxLimitWindows {
+		full = append(full, testWindow(fmt.Sprintf("w%d", i)))
+	}
+	cases := []struct {
+		name       string
+		kept, read []*apppb.LimitWindow
+		event      *apppb.LimitWindow
+		want       map[string]float64
+	}{
+		{"same window", nil, []*apppb.LimitWindow{testWindow("five"), testWindow("week")}, used("five", .9), map[string]float64{"five": .9, "week": .4}},
+		{"full read", nil, full, used("five", .9), map[string]float64{"five": .9, "w0": .4, "w1": .4, "w2": .4, "w3": .4, "w4": .4, "w5": .4, "w6": .4}},
+		{"unchanged window", []*apppb.LimitWindow{used("five", .1), used("week", .1)}, []*apppb.LimitWindow{testWindow("five"), testWindow("week")}, used("week", .9), map[string]float64{"five": .4, "week": .9}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				read := &slowPlanGate{planGate: planGate{gate: &gate{}, windows: c.read}, let: make(chan struct{})}
+				a := New(Offered{ID: "gate", Agent: read})
+				srv := openState(a, memStore())
+				defer func() { _ = srv.Close() }()
+				limitsMust(t, a.publishAgents(ctx))
+				limitsMust(t, srv.Update(ctx, func(tx state.Tx) error { return saveAccount(tx, "gate", &apppb.AgentAccount{Label: "First"}, nil) }))
+				if c.kept != nil {
+					limitsMust(t, a.bridgeLimits("gate", nil)(ctx, c.kept))
+				}
+				done := make(chan struct{})
+				go func() { defer close(done); a.readPlan(ctx, "gate", "", true) }()
+				synctest.Wait()
+				limitsMust(t, a.bridgeLimits("gate", nil)(ctx, []*apppb.LimitWindow{c.event}))
+				close(read.let)
+				<-done
+				var row apppb.ProviderLimits
+				b, _, err := srv.Get(ctx, limits, "home:gate")
+				limitsMust(t, err)
+				limitsMust(t, proto.Unmarshal(b.Data, &row))
+				got := map[string]float64{}
+				for _, w := range row.Windows {
+					got[w.Id] = w.GetUsedFraction()
+				}
+				if fmt.Sprint(got) != fmt.Sprint(c.want) {
+					t.Fatalf("plan after a late read: %v, want %v", got, c.want)
+				}
+			})
+		})
+	}
+}
+
+// lockedBuffer takes the Node's log while its goroutines go on writing.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }

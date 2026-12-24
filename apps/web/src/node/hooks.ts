@@ -1,7 +1,8 @@
-import type { LogHandler, Mirror, Remote, Row } from "@bowl42/keywire/state";
+import type { LogHandler, Remote, Row } from "@bowl42/keywire/state";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { heldLog, holdLog, type KeptLog, loadLog, saveLog } from "./logCache.ts";
 import { heldMirror, keepMirror, loadMirror } from "./mirrorCache.ts";
+import { type SharedMirror, streamsOf } from "./streams.ts";
 
 // noRows stands for rows not yet told, where those count as none.
 export const noRows: readonly Row[] = [];
@@ -40,14 +41,7 @@ export function useCollection(
       setRows([...mirror.rows()]);
       if (keep && timer === undefined) timer = setTimeout(save, keepRowsAfterMs);
     };
-    let mirror: Mirror;
-    try {
-      mirror = client.mirror(collection, onChange, held);
-    } catch (e) {
-      // A copy the mirror will not start from: it starts from nothing.
-      if (!held || !(e instanceof RangeError)) throw e;
-      mirror = client.mirror(collection, onChange);
-    }
+    const mirror: SharedMirror = streamsOf(client).mirror(collection, onChange, held);
     let closed = false;
     // What storage keeps shows until the Node is heard from.
     if (keep && !held)
@@ -72,7 +66,7 @@ export function useCollections(clients: Remote[], collection: string): (Row[] | 
   useEffect(() => {
     setRows(clients.map(() => undefined));
     const mirrors = clients.map((client, i) => {
-      const mirror = client.mirror(collection, () => {
+      const mirror = streamsOf(client).mirror(collection, () => {
         if (!mirror.synced) return;
         setRows((all) => all.map((r, j) => (j === i ? [...mirror.rows()] : r)));
       });
@@ -286,7 +280,7 @@ export function useLog(
           if (synced) setBehind(false);
         },
       };
-      sub = client.log(log, heard, {
+      sub = streamsOf(client).log(log, heard, {
         tail,
         ...(from && {
           from: { epoch: from.epoch, offset: from.base + BigInt(from.entries.length) },

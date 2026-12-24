@@ -47,8 +47,12 @@ func TestExitReplacesOccupiedSavedPort(t *testing.T) {
 func TestExitHostReportsOnlyBoundedListenerDiagnostics(t *testing.T) {
 	e := &exitHostErrors{}
 	_, _ = e.Write([]byte(strings.Repeat("native agent diagnostic\n", 1000)))
-	_, _ = e.Write([]byte("vandra: exit listener: bind failed\n"))
-	if len(e.tail) > 4096 || e.listenerFailure() != "exit listener: bind failed" {
+	_, _ = e.Write([]byte("vandra: exit listener: code=tls PRIVATE\nexit listener: PRIVATE\n"))
+	if e.listenerFailure() != "" {
+		t.Fatal("untrusted listener detail accepted")
+	}
+	_, _ = e.Write([]byte("vandra: exit listener: code=in_use\n"))
+	if len(e.tail) > 4096 || e.listenerFailure() != "exit listener: code=in_use" {
 		t.Fatalf("listener status: %q", e.listenerFailure())
 	}
 }

@@ -37,12 +37,14 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	a.mu.Unlock()
 	defer a.release(s)
 
-	h, err := agentprocess.Attach(ctx, socket)
+	h, err := a.attach(ctx, socket)
 	if err != nil {
-		a.drop(s.ID, slot)
+		defer a.drop(s.ID, slot)
 		if errors.Is(err, agentprocess.ErrNotHeld) {
 			return app.ErrNoTurn
 		}
+		// With its slot still held, so that nothing else has connected.
+		a.markStray(s.ID, socket)
 		return err
 	}
 	p := adopt(h)
@@ -53,7 +55,7 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	// serve them.
 	go p.read(h.Output())
 	// With the logs lost, the turn is followed from here on.
-	if !sent.prompt && !h.Lost && !p.woken {
+	if sent.inputID == "" && !h.Lost && !p.woken {
 		// Stopped between starting the turn and giving the prompt.
 		p.kill()
 		a.drop(s.ID, slot)
@@ -81,6 +83,9 @@ func (a *Agent) followAgain(ctx context.Context, s app.SessionRef, out app.Outpu
 	p.accountReported = true
 	t := newTurn(ctx, p, out, p.mode, s.Native)
 	t.caughtUp, t.answered = true, sent.answered
+	if !p.woken {
+		t.inputID = sent.inputID
+	}
 	t.stopped.Store(sent.stop)
 	err := a.follow(t, s, frames)
 	p.rest(err)
@@ -98,8 +103,8 @@ func (a *Agent) drop(id string, slot *session) {
 
 // sent is what the earlier Node gave Claude Code in the turn.
 type sent struct {
-	// prompt says the turn's prompt went.
-	prompt bool
+	// The first user frame is the turn's prompt. Later ones steer it.
+	inputID string
 	// answered holds the requests answered, and stop says an answer asked
 	// to stop the turn.
 	answered map[string]bool
@@ -113,6 +118,7 @@ func sentBefore(input []byte) sent {
 	for r.Scan() {
 		var f struct {
 			Type     string `json:"type"`
+			UUID     string `json:"uuid"`
 			Response struct {
 				RequestID string `json:"request_id"`
 				Response  struct {
@@ -125,7 +131,9 @@ func sentBefore(input []byte) sent {
 		}
 		switch f.Type {
 		case "user":
-			s.prompt = true
+			if s.inputID == "" {
+				s.inputID = f.UUID
+			}
 		case "control_response":
 			s.answered[f.Response.RequestID] = true
 			s.stop = s.stop || f.Response.Response.Interrupt

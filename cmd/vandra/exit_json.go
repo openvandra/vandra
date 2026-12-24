@@ -75,6 +75,9 @@ func writeExitStatusJSON(out io.Writer, rows []exitAgentStatus, grants []*apppb.
 		Allowed  bool   `json:"allowed"`
 		Own      bool   `json:"own"`
 		NoModels bool   `json:"noModels"`
+		// PlaintextFallback: borrowed turns may persist in plaintext.
+		PlaintextFallback bool `json:"plaintextFallback"`
+		StoragePending    bool `json:"storagePending"`
 	}
 	engines := make([]engine, 0, len(rows))
 	portChanged := false
@@ -93,7 +96,7 @@ func writeExitStatusJSON(out io.Writer, rows []exitAgentStatus, grants []*apppb.
 		case r.State == "signed out" || r.State == "not installed" || r.State == "sign-in unknown":
 			state = r.State
 		}
-		engines = append(engines, engine{r.Agent, state, r.Allowed, r.Own, r.NoModels})
+		engines = append(engines, engine{r.Agent, state, r.Allowed, r.Own, r.NoModels, r.PlaintextFallback, r.StoragePending})
 	}
 	hour, day := grantCacheTotals(grants)
 	return json.NewEncoder(out).Encode(struct {

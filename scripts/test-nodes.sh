@@ -74,6 +74,7 @@ start_node() {
     echo "$pid" >/tmp/vandra.pid
     wait "$pid"
     status=$?
+    echo "$status" >/tmp/vandra.status
     rm /tmp/vandra.pid
     exit "$status"
   '
@@ -233,8 +234,8 @@ removed() {
       END {exit !(count == 2 && removed == 0 && online == 1)}
     ' || return 1
   done
-  table=$(docker exec "$c" vandra nodes --dir /tmp/vandra) || return 1
-  printf '%s\n' "$table" | sed 's/ · [0-9]* ms$//' | awk '$NF == "online" {online++} END {exit online != 0}'
+  # Losing ownership shuts C down, including its control socket.
+  node_stopped "$c" && docker exec "$c" grep -qx 0 /tmp/vandra.status
 }
 
 dictated() {
@@ -334,6 +335,6 @@ docker logs "$asr" 2>&1 | grep -q 'made out a take of 32000 bytes' || fail "the 
 
 echo "9. removes C from A and B and drops C's peer connections"
 docker exec "$a" vandra nodes remove --dir /tmp/vandra "$c_key" >/dev/null
-poll 15 "C remained in the roster or connected after removal" removed
+poll 15 "C remained in the roster or did not stop cleanly after removal" removed
 
 echo "Nodes tests passed"

@@ -14,7 +14,7 @@ const (
 )
 
 // watchRoster publishes roster changes and notices grants that lapse.
-func (d *devices) watchRoster(ctx context.Context, notify func()) {
+func (d *devices) watchRoster(ctx context.Context, notify func(), onOwners func()) {
 	expiry := time.NewTicker(expiryCheck)
 	defer expiry.Stop()
 	members := len(d.roster.Members())
@@ -26,6 +26,9 @@ func (d *devices) watchRoster(ctx context.Context, notify func()) {
 			members = len(d.roster.Members())
 			notify()
 			d.changed()
+			if onOwners != nil {
+				onOwners()
+			}
 		case <-expiry.C:
 			d.closeExpired()
 			// Lapsing changes no record, so it is noticed here: the

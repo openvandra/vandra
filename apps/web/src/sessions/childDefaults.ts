@@ -86,8 +86,10 @@ export interface Level {
   label: string;
 }
 
-// levelsOf are the efforts a row of agent offers: its model's, else every
-// one the agent's models have; none where they have none.
+// levelsOf are the efforts a row of agent offers: a chosen model's own,
+// none if it has none or is not listed, as another model's may not be
+// its; with no model chosen, every one the agent's models have, which a
+// session starting keeps only if its model has it.
 export function levelsOf(agent: Agent, providers: Provider[], model?: DefaultModel): Level[] {
   const listed = (m: Model) => m.efforts.map((e) => ({ value: e.id, label: e.name || e.id }));
   if (model) {
@@ -95,12 +97,24 @@ export function levelsOf(agent: Agent, providers: Provider[], model?: DefaultMod
       agent,
       providers.find((p) => p.id === model.provider),
     ).find((m) => m.id === model.model);
-    if (chosen && chosen.efforts.length > 0) return listed(chosen);
+    return chosen ? listed(chosen) : [];
   }
   const all = new Map<string, Level>();
   for (const m of agent.models)
     for (const l of listed(m)) if (!all.has(l.value)) all.set(l.value, l);
   return [...all.values()];
+}
+
+// withModel is row with model chosen, its effort kept only if that model
+// offers it: a level hidden from the row is not to be kept in it.
+export function withModel(
+  agent: Agent,
+  providers: Provider[],
+  row: DefaultRow,
+  model: DefaultModel,
+): DefaultRow {
+  const kept = levelsOf(agent, providers, model).some((l) => l.value === row.effort);
+  return { model, effort: kept ? row.effort : "" };
 }
 
 function modelName(agent: Agent, providers: Provider[], model: DefaultModel): string {

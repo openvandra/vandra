@@ -240,7 +240,7 @@ func TestAnUpdateWaitsForBackgroundTasksThenStopsTheIdleAgent(t *testing.T) {
 	in := &installer{script: "true", planned: make(chan *apppb.AgentOperation, 8)}
 	f, machine := newManagedWith(t, func(m *manager, machine *fakeMachine) {
 		m.plan = in.plan
-		m.tasks = func(context.Context, string) int { return int(tasks.Load()) }
+		m.tasks = func(context.Context, string) (int, error) { return int(tasks.Load()), nil }
 		machine.wrap = func(g *gate) Agent { return closingGate{g, closed} }
 	})
 	devices := newFakeDevices()
@@ -440,6 +440,32 @@ func TestAnOperationCanceledWhilePlannedEndsAndNeverRunsAgain(t *testing.T) {
 	}
 }
 
+// A cancel that lands after the runner read the queue, before it
+// registered a stop function, ends the operation with no runner to
+// stop: the runner's copy, still waiting, must not go on to hold the
+// agent's sessions and plan an installer.
+func TestARunnerTakingAnOperationCanceledSinceLeavesItEnded(t *testing.T) {
+	f, _, in := newInstalling(t, "true")
+	if err := f.manage("agent.add", member, &apppb.AddAgent{Id: "alpha", Source: &apppb.AddAgent_Recipe{Recipe: "alpha"}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	read := &apppb.AgentOperation{Id: op1, Agent: "alpha", Action: apppb.AgentAction_AGENT_ACTION_INSTALL, Method: apppb.InstallMethod_INSTALL_METHOD_NPM, Requester: member.Key[:], Revision: 1, Phase: apppb.AgentPhase_AGENT_PHASE_WAITING}
+	canceled := proto.Clone(read).(*apppb.AgentOperation)
+	endOperation(canceled, apppb.AgentPhase_AGENT_PHASE_CANCELED, "canceled", "canceled before it started")
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return saveOperation(tx, canceled) }); err != nil {
+		t.Fatal(err)
+	}
+	f.app.mgr.operate(f.ctx, read)
+	select {
+	case <-in.planned:
+		t.Fatal("an operation canceled before its runner took it was planned")
+	default:
+	}
+	if op := f.operation(op1); op.GetPhase() != apppb.AgentPhase_AGENT_PHASE_CANCELED || op.GetError().GetMessage() != "canceled before it started" {
+		t.Fatalf("operation became %v", op)
+	}
+}
+
 func TestANodeUpdateAndAnAgentInstallNeverRunTogether(t *testing.T) {
 	f, _, _ := newInstalling(t, "sleep 60")
 	if err := f.manage("agent.add", member, &apppb.AddAgent{Id: "alpha", Source: &apppb.AddAgent_Recipe{Recipe: "alpha"}, Enabled: true}); err != nil {
@@ -609,17 +635,17 @@ type reservingUpdates struct {
 	a *App
 }
 
-func (u *reservingUpdates) InstallUpdate(ctx context.Context) (UpdateInfo, error) {
+func (u *reservingUpdates) InstallUpdate(ctx context.Context, retry string) (UpdateInfo, error) {
 	release, err := u.a.ReserveUpdate(ctx)
 	if err != nil {
 		return UpdateInfo{}, err
 	}
 	release()
-	return u.fakeUpdates.InstallUpdate(ctx)
+	return u.fakeUpdates.InstallUpdate(ctx, retry)
 }
 
 func (u *reservingUpdates) ApplyUpdate(ctx context.Context, _ *apppb.PlannedUpdate) (UpdateInfo, error) {
-	return u.InstallUpdate(ctx)
+	return u.InstallUpdate(ctx, "")
 }
 
 func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {
@@ -632,7 +658,7 @@ func TestAForcedNodeUpdateCancelsAnAgentInstallFirst(t *testing.T) {
 	t.Run("owner", func(t *testing.T) {
 		testUpdateDuringInstall(t, func(f *fixture, force bool) error {
 			_, self := f.app.self()
-			_, err := f.app.inspectAndApply(f.ctx, self, true, force)
+			_, err := f.app.inspectAndApply(f.ctx, self, true, updateConsent{force: force})
 			return err
 		})
 	})

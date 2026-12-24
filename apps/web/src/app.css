@@ -16,3 +16,19 @@
     }
   }
 }
+
+/* Nerd Fonts' icons, for terminal prompts drawn in a font that has none:
+   Symbols Nerd Font Mono from the Nerd Fonts v3.4.0 release (MIT, its
+   licence beside it), kept to the Private Use Areas, as the icons are, and
+   made WOFF2 (pyftsubset --unicodes=U+E000-F8FF,U+F0000-FFFFD
+   --flavor=woff2). An installed copy is used first; this one downloads only
+   once a terminal opens. Its icons are an em wide: at 60% they fit a
+   monospace cell. */
+@font-face {
+  font-family: "Symbols Nerd Font Mono";
+  src:
+    local("Symbols Nerd Font Mono"),
+    url("./shared/fonts/SymbolsNerdFontMono.woff2") format("woff2");
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+  size-adjust: 60%;
+}

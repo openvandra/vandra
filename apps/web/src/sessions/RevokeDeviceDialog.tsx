@@ -10,8 +10,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { FieldError } from "@/components/ui/field";
+import { Masked } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 
 export function RevokeDeviceDialog({
   device,
@@ -48,8 +49,10 @@ export function RevokeDeviceDialog({
             {t(device.key === ownKey ? "devices.revokeSelf" : "devices.revokeHint")}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <p className="break-all font-mono text-sm">{device.key}</p>
-        {error && <FieldError>{error}</FieldError>}
+        <p className="break-all font-mono text-sm">
+          <Masked value={device.key} />
+        </p>
+        {error && <PrivateError>{error}</PrivateError>}
         <AlertDialogFooter>
           <AlertDialogCancel>{t("dialog.cancel")}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" disabled={busy} onClick={() => void revoke()}>

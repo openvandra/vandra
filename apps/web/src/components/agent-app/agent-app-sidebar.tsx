@@ -16,14 +16,14 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { useFold } from "@/hooks/use-fold"
-import { childFold } from "./child-fold"
+import { childFold, childSummary, type ChildSummary } from "./child-fold"
 import {
   ConversationStatusMark,
   pressing,
   statusLabels,
   type ConversationStatus,
 } from "./conversation-status"
-import { projectNames, type AppProject } from "./project-picker"
+import { ProjectLabelContext, projectNames, type AppProject } from "./project-picker"
 import { opensElsewhere, useAgentAppLayout, useSidebarWidth } from "./agent-app"
 import { AgentAppRailMenu, sidebarRow } from "./agent-app-rail"
 import {
@@ -37,8 +37,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { listed, listExpansion } from "./listed"
+import { listed, listExpansion, someRow } from "./listed"
 import {
   Sidebar,
   SidebarContent,
@@ -63,8 +64,11 @@ import {
 
 type AppConversation = {
   id: string
+  foldKey?: string | undefined
   title: string
-  /** What the reader should know of it from the list. */
+  titleContent?: React.ReactNode
+  /** A running turn may also be waiting for input. */
+  running?: boolean
   status?: ConversationStatus
   /** On a project's page, under its title: "3 messages · 2 hours ago". */
   description?: React.ReactNode
@@ -96,12 +100,9 @@ type AppConversation = {
    * named by the app (an icon with `aria-label`, or text).
    */
   mark?: React.ReactNode
-  /**
-   * The conversations started from this one, under it, a level in, along
-   * a line from its icon: those that want the reader (a status, theirs
-   * or one under them) and the current one; the others it folds, opened
-   * by its leading icon (kept by `use-fold`).
-   */
+  /** Inline rows stay visible when the conversations are collapsed. */
+  inline?: boolean
+  summary?: ChildSummary
   children?: AppConversation[]
 }
 
@@ -117,6 +118,8 @@ type AppConversation = {
  */
 /** The children's list: its rows from 8px past the parent's icon. */
 // The parent's icon's middle: 16px in, in a top row as in a child.
+// Beyond the indentation cap, repeating elbows would overlap the last guide.
+const indentLevels = 3
 const branches = "relative flex min-w-0 flex-col ps-6"
 /** A child row: its icon 8px in, its highlight from the stub's end. */
 const childRow = "ps-2"
@@ -132,34 +135,20 @@ const corner = "before:rounded-es-md"
 /** The line going on past a child's own, to its parent's next. */
 const through = tee
 
-/** The statuses of the conversations under one, at any depth. */
-const statusesBelow = (conversation: AppConversation): ConversationStatus[] =>
-  (conversation.children ?? []).flatMap((child) => [
-    ...(child.status ? [child.status] : []),
-    ...statusesBelow(child),
-  ])
-
 /** Whether a list holds a conversation, at any depth (a child's too). */
 const holds = (
   conversations: readonly AppConversation[],
   id: string | undefined
 ): boolean =>
   id !== undefined &&
-  conversations.some(
-    (conversation) =>
-      conversation.id === id || holds(conversation.children ?? [], id)
-  )
+  someRow(conversations, (row) => row.id === id)
 
 /** Whether a conversation in a list has a status, at any depth. */
 const showing = (
   conversations: readonly AppConversation[],
   status: ConversationStatus
 ) =>
-  conversations.some(
-    (conversation) =>
-      conversation.status === status ||
-      statusesBelow(conversation).includes(status)
-  )
+  someRow(conversations, (row) => row.status === status)
 
 type AppSidebarProject = AppProject & {
   /**
@@ -175,6 +164,12 @@ type AppSidebarProject = AppProject & {
    * nothing (`null`).
    */
   meta?: React.ReactNode
+  /**
+   * A small mark of the app's beside its name: e.g. which machine it
+   * lives on. 16px, in grey; named by the app (an icon with `aria-label`,
+   * or text).
+   */
+  mark?: React.ReactNode
   /**
    * Its conversations' most pressing status, where not all are given:
    * else it is found from those given.
@@ -246,7 +241,7 @@ type AgentAppSidebarLabels = {
   projectMenu: (project: string) => string
   conversationMenu: (conversation: string) => string
   /** How many a conversation folds, said in full: "2 conversations". */
-  childCount: (count: number) => string
+  childCount: (count: number, running: number) => string
   /** The button that folds a conversation's own: "Hide 2 under …". */
   hideChildren: (conversation: string, count: number) => string
   showChildren: (conversation: string, count: number) => string
@@ -277,8 +272,8 @@ const defaultLabels: AgentAppSidebarLabels = {
   noConversations: "No conversations yet",
   projectMenu: (project) => `More for ${project}`,
   conversationMenu: (conversation) => `More for ${conversation}`,
-  childCount: (count) =>
-    count === 1 ? "1 conversation" : `${count} conversations`,
+  childCount: (count, running) =>
+    `${count === 1 ? "1 conversation" : `${count} conversations`} · ${running} running`,
   hideChildren: (conversation, count) =>
     `Hide ${count === 1 ? "the conversation" : `${count} conversations`} under ${conversation}`,
   showChildren: (conversation, count) =>
@@ -621,13 +616,10 @@ function ConversationRow({
   navigation,
   branch,
   depth = 0,
-  quiet = false,
 }: {
   conversation: AppConversation
   /** How deep it is: 0 at the top. */
   depth?: number
-  /** One its parent folds, opened: its title in a lighter grey. */
-  quiet?: boolean
   /** Under another: its elbow, ├ with more after it, └ the last. */
   branch?: "middle" | "last" | undefined
   /** In a project: its title under the project's name. */
@@ -646,19 +638,16 @@ function ConversationRow({
   const items = menu?.(conversation)
   // A column for its time, or one kept where its list's rows have times.
   const timeColumn = conversation.time !== undefined || timed
-  // Its children that do not want the reader are folded until the reader
-  // opens them (kept by `use-fold`).
-  const [open, setOpen] = useFold(`${conversation.id}:folded`, false)
-  const fold = childFold(
-    conversation.children ?? [],
-    open,
-    navigation.current?.conversation
-  )
-  const folded = fold.folded
+  const children = conversation.children ?? []
+  const summary = conversation.summary ?? childSummary(children, navigation.current?.conversation)
+  const [open, setOpen] = useFold(`${conversation.foldKey ?? conversation.id}:folded`, summary.current)
+  const shown = childFold(children, open, navigation.current?.conversation)
+  const total = summary.total
+  const counts = total ? labels.childCount(total, summary.running) : ""
   const status = conversation.status
   const two = conversation.detail !== undefined && conversation.detail !== null
-  const foldedSaid = folded > 0 && !open && (
-    <span className="sr-only">{`, ${labels.childCount(folded)}`}</span>
+  const countLabel = total > 0 && (
+    <span className="sr-only">{`, ${counts}`}</span>
   )
   return (
     <>
@@ -677,35 +666,32 @@ function ConversationRow({
             row,
             // With an icon, the icon is in the project's folder's place
             // and the title still under its name.
-            isNested && conversation.icon === undefined && folded === 0 && nested,
+            isNested && conversation.icon === undefined && total === 0 && nested,
             // Room for its button only while it shows: no gap at rest.
             metaRoom,
             stands(status) && running,
             two && twoLines,
-            depth > 0 && childRow,
-            quiet && "text-muted-foreground"
+            depth > 0 && childRow
           )}
         >
-          {(conversation.icon !== undefined || folded > 0) && (
+          {(conversation.icon !== undefined || total > 0) && (
             <span
               data-slot="conversation-icon"
               aria-hidden="true"
               className={cn(
                 "w-4 shrink-0 text-muted-foreground *:size-4 pointer-coarse:w-8",
-                two ? firstLine : "flex",
-                folded > 0 &&
-                  "pointer-fine:group-hover/menu-item:opacity-0 group-has-[[data-slot=conversation-fold]:focus-visible]/menu-item:opacity-0"
+                two ? firstLine : "flex"
               )}
             >
-              {conversation.icon}
+              {total === 0 && conversation.icon}
             </span>
           )}
           {two ? (
             <span className="flex min-w-0 flex-1 flex-col">
               <span className={cn(firstLine, "min-w-0 gap-1")}>
                 <span className="truncate">
-                  {conversation.title}
-                  {foldedSaid}
+                  {conversation.titleContent ?? conversation.title}
+                  {countLabel}
                 </span>
               </span>
               <span
@@ -717,9 +703,20 @@ function ConversationRow({
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate">
-              {conversation.title}
-              {foldedSaid}
+              {conversation.titleContent ?? conversation.title}
+              {countLabel}
             </span>
+          )}
+          {total > 0 && (
+            <Badge variant="secondary" title={counts} className="tabular-nums">
+              {!open && summary.attention && (
+                <ConversationStatusMark status={summary.attention} label={labels.status[summary.attention]} />
+              )}
+              {summary.running > 0 && (
+                <span className="size-2 shrink-0 rounded-full bg-success" />
+              )}
+              <span aria-hidden="true">{summary.running}/{total}</span>
+            </Badge>
           )}
           {/* At its end, with no time after it: beside its button while
               that shows, which the row leaves room for only then. */}
@@ -760,23 +757,22 @@ function ConversationRow({
             {items}
           </RowMenu>
         )}
-        {folded > 0 && (
+        {total > 0 && (
           <button
             type="button"
             data-slot="conversation-fold"
             aria-expanded={open}
             aria-label={
               open
-                ? labels.hideChildren(conversation.title, folded)
-                : labels.showChildren(conversation.title, folded)
+                ? labels.hideChildren(conversation.title, total)
+                : labels.showChildren(conversation.title, total)
             }
-            title={labels.childCount(folded)}
+            title={counts}
             onKeyDown={(event) => event.stopPropagation()}
             onClick={() => setOpen(!open)}
             className={cn(
               "start-1",
               "absolute top-1 flex size-6 items-center justify-center rounded-md text-muted-foreground ring-sidebar-ring outline-hidden focus-visible:ring-2 max-sm:top-2 pointer-coarse:top-2 pointer-coarse:before:absolute pointer-coarse:before:-start-1 pointer-coarse:before:w-11 pointer-coarse:before:h-11 pointer-coarse:before:top-1/2 pointer-coarse:before:-translate-y-1/2 [&>svg]:size-4",
-              "[&>svg]:opacity-0 pointer-fine:group-hover/menu-item:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100"
             )}
           >
             <HugeiconsIcon
@@ -788,7 +784,7 @@ function ConversationRow({
           </button>
         )}
       </SidebarMenuItem>
-      {fold.shown.length > 0 && (
+      {shown.length > 0 && (
         // A level in, along a line from its icon: each under its title.
         // A row of its own, not in the conversation's: hovering one of
         // them is not hovering it.
@@ -797,8 +793,8 @@ function ConversationRow({
           // Its parent's line goes on past it, to the next under that.
           className={cn("relative list-none", branch === "middle" && through)}
         >
-          <ul className={branches}>
-            {fold.shown.map(({ child, folded: quiet }, index) => (
+          <ul className={depth < indentLevels ? branches : "relative flex min-w-0 flex-col"}>
+            {shown.map((child, index) => (
               <ConversationRow
                 key={child.id}
                 conversation={child}
@@ -806,9 +802,8 @@ function ConversationRow({
                 timed={timed}
                 menu={menu}
                 navigation={navigation}
-                branch={index === fold.shown.length - 1 ? "last" : "middle"}
+                branch={depth >= indentLevels ? undefined : index === shown.length - 1 ? "last" : "middle"}
                 depth={depth + 1}
-                quiet={quiet}
               />
             ))}
           </ul>
@@ -916,6 +911,14 @@ function ProjectListRow({
           hint={hint}
           labels={labels}
         />
+        {project.mark !== undefined && project.mark !== null && (
+          <span
+            data-slot="project-mark"
+            className="flex shrink-0 text-muted-foreground [&_svg]:size-4"
+          >
+            {project.mark}
+          </span>
+        )}
         <ConversationStatusMark
           status={status}
           label={labels.status[status ?? "unread"]}
@@ -1068,6 +1071,14 @@ function ProjectRow({
             hint={hint}
             labels={labels}
           />
+          {project.mark !== undefined && project.mark !== null && (
+            <span
+              data-slot="project-mark"
+              className="flex shrink-0 text-muted-foreground [&_svg]:size-4"
+            >
+              {project.mark}
+            </span>
+          )}
           {/* While it is closed, its conversations' most pressing status. */}
           {!open && status && (
             <ConversationStatusMark
@@ -1170,7 +1181,8 @@ function ProjectRows({
   projects: AppSidebarProject[]
   unavailable?: boolean
 }) {
-  const names = React.useMemo(() => projectNames(projects), [projects])
+  const format = React.useContext(ProjectLabelContext)
+  const names = React.useMemo(() => projectNames(projects, format), [projects, format])
   return projects.map((project) => {
     const name = names.get(project.id) ?? { name: project.name ?? project.path }
     const common = {

@@ -1,5 +1,6 @@
 import { Failure, type Remote } from "@bowl42/keywire/state";
 import { decodeShownPrepare, PREPARES, PreparePhase, prepareShown } from "@vandra/app";
+import { streamsOf } from "../node/streams.ts";
 
 // PrepareClient asks a Node to prepare files and mirrors how far it is.
 export type PrepareClient = Pick<Remote, "command" | "mirror">;
@@ -26,7 +27,7 @@ export async function prepare(
   signal?.throwIfAborted();
   let look = () => {};
   let removed = false;
-  const mirror = client.mirror(PREPARES, (c) => {
+  const mirror = streamsOf(client).mirror(PREPARES, (c) => {
     if (c?.removed.includes(blob)) removed = true;
     look();
   });

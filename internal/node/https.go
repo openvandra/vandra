@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Bowl42/vandra/internal/bridge"
 )
 
 const (
@@ -42,7 +44,7 @@ func listenHTTPS(ctx context.Context, cancel context.CancelFunc, cfg HTTPSConfig
 	}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: r.getCertificate}
 	return &httpsServer{
-		Server: &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout, TLSConfig: tlsConfig,
+		Server: &http.Server{ErrorLog: bridge.PrivateHTTPLog, Handler: handler, ReadHeaderTimeout: readHeaderTimeout, TLSConfig: tlsConfig,
 			BaseContext: func(net.Listener) context.Context { return ctx }},
 		listener: tls.NewListener(ln, tlsConfig), reloader: r, done: make(chan struct{}),
 		ctx: ctx, cancel: cancel,

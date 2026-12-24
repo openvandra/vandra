@@ -21,6 +21,7 @@ import {
   visibleProjects,
 } from "./projectsList.ts";
 
+const network = new Uint8Array(32);
 const nodes: NodeClient[] = [1, 2].map((n) => ({
   entry: {
     key: String(n).repeat(64),
@@ -54,7 +55,7 @@ it("keeps Nodes separate, groups worktrees and filters names and paths without c
     session("/work/two/orchard", 2n),
     session("/work/garden", 6n),
   ];
-  const rows = projectsList(nodes, models, new Map());
+  const rows = projectsList(nodes, models, new Map(), network);
   expect(rows).toHaveLength(4);
   const orchards = visibleProjects(rows, "ORCHARD", "", "recent");
   expect(orchards.map((p) => [p.path, p.hint, p.conversations.length])).toEqual([
@@ -84,7 +85,7 @@ it("uses native usage activity for recent sorting and leaves unlisted conversati
     usageId("test-agent", "thread"),
     create(SessionUsageSchema, { agent: "test-agent", native: "thread", updatedMs: 10n }),
   );
-  const rows = visibleProjects(projectsList(nodes, models, new Map()), "", "", "recent");
+  const rows = visibleProjects(projectsList(nodes, models, new Map(), network), "", "", "recent");
   expect(rows.map((p) => [p.path, p.active])).toEqual([
     ["/work/older", 10],
     ["/work/newer", 5],
@@ -101,7 +102,7 @@ it("counts history and projects off the sidebar, ignoring a removal's time", () 
   model.sessions = [session("/work/live", 1n)];
   model.history = [past("/work/hidden", 20n), past("/work/past", 2n)];
   expect(
-    visibleProjects(projectsList(nodes, models, new Map()), "", "", "recent").map((p) => [
+    visibleProjects(projectsList(nodes, models, new Map(), network), "", "", "recent").map((p) => [
       p.path,
       p.active,
       p.listed,
@@ -144,7 +145,7 @@ it("sums all kept hours by the checkout the Node gives, a plain directory as it 
     [nodes[1]!.entry.key, [hour("/work/repo", now, 11)]],
   ]);
   expect(
-    projectsList(nodes, models, nodeHours).map((row) => [row.node.key, row.spent?.cost]),
+    projectsList(nodes, models, nodeHours, network).map((row) => [row.node.key, row.spent?.cost]),
   ).toEqual([
     [nodes[0]!.entry.key, 25],
     [nodes[1]!.entry.key, 11],
@@ -165,7 +166,7 @@ it("ignores gone history when listing projects and sorting their activity", () =
     past("/trees/gone", 200n, { checkout: "/work/repo", gone: true }),
   ];
   expect(
-    visibleProjects(projectsList(nodes, models, new Map()), "", "", "recent").map((p) => [
+    visibleProjects(projectsList(nodes, models, new Map(), network), "", "", "recent").map((p) => [
       p.path,
       p.active,
     ]),
@@ -198,14 +199,19 @@ it("sums a usage cwd under its own Node's checkout", () => {
     }),
   );
   expect(
-    projectsList(nodes, models, hours).map((row) => [row.node.key, row.path, row.spent?.cost]),
+    projectsList(nodes, models, hours, network).map((row) => [
+      row.node.key,
+      row.path,
+      row.spent?.cost,
+    ]),
   ).toEqual([
     [nodes[0]!.entry.key, "/work/repo-0", 1],
     [nodes[1]!.entry.key, "/work/repo-1", 2],
   ]);
   hours.delete(nodes[0]!.entry.key);
   expect(
-    projectsList(nodes, models, hours).find((row) => row.node.key === nodes[0]!.entry.key)?.spent,
+    projectsList(nodes, models, hours, network).find((row) => row.node.key === nodes[0]!.entry.key)
+      ?.spent,
   ).toBeUndefined();
 });
 

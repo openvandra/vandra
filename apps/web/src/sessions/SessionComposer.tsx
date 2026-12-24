@@ -32,10 +32,12 @@ import {
   ComposerToolbar,
   type ComposerValue,
 } from "@/components/composer";
-import { FieldError } from "@/components/ui/field";
-import type { MessageFile } from "../node/keptCommands.ts";
+import { failedCode, type MessageFile } from "../node/keptCommands.ts";
 import { contentLang } from "../shared/contentLang.ts";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { askToNotify, desktopWindow } from "../shared/shell.ts";
 import {
   attachmentsOf,
@@ -54,6 +56,7 @@ import { MentionLook } from "./MentionLook.tsx";
 import { markdownProps } from "./markdownProps.ts";
 import { StartOpener, StartPicker } from "./StartPicker.tsx";
 import { said } from "./said.ts";
+import { uncertainCode } from "./startConversation.ts";
 import { type Failed, uploadFailure } from "./uploadFailure.ts";
 import { useEnterSends } from "./useEnterSends.ts";
 
@@ -246,7 +249,9 @@ function SessionComposerBox({
   const { setDraft, failure, setFailure, files, sending, machine } = state;
   const error =
     failure &&
-    (uploadFailure(failure, machine) ?? t("command.rejected", { message: failure.message }));
+    (failure.code === uncertainCode
+      ? t("draft.uncertain")
+      : (uploadFailure(failure, machine) ?? t("command.rejected", { message: failure.message })));
   const draft = useDraft(state.draft);
   const historyValues = useMemo(() => history?.map((text): ComposerValue => [text]), [history]);
   const enterSends = useEnterSends();
@@ -310,7 +315,8 @@ function SessionComposerBox({
       : onSend(sent, attachments, steer);
     sending.current = sending.current.then(async () => {
       const out = await answer;
-      if (!out.accepted && out.code === "withdrawn") return;
+      // A failed message is kept, shown with those unsent to send again.
+      if (!out.accepted && (out.code === "withdrawn" || out.code === failedCode)) return;
       if (!out.accepted) {
         setDraft((current) => appendDraft(message, current));
         files.restore(taken);
@@ -321,16 +327,17 @@ function SessionComposerBox({
       }
     });
   };
+  if (useMasking()) return <>***</>;
   return (
     <div className="grid grid-cols-1 gap-2">
-      {error && <FieldError id={errorId}>{error}</FieldError>}
-      {notice && <FieldError>{notice}</FieldError>}
+      {error && <PrivateError id={errorId}>{error}</PrivateError>}
+      {notice && <PrivateError>{notice}</PrivateError>}
       {above}
       <ComposerTakeover
         request={
           request && (
             // Leave room for the shell, takeover bar and dock outside the scroll area.
-            <div className="min-h-0 max-h-[calc(100dvh_-_--spacing(32)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">
+            <div className="min-h-0 max-h-(--request-height) overflow-y-auto overscroll-contain [--request-height:calc(100dvh_-_--spacing(32)_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))]">
               {request}
             </div>
           )
@@ -384,7 +391,7 @@ function SessionComposerBox({
             return u?.state === "uploading"
               ? { progress: u.progress ?? null }
               : u?.error
-                ? { error: u.error }
+                ? { error: privateText(u.error) }
                 : undefined;
           }}
           labels={

@@ -53,6 +53,7 @@ func (a *Agent) loadKept() error {
 		return err
 	}
 	a.sweepKept(time.Now())
+	a.sweepSeals(time.Now())
 	a.scheduleKept()
 	return nil
 }
@@ -76,6 +77,7 @@ func (a *Agent) scheduleKept() {
 		defer a.mu.Unlock()
 		a.keptTimer = nil
 		a.sweepKept(time.Now())
+		a.sweepSeals(time.Now())
 		a.scheduleKept()
 	})
 }
@@ -151,6 +153,7 @@ func (a *Agent) sweepKept(now time.Time) {
 func (a *Agent) trimKept() {
 	a.mu.Lock()
 	a.sweepKept(time.Now())
+
 	var runs []*keptRun
 	for _, k := range a.kept {
 		runs = append(runs, k)
@@ -165,23 +168,45 @@ func (a *Agent) trimKept() {
 		return x.Used.Compare(y.Used)
 	})
 	a.mu.Unlock()
+	// Recheck the budget after each idle fork. A busy fork pins the
+	// directory even if its parent is idle, so ending that parent cannot
+	// reclaim it.
 	for _, k := range runs {
-		a.mu.Lock()
-		var bytes int64
-		for id := range a.kept {
-			bytes += a.keptStore().size(id)
+		for {
+			if !a.overKeptBudget() {
+				return
+			}
+			if !a.bridgeRuns().Take(k.Group, "kept_trimmed", func(r *run, _ string) bool {
+				return r.forkKeptID == k.ID
+			}) {
+				break
+			}
 		}
-		fits := len(a.kept) <= maxKept && bytes <= maxKeptBytes
-		a.mu.Unlock()
-		if fits {
-			break
-		}
-		// A busy oldest run cannot be ended; try the next idle one instead.
-		a.bridgeRuns().Drop("kept_trimmed", func(r *run) bool {
-			return r.kept != nil && r.kept.ID == k.ID || r.forkKeptID == k.ID
-		})
-		a.mu.Lock()
-		a.sweepKept(time.Now())
-		a.mu.Unlock()
 	}
+	for _, k := range runs {
+		if !a.overKeptBudget() {
+			return
+		}
+		a.bridgeRuns().Take(k.Group, "kept_trimmed", func(r *run, _ string) bool {
+			if r.kept != k {
+				return false
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			return a.keptRefs[k.ID] == 0
+		})
+	}
+}
+
+func (a *Agent) overKeptBudget() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.kept) > maxKept {
+		return true
+	}
+	var bytes int64
+	for id := range a.kept {
+		bytes += a.keptStore().size(id)
+	}
+	return bytes > maxKeptBytes
 }

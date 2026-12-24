@@ -86,7 +86,7 @@ func (a *App) exitsControl(ctx context.Context, request string) (string, error) 
 }
 
 func exitInfo(e *apppb.Exit, s *apppb.ExitStatus) ExitInfo {
-	info := ExitInfo{ID: e.Id, Name: e.Host.GetName(), State: s.Reachability, Via: s.Via, ExpiresMs: s.ExpiresMs, Turns: s.Turns, Entries: []string{}}
+	info := ExitInfo{ID: e.Id, Name: e.Host.GetName(), State: s.Reachability, Via: RelayHost(s.Via), ExpiresMs: s.ExpiresMs, Turns: s.Turns, Entries: []string{}}
 	for _, p := range e.Providers {
 		entry := p.Agent
 		if p.Provider != "" {

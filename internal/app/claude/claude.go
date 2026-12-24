@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 )
@@ -59,7 +61,15 @@ var replayWait = 5 * time.Second
 var finishing func(id string)
 
 type Agent struct {
-	retries map[string]*retryEntry
+	LegacyIDs    []string
+	sealing      map[string]bool
+	unknownSeals map[string]bool
+	// idLocks serialize vault reads by run ID, outside mu.
+	idLocks map[string]*idLock
+	// Per-agent fault injection for snapshot publication tests.
+	sealStep func(string)
+	sealSync func(*os.Root) error
+	retries  map[string]*retryEntry
 	// EngineOnly confines discovery probes as well as turns to the bridge sandbox.
 	EngineOnly   bool
 	subagentMu   sync.Mutex
@@ -83,6 +93,7 @@ type Agent struct {
 	Holder []string
 	// Engine holds bridge runs, and bounded native transcripts.
 	Engine string
+	Vault  string
 	// engineFolders are the project folders of the folders runs work in,
 	// by how many runs work there: excluded from history before a CLI can
 	// write there. engineSessions are the runs' sessions.
@@ -103,11 +114,18 @@ type Agent struct {
 
 	mu    sync.Mutex
 	procs map[string]*session
+	// strays are the holders of Claude Codes not taken on, by session;
+	// adopting has a lock for each socket being taken on, or to be again.
+	strays   map[string]agentprocess.Server
+	adopting map[string]*sync.Mutex
 	// woke is told the sessions whose Claude Code begins a turn on its own;
 	// tasked says which have background tasks running, and whether that is
 	// known yet.
 	woke   func(id string)
 	tasked func(id string) (tasked, known bool)
+	// settles is told the sessions whose Claude Code an earlier Node left
+	// has ended, or is known done with its work.
+	settles func(id string)
 	// runs answer bridged conversations.
 	runs     *bridgeconv.Runs[*run]
 	runsOnce sync.Once
@@ -147,6 +165,8 @@ type session struct {
 	// ending, while its process is being ended, is closed once it has
 	// ended and the session is free for another; busy is set meanwhile.
 	ending chan struct{}
+	// endErr, set before ending closes, says why it may still run.
+	endErr error
 	// doneSince is since when its session has been known to have no
 	// background tasks, as the retire loop last looked; zero while not.
 	doneSince time.Time
@@ -316,45 +336,33 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Unlock()
 			return nil, nil, errTurnRunning
 		}
-		// Taken on from an earlier Node and not known done with its work, it
-		// is the session's one process until it is: what it carries is not
-		// ended, and no other writes beside it.
-		carries := cur.retire && alive && !settled(cur)
-		cur.proc.mu.Lock()
-		sameNative := cur.proc.native == "" || cur.proc.native == s.Native
-		cur.proc.mu.Unlock()
-		sameSettings := cur.proc.effort == s.Effort && cur.proc.memory == s.ClaudeAutoMemory
-		sameEnv := launch.err == nil && cur.proc.environment == launch.digest
-		same := cur.proc.model == s.Model && sameSettings && cur.proc.provider == key && sameEnv &&
-			sameNative
-		// One carrying work goes on with its provider whatever was saved to
-		// it since, and one an earlier Node started names it as that Node
-		// did. A different conversation cannot take the work it carries.
-		sameRun := cur.proc.model == s.Model && sameSettings && providerOf(cur.proc.provider) == providerOf(key) && sameNative
+		c := carryOf(cur, s, launch)
+		same := c.sameRun && cur.proc.provider == key && c.sameEnv
 		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
 		switch {
-		case carries && !sameEnv:
+		case c.carries && !c.sameEnv:
 			// Leave outstanding work alone without sending it a new turn.
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case carries && !sameRun && sameSettings && providerOf(cur.proc.provider) == providerOf(key) && sameNative:
-			// Only its model differs: Claude Code switches a running
-			// session's model when asked, and goes on with the work it
+		case c.carries && !c.sameRun && c.switchable:
+			// Only its model or effort differs: Claude Code switches a
+			// running session's when asked, and goes on with the work it
 			// carries.
 			cur.busy = true
 			p := cur.proc
 			a.mu.Unlock()
-			if err := switchModel(ctx, p, s); err != nil {
+			if err := switchSettings(ctx, p, s); err != nil {
 				a.release(s)
 				return nil, nil, fmt.Errorf("%w: %v", errCarriesWork, err)
 			}
 			return p, nil, nil
-		case carries && !sameRun:
+		case c.carries && !c.sameRun:
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case carries || alive && !cur.retire && same && current:
+		case c.carries || alive && same && (!cur.retire && current || waking(cur)):
 			// One that woke, or may be about to, carries the turn it begins;
-			// one carrying work, with the tools and program it has.
+			// one carrying work, or with a wakeup scheduled, with the tools
+			// and program it has.
 			cur.busy = true
 			a.mu.Unlock()
 			return cur.proc, nil, nil
@@ -370,6 +378,8 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	if len(a.procs) >= maxProcesses {
 		if evictID = a.idlest(); evictID != "" {
 			evict = a.procs[evictID]
+			slog.Info("a Claude Code at rest is ended to make room for another session's", "session", evictID, "for", s.ID,
+				"processes", len(a.procs), "most", maxProcesses, "rested", time.Since(evict.used).Round(time.Second), "alive", evict.proc.alive())
 			evict.busy, evict.ending = true, make(chan struct{})
 		}
 		if evict == nil && len(a.procs) >= maxWorking {
@@ -381,7 +391,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	a.procs[s.ID] = slot
 	a.mu.Unlock()
 	if evict != nil {
-		a.finish(evictID, evict)
+		_ = a.finish(evictID, evict)
 	}
 	if stale != nil {
 		stale.close()
@@ -400,6 +410,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		err = serr
 	}
 	var p *process
+	var resumes bool
 	switch {
 	case err != nil:
 	case stale != nil:
@@ -415,6 +426,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Lock()
 			slot.proc, slot.retire, slot.busy, slot.used = p, true, false, time.Now()
 			a.watchWoken(s, p)
+			a.retireOnExit(p)
 			go p.read(p.h.Output())
 			a.mu.Unlock()
 			a.startRetiring()
@@ -423,10 +435,16 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			}
 			return nil, p.caughtUp, nil
 		}
+		if err != nil {
+			a.markStray(s.ID, socket)
+		}
 	}
 	if err == nil {
+		noteSession(socket, s.ID)
 		env := memoryEnv(launch.vars, s.ClaudeAutoMemory)
-		p, err = start(ctx, a.Holder, socket, a.Command, a.args(s, settings), env, s.Cwd, s.Tools, false)
+		args := a.args(s, settings)
+		resumes = slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--resume=") })
+		p, err = start(ctx, a.Holder, socket, a.Command, args, env, s.Cwd, s.Tools, false)
 	}
 	if err == nil {
 		if err = checkSettings(ctx, p, s); err != nil {
@@ -442,6 +460,10 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.installed = installed
 		p.environment = launch.digest
 		p.session = s.ID
+		// Claude Code takes up some of what a resumed conversation scheduled;
+		// one that does not list it as it starts leaves it unknown.
+		p.wakeups.known = p.wakeups.known || !resumes
+		p.wakeups.fresh = !resumes
 		p.mu.Unlock()
 		p.keep()
 	}
@@ -485,23 +507,40 @@ func (a *Agent) noTasks(id string) bool {
 
 // finish ends cur's process, marked as ending for session id, and what
 // its holder leaves; then forgets cur, letting a turn waiting for it go
-// on.
-func (a *Agent) finish(id string, cur *session) {
+// on. An error says that something may still run; the session is free all
+// the same, and stopping it again tries again.
+func (a *Agent) finish(id string, cur *session) error {
 	if finishing != nil {
 		finishing(id)
 	}
+	var err error
 	if cur.proc != nil {
-		cur.proc.close()
+		err = cur.proc.endIdle()
 	}
-	if socket, err := a.socket(id); err == nil {
-		_ = endLeftover(context.Background(), socket)
+	if socket, serr := a.socket(id); serr == nil {
+		err = errors.Join(err, endLeftover(context.Background(), socket))
+		if err == nil {
+			_ = os.Remove(socket + sessionFile)
+		} else {
+			// Still listed, to be stopped again.
+			a.markStray(id, socket)
+		}
+	}
+	if err != nil {
+		slog.Warn("a session's Claude Code may still run", "session", id, "error", err)
 	}
 	a.mu.Lock()
 	if a.procs[id] == cur {
 		delete(a.procs, id)
 	}
+	cur.endErr = err
+	settles := a.settles
 	a.mu.Unlock()
 	close(cur.ending)
+	if cur.retire && settles != nil {
+		settles(id)
+	}
+	return err
 }
 
 // PruneAround has room made first from sessions tasked says have no
@@ -515,12 +554,14 @@ func (a *Agent) PruneAround(tasked func(id string) (tasked, known bool)) {
 // idlest is the session whose process has gone longest without a turn,
 // among those that may be ended to make room: ended already, or at rest
 // and known done with any work of their own, as settled says. One that may
-// carry work, or whose tasks are not known, is never ended for room.
+// carry work, or whose tasks are not known, is never ended for room, nor
+// one with a wakeup scheduled: the Node, which can tell its session, ends
+// those there are too many of.
 // Called with a.mu held.
 func (a *Agent) idlest() string {
 	var id string
 	for k, cur := range a.procs {
-		if cur.busy || cur.ending != nil || cur.proc == nil || !settled(cur) {
+		if cur.busy || cur.ending != nil || cur.proc == nil || !settled(cur) || waking(cur) {
 			continue
 		}
 		if id == "" || cur.used.Before(a.procs[id].used) {
@@ -584,3 +625,5 @@ func forkEntry(at string) (string, bool) {
 // entryID is how a transcript entry is named: a usage item's id, which
 // names a request, is not one.
 var entryID = regexp.MustCompile(`^[0-9A-Za-z_-]+$`)
+
+func (a *Agent) ExitStorage() (string, string) { return a.Engine, a.Vault }

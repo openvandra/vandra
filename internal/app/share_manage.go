@@ -11,7 +11,7 @@ import (
 
 func manageName(name string) bool {
 	switch name {
-	case "session.update", "session.compact", "session.archive", "queue.reorder":
+	case "session.update", "session.compact":
 		return true
 	}
 	return false
@@ -24,10 +24,6 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 		m = &apppb.UpdateSession{}
 	case "session.compact":
 		m = &apppb.CompactSession{}
-	case "session.archive":
-		m = &apppb.ArchiveSession{}
-	case "queue.reorder":
-		m = &apppb.ReorderQueue{}
 	default:
 		return forbidden()
 	}
@@ -43,7 +39,7 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 			// Auto memory is shared with other sessions in the host project.
 			return forbidden()
 		}
-		if u.Router != nil || u.CompactPriority != nil {
+		if u.ExitPrivacy != nil || u.Parent != nil || u.Router != nil || u.CompactPriority != nil {
 			// Only this Network's own devices choose routers.
 			return forbidden()
 		}
@@ -51,15 +47,9 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 	forceSession(m, g.GetSession())
 	switch v := m.(type) {
 	case *apppb.UpdateSession:
-		return a.updateSessionCmd(c.Tx, c.Peer, v)
+		return a.updateSessionCmd(c.Tx, c.Peer, v, nil)
 	case *apppb.CompactSession:
 		return a.compactCall(c, v, &apppb.QueuedMessage{Guest: guest})
-	case *apppb.ArchiveSession:
-		// The share covers its session alone, not those it started, which
-		// archiving it would archive too.
-		return a.archiveWithin(c.Tx, v, func(s *apppb.Session) bool { return s.GetId() == g.GetSession() })
-	case *apppb.ReorderQueue:
-		return a.reorderQueue(c, v)
 	default:
 		return forbidden()
 	}

@@ -221,7 +221,7 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) error {
 	// Through a provider it is the provider's account, not how the agent
 	// signs in of itself.
-	if o.t.ref.Provider != nil {
+	if o.t.ref.Provider != nil || o.t.planless {
 		return nil
 	}
 	var agent string

@@ -56,7 +56,7 @@ func (a *Agent) fill(s app.SessionRef, path string) {
 		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 		defer cancel()
 		if setup, err := a.load(ctx, p, s.Native, s.Cwd, nil); err == nil {
-			a.opened(p, s.Native, setup)
+			a.opened(p, s.Native, setup, false)
 		}
 	}()
 }

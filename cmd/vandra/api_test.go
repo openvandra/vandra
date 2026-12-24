@@ -100,3 +100,46 @@ func TestAPIStandardInput(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionParentCommand(t *testing.T) {
+	t.Setenv("VANDRA_TOKEN", "vandra_synthetic")
+	for _, arg := range []string{"vandra://example/session/parent", "root"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var m map[string]string
+			want := arg
+			if arg == "root" {
+				want = ""
+			}
+			if err := json.NewDecoder(r.Body).Decode(&m); err != nil || r.URL.Path != "/api/session.update" || m["session"] != "example" {
+				t.Errorf("unexpected update %v %v", m, err)
+			}
+			if got, ok := m["parent"]; !ok || got != want {
+				t.Errorf("parent: %v", m)
+			}
+			_, _ = w.Write([]byte("{}"))
+		}))
+		err := runSessionParent([]string{"--node", srv.URL, "example", arg}, io.Discard)
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAPISessionListFlags(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var args struct {
+			Cursor string
+			Limit  int
+		}
+		if r.URL.Path != "/api/session.list" || json.NewDecoder(r.Body).Decode(&args) != nil || args.Cursor != "next" || args.Limit != 2 {
+			t.Errorf("unexpected request %s %v", r.URL.Path, args)
+		}
+		_, _ = w.Write([]byte(`{"sessions":[]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("VANDRA_TOKEN", "vandra_synthetic")
+	if err := runAPI([]string{"session.list", "--node", srv.URL, "--cursor", "next", "--limit", "2"}, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}

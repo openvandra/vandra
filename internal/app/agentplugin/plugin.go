@@ -1,12 +1,12 @@
 package agentplugin
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"reflect"
@@ -19,6 +19,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/internal/hidden"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -56,12 +57,19 @@ type Plugin struct {
 	// tasks running. Both are registered again when the plugin restarts.
 	woke   func(id string)
 	tasked func(id string) (tasked, known bool)
+	// settled is told a session whose earlier work may have ended, or ""
+	// for all, as when the plugin starts again; registered again then.
+	settled func(id string)
 
 	outs    sync.Map // out id → app.Output
 	signIns sync.Map // out id → func(app.SignInChallenge) error
 	bridges sync.Map // out id → func(*apppb.BridgeEvent) error
 	nextOut atomic.Int64
 }
+
+// ErrStartupPanic identifies a fault in the plugin's code, reported as it
+// ended during initialization.
+var ErrStartupPanic = errors.New("plugin panicked during initialization")
 
 // Start starts the plugin run by argv, giving it dir, and returns once it
 // has said what it can do; an error, as from initialize, says the agent
@@ -107,19 +115,20 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	var stderr io.ReadCloser
-	if !p.init.Exit {
-		stderr, err = cmd.StderrPipe()
-		if err != nil {
-			return nil, err
-		}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	if stderr != nil {
-		go p.relayLog(stderr)
-	}
+	panicSeen := make(chan bool, 1)
+	relayed := make(chan struct{})
+	go func() {
+		defer close(relayed)
+		panicSeen <- p.relayLog(stderr)
+	}()
+	exited := make(chan error, 1)
 	c := newConn(stdout, stdin, p.handle)
 	c.abort = sync.OnceFunc(func() {
 		_ = cmd.Process.Kill()
@@ -129,9 +138,29 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	go func() {
 		err := c.run()
 		_ = stdin.Close()
+		// Wait closes standard error, losing what is unread of why the
+		// plugin ended. What it left running may hold that open.
+		select {
+		case <-relayed:
+		case <-time.After(time.Second):
+		}
 		werr := cmd.Wait()
+		// Initialization still holds p.mu when it needs the exit status.
+		exited <- werr
 		if !errors.Is(err, ErrStopped) || werr != nil {
 			p.log.Warn("agent plugin stopped")
+		}
+		p.mu.Lock()
+		settled := p.settled
+		if p.closed {
+			settled = nil
+		}
+		p.mu.Unlock()
+		if settled != nil {
+			// What it would have told is lost with it: a turn waiting on
+			// it tries again now, which starts it again, rather than wait
+			// for something else to.
+			settled("")
 		}
 	}()
 	start, cancel := context.WithTimeout(ctx, startTimeout)
@@ -139,8 +168,27 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	// Initialization holds the same lock as shutdown.
 	defer context.AfterFunc(start, c.abort)()
 	var info apppb.PluginInfo
-	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
+	if err := c.call(start, "initialize", &apppb.PluginInitialize{Protocol: Protocol, LegacyIds: p.init.LegacyIDs, Dir: p.init.Dir, Program: p.init.Program, Path: p.init.Path, Version: p.init.Version}, &info); err != nil {
 		c.abort()
+		// One that answered ends because it is stopped here: how says
+		// nothing of the error.
+		if connectionLost(err) {
+			select {
+			case cause := <-exited:
+				err = errors.Join(err, cause)
+				select {
+				case panicked := <-panicSeen:
+					if panicked {
+						err = errors.Join(err, ErrStartupPanic)
+					}
+				case <-start.Done():
+				}
+			case <-start.Done():
+			}
+		}
+		if start.Err() != nil {
+			err = start.Err()
+		}
 		return nil, fmt.Errorf("%s: %w", p.name, err)
 	}
 	if info.GetProtocol() != Protocol {
@@ -156,18 +204,22 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	if p.tasked != nil && slices.Contains(info.GetCapabilities(), capPrune) {
 		_ = c.call(start, "prune", &apppb.PluginEmpty{}, nil)
 	}
+	if settled := p.settled; settled != nil {
+		if slices.Contains(info.GetCapabilities(), capSettles) {
+			_ = c.call(start, "settles", &apppb.PluginEmpty{}, nil)
+		}
+		// A turn waiting on the plugin that stopped looks again, whether
+		// or not this one reports what settles.
+		go settled("")
+	}
 	return c, nil
 }
 
-func (p *Plugin) relayLog(r io.Reader) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 4096), maxLogLine)
-	for sc.Scan() {
-		p.log.Info("agent plugin", "said", sc.Text())
-	}
-	// A line too long ends the scan; drain the rest so the plugin never
-	// blocks writing it.
-	_, _ = io.Copy(io.Discard, r)
+// connectionLost says whether a call failed because the plugin stopped
+// or its pipe broke, rather than by its answer.
+func connectionLost(err error) bool {
+	_, pipe := errors.AsType[*fs.PathError](err)
+	return pipe || errors.Is(err, ErrStopped)
 }
 
 // BeginShutdown bounds outstanding calls before the Node waits for turns.
@@ -297,8 +349,18 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capTasking)
 	case reflect.TypeFor[app.Waker]():
 		return has(capWaker)
+	case reflect.TypeFor[app.Dormancy]():
+		return has(capDormant)
+	case reflect.TypeFor[app.ArchiveStopper]():
+		return has(capArchiveStop)
+	case reflect.TypeFor[app.WakesChecker]():
+		return has(capCheckWakes)
 	case reflect.TypeFor[app.Pruner]():
 		return has(capPrune)
+	case reflect.TypeFor[app.CommandPortReporter]():
+		return has(capRunning) && has(capCommandPorts)
+	case reflect.TypeFor[app.CommandStopping]():
+		return has(capCommandStop) && has(capRecord)
 	case reflect.TypeFor[app.Recording]():
 		return has(capRecord)
 	case reflect.TypeFor[app.SignIner]():
@@ -311,6 +373,10 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capRunning)
 	case reflect.TypeFor[app.Stopping]():
 		return has(capStops)
+	case reflect.TypeFor[app.Settler]():
+		return has(capSettles)
+	case reflect.TypeFor[app.Holder]():
+		return has(capHolds)
 	case reflect.TypeFor[app.ClaudeMemory]():
 		return has(capClaudeMemory)
 	case reflect.TypeFor[app.Forking]():
@@ -357,15 +423,19 @@ func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, 
 	if err != nil {
 		return errors.Join(app.ErrTransient, err)
 	}
-	out.Submitted()
-	return c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err = c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	// A lost RPC reply is still an uncertain submission.
+	if !app.RejectedBeforeExecution(err) && !errors.Is(err, app.ErrEarlierWork) {
+		out.Submitted()
+	}
+	return err
 }
 
 func (p *Plugin) Transcript(s app.SessionRef) app.Transcript {
 	var got apppb.PluginTranscript
 	if err := p.quick("transcript", sessionOut(s), &got); err != nil {
-		p.log.Warn("agent plugin transcript", "err", err)
-		return app.Transcript{}
+		p.log.Warn("agent plugin transcript", "cause", bridge.ParseCause(err.Error()).Class)
+		return app.Transcript{Unavailable: true}
 	}
 	return transcriptIn(&got)
 }
@@ -461,6 +531,14 @@ func (p *Plugin) StopResting(ctx context.Context) error {
 	return p.call(ctx, "stop-resting", &apppb.PluginEmpty{}, nil)
 }
 
+func (p *Plugin) StopForArchive(ctx context.Context, session app.SessionRef) error {
+	return p.call(ctx, "stop-for-archive", sessionOut(session), nil)
+}
+
+func (p *Plugin) CheckWakes(ctx context.Context, session app.SessionRef) error {
+	return p.call(ctx, "check-wakes", sessionOut(session), nil)
+}
+
 func (p *Plugin) StopSession(ctx context.Context, s app.SessionRef) error {
 	return p.call(ctx, "stop-session", sessionOut(s), nil)
 }
@@ -479,7 +557,11 @@ func (p *Plugin) SignIn(ctx context.Context, challenge func(app.SignInChallenge)
 }
 
 func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt) error {
-	return p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	err := p.call(ctx, "steer", &apppb.PluginSteer{Session: sessionOut(s), Prompt: promptOut(prompt)}, &apppb.PluginEmpty{})
+	if err != nil && err != app.ErrNoTurn {
+		return app.ErrSteerUnconfirmed
+	}
+	return err
 }
 
 func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
@@ -515,16 +597,26 @@ func (p *Plugin) SubagentState(ctx context.Context, s app.SessionRef, call strin
 	return got.GetState(), err
 }
 
+func (p *Plugin) CommandPorts(ctx context.Context, s app.SessionRef, tasks []string) ([]*apppb.CommandPort, error) {
+	var got apppb.PluginCommandPorts
+	err := p.call(ctx, "command-ports", &apppb.PluginCommandPortsRequest{Session: sessionOut(s), Tasks: tasks}, &got)
+	return got.GetPorts(), err
+}
+
+func (p *Plugin) StopCommand(ctx context.Context, s app.SessionRef, task, run string) error {
+	return p.call(ctx, "command-stop", &apppb.PluginStopCommand{Session: sessionOut(s), Task: task, Run: run}, nil)
+}
+
 func (p *Plugin) CommandOutput(ctx context.Context, s app.SessionRef, task string, at int64, max int) (app.Printed, bool, error) {
 	var got apppb.PluginCommandOutput
 	err := p.call(ctx, "command-output", &apppb.PluginCommandOutputRequest{Session: sessionOut(s), Task: task, At: at, Max: int32(min(max, 1<<30))}, &got)
-	return app.Printed{Data: got.GetData(), At: got.GetAt(), Size: got.GetSize()}, got.GetOk(), err
+	return app.Printed{Data: got.GetData(), At: got.GetAt(), Size: got.GetSize(), StopRun: got.GetStopRun()}, got.GetOk(), err
 }
 
 func (p *Plugin) Serve(ctx context.Context, caller app.BridgeCaller, pr *app.Provider, turn *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
 	id, done := p.withBridge(served{send, caller.Limits})
 	defer done()
-	return p.call(ctx, "serve", &apppb.PluginServe{Out: id, Caller: caller.Node, GrantId: caller.GrantID, Session: caller.Session,
+	return p.call(ctx, "serve", &apppb.PluginServe{Attest: caller.Attest, Out: id, Caller: caller.Node, GrantId: caller.GrantID, Session: caller.Session,
 		Provider: providerOut(pr), Turn: turn}, nil)
 }
 
@@ -539,7 +631,7 @@ func (p *Plugin) SetPermission(ctx context.Context, s app.SessionRef) error {
 func (p *Plugin) Installed() string {
 	var got apppb.PluginInstalled
 	if err := p.quick("installed", &apppb.PluginEmpty{}, &got); err != nil {
-		p.log.Warn("agent plugin installed", "err", err)
+		p.log.Warn("agent plugin installed", "cause", bridge.ParseCause(err.Error()).Class)
 		return ""
 	}
 	return got.GetInstalled()
@@ -565,22 +657,28 @@ func (p *Plugin) Live(ctx context.Context) (map[string]time.Time, error) {
 	return liveIn(&got), nil
 }
 
-func (p *Plugin) Processes(ctx context.Context) (map[string]int, error) {
+func (p *Plugin) Processes(ctx context.Context) (map[string]app.Process, error) {
 	var got apppb.PluginProcesses
 	if err := p.call(ctx, "processes", &apppb.PluginEmpty{}, &got); err != nil {
 		return nil, err
 	}
-	out := make(map[string]int, len(got.GetProcesses()))
+	out := make(map[string]app.Process, len(got.GetProcesses()))
 	for _, r := range got.GetProcesses() {
-		out[r.GetId()] = int(r.GetPid())
+		out[r.GetId()] = app.Process{Pid: int(r.GetPid()), Provider: r.GetProvider(), ProviderKnown: r.Provider != nil, Carries: r.GetCarries(), Tasks: r.GetTasks(), Wakes: r.GetWakes(),
+			Wakeups: r.GetWakeups(), MoreWakeups: int(r.GetMoreWakeups()), WakeupsStale: r.GetWakeupsStale(), Idle: r.GetIdle()}
 	}
 	return out, nil
+}
+
+func (p *Plugin) Dormant(ctx context.Context, s app.SessionRef) bool {
+	var got apppb.PluginDormant
+	return p.call(ctx, "dormant", sessionOut(s), &got) == nil && got.GetDormant()
 }
 
 func (p *Plugin) Awake(s app.SessionRef) bool {
 	var got apppb.PluginAwake
 	if err := p.quick("awake", sessionOut(s), &got); err != nil {
-		p.log.Warn("agent plugin awake", "err", err)
+		p.log.Warn("agent plugin awake", "cause", bridge.ParseCause(err.Error()).Class)
 		return false
 	}
 	return got.GetAwake()
@@ -599,7 +697,26 @@ func (p *Plugin) Woken(woke func(id string)) {
 	p.woke = woke
 	p.mu.Unlock()
 	if err := p.quick("woken", &apppb.PluginEmpty{}, nil); err != nil {
-		p.log.Warn("agent plugin woken", "err", err)
+		p.log.Warn("agent plugin woken", "cause", bridge.ParseCause(err.Error()).Class)
+	}
+}
+
+func (p *Plugin) Held(ctx context.Context, s app.SessionRef) (bool, error) {
+	var got apppb.PluginHolds
+	if err := p.call(ctx, "holds", sessionOut(s), &got); err != nil {
+		return false, err
+	}
+	return got.GetHolds(), nil
+}
+
+// Settles keeps settled and tells the plugin to report the sessions whose
+// earlier work may have ended; a plugin started again is told once more.
+func (p *Plugin) Settles(settled func(id string)) {
+	p.mu.Lock()
+	p.settled = settled
+	p.mu.Unlock()
+	if err := p.quick("settles", &apppb.PluginEmpty{}, nil); err != nil {
+		p.log.Warn("agent plugin settles", "err", err)
 	}
 }
 
@@ -610,7 +727,7 @@ func (p *Plugin) PruneAround(tasked func(id string) (tasked, known bool)) {
 	p.tasked = tasked
 	p.mu.Unlock()
 	if err := p.quick("prune", &apppb.PluginEmpty{}, nil); err != nil {
-		p.log.Warn("agent plugin prune", "err", err)
+		p.log.Warn("agent plugin prune", "cause", bridge.ParseCause(err.Error()).Class)
 	}
 }
 
@@ -647,7 +764,7 @@ type meter struct {
 func (m *meter) Line(line []byte) []app.Usage {
 	got, err := m.p.readLine(line, false, m)
 	if err != nil {
-		m.p.log.Warn("agent plugin meter", "err", err)
+		m.p.log.Warn("agent plugin meter", "cause", bridge.ParseCause(err.Error()).Class)
 	}
 	return got.Used
 }
@@ -673,6 +790,18 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 		p.mu.Unlock()
 		if woke != nil {
 			woke(in.GetId())
+		}
+		return &apppb.PluginEmpty{}, nil
+	case "settled":
+		var in apppb.PluginSettled
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		settled := p.settled
+		p.mu.Unlock()
+		if settled != nil {
+			settled(in.GetId())
 		}
 		return &apppb.PluginEmpty{}, nil
 	case "prune/tasked":
@@ -760,6 +889,20 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 			}
 			return nil, nil
 		}
+		if in.GetPreserveHistory() && in.GetRollback() {
+			return nil, errors.New("agentplugin: invalid bind flags")
+		}
+		if in.GetRollback() {
+			if binder, ok := out.(app.HandoffBinder); ok {
+				return nil, binder.RollbackHandoff(in.GetNative())
+			}
+			return nil, errors.New("agentplugin: rollback unsupported")
+		}
+		if in.GetPreserveHistory() {
+			if binder, ok := out.(app.HandoffBinder); ok {
+				return nil, binder.BindHandoff(in.GetNative())
+			}
+		}
 		return nil, out.Bind(in.GetNative())
 	case "output/applied":
 		return nil, out.Applied()
@@ -818,6 +961,11 @@ func (p *Plugin) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 	var got apppb.PluginLimits
 	if err := p.call(ctx, "plan-limits", &apppb.PluginPlanRead{AfterTurn: afterTurn}, &got); err != nil {
 		return nil, err
+	}
+	if got.GetLaterMs() > 0 {
+		// The Node bounds the wait; bounded here first, so no count of
+		// milliseconds overflows it.
+		return nil, &app.PlanLater{After: time.Duration(min(got.GetLaterMs(), time.Hour.Milliseconds())) * time.Millisecond}
 	}
 	return got.GetWindows(), nil
 }

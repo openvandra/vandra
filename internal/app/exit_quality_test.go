@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	keywire "github.com/Bowl42/keywire/go"
@@ -107,7 +109,7 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 		candidate = f.relayURL
 	}
 	q := pool.qualityFor(old.fp)
-	check := func() bool { return a.checkExitRoute(asking.ctx, old, q, candidate) }
+	check := func() bool { return a.checkExitRoute(asking.ctx, old, q, candidate).stop == "" }
 	drainExitConnections(f)
 	if impair != nil {
 		impair(old.via)
@@ -150,6 +152,18 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 		pool.mu.Lock()
 		old.idleSince = time.Now().Add(-time.Minute)
 		pool.mu.Unlock()
+		// A temporary key read failure must skip the dial without retiring the monitor.
+		path := a.exitKeyPath(id)
+		if err := os.Rename(path, path+".away"); err != nil {
+			t.Fatal(err)
+		}
+		result := a.checkExitRoute(asking.ctx, old, q, candidate)
+		if err := os.Rename(path+".away", path); err != nil {
+			t.Fatal(err)
+		}
+		if result.stop != "" || result.retry == "" || connDone(old.conn) || len(drainExitConnections(f)) != 0 {
+			t.Fatal("monitor stopped or dialed while the key was unavailable")
+		}
 		for range 3 {
 			if !check() {
 				break
@@ -198,12 +212,51 @@ func testExitRelaySwitch(t *testing.T, impair func(string)) {
 	}
 	q = new(exitPool).qualityFor(current.fp)
 	q.record(current.via, time.Now(), time.Second)
-	if a.checkExitRoute(asking.ctx, current, q, old.via) {
+	if a.checkExitRoute(asking.ctx, current, q, old.via).stop == "" {
 		t.Fatal("monitor continued after dial policy changed")
 	}
 }
 
 func TestExitRelaySwitch(t *testing.T) { testExitRelaySwitch(t, nil) }
+
+func TestExitMonitorBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var checks []time.Time
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runExitMonitor(ctx, 0, func() (int, exitRouteResult) {
+				checks = append(checks, time.Now())
+				if len(checks) == 7 {
+					return 1, exitRouteResult{}
+				}
+				return 1, exitRouteResult{retry: "dial"}
+			})
+		}()
+		time.Sleep(90 * time.Second)
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("monitor did not cancel during backoff")
+		}
+		if len(checks) < 9 {
+			t.Fatalf("only %d checks after repeated failures", len(checks))
+		}
+		for i, want := range []time.Duration{1, 2, 4, 8, 15, 15} {
+			if delay := checks[i+1].Sub(checks[i]); delay != want*time.Second {
+				t.Fatalf("retry %d delayed by %v", i+1, delay)
+			}
+		}
+		if checks[7].Sub(checks[6]) < exitHeartbeat || checks[8].Sub(checks[7]) != time.Second {
+			t.Fatal("successful check did not reset backoff")
+		}
+	})
+}
 
 func TestExitRelayCompetition(t *testing.T) {
 	relays := []string{"one", "two"}
@@ -384,7 +437,7 @@ func TestExitCancelBeforeSwitch(t *testing.T) {
 	p.mu.Unlock()
 	old.quality.record(old.via, time.Now(), time.Second)
 	for range 3 {
-		if !a.checkExitRoute(asking.ctx, old, old.quality, candidate) {
+		if a.checkExitRoute(asking.ctx, old, old.quality, candidate).stop != "" {
 			break
 		}
 	}

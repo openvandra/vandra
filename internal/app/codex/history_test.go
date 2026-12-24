@@ -46,7 +46,7 @@ func TestForkStartsFromTheOriginal(t *testing.T) {
 	if err := a.Turn(ctx(t), fork, app.Prompt{Text: "hi"}, &recorder{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(s.methods, ","); got != "initialize,account/read,config/read,thread/fork,skills/list,config/read,turn/start,initialize,account/read,config/read,thread/resume,skills/list,config/read,turn/start" {
+	if got := strings.Join(s.methods, ","); got != "initialize,account/read,config/read,thread/read,thread/fork,skills/list,config/read,turn/start,initialize,account/read,config/read,thread/read,thread/resume,skills/list,config/read,turn/start" {
 		t.Fatalf("methods %s", got)
 	}
 }

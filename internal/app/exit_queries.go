@@ -68,7 +68,7 @@ func (a *App) removeExit(ctx context.Context, id string) error {
 		return a.saveExit(tx, e, nil)
 	})
 	if err == nil {
-		_ = os.Remove(a.exitKeyPath(id))
+		a.removeExitKeys(id)
 		a.closeExitConn(id)
 	}
 	return err
@@ -182,6 +182,11 @@ func (a *App) addExitFor(ctx context.Context, redeemKey, exitID string, q *apppb
 		kp, share = savedKP, redeemed.Share
 	}
 	if len(share) == 0 {
+		root, err := a.sealRoot(exitID, nil)
+		if err != nil {
+			return nil, err
+		}
+		clear(root)
 		kp, err = keywire.GenerateKeypair()
 		if err != nil {
 			return nil, err
@@ -295,7 +300,7 @@ func (a *App) addExitFor(ctx context.Context, redeemKey, exitID string, q *apppb
 		var rej *state.Rejection
 		if redeemKey != "" && errors.As(err, &rej) {
 			_ = a.update(context.WithoutCancel(ctx), func(tx state.Tx) error { return tx.Delete(sharePrivate, redeemKey) })
-			_ = os.Remove(a.exitKeyPath(exitID))
+			a.removeExitKeys(exitID)
 		}
 		return nil, err
 	}

@@ -16,6 +16,7 @@ import (
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/Bowl42/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -61,7 +62,7 @@ func (a *App) startBridges(ctx context.Context) error {
 		return err
 	}
 	rs := &bridgeServer{base: "http://" + l.Addr().String()}
-	rs.srv = &http.Server{Handler: http.HandlerFunc(a.serveBridge), ReadHeaderTimeout: bridgeHeaderTimeout,
+	rs.srv = &http.Server{ErrorLog: bridge.PrivateHTTPLog, Handler: http.HandlerFunc(a.serveBridge), ReadHeaderTimeout: bridgeHeaderTimeout,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	a.bridges.Store(rs)
 	go func() { _ = rs.srv.Serve(l) }()
@@ -208,6 +209,9 @@ func (a *App) answerBridge(ctx context.Context, p *apppb.Provider, session strin
 		if selected != nil {
 			p = selected.provider
 			turn.Model = selected.model
+			if err := a.srv.Update(ctx, func(tx state.Tx) error { return fitBridgeEffort(tx, p, turn) }); err != nil {
+				return err
+			}
 		}
 	}
 	return a.answerNative(p, session, turn, send, func(turn *apppb.BridgeTurn, next func(*apppb.BridgeEvent) error) error {
@@ -220,12 +224,31 @@ func (a *App) answerBridgeTarget(ctx context.Context, p *apppb.Provider, session
 	node, _ := parseNodeID(p.GetNode())
 	if session != "" {
 		open.Session = a.sessionURI(session)
-		a.usedBridge(session, p.GetNode(), p.GetEngine())
+		target := node
+		if _, self := a.self(); p.GetExitId() != "" || node == self {
+			target = keywire.NodeID{}
+		}
+		if use := a.usedBridge(session, p.GetNode(), p.GetEngine(), target); use != nil {
+			if target != (keywire.NodeID{}) {
+				defer a.finishBridge(use, target)
+			}
+			next := send
+			send = func(e *apppb.BridgeEvent) error {
+				if e.GetStop() == nil {
+					return next(e)
+				}
+				return a.deliverBridgeStop(ctx, session, use, target, e, next)
+			}
+		}
 	}
 	caller := BridgeCaller{Session: open.GetSession()}
 	if p.GetExitId() != "" {
 		if a.exitOff.Load() {
 			return exitUnavailable()
+		}
+		ctx, err := a.exitPrivacy(ctx, session, open)
+		if err != nil {
+			return err
 		}
 		originalTurn := turn
 		originalSend := send
@@ -233,7 +256,7 @@ func (a *App) answerBridgeTarget(ctx context.Context, p *apppb.Provider, session
 		send = func(event *apppb.BridgeEvent) error {
 			if event.GetError() != nil {
 				a.invalidateExitDiscovery(p.ExitId)
-				if !answered && event.GetError().GetKind() == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED && session != "" {
+				if open.RequireProtection == 0 && !answered && event.GetError().GetKind() == apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_REFUSED && session != "" {
 					next, err := a.exitRouteFallback(ctx, session, p)
 					if err != nil {
 						return err

@@ -57,6 +57,11 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	if err != nil {
 		return nil, err
 	}
+	if entry.Guest != nil || entry.ViaToken != nil {
+		if err := refuseArchived(s); err != nil {
+			return nil, err
+		}
+	}
 	if len(m.GetInstructions()) > maxPrompt {
 		return nil, invalid("instructions must be at most 65536 bytes")
 	}
@@ -68,7 +73,9 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 		return nil, invalid("nothing to compact")
 	}
 	dirty := wroteIn(s) || s.GetUnlisted()
-	s.Unlisted = false
+	if err := a.writeIn(tx, s, entry.Guest == nil && entry.ViaToken == nil); err != nil {
+		return nil, err
+	}
 	if m.Priority == "" {
 		m.Priority = "normal"
 	}

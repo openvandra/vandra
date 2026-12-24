@@ -6,6 +6,8 @@ import (
 
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
@@ -19,13 +21,13 @@ const (
 // held one.
 func readSharedRouter(b []byte, now time.Time) (*apppb.RouterSettings, bool, error) {
 	d := &apppb.RouterSettings{}
-	if proto.Unmarshal(b, d) != nil {
+	if len(b) > registrar.MaxEntry || proto.Unmarshal(b, d) != nil {
 		return nil, false, invalid("malformed setting")
 	}
-	if d.GetChangedMs() == 0 && d.GetRouter() == "" {
+	if proto.Size(d) == 0 {
 		return nil, false, nil
 	}
-	if err := cleanRouter(d.GetRouter()); err != nil || d.GetChangedMs() <= 0 || d.GetChangedMs() > now.Add(maxRelaySkew).UnixMilli() {
+	if _, err := routerEntry(d, uri.ID{}.String(), false, false); err != nil || d.GetChangedMs() <= 0 || d.GetChangedMs() > now.Add(maxRelaySkew).UnixMilli() {
 		return nil, false, invalid("malformed setting")
 	}
 	return d, true, nil
@@ -95,13 +97,25 @@ func (a *App) pullAllRouters(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		theirs, ok, err := readSharedRouter(b, time.Now())
-		if err != nil || !ok {
+		if err := a.receiveRouter(ctx, b); err != nil {
+			// Leave both copies untouched for the next pull.
 			return
 		}
-		_ = a.srv.Update(ctx, func(tx state.Tx) error {
-			_, err := takeRouterSettings(tx, theirs)
-			return err
-		})
 	})
+}
+
+// registrarStore publishes the shared setting in the entry transaction.
+func (a *App) receiveRouter(ctx context.Context, b []byte) error {
+	theirs, ok, err := readSharedRouter(b, time.Now())
+	if err != nil || !ok {
+		return err
+	}
+	var held *apppb.RouterSettings
+	if err := a.srv.Update(ctx, func(tx state.Tx) (err error) { held, err = loadRouterSettings(tx); return err }); err != nil {
+		return err
+	}
+	if !newerRouter(theirs, held.ChangedMs, routerHash(held)) {
+		return nil
+	}
+	return a.importRouterDefault(ctx, theirs)
 }

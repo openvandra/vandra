@@ -50,7 +50,7 @@ func ValidateRelays(urls []string) ([]string, error) {
 			return nil, errors.New("relay URL must not contain credentials or a fragment")
 		}
 		if slices.Contains(out, normalized) {
-			return nil, fmt.Errorf("duplicate relay URL %q", normalized)
+			return nil, fmt.Errorf("duplicate relay URL %q", app.RelayHost(normalized))
 		}
 		out = append(out, normalized)
 	}

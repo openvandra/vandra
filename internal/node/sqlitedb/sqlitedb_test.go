@@ -41,3 +41,24 @@ func TestCacheOfAnotherVersionIsMadeAnew(t *testing.T) {
 		t.Fatalf("another version kept %d rows", n)
 	}
 }
+
+func TestFailedCacheUpgradeKeepsOldIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.db")
+	const schema = "CREATE TABLE t (x); INSERT INTO t VALUES (1)"
+	d, err := OpenCache(path, schema, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close()
+	if _, err := OpenCacheWithUpgrade(path, "", 2, map[int]string{1: "DROP TABLE t; DROP TABLE missing"}); err == nil {
+		t.Fatal("invalid upgrade succeeded")
+	}
+	d, err = OpenCache(path, "CREATE TABLE t (x)", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	if count(t, d) != 1 {
+		t.Fatal("failed upgrade lost the old index")
+	}
+}

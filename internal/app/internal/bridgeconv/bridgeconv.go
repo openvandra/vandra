@@ -98,6 +98,7 @@ type Conversation struct {
 	// oneShot marks a run whose last served turn had no prior history and
 	// offered no tools (such as a standalone title or classifier query).
 	oneShot bool
+	request string
 }
 
 // State is a Conversation as an engine keeps it beside the session it
@@ -124,25 +125,25 @@ func (c *Conversation) Pending() []string { return c.pending }
 // prior history, no offered tools, and no pending tool calls.
 func (c *Conversation) OneShot() bool { return c.oneShot && len(c.pending) == 0 }
 
-// Resends reports whether turn repeats the exact request c last served:
-// same requester items and same prior tool calls, with a non-empty tail,
-// as when the requester lost c's last answer and sends the request again.
-func (c *Conversation) Resends(turn *apppb.BridgeTurn) bool {
-	if c.digest == "" || c.failed != "" {
-		return false
+// RequestDigest includes all messages, even the assistant's words and
+// tool arguments. Checkpoint transport and sealing keys are not model input.
+func RequestDigest(turn *apppb.BridgeTurn) string {
+	if _, tail := split(turn.GetItems()); len(tail) == 0 {
+		return ""
 	}
-	items := turn.GetItems()
-	if _, tail := split(items); len(tail) == 0 {
-		return false
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(&apppb.BridgeTurn{
+		Conversation: turn.Conversation, Model: turn.Model, System: turn.System,
+		Effort: turn.Effort, MaxTokens: turn.MaxTokens, Tools: turn.Tools, Items: turn.Items,
+	})
+	if err != nil {
+		return ""
 	}
-	if ownDigest(items) != c.digest {
-		return false
-	}
-	if len(c.pending) > len(c.calls) || !slices.Equal(c.calls[len(c.calls)-len(c.pending):], c.pending) {
-		return false
-	}
-	prior := c.calls[:len(c.calls)-len(c.pending)]
-	return slices.Equal(callIDs(items), prior)
+	return hash(b)
+}
+
+// Resends is stricter than Follows because it can discard a pending run.
+func (c *Conversation) Resends(request string) bool {
+	return request != "" && c.failed == "" && request == c.request
 }
 
 func said(it *apppb.BridgeItem) bool {
@@ -477,6 +478,10 @@ func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop app
 	history, _ := split(turn.GetItems())
 	c.digest = ownDigest(turn.GetItems())
 	c.seen = prefixes(turn.GetItems())
+	c.request = ""
+	if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
+		c.request = RequestDigest(turn)
+	}
 	c.oneShot = len(history) == 0 && len(turn.GetTools()) == 0
 	c.failed, c.given = "", 0
 	c.calls = append(c.calls, emitted...)

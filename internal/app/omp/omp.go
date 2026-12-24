@@ -80,5 +80,8 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	inner.EffortOption = effortOption
 	inner.Setup = kept.Keep
 	inner.Config = kept.KeepConfig
+	inner.DefaultModel = kept.DefaultModel
+	inner.DefaultEffort = kept.DefaultEffort
+	inner.KeepDefaultEffort = kept.KeepDefaultEffort
 	return &Agent{Agent: inner, KeptModels: kept}, nil
 }

@@ -282,6 +282,8 @@ func (g *gate) Project(line []byte) ([]*apppb.Item, error) {
 		it.Kind = &apppb.Item_User{User: &apppb.UserMessage{Text: f[2]}}
 	case "agent":
 		it.Kind = &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: f[2]}}
+	case "link":
+		it.Kind = &apppb.Item_ToolCall{ToolCall: &apppb.ToolCall{CallId: f[1], Tool: "mcp__vandra__request_link", Input: f[2]}}
 	case "result":
 		r := &apppb.ToolResult{CallId: "c"}
 		for _, b64 := range strings.Split(f[2], ",") {
@@ -324,12 +326,21 @@ func newScratchFixture(t *testing.T, scratch string) *fixture {
 // newFixtureWith runs the gate as the agent wrap makes of it; setup, if
 // any, prepares the app before it runs.
 // fixtureLife is how long a fixture's app runs.
+
+// testQueueRoom is the queue fixtures keep, smaller than any host's to
+// fill quickly.
+var testQueueRoom = queueRoom{entries: 16, bytes: 256 << 10}
+
 var fixtureLife = 5 * time.Second
 
 // startsBrowsers gives the fixtures of a test that starts browsers longer
 // to run: a browser starts twice, slowly with the race detector and
 // other packages' tests alongside.
-func startsBrowsers(t *testing.T) {
+func startsBrowsers(t *testing.T) { startsProcesses(t) }
+
+// startsProcesses gives the fixtures of a test that starts real processes
+// longer to run: under a full run they start slowly.
+func startsProcesses(t *testing.T) {
 	was := fixtureLife
 	fixtureLife = 30 * time.Second
 	t.Cleanup(func() { fixtureLife = was })
@@ -342,6 +353,7 @@ func newFixtureWith(t *testing.T, wrap func(*gate) Agent, setup ...func(*App)) *
 	g := &gate{dir: t.TempDir(), started: make(chan string, 1), release: make(chan error, 1), steered: make(chan string, 4)}
 	offered := Offered{ID: "gate", Name: "Gate", Agent: wrap(g)}
 	a := New(offered)
+	a.queueLimit = testQueueRoom
 	srv := openState(a, store)
 	f := &fixture{t: t, ctx: ctx, store: store, srv: srv, app: a, agent: g, offered: offered}
 	for _, prepare := range setup {
@@ -377,6 +389,13 @@ func (f *fixture) do(name string, m proto.Message) error {
 	payload, err := proto.Marshal(m)
 	if err != nil {
 		f.t.Fatal(err)
+	}
+	if name == "router.save" {
+		_, err := f.app.saveRouter(f.ctx, keywire.Peer{Role: keywire.RoleMember}, payload)
+		return err
+	}
+	if isArchiveCommand(name) {
+		return f.app.archiveCommand(f.ctx, state.UnlockedCall{Name: name, Payload: payload, Peer: keywire.Peer{Role: keywire.RoleMember}})
 	}
 	h := f.app.commands()[name]
 	return f.srv.Update(f.ctx, func(tx state.Tx) error {
@@ -464,7 +483,7 @@ func startWith(tx state.Tx, s *apppb.Session, m *apppb.QueuedMessage) error {
 	if err != nil {
 		return err
 	}
-	if err := q.add(m, true, false); err != nil {
+	if err := q.add(m, true, false, testQueueRoom); err != nil {
 		return err
 	}
 	return saveSession(tx, s)

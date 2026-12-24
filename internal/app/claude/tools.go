@@ -99,6 +99,7 @@ var toolKinds = map[string]apppb.ToolKind{
 	"Glob":         apppb.ToolKind_TOOL_KIND_SEARCH,
 	"Grep":         apppb.ToolKind_TOOL_KIND_SEARCH,
 	"Bash":         apppb.ToolKind_TOOL_KIND_EXECUTE,
+	"Monitor":      apppb.ToolKind_TOOL_KIND_EXECUTE,
 	"WebFetch":     apppb.ToolKind_TOOL_KIND_FETCH,
 	"WebSearch":    apppb.ToolKind_TOOL_KIND_FETCH,
 	"Agent":        apppb.ToolKind_TOOL_KIND_DELEGATE,
@@ -106,8 +107,9 @@ var toolKinds = map[string]apppb.ToolKind{
 }
 
 // toolResult maps a tool_result block, whose content is a string or a list
-// of blocks of which text and images are kept.
-func toolResult(id string, b block) *apppb.Item {
+// of blocks of which text and images are kept; beside is what Claude Code
+// keeps beside it, if known.
+func toolResult(id string, b block, beside json.RawMessage) *apppb.Item {
 	if b.UseID == "" {
 		return nil
 	}
@@ -136,7 +138,7 @@ func toolResult(id string, b block) *apppb.Item {
 	}
 	r := &apppb.ToolResult{CallId: b.UseID, Error: b.IsError, Output: truncate(out, maxOutput), Images: images}
 	if !b.IsError {
-		r.Task = launchedTask(out)
+		r.Task = launchedTask(out, beside)
 	}
 	r.OutputTruncated = len(r.Output) < len(out)
 	return &apppb.Item{Id: id, Kind: &apppb.Item_ToolResult{ToolResult: r}}

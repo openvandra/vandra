@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // binaryName is the one file a Linux release's .tar.gz holds, and
@@ -43,27 +45,32 @@ func appBeside(exe string) (string, bool) {
 func (u *Updater) installBinary(ctx context.Context, f File) error {
 	info, err := os.Stat(u.Exe)
 	if err != nil {
-		return err
+		return at(StageReplace, err)
 	}
 	dir, err := workDir(u.Exe)
 	if err != nil {
-		return fmt.Errorf("prepare update beside %s: %w", u.Exe, err)
+		return at(StageReplace, fmt.Errorf("prepare update beside %s: %w", u.Exe, err))
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	archive := filepath.Join(dir, "release")
 	if err := u.download(ctx, f, archive); err != nil {
-		return err
+		return at(StageDownload, err)
 	}
 	next := filepath.Join(dir, binaryName)
 	if strings.HasPrefix(u.Platform, "windows-") {
 		if app, ok := appBeside(u.Exe); ok {
 			return u.installWindowsApp(ctx, archive, dir, app)
 		}
+		// Windows runs no program without its extension.
+		next = filepath.Join(dir, windowsName)
 		err = unpackZip(archive, u.limit(), map[string]string{windowsName: next})
 	} else {
 		err = unpackBinary(archive, next, u.limit(), info.Mode().Perm())
 	}
 	if err != nil {
+		return at(StageVerify, err)
+	}
+	if err := u.trial(ctx, next); err != nil {
 		return err
 	}
 	resume, err := u.ready(ctx)
@@ -73,14 +80,20 @@ func (u *Updater) installBinary(ctx context.Context, f File) error {
 	if _, err = replace(next, u.Exe); err != nil {
 		resume()
 	}
-	return err
+	return at(StageReplace, err)
 }
 
 // installWindowsApp puts the app and its Node from the archive in place of
 // app and the running Node, both or neither.
 func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app string) error {
-	nextApp, nextNode := filepath.Join(dir, "app"), filepath.Join(dir, "node")
+	nextApp, nextNode := filepath.Join(dir, windowsApp), filepath.Join(dir, filepath.FromSlash(windowsAppNode))
+	if err := os.Mkdir(filepath.Dir(nextNode), 0o700); err != nil {
+		return at(StageVerify, err)
+	}
 	if err := unpackZip(archive, u.limit(), map[string]string{windowsApp: nextApp, windowsAppNode: nextNode}); err != nil {
+		return at(StageVerify, err)
+	}
+	if err := u.trial(ctx, nextNode); err != nil {
 		return err
 	}
 	resume, err := u.ready(ctx)
@@ -90,13 +103,13 @@ func (u *Updater) installWindowsApp(ctx context.Context, archive, dir, app strin
 	aside, err := replace(nextApp, app)
 	if err != nil {
 		resume()
-		return err
+		return at(StageReplace, err)
 	}
 	if _, err := replace(nextNode, u.Exe); err != nil {
 		_ = os.Remove(app)
 		_ = os.Rename(aside, app)
 		resume()
-		return err
+		return at(StageReplace, err)
 	}
 	return nil
 }
@@ -115,15 +128,32 @@ func replace(next, exe string) (aside string, err error) {
 	}
 	aside = f.Name()
 	_ = f.Close()
-	if err := os.Rename(exe, aside); err != nil {
+	if err := whenShared(func() error { return os.Rename(exe, aside) }); err != nil {
 		_ = os.Remove(aside)
 		return "", err
 	}
-	if err := os.Rename(next, exe); err != nil {
-		_ = os.Rename(aside, exe)
+	if err := whenShared(func() error { return os.Rename(next, exe) }); err != nil {
+		_ = whenShared(func() error { return os.Rename(aside, exe) })
 		return "", err
 	}
 	return aside, nil
+}
+
+// errSharingViolation is Windows' ERROR_SHARING_VIOLATION: another
+// process has the file open without letting it be moved.
+const errSharingViolation = syscall.Errno(32)
+
+// whenShared runs move again while Windows refuses it for a reader
+// holding the file a moment, under a second in all; a file held longer
+// still fails as it did.
+func whenShared(move func() error) error {
+	for wait := 25 * time.Millisecond; ; wait *= 2 {
+		err := move()
+		if !errors.Is(err, errSharingViolation) || wait > 400*time.Millisecond {
+			return err
+		}
+		time.Sleep(wait)
+	}
 }
 
 // asideMark follows the name of an executable an update moved aside.

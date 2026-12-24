@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -10,10 +11,15 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-type failedBackgroundStore struct{ *state.MemStore }
+// failedBackgroundStore fails the background scan of sessions once the Node
+// has indexed them on starting.
+type failedBackgroundStore struct {
+	*state.MemStore
+	fail *atomic.Bool
+}
 
 func (s failedBackgroundStore) ReadRows(ctx context.Context, name string, after uint64, limit, size int) (state.Page, error) {
-	if name == sessions {
+	if name == sessions && s.fail.Load() {
 		return state.Page{}, errors.New("initial scan failed")
 	}
 	return s.MemStore.ReadRows(ctx, name, after, limit, size)
@@ -26,7 +32,9 @@ func TestUpdateAfterBackgroundInitFailure(t *testing.T) {
 	a.Devices = devices
 	m := newManager(a, testCatalog, nil, nil, nil)
 	a.manager, a.mgr = m, m
-	srv := openState(a, failedBackgroundStore{memStore()})
+	store := failedBackgroundStore{memStore(), new(atomic.Bool)}
+	srv := openState(a, store)
+	store.fail.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	f := &fixture{t: t, ctx: ctx, srv: srv, app: a}

@@ -86,11 +86,13 @@ func ToolName(name string) string { return strings.ReplaceAll(name, ".", "_") }
 
 // Surface is one declared collection, log, blob prefix or feed.
 type Surface struct {
-	Name        string
-	Prefix      bool
-	Kind        apppb.SurfaceKind
-	Row         string
-	Callers     Callers
+	Name    string
+	Prefix  bool
+	Kind    apppb.SurfaceKind
+	Row     string
+	Callers Callers
+	// Permanent refuses a device paired only for a while.
+	Permanent   bool
 	Description string
 }
 
@@ -207,7 +209,7 @@ func load(sd protoreflect.ServiceDescriptor) (*Catalogue, error) {
 		}
 		c.surfaces = append(c.surfaces, &Surface{
 			Name: s.GetName(), Prefix: s.GetPrefix(), Kind: s.GetKind(), Row: s.GetRow(),
-			Callers: callersOf(s.GetCallers()), Description: s.GetDescription(),
+			Callers: callersOf(s.GetCallers()), Permanent: s.GetPermanent(), Description: s.GetDescription(),
 		})
 	}
 	return c, nil
@@ -286,10 +288,18 @@ func descriptorsFor(callers Callers, level apppb.TokenLevel) ([]byte, error) {
 			proto.SetExtension(s.GetOptions(), apppb.E_Surface, kept)
 		}
 	}
-	// Source locations point at what was removed: they go with it.
+	// api.proto's source locations point at what was removed: they go with
+	// it. Of the other files', only those carrying a comment are kept, as
+	// the rest would take the answer past a query's limit.
 	for _, f := range set.GetFile() {
 		if f.GetName() == apppb.File_vandra_app_v1_api_proto.Path() {
 			f.SourceCodeInfo = nil
+			continue
+		}
+		if info := f.GetSourceCodeInfo(); info != nil {
+			info.Location = slices.DeleteFunc(info.Location, func(l *descriptorpb.SourceCodeInfo_Location) bool {
+				return l.GetLeadingComments() == "" && l.GetTrailingComments() == "" && len(l.GetLeadingDetachedComments()) == 0
+			})
 		}
 	}
 	return proto.MarshalOptions{Deterministic: true}.Marshal(&set)

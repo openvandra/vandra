@@ -1,4 +1,4 @@
-import type { Mirror, Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
 import {
   AGENTS,
@@ -16,6 +16,7 @@ import {
   decodeMissingAgent,
   decodePairing,
   decodePastSession,
+  decodePrompt,
   decodeProvider,
   decodeProviderLimits,
   decodeRequest,
@@ -38,6 +39,7 @@ import {
   PAIRINGS,
   PROJECT_CHILD_DEFAULTS,
   PROJECTS,
+  PROMPTS,
   PROVIDERS,
   type Project,
   ProjectSchema,
@@ -54,6 +56,7 @@ import { wholeBlobs } from "../node/blobs.ts";
 import { KeptCommands, type Unsent } from "../node/keptCommands.ts";
 import { loadMirrors, saveMirror } from "../node/mirrorCache.ts";
 import type { NodeClient } from "../node/nodes.ts";
+import { type SharedMirror as Mirror, streamsOf } from "../node/streams.ts";
 import { FaviconCache } from "./faviconCache.ts";
 import { FileDownloads } from "./fileDownloads.ts";
 import { ImageCache } from "./imageCache.ts";
@@ -105,6 +108,9 @@ export function emptyNodeModel(client: Remote, keptBy?: { node: string; sender: 
     synced: false,
     composerSynced: false,
     requests: [] as ReturnType<typeof decodeRequest>[],
+    // prompts are what agents offer without waiting; none for a device
+    // paired for a while, which may not read them.
+    prompts: [] as ReturnType<typeof decodePrompt>[],
     history: [] as ReturnType<typeof decodePastSession>[],
     agents: [] as ReturnType<typeof decodeAgent>[],
     // missing are the agents the Node looked for and did not find.
@@ -167,6 +173,7 @@ function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: str
     [REVIEWS, (rows) => (model.reviews = rows.map(decodeReview))],
     [AUDIT, (rows) => (model.audit = rows.map(decodeAuditEvent))],
     [REQUESTS, (rows) => (model.requests = rows.map(decodeRequest))],
+    [PROMPTS, (rows) => (model.prompts = rows.map(decodePrompt))],
     [HISTORY, (rows) => (model.history = rows.map(decodePastSession))],
     [AGENTS, (rows) => (model.agents = rows.map(decodeAgent))],
     [MISSING_AGENTS, (rows) => (model.missing = rows.map(decodeMissingAgent))],
@@ -195,6 +202,10 @@ function collectionsOf(model: NodeModel): [string, (rows: Uint8Array[], ids: str
     ],
   ];
 }
+
+// unkept are the collections never kept on the device: a link an agent
+// offers may carry a sign-in, and lives only as long as the Node shows it.
+const unkept = new Set([PROMPTS]);
 
 // keepAfterMs is how long a mirror stays unchanged before it is kept, so
 // that a burst of changes is kept once.
@@ -234,11 +245,11 @@ export function useNodeModels(nodes: NodeClient[], sender: string): Map<string, 
       const collections = collectionsOf(model);
       void loadMirrors(
         entry.key,
-        collections.map(([c]) => c),
+        collections.map(([c]) => c).filter((c) => !unkept.has(c)),
       ).then((copies) => {
         if (held.current.get(entry.key) !== h) return;
         for (const [collection, update] of collections) {
-          const mirror: Mirror = client.mirror(
+          const mirror: Mirror = streamsOf(client).mirror(
             collection,
             () => {
               const rows = [...mirror.rows()];
@@ -301,6 +312,7 @@ function keepNow(node: string, h: Held) {
 }
 
 function keep(node: string, mirror: Mirror) {
+  if (unkept.has(mirror.collection)) return;
   const copy = mirror.copy();
   if (copy) void saveMirror(node, mirror.collection, copy);
 }

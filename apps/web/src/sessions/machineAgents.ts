@@ -74,8 +74,24 @@ const methodNames: Record<InstallMethod, string> = {
 };
 const methodName = (m: InstallMethod) => methodNames[m];
 
-export const foundName = (f: AgentFound): string =>
-  f === AgentFound.UNSPECIFIED ? "" : t(`agents.found.${AgentFound[f]}` as MessageKey);
+// A newer Node can report values this page does not know.
+const foundKeys: Partial<Record<AgentFound, MessageKey>> = {
+  [AgentFound.CHOSEN]: "agents.found.CHOSEN",
+  [AgentFound.PREVIOUS]: "agents.found.PREVIOUS",
+  [AgentFound.SERVICE_PATH]: "agents.found.SERVICE_PATH",
+  [AgentFound.LOGIN_PATH]: "agents.found.LOGIN_PATH",
+  [AgentFound.KNOWN_DIRECTORY]: "agents.found.KNOWN_DIRECTORY",
+};
+export const foundName = (f: AgentFound): string => {
+  const key = foundKeys[f];
+  return key ? t(key) : "";
+};
+
+const phaseKeys: Partial<Record<AgentPhase, MessageKey>> = {
+  [AgentPhase.RUNNING]: "agents.phase.RUNNING",
+  [AgentPhase.VERIFYING]: "agents.phase.VERIFYING",
+};
+const phaseName = (p: AgentPhase) => t(phaseKeys[p] ?? "agents.phase.WAITING");
 
 const ended = (p: AgentPhase) =>
   p === AgentPhase.SUCCEEDED ||
@@ -232,10 +248,22 @@ function installationNote(
   return current.latest?.version ? problem : t("agents.checkFailed", { problem });
 }
 
-// addable are the catalog's agents not added to the Node, to add.
-export function addable(catalog: AgentRecipe[], configs: AgentConfig[]): AgentRecipe[] {
-  const added = new Set(configs.filter((c) => !c.removed).map((c) => c.id));
-  return catalog.filter((r) => !added.has(r.id));
+export type AddableRecipe = { id: string; name: string; agentId: string };
+
+// A session keeps its agent id after removal. Only the same recipe can
+// reclaim it, even if a custom agent once used the recipe's default id.
+export function addable(catalog: AgentRecipe[], configs: AgentConfig[]): AddableRecipe[] {
+  const taken = [...configs.map((c) => c.id), ...catalog.map((r) => r.id)];
+  const options: AddableRecipe[] = [];
+  for (const { id, name } of catalog) {
+    const matches = configs.filter((c) => c.source.case === "recipe" && c.source.value === id);
+    if (matches.some((c) => !c.removed)) continue;
+    const previous = configs.find((c) => c.id === id);
+    const agentId =
+      previous && !matches.includes(previous) ? (matches[0]?.id ?? customAgentId(id, taken)) : id;
+    options.push({ id, name, agentId });
+  }
+  return options;
 }
 
 // customAgentId is an id for an agent the person names, unlike any the
@@ -265,13 +293,12 @@ export function argLines(text: string): string[] {
 
 function operationLabel(operation: AgentOperation): string {
   const wait = operation.wait;
-  if (operation.phase !== AgentPhase.WAITING || !wait)
-    return t(`agents.phase.${AgentPhase[operation.phase]}` as MessageKey);
+  if (operation.phase !== AgentPhase.WAITING || !wait) return phaseName(operation.phase);
   const reason = wait.refreshing
     ? t("agents.checkingWork")
     : wait.phase === AgentPhase.WAITING
       ? t("agents.waitingForWork", { sessions: wait.backgroundSessions, leases: wait.activeLeases })
-      : t(`agents.phase.${AgentPhase[wait.phase]}` as MessageKey);
+      : phaseName(wait.phase);
   return wait.operation === operation.id
     ? reason
     : t("agents.queuedBehind", { agent: wait.agent, operation: wait.operation, reason });

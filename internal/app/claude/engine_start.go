@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -31,9 +30,14 @@ func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.Bridg
 
 func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun, fork *sideFork) (*run, bridgeconv.Input, error) {
 	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept}
+	if a.EngineOnly {
+		// An Exit's runs leave no process records: removed as each ends.
+		r.sessions = a.Sessions
+	}
 	r.retryOwner = a
 	if fork != nil {
 		r.forkKeptID = fork.keptID
+		defer fork.clear()
 		r.cleanup = func() { a.releaseKeptRef(fork.keptID) }
 	} else {
 		r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
@@ -85,33 +89,40 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	if resumed {
 		r.origin = "history"
 	}
-	if native {
-		var state bridgeconv.State
-		var data []byte
-		if fork != nil {
-			r.origin = "forked"
-			state = fork.state
-			data = bytes.ReplaceAll(fork.data, []byte(`"sessionId":"`+fork.keptID+`"`), []byte(`"sessionId":"`+r.claude+`"`))
-		} else {
-			r.origin = "checkpoint"
-			if kept.data != nil {
-				r.origin = "taken_back"
-			}
-			state = kept.State
-			data = turn.GetNative().GetData()
-			if kept.data != nil {
-				data = kept.data
-			}
+	var seed string
+	if fork != nil {
+		r.origin = "forked"
+		r.conv = bridgeconv.Restore(fork.state)
+		input, ok = r.conv.Follows(turn)
+		if !ok || input.Answers != nil {
+			return fail(errors.New("claude: cannot fork at this stop"))
 		}
-		r.conv = bridgeconv.Restore(state)
+		// Let Claude Code fork an unmodified, verified prefix. Keep the seed
+		// under the retained project so startup removes it after a crash.
+		seed = r.forkSeed()
+		err = os.WriteFile(seed, fork.data, 0o600)
+		fork.clear()
+		if err != nil {
+			return fail(err)
+		}
+	} else if native {
+		r.origin = "checkpoint"
+		if kept.data != nil {
+			r.origin = kept.origin
+		}
+		r.conv = bridgeconv.Restore(kept.State)
 		input, ok = r.conv.Follows(turn)
 		if !ok {
 			return fail(errors.New("claude: retained conversation changed"))
 		}
-		prefixLen := len(data)
-		var prefixDigest [32]byte
-		if kept != nil && prefixLen > 0 && prefixLen <= maxNative {
-			prefixDigest = sha256.Sum256(data)
+		data := turn.GetNative().GetData()
+		if kept.data != nil {
+			data = kept.data
+			kept.data = nil
+			defer clear(data)
+		}
+		if len(data) > 0 && len(data) <= maxNative {
+			r.points = []point{{state: kept.State, settings: kept.Settings, size: len(data), digest: sha256.Sum256(data)}}
 		}
 		if input.Answers != nil {
 			// Waiting on calls a process now ended made: their results
@@ -127,9 +138,6 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		}
 		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)
-		}
-		if kept != nil && prefixLen > 0 && prefixLen <= maxNative {
-			r.points = []point{{state: state, settings: kept.Settings, size: prefixLen, digest: prefixDigest}}
 		}
 		resumed = true
 	}
@@ -182,7 +190,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	// one for a model it knows only by name, as "opus", where this Claude
 	// Code knows the model's own, as a session of its own would use.
 	env = engineEnv(env, r.work)
-	args := engineArgs(p, turn, model, system, appended, r.claude, resumed, nil)
+	args := engineArgs(p, turn, model, system, appended, r.claude, resumed, seed, nil)
 	if kept == nil {
 		args = append(args, "--no-session-persistence")
 	}

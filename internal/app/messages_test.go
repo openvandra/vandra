@@ -155,6 +155,26 @@ func (f *fixture) messages() []*apppb.Message {
 	return out
 }
 
+func TestQueueReplyTruncatesAtRuneBoundary(t *testing.T) {
+	f := newFixture(t)
+	// Keep delivery stopped while inspecting the committed reply.
+	f.stop()
+	in := &apppb.Inbound{From: &apppb.MessageParty{Uri: f.app.sessionURI(sidA)}, Uri: f.app.messageURI(sidA, sidB)}
+	want := strings.Repeat("a", maxMessageText-1)
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return f.app.queueReply(tx, sidB, in, apppb.MessageKind_MESSAGE_KIND_REPLY, want+"界")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replies := f.messages()
+	if len(replies) != 1 {
+		t.Fatalf("saved %d messages, want one reply", len(replies))
+	}
+	if got := replies[0].GetText(); got != want {
+		t.Fatalf("saved reply differs from the expected %d-byte prefix (got %d bytes)", len(want), len(got))
+	}
+}
+
 func TestAskGetsWhatTheOtherSessionLastSaid(t *testing.T) {
 	f, _ := newMessagingFixture(t)
 	b := f.app.sessionURI(sidB)
@@ -387,7 +407,7 @@ func TestAWaitDoesNotStartWhileItsSessionHasSomethingToHear(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return q.add(&apppb.QueuedMessage{Text: "found something"}, false, false)
+		return q.add(&apppb.QueuedMessage{Text: "found something"}, false, false, testQueueRoom)
 	}); err != nil {
 		t.Fatal(err)
 	}

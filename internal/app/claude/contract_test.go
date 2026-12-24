@@ -318,7 +318,7 @@ func contractHarness(t *testing.T) (*harness, *mockAPI) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, agent: &Agent{Command: bin, Projects: filepath.Join(config, "projects")}, ref: app.SessionRef{ID: sid, Cwd: cwd}}
+	h := &harness{t: t, agent: &Agent{Command: bin, Projects: filepath.Join(config, "projects"), Engine: filepath.Join(home, "engine")}, ref: app.SessionRef{ID: sid, Cwd: cwd}}
 	t.Cleanup(func() {
 		h.agent.Close()
 		mock.mu.Lock()
@@ -493,8 +493,8 @@ func TestContractPlanSentBack(t *testing.T) {
 func TestContractDenyAndStop(t *testing.T) {
 	h, mock := contractHarness(t)
 	h.answer = func(*apppb.Request) app.Answer { return app.Answer{Option: optionStop} }
-	if _, err := h.turn(contractCtx(t), "P:please use a tool"); err != nil {
-		t.Fatalf("a turn the user stopped failed: %v", err)
+	if _, err := h.turn(contractCtx(t), "P:please use a tool"); !errors.Is(err, app.ErrTurnStopped) {
+		t.Fatalf("expected a user stop, got %v", err)
 	}
 	mock.mu.Lock()
 	asked := len(mock.paths)
@@ -561,7 +561,7 @@ func TestContractSymlinkedWorkingDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.agent.Close()
-	h.agent = &Agent{Command: h.agent.Command, Projects: h.agent.Projects}
+	h.agent = &Agent{Command: h.agent.Command, Projects: h.agent.Projects, Engine: h.agent.Engine}
 	if _, err := h.turn(contractCtx(t), "P: second"); err != nil {
 		t.Fatal(err)
 	}
@@ -706,7 +706,7 @@ func TestContractClearMovesToANewSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.agent.Close()
-	h.agent = &Agent{Command: h.agent.Command, Projects: h.agent.Projects}
+	h.agent = &Agent{Command: h.agent.Command, Projects: h.agent.Projects, Engine: h.agent.Engine}
 	t.Cleanup(h.agent.Close)
 	if _, err := h.turn(contractCtx(t), "P:after restart"); err != nil {
 		t.Fatal(err)

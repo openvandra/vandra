@@ -1,4 +1,4 @@
-import { checkUpdate, type Update } from "@vandra/app";
+import { checkUpdate, refreshAgents, type Update } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
 import { updateError } from "./update.ts";
 
@@ -21,6 +21,26 @@ export async function bulkCheck(
           answer = { error: updateError(error) };
         }
         answered(node.entry.key, answer);
+      }),
+  );
+}
+
+// Have connected machines look again for their agents' releases, together;
+// refused hears why one would not, apart from what its Vandra check said.
+export async function bulkRefreshAgents(
+  nodes: readonly NodeClient[],
+  refused: (key: string, error: string) => void,
+): Promise<void> {
+  await Promise.all(
+    nodes
+      .filter((node) => node.entry.state === "connected")
+      .map(async (node) => {
+        try {
+          const out = await refreshAgents(node.client);
+          if (!out.accepted) refused(node.entry.key, out.message || out.code);
+        } catch (error) {
+          refused(node.entry.key, error instanceof Error ? error.message : String(error));
+        }
       }),
   );
 }

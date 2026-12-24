@@ -67,8 +67,24 @@ describe("machineAgents", () => {
   it("shows no removed agent, and offers it to add again", () => {
     const configs = [config({ removed: true })];
     expect(machineAgents(input({ configs }))).toEqual([]);
-    expect(addable([recipe], configs).map((r) => r.id)).toEqual(["alpha"]);
+    expect(addable([recipe], configs).map((r) => r.agentId)).toEqual(["alpha"]);
     expect(addable([recipe], [config()])).toEqual([]);
+  });
+
+  it("adds a recipe without taking over a removed custom agent's sessions", () => {
+    const custom = create(AgentConfigSchema, {
+      id: "alpha",
+      source: { case: "custom", value: { executable: "/opt/local" } },
+      removed: true,
+    });
+    const [option] = addable([recipe], [custom]);
+    expect(option).toMatchObject({ id: "alpha", name: "Alpha", agentId: "alpha-2" });
+
+    const added = config();
+    added.id = option!.agentId;
+    expect(addable([recipe], [custom, added])).toEqual([]);
+    added.removed = true;
+    expect(addable([recipe], [custom, added])[0]?.agentId).toBe(added.id);
   });
 
   it("offers an update only where the Node says it is newer and can update it in place", () => {
@@ -150,6 +166,18 @@ describe("machineAgents", () => {
     expect(both({ updatable: true }).action?.kind).toBe("update");
     expect(both({ updatable: true }).signIn).toBe(true);
     expect(both({ updatable: false }).action?.kind).toBe("signIn");
+  });
+
+  it("words an operation whose phase, or its queue head's, is from a newer Node", () => {
+    const newer = 99 as AgentPhase;
+    for (const op of [
+      { phase: newer },
+      { phase: AgentPhase.WAITING, wait: { operation: "op", phase: newer } },
+    ]) {
+      const operations = [create(AgentOperationSchema, { id: "op", agent: "alpha", ...op })];
+      const [line] = machineAgents(input({ operations }));
+      expect(line?.status).toMatchObject({ label: "Waiting", busy: true });
+    }
   });
 
   it("offers to cancel an operation only while it waits or runs", () => {

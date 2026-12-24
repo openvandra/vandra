@@ -111,7 +111,7 @@ func (t *turn) request(m message) {
 		case ans.Option == optionStop:
 			t.stopped.Store(true)
 			decision = "cancel" // declines and interrupts the turn
-			if thread != t.thread {
+			if thread != t.thread && !t.noInterrupt {
 				// The subagent's turn stops; so does the one it serves.
 				interrupt(t.r, t.thread, t.id)
 			}

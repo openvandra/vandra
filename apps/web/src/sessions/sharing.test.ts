@@ -12,6 +12,7 @@ import { expect, test } from "vitest";
 import type { SharedRow } from "./sharedRows.ts";
 import { shareQrAvailable } from "./shareQr.ts";
 import {
+  auditLabel,
   filterAudit,
   guestPersonKey,
   inviteScope,
@@ -169,4 +170,11 @@ test("anonymous people and audit filters stay per share even when their Noise ke
   expect(guestPersonKey("one", events[0]!.row.guest!)).toBe(first);
   expect(filterAudit(events, shares, { person: first })).toEqual([events[0]]);
   expect(sharingStats(shares, [], [], Date.now()).peopleByMe).toBe(2);
+});
+
+test("every kind of event has a label of its own, and one from a newer Node a general one", () => {
+  const kinds = Object.values(AuditKind).filter((v) => typeof v === "number");
+  const labels = kinds.map(auditLabel);
+  expect(new Set(labels).size).toBe(kinds.length);
+  expect(auditLabel(9999 as AuditKind)).toBe(auditLabel(AuditKind.UNSPECIFIED));
 });
