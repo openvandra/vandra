@@ -432,7 +432,7 @@ export function NewConversation({
       )}
       {flowOpen && agent && !agent.terminal && (
         <FlowDialog
-          key={nodeKey}
+          key={`flow:${nodeKey}`}
           client={client}
           sessions={sessions ?? []}
           openRun={(id) => {
@@ -469,7 +469,7 @@ export function NewConversation({
         />
       )}
       <ProjectDialog
-        key={nodeKey}
+        key={`project:${nodeKey}`}
         client={client}
         rows={rows}
         nodeKey={nodeKey}
