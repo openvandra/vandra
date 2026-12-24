@@ -3,10 +3,12 @@ package app
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/prices"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -81,10 +83,12 @@ func boundedOwnProviders(list []*apppb.AgentOwnProvider, models []*apppb.Model) 
 	return out
 }
 
-// withFamilies sets each model's family from the prices in use, by the
-// model it runs as; the agent's default's by the model it stands for.
+// withFamilies sets each model's family and catalog price (when not already
+// stated by the agent) from the prices in use, by the model it runs as; the
+// agent's default's by the model it stands for.
 func (a *App) withFamilies(list []*apppb.Model) []*apppb.Model {
 	c := a.prices.Load()
+	now := time.Now()
 	for _, m := range list {
 		name := cmp.Or(m.GetResolved(), m.GetId())
 		if name == "" && m.GetStandsFor() != "" {
@@ -93,8 +97,29 @@ func (a *App) withFamilies(list []*apppb.Model) []*apppb.Model {
 			}
 		}
 		m.Family = truncate(c.Family(name), maxModelText)
+		if m.GetPrice() == "" && name != "" {
+			if price := modelPriceSummary(c, name, now); price != "" {
+				m.Price = truncate(price, maxModelText)
+			}
+		}
 	}
 	return list
+}
+
+func modelPriceSummary(c *prices.Prices, name string, at time.Time) string {
+	pm, ok := c.Lookup("", name)
+	if !ok {
+		return ""
+	}
+	inCost, okIn := pm.Cost(prices.Tokens{Input: 1_000_000}, at)
+	outCost, okOut := pm.Cost(prices.Tokens{Output: 1_000_000}, at)
+	if !okIn || !okOut {
+		return ""
+	}
+	if inCost.USD == 0 && outCost.USD == 0 {
+		return "Free"
+	}
+	return fmt.Sprintf("$%g/$%g per Mtok", inCost.USD, outCost.USD)
 }
 
 // chooseModel sets s to use provider, and model at effort among those it

@@ -106,6 +106,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		now:        time.Now,
 		agyVersion: cfg.AgyVersion,
 	}
+	a.SetResolver(ResolveModel)
 	a.plan = &agyplan.Reader{Path: cfg.Path, Version: cfg.AgyVersion, Dir: cfg.Dir, Env: cfg.Env,
 		Skip: func() bool { return a.Kind() == KindAPIKey }}
 	inner, err := acpagent.New(ctx, acpagent.Config{
@@ -134,6 +135,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	inner.Used = func(u acp.PromptUsage) {
 		a.plan.Spent(u.InputTokens, u.OutputTokens, u.ThoughtTokens, u.CachedReadTokens)
 	}
+	inner.ResolveModel = ResolveModel
 	inner.Started = func(ctx context.Context, out app.Output) error {
 		account, restrictions, err := a.Account(ctx)
 		if err != nil {

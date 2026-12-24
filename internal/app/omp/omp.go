@@ -60,6 +60,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		cfg.Path = "omp"
 	}
 	kept := acpagent.NewKeptModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption)
+	kept.SetResolver(ResolveModel)
 	inner, err := acpagent.New(ctx, acpagent.Config{
 		Name:    "Oh My Pi",
 		Command: acp.Command{Path: cfg.Path, Args: []string{"acp"}, Dir: cfg.Dir, Env: cfg.Env},
@@ -83,5 +84,6 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	inner.DefaultModel = kept.DefaultModel
 	inner.DefaultEffort = kept.DefaultEffort
 	inner.KeepDefaultEffort = kept.KeepDefaultEffort
+	inner.ResolveModel = ResolveModel
 	return &Agent{Agent: inner, KeptModels: kept}, nil
 }

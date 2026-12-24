@@ -117,16 +117,29 @@ func TestOfferedModelTextIsBounded(t *testing.T) {
 func TestModelsTakeTheirFamilyFromThePrices(t *testing.T) {
 	c, err := prices.FromModelsDev([]byte(`{
 		"anthropic":{"models":{"claude-x-1":{"family":"claude-x","cost":{"input":1,"output":2}}}},
-		"openai":{"models":{"gpt-x":{"family":"gpt","cost":{"input":1,"output":2}}}}}`))
+		"openai":{"models":{"gpt-x":{"family":"gpt","cost":{"input":1,"output":2}},
+			"gpt-free":{"family":"gpt","cost":{"input":0,"output":0}}}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := &App{}
 	a.prices.Store(prices.New(c))
-	got := a.withFamilies([]*apppb.Model{{StandsFor: "X 1"}, {Id: "claude-x-1", Name: "X 1"}, {Id: "gpt-x"}, {Id: "unknown"}})
-	for i, want := range []string{"claude-x", "claude-x", "gpt", ""} {
-		if f := got[i].GetFamily(); f != want {
-			t.Errorf("%s: family %q, want %q", got[i].GetId(), f, want)
+	got := a.withFamilies([]*apppb.Model{
+		{StandsFor: "X 1"},
+		{Id: "claude-x-1", Name: "X 1"},
+		{Id: "alias-x", Resolved: "gpt-x"},
+		{Id: "gpt-x", Price: "$9/$18 per Mtok"},
+		{Id: "gpt-free"},
+		{Id: "unknown"},
+	})
+	wantFamilies := []string{"claude-x", "claude-x", "gpt", "gpt", "gpt", ""}
+	wantPrices := []string{"$1/$2 per Mtok", "$1/$2 per Mtok", "$1/$2 per Mtok", "$9/$18 per Mtok", "Free", ""}
+	for i := range got {
+		if f := got[i].GetFamily(); f != wantFamilies[i] {
+			t.Errorf("%s: family %q, want %q", got[i].GetId(), f, wantFamilies[i])
+		}
+		if p := got[i].GetPrice(); p != wantPrices[i] {
+			t.Errorf("%s: price %q, want %q", got[i].GetId(), p, wantPrices[i])
 		}
 	}
 }

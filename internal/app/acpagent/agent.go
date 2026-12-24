@@ -92,6 +92,9 @@ type Agent struct {
 	// Used, if set, is told what each turn's requests used, as the agent
 	// said when the turn ended, interrupted or not.
 	Used func(acp.PromptUsage)
+	// ResolveModel, if set, maps an ACP model option id to its canonical
+	// catalog (provider, model) pair for usage pricing and family lookup.
+	ResolveModel func(raw string) (provider, model string)
 
 	mu   sync.Mutex
 	proc *proc
