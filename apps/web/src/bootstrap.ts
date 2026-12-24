@@ -1,8 +1,8 @@
 import { isImportFailure, recoverImport } from "./shared/importRecovery.ts";
 
-addEventListener("vite:preloadError", (event) => {
-  if (recoverImport()) event.preventDefault();
-});
+// The reachability probe can fail. Let Vite reject the import so a missing
+// stylesheet cannot start the app without its layout while we wait.
+addEventListener("vite:preloadError", recoverImport);
 addEventListener("unhandledrejection", (event) => {
   if (isImportFailure(event.reason) && recoverImport()) event.preventDefault();
 });
