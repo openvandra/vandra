@@ -60,6 +60,11 @@ import "vandra/app/v1/bridge.proto";
 //   check-fork      PluginSessionRef, PluginEmpty        capability "fork_points"
 //   settles         PluginEmpty, PluginEmpty             capability "settles"
 //   holds           PluginSessionRef, PluginHolds        capability "holds"
+//   account-probe   PluginAccountProbe,                  capability "agent_accounts"
+//                     PluginAccountProbeResult
+//   account-sign-in PluginAccountSignIn,                 capability "agent_accounts"
+//                     PluginAccountSignInResult
+//   account-delete  PluginAccountRef, PluginEmpty        capability "agent_accounts"
 //
 // "plan-limits" reads the plan of the agent's own sign-in, for an agent
 // that says it only when asked rather than with its turns: when a person
@@ -138,7 +143,8 @@ import "vandra/app/v1/bridge.proto";
 //
 // While it signs in, the plugin calls, giving the call's "out":
 //
-//   output/sign-in   PluginSignInChallenge, PluginEmpty
+//   output/sign-in          PluginSignInChallenge, PluginEmpty
+//   output/account-sign-in  PluginSignInChallenge, PluginSignInCode
 //
 // While it serves another agent's turn (the model bridge), the plugin
 // calls the Node's methods for it, giving the call's "out": for each event
@@ -225,6 +231,9 @@ message PluginInfo {
   string terminal_resume_flag = 12;
   bytes plugin_gen = 13;
   string engine_root = 14;
+  // agent_accounts says this plugin supports isolated local accounts
+  // (PROVIDER_KIND_AGENT_ACCOUNT) managed on this Node alone.
+  bool agent_accounts = 15;
 }
 
 message PluginEmpty {}
@@ -559,9 +568,11 @@ message PluginOutAccount {
 }
 
 // PluginPlanRead asks for the agent's plan; after_turn says a turn of its
-// own sign-in has just ended, rather than a person asking.
+// sign-in has just ended, rather than a person asking. provider unset reads
+// the agent's own sign-in; set reads that local agent account.
 message PluginPlanRead {
   bool after_turn = 1;
+  PluginProvider provider = 2;
 }
 
 // PluginLimits is one limits event. A window the agent saw but could not
@@ -874,4 +885,40 @@ message PluginCommandPortsRequest {
 
 message PluginCommandPorts {
   repeated CommandPort ports = 1;
+}
+
+message PluginAccountRef {
+  string provider = 1;
+}
+
+message PluginAccountProbe {
+  string provider = 1;
+  bool discover = 2;
+}
+
+message PluginAccountProbeResult {
+  AgentAccount account = 1;
+  AgentRestrictions restrictions = 2;
+  bool signed_out = 3;
+  repeated Model models = 4;
+}
+
+message PluginAccountSignIn {
+  string out = 1;
+  string provider = 2;
+  // expected_email, when set on re-login, rejects signing in as another email
+  // and keeps the existing login untouched.
+  string expected_email = 3;
+}
+
+message PluginSignInCode {
+  string code = 1;
+}
+
+message PluginAccountSignInResult {
+  bool signed_in = 1;
+  string problem = 2;
+  AgentAccount account = 3;
+  AgentRestrictions restrictions = 4;
+  repeated Model models = 5;
 }
