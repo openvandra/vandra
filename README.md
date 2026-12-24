@@ -193,6 +193,10 @@ A Node lends through a separate Exit process with its own identity, Network,
 listener and grants. Guests cannot reach the Node through it. The process
 uses its own agent plugins and may lend the person’s existing sign-ins.
 
+When a session uses local tools through an Exit, the requesting Node
+shares its operating system with the Exit so the model can choose the
+right command syntax. Strict Exit privacy omits this platform note.
+
 Each Node can turn Exits off in its machine settings. It then neither lends
 nor uses cross-Network Exits; retained grants resume when it turns them back
 on. `vandra node --exit=false` fixes Exits off for that run; `--exit=true`
