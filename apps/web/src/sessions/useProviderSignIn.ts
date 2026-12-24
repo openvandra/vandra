@@ -56,13 +56,12 @@ export function useProviderSignIn(client: Remote | undefined) {
           );
         }
       }
-    } catch (e) {
+    } catch {
       followRef.current = undefined;
       if (!stopped) {
         setState({
           provider,
           phase: "failed",
-          problem: e instanceof Error ? e.message : String(e),
         });
       }
     }
@@ -75,13 +74,12 @@ export function useProviderSignIn(client: Remote | undefined) {
     setState((cur) => (cur ? { ...cur, phase: "submitting" } : cur));
     try {
       await follow.reply(trimmed);
-    } catch (e) {
+    } catch {
       setState((cur) =>
         cur
           ? {
               provider: cur.provider,
               phase: "failed",
-              problem: e instanceof Error ? e.message : String(e),
             }
           : cur,
       );

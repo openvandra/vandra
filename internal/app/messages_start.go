@@ -299,7 +299,7 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	if err := a.activeSlot(tx, id, in.reserve); err != nil {
 		return err
 	}
-	if err := a.createChild(tx, m, parent); err != nil {
+	if err := a.createChild(tx, m, parent, in.explicitOwn); err != nil {
 		return err
 	}
 	s, err := loadSession(tx, id)

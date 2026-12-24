@@ -126,9 +126,21 @@ func (a *App) step(ctx context.Context, id string) error {
 	// held leases the generation of the session's agent a turn would
 	// start on, for the turn to keep.
 	var held *lease
+	// startingAccount holds the local agent account turn-start reservation
+	// from before commit until start is inserted into a.active.
+	var startingAccount string
+	defer func() {
+		if startingAccount != "" {
+			a.endAccountTurnStart(startingAccount)
+		}
+	}()
 	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
 		waitingForMemory = false
 		start, running, seen = nil, nil, nil
+		if startingAccount != "" {
+			a.endAccountTurnStart(startingAccount)
+			startingAccount = ""
+		}
 		if held != nil {
 			held.release()
 			held = nil
@@ -281,6 +293,13 @@ func (a *App) step(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
+			if refused == "" && provider != nil && isLocalAgentAccount(provider.Kind) {
+				var ok bool
+				refused, ok = a.beginAccountTurnStart(provider.ID)
+				if ok {
+					startingAccount = provider.ID
+				}
+			}
 			if refused != "" {
 				o, err := providerFailure(tx, s)
 				if err != nil {
@@ -359,10 +378,21 @@ func (a *App) step(ctx context.Context, id string) error {
 			return saveSession(tx, s)
 		case s.GetState() == apppb.SessionState_SESSION_STATE_IDLE:
 			start, err = a.woken(tx, s, agent, procs)
+			if err == nil && start != nil && start.ref.Provider != nil && isLocalAgentAccount(start.ref.Provider.Kind) {
+				if _, ok := a.beginAccountTurnStart(start.ref.Provider.ID); ok {
+					startingAccount = start.ref.Provider.ID
+				} else {
+					start = nil
+				}
+			}
 			return err
 		}
 		if t, ok, err := a.reattaching(tx, s, agent); err != nil || ok {
 			start = t
+			if err == nil && start != nil && start.ref.Provider != nil && isLocalAgentAccount(start.ref.Provider.Kind) {
+				a.beginAccountTurnStartForce(start.ref.Provider.ID)
+				startingAccount = start.ref.Provider.ID
+			}
 			return err
 		}
 		// The agent that ran this turn is gone; its outcome is unknown.
@@ -417,10 +447,17 @@ func (a *App) step(ctx context.Context, id string) error {
 	start.ctx, start.cancel = context.WithCancelCause(ctx)
 	start.ctx, start.failSteering = turnctx.WithSteeringFailure(start.ctx)
 	start.alive.Store(time.Now().UnixNano())
+	if hook := a.onBeforeActiveTurn; hook != nil {
+		hook(id)
+	}
 	a.mu.Lock()
 	start.steeringClosed = true
 	a.active[id] = start
 	start.stall = a.stall
+	if startingAccount != "" {
+		a.endAccountTurnStartLocked(startingAccount)
+		startingAccount = ""
+	}
 	a.mu.Unlock()
 	a.turns.Add(2)
 	slog.Info("dispatching turn", "agent", seen.GetAgent(), "session", id, "turn", start.record.GetId(), "woken", start.woken, "reattach", start.reattach)

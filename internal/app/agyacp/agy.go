@@ -83,6 +83,7 @@ type Agent struct {
 	// Test hooks for deterministic concurrency ordering without sleeps.
 	onBeforeInit         func(id string)
 	onBeforeDeleteRemove func(id string)
+	onAfterTokenSwap     func(ctx context.Context, id string) error
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
@@ -178,6 +179,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		return nil, err
 	}
 	a.defaultRT = def
+	a.recoverAllAccountTokens()
 	return a, nil
 }
 

@@ -517,7 +517,8 @@ type App struct {
 	providersChanged, providersPull chan struct{}
 	providerCleanup                 chan struct{}
 	accountCleanups                 chan struct{}
-	signingAccounts                 map[string]bool
+	accountOps                      map[string]*accountOpState
+	onBeforeActiveTurn              func(sessionID string)
 	// childDefaultsChanged says this Node's setting of what started
 	// sessions run changed; childDefaultsPull, that another Node's did.
 	childDefaultsChanged, childDefaultsPull chan struct{}
@@ -807,7 +808,7 @@ func New(offered ...Offered) *App {
 		providersPull:        make(chan struct{}, 1),
 		providerCleanup:      make(chan struct{}, 1),
 		accountCleanups:      make(chan struct{}, 1),
-		signingAccounts:      map[string]bool{},
+		accountOps:           map[string]*accountOpState{},
 		routerChanged:        make(chan struct{}, 1),
 		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),

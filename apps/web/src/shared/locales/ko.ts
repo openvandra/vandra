@@ -1391,6 +1391,7 @@ export const ko = {
   "providers.signInCodePlaceholder": "인증 코드 또는 콜백 URL",
   "providers.signInSubmit": "계속",
   "providers.signInSubmitting": "로그인 중…",
+  "providers.signInFailedGeneric": "로그인에 실패했습니다.",
   "providers.agentAccountLocalHint": "이 머신에만 저장되며 다른 머신과 공유되지 않습니다.",
   "providers.add": "추가",
   "providers.own": "자체 설정",
@@ -1465,6 +1466,9 @@ export const ko = {
     "{chosen} 선택됨. 다음 메시지부터 적용됩니다 (지금은 {running}에서 실행 중)",
   "permission.autoApproved": "자동으로 허용했습니다: {title}",
   "draft.noAgent": "이 Node에는 대화를 시작할 수 있는 에이전트가 없습니다.",
+  "draft.accountRemoved": "선택한 계정이 삭제되었습니다. 다른 계정을 선택해 주세요.",
+  "draft.accountSignedOut":
+    "선택한 계정이 로그아웃되었습니다. 다시 로그인하거나 다른 계정을 선택해 주세요.",
   "session.send": "보내기",
   "notice.done": "완료됨",
   "notice.failed": "실패: {error}",

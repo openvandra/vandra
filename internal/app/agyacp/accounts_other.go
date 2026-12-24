@@ -15,6 +15,8 @@ var errAccountsUnsupported = errors.New("agy-acp: local accounts require Linux o
 // AgentAccounts reports false on platforms without isolated account support.
 func (a *Agent) AgentAccounts() bool { return false }
 
+func (a *Agent) recoverAllAccountTokens() {}
+
 func (a *Agent) runtimeFor(_ context.Context, p *app.Provider) (*accountRuntime, error) {
 	if p == nil {
 		return a.defaultRT, nil

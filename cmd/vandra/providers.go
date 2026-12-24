@@ -47,9 +47,9 @@ func runProvidersIO(ctx context.Context, args []string, stdin io.Reader, stdout,
 		case "login":
 			return runProvidersLogin(ctx, args[1:], stdin, stdout, stderr, cli)
 		case "rename":
-			return runProvidersRename(args[1:], cli)
+			return runProvidersRename(args[1:], stderr, cli)
 		case "remove":
-			return runProvidersRemove(args[1:], cli)
+			return runProvidersRemove(args[1:], stderr, cli)
 		}
 	}
 	add := len(args) > 0 && args[0] == "add"
@@ -192,8 +192,9 @@ func runProvidersLogin(ctx context.Context, args []string, stdin io.Reader, stdo
 	return runProviderSignIn(ctx, *dir, p.ID, stdin, stdout, stderr, cli)
 }
 
-func runProvidersRename(args []string, cli providerClient) error {
+func runProvidersRename(args []string, stderr io.Writer, cli providerClient) error {
 	fl := flag.NewFlagSet("providers rename", flag.ContinueOnError)
+	fl.SetOutput(stderr)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
 	if err := fl.Parse(args); err != nil {
 		return err
@@ -219,8 +220,9 @@ func runProvidersRename(args []string, cli providerClient) error {
 	return err
 }
 
-func runProvidersRemove(args []string, cli providerClient) error {
+func runProvidersRemove(args []string, stderr io.Writer, cli providerClient) error {
 	fl := flag.NewFlagSet("providers remove", flag.ContinueOnError)
+	fl.SetOutput(stderr)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
 	if err := fl.Parse(args); err != nil {
 		return err

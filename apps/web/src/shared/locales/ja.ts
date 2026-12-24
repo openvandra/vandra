@@ -1409,6 +1409,7 @@ export const ja = {
   "providers.signInCodePlaceholder": "認可コードまたはコールバック URL",
   "providers.signInSubmit": "続行",
   "providers.signInSubmitting": "サインイン中…",
+  "providers.signInFailedGeneric": "サインインに失敗しました。",
   "providers.agentAccountLocalHint": "このマシンにのみ保存され、他のマシンには共有されません。",
   "providers.add": "追加",
   "providers.own": "独自設定",
@@ -1485,6 +1486,9 @@ export const ja = {
     "{chosen} を選択済み。次のメッセージから適用されます（現在は {running} で実行中）",
   "permission.autoApproved": "自動で許可しました: {title}",
   "draft.noAgent": "Node は会話を開始するためのエージェントを提供していません。",
+  "draft.accountRemoved": "選択したアカウントは削除されました。別のアカウントを選択してください。",
+  "draft.accountSignedOut":
+    "選択したアカウントはサインアウト済みです。サインインするか別のアカウントを選択してください。",
   "session.send": "送信",
   "notice.done": "完了",
   "notice.failed": "失敗：{error}",

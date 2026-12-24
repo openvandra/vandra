@@ -1279,3 +1279,167 @@ func TestRestartTurnWithEmptyEmailPreservesStoredEmailForRelogin(t *testing.T) {
 		t.Fatalf("expectedEmail = %q, want alice@example.com", gotExpected)
 	}
 }
+
+func TestTurnStartWindowBlocksDeleteAndSignIn(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	acctA := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: "m-a"}})
+
+	sA := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sA, Agent: "gate", Cwd: t.TempDir(), Provider: acctA, Model: "m-a"})
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+	f.app.onBeforeActiveTurn = func(sessionID string) {
+		if sessionID == sA {
+			close(entered)
+			<-release
+		}
+	}
+	t.Cleanup(func() { f.app.onBeforeActiveTurn = nil })
+
+	// Queue a turn and pause right between state commit and a.active[id] = start.
+	f.send(sA, "in-start-window")
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for turn start window")
+	}
+
+	// Both delete and sign-in MUST be rejected with busy during this window.
+	rev := loadProviderRow(t, f, acctA)
+	f.reject("busy", "provider.delete", &apppb.DeleteProvider{
+		Id:       acctA,
+		Expected: &apppb.ProviderRevision{UpdatedMs: rev.GetUpdatedMs(), KeyVersion: rev.GetKeyVersion()},
+	})
+
+	ch := newFakeSignInChannel()
+	err := f.app.providerSignIn(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.ProviderSignIn{Provider: acctA}), ch)
+	if rej, ok := errors.AsType[*state.Rejection](err); !ok || rej.Code != "busy" {
+		t.Fatalf("provider.signIn during turn start window = %v, want busy", err)
+	}
+
+	unblock()
+	<-lg.started
+	lg.release <- nil
+	f.waitIdle(sA)
+
+	// After the turn completes, delete succeeds cleanly and no accountOps entry leaks.
+	rev = loadProviderRow(t, f, acctA)
+	f.must("provider.delete", &apppb.DeleteProvider{
+		Id:       acctA,
+		Expected: &apppb.ProviderRevision{UpdatedMs: rev.GetUpdatedMs(), KeyVersion: rev.GetKeyVersion()},
+	})
+	f.app.mu.Lock()
+	leaked := len(f.app.accountOps)
+	f.app.mu.Unlock()
+	if leaked != 0 {
+		t.Fatalf("accountOps leaked %d entries", leaked)
+	}
+}
+
+func TestAccountCleanupSkipsExistingProviderRow(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	acctA := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+
+	// Plant a stale cleanup marker while providers/<acctA> still exists.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return queueAccountCleanup(tx, "gate", acctA)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.app.runAccountCleanups(f.ctx)
+
+	lg.mu.Lock()
+	deleted := append([]string(nil), lg.deleted...)
+	lg.mu.Unlock()
+	if len(deleted) != 0 {
+		t.Fatalf("cleanup deleted directory for existing provider: %v", deleted)
+	}
+	// Stale marker should have been pruned so it does not loop forever.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if _, ok, err := tx.Get(sharePrivate, accountCleanupPrefix+"gate/"+acctA); err != nil || ok {
+			t.Fatalf("stale cleanup marker still present: ok=%v err=%v", ok, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProviderSignInRejectsGuestTokenAndTemporaryDevice(t *testing.T) {
+	devices := newFakeDevices()
+	a := &App{Devices: devices}
+	kept := peerOf(1, keywire.RoleMember)
+	temp := peerOf(2, keywire.RoleMember)
+	guest := keywire.Peer{Role: keywire.RoleGuest, Key: keywire.Key{3}, Guest: &keywire.GuestPeer{}}
+	tok := &apppb.Token{Id: uri.NewID().String(), Level: apppb.TokenLevel_TOKEN_LEVEL_CONTROL}
+	tokenPeer := keywire.Peer{Key: tokenPeerKey(tok.GetId())}
+	devices.stand(kept.Key.String(), "member")
+	devices.stand(temp.Key.String(), "temporary")
+
+	if err := a.Authorize(t.Context(), state.AuthRequest{Peer: kept, Kind: state.KindOpenChannel, Name: "provider.signIn"}); err != nil {
+		t.Fatalf("permanent device rejected: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		peer keywire.Peer
+	}{
+		"guest":     {ctx: t.Context(), peer: guest},
+		"temporary": {ctx: t.Context(), peer: temp},
+		"token":     {ctx: withToken(t.Context(), tok), peer: tokenPeer},
+	} {
+		if err := a.Authorize(tc.ctx, state.AuthRequest{Peer: tc.peer, Kind: state.KindOpenChannel, Name: "provider.signIn"}); err == nil {
+			t.Fatalf("provider.signIn admitted %s caller, want forbidden", name)
+		}
+	}
+}
+
+func TestChildSessionExplicitOwnDoesNotInheritParentAccount(t *testing.T) {
+	f, _ := newLocalAccountFixture(t)
+	acctA := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: "m-a"}})
+
+	sParent := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sParent, Agent: "gate", Cwd: t.TempDir(), Provider: acctA, Model: "m-a"})
+
+	c := starter{
+		uri:      f.app.sessionURI(sParent),
+		agent:    "gate",
+		provider: acctA,
+		model:    "m-a",
+		cwd:      t.TempDir(),
+		limit:    apppb.PermissionRisk_PERMISSION_RISK_FULL,
+	}
+
+	// Explicit provider: "own" must stay on default ("") rather than inheriting acctA.
+	childOwn, err := f.app.startSession(f.ctx, c, startArgs{
+		Prompt:   "run on default",
+		Agent:    "gate",
+		Provider: ownProvider,
+	})
+	if err != nil {
+		t.Fatalf("startSession explicit own failed: %v", err)
+	}
+	if got := f.session(childOwn).GetProvider(); got != "" {
+		t.Fatalf("explicit own child session got provider %q, want empty (default)", got)
+	}
+
+	// Omitting provider still inherits acctA from parent.
+	childInherit, err := f.app.startSession(f.ctx, c, startArgs{
+		Prompt: "inherit parent",
+		Agent:  "gate",
+	})
+	if err != nil {
+		t.Fatalf("startSession inherit failed: %v", err)
+	}
+	if got := f.session(childInherit).GetProvider(); got != acctA {
+		t.Fatalf("inherited child session got provider %q, want %q", got, acctA)
+	}
+}

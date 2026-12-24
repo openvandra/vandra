@@ -199,7 +199,7 @@ func (a *App) createAndSend(ctx context.Context, c state.Call, m *apppb.CreateSe
 	if (m.GetPrompt() != "" || len(files) > 0) && m.GetNativeTerminal() {
 		return invalid("use terminal_prompt for native terminal sessions")
 	}
-	if err := a.createChild(c.Tx, m, parent); err != nil {
+	if err := a.createChild(c.Tx, m, parent, false); err != nil {
 		return err
 	}
 	if parent != "" {
@@ -231,12 +231,13 @@ func (a *App) createAndSend(ctx context.Context, c state.Call, m *apppb.CreateSe
 }
 
 func (a *App) create(tx state.Tx, m *apppb.CreateSession) error {
-	return a.createChild(tx, m, "")
+	return a.createChild(tx, m, "", false)
 }
 
 // createChild creates the session m asks for, started by the session
-// whose URI is parent, if one.
-func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) error {
+// whose URI is parent, if one. When explicitOwn is true, an empty provider
+// keeps the agent's default login rather than inheriting parent's account.
+func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string, explicitOwn bool) error {
 	if a.Witness {
 		return &state.Rejection{Code: "unavailable", Message: "this Node is a witness: it hosts no sessions"}
 	}
@@ -380,7 +381,7 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 			if provider != "" {
 				return invalid("continuing a past session must keep its original account")
 			}
-		case parent != "" && provider == "":
+		case parent != "" && provider == "" && !explicitOwn:
 			if p, here, err := a.sessionOn(parent); err == nil && here {
 				if parentSess, err := loadSession(tx, p.Session.String()); err == nil && parentSess.GetAgent() == s.GetAgent() && parentSess.GetProvider() != "" {
 					provider = parentSess.GetProvider()

@@ -47,11 +47,13 @@ import { ProviderModels } from "./ProviderModels.tsx";
 import { ProviderTargetFields } from "./ProviderTargetFields.tsx";
 import type { ProviderPreset } from "./providerCatalog.ts";
 import {
+  agentAccountMachines,
   everywhere,
   type Failure,
   fetchVia,
   type Home,
   type HomeNode,
+  initialAgentAccountHome,
   saveAs,
   savePlan,
 } from "./providerHome.ts";
@@ -70,7 +72,12 @@ import { useProviderSignIn } from "./useProviderSignIn.ts";
 
 // ProviderMachine is a machine of the Network a provider can be kept on,
 // with its Node's client and commands, which save it there.
-export type ProviderMachine = HomeNode & { os?: string; client: Remote; commands: AppCommands };
+export type ProviderMachine = HomeNode & {
+  os?: string;
+  agents?: Agent[];
+  client: Remote;
+  commands: AppCommands;
+};
 
 // allMachines is the choice of keeping a provider on every machine.
 // Node keys are hex, never this.
@@ -122,9 +129,15 @@ export function ProviderForm({
   const [draft, setDraft] = useState<TargetDraft>(() => draftOf(provider, preset?.catalog?.id));
   const [secret, setSecret] = useState("");
   const [noKey, setNoKey] = useState(provider?.noKey ?? false);
-  const localHome: Home = "node" in home ? home : { node: selected };
+  const eligibleMachines = agentAccount ? agentAccountMachines(machines, agentId) : [];
+  const canPickMachine = agentAccount && !provider && eligibleMachines.length > 1;
+  const localHome: Home = provider
+    ? "node" in home
+      ? home
+      : { node: selected }
+    : initialAgentAccountHome(eligibleMachines, selected);
   const [keep, setKeep] = useState<Home>(agentAccount ? localHome : home);
-  const effectiveKeep: Home = agentAccount ? localHome : keep;
+  const effectiveKeep: Home = !agentAccount || canPickMachine ? keep : localHome;
   const [models, setModels] = useState<Chosen>(() =>
     Object.fromEntries(Object.entries(provider?.models ?? {}).map(([d, m]) => [d, m.ids])),
   );
@@ -144,7 +157,7 @@ export function ProviderForm({
   const machine = (key: string) => machines.find((m) => m.key === key);
   const plan = savePlan(
     provider?.id,
-    agentAccount ? localHome : home,
+    agentAccount && provider ? localHome : home,
     effectiveKeep,
     selected,
     machines,
@@ -159,15 +172,22 @@ export function ProviderForm({
     (plan.needsKey || provider?.noKey === true);
   // fetcher lists the models: the Node that saves, never another.
   const fetcher = fetchVia(plan, id, machines);
+  const eligibleReady = !agentAccount || Boolean(provider) || eligibleMachines.length > 0;
   const ready =
     name.trim() !== "" &&
     (!endpoint || (asked && resolves)) &&
     (!agentAccount || agentId !== "") &&
+    eligibleReady &&
     plan.kind !== "unreachable" &&
     (!needsKey || secret.trim() !== "");
   const keptOn = "node" in effectiveKeep ? machine(effectiveKeep.node) : undefined;
   const signIn = useProviderSignIn(agentAccount ? (keptOn?.client ?? client) : undefined);
+  const signingIn = Boolean(signIn.state && signIn.state.phase !== "failed");
   const destinations = machines.map((m, index) => ({
+    value: m.key,
+    label: masked ? `#${index + 1} ***` : m.name,
+  }));
+  const eligibleDestinations = eligibleMachines.map((m, index) => ({
     value: m.key,
     label: masked ? `#${index + 1} ***` : m.name,
   }));
@@ -187,7 +207,7 @@ export function ProviderForm({
   const reachable = (key: string) => machine(key)?.client.state === "connected";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!ready || busy) return;
+    if (!ready || busy || signingIn) return;
     setBusy(true);
     setError("");
     const out = await saveAs(plan, id, machines, {
@@ -317,13 +337,35 @@ export function ProviderForm({
           </Field>
         )}
         {agentAccount ? (
-          <Field orientation="responsive">
-            <FieldLabel>{t("providers.keptOn")}</FieldLabel>
-            <div className="flex flex-col gap-1">
-              <span className="flex items-center gap-2 text-sm">
-                {keptOn && <NodeIcon os={keptOn.os} />}
-                {providerReach(keptOn?.name, masked)}
-              </span>
+          canPickMachine ? (
+            <Field orientation="responsive">
+              <FieldLabel>{t("providers.keptOn")}</FieldLabel>
+              <Select
+                items={eligibleDestinations}
+                value={"node" in effectiveKeep ? effectiveKeep.node : eligibleMachines[0]!.key}
+                onValueChange={(v) => {
+                  if (typeof v === "string") setKeep({ node: v });
+                }}
+              >
+                <SelectTrigger className="w-full min-w-0" aria-label={t("providers.keptOn")}>
+                  <SelectValue>
+                    {keptOn && (
+                      <span className="flex items-center gap-2">
+                        <NodeIcon os={keptOn.os} />
+                        {eligibleDestinations.find((d) => d.value === keptOn.key)?.label}
+                      </span>
+                    )}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {eligibleMachines.map((m, index) => (
+                    <SelectItem key={m.key} value={m.key}>
+                      <NodeIcon os={m.os} />
+                      {eligibleDestinations[index]!.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <FieldDescription>{t("providers.agentAccountLocalHint")}</FieldDescription>
               {plan.kind === "unreachable" && (
                 <PrivateError>
@@ -332,8 +374,26 @@ export function ProviderForm({
                   })}
                 </PrivateError>
               )}
-            </div>
-          </Field>
+            </Field>
+          ) : (
+            <Field orientation="responsive">
+              <FieldLabel>{t("providers.keptOn")}</FieldLabel>
+              <div className="flex flex-col gap-1">
+                <span className="flex items-center gap-2 text-sm">
+                  {keptOn && <NodeIcon os={keptOn.os} />}
+                  {providerReach(keptOn?.name, masked)}
+                </span>
+                <FieldDescription>{t("providers.agentAccountLocalHint")}</FieldDescription>
+                {plan.kind === "unreachable" && (
+                  <PrivateError>
+                    {t("providers.unreachable", {
+                      node: masked ? "***" : (machine(plan.node)?.name ?? plan.node),
+                    })}
+                  </PrivateError>
+                )}
+              </div>
+            </Field>
+          )
         ) : (
           <Field orientation="responsive">
             <FieldLabel>{t("providers.keptOn")}</FieldLabel>
@@ -428,7 +488,9 @@ export function ProviderForm({
                 {signIn.state.phase === "failed" ? (
                   <>
                     <PrivateError>
-                      {t("agents.signInFailed", { problem: signIn.state.problem ?? "" })}
+                      {signIn.state.problem
+                        ? t("agents.signInFailed", { problem: signIn.state.problem })
+                        : t("providers.signInFailedGeneric")}
                     </PrivateError>
                     <div>
                       <Button type="button" size="sm" variant="ghost" onClick={signIn.cancel}>
@@ -546,7 +608,7 @@ export function ProviderForm({
         />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={!ready || busy}>
+        <Button type="submit" disabled={!ready || busy || signingIn}>
           {t("providers.save")}
         </Button>
         {provider && preset && (
@@ -561,7 +623,7 @@ export function ProviderForm({
           <Button
             type="button"
             variant="destructive"
-            disabled={busy || removeVia?.kind !== "save"}
+            disabled={busy || signingIn || removeVia?.kind !== "save"}
             onClick={() => setDeleting(true)}
           >
             {t("providers.delete")}

@@ -1389,6 +1389,7 @@ export const en = {
   "providers.signInCodePlaceholder": "Authorization code or callback URL",
   "providers.signInSubmit": "Continue",
   "providers.signInSubmitting": "Signing in…",
+  "providers.signInFailedGeneric": "Sign-in failed.",
   "providers.agentAccountLocalHint":
     "Stays on this machine only and is never shared with other machines.",
   "providers.add": "Add",
@@ -1465,6 +1466,8 @@ export const en = {
     "{chosen} is chosen and applies from your next message: still on {running}.",
   "permission.autoApproved": "Approved automatically: {title}",
   "draft.noAgent": "The Node offers no agent to start a conversation with.",
+  "draft.accountRemoved": "The chosen account was removed. Choose another account.",
+  "draft.accountSignedOut": "The chosen account is signed out. Sign in or choose another account.",
   "session.send": "Send",
   "notice.done": "Finished",
   "notice.failed": "Failed: {error}",

@@ -18,18 +18,20 @@ const (
 )
 
 type fakeCLIConfig struct {
-	AuthURL            string             `json:"auth_url,omitempty"`
-	LoginEmail         string             `json:"login_email,omitempty"`
-	TokenPayload       string             `json:"token_payload,omitempty"`
-	ForceSignedInEmail string             `json:"force_signed_in_email,omitempty"`
-	FailBeforeURL      bool               `json:"fail_before_url,omitempty"`
-	FailAfterCode      bool               `json:"fail_after_code,omitempty"`
-	SkipTokenWrite     bool               `json:"skip_token_write,omitempty"`
-	WriteSymlinkToken  bool               `json:"write_symlink_token,omitempty"`
-	MutateDefaultHome  string             `json:"mutate_default_home,omitempty"`
-	MutateDefaultEmail string             `json:"mutate_default_email,omitempty"`
-	HangBeforeCode     bool               `json:"hang_before_code,omitempty"`
-	UsageByHome        map[string]float64 `json:"usage_by_home,omitempty"`
+	AuthURL              string             `json:"auth_url,omitempty"`
+	LoginEmail           string             `json:"login_email,omitempty"`
+	TokenPayload         string             `json:"token_payload,omitempty"`
+	ForceSignedInEmail   string             `json:"force_signed_in_email,omitempty"`
+	FailBeforeURL        bool               `json:"fail_before_url,omitempty"`
+	FailAfterCode        bool               `json:"fail_after_code,omitempty"`
+	SkipTokenWrite       bool               `json:"skip_token_write,omitempty"`
+	WriteSymlinkToken    bool               `json:"write_symlink_token,omitempty"`
+	MutateDefaultHome    string             `json:"mutate_default_home,omitempty"`
+	MutateDefaultEmail   string             `json:"mutate_default_email,omitempty"`
+	HangBeforeCode       bool               `json:"hang_before_code,omitempty"`
+	FailStatusForHome    string             `json:"fail_status_for_home,omitempty"`
+	FailStatusForPayload string             `json:"fail_status_for_payload,omitempty"`
+	UsageByHome          map[string]float64 `json:"usage_by_home,omitempty"`
 }
 
 type fakeTokenRecord struct {
@@ -100,6 +102,10 @@ func runFakeLogin(cfgPath string, args []string) int {
 		var rec fakeTokenRecord
 		if json.Unmarshal(b, &rec) != nil || rec.Email == "" {
 			_, _ = fmt.Fprintln(os.Stderr, "Error: invalid token")
+			return 1
+		}
+		if cfg.FailStatusForHome != "" && home == cfg.FailStatusForHome && (cfg.FailStatusForPayload == "" || rec.Payload == cfg.FailStatusForPayload) {
+			_, _ = fmt.Fprintln(os.Stderr, "Error: simulated status failure")
 			return 1
 		}
 		_, _ = fmt.Fprintf(os.Stdout, "Signed in as %s (Google OAuth).\n", rec.Email)

@@ -28,17 +28,19 @@ import (
 )
 
 const (
-	oauthTokenFile  = "antigravity-oauth-token"
-	maxSignInURL    = 2048
-	maxSignInCode   = 4 << 10
-	maxSignInOutput = 64 << 10
-	maxStatusOutput = 32 << 10
+	oauthTokenFile       = "antigravity-oauth-token"
+	oauthTokenBackupFile = "antigravity-oauth-token.prev"
+	maxSignInURL         = 2048
+	maxSignInCode        = 4 << 10
+	maxSignInOutput      = 64 << 10
+	maxStatusOutput      = 32 << 10
 
 	// Allowlisted fixed error strings for structured sign-in. Raw agy output,
 	// URLs, authorization codes, and credential paths are never included.
 	errSignInCanceled        = "sign-in canceled"
 	errSignInTimeout         = "sign-in timed out"
 	errSignInFailed          = "sign-in failed"
+	errSignInRollbackFailed  = "sign-in failed and restoring the previous login failed; sign in again or recreate this account"
 	errSignInInvalidURL      = "invalid sign-in URL"
 	errSignInAlreadyIsolated = "isolated home is already signed in"
 	errSignInNoCredFile      = "sign-in did not write an isolated credential file"
@@ -176,6 +178,9 @@ func (a *Agent) runtimeForID(ctx context.Context, id string, allowDuringSignIn b
 		if hook := a.onBeforeInit; hook != nil {
 			hook(id)
 		}
+		if !allowDuringSignIn {
+			_ = a.recoverAccountToken(id)
+		}
 		acctDir, acctHome, settingsDir, wrapperBin, err := a.prepareAccountHome(id, a.wrapOS == "darwin")
 		if err != nil {
 			initErr = err
@@ -266,6 +271,11 @@ func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, a
 	if !exists {
 		clearCachedEmail()
 		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
+	}
+	if !allowDuringSignIn {
+		if err := a.recoverAccountToken(providerID); err != nil {
+			return nil, err
+		}
 	}
 	acctDir := filepath.Join(a.dir, "accounts", providerID)
 	acctHome := filepath.Join(acctDir, "home")
@@ -386,8 +396,11 @@ func (a *Agent) AccountSignIn(
 		return nil, errAccountBusy
 	}
 
-	// Re-login guard: if a credential file already exists, refuse to overwrite
-	// it without a known expected email.
+	// Re-login guard: recover any leftover backup from an interrupted re-login,
+	// then refuse to overwrite an existing credential file without expectedEmail.
+	if err := a.recoverAccountToken(providerID); err != nil {
+		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+	}
 	wantEmail := strings.TrimSpace(expectedEmail)
 	targetExists, err := verifyRealDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
 	if err != nil {
@@ -490,6 +503,14 @@ func (a *Agent) AccountSignIn(
 		return &apppb.PluginAccountSignInResult{Problem: errSignInDifferentEmail}, nil
 	}
 
+	// Post-check 5 (BEFORE swapping): probe tier, restrictions, and models
+	// inside the staging HOME so any discovery failure or cancellation leaves
+	// the existing login completely untouched.
+	stagedAcct, stagedRestrictions, stagedModels, stageProblem := a.probeStaging(signCtx, stagingDir, stagingHome, stagingSettings, stagingEnv, newEmail)
+	if stageProblem != "" {
+		return &apppb.PluginAccountSignInResult{Problem: stageProblem}, nil
+	}
+
 	// Re-check busy/closed right before committing.
 	a.mu.Lock()
 	if a.closed {
@@ -509,51 +530,246 @@ func (a *Agent) AccountSignIn(
 		return nil, errAccountBusy
 	}
 
-	// Atomic commit: close any cached runtime for this account, verify the target
-	// chain step by step, and rename within an os.Root confined to acctDir.
+	// Atomic commit with in-directory backup and rollback:
+	//   1) If an old token exists, keep it at oauthTokenBackupFile (0600) in
+	//      the same settingsDir before renaming the staged token into place.
+	//   2) Verify the swapped token in acctHome; if post-swap verification
+	//      fails or signCtx is canceled, atomically rename .prev back.
+	//   3) Remove .prev only right before returning SignedIn: true.
 	a.dropRuntime(providerID)
 	targetSettings, err := ensureDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
 	if err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
-	if _, _, err := lstatTokenFile(targetSettings); err != nil {
+	hadPrev, _, err := lstatTokenFile(targetSettings)
+	if err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
-	root, err := os.OpenRoot(acctDir)
-	if err != nil {
+	if _, _, err := lstatRegularFile(targetSettings, oauthTokenBackupFile); err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
 	relFrom := filepath.Join(stagingName, "home", ".gemini", "antigravity-cli", oauthTokenFile)
 	relTo := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenFile)
-	renameErr := root.Rename(relFrom, relTo)
-	_ = root.Close()
-	if renameErr != nil {
+	relPrev := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenBackupFile)
+
+	rollback := func() error {
+		a.dropRuntime(providerID)
+		r, rerr := os.OpenRoot(acctDir)
+		if rerr != nil {
+			return rerr
+		}
+		defer func() { _ = r.Close() }()
+		if hadPrev {
+			return r.Rename(relPrev, relTo)
+		}
+		if err := r.Remove(relTo); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+
+	root, err := os.OpenRoot(acctDir)
+	if err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
-	_ = os.RemoveAll(stagingDir)
-
-	// Run our own probe internally so our signing[providerID] mark does not block it.
-	res, err := a.accountProbe(signCtx, providerID, true, true)
-	if err != nil {
-		if signCtx.Err() != nil {
-			return &apppb.PluginAccountSignInResult{Problem: errSignInCanceled}, nil
+	if hadPrev {
+		if err := os.Chmod(filepath.Join(targetSettings, oauthTokenFile), 0o600); err != nil {
+			_ = root.Close()
+			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 		}
-		// Login already succeeded and committed; fall back to status-only probe
-		// if model discovery hit a transient error.
-		res, err = a.accountProbe(signCtx, providerID, false, true)
-		if err != nil {
+		if err := root.Rename(relTo, relPrev); err != nil {
+			_ = root.Close()
+			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+		}
+		if err := os.Chmod(filepath.Join(targetSettings, oauthTokenBackupFile), 0o600); err != nil {
+			_ = root.Close()
+			if rollback() != nil {
+				return &apppb.PluginAccountSignInResult{Problem: errSignInRollbackFailed}, nil
+			}
 			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 		}
 	}
-	if res == nil || res.GetSignedOut() {
+	renameErr := root.Rename(relFrom, relTo)
+	_ = root.Close()
+	if renameErr != nil {
+		if rollback() != nil {
+			return &apppb.PluginAccountSignInResult{Problem: errSignInRollbackFailed}, nil
+		}
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+	}
+
+	postSwapFail := func(defaultProblem string) *apppb.PluginAccountSignInResult {
+		if rollback() != nil {
+			return &apppb.PluginAccountSignInResult{Problem: errSignInRollbackFailed}
+		}
+		if signCtx.Err() != nil {
+			return &apppb.PluginAccountSignInResult{Problem: errSignInCanceled}
+		}
+		return &apppb.PluginAccountSignInResult{Problem: defaultProblem}
+	}
+
+	if hook := a.onAfterTokenSwap; hook != nil {
+		if herr := hook(signCtx, providerID); herr != nil {
+			return postSwapFail(errSignInFailed), nil
+		}
+	}
+	if signCtx.Err() != nil {
+		return postSwapFail(errSignInCanceled), nil
+	}
+
+	// Post-swap lightweight status verification in acctHome to confirm the
+	// swapped credential file is readable and active before discarding .prev.
+	postRes, err := a.accountProbe(signCtx, providerID, false, true)
+	if err != nil || postRes == nil || postRes.GetSignedOut() {
+		return postSwapFail(errSignInFailed), nil
+	}
+
+	if hadPrev {
+		r, rerr := os.OpenRoot(acctDir)
+		if rerr != nil {
+			return postSwapFail(errSignInFailed), nil
+		}
+		rmErr := r.Remove(relPrev)
+		_ = r.Close()
+		if rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return postSwapFail(errSignInFailed), nil
+		}
+	}
+	_ = os.RemoveAll(stagingDir)
+
+	acct := stagedAcct
+	if acct == nil {
+		acct = postRes.GetAccount()
+	} else if acct.GetEmail() == "" && postRes.GetAccount().GetEmail() != "" {
+		acct = &apppb.AgentAccount{Label: acct.GetLabel(), Email: postRes.GetAccount().GetEmail()}
+	}
+	restrictions := stagedRestrictions
+	if restrictions == nil {
+		restrictions = postRes.GetRestrictions()
+	}
+	models := stagedModels
+	if len(models) == 0 {
+		models = postRes.GetModels()
 	}
 	return &apppb.PluginAccountSignInResult{
 		SignedIn:     true,
-		Account:      res.GetAccount(),
-		Restrictions: res.GetRestrictions(),
-		Models:       res.GetModels(),
+		Account:      acct,
+		Restrictions: restrictions,
+		Models:       models,
 	}, nil
+}
+
+// probeStaging starts a short-lived runtime against stagingHome (never
+// touching acctHome or shared holds) to discover tier, restrictions, and
+// models before committing the new token.
+func (a *Agent) probeStaging(
+	ctx context.Context,
+	stagingDir, stagingHome, stagingSettings string,
+	stagingEnv []string,
+	email string,
+) (*apppb.AgentAccount, *apppb.AgentRestrictions, []*apppb.Model, string) {
+	rt, err := a.newRuntime(
+		context.Background(),
+		"staging",
+		stagingDir,
+		stagingHome,
+		stagingSettings,
+		stagingEnv,
+		stagingEnv,
+		filepath.Join(stagingDir, accountKeptFile),
+		"",
+		false,
+	)
+	if err != nil {
+		return nil, nil, nil, errSignInFailed
+	}
+	defer rt.close()
+	rt.mu.Lock()
+	rt.email = email
+	rt.mu.Unlock()
+
+	if err := rt.discoverModels(ctx, true); err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, nil, errSignInCanceled
+		}
+		if errors.Is(err, app.ErrOAuthExpired) {
+			return nil, nil, nil, errSignInFailed
+		}
+		// Transient model-discovery error: keep status-confirmed sign-in with
+		// whatever account info is available.
+	}
+	acct, restrictions, err := rt.accountInfo()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, nil, errSignInCanceled
+		}
+		return nil, nil, nil, errSignInFailed
+	}
+	models, err := rt.keptModels.Models(ctx)
+	if err != nil && ctx.Err() != nil {
+		return nil, nil, nil, errSignInCanceled
+	}
+	return acct, restrictions, models, ""
+}
+
+// recoverAllAccountTokens scans plugin accounts at startup and restores any
+// leftover oauthTokenBackupFile (.prev) left by a crash during re-login.
+//
+// Crash-recovery invariant: .prev is created right before renaming the staged
+// token over oauthTokenFile, and removed only after post-swap verification
+// succeeds and right before returning SignedIn: true to the Node. Therefore:
+//   - Crash after renaming old -> .prev and before renaming staged -> token:
+//     token is missing and .prev holds the old login -> rename .prev -> token.
+//   - Crash after renaming staged -> token and before removing .prev:
+//     Node never received SignedIn: true, so .prev still matches Node state ->
+//     rename .prev -> token to roll back the uncommitted swap.
+//   - Crash after removing .prev:
+//     .prev is absent -> keep the committed new token as-is.
+func (a *Agent) recoverAllAccountTokens() {
+	if a.dir == "" {
+		return
+	}
+	accountsDir := filepath.Join(a.dir, "accounts")
+	entries, err := os.ReadDir(accountsDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !uri.ValidID(entry.Name()) {
+			continue
+		}
+		_ = a.recoverAccountToken(entry.Name())
+	}
+}
+
+func (a *Agent) recoverAccountToken(providerID string) error {
+	if a.dir == "" || !uri.ValidID(providerID) {
+		return nil
+	}
+	exists, err := verifyRealDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
+	if err != nil || !exists {
+		return err
+	}
+	acctDir := filepath.Join(a.dir, "accounts", providerID)
+	settingsDir := filepath.Join(acctDir, "home", ".gemini", "antigravity-cli")
+	prevExists, _, err := lstatRegularFile(settingsDir, oauthTokenBackupFile)
+	if err != nil || !prevExists {
+		return err
+	}
+	if _, _, err := lstatTokenFile(settingsDir); err != nil {
+		return err
+	}
+	if err := os.Chmod(filepath.Join(settingsDir, oauthTokenBackupFile), 0o600); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(acctDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	relPrev := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenBackupFile)
+	relTo := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenFile)
+	return root.Rename(relPrev, relTo)
 }
 
 // AccountDelete closes any idle runtime for providerID and removes its isolated
@@ -1055,7 +1271,11 @@ func verifyRealDirChain(base string, parts ...string) (bool, error) {
 }
 
 func lstatTokenFile(settingsDir string) (exists bool, size int64, err error) {
-	fi, err := os.Lstat(filepath.Join(settingsDir, oauthTokenFile))
+	return lstatRegularFile(settingsDir, oauthTokenFile)
+}
+
+func lstatRegularFile(dir, name string) (exists bool, size int64, err error) {
+	fi, err := os.Lstat(filepath.Join(dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, 0, nil
 	}

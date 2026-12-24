@@ -513,9 +513,10 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 		return err
 	}
 	if isLocalAgentAccount(p.GetKind()) {
-		if err := a.rejectAccountBusyForDelete(p.GetId()); err != nil {
+		if err := a.beginAccountDelete(p.GetId()); err != nil {
 			return err
 		}
+		defer a.endAccountDelete(p.GetId())
 		if err := queueAccountCleanup(tx, p.GetAgent(), p.GetId()); err != nil {
 			return err
 		}

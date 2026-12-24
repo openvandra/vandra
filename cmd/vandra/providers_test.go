@@ -235,3 +235,16 @@ func TestProvidersLoginFailureReturnsSanitizedProblem(t *testing.T) {
 		t.Fatalf("login err = %v", err)
 	}
 }
+
+func TestProvidersRenameAndRemoveWriteFlagErrorsToStderr(t *testing.T) {
+	for _, sub := range []string{"rename", "remove"} {
+		var stdout, stderr bytes.Buffer
+		err := runProvidersIO(t.Context(), []string{sub, "--unknown-flag"}, strings.NewReader(""), &stdout, &stderr, providerClient{})
+		if err == nil {
+			t.Fatalf("%s accepted unknown flag", sub)
+		}
+		if stdout.Len() != 0 || !strings.Contains(stderr.String(), "unknown-flag") {
+			t.Fatalf("%s flag error output: stdout=%q stderr=%q", sub, stdout.String(), stderr.String())
+		}
+	}
+}

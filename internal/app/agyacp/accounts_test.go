@@ -1477,3 +1477,144 @@ func TestSignInURLANSIPunctuationStatusParsingAndClearEmailOnSignOut(t *testing.
 		t.Fatalf("cached email was not cleared on sign-out: %q", cached)
 	}
 }
+
+func TestReLoginPostSwapFailureAndCancelRollback(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	writeSyntheticToken(t, realHome, "default@example.com", "default-tok")
+
+	id := uri.NewID().String()
+	acctHome := filepath.Join(pluginDir, "accounts", id, "home")
+	tokPath := writeSyntheticToken(t, acctHome, "same@example.com", "old-token-sentinel")
+	oldBytes, err := os.ReadFile(tokPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate post-swap probe failure ONLY on acctHome with the new token payload.
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
+		AuthURL:              "https://accounts.google.com/o/oauth2/v2/auth?state=rollback",
+		LoginEmail:           "same@example.com",
+		TokenPayload:         "new-token-v2",
+		FailStatusForHome:    acctHome,
+		FailStatusForPayload: "new-token-v2",
+	})
+
+	res, err := a.AccountSignIn(ctx(t), id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
+		return "synthetic-code-1", nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected transport err: %v", err)
+	}
+	if res.GetSignedIn() {
+		t.Fatal("expected re-login to fail when post-swap probe fails")
+	}
+	gotBytes, err := os.ReadFile(tokPath)
+	if err != nil {
+		t.Fatalf("token missing after failed re-login: %v", err)
+	}
+	if string(gotBytes) != string(oldBytes) {
+		t.Fatalf("old token was lost! got %q, want %q", string(gotBytes), string(oldBytes))
+	}
+	// Verify old login is still usable via AccountProbe and backup was cleaned up.
+	probe, err := a.AccountProbe(ctx(t), id, false)
+	if err != nil || probe.GetSignedOut() || probe.GetAccount().GetEmail() != "same@example.com" {
+		t.Fatalf("old login unusable after rollback: probe=%+v err=%v", probe, err)
+	}
+	prevPath := filepath.Join(filepath.Dir(tokPath), oauthTokenBackupFile)
+	if _, err := os.Lstat(prevPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("backup file still exists after rollback: %v", err)
+	}
+
+	// Case 2: Post-swap cancel must roll back old login and preserve 0600 backup mode during swap.
+	a2, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
+		AuthURL:      "https://accounts.google.com/o/oauth2/v2/auth?state=rollback-cancel",
+		LoginEmail:   "same@example.com",
+		TokenPayload: "new-token-cancel",
+	})
+	cancelCtx, cancel := context.WithCancel(ctx(t))
+	defer cancel()
+	var prevMode os.FileMode
+	a2.onAfterTokenSwap = func(_ context.Context, _ string) error {
+		fi, lerr := os.Lstat(prevPath)
+		if lerr != nil {
+			t.Errorf("expected backup file %s right after swap: %v", prevPath, lerr)
+		} else {
+			prevMode = fi.Mode().Perm()
+		}
+		cancel()
+		return context.Canceled
+	}
+	res2, err := a2.AccountSignIn(cancelCtx, id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
+		return "synthetic-code-2", nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected transport err on cancel: %v", err)
+	}
+	if res2.GetSignedIn() || res2.GetProblem() != errSignInCanceled {
+		t.Fatalf("post-swap cancel result = %+v, want problem %q", res2, errSignInCanceled)
+	}
+	if prevMode != 0o600 {
+		t.Fatalf("backup file mode = %o, want 0600", prevMode)
+	}
+	gotBytes, err = os.ReadFile(tokPath)
+	if err != nil || string(gotBytes) != string(oldBytes) {
+		t.Fatalf("old token not restored after post-swap cancel: got %q (%v)", string(gotBytes), err)
+	}
+	probe2, err := a2.AccountProbe(ctx(t), id, false)
+	if err != nil || probe2.GetSignedOut() || probe2.GetAccount().GetEmail() != "same@example.com" {
+		t.Fatalf("old login unusable after post-swap cancel rollback: probe=%+v err=%v", probe2, err)
+	}
+
+	// Case 3: If rollback itself fails, return explicit rollback-failed problem.
+	a2.onAfterTokenSwap = func(_ context.Context, _ string) error {
+		_ = os.Remove(prevPath)
+		return errors.New("simulated post-swap failure")
+	}
+	res3, err := a2.AccountSignIn(ctx(t), id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
+		return "synthetic-code-3", nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected transport err on rollback failure: %v", err)
+	}
+	if res3.GetSignedIn() || res3.GetProblem() != errSignInRollbackFailed {
+		t.Fatalf("rollback failure result = %+v, want problem %q", res3, errSignInRollbackFailed)
+	}
+
+	// Case 4: Startup recovery restores leftover .prev (both missing token and uncommitted new token).
+	if err := os.WriteFile(prevPath, oldBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(tokPath); err != nil {
+		t.Fatal(err)
+	}
+	a3, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+	gotBytes, err = os.ReadFile(tokPath)
+	if err != nil || string(gotBytes) != string(oldBytes) {
+		t.Fatalf("startup recovery (missing token) got %q (%v), want %q", string(gotBytes), err, string(oldBytes))
+	}
+	// Crash after writing new token but before removing .prev -> rolls back to .prev.
+	if err := os.WriteFile(prevPath, oldBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tokPath, []byte(`{"email":"same@example.com","payload":"uncommitted"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a4, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+	gotBytes, err = os.ReadFile(tokPath)
+	if err != nil || string(gotBytes) != string(oldBytes) {
+		t.Fatalf("startup recovery (uncommitted swap) got %q (%v), want %q", string(gotBytes), err, string(oldBytes))
+	}
+	_ = a3
+
+	// Case 5: AccountDelete removes leftover .prev along with the account directory.
+	if err := os.WriteFile(prevPath, oldBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a4.AccountDelete(ctx(t), id); err != nil {
+		t.Fatalf("AccountDelete failed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(pluginDir, "accounts", id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("account directory still exists after delete: %v", err)
+	}
+}

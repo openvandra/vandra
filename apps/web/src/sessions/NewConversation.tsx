@@ -35,7 +35,7 @@ import type { NodeEntry } from "../node/nodes.ts";
 import { t } from "../shared/messages.ts";
 import { NodeIcon } from "../shared/NodeIcon.tsx";
 import { PrivateError } from "../shared/PrivateError.tsx";
-import { draftReason } from "./draftChoices.ts";
+import { draftAccountIssue, draftReason } from "./draftChoices.ts";
 import { FlowDialog } from "./FlowDialog.tsx";
 import { inNewWorktree, lastChoices } from "./lastChoices.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -160,6 +160,7 @@ export function NewConversation({
     offline,
     hasAgent: !!agent,
     ownOff: agent?.ownOff === true && choices.provider === "",
+    accountIssue: draftAccountIssue(agent, providers, choices.provider),
     creating,
     branch,
     needsProject: agent?.terminal === true && project === null,

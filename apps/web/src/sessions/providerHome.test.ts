@@ -1,10 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { ProviderKind, ProviderSchema } from "@vandra/app";
+import { AgentSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import {
+  agentAccountMachines,
   everywhere,
   fetchVia,
   type HomeNode,
+  initialAgentAccountHome,
   networkProviders,
   type SaveIO,
   saveAs,
@@ -185,5 +187,28 @@ it("requests session mapping only for an old copy present on the destination", a
     id: "bbbbbbbbbbbbbbbbbbbbbbbbba",
     movedFrom: "old",
     local: true,
+  });
+});
+
+describe("agentAccountMachines", () => {
+  const agyOn = create(AgentSchema, { id: "agy-acp", agentAccounts: true });
+  const agyOff = create(AgentSchema, { id: "agy-acp", agentAccounts: false });
+  const machines = [
+    { key: "win", agents: [agyOff] },
+    { key: "mac", agents: [agyOn] },
+    { key: "linux", agents: [agyOn] },
+  ];
+
+  it("lists only machines supporting local accounts for the agent and defaults to selected when eligible", () => {
+    const eligible = agentAccountMachines(machines, "agy-acp");
+    expect(eligible.map((m) => m.key)).toEqual(["mac", "linux"]);
+    expect(initialAgentAccountHome(eligible, "linux")).toEqual({ node: "linux" });
+    expect(initialAgentAccountHome(eligible, "win")).toEqual({ node: "mac" });
+  });
+
+  it("picks the single eligible machine directly when only one supports local accounts", () => {
+    const eligible = agentAccountMachines([machines[0]!, machines[1]!], "agy-acp");
+    expect(eligible.map((m) => m.key)).toEqual(["mac"]);
+    expect(initialAgentAccountHome(eligible, "win")).toEqual({ node: "mac" });
   });
 });

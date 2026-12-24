@@ -71,10 +71,36 @@ func (a *App) providerRowCounts(agent string) (total, agentAccounts int, err err
 	return total, agentAccounts, err
 }
 
+// accountOpState tracks exclusive Node-side operations on one local agent
+// account, guarded by App.mu. Multiple turns may start concurrently (starting
+// counter), while signing and deleting are mutually exclusive with starting,
+// active turns, and each other. Probes and plan reads do not enter this gate.
+type accountOpState struct {
+	starting int
+	signing  bool
+	deleting bool
+}
+
+func (a *App) accountOpLocked(id string) *accountOpState {
+	st := a.accountOps[id]
+	if st == nil {
+		st = &accountOpState{}
+		a.accountOps[id] = st
+	}
+	return st
+}
+
+func (a *App) pruneAccountOpLocked(id string) {
+	if st := a.accountOps[id]; st != nil && st.starting == 0 && !st.signing && !st.deleting {
+		delete(a.accountOps, id)
+	}
+}
+
 func (a *App) providerSigningIn(id string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.signingAccounts[id]
+	st := a.accountOps[id]
+	return st != nil && (st.signing || st.deleting)
 }
 
 // providerHasActiveTurnLocked reports whether any active turn uses provider id.
@@ -88,18 +114,109 @@ func (a *App) providerHasActiveTurnLocked(id string) bool {
 	return false
 }
 
-// rejectAccountBusyForDelete checks that local agent account id is neither
-// signing in nor running an active turn before allowing removal.
-func (a *App) rejectAccountBusyForDelete(id string) error {
+// beginAccountTurnStart reserves a local agent account from before step's
+// state commit until start is inserted into a.active, refusing if a sign-in
+// or deletion holds the account.
+func (a *App) beginAccountTurnStart(id string) (refused string, ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.signingAccounts[id] {
-		return &state.Rejection{Code: "busy", Message: "account is signing in; cancel sign-in before removing it"}
+	st := a.accountOps[id]
+	if st != nil {
+		if st.signing {
+			return "account is signing in; retry after sign-in finishes", false
+		}
+		if st.deleting {
+			return "account is being removed", false
+		}
+	}
+	a.accountOpLocked(id).starting++
+	return "", true
+}
+
+// beginAccountTurnStartForce records a reattaching turn whose process is
+// already running in the plugin holder so delete/sign-in see it before
+// insertion into a.active.
+func (a *App) beginAccountTurnStartForce(id string) {
+	a.mu.Lock()
+	a.accountOpLocked(id).starting++
+	a.mu.Unlock()
+}
+
+func (a *App) endAccountTurnStart(id string) {
+	a.mu.Lock()
+	a.endAccountTurnStartLocked(id)
+	a.mu.Unlock()
+}
+
+func (a *App) endAccountTurnStartLocked(id string) {
+	if st := a.accountOps[id]; st != nil && st.starting > 0 {
+		st.starting--
+		a.pruneAccountOpLocked(id)
+	}
+}
+
+// beginAccountSignIn atomically checks for conflicting operations or active
+// turns and marks id as signing in. Never waits or cancels turns.
+func (a *App) beginAccountSignIn(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if st := a.accountOps[id]; st != nil {
+		if st.signing {
+			return &state.Rejection{Code: "busy", Message: "account is signing in already"}
+		}
+		if st.deleting {
+			return &state.Rejection{Code: "busy", Message: "account is being removed"}
+		}
+		if st.starting > 0 {
+			return &state.Rejection{Code: "busy", Message: "account has a turn starting; wait for it to finish before signing in"}
+		}
+	}
+	if a.providerHasActiveTurnLocked(id) {
+		return &state.Rejection{Code: "busy", Message: "account has a running turn; wait for it to finish before signing in"}
+	}
+	a.accountOpLocked(id).signing = true
+	return nil
+}
+
+func (a *App) endAccountSignIn(id string) {
+	a.mu.Lock()
+	if st := a.accountOps[id]; st != nil {
+		st.signing = false
+		a.pruneAccountOpLocked(id)
+	}
+	a.mu.Unlock()
+}
+
+// beginAccountDelete atomically checks for conflicting operations or active
+// turns and marks id as deleting. Never waits or cancels turns.
+func (a *App) beginAccountDelete(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if st := a.accountOps[id]; st != nil {
+		if st.signing {
+			return &state.Rejection{Code: "busy", Message: "account is signing in; cancel sign-in before removing it"}
+		}
+		if st.deleting {
+			return &state.Rejection{Code: "busy", Message: "account is already being removed"}
+		}
+		if st.starting > 0 {
+			return &state.Rejection{Code: "busy", Message: "account has a turn starting; stop it before removing the account"}
+		}
 	}
 	if a.providerHasActiveTurnLocked(id) {
 		return &state.Rejection{Code: "busy", Message: "account has a running turn; stop it before removing the account"}
 	}
+	a.accountOpLocked(id).deleting = true
 	return nil
+}
+
+func (a *App) endAccountDelete(id string) {
+	a.mu.Lock()
+	if st := a.accountOps[id]; st != nil {
+		st.deleting = false
+		a.pruneAccountOpLocked(id)
+	}
+	a.mu.Unlock()
 }
 
 // providerSignIn serves channel "provider.signIn" for a permanent paired device.
@@ -116,6 +233,12 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 	}
 
 	var agentID, expectedEmail string
+	var signingHeld bool
+	defer func() {
+		if signingHeld {
+			a.endAccountSignIn(id)
+		}
+	}()
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
 		p, err := loadProvider(tx, id)
 		if err != nil {
@@ -133,24 +256,14 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 		if hadSignIn && expectedEmail == "" {
 			return &state.Rejection{Code: "invalid", Message: "re-login requires a known email; delete and recreate this account"}
 		}
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.signingAccounts[id] {
-			return &state.Rejection{Code: "busy", Message: "account is signing in already"}
+		if err := a.beginAccountSignIn(id); err != nil {
+			return err
 		}
-		if a.providerHasActiveTurnLocked(id) {
-			return &state.Rejection{Code: "busy", Message: "account has a running turn; wait for it to finish before signing in"}
-		}
-		a.signingAccounts[id] = true
+		signingHeld = true
 		return nil
 	}); err != nil {
 		return err
 	}
-	defer func() {
-		a.mu.Lock()
-		delete(a.signingAccounts, id)
-		a.mu.Unlock()
-	}()
 
 	l, err := a.gens.acquire(ctx, agentID)
 	if err != nil {
@@ -281,7 +394,8 @@ func sanitizeSignInProblem(problem string) string {
 		"signed in with a different email; keeping the existing login",
 		"re-login requires a known email; delete and recreate this account",
 		"invalid authorization code",
-		"account sign-in already in progress":
+		"account sign-in already in progress",
+		"sign-in failed and restoring the previous login failed; sign in again or recreate this account":
 		return problem
 	default:
 		return "sign-in failed"
@@ -501,6 +615,27 @@ func (a *App) runAccountCleanups(ctx context.Context) {
 			return
 		}
 		cleanCtx, cancel := context.WithTimeout(ctx, accountDeleteTimeout)
+		// Re-verify the provider row is genuinely absent before deleting its
+		// isolated directory on disk.
+		var stillExists bool
+		if err := a.srv.Update(cleanCtx, func(tx state.Tx) error {
+			_, ok, err := tx.Get(providers, item.id)
+			if err != nil {
+				return err
+			}
+			stillExists = ok
+			if ok {
+				return tx.Delete(sharePrivate, item.key)
+			}
+			return nil
+		}); err != nil {
+			cancel()
+			continue
+		}
+		if stillExists {
+			cancel()
+			continue
+		}
 		held, err := a.gens.acquire(cleanCtx, item.agent)
 		if err != nil {
 			cancel()
