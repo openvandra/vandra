@@ -18,7 +18,6 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/agentops"
 	"github.com/Bowl42/vandra/internal/app/internal/netroute"
 	"github.com/Bowl42/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -188,6 +187,9 @@ func (m *manager) Cancel(tx state.Tx, _ Origin, cancel *apppb.CancelAgentOperati
 	if op == nil {
 		return &state.Rejection{Code: "not_found", Message: "no operation " + cancel.GetId()}
 	}
+	if m.resultPending(op.GetId()) {
+		return nil
+	}
 	switch op.GetPhase() {
 	case apppb.AgentPhase_AGENT_PHASE_WAITING:
 		m.mu.Lock()
@@ -297,7 +299,7 @@ func (m *manager) nextOperation(ctx context.Context) (*apppb.AgentOperation, err
 			return err
 		}
 		for _, op := range ops {
-			if op.GetPhase() == apppb.AgentPhase_AGENT_PHASE_WAITING {
+			if op.GetPhase() == apppb.AgentPhase_AGENT_PHASE_WAITING && !m.resultPending(op.GetId()) {
 				next = op
 				return nil
 			}
@@ -307,47 +309,12 @@ func (m *manager) nextOperation(ctx context.Context) (*apppb.AgentOperation, err
 	return next, err
 }
 
-// move saves op in phase p, unless it may not go there from where it is
-// now, as when it was canceled meanwhile; it says whether it moved.
-func (m *manager) move(ctx context.Context, op *apppb.AgentOperation, p apppb.AgentPhase, code, msg string) bool {
-	moved := false
-	err := m.a.srv.Update(ctx, func(tx state.Tx) error {
-		cur, err := loadOperation(tx, op.GetId())
-		if err != nil || cur == nil || !agentops.CanMove(cur.GetPhase(), p) {
-			return err
-		}
-		next := proto.Clone(op).(*apppb.AgentOperation)
-		if agentops.Final(p) {
-			endOperation(next, p, code, msg)
-		} else {
-			next.Phase = p
-			next.Wait, next.WaitingFor = nil, 0
-			if p == apppb.AgentPhase_AGENT_PHASE_RUNNING {
-				next.StartedMs = time.Now().UnixMilli()
-			}
-		}
-		if err := saveOperation(tx, next); err != nil {
-			return err
-		}
-		if agentops.Final(p) {
-			if err := m.a.agentOperationFinished(tx, next); err != nil {
-				return err
-			}
-		}
-		proto.Reset(op)
-		proto.Merge(op, next)
-		moved = true
-		return nil
-	})
-	return err == nil && moved
-}
-
 // operate runs op: once its requester is still a member and its agent
 // unchanged, it waits for background work, drains turns, runs the
 // installer, looks for the program it installed, and lets the agent go,
 // to run as a new generation if its program changed.
-func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
-	ctx, stop := context.WithCancel(ctx)
+func (m *manager) operate(node context.Context, op *apppb.AgentOperation) {
+	ctx, stop := context.WithCancel(node)
 	defer stop()
 	m.mu.Lock()
 	m.stops[op.GetId()] = stop
@@ -362,7 +329,7 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		if code == "canceled" {
 			phase = apppb.AgentPhase_AGENT_PHASE_CANCELED
 		}
-		m.move(context.WithoutCancel(ctx), op, phase, code, msg)
+		m.finish(node, op, phase, code, msg)
 	}
 	if !m.a.stillMember(op.GetRequester()) {
 		fail("forbidden", "the device that asked is no longer one of the Network's")
@@ -461,7 +428,12 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		fail("canceled", "canceled before its installer ran")
 		return
 	}
-	if !m.move(context.WithoutCancel(ctx), op, apppb.AgentPhase_AGENT_PHASE_RUNNING, "", "") {
+	if err := m.beginInstall(ctx, op); err != nil {
+		if ctx.Err() != nil {
+			fail("canceled", "canceled before its installer ran")
+		} else if retryPhase(err) {
+			fail("exited", "could not record the start of the installer")
+		}
 		return
 	}
 	out := m.logs.open(op.GetId(), netroute.Logins(plan.Spec.Env))
@@ -488,20 +460,19 @@ func (m *manager) operate(ctx context.Context, op *apppb.AgentOperation) {
 		return
 	}
 	// It installed: a cancel now comes too late.
-	if !m.move(context.WithoutCancel(ctx), op, apppb.AgentPhase_AGENT_PHASE_VERIFYING, "", "") {
+	if err := m.writePhase(node, op, apppb.AgentPhase_AGENT_PHASE_VERIFYING, "", ""); err != nil && !retryPhase(err) {
 		return
 	}
 	verify := context.WithoutCancel(ctx)
 	obs, err := m.find(verify, m.query(c))
 	if err != nil || !installed(op, before, obs) {
-		m.move(verify, op, apppb.AgentPhase_AGENT_PHASE_FAILED, "not_found", notInstalled(op, before.Installation, obs, out.tail()))
+		m.finish(node, op, apppb.AgentPhase_AGENT_PHASE_FAILED, "not_found", notInstalled(op, before.Installation, obs, out.tail()))
 		return
 	}
 	done()
 	m.reconcile(verify)
 	reconciled = true
-	m.move(verify, op, apppb.AgentPhase_AGENT_PHASE_SUCCEEDED, "", "")
-	slog.Info("agent operation succeeded", "agent", op.GetAgent(), "action", op.GetAction().String())
+	m.finish(node, op, apppb.AgentPhase_AGENT_PHASE_SUCCEEDED, "", "")
 }
 
 // errOperationEnded is an operation that ended before its runner took it.
@@ -675,7 +646,7 @@ func (a *App) ReserveUpdate(ctx context.Context) (release func(), err error) {
 			return err
 		}
 		for _, o := range ops {
-			if !agentops.Final(o.GetPhase()) {
+			if !agentops.Final(o.GetPhase()) && !a.mgr.resultPending(o.GetId()) {
 				return ErrAgentsInstalling
 			}
 		}
@@ -719,7 +690,7 @@ func (a *App) cancelOperations(ctx context.Context) error {
 				return err
 			}
 			for _, o := range ops {
-				if agentops.Final(o.GetPhase()) {
+				if agentops.Final(o.GetPhase()) || a.mgr.resultPending(o.GetId()) {
 					continue
 				}
 				open++

@@ -115,8 +115,9 @@ type manager struct {
 	published map[string]bool
 	// stops stop the operation the runner holds, by id; signing are the
 	// agents signing in now.
-	stops   map[string]context.CancelFunc
-	signing map[string]bool
+	stops     map[string]context.CancelFunc
+	recording map[string]bool // ended, with a result still to save
+	signing   map[string]bool
 	// changingAgents and changingInstallations count the operations
 	// changing each agent and installation now.
 	changingAgents, changingInstallations map[string]int
@@ -129,7 +130,7 @@ type manager struct {
 func newManager(a *App, catalog []agentcatalog.Recipe, find func(context.Context, agentfind.Query) ([]agentfind.Observation, error), launch func(context.Context, AgentLaunch) (Agent, error), given []GivenAgent) *manager {
 	return &manager{a: a, catalog: catalog, find: find, launch: launch, given: given, poke: make(chan struct{}, 1),
 		refreshed: map[string]time.Time{}, launched: map[string]launched{}, published: map[string]bool{},
-		runPoke: make(chan struct{}, 1), tasks: a.taskedOf, logs: newOperationLogs(a.logChanged), stops: map[string]context.CancelFunc{}, signing: map[string]bool{},
+		runPoke: make(chan struct{}, 1), tasks: a.taskedOf, logs: newOperationLogs(a.logChanged), stops: map[string]context.CancelFunc{}, recording: map[string]bool{}, signing: map[string]bool{},
 		changingAgents: map[string]int{}, changingInstallations: map[string]int{},
 		latestPoke: make(chan struct{}, 1), latest: map[string]map[string]*apppb.AgentLatest{}, problems: map[string]string{}}
 }
