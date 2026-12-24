@@ -1,11 +1,11 @@
-import Foundation
+import AppKit
 import Security
 
 /// Updates notices a new version installed in place of this app, as an
 /// updater or a build does, and calls onUpdate on the main queue once it is
 /// whole and signed.
 final class Updates {
-    var onUpdate: () -> Void = {}
+    var onUpdate: (URL) -> Void = { _ in }
 
     private let bundle = Bundle.main.bundleURL
     private let running: [UInt64]?
@@ -19,7 +19,10 @@ final class Updates {
     }
 
     func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.look() }
+        let timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.look() }
+        // A Node startup alert can stay open indefinitely on a background Mac.
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        self.timer = timer
     }
 
     private func look() {
@@ -32,7 +35,7 @@ final class Updates {
             return
         }
         timer?.invalidate()
-        onUpdate()
+        onUpdate(bundle)
     }
 
     /// identity names the app's executable and its Node's as files: a new

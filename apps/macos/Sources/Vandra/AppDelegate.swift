@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         main.show()
         openAtLoginOnce()
-        updates.onUpdate = { [weak self] in self?.relaunch() }
+        updates.onUpdate = { [weak self] bundle in self?.relaunch(bundle) }
         updates.start()
         #if AUTOMATION
         automation = Automation(main: main)
@@ -120,8 +120,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// relaunch starts the version installed in place of this one, leaving
     /// the agents' turns running for its Node to follow, once the runs it
     /// answers for other Networks have finished.
-    private func relaunch() {
+    private func relaunch(_ bundle: URL) {
         let front = NSApp.isActive
+        // Let the main queue finish detaching and the run loop deliver quit.
+        if NSApp.modalWindow != nil { NSApp.abortModal() }
         // The settings this app was given in its environment go on to the
         // new one, which would otherwise start on the default directory.
         let settings = [
@@ -153,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit 1
                 """,
                 "sh", self.node.logs.appendingPathComponent("relaunch.log").path,
-            ] + (front ? [] : ["-g"]) + env + [Bundle.main.bundleURL.path]
+            ] + (front ? [] : ["-g"]) + env + [bundle.path]
             try? open.run()
             quit()
         }
@@ -168,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch alert.runModal() {
         case .alertFirstButtonReturn: node.start()
         case .alertSecondButtonReturn: quit()
-        default: break // aborted by a kill, which quits on its own
+        default: break // a kill or an update already requested termination
         }
     }
 

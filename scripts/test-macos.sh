@@ -3,8 +3,8 @@
 # with the fake agent: the first launch, the app device, the native folder picker, a conversation,
 # notices, search, a plan, a subagent, a request, an interrupting message,
 # an add-relay link, a crash of the Node, appearance, joining another
-# Network from an invite link, quitting, and quitting while the Node
-# could not start. Snapshots of the web view land in
+# Network from an invite link, quitting, and relaunching after a bundle
+# replacement while the Node could not start. Snapshots of the web view land in
 # bin/macos-test; everything else the run makes is removed after.
 set -eu
 cd "$(dirname "$0")/.."
@@ -606,7 +606,7 @@ kill "$pid"
 wait "$pid" || true
 pid=""
 
-echo "quits on a kill while it says the Node could not start"
+echo "relaunches a signed replacement while it says the Node could not start"
 mkdir -p "$work/broken"
 printf 'not json\n' >"$work/broken/identity.json"
 VANDRA_DIR="$work/broken" VANDRA_LOGS="$work/broken-logs" VANDRA_LISTEN=127.0.0.1:7985 VANDRA_AGENTS=fake \
@@ -616,7 +616,29 @@ i=0
 until [ -s "$work/broken-logs/node.err" ]; do
   i=$((i + 1)); [ $i -gt 100 ] && { echo "the broken Node did not fail" >&2; exit 1; }; sleep 0.1
 done
-sleep 1
+# The third startup failure opens a modal alert after retries at 1 and 2 seconds.
+sleep 5
+mv "$work/broken-logs/node.err" "$work/broken-logs/previous.err"
+ditto bin/VandraTest.app "$work/new.app"
+mv bin/VandraTest.app "$work/old.app"
+mv "$work/new.app" bin/VandraTest.app
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  i=$((i + 1)); [ $i -gt 200 ] && { echo "old app stayed alive after replacement" >&2; exit 1; }; sleep 0.1
+done
+wait "$pid" || true
+pid=""
+i=0
+until [ -n "$pid" ] && [ -s "$work/broken-logs/node.err" ]; do
+  pid=$(ps -axww -o pid=,command= | awk -v app="$(pwd -P)/$app" '
+    { pid=$1; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "") }
+    $0 == app || index($0, app " ") == 1 { print pid }
+  ')
+  i=$((i + 1)); [ $i -gt 200 ] && { echo "replacement did not start with the previous settings" >&2; exit 1; }; sleep 0.1
+done
+
+echo "quits on a kill while it says the Node could not start"
+sleep 5
 kill "$pid"
 i=0
 while kill -0 "$pid" 2>/dev/null; do
