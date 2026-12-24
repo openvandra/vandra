@@ -321,7 +321,7 @@ export function parts(
                     </AttachmentContent>
                   </Attachment>
                 ))}
-                <span className="whitespace-pre-wrap">{e.text}</span>
+                <span className="wrap-anywhere whitespace-pre-wrap">{e.text}</span>
                 {e.viaToken !== undefined && (
                   <span className="block text-muted-foreground text-xs">
                     {t("message.viaToken", { name: e.viaToken })}
@@ -366,8 +366,10 @@ export function parts(
           content: e.error ? (
             <NoticeError text={e.text} />
           ) : (
-            <Alert>
-              <AlertDescription className="whitespace-pre-wrap">{e.text}</AlertDescription>
+            <Alert className="min-w-0">
+              <AlertDescription className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+                {e.text}
+              </AlertDescription>
             </Alert>
           ),
         });
@@ -674,8 +676,10 @@ function NoticeError({ text }: { text: string }) {
   const more = rest.join("\n").trim();
   return (
     <MessageError
-      title={title}
-      {...(more ? { description: <span className="whitespace-pre-wrap">{more}</span> } : {})}
+      title={<span className="wrap-anywhere">{title}</span>}
+      {...(more
+        ? { description: <span className="wrap-anywhere whitespace-pre-wrap">{more}</span> }
+        : {})}
     />
   );
 }

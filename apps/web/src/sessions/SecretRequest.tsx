@@ -94,7 +94,7 @@ export function SecretRequest({
         {t("secret.title", { label: card.label })}
         <GuestAttribution guest={request.guest} />
       </AgentRequestTitle>
-      <AgentRequestDescription className="whitespace-pre-wrap">
+      <AgentRequestDescription className="min-w-0 wrap-anywhere whitespace-pre-wrap">
         {card.reason}
       </AgentRequestDescription>
       <AgentRequestContent>

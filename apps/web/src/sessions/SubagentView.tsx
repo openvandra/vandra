@@ -62,7 +62,11 @@ export function SubagentView({
         <SubagentsContext value={ctx}>
           <MessageScrollerProvider autoScroll>
             <MessageScroller className="min-h-0 flex-1">
-              <MessageScrollerViewport aria-label={t("session.conversation")} lang={contentLang}>
+              <MessageScrollerViewport
+                aria-label={t("session.conversation")}
+                lang={contentLang}
+                className="overflow-x-hidden"
+              >
                 <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
                   <MessageScrollerItem>
                     <SubagentSteps
