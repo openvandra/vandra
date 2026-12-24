@@ -28,7 +28,7 @@ followUpdates();
 addEventListener("error", (e) => reportError(e.error ?? e.message, "runtime"));
 addEventListener("unhandledrejection", (e) => reportError(e.reason, "rejection"));
 
-export async function start(showFailure: (message: string, label: string) => void) {
+export async function start(showFailure: (message?: string, label?: string) => void) {
   await initializeLanguage();
   const Page =
     location.pathname === "/join-node"
@@ -38,7 +38,12 @@ export async function start(showFailure: (message: string, label: string) => voi
         : App;
   createRoot(document.getElementById("root")!, {
     onUncaughtError(error, info) {
-      showFailure(t("app.crashed"), t("app.reload"));
+      try {
+        showFailure(t("app.crashed"), t("app.reload"));
+      } catch {
+        // The language catalog itself may have broken the crash screen.
+        showFailure();
+      }
       reportError(error, "render", info.componentStack ?? "");
     },
   }).render(
