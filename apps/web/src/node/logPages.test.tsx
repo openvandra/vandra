@@ -20,16 +20,18 @@ function Probe({
   client,
   keep,
   capture,
+  deferPartial,
 }: {
   client: Remote;
+  deferPartial: boolean;
   keep: string | undefined;
   capture: (pages: LogPages) => void;
 }) {
-  capture(useLog(client, "log", { starts, ...(keep && { keep }) }));
+  capture(useLog(client, "log", { starts, deferPartial, ...(keep && { keep }) }));
   return null;
 }
 
-async function follow(readLog: Remote["readLog"], keep?: string) {
+async function follow(readLog: Remote["readLog"], keep?: string, deferPartial = true) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let api!: LogPages;
   let handler!: LogHandler;
@@ -42,7 +44,11 @@ async function follow(readLog: Remote["readLog"], keep?: string) {
   const capture = (pages: LogPages) => {
     api = pages;
   };
-  await act(async () => root.render(<Probe client={client} keep={keep} capture={capture} />));
+  await act(async () =>
+    root.render(
+      <Probe client={client} keep={keep} deferPartial={deferPartial} capture={capture} />,
+    ),
+  );
   return { view: () => api, handler, log, close: () => act(() => root.unmount()) };
 }
 
@@ -110,4 +116,39 @@ it("fills a lone partial group but stops paging when switching conversations", a
   pending.resolve({ offset: 1998n, epoch, entries: entries(0, 0) });
   await pending.promise;
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a pending fork's retained prefix even when later groups are present", async () => {
+  const f = await follow(
+    async () => ({ offset: 6n, epoch, entries: entries(1) }),
+    undefined,
+    false,
+  );
+  try {
+    await act(async () => {
+      f.handler.reset?.(7n, epoch);
+      f.handler.entries(7n, entries(0, 0, 1, 0, 1, 0), true);
+    });
+    expect(f.view()).toMatchObject({ base: 6n, entries: entries(1, 0, 0, 1, 0, 1, 0) });
+  } finally {
+    await f.close();
+  }
+});
+
+it("keeps the opening boundary on a failed earlier read and lets the reader retry", async () => {
+  const read = vi.fn(async () => ({ offset: 6n, epoch, entries: entries(1) }));
+  read.mockRejectedValueOnce(new Error("disconnected"));
+  const f = await follow(read);
+  try {
+    await act(async () => {
+      f.handler.reset?.(7n, epoch);
+      f.handler.entries(7n, entries(0, 0, 1, 0, 1, 0), true);
+    });
+    await act(async () => f.view().loadEarlier());
+    expect(f.view()).toMatchObject({ base: 9n, entries: entries(1, 0, 1, 0), loading: false });
+    await act(async () => f.view().loadEarlier());
+    expect(f.view()).toMatchObject({ base: 6n, entries: entries(1, 0, 0, 1, 0, 1, 0) });
+  } finally {
+    await f.close();
+  }
 });

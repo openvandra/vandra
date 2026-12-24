@@ -452,6 +452,9 @@ export function SessionView({
     behind,
   } = useLog(client, transcriptLog(session.id), {
     starts: startsTurn,
+    // A pending copy still reads its original log. Its retained prefix
+    // can end in the fragment before the first whole turn.
+    deferPartial: !!session.native || !session.forkAt,
     ...(nodeKey && { keep: `${nodeKey}/${transcriptLog(session.id)}` }),
     opening: () => openingPlace(client, session.id, openingBytes),
     earlier: (epoch, before) => earlierCount(client, session.id, epoch, before, openingBytes),

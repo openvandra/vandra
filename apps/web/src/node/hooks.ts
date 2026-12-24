@@ -241,7 +241,8 @@ const keepAfterMs = 2000;
 // useLog follows a log while the component is mounted, from its last tail
 // entries; loadEarlier pages back step entries at a time. With starts,
 // which says whether an entry begins a group (such as a turn), it opens
-// at a group start, reading back to one if the tail holds too little.
+// at a group start. With deferPartial, it may skip a fragment of an
+// earlier group when the tail already contains enough newer groups.
 // With keep, its latest entries are kept under that name: shown from there
 // at once next time, and followed on from them. With opening, a log held
 // nowhere is followed from where it says, if it can: so many bytes of its
@@ -254,6 +255,7 @@ export function useLog(
   {
     tail = 400,
     step = 200,
+    deferPartial = false,
     starts,
     keep,
     opening,
@@ -261,6 +263,7 @@ export function useLog(
   }: {
     tail?: number;
     step?: number;
+    deferPartial?: boolean;
     starts?: (entry: Uint8Array) => boolean;
     keep?: string;
     opening?: () => Promise<{ epoch: Uint8Array; offset: bigint } | undefined>;
@@ -282,8 +285,8 @@ export function useLog(
   const [filled, setFilled] = useState<Uint8Array | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Appends leave the opening in place. Scan only when a different tail arrives.
   const cut = useMemo(
-    () => (filled === view.epoch ? 0 : openingCut(view, starts)),
-    [view.epoch, view.base, view.entries[0], filled, starts],
+    () => (!deferPartial || filled === view.epoch ? 0 : openingCut(view, starts)),
+    [view.epoch, view.base, view.entries[0], filled, starts, deferPartial],
   );
   const shown = useMemo(
     () =>
@@ -386,12 +389,14 @@ export function useLog(
         const earlier = await client.readLog(log, from.epoch, base, ask);
         if (stale()) return;
         ask = Math.min(ask * 2, maxAsk);
-        if (!sameBytes(earlier.epoch, from.epoch) || earlier.entries.length === 0) break;
+        if (!sameBytes(earlier.epoch, from.epoch) || earlier.entries.length === 0) return;
         base = earlier.offset;
         entries = [...earlier.entries, ...entries];
         read += earlier.entries.length;
         cut = groupCut(entries, read, want, starts);
       }
+      // Reveal a deferred fragment only with the page that fills it.
+      if (fill) setFilled(from.epoch);
       // What was read before the group start is left for a later read.
       if (cut > 0) {
         base += BigInt(cut);
@@ -416,14 +421,15 @@ export function useLog(
     if (current.current.base === 0n || loading) return;
     const started = generation.current;
     const fill = needsFill(current.current, filled, starts);
-    if (fill) setFilled(current.current.epoch);
+    // An automatic fill is attempted once, even if the read fails.
+    if (fill && !cut) setFilled(current.current.epoch);
     setLoading(true);
     readBack(fill)
       .catch(() => {})
       .finally(() => {
         if (generation.current === started) setLoading(false);
       });
-  }, [readBack, loading, filled, starts]);
+  }, [readBack, loading, filled, starts, cut]);
 
   useEffect(() => {
     if (!cut && needsFill(view, filled, starts)) loadEarlier();
