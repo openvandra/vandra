@@ -78,6 +78,7 @@ start_node() {
   shift
   docker exec -d "$container" sh -c '
     vandra node --dir /tmp/vandra --listen 127.0.0.1:7985 --lan --log /tmp/vandra.log "$@" >>/tmp/node.out 2>&1
+    echo "$?" >/tmp/vandra.status
   ' sh "$@"
   poll 20 "Node $container did not start" node_ready "$container"
 }
@@ -331,14 +332,22 @@ cat "$work/browser.log"
 
 echo "8. refuses linux-b once removed from mac-a's Network"
 b_key=$(docker exec "$a" vandra nodes --dir /tmp/vandra | awk '$2 == "linux-b" {print $1}')
+before=$(model_requests)
+start_command revoked requester "$a" revoked "$own"
+poll 10 "the caller did not load its bridge key" grep -q '^bridge: ready$' "$work/revoked.log"
 docker exec "$a" vandra nodes remove --dir /tmp/vandra "$b_key" >/dev/null
-b_gone() { ! docker exec "$a" vandra nodes --dir /tmp/vandra | grep -q 'linux-b'; }
-poll 15 "linux-b stayed in mac-a's roster" b_gone
+b_gone() {
+  table=$(docker exec "$a" vandra nodes --dir /tmp/vandra) || return 1
+  ! printf '%s\n' "$table" | grep -q 'linux-b' && docker exec "$b" grep -qx 0 /tmp/vandra.status 2>/dev/null
+}
+poll 15 "linux-b stayed in the roster or did not stop cleanly" b_gone
 bridge_on mac-a a "$b_node" claude | grep -q '^bridge: error .*no Node .* in this Network' ||
   fail "mac-a bridged to a removed Node"
-refused "$a" "$own" 403 "a bridge to a removed Node"
-# linux-b has not heard; mac-a refuses its handshake, so it finds mac-a
-# out of reach, and no model is asked.
-refused "$b" "$to_codex" 529 "a removed Node's bridge"
+poll 20 "the existing bridge caller did not finish" command_done
+wait "$runner"
+runner=""
+[ "$(cat "$work/revoked.status")" -eq 0 ] || fail "request after removal failed"
+grep -qx 'bridge: status 401' "$work/revoked.log" || fail "the old bridge key was not rejected"
+[ "$(model_requests)" = "$before" ] || fail "a model was asked after removal"
 
 echo "Bridge tests passed"
