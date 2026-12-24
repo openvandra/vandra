@@ -1462,7 +1462,11 @@ func (w *localAccountWakes) FollowWoken(ctx context.Context, _ SessionRef, _ Out
 	w.wmu.Lock()
 	w.awake = false
 	w.wmu.Unlock()
-	w.started <- "woken"
+	select {
+	case w.started <- "woken":
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	select {
 	case err := <-w.release:
 		return err
@@ -1519,5 +1523,180 @@ func TestWokenTurnBlockedByAccountOpDoesNotCommitRunningState(t *testing.T) {
 	s := f.session(sid)
 	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetTurns() != 0 {
 		t.Fatalf("blocked woken turn committed running state: state=%v turns=%d", s.GetState(), s.GetTurns())
+	}
+}
+
+func newLocalAccountWokenFixture(t *testing.T) (*fixture, *localAccountWakes, string, string) {
+	t.Helper()
+	var w *localAccountWakes
+	f := newFixtureWith(t, func(g *gate) Agent {
+		w = &localAccountWakes{
+			localAccountGate: newLocalAccountGate(g),
+		}
+		return w
+	}, func(a *App) {
+		a.Secrets = filepath.Join(t.TempDir(), "secrets")
+	})
+	f.eventually("app startup", func() bool {
+		f.app.mu.Lock()
+		ready := f.app.runCtx != nil
+		f.app.mu.Unlock()
+		return ready && f.agentRow("gate") != nil
+	})
+	acctA := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: "m-a"}})
+
+	sid := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{
+		Id:       sid,
+		Agent:    "gate",
+		Cwd:      t.TempDir(),
+		Provider: acctA,
+		Model:    "m-a",
+	})
+	return f, w, acctA, sid
+}
+
+func TestWokenTurnBlockedBySignInRetriesWhenReleased(t *testing.T) {
+	f, w, acctA, sid := newLocalAccountWokenFixture(t)
+
+	if err := f.app.beginAccountSignIn(acctA); err != nil {
+		t.Fatalf("beginAccountSignIn: %v", err)
+	}
+	released := false
+	defer func() {
+		if !released {
+			f.app.endAccountSignIn(acctA)
+		}
+	}()
+
+	w.wmu.Lock()
+	w.awake = true
+	w.wmu.Unlock()
+
+	if err := f.app.step(f.ctx, sid); err != nil {
+		t.Fatalf("step while signing in: %v", err)
+	}
+	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetTurns() != 0 {
+		t.Fatalf("blocked woken turn committed running state: state=%v turns=%d", s.GetState(), s.GetTurns())
+	}
+
+	released = true
+	f.app.endAccountSignIn(acctA)
+
+	select {
+	case <-w.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("woken session did not retry after sign-in released")
+	}
+	f.app.mu.Lock()
+	_, inActive := f.app.active[sid]
+	f.app.mu.Unlock()
+	if !inActive {
+		t.Fatal("woken session did not enter a.active after sign-in released")
+	}
+	w.release <- nil
+	f.waitIdle(sid)
+	if s := f.session(sid); s.GetTurns() != 1 {
+		t.Fatalf("turns = %d, want 1", s.GetTurns())
+	}
+	f.app.mu.Lock()
+	left := len(f.app.accountOps)
+	f.app.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("accountOps not pruned: len=%d", left)
+	}
+}
+
+func TestWokenTurnBlockedByDeleteRetriesWhenReleased(t *testing.T) {
+	f, w, acctA, sid := newLocalAccountWokenFixture(t)
+
+	if err := f.app.beginAccountDelete(acctA); err != nil {
+		t.Fatalf("beginAccountDelete: %v", err)
+	}
+	released := false
+	defer func() {
+		if !released {
+			f.app.endAccountDelete(acctA)
+		}
+	}()
+
+	w.wmu.Lock()
+	w.awake = true
+	w.wmu.Unlock()
+
+	if err := f.app.step(f.ctx, sid); err != nil {
+		t.Fatalf("step while deleting: %v", err)
+	}
+	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetTurns() != 0 {
+		t.Fatalf("blocked woken turn committed running state: state=%v turns=%d", s.GetState(), s.GetTurns())
+	}
+
+	released = true
+	f.app.endAccountDelete(acctA)
+
+	select {
+	case <-w.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("woken session did not retry after delete released")
+	}
+	f.app.mu.Lock()
+	_, inActive := f.app.active[sid]
+	f.app.mu.Unlock()
+	if !inActive {
+		t.Fatal("woken session did not enter a.active after delete released")
+	}
+	w.release <- nil
+	f.waitIdle(sid)
+	if s := f.session(sid); s.GetTurns() != 1 {
+		t.Fatalf("turns = %d, want 1", s.GetTurns())
+	}
+	f.app.mu.Lock()
+	left := len(f.app.accountOps)
+	f.app.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("accountOps not pruned: len=%d", left)
+	}
+}
+
+func TestWokenNilStartingAccountLeavesNoStartingCount(t *testing.T) {
+	f, w, acctA, sid := newLocalAccountWokenFixture(t)
+
+	w.wmu.Lock()
+	w.awake = true
+	w.wmu.Unlock()
+
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sid)
+		if err != nil {
+			return err
+		}
+		var procs *processAsk
+		got, err := f.app.woken(tx, s, f.app.agent("gate"), &procs, nil)
+		if err != nil {
+			return err
+		}
+		if got != nil {
+			t.Fatalf("woken with nil startingAccount returned non-nil turn")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.app.mu.Lock()
+	st := f.app.accountOps[acctA]
+	starting := 0
+	if st != nil {
+		starting = st.starting
+	}
+	left := len(f.app.accountOps)
+	f.app.mu.Unlock()
+	if starting != 0 || left != 0 {
+		t.Fatalf("woken with nil startingAccount leaked accountOps: starting=%d len=%d", starting, left)
+	}
+	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetTurns() != 0 {
+		t.Fatalf("woken with nil startingAccount mutated session: state=%v turns=%d", s.GetState(), s.GetTurns())
 	}
 }

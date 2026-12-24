@@ -447,11 +447,13 @@ func (a *App) step(ctx context.Context, id string) error {
 	start.steeringClosed = true
 	a.active[id] = start
 	start.stall = a.stall
+	var accountWaiters []string
 	if startingAccount != "" {
-		a.endAccountTurnStartLocked(startingAccount)
+		accountWaiters = a.endAccountTurnStartLocked(startingAccount)
 		startingAccount = ""
 	}
 	a.mu.Unlock()
+	a.wakeAccountOpWaiters(accountWaiters)
 	a.turns.Add(2)
 	slog.Info("dispatching turn", "agent", seen.GetAgent(), "session", id, "turn", start.record.GetId(), "woken", start.woken, "reattach", start.reattach)
 	go a.run(ctx, id, start)

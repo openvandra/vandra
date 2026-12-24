@@ -86,12 +86,13 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processA
 		return nil, err
 	}
 	if provider != nil && isLocalAgentAccount(provider.Kind) {
-		if _, ok := a.beginAccountTurnStart(provider.ID); !ok {
+		if startingAccount == nil {
 			return nil, nil
 		}
-		if startingAccount != nil {
-			*startingAccount = provider.ID
+		if _, ok := a.beginAccountTurnStartWait(provider.ID, s.GetId()); !ok {
+			return nil, nil
 		}
+		*startingAccount = provider.ID
 	}
 	s.Turns++
 	s.State = apppb.SessionState_SESSION_STATE_RUNNING

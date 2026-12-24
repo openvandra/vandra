@@ -75,10 +75,13 @@ func (a *App) providerRowCounts(agent string) (total, agentAccounts int, err err
 // account, guarded by App.mu. Multiple turns may start concurrently (starting
 // counter), while signing and deleting are mutually exclusive with starting,
 // active turns, and each other. Probes and plan reads do not enter this gate.
+const maxAccountOpWaiters = 1024
+
 type accountOpState struct {
 	starting int
 	signing  bool
 	deleting bool
+	waiters  map[string]struct{}
 }
 
 func (a *App) accountOpLocked(id string) *accountOpState {
@@ -91,7 +94,7 @@ func (a *App) accountOpLocked(id string) *accountOpState {
 }
 
 func (a *App) pruneAccountOpLocked(id string) {
-	if st := a.accountOps[id]; st != nil && st.starting == 0 && !st.signing && !st.deleting {
+	if st := a.accountOps[id]; st != nil && st.starting == 0 && !st.signing && !st.deleting && len(st.waiters) == 0 {
 		delete(a.accountOps, id)
 	}
 }
@@ -118,16 +121,29 @@ func (a *App) providerHasActiveTurnLocked(id string) bool {
 // state commit until start is inserted into a.active, refusing if a sign-in
 // or deletion holds the account.
 func (a *App) beginAccountTurnStart(id string) (refused string, ok bool) {
+	return a.beginAccountTurnStartWait(id, "")
+}
+
+// beginAccountTurnStartWait atomically checks account occupancy and either
+// claims a starting slot or registers waitSession on the same accountOps entry
+// so it is touched once the blocking operation releases.
+func (a *App) beginAccountTurnStartWait(id, waitSession string) (refused string, ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st := a.accountOps[id]
-	if st != nil {
+	if st != nil && (st.signing || st.deleting) {
+		if waitSession != "" {
+			if st.waiters == nil {
+				st.waiters = map[string]struct{}{}
+			}
+			if len(st.waiters) < maxAccountOpWaiters {
+				st.waiters[waitSession] = struct{}{}
+			}
+		}
 		if st.signing {
 			return "account is signing in; retry after sign-in finishes", false
 		}
-		if st.deleting {
-			return "account is being removed", false
-		}
+		return "account is being removed", false
 	}
 	a.accountOpLocked(id).starting++
 	return "", true
@@ -142,17 +158,41 @@ func (a *App) beginAccountTurnStartForce(id string) {
 	a.mu.Unlock()
 }
 
-func (a *App) endAccountTurnStart(id string) {
-	a.mu.Lock()
-	a.endAccountTurnStartLocked(id)
-	a.mu.Unlock()
+func (a *App) takeAccountOpWaitersLocked(id string) []string {
+	st := a.accountOps[id]
+	if st == nil || st.signing || st.deleting || len(st.waiters) == 0 {
+		return nil
+	}
+	waiters := make([]string, 0, len(st.waiters))
+	for sid := range st.waiters {
+		waiters = append(waiters, sid)
+	}
+	st.waiters = nil
+	a.pruneAccountOpLocked(id)
+	return waiters
 }
 
-func (a *App) endAccountTurnStartLocked(id string) {
+func (a *App) wakeAccountOpWaiters(waiters []string) {
+	for _, sid := range waiters {
+		a.touch(sid)
+	}
+}
+
+func (a *App) endAccountTurnStart(id string) {
+	a.mu.Lock()
+	waiters := a.endAccountTurnStartLocked(id)
+	a.mu.Unlock()
+	a.wakeAccountOpWaiters(waiters)
+}
+
+func (a *App) endAccountTurnStartLocked(id string) []string {
 	if st := a.accountOps[id]; st != nil && st.starting > 0 {
 		st.starting--
+		waiters := a.takeAccountOpWaitersLocked(id)
 		a.pruneAccountOpLocked(id)
+		return waiters
 	}
+	return nil
 }
 
 // beginAccountSignIn atomically checks for conflicting operations or active
@@ -180,11 +220,14 @@ func (a *App) beginAccountSignIn(id string) error {
 
 func (a *App) endAccountSignIn(id string) {
 	a.mu.Lock()
+	var waiters []string
 	if st := a.accountOps[id]; st != nil {
 		st.signing = false
+		waiters = a.takeAccountOpWaitersLocked(id)
 		a.pruneAccountOpLocked(id)
 	}
 	a.mu.Unlock()
+	a.wakeAccountOpWaiters(waiters)
 }
 
 // beginAccountDelete atomically checks for conflicting operations or active
@@ -212,11 +255,14 @@ func (a *App) beginAccountDelete(id string) error {
 
 func (a *App) endAccountDelete(id string) {
 	a.mu.Lock()
+	var waiters []string
 	if st := a.accountOps[id]; st != nil {
 		st.deleting = false
+		waiters = a.takeAccountOpWaitersLocked(id)
 		a.pruneAccountOpLocked(id)
 	}
 	a.mu.Unlock()
+	a.wakeAccountOpWaiters(waiters)
 }
 
 // providerSignIn serves channel "provider.signIn" for a permanent paired device.
