@@ -1,14 +1,18 @@
 // Package agyacp runs Google's Antigravity CLI as a Vandra agent, through
 // its Agent Client Protocol server, "agy acp". Vandra says who it is to
-// agy, reads only agy's settings to tell how it signs in, never its
-// credentials or its conversation files. Recordings belong to this plugin.
+// agy, reads only agy's settings and documented status output to tell how it
+// signs in, never its credentials or its conversation files. Recordings belong
+// to this plugin.
 package agyacp
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/acp"
 	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/app/agyplan"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -27,6 +32,11 @@ const (
 	// Never its tier: that decides what the account permits, so only a
 	// session of this run says it.
 	keptFile = "agy-acp.json"
+	// accountKeptFile holds the cached models for one isolated account.
+	accountKeptFile = "models.json"
+	// defaultIdleReap is how long an added account's agy acp process stays
+	// alive with no active or held turns before being closed.
+	defaultIdleReap = 15 * time.Minute
 )
 
 // Config says how to run agy.
@@ -39,7 +49,7 @@ type Config struct {
 	Version string
 	// AgyVersion is agy's, as the Node found it; empty if unknown.
 	AgyVersion string
-	// Home is agy's settings directory; empty is its usual one.
+	// Home is agy's settings directory for the default login; empty is its usual one.
 	Home string
 	// Env is agy's environment; nil is the plugin's.
 	Env []string
@@ -51,24 +61,47 @@ type Config struct {
 	Holder []string
 }
 
-// Agent is agy as an app.Agent.
+// Agent is agy as an app.Agent. It explicitly routes every session method by
+// SessionRef.Provider so an added account can never fall back to the default
+// login runtime.
 type Agent struct {
-	dir string
-	*acpagent.Agent
-	*acpagent.KeptModels
-	settings string
-	keySet   bool
-	plan     *agyplan.Reader
+	cfg      Config
+	dir      string
+	realHome string
+	baseEnv  []string
+
+	defaultRT *accountRuntime
+
+	now           func() time.Time
+	idleAfter     time.Duration
+	statusTimeout time.Duration
+	signInTimeout time.Duration
+	wrapOS        string
+
+	mu       sync.Mutex
+	accounts map[string]*accountRuntime // valid provider ID -> runtime
+	signing  map[string]bool            // provider IDs currently in AccountSignIn
+	closed   bool
+}
+
+type accountRuntime struct {
+	agent      *Agent
+	id         string // "" for default login, valid provider ID for added account
+	dir        string // plugin dir for "", accounts/<id> for added
+	home       string // real home for "", accounts/<id>/home for added
+	settings   string
+	keySet     bool
+	acp        *acpagent.Agent
+	keptModels *acpagent.KeptModels
+	plan       *agyplan.Reader
 
 	discoverMu sync.Mutex
-	// waits and now are held by discoverMu.
 	waits      probeWaits
-	now        func() time.Time
-	agyVersion string
-	mu         sync.Mutex
-	// tier is what the last session of this run said of agy's tier;
-	// zero before one has, or when it said none.
-	tier Tier
+
+	mu        sync.Mutex
+	tier      Tier
+	email     string
+	idleTimer *time.Timer
 }
 
 // The levels agy runs sessions at, each one of its modes by the same id,
@@ -82,40 +115,94 @@ var levels = []*apppb.PermissionLevel{
 	{Id: "auto", Label: "Auto", Description: "Edits and runs safe commands without asking; asks before irreversible actions", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 }
 
+var (
+	_ app.Agent             = (*Agent)(nil)
+	_ app.Compactor         = (*Agent)(nil)
+	_ app.PermissionChanger = (*Agent)(nil)
+	_ app.Metered           = (*Agent)(nil)
+	_ app.Linewise          = (*Agent)(nil)
+	_ app.Modeled           = (*Agent)(nil)
+	_ app.ModelDiscoverer   = (*Agent)(nil)
+	_ app.Accounted         = (*Agent)(nil)
+	_ app.Restricting       = (*Agent)(nil)
+	_ app.PlanReader        = (*Agent)(nil)
+	_ app.Resting           = (*Agent)(nil)
+)
+
 // New prepares the plugin without starting agy.
 func New(ctx context.Context, cfg Config) (*Agent, error) {
 	if cfg.Path == "" {
 		cfg.Path = "agy"
 	}
-	if cfg.Home == "" {
-		home, err := os.UserHomeDir()
+	realHome := envValue(cfg.Env, "HOME")
+	if realHome == "" {
+		var err error
+		realHome, err = os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		cfg.Home = filepath.Join(home, ".gemini", "antigravity-cli")
 	}
-	env := cfg.Env
-	if env == nil {
-		env = os.Environ()
+	if cfg.Home == "" {
+		cfg.Home = filepath.Join(realHome, ".gemini", "antigravity-cli")
+	}
+	baseEnv := cfg.Env
+	if baseEnv == nil {
+		baseEnv = os.Environ()
 	}
 	a := &Agent{
-		dir:        cfg.Dir,
-		KeptModels: acpagent.NewProbedModels(filepath.Join(cfg.Dir, keptFile), modelOption, effortOption, cfg.AgyVersion),
-		settings:   filepath.Join(cfg.Home, "settings.json"),
-		keySet:     hasKey(env),
-		now:        time.Now,
-		agyVersion: cfg.AgyVersion,
+		cfg:           cfg,
+		dir:           cfg.Dir,
+		realHome:      realHome,
+		baseEnv:       baseEnv,
+		now:           time.Now,
+		idleAfter:     defaultIdleReap,
+		statusTimeout: 10 * time.Second,
+		signInTimeout: 15 * time.Minute,
+		wrapOS:        runtime.GOOS,
+		accounts:      map[string]*accountRuntime{},
+		signing:       map[string]bool{},
 	}
-	a.plan = &agyplan.Reader{Path: cfg.Path, Version: cfg.AgyVersion, Dir: cfg.Dir, Env: cfg.Env,
-		Skip: func() bool { return a.Kind() == KindAPIKey }}
+	def, err := a.newRuntime(ctx, "", cfg.Dir, realHome, cfg.Home, cfg.Env, cfg.Env, filepath.Join(cfg.Dir, keptFile), "", false)
+	if err != nil {
+		return nil, err
+	}
+	a.defaultRT = def
+	return a, nil
+}
+
+func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir string, acpEnv, planEnv []string, keptPath, holdKey string, idleReap bool) (*accountRuntime, error) {
+	checkEnv := acpEnv
+	if checkEnv == nil {
+		checkEnv = os.Environ()
+	}
+	rt := &accountRuntime{
+		agent:      a,
+		id:         id,
+		dir:        rtDir,
+		home:       home,
+		settings:   filepath.Join(settingsDir, "settings.json"),
+		keySet:     id == "" && hasKey(checkEnv),
+		keptModels: acpagent.NewProbedModels(keptPath, modelOption, effortOption, a.cfg.AgyVersion),
+	}
+	rt.plan = &agyplan.Reader{
+		Path:    a.cfg.Path,
+		Version: a.cfg.AgyVersion,
+		Dir:     rtDir,
+		Env:     planEnv,
+		Skip:    func() bool { return rt.Kind() == KindAPIKey },
+	}
 	inner, err := acpagent.New(ctx, acpagent.Config{
-		Name:    "Antigravity",
-		Lazy:    true,
-		Command: acp.Command{Path: cfg.Path, Args: []string{"acp"}, Dir: cfg.Dir, Env: cfg.Env},
-		Dir:     cfg.Dir,
-		Version: cfg.Version,
-		Holds:   cfg.Holds,
-		Holder:  cfg.Holder,
+		Name:          "Antigravity",
+		Lazy:          true,
+		Command:       acp.Command{Path: a.cfg.Path, Args: []string{"acp"}, Dir: rtDir, Env: acpEnv},
+		Dir:           rtDir,
+		TranscriptDir: a.dir,
+		HoldKey:       holdKey,
+		AccountID:     id,
+		AllowProvider: id != "",
+		Version:       a.cfg.Version,
+		Holds:         a.cfg.Holds,
+		Holder:        a.cfg.Holder,
 	})
 	if err != nil {
 		return nil, err
@@ -126,87 +213,238 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		inner.Modes[l.GetId()] = l.GetId()
 	}
 	inner.ModelOption, inner.EffortOption = modelOption, effortOption
-	inner.Setup = a.setup
-	inner.Config = a.KeepConfig
-	inner.DefaultModel = a.KeptModels.DefaultModel
-	inner.DefaultEffort = a.KeptModels.DefaultEffort
-	inner.KeepDefaultEffort = a.KeptModels.KeepDefaultEffort
+	inner.Setup = rt.setup
+	inner.Config = rt.keptModels.KeepConfig
+	inner.DefaultModel = rt.keptModels.DefaultModel
+	inner.DefaultEffort = rt.keptModels.DefaultEffort
+	inner.KeepDefaultEffort = rt.keptModels.KeepDefaultEffort
 	inner.Used = func(u acp.PromptUsage) {
-		a.plan.Spent(u.InputTokens, u.OutputTokens, u.ThoughtTokens, u.CachedReadTokens)
+		rt.plan.Spent(u.InputTokens, u.OutputTokens, u.ThoughtTokens, u.CachedReadTokens)
 	}
 	inner.Started = func(ctx context.Context, out app.Output) error {
-		account, restrictions, err := a.Account(ctx)
+		account, restrictions, err := rt.accountInfo()
 		if err != nil {
 			return err
 		}
 		return out.Account(account, restrictions)
 	}
-	a.Agent = inner
-	return a, nil
+	if idleReap {
+		inner.OnIdle = rt.scheduleIdleReap
+	}
+	rt.acp = inner
+	return rt, nil
 }
 
 // hasKey says the environment sets GEMINI_API_KEY, without keeping it.
 func hasKey(env []string) bool {
+	return envValue(env, "GEMINI_API_KEY") != ""
+}
+
+// envValue returns the last value set for key in env, or empty if unset.
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	val := ""
 	for _, kv := range env {
-		if len(kv) > len("GEMINI_API_KEY=") && kv[:len("GEMINI_API_KEY=")] == "GEMINI_API_KEY=" {
-			return true
+		if len(kv) >= len(prefix) && kv[:len(prefix)] == prefix {
+			val = kv[len(prefix):]
 		}
 	}
-	return false
+	return val
+}
+
+func accountIDOf(p *app.Provider) (string, error) {
+	if p == nil {
+		return "", nil
+	}
+	if p.Kind != apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT {
+		return "", fmt.Errorf("agy-acp: unsupported provider kind %s", p.Kind)
+	}
+	if !uri.ValidID(p.ID) {
+		return "", errors.New("agy-acp: invalid account id")
+	}
+	return p.ID, nil
+}
+
+func (a *Agent) holdKey(id string) string {
+	if id == "" {
+		return ""
+	}
+	return a.dir + "\x00" + id
 }
 
 // setup keeps what a session says of agy's tier and models.
-func (a *Agent) setup(s acp.SessionSetup, fresh bool) {
+func (rt *accountRuntime) setup(s acp.SessionSetup, fresh bool) {
 	var meta struct {
 		Antigravity struct {
 			Tier json.RawMessage `json:"tier"`
 		} `json:"antigravity"`
 	}
-	a.mu.Lock()
+	rt.mu.Lock()
 	// A session that says no tier leaves it unknown, not as before: the
 	// account may have changed since.
-	a.tier = Tier{}
+	rt.tier = Tier{}
 	if json.Unmarshal(s.Meta, &meta) == nil {
 		var t Tier
 		if json.Unmarshal(meta.Antigravity.Tier, &t) == nil && (t.ID != "" || t.Name != "") {
-			a.tier = t
+			rt.tier = t
 		}
 	}
-	a.mu.Unlock()
-	a.Keep(s, fresh)
+	rt.mu.Unlock()
+	rt.keptModels.Keep(s, fresh)
 }
 
-// Kind is how agy signs in now, as far as Vandra can tell.
-func (a *Agent) Kind() Kind {
-	s, readable := readSettings(a.settings)
-	a.mu.Lock()
-	tier := a.tier
-	a.mu.Unlock()
-	return classify(s, readable, a.keySet, tier)
+func (rt *accountRuntime) cancelIdleReap() {
+	rt.mu.Lock()
+	if rt.idleTimer != nil {
+		rt.idleTimer.Stop()
+		rt.idleTimer = nil
+	}
+	rt.mu.Unlock()
 }
 
-// Account is how agy signs in, from its settings and the tier a session
-// of this run last said, and the uses that permits; agy is not asked, as asking would open
-// a session.
+func (rt *accountRuntime) scheduleIdleReap() {
+	if rt.id == "" {
+		return
+	}
+	wait := rt.agent.idleAfter
+	if wait <= 0 {
+		wait = defaultIdleReap
+	}
+	rt.mu.Lock()
+	if rt.idleTimer != nil {
+		rt.idleTimer.Stop()
+	}
+	rt.idleTimer = time.AfterFunc(wait, func() {
+		rt.acp.StopIfIdle()
+	})
+	rt.mu.Unlock()
+}
+
+func (rt *accountRuntime) close() {
+	rt.cancelIdleReap()
+	rt.plan.Close()
+	rt.acp.Close()
+}
+
+// Kind is how the default agy login signs in now, as far as Vandra can tell.
+func (a *Agent) Kind() Kind { return a.defaultRT.Kind() }
+
+func (rt *accountRuntime) Kind() Kind {
+	s, readable := readSettings(rt.settings)
+	rt.mu.Lock()
+	tier := rt.tier
+	rt.mu.Unlock()
+	return classify(s, readable, rt.keySet, tier)
+}
+
+func (rt *accountRuntime) accountInfo() (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
+	rt.mu.Lock()
+	tier, email := rt.tier, rt.email
+	rt.mu.Unlock()
+	k := rt.Kind()
+	return account(k, tier, email), Restrictions(k), nil
+}
+
+// Account is how the default agy login signs in, from its settings and the
+// tier a session of this run last said, and the uses that permits; agy is not
+// asked, as asking would open a session.
 func (a *Agent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
-	a.mu.Lock()
-	tier := a.tier
-	a.mu.Unlock()
-	k := a.Kind()
-	return account(k, tier), Restrictions(k), nil
+	return a.defaultRT.accountInfo()
 }
 
-var _ app.PlanReader = (*Agent)(nil)
+// Permissions are the permission levels agy runs sessions at.
+func (a *Agent) Permissions() []*apppb.PermissionLevel { return a.defaultRT.acp.Permissions() }
 
-// Close ends a plan read under way with agy's sessions.
+// Project turns a transcript line into items.
+func (a *Agent) Project(b []byte) ([]*apppb.Item, error) { return acpagent.ProjectLine(b) }
+
+// Ledger lists all saved transcripts kept by this plugin.
+func (a *Agent) Ledger(ctx context.Context) ([]app.LedgerFile, error) {
+	return a.defaultRT.acp.Ledger(ctx)
+}
+
+// Meter reads what each turn used from its stop line.
+func (a *Agent) Meter() app.Meter { return a.defaultRT.acp.Meter() }
+
+// MetersLinewise marks that each stop line meters itself independently.
+func (a *Agent) MetersLinewise() { a.defaultRT.acp.MetersLinewise() }
+
+// Process returns the default login's ACP process, starting it if needed.
+func (a *Agent) Process(ctx context.Context) (*acp.Process, error) {
+	return a.defaultRT.acp.Process(ctx)
+}
+
+// Models returns the cached models for the default login.
+func (a *Agent) Models(ctx context.Context) ([]*apppb.Model, error) {
+	return a.defaultRT.keptModels.Models(ctx)
+}
+
+// SetPermission changes the permission level of a running turn on the
+// session's chosen account.
+func (a *Agent) SetPermission(ctx context.Context, s app.SessionRef) error {
+	rt, err := a.existingRuntime(s.Provider)
+	if err != nil {
+		return err
+	}
+	if rt == nil {
+		return errors.New("the session is not running a turn")
+	}
+	return rt.acp.SetPermission(ctx, s)
+}
+
+// StopResting ends all idle agy acp processes across the default and added
+// accounts before an agent upgrade.
+func (a *Agent) StopResting(context.Context) error {
+	for _, rt := range a.allRuntimes() {
+		rt.cancelIdleReap()
+		rt.acp.StopIfIdle()
+	}
+	return nil
+}
+
+// Close ends all plan reads and agy processes across every account.
 func (a *Agent) Close() {
-	a.plan.Close()
-	a.Agent.Close()
+	a.mu.Lock()
+	a.closed = true
+	list := make([]*accountRuntime, 0, len(a.accounts)+1)
+	list = append(list, a.defaultRT)
+	for id, rt := range a.accounts {
+		list = append(list, rt)
+		delete(a.accounts, id)
+	}
+	a.mu.Unlock()
+	for _, rt := range list {
+		rt.close()
+	}
 }
 
-// PlanLimits reads the plan of agy's sign-in, which an API key has none of.
+func (a *Agent) allRuntimes() []*accountRuntime {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	list := make([]*accountRuntime, 0, len(a.accounts)+1)
+	list = append(list, a.defaultRT)
+	for _, rt := range a.accounts {
+		list = append(list, rt)
+	}
+	return list
+}
+
+func (a *Agent) existingRuntime(p *app.Provider) (*accountRuntime, error) {
+	id, err := accountIDOf(p)
+	if err != nil {
+		return nil, err
+	}
+	if id == "" {
+		return a.defaultRT, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.accounts[id], nil
+}
+
+// PlanLimits reads the plan of agy's default sign-in, which an API key has none of.
 func (a *Agent) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
-	return a.plan.PlanLimits(ctx, afterTurn)
+	return a.defaultRT.plan.PlanLimits(ctx, afterTurn)
 }
 
 // RestrictsUses declares the personal account limits on proxying and guests.

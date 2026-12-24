@@ -41,12 +41,20 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if maybeRunFakeHelpers() {
+		return
+	}
 	if o := os.Getenv(fakeEnv); o != "" && os.Getenv(pluginEnv) == "" {
+		appendStartLog()
 		if marker := os.Getenv("VANDRA_ACP_START_MARKER"); marker != "" {
 			_ = os.WriteFile(marker, []byte("started"), 0o600)
 		}
 		var opts fakeacp.Options
 		_ = json.Unmarshal([]byte(o), &opts)
+		if os.Getenv("VANDRA_FAKE_HOME_STATE") != "" {
+			opts.Dir = filepath.Join(os.Getenv("HOME"), ".fakeacp")
+			_ = os.MkdirAll(opts.Dir, 0o700)
+		}
 		if fakeacp.Serve(os.Stdin, os.Stdout, opts) != nil {
 			os.Exit(1)
 		}
@@ -137,7 +145,7 @@ func TestRestrictionsFollowHowAgySignsIn(t *testing.T) {
 				env = append(env, "GEMINI_API_KEY=")
 			}
 			a := start(t, fakeOptions(t, tc.tier), tc.settings, env...)
-			a.keySet = slices.Contains(tc.env, "GEMINI_API_KEY=k")
+			a.defaultRT.keySet = slices.Contains(tc.env, "GEMINI_API_KEY=k")
 			// The tier is known once a session has said it.
 			if err := a.Turn(ctx(t), app.SessionRef{ID: "v1", Cwd: t.TempDir()}, app.Prompt{Text: "hi"}, &output{}); err != nil {
 				t.Fatal(err)
@@ -326,7 +334,7 @@ func TestOpenAndDiscoveryDoNotStartAgy(t *testing.T) {
 
 func TestPersonalAccountAllowsAutomationButRefusesProxyingAndGuests(t *testing.T) {
 	a := start(t, fakeOptions(t, googleTier), "", "GEMINI_API_KEY=")
-	a.keySet = false
+	a.defaultRT.keySet = false
 	_, restrictions, err := a.Account(ctx(t))
 	if err != nil {
 		t.Fatal(err)
@@ -574,8 +582,8 @@ func TestDiscoveryCutShortBlamesNoModel(t *testing.T) {
 	if err := a.DiscoverModels(short); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("discovery cut short: %v", err)
 	}
-	if len(a.waits) != 0 {
-		t.Fatalf("waits after discovery was cut short: %v", a.waits)
+	if len(a.defaultRT.waits) != 0 {
+		t.Fatalf("waits after discovery was cut short: %v", a.defaultRT.waits)
 	}
 }
 
@@ -594,7 +602,7 @@ func TestAProbeFollowsTheModelOptionAndChecksTheModelRuns(t *testing.T) {
 	if got := effortsAfterPicker(t, a, "c"); len(got) != 0 {
 		t.Errorf("c, never run: levels %v", got)
 	}
-	if !a.waits.waiting(probeKey{agyVersion, "c"}, a.now()) {
+	if !a.defaultRT.waits.waiting(probeKey{agyVersion, "c"}, a.now()) {
 		t.Error("c, never run, is probed again at once")
 	}
 }

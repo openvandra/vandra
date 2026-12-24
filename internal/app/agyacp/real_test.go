@@ -393,7 +393,7 @@ func TestRealAgyMCP(t *testing.T) {
 			ref.Native = out.bound
 		}
 	}
-	t.Logf("MCP capabilities: %+v", a.Initialized().AgentCapabilities.McpCapabilities)
+	t.Logf("MCP capabilities: %+v", a.defaultRT.acp.Initialized().AgentCapabilities.McpCapabilities)
 }
 
 func (o *realToolOutput) Ask(context.Context, *apppb.Request) (app.Answer, error) {
