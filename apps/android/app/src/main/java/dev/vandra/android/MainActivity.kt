@@ -61,6 +61,10 @@ class MainActivity : ComponentActivity() {
     private var discovering = false
     private var discovery: LanDiscovery? = null
 
+    private var startedVersionCode = 0L
+    private val installPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        AppUpdate.permissionResult(applicationContext)
+    }
     private val scanner = registerForActivityResult(ScanContract()) { result ->
         result.contents?.let(::accept)
     }
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        startedVersionCode = packageManager.getPackageInfo(packageName, 0).longVersionCode
         fileDownloads = FileDownloads.get(this)
         layOut()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -115,6 +120,30 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
         web?.url?.takeIf(::local)?.let { state.putString(PAGE, it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val installed = packageManager.getPackageInfo(packageName, 0).longVersionCode
+        if (needsRestart(startedVersionCode, installed)) {
+            startActivity(freshTask())
+            android.os.Process.killProcess(android.os.Process.myPid())
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 34) AppUpdate.resume(this)
+    }
+
+    override fun onPause() {
+        AppUpdate.pause(this)
+        super.onPause()
+    }
+
+    internal fun requestInstallPermission() {
+        installPermission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+    }
+
+    internal fun reportUpdate(json: String) {
+        reply?.postMessage(json)
     }
 
     override fun onStart() {
@@ -201,12 +230,14 @@ class MainActivity : ComponentActivity() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(web, edgeColor, ours)
             WebViewCompat.addDocumentStartJavaScript(web, DeviceName.script(deviceName()), ours)
-            val info = packageManager.getPackageInfo(packageName, 0)
-            WebViewCompat.addDocumentStartJavaScript(
-                web,
-                AppUpdate.script(info.versionName ?: "dev", info.longVersionCode),
-                ours,
-            )
+            if (Build.VERSION.SDK_INT >= 34) {
+                val info = packageManager.getPackageInfo(packageName, 0)
+                WebViewCompat.addDocumentStartJavaScript(
+                    web,
+                    AppUpdate.script(info.versionName ?: "dev", info.longVersionCode),
+                    ours,
+                )
+            }
         }
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
@@ -238,9 +269,7 @@ class MainActivity : ComponentActivity() {
             if (m.on) discover() else stopDiscovery()
         }
         is ShellMessage.App -> {
-            val proxy = reply
-            val send: (String) -> Unit = { json -> runOnUiThread { proxy?.postMessage(json) } }
-            if (m.install) AppUpdate.install(this, send) else AppUpdate.check(this, send)
+            if (m.install) AppUpdate.install(applicationContext) else AppUpdate.check(applicationContext)
         }
     }
 
