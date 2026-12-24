@@ -72,6 +72,9 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	if s.GetNative() == "" && s.GetForkFrom() == "" {
 		return nil, invalid("nothing to compact")
 	}
+	if s.GetProvider() != "" && a.providerSigningIn(s.GetProvider()) {
+		return nil, &state.Rejection{Code: "busy", Message: "account is signing in; retry after sign-in finishes"}
+	}
 	dirty := wroteIn(s) || s.GetUnlisted()
 	if err := a.writeIn(tx, s, entry.Guest == nil && entry.ViaToken == nil); err != nil {
 		return nil, err

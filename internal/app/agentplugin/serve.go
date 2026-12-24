@@ -71,6 +71,7 @@ const (
 	capFork           = "fork"
 	capPlanLimits     = "plan_limits"
 	capForkPoints     = "fork_points"
+	capAgentAccounts  = "agent_accounts"
 )
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -181,11 +182,23 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		return out, err
 	case "plan-limits":
-		if r, ok := a.(app.PlanReader); ok {
-			var in apppb.PluginPlanRead
-			if err := decode(params, &in); err != nil {
-				return nil, err
+		var in apppb.PluginPlanRead
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		if in.GetProvider() != nil {
+			if aa, ok := a.(app.AgentAccounts); ok && aa.AgentAccounts() {
+				windows, err := aa.AccountPlanLimits(ctx, providerIn(in.GetProvider()), in.GetAfterTurn())
+				var later *app.PlanLater
+				if errors.As(err, &later) {
+					delay := min(max(later.After, time.Millisecond), time.Hour)
+					return &apppb.PluginLimits{LaterMs: (delay + time.Millisecond - 1).Milliseconds()}, nil
+				}
+				return &apppb.PluginLimits{Windows: windows}, err
 			}
+			return nil, errors.New("agent accounts are unsupported")
+		}
+		if r, ok := a.(app.PlanReader); ok {
 			windows, err := r.PlanLimits(ctx, in.GetAfterTurn())
 			var later *app.PlanLater
 			if errors.As(err, &later) {
@@ -193,6 +206,40 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return &apppb.PluginLimits{LaterMs: (delay + time.Millisecond - 1).Milliseconds()}, nil
 			}
 			return &apppb.PluginLimits{Windows: windows}, err
+		}
+	case "account-probe":
+		if aa, ok := a.(app.AgentAccounts); ok && aa.AgentAccounts() {
+			var in apppb.PluginAccountProbe
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return aa.AccountProbe(ctx, in.GetProvider(), in.GetDiscover())
+		}
+	case "account-sign-in":
+		if aa, ok := a.(app.AgentAccounts); ok && aa.AgentAccounts() {
+			var in apppb.PluginAccountSignIn
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return aa.AccountSignIn(ctx, in.GetProvider(), in.GetExpectedEmail(), func(chCtx context.Context, ch app.SignInChallenge) (string, error) {
+				out := &apppb.PluginSignInChallenge{Out: in.GetOut(), Url: ch.URL, Code: ch.Code}
+				if !ch.Expires.IsZero() {
+					out.ExpiresMs = ch.Expires.UnixMilli()
+				}
+				var got apppb.PluginSignInCode
+				if err := s.c.call(chCtx, "output/account-sign-in", out, &got); err != nil {
+					return "", err
+				}
+				return got.GetCode(), nil
+			})
+		}
+	case "account-delete":
+		if aa, ok := a.(app.AgentAccounts); ok && aa.AgentAccounts() {
+			var in apppb.PluginAccountRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return &apppb.PluginEmpty{}, aa.AccountDelete(ctx, in.GetProvider())
 		}
 	case "discoverModels":
 		if d, ok := a.(app.ModelDiscoverer); ok {
@@ -653,6 +700,10 @@ func info(a app.Agent) *apppb.PluginInfo {
 	}
 	if p, ok := a.(app.Provided); ok {
 		out.ProviderDialects, out.ClaudeAccount = p.ProviderDialects(), p.ClaudeAccount()
+	}
+	if aa, ok := a.(app.AgentAccounts); ok && aa.AgentAccounts() {
+		has(true, capAgentAccounts)
+		out.AgentAccounts = true
 	}
 	return out
 }

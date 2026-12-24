@@ -35,7 +35,7 @@ func (b exitAdapter) Stored(ctx context.Context) []*apppb.Provider {
 	var out []*apppb.Provider
 	_ = b.a.eachEntity(ctx, providers, func(data []byte) {
 		p := &apppb.Provider{}
-		if proto.Unmarshal(data, p) == nil {
+		if proto.Unmarshal(data, p) == nil && !isLocalAgentAccount(p.GetKind()) {
 			out = append(out, p)
 		}
 	})

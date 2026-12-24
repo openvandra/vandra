@@ -69,6 +69,10 @@ func TestMain(m *testing.M) {
 			switch os.Getenv(asPlugin) {
 			case "bridge-instructions":
 				return instructionAgent{testAgent{dir: dir}}, nil
+			case "agent-accounts":
+				return accountsPluginAgent{testAgent: testAgent{dir: dir}, supported: true}, nil
+			case "agent-accounts-off":
+				return accountsPluginAgent{testAgent: testAgent{dir: dir}, supported: false}, nil
 			case "catalog":
 				return catalogAgent{testAgent{dir: dir}}, nil
 			case "planning":
@@ -953,5 +957,124 @@ func TestAStoppedPluginWakesWhatWaitsOnIt(t *testing.T) {
 	got := map[string]bool{next(): true, next(): true}
 	if !got[""] || !got["settled-1"] {
 		t.Fatalf("on starting again, woke %v", got)
+	}
+}
+
+type accountsPluginAgent struct {
+	testAgent
+	supported bool
+}
+
+func (a accountsPluginAgent) AgentAccounts() bool { return a.supported }
+
+func (a accountsPluginAgent) AccountPlanLimits(_ context.Context, p *app.Provider, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	if p != nil && p.ID == "later-id" && afterTurn {
+		return nil, &app.PlanLater{After: 2 * time.Second}
+	}
+	used := 0.25
+	id := "default"
+	if p != nil {
+		id = p.ID
+	}
+	return []*apppb.LimitWindow{{
+		Id:           "win-" + id,
+		Label:        "5 hours",
+		Kind:         apppb.LimitKind_LIMIT_KIND_FIVE_HOUR,
+		UsedFraction: &used,
+		Status:       apppb.LimitStatus_LIMIT_STATUS_OK,
+	}}, nil
+}
+
+func (a accountsPluginAgent) AccountProbe(_ context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+	if providerID == "signedout" {
+		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
+	}
+	var models []*apppb.Model
+	if discover {
+		models = []*apppb.Model{{Id: "model-" + providerID}}
+	}
+	return &apppb.PluginAccountProbeResult{
+		Account: &apppb.AgentAccount{Label: "Google AI Pro", Email: providerID + "@example.com"},
+		Models:  models,
+	}, nil
+}
+
+func (a accountsPluginAgent) AccountSignIn(ctx context.Context, providerID, expectedEmail string, challenge func(context.Context, app.SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+	code, err := challenge(ctx, app.SignInChallenge{
+		URL:     "https://accounts.google.com/o/oauth2/v2/auth?id=" + providerID,
+		Expires: time.UnixMilli(1700000000000),
+	})
+	if err != nil {
+		return &apppb.PluginAccountSignInResult{Problem: "sign-in canceled"}, nil
+	}
+	if code != "valid-code" {
+		return &apppb.PluginAccountSignInResult{Problem: "sign-in failed"}, nil
+	}
+	email := expectedEmail
+	if email == "" {
+		email = "signed@example.com"
+	}
+	return &apppb.PluginAccountSignInResult{
+		SignedIn: true,
+		Account:  &apppb.AgentAccount{Label: "Google AI Pro", Email: email},
+		Models:   []*apppb.Model{{Id: "gemini-pro"}},
+	}, nil
+}
+
+func (a accountsPluginAgent) AccountDelete(_ context.Context, providerID string) error {
+	if providerID == "fail-delete" {
+		return errors.New("delete failed")
+	}
+	return nil
+}
+
+func TestAgentAccountsPluginRoundTrip(t *testing.T) {
+	off := startAs(t, "agent-accounts-off")
+	if off.Declares(reflect.TypeFor[app.AgentAccounts]()) || off.AgentAccounts() {
+		t.Fatal("unsupported plugin declared AgentAccounts")
+	}
+
+	p := startAs(t, "agent-accounts")
+	if !p.Declares(reflect.TypeFor[app.AgentAccounts]()) || !p.AgentAccounts() {
+		t.Fatal("plugin did not declare AgentAccounts")
+	}
+
+	// Probe roundtrip (discover=true and signed out).
+	probe, err := p.AccountProbe(t.Context(), "acct1", true)
+	if err != nil || probe.GetSignedOut() || probe.GetAccount().GetEmail() != "acct1@example.com" || len(probe.GetModels()) != 1 {
+		t.Fatalf("AccountProbe = %+v, %v", probe, err)
+	}
+	so, err := p.AccountProbe(t.Context(), "signedout", false)
+	if err != nil || !so.GetSignedOut() {
+		t.Fatalf("signed-out probe = %+v, %v", so, err)
+	}
+
+	// Structured sign-in reverse-call challenge -> code roundtrip.
+	var gotURL string
+	res, err := p.AccountSignIn(t.Context(), "acct1", "alice@example.com", func(_ context.Context, ch app.SignInChallenge) (string, error) {
+		gotURL = ch.URL
+		return "valid-code", nil
+	})
+	if err != nil || !res.GetSignedIn() || res.GetAccount().GetEmail() != "alice@example.com" || !strings.Contains(gotURL, "accounts.google.com") {
+		t.Fatalf("AccountSignIn = %+v, url=%q, err=%v", res, gotURL, err)
+	}
+
+	// Per-account plan limits + PlanLater roundtrip.
+	wins, err := p.AccountPlanLimits(t.Context(), &app.Provider{ID: "acct1", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}, false)
+	if err != nil || len(wins) != 1 || wins[0].GetId() != "win-acct1" {
+		t.Fatalf("AccountPlanLimits = %+v, %v", wins, err)
+	}
+	_, err = p.AccountPlanLimits(t.Context(), &app.Provider{ID: "later-id", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}, true)
+	var later *app.PlanLater
+	if !errors.As(err, &later) || later.After != 2*time.Second {
+		t.Fatalf("AccountPlanLimits PlanLater = %v", err)
+	}
+
+	// Delete roundtrip.
+	if err := p.AccountDelete(t.Context(), "acct1"); err != nil {
+		t.Fatalf("AccountDelete = %v", err)
+	}
+	if err := p.AccountDelete(t.Context(), "fail-delete"); err == nil {
+		t.Fatal("AccountDelete error lost across boundary")
 	}
 }

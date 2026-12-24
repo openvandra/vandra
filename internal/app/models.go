@@ -110,6 +110,7 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 	a.mu.Unlock()
 	known := true
 	isBridge := false
+	isAgentAccount := false
 	if provider != "" {
 		p, err := loadProvider(tx, provider)
 		if isNotFound(err) {
@@ -130,8 +131,11 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 		// Through a provider the model is named, never the agent's default:
 		// what that is depends on the account answering, which the Node
 		// does not know, so a default would show one model and run another.
-		// A bridge's is the answering Node's to know, as it lists them.
-		if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		// A bridge's is the answering Node's to know, as it lists them; a
+		// local agent account allows empty (its own default) just like the
+		// agent's default login.
+		switch {
+		case p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 			isBridge = true
 			known = pKnown
 			list = nil
@@ -156,7 +160,12 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 					effort = ""
 				}
 			}
-		} else {
+		case isLocalAgentAccount(p.GetKind()):
+			isAgentAccount = true
+			if dropIncompatibleModel && model != "" && len(list) > 0 && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model }) {
+				model = ""
+			}
+		default:
 			if dropIncompatibleModel && model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model }) {
 				model = ""
 			}
@@ -203,14 +212,20 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 	}
 	s.Provider, s.Model, s.Effort = provider, model, effort
 	s.CustomModel = known && model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
-	a.recent.note(s.GetAgent(), provider, model, time.Now().UnixMilli())
+	if !isAgentAccount {
+		a.recent.note(s.GetAgent(), provider, model, time.Now().UnixMilli())
+	}
 	return nil
 }
 
 // providerModels are the models agent offers through p, reached through
 // dialect d: those p offers, else the agent's own; a bridge's, those the
-// answering Node offers, known once it has said.
+// answering Node offers, known once it has said; a local agent account's,
+// strictly its own discovered models (never borrowed from the default login).
 func (a *App) providerModels(tx state.Tx, agent string, p *apppb.Provider, d string) ([]*apppb.Model, bool, error) {
+	if isLocalAgentAccount(p.GetKind()) {
+		return p.GetAccountModels(), true, nil
+	}
 	if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
 		if p.GetExitId() != "" {
 			return exitOffered(tx, p)

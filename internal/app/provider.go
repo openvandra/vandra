@@ -183,7 +183,11 @@ func (a *App) providerByID(tx state.Tx, s *apppb.Session, id string) (_ *Provide
 
 // reached is p as an agent reaching it through dialect d uses it.
 func (a *App) reached(p *apppb.Provider, d string) (*Provider, error) {
-	out := &Provider{ID: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Dialect: d, SecretFile: a.keyFile(p), Models: modelsFor(p, d)}
+	secretFile := a.keyFile(p)
+	if isLocalAgentAccount(p.GetKind()) {
+		secretFile = ""
+	}
+	out := &Provider{ID: p.GetId(), Name: p.GetName(), Kind: p.GetKind(), Dialect: d, SecretFile: secretFile, Models: modelsFor(p, d)}
 	if p.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ENDPOINT {
 		return out, nil
 	}
@@ -240,6 +244,8 @@ func (a *App) dialectFor(agent string, p *apppb.Provider) (string, bool) {
 	switch p.GetKind() {
 	case apppb.ProviderKind_PROVIDER_KIND_ACCOUNT:
 		return "", a.claudeAccount(agent)
+	case apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT:
+		return "", p.GetAgent() == agent && a.supportsAgentAccounts(agent)
 	case apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		served = bridgeDialects
 	}
@@ -257,6 +263,14 @@ func (a *App) dialectFor(agent string, p *apppb.Provider) (string, bool) {
 // Nodes keep the newest.
 func (a *App) saveProvider(tx state.Tx, m *apppb.SaveProvider) error {
 	if m.GetMovedFrom() != "" {
+		if isLocalAgentAccount(m.GetKind()) {
+			return invalid("local agent accounts cannot move")
+		}
+		if validID(m.GetMovedFrom()) {
+			if src, err := loadProvider(tx, m.GetMovedFrom()); err == nil && isLocalAgentAccount(src.GetKind()) {
+				return invalid("local agent accounts cannot move")
+			}
+		}
 		return a.moveProvider(tx, m)
 	}
 	at := time.Now().UnixMilli()
@@ -320,6 +334,13 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		if m.GetTarget() != nil || len(m.GetDialects()) > 0 {
 			return invalid("an account has no target")
 		}
+	case apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT:
+		if !m.GetLocal() || m.GetSecret() != "" || m.GetNoKey() || m.GetTarget() != nil || len(m.GetDialects()) > 0 || m.GetMoveSource() != nil || m.GetMovedFrom() != "" || m.GetNode() != "" || m.GetEngine() != "" || m.GetEngineProvider() != "" {
+			return invalid("a local agent account is local and takes no key, target, dialects, or move")
+		}
+		if !validAgentID(m.GetAgent()) || !a.supportsAgentAccounts(m.GetAgent()) {
+			return invalid("agent " + m.GetAgent() + " does not support local accounts")
+		}
 	case apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		if m.GetTarget() != nil || len(m.GetDialects()) > 0 || m.GetSecret() != "" {
 			return invalid("a bridge has no target and no key")
@@ -362,12 +383,31 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 		old = nil
 	case err != nil:
 		return err
+	case isLocalAgentAccount(old.GetKind()) || isLocalAgentAccount(m.GetKind()):
+		if old.GetKind() != m.GetKind() {
+			return invalid("cannot change a provider to or from a local agent account")
+		}
+		if old.GetAgent() != m.GetAgent() {
+			return invalid("a local agent account cannot change agent")
+		}
 	case m.GetMoveSource() != nil:
 		return invalid("a move source is only accepted for a new provider")
 	case old.GetKind() != m.GetKind() && secret == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		return invalid("a provider changing kind needs its new secret")
 	case old.GetNoKey() && !m.GetNoKey() && secret == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		return invalid("a provider taking a key needs it")
+	}
+	if old == nil {
+		total, agentAccounts, err := a.providerRowCounts(m.GetAgent())
+		if err != nil {
+			return err
+		}
+		if total >= maxProviders || a.providerCount() >= maxProviders {
+			return invalid("a Node keeps at most 32 providers")
+		}
+		if isLocalAgentAccount(m.GetKind()) && agentAccounts >= maxAgentAccounts {
+			return invalid("an agent keeps at most 8 local accounts")
+		}
 	}
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE && (old == nil || old.GetKind() != m.GetKind()) {
 		// What the agents using it show this Node, which makes it up.
@@ -379,15 +419,16 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	hint, version := old.GetKeyHint(), old.GetKeyVersion()
 	keyChanged := false
 	switch {
+	case isLocalAgentAccount(m.GetKind()):
+		if old == nil {
+			version = newKeyVersion()
+		}
 	case secret != "":
 		var was []byte
 		if old != nil {
 			was, _ = os.ReadFile(a.keyFile(old))
 		}
 		keyChanged = !bytes.Equal(was, []byte(secret))
-		if old == nil && a.providerCount() >= maxProviders {
-			return invalid("a Node keeps at most 32 providers")
-		}
 		if keyChanged {
 			// Beside the key the row names until this commits; the one
 			// it replaces, or this if it does not commit, is removed after.
@@ -410,6 +451,18 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	row := &apppb.Provider{Id: m.GetId(), Name: name, Kind: m.GetKind(), Target: target, Dialects: dialects,
 		KeyHint: hint, KeyVersion: version, Models: models, UpdatedMs: at, Node: m.GetNode(), Engine: m.GetEngine(), EngineProvider: m.GetEngineProvider(), Local: m.GetLocal(),
 		NoKey: m.GetNoKey(), MoveSource: m.GetMoveSource()}
+	if isLocalAgentAccount(m.GetKind()) {
+		if old == nil {
+			row.Agent = m.GetAgent()
+			row.State = apppb.AgentState_AGENT_STATE_SIGNED_OUT
+		} else {
+			row.Agent = old.GetAgent()
+			row.Account = old.GetAccount()
+			row.State = old.GetState()
+			row.Restrictions = old.GetRestrictions()
+			row.AccountModels = old.GetAccountModels()
+		}
+	}
 	if row.GetMoveSource() == nil {
 		row.MoveSource = old.GetMoveSource()
 	}
@@ -421,7 +474,7 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	if err != nil {
 		return err
 	}
-	if keyChanged || m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
+	if keyChanged || (m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT && !isLocalAgentAccount(m.GetKind())) {
 		if err := clearLocalPlan(tx, m.GetId()); err != nil {
 			return err
 		}
@@ -458,6 +511,16 @@ func (a *App) deleteProvider(tx state.Tx, m *apppb.DeleteProvider) error {
 	}
 	if err := checkProviderRevision(p, m.GetExpected()); err != nil {
 		return err
+	}
+	if isLocalAgentAccount(p.GetKind()) {
+		if err := a.rejectAccountBusyForDelete(p.GetId()); err != nil {
+			return err
+		}
+		if err := queueAccountCleanup(tx, p.GetAgent(), p.GetId()); err != nil {
+			return err
+		}
+		a.plans.cancel(p.GetId())
+		signal(a.accountCleanups)
 	}
 
 	if networkShared(p) {

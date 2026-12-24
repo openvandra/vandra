@@ -42,8 +42,8 @@ type PlanLater struct{ After time.Duration }
 func (l *PlanLater) Error() string { return "plan read later" }
 
 type planReads struct {
-	mu     sync.Mutex
-	agents map[string]*planRead
+	mu    sync.Mutex
+	plans map[string]*planRead
 }
 
 type planRead struct {
@@ -54,19 +54,19 @@ type planRead struct {
 	cancel  context.CancelFunc
 }
 
-func (p *planReads) start(agent, version, session string) bool {
+func (p *planReads) start(planID, version, session string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.agents == nil {
-		p.agents = map[string]*planRead{}
+	if p.plans == nil {
+		p.plans = map[string]*planRead{}
 	}
-	read, busy := p.agents[agent]
+	read, busy := p.plans[planID]
 	if !busy || read.version != version {
 		if busy && read.cancel != nil {
 			read.cancel()
 		}
 		read = &planRead{version: version, manual: session == ""}
-		p.agents[agent] = read
+		p.plans[planID] = read
 	}
 	if session != "" {
 		if read.pending == nil {
@@ -77,10 +77,18 @@ func (p *planReads) start(agent, version, session string) bool {
 	return !busy
 }
 
+func (p *planReads) cancel(planID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if read := p.plans[planID]; read != nil && read.cancel != nil {
+		read.cancel()
+	}
+}
+
 func (p *planReads) archived(session string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, read := range p.agents {
+	for _, read := range p.plans {
 		delete(read.pending, session)
 		delete(read.current, session)
 		if read.current != nil && len(read.current) == 0 && len(read.pending) == 0 {
@@ -89,15 +97,18 @@ func (p *planReads) archived(session string) {
 	}
 }
 
-func (p *planReads) next(ctx context.Context, agent string) (context.Context, string, bool) {
+func (p *planReads) next(ctx context.Context, planID string) (context.Context, string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	read := p.agents[agent]
+	read := p.plans[planID]
+	if read == nil {
+		return nil, "", false
+	}
 	if read.cancel != nil {
 		read.cancel()
 	}
 	if ctx.Err() != nil || !read.manual && len(read.pending) == 0 {
-		delete(p.agents, agent)
+		delete(p.plans, planID)
 		return nil, "", false
 	}
 	afterTurn := !read.manual
@@ -126,6 +137,15 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	if run == nil {
 		return nil, nil
 	}
+	var accountIDs []string
+	if err := q.a.eachEntity(ctx, providers, func(b []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) == nil && isLocalAgentAccount(p.GetKind()) {
+			accountIDs = append(accountIDs, p.GetId())
+		}
+	}); err != nil {
+		return nil, err
+	}
 	mode := &apppb.Antigravity{}
 	if err := q.a.update(ctx, func(tx state.Tx) error {
 		b, ok, err := tx.Get(antigravity, antigravityID)
@@ -138,23 +158,46 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 			}
 		}
 		acp := usesACP(mode)
+		offeredAccounts := map[string]bool{}
 		for _, o := range q.a.offeredNow() {
 			gen := q.a.gens.currentOf(o.ID)
 			if gen == nil || antigravityOff(o.ID, acp) {
 				continue
 			}
+			if aa, ok := as[AgentAccounts](gen.Agent); ok && aa.AgentAccounts() {
+				offeredAccounts[o.ID] = true
+			}
 			if _, ok := as[PlanReader](gen.Agent); !ok {
 				continue
 			}
-			if fresh, err := planIsFreshTx(tx, o.ID); err != nil || fresh {
+			planID := "home:" + o.ID
+			if fresh, err := planIsFreshTx(tx, planID, o.ID); err != nil || fresh {
 				continue
 			}
 			version, _, err := tx.Get(sharePrivate, homePlanVersion+o.ID)
 			if err != nil {
 				return err
 			}
-			if q.a.plans.start(o.ID, string(version), "") {
+			if q.a.plans.start(planID, string(version), "") {
 				go q.a.readPlansAsked(run, o.ID)
+			}
+		}
+		for _, pid := range accountIDs {
+			p, err := loadProvider(tx, pid)
+			if isNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !isLocalAgentAccount(p.GetKind()) || p.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT || !offeredAccounts[p.GetAgent()] {
+				continue
+			}
+			if fresh, err := planIsFreshTx(tx, pid, p.GetAgent()); err != nil || fresh {
+				continue
+			}
+			if q.a.plans.start(pid, p.GetKeyVersion(), "") {
+				go q.a.readAccountPlansAsked(run, p.GetAgent(), pid)
 			}
 		}
 		return nil
@@ -164,10 +207,10 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	return nil, nil
 }
 
-// planIsFreshTx says whether agent's own plan was read lately enough that
-// a person asking needs no new read, whatever its plugin remembers.
-func planIsFreshTx(tx state.Tx, agent string) (bool, error) {
-	b, ok, err := tx.Get(limits, "home:"+agent)
+// planIsFreshTx says whether planID was read lately enough that a person
+// asking needs no new read, whatever its plugin remembers.
+func planIsFreshTx(tx state.Tx, planID, agent string) (bool, error) {
+	b, ok, err := tx.Get(limits, planID)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -188,6 +231,7 @@ func (a *App) readPlanAfterTurn(ctx context.Context, session, id, version string
 	if _, ok := as[PlanReader](a.agent(id)); !ok {
 		return
 	}
+	planID := "home:" + id
 	var start bool
 	err := a.srv.Update(ctx, func(tx state.Tx) error {
 		s, err := loadSession(tx, session)
@@ -196,7 +240,7 @@ func (a *App) readPlanAfterTurn(ctx context.Context, session, id, version string
 		}
 		current, err := currentHomePlan(tx, id, version)
 		if err == nil && current {
-			start = a.plans.start(id, version, session)
+			start = a.plans.start(planID, version, session)
 		}
 		return err
 	})
@@ -209,12 +253,128 @@ func (a *App) readPlanAfterTurn(ctx context.Context, session, id, version string
 }
 
 func (a *App) readPlansAsked(ctx context.Context, id string) {
+	planID := "home:" + id
 	for {
-		read, version, afterTurn := a.plans.next(ctx, id)
+		read, version, afterTurn := a.plans.next(ctx, planID)
 		if read == nil {
 			return
 		}
 		a.readPlan(read, id, version, afterTurn)
+	}
+}
+
+func (a *App) readAccountPlanAfterTurn(ctx context.Context, session, agentID string, p *Provider, version string) {
+	if p == nil || !isLocalAgentAccount(p.Kind) || !a.supportsAgentAccounts(agentID) {
+		return
+	}
+	var start bool
+	err := a.srv.Update(ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, session)
+		if err != nil || s.GetUnlisted() {
+			return err
+		}
+		id, _, err := currentPlanID(tx, agentID, p, version)
+		if err == nil && id != "" {
+			start = a.plans.start(p.ID, version, session)
+		}
+		return err
+	})
+	if err != nil {
+		slog.Warn("account plan read registration failed", "agent", agentID, "provider", p.ID, "reason", limitsFailure(err))
+	}
+	if start {
+		go a.readAccountPlansAsked(ctx, agentID, p.ID)
+	}
+}
+
+func (a *App) readAccountPlansAsked(ctx context.Context, agentID, providerID string) {
+	for {
+		read, version, afterTurn := a.plans.next(ctx, providerID)
+		if read == nil {
+			return
+		}
+		a.readAccountPlan(read, agentID, providerID, version, afterTurn)
+	}
+}
+
+// readAccountPlan reads one local agent account's plan limits and drops the
+// result if the account signed out, re-logged in, or was removed meanwhile.
+func (a *App) readAccountPlan(ctx context.Context, agentID, providerID, version string, afterTurn bool) {
+	ref := &Provider{ID: providerID, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}
+	var err error
+	var before map[string]*apppb.LimitWindow
+	var windows []*apppb.LimitWindow
+	for {
+		read, cancel := context.WithTimeout(ctx, planReadTimeout)
+		held, errAcquire := a.gens.acquire(read, agentID)
+		if errAcquire != nil {
+			cancel()
+			return
+		}
+		aa, ok := as[AgentAccounts](held.Agent)
+		var valid bool
+		if ok && aa.AgentAccounts() {
+			_ = a.srv.Update(read, func(tx state.Tx) error {
+				id, _, err := currentPlanID(tx, agentID, ref, version)
+				valid = err == nil && id != ""
+				return err
+			})
+		}
+		if !valid {
+			held.release()
+			cancel()
+			return
+		}
+		before, err = planWindows(read, a.srv, providerID)
+		if err != nil {
+			held.release()
+			cancel()
+			return
+		}
+		windows, err = aa.AccountPlanLimits(read, ref, afterTurn)
+		held.release()
+		cancel()
+		var later *PlanLater
+		if !afterTurn || !errors.As(err, &later) {
+			break
+		}
+		wait := time.NewTimer(min(max(later.After, time.Second), planLaterMax))
+		select {
+		case <-wait.C:
+		case <-held.retiring:
+			wait.Stop()
+		case <-ctx.Done():
+			wait.Stop()
+			return
+		}
+	}
+	if ctx.Err() != nil || err == nil && len(windows) == 0 {
+		return
+	}
+	failed := err != nil || !validLimits(windows)
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		if !failed {
+			room, err := notChangedSince(tx, providerID, windows, before)
+			if err != nil || len(room) == 0 {
+				return err
+			}
+			return observeLimits(tx, agentID, ref, version, room)
+		}
+		if id, _, err := currentPlanID(tx, agentID, ref, version); err != nil || id == "" {
+			return err
+		}
+		data, ok, err := tx.Get(limits, providerID)
+		if err != nil || !ok {
+			return err
+		}
+		row := &apppb.ProviderLimits{}
+		if err := proto.Unmarshal(data, row); err != nil {
+			return err
+		}
+		row.RefreshFailedAtMs = time.Now().UnixMilli()
+		return putMessage(tx, limits, providerID, row)
+	}); err != nil {
+		slog.Warn("account plan not kept", "agent", agentID, "provider", providerID, "reason", limitsFailure(err))
 	}
 }
 

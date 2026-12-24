@@ -516,6 +516,8 @@ type App struct {
 	// the other Nodes; providersPull, that another Node's did.
 	providersChanged, providersPull chan struct{}
 	providerCleanup                 chan struct{}
+	accountCleanups                 chan struct{}
+	signingAccounts                 map[string]bool
 	// childDefaultsChanged says this Node's setting of what started
 	// sessions run changed; childDefaultsPull, that another Node's did.
 	childDefaultsChanged, childDefaultsPull chan struct{}
@@ -804,6 +806,8 @@ func New(offered ...Offered) *App {
 		providersChanged:     make(chan struct{}, 1),
 		providersPull:        make(chan struct{}, 1),
 		providerCleanup:      make(chan struct{}, 1),
+		accountCleanups:      make(chan struct{}, 1),
+		signingAccounts:      map[string]bool{},
 		routerChanged:        make(chan struct{}, 1),
 		inproc:               inprocRouters(),
 		routerPull:           make(chan struct{}, 1),
@@ -1005,6 +1009,7 @@ func (a *App) Register(srv *state.State) error {
 	r.HandleQuery(relaysChangedQuery, relaysTold{a})
 	r.HandleChannel(voiceDictateChannel, a.dictateVoice)
 	r.HandleChannel("agent.signIn", a.signIn)
+	r.HandleChannel("provider.signIn", a.providerSignIn)
 	r.HandleLogs(operationLogPrefix, operationLogSource{a})
 	r.HandleQuery(sharedVoiceQuery, voiceSharer{a})
 	r.HandleQuery(tokenSelfQuery, tokenSelf{})
@@ -1196,6 +1201,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.turns.Go(func() { a.secretsLoop(ctx) })
 	a.turns.Go(func() { a.providerSyncLoop(ctx) })
 	a.turns.Go(func() { a.providerCleanupLoop(ctx) })
+	a.turns.Go(func() { a.accountCleanupLoop(ctx) })
 	if a.ListModels {
 		a.turns.Go(func() { a.listingLoop(ctx) })
 	}
@@ -1236,6 +1242,7 @@ func (a *App) Run(ctx context.Context) error {
 		a.turns.Go(func() { a.mgr.latestLoop(ctx) })
 	}
 	a.turns.Go(func() { a.accountsLoop(ctx) })
+	a.turns.Go(func() { a.probeLocalAccounts(ctx, "", false) })
 	if err := a.recoverTurns(ctx); err != nil {
 		return err
 	}
@@ -1310,7 +1317,7 @@ func (a *App) publishAgents(ctx context.Context) error {
 				shownModels = visibleOwnModels(shownModels, ownProviders[o.ID], hidden)
 			}
 			b, err = proto.Marshal(&apppb.Agent{Id: o.ID, Name: o.Name, Permissions: levelsOf(o.Agent), Models: shownModels,
-				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
+				Commands: commandLists[o.ID], ProviderDialects: a.dialects(o.ID), ClaudeAccount: a.claudeAccount(o.ID), AgentAccounts: a.supportsAgentAccounts(o.ID), Resume: a.resume(o.ID), Compact: compact, Account: cur.GetAccount(),
 				State: state, Problem: problem, OwnOff: off, OwnHiddenProviders: ownHiddenProviders,
 				OwnProvidersSupported: ownProvidersSupported, OwnProviders: ownProviders[o.ID], InlineFiles: inline != nil && inline.Interleaves(),
 				NewWorkDisabled: antigravityOff(o.ID, usesACP(mode)), Installation: gen.Installation, Generation: gen.N, Version: cur.GetVersion(), Restrictions: cur.GetRestrictions(), CheckedMs: cur.GetCheckedMs(), SignIn: signIn, Processes: running, Stops: stops && running, Fork: fork, Terminal: terminal != nil, SessionCapabilities: capabilitiesFor(o.ID, o.Agent)})

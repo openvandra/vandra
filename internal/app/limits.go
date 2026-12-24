@@ -303,6 +303,19 @@ func currentPlanID(tx state.Tx, agent string, p *Provider, version string) (id, 
 		}
 		return "home:" + agent, "", nil
 	}
+	if isLocalAgentAccount(p.Kind) {
+		current, err := loadProvider(tx, p.ID)
+		if isNotFound(err) {
+			return "", "account removed", nil
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if !isLocalAgentAccount(current.GetKind()) || current.GetAgent() != agent || current.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT || current.GetKeyVersion() != version {
+			return "", "account replaced or signed out", nil
+		}
+		return p.ID, "", nil
+	}
 	if p.Kind != apppb.ProviderKind_PROVIDER_KIND_ACCOUNT {
 		return "", "not an account", nil
 	}

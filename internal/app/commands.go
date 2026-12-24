@@ -277,9 +277,11 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		UserSent:  proto.Bool(false),
 		Parent:    parent,
 	}
+	var copiedProvider string
 	switch {
 	case m.GetCopy() != "":
-		if err := copySession(tx, s, m); err != nil {
+		var err error
+		if copiedProvider, err = copySession(tx, s, m); err != nil {
 			return err
 		}
 	case m.GetFrom() != "":
@@ -366,8 +368,28 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 	if _, ok := as[Forking](agent); !ok && s.GetForkFrom() != "" {
 		return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " cannot copy a conversation"}
 	}
+	provider := m.GetProvider()
+	if a.supportsAgentAccounts(s.GetAgent()) {
+		switch {
+		case m.GetCopy() != "":
+			if provider != "" && provider != copiedProvider {
+				return invalid("copying a session must keep its original account")
+			}
+			provider = copiedProvider
+		case m.GetFrom() != "":
+			if provider != "" {
+				return invalid("continuing a past session must keep its original account")
+			}
+		case parent != "" && provider == "":
+			if p, here, err := a.sessionOn(parent); err == nil && here {
+				if parentSess, err := loadSession(tx, p.Session.String()); err == nil && parentSess.GetAgent() == s.GetAgent() && parentSess.GetProvider() != "" {
+					provider = parentSess.GetProvider()
+				}
+			}
+		}
+	}
 	if !s.GetUnlisted() {
-		if err := mayRunOwn(tx, s.GetAgent(), m.GetProvider()); err != nil {
+		if err := mayRunOwn(tx, s.GetAgent(), provider); err != nil {
 			return err
 		}
 	}
@@ -375,7 +397,7 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string) er
 		if err := choosePermission(s, agent, m.GetPermission()); err != nil {
 			return err
 		}
-		if err := a.chooseModel(tx, s, m.GetProvider(), m.GetModel(), m.GetEffort()); err != nil {
+		if err := a.chooseModel(tx, s, provider, m.GetModel(), m.GetEffort()); err != nil {
 			return err
 		}
 	}
@@ -467,17 +489,17 @@ func continuePast(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 }
 
 // copySession points s at a copy of the session m names, on this Node,
-// made by its first turn.
-func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
+// made by its first turn, and returns the original session's provider id.
+func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) (string, error) {
 	if m.GetFrom() != "" || m.GetAgent() != "" || m.GetCwd() != "" {
-		return invalid("copy takes its agent and cwd from the session")
+		return "", invalid("copy takes its agent and cwd from the session")
 	}
 	o, err := loadSession(tx, m.GetCopy())
 	if err != nil {
-		return err
+		return "", err
 	}
 	if o.GetNative() == "" {
-		return &state.Rejection{Code: "invalid", Message: "the session has no transcript to copy yet"}
+		return "", &state.Rejection{Code: "invalid", Message: "the session has no transcript to copy yet"}
 	}
 	s.Agent, s.Cwd, s.ForkFrom = o.GetAgent(), o.GetCwd(), o.GetNative()
 	s.ExitPrivacy = o.ExitPrivacy
@@ -488,7 +510,7 @@ func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 	if s.GetTitle() == "" {
 		s.Title = o.GetTitle()
 	}
-	return nil
+	return o.GetProvider(), nil
 }
 
 // bindNative records that s continues its agent's session s.Native, which
@@ -628,6 +650,9 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	// Two processes running one session would write over each other.
 	if s.GetElsewhere() != nil {
 		return &state.Rejection{Code: "elsewhere", Message: "the session runs outside this Node; take it over first"}
+	}
+	if s.GetProvider() != "" && a.providerSigningIn(s.GetProvider()) {
+		return &state.Rejection{Code: "busy", Message: "account is signing in; retry after sign-in finishes"}
 	}
 	queued := &apppb.QueuedMessage{Text: m.GetText(), Attachments: attachments, Guest: guest, SentId: m.GetSentId(), Sender: sender, ViaToken: via}
 	if m.GetSteer() && a.steerable(s, queued) {

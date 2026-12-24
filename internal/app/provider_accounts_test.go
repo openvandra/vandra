@@ -1,0 +1,1281 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+// localAccountGate is a fake Agent implementing AgentAccounts, PlanReader,
+// Modeled, Accounted, Restricting, Compactor, Forking, and PermissionChanger
+// so Commit 4's Node logic can be tested without any real agy binary or login.
+type localAccountGate struct {
+	*gate
+
+	mu sync.Mutex
+
+	supported       bool
+	defaultModels   []*apppb.Model
+	defaultAccount  *apppb.AgentAccount
+	defaultRestrict *apppb.AgentRestrictions
+	defaultPlanFn   func(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error)
+	accountPlanFn   func(ctx context.Context, p *Provider, afterTurn bool) ([]*apppb.LimitWindow, error)
+	probeFn         func(ctx context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error)
+	signInFn        func(ctx context.Context, providerID, expectedEmail string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error)
+	turnHook        func(ctx context.Context, s SessionRef, p Prompt, out Output) (handled bool, err error)
+
+	turnProviders []string // "" for default, provider.ID for added account
+	permProviders []string
+	deleted       []string
+	probed        []string
+	past          []Past
+}
+
+func newLocalAccountGate(g *gate) *localAccountGate {
+	return &localAccountGate{
+		gate:          g,
+		supported:     true,
+		defaultModels: []*apppb.Model{{Id: ""}, {Id: "default-only-model", Name: "Default Only", Efforts: []*apppb.Effort{{Id: "low"}, {Id: "high"}}}},
+		defaultAccount: &apppb.AgentAccount{
+			Label: "Google AI Pro",
+			Email: "default@example.com",
+		},
+		defaultRestrict: &apppb.AgentRestrictions{
+			Restricted: true,
+			Allowed:    []apppb.AgentUse{apppb.AgentUse_AGENT_USE_PERSON, apppb.AgentUse_AGENT_USE_AGENT, apppb.AgentUse_AGENT_USE_SCHEDULED},
+		},
+	}
+}
+
+func (a *localAccountGate) AgentAccounts() bool { return a.supported }
+
+func (a *localAccountGate) Models(context.Context) ([]*apppb.Model, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.defaultModels), nil
+}
+
+func (a *localAccountGate) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.defaultAccount, a.defaultRestrict, nil
+}
+
+func (a *localAccountGate) RestrictsUses() {}
+
+func (a *localAccountGate) Forks() {}
+
+func (a *localAccountGate) PrepareRewind(SessionRef) error { return nil }
+
+func (a *localAccountGate) Compact(ctx context.Context, s SessionRef, out Output) error {
+	return a.Turn(ctx, s, Prompt{Text: "/compact"}, out)
+}
+
+func (a *localAccountGate) SetPermission(_ context.Context, s SessionRef) error {
+	a.mu.Lock()
+	a.permProviders = append(a.permProviders, providerID(s.Provider))
+	a.mu.Unlock()
+	return nil
+}
+
+func (a *localAccountGate) History(context.Context, int) ([]Past, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.past), nil
+}
+
+func (a *localAccountGate) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
+	a.mu.Lock()
+	a.turnProviders = append(a.turnProviders, providerID(s.Provider))
+	hook := a.turnHook
+	a.mu.Unlock()
+	if hook != nil {
+		if handled, err := hook(ctx, s, p, out); handled {
+			return err
+		}
+	}
+	return a.gate.Turn(ctx, s, p, out)
+}
+
+func (a *localAccountGate) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	a.mu.Lock()
+	fn := a.defaultPlanFn
+	a.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, afterTurn)
+	}
+	return nil, nil
+}
+
+func (a *localAccountGate) AccountPlanLimits(ctx context.Context, p *Provider, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	a.mu.Lock()
+	fn := a.accountPlanFn
+	a.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, p, afterTurn)
+	}
+	return nil, nil
+}
+
+func (a *localAccountGate) AccountProbe(ctx context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+	a.mu.Lock()
+	a.probed = append(a.probed, providerID)
+	fn := a.probeFn
+	a.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, providerID, discover)
+	}
+	return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
+}
+
+func (a *localAccountGate) AccountSignIn(ctx context.Context, providerID, expectedEmail string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+	a.mu.Lock()
+	fn := a.signInFn
+	a.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, providerID, expectedEmail, challenge)
+	}
+	return &apppb.PluginAccountSignInResult{Problem: "sign-in failed"}, nil
+}
+
+func (a *localAccountGate) AccountDelete(_ context.Context, providerID string) error {
+	a.mu.Lock()
+	a.deleted = append(a.deleted, providerID)
+	a.mu.Unlock()
+	return nil
+}
+
+func (a *localAccountGate) recordedTurnProviders() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.turnProviders)
+}
+
+func (a *localAccountGate) clearTurnProviders() {
+	a.mu.Lock()
+	a.turnProviders = nil
+	a.mu.Unlock()
+}
+
+// fakeSignInChannel implements state.Channel in memory for provider.signIn tests.
+type fakeSignInChannel struct {
+	sent  chan []byte
+	recvd chan []byte
+}
+
+func newFakeSignInChannel() *fakeSignInChannel {
+	return &fakeSignInChannel{
+		sent:  make(chan []byte, 4),
+		recvd: make(chan []byte, 4),
+	}
+}
+
+func (c *fakeSignInChannel) Send(ctx context.Context, b []byte) error {
+	select {
+	case c.sent <- slices.Clone(b):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (c *fakeSignInChannel) Recv(ctx context.Context) ([]byte, error) {
+	select {
+	case b := <-c.recvd:
+		return b, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *fakeSignInChannel) Close() error { return nil }
+
+func (c *fakeSignInChannel) nextEvent(t *testing.T) *apppb.ProviderSignInEvent {
+	t.Helper()
+	select {
+	case b := <-c.sent:
+		ev := &apppb.ProviderSignInEvent{}
+		if err := proto.Unmarshal(b, ev); err != nil {
+			t.Fatal(err)
+		}
+		return ev
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ProviderSignInEvent")
+		return nil
+	}
+}
+
+func newLocalAccountFixture(t *testing.T, configure ...func(*App, *localAccountGate)) (*fixture, *localAccountGate) {
+	t.Helper()
+	var lg *localAccountGate
+	f := newFixtureWith(t, func(g *gate) Agent {
+		lg = newLocalAccountGate(g)
+		return lg
+	}, func(a *App) {
+		a.Secrets = filepath.Join(t.TempDir(), "secrets")
+		for _, fn := range configure {
+			fn(a, lg)
+		}
+	})
+	// Wait until App.Run has published agents and initialized runCtx.
+	f.eventually("app startup", func() bool {
+		f.app.mu.Lock()
+		ready := f.app.runCtx != nil
+		f.app.mu.Unlock()
+		return ready && f.agentRow("gate") != nil
+	})
+	return f, lg
+}
+
+func saveLocalAccount(t *testing.T, f *fixture, id, name, agent string) {
+	t.Helper()
+	f.must("provider.save", &apppb.SaveProvider{
+		Id:    id,
+		Name:  name,
+		Kind:  apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+		Local: true,
+		Agent: agent,
+	})
+}
+
+func seedReadyLocalAccount(t *testing.T, f *fixture, id, email, label string, restrictions *apppb.AgentRestrictions, models []*apppb.Model) *apppb.Provider {
+	t.Helper()
+	var out *apppb.Provider
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		p, err := loadProvider(tx, id)
+		if err != nil {
+			return err
+		}
+		p.State = apppb.AgentState_AGENT_STATE_READY
+		p.Account = &apppb.AgentAccount{Email: email, Label: label}
+		p.Restrictions = restrictions
+		p.AccountModels = models
+		p.UpdatedMs++
+		out = proto.CloneOf(p)
+		return putMessage(tx, providers, id, p)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func loadProviderRow(t *testing.T, f *fixture, id string) *apppb.Provider {
+	t.Helper()
+	b, ok := f.rows(providers)[id]
+	if !ok {
+		return nil
+	}
+	p := &apppb.Provider{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func personalRestrictions() *apppb.AgentRestrictions {
+	return &apppb.AgentRestrictions{
+		Restricted: true,
+		Allowed: []apppb.AgentUse{
+			apppb.AgentUse_AGENT_USE_PERSON,
+			apppb.AgentUse_AGENT_USE_AGENT,
+			apppb.AgentUse_AGENT_USE_SCHEDULED,
+		},
+		Reason: "Personal entitlements cannot serve as a model proxy or be shared with guests.",
+	}
+}
+
+func TestLocalAccountCRUDRenamePreservesStateAndEnforcesCaps(t *testing.T) {
+	f, _ := newLocalAccountFixture(t)
+	if !f.agentRow("gate").GetAgentAccounts() {
+		t.Fatal("agent row did not publish agent_accounts=true")
+	}
+
+	// Reject malformed local account saves.
+	badID := uri.NewID().String()
+	for _, tc := range []struct {
+		name string
+		m    *apppb.SaveProvider
+	}{
+		{"not local", &apppb.SaveProvider{Id: badID, Name: "A", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Agent: "gate"}},
+		{"with secret", &apppb.SaveProvider{Id: badID, Name: "A", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate", Secret: "sk-secret"}},
+		{"with no_key", &apppb.SaveProvider{Id: badID, Name: "A", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate", NoKey: true}},
+		{"with dialects", &apppb.SaveProvider{Id: badID, Name: "A", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate", Dialects: []string{"anthropic.messages"}}},
+		{"unknown agent", &apppb.SaveProvider{Id: badID, Name: "A", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "other"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.reject("invalid", "provider.save", tc.m)
+		})
+	}
+
+	// Create local account, seed state + limits + plan-login, then rename.
+	acct1 := uri.NewID().String()
+	saveLocalAccount(t, f, acct1, "Work", "gate")
+	p0 := loadProviderRow(t, f, acct1)
+	if p0.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT || p0.GetKeyVersion() == "" || p0.GetAgent() != "gate" {
+		t.Fatalf("initial row = %+v", p0)
+	}
+	wantModels := []*apppb.Model{{Id: "acct-model", Name: "Acct Model", Efforts: []*apppb.Effort{{Id: "high"}}}}
+	seeded := seedReadyLocalAccount(t, f, acct1, "work@example.com", "Google AI Pro", personalRestrictions(), wantModels)
+	used := 0.35
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := putMessage(tx, limits, acct1, &apppb.ProviderLimits{
+			Provider: acct1,
+			Windows:  []*apppb.LimitWindow{{Id: "w1", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used, Agent: "gate", ObservedAtMs: time.Now().UnixMilli()}},
+		}); err != nil {
+			return err
+		}
+		return putMessage(tx, sharePrivate, planLoginKey+acct1, &apppb.PlanLogin{Status: apppb.PlanLogin_valid, ObservedAtMs: time.Now().UnixMilli()})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Rename must keep agent, account, state, restrictions, models, key_version, limits, and plan-login.
+	saveLocalAccount(t, f, acct1, "Work Renamed", "gate")
+	renamed := loadProviderRow(t, f, acct1)
+	if renamed.GetName() != "Work Renamed" ||
+		renamed.GetAgent() != "gate" ||
+		renamed.GetState() != apppb.AgentState_AGENT_STATE_READY ||
+		renamed.GetKeyVersion() != seeded.GetKeyVersion() ||
+		!proto.Equal(renamed.GetAccount(), seeded.GetAccount()) ||
+		!proto.Equal(renamed.GetRestrictions(), seeded.GetRestrictions()) ||
+		len(renamed.GetAccountModels()) != 1 || renamed.GetAccountModels()[0].GetId() != "acct-model" {
+		t.Fatalf("rename clobbered account metadata: %+v", renamed)
+	}
+	if f.rows(limits)[acct1] == nil {
+		t.Fatal("rename wiped limits/<id>")
+	}
+	if f.rows(sharePrivate)[planLoginKey+acct1] == nil {
+		t.Fatal("rename wiped plan-login/<id>")
+	}
+
+	// Cannot change kind (from or to AGENT_ACCOUNT) or change agent.
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{
+		Id: acct1, Name: "Switch", Kind: apppb.ProviderKind_PROVIDER_KIND_ACCOUNT, Secret: "sk-ant-oat01-0000000000000000", Local: true,
+	})
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{
+		Id: acct1, Name: "SwitchAgent", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "other",
+	})
+	epID := uri.NewID().String()
+	f.must("provider.save", &apppb.SaveProvider{
+		Id: epID, Name: "EP", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Target:   manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT),
+		Dialects: []string{"anthropic.messages"}, Secret: "sk-test-0000000000000000", Local: true,
+	})
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{
+		Id: epID, Name: "TurnIntoAcct", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate",
+	})
+
+	// Per-agent cap of 8: acct1 already exists, add 7 more -> 8 total succeed, 9th rejected.
+	for i := 2; i <= maxAgentAccounts; i++ {
+		saveLocalAccount(t, f, uri.NewID().String(), "Acct-"+string(rune('0'+i)), "gate")
+	}
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{
+		Id: uri.NewID().String(), Name: "Ninth", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate",
+	})
+
+	// Global maxProviders (32) counts local agent accounts too (currently 8 accounts + 1 endpoint = 9).
+	for i := 10; i <= maxProviders; i++ {
+		f.must("provider.save", &apppb.SaveProvider{
+			Id: uri.NewID().String(), Name: "EP", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+			Target:   manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT),
+			Dialects: []string{"anthropic.messages"}, Secret: "sk-test-0000000000000000", Local: true,
+		})
+	}
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{
+		Id: uri.NewID().String(), Name: "33rd", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Target:   manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT),
+		Dialects: []string{"anthropic.messages"}, Secret: "sk-test-0000000000000000", Local: true,
+	})
+}
+
+func TestLocalAccountRefusedByMoveSyncPoolBridgeExit(t *testing.T) {
+	f, _ := newLocalAccountFixture(t)
+	acctID := uri.NewID().String()
+	saveLocalAccount(t, f, acctID, "LocalA", "gate")
+	seedReadyLocalAccount(t, f, acctID, "a@example.com", "Google AI Pro", personalRestrictions(), nil)
+
+	// 1) MovedFrom pre-check rejects moving a local agent account or moving into one.
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{
+		Id: uri.NewID().String(), MovedFrom: acctID, Name: "Moved",
+		Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate",
+	})
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{
+		Id: uri.NewID().String(), MovedFrom: acctID, Name: "MovedEP",
+		Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT, Target: manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT),
+		Dialects: []string{"anthropic.messages"}, Secret: "sk-test-0000000000000000",
+	})
+	epID := uri.NewID().String()
+	f.must("provider.save", &apppb.SaveProvider{
+		Id: epID, Name: "EP", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
+		Target: manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT), Dialects: []string{"anthropic.messages"}, Secret: "sk-test-0000000000000000",
+	})
+	f.reject("invalid", "provider.save", &apppb.SaveProvider{
+		Id: uri.NewID().String(), MovedFrom: epID, Name: "ToAcct",
+		Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate",
+	})
+
+	// 2) Provider sync excludes local agent accounts and refuses takeProvider.
+	held, _, err := f.app.sharedProviders(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, leaked := held[acctID]; leaked {
+		t.Fatal("local agent account leaked into sharedProviders")
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return f.app.takeProvider(tx, &apppb.SharedProvider{
+			Provider: &apppb.Provider{Id: uri.NewID().String(), Name: "RemoteAcct", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Agent: "gate", UpdatedMs: time.Now().UnixMilli()},
+		})
+	}); err == nil {
+		t.Fatal("takeProvider accepted PROVIDER_KIND_AGENT_ACCOUNT")
+	}
+
+	// 3) Provider pools refuse local agent accounts as members and refuse binding a session on one.
+	reqSet, _ := json.Marshal(map[string]any{
+		"action": "set", "pool": "p1", "agent": "gate", "policy": "ordered", "members": []string{"own", acctID},
+	})
+	if _, err := f.app.poolControl(f.ctx, string(reqSet)); err == nil {
+		t.Fatal("poolControl set accepted local agent account")
+	}
+	reqOwnPool, _ := json.Marshal(map[string]any{
+		"action": "set", "pool": "p2", "agent": "gate", "policy": "ordered", "members": []string{"own"},
+	})
+	if _, err := f.app.poolControl(f.ctx, string(reqOwnPool)); err != nil {
+		t.Fatalf("setting own pool failed: %v", err)
+	}
+	sAcct := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sAcct, Agent: "gate", Cwd: t.TempDir(), Provider: acctID})
+	reqBind, _ := json.Marshal(map[string]any{
+		"action": "bind", "pool": "p2", "session": sAcct, "model": "default-only-model",
+	})
+	if _, err := f.app.poolControl(f.ctx, string(reqBind)); err == nil {
+		t.Fatal("poolControl bind accepted session on local agent account")
+	}
+
+	// 4) Bridge engineWith refuses local agent account.
+	if _, err := f.app.engineWith("gate", loadProviderRow(t, f, acctID)); err == nil {
+		t.Fatal("engineWith accepted local agent account")
+	}
+
+	// 5) Exit checkExitEngines rejects local agent account and exitAdapter.Stored excludes it.
+	if _, err := checkExitEngines(&apppb.Engines{
+		Engines: []*apppb.Engine{{
+			Agent:     "gate",
+			Name:      "Gate",
+			Providers: []*apppb.EngineProvider{{Id: acctID, Name: "LocalA", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}},
+		}},
+	}, time.Now()); err == nil {
+		t.Fatal("checkExitEngines accepted local agent account")
+	}
+	for _, p := range (exitAdapter{f.app}).Stored(f.ctx) {
+		if p.GetId() == acctID {
+			t.Fatal("exitAdapter.Stored leaked local agent account")
+		}
+	}
+}
+
+func TestLocalAccountSignInBusyAndDeleteBusyGuards(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	acctA := uri.NewID().String()
+	acctB := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+	saveLocalAccount(t, f, acctB, "AcctB", "gate")
+	seedReadyLocalAccount(t, f, acctB, "b@example.com", "Google AI Pro", personalRestrictions(), nil)
+
+	// Pre-create a session on acctA (signed out initially, seed ready after or test send rejection).
+	sA := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sA, Agent: "gate", Cwd: t.TempDir(), Provider: acctA})
+
+	inChallenge := make(chan struct{}, 1)
+	lg.signInFn = func(sctx context.Context, providerID, expectedEmail string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+		inChallenge <- struct{}{}
+		code, err := challenge(sctx, SignInChallenge{URL: "https://accounts.google.com/o/oauth2/v2/auth?state=secret-state-xyz"})
+		if err != nil {
+			return &apppb.PluginAccountSignInResult{Problem: "sign-in canceled"}, nil
+		}
+		if code != "secret-auth-code-999" {
+			return &apppb.PluginAccountSignInResult{Problem: "sign-in failed"}, nil
+		}
+		return &apppb.PluginAccountSignInResult{
+			SignedIn:     true,
+			Account:      &apppb.AgentAccount{Email: "alice@example.com", Label: "Google AI Pro"},
+			Restrictions: personalRestrictions(),
+			Models:       []*apppb.Model{{Id: "gemini-a", Name: "Gemini A"}},
+		}, nil
+	}
+
+	// Open provider.signIn channel and pause while waiting for user code.
+	ch := newFakeSignInChannel()
+	signInDone := make(chan error, 1)
+	go func() {
+		signInDone <- f.app.providerSignIn(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.ProviderSignIn{Provider: acctA}), ch)
+	}()
+	<-inChallenge
+	ev1 := ch.nextEvent(t)
+	if !strings.HasPrefix(ev1.GetChallenge().GetUrl(), "https://accounts.google.com/") {
+		t.Fatalf("unexpected challenge: %+v", ev1)
+	}
+
+	// While sign-in is open on acctA:
+	// 1) Second provider.signIn on acctA -> busy.
+	var rej *state.Rejection
+	if err := f.app.providerSignIn(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.ProviderSignIn{Provider: acctA}), newFakeSignInChannel()); !errors.As(err, &rej) || rej.Code != "busy" {
+		t.Fatalf("concurrent provider.signIn = %v, want busy", err)
+	}
+	// 2) session.send on acctA -> busy.
+	f.reject("busy", "session.send", &apppb.SendMessage{SessionId: sA, Text: "blocked while signing in"})
+	// 3) provider.delete on acctA -> busy.
+	revA := loadProviderRow(t, f, acctA)
+	f.reject("busy", "provider.delete", &apppb.DeleteProvider{
+		Id: acctA, Expected: &apppb.ProviderRevision{UpdatedMs: revA.GetUpdatedMs(), KeyVersion: revA.GetKeyVersion()},
+	})
+	// 4) turnProvider directly on acctA -> refused while signing in.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sA)
+		if err != nil {
+			return err
+		}
+		_, refused, err := f.app.turnProvider(tx, s)
+		if err != nil || refused == "" {
+			t.Fatalf("turnProvider during sign-in = %q, %v; want refusal", refused, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 5) Meanwhile acctB is NOT blocked!
+	sB := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sB, Agent: "gate", Cwd: t.TempDir(), Provider: acctB})
+	f.send(sB, "hello-b")
+	<-lg.started
+	lg.release <- nil
+	f.waitIdle(sB)
+
+	// Send the authorization code and finish sign-in.
+	ch.recvd <- mustMarshal(&apppb.ProviderSignInReply{Code: "secret-auth-code-999"})
+	ev2 := ch.nextEvent(t)
+	if !ev2.GetDone().GetSignedIn() || ev2.GetDone().GetProblem() != "" {
+		t.Fatalf("sign-in done = %+v", ev2)
+	}
+	if err := <-signInDone; err != nil {
+		t.Fatalf("providerSignIn returned %v", err)
+	}
+
+	// Verify Provider row updated with READY, email, tier, models, rotated KeyVersion, and NO URL/code leaked.
+	afterA := loadProviderRow(t, f, acctA)
+	if afterA.GetState() != apppb.AgentState_AGENT_STATE_READY ||
+		afterA.GetAccount().GetEmail() != "alice@example.com" ||
+		afterA.GetKeyVersion() == revA.GetKeyVersion() ||
+		len(afterA.GetAccountModels()) != 1 {
+		t.Fatalf("after sign-in row = %+v", afterA)
+	}
+	rawRow, _ := proto.Marshal(afterA)
+	for _, secret := range []string{"secret-state-xyz", "secret-auth-code-999"} {
+		if strings.Contains(string(rawRow), secret) {
+			t.Fatalf("leaked %q in provider row", secret)
+		}
+	}
+
+	// Re-login guard when previously signed in without a known email -> invalid.
+	noEmailID := uri.NewID().String()
+	saveLocalAccount(t, f, noEmailID, "NoEmail", "gate")
+	seedReadyLocalAccount(t, f, noEmailID, "", "Google AI Pro", personalRestrictions(), nil)
+	if err := f.app.providerSignIn(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.ProviderSignIn{Provider: noEmailID}), newFakeSignInChannel()); !errors.As(err, &rej) || rej.Code != "invalid" {
+		t.Fatalf("re-login with empty email = %v, want invalid", err)
+	}
+
+	// Delete while a turn is running on acctA -> busy (and running turn is NOT canceled!).
+	f.send(sA, "running-turn")
+	<-lg.started
+	f.reject("busy", "provider.delete", &apppb.DeleteProvider{
+		Id: acctA, Expected: &apppb.ProviderRevision{UpdatedMs: afterA.GetUpdatedMs(), KeyVersion: afterA.GetKeyVersion()},
+	})
+	// Turn is still running; releasing it completes cleanly.
+	lg.release <- nil
+	f.waitIdle(sA)
+	if got := f.session(sA).GetLastTurn().GetStatus(); got != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		t.Fatalf("running turn was disturbed by rejected delete: %v", got)
+	}
+
+	// Now delete succeeds and triggers AccountDelete asynchronously.
+	f.must("provider.delete", &apppb.DeleteProvider{
+		Id: acctA, Expected: &apppb.ProviderRevision{UpdatedMs: afterA.GetUpdatedMs(), KeyVersion: afterA.GetKeyVersion()},
+	})
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		lg.mu.Lock()
+		deleted := slices.Contains(lg.deleted, acctA)
+		lg.mu.Unlock()
+		if deleted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("AccountDelete was not called after provider.delete")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestLocalAccountNeverFallsBackEitherDirection(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	acctA := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: "m-a"}})
+
+	// 1) Added -> Default NEVER: on ErrOAuthExpired, mark acctA SIGNED_OUT,
+	// delete limits/<acctA>, keep plan-login/<acctA>=expired, do NOT sign out default,
+	// and next turn fails explicitly without ever touching default.
+	sA := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sA, Agent: "gate", Cwd: t.TempDir(), Provider: acctA})
+	used := 0.4
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putMessage(tx, limits, acctA, &apppb.ProviderLimits{
+			Provider: acctA,
+			Windows:  []*apppb.LimitWindow{{Id: "w", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used, Agent: "gate", ObservedAtMs: time.Now().UnixMilli()}},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lg.mu.Lock()
+	lg.turnHook = func(_ context.Context, s SessionRef, _ Prompt, _ Output) (bool, error) {
+		if s.Provider != nil && s.Provider.ID == acctA {
+			return true, ErrOAuthExpired
+		}
+		return false, nil
+	}
+	lg.mu.Unlock()
+	f.send(sA, "trigger-expire")
+	f.waitIdle(sA)
+
+	// Verify acctA is SIGNED_OUT, limits deleted, plan-login=expired, and default agent stays READY.
+	if row := loadProviderRow(t, f, acctA); row.GetState() != apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+		t.Fatalf("acctA state = %v, want SIGNED_OUT", row.GetState())
+	}
+	if f.rows(limits)[acctA] != nil {
+		t.Fatal("limits/<acctA> was not deleted on ErrOAuthExpired")
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if st := planLogin(tx, acctA, time.Now()); st != apppb.PlanLogin_expired {
+			t.Fatalf("plan-login/<acctA> = %v, want expired", st)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f.agentRow("gate").GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+		t.Fatal("added account expiry signed out the default agent")
+	}
+
+	// Next turn on sA must be refused explicitly and NEVER fall back to default ("").
+	lg.clearTurnProviders()
+	f.reject("unavailable", "session.send", &apppb.SendMessage{SessionId: sA, Text: "after-expire"})
+	if got := lg.recordedTurnProviders(); len(got) != 0 {
+		t.Fatalf("signed-out account fell back to turns on %v", got)
+	}
+
+	// Deleting acctA: session pinned to acctA must fail and NEVER fall back to default.
+	revA := loadProviderRow(t, f, acctA)
+	f.must("provider.delete", &apppb.DeleteProvider{
+		Id: acctA, Expected: &apppb.ProviderRevision{UpdatedMs: revA.GetUpdatedMs(), KeyVersion: revA.GetKeyVersion()},
+	})
+	lg.clearTurnProviders()
+	f.send(sA, "after-delete")
+	f.waitIdle(sA)
+	if got := f.session(sA).GetLastTurn().GetStatus(); got != apppb.TurnStatus_TURN_STATUS_FAILED {
+		t.Fatalf("turn on deleted account status = %v, want FAILED", got)
+	}
+	if got := lg.recordedTurnProviders(); len(got) != 0 {
+		t.Fatalf("deleted account fell back to turns on %v", got)
+	}
+
+	// 2) Default -> Added NEVER: create ready acctB, turn default ownOff=true.
+	acctB := uri.NewID().String()
+	saveLocalAccount(t, f, acctB, "AcctB", "gate")
+	seedReadyLocalAccount(t, f, acctB, "b@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: "m-b"}})
+	// Even if acctB is in recent providers, standInFor must NEVER return it.
+	f.app.recent.note("gate", acctB, "m-b", time.Now().UnixMilli())
+
+	sDef := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sDef, Agent: "gate", Cwd: t.TempDir()})
+	f.must("agent.setOwn", &apppb.SetAgentOwn{Agent: "gate", Off: proto.Bool(true)})
+
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		id, _, err := f.app.standInFor(tx, "gate")
+		if err != nil || id != "" {
+			t.Fatalf("standInFor returned %q (%v), want empty (never local agent account)", id, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lg.clearTurnProviders()
+	f.send(sDef, "should-not-use-acctB")
+	f.waitIdle(sDef)
+	if s := f.session(sDef); s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_FAILED || s.GetProvider() != "" {
+		t.Fatalf("default session fell back to %q (status %v)", s.GetProvider(), s.GetLastTurn())
+	}
+	if got := lg.recordedTurnProviders(); len(got) != 0 {
+		t.Fatalf("default session ran on %v when ownOff=true", got)
+	}
+}
+
+func TestDerivedSessionsInheritAccountAndStartedSessionLocksAccount(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	lg.bind = true
+	acctA := uri.NewID().String()
+	acctB := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+	saveLocalAccount(t, f, acctB, "AcctB", "gate")
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{
+		{Id: "m-a1", Efforts: []*apppb.Effort{{Id: "low"}, {Id: "high"}}},
+		{Id: "m-a2"},
+	})
+	seedReadyLocalAccount(t, f, acctB, "b@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: "m-b"}})
+
+	// Unstarted session CAN switch accounts freely.
+	unstarted := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: unstarted, Agent: "gate", Cwd: t.TempDir(), Provider: acctA})
+	f.must("session.update", &apppb.UpdateSession{SessionId: unstarted, Provider: proto.String(acctB), Model: proto.String(""), Effort: proto.String("")})
+	f.must("session.update", &apppb.UpdateSession{SessionId: unstarted, Provider: proto.String(""), Model: proto.String(""), Effort: proto.String("")})
+
+	// Run one turn on sA (acctA) so Native != "" and Turns == 1.
+	sA := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sA, Agent: "gate", Cwd: t.TempDir(), Provider: acctA})
+	f.send(sA, "hello-a")
+	<-lg.started
+	lg.release <- nil
+	f.waitIdle(sA)
+
+	// Started session CANNOT switch account (to default or to acctB), but CAN change model/effort on acctA.
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sA, Provider: proto.String("")})
+	f.reject("invalid", "session.update", &apppb.UpdateSession{SessionId: sA, Provider: proto.String(acctB)})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sA, Model: proto.String("m-a1"), Effort: proto.String("high")})
+
+	// Copy & fork: inherit acctA when provider omitted, reject switching provider.
+	copyID := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: copyID, Copy: sA})
+	if got := f.session(copyID).GetProvider(); got != acctA {
+		t.Fatalf("copy provider = %q, want %q", got, acctA)
+	}
+	forkID := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: forkID, Copy: sA, ForkAt: "u1"})
+	if got := f.session(forkID).GetProvider(); got != acctA {
+		t.Fatalf("fork provider = %q, want %q", got, acctA)
+	}
+	f.reject("invalid", "session.create", &apppb.CreateSession{Id: uri.NewID().String(), Copy: sA, Provider: acctB})
+
+	// Copy of a default session must reject switching to acctA.
+	sDef := uri.NewID().String()
+	lg.bind = false
+	f.must("session.create", &apppb.CreateSession{Id: sDef, Agent: "gate", Cwd: t.TempDir()})
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sDef)
+		if err != nil {
+			return err
+		}
+		s.Native = "def-native"
+		return saveSession(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.reject("invalid", "session.create", &apppb.CreateSession{Id: uri.NewID().String(), Copy: sDef, Provider: acctA})
+
+	// Continue past (from history): belongs to default login; must reject added account.
+	pastDir := t.TempDir()
+	pastKey := pastID("gate", "hist-1")
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return putMessage(tx, history, pastKey, &apppb.PastSession{Id: pastKey, Agent: "gate", Native: "hist-1", Cwd: pastDir, Title: "Old"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.reject("invalid", "session.create", &apppb.CreateSession{Id: uri.NewID().String(), From: pastKey, Provider: acctA})
+	f.reject("invalid", "session.create", &apppb.CreateSession{Id: uri.NewID().String(), From: pastKey, Fork: true, Provider: acctA})
+	contID := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: contID, From: pastKey})
+	if got := f.session(contID).GetProvider(); got != "" {
+		t.Fatalf("continued past session provider = %q, want empty (default)", got)
+	}
+
+	// Same-agent child session created via session.create with empty provider inherits parent's acctA.
+	childID := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{
+		Id:     childID,
+		Agent:  "gate",
+		Cwd:    t.TempDir(),
+		Parent: f.app.sessionURI(sA),
+		Prompt: "child-turn",
+	})
+	<-lg.started
+	lg.release <- nil
+	f.waitIdle(childID)
+	if got := f.session(childID).GetProvider(); got != acctA {
+		t.Fatalf("child session provider = %q, want %q", got, acctA)
+	}
+
+	// Agent-initiated session_create copy with explicit provider="own" on acctA source is rejected.
+	c := starter{uri: f.app.sessionURI(sA), agent: "gate", provider: acctA, cwd: t.TempDir(), limit: apppb.PermissionRisk_PERMISSION_RISK_FULL}
+	if _, err := f.app.startSession(f.ctx, c, startArgs{Prompt: "fork", From: f.app.sessionURI(sA), Provider: ownProvider}); err == nil {
+		t.Fatal("startSession allowed copying acctA session with provider=own")
+	}
+
+	// Agent-initiated same-agent child session without explicit provider inherits acctA.
+	in := startArgs{Prompt: "sub"}
+	inherit(&in, c)
+	if in.Provider != acctA {
+		t.Fatalf("inherit set provider=%q, want %q", in.Provider, acctA)
+	}
+
+	// Scheduled retry on sA keeps acctA (never switches to default).
+	lg.clearTurnProviders()
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sA)
+		if err != nil {
+			return err
+		}
+		_, err = f.app.submit(tx, s, &apppb.QueuedMessage{Text: "scheduled-retry", Retry: 1}, false)
+		if err != nil {
+			return err
+		}
+		return saveSession(tx, s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-lg.started
+	lg.release <- nil
+	f.waitIdle(sA)
+	if got := lg.recordedTurnProviders(); !slices.Equal(got, []string{acctA}) {
+		t.Fatalf("scheduled retry ran on %v, want [%s]", got, acctA)
+	}
+}
+
+func TestLocalAccountModelsRestrictionsPermissionAndRefresh(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	acctA := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+
+	// Empty model is allowed on a local account even before models are discovered.
+	sA := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sA, Agent: "gate", Cwd: t.TempDir(), Provider: acctA})
+
+	// Unprobed (Account==nil even if State==READY) must be refused by mayRun.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		p, err := loadProvider(tx, acctA)
+		if err != nil {
+			return err
+		}
+		p.State = apppb.AgentState_AGENT_STATE_READY
+		p.Account = nil
+		if err := putMessage(tx, providers, acctA, p); err != nil {
+			return err
+		}
+		s, err := loadSession(tx, sA)
+		if err != nil {
+			return err
+		}
+		if err := f.app.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON); err == nil {
+			t.Fatal("mayRun allowed unprobed local account (Account==nil)")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Personal restrictions allow PERSON/AGENT/SCHEDULED and refuse GUEST; Enterprise (Restrictions==nil) allows GUEST.
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: "acct-only-model"}})
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sA)
+		if err != nil {
+			return err
+		}
+		if err := f.app.mayRun(tx, s, apppb.AgentUse_AGENT_USE_PERSON); err != nil {
+			t.Fatalf("personal account refused PERSON: %v", err)
+		}
+		if err := f.app.mayRun(tx, s, apppb.AgentUse_AGENT_USE_GUEST); err == nil {
+			t.Fatal("personal account allowed GUEST")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Gemini Enterprise", nil, []*apppb.Model{{Id: "acct-only-model"}})
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s, err := loadSession(tx, sA)
+		if err != nil {
+			return err
+		}
+		if err := f.app.mayRun(tx, s, apppb.AgentUse_AGENT_USE_GUEST); err != nil {
+			t.Fatalf("enterprise account refused GUEST: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// providerModels & checkTurnChoice do NOT borrow default's catalog ("default-only-model").
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		p, err := loadProvider(tx, acctA)
+		if err != nil {
+			return err
+		}
+		list, _, err := f.app.providerModels(tx, "gate", p, "")
+		if err != nil || len(list) != 1 || list[0].GetId() != "acct-only-model" {
+			t.Fatalf("providerModels = %+v, %v", list, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkTurn := &turn{ref: SessionRef{ID: sA, Model: "default-only-model", Provider: &Provider{ID: acctA, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}}}
+	if err := f.app.checkTurnChoice(f.ctx, sA, checkTurn); !errors.Is(err, errModelUnavailable) {
+		t.Fatalf("checkTurnChoice borrowed default model: %v, want errModelUnavailable", err)
+	}
+
+	// Output.Account on acctA updates providers/<acctA> and NEVER overwrites agents/gate.
+	// Also test SetPermission mid-turn carries s.Provider.ID == acctA.
+	lg.mu.Lock()
+	lg.turnHook = func(ctx context.Context, s SessionRef, p Prompt, out Output) (bool, error) {
+		if s.Provider != nil && s.Provider.ID == acctA {
+			if err := out.Account(&apppb.AgentAccount{Label: "Google AI Ultra"}, personalRestrictions()); err != nil {
+				return true, err
+			}
+		}
+		return false, nil
+	}
+	lg.mu.Unlock()
+	f.send(sA, "check-account-and-perm")
+	<-lg.started
+	f.must("session.update", &apppb.UpdateSession{
+		SessionId:          sA,
+		Permission:         proto.String("full"),
+		PermissionRevision: proto.Int64(f.session(sA).GetPermissionRevision()),
+	})
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		lg.mu.Lock()
+		n := len(lg.permProviders)
+		lg.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("SetPermission was not called")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	lg.release <- nil
+	f.waitIdle(sA)
+
+	lg.mu.Lock()
+	gotPerms := slices.Clone(lg.permProviders)
+	lg.mu.Unlock()
+	if !slices.Equal(gotPerms, []string{acctA}) {
+		t.Fatalf("SetPermission received providers %v, want [%s]", gotPerms, acctA)
+	}
+	if row := loadProviderRow(t, f, acctA); row.GetAccount().GetLabel() != "Google AI Ultra" || row.GetAccount().GetEmail() != "a@example.com" {
+		t.Fatalf("Output.Account did not update provider row cleanly: %+v", row.GetAccount())
+	}
+	if def := f.agentRow("gate"); def.GetAccount().GetLabel() == "Google AI Ultra" {
+		t.Fatal("Output.Account on added account overwrote default agent row")
+	}
+
+	// queueLocalAccountProbe (used by agent.refresh) discovers and updates the account.
+	probedCh := make(chan bool, 1)
+	lg.mu.Lock()
+	lg.probeFn = func(_ context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+		if providerID == acctA {
+			select {
+			case probedCh <- discover:
+			default:
+			}
+		}
+		return &apppb.PluginAccountProbeResult{
+			Account:      &apppb.AgentAccount{Email: "a@example.com", Label: "Refreshed Tier"},
+			Restrictions: personalRestrictions(),
+			Models:       []*apppb.Model{{Id: "refreshed-model"}},
+		}, nil
+	}
+	lg.mu.Unlock()
+	f.app.queueLocalAccountProbe("gate")
+	select {
+	case discover := <-probedCh:
+		if !discover {
+			t.Fatal("refresh probe did not set discover=true")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("queueLocalAccountProbe did not run")
+	}
+	deadline = time.Now().Add(4 * time.Second)
+	for {
+		if row := loadProviderRow(t, f, acctA); row.GetAccount().GetLabel() == "Refreshed Tier" && len(row.GetAccountModels()) == 1 && row.GetAccountModels()[0].GetId() == "refreshed-model" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("refreshed row not persisted: %+v", loadProviderRow(t, f, acctA))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestPerAccountLimitsConcurrentAndStaleWriteDropped(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	acctA := uri.NewID().String()
+	acctOut := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+	saveLocalAccount(t, f, acctOut, "SignedOutAcct", "gate")
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Google AI Pro", personalRestrictions(), nil)
+
+	// 1) Concurrent plan reads: default "home:gate" and acctA must NOT cancel each other!
+	defEntered := make(chan struct{}, 1)
+	acctEntered := make(chan struct{}, 1)
+	releaseBoth := make(chan struct{})
+
+	lg.mu.Lock()
+	lg.defaultPlanFn = func(ctx context.Context, _ bool) ([]*apppb.LimitWindow, error) {
+		select {
+		case defEntered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-releaseBoth:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		used := 0.15
+		return []*apppb.LimitWindow{{Id: "w-def", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used}}, nil
+	}
+	lg.accountPlanFn = func(ctx context.Context, p *Provider, _ bool) ([]*apppb.LimitWindow, error) {
+		if p != nil && p.ID == acctA {
+			select {
+			case acctEntered <- struct{}{}:
+			default:
+			}
+			select {
+			case <-releaseBoth:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			used := 0.65
+			return []*apppb.LimitWindow{{Id: "w-a", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used}}, nil
+		}
+		return nil, nil
+	}
+	lg.mu.Unlock()
+
+	if _, err := (limitsReader{f.app}).Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Both must be in-flight simultaneously (proving planReads is keyed by planID, not agent).
+	select {
+	case <-defEntered:
+	case <-time.After(4 * time.Second):
+		t.Fatal("default plan read did not start")
+	}
+	select {
+	case <-acctEntered:
+	case <-time.After(4 * time.Second):
+		t.Fatal("account plan read did not start concurrently with default")
+	}
+	close(releaseBoth)
+
+	// Wait until both limits rows appear and verify limits.list returns both and omits signed-out acctOut.
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		rows := f.rows(limits)
+		if rows["home:gate"] != nil && rows[acctA] != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("limits not stored for both accounts: keys=%v", rows)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	listedBytes, err := (limitsLister{f.app}).Query(f.ctx, keywire.Peer{Role: keywire.RoleMember}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := &apppb.ListedLimits{}
+	if err := proto.Unmarshal(listedBytes, listed); err != nil {
+		t.Fatal(err)
+	}
+	gotPlans := map[string]float64{}
+	for _, p := range listed.GetProviders() {
+		if len(p.GetWindows()) > 0 {
+			gotPlans[p.GetId()] = p.GetWindows()[0].GetUsedFraction()
+		} else {
+			gotPlans[p.GetId()] = -1
+		}
+	}
+	if math.Abs(gotPlans["home:gate"]-0.15) > 1e-6 || math.Abs(gotPlans[acctA]-0.65) > 1e-6 {
+		t.Fatalf("limits.list = %v", gotPlans)
+	}
+	if _, hasOut := gotPlans[acctOut]; hasOut {
+		t.Fatal("signed-out local account appeared in limits.list")
+	}
+
+	// 2) Stale late writeback dropped: start a read on acctA with version V1,
+	// expire acctA (rotating version to V2 + deleting limits/<acctA> + writing plan-login=expired)
+	// while the V1 read is in-flight, then let V1 return windows -> MUST NOT write back!
+	staleEntered := make(chan struct{}, 1)
+	releaseStale := make(chan struct{})
+	lg.mu.Lock()
+	lg.accountPlanFn = func(_ context.Context, p *Provider, _ bool) ([]*apppb.LimitWindow, error) {
+		if p != nil && p.ID == acctA {
+			staleEntered <- struct{}{}
+			<-releaseStale
+			used := 0.99
+			return []*apppb.LimitWindow{{Id: "w-stale", Label: "5h", Kind: apppb.LimitKind_LIMIT_KIND_FIVE_HOUR, UsedFraction: &used}}, nil
+		}
+		return nil, nil
+	}
+	lg.mu.Unlock()
+
+	v1 := loadProviderRow(t, f, acctA).GetKeyVersion()
+	staleDone := make(chan struct{})
+	go func() {
+		defer close(staleDone)
+		// Call readAccountPlan directly with a non-canceled ctx so it finishes
+		// returning stale V1 windows and exercises currentPlanID's version guard!
+		f.app.readAccountPlan(f.ctx, "gate", acctA, v1, false)
+	}()
+	<-staleEntered
+
+	// Expire acctA while V1 read is in flight.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		_, err := f.app.markLocalAccountExpired(tx, "gate", acctA, v1)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	close(releaseStale)
+	<-staleDone
+
+	if f.rows(limits)[acctA] != nil {
+		t.Fatal("stale late plan read repopulated limits/<acctA> after expiration")
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if st := planLogin(tx, acctA, time.Now()); st != apppb.PlanLogin_expired {
+			t.Fatalf("plan-login/<acctA> = %v, want expired", st)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAccountDeleteCrashSafeCleanupOnStartup(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	orphanID := uri.NewID().String()
+	// Simulate a crash right after deleteProvider wrote the sharePrivate cleanup marker.
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return queueAccountCleanup(tx, "gate", orphanID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.stop()
+	f.restart()
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		lg.mu.Lock()
+		deleted := slices.Contains(lg.deleted, orphanID)
+		lg.mu.Unlock()
+		if deleted && f.rows(sharePrivate)[accountCleanupPrefix+"gate/"+orphanID] == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("startup crash-safe cleanup did not finish (deleted=%v, key=%v)", deleted, f.rows(sharePrivate)[accountCleanupPrefix+"gate/"+orphanID])
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestRestartTurnWithEmptyEmailPreservesStoredEmailForRelogin(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	acctID := uri.NewID().String()
+	saveLocalAccount(t, f, acctID, "Alice", "gate")
+	seedReadyLocalAccount(t, f, acctID, "alice@example.com", "Google AI Pro", personalRestrictions(), nil)
+
+	// Keep account ready on startup probe (empty email simulates probe/turn without email).
+	lg.mu.Lock()
+	lg.probeFn = func(_ context.Context, providerID string, _ bool) (*apppb.PluginAccountProbeResult, error) {
+		return &apppb.PluginAccountProbeResult{
+			Account:      &apppb.AgentAccount{Label: "Google AI Pro", Email: ""},
+			Restrictions: personalRestrictions(),
+		}, nil
+	}
+	lg.turnHook = func(_ context.Context, s SessionRef, _ Prompt, out Output) (bool, error) {
+		if s.Provider != nil && s.Provider.ID == acctID {
+			if err := out.Account(&apppb.AgentAccount{Label: "Google AI Ultra", Email: ""}, personalRestrictions()); err != nil {
+				return true, err
+			}
+		}
+		return false, nil
+	}
+	lg.mu.Unlock()
+
+	sID := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sID, Agent: "gate", Cwd: t.TempDir(), Provider: acctID})
+
+	// Restart Node, wait for startup, then run a turn whose Output.Account omits email.
+	f.stop()
+	f.restart()
+	f.eventually("restart ready", func() bool {
+		f.app.mu.Lock()
+		ready := f.app.runCtx != nil
+		f.app.mu.Unlock()
+		return ready && f.agentRow("gate") != nil
+	})
+	f.send(sID, "after-restart")
+	<-lg.started
+	lg.release <- nil
+	f.waitIdle(sID)
+
+	row := loadProviderRow(t, f, acctID)
+	if row.GetAccount().GetEmail() != "alice@example.com" || row.GetAccount().GetLabel() != "Google AI Ultra" {
+		t.Fatalf("empty email overwrote stored email: %+v", row.GetAccount())
+	}
+
+	// Re-login after restart + turn must still receive expectedEmail="alice@example.com" and succeed.
+	var gotExpected string
+	lg.mu.Lock()
+	lg.signInFn = func(sctx context.Context, providerID, expectedEmail string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+		gotExpected = expectedEmail
+		code, err := challenge(sctx, SignInChallenge{URL: "https://accounts.google.com/o/oauth2/v2/auth?relogin=1"})
+		if err != nil || code != "relogin-code" {
+			return &apppb.PluginAccountSignInResult{Problem: "sign-in failed"}, nil
+		}
+		return &apppb.PluginAccountSignInResult{
+			SignedIn:     true,
+			Account:      &apppb.AgentAccount{Email: "alice@example.com", Label: "Google AI Ultra"},
+			Restrictions: personalRestrictions(),
+		}, nil
+	}
+	lg.mu.Unlock()
+
+	ch := newFakeSignInChannel()
+	done := make(chan error, 1)
+	go func() {
+		done <- f.app.providerSignIn(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.ProviderSignIn{Provider: acctID}), ch)
+	}()
+	_ = ch.nextEvent(t)
+	ch.recvd <- mustMarshal(&apppb.ProviderSignInReply{Code: "relogin-code"})
+	ev := ch.nextEvent(t)
+	if err := <-done; err != nil || !ev.GetDone().GetSignedIn() {
+		t.Fatalf("re-login after restart+turn failed: ev=%+v err=%v", ev, err)
+	}
+	if gotExpected != "alice@example.com" {
+		t.Fatalf("expectedEmail = %q, want alice@example.com", gotExpected)
+	}
+}

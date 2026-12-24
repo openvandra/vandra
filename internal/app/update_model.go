@@ -21,6 +21,9 @@ func (a *App) updateModel(tx state.Tx, s *apppb.Session, provider, model, effort
 	}
 	id, name, level := s.GetProvider(), s.GetModel(), s.GetEffort()
 	providerChanged := provider != nil && *provider != id
+	if providerChanged && a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0) {
+		return invalid("cannot change account after a conversation has started")
+	}
 	if provider != nil {
 		id = *provider
 	}
