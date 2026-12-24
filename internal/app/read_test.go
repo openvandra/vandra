@@ -105,3 +105,18 @@ func TestReadCutsBeforeAReference(t *testing.T) {
 		t.Fatalf("read %q", got.GetText()[maxReadChars-20:])
 	}
 }
+
+func TestReadReasoningTurn(t *testing.T) {
+	got, ok := readTurn(&apppb.Item{Kind: &apppb.Item_Reasoning{Reasoning: &apppb.Reasoning{Text: "  check boundary conditions  "}}})
+	if !ok || got.GetRole() != "reasoning" || got.GetText() != "check boundary conditions" {
+		t.Fatalf("reasoning turn: ok=%v got=%v", ok, got)
+	}
+	if _, ok := readTurn(&apppb.Item{Kind: &apppb.Item_Reasoning{Reasoning: &apppb.Reasoning{Text: "   "}}}); ok {
+		t.Fatalf("empty reasoning item should be omitted")
+	}
+	long := strings.Repeat("r", maxReadChars+50)
+	cut, ok := readTurn(&apppb.Item{Kind: &apppb.Item_Reasoning{Reasoning: &apppb.Reasoning{Text: long}}})
+	if !ok || !strings.Contains(cut.GetText(), " … [cut, 50 more characters]") {
+		t.Fatalf("expected truncated reasoning, got ok=%v text=%q", ok, cut.GetText())
+	}
+}
