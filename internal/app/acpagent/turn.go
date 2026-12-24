@@ -66,12 +66,13 @@ func (a *Agent) newSessionMCP(tools []app.Tool) (*mcpServer, error) {
 }
 
 func (a *Agent) turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output, compact bool) error {
-	if s.Provider != nil {
+	if s.Provider != nil && !a.cfg.AllowProvider {
 		return fmt.Errorf("%s runs only on its own configuration", a.cfg.Name)
 	}
 	if s.ForkFrom != "" {
 		return fmt.Errorf("%s cannot copy a session", a.cfg.Name)
 	}
+	defer a.enterTurn()()
 	p, err := a.process(ctx)
 	if err != nil {
 		return err

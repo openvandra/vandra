@@ -383,3 +383,98 @@ func TestATurnThinkingWhileDetachingIsNotStopped(t *testing.T) {
 		t.Fatalf("transcript = %q", got)
 	}
 }
+
+func heldAccountAgent(t *testing.T, pluginDir, holdsDir, holdKey, accountID string, o fakeacp.Options) *Agent {
+	t.Helper()
+	t.Setenv("GORACE", withFastRaceExit(os.Getenv("GORACE")))
+	b, _ := json.Marshal(o)
+	a, err := New(ctx(t), Config{
+		Name:          "Fake",
+		Lazy:          true,
+		Command:       acp.Command{Path: os.Args[0], Env: fakeChildEnv(fakeEnv + "=" + string(b))},
+		Dir:           pluginDir,
+		TranscriptDir: pluginDir,
+		HoldKey:       holdKey,
+		AccountID:     accountID,
+		AllowProvider: true,
+		Version:       "1.2.3",
+		Holds:         holdsDir,
+		Holder:        []string{os.Args[0], "agent-hold"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func TestHoldKeySeparatesAccountsAndRejectsMismatchedAccountTag(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	gate := filepath.Join(t.TempDir(), "go")
+	opts := fakeacp.Options{Dir: t.TempDir()}
+
+	defAgent := heldAccountAgent(t, pluginDir, holdsDir, "", "", opts)
+	defer defAgent.Close()
+	acctKey := pluginDir + "\x00acct-a"
+	a1 := heldAccountAgent(t, pluginDir, holdsDir, acctKey, "acct-a", opts)
+
+	defSock, err := defAgent.socket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	acctSock, err := a1.socket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defSock == acctSock {
+		t.Fatalf("default and account shared socket %q", defSock)
+	}
+
+	out1 := &output{}
+	s := app.SessionRef{
+		ID:       "v1",
+		Cwd:      t.TempDir(),
+		Provider: &app.Provider{ID: "acct-a", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT},
+	}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1) }()
+
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(out1)), "agent:Before")
+	}, "account turn streamed output")
+
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach: %v", err)
+	}
+	a1.Detach()
+	s.Native = out1.bound
+
+	// Another account ID pointed at the same socket must be refused without ending acct-a's holder.
+	wrong := heldAccountAgent(t, pluginDir, holdsDir, acctKey, "acct-b", opts)
+	defer wrong.Close()
+	if err := wrong.Reattach(ctx(t), s, &output{}); err == nil || !strings.Contains(err.Error(), "acct-a") {
+		t.Fatalf("mismatched account reattach = %v, want account mismatch error", err)
+	}
+
+	// The rightful account still adopts and finishes the held turn.
+	a2 := heldAccountAgent(t, pluginDir, holdsDir, acctKey, "acct-a", opts)
+	defer a2.Close()
+	reattachErr := make(chan error, 1)
+	go func() { reattachErr <- a2.Reattach(ctx(t), s, &output{}) }()
+	waitUntil(t, func() bool {
+		a2.mu.Lock()
+		defer a2.mu.Unlock()
+		return a2.proc != nil
+	}, "rightful account to adopt holder")
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reattachErr; err != nil {
+		t.Fatalf("rightful account reattach: %v", err)
+	}
+	if got := summary(items(t, a2, s)); !strings.Contains(got, "agent:Before After") {
+		t.Fatalf("transcript = %q", got)
+	}
+}

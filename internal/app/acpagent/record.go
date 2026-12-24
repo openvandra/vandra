@@ -77,7 +77,7 @@ func (a *Agent) Transcript(s app.SessionRef) app.Transcript {
 }
 
 func (a *Agent) transcriptPath(native string) string {
-	return SavedTranscript(a.cfg.Dir, native).Path
+	return SavedTranscript(a.cfg.transcriptRoot(), native).Path
 }
 
 // SavedTranscript locates an existing recording without asking the agent to replay it.

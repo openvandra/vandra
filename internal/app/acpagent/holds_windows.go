@@ -10,6 +10,8 @@ import (
 
 type holdsState struct{}
 
+func (a *Agent) heldBusyLocked() bool { return false }
+
 func (a *Agent) mcpSocket() (string, error) { return "", nil }
 
 func (a *Agent) startProc(context.Context) (*acp.Process, error) {

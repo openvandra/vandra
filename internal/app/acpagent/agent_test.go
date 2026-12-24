@@ -555,3 +555,105 @@ func TestFakeChildEnvSetsFastRaceExitWithoutDuplicates(t *testing.T) {
 		t.Fatalf("lowercase gorace entries = %q, want preserved [exitcode=0]", lower)
 	}
 }
+
+func TestAllowProviderAndSharedTranscriptDir(t *testing.T) {
+	// Default config rejects sessions carrying a provider.
+	plain := fake(t, fakeacp.Options{})
+	if err := plain.Turn(ctx(t), app.SessionRef{
+		ID:       "v1",
+		Cwd:      t.TempDir(),
+		Provider: &app.Provider{ID: "acct1", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT},
+	}, app.Prompt{Text: "hi"}, &output{}); err == nil {
+		t.Fatal("Turn accepted provider without AllowProvider")
+	}
+
+	sharedDir := t.TempDir()
+	ownDir := t.TempDir()
+	b, _ := json.Marshal(fakeacp.Options{Dir: t.TempDir()})
+	var idleCalls int
+	var idleMu sync.Mutex
+	a, err := New(ctx(t), Config{
+		Name:          "Fake",
+		Lazy:          true,
+		Command:       acp.Command{Path: os.Args[0], Env: fakeChildEnv(fakeEnv + "=" + string(b))},
+		Dir:           ownDir,
+		TranscriptDir: sharedDir,
+		AllowProvider: true,
+		Version:       "1.2.3",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	a.OnIdle = func() {
+		idleMu.Lock()
+		idleCalls++
+		idleMu.Unlock()
+	}
+
+	out := &output{}
+	s := app.SessionRef{
+		ID:       "v2",
+		Cwd:      t.TempDir(),
+		Provider: &app.Provider{ID: "acct1", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT},
+	}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hello"}, out); err != nil {
+		t.Fatalf("Turn with AllowProvider: %v", err)
+	}
+	s.Native = out.bound
+	wantPath := SavedTranscript(sharedDir, s.Native).Path
+	if got := a.Transcript(s).Path; got != wantPath {
+		t.Fatalf("Transcript path = %q, want %q", got, wantPath)
+	}
+	files, err := a.Ledger(ctx(t))
+	if err != nil || len(files) != 1 || files[0].Path != wantPath {
+		t.Fatalf("Ledger = %v, %v; want [%s]", files, err, wantPath)
+	}
+	idleMu.Lock()
+	gotIdle := idleCalls
+	idleMu.Unlock()
+	if gotIdle != 1 {
+		t.Fatalf("OnIdle calls = %d, want 1", gotIdle)
+	}
+	if !a.StopIfIdle() {
+		t.Fatal("StopIfIdle returned false for idle agent")
+	}
+	if a.cur.Load() != nil {
+		t.Fatal("StopIfIdle left process running")
+	}
+}
+
+func TestStopIfIdleRefusesActiveTurn(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "go")
+	a := fake(t, fakeacp.Options{Dir: t.TempDir()})
+	out := &output{}
+	errc := make(chan error, 1)
+	go func() {
+		errc <- a.Turn(ctx(t), app.SessionRef{ID: "v1", Cwd: t.TempDir()}, app.Prompt{Text: "gate " + gate}, out)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		out.mu.Lock()
+		hasLive := len(out.live) > 0
+		out.mu.Unlock()
+		if hasLive {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for turn to start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.StopIfIdle() {
+		t.Fatal("StopIfIdle stopped an agent with a turn in flight")
+	}
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errc; err != nil {
+		t.Fatalf("turn: %v", err)
+	}
+	if !a.StopIfIdle() {
+		t.Fatal("StopIfIdle returned false after turn finished")
+	}
+}

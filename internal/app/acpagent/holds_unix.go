@@ -41,10 +41,15 @@ type holdsState struct {
 
 // heldTag is the bounded state left with the holder for the next plugin.
 type heldTag struct {
-	Init   acp.InitializeResponse `json:"init"`
-	NextID int64                  `json:"nextId,omitempty"`
-	Open   map[string]keptSession `json:"open,omitempty"`
-	Turns  map[string]keptTurn    `json:"turns,omitempty"`
+	Account string                 `json:"account,omitempty"`
+	Init    acp.InitializeResponse `json:"init"`
+	NextID  int64                  `json:"nextId,omitempty"`
+	Open    map[string]keptSession `json:"open,omitempty"`
+	Turns   map[string]keptTurn    `json:"turns,omitempty"`
+}
+
+func (a *Agent) heldBusyLocked() bool {
+	return len(a.held.active) > 0 || len(a.held.detached) > 0
 }
 
 type keptSession struct {
@@ -100,13 +105,17 @@ func (a *Agent) cleanupHolds() {
 }
 
 // socket is where this agent's holder serves: one deterministic name per
-// plugin directory, so the next plugin finds it.
+// plugin directory (or HoldKey when set), so the next plugin finds it.
 func (a *Agent) socket() (string, error) {
 	dir, err := a.holds()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(a.cfg.Dir))
+	key := a.cfg.HoldKey
+	if key == "" {
+		key = a.cfg.Dir
+	}
+	sum := sha256.Sum256([]byte(key))
 	return filepath.Join(dir, hex.EncodeToString(sum[:8])), nil
 }
 
@@ -198,10 +207,11 @@ func (a *Agent) syncTag(p *proc) {
 	}
 	a.mu.Unlock()
 	tag := heldTag{
-		Init:   p.init,
-		NextID: p.p.NextID(),
-		Open:   p.open.snapshot(),
-		Turns:  turns,
+		Account: a.cfg.AccountID,
+		Init:    p.init,
+		NextID:  p.p.NextID(),
+		Open:    p.open.snapshot(),
+		Turns:   turns,
 	}
 	if b, err := json.Marshal(tag); err == nil {
 		_ = p.p.Held().SetTag(b)
