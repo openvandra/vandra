@@ -125,6 +125,7 @@ function FindBar({
       setFailed(true);
       return;
     }
+    let firstReply = true;
     const search = followMatches(
       client,
       {
@@ -138,6 +139,10 @@ function FindBar({
           setTarget({ index: 0n, item: "" });
           return;
         }
+        // Navigating to the only match should reveal it again after scrolling
+        // away. Background refreshes of that match must leave the reader alone.
+        if (firstReply) last.current = "";
+        firstReply = false;
         position.current = match?.index ?? 0n;
         setResult(match);
       },
