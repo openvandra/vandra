@@ -124,6 +124,29 @@ results and limits.
 - [User manual](apps/web/src/manuals/user.md) — run a Node, pair a device and start a conversation.
 - [Integration manual](apps/web/src/manuals/integration.md) — choose token permissions and connect a script or MCP client.
 
+## Claude Code web access
+
+If model calls work but WebFetch reports a verification error or HTTP 403,
+check the proxy settings of the Claude Code process on the requesting
+Node first. Even when you borrow a model through an Exit, the Exit
+forwards tool calls to the requester, where WebFetch runs. A model
+gateway or provider handles model requests. Claude Code can still contact
+`api.anthropic.com` separately to check a domain.
+
+Vandra passes through `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and
+`NO_PROXY`. When the Claude Code engine runs with user settings disabled,
+Vandra also reads missing proxy variables from the `env` section of
+`~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`).
+An existing process variable takes precedence, even with different casing.
+
+A desktop app or service may have a different environment from your shell.
+Check that the process has the intended proxy and that `NO_PROXY` matches
+your network policy. After changing the launch environment, restart the
+requesting Node and try a fresh session. If the failure persists,
+compare with standalone Claude Code on the same machine. Report the OS,
+versions, launch method and whether both attempts failed. Omit proxy
+addresses, credentials and environment dumps.
+
 ## Running a relay
 
 When a Node and a device cannot reach each other directly, they can meet at
