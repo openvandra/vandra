@@ -462,15 +462,18 @@ export function rewindPoint(
 
 // The session can name the new native session before the log switches
 // to its transcript. A rewound turn identifies the discarded log epoch.
-export function turnRecords(rows: readonly { data: Uint8Array }[], epoch?: Uint8Array) {
+export function turnRecords(rows: readonly { data: Uint8Array }[]) {
   const records: Turn[] = [];
-  let rewoundLog = false;
+  const discarded: Uint8Array[] = [];
   for (const row of rows) {
     const turn = decodeTurn(row.data);
     if (!turn.rewound) records.push(turn);
-    else if (epoch?.length && sameBytes(turn.epoch, epoch)) rewoundLog = true;
+    else if (turn.epoch.length) discarded.push(turn.epoch);
   }
-  return { records, rewoundLog };
+  return {
+    records,
+    isRewound: (epoch: Uint8Array) => discarded.some((previous) => sameBytes(previous, epoch)),
+  };
 }
 
 // Keep showing only the original's retained prefix until the replacement

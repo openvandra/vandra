@@ -241,7 +241,7 @@ const keepAfterMs = 2000;
 // useLog follows a log while the component is mounted, from its last tail
 // entries; loadEarlier pages back step entries at a time. With starts,
 // which says whether an entry begins a group (such as a turn), it opens
-// at a group start. With deferPartial, it may skip a fragment of an
+// at a group start. When deferPartial permits, skip a fragment of an
 // earlier group when the tail already contains enough newer groups.
 // With keep, its latest entries are kept under that name: shown from there
 // at once next time, and followed on from them. With opening, a log held
@@ -255,7 +255,7 @@ export function useLog(
   {
     tail = 400,
     step = 200,
-    deferPartial = false,
+    deferPartial,
     starts,
     keep,
     opening,
@@ -263,7 +263,7 @@ export function useLog(
   }: {
     tail?: number;
     step?: number;
-    deferPartial?: boolean;
+    deferPartial?: (epoch: Uint8Array) => boolean;
     starts?: (entry: Uint8Array) => boolean;
     keep?: string;
     opening?: () => Promise<{ epoch: Uint8Array; offset: bigint } | undefined>;
@@ -283,10 +283,11 @@ export function useLog(
   const current = useRef(view);
   current.current = view;
   const [filled, setFilled] = useState<Uint8Array | null>(null);
+  const canDefer = deferPartial?.(view.epoch);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Appends leave the opening in place. Scan only when a different tail arrives.
   const cut = useMemo(
-    () => (!deferPartial || filled === view.epoch ? 0 : openingCut(view, starts)),
-    [view.epoch, view.base, view.entries[0], filled, starts, deferPartial],
+    () => (!canDefer || filled === view.epoch ? 0 : openingCut(view, starts)),
+    [view.epoch, view.base, view.entries[0], filled, starts, canDefer],
   );
   const shown = useMemo(
     () =>

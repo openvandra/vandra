@@ -442,6 +442,8 @@ export function SessionView({
         })
       : t("permission.failed", { error: applyFailure.error })
     : "";
+  const turnRows = useCollection(client, turnsCollection(session.id), nodeKey) ?? noRows;
+  const { records, isRewound } = useMemo(() => turnRecords(turnRows), [turnRows]);
   const {
     entries: logEntries,
     base,
@@ -452,18 +454,17 @@ export function SessionView({
     behind,
   } = useLog(client, transcriptLog(session.id), {
     starts: startsTurn,
-    // A pending copy still reads its original log. Its retained prefix
-    // can end in the fragment before the first whole turn.
-    deferPartial: !!session.native || !session.forkAt,
+    // A fork or rewind can still be reading its original log after the
+    // native id changes. Its retained prefix may end in the fragment.
+    deferPartial: (epoch) => !session.forkAt || (!!session.native && !isRewound(epoch)),
     ...(nodeKey && { keep: `${nodeKey}/${transcriptLog(session.id)}` }),
     opening: () => openingPlace(client, session.id, openingBytes),
     earlier: (epoch, before) => earlierCount(client, session.id, epoch, before, openingBytes),
   });
   const live = useLiveItems(client, session.id);
   const queue = useSessionQueue(client, session.id, nodeKey);
-  const turnRows = useCollection(client, turnsCollection(session.id), nodeKey) ?? noRows;
   const nameVia = useNameVia(nodeKey, session.agent);
-  const { records, rewoundLog } = useMemo(() => turnRecords(turnRows, epoch), [turnRows, epoch]);
+  const rewoundLog = isRewound(epoch);
   const decoded = useMemo(() => logEntries.map(decodeItem), [logEntries]);
   const { native, forkFrom, forkAt, rewinds } = session;
   const items = useMemo(

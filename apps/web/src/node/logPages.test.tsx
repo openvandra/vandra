@@ -23,7 +23,7 @@ function Probe({
   deferPartial,
 }: {
   client: Remote;
-  deferPartial: boolean;
+  deferPartial: (epoch: Uint8Array) => boolean;
   keep: string | undefined;
   capture: (pages: LogPages) => void;
 }) {
@@ -31,7 +31,11 @@ function Probe({
   return null;
 }
 
-async function follow(readLog: Remote["readLog"], keep?: string, deferPartial = true) {
+async function follow(
+  readLog: Remote["readLog"],
+  keep?: string,
+  deferPartial: (epoch: Uint8Array) => boolean = () => true,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let api!: LogPages;
   let handler!: LogHandler;
@@ -118,11 +122,11 @@ it("fills a lone partial group but stops paging when switching conversations", a
   expect(read).toHaveBeenCalledTimes(1);
 });
 
-it("keeps a pending fork's retained prefix even when later groups are present", async () => {
+it("keeps a pending copy's prefix until the replacement log arrives", async () => {
   const f = await follow(
     async () => ({ offset: 6n, epoch, entries: entries(1) }),
     undefined,
-    false,
+    (current) => current[0] !== epoch[0],
   );
   try {
     await act(async () => {
@@ -130,6 +134,11 @@ it("keeps a pending fork's retained prefix even when later groups are present", 
       f.handler.entries(7n, entries(0, 0, 1, 0, 1, 0), true);
     });
     expect(f.view()).toMatchObject({ base: 6n, entries: entries(1, 0, 0, 1, 0, 1, 0) });
+    await act(async () => {
+      f.handler.reset?.(7n, Uint8Array.of(8));
+      f.handler.entries(7n, entries(0, 0, 1, 0, 1, 0), true);
+    });
+    expect(f.view()).toMatchObject({ base: 9n, entries: entries(1, 0, 1, 0) });
   } finally {
     await f.close();
   }
