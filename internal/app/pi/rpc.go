@@ -276,7 +276,7 @@ func (t *tail) String() string {
 // without extensions, whose MCP servers can hold its start for a minute.
 var probeArgs = []string{"--no-session", "--offline", "--no-extensions"}
 
-// askArgs run a pi that also lists its extensions' commands.
+// askArgs run a pi that also lists its extensions' commands and models.
 var askArgs = []string{"--no-session", "--offline"}
 
 // oneShot runs a pi without a session in dir, started with args, for what

@@ -1,3 +1,4 @@
+import type { CommandOutcome } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
 import {
   AgentSchema,
@@ -6,9 +7,24 @@ import {
   ProviderSchema,
   ProviderTargetSchema,
 } from "@vandra/app";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { catalogPresets } from "./providerCatalog.ts";
-import { ownOffLabel, providerPlaces } from "./providerPlaces.ts";
+import {
+  canDiscoverModels,
+  discoverForPicker,
+  modelRefreshRoute,
+  ownOffLabel,
+  providerPlaces,
+  refreshOwnConfiguration,
+} from "./providerPlaces.ts";
+import { parseRoute, resolveNode, routeHref } from "./route.ts";
+
+it("only discovers enabled native catalogs outside terminal mode", () => {
+  const agent = create(AgentSchema, { ownProvidersSupported: true });
+  expect(canDiscoverModels(agent)).toBe(true);
+  expect(canDiscoverModels({ ...agent, ownOff: true })).toBe(false);
+  expect(canDiscoverModels({ ...agent, terminal: true })).toBe(false);
+});
 
 const claude = create(AgentSchema, {
   id: "claude",
@@ -72,4 +88,69 @@ it("lists each Node whose agents' own configurations can be turned off, and how 
   const own = providerPlaces([], [], nodes).own;
   expect(own.map((p) => p.name)).toEqual(["A", "C"]);
   expect(own.map((p) => ownOffLabel(p.node!))).toEqual(["1 off", "Off"]);
+});
+
+it("reaches the host Node's own configuration even before its first model arrives", () => {
+  const pi = create(AgentSchema, {
+    id: "pi",
+    providerDialects: ["openai.responses"],
+    ownProvidersSupported: true,
+  });
+  const entry = "a".repeat(64);
+  const host = "b".repeat(64);
+  const route = parseRoute(routeHref(modelRefreshRoute(host, [claude, pi])!, entry));
+  expect(route.kind === "providers" && route.selection).toEqual({ own: true });
+  expect(resolveNode(route.node, [entry, host], entry)).toBe(host);
+  expect(modelRefreshRoute(undefined, [pi])).toBeUndefined();
+  expect(modelRefreshRoute(host, [claude])).toBeUndefined();
+  expect(modelRefreshRoute(host, [{ ...pi, providerDialects: [] }])).toBeUndefined();
+});
+
+it("asks the selected agent for extension models only after its own refresh is accepted", async () => {
+  const pi = create(AgentSchema, { id: "pi", ownProvidersSupported: true });
+  const command = vi.fn().mockResolvedValue({ accepted: true });
+  await refreshOwnConfiguration({ command }, claude);
+  expect(command.mock.calls.map(([name]) => name)).toEqual(["agent.refresh"]);
+
+  command.mockClear().mockResolvedValueOnce({ accepted: false, message: "missing" });
+  expect((await refreshOwnConfiguration({ command }, pi)).accepted).toBe(false);
+  expect(command).toHaveBeenCalledTimes(1);
+
+  command
+    .mockClear()
+    .mockResolvedValueOnce({ accepted: true })
+    .mockRejectedValueOnce(new Error("offline"));
+  await expect(refreshOwnConfiguration({ command }, pi)).rejects.toThrow("offline");
+  expect(command.mock.calls.map(([name]) => name)).toEqual([
+    "agent.refresh",
+    "agent.discoverModels",
+  ]);
+});
+
+it("reports a rejected discovery and lets the picker try again", async () => {
+  const command = vi
+    .fn()
+    .mockResolvedValueOnce({ accepted: false, code: "unavailable" })
+    .mockResolvedValueOnce({ accepted: true });
+  const ask = () =>
+    new Promise<string>((finish) => {
+      discoverForPicker({ command }, "pi", finish);
+    });
+  expect(await ask()).toBe("failed");
+  expect(await ask()).toBe("ready");
+  expect(command).toHaveBeenCalledTimes(2);
+});
+
+it("ignores a late failure from the previous picker opening", async () => {
+  const previous = Promise.withResolvers<CommandOutcome>();
+  const current = Promise.withResolvers<CommandOutcome>();
+  const finished = Promise.withResolvers<void>();
+  const finish = vi.fn(() => finished.resolve());
+  const stop = discoverForPicker({ command: () => previous.promise }, "pi", finish);
+  stop();
+  discoverForPicker({ command: () => current.promise }, "pi", finish);
+  previous.reject(new Error("offline"));
+  current.resolve({ accepted: true });
+  await finished.promise;
+  expect(finish).toHaveBeenCalledExactlyOnceWith("ready");
 });

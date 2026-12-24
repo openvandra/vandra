@@ -111,7 +111,7 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 				catalog.OwnProviders = boundedOwnProviders(catalog.GetOwnProviders(), catalog.GetModels())
 				return []*apppb.PluginModels{catalog}, nil
 			}
-			offerLoop(ctx, a, gen, fetch, func(list []*apppb.PluginModels) []*apppb.PluginModels {
+			offerLoop(ctx, a, gen, gen.modelPoke, fetch, func(list []*apppb.PluginModels) []*apppb.PluginModels {
 				return list[:min(len(list), 1)]
 			}, func(list []*apppb.PluginModels) bool {
 				catalog := list[0]
@@ -122,14 +122,14 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 		})
 	} else if m, ok := as[Modeled](o.Agent); ok {
 		a.turns.Go(func() {
-			offerLoop(ctx, a, gen, m.Models, func(list []*apppb.Model) []*apppb.Model {
+			offerLoop(ctx, a, gen, gen.modelPoke, m.Models, func(list []*apppb.Model) []*apppb.Model {
 				return a.withFamilies(bounded(list))
 			}, func(list []*apppb.Model) bool { return keepOffers(a.models, o.ID, list) })
 		})
 	}
 	if c, ok := as[Commanded](o.Agent); ok {
 		a.turns.Go(func() {
-			offerLoop(ctx, a, gen, c.Commands, boundedCommands, func(list []*apppb.Command) bool { return keepOffers(a.agentCommands, o.ID, list) })
+			offerLoop(ctx, a, gen, gen.commandPoke, c.Commands, boundedCommands, func(list []*apppb.Command) bool { return keepOffers(a.agentCommands, o.ID, list) })
 		})
 	}
 	a.listenWoken(o.Agent)

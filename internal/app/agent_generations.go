@@ -45,8 +45,8 @@ type generation struct {
 	owned   bool
 	canWake bool
 	stop    func()
-	// poke has its loops ask its agent again now.
-	poke *waker
+	// A model picker can request models without starting the agent's commands again.
+	modelPoke, commandPoke *waker
 	// reported says its account has said, once, the uses it permits.
 	reported bool
 
@@ -86,7 +86,8 @@ func (g *generations) registerLive(o Offered, installation string, owned bool) (
 	_, canWake := as[Waker](o.Agent)
 	now = &generation{
 		Offered: o, Installation: installation, N: 1, owned: owned, canWake: canWake,
-		retiring: make(chan struct{}), done: make(chan struct{}), poke: newWaker(),
+		retiring: make(chan struct{}), done: make(chan struct{}),
+		modelPoke: newWaker(), commandPoke: newWaker(),
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -233,18 +234,23 @@ func (g *generations) stopped(gen *generation) {
 // is empty: what an agent offers can change without its program changing.
 func (g *generations) refresh(id string) {
 	g.mu.Lock()
-	var pokes []*waker
+	var current []*generation
 	if id == "" {
 		for _, cur := range g.current {
-			pokes = append(pokes, cur.poke)
+			current = append(current, cur)
 		}
 	} else if cur := g.current[id]; cur != nil {
-		pokes = append(pokes, cur.poke)
+		current = append(current, cur)
 	}
 	g.mu.Unlock()
-	for _, p := range pokes {
-		p.wake()
+	for _, gen := range current {
+		gen.refresh()
 	}
+}
+
+func (gen *generation) refresh() {
+	gen.modelPoke.wake()
+	gen.commandPoke.wake()
 }
 
 // leasedWhere counts the leases held of the generations, current or

@@ -1,15 +1,15 @@
-import { ArrowDataTransferHorizontalIcon } from "@hugeicons/core-free-icons";
+import { ArrowDataTransferHorizontalIcon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
   AgentState,
-  discoverAgentModels,
   type Model,
   openBridge,
   type Provider,
   ProviderKind,
 } from "@vandra/app";
 import { useContext, useEffect, useRef, useState } from "react";
+import { composerSelectRow } from "@/components/composer-select";
 import {
   type ModelCustomPlace,
   type ModelGroup,
@@ -54,6 +54,7 @@ import {
   type PlanLimits,
   tightestWindow,
 } from "./planLimits.ts";
+import { canDiscoverModels, modelRefreshRoute } from "./providerPlaces.ts";
 import {
   hiddenOwnModelIds,
   modelsForChoice,
@@ -64,6 +65,8 @@ import {
 } from "./providers.ts";
 import { navigate } from "./route.ts";
 import { type BridgeMachine, exitProtection, useBridging } from "./useBridging.ts";
+import { useModelDiscovery } from "./useModelDiscovery.ts";
+import { useScopePreview } from "./useScopePreview.tsx";
 
 // A model's id in the picker says its provider too, and in the picker its
 // agent.
@@ -203,12 +206,16 @@ export function agentGroups(
   value: ModelChoice,
   marked: boolean,
   limits: PlanLimits = noPlanLimits,
-  sources = providersFor(providers, agent).filter((p) => p.kind !== ProviderKind.BRIDGE),
+  bridgeSources?: Provider[],
 ): ModelGroup[] {
+  const sources =
+    bridgeSources ?? providersFor(providers, agent).filter((p) => p.kind !== ProviderKind.BRIDGE);
   const own = accountName(agent) ?? (marked ? agent.name || agent.id : undefined);
-  // A provider listing no models is still a tab, where one can be named.
+  // Keep a local catalogue's only source available for typed ids, even
+  // before it lists any. Bridges accept only ids their machine offers.
+  const keepOwn = !bridgeSources && agent.ownProvidersSupported && sources.length === 0;
   return pickerGroups(agent, sources, value, own)
-    .filter((g) => g.models.length > 0 || g.id !== "own")
+    .filter((g) => g.models.length > 0 || g.id !== "own" || keepOwn)
     .map((g) => {
       const choice = { agent: agent.id, provider: g.id === "own" ? "" : g.id };
       const row = limitsFor(limits, choice, providers);
@@ -496,6 +503,7 @@ export function ModelPicker({
   const [opened, setOpened] = useState(false);
   const isOpen = open ?? opened;
   const protectionNow = useNow(isOpen);
+
   // The machine shown and the sections folded or opened by hand, while
   // the picker stays open.
   const [placeShown, setPlaceShown] = useState<string>();
@@ -535,13 +543,19 @@ export function ModelPicker({
   const bridgeTold = useRef<{ bridge: Bridge; model: string; runner: string } | undefined>(
     undefined,
   );
-  const discoverClient = bridging?.client;
-  const discoveryAgent = scopeShown && scopeShown.over === agent?.id ? scopeShown.id : agent?.id;
-  useEffect(() => {
-    if (isOpen && discoverClient && discoveryAgent) {
-      void discoverAgentModels(discoverClient, discoveryAgent).catch(() => undefined);
-    }
-  }, [isOpen, discoverClient, discoveryAgent]);
+  const selectedAgent = scopeShown && scopeShown.over === agent?.id ? scopeShown.id : agent?.id;
+  const candidates = agents?.length ? agents : agent ? [agent] : [];
+  const selected = candidates.find((a) => a.id === selectedAgent);
+  const preview = useScopePreview(
+    isOpen &&
+      !!bridging &&
+      !selected?.terminal &&
+      !selected?.ownOff &&
+      candidates.some(canDiscoverModels),
+  );
+  const discoveryAgent = preview.agent ?? selectedAgent;
+  const probing = candidates.find((a) => a.id === discoveryAgent && canDiscoverModels(a));
+  const discovery = useModelDiscovery(isOpen ? bridging?.client : undefined, probing?.id);
   if (!agent) return null;
   const tell = (part: Told) => {
     const first = Object.keys(told.current).length === 0;
@@ -671,6 +685,8 @@ export function ModelPicker({
   const canProvide = choosing.some((a) => !a.terminal && usesProviders(a));
   if (groups.length === 0 && !canProvide && !bridging && !agent.ownOff) return null;
 
+  const refresh = modelRefreshRoute(bridging ? node : undefined, choosing);
+
   const viaNode = current?.node ?? here;
   const place = placeShown ?? viaNode;
   const inScope = (g: ModelGroup) => !scopes || g.scope === scope.id;
@@ -682,6 +698,13 @@ export function ModelPicker({
       ? { loading: true }
       : {}),
   }));
+  const multi = (places?.length ?? 0) > 1;
+  const onHost = multi ? (preview.host ?? place === here) : true;
+  const host = places?.find((m) => m.id === here);
+  if (host && probing) {
+    if (multi) host.icon = preview.hostIcon(host.icon);
+    if (discovery.loading) host.loading = true;
+  }
   const sectionOpen = sectionsOpen(
     groups.filter((g) => inScope(g) && (!places || g.place === place)),
     agentOf,
@@ -856,7 +879,7 @@ export function ModelPicker({
               scopes: choosing.map((a) => ({
                 id: a.id,
                 label: a.name || a.id,
-                icon: agentIcon(a.id),
+                icon: preview.icon(a.id),
               })),
               scope: scope.id,
               ...(localName
@@ -930,6 +953,12 @@ export function ModelPicker({
         {...(canProvide ? { onManage: () => navigate({ kind: "providers" }) } : {})}
         open={isOpen}
         onOpenChange={setOpen}
+        {...(probing && discovery.failed && onHost
+          ? {
+              error: t("model.discoveryFailed"),
+              onRetry: discovery.retry,
+            }
+          : {})}
         labels={
           {
             title: t("model.label"),
@@ -977,7 +1006,21 @@ export function ModelPicker({
             retry: t("voice.retry"),
           } satisfies Partial<ModelPickerLabels>
         }
-      />
+      >
+        {refresh && (
+          <button
+            type="button"
+            className={composerSelectRow}
+            onClick={() => {
+              setOpen(false);
+              navigate(refresh);
+            }}
+          >
+            <HugeiconsIcon icon={RefreshIcon} strokeWidth={2} />
+            <span className="min-w-0 truncate">{t("model.refresh")}</span>
+          </button>
+        )}
+      </Picker>
       <OtherModelDialog
         open={other !== undefined}
         onOpenChange={(open) => !open && setOther(undefined)}

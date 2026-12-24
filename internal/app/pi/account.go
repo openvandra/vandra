@@ -18,29 +18,39 @@ const maxProviders = 16
 
 // Account names the providers pi can use and how it signs in to each.
 // pi's available model list includes built-in, configured and environment
-// credentials; models.json is not required for sign-in. The probe runs
-// without extensions, so an extension's own providers stay out.
+// credentials. An extension's sign-in method is its own.
 func (a *Agent) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
-	var providers []string
-	err := a.ask(ctx, probeArgs, func(p *process) error {
-		models, err := available(ctx, p)
-		if err != nil {
-			return err
-		}
-		for _, m := range models {
-			if m.Provider != "" && len(providers) < maxProviders && !slices.Contains(providers, m.Provider) {
-				providers = append(providers, m.Provider)
-			}
-		}
-		return nil
-	})
+	models, err := a.probe(ctx, probeArgs)
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(providers) == 0 {
+	var providers []string
+	for _, m := range models {
+		if m.Provider != "" && len(providers) < maxProviders && !slices.Contains(providers, m.Provider) {
+			providers = append(providers, m.Provider)
+		}
+	}
+	var names []string
+	if len(providers) > 0 {
+		names = append(names, accountLabel(providers, a.signIns()))
+	}
+	extensions, err := a.extensionModels(ctx)
+	if err != nil {
+		if len(providers) == 0 {
+			return nil, nil, err
+		}
+		extensions = nil
+	}
+	for _, m := range extensions {
+		if len(providers) < maxProviders && !slices.Contains(providers, m.Provider) {
+			providers = append(providers, m.Provider)
+			names = append(names, m.Provider+" (extension)")
+		}
+	}
+	if len(names) == 0 {
 		return nil, nil, app.ErrSignedOut
 	}
-	return &apppb.AgentAccount{Label: truncate(accountLabel(providers, a.signIns()), maxTitle)}, nil, nil
+	return &apppb.AgentAccount{Label: truncate(strings.Join(names, ", "), maxTitle)}, nil, nil
 }
 
 // accountLabel names each provider by how pi signs in to it.

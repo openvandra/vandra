@@ -1083,6 +1083,7 @@ export const en = {
   "model.purposesNote":
     "What the agent uses when it makes an image, a video or audio. Set for every conversation.",
   "model.conversation": "This conversation",
+  "model.discoveryFailed": "Could not refresh models on the host Node.",
   "model.loading": "Refreshing models…",
   "model.unavailableValue": "{name}, not available",
   "model.unknownProvider": "Unknown provider",
@@ -1098,6 +1099,7 @@ export const en = {
   "model.default": "Default",
   "model.button": "Model: {choice}",
   "model.own": "{agent}'s own configuration",
+  "model.refresh": "Refresh models on the host Node…",
   "model.manage": "Manage providers…",
   "model.otherFamily": "Other",
   "model.customInput": "Another model's id",

@@ -1097,6 +1097,7 @@ export const ja = {
   "model.purposesNote":
     "エージェントが画像、動画、または音声を作成する際に使用するモデルです。すべての会話に適用されます。",
   "model.conversation": "この会話",
+  "model.discoveryFailed": "ホストノードの モデルを更新できませんでした。",
   "model.loading": "モデルを更新中…",
   "model.unavailableValue": "{name} は利用できません",
   "model.unknownProvider": "不明なプロバイダー",
@@ -1113,6 +1114,7 @@ export const ja = {
   "model.default": "デフォルト",
   "model.button": "モデル：{choice}",
   "model.own": "{agent} の独自設定",
+  "model.refresh": "ホストノードのモデルを更新…",
   "model.manage": "プロバイダーを管理…",
   "model.otherFamily": "その他",
   "model.customInput": "別のモデルの ID",
