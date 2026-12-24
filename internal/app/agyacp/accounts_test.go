@@ -192,7 +192,7 @@ func TestPrepareAccountHomeRejectsSymlinks(t *testing.T) {
 		if _, err := a.AccountProbe(ctx(t), id, false); err == nil {
 			t.Fatal("AccountProbe accepted symlinked token file")
 		}
-		res, err := a.AccountSignIn(ctx(t), id, "default@example.com", func(app.SignInChallenge) (string, error) {
+		res, err := a.AccountSignIn(ctx(t), id, "default@example.com", func(context.Context, app.SignInChallenge) (string, error) {
 			t.Fatal("challenge must not run when target token is a symlink")
 			return "", nil
 		})
@@ -309,7 +309,7 @@ func TestSymlinkAllowlistReadlinkAndSafeDelete(t *testing.T) {
 		if _, err := a.AccountProbe(ctx(t), bad, false); err == nil {
 			t.Errorf("AccountProbe accepted %q", bad)
 		}
-		if _, err := a.AccountSignIn(ctx(t), bad, "", func(app.SignInChallenge) (string, error) { return "", nil }); err == nil {
+		if _, err := a.AccountSignIn(ctx(t), bad, "", func(context.Context, app.SignInChallenge) (string, error) { return "", nil }); err == nil {
 			t.Errorf("AccountSignIn accepted %q", bad)
 		}
 		if _, err := a.AccountPlanLimits(ctx(t), accountProvider(bad), false); err == nil {
@@ -394,14 +394,15 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 	pluginDir := t.TempDir()
 	realBinDir := t.TempDir()
 	for _, tool := range []string{"git", "gh"} {
-		script := "#!/bin/sh\nprintf 'TOOL=%s\\nHOME=%s\\n' " + tool + " \"$HOME\"\nfor a in \"$@\"; do printf 'ARG=<%s>\\n' \"$a\"; done\n"
+		script := "#!/bin/sh\nprintf 'TOOL=%s\\nHOME=%s\\nXDG_CONFIG_HOME=%s\\nXDG_DATA_HOME=%s\\nXDG_CACHE_HOME=%s\\nXDG_STATE_HOME=%s\\n' " + tool + " \"$HOME\" \"${XDG_CONFIG_HOME-UNSET}\" \"${XDG_DATA_HOME-UNSET}\" \"${XDG_CACHE_HOME-UNSET}\" \"${XDG_STATE_HOME-UNSET}\"\nfor a in \"$@\"; do printf 'ARG=<%s>\\n' \"$a\"; done\n"
 		if err := os.WriteFile(filepath.Join(realBinDir, tool), []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// Place a decoy wrapper inside another account's bin earlier on PATH so
-	// lookPathExcluding must skip the entire <pluginDir>/accounts/ prefix.
+	// Place a decoy wrapper inside another account's bin earlier on PATH, PLUS
+	// a symlink in an external dir pointing into accounts/, to verify
+	// lookPathExcluding skips both direct accounts/ entries and symlink targets.
 	otherID := uri.NewID().String()
 	decoyBin := filepath.Join(pluginDir, "accounts", otherID, "bin")
 	if err := os.MkdirAll(decoyBin, 0o700); err != nil {
@@ -410,9 +411,19 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(decoyBin, "git"), []byte("#!/bin/sh\necho DECOY\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	symlinkDir := t.TempDir()
+	if err := os.Symlink(filepath.Join(decoyBin, "git"), filepath.Join(symlinkDir, "git")); err != nil {
+		t.Fatal(err)
+	}
 
-	pathEnv := decoyBin + string(os.PathListSeparator) + realBinDir
-	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{}, "PATH="+pathEnv)
+	origXDGConfig := filepath.Join(realHome, "custom-xdg-cfg")
+	origXDGData := filepath.Join(realHome, "custom-xdg-data")
+	pathEnv := decoyBin + string(os.PathListSeparator) + symlinkDir + string(os.PathListSeparator) + realBinDir
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{},
+		"PATH="+pathEnv,
+		"XDG_CONFIG_HOME="+origXDGConfig,
+		"XDG_DATA_HOME="+origXDGData,
+	)
 	a.wrapOS = "darwin"
 
 	id := uri.NewID().String()
@@ -423,14 +434,25 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 	acpEnv := a.accountEnv(acctHome, wrapperBin)
 	planEnv := a.accountEnv(acctHome, "")
 
+	// All 4 XDG variables are stripped from added-account environments.
+	for _, xdg := range xdgVars {
+		if _, present := envLookup(acpEnv, xdg); present {
+			t.Errorf("acpEnv did not strip %s", xdg)
+		}
+		if _, present := envLookup(planEnv, xdg); present {
+			t.Errorf("planEnv did not strip %s", xdg)
+		}
+	}
+
 	// planEnv (used for agy login / agy usage) must NOT contain wrapperBin.
 	if strings.Contains(envValue(planEnv, "PATH"), wrapperBin) {
 		t.Fatalf("planEnv PATH leaked wrapperBin: %q", envValue(planEnv, "PATH"))
 	}
 
-	// Wrapped git and gh restore realHome and preserve args with spaces/quotes.
+	// Wrapped git and gh restore realHome, restore set XDG vars, unset unset XDG
+	// vars (even if set inside the session), and preserve args with spaces/quotes.
 	for _, tool := range []string{"git", "gh"} {
-		cmd := exec.Command("/bin/sh", "-c", tool+` "arg with spaces" "it's quoted"`)
+		cmd := exec.Command("/bin/sh", "-c", `XDG_CACHE_HOME=/tmp/polluted XDG_STATE_HOME=/tmp/polluted `+tool+` "arg with spaces" "it's quoted"`)
 		cmd.Env = acpEnv
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -439,6 +461,10 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 		got := string(out)
 		if !strings.Contains(got, "TOOL="+tool+"\n") ||
 			!strings.Contains(got, "HOME="+realHome+"\n") ||
+			!strings.Contains(got, "XDG_CONFIG_HOME="+origXDGConfig+"\n") ||
+			!strings.Contains(got, "XDG_DATA_HOME="+origXDGData+"\n") ||
+			!strings.Contains(got, "XDG_CACHE_HOME=UNSET\n") ||
+			!strings.Contains(got, "XDG_STATE_HOME=UNSET\n") ||
 			!strings.Contains(got, "ARG=<arg with spaces>\n") ||
 			!strings.Contains(got, "ARG=<it's quoted>\n") {
 			t.Fatalf("%s unexpected output:\n%s", tool, got)
@@ -478,7 +504,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		})
 
 		var gotURL string
-		res, err := a.AccountSignIn(ctx(t), id, "", func(ch app.SignInChallenge) (string, error) {
+		res, err := a.AccountSignIn(ctx(t), id, "", func(_ context.Context, ch app.SignInChallenge) (string, error) {
 			gotURL = ch.URL
 			return "auth-code-123", nil
 		})
@@ -524,7 +550,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 			pluginDir := t.TempDir()
 			id := uri.NewID().String()
 			a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{AuthURL: badURL})
-			res, err := a.AccountSignIn(ctx(t), id, "", func(app.SignInChallenge) (string, error) {
+			res, err := a.AccountSignIn(ctx(t), id, "", func(context.Context, app.SignInChallenge) (string, error) {
 				t.Fatalf("challenge called for invalid URL %q", badURL)
 				return "", nil
 			})
@@ -538,7 +564,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		a, _ := newTestAgent(t, t.TempDir(), t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{
 			ForceSignedInEmail: "leaked@example.com",
 		})
-		res, err := a.AccountSignIn(ctx(t), uri.NewID().String(), "", func(app.SignInChallenge) (string, error) {
+		res, err := a.AccountSignIn(ctx(t), uri.NewID().String(), "", func(context.Context, app.SignInChallenge) (string, error) {
 			t.Fatal("challenge must not run when isolated home is already signed in")
 			return "", nil
 		})
@@ -557,7 +583,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				a, _ := newTestAgent(t, t.TempDir(), t.TempDir(), fakeOptions(t, googleTier), tc.cfg)
-				res, err := a.AccountSignIn(ctx(t), uri.NewID().String(), "", func(app.SignInChallenge) (string, error) {
+				res, err := a.AccountSignIn(ctx(t), uri.NewID().String(), "", func(context.Context, app.SignInChallenge) (string, error) {
 					return "code", nil
 				})
 				if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInNoCredFile {
@@ -577,7 +603,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 			MutateDefaultHome:  realHome,
 			MutateDefaultEmail: "oops@example.com",
 		})
-		res, err := a.AccountSignIn(ctx(t), id, "", func(app.SignInChallenge) (string, error) {
+		res, err := a.AccountSignIn(ctx(t), id, "", func(context.Context, app.SignInChallenge) (string, error) {
 			return "code", nil
 		})
 		if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInDefaultChanged {
@@ -597,12 +623,18 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{HangBeforeCode: true})
 		a.signInTimeout = 200 * time.Millisecond
 
-		res, err := a.AccountSignIn(ctx(t), id, "", func(app.SignInChallenge) (string, error) {
-			time.Sleep(2 * time.Second)
-			return "code", nil
+		var challengeCanceled, challengeReturned atomic.Bool
+		res, err := a.AccountSignIn(ctx(t), id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
+			defer challengeReturned.Store(true)
+			<-chCtx.Done()
+			challengeCanceled.Store(true)
+			return "", chCtx.Err()
 		})
 		if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInTimeout {
 			t.Fatalf("timeout got %+v, %v", res, err)
+		}
+		if !challengeCanceled.Load() || !challengeReturned.Load() {
+			t.Fatalf("challenge did not observe cancel and return before AccountSignIn exited: canceled=%v returned=%v", challengeCanceled.Load(), challengeReturned.Load())
 		}
 		entries, _ := os.ReadDir(filepath.Join(pluginDir, "accounts", id))
 		for _, e := range entries {
@@ -614,12 +646,19 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		// Canceled context while waiting for challenge.
 		cctx, cancel := context.WithCancel(ctx(t))
 		a2, _ := newTestAgent(t, t.TempDir(), realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
-		res2, err := a2.AccountSignIn(cctx, id, "", func(app.SignInChallenge) (string, error) {
+		var cancelObserved, cancelReturned atomic.Bool
+		res2, err := a2.AccountSignIn(cctx, id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
+			defer cancelReturned.Store(true)
 			cancel()
-			return "", context.Canceled
+			<-chCtx.Done()
+			cancelObserved.Store(true)
+			return "", chCtx.Err()
 		})
 		if err != nil || res2.GetSignedIn() || res2.GetProblem() != errSignInCanceled {
 			t.Fatalf("cancel got %+v, %v", res2, err)
+		}
+		if !cancelObserved.Load() || !cancelReturned.Load() {
+			t.Fatalf("challenge did not observe cancel and return on ctx cancel")
 		}
 	})
 
@@ -633,7 +672,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				a, _ := newTestAgent(t, t.TempDir(), t.TempDir(), fakeOptions(t, googleTier), tc.cfg)
-				res, err := a.AccountSignIn(ctx(t), uri.NewID().String(), "", func(app.SignInChallenge) (string, error) {
+				res, err := a.AccountSignIn(ctx(t), uri.NewID().String(), "", func(context.Context, app.SignInChallenge) (string, error) {
 					return "SUPER-SECRET-AUTH-CODE", nil
 				})
 				if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInFailed {
@@ -670,7 +709,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 
 		// 1) Empty expectedEmail must be refused.
 		a, cfgPath := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{LoginEmail: "alice@example.com"})
-		res, err := a.AccountSignIn(ctx(t), id, "", func(app.SignInChallenge) (string, error) {
+		res, err := a.AccountSignIn(ctx(t), id, "", func(context.Context, app.SignInChallenge) (string, error) {
 			t.Fatal("challenge must not run when expectedEmail is empty on re-login")
 			return "", nil
 		})
@@ -683,7 +722,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		if err := os.WriteFile(cfgPath, b, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		res, err = a.AccountSignIn(ctx(t), id, "alice@example.com", func(app.SignInChallenge) (string, error) {
+		res, err = a.AccountSignIn(ctx(t), id, "alice@example.com", func(context.Context, app.SignInChallenge) (string, error) {
 			return "code-bob", nil
 		})
 		if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInDifferentEmail {
@@ -698,7 +737,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		if err := os.WriteFile(cfgPath, b, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		res, err = a.AccountSignIn(ctx(t), id, "alice@example.com", func(app.SignInChallenge) (string, error) {
+		res, err = a.AccountSignIn(ctx(t), id, "alice@example.com", func(context.Context, app.SignInChallenge) (string, error) {
 			return "code-alice", nil
 		})
 		if err != nil || !res.GetSignedIn() || res.GetAccount().GetEmail() != "Alice@example.com" {
@@ -1042,4 +1081,398 @@ func (o *gateOutput) Live(app.Live) error {
 	default:
 	}
 	return nil
+}
+
+func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	id := uri.NewID().String()
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
+		LoginEmail: "alice@example.com",
+	})
+
+	// 1) During sign-in: Turn, Compact, AccountDelete, AccountPlanLimits,
+	// external AccountProbe, and a second AccountSignIn all return errAccountBusy.
+	inChallenge := make(chan struct{})
+	releaseChallenge := make(chan struct{})
+	signInDone := make(chan error, 1)
+	go func() {
+		res, err := a.AccountSignIn(ctx(t), id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
+			close(inChallenge)
+			select {
+			case <-releaseChallenge:
+				return "ok-code", nil
+			case <-chCtx.Done():
+				return "", chCtx.Err()
+			}
+		})
+		if err == nil && !res.GetSignedIn() {
+			err = errors.New(res.GetProblem())
+		}
+		signInDone <- err
+	}()
+	<-inChallenge
+
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "s1", Cwd: t.TempDir(), Provider: accountProvider(id)}, app.Prompt{Text: "hi"}, &output{}); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("Turn during sign-in = %v, want errAccountBusy", err)
+	}
+	if err := a.Compact(ctx(t), app.SessionRef{ID: "s1", Cwd: t.TempDir(), Provider: accountProvider(id)}, &output{}); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("Compact during sign-in = %v, want errAccountBusy", err)
+	}
+	if err := a.AccountDelete(ctx(t), id); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("AccountDelete during sign-in = %v, want errAccountBusy", err)
+	}
+	if _, err := a.AccountPlanLimits(ctx(t), accountProvider(id), false); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("AccountPlanLimits during sign-in = %v, want errAccountBusy", err)
+	}
+	if _, err := a.AccountProbe(ctx(t), id, false); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("external AccountProbe during sign-in = %v, want errAccountBusy", err)
+	}
+	if _, err := a.AccountSignIn(ctx(t), id, "", func(context.Context, app.SignInChallenge) (string, error) { return "", nil }); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("concurrent AccountSignIn = %v, want errAccountBusy", err)
+	}
+
+	// Releasing challenge lets sign-in finish and run its own internal probe cleanly.
+	close(releaseChallenge)
+	if err := <-signInDone; err != nil {
+		t.Fatalf("AccountSignIn failed: %v", err)
+	}
+
+	// 2) While a turn is running on id: AccountDelete and AccountSignIn return
+	// errAccountBusy and do NOT cancel the turn; SetPermission hits id itself
+	// (never default).
+	gate := filepath.Join(t.TempDir(), "turn-gate")
+	out := &gateOutput{boundCh: make(chan string, 1), liveCh: make(chan struct{}, 1)}
+	turnDone := make(chan error, 1)
+	ref := app.SessionRef{ID: "busy-turn", Cwd: t.TempDir(), Provider: accountProvider(id)}
+	go func() {
+		turnDone <- a.Turn(ctx(t), ref, app.Prompt{Text: "gate " + gate}, out)
+	}()
+	native := <-out.boundCh
+	<-out.liveCh
+
+	if err := a.AccountDelete(ctx(t), id); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("AccountDelete during running turn = %v, want errAccountBusy", err)
+	}
+	if _, err := a.AccountSignIn(ctx(t), id, "alice@example.com", func(context.Context, app.SignInChallenge) (string, error) { return "", nil }); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("AccountSignIn during running turn = %v, want errAccountBusy", err)
+	}
+	// Active added account SetPermission succeeds on itself (not default).
+	if err := a.SetPermission(ctx(t), app.SessionRef{ID: "busy-turn", Native: native, Permission: "plan", Provider: accountProvider(id)}); err != nil {
+		t.Fatalf("SetPermission on active added account failed: %v", err)
+	}
+
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-turnDone; err != nil {
+		t.Fatalf("running turn was disturbed: %v", err)
+	}
+
+	// 3) Detached holder left after restart (BEFORE Reattach): AccountDelete and
+	// AccountSignIn must see HasHeldTurn, return errAccountBusy, and NOT kill it.
+	holds, err := os.MkdirTemp("", "vh-busy-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(holds) })
+
+	holdGate := filepath.Join(t.TempDir(), "hold-gate")
+	oJSON, _ := json.Marshal(fakeOptions(t, googleTier))
+	holdDir := t.TempDir()
+	holdEnv := []string{"HOME=" + realHome, "PATH=" + os.Getenv("PATH"), fakeEnv + "=" + string(oJSON)}
+	before, err := New(ctx(t), Config{
+		Path: os.Args[0], Dir: holdDir, Home: filepath.Join(realHome, ".gemini", "antigravity-cli"),
+		Env: holdEnv, Holds: holds, Holder: []string{os.Args[0], "agent-hold"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	hOut := &gateOutput{boundCh: make(chan string, 1), liveCh: make(chan struct{}, 1)}
+	hRef := app.SessionRef{ID: "held-1", Cwd: t.TempDir(), Provider: accountProvider(id)}
+	hDone := make(chan error, 1)
+	go func() { hDone <- before.Turn(turnCtx, hRef, app.Prompt{Text: "gate " + holdGate}, hOut) }()
+	hRef.Native = <-hOut.boundCh
+	<-hOut.liveCh
+	detach(app.ErrDetached)
+	if err := <-hDone; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach turn = %v", err)
+	}
+	before.Detach()
+
+	after, err := New(ctx(t), Config{
+		Path: os.Args[0], Dir: holdDir, Home: filepath.Join(realHome, ".gemini", "antigravity-cli"),
+		Env: holdEnv, Holds: holds, Holder: []string{os.Args[0], "agent-hold"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer after.Close()
+
+	if err := after.AccountDelete(ctx(t), id); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("AccountDelete on unadopted held turn = %v, want errAccountBusy", err)
+	}
+	if _, err := after.AccountSignIn(ctx(t), id, "alice@example.com", func(context.Context, app.SignInChallenge) (string, error) { return "", nil }); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("AccountSignIn on unadopted held turn = %v, want errAccountBusy", err)
+	}
+	// Holder must still be alive so Reattach completes cleanly.
+	reDone := make(chan error, 1)
+	go func() { reDone <- after.Reattach(ctx(t), hRef, &output{}) }()
+	if err := os.WriteFile(holdGate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reDone; err != nil {
+		t.Fatalf("Reattach after busy checks failed: %v", err)
+	}
+}
+
+func TestDeleteInterleavedWithRuntimeInitAndDetachWithSignIn(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	id := uri.NewID().String()
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+
+	// Interleave runtimeForID with AccountDelete using channels (zero sleeps).
+	initEntered := make(chan struct{})
+	releaseInit := make(chan struct{})
+	a.onBeforeInit = func(got string) {
+		if got == id {
+			close(initEntered)
+			<-releaseInit
+		}
+	}
+
+	initErrCh := make(chan error, 1)
+	go func() {
+		_, err := a.runtimeForID(ctx(t), id, false)
+		initErrCh <- err
+	}()
+	<-initEntered
+
+	// Start AccountDelete while init is in progress; it sets deleting[id]=true
+	// and waits on initWait[id] before removing the directory.
+	delEnteredRemove := make(chan struct{})
+	releaseDelete := make(chan struct{})
+	a.onBeforeDeleteRemove = func(got string) {
+		if got == id {
+			close(delEnteredRemove)
+			<-releaseDelete
+		}
+	}
+	delErrCh := make(chan error, 1)
+	go func() {
+		delErrCh <- a.AccountDelete(ctx(t), id)
+	}()
+
+	// Wait until AccountDelete sets deleting[id]=true so init observes it.
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		a.mu.Lock()
+		del := a.deleting[id]
+		a.mu.Unlock()
+		if del {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("AccountDelete never set deleting flag")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(releaseInit)
+
+	if err := <-initErrCh; !errors.Is(err, errAccountBusy) {
+		t.Fatalf("init racing with delete returned %v, want errAccountBusy", err)
+	}
+	// While delete is mid-removal, a new runtimeForID must be rejected busy.
+	<-delEnteredRemove
+	if _, err := a.runtimeForID(ctx(t), id, false); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("runtimeForID during delete removal = %v, want errAccountBusy", err)
+	}
+	close(releaseDelete)
+	if err := <-delErrCh; err != nil {
+		t.Fatalf("AccountDelete failed: %v", err)
+	}
+	a.mu.Lock()
+	_, reinserted := a.accounts[id]
+	a.mu.Unlock()
+	if reinserted {
+		t.Fatal("runtime was reinserted into a deleted account")
+	}
+
+	// Detach sets closed, cancels active sign-in, and waits for challenge + subprocess cleanup.
+	a2, _ := newTestAgent(t, t.TempDir(), realHome, fakeOptions(t, googleTier), fakeCLIConfig{HangBeforeCode: true})
+	id2 := uri.NewID().String()
+	chStarted := make(chan struct{})
+	var chCanceled, chReturned atomic.Bool
+	siDone := make(chan *apppb.PluginAccountSignInResult, 1)
+	go func() {
+		res, _ := a2.AccountSignIn(ctx(t), id2, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
+			close(chStarted)
+			defer chReturned.Store(true)
+			<-chCtx.Done()
+			chCanceled.Store(true)
+			return "", chCtx.Err()
+		})
+		siDone <- res
+	}()
+	<-chStarted
+
+	// Concurrent turn on another account racing with Detach must not race under -race.
+	turnDone := make(chan error, 1)
+	go func() {
+		turnDone <- a2.Turn(ctx(t), app.SessionRef{ID: "race", Cwd: t.TempDir(), Provider: accountProvider(uri.NewID().String())}, app.Prompt{Text: "hi"}, &output{})
+	}()
+	a2.Detach()
+	if !chCanceled.Load() || !chReturned.Load() {
+		t.Fatalf("Detach returned before sign-in challenge canceled and exited: canceled=%v returned=%v", chCanceled.Load(), chReturned.Load())
+	}
+	<-siDone
+	<-turnDone
+	if _, err := a2.runtimeForID(ctx(t), uri.NewID().String(), false); err == nil {
+		t.Fatal("runtimeForID succeeded after Detach")
+	}
+}
+
+func TestStopRestingDoesNotKillInFlightDiscovery(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	gateFile := filepath.Join(t.TempDir(), "discover-gate")
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a", "gemini-b"}
+	o.GateModel = map[string]string{"gemini-b": gateFile}
+
+	a, _ := newTestAgent(t, pluginDir, realHome, o, fakeCLIConfig{})
+	id := uri.NewID().String()
+	rt, err := a.runtimeForID(ctx(t), id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	discDone := make(chan error, 1)
+	go func() {
+		discDone <- rt.discoverModels(ctx(t), true)
+	}()
+
+	// Wait until discovery enters activity and starts the ACP process.
+	deadline := time.Now().Add(5 * time.Second)
+	for !rt.acp.Busy() {
+		if time.Now().After(deadline) {
+			t.Fatal("discovery never marked runtime busy")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	// StopResting must NOT kill the in-flight discovery process.
+	if err := a.StopResting(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(gateFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-discDone; err != nil {
+		t.Fatalf("StopResting broke in-flight discoverModels: %v", err)
+	}
+}
+
+func TestRecordingOwnershipPreventsCrossAccountReadsAndResumes(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+
+	idA := uri.NewID().String()
+	idB := uri.NewID().String()
+	outA := &output{}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "sA", Cwd: t.TempDir(), Provider: accountProvider(idA)}, app.Prompt{Text: "secret-for-A"}, outA); err != nil {
+		t.Fatal(err)
+	}
+	nativeA := outA.bound
+
+	// Owner A sees its transcript and can resume/compact.
+	if tr := a.Transcript(app.SessionRef{ID: "sA", Native: nativeA, Provider: accountProvider(idA)}); tr.Path == "" {
+		t.Fatal("owner A could not see its own transcript")
+	}
+
+	// Default ("") and account B MUST treat A's recording as absent across Transcript, Turn, Compact, Reattach.
+	for _, wrong := range []*app.Provider{nil, accountProvider(idB)} {
+		ref := app.SessionRef{ID: "cross", Native: nativeA, Cwd: t.TempDir(), Provider: wrong}
+		if tr := a.Transcript(ref); tr.Path != "" {
+			t.Fatalf("Transcript leaked A's recording to %v: %q", wrong, tr.Path)
+		}
+		if err := a.Turn(ctx(t), ref, app.Prompt{Text: "steal"}, &output{}); err == nil {
+			t.Fatalf("Turn resumed A's recording under %v", wrong)
+		}
+		if err := a.Compact(ctx(t), ref, &output{}); err == nil {
+			t.Fatalf("Compact ran on A's recording under %v", wrong)
+		}
+		if err := a.Reattach(ctx(t), ref, &output{}); !errors.Is(err, app.ErrNoTurn) {
+			t.Fatalf("Reattach on A's recording under %v = %v, want ErrNoTurn", wrong, err)
+		}
+	}
+
+	// Legacy recording without an account field belongs to default (""), not to idA.
+	legacyNative := "legacy-default-session"
+	legacyPath := filepath.Join(pluginDir, "transcripts", legacyNative+".jsonl")
+	if err := os.WriteFile(legacyPath, []byte(`{"id":"1","kind":"user","text":"legacy"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tr := a.Transcript(app.SessionRef{ID: "leg", Native: legacyNative}); tr.Path == "" {
+		t.Fatal("default login could not read legacy recording")
+	}
+	if tr := a.Transcript(app.SessionRef{ID: "leg", Native: legacyNative, Provider: accountProvider(idA)}); tr.Path != "" {
+		t.Fatalf("added account read legacy default recording: %q", tr.Path)
+	}
+}
+
+func TestSignInURLANSIPunctuationStatusParsingAndClearEmailOnSignOut(t *testing.T) {
+	// ANSI-colored URL with trailing punctuation parses cleanly.
+	raw := "Open:\n\x1b[36mhttps://accounts.google.com/o/oauth2/v2/auth?x=1&y=2.\x1b[0m\n"
+	gotURL, prob := readSignInURL(strings.NewReader(raw))
+	if prob != "" || gotURL != "https://accounts.google.com/o/oauth2/v2/auth?x=1&y=2" {
+		t.Fatalf("readSignInURL = (%q, %q)", gotURL, prob)
+	}
+
+	// parseStatusOutput handles emails both with and without "(Google OAuth)" suffix.
+	for _, tc := range []struct {
+		out   string
+		email string
+	}{
+		{"Signed in as alice@example.com (Google OAuth).\n", "alice@example.com"},
+		{"Signed in as bob@example.com.\n", "bob@example.com"},
+		{"Signed in as carol@example.com\n", "carol@example.com"},
+	} {
+		email, ok := parseStatusOutput([]byte(tc.out))
+		if !ok || email != tc.email {
+			t.Errorf("parseStatusOutput(%q) = (%q, %v), want (%q, true)", tc.out, email, ok, tc.email)
+		}
+	}
+
+	// Probe clears cached email when the account becomes signed out.
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	id := uri.NewID().String()
+	acctHome := filepath.Join(pluginDir, "accounts", id, "home")
+	tokPath := writeSyntheticToken(t, acctHome, "alice@example.com", "tok")
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+
+	res1, err := a.AccountProbe(ctx(t), id, false)
+	if err != nil || res1.GetSignedOut() || res1.GetAccount().GetEmail() != "alice@example.com" {
+		t.Fatalf("initial probe = %+v, %v", res1, err)
+	}
+	if err := os.Remove(tokPath); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := a.AccountProbe(ctx(t), id, false)
+	if err != nil || !res2.GetSignedOut() {
+		t.Fatalf("signed-out probe = %+v, %v", res2, err)
+	}
+	a.mu.Lock()
+	rt := a.accounts[id]
+	a.mu.Unlock()
+	rt.mu.Lock()
+	cached := rt.email
+	rt.mu.Unlock()
+	if cached != "" {
+		t.Fatalf("cached email was not cleared on sign-out: %q", cached)
+	}
 }

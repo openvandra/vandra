@@ -15,11 +15,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acpagent"
 	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
 	"github.com/Bowl42/vandra/internal/app/internal/uri"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -45,6 +47,16 @@ const (
 	errSignInMissingEmail    = "re-login requires a known email; delete and recreate this account"
 	errSignInInvalidCode     = "invalid authorization code"
 	errSignInBusy            = "account sign-in already in progress"
+)
+
+var (
+	xdgVars = []string{
+		"XDG_CONFIG_HOME",
+		"XDG_DATA_HOME",
+		"XDG_CACHE_HOME",
+		"XDG_STATE_HOME",
+	}
+	ansiPattern = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))`)
 )
 
 // homeSymlinks are top-level entries from the real home symlinked into an
@@ -85,7 +97,7 @@ func (a *Agent) runtimeFor(ctx context.Context, p *app.Provider) (*accountRuntim
 	if id == "" {
 		return a.defaultRT, nil
 	}
-	return a.runtimeForID(ctx, id)
+	return a.runtimeForID(ctx, id, false)
 }
 
 func (a *Agent) runtimeForReattach(ctx context.Context, p *app.Provider) (*accountRuntime, error) {
@@ -101,6 +113,10 @@ func (a *Agent) runtimeForReattach(ctx context.Context, p *app.Provider) (*accou
 		a.mu.Unlock()
 		return nil, errors.New("agy-acp: agent is closed")
 	}
+	if a.deleting[id] || a.signing[id] != nil {
+		a.mu.Unlock()
+		return nil, errAccountBusy
+	}
 	rt := a.accounts[id]
 	a.mu.Unlock()
 	if rt != nil {
@@ -114,68 +130,106 @@ func (a *Agent) runtimeForReattach(ctx context.Context, p *app.Provider) (*accou
 	if !exists {
 		return nil, app.ErrNoTurn
 	}
-	return a.runtimeForID(ctx, id)
+	return a.runtimeForID(ctx, id, false)
 }
 
-func (a *Agent) runtimeForID(_ context.Context, id string) (*accountRuntime, error) {
+func (a *Agent) runtimeForID(ctx context.Context, id string, allowDuringSignIn bool) (*accountRuntime, error) {
 	if !uri.ValidID(id) {
 		return nil, errors.New("agy-acp: invalid account id")
 	}
 	if a.dir == "" {
 		return nil, errors.New("agy-acp: plugin directory not configured")
 	}
-	a.mu.Lock()
-	if a.closed {
+	for {
+		a.mu.Lock()
+		if a.closed {
+			a.mu.Unlock()
+			return nil, errors.New("agy-acp: agent is closed")
+		}
+		if a.deleting[id] {
+			a.mu.Unlock()
+			return nil, errAccountBusy
+		}
+		if !allowDuringSignIn && a.signing[id] != nil {
+			a.mu.Unlock()
+			return nil, errAccountBusy
+		}
+		if rt := a.accounts[id]; rt != nil {
+			a.mu.Unlock()
+			return rt, nil
+		}
+		if waitCh := a.initWait[id]; waitCh != nil {
+			a.mu.Unlock()
+			select {
+			case <-waitCh:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		waitCh := make(chan struct{})
+		a.initWait[id] = waitCh
 		a.mu.Unlock()
-		return nil, errors.New("agy-acp: agent is closed")
-	}
-	if rt := a.accounts[id]; rt != nil {
+
+		var rt *accountRuntime
+		var initErr error
+		if hook := a.onBeforeInit; hook != nil {
+			hook(id)
+		}
+		acctDir, acctHome, settingsDir, wrapperBin, err := a.prepareAccountHome(id, a.wrapOS == "darwin")
+		if err != nil {
+			initErr = err
+		} else {
+			planEnv := a.accountEnv(acctHome, "")
+			acpEnv := a.accountEnv(acctHome, wrapperBin)
+			rt, initErr = a.newRuntime(
+				context.Background(),
+				id,
+				acctDir,
+				acctHome,
+				settingsDir,
+				acpEnv,
+				planEnv,
+				filepath.Join(acctDir, accountKeptFile),
+				a.holdKey(id),
+				true,
+			)
+		}
+
+		a.mu.Lock()
+		delete(a.initWait, id)
+		close(waitCh)
+		if a.closed {
+			a.mu.Unlock()
+			if rt != nil {
+				rt.close()
+			}
+			return nil, errors.New("agy-acp: agent is closed")
+		}
+		if a.deleting[id] || (!allowDuringSignIn && a.signing[id] != nil) {
+			a.mu.Unlock()
+			if rt != nil {
+				rt.close()
+			}
+			return nil, errAccountBusy
+		}
+		if initErr != nil {
+			a.mu.Unlock()
+			return nil, initErr
+		}
+		a.accounts[id] = rt
 		a.mu.Unlock()
 		return rt, nil
 	}
-	a.mu.Unlock()
-
-	acctDir, acctHome, settingsDir, wrapperBin, err := a.prepareAccountHome(id, a.wrapOS == "darwin")
-	if err != nil {
-		return nil, err
-	}
-	planEnv := a.accountEnv(acctHome, "")
-	acpEnv := a.accountEnv(acctHome, wrapperBin)
-	rt, err := a.newRuntime(
-		context.Background(),
-		id,
-		acctDir,
-		acctHome,
-		settingsDir,
-		acpEnv,
-		planEnv,
-		filepath.Join(acctDir, accountKeptFile),
-		a.holdKey(id),
-		true,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		rt.close()
-		return nil, errors.New("agy-acp: agent is closed")
-	}
-	if existing := a.accounts[id]; existing != nil {
-		a.mu.Unlock()
-		rt.close()
-		return existing, nil
-	}
-	a.accounts[id] = rt
-	a.mu.Unlock()
-	return rt, nil
 }
 
 // AccountProbe checks whether the isolated account is signed in, updates its
 // email, and when discover is true learns its tier and model catalog.
 func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+	return a.accountProbe(ctx, providerID, discover, false)
+}
+
+func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, allowDuringSignIn bool) (*apppb.PluginAccountProbeResult, error) {
 	if !uri.ValidID(providerID) {
 		return nil, errors.New("agy-acp: invalid account id")
 	}
@@ -183,10 +237,26 @@ func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bo
 		return nil, errors.New("agy-acp: plugin directory not configured")
 	}
 	a.mu.Lock()
-	closed := a.closed
-	a.mu.Unlock()
-	if closed {
+	if a.closed {
+		a.mu.Unlock()
 		return nil, errors.New("agy-acp: agent is closed")
+	}
+	if a.deleting[providerID] || (!allowDuringSignIn && a.signing[providerID] != nil) {
+		a.mu.Unlock()
+		return nil, errAccountBusy
+	}
+	a.mu.Unlock()
+
+	clearCachedEmail := func() {
+		a.mu.Lock()
+		rt := a.accounts[providerID]
+		a.mu.Unlock()
+		if rt != nil {
+			rt.mu.Lock()
+			rt.email = ""
+			rt.tier = Tier{}
+			rt.mu.Unlock()
+		}
 	}
 
 	exists, err := verifyRealDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
@@ -194,6 +264,7 @@ func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bo
 		return nil, err
 	}
 	if !exists {
+		clearCachedEmail()
 		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
 	}
 	acctDir := filepath.Join(a.dir, "accounts", providerID)
@@ -205,6 +276,7 @@ func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bo
 		return nil, err
 	}
 	if !tokExists || tokSize == 0 {
+		clearCachedEmail()
 		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
 	}
 
@@ -214,10 +286,11 @@ func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bo
 		return nil, err
 	}
 	if !signedIn {
+		clearCachedEmail()
 		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
 	}
 
-	rt, err := a.runtimeForID(ctx, providerID)
+	rt, err := a.runtimeForID(ctx, providerID, allowDuringSignIn)
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +301,7 @@ func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bo
 	if discover {
 		if err := rt.discoverModels(ctx, true); err != nil {
 			if errors.Is(err, app.ErrOAuthExpired) {
+				clearCachedEmail()
 				return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
 			}
 			return nil, err
@@ -256,7 +330,7 @@ func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bo
 func (a *Agent) AccountSignIn(
 	ctx context.Context,
 	providerID, expectedEmail string,
-	challenge func(app.SignInChallenge) (string, error),
+	challenge func(context.Context, app.SignInChallenge) (string, error),
 ) (*apppb.PluginAccountSignInResult, error) {
 	if !uri.ValidID(providerID) {
 		return nil, errors.New("agy-acp: invalid account id")
@@ -268,22 +342,49 @@ func (a *Agent) AccountSignIn(
 		return nil, errors.New("agy-acp: sign-in challenge handler required")
 	}
 
-	a.mu.Lock()
-	if a.closed {
+	var signCtx context.Context
+	var signCancel context.CancelFunc
+	for {
+		a.mu.Lock()
+		if a.closed {
+			a.mu.Unlock()
+			return nil, errors.New("agy-acp: agent is closed")
+		}
+		if a.signing[providerID] != nil || a.deleting[providerID] {
+			a.mu.Unlock()
+			return nil, errAccountBusy
+		}
+		if waitCh := a.initWait[providerID]; waitCh != nil {
+			a.mu.Unlock()
+			select {
+			case <-waitCh:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if rt := a.accounts[providerID]; rt != nil && rt.acp.Busy() {
+			a.mu.Unlock()
+			return nil, errAccountBusy
+		}
+		signCtx, signCancel = context.WithCancel(ctx)
+		a.signing[providerID] = signCancel
+		a.signInWG.Add(1)
 		a.mu.Unlock()
-		return nil, errors.New("agy-acp: agent is closed")
+		break
 	}
-	if a.signing[providerID] {
-		a.mu.Unlock()
-		return &apppb.PluginAccountSignInResult{Problem: errSignInBusy}, nil
-	}
-	a.signing[providerID] = true
-	a.mu.Unlock()
 	defer func() {
+		signCancel()
 		a.mu.Lock()
 		delete(a.signing, providerID)
 		a.mu.Unlock()
+		a.signInWG.Done()
 	}()
+
+	// Refuse sign-in if an earlier Node left an unclaimed running turn on this account.
+	if acpagent.HasHeldTurn(signCtx, a.cfg.Holds, a.holdKey(providerID), providerID) {
+		return nil, errAccountBusy
+	}
 
 	// Re-login guard: if a credential file already exists, refuse to overwrite
 	// it without a known expected email.
@@ -333,22 +434,22 @@ func (a *Agent) AccountSignIn(
 	defaultEnv := a.defaultStatusEnv()
 
 	// Pre-check 1: record default login state before running login.
-	defaultBeforeEmail, defaultBeforeSignedIn, err := a.runStatus(ctx, a.dir, defaultEnv)
+	defaultBeforeEmail, defaultBeforeSignedIn, err := a.runStatus(signCtx, a.dir, defaultEnv)
 	if err != nil {
-		return signInProblem(ctx, err), nil
+		return signInProblem(signCtx, err), nil
 	}
 
 	// Pre-check 2: fresh isolated HOME must not report signed in.
-	_, isoSignedIn, err := a.runStatus(ctx, stagingDir, stagingEnv)
+	_, isoSignedIn, err := a.runStatus(signCtx, stagingDir, stagingEnv)
 	if err != nil {
-		return signInProblem(ctx, err), nil
+		return signInProblem(signCtx, err), nil
 	}
 	if isoSignedIn {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInAlreadyIsolated}, nil
 	}
 
 	// Run headless `agy login --no-browser` in stagingDir.
-	if problem := a.runSignInProcess(ctx, stagingDir, stagingEnv, challenge); problem != "" {
+	if problem := a.runSignInProcess(signCtx, stagingDir, stagingEnv, challenge); problem != "" {
 		return &apppb.PluginAccountSignInResult{Problem: problem}, nil
 	}
 
@@ -367,18 +468,18 @@ func (a *Agent) AccountSignIn(
 	}
 
 	// Post-check 2: staging HOME must now report signed in.
-	newEmail, stagingSignedIn, err := a.runStatus(ctx, stagingDir, stagingEnv)
+	newEmail, stagingSignedIn, err := a.runStatus(signCtx, stagingDir, stagingEnv)
 	if err != nil {
-		return signInProblem(ctx, err), nil
+		return signInProblem(signCtx, err), nil
 	}
 	if !stagingSignedIn {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
 
 	// Post-check 3: default login must be unchanged.
-	defaultAfterEmail, defaultAfterSignedIn, err := a.runStatus(ctx, a.dir, defaultEnv)
+	defaultAfterEmail, defaultAfterSignedIn, err := a.runStatus(signCtx, a.dir, defaultEnv)
 	if err != nil {
-		return signInProblem(ctx, err), nil
+		return signInProblem(signCtx, err), nil
 	}
 	if defaultAfterSignedIn != defaultBeforeSignedIn || !strings.EqualFold(defaultAfterEmail, defaultBeforeEmail) {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInDefaultChanged}, nil
@@ -389,8 +490,27 @@ func (a *Agent) AccountSignIn(
 		return &apppb.PluginAccountSignInResult{Problem: errSignInDifferentEmail}, nil
 	}
 
+	// Re-check busy/closed right before committing.
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return &apppb.PluginAccountSignInResult{Problem: errSignInCanceled}, nil
+	}
+	if a.deleting[providerID] {
+		a.mu.Unlock()
+		return nil, errAccountBusy
+	}
+	if rt := a.accounts[providerID]; rt != nil && rt.acp.Busy() {
+		a.mu.Unlock()
+		return nil, errAccountBusy
+	}
+	a.mu.Unlock()
+	if acpagent.HasHeldTurn(signCtx, a.cfg.Holds, a.holdKey(providerID), providerID) {
+		return nil, errAccountBusy
+	}
+
 	// Atomic commit: close any cached runtime for this account, verify the target
-	// chain step by step, and rename the token file without reading its contents.
+	// chain step by step, and rename within an os.Root confined to acctDir.
 	a.dropRuntime(providerID)
 	targetSettings, err := ensureDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
 	if err != nil {
@@ -399,20 +519,28 @@ func (a *Agent) AccountSignIn(
 	if _, _, err := lstatTokenFile(targetSettings); err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
-	targetToken := filepath.Join(targetSettings, oauthTokenFile)
-	if err := os.Rename(stagingToken, targetToken); err != nil {
+	root, err := os.OpenRoot(acctDir)
+	if err != nil {
+		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+	}
+	relFrom := filepath.Join(stagingName, "home", ".gemini", "antigravity-cli", oauthTokenFile)
+	relTo := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenFile)
+	renameErr := root.Rename(relFrom, relTo)
+	_ = root.Close()
+	if renameErr != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
 	_ = os.RemoveAll(stagingDir)
 
-	res, err := a.AccountProbe(ctx, providerID, true)
+	// Run our own probe internally so our signing[providerID] mark does not block it.
+	res, err := a.accountProbe(signCtx, providerID, true, true)
 	if err != nil {
-		if ctx.Err() != nil {
+		if signCtx.Err() != nil {
 			return &apppb.PluginAccountSignInResult{Problem: errSignInCanceled}, nil
 		}
 		// Login already succeeded and committed; fall back to status-only probe
 		// if model discovery hit a transient error.
-		res, err = a.AccountProbe(ctx, providerID, false)
+		res, err = a.accountProbe(signCtx, providerID, false, true)
 		if err != nil {
 			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 		}
@@ -428,9 +556,11 @@ func (a *Agent) AccountSignIn(
 	}, nil
 }
 
-// AccountDelete closes any runtime for providerID and removes its isolated
-// directory without following symlinks or touching the default login.
-func (a *Agent) AccountDelete(_ context.Context, providerID string) error {
+// AccountDelete closes any idle runtime for providerID and removes its isolated
+// directory via os.Root without following symlinks or touching the default login.
+// Returns errAccountBusy if a sign-in or turn (including an unclaimed held turn)
+// is active on providerID.
+func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 	if !uri.ValidID(providerID) {
 		return errors.New("agy-acp: invalid account id")
 	}
@@ -439,16 +569,63 @@ func (a *Agent) AccountDelete(_ context.Context, providerID string) error {
 	}
 
 	a.mu.Lock()
-	if a.signing[providerID] {
+	if a.closed {
 		a.mu.Unlock()
-		return errors.New(errSignInBusy)
+		return errors.New("agy-acp: agent is closed")
 	}
+	if a.signing[providerID] != nil || a.deleting[providerID] {
+		a.mu.Unlock()
+		return errAccountBusy
+	}
+	a.deleting[providerID] = true
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		delete(a.deleting, providerID)
+		a.mu.Unlock()
+	}()
+
+	// Wait for any in-flight initialization of this account to finish before checking/removing.
+	for {
+		a.mu.Lock()
+		waitCh := a.initWait[providerID]
+		a.mu.Unlock()
+		if waitCh == nil {
+			break
+		}
+		select {
+		case <-waitCh:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	a.mu.Lock()
+	if rt := a.accounts[providerID]; rt != nil && rt.acp.Busy() {
+		a.mu.Unlock()
+		return errAccountBusy
+	}
+	a.mu.Unlock()
+
+	if acpagent.HasHeldTurn(ctx, a.cfg.Holds, a.holdKey(providerID), providerID) {
+		return errAccountBusy
+	}
+
+	a.mu.Lock()
 	rt := a.accounts[providerID]
+	if rt != nil && rt.acp.Busy() {
+		a.mu.Unlock()
+		return errAccountBusy
+	}
 	delete(a.accounts, providerID)
 	a.mu.Unlock()
 
 	if rt != nil {
 		rt.close()
+	}
+
+	if hook := a.onBeforeDeleteRemove; hook != nil {
+		hook(providerID)
 	}
 
 	accountsDir := filepath.Join(a.dir, "accounts")
@@ -474,7 +651,13 @@ func (a *Agent) AccountDelete(_ context.Context, providerID string) error {
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return errors.New("agy-acp: account path is not a real directory")
 	}
-	return os.RemoveAll(acctDir)
+
+	root, err := os.OpenRoot(accountsDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return root.RemoveAll(providerID)
 }
 
 func (a *Agent) dropRuntime(providerID string) {
@@ -509,7 +692,7 @@ func (a *Agent) runSignInProcess(
 	ctx context.Context,
 	stagingDir string,
 	stagingEnv []string,
-	challenge func(app.SignInChallenge) (string, error),
+	challenge func(context.Context, app.SignInChallenge) (string, error),
 ) string {
 	timeout := a.signInTimeout
 	if timeout <= 0 {
@@ -607,6 +790,7 @@ func (a *Agent) runSignInProcess(
 		return ctxProblem()
 	}
 
+	chCtx, chCancel := context.WithCancel(lctx)
 	type codeEvent struct {
 		code string
 		err  error
@@ -614,13 +798,14 @@ func (a *Agent) runSignInProcess(
 	codeCh := make(chan codeEvent, 1)
 	go func() {
 		deadline, _ := lctx.Deadline()
-		c, cerr := challenge(app.SignInChallenge{URL: authURL, Expires: deadline})
+		c, cerr := challenge(chCtx, app.SignInChallenge{URL: authURL, Expires: deadline})
 		codeCh <- codeEvent{code: c, err: cerr}
 	}()
 
 	var rawCode string
 	select {
 	case ce := <-codeCh:
+		chCancel()
 		if ce.err != nil {
 			finish(false)
 			if p := ctxProblem(); p != errSignInFailed {
@@ -630,9 +815,13 @@ func (a *Agent) runSignInProcess(
 		}
 		rawCode = ce.code
 	case <-waitCh:
+		chCancel()
+		<-codeCh
 		finish(true)
 		return ctxProblem()
 	case <-lctx.Done():
+		chCancel()
+		<-codeCh
 		finish(false)
 		return ctxProblem()
 	}
@@ -660,13 +849,14 @@ func (a *Agent) runSignInProcess(
 }
 
 // readSignInURL scans stdout up to maxSignInOutput bytes for the first URL
-// line and validates it strictly as https://accounts.google.com/...
+// line, strips ANSI escape codes and trailing punctuation, and validates it
+// strictly as https://accounts.google.com/...
 func readSignInURL(r io.Reader) (authURL, problem string) {
 	br := bufio.NewReader(io.LimitReader(r, maxSignInOutput))
 	for {
 		line, err := br.ReadString('\n')
-		trimmed := strings.TrimSpace(line)
-		if candidate := extractURLCandidate(trimmed); candidate != "" {
+		cleaned := strings.TrimSpace(ansiPattern.ReplaceAllString(line, ""))
+		if candidate := extractURLCandidate(cleaned); candidate != "" {
 			if !validGoogleSignInURL(candidate) {
 				return "", errSignInInvalidURL
 			}
@@ -680,9 +870,11 @@ func readSignInURL(r io.Reader) (authURL, problem string) {
 
 func extractURLCandidate(line string) string {
 	for _, field := range strings.Fields(line) {
-		lower := strings.ToLower(field)
+		trimmed := strings.TrimLeft(field, `(<[{"'`)
+		trimmed = strings.TrimRight(trimmed, `.,;:!?)]}>"'`)
+		lower := strings.ToLower(trimmed)
 		if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
-			return field
+			return trimmed
 		}
 	}
 	return ""
@@ -933,7 +1125,8 @@ func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 	}
 	isStripped := func(k string) bool {
 		switch k {
-		case "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_GENAI_USE_VERTEXAI":
+		case "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_GENAI_USE_VERTEXAI",
+			"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME":
 			return true
 		}
 		if a.wrapOS == "linux" {
@@ -1010,6 +1203,15 @@ func (a *Agent) prepareDarwinWrappers(acctDir string) (string, error) {
 	if strings.ContainsAny(a.realHome, "\x00\n\r") {
 		return "", errors.New("agy-acp: invalid home path")
 	}
+	var xdgBlock strings.Builder
+	for _, key := range xdgVars {
+		val, ok := envLookup(a.baseEnv, key)
+		if ok && !strings.ContainsAny(val, "\x00\n\r") {
+			fmt.Fprintf(&xdgBlock, "export %s=%s\n", key, shellQuote(val))
+		} else {
+			fmt.Fprintf(&xdgBlock, "unset %s\n", key)
+		}
+	}
 	accountsPrefix := filepath.Clean(filepath.Join(a.dir, "accounts"))
 	pathEnv := envValue(a.baseEnv, "PATH")
 	for _, tool := range []string{"git", "gh"} {
@@ -1022,8 +1224,8 @@ func (a *Agent) prepareDarwinWrappers(acctDir string) (string, error) {
 			_ = os.Remove(wrapperPath)
 			continue
 		}
-		script := fmt.Sprintf("#!/bin/sh\nHOME=%s exec %s \"$@\"\n", shellQuote(a.realHome), shellQuote(realBin))
-		if err := writeExecutableFile(wrapperPath, []byte(script)); err != nil {
+		script := fmt.Sprintf("#!/bin/sh\nexport HOME=%s\n%sexec %s \"$@\"\n", shellQuote(a.realHome), xdgBlock.String(), shellQuote(realBin))
+		if err := writeExecutableFile(binDir, tool, wrapperPath, []byte(script)); err != nil {
 			return "", err
 		}
 	}
@@ -1038,16 +1240,33 @@ func ensureRealDirPath(base, name string) (string, error) {
 	return p, nil
 }
 
-func writeExecutableFile(path string, content []byte) error {
-	tmp := path + ".tmp"
-	_ = os.Remove(tmp)
-	if err := os.WriteFile(tmp, content, 0o700); err != nil {
+func writeExecutableFile(dir, tool, path string, content []byte) error {
+	f, err := os.CreateTemp(dir, "."+tool+"-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err := f.Chmod(0o700); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(content); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
+	cleanup = false
 	return nil
 }
 
@@ -1081,6 +1300,11 @@ func lookPathExcluding(name, pathEnv, excludePrefix string) string {
 		fi, err := os.Stat(cand)
 		if err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
 			continue
+		}
+		if resolved, err := filepath.EvalSymlinks(cand); err == nil {
+			if inExcluded(filepath.Dir(resolved)) {
+				continue
+			}
 		}
 		abs, err := filepath.Abs(cand)
 		if err != nil {

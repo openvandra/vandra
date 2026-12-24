@@ -44,9 +44,8 @@ func (rt *accountRuntime) discoverModels(ctx context.Context, learnTier bool) er
 		}
 	}
 	rt.cancelIdleReap()
-	if rt.id != "" {
-		defer rt.scheduleIdleReap()
-	}
+	done := rt.acp.EnterActivity()
+	defer done()
 	p, err := rt.acp.Process(ctx)
 	if err != nil {
 		return err

@@ -561,8 +561,9 @@ message PluginOutCommands {
 
 message PluginOutAccount {
   string out = 1;
-  // account unset clears an earlier report; restrictions are as in
-  // PluginAccount.
+  // account unset clears an earlier report; an empty account.email means
+  // the turn did not observe an email and must not overwrite a stored one.
+  // restrictions are as in PluginAccount.
   AgentAccount account = 2;
   AgentRestrictions restrictions = 3;
 }

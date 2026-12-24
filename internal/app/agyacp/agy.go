@@ -39,6 +39,8 @@ const (
 	defaultIdleReap = 15 * time.Minute
 )
 
+var errAccountBusy = errors.New("agy-acp: account is busy")
+
 // Config says how to run agy.
 type Config struct {
 	// Path is agy's program; empty looks for "agy".
@@ -78,9 +80,16 @@ type Agent struct {
 	signInTimeout time.Duration
 	wrapOS        string
 
+	// Test hooks for deterministic concurrency ordering without sleeps.
+	onBeforeInit         func(id string)
+	onBeforeDeleteRemove func(id string)
+
 	mu       sync.Mutex
-	accounts map[string]*accountRuntime // valid provider ID -> runtime
-	signing  map[string]bool            // provider IDs currently in AccountSignIn
+	accounts map[string]*accountRuntime    // valid provider ID -> runtime
+	signing  map[string]context.CancelFunc // provider IDs currently in AccountSignIn
+	deleting map[string]bool               // provider IDs currently being deleted
+	initWait map[string]chan struct{}      // per-account initialization barrier
+	signInWG sync.WaitGroup                // active AccountSignIn calls
 	closed   bool
 }
 
@@ -160,7 +169,9 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 		signInTimeout: 15 * time.Minute,
 		wrapOS:        runtime.GOOS,
 		accounts:      map[string]*accountRuntime{},
-		signing:       map[string]bool{},
+		signing:       map[string]context.CancelFunc{},
+		deleting:      map[string]bool{},
+		initWait:      map[string]chan struct{}{},
 	}
 	def, err := a.newRuntime(ctx, "", cfg.Dir, realHome, cfg.Home, cfg.Env, cfg.Env, filepath.Join(cfg.Dir, keptFile), "", false)
 	if err != nil {
@@ -242,14 +253,22 @@ func hasKey(env []string) bool {
 
 // envValue returns the last value set for key in env, or empty if unset.
 func envValue(env []string, key string) string {
+	v, _ := envLookup(env, key)
+	return v
+}
+
+// envLookup returns the last value set for key in env and whether key was present.
+func envLookup(env []string, key string) (string, bool) {
 	prefix := key + "="
 	val := ""
+	found := false
 	for _, kv := range env {
 		if len(kv) >= len(prefix) && kv[:len(prefix)] == prefix {
 			val = kv[len(prefix):]
+			found = true
 		}
 	}
-	return val
+	return val, found
 }
 
 func accountIDOf(p *app.Provider) (string, error) {
@@ -402,20 +421,35 @@ func (a *Agent) StopResting(context.Context) error {
 	return nil
 }
 
-// Close ends all plan reads and agy processes across every account.
+// Close cancels any active sign-ins, waits for them to clean up, and ends all
+// plan reads and agy processes across every account.
 func (a *Agent) Close() {
+	cancels, list := a.beginShutdown()
+	for _, cancel := range cancels {
+		cancel()
+	}
+	a.signInWG.Wait()
+	for _, rt := range list {
+		rt.close()
+	}
+}
+
+func (a *Agent) beginShutdown() (cancels []context.CancelFunc, list []*accountRuntime) {
 	a.mu.Lock()
 	a.closed = true
-	list := make([]*accountRuntime, 0, len(a.accounts)+1)
+	for _, cancel := range a.signing {
+		if cancel != nil {
+			cancels = append(cancels, cancel)
+		}
+	}
+	list = make([]*accountRuntime, 0, len(a.accounts)+1)
 	list = append(list, a.defaultRT)
 	for id, rt := range a.accounts {
 		list = append(list, rt)
 		delete(a.accounts, id)
 	}
 	a.mu.Unlock()
-	for _, rt := range list {
-		rt.close()
-	}
+	return cancels, list
 }
 
 func (a *Agent) allRuntimes() []*accountRuntime {

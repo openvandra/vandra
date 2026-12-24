@@ -169,7 +169,8 @@ func Restrictions(k Kind) *apppb.AgentRestrictions {
 }
 
 // parseStatusOutput extracts the signed-in email from `agy login --status`
-// standard output ("Signed in as <email> (Google OAuth).").
+// standard output (e.g. "Signed in as <email> (Google OAuth)." or
+// "Signed in as <email>.").
 func parseStatusOutput(stdout []byte) (email string, signedIn bool) {
 	for _, raw := range strings.Split(string(stdout), "\n") {
 		line := strings.TrimSpace(raw)
@@ -177,8 +178,8 @@ func parseStatusOutput(stdout []byte) (email string, signedIn bool) {
 		if !ok {
 			continue
 		}
-		if idx := strings.Index(rest, " ("); idx > 0 {
-			cand := strings.TrimSpace(rest[:idx])
+		if fields := strings.Fields(rest); len(fields) > 0 {
+			cand := strings.TrimRight(fields[0], ".,;:)")
 			if validEmail(cand) {
 				return cand, true
 			}

@@ -93,6 +93,9 @@ func (r *recorder) write(l line) {
 	if r.err != nil {
 		return
 	}
+	if r.a != nil && r.a.cfg.AccountID != "" {
+		l.Account = r.a.cfg.AccountID
+	}
 	b, err := json.Marshal(l)
 	if err == nil {
 		_, err = r.w.Write(append(b, '\n'))

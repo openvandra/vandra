@@ -241,6 +241,21 @@ func (a *Agent) Close() {
 	a.cleanupHolds()
 }
 
+// Busy reports whether the agent has any in-flight turn or activity,
+// unclaimed detached turn, or active session sink.
+func (a *Agent) Busy() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.inFlight > 0 || a.heldBusyLocked() || !a.sinks.empty()
+}
+
+// EnterActivity marks a non-turn activity (such as model discovery) as
+// in-flight so StopIfIdle does not stop the process mid-operation, and
+// triggers OnIdle once all work finishes.
+func (a *Agent) EnterActivity() func() {
+	return a.enterTurn()
+}
+
 // StopIfIdle ends the agent's program when no turn is in flight or held,
 // keeping the agent usable for future turns. It returns false if work is active.
 func (a *Agent) StopIfIdle() bool {
@@ -267,7 +282,7 @@ func (a *Agent) enterTurn() func() {
 	return func() {
 		a.mu.Lock()
 		a.inFlight--
-		idle := a.inFlight == 0 && !a.heldBusyLocked() && a.proc != nil
+		idle := a.inFlight == 0 && !a.heldBusyLocked() && a.sinks.empty() && a.proc != nil
 		cb := a.OnIdle
 		a.mu.Unlock()
 		if idle && cb != nil {
@@ -278,7 +293,7 @@ func (a *Agent) enterTurn() func() {
 
 func (a *Agent) notifyIdle() {
 	a.mu.Lock()
-	idle := a.inFlight == 0 && !a.heldBusyLocked() && a.proc != nil
+	idle := a.inFlight == 0 && !a.heldBusyLocked() && a.sinks.empty() && a.proc != nil
 	cb := a.OnIdle
 	a.mu.Unlock()
 	if idle && cb != nil {

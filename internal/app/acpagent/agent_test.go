@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
@@ -655,5 +656,66 @@ func TestStopIfIdleRefusesActiveTurn(t *testing.T) {
 	}
 	if !a.StopIfIdle() {
 		t.Fatal("StopIfIdle returned false after turn finished")
+	}
+}
+
+func TestBusyEnterActivityAndRecordingAccount(t *testing.T) {
+	sharedDir := t.TempDir()
+	b, _ := json.Marshal(fakeacp.Options{Dir: t.TempDir()})
+	a, err := New(ctx(t), Config{
+		Name:          "Fake",
+		Lazy:          true,
+		Command:       acp.Command{Path: os.Args[0], Env: fakeChildEnv(fakeEnv + "=" + string(b))},
+		Dir:           t.TempDir(),
+		TranscriptDir: sharedDir,
+		AccountID:     "acct-test-id",
+		AllowProvider: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+
+	var idleCount atomic.Int32
+	a.OnIdle = func() { idleCount.Add(1) }
+
+	if a.Busy() {
+		t.Fatal("fresh lazy agent reported Busy")
+	}
+	done := a.EnterActivity()
+	if !a.Busy() {
+		t.Fatal("agent did not report Busy during EnterActivity")
+	}
+	if _, err := a.Process(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	if a.StopIfIdle() {
+		t.Fatal("StopIfIdle killed process during EnterActivity")
+	}
+	done()
+	if a.Busy() {
+		t.Fatal("agent stayed Busy after EnterActivity release")
+	}
+	if idleCount.Load() != 1 {
+		t.Fatalf("OnIdle calls = %d, want 1", idleCount.Load())
+	}
+
+	// Recording carries AccountID; legacy recording without field returns "".
+	out := &output{}
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Provider: &app.Provider{ID: "acct-test-id", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hello"}, out); err != nil {
+		t.Fatal(err)
+	}
+	owner, exists := RecordingAccount(SavedTranscript(sharedDir, out.bound).Path)
+	if !exists || owner != "acct-test-id" {
+		t.Fatalf("RecordingAccount = (%q, %v), want (acct-test-id, true)", owner, exists)
+	}
+	legacy := filepath.Join(t.TempDir(), "legacy.jsonl")
+	if err := os.WriteFile(legacy, []byte(`{"id":"1","kind":"user","text":"hi"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner, exists = RecordingAccount(legacy)
+	if !exists || owner != "" {
+		t.Fatalf("legacy RecordingAccount = (%q, %v), want ('', true)", owner, exists)
 	}
 }

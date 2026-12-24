@@ -2,13 +2,26 @@ package agyacp
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acpagent"
 )
 
 // Compact has agy summarize s's context by its own /compact on the session's
 // chosen account, which, given nothing more, ends the turn once it has.
 func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
+	id, err := accountIDOf(s.Provider)
+	if err != nil {
+		return err
+	}
+	if s.Native != "" {
+		path := acpagent.SavedTranscript(a.dir, s.Native).Path
+		owner, exists := acpagent.RecordingAccount(path)
+		if !exists || owner != id {
+			return errors.New("agy-acp: session does not belong to this account")
+		}
+	}
 	rt, err := a.runtimeFor(ctx, s.Provider)
 	if err != nil {
 		return err

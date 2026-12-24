@@ -1405,8 +1405,9 @@ export type PluginOutAccount = Message<"vandra.app.v1.PluginOutAccount"> & {
   out: string;
 
   /**
-   * account unset clears an earlier report; restrictions are as in
-   * PluginAccount.
+   * account unset clears an earlier report; an empty account.email means
+   * the turn did not observe an email and must not overwrite a stored one.
+   * restrictions are as in PluginAccount.
    *
    * @generated from field: vandra.app.v1.AgentAccount account = 2;
    */

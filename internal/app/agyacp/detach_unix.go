@@ -6,21 +6,20 @@ import (
 	"context"
 
 	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acpagent"
 )
 
 var _ app.Reattacher = (*Agent)(nil)
 
-// Detach ends any in-flight plan reads and lets go of every account's holder
-// that has a turn running, or closes idle processes cleanly.
+// Detach marks the agent closed, cancels and waits for any active sign-ins,
+// ends in-flight plan reads, and lets go of every account's holder that has
+// a turn running (or closes idle processes cleanly).
 func (a *Agent) Detach() {
-	a.mu.Lock()
-	list := make([]*accountRuntime, 0, len(a.accounts)+1)
-	list = append(list, a.defaultRT)
-	for id, rt := range a.accounts {
-		list = append(list, rt)
-		delete(a.accounts, id)
+	cancels, list := a.beginShutdown()
+	for _, cancel := range cancels {
+		cancel()
 	}
-	a.mu.Unlock()
+	a.signInWG.Wait()
 	for _, rt := range list {
 		rt.cancelIdleReap()
 		rt.plan.Close()
@@ -31,6 +30,16 @@ func (a *Agent) Detach() {
 // Reattach follows a turn left running by an earlier Node on the session's
 // exact account, never falling back to the default login.
 func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) error {
+	id, err := accountIDOf(s.Provider)
+	if err != nil {
+		return err
+	}
+	if s.Native != "" {
+		path := acpagent.SavedTranscript(a.dir, s.Native).Path
+		if owner, exists := acpagent.RecordingAccount(path); exists && owner != id {
+			return app.ErrNoTurn
+		}
+	}
 	rt, err := a.runtimeForReattach(ctx, s.Provider)
 	if err != nil {
 		return err

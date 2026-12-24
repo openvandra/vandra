@@ -43,7 +43,7 @@ func (a *Agent) AccountProbe(context.Context, string, bool) (*apppb.PluginAccoun
 }
 
 // AccountSignIn is unsupported on this platform.
-func (a *Agent) AccountSignIn(context.Context, string, string, func(app.SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+func (a *Agent) AccountSignIn(context.Context, string, string, func(context.Context, app.SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
 	return nil, errAccountsUnsupported
 }
 

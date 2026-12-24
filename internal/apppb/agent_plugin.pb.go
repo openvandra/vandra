@@ -2766,8 +2766,9 @@ func (x *PluginOutCommands) GetCommands() []*Command {
 type PluginOutAccount struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Out   string                 `protobuf:"bytes,1,opt,name=out,proto3" json:"out,omitempty"`
-	// account unset clears an earlier report; restrictions are as in
-	// PluginAccount.
+	// account unset clears an earlier report; an empty account.email means
+	// the turn did not observe an email and must not overwrite a stored one.
+	// restrictions are as in PluginAccount.
 	Account       *AgentAccount      `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
 	Restrictions  *AgentRestrictions `protobuf:"bytes,3,opt,name=restrictions,proto3" json:"restrictions,omitempty"`
 	unknownFields protoimpl.UnknownFields

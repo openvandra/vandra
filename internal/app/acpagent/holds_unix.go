@@ -52,6 +52,49 @@ func (a *Agent) heldBusyLocked() bool {
 	return len(a.held.active) > 0 || len(a.held.detached) > 0
 }
 
+// HasHeldTurn probes the holder socket for (holdsDir, holdKey, accountID)
+// without disrupting it, reporting whether an earlier Node left an unclaimed
+// running turn on that account.
+func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool {
+	if holdsDir == "" || holdKey == "" {
+		return false
+	}
+	sum := sha256.Sum256([]byte(holdKey))
+	socket := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
+	if _, err := os.Stat(socket); err != nil {
+		return false
+	}
+	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	h, err := agentprocess.Attach(pctx, socket)
+	if errors.Is(err, agentprocess.ErrNotHeld) {
+		return false
+	}
+	if err != nil {
+		// Fail closed if the socket exists and could not be cleanly probed.
+		return true
+	}
+	defer h.Release()
+	var tag heldTag
+	if json.Unmarshal(h.Tag, &tag) != nil {
+		return false
+	}
+	if tag.Account != accountID {
+		return false
+	}
+	_, sentPrompts, _ := sentBefore(h.Input)
+	for _, kt := range tag.Turns {
+		if kt.Native == "" || kt.PromptID <= 0 {
+			continue
+		}
+		if !h.Lost && sentPrompts[kt.PromptID] != kt.Native {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 type keptSession struct {
 	Mode       string            `json:"mode,omitempty"`
 	Config     map[string]string `json:"config,omitempty"`
