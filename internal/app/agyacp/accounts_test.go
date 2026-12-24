@@ -1618,3 +1618,102 @@ func TestReLoginPostSwapFailureAndCancelRollback(t *testing.T) {
 		t.Fatalf("account directory still exists after delete: %v", err)
 	}
 }
+
+func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	id := uri.NewID().String()
+	acctHome := filepath.Join(pluginDir, "accounts", id, "home")
+	tokPath := writeSyntheticToken(t, acctHome, "same@example.com", "old-token")
+	prevPath := filepath.Join(filepath.Dir(tokPath), oauthTokenBackupFile)
+
+	googleTier := json.RawMessage(`{"id":"g1-pro-tier","name":"Google AI Pro"}`)
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
+		LoginEmail:   "same@example.com",
+		TokenPayload: "new-token",
+	})
+
+	// Hold an AccountProbe that has already passed the a.mu check and release it
+	// right after AccountSignIn swaps the new token into place (before post-swap
+	// verification and .prev removal).
+	probePastLock := make(chan struct{})
+	releaseProbe := make(chan struct{})
+	probeDone := make(chan error, 1)
+
+	a.onBeforeProbeRead = func(gotID string) {
+		if gotID != id {
+			return
+		}
+		close(probePastLock)
+		<-releaseProbe
+	}
+
+	go func() {
+		_, err := a.AccountProbe(ctx(t), id, false)
+		probeDone <- err
+	}()
+	<-probePastLock
+
+	var (
+		probeErr error
+		rtErr    error
+	)
+	a.onAfterTokenSwap = func(_ context.Context, gotID string) error {
+		if gotID != id {
+			return nil
+		}
+		// Release the concurrent AccountProbe in the exact post-swap, pre-verify window.
+		close(releaseProbe)
+		probeErr = <-probeDone
+		// Concurrently attempt to start runtime for the same account; must see busy
+		// and never restore .prev.
+		_, rtErr = a.runtimeForID(ctx(t), id, false)
+		return nil
+	}
+
+	res, err := a.AccountSignIn(ctx(t), id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
+		return "synthetic-code", nil
+	})
+	if err != nil {
+		t.Fatalf("AccountSignIn transport error: %v", err)
+	}
+	if !res.GetSignedIn() {
+		t.Fatalf("AccountSignIn failed: %+v", res)
+	}
+	if !errors.Is(probeErr, errAccountBusy) {
+		t.Fatalf("concurrent AccountProbe during post-swap window = %v, want errAccountBusy", probeErr)
+	}
+	if !errors.Is(rtErr, errAccountBusy) {
+		t.Fatalf("concurrent runtimeForID during post-swap window = %v, want errAccountBusy", rtErr)
+	}
+	got, err := os.ReadFile(tokPath)
+	if err != nil || !strings.Contains(string(got), "new-token") {
+		t.Fatalf("new token was reverted or missing: %q (%v)", string(got), err)
+	}
+	if _, err := os.Lstat(prevPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("backup file still present after successful sign-in: %v", err)
+	}
+
+	// Sub-case: if .prev unexpectedly disappears and the token on disk is NOT the
+	// newly swapped one, AccountSignIn must fail instead of returning SignedIn: true.
+	a2, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
+		LoginEmail:   "same@example.com",
+		TokenPayload: "new-token-2",
+	})
+	a2.onAfterTokenSwap = func(_ context.Context, gotID string) error {
+		if gotID != id {
+			return nil
+		}
+		// Simulate an external revert: .prev renamed back over tokPath.
+		return os.Rename(prevPath, tokPath)
+	}
+	res2, err := a2.AccountSignIn(ctx(t), id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
+		return "synthetic-code-2", nil
+	})
+	if err != nil {
+		t.Fatalf("AccountSignIn transport error: %v", err)
+	}
+	if res2.GetSignedIn() {
+		t.Fatalf("AccountSignIn reported SignedIn=true despite missing .prev and reverted token: %+v", res2)
+	}
+}

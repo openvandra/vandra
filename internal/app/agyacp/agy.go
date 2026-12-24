@@ -84,6 +84,7 @@ type Agent struct {
 	onBeforeInit         func(id string)
 	onBeforeDeleteRemove func(id string)
 	onAfterTokenSwap     func(ctx context.Context, id string) error
+	onBeforeProbeRead    func(id string)
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
@@ -204,6 +205,10 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 		Env:     planEnv,
 		Skip:    func() bool { return rt.Kind() == KindAPIKey },
 	}
+	holds, holder := a.cfg.Holds, a.cfg.Holder
+	if id == "staging" {
+		holds, holder = "", nil
+	}
 	inner, err := acpagent.New(ctx, acpagent.Config{
 		Name:          "Antigravity",
 		Lazy:          true,
@@ -214,8 +219,8 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 		AccountID:     id,
 		AllowProvider: id != "",
 		Version:       a.cfg.Version,
-		Holds:         a.cfg.Holds,
-		Holder:        a.cfg.Holder,
+		Holds:         holds,
+		Holder:        holder,
 	})
 	if err != nil {
 		return nil, err

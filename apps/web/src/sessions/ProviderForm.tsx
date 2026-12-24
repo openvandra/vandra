@@ -53,7 +53,7 @@ import {
   fetchVia,
   type Home,
   type HomeNode,
-  initialAgentAccountHome,
+  resolveAgentAccountHome,
   saveAs,
   savePlan,
 } from "./providerHome.ts";
@@ -131,13 +131,22 @@ export function ProviderForm({
   const [noKey, setNoKey] = useState(provider?.noKey ?? false);
   const eligibleMachines = agentAccount ? agentAccountMachines(machines, agentId) : [];
   const canPickMachine = agentAccount && !provider && eligibleMachines.length > 1;
-  const localHome: Home = provider
-    ? "node" in home
-      ? home
-      : { node: selected }
-    : initialAgentAccountHome(eligibleMachines, selected);
-  const [keep, setKeep] = useState<Home>(agentAccount ? localHome : home);
-  const effectiveKeep: Home = !agentAccount || canPickMachine ? keep : localHome;
+  const [pickedNode, setPickedNode] = useState<string | undefined>(undefined);
+  const resolvedHome =
+    agentAccount && !provider
+      ? resolveAgentAccountHome(
+          eligibleMachines,
+          pickedNode ? { node: pickedNode } : undefined,
+          selected,
+        )
+      : undefined;
+  const existingLocalHome: Home = "node" in home ? home : { node: selected };
+  const [keep, setKeep] = useState<Home>(home);
+  const effectiveKeep: Home = !agentAccount
+    ? keep
+    : provider
+      ? existingLocalHome
+      : (resolvedHome ?? { node: selected });
   const [models, setModels] = useState<Chosen>(() =>
     Object.fromEntries(Object.entries(provider?.models ?? {}).map(([d, m]) => [d, m.ids])),
   );
@@ -157,7 +166,7 @@ export function ProviderForm({
   const machine = (key: string) => machines.find((m) => m.key === key);
   const plan = savePlan(
     provider?.id,
-    agentAccount && provider ? localHome : home,
+    agentAccount && provider ? existingLocalHome : home,
     effectiveKeep,
     selected,
     machines,
@@ -172,7 +181,7 @@ export function ProviderForm({
     (plan.needsKey || provider?.noKey === true);
   // fetcher lists the models: the Node that saves, never another.
   const fetcher = fetchVia(plan, id, machines);
-  const eligibleReady = !agentAccount || Boolean(provider) || eligibleMachines.length > 0;
+  const eligibleReady = !agentAccount || Boolean(provider) || resolvedHome !== undefined;
   const ready =
     name.trim() !== "" &&
     (!endpoint || (asked && resolves)) &&
@@ -180,7 +189,12 @@ export function ProviderForm({
     eligibleReady &&
     plan.kind !== "unreachable" &&
     (!needsKey || secret.trim() !== "");
-  const keptOn = "node" in effectiveKeep ? machine(effectiveKeep.node) : undefined;
+  const keptOn =
+    agentAccount && !provider && !resolvedHome
+      ? undefined
+      : "node" in effectiveKeep
+        ? machine(effectiveKeep.node)
+        : undefined;
   const signIn = useProviderSignIn(agentAccount ? (keptOn?.client ?? client) : undefined);
   const signingIn = Boolean(signIn.state && signIn.state.phase !== "failed");
   const destinations = machines.map((m, index) => ({
@@ -342,9 +356,9 @@ export function ProviderForm({
               <FieldLabel>{t("providers.keptOn")}</FieldLabel>
               <Select
                 items={eligibleDestinations}
-                value={"node" in effectiveKeep ? effectiveKeep.node : eligibleMachines[0]!.key}
+                value={resolvedHome?.node ?? eligibleMachines[0]!.key}
                 onValueChange={(v) => {
-                  if (typeof v === "string") setKeep({ node: v });
+                  if (typeof v === "string") setPickedNode(v);
                 }}
               >
                 <SelectTrigger className="w-full min-w-0" aria-label={t("providers.keptOn")}>

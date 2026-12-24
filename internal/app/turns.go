@@ -377,14 +377,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			}
 			return saveSession(tx, s)
 		case s.GetState() == apppb.SessionState_SESSION_STATE_IDLE:
-			start, err = a.woken(tx, s, agent, procs)
-			if err == nil && start != nil && start.ref.Provider != nil && isLocalAgentAccount(start.ref.Provider.Kind) {
-				if _, ok := a.beginAccountTurnStart(start.ref.Provider.ID); ok {
-					startingAccount = start.ref.Provider.ID
-				} else {
-					start = nil
-				}
-			}
+			start, err = a.woken(tx, s, agent, procs, &startingAccount)
 			return err
 		}
 		if t, ok, err := a.reattaching(tx, s, agent); err != nil || ok {

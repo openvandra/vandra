@@ -301,18 +301,18 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 		_ = inW.Close()
 		_ = outR.Close()
 	}()
-	type streamResult struct{ err error }
-	streamErrCh := make(chan streamResult, 1)
+	var streamErr error
+	streamDone := make(chan struct{})
 	go func() {
-		err := cli.stream(streamCtx, dir, "provider.signIn", req, inR, outW)
+		defer close(streamDone)
+		streamErr = cli.stream(streamCtx, dir, "provider.signIn", req, inR, outW)
 		_ = outW.Close()
-		streamErrCh <- streamResult{err: err}
 	}()
 	stopStream := func() {
 		cancel()
 		_ = inW.Close()
 		_ = outR.Close()
-		<-streamErrCh
+		<-streamDone
 	}
 
 	stdinReader := bufio.NewReader(io.LimitReader(stdin, 16<<10))
@@ -338,7 +338,30 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 				_, _ = fmt.Fprintf(stdout, "Code: %s\n", code)
 			}
 			_, _ = fmt.Fprint(stderr, "Paste the authorization code or callback URL: ")
-			line, readErr := stdinReader.ReadString('\n')
+			type lineResult struct {
+				line string
+				err  error
+			}
+			lineCh := make(chan lineResult, 1)
+			go func() {
+				line, err := stdinReader.ReadString('\n')
+				lineCh <- lineResult{line: line, err: err}
+			}()
+			var line string
+			var readErr error
+			select {
+			case res := <-lineCh:
+				line, readErr = res.line, res.err
+			case <-ctx.Done():
+				stopStream()
+				return ctx.Err()
+			case <-streamDone:
+				stopStream()
+				if streamErr != nil {
+					return streamErr
+				}
+				return errors.New("sign-in stream ended before completion")
+			}
 			if readErr != nil && !errors.Is(readErr, io.EOF) {
 				stopStream()
 				return readErr
@@ -375,7 +398,7 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 	}
 	_ = inW.Close()
 	_ = outR.Close()
-	streamErr := (<-streamErrCh).err
+	<-streamDone
 	if doneErr != nil {
 		return doneErr
 	}

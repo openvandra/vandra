@@ -1443,3 +1443,81 @@ func TestChildSessionExplicitOwnDoesNotInheritParentAccount(t *testing.T) {
 		t.Fatalf("inherited child session got provider %q, want %q", got, acctA)
 	}
 }
+
+type localAccountWakes struct {
+	*localAccountGate
+	wmu   sync.Mutex
+	awake bool
+}
+
+func (w *localAccountWakes) Woken(func(string)) {}
+
+func (w *localAccountWakes) Awake(SessionRef) bool {
+	w.wmu.Lock()
+	defer w.wmu.Unlock()
+	return w.awake
+}
+
+func (w *localAccountWakes) FollowWoken(ctx context.Context, _ SessionRef, _ Output) error {
+	w.wmu.Lock()
+	w.awake = false
+	w.wmu.Unlock()
+	w.started <- "woken"
+	select {
+	case err := <-w.release:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestWokenTurnBlockedByAccountOpDoesNotCommitRunningState(t *testing.T) {
+	var w *localAccountWakes
+	f := newFixtureWith(t, func(g *gate) Agent {
+		w = &localAccountWakes{
+			localAccountGate: newLocalAccountGate(g),
+		}
+		return w
+	}, func(a *App) {
+		a.Secrets = filepath.Join(t.TempDir(), "secrets")
+	})
+	f.eventually("app startup", func() bool {
+		f.app.mu.Lock()
+		ready := f.app.runCtx != nil
+		f.app.mu.Unlock()
+		return ready && f.agentRow("gate") != nil
+	})
+	acctA := uri.NewID().String()
+	saveLocalAccount(t, f, acctA, "AcctA", "gate")
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: "m-a"}})
+
+	sid := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{
+		Id:       sid,
+		Agent:    "gate",
+		Cwd:      t.TempDir(),
+		Provider: acctA,
+		Model:    "m-a",
+	})
+	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetTurns() != 0 {
+		t.Fatalf("initial session state=%v turns=%d", s.GetState(), s.GetTurns())
+	}
+
+	// Occupy the account with an in-progress sign-in so woken turn cannot claim it.
+	if err := f.app.beginAccountSignIn(acctA); err != nil {
+		t.Fatalf("beginAccountSignIn: %v", err)
+	}
+	defer f.app.endAccountSignIn(acctA)
+
+	w.wmu.Lock()
+	w.awake = true
+	w.wmu.Unlock()
+
+	if err := f.app.step(f.ctx, sid); err != nil {
+		t.Fatalf("step: %v", err)
+	}
+	s := f.session(sid)
+	if s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetTurns() != 0 {
+		t.Fatalf("blocked woken turn committed running state: state=%v turns=%d", s.GetState(), s.GetTurns())
+	}
+}

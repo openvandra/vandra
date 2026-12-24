@@ -57,7 +57,7 @@ func agentAwake(agent Agent, s *apppb.Session) bool {
 
 // woken starts following the turn s's agent began on its own, if it did:
 // a turn with no prompt, recorded as any other.
-func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processAsk) (*turn, error) {
+func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processAsk, startingAccount *string) (*turn, error) {
 	if !agentAwake(agent, s) {
 		return nil, nil
 	}
@@ -84,6 +84,14 @@ func (a *App) woken(tx state.Tx, s *apppb.Session, agent Agent, procs **processA
 	provider, planless, gone, err := a.processProvider(tx, s, agent, procs)
 	if err != nil || gone {
 		return nil, err
+	}
+	if provider != nil && isLocalAgentAccount(provider.Kind) {
+		if _, ok := a.beginAccountTurnStart(provider.ID); !ok {
+			return nil, nil
+		}
+		if startingAccount != nil {
+			*startingAccount = provider.ID
+		}
 	}
 	s.Turns++
 	s.State = apppb.SessionState_SESSION_STATE_RUNNING

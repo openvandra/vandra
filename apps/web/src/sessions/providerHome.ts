@@ -52,13 +52,22 @@ export function agentAccountMachines<M extends { key: string; agents?: Agent[] }
   return machines.filter((m) => m.agents?.some((a) => a.id === agentId && a.agentAccounts));
 }
 
-// initialAgentAccountHome picks the initial target machine for a new local
-// agent account: selected if it supports agentId, else the first eligible
-// machine, or selected when none is known.
-export function initialAgentAccountHome(eligible: { key: string }[], selected: string): Home {
+// resolveAgentAccountHome picks the target machine for a new local agent
+// account: keeps chosen if it is still in eligible (so late-arriving machines
+// never override an explicit valid pick), otherwise falls back to selected if
+// eligible, else the first eligible machine, or undefined when none is
+// eligible.
+export function resolveAgentAccountHome(
+  eligible: { key: string }[],
+  chosen: Home | undefined,
+  selected: string,
+): { node: string } | undefined {
+  if (eligible.length === 0) return undefined;
+  if (chosen && "node" in chosen && eligible.some((m) => m.key === chosen.node)) {
+    return { node: chosen.node };
+  }
   if (eligible.some((m) => m.key === selected)) return { node: selected };
-  if (eligible.length > 0) return { node: eligible[0]!.key };
-  return { node: selected };
+  return { node: eligible[0]!.key };
 }
 
 // homeOf is where provider id is kept now.

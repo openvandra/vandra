@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -246,5 +247,59 @@ func TestProvidersRenameAndRemoveWriteFlagErrorsToStderr(t *testing.T) {
 		if stdout.Len() != 0 || !strings.Contains(stderr.String(), "unknown-flag") {
 			t.Fatalf("%s flag error output: stdout=%q stderr=%q", sub, stdout.String(), stderr.String())
 		}
+	}
+}
+
+func TestProvidersLoginCancelWhileWaitingForCode(t *testing.T) {
+	rowsJSON, _ := json.Marshal([]app.ProviderInfo{
+		{ID: "acct-1", Name: "Work", Kind: "agent_account", Local: true, Agent: "agy-acp"},
+	})
+	challengeSent := make(chan struct{})
+	streamClosed := make(chan struct{})
+	cli := providerClient{
+		ask: func(_, _ string) (string, error) { return string(rowsJSON), nil },
+		stream: func(ctx context.Context, _, _ string, _ []byte, _ io.Reader, output io.Writer) error {
+			defer close(streamClosed)
+			ev, _ := protojson.Marshal(&apppb.ProviderSignInEvent{
+				Event: &apppb.ProviderSignInEvent_Challenge{
+					Challenge: &apppb.AgentSignInChallenge{Url: "https://accounts.google.com/o/oauth2/v2/auth?state=cancel"},
+				},
+			})
+			_, _ = output.Write(append(ev, '\n'))
+			close(challengeSent)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	}
+
+	inR, inW := io.Pipe()
+	t.Cleanup(func() {
+		_ = inW.Close()
+		_ = inR.Close()
+	})
+	signCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var stdout, stderr bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- runProvidersIO(signCtx, []string{"login", "--dir", t.TempDir(), "Work"}, inR, &stdout, &stderr, cli)
+	}()
+
+	<-challengeSent
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("runProvidersIO hung waiting for code input after context cancel")
+	}
+	select {
+	case <-streamClosed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("sign-in stream was not torn down after cancel")
 	}
 }

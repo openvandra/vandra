@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -251,6 +252,11 @@ func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, a
 		return nil, errAccountBusy
 	}
 	a.mu.Unlock()
+	if !allowDuringSignIn {
+		if hook := a.onBeforeProbeRead; hook != nil {
+			hook(providerID)
+		}
+	}
 
 	clearCachedEmail := func() {
 		a.mu.Lock()
@@ -271,11 +277,6 @@ func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, a
 	if !exists {
 		clearCachedEmail()
 		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
-	}
-	if !allowDuringSignIn {
-		if err := a.recoverAccountToken(providerID); err != nil {
-			return nil, err
-		}
 	}
 	acctDir := filepath.Join(a.dir, "accounts", providerID)
 	acctHome := filepath.Join(acctDir, "home")
@@ -572,6 +573,11 @@ func (a *Agent) AccountSignIn(
 	if err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
+	stagedHash, err := hashRootRegularFile(root, relFrom)
+	if err != nil {
+		_ = root.Close()
+		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+	}
 	if hadPrev {
 		if err := os.Chmod(filepath.Join(targetSettings, oauthTokenFile), 0o600); err != nil {
 			_ = root.Close()
@@ -630,9 +636,19 @@ func (a *Agent) AccountSignIn(
 			return postSwapFail(errSignInFailed), nil
 		}
 		rmErr := r.Remove(relPrev)
-		_ = r.Close()
-		if rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-			return postSwapFail(errSignInFailed), nil
+		if rmErr != nil {
+			if errors.Is(rmErr, os.ErrNotExist) {
+				gotHash, herr := hashRootRegularFile(r, relTo)
+				_ = r.Close()
+				if herr != nil || gotHash != stagedHash {
+					return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+				}
+			} else {
+				_ = r.Close()
+				return postSwapFail(errSignInFailed), nil
+			}
+		} else {
+			_ = r.Close()
 		}
 	}
 	_ = os.RemoveAll(stagingDir)
@@ -1286,6 +1302,29 @@ func lstatRegularFile(dir, name string) (exists bool, size int64, err error) {
 		return false, 0, errors.New("agy-acp: credential path is not a regular file")
 	}
 	return true, fi.Size(), nil
+}
+
+func hashRootRegularFile(root *os.Root, rel string) ([sha256.Size]byte, error) {
+	var zero [sha256.Size]byte
+	fi, err := root.Lstat(rel)
+	if err != nil {
+		return zero, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return zero, errors.New("agy-acp: credential path is not a regular file")
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return zero, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(f, 1<<20)); err != nil {
+		return zero, err
+	}
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
 }
 
 func syncSymlinkList(srcDir, dstDir string, names []string) error {
