@@ -149,3 +149,27 @@ func TestTerminalBlockedInputCancellation(t *testing.T) {
 		t.Fatal("cancelled input was accepted")
 	}
 }
+
+func TestTerminalPasteModeAfterHistoryWrap(t *testing.T) {
+	const paste = "\x1b[?2004h"
+	for _, tc := range []struct {
+		dropped, kept, prefix string
+	}{
+		{paste, "prompt", paste},
+		{"old", "shell\x1b[?1049h" + paste, ""},
+		{"\x1b[?1049;2004h\x1b[?1049;2004l", "prompt", ""},
+		{"\x1b[?1049;2004h\x1bc", "prompt", ""},
+	} {
+		reader, writer := net.Pipe()
+		defer func() { _ = reader.Close() }()
+		kept := append([]byte(tc.kept), bytes.Repeat([]byte("a"), terminalHistory-len(tc.kept))...)
+		data := append([]byte(tc.dropped), kept...)
+		go func() { _, _ = writer.Write(data); _ = writer.Close() }()
+		s := shell{stream: reader, changed: make(chan struct{})}
+		s.read()
+		replay, _, _ := s.screen(-1)
+		if !bytes.Equal(replay.Data, append([]byte(tc.prefix), kept...)) {
+			t.Fatalf("incorrect mode replay after %q", tc.dropped)
+		}
+	}
+}

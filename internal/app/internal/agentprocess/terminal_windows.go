@@ -27,3 +27,6 @@ func startTerminal(cmd *pty.Cmd) (stop, cleanup func(), err error) {
 	}
 	return job.Kill, job.Kill, nil
 }
+
+// ConPTY has no foreground process group to signal.
+func (p *PTY) Redraw() {}
