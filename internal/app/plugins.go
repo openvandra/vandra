@@ -49,7 +49,7 @@ func (a *App) pluginsLoaded() (*plugins, error) {
 
 // alone reports whether this Node is the Network's only one: its
 // registrar is fresh only then, until the consensus group stands.
-func (a *App) alone() bool { return a.Nodes == nil || len(a.Nodes.Others()) == 0 }
+func (a *App) alone() bool { return a.Nodes == nil || a.Nodes.Alone() }
 
 // loadPlugins reads what this Node kept of the control document and of
 // its revokes, and adds the shipped plugins the document lacks.

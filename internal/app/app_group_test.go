@@ -93,6 +93,7 @@ func (loneNode) Self() (keywire.NetworkID, keywire.NodeID) {
 }
 func (loneNode) SelfName() string      { return "lone" }
 func (loneNode) Others() []NodeInfo    { return nil }
+func (loneNode) Alone() bool           { return true }
 func (loneNode) RosterVersion() uint64 { return 0 }
 func (loneNode) Client(context.Context, keywire.NodeID) (*state.Client, error) {
 	return nil, errors.New("no other Node")
@@ -115,6 +116,7 @@ type unnamedNode struct{ loneNode }
 func (unnamedNode) Self() (keywire.NetworkID, keywire.NodeID) {
 	return keywire.NetworkID{1}, keywire.NodeID{}
 }
+func (unnamedNode) Alone() bool { return false }
 
 // A Node without an id starts as long as it was never in a group; one that
 // holds a group's state cannot apply its restrictions, and does not.

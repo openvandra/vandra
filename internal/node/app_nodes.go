@@ -72,6 +72,11 @@ func (n *appNodes) Others() []app.NodeInfo {
 	return others
 }
 
+func (n *appNodes) Alone() bool {
+	owners := n.roster.Owners()
+	return len(owners) == 1 && owners[0].NoiseKey == n.key && !owners[0].Conflict && owners[0].Node != (keywire.NodeID{})
+}
+
 // nodeKey finds the static key of the owner Node node names, if admitted.
 func (n *appNodes) nodeKey(node keywire.NodeID) (keywire.Key, bool) {
 	for _, owner := range n.roster.Owners() {

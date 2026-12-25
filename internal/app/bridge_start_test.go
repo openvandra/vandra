@@ -24,6 +24,7 @@ func (reachableBridgeNodes) Self() (keywire.NetworkID, keywire.NodeID) {
 }
 func (reachableBridgeNodes) SelfName() string      { return "Synthetic" }
 func (reachableBridgeNodes) Others() []NodeInfo    { return nil }
+func (reachableBridgeNodes) Alone() bool           { return true }
 func (reachableBridgeNodes) RosterVersion() uint64 { return 0 }
 func (reachableBridgeNodes) Client(context.Context, keywire.NodeID) (*state.Client, error) {
 	return &state.Client{}, nil

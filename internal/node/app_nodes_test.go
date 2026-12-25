@@ -130,6 +130,55 @@ func TestAppNodesOthersExcludesConflicts(t *testing.T) {
 	}
 }
 
+// A Node is alone until the roster holds another owner, one in conflict
+// included: neither two that claim one id nor the third beside them is.
+func TestAppNodesAlone(t *testing.T) {
+	signer := keywire.NewSigner([32]byte{1})
+	id := keywire.GenesisNetwork(signer.Public(), app.Domain)
+	roster, err := keywire.OpenRoster(id, keywire.MemoryRosterStore(), time.Now, app.Domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone := func(key byte) bool {
+		return (&appNodes{id: id, roster: roster, key: keywire.Key{key}}).Alone()
+	}
+	add := func(key, node byte) {
+		t.Helper()
+		if err := roster.Grant(signer, keywire.Grant{
+			Kind: keywire.GrantOwnerAdd, Signing: keywire.NewSigner([32]byte{key}).Public(),
+			Noise: keywire.Key{key}, Node: keywire.NodeID{node}, Name: "Node",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(1, 1)
+	if !alone(1) {
+		t.Fatal("the only Node is not alone")
+	}
+	if alone(2) {
+		t.Fatal("a Node the roster does not hold is alone")
+	}
+	add(2, 2)
+	add(3, 2)
+	for key := byte(1); key <= 3; key++ {
+		nodes := &appNodes{id: id, roster: roster, key: keywire.Key{key}}
+		if key == 1 && len(nodes.Others()) != 0 {
+			t.Fatal("the Nodes in conflict are reachable")
+		}
+		if nodes.Alone() {
+			t.Fatalf("Node %d of three is alone", key)
+		}
+	}
+	for _, key := range []byte{2, 3} {
+		if err := roster.RemoveOwner(signer, keywire.NewSigner([32]byte{key}).Public()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !alone(1) {
+		t.Fatal("the only Node left is not alone")
+	}
+}
+
 func TestClientBeforeNetworkReady(t *testing.T) {
 	id, err := loadIdentity(t.TempDir())
 	if err != nil {

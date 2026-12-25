@@ -26,6 +26,7 @@ type stubRemoveNodes struct {
 func (n *stubRemoveNodes) Self() (keywire.NetworkID, keywire.NodeID) { return n.network, n.self }
 func (n *stubRemoveNodes) SelfName() string                          { return "Self" }
 func (n *stubRemoveNodes) Others() []NodeInfo                        { return nil }
+func (*stubRemoveNodes) Alone() bool                                 { return true }
 func (*stubRemoveNodes) RosterVersion() uint64                       { return 0 }
 func (n *stubRemoveNodes) Client(context.Context, keywire.NodeID) (*state.Client, error) {
 	n.clientCalls.Add(1)
