@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<paths>
-    <!-- The one downloaded apk the system installer reads. -->
-    <cache-path name="updates" path="updates/" />
-</paths>
