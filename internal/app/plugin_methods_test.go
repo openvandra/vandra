@@ -309,6 +309,7 @@ func TestPluginOpAtOwner(t *testing.T) {
 		devices.stand(keywire.Peer{}.Key.String(), "member")
 		a.Devices = devices
 	})
+	loadedPlugins(t, one)
 	loadedPlugins(t, two)
 	if _, err := two.app.CallAsDevice(WithOp(two.ctx, "remote"), cli, pluginRestart, []byte(`{"instance":"sticky"}`)); err != nil {
 		t.Fatal(err)
