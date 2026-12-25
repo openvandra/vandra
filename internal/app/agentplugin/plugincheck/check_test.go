@@ -71,6 +71,9 @@ func (f *faulty) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, 
 	}
 	select {
 	case <-ctx.Done():
+		if f.fault == "says the user stopped it" {
+			return app.ErrTurnStopped
+		}
 		return context.Cause(ctx)
 	case <-time.After(200 * time.Millisecond):
 	}
@@ -118,6 +121,7 @@ func try(t *testing.T, argv ...string) (string, error) {
 func TestFaultsAreFound(t *testing.T) {
 	for _, tc := range []struct{ fault, step string }{
 		{"", ""},
+		{"says the user stopped it", ""},
 		{"renames", "read"},
 		{"silent", "items"},
 		{"rewrites", "next turn"},
@@ -152,6 +156,32 @@ func TestFaultsAreFound(t *testing.T) {
 				t.Fatalf("found %v (%v), not %q", failed, err, tc.step)
 			}
 		})
+	}
+}
+
+// A Node's directories are absolute, and what a plugin answers with them is
+// to be: one given relative is not to make a sound plugin fail.
+func TestARelativeDirectoryIsMadeAbsolute(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	var said bytes.Buffer
+	o := Options{Argv: []string{self, asPlugin, ""}, Dir: "files", Cwd: "work", Prompt: "hello there", Timeout: 20 * time.Second}
+	if err := Run(t.Context(), o, &said); err != nil {
+		t.Fatalf("%v\n%s", err, said.String())
+	}
+}
+
+func TestARefusalLetsTheTurnGoOn(t *testing.T) {
+	var ask apppb.Request
+	ask.Kind = &apppb.Request_Permission{Permission: &apppb.Permission{Options: []*apppb.Option{
+		{Id: "stop", Kind: apppb.OptionKind_OPTION_KIND_REJECT_AND_STOP},
+		{Id: "refuse", Kind: apppb.OptionKind_OPTION_KIND_REJECT},
+	}}}
+	if got, err := newOutput("").Ask(t.Context(), &ask); err != nil || got.Option != "refuse" {
+		t.Fatal(got, err)
 	}
 }
 

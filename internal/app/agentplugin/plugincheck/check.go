@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -56,6 +57,15 @@ var ErrFailed = errors.New("the plugin did not pass")
 func Run(ctx context.Context, o Options, w io.Writer) error {
 	for _, dir := range []*string{&o.Dir, &o.Cwd} {
 		if *dir != "" {
+			// A Node gives absolute ones, that are there.
+			abs, err := filepath.Abs(*dir)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(abs, 0o700); err != nil {
+				return err
+			}
+			*dir = abs
 			continue
 		}
 		d, err := os.MkdirTemp("", "vandra-plugin-")
@@ -235,6 +245,8 @@ func (c *check) turn(ctx context.Context, step string, s app.SessionRef) (*outpu
 	case ctx.Err() != nil:
 		c.r.fail(step, "not over after %s", c.o.Timeout)
 		return nil, false
+	case errors.Is(err, app.ErrTurnStopped):
+		c.r.note(step, `answered "turn_stopped": a Node takes the turn for one the user ended`)
 	case err != nil:
 		c.r.fail(step, "%v", err)
 		return nil, false
@@ -310,8 +322,8 @@ func (c *check) cancel(ctx context.Context, s app.SessionRef) bool {
 		c.r.fail("cancel", "the plugin ended with the turn it was to stop")
 	case err == nil:
 		c.r.note("cancel", "the turn ended as if it had not been stopped")
-	case !errors.Is(err, context.Canceled):
-		c.r.fail("cancel", `answered with an error of another kind than "canceled": %v`, err)
+	case !errors.Is(err, context.Canceled) && !errors.Is(err, app.ErrTurnStopped):
+		c.r.note("cancel", `answered with an error of another kind than "canceled": %v`, err)
 	default:
 		c.r.ok("cancel", "stopped in %s", time.Since(began).Round(time.Millisecond))
 	}

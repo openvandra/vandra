@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/agentplugin/plugincheck"
 )
 
@@ -28,6 +29,8 @@ func checkPlugin(args []string, out io.Writer) error {
 	if o.Argv = fl.Args(); len(o.Argv) == 0 || o.Prompt == "" || o.Timeout <= 0 {
 		return errors.New(pluginUsage)
 	}
+	// As a Node does before it starts any agent.
+	app.ClearAgentEnv()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return plugincheck.Run(ctx, o, out)

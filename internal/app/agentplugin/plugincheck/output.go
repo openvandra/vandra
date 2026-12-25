@@ -57,9 +57,12 @@ func (o *output) Ask(_ context.Context, r *apppb.Request) (app.Answer, error) {
 	o.mu.Lock()
 	o.asked++
 	o.mu.Unlock()
-	for _, op := range r.GetPermission().GetOptions() {
-		if k := op.GetKind(); k == apppb.OptionKind_OPTION_KIND_REJECT || k == apppb.OptionKind_OPTION_KIND_REJECT_AND_STOP {
-			return app.Answer{Option: op.GetId()}, nil
+	// One that stops the turn as well is taken only for want of another.
+	for _, kind := range []apppb.OptionKind{apppb.OptionKind_OPTION_KIND_REJECT, apppb.OptionKind_OPTION_KIND_REJECT_AND_STOP} {
+		for _, op := range r.GetPermission().GetOptions() {
+			if op.GetKind() == kind {
+				return app.Answer{Option: op.GetId()}, nil
+			}
 		}
 	}
 	return app.Answer{}, nil
