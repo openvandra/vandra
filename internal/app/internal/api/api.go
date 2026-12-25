@@ -6,7 +6,6 @@
 package api
 
 import (
-	_ "embed"
 	"fmt"
 	"slices"
 	"strings"
@@ -112,12 +111,6 @@ type Catalogue struct {
 	byTool   map[string]*Method
 	surfaces []*Surface
 }
-
-// descriptors are api.proto's file and those it imports, with their
-// comments, as a FileDescriptorSet: make gen builds it.
-//
-//go:embed catalogue.binpb
-var descriptors []byte
 
 // Node is the catalogue of the API a Node serves.
 var Node = mustLoad(apppb.File_vandra_app_v1_api_proto.Services().ByName("Vandra"))
@@ -266,7 +259,7 @@ func TokenDescriptors(level apppb.TokenLevel) ([]byte, error) {
 
 func descriptorsFor(callers Callers, level apppb.TokenLevel) ([]byte, error) {
 	var set descriptorpb.FileDescriptorSet
-	if err := proto.Unmarshal(descriptors, &set); err != nil {
+	if err := proto.Unmarshal(descriptors(), &set); err != nil {
 		return nil, err
 	}
 	for _, f := range set.GetFile() {

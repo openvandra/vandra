@@ -30,16 +30,13 @@ layers:
 private:
 	scripts/check-private.sh tree
 
-# gen also builds the API's descriptors with their comments, which the
-# Node embeds to answer "api.catalogue" and describe agents' tools.
 gen:
 	buf generate
 	buf generate --template packages/app/buf.gen.yaml
 	python3 -I scripts/normalize-proto-ts.py
-	buf build --path proto/vandra/app/v1/api.proto --as-file-descriptor-set -o internal/app/internal/api/catalogue.binpb
 	go run ./internal/app/internal/api/openapigen internal/app/internal/api/openapi.json
 
-GENERATED := internal/apppb packages/app/src/gen internal/app/internal/api/catalogue.binpb internal/app/internal/api/openapi.json
+GENERATED := internal/apppb packages/app/src/gen internal/app/internal/api/openapi.json
 
 # generated fails if staged generated code differs from the schema: on a
 # clean checkout, as in CI, that is the committed code.

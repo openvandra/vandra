@@ -8,11 +8,12 @@ import (
 
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 // The declarations load, every method is reached by its tool's name too,
-// and the embedded descriptors are those of the declarations compiled in.
+// and the descriptors read from source are those of the declarations compiled in.
 func TestCatalogueLoads(t *testing.T) {
 	if len(Node.Methods()) == 0 {
 		t.Fatal("no methods declared")
@@ -23,7 +24,7 @@ func TestCatalogueLoads(t *testing.T) {
 		}
 	}
 	var set descriptorpb.FileDescriptorSet
-	if err := proto.Unmarshal(descriptors, &set); err != nil {
+	if err := proto.Unmarshal(descriptors(), &set); err != nil {
 		t.Fatal(err)
 	}
 	var methods int
@@ -32,14 +33,14 @@ func TestCatalogueLoads(t *testing.T) {
 			continue
 		}
 		if f.GetSourceCodeInfo() == nil {
-			t.Fatal("embedded descriptors lost their comments")
+			t.Fatal("descriptors read from source lost their comments")
 		}
 		for _, s := range f.GetService() {
 			methods += len(s.GetMethod())
 		}
 	}
 	if methods != len(Node.Methods()) {
-		t.Fatalf("embedded descriptors declare %d methods, compiled %d: run make gen", methods, len(Node.Methods()))
+		t.Fatalf("source declares %d methods, compiled %d: run make gen", methods, len(Node.Methods()))
 	}
 }
 
@@ -109,6 +110,19 @@ func TestLimitsToolDescribesAllWindowStatuses(t *testing.T) {
 	for _, name := range apppb.LimitStatus_name {
 		if !strings.Contains(method.Description, name) {
 			t.Errorf("missing window status %s", name)
+		}
+	}
+}
+
+// The comments a message's fields carry in its proto file, an imported
+// one as api.proto itself, are read from the source the Node embeds.
+func TestCommentsAreReadFromSource(t *testing.T) {
+	for _, name := range []protoreflect.FullName{
+		(&apppb.Method{}).ProtoReflect().Descriptor().FullName(),
+		(&apppb.Surface{}).ProtoReflect().Descriptor().FullName(),
+	} {
+		if Doc(name) == "" {
+			t.Errorf("%s lost its comment", name)
 		}
 	}
 }

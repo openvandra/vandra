@@ -14,11 +14,11 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
-// commented are the embedded descriptors, which keep the comments the
+// commented are the descriptors read from source, which keep the comments the
 // compiled ones drop.
 var commented = sync.OnceValue(func() *protoregistry.Files {
 	var set descriptorpb.FileDescriptorSet
-	if err := proto.Unmarshal(descriptors, &set); err != nil {
+	if err := proto.Unmarshal(descriptors(), &set); err != nil {
 		panic(err)
 	}
 	files, err := protodesc.NewFiles(&set)
