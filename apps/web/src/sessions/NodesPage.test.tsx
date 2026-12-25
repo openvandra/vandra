@@ -7,7 +7,7 @@ import {
   type RowChanges,
 } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
-import { UPDATE, type Update, UpdateSchema, UpdateState } from "@vandra/app";
+import { UPDATE, type Update, UpdateFailureReason, UpdateSchema, UpdateState } from "@vandra/app";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -160,6 +160,49 @@ it("prefers explicit install failure over an unconfirmed notice", async () => {
       page.button(t("machine.updateTo", { version: "1.1.0" }))!.click();
     });
     expect(page.container.textContent).toContain(updateError(rejected));
+    expect(page.container.textContent).not.toContain(t("update.unconfirmed"));
+  } finally {
+    await page.cleanup();
+  }
+});
+
+it("keeps the unconfirmed notice on retry until the Node reports a new state", async () => {
+  const oldFailure = {
+    version: "1.1.0",
+    reason: UpdateFailureReason.CRASHED,
+    detail: "crashed",
+    failedMs: 1000n,
+    refused: true,
+  };
+  const page = await mountNodesPage(
+    makeUpdate({
+      available: "1.1.0",
+      availableRefused: true,
+      availableSha256: "abc",
+      state: UpdateState.ERROR,
+      error: "1.1.0 did not pass its trial start: crashed",
+      lastFailure: oldFailure,
+    }),
+  );
+  try {
+    page.command.mockRejectedValueOnce(new DOMException("deadline", "TimeoutError"));
+    await act(async () => {
+      page.button(t("update.retry"))!.click();
+    });
+    expect(page.container.textContent).toContain(t("update.unconfirmed"));
+
+    await act(async () => {
+      page.push(
+        makeUpdate({
+          available: "1.1.0",
+          availableRefused: true,
+          availableSha256: "abc",
+          state: UpdateState.ERROR,
+          error: "1.1.0 did not pass its trial start: crashed",
+          lastFailure: { ...oldFailure, failedMs: 2000n },
+        }),
+      );
+    });
     expect(page.container.textContent).not.toContain(t("update.unconfirmed"));
   } finally {
     await page.cleanup();

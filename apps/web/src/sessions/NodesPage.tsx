@@ -1,6 +1,6 @@
 import type { Remote } from "@bowl42/keywire/state";
 import { DEVICES, decodeDevice, decodeUpdate, UPDATE, UpdateState } from "@vandra/app";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";
 import { AgentAppPage } from "@/components/agent-app/agent-app-project";
 import { StatusMark } from "@/components/status-mark";
@@ -29,13 +29,7 @@ import { RelayServing } from "./RelayServing.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
 import { ResourceSummary } from "./ResourceSummary.tsx";
-import {
-  installationUnconfirmed,
-  updateFailure,
-  updateOffered,
-  updateRefused,
-  updateStatus,
-} from "./update.ts";
+import { updateFailure, updateOffered, updateRefused, updateStatus } from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
 // NodesPage is one machine: its agents, how it is reached and its own
@@ -122,8 +116,12 @@ function MachineFacts({
     .find((d) => d.app && d.key === ownKey)?.nodeKey;
   const rows = useCollection(node.client, UPDATE);
   const row = rows?.find((r) => r.id === UPDATE);
-  const update = row && decodeUpdate(row.data);
-  const { install, errors, uncertain, busy, dialog } = useUpdateInstall(entryKey);
+  const update = useMemo(() => (row ? decodeUpdate(row.data) : undefined), [row]);
+  const updates = useMemo(
+    () => (update ? { [node.entry.key]: update } : {}),
+    [node.entry.key, update],
+  );
+  const { install, errors, uncertain, busy, dialog } = useUpdateInstall(entryKey, updates);
   const status = update && updateStatus(update, (ms) => relative(ms));
   const working =
     update?.state === UpdateState.CHECKING ||
@@ -134,8 +132,7 @@ function MachineFacts({
   const failure = update && updateOffered(update) ? updateFailure(update) : undefined;
   const os = machineOS(node.entry.os, update?.osVersion);
   const masked = useMasking();
-  const unconfirmed = installationUnconfirmed(update) ? uncertain[node.entry.key] : undefined;
-  const error = errors[node.entry.key] ?? unconfirmed;
+  const error = errors[node.entry.key] ?? uncertain[node.entry.key];
   return (
     <>
       <Facts
