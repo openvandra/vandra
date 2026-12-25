@@ -75,6 +75,16 @@ const (
 	capAgentAccounts  = "agent_accounts"
 )
 
+// capabilities are all of the above: the ones a Node knows.
+var capabilities = []string{
+	capTerminalTitle, capModels, capDiscoverModels, capOwnProviders, capCommands, capAccount, capSteer, capCompact,
+	capCompactGuide, capUsage, capContextWindows, capLinewise, capTitles, capReattach, capReceipts, capSubagent,
+	capSubagentState, capSubagentModel, capEngine, capPermit, capInstall, capShared, capTasking, capWaker, capDormant,
+	capArchiveStop, capCheckWakes, capPrune, capRecord, capCommandStop, capCommandPorts, capSignIn, capResting,
+	capRestrict, capRunning, capStops, capSettles, capHolds, capClaudeMemory, capFork, capPlanLimits, capForkPoints,
+	capAgentAccounts,
+}
+
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
 // Node's end of its standard input and output, until the Node stops.
 func Serve(open Open, r io.Reader, w io.Writer) error {

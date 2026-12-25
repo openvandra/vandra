@@ -116,6 +116,8 @@ const usage = `usage:
   vandra plugin list|info|stats|enable|disable|grant|revoke|restart|retry [--dir DIR] ...
                                      manage the Network's plugins from this machine's Node;
                                      vandra plugin alone shows each command's flags
+  vandra plugin check [flags] <command> [args]
+                                     try an agent plugin you are writing, with no Node
   vandra api [--node URL] <method> ['<json>' | -]
                                      - reads one JSON object from standard input (up to 1 MiB)
                                      call a Node's HTTP API with VANDRA_TOKEN; events reads its events

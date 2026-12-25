@@ -294,6 +294,14 @@ func (p *Plugin) quick(method string, in, out proto.Message) error {
 	return p.call(ctx, method, in, out)
 }
 
+// UnknownCapabilities are those the plugin declares that no Node knows, as
+// a misspelt one, which is ignored.
+func (p *Plugin) UnknownCapabilities() []string {
+	return slices.DeleteFunc(slices.Clone(p.about().GetCapabilities()), func(c string) bool {
+		return slices.Contains(capabilities, c)
+	})
+}
+
 // Declares says whether the plugin has the optional interface c.
 func (p *Plugin) Declares(c reflect.Type) bool {
 	info := p.about()

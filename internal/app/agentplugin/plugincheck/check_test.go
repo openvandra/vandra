@@ -1,0 +1,164 @@
+package plugincheck
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/Bowl42/vandra/internal/apppb"
+)
+
+// asPlugin has the test binary run as a plugin with the fault named.
+const asPlugin = "PLUGINCHECK_TEST_FAULT"
+
+func TestMain(m *testing.M) {
+	if fault, ok := os.LookupEnv(asPlugin); ok {
+		err := agentplugin.Serve(func(_ context.Context, in agentplugin.Init) (app.Agent, error) {
+			return &faulty{path: filepath.Join(in.Dir, "t.jsonl"), fault: fault}, nil
+		}, os.Stdin, os.Stdout)
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// faulty keeps one session, and goes wrong as fault says.
+type faulty struct {
+	path, fault string
+	reads       atomic.Int64
+}
+
+type line struct{ ID, Role, Text string }
+
+func (f *faulty) add(role, text string) error {
+	file, err := os.OpenFile(f.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	b, _ := json.Marshal(line{strconv.FormatInt(time.Now().UnixNano(), 36) + role, role, text})
+	_, err = file.Write(append(b, '\n'))
+	return errors.Join(err, file.Close())
+}
+
+func (f *faulty) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, out app.Output) error {
+	if err := out.Bind("one"); err != nil {
+		return err
+	}
+	if f.fault == "rewrites" {
+		_ = os.Remove(f.path)
+	}
+	if err := f.add("user", prompt.Text); err != nil {
+		return err
+	}
+	if err := out.Live(app.Live{Item: &apppb.Item{Id: "live", Kind: &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: "h"}}}}); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if f.fault == "silent" {
+		return nil
+	}
+	return f.add("agent", "hello")
+}
+
+func (f *faulty) Transcript(app.SessionRef) app.Transcript { return app.Transcript{Path: f.path} }
+
+func (f *faulty) Project(b []byte) ([]*apppb.Item, error) {
+	var l line
+	if err := json.Unmarshal(b, &l); err != nil {
+		return nil, err
+	}
+	it := &apppb.Item{Id: l.ID, Kind: &apppb.Item_User{User: &apppb.UserMessage{Text: l.Text}}}
+	if l.Role == "agent" {
+		it.Kind = &apppb.Item_Agent{Agent: &apppb.AgentMessage{Text: l.Text}}
+	}
+	if f.fault == "renames" {
+		it.Id += strconv.FormatInt(f.reads.Add(1), 10)
+	}
+	return []*apppb.Item{it}, nil
+}
+
+func (f *faulty) History(context.Context, int) ([]app.Past, error) {
+	return []app.Past{{Native: "one"}}, nil
+}
+
+func (f *faulty) Permissions() []*apppb.PermissionLevel {
+	return []*apppb.PermissionLevel{{Id: "default", Label: "Default"}}
+}
+
+func try(t *testing.T, argv ...string) (string, error) {
+	t.Helper()
+	var said bytes.Buffer
+	err := Run(t.Context(), Options{Argv: argv, Prompt: "hello there", Timeout: 20 * time.Second}, &said)
+	t.Log("\n" + said.String())
+	return said.String(), err
+}
+
+// What breaks a session in a Node is what the check is for: each fault is
+// found, at the step that says where to look.
+func TestFaultsAreFound(t *testing.T) {
+	for _, tc := range []struct{ fault, step string }{
+		{"", ""},
+		{"renames", "read"},
+		{"silent", "items"},
+		{"rewrites", "next turn"},
+	} {
+		t.Run("fault="+tc.fault, func(t *testing.T) {
+			t.Setenv(asPlugin, tc.fault)
+			said, err := try(t, os.Args[0])
+			var failed []string
+			for l := range strings.Lines(said) {
+				if rest, ok := strings.CutPrefix(l, "FAIL  "); ok {
+					failed = append(failed, strings.TrimSpace(rest[:12]))
+				}
+			}
+			if tc.step == "" {
+				if err != nil || len(failed) != 0 {
+					t.Fatalf("a sound plugin did not pass: %v %v", err, failed)
+				}
+				return
+			}
+			if !errors.Is(err, ErrFailed) || len(failed) == 0 || failed[0] != tc.step {
+				t.Fatalf("found %v (%v), not %q", failed, err, tc.step)
+			}
+		})
+	}
+}
+
+// The example speaks the protocol by hand and is what authors start from:
+// a change it does not survive is one their plugins do not either.
+func TestTheExamplePasses(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "agent-plugin")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-o", bin, "../../../../examples/agent-plugin").CombinedOutput(); err != nil {
+		t.Fatalf("building the example: %v\n%s", err, out)
+	}
+	said, err := try(t, bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for l := range strings.Lines(said) {
+		if strings.HasPrefix(l, "note") {
+			t.Errorf("the example has authors copy what a Node only puts up with: %s", l)
+		}
+	}
+}

@@ -29,7 +29,12 @@ usage:
   vandra plugin grant [--dir DIR] [--op OP] [--scope network|node=ID|project=ID|session=ID]
                       [--for D] [--permanent] [--max-age D] [--after NODE=N,...]
                       [--confirm TEXT] <id> <permission>
-  vandra plugin revoke [--dir DIR] [--op OP] [--generation HEX] <id> <permission>`
+  vandra plugin revoke [--dir DIR] [--op OP] [--generation HEX] <id> <permission>
+  vandra plugin check [--prompt TEXT] [--timeout D] [--cwd DIR] [--dir DIR] [--] <command> [args]
+
+check runs three turns of the agent plugin that command runs, with no Node,
+and says what a Node could not work with. The turns are real: they cost what
+the agent's turns cost`
 
 // confirmSuffix names the call confirming a grant, under the grant's op:
 // the same op would be answered with the first call's answer.
@@ -46,6 +51,9 @@ func runPlugin(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return errors.New(pluginUsage)
 	}
 	sub, args := args[0], args[1:]
+	if sub == "check" {
+		return checkPlugin(args, stdout)
+	}
 	fl := flag.NewFlagSet("plugin "+sub, flag.ContinueOnError)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
 	call := func(name, op string, body []byte) ([]byte, error) { return node.CallOp(*dir, name, op, body) }
