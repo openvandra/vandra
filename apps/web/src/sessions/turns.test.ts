@@ -380,6 +380,12 @@ describe("startsTurn", () => {
   it("cuts before a user's message or a compaction only", () => {
     expect(startsTurn(item({ id: "u", kind: { case: "user", value: { text: "hi" } } }))).toBe(true);
     expect(startsTurn(item({ id: "c", kind: { case: "compaction", value: {} } }))).toBe(true);
+    expect(startsTurn(item({ id: "s", kind: { case: "user", value: { steer: true } } }))).toBe(
+      false,
+    );
+    expect(startsTurn(item({ id: "i", kind: { case: "user", value: { attachedTo: "u" } } }))).toBe(
+      false,
+    );
     expect(startsTurn(item({ id: "a", kind: { case: "agent", value: { text: "hi" } } }))).toBe(
       false,
     );
@@ -788,9 +794,10 @@ describe("rewinding", () => {
     const rows = [{ data: toBinary(TurnSchema, old) }];
     const before = ["u1", "a1", "u2", "a2"].map((id) => ({ id }));
     const after = ["u1", "a1", "edited", "new-answer"].map((id) => ({ id }));
-    const previous = turnRecords(rows, epoch.slice()).rewoundLog;
+    const { isRewound } = turnRecords(rows);
+    const previous = isRewound(epoch.slice());
     expect(keptByFork(before, s, previous)).toEqual(before.slice(0, 2));
-    expect(keptByFork(after, s, turnRecords(rows, new Uint8Array([2])).rewoundLog)).toEqual(after);
+    expect(keptByFork(after, s, isRewound(new Uint8Array([2])))).toEqual(after);
     const first = create(SessionSchema, { native: "new", rewinds: 1 });
     expect(keptByFork(before, first, previous)).toEqual([]);
   });
