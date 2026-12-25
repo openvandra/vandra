@@ -210,7 +210,9 @@ func cleanWindowsAbsolutePath(raw string) (string, error) {
 		return "", fmt.Errorf("path entry must be absolute or start with ~/ or ~\\: %q", raw)
 	}
 	parts := strings.Split(strings.TrimPrefix(norm, "//"), "/")
-	if len(parts) < 2 || parts[0] == "" || parts[1] == "" || parts[0] == "." || parts[0] == ".." || parts[1] == "." || parts[1] == ".." {
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" ||
+		parts[0] == "." || parts[0] == ".." || parts[0] == "?" ||
+		parts[1] == "." || parts[1] == ".." {
 		return "", fmt.Errorf("invalid UNC path %q", raw)
 	}
 	root := `\\` + parts[0] + `\` + parts[1]

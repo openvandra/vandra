@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -178,6 +179,39 @@ func TestPathReadLocalPrivatePathsConfig(t *testing.T) {
 	if _, err := read(cfgPath); rejectionCode(err) != "forbidden" {
 		t.Fatalf("reading private-paths.json itself: got %v, want forbidden", err)
 	}
+
+	// A symlink private-paths.json pointing to a valid regular file applies its rules.
+	symlinkState := t.TempDir()
+	linkedTarget := filepath.Join(t.TempDir(), "shared-private-paths.json")
+	if err := os.WriteFile(linkedTarget, cfgBody, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkedCfg := filepath.Join(symlinkState, privatePathsFileName)
+	if err := os.Symlink(linkedTarget, linkedCfg); err != nil {
+		t.Fatal(err)
+	}
+	linkedApp := &App{Home: home, StateDir: symlinkState}
+	if _, err := queryPathRead(t, linkedApp, pf, peer, &apppb.ReadPath{Path: cfgFile}); rejectionCode(err) != "forbidden" {
+		t.Fatalf("symlink config should block configured path: got %v, want forbidden", err)
+	}
+	if _, err := queryPathRead(t, linkedApp, pf, peer, &apppb.ReadPath{Path: okFile}); err != nil {
+		t.Fatalf("symlink config should keep unrelated file readable: %v", err)
+	}
+	if _, err := queryPathRead(t, linkedApp, pf, peer, &apppb.ReadPath{Path: linkedCfg}); rejectionCode(err) != "forbidden" {
+		t.Fatalf("reading symlink private-paths.json: got %v, want forbidden", err)
+	}
+
+	// If the config breaks after file.read issues a blob handle, OpenBlob must also reject.
+	okInfo, err := read(okFile)
+	if err != nil {
+		t.Fatalf("file.read before config break: %v", err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`null`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := (fileBlobs{a, pf}).OpenBlob(context.Background(), peer, okInfo.GetBlob(), nil); rejectionCode(err) != "forbidden" {
+		t.Fatalf("OpenBlob after config break: got %v, want forbidden", err)
+	}
 }
 
 func TestPathReadLocalConfigFailsClosed(t *testing.T) {
@@ -194,12 +228,12 @@ func TestPathReadLocalConfigFailsClosed(t *testing.T) {
 	for i := range tooMany {
 		tooMany[i] = fmt.Sprintf("tool-%d", i)
 	}
-	tooManyJSON, err := json.Marshal(localPrivatePaths{ConfigNames: tooMany})
+	tooManyJSON, err := json.Marshal(map[string][]string{"config_names": tooMany})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rootPrefixJSON, err := json.Marshal(localPrivatePaths{
-		Prefixes: []string{filepath.VolumeName(home) + string(filepath.Separator)},
+	rootPrefixJSON, err := json.Marshal(map[string][]string{
+		"prefixes": {filepath.VolumeName(home) + string(filepath.Separator)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -207,43 +241,47 @@ func TestPathReadLocalConfigFailsClosed(t *testing.T) {
 	oversized := `{"paths":["` + strings.Repeat("a", maxPrivatePathsFile+1) + `"]}`
 
 	cases := []struct {
-		name string
-		body string
+		name    string
+		body    string
+		wantErr string
 	}{
-		{"malformed-json", `{not json`},
-		{"top-level-null", `null`},
-		{"top-level-array", `[]`},
-		{"top-level-string", `"paths"`},
-		{"null-config-names", `{"config_names":null}`},
-		{"null-paths", `{"paths":null}`},
-		{"null-prefixes", `{"prefixes":null}`},
-		{"null-element", `{"paths":[null]}`},
-		{"duplicate-key", `{"paths":["~/.a"],"paths":["~/.b"]}`},
-		{"unknown-field", `{"prefix":["~/.example"]}`},
-		{"trailing-data", `{"config_names":["example"]}{}`},
-		{"relative-path", `{"paths":["relative/secret"]}`},
-		{"home-traversal", `{"paths":["~/../outside"]}`},
-		{"home-double-slash", `{"paths":["~//foo"]}`},
-		{"home-slash-backslash", `{"paths":["~/\\foo"]}`},
-		{"home-drive", `{"paths":["~/C:foo"]}`},
-		{"home-cleaned-drive", `{"paths":["~/./C:foo"]}`},
-		{"unix-tilde-backslash", `{"paths":["~\\.example"]}`},
-		{"unix-abs-backslash", `{"paths":["/tmp/a\\b"]}`},
-		{"config-abs", `{"config_names":["/etc/secret"]}`},
-		{"config-backslash", `{"config_names":["example\\creds"]}`},
-		{"config-drive", `{"config_names":["C:foo"]}`},
-		{"config-cleaned-drive", `{"config_names":["./C:foo"]}`},
-		{"config-traversal", `{"config_names":["../.ssh"]}`},
-		{"empty-entry", `{"prefixes":[""]}`},
-		{"root-prefix", string(rootPrefixJSON)},
-		{"too-many-rules", string(tooManyJSON)},
-		{"oversized", oversized},
+		{"malformed-json", `{not json`, ""},
+		{"top-level-null", `null`, "must be a JSON object"},
+		{"top-level-array", `[]`, "must be a JSON object"},
+		{"top-level-string", `"paths"`, "must be a JSON object"},
+		{"null-config-names", `{"config_names":null}`, "must be an array of strings"},
+		{"null-paths", `{"paths":null}`, "must be an array of strings"},
+		{"null-prefixes", `{"prefixes":null}`, "must be an array of strings"},
+		{"null-element", `{"paths":[null]}`, "entries must be strings"},
+		{"duplicate-key", `{"paths":["~/.a"],"paths":["~/.b"]}`, "duplicate key"},
+		{"unknown-field", `{"prefix":["~/.example"]}`, "unknown key"},
+		{"trailing-data", `{"config_names":["example"]}{}`, "trailing data"},
+		{"relative-path", `{"paths":["relative/secret"]}`, "must be absolute"},
+		{"home-traversal", `{"paths":["~/../outside"]}`, "invalid home-relative entry"},
+		{"home-double-slash", `{"paths":["~//foo"]}`, "invalid home-relative entry"},
+		{"home-slash-backslash", `{"paths":["~/\\foo"]}`, ""},
+		{"home-drive", `{"paths":["~/C:foo"]}`, "invalid home-relative entry"},
+		{"home-cleaned-drive", `{"paths":["~/./C:foo"]}`, "invalid home-relative entry"},
+		{"config-abs", `{"config_names":["/etc/secret"]}`, "must be relative"},
+		{"config-backslash", `{"config_names":["example\\creds"]}`, "forward slashes"},
+		{"config-drive", `{"config_names":["C:foo"]}`, "must be relative"},
+		{"config-cleaned-drive", `{"config_names":["./C:foo"]}`, "invalid config_names entry"},
+		{"config-traversal", `{"config_names":["../.ssh"]}`, "traverse parents"},
+		{"empty-entry", `{"prefixes":[""]}`, "invalid path entry"},
+		{"root-prefix", string(rootPrefixJSON), "must not be a root path"},
+		{"too-many-rules", string(tooManyJSON), "exceeds rule limit"},
+		{"oversized", oversized, "exceeds size limit"},
 	}
 
 	pf := newPathFiles()
 	peer := keywire.Peer{Key: keywire.Key{25}, Role: keywire.RoleMember}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			var gotErr error
+			orig := logPrivatePathsWarn
+			logPrivatePathsWarn = func(_ string, err error) { gotErr = err }
+			t.Cleanup(func() { logPrivatePathsWarn = orig })
+
 			stateDir := t.TempDir()
 			cfgPath := filepath.Join(stateDir, privatePathsFileName)
 			if err := os.WriteFile(cfgPath, []byte(tc.body), 0o600); err != nil {
@@ -252,6 +290,12 @@ func TestPathReadLocalConfigFailsClosed(t *testing.T) {
 			a := &App{Home: home, StateDir: stateDir}
 			if _, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: okFile}); rejectionCode(err) != "forbidden" {
 				t.Fatalf("case %s: got %v, want forbidden (fail closed)", tc.name, err)
+			}
+			if gotErr == nil {
+				t.Fatalf("case %s: expected warning error", tc.name)
+			}
+			if tc.wantErr != "" && !strings.Contains(gotErr.Error(), tc.wantErr) {
+				t.Fatalf("case %s: warn err = %v, want substring %q", tc.name, gotErr, tc.wantErr)
 			}
 		})
 	}
@@ -281,7 +325,10 @@ func TestPathReadLocalConfigFailsClosed(t *testing.T) {
 }
 
 func TestPathReadSymlinkedHomePrefixTarget(t *testing.T) {
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	realHome := filepath.Join(root, "real-home")
 	aliasHome := filepath.Join(root, "alias-home")
 	outside := filepath.Join(root, "outside-vault")
@@ -394,6 +441,23 @@ func TestPathReadLocalConfigWarnDeduplicated(t *testing.T) {
 	if len(warns) != 3 {
 		t.Fatalf("warns after recovery and re-break = %d (%v), want 3", len(warns), warns)
 	}
+
+	// Removing the broken file also clears warn state, so breaking again logs again.
+	if err := os.Remove(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(); err != nil {
+		t.Fatalf("removed config: got %v, want allowed", err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"paths":null}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(); rejectionCode(err) != "forbidden" {
+		t.Fatalf("broken after removal: got %v, want forbidden", err)
+	}
+	if len(warns) != 4 {
+		t.Fatalf("warns after removal recovery and re-break = %d (%v), want 4", len(warns), warns)
+	}
 }
 
 func TestValidatePrivatePathRulesCrossPlatform(t *testing.T) {
@@ -467,7 +531,8 @@ func TestValidatePrivatePathRulesCrossPlatform(t *testing.T) {
 			"~//foo", `~/\foo`, `~\/foo`, `~\\foo`,
 			"~/C:foo", `~\C:foo`, "~/./C:foo", `~\.\C:foo`,
 			"~/../outside", `~\..\outside`,
-			"C:foo", "c:relative\\dir", `\Windows`, `/etc/secret`, "relative\\dir", `\\onlyhost`,
+			"C:foo", "c:relative\\dir", `\Windows`, `/etc/secret`, "relative\\dir",
+			`\\onlyhost`, `\\?\C:\vault`, `\\?\UNC\fileserver\share\vault`, `//?/C:/vault`, `\\.\C:\vault`,
 		} {
 			if _, err := expandConfiguredPathForOS(winHome, bad, true); err == nil {
 				t.Errorf("windows expand %q: want error", bad)
