@@ -192,7 +192,7 @@ func stopItems(l line) []*apppb.Item {
 	// written to the cache: the numbers are as the agent gives them.
 	if u := l.Stop.Usage; u != nil {
 		items = append(items, &apppb.Item{Id: l.ID + ":usage", AtMs: l.At, Kind: &apppb.Item_Usage{Usage: &apppb.Usage{
-			Input: u.InputTokens, CacheRead: u.CachedReadTokens, CacheWrite: u.CachedWriteTokens, Output: u.OutputTokens, Window: l.Window,
+			Input: u.InputTokens, CacheRead: u.CachedReadTokens, CacheWrite: u.CachedWriteTokens, Output: billableOutput(u), Window: l.Window,
 		}}})
 	}
 	return items

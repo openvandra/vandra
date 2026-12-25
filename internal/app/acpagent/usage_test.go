@@ -101,3 +101,50 @@ func TestMeterResolvesProviderAndCanonicalModelOnRead(t *testing.T) {
 		t.Fatalf("resolved usage = %+v", got)
 	}
 }
+
+func TestStopUsageMatchesMeter(t *testing.T) {
+	meter := (&Agent{}).Meter()
+	cases := []struct {
+		name    string
+		usage   acp.PromptUsage
+		wantOut int64
+	}{
+		{
+			name:    "separate thought tokens",
+			usage:   acp.PromptUsage{InputTokens: 1000, CachedReadTokens: 200, CachedWriteTokens: 50, OutputTokens: 200, ThoughtTokens: 800, TotalTokens: 2250},
+			wantOut: 1000,
+		},
+		{
+			name:    "thought tokens included in output",
+			usage:   acp.PromptUsage{InputTokens: 1000, OutputTokens: 1000, ThoughtTokens: 800, TotalTokens: 2000},
+			wantOut: 1000,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			r := newRecorder(&Agent{}, &buf, nil)
+			if err := r.stop(acp.PromptResponse{StopReason: acp.StopEndTurn, Usage: &tc.usage}, false); err != nil {
+				t.Fatal(err)
+			}
+			raw := bytes.TrimSpace(buf.Bytes())
+			metered := meter.Line(raw)
+			items, err := ProjectLine(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(metered) != 1 || len(items) != 1 || items[0].GetUsage() == nil {
+				t.Fatalf("metered=%+v items=%+v", metered, items)
+			}
+			got := items[0].GetUsage()
+			if got.Output != tc.wantOut || got.Output != metered[0].Tokens.Output {
+				t.Fatalf("session output=%d ledger output=%d want=%d", got.Output, metered[0].Tokens.Output, tc.wantOut)
+			}
+			if got.Input != metered[0].Tokens.Input ||
+				got.CacheRead != metered[0].Tokens.CacheRead ||
+				got.CacheWrite != metered[0].Tokens.CacheWrite {
+				t.Fatalf("session usage=%+v ledger tokens=%+v", got, metered[0].Tokens)
+			}
+		})
+	}
+}
