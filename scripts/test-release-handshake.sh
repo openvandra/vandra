@@ -56,12 +56,9 @@ node --input-type=module -e '
   const timeoutSecs = parsePositive(process.argv[1], "timeout");
   const graceMs = parsePositive(process.argv[2], "grace") * 1000;
   const killWaitMs = parsePositive(process.argv[3], "kill-wait") * 1000;
-  const child = spawn("/bin/sh", ["-eu", "-c", process.argv[4]], {
-    cwd: process.argv[5],
-    stdio: "inherit",
-    detached: true,
-  });
-  const pgid = child.pid;
+
+  let pgid = 0;
+  let timer = null;
   let timedOut = false;
   let signaled = false;
   let reaping = null;
@@ -69,9 +66,11 @@ node --input-type=module -e '
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const killGroup = (sig) => {
+    if (!pgid) return;
     try { process.kill(-pgid, sig); } catch {}
   };
   const groupAlive = () => {
+    if (!pgid) return false;
     try {
       process.kill(-pgid, 0);
       return true;
@@ -90,26 +89,22 @@ node --input-type=module -e '
   const reapGroup = () => {
     if (reaping) return reaping;
     reaping = (async () => {
+      if (!pgid) return;
       killGroup("SIGTERM");
       if (await waitGroupGone(graceMs)) return;
       killGroup("SIGKILL");
-      await waitGroupGone(killWaitMs);
+      if (!(await waitGroupGone(killWaitMs))) {
+        console.error(`test-release-handshake: process group ${pgid} still alive after SIGKILL`);
+      }
     })();
     return reaping;
   };
   const finish = (code) => {
     if (finishing) return;
     finishing = true;
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     void reapGroup().finally(() => process.exit(code));
   };
-
-  const timer = setTimeout(() => {
-    timedOut = true;
-    console.error(`test-release-handshake: timed out after ${timeoutSecs}s`);
-    finish(124);
-  }, timeoutSecs * 1000);
-  timer.unref();
 
   for (const sig of ["SIGHUP", "SIGINT", "SIGTERM"]) {
     process.on(sig, () => {
@@ -117,17 +112,36 @@ node --input-type=module -e '
       finish(1);
     });
   }
+  if (finishing) process.exit(1);
+
+  const child = spawn("/bin/sh", ["-eu", "-c", process.argv[4]], {
+    cwd: process.argv[5],
+    stdio: "inherit",
+    detached: true,
+  });
+  pgid = child.pid ?? 0;
+
+  timer = setTimeout(() => {
+    timedOut = true;
+    console.error(`test-release-handshake: timed out after ${timeoutSecs}s`);
+    finish(124);
+  }, timeoutSecs * 1000);
+  timer.unref();
+
   child.on("error", (err) => {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     console.error(`test-release-handshake: ${err.message}`);
-    process.exit(1);
+    finish(1);
   });
   child.on("exit", (code, signal) => {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     if (timedOut || signaled || finishing) return;
-    if (groupAlive()) killGroup("SIGKILL");
-    if (signal) process.exit(1);
-    process.exit(code ?? 1);
+    const exitCode = signal ? 1 : (code ?? 1);
+    if (groupAlive()) {
+      finish(exitCode);
+      return;
+    }
+    process.exit(exitCode);
   });
 ' "$timeout_secs" "$grace_secs" "$kill_wait_secs" '
   npm ci --ignore-scripts --no-audit --no-fund --userconfig /dev/null

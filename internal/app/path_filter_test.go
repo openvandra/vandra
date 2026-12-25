@@ -200,6 +200,9 @@ func TestPathReadLocalPrivatePathsConfig(t *testing.T) {
 	if _, err := queryPathRead(t, linkedApp, pf, peer, &apppb.ReadPath{Path: linkedCfg}); rejectionCode(err) != "forbidden" {
 		t.Fatalf("reading symlink private-paths.json: got %v, want forbidden", err)
 	}
+	if _, err := queryPathRead(t, linkedApp, pf, peer, &apppb.ReadPath{Path: linkedTarget}); rejectionCode(err) != "forbidden" {
+		t.Fatalf("reading symlink target private-paths.json: got %v, want forbidden", err)
+	}
 
 	// If the config breaks after file.read issues a blob handle, OpenBlob must also reject.
 	okInfo, err := read(okFile)
