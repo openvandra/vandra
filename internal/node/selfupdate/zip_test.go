@@ -3,6 +3,8 @@ package selfupdate
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -125,4 +127,74 @@ func TestInstallWindowsAppRelease(t *testing.T) {
 	}
 	assertFile(t, exe, "new bin/vandra.exe")
 	assertFile(t, app, "new Vandra.exe")
+}
+
+func TestWindowsAppKeepsBothExecutablesOnFailure(t *testing.T) {
+	for _, missing := range []string{windowsAppNode, windowsApp, "ready", "trial"} {
+		t.Run(missing, func(t *testing.T) {
+			dir, stage := t.TempDir(), t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "bin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			node := writeFile(t, filepath.Join(dir, "bin", "vandra.exe"), "old node")
+			app := writeFile(t, filepath.Join(dir, "Vandra.exe"), "old app")
+			archive := writeFile(t, filepath.Join(stage, "release"), string(zipped(t, windowsApp, windowsAppNode)))
+			resumed := false
+			u := Updater{Exe: node}
+			u.Trial = func(_ context.Context, exe string) error {
+				assertFile(t, exe, "new bin/vandra.exe")
+				if missing == "trial" {
+					return errors.New("trial failed")
+				}
+				return nil
+			}
+			u.Ready = func(context.Context) (func(), error) {
+				if missing == "trial" {
+					t.Fatal("stopped the running Node after a failed trial")
+				}
+				if missing == "ready" {
+					return nil, context.Canceled
+				}
+				if err := os.Remove(filepath.Join(stage, missing)); err != nil {
+					t.Fatal(err)
+				}
+				return func() { resumed = true }, nil
+			}
+			err := u.installWindowsApp(t.Context(), archive, stage, app)
+			var failure *StageError
+			if missing == "ready" {
+				if !errors.Is(err, context.Canceled) || errors.As(err, &failure) || resumed {
+					t.Fatalf("ready refusal: %v, resumed: %t", err, resumed)
+				}
+			} else {
+				want := StageReplace
+				if missing == "trial" {
+					want = StageTrial
+				}
+				if !errors.As(err, &failure) || failure.Stage != want || resumed != (want == StageReplace) {
+					t.Fatalf("failed update: %+v, resumed: %t, want stage %d", failure, resumed, want)
+				}
+			}
+			assertFile(t, node, "old node")
+			assertFile(t, app, "old app")
+		})
+	}
+}
+
+func TestRestoreNodeAfterTransientSharingViolation(t *testing.T) {
+	dir := t.TempDir()
+	aside := writeFile(t, filepath.Join(dir, "old"), "old node")
+	node := writeFile(t, filepath.Join(dir, "node"), "new node")
+	held := true
+	err := restoreNode(aside, node, func(from, to string) error {
+		if held {
+			held = false
+			return errSharingViolation
+		}
+		return os.Rename(from, to)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, node, "old node")
 }

@@ -17,7 +17,8 @@ final class Node {
     /// The write end of the Node's stdin: when this app ends, however it
     /// ends, the pipe closes and the Node stops.
     private var tether: Pipe?
-    private var stopping = false
+    // Probes and delayed restarts can finish after detach or a later start.
+    private var launchID: UUID?
     private var linked = false
     private var failures = 0
     private var backoff: TimeInterval = 1
@@ -38,7 +39,8 @@ final class Node {
 
     func start(networkName: String? = nil) {
         if let networkName { self.networkName = networkName }
-        stopping = false
+        let launch = UUID()
+        launchID = launch
         failures = 0
         // Started again, as after joining another Network, it waits for
         // the new Node's link.
@@ -46,14 +48,13 @@ final class Node {
         DispatchQueue.global().async {
             // A Node already serving this directory, such as one run from a
             // terminal, is used rather than replaced.
-            if let link = self.appKey() {
-                DispatchQueue.main.async { self.open(link) }
-                return
-            }
-            let path = loginPath()
+            let link = self.appKey()
+            let path = link == nil ? loginPath() : nil
             DispatchQueue.main.async {
+                guard self.launchID == launch else { return }
+                if let link { return self.open(link) }
                 self.path = path
-                self.spawn()
+                self.spawn(for: launch)
             }
         }
     }
@@ -74,7 +75,7 @@ final class Node {
     /// this app: the Node first lets the runs it answers for other
     /// Networks finish, a few minutes at most, then goes as on detach.
     func drainThenDetach(then done: @escaping () -> Void) {
-        stopping = true
+        launchID = nil
         guard let p = process, p.isRunning, let tether else { return DispatchQueue.main.async(execute: done) }
         let out = tether.fileHandleForWriting
         // A Node gone meanwhile must not take this app with it.
@@ -88,7 +89,7 @@ final class Node {
     }
 
     private func end(signal: Int32, then done: @escaping () -> Void) {
-        stopping = true
+        launchID = nil
         guard let p = process, p.isRunning else { return DispatchQueue.main.async(execute: done) }
         kill(p.processIdentifier, signal)
         DispatchQueue.global().async {
@@ -105,7 +106,7 @@ final class Node {
         onLink(link)
     }
 
-    private func spawn() {
+    private func spawn(for launch: UUID) {
         let p = Process()
         p.executableURL = binary
         p.arguments = [
@@ -122,8 +123,11 @@ final class Node {
         p.standardOutput = FileHandle.nullDevice
         p.standardError = crashLog()
         let started = Date()
-        p.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.ended(after: Date().timeIntervalSince(started)) }
+        p.terminationHandler = { [weak self] ended in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.process === ended else { return }
+                self.ended(after: Date().timeIntervalSince(started), launch: launch)
+            }
         }
         do {
             try p.run()
@@ -133,12 +137,13 @@ final class Node {
         }
         process = p
         self.tether = tether
-        if !linked { waitForLink(p) }
+        if !linked { waitForLink(p, launch: launch) }
     }
 
-    private func ended(after ran: TimeInterval) {
+    private func ended(after ran: TimeInterval, launch: UUID) {
         process = nil
-        if stopping { return }
+        tether = nil
+        guard launchID == launch else { return }
         if ran > 60 {
             backoff = 1
             failures = 0
@@ -151,17 +156,20 @@ final class Node {
         let delay = backoff
         backoff = min(backoff * 2, 30)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, !self.stopping, self.process == nil else { return }
-            self.spawn()
+            guard let self, self.launchID == launch, self.process == nil else { return }
+            self.spawn(for: launch)
         }
     }
 
-    private func waitForLink(_ p: Process) {
+    private func waitForLink(_ p: Process, launch: UUID) {
         DispatchQueue.global().async {
             let deadline = Date().addingTimeInterval(20)
             while p.isRunning && Date() < deadline {
                 if let link = self.appKey() {
-                    DispatchQueue.main.async { self.open(link) }
+                    DispatchQueue.main.async {
+                        guard self.launchID == launch, self.process === p, p.isRunning else { return }
+                        self.open(link)
+                    }
                     return
                 }
                 usleep(250_000)

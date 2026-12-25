@@ -39,9 +39,60 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
 
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vandra"
 
+!include "Win\WinError.nsh"
+Var appMutex
+
 Section
-  ; A running app keeps its files; they are moved aside, and the app,
-  ; finding itself replaced, starts the new one. The next start removes them.
+  ; Hold the app's single-instance mutex until both executables and the
+  ; web client are in place. Otherwise the background app can relaunch
+  ; as soon as Vandra.exe is copied, before its Node exists.
+  retry:
+    IfFileExists "$INSTDIR\Vandra.exe" 0 +2
+      ExecWait '"$INSTDIR\Vandra.exe" --quit'
+    StrCpy $2 20
+  probe:
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Vandra.App") p .r0 ?e'
+    Pop $1
+    StrCmp $0 0 unavailable
+    StrCmp $1 ${ERROR_ALREADY_EXISTS} 0 acquired
+    System::Call 'kernel32::CloseHandle(p r0)'
+    IntOp $2 $2 - 1
+    IntCmp $2 0 blocked
+    Sleep 100
+    Goto probe
+  unavailable:
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not check whether Vandra is running (Windows error $1)." /SD IDOK
+    Goto failed
+  blocked:
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Choose $\"Quit Vandra$\" in the system tray and close any other Vandra installer, then retry." /SD IDCANCEL IDRETRY retry
+    Goto failed
+  acquired:
+    StrCpy $appMutex $0
+
+  ; The tray app can leave before its Node finishes shutting down.
+  ; Probe the child while the app mutex prevents another launch.
+  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\Vandra.BundledNode") p .r0 ?e'
+  Pop $1
+  StrCmp $0 0 checkNodeError
+  System::Call 'kernel32::CloseHandle(p r0)'
+  StrCpy $0 $appMutex
+  System::Call 'kernel32::CloseHandle(p r0)'
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Vandra's Node is still shutting down. Retry after it stops." /SD IDCANCEL IDRETRY retry
+  failed:
+  FileOpen $0 "$TEMP\Vandra-Setup.log" a
+  FileSeek $0 0 END
+  FileWrite $0 "Setup stopped before replacing files. Check for a running app, Node or installer (Windows error $1).$\r$\n"
+  FileClose $0
+  SetErrorLevel 1
+  Abort
+  checkNodeError:
+    StrCmp $1 ${ERROR_FILE_NOT_FOUND} installing
+    StrCpy $0 $appMutex
+    System::Call 'kernel32::CloseHandle(p r0)'
+    Goto unavailable
+  installing:
+  ; A separately managed Node or agent service may still hold an old file.
+
   Delete "$INSTDIR\Vandra.exe.old"
   Delete "$INSTDIR\bin\vandra.exe.old"
   IfFileExists "$INSTDIR\Vandra.exe" 0 +2
@@ -76,6 +127,9 @@ Section
   WriteRegStr HKCU "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
+
+  StrCpy $0 $appMutex
+  System::Call 'kernel32::CloseHandle(p r0)'
 SectionEnd
 
 Section "Uninstall"

@@ -22,6 +22,17 @@ func init() { runtime.LockOSThread() }
 // instance names the mutex one running app holds.
 const instance = `Local\Vandra.App`
 
+func claimInstance(name string) (windows.Handle, error) {
+	m, err := windows.CreateMutex(nil, true, utf16(name))
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		// SendMessage can wait for the old window through a relaunch.
+		// Our handle alone would keep the old mutex alive until then.
+		_ = windows.CloseHandle(m)
+		return 0, err
+	}
+	return m, err
+}
+
 func main() {
 	link, background := "", false
 	for _, a := range os.Args[1:] {
@@ -35,10 +46,14 @@ func main() {
 			link = a
 		}
 	}
-	mutex, err := windows.CreateMutex(nil, true, utf16(instance))
+	mutex, err := claimInstance(instance)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		handOver(link)
 		return
+	}
+	if err != nil {
+		messageBox(0, "Vandra could not check for another instance: "+err.Error(), "Vandra", mbOK|mbIconError)
+		os.Exit(1)
 	}
 	_, _, _ = procSetProcessDpiAwarenessContext.Call(dpiPerMonitorV2)
 	_, _, _ = procSetAppUserModelID.Call(ptr(utf16("Vandra.App")))
@@ -138,6 +153,7 @@ func newApp() (*app, error) {
 	a := &app{logs: logs, exe: exe}
 	a.log = pageLog(logs)
 	a.node = &node{
+		log:     a.log,
 		binary:  filepath.Join(home, "bin", "vandra.exe"),
 		dir:     env("VANDRA_DIR", filepath.Join(config, "vandra")),
 		scratch: os.Getenv("VANDRA_SCRATCH"),
@@ -185,7 +201,7 @@ func (a *app) run(link string, background bool) {
 	} else if !background {
 		a.w.show()
 	}
-	a.updates = watchUpdates(a.exe, func() { a.w.do(a.relaunch) })
+	a.updates = watchUpdates(a.exe, func(next os.FileInfo) { a.w.do(func() { a.relaunch(next) }) })
 	a.w.run()
 }
 
@@ -235,7 +251,9 @@ func (a *app) openLink(link string) {
 // chose on the page: the Node stops, agents carry on with their turns, and
 // the first launch's page joins, dropping the Network it was in.
 func (a *app) rejoin(link string) {
-	a.node.detach()
+	if !a.stopForRestart() {
+		return
+	}
 	a.key, a.readyKey, a.v.origin = nil, nil, ""
 	a.setup = &setup{binary: a.node.binary, dir: a.node.dir, force: true}
 	a.setup.onReady = func(network string) { a.node.start(network) }
@@ -270,19 +288,63 @@ func (a *app) quit() {
 	a.w.destroy()
 }
 
+func (a *app) stopForRestart() bool {
+	if a.node.detach() {
+		return true
+	}
+	a.log.Warn("Node handoff timed out")
+	if !a.confirmRestart(instance, func() {
+		messageBox(a.w.hwnd, "The Node is still shutting down. Vandra will check again when you click OK.", "Vandra", mbOK|mbIconError)
+	}) || !a.node.detach() {
+		a.quit()
+		return false
+	}
+	return true
+}
+
+// The dialog pumps messages and can outlive the app's ownership of the installation.
+func (a *app) confirmRestart(name string, show func()) bool {
+	a.releaseInstance()
+	show()
+	if a.quitting {
+		return false
+	}
+	m, err := claimInstance(name)
+	if err != nil {
+		a.log.Warn("lost instance during shutdown", "error", err)
+		return false
+	}
+	a.mutex = m
+	return true
+}
+
+func (a *app) releaseInstance() {
+	_ = windows.ReleaseMutex(a.mutex)
+	_ = windows.CloseHandle(a.mutex)
+	a.mutex = 0
+}
+
 // relaunch starts the version installed in place of this one, leaving the
 // agents' turns running for its Node to follow.
-func (a *app) relaunch() {
+func (a *app) relaunch(next os.FileInfo) {
 	if a.quitting {
 		return
 	}
-	a.quitting = true
 	a.v.failure.ending.Store(true)
 	shown := a.w.visible()
-	a.node.detach()
-	// The next one holds the instance's mutex once this one has let go.
-	_ = windows.ReleaseMutex(a.mutex)
-	_ = windows.CloseHandle(a.mutex)
+	if !a.stopForRestart() {
+		return
+	}
+	// Setup may have replaced the files while a dialog was open.
+	err := a.updates.validate(a.exe, next)
+	a.releaseInstance()
+	if err != nil {
+		a.log.Error("refused automatic restart", "error", err)
+		messageBox(a.w.hwnd, "Vandra cannot restart automatically: "+err.Error()+". Install a newer release and reopen Vandra.", "Vandra", mbOK|mbIconError)
+		a.quit()
+		return
+	}
+	a.quitting = true
 	args := []string{}
 	if !shown {
 		args = append(args, backgroundFlag)

@@ -4,13 +4,17 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // createNoWindow keeps a console program the app starts from opening a
@@ -22,11 +26,13 @@ const createNoWindow = 0x08000000
 // other goroutines.
 type node struct {
 	binary, dir, scratch, logs, listen, agents string
+	log                                        *slog.Logger
 	onLink                                     func(appKey)
 	onFailure                                  func(string)
 
 	mu       sync.Mutex
 	cmd      *exec.Cmd
+	done     chan struct{}
 	tether   io.WriteCloser
 	stopping bool
 	linked   bool
@@ -95,7 +101,16 @@ func (n *node) spawn() {
 		go n.onFailure(err.Error())
 		return
 	}
-	n.cmd, n.tether = cmd, tether
+	if err := protectNode(cmd, tether, guardSetup); err != nil {
+		if f, ok := cmd.Stderr.(*os.File); ok {
+			_ = f.Close()
+		}
+		n.log.Error("could not mark the bundled Node as running for Setup", "error", err)
+		go n.onFailure("Could not protect the Node from Setup: " + err.Error())
+		return
+	}
+	done := make(chan struct{})
+	n.cmd, n.tether, n.done = cmd, tether, done
 	started := time.Now()
 	go func() {
 		_ = cmd.Wait()
@@ -103,10 +118,41 @@ func (n *node) spawn() {
 			_ = f.Close()
 		}
 		n.ended(cmd, time.Since(started))
+		close(done)
 	}()
 	if !n.linked {
 		go n.waitForLink(cmd)
 	}
+}
+
+// The app mutex must stay held until either the child owns the guard
+// or Wait confirms that Setup can safely replace its executable.
+func protectNode(cmd *exec.Cmd, tether io.Closer, guard func(*os.Process, string) error) error {
+	err := guard(cmd.Process, `Local\Vandra.BundledNode`)
+	if err != nil {
+		_ = tether.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+	return err
+}
+
+// Setup checks this mutex after the tray app has quit. Give only the
+// bundled Node a non-inheritable handle: its agents may outlive it.
+func guardSetup(child *os.Process, name string) error {
+	guard, err := windows.CreateMutex(nil, false, utf16(name))
+	if err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return err
+	}
+	defer windows.CloseHandle(guard)
+	var copied windows.Handle
+	var copyErr error
+	if err := child.WithHandle(func(h uintptr) {
+		copyErr = windows.DuplicateHandle(windows.CurrentProcess(), guard, windows.Handle(h), &copied, windows.SYNCHRONIZE, false, 0)
+	}); err != nil {
+		return err
+	}
+	return copyErr
 }
 
 func (n *node) ended(cmd *exec.Cmd, ran time.Duration) {
@@ -159,35 +205,18 @@ func (n *node) appKey() (appKey, bool) {
 	return parseAppKey(out)
 }
 
-// detach ends the Node this app started, as for an update or a quit, its
-// agents carrying on for the next Node; it returns once it has ended.
-func (n *node) detach() {
+// detach reports whether the Node this app started has exited. Its
+// agents carry on for the next Node.
+func (n *node) detach() bool {
 	n.mu.Lock()
 	n.stopping = true
-	cmd, tether := n.cmd, n.tether
+	cmd, tether, done := n.cmd, n.tether, n.done
 	n.mu.Unlock()
 	if cmd == nil {
-		return
+		return true
 	}
 	_ = tether.Close()
-	done := make(chan struct{})
-	go func() {
-		for {
-			n.mu.Lock()
-			gone := n.cmd != cmd
-			n.mu.Unlock()
-			if gone {
-				close(done)
-				return
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-	}()
-	select {
-	case <-done:
-	case <-time.After(8 * time.Second):
-		_ = cmd.Process.Kill()
-	}
+	return waitForNodeExit(done, cmd.Process.Kill)
 }
 
 // crashLog is where the Node's stderr goes: only what escapes its own log,
