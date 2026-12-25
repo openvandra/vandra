@@ -174,14 +174,9 @@ func TestPathReadLocalPrivatePathsConfig(t *testing.T) {
 		t.Fatalf("listing must omit locally blocked aliases: %v, %v", listing, err)
 	}
 
-	// An explicit PrivatePathsFile outside StateDir is itself protected.
-	outsideCfg := filepath.Join(t.TempDir(), "custom-private-paths.json")
-	if err := os.WriteFile(outsideCfg, cfgBody, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	customApp := &App{Home: home, PrivatePathsFile: outsideCfg}
-	if _, err := queryPathRead(t, customApp, pf, peer, &apppb.ReadPath{Path: outsideCfg}); rejectionCode(err) != "forbidden" {
-		t.Fatalf("reading PrivatePathsFile itself: got %v, want forbidden", err)
+	// The private-paths.json file itself inside StateDir is protected.
+	if _, err := read(cfgPath); rejectionCode(err) != "forbidden" {
+		t.Fatalf("reading private-paths.json itself: got %v, want forbidden", err)
 	}
 }
 
@@ -216,11 +211,28 @@ func TestPathReadLocalConfigFailsClosed(t *testing.T) {
 		body string
 	}{
 		{"malformed-json", `{not json`},
+		{"top-level-null", `null`},
+		{"top-level-array", `[]`},
+		{"top-level-string", `"paths"`},
+		{"null-config-names", `{"config_names":null}`},
+		{"null-paths", `{"paths":null}`},
+		{"null-prefixes", `{"prefixes":null}`},
+		{"null-element", `{"paths":[null]}`},
+		{"duplicate-key", `{"paths":["~/.a"],"paths":["~/.b"]}`},
 		{"unknown-field", `{"prefix":["~/.example"]}`},
 		{"trailing-data", `{"config_names":["example"]}{}`},
 		{"relative-path", `{"paths":["relative/secret"]}`},
 		{"home-traversal", `{"paths":["~/../outside"]}`},
+		{"home-double-slash", `{"paths":["~//foo"]}`},
+		{"home-slash-backslash", `{"paths":["~/\\foo"]}`},
+		{"home-drive", `{"paths":["~/C:foo"]}`},
+		{"home-cleaned-drive", `{"paths":["~/./C:foo"]}`},
+		{"unix-tilde-backslash", `{"paths":["~\\.example"]}`},
+		{"unix-abs-backslash", `{"paths":["/tmp/a\\b"]}`},
 		{"config-abs", `{"config_names":["/etc/secret"]}`},
+		{"config-backslash", `{"config_names":["example\\creds"]}`},
+		{"config-drive", `{"config_names":["C:foo"]}`},
+		{"config-cleaned-drive", `{"config_names":["./C:foo"]}`},
 		{"config-traversal", `{"config_names":["../.ssh"]}`},
 		{"empty-entry", `{"prefixes":[""]}`},
 		{"root-prefix", string(rootPrefixJSON)},
@@ -244,6 +256,18 @@ func TestPathReadLocalConfigFailsClosed(t *testing.T) {
 		})
 	}
 
+	t.Run("broken-symlink", func(t *testing.T) {
+		stateDir := t.TempDir()
+		missing := filepath.Join(t.TempDir(), "gone.json")
+		if err := os.Symlink(missing, filepath.Join(stateDir, privatePathsFileName)); err != nil {
+			t.Fatal(err)
+		}
+		a := &App{Home: home, StateDir: stateDir}
+		if _, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: okFile}); rejectionCode(err) != "forbidden" {
+			t.Fatalf("broken symlink config: got %v, want forbidden (fail closed)", err)
+		}
+	})
+
 	t.Run("directory-instead-of-file", func(t *testing.T) {
 		stateDir := t.TempDir()
 		if err := os.Mkdir(filepath.Join(stateDir, privatePathsFileName), 0o700); err != nil {
@@ -252,6 +276,213 @@ func TestPathReadLocalConfigFailsClosed(t *testing.T) {
 		a := &App{Home: home, StateDir: stateDir}
 		if _, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: okFile}); rejectionCode(err) != "forbidden" {
 			t.Fatalf("directory config: got %v, want forbidden (fail closed)", err)
+		}
+	})
+}
+
+func TestPathReadSymlinkedHomePrefixTarget(t *testing.T) {
+	root := t.TempDir()
+	realHome := filepath.Join(root, "real-home")
+	aliasHome := filepath.Join(root, "alias-home")
+	outside := filepath.Join(root, "outside-vault")
+	if err := os.MkdirAll(realHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realHome, aliasHome); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(outside, "token.txt")
+	if err := os.MkdirAll(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(realHome, ".example-agent-svc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(realHome, ".zsh_history-extra")); err != nil {
+		t.Fatal(err)
+	}
+
+	stateDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stateDir, privatePathsFileName), []byte(`{"prefixes":["~/.example-agent"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &App{Home: aliasHome, StateDir: stateDir}
+	pf := newPathFiles()
+	peer := keywire.Peer{Key: keywire.Key{27}, Role: keywire.RoleMember}
+	for _, target := range []string{
+		filepath.Join(aliasHome, ".example-agent-svc", "token.txt"),
+		filepath.Join(realHome, ".example-agent-svc", "token.txt"),
+		filepath.Join(aliasHome, ".zsh_history-extra", "token.txt"),
+		filepath.Join(realHome, ".zsh_history-extra", "token.txt"),
+	} {
+		if _, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: target}); rejectionCode(err) != "forbidden" {
+			t.Fatalf("symlinked home prefix %s: got %v, want forbidden", target, err)
+		}
+	}
+}
+
+func TestPathReadLocalConfigWarnDeduplicated(t *testing.T) {
+	home := t.TempDir()
+	stateDir := t.TempDir()
+	okFile := filepath.Join(home, "work", "readme.txt")
+	if err := os.MkdirAll(filepath.Dir(okFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(okFile, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(stateDir, privatePathsFileName)
+
+	var warns []string
+	orig := logPrivatePathsWarn
+	logPrivatePathsWarn = func(_ string, err error) {
+		warns = append(warns, err.Error())
+	}
+	t.Cleanup(func() { logPrivatePathsWarn = orig })
+
+	a := &App{Home: home, StateDir: stateDir}
+	pf := newPathFiles()
+	peer := keywire.Peer{Key: keywire.Key{28}, Role: keywire.RoleMember}
+	read := func() error {
+		_, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: okFile})
+		return err
+	}
+
+	// Same broken config across repeated reads logs only once.
+	if err := os.WriteFile(cfgPath, []byte(`null`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := read(); rejectionCode(err) != "forbidden" {
+			t.Fatalf("got %v, want forbidden", err)
+		}
+	}
+	if len(warns) != 1 {
+		t.Fatalf("warns after identical errors = %d (%v), want 1", len(warns), warns)
+	}
+
+	// A different error logs again once.
+	if err := os.WriteFile(cfgPath, []byte(`{"paths":null}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := read(); rejectionCode(err) != "forbidden" {
+			t.Fatalf("got %v, want forbidden", err)
+		}
+	}
+	if len(warns) != 2 {
+		t.Fatalf("warns after changed error = %d (%v), want 2", len(warns), warns)
+	}
+
+	// Recovering clears state, so breaking again with the earlier error logs again.
+	if err := os.WriteFile(cfgPath, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(); err != nil {
+		t.Fatalf("recovered config: got %v, want allowed", err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"paths":null}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(); rejectionCode(err) != "forbidden" {
+		t.Fatalf("broken again: got %v, want forbidden", err)
+	}
+	if len(warns) != 3 {
+		t.Fatalf("warns after recovery and re-break = %d (%v), want 3", len(warns), warns)
+	}
+}
+
+func TestValidatePrivatePathRulesCrossPlatform(t *testing.T) {
+	t.Run("config-names", func(t *testing.T) {
+		for _, windows := range []bool{false, true} {
+			want := "example/sub"
+			if windows {
+				want = `example\sub`
+			}
+			got, err := validateConfigNameForOS("example/sub", windows)
+			if err != nil || got != want {
+				t.Fatalf("windows=%v valid config_name: got (%q, %v), want (%q, nil)", windows, got, err, want)
+			}
+			for _, bad := range []string{
+				"", " ", " example", "example\\sub", "/etc", "~", "~/foo",
+				"C:foo", "c:foo/bar", "./C:foo", "a/../C:foo", "../secret", ".",
+			} {
+				if _, err := validateConfigNameForOS(bad, windows); err == nil {
+					t.Errorf("windows=%v config_name %q: want error", windows, bad)
+				}
+			}
+		}
+	})
+
+	t.Run("unix-paths", func(t *testing.T) {
+		const unixHome = "/var/tmp/acct"
+		for _, tc := range []struct{ raw, want string }{
+			{"~/.example", "/var/tmp/acct/.example"},
+			{"~/.config/example", "/var/tmp/acct/.config/example"},
+			{"/opt/vault/secrets", "/opt/vault/secrets"},
+		} {
+			got, err := expandConfiguredPathForOS(unixHome, tc.raw, false)
+			if err != nil || got != tc.want {
+				t.Fatalf("unix expand %q: got (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
+			}
+		}
+		for _, bad := range []string{
+			"", "~", "~/", "~user/a", `~\.example`, `~\a\b`, `/opt/a\b`,
+			"~//foo", `~/\foo`, "~/C:foo", "~/./C:foo", "~/../etc", "relative/path", "C:\\vault",
+		} {
+			if _, err := expandConfiguredPathForOS(unixHome, bad, false); err == nil {
+				t.Errorf("unix expand %q: want error", bad)
+			}
+		}
+		if _, _, ok := splitPrefixForOS("/", false); ok {
+			t.Fatal("unix root prefix / must be rejected")
+		}
+		if d, b, ok := splitPrefixForOS("/var/tmp/acct/.example", false); !ok || d != "/var/tmp/acct" || b != ".example" {
+			t.Fatalf("unix splitPrefix: got (%q, %q, %v)", d, b, ok)
+		}
+	})
+
+	t.Run("windows-paths", func(t *testing.T) {
+		const winHome = `C:\work\acct`
+		for _, tc := range []struct{ raw, want string }{
+			{`~/.example`, `C:\work\acct\.example`},
+			{`~\.example`, `C:\work\acct\.example`},
+			{`~\sub\creds`, `C:\work\acct\sub\creds`},
+			{`~/sub/creds`, `C:\work\acct\sub\creds`},
+			{`C:\vault\secrets`, `C:\vault\secrets`},
+			{`C:/vault/secrets`, `C:\vault\secrets`},
+			{`\\fileserver\share\vault`, `\\fileserver\share\vault`},
+		} {
+			got, err := expandConfiguredPathForOS(winHome, tc.raw, true)
+			if err != nil || got != tc.want {
+				t.Fatalf("windows expand %q: got (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
+			}
+		}
+		for _, bad := range []string{
+			"", "~", "~/", `~\`, "~user/a",
+			"~//foo", `~/\foo`, `~\/foo`, `~\\foo`,
+			"~/C:foo", `~\C:foo`, "~/./C:foo", `~\.\C:foo`,
+			"~/../outside", `~\..\outside`,
+			"C:foo", "c:relative\\dir", `\Windows`, `/etc/secret`, "relative\\dir", `\\onlyhost`,
+		} {
+			if _, err := expandConfiguredPathForOS(winHome, bad, true); err == nil {
+				t.Errorf("windows expand %q: want error", bad)
+			}
+		}
+		for _, root := range []string{`C:\`, `\\fileserver\share`} {
+			if _, _, ok := splitPrefixForOS(root, true); ok {
+				t.Errorf("windows root prefix %q must be rejected", root)
+			}
+		}
+		if d, b, ok := splitPrefixForOS(`C:\work\acct\.example`, true); !ok || d != `C:\work\acct` || b != ".example" {
+			t.Fatalf("windows splitPrefix: got (%q, %q, %v)", d, b, ok)
+		}
+		if d, b, ok := splitPrefixForOS(`C:\.example`, true); !ok || d != `C:\` || b != ".example" {
+			t.Fatalf("windows drive-root child splitPrefix: got (%q, %q, %v)", d, b, ok)
 		}
 	})
 }
