@@ -239,6 +239,7 @@ func Run(ctx context.Context, cfg Config) error {
 	application.Cloudflare = cloudflareDeployer{}
 	application.CloudflareFile = filepath.Join(cfg.Dir, "cloudflare.json")
 	application.VoiceFile = filepath.Join(cfg.Dir, "voice.json")
+	application.PrivatePathsFile = filepath.Join(cfg.Dir, "private-paths.json")
 	application.Build = cfg.Built
 	application.Uploads = UploadsDir(cfg.Dir)
 	application.Favicons = filepath.Join(cfg.Dir, "favicons")

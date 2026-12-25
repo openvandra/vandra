@@ -1,8 +1,11 @@
 package app
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -33,12 +36,8 @@ func TestPathReadPrivateLocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, rel string }{
-		{"notes-app", ".config/notes-app/account"},
 		{"cloudflare", ".config/CloudFlare/nested/config"},
 		{"sops", ".config/sops/age/keys.txt"},
-		{"ci-runner", ".ci-runner/identity.json"},
-		{"ci-runner-service", ".ci-runner-svc/identity.json"},
-		{"ci-runner-prefix", ".CI-RUNNER-extra/private/data"},
 		{"kube", ".kube/config"},
 		{"docker", ".Docker/config.json"},
 		{"npm", ".NPMRC"},
@@ -89,4 +88,170 @@ func TestPathReadRelocatedCredentials(t *testing.T) {
 	if _, err := queryPathRead(t, &App{Home: home}, newPathFiles(), peer, &apppb.ReadPath{Path: dir}); rejectionCode(err) != "forbidden" {
 		t.Fatalf("relocated directory: got %v, want forbidden", err)
 	}
+}
+
+func TestPathReadLocalPrivatePathsConfig(t *testing.T) {
+	home := t.TempDir()
+	stateDir := t.TempDir()
+	xdgConfig := t.TempDir()
+	externalSecret := filepath.Join(t.TempDir(), "vault", "token.txt")
+	t.Setenv("XDG_CONFIG_HOME", xdgConfig)
+
+	writeFile := func(path string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	okFile := writeFile(filepath.Join(home, "work", "notes.txt"))
+	cfgFile := writeFile(filepath.Join(home, ".config", "example-tool", "account"))
+	xdgFile := writeFile(filepath.Join(xdgConfig, "example-tool", "token"))
+	exactHomeFile := writeFile(filepath.Join(home, ".example-exact", "secret"))
+	prefixBase := writeFile(filepath.Join(home, ".example-agent", "identity.json"))
+	prefixSvc := writeFile(filepath.Join(home, ".example-agent-svc", "identity.json"))
+	prefixCase := writeFile(filepath.Join(home, ".EXAMPLE-AGENT-extra", "private", "data"))
+	writeFile(externalSecret)
+
+	a := &App{Home: home, StateDir: stateDir}
+	pf := newPathFiles()
+	peer := keywire.Peer{Key: keywire.Key{24}, Role: keywire.RoleMember}
+	read := func(path string) (*apppb.PathInfo, error) {
+		return queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: path, Hidden: true})
+	}
+
+	// Without a local config file, non-default directories remain readable.
+	for _, path := range []string{okFile, cfgFile, xdgFile, exactHomeFile, prefixBase, prefixSvc, prefixCase, externalSecret} {
+		if _, err := read(path); err != nil {
+			t.Fatalf("default read %s: got %v, want allowed", path, err)
+		}
+	}
+
+	// Writing private-paths.json inside StateDir takes effect immediately.
+	cfgBody, err := json.Marshal(localPrivatePaths{
+		ConfigNames: []string{"example-tool"},
+		Paths:       []string{"~/.example-exact", filepath.Dir(externalSecret)},
+		Prefixes:    []string{"~/.example-agent"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(stateDir, privatePathsFileName)
+	if err := os.WriteFile(cfgPath, cfgBody, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	work := filepath.Join(home, "work")
+	blocked := []struct{ name, path string }{
+		{"config", cfgFile},
+		{"xdg", xdgFile},
+		{"exact-home", exactHomeFile},
+		{"prefix-base", prefixBase},
+		{"prefix-svc", prefixSvc},
+		{"prefix-case", prefixCase},
+		{"external-abs", externalSecret},
+	}
+	for _, tc := range blocked {
+		link := filepath.Join(work, tc.name)
+		if err := os.Symlink(tc.path, link); err != nil {
+			t.Fatal(err)
+		}
+		for _, candidate := range []string{tc.path, link} {
+			if _, err := read(candidate); rejectionCode(err) != "forbidden" {
+				t.Fatalf("configured read %s (%s): got %v, want forbidden", tc.name, candidate, err)
+			}
+		}
+	}
+	if _, err := read(okFile); err != nil {
+		t.Fatalf("unrelated file should remain readable: %v", err)
+	}
+	listing, err := read(work)
+	if err != nil || len(listing.GetEntries()) != 1 || listing.GetEntries()[0].GetName() != "notes.txt" {
+		t.Fatalf("listing must omit locally blocked aliases: %v, %v", listing, err)
+	}
+
+	// An explicit PrivatePathsFile outside StateDir is itself protected.
+	outsideCfg := filepath.Join(t.TempDir(), "custom-private-paths.json")
+	if err := os.WriteFile(outsideCfg, cfgBody, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	customApp := &App{Home: home, PrivatePathsFile: outsideCfg}
+	if _, err := queryPathRead(t, customApp, pf, peer, &apppb.ReadPath{Path: outsideCfg}); rejectionCode(err) != "forbidden" {
+		t.Fatalf("reading PrivatePathsFile itself: got %v, want forbidden", err)
+	}
+}
+
+func TestPathReadLocalConfigFailsClosed(t *testing.T) {
+	home := t.TempDir()
+	okFile := filepath.Join(home, "work", "readme.txt")
+	if err := os.MkdirAll(filepath.Dir(okFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(okFile, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tooMany := make([]string, maxPrivatePathRules+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("tool-%d", i)
+	}
+	tooManyJSON, err := json.Marshal(localPrivatePaths{ConfigNames: tooMany})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootPrefixJSON, err := json.Marshal(localPrivatePaths{
+		Prefixes: []string{filepath.VolumeName(home) + string(filepath.Separator)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oversized := `{"paths":["` + strings.Repeat("a", maxPrivatePathsFile+1) + `"]}`
+
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"malformed-json", `{not json`},
+		{"unknown-field", `{"prefix":["~/.example"]}`},
+		{"trailing-data", `{"config_names":["example"]}{}`},
+		{"relative-path", `{"paths":["relative/secret"]}`},
+		{"home-traversal", `{"paths":["~/../outside"]}`},
+		{"config-abs", `{"config_names":["/etc/secret"]}`},
+		{"config-traversal", `{"config_names":["../.ssh"]}`},
+		{"empty-entry", `{"prefixes":[""]}`},
+		{"root-prefix", string(rootPrefixJSON)},
+		{"too-many-rules", string(tooManyJSON)},
+		{"oversized", oversized},
+	}
+
+	pf := newPathFiles()
+	peer := keywire.Peer{Key: keywire.Key{25}, Role: keywire.RoleMember}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			cfgPath := filepath.Join(stateDir, privatePathsFileName)
+			if err := os.WriteFile(cfgPath, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			a := &App{Home: home, StateDir: stateDir}
+			if _, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: okFile}); rejectionCode(err) != "forbidden" {
+				t.Fatalf("case %s: got %v, want forbidden (fail closed)", tc.name, err)
+			}
+		})
+	}
+
+	t.Run("directory-instead-of-file", func(t *testing.T) {
+		stateDir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(stateDir, privatePathsFileName), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		a := &App{Home: home, StateDir: stateDir}
+		if _, err := queryPathRead(t, a, pf, peer, &apppb.ReadPath{Path: okFile}); rejectionCode(err) != "forbidden" {
+			t.Fatalf("directory config: got %v, want forbidden (fail closed)", err)
+		}
+	})
 }

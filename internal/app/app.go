@@ -590,6 +590,10 @@ type App struct {
 	// private state; file.read refuses paths inside it other than Scratch
 	// and Worktrees. Set it before the Node serves.
 	StateDir string
+	// PrivatePathsFile optionally points to a local JSON file listing extra
+	// paths, prefixes, and user config names blocked from file.read. Empty
+	// falls back to private-paths.json inside StateDir when StateDir is set.
+	PrivatePathsFile string
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string
