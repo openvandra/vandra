@@ -22,6 +22,12 @@ func readTurn(it *apppb.Item) (*apppb.ReadTurn, bool) {
 		}
 	case *apppb.Item_Agent:
 		role, text = "assistant", k.Agent.GetText()
+	case *apppb.Item_Reasoning:
+		text = strings.TrimSpace(k.Reasoning.GetText())
+		if text == "" {
+			return nil, false
+		}
+		role = "reasoning"
 	case *apppb.Item_ToolCall:
 		role, limit = "tool_call", 300
 		detail := k.ToolCall.GetTitle()

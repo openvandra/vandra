@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"runtime"
 	"strings"
@@ -286,4 +287,61 @@ func TestQueryAdmissionBoundsTheCallsWaiting(t *testing.T) {
 		t.Fatalf("after the waiting gave up: %v", err)
 	}
 	rel()
+}
+
+func TestFollowBoundsCombinedPersistedAndLiveMultibyteReasoning(t *testing.T) {
+	f, _ := newMessagingFixture(t)
+	_, tok := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_READ, networkScope(), time.Hour)
+	peer := keywire.Peer{Key: tokenPeerKey(tok.GetId())}
+	ctx := withToken(f.ctx, tok)
+
+	// Record initial cursor before persisted turns so follow returns both
+	// persisted transcript turns (>16 KiB) and live reasoning items together.
+	initial, _, _, err := f.app.followed(ctx, sidA, followPlace{}, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		f.send(sidA, strings.Repeat("😀", 1500))
+		f.waitIdle(sidA)
+	}
+	liveTurn := &turn{}
+	longReasoning := strings.Repeat("😀", maxReadChars)
+	for i := range maxLiveItems {
+		item := &apppb.Item{
+			Id:   fmt.Sprintf("reasoning-%02d", i),
+			Kind: &apppb.Item_Reasoning{Reasoning: &apppb.Reasoning{Text: longReasoning}},
+		}
+		if !f.app.liveLogs.put(sidA, liveTurn, item, "") {
+			t.Fatalf("live log refused item %d before reaching %d", i, maxLiveItems)
+		}
+	}
+	args, _ := proto.Marshal(&apppb.FollowSession{Id: sidA, Cursor: initial.GetCursor()})
+	raw, err := f.srv.Call(ctx, peer, state.KindQuery, [16]byte{}, followSessionQuery, args)
+	if err != nil {
+		t.Fatalf("session.follow exceeded query limit: %v", err)
+	}
+	limit := state.DefaultLimits().MaxQueryResult
+	if len(raw) > limit {
+		t.Fatalf("encoded SessionFollowed %d exceeds MaxQueryResult %d", len(raw), limit)
+	}
+	if wrapped := proto.Size(&apppb.ForwardedAnswer{Answer: raw}); wrapped > limit {
+		t.Fatalf("wrapped ForwardedAnswer %d exceeds MaxQueryResult %d", wrapped, limit)
+	}
+	var out apppb.SessionFollowed
+	if err := proto.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("unmarshal SessionFollowed: %v", err)
+	}
+	if len(out.GetTurns()) != 6 {
+		t.Fatalf("persisted turns = %d, want 6", len(out.GetTurns()))
+	}
+	if out.GetCursor() == "" || out.GetCursor() == initial.GetCursor() {
+		t.Fatalf("cursor not advanced: initial=%q got=%q", initial.GetCursor(), out.GetCursor())
+	}
+	if !out.GetLiveFull() {
+		t.Fatalf("expected LiveFull=true when live reasoning is trimmed to fit MaxQueryResult")
+	}
+	if len(out.GetLive()) == 0 || len(out.GetLive()) >= maxLiveItems {
+		t.Fatalf("live count = %d, want partial subset of %d", len(out.GetLive()), maxLiveItems)
+	}
 }
