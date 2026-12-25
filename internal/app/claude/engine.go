@@ -151,9 +151,11 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 	r.sealMu.Unlock()
 	turn.SealKey = nil
 	defer r.clearSealKey()
-	r.retryAnchor = retryDigest(turn.GetItems())
-	if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
-		slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude")
+	if r.retryKey != "" {
+		r.retryAnchor = retryDigest(turn.GetItems())
+		if err := a.saveRetryPoint(r.retryKey, retryPoint{Anchor: r.retryAnchor}); err != nil {
+			slog.Warn("bridge earlier retry replay not forgotten", "agent", "claude")
+		}
 	}
 	if r.settings != settings {
 		if err := r.grow(ctx, turn, settings); err != nil {
@@ -182,6 +184,9 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		}
 		return nil
 	})
+	if r.forkKeptID != "" && r.served == 0 {
+		_ = os.Remove(r.forkSeed())
+	}
 	if err == nil && stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_UNSPECIFIED && settled && ctx.Err() == nil && r.Alive() {
 		// The model's request failed, Claude Code's session intact: its
 		// retry goes on in this run, its cache warm.
@@ -193,6 +198,7 @@ func (a *Agent) serveOn(ctx context.Context, r *run, caller app.BridgeCaller, tu
 		return err
 	}
 	r.conv.Served(turn, emitted, stop)
+	r.served++
 	if err := a.exportNative(ctx, r, turn.GetNative(), stop, send); err != nil {
 		return err
 	}
@@ -243,9 +249,9 @@ func bridgeError(kind apppb.BridgeErrorKind, msg string) *apppb.BridgeEvent {
 	return &apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Error{Error: &apppb.BridgeError{Kind: kind, Message: msg}}}
 }
 
-// engineArgs starts session, resuming its transcript where resumed, else
-// anew; env is set above the provider's.
-func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, appended bool, session string, resumed bool, env map[string]string) []string {
+// engineArgs starts a session from a fork seed, its own transcript, or
+// a new conversation. env is set above the provider's.
+func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, appended bool, session string, resumed bool, seed string, env map[string]string) []string {
 	// The user's hooks are for their own sessions, not this one.
 	settings := providerSettings(p)
 	vars, _ := settings["env"].(map[string]string)
@@ -287,7 +293,9 @@ func engineArgs(p *app.Provider, turn *apppb.BridgeTurn, model, system string, a
 	} else {
 		args = append(args, "--system-prompt-file", system)
 	}
-	if resumed {
+	if seed != "" {
+		args = append(args, "--resume", seed, "--fork-session", "--session-id", session)
+	} else if resumed {
 		args = append(args, "--resume", session)
 	} else {
 		args = append(args, "--session-id", session)

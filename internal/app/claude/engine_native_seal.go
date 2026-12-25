@@ -192,7 +192,7 @@ func (a *Agent) openNative(blob *apppb.BridgeNative, group, identity, settings, 
 		return nil, "digest"
 	case b.Work != "kept/"+b.ID+"/work":
 		return nil, "work"
-	case a.engineSessions[b.ID] || a.kept[b.ID] != nil:
+	case a.engineSessions[b.ID] || a.kept[b.ID] != nil || a.keptRefs[b.ID] > 0:
 		return nil, "live"
 	}
 	return &keptRun{digest: b.Digest, ID: b.ID, GrantID: b.GrantID, Group: b.Group, Settings: b.Settings, Account: b.Account, Provider: b.Provider, Model: b.Model, State: b.State, Used: b.Used, Ready: true}, "ok"
@@ -252,14 +252,18 @@ func (a *Agent) exportNative(ctx context.Context, r *run, previous *apppb.Bridge
 	}
 	a.mu.Lock()
 	k := r.kept
-	k.State, k.Settings, k.Used = r.conv.State(), r.settings, time.Now()
-	k.Ready = checkpointStop(stop, k.State.Pending)
+	state := r.conv.State()
+	settings := r.settings
+	k.State, k.Settings, k.Used = state, settings, time.Now()
+	k.Ready = checkpointStop(stop, state.Pending)
+	ready, account := k.Ready, k.Account
 	a.mu.Unlock()
-	if !k.Ready || k.Account == "" || len(k.State.Pending) == 0 && r.assistantUUID == "" {
+	if !ready || account == "" || len(state.Pending) == 0 && r.assistantUUID == "" {
 		return nil
 	}
 	path := filepath.Join(r.project, r.claude+".jsonl")
 	var data []byte
+	var digest [32]byte
 	deadline := time.Now().Add(time.Second)
 	for {
 		// Claude Code writes its transcript a moment after it says what
@@ -274,11 +278,14 @@ func (a *Agent) exportNative(ctx context.Context, r *run, previous *apppb.Bridge
 		} else if !os.IsNotExist(err) {
 			return nil
 		}
-		if err == nil && r.recorded(data, k.State.Pending) {
+		if err == nil && r.recorded(data, state.Pending) {
+			digest = sha256.Sum256(data)
+			a.mu.Lock()
 			if len(r.points) == maxPoints {
 				r.points = slices.Delete(r.points, 0, 1)
 			}
-			r.points = append(r.points, point{state: k.State, size: len(data)})
+			r.points = append(r.points, point{state: state, settings: settings, size: len(data), digest: digest})
+			a.mu.Unlock()
 			break
 		}
 		if time.Now().After(deadline) {
@@ -288,7 +295,7 @@ func (a *Agent) exportNative(ctx context.Context, r *run, previous *apppb.Bridge
 	}
 	a.mu.Lock()
 	sum := sha256.Sum256(a.nativeKey)
-	binding, err := json.Marshal(nativeBinding{Ver: 2, ID: k.ID, GrantID: k.GrantID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: "kept/" + k.ID + "/work", Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: sha256.Sum256(data), Used: k.Used})
+	binding, err := json.Marshal(nativeBinding{Ver: 2, ID: k.ID, GrantID: k.GrantID, Group: k.Group, Account: k.Account, Provider: k.Provider, Model: k.Model, Settings: k.Settings, Work: "kept/" + k.ID + "/work", Agent: "claude", KeyID: hex.EncodeToString(sum[:]), Stop: stop, State: k.State, Digest: digest, Used: k.Used})
 	mac := a.nativeMAC(binding)
 	a.mu.Unlock()
 	if err != nil || len(binding) > 1<<20 {

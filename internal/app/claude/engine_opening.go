@@ -127,7 +127,7 @@ func (a *Agent) prime(ctx context.Context, p *app.Provider, turn *apppb.BridgeTu
 	for k, v := range unreached {
 		env = append(env, k+"="+v)
 	}
-	args := engineArgs(p, turn, model, system, appended, session, false, unreached)
+	args := engineArgs(p, turn, model, system, appended, session, false, "", unreached)
 	r := &run{}
 	r.offers(turn)
 	proc, err := start(ctx, nil, socket, a.Command, args, env, work, r.offered, true)

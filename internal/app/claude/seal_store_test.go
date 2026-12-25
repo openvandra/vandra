@@ -146,6 +146,11 @@ func TestSealedColdResume(t *testing.T) {
 			t.Fatalf("valid=%t needed=%t continued=%t err=%v", valid, needed, continued, err)
 		}
 	}
+	if !next.bridgeRuns().Peek(b.Group, func(r *run, _ string, _ bool) bool {
+		return r.origin == "sealed" && r.kept != nil && r.kept.data == nil
+	}) {
+		t.Fatal("cold resume lost the sealed origin or retained plaintext")
+	}
 }
 
 func TestSealedDeltaFailure(t *testing.T) {

@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -24,31 +25,37 @@ const goOn = "Continue from the tool results above."
 // conversation so far, in the key's folder, as the key's session or, beside
 // a run alive in it, a session of its own.
 func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string) (*run, bridgeconv.Input, error) {
-	return a.launchRun(ctx, p, turn, model, key, settings, nil)
+	return a.launchRun(ctx, p, turn, model, key, settings, nil, nil)
 }
 
-func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun) (*run, bridgeconv.Input, error) {
+func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun, fork *sideFork) (*run, bridgeconv.Input, error) {
 	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept}
 	if a.EngineOnly {
 		// An Exit's runs leave no process records: removed as each ends.
 		r.sessions = a.Sessions
 	}
 	r.retryOwner = a
-	r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
+	if fork != nil {
+		r.forkKeptID = fork.keptID
+		defer fork.clear()
+		r.cleanup = func() { a.releaseKeptRef(fork.keptID) }
+	} else {
+		r.retryKey = derived("claude retry replay", key, providerKey(p), baseSettings(turn))
+	}
 	fail := func(err error) (*run, bridgeconv.Input, error) {
 		r.close()
 		return nil, bridgeconv.Input{}, err
 	}
 	history, input, ok := r.conv.Resume(turn)
 	if !ok {
-		return nil, input, &bridgeconv.Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, Msg: "the conversation does not end on a message or on the results of its last calls"}
+		return fail(&bridgeconv.Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, Msg: "the conversation does not end on a message or on the results of its last calls"})
 	}
 	if err := bridgeconv.Fits(bridgeconv.EstimateItems(turn.GetItems()), a.windows.Of(model)); err != nil {
-		return nil, input, err
+		return fail(err)
 	}
 	root, err := engineRoot(a.Engine)
 	if err != nil {
-		return nil, input, err
+		return fail(err)
 	}
 	a.mu.Lock()
 	a.sweepEngine(root)
@@ -65,21 +72,40 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	r.work = filepath.Join(workRoot, key)
 	r.project = filepath.Join(a.Projects, projectFolder(r.work))
 	var holdErr error
-	if kept != nil {
+	switch {
+	case fork != nil:
+		a.holdFork(r, fork)
+	case kept != nil:
 		holdErr = a.holdKept(r)
-	} else {
+	default:
 		holdErr = a.holdWork(r, root, key, bridgeconv.Digest(history))
 	}
 	if holdErr != nil {
 		return fail(holdErr)
 	}
 	resumed := len(history) != 0
-	native := kept != nil && kept.Ready
+	native := (kept != nil && kept.Ready) || fork != nil
 	r.origin = "new"
 	if resumed {
 		r.origin = "history"
 	}
-	if native {
+	var seed string
+	if fork != nil {
+		r.origin = "forked"
+		r.conv = bridgeconv.Restore(fork.state)
+		input, ok = r.conv.Follows(turn)
+		if !ok || input.Answers != nil {
+			return fail(errors.New("claude: cannot fork at this stop"))
+		}
+		// Let Claude Code fork an unmodified, verified prefix. Keep the seed
+		// under the retained project so startup removes it after a crash.
+		seed = r.forkSeed()
+		err = os.WriteFile(seed, fork.data, 0o600)
+		fork.clear()
+		if err != nil {
+			return fail(err)
+		}
+	} else if native {
 		r.origin = "checkpoint"
 		if kept.data != nil {
 			r.origin = kept.origin
@@ -93,6 +119,10 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		if kept.data != nil {
 			data = kept.data
 			kept.data = nil
+			defer clear(data)
+		}
+		if len(data) > 0 && len(data) <= maxNative {
+			r.points = []point{{state: kept.State, settings: kept.Settings, size: len(data), digest: sha256.Sum256(data)}}
 		}
 		if input.Answers != nil {
 			// Waiting on calls a process now ended made: their results
@@ -160,7 +190,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	// one for a model it knows only by name, as "opus", where this Claude
 	// Code knows the model's own, as a session of its own would use.
 	env = engineEnv(env, r.work)
-	args := engineArgs(p, turn, model, system, appended, r.claude, resumed, nil)
+	args := engineArgs(p, turn, model, system, appended, r.claude, resumed, seed, nil)
 	if kept == nil {
 		args = append(args, "--no-session-persistence")
 	}
@@ -232,7 +262,6 @@ func (a *Agent) releaseWork(r *run, root string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	project := filepath.Base(r.project)
-
 	delete(a.engineSessions, r.claude)
 	if a.engineFolders[project]--; a.engineFolders[project] > 0 {
 		_ = os.Remove(filepath.Join(r.project, r.claude+".jsonl"))

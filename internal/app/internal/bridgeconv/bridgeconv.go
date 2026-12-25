@@ -95,6 +95,10 @@ type Conversation struct {
 	// seen are the prefixes of the requester's own items it was given
 	// last: a turn that does not follow says where it diverged.
 	seen []uint64
+	// oneShot marks a run whose last served turn had no prior history and
+	// offered no tools (such as a standalone title or classifier query).
+	oneShot bool
+	request string
 }
 
 // State is a Conversation as an engine keeps it beside the session it
@@ -106,16 +110,41 @@ type State struct {
 
 // State is c as it is stored.
 func (c *Conversation) State() State {
-	return State{Digest: c.digest, Calls: slices.Clone(c.calls), Pending: slices.Clone(c.pending)}
+	return State{Digest: c.digest, Calls: slices.Clip(slices.Clone(c.calls)), Pending: slices.Clip(slices.Clone(c.pending))}
 }
 
 // Restore is the conversation s was stored of.
 func Restore(s State) Conversation {
-	return Conversation{digest: s.Digest, calls: s.Calls, pending: s.Pending}
+	return Conversation{digest: s.Digest, calls: slices.Clip(slices.Clone(s.Calls)), pending: slices.Clip(slices.Clone(s.Pending))}
 }
 
 // Pending are the calls of the last answer still to be answered.
 func (c *Conversation) Pending() []string { return c.pending }
+
+// OneShot reports whether c has only answered an opening turn with no
+// prior history, no offered tools, and no pending tool calls.
+func (c *Conversation) OneShot() bool { return c.oneShot && len(c.pending) == 0 }
+
+// RequestDigest includes all messages, even the assistant's words and
+// tool arguments. Checkpoint transport and sealing keys are not model input.
+func RequestDigest(turn *apppb.BridgeTurn) string {
+	if _, tail := split(turn.GetItems()); len(tail) == 0 {
+		return ""
+	}
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(&apppb.BridgeTurn{
+		Conversation: turn.Conversation, Model: turn.Model, System: turn.System,
+		Effort: turn.Effort, MaxTokens: turn.MaxTokens, Tools: turn.Tools, Items: turn.Items,
+	})
+	if err != nil {
+		return ""
+	}
+	return hash(b)
+}
+
+// Resends is stricter than Follows because it can discard a pending run.
+func (c *Conversation) Resends(request string) bool {
+	return request != "" && c.failed == "" && request == c.request
+}
 
 func said(it *apppb.BridgeItem) bool {
 	switch it.GetKind().(type) {
@@ -446,13 +475,19 @@ func Digest(items []*apppb.BridgeItem) string { return ownDigest(items) }
 
 // Served records turn as answered, with the calls emitted, up to stop.
 func (c *Conversation) Served(turn *apppb.BridgeTurn, emitted []string, stop apppb.BridgeStopReason) {
+	history, _ := split(turn.GetItems())
 	c.digest = ownDigest(turn.GetItems())
 	c.seen = prefixes(turn.GetItems())
+	c.request = ""
+	if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
+		c.request = RequestDigest(turn)
+	}
+	c.oneShot = len(history) == 0 && len(turn.GetTools()) == 0
 	c.failed, c.given = "", 0
 	c.calls = append(c.calls, emitted...)
 	c.pending = nil
 	if stop == apppb.BridgeStopReason_BRIDGE_STOP_REASON_TOOL {
-		c.pending = emitted
+		c.pending = slices.Clone(emitted)
 	}
 }
 

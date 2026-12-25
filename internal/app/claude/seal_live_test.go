@@ -15,6 +15,7 @@ import (
 func TestOpenSealedLosesIDGoneLive(t *testing.T) {
 	for name, goLive := range map[string]func(a *Agent, id string){
 		"engine session": func(a *Agent, id string) { a.engineSessions = map[string]bool{id: true} },
+		"fork":           func(a *Agent, id string) { a.keptRefs = map[string]int{id: 1} },
 		"kept":           func(a *Agent, id string) { a.kept = map[string]*keptRun{id: {ID: id}} },
 		"uncertain":      func(a *Agent, id string) { a.unknownSeals = map[string]bool{id: true} },
 	} {

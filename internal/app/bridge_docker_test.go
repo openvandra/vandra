@@ -349,7 +349,7 @@ func dialNode(ctx context.Context, n *keywire.Network, roster *keywire.Roster, n
 }
 
 // TestBridgeAgent has a requester, BRIDGE_AGENT ("codex", "claude", "pi", or
-// "post" for a bare request), use bridge BRIDGE_ID of the Node whose
+// "post" or "revoked" for a bare request), use bridge BRIDGE_ID of the Node whose
 // directory is BRIDGE_DIR, and says how it ended.
 func TestBridgeAgent(t *testing.T) {
 	agent := os.Getenv("BRIDGE_AGENT")
@@ -379,7 +379,26 @@ func TestBridgeAgent(t *testing.T) {
 		fmt.Println("bridge: answer", requesterPi(t, base, string(key), prompt))
 	case "claude":
 		fmt.Println("bridge: answer", requesterClaude(t, base, string(key), prompt))
-	case "post":
+	case "post", "revoked":
+		if agent == "revoked" {
+			// Keep the original caller's key in memory across removal. A new
+			// caller can no longer load it once the provider has been pruned.
+			fmt.Println("bridge: ready")
+			deadline := time.Now().Add(15 * time.Second)
+			for {
+				_, err := os.Stat(files[0])
+				if errors.Is(err, os.ErrNotExist) {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("bridge key was not removed")
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
 		body := `{"model":"claude-fake","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`
 		req, _ := http.NewRequest(http.MethodPost, base+"/v1/messages", strings.NewReader(body))
 		req.Header.Set("x-api-key", string(key))

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -26,6 +25,10 @@ type keptRun struct {
 	Used                                                   time.Time
 	Ready                                                  bool
 	active                                                 bool
+	// removed marks an entry whose owning run has closed while side forks
+	// still hold keptRefs[ID] > 0; it stays in a.kept for retention accounting
+	// until the last reference drops.
+	removed bool
 	// data is the session's transcript to resume, where a run of this
 	// Exit's own was taken back to an earlier point; else the requester's
 	// checkpoint is.
@@ -38,14 +41,32 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 	if a.Engine == "" || identity == "" {
 		return a.startRun(ctx, p, turn, model, key, settings)
 	}
-	branched := a.branch(group, settings, turn)
+	branched := a.branch(group, caller.GrantID, settings, turn)
+	if branched == nil {
+		if fork := a.fork(group, caller.GrantID, settings, turn); fork != nil {
+			r, in, err := a.launchRun(ctx, p, turn, model, key, settings, nil, fork)
+			if err != nil && ctx.Err() == nil {
+				slog.Info("bridge fork not launched", "group", shortID(group))
+				return a.startRun(ctx, p, turn, model, key, settings)
+			}
+			return r, in, err
+		}
+	}
 	a.mu.Lock()
 	if err := a.loadKept(); err != nil {
+		if branched != nil {
+			a.releaseKeptRefLocked(branched.ID)
+		}
 		a.mu.Unlock()
 		return nil, bridgeconv.Input{}, err
 	}
-	a.sweepKept(time.Now())
 	chosen := branched
+	if chosen != nil {
+		a.kept[chosen.ID] = chosen
+		chosen.active = true
+		a.releaseKeptRefLocked(chosen.ID)
+	}
+	a.sweepKept(time.Now())
 	if chosen == nil {
 		var why string
 		chosen, why = a.openNative(turn.GetNative(), group, identity, settings, model, nativeProvider(p), caller.GrantID)
@@ -87,7 +108,7 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 	a.kept[chosen.ID] = chosen
 	chosen.active = true
 	a.mu.Unlock()
-	r, in, err := a.launchRun(ctx, p, turn, model, key, settings, chosen)
+	r, in, err := a.launchRun(ctx, p, turn, model, key, settings, chosen, nil)
 	if err != nil {
 		a.mu.Lock()
 		a.removeKept(chosen)
@@ -126,7 +147,7 @@ func (a *Agent) openSealed(k *keptRun, turn *apppb.BridgeTurn) *keptRun {
 	data := a.readSealFile(snapshot(k, turn.Native.Binding, turn.Native.Size), turn.SealKey, k.digest)
 	a.mu.Lock()
 	release()
-	if a.engineSessions[k.ID] || a.kept[k.ID] != nil || !a.sealAvailable(k.ID) {
+	if a.engineSessions[k.ID] || a.kept[k.ID] != nil || a.keptRefs[k.ID] > 0 || !a.sealAvailable(k.ID) {
 		clear(data)
 		return nil
 	}
@@ -176,56 +197,6 @@ func bindingID(n *apppb.BridgeNative) string {
 	return b.ID
 }
 
-// maxPoints bounds the stops a run keeps to be taken back to.
-const maxPoints = 4
-
-// point is where a run stopped: what it had been given and the length of
-// its session's transcript then, which Claude Code only appends to.
-type point struct {
-	state bridgeconv.State
-	size  int
-}
-
-// branch takes back a run of group, asked as settings, to the latest of
-// its stops turn goes on from, where turn does not go on from where it is:
-// a request sent again after an answer its requester did not keep. The
-// run ends; the kept run returned resumes its own session, at that stop,
-// its model's cache still warm. nil where none is.
-func (a *Agent) branch(group, settings string, turn *apppb.BridgeTurn) *keptRun {
-	var chosen *keptRun
-	a.bridgeRuns().Take(group, "branched", func(r *run, id string) bool {
-		if r.kept == nil || r.settings != settings {
-			return false
-		}
-		for back, pt := range slices.Backward(r.points) {
-			back = len(r.points) - 1 - back
-			conv := bridgeconv.Restore(pt.state)
-			if _, ok := conv.Follows(turn); !ok {
-				continue
-			}
-			f, err := os.Open(filepath.Join(r.project, r.claude+".jsonl"))
-			if err != nil {
-				return false
-			}
-			data := make([]byte, pt.size)
-			_, err = io.ReadFull(f, data)
-			_ = f.Close()
-			if err != nil {
-				return false
-			}
-			a.mu.Lock()
-			k := r.kept
-			chosen = &keptRun{ID: k.ID, GrantID: k.GrantID, Group: k.Group, Settings: k.Settings, Account: k.Account, Provider: k.Provider, Model: k.Model,
-				State: pt.state, Used: time.Now(), Ready: true, origin: "taken_back", data: data}
-			a.mu.Unlock()
-			slog.Info("bridge run taken back", "run", id, "group", shortID(group), "points_back", back)
-			return true
-		}
-		return false
-	})
-	return chosen
-}
-
 func shortID(digest string) string { return digest[:min(len(digest), 8)] }
 
 func (a *Agent) holdKept(r *run) error {
@@ -258,9 +229,11 @@ func (a *Agent) holdKept(r *run) error {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		delete(a.engineSessions, r.claude)
-		delete(a.engineFolders, filepath.Base(r.project))
+		project := filepath.Base(r.project)
+		if a.engineFolders[project]--; a.engineFolders[project] <= 0 {
+			delete(a.engineFolders, project)
+		}
 		k.active = false
-
 		a.removeKept(k)
 		a.sweepKept(time.Now())
 	}
@@ -272,9 +245,13 @@ func (a *Agent) holdKept(r *run) error {
 // turn, is not expired or trimmed as idle.
 func (a *Agent) beginKept(r *run) error {
 	r.assistantUUID = ""
-	if r.kept != nil {
+	if r.kept != nil || r.forkKeptID != "" {
+		now := time.Now()
 		a.mu.Lock()
-		r.kept.Ready, r.kept.Used = false, time.Now()
+		r.used = now
+		if r.kept != nil {
+			r.kept.Ready, r.kept.Used = false, now
+		}
 		a.mu.Unlock()
 	}
 	return nil

@@ -244,7 +244,7 @@ func (a *answering) event(raw json.RawMessage) (apppb.BridgeStopReason, error) {
 	}
 	switch ev.Type {
 	case "message_start":
-		if a.ended == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END && !a.visible && a.retryBytes > 0 && a.retryBytes <= 16<<20 && len(a.retryMessages) != 0 && a.r.retryOwner != nil {
+		if a.ended == apppb.BridgeStopReason_BRIDGE_STOP_REASON_END && !a.visible && a.retryBytes > 0 && a.retryBytes <= 16<<20 && len(a.retryMessages) != 0 && a.r.retryOwner != nil && a.r.retryKey != "" {
 			point := retryPoint{Anchor: a.r.retryAnchor, Bytes: a.retryBytes, Thinking: hex.EncodeToString(a.retryHash.Sum(nil)), Messages: a.retryMessages}
 			if a.retrySignatureHash != nil {
 				point.SignatureBytes, point.Signature = a.retrySignatureBytes, hex.EncodeToString(a.retrySignatureHash.Sum(nil))
