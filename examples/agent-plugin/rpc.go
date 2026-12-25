@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"sync"
@@ -16,6 +17,7 @@ const maxLine = 64 << 20
 
 var (
 	errNoMethod = errors.New("no such method")
+	errParams   = errors.New("invalid params")
 	errStopped  = errors.New("the Node closed the connection")
 )
 
@@ -169,11 +171,21 @@ func (c *conn) serve(ctx context.Context, m *message) {
 	})
 }
 
+// decode reads a call's params into in.
+func decode(params json.RawMessage, in any) error {
+	if err := json.Unmarshal(params, in); err != nil {
+		return fmt.Errorf("%w: %w", errParams, err)
+	}
+	return nil
+}
+
 func toWire(err error) *rpcError {
 	out := &rpcError{Code: -32000, Message: err.Error()}
 	switch {
 	case errors.Is(err, errNoMethod):
 		out.Code = -32601
+	case errors.Is(err, errParams):
+		out.Code = -32602
 	case errors.Is(err, context.Canceled):
 		out.Data = &errorData{Kind: "canceled"}
 	}

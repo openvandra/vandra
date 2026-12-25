@@ -55,7 +55,7 @@ func (p *plugin) handle(ctx context.Context, id int64, method string, params jso
 		return empty{}, p.turn(ctx, params)
 	case "transcript":
 		var s session
-		if err := json.Unmarshal(params, &s); err != nil {
+		if err := decode(params, &s); err != nil {
 			return nil, err
 		}
 		return map[string]any{"path": p.transcripts.path(s.native())}, nil
@@ -83,7 +83,7 @@ func (p *plugin) initialize(params json.RawMessage) (any, error) {
 		Protocol int    `json:"protocol"`
 		Dir      string `json:"dir"`
 	}
-	if err := json.Unmarshal(params, &in); err != nil {
+	if err := decode(params, &in); err != nil {
 		return nil, err
 	}
 	if in.Protocol != protocol {
@@ -135,7 +135,7 @@ func (p *plugin) turn(ctx context.Context, params json.RawMessage) error {
 			Text string `json:"text"`
 		} `json:"prompt"`
 	}
-	if err := json.Unmarshal(params, &in); err != nil {
+	if err := decode(params, &in); err != nil {
 		return err
 	}
 	native := in.Session.native()

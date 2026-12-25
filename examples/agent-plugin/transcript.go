@@ -108,7 +108,7 @@ func (p *plugin) read(params json.RawMessage) (any, error) {
 		} `json:"lines"`
 		Project bool `json:"project"`
 	}
-	if err := json.Unmarshal(params, &in); err != nil {
+	if err := decode(params, &in); err != nil {
 		return nil, err
 	}
 	var lines [][]byte
@@ -126,6 +126,9 @@ func (p *plugin) read(params json.RawMessage) (any, error) {
 	return map[string]any{"read": linesRead(lines, in.Project)}, nil
 }
 
+// roomWait bounds the wait for room for a chunk.
+const roomWait = 30 * time.Second
+
 // stream answers as read does, a chunk at a time, for a long transcript. A
 // chunk is sent only once the Node has room for it.
 func (p *plugin) stream(ctx context.Context, id int64, params json.RawMessage) error {
@@ -134,7 +137,7 @@ func (p *plugin) stream(ctx context.Context, id int64, params json.RawMessage) e
 		Project bool `json:"project"`
 		Window  int  `json:"window"`
 	}
-	if err := json.Unmarshal(params, &in); err != nil {
+	if err := decode(params, &in); err != nil {
 		return err
 	}
 	room, done := p.conn.room(id, in.Window)
@@ -151,6 +154,9 @@ func (p *plugin) stream(ctx context.Context, id int64, params json.RawMessage) e
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		case <-room:
+		case <-time.After(roomWait):
+			// The Node may give a stream up without managing to say so.
+			return errors.New("the Node made no room for a chunk")
 		}
 		p.conn.notify("stream/chunk", map[string]any{
 			"stream": strconv.FormatInt(id, 10), "read": linesRead(lines, in.Project),
@@ -164,7 +170,7 @@ func (p *plugin) history(params json.RawMessage) (any, error) {
 	var in struct {
 		Limit int `json:"limit"`
 	}
-	if err := json.Unmarshal(params, &in); err != nil {
+	if err := decode(params, &in); err != nil {
 		return nil, err
 	}
 	type past struct {
