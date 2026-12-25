@@ -52,6 +52,8 @@ type Plugin struct {
 	info    *apppb.PluginInfo
 	started time.Time
 	closed  bool
+	// lost is why the plugin first stopped with nobody having asked it to.
+	lost error
 	// woke is told a session as the plugin reports one beginning a turn on
 	// its own; tasked answers the plugin which sessions have background
 	// tasks running. Both are registered again when the plugin restarts.
@@ -96,6 +98,7 @@ func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	if p.c != nil && !p.c.stopped() {
 		return p.c, nil
 	}
+	p.noteLost()
 	if wait := restartAfter - time.Since(p.started); !p.started.IsZero() && wait > 0 {
 		select {
 		case <-time.After(wait):
@@ -256,6 +259,7 @@ func (p *Plugin) Detach() {
 
 func (p *Plugin) stop(detach bool, wait time.Duration) {
 	p.mu.Lock()
+	p.noteLost()
 	p.closed = true
 	c, stdin := p.c, p.stdin
 	p.mu.Unlock()
@@ -271,6 +275,30 @@ func (p *Plugin) stop(detach bool, wait time.Duration) {
 	}
 	_ = stdin.Close()
 	<-c.done
+}
+
+// Lost is why the plugin first stopped with nobody having asked it to, even
+// if it was started again since; nil if it never did. One that was asked to
+// stop is lost only if it broke the protocol on its way out.
+func (p *Plugin) Lost() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.noteLost()
+	return p.lost
+}
+
+// noteLost is called with p.mu held.
+func (p *Plugin) noteLost() {
+	if p.c == nil || p.lost != nil {
+		return
+	}
+	p.c.mu.Lock()
+	err := p.c.err
+	p.c.mu.Unlock()
+	if p.closed && errors.Is(err, ErrStopped) {
+		return
+	}
+	p.lost = err
 }
 
 func (p *Plugin) about() *apppb.PluginInfo {

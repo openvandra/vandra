@@ -20,14 +20,16 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
-// asPlugin has the test binary run as a plugin with the fault named.
-const asPlugin = "PLUGINCHECK_TEST_FAULT"
+// asPlugin, as the first argument, has the test binary run as a plugin with
+// the fault that follows.
+const asPlugin = "plugincheck-test-fault"
 
 func TestMain(m *testing.M) {
-	if fault, ok := os.LookupEnv(asPlugin); ok {
+	if len(os.Args) == 3 && os.Args[1] == asPlugin {
+		in, out := misheard(os.Args[2], os.Stdin, os.Stdout)
 		err := agentplugin.Serve(func(_ context.Context, in agentplugin.Init) (app.Agent, error) {
-			return &faulty{path: filepath.Join(in.Dir, "t.jsonl"), fault: fault}, nil
-		}, os.Stdin, os.Stdout)
+			return &faulty{path: filepath.Join(in.Dir, "t.jsonl"), fault: os.Args[2]}, nil
+		}, in, out)
 		if err != nil {
 			os.Exit(1)
 		}
@@ -119,10 +121,21 @@ func TestFaultsAreFound(t *testing.T) {
 		{"renames", "read"},
 		{"silent", "items"},
 		{"rewrites", "next turn"},
+		{"read ignores from", "read"},
+		{"read ignores to", "read"},
+		{"read ignores maxLines", "read"},
+		{"stream ignores from", "stream"},
+		{"stream ignores to", "stream"},
+		{"stream never ends", "stream"},
+		{"stream ignores its window", "stream"},
+		{"turn then quits", "running"},
+		{"turn then logs", "running"},
+		{"history then quits", "running"},
+		{"history then logs", "running"},
 	} {
 		t.Run("fault="+tc.fault, func(t *testing.T) {
-			t.Setenv(asPlugin, tc.fault)
-			said, err := try(t, os.Args[0])
+			t.Parallel()
+			said, err := try(t, os.Args[0], asPlugin, tc.fault)
 			var failed []string
 			for l := range strings.Lines(said) {
 				if rest, ok := strings.CutPrefix(l, "FAIL  "); ok {

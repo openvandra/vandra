@@ -3,11 +3,13 @@ package plugincheck
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
 	"github.com/Bowl42/vandra/internal/app/agentplugin"
@@ -19,51 +21,98 @@ import (
 const maxSingly = 50
 
 // transcript has the plugin read the transcript of s each way a Node does,
-// and returns its items where all of them agree.
-func transcript(ctx context.Context, p *agentplugin.Plugin, s app.SessionRef, r *report) ([]*apppb.Item, bool) {
-	t := p.Transcript(s)
+// and returns its lines where all of them agree.
+func (c *check) transcript(ctx context.Context, s app.SessionRef) ([]app.LineRead, bool) {
+	t := c.p.Transcript(s)
 	switch {
 	case t.Unavailable:
-		r.fail("transcript", `"transcript" was answered with an error`)
+		c.r.fail("transcript", `"transcript" was answered with an error`)
 		return nil, false
 	case !filepath.IsAbs(t.Path):
-		r.fail("transcript", "the path %q is not absolute", t.Path)
+		c.r.fail("transcript", "the path %q is not absolute", t.Path)
 		return nil, false
 	}
 	data, err := wholeLines(t.Path)
 	if err != nil {
-		r.fail("transcript", "after a turn: %v", err)
+		c.r.fail("transcript", "after a turn: %v", err)
 		return nil, false
 	}
-	whole := int64(len(data))
-	r.ok("transcript", "%s, %d lines", t.Path, bytes.Count(data, []byte("\n")))
+	c.r.ok("transcript", "%s, %d lines", t.Path, bytes.Count(data, []byte("\n")))
 
-	read, err := readAll(p, t.Path, whole)
+	read, err := readWhole(c.p, t.Path, int64(len(data)))
+	if err == nil {
+		err = readSingly(c.p, data, read)
+	}
 	if err != nil {
-		r.fail("read", "%v", err)
+		c.r.fail("read", "%v", err)
 		return nil, false
 	}
-	if err := readSingly(p, data, read); err != nil {
-		r.fail("read", "%v", err)
+	if !c.parts(ctx, t.Path, read, 1) {
 		return nil, false
 	}
-	items := itemsOf(read)
-	r.ok("read", "%d items, the same read again", len(items))
+	c.r.ok("read", "%d items, the same read again and in parts", len(itemsOf(read)))
+	c.r.ok("stream", "the same as read")
+	return read, true
+}
 
-	var streamed []app.LineRead
-	err = p.StreamLines(ctx, app.LineRange{Path: t.Path, To: whole}, true, nil, func(l []app.LineRead) error {
-		streamed = append(streamed, l...)
+// parts reads and streams parts of the file at path, whose lines are all,
+// as a Node does: going on from the line numbered from, up to a byte within
+// a line, and a line at a time.
+func (c *check) parts(ctx context.Context, path string, all []app.LineRead, from int) bool {
+	ends := make([]int64, len(all)+1)
+	for i, l := range all {
+		ends[i+1] = ends[i] + l.Size
+	}
+	n, singly := len(all), min(len(all), maxSingly)
+	for _, part := range []struct {
+		what string
+		r    app.LineRange
+		want []app.LineRead
+	}{
+		{"the whole", app.LineRange{To: ends[n]}, all},
+		{"from a later line on", app.LineRange{From: ends[from], To: ends[n]}, all[from:]},
+		{"up to the middle of a line", app.LineRange{To: ends[n-1] + all[n-1].Size/2}, all[:n-1]},
+		{"a line at a time", app.LineRange{To: ends[singly], Lines: 1}, all[:singly]},
+	} {
+		if part.r.From == part.r.To {
+			continue
+		}
+		part.r.Path = path
+		got, err := readRange(c.p, part.r)
+		if err == nil {
+			err = same(part.want, got)
+		}
+		if err != nil {
+			c.r.fail("read", "%s: %v", part.what, err)
+			return false
+		}
+		if got, err = c.stream(ctx, part.r); err == nil {
+			err = same(part.want, got)
+		}
+		if err != nil {
+			c.r.fail("stream", "%s: %v", part.what, err)
+			return false
+		}
+	}
+	return true
+}
+
+func (c *check) stream(ctx context.Context, r app.LineRange) ([]app.LineRead, error) {
+	ctx, stop := context.WithTimeout(ctx, c.o.Timeout)
+	defer stop()
+	var out []app.LineRead
+	err := c.p.StreamLines(ctx, r, true, nil, func(l []app.LineRead) error {
+		if len(l) == 0 {
+			return errors.New("a chunk held no lines; end the stream once there are none left")
+		}
+		if len(out) == 0 && r.Lines == 1 {
+			// Taken slowly, so that a chunk sent beyond the window is seen.
+			time.Sleep(settle)
+		}
+		out = append(out, l...)
 		return nil
 	})
-	if err == nil {
-		err = same(read, streamed)
-	}
-	if err != nil {
-		r.fail("stream", "%v", err)
-		return nil, false
-	}
-	r.ok("stream", "the same as read")
-	return items, true
+	return out, err
 }
 
 // wholeLines is what the file at path holds but for a line still being
@@ -80,18 +129,32 @@ func wholeLines(path string) ([]byte, error) {
 	return data[:n], nil
 }
 
-func readAll(p *agentplugin.Plugin, path string, to int64) ([]app.LineRead, error) {
+// readWhole reads the file at path, of size bytes in whole lines.
+func readWhole(p *agentplugin.Plugin, path string, size int64) ([]app.LineRead, error) {
+	out, err := readRange(p, app.LineRange{Path: path, To: size})
+	if err != nil {
+		return nil, err
+	}
+	at := int64(0)
+	for _, l := range out {
+		at += l.Size
+	}
+	if at < size {
+		return nil, fmt.Errorf("no line was read at byte %d, where there is one", at)
+	}
+	return out, nil
+}
+
+// readRange reads r one call after another, until there is no line left.
+func readRange(p *agentplugin.Plugin, r app.LineRange) ([]app.LineRead, error) {
 	var out []app.LineRead
-	for from := int64(0); from < to; {
-		got, err := p.ReadLines(app.LineRange{Path: path, From: from, To: to}, true, nil)
-		if err != nil {
-			return nil, err
-		}
-		if len(got) == 0 {
-			return nil, fmt.Errorf("no line was read at byte %d, where there is one", from)
+	for r.From < r.To {
+		got, err := p.ReadLines(r, true, nil)
+		if err != nil || len(got) == 0 {
+			return out, err
 		}
 		for _, l := range got {
-			from += l.Size
+			r.From += l.Size
 		}
 		out = append(out, got...)
 	}
@@ -122,13 +185,14 @@ func readSingly(p *agentplugin.Plugin, data []byte, read []app.LineRead) error {
 	return nil
 }
 
-func same(a, b []app.LineRead) error {
-	if len(a) != len(b) {
-		return fmt.Errorf("streamed %d lines, read %d", len(b), len(a))
+// same says how got differs from the lines wanted.
+func same(want, got []app.LineRead) error {
+	if len(got) != len(want) {
+		return fmt.Errorf("%d lines, where there are %d whole ones", len(got), len(want))
 	}
-	for i := range a {
-		if a[i].Size != b[i].Size || !slices.EqualFunc(a[i].Items, b[i].Items, equal) {
-			return fmt.Errorf("line %d was streamed as other than read", i+1)
+	for i := range want {
+		if got[i].Size != want[i].Size || !slices.EqualFunc(got[i].Items, want[i].Items, equal) {
+			return fmt.Errorf("line %d of them is another than when the whole file was read", i+1)
 		}
 	}
 	return nil

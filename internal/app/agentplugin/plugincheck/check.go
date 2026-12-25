@@ -28,6 +28,9 @@ const (
 	workBefore = 2 * time.Second
 	// closeWait is within the time a Node leaves a plugin to end.
 	closeWait = 4 * time.Second
+	// settle is how long a plugin is watched after a turn for stopping, or
+	// for writing what is not the protocol.
+	settle = 200 * time.Millisecond
 	// listed bounds the history asked for.
 	listed = 100
 )
@@ -62,21 +65,25 @@ func Run(ctx context.Context, o Options, w io.Writer) error {
 		defer func() { _ = os.RemoveAll(d) }()
 		*dir = d
 	}
-	r := &report{w: w}
+	r := &report{w: w, lost: func() error { return nil }}
 	p, err := agentplugin.Start(ctx, "plugin", o.Argv, agentplugin.Init{Dir: o.Dir})
 	if err != nil {
 		r.fail("start", "%v", err)
 		return ErrFailed
 	}
 	r.ok("start", "speaks protocol %d", agentplugin.Protocol)
+	r.lost = p.Lost
 	c := &check{p: p, o: o, r: r}
 	c.run(ctx)
+	c.running(ctx)
 	began := time.Now()
 	// Closed rather than let go of: nothing is to outlive the check.
 	p.Close()
 	if took := time.Since(began); took > closeWait {
+		// It may have been killed, which is no fault of its own.
+		r.lost = func() error { return nil }
 		r.fail("stop", `still running %s after its input closed; a Node kills it`, took.Round(time.Second))
-	} else {
+	} else if !r.stopped() {
 		r.ok("stop", "ended when asked to")
 	}
 	if ctx.Err() != nil {
@@ -113,19 +120,42 @@ func (c *check) run(ctx context.Context) {
 		c.r.note("turn", `no "output/bind": the Node knows the session by its own id alone`)
 	}
 	s.Native = out.native
-	first, ok := transcript(ctx, c.p, s, c.r)
+	first, ok := c.transcript(ctx, s)
 	if !ok {
 		return
 	}
-	shown(first, c.o.Prompt, out, c.r)
+	shown(itemsOf(first), c.o.Prompt, out, c.r)
 
 	if out, ok = c.turn(ctx, "next turn", s); !ok {
 		return
 	}
 	s.Native = out.native
-	c.grown(first, s)
-	c.cancel(ctx, s)
+	lines, ok := c.grown(ctx, "next turn", first, s)
+	switch {
+	case !ok:
+	case len(lines) == len(first):
+		c.r.fail("next turn", "added nothing to the transcript")
+	default:
+		c.r.ok("next turn", "goes on in the same transcript")
+	}
+	// A turn that was stopped leaves more lines than a stream has room for
+	// at once, even where an agent writes only one for each message.
+	if c.cancel(ctx, s) && ok {
+		if lines, ok = c.grown(ctx, "cancel", lines, s); ok {
+			c.r.ok("cancel", "the transcript still reads, now %d lines", len(lines))
+		}
+	}
 	c.history(ctx, s)
+}
+
+// running watches the plugin a little longer for stopping by itself, and
+// reports whether it goes on.
+func (c *check) running(ctx context.Context) bool {
+	select {
+	case <-time.After(settle):
+	case <-ctx.Done():
+	}
+	return !c.r.stopped()
 }
 
 func (c *check) permissions() (string, bool) {
@@ -218,7 +248,7 @@ func (c *check) turn(ctx context.Context, step string, s app.SessionRef) (*outpu
 	if out.asked > 0 {
 		c.r.note(step, "asked the user %d times, and was refused", out.asked)
 	}
-	return out, true
+	return out, c.running(ctx)
 }
 
 // wait waits for a turn to end, for a while longer once ctx has.
@@ -236,33 +266,30 @@ func (c *check) wait(ctx context.Context, ended <-chan error) (error, bool) {
 	}
 }
 
-// grown checks that the next turn left what was there and added to it.
-func (c *check) grown(first []*apppb.Item, s app.SessionRef) {
+// grown checks that a turn left the lines there were before and reads as
+// they did, those it added too.
+func (c *check) grown(ctx context.Context, step string, before []app.LineRead, s app.SessionRef) ([]app.LineRead, bool) {
 	t := c.p.Transcript(s)
 	data, err := wholeLines(t.Path)
 	if err != nil {
-		c.r.fail("next turn", "%v", err)
-		return
+		c.r.fail(step, "%v", err)
+		return nil, false
 	}
-	read, err := readAll(c.p, t.Path, int64(len(data)))
+	lines, err := readWhole(c.p, t.Path, int64(len(data)))
 	if err != nil {
-		c.r.fail("next turn", "%v", err)
-		return
+		c.r.fail(step, "%v", err)
+		return nil, false
 	}
-	items := itemsOf(read)
-	if len(items) < len(first) || !slices.EqualFunc(items[:len(first)], first, equal) {
-		c.r.fail("next turn", "the transcript no longer begins with the items of the turn before")
-		return
+	if len(lines) < len(before) || same(before, lines[:len(before)]) != nil {
+		c.r.fail(step, "the transcript no longer begins with the items of the turn before")
+		return nil, false
 	}
-	if len(items) == len(first) {
-		c.r.fail("next turn", "added nothing to the transcript")
-		return
-	}
-	c.r.ok("next turn", "goes on in the same transcript")
+	return lines, c.parts(ctx, t.Path, lines, len(before))
 }
 
-// cancel stops a turn on its way, as a person does.
-func (c *check) cancel(ctx context.Context, s app.SessionRef) {
+// cancel stops a turn on its way, as a person does, and reports whether it
+// is over.
+func (c *check) cancel(ctx context.Context, s app.SessionRef) bool {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	out, ended := c.start(ctx, s)
@@ -271,7 +298,7 @@ func (c *check) cancel(ctx context.Context, s app.SessionRef) {
 	case <-time.After(workBefore):
 	case err := <-ended:
 		c.r.skip("cancel", "the turn was over before it could be stopped (%v); try a longer --prompt", err)
-		return
+		return true
 	}
 	began := time.Now()
 	stop()
@@ -288,6 +315,7 @@ func (c *check) cancel(ctx context.Context, s app.SessionRef) {
 	default:
 		c.r.ok("cancel", "stopped in %s", time.Since(began).Round(time.Millisecond))
 	}
+	return over
 }
 
 func (c *check) history(ctx context.Context, s app.SessionRef) {
