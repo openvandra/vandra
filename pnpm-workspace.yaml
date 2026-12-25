@@ -5,5 +5,5 @@ allowBuilds:
   esbuild: false
   workerd: false
 minimumReleaseAgeExclude:
-  - "@openvandra/keywire-relay-cloudflare@0.10.0"
-  - "@openvandra/keywire@0.10.0"
+  - "@openvandra/keywire-relay-cloudflare@0.10.1"
+  - "@openvandra/keywire@0.10.1"

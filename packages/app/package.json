@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@openvandra/keywire": "0.10.0",
+    "@openvandra/keywire": "0.10.1",
     "@bufbuild/protobuf": "^2.17.0",
     "@noble/curves": "^2.5.0"
   },

@@ -13,8 +13,8 @@ require (
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/ebitengine/purego v0.11.1
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/openvandra/keywire/go v0.10.0
-	github.com/openvandra/keywire/go/state/sqlitestore v0.10.0
+	github.com/openvandra/keywire/go v0.10.1
+	github.com/openvandra/keywire/go/state/sqlitestore v0.10.1
 	github.com/wailsapp/go-webview2 v1.0.23
 	go.etcd.io/raft/v3 v3.7.0
 	golang.org/x/crypto v0.61.0
