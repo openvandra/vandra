@@ -9,7 +9,7 @@ const module = "github.com/Bowl42/vandra"
 var rank = map[string]int{"app": 1}
 
 // unit is the architectural unit a Go import path belongs to: a layer name,
-// "node", "webui", "cloudflare", "cmd", "scripts", "test", or ""
+// "node", "webui", "cloudflare", "proto", "cmd", "scripts", "test", or ""
 // for code outside the module.
 func unit(path string) string {
 	rest, ok := strings.CutPrefix(path, module+"/")
@@ -39,6 +39,11 @@ func goImportAllowed(from, to string) bool {
 	}
 	if f == "app" && (t == "exit" || t == "bridge" || t == "router" || t == "provider" || t == "apppb") {
 		return to == facade(t)
+	}
+	// proto embeds the source of the proto files: the app reads its API's
+	// comments from it.
+	if t == "proto" && f == "app" {
+		return to == module+"/proto"
 	}
 	// mcp is a leaf, of the standard library alone: what serves tools
 	// over MCP, for the app's /mcp and apiclient's vandra mcp.

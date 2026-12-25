@@ -16,9 +16,10 @@ import (
 
 // descriptors are api.proto's file and those it imports, with their
 // comments, as a FileDescriptorSet in which a file follows those it
-// imports. They are read once, on first use, from the embedded source:
-// the compiled descriptors have no comments, and a built set of them is
-// one binary file every change to the API would conflict in.
+// imports. They are read once, from the embedded source, as a Node starts
+// and registers its tools: the compiled descriptors have no comments, and
+// a built set of them is one binary file every change to the API would
+// conflict in.
 var descriptors = sync.OnceValue(func() []byte {
 	b, err := readDescriptors()
 	if err != nil {

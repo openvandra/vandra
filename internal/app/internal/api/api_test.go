@@ -8,7 +8,9 @@ import (
 
 	"github.com/Bowl42/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
@@ -124,5 +126,32 @@ func TestCommentsAreReadFromSource(t *testing.T) {
 		if Doc(name) == "" {
 			t.Errorf("%s lost its comment", name)
 		}
+	}
+}
+
+// The source the Node embeds declares what its compiled descriptors do: a
+// proto file edited without make gen fails here.
+func TestSourceDeclaresWhatIsCompiled(t *testing.T) {
+	var set descriptorpb.FileDescriptorSet
+	if err := proto.Unmarshal(descriptors(), &set); err != nil {
+		t.Fatal(err)
+	}
+	var compared int
+	for _, f := range set.GetFile() {
+		if !strings.HasPrefix(f.GetName(), "vandra/") {
+			continue
+		}
+		compiled, err := protoregistry.GlobalFiles.FindFileByPath(f.GetName())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.SourceCodeInfo = nil
+		if !proto.Equal(f, protodesc.ToFileDescriptorProto(compiled)) {
+			t.Errorf("%s is not what is compiled in: run make gen", f.GetName())
+		}
+		compared++
+	}
+	if compared == 0 {
+		t.Fatal("no file compared")
 	}
 }
