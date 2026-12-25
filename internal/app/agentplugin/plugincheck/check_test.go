@@ -35,6 +35,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	cancelWait = time.Second
 	os.Exit(m.Run())
 }
 
@@ -104,6 +105,21 @@ func (f *faulty) History(context.Context, int) ([]app.Past, error) {
 	return []app.Past{{Native: "one"}}, nil
 }
 
+func (f *faulty) Models(context.Context) ([]*apppb.Model, error) {
+	return []*apppb.Model{{Id: "m"}}, nil
+}
+
+func (f *faulty) Commands(context.Context) ([]*apppb.Command, error) {
+	return nil, nil
+}
+
+func (f *faulty) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
+	if f.fault == "is signed out" {
+		return nil, nil, app.ErrSignedOut
+	}
+	return &apppb.AgentAccount{}, nil, nil
+}
+
 func (f *faulty) Permissions() []*apppb.PermissionLevel {
 	return []*apppb.PermissionLevel{{Id: "default", Label: "Default"}}
 }
@@ -111,7 +127,11 @@ func (f *faulty) Permissions() []*apppb.PermissionLevel {
 func try(t *testing.T, argv ...string) (string, error) {
 	t.Helper()
 	var said bytes.Buffer
-	err := Run(t.Context(), Options{Argv: argv, Prompt: "hello there", Timeout: 20 * time.Second}, &said)
+	timeout := 20 * time.Second
+	if strings.HasSuffix(argv[len(argv)-1], " never answers") {
+		timeout = 3 * time.Second
+	}
+	err := Run(t.Context(), Options{Argv: argv, Prompt: "hello there", Timeout: timeout}, &said)
 	t.Log("\n" + said.String())
 	return said.String(), err
 }
@@ -122,6 +142,7 @@ func TestFaultsAreFound(t *testing.T) {
 	for _, tc := range []struct{ fault, step string }{
 		{"", ""},
 		{"says the user stopped it", ""},
+		{"is signed out", ""},
 		{"renames", "read"},
 		{"silent", "items"},
 		{"rewrites", "next turn"},
@@ -132,6 +153,10 @@ func TestFaultsAreFound(t *testing.T) {
 		{"stream ignores to", "stream"},
 		{"stream never ends", "stream"},
 		{"stream ignores its window", "stream"},
+		{"models never answers", "models"},
+		{"commands never answers", "commands"},
+		{"account never answers", "account"},
+		{"history never answers", "history"},
 		{"turn then quits", "running"},
 		{"turn then logs", "running"},
 		{"history then quits", "running"},
@@ -167,11 +192,47 @@ func TestARelativeDirectoryIsMadeAbsolute(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(t.TempDir())
+	if err := os.Mkdir("work", 0o700); err != nil {
+		t.Fatal(err)
+	}
 	var said bytes.Buffer
 	o := Options{Argv: []string{self, asPlugin, ""}, Dir: "files", Cwd: "work", Prompt: "hello there", Timeout: 20 * time.Second}
 	if err := Run(t.Context(), o, &said); err != nil {
 		t.Fatalf("%v\n%s", err, said.String())
 	}
+}
+
+// A call the plugin never answers does not hold up an interrupted check.
+func TestAnInterruptEndsTheCheck(t *testing.T) {
+	ctx, interrupt := context.WithCancel(t.Context())
+	defer interrupt()
+	said := &waiting{until: "ok    stream", then: interrupt}
+	ended := make(chan error, 1)
+	go func() {
+		o := Options{Argv: []string{os.Args[0], asPlugin, "next turn never answers"}, Prompt: "hello there", Timeout: time.Hour}
+		ended <- Run(ctx, o, said)
+	}()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("the check goes on")
+	}
+}
+
+// waiting calls then once until was written.
+type waiting struct {
+	until string
+	then  func()
+}
+
+func (w *waiting) Write(b []byte) (int, error) {
+	if strings.HasPrefix(string(b), w.until) {
+		time.AfterFunc(100*time.Millisecond, w.then)
+	}
+	return len(b), nil
 }
 
 func TestARefusalLetsTheTurnGoOn(t *testing.T) {

@@ -12,6 +12,9 @@ import (
 type report struct {
 	w      io.Writer
 	failed int
+	// over is set once the check is interrupted: what fails then says
+	// nothing of the plugin.
+	over func() error
 	// lost says why the plugin stopped by itself, if it did, and told
 	// that the report has.
 	lost func() error
@@ -19,6 +22,9 @@ type report struct {
 }
 
 func (r *report) say(outcome, step, format string, args ...any) {
+	if r.over() != nil {
+		return
+	}
 	_, _ = fmt.Fprintf(r.w, "%-4s  %-12s  %s\n", outcome, step, fmt.Sprintf(format, args...))
 }
 

@@ -21,9 +21,10 @@ import (
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
+// cancelWait is how long a call has to end once it is given up.
+var cancelWait = 30 * time.Second
+
 const (
-	// cancelWait is how long a turn has to end once it is stopped.
-	cancelWait = 30 * time.Second
 	// workBefore is how long a turn that shows nothing live is left to
 	// work before it is stopped.
 	workBefore = 2 * time.Second
@@ -57,12 +58,9 @@ var ErrFailed = errors.New("the plugin did not pass")
 func Run(ctx context.Context, o Options, w io.Writer) error {
 	for _, dir := range []*string{&o.Dir, &o.Cwd} {
 		if *dir != "" {
-			// A Node gives absolute ones, that are there.
+			// A Node gives absolute ones.
 			abs, err := filepath.Abs(*dir)
 			if err != nil {
-				return err
-			}
-			if err := os.MkdirAll(abs, 0o700); err != nil {
 				return err
 			}
 			*dir = abs
@@ -75,13 +73,24 @@ func Run(ctx context.Context, o Options, w io.Writer) error {
 		defer func() { _ = os.RemoveAll(d) }()
 		*dir = d
 	}
-	r := &report{w: w, lost: func() error { return nil }}
+	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
+		return err
+	}
+	if st, err := os.Stat(o.Cwd); err != nil {
+		return err
+	} else if !st.IsDir() {
+		return fmt.Errorf("%s is not a directory", o.Cwd)
+	}
+	r := &report{w: w, over: ctx.Err, lost: func() error { return nil }}
 	p, err := agentplugin.Start(ctx, "plugin", o.Argv, agentplugin.Init{Dir: o.Dir})
 	if err != nil {
 		r.fail("start", "%v", err)
 		return ErrFailed
 	}
 	r.ok("start", "speaks protocol %d", agentplugin.Protocol)
+	// Interrupted, the check ends the plugin, and with it every call that
+	// waits for its answer, whether or not it heeds being given up.
+	defer context.AfterFunc(ctx, p.Close)()
 	r.lost = p.Lost
 	c := &check{p: p, o: o, r: r}
 	c.run(ctx)
@@ -119,7 +128,9 @@ func (c *check) run(ctx context.Context) {
 	if unknown := c.p.UnknownCapabilities(); len(unknown) > 0 {
 		c.r.note("capabilities", "ignored, as no Node knows them: %s", strings.Join(unknown, ", "))
 	}
-	c.declared(ctx)
+	if !c.declared(ctx) {
+		return
+	}
 
 	s := app.SessionRef{ID: "check-" + strings.ToLower(rand.Text()[:8]), Cwd: c.o.Cwd, Permission: level}
 	out, ok := c.turn(ctx, "turn", s)
@@ -150,7 +161,10 @@ func (c *check) run(ctx context.Context) {
 	}
 	// A turn that was stopped leaves more lines than a stream has room for
 	// at once, even where an agent writes only one for each message.
-	if c.cancel(ctx, s) && ok {
+	if !c.cancel(ctx, s) {
+		return
+	}
+	if ok {
 		if lines, ok = c.grown(ctx, "cancel", lines, s); ok {
 			c.r.ok("cancel", "the transcript still reads, now %d lines", len(lines))
 		}
@@ -190,18 +204,32 @@ func (c *check) permissions() (string, bool) {
 	return level, true
 }
 
-// declared asks for what the plugin says it can tell of itself.
-func (c *check) declared(ctx context.Context) {
+// declared asks for what the plugin says it can tell of itself, and reports
+// whether it always answered.
+func (c *check) declared(ctx context.Context) bool {
+	answers := true
 	ask := func(step string, t reflect.Type, call func(context.Context) (string, error)) {
+		if !answers {
+			return
+		}
 		if !c.p.Declares(t) {
 			c.r.skip(step, "not declared")
 			return
 		}
-		ctx, done := context.WithTimeout(ctx, c.o.Timeout)
-		defer done()
-		if said, err := call(ctx); err != nil {
+		var said string
+		err, over := c.call(ctx, func(ctx context.Context) (err error) {
+			said, err = call(ctx)
+			return err
+		})
+		switch {
+		case !over:
+			answers = false
+			c.r.fail(step, "not answered after %s, nor once given up", c.o.Timeout)
+		case errors.Is(err, app.ErrSignedOut):
+			c.r.note(step, "signed out: %v", err)
+		case err != nil:
 			c.r.fail(step, "%v", err)
-		} else {
+		default:
 			c.r.ok(step, "%s", said)
 		}
 	}
@@ -220,6 +248,17 @@ func (c *check) declared(ctx context.Context) {
 		_, _, err := c.p.Account(ctx)
 		return "answered", err
 	})
+	return answers
+}
+
+// call makes a call of the plugin's within the time for one, and reports
+// whether it was answered, if only once given up.
+func (c *check) call(ctx context.Context, do func(context.Context) error) (error, bool) {
+	ctx, stop := context.WithTimeout(ctx, c.o.Timeout)
+	defer stop()
+	ended := make(chan error, 1)
+	go func() { ended <- do(ctx) }()
+	return c.wait(ctx, ended)
 }
 
 // start runs a turn of s, whose end is told on the channel returned.
@@ -263,7 +302,7 @@ func (c *check) turn(ctx context.Context, step string, s app.SessionRef) (*outpu
 	return out, c.running(ctx)
 }
 
-// wait waits for a turn to end, for a while longer once ctx has.
+// wait waits for a call to end, for a while longer once ctx has.
 func (c *check) wait(ctx context.Context, ended <-chan error) (error, bool) {
 	select {
 	case err := <-ended:
@@ -309,7 +348,11 @@ func (c *check) cancel(ctx context.Context, s app.SessionRef) bool {
 	case <-out.begun:
 	case <-time.After(workBefore):
 	case err := <-ended:
-		c.r.skip("cancel", "the turn was over before it could be stopped (%v); try a longer --prompt", err)
+		if err != nil && !errors.Is(err, app.ErrTurnStopped) {
+			c.r.fail("cancel", "the turn failed before it was stopped: %v", err)
+		} else {
+			c.r.skip("cancel", "the turn was over before it could be stopped; try a longer --prompt")
+		}
 		return true
 	}
 	began := time.Now()
@@ -331,10 +374,14 @@ func (c *check) cancel(ctx context.Context, s app.SessionRef) bool {
 }
 
 func (c *check) history(ctx context.Context, s app.SessionRef) {
-	ctx, stop := context.WithTimeout(ctx, c.o.Timeout)
-	defer stop()
-	past, err := c.p.History(ctx, listed)
+	var past []app.Past
+	err, over := c.call(ctx, func(ctx context.Context) (err error) {
+		past, err = c.p.History(ctx, listed)
+		return err
+	})
 	switch {
+	case !over:
+		c.r.fail("history", "not answered after %s, nor once given up", c.o.Timeout)
 	case err != nil:
 		c.r.fail("history", "%v", err)
 	case len(past) > listed:

@@ -23,6 +23,7 @@ func misheard(fault string, in io.Reader, out io.Writer) (io.Reader, io.Writer) 
 type mishearing struct {
 	fault string
 	to    io.Writer // the plugin
+	turns int
 
 	mu    sync.Mutex
 	out   io.Writer // the Node
@@ -78,6 +79,12 @@ func (m *mishearing) hear(f frame, line []byte) []byte {
 		return append(line, '\n')
 	}
 	switch {
+	case m.fault == f.Method+" never answers":
+		return nil
+	case m.fault == "next turn never answers" && f.Method == "turn":
+		if m.turns++; m.turns > 1 {
+			return nil
+		}
 	case m.fault == "stream never ends" && f.Method == "stream":
 		// A chunk of no lines for each there is room for.
 		for range 4 {
