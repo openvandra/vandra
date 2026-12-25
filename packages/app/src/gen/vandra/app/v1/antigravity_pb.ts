@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/antigravity.proto.
  */
 export const file_vandra_app_v1_antigravity: GenFile = /*@__PURE__*/
-  fileDesc("Ch92YW5kcmEvYXBwL3YxL2FudGlncmF2aXR5LnByb3RvEg12YW5kcmEuYXBwLnYxIi4KC0FudGlncmF2aXR5EgsKA2FjcBgBIAEoCBISCgpjaGFuZ2VkX21zGAIgASgDIhYKFEdldFNoYXJlZEFudGlncmF2aXR5IhQKEkFudGlncmF2aXR5Q2hhbmdlZCIkChNEaXNjb3ZlckFnZW50TW9kZWxzEg0KBWFnZW50GAEgASgJQilaJ2dpdGh1Yi5jb20vQm93bDQyL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
+  fileDesc("Ch92YW5kcmEvYXBwL3YxL2FudGlncmF2aXR5LnByb3RvEg12YW5kcmEuYXBwLnYxIi4KC0FudGlncmF2aXR5EgsKA2FjcBgBIAEoCBISCgpjaGFuZ2VkX21zGAIgASgDIhYKFEdldFNoYXJlZEFudGlncmF2aXR5IhQKEkFudGlncmF2aXR5Q2hhbmdlZCIkChNEaXNjb3ZlckFnZW50TW9kZWxzEg0KBWFnZW50GAEgASgJQi1aK2dpdGh1Yi5jb20vb3BlbnZhbmRyYS92YW5kcmEvaW50ZXJuYWwvYXBwcGJiBnByb3RvMw");
 
 /**
  * Collection "antigravity" holds the Network's mode under id "network".

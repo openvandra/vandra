@@ -417,7 +417,7 @@ const file_vandra_app_v1_router_proto_rawDesc = "" +
 	"\bsessions\x18\x01 \x01(\bR\bsessions\x12\x18\n" +
 	"\aenabled\x18\x02 \x01(\bR\aenabled\"\x11\n" +
 	"\x0fGetSharedRouter\"\x0f\n" +
-	"\rRouterChangedB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\rRouterChangedB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_router_proto_rawDescOnce sync.Once

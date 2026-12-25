@@ -559,7 +559,7 @@ const file_vandra_app_v1_api_proto_rawDesc = "" +
 	"\x06share/\x10\x01\x18\x03*\x01\x032;The images and files of the session a guest's share covers.\xc2\xf3\x18@\n" +
 	"\aupload/\x10\x01\x18\x04*\x01\x012.Files a device uploads to attach to a message.\xc2\xf3\x18>\n" +
 	"\x06share/\x10\x01\x18\x04*\x01\x032-Files a guest uploads to attach to a message.\xc2\xf3\x18h\n" +
-	"\x06events\x18\x05\"\x13vandra.app.v1.Event*\x03\x01\x02\x052BWhat happened on the Node: sessions, turns, requests and messages.B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x06events\x18\x05\"\x13vandra.app.v1.Event*\x03\x01\x02\x052BWhat happened on the Node: sessions, turns, requests and messages.B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var file_vandra_app_v1_api_proto_goTypes = []any{
 	(*emptypb.Empty)(nil),                  // 0: google.protobuf.Empty

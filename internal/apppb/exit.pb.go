@@ -1572,7 +1572,7 @@ const file_vandra_app_v1_exit_proto_rawDesc = "" +
 	"\x14SetExitParticipation\x12\x10\n" +
 	"\x03off\x18\x01 \x01(\bR\x03off\")\n" +
 	"\x13SetExitEngineErrors\x12\x12\n" +
-	"\x04hide\x18\x01 \x01(\bR\x04hideB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x04hide\x18\x01 \x01(\bR\x04hideB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_exit_proto_rawDescOnce sync.Once

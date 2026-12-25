@@ -2597,7 +2597,7 @@ const file_vandra_app_v1_events_proto_rawDesc = "" +
 	"\x19AGENT_UPDATE_KIND_SIGN_IN\x10\x03*Y\n" +
 	"\x0eNodeUpdateKind\x12 \n" +
 	"\x1cNODE_UPDATE_KIND_UNSPECIFIED\x10\x00\x12%\n" +
-	"!NODE_UPDATE_KIND_UPDATE_AVAILABLE\x10\x01B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"!NODE_UPDATE_KIND_UPDATE_AVAILABLE\x10\x01B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_events_proto_rawDescOnce sync.Once

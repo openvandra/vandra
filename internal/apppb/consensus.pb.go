@@ -250,7 +250,7 @@ const file_vandra_app_v1_consensus_proto_rawDesc = "" +
 	"stampAgeMs\x12\x1a\n" +
 	"\bdiverged\x18\f \x01(\bR\bdiverged\x12\x18\n" +
 	"\astopped\x18\r \x01(\bR\astopped\x12\x0e\n" +
-	"\x02id\x18\x0e \x01(\x04R\x02idB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x02id\x18\x0e \x01(\x04R\x02idB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_consensus_proto_rawDescOnce sync.Once

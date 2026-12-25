@@ -75,7 +75,7 @@ const file_vandra_app_v1_api_fields_proto_rawDesc = "" +
 	"\asession\x12\x1d.google.protobuf.FieldOptions\x18\xb8\x8e\x03 \x01(\bR\asession:;\n" +
 	"\brequired\x12\x1d.google.protobuf.FieldOptions\x18\xb9\x8e\x03 \x01(\bR\brequired:>\n" +
 	"\n" +
-	"token_omit\x12\x1d.google.protobuf.FieldOptions\x18\xba\x8e\x03 \x01(\bR\ttokenOmitB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"token_omit\x12\x1d.google.protobuf.FieldOptions\x18\xba\x8e\x03 \x01(\bR\ttokenOmitB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var file_vandra_app_v1_api_fields_proto_goTypes = []any{
 	(*descriptorpb.FieldOptions)(nil), // 0: google.protobuf.FieldOptions

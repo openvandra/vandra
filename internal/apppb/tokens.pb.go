@@ -1374,7 +1374,7 @@ const file_vandra_app_v1_tokens_proto_rawDesc = "" +
 	"\n" +
 	"command_id\x18\x04 \x01(\fR\tcommandId\")\n" +
 	"\x0fForwardedAnswer\x12\x16\n" +
-	"\x06answer\x18\x01 \x01(\fR\x06answerB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x06answer\x18\x01 \x01(\fR\x06answerB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_tokens_proto_rawDescOnce sync.Once

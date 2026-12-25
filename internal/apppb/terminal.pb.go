@@ -450,7 +450,7 @@ const file_vandra_app_v1_terminal_proto_rawDesc = "" +
 	"\arestart\x18\x03 \x01(\bR\arestart\x12\x14\n" +
 	"\x05shell\x18\x04 \x01(\tR\x05shell\x12\x1a\n" +
 	"\bterminal\x18\x05 \x01(\tR\bterminal\x12?\n" +
-	"\tterminals\x18\x06 \x01(\v2!.vandra.app.v1.WorkspaceShellListR\tterminalsB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\tterminals\x18\x06 \x01(\v2!.vandra.app.v1.WorkspaceShellListR\tterminalsB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_terminal_proto_rawDescOnce sync.Once

@@ -2520,7 +2520,7 @@ const file_vandra_app_v1_bridge_proto_rawDesc = "" +
 	"\x17SWAP_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14SWAP_STATUS_DISABLED\x10\x01\x12\x19\n" +
 	"\x15SWAP_STATUS_ENCRYPTED\x10\x02\x12\x1b\n" +
-	"\x17SWAP_STATUS_UNENCRYPTED\x10\x03B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x17SWAP_STATUS_UNENCRYPTED\x10\x03B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_bridge_proto_rawDescOnce sync.Once

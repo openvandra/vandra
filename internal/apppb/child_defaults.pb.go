@@ -413,7 +413,7 @@ const file_vandra_app_v1_child_defaults_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x128\n" +
 	"\bdefaults\x18\x02 \x01(\v2\x1c.vandra.app.v1.ChildDefaultsR\bdefaults\"\x18\n" +
 	"\x16GetSharedChildDefaults\"\x16\n" +
-	"\x14ChildDefaultsChangedB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x14ChildDefaultsChangedB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_child_defaults_proto_rawDescOnce sync.Once

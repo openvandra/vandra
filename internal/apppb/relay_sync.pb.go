@@ -588,7 +588,7 @@ const file_vandra_app_v1_relay_sync_proto_rawDesc = "" +
 	"\x0fRelaySourceKind\x12!\n" +
 	"\x1dRELAY_SOURCE_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18RELAY_SOURCE_KIND_MANUAL\x10\x01\x12 \n" +
-	"\x1cRELAY_SOURCE_KIND_CLOUDFLARE\x10\x02B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x1cRELAY_SOURCE_KIND_CLOUDFLARE\x10\x02B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_relay_sync_proto_rawDescOnce sync.Once

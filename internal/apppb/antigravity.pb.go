@@ -207,7 +207,7 @@ const file_vandra_app_v1_antigravity_proto_rawDesc = "" +
 	"\x14GetSharedAntigravity\"\x14\n" +
 	"\x12AntigravityChanged\"+\n" +
 	"\x13DiscoverAgentModels\x12\x14\n" +
-	"\x05agent\x18\x01 \x01(\tR\x05agentB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x05agent\x18\x01 \x01(\tR\x05agentB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_antigravity_proto_rawDescOnce sync.Once

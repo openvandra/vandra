@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vandra/app/v1/election.proto.
  */
 export const file_vandra_app_v1_election: GenFile = /*@__PURE__*/
-  fileDesc("Chx2YW5kcmEvYXBwL3YxL2VsZWN0aW9uLnByb3RvEg12YW5kcmEuYXBwLnYxIh0KDEdldE5vZGVCdWlsZBINCgVjaG9yZRgBIAEoCSIpCglOb2RlQnVpbGQSDQoFYnVpbHQYASABKAMSDQoFcmVhZHkYAiABKAlCKVonZ2l0aHViLmNvbS9Cb3dsNDIvdmFuZHJhL2ludGVybmFsL2FwcHBiYgZwcm90bzM");
+  fileDesc("Chx2YW5kcmEvYXBwL3YxL2VsZWN0aW9uLnByb3RvEg12YW5kcmEuYXBwLnYxIh0KDEdldE5vZGVCdWlsZBINCgVjaG9yZRgBIAEoCSIpCglOb2RlQnVpbGQSDQoFYnVpbHQYASABKAMSDQoFcmVhZHkYAiABKAlCLVorZ2l0aHViLmNvbS9vcGVudmFuZHJhL3ZhbmRyYS9pbnRlcm5hbC9hcHBwYmIGcHJvdG8z");
 
 /**
  * Query "node.build" answers NodeBuild for chore, a name of at most 64

@@ -549,7 +549,7 @@ const file_vandra_app_v1_shown_proto_rawDesc = "" +
 	"\x15PREPARE_PHASE_HASHING\x10\x02\x12\x17\n" +
 	"\x13PREPARE_PHASE_READY\x10\x03\x12\x19\n" +
 	"\x15PREPARE_PHASE_CHANGED\x10\x04\x12\x18\n" +
-	"\x14PREPARE_PHASE_FAILED\x10\x05B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x14PREPARE_PHASE_FAILED\x10\x05B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_shown_proto_rawDescOnce sync.Once

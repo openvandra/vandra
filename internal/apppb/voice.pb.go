@@ -975,7 +975,7 @@ const file_vandra_app_v1_voice_proto_rawDesc = "" +
 	"\x0fVoiceEngineKind\x12!\n" +
 	"\x1dVOICE_ENGINE_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16VOICE_ENGINE_KIND_VOLC\x10\x01\x12\x18\n" +
-	"\x14VOICE_ENGINE_KIND_WS\x10\x02B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x14VOICE_ENGINE_KIND_WS\x10\x02B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_voice_proto_rawDescOnce sync.Once

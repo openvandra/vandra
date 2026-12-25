@@ -30490,7 +30490,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x19TRIGGER_SOURCE_CONTROLLER\x10\x03\x12\x1b\n" +
 	"\x17TRIGGER_SOURCE_SENTINEL\x10\x04\x12!\n" +
 	"\x1dTRIGGER_SOURCE_NODE_THRESHOLD\x10\x05\x12\x1f\n" +
-	"\x1bTRIGGER_SOURCE_AGENT_NATIVE\x10\x06B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x1bTRIGGER_SOURCE_AGENT_NATIVE\x10\x06B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_app_proto_rawDescOnce sync.Once

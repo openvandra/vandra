@@ -1517,7 +1517,7 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x12\n" +
 	"\x04code\x18\x04 \x01(\tR\x04code\x12\x16\n" +
 	"\x06result\x18\x05 \x01(\fR\x06result\x12\x12\n" +
-	"\x04call\x18\x06 \x01(\tR\x04callB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x04call\x18\x06 \x01(\tR\x04callB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_plugin_proto_rawDescOnce sync.Once

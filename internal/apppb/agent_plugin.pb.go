@@ -5918,7 +5918,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\aproblem\x18\x02 \x01(\tR\aproblem\x125\n" +
 	"\aaccount\x18\x03 \x01(\v2\x1b.vandra.app.v1.AgentAccountR\aaccount\x12D\n" +
 	"\frestrictions\x18\x04 \x01(\v2 .vandra.app.v1.AgentRestrictionsR\frestrictions\x12,\n" +
-	"\x06models\x18\x05 \x03(\v2\x14.vandra.app.v1.ModelR\x06modelsB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x06models\x18\x05 \x03(\v2\x14.vandra.app.v1.ModelR\x06modelsB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_agent_plugin_proto_rawDescOnce sync.Once
