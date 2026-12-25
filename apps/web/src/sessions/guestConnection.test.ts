@@ -1,13 +1,13 @@
-import { dialGuest, dialGuestRelay, KeywireError, Roster } from "@bowl42/keywire";
 import { create } from "@bufbuild/protobuf";
+import { dialGuest, dialGuestRelay, KeywireError, Roster } from "@openvandra/keywire";
 import { DOMAIN, SharedSchema } from "@vandra/app";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Device } from "../node/device.ts";
 import { dialShare, GuestConnection, GuestConnections } from "./guestConnection.ts";
 import { bytes, genesis, inviteFixture, network, now, shareFixture } from "./guestTestFixture.ts";
 
-vi.mock("@bowl42/keywire", async (original) => ({
-  ...(await original<typeof import("@bowl42/keywire")>()),
+vi.mock("@openvandra/keywire", async (original) => ({
+  ...(await original<typeof import("@openvandra/keywire")>()),
   dialGuest: vi.fn(),
   dialGuestRelay: vi.fn(),
 }));

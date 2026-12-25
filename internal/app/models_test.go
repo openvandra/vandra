@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/prices"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/prices"
+	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 

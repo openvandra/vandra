@@ -3,7 +3,7 @@ package raft
 import (
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // A member reached only through a relay calls an election 6–10 s after

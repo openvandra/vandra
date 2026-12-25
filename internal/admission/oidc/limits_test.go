@@ -3,7 +3,7 @@ package oidc
 import (
 	"context"
 	"fmt"
-	"github.com/Bowl42/vandra/internal/admission"
+	"github.com/openvandra/vandra/internal/admission"
 	"golang.org/x/oauth2"
 	"net/http"
 	"net/http/httptest"

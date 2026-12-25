@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/hidden"
 )
 
 // heldOutput bounds what the browser says while no Node listens, kept for

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 const forkSource = "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f"

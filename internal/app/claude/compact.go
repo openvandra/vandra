@@ -3,7 +3,7 @@ package claude
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // Compact runs Claude Code's context compaction command as a turn.

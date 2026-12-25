@@ -2,7 +2,7 @@ package codex
 
 import (
 	"fmt"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 	"strings"
 	"testing"
 )

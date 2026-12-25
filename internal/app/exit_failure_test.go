@@ -7,7 +7,7 @@ import (
 
 	"github.com/Bowl42/modelwire/dialect/anthropic"
 	"github.com/Bowl42/modelwire/neutral"
-	"github.com/Bowl42/vandra/internal/app/internal/bridgewire"
+	"github.com/openvandra/vandra/internal/app/internal/bridgewire"
 )
 
 // A lender's model refusing a prompt too long reaches the borrower's

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Bowl42/keywire/go/state"
+	"github.com/openvandra/keywire/go/state"
 )
 
 // Old epochs and command outcomes belong to the replaced protocol. Only

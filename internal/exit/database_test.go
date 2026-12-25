@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
 )
 

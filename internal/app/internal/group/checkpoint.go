@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // A checkpoint can extend a truncated path using archived creation

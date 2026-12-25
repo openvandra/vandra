@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/providersecret"
+	"github.com/openvandra/vandra/internal/app/internal/providersecret"
 )
 
 type events struct{ stops, interrupts, checks atomic.Int32 }

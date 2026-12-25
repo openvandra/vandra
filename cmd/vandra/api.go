@@ -11,7 +11,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/Bowl42/vandra/internal/apiclient"
+	"github.com/openvandra/vandra/internal/apiclient"
 )
 
 // defaultAPI is where a Node on this machine serves, as vandra node

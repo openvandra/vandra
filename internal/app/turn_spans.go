@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
+	"github.com/openvandra/keywire/go/state"
 )
 
 // turnSpans are when the turns of the session continuing one of an

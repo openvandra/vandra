@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 const thread = "01a1b5e8-30ae-7fe0-ac41-76725510b0c4"

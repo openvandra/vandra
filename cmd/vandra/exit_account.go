@@ -4,9 +4,9 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 func (e *exitEngines) refreshAccount(id string, account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions, err error) {

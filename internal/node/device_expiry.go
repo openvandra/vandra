@@ -1,6 +1,6 @@
 package node
 
-import "github.com/Bowl42/keywire/go"
+import "github.com/openvandra/keywire/go"
 
 // closeExpired closes connections whose grant ran out while connected: keywire
 // re-checks admission only when the roster changes. It is not run on

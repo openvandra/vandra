@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 const resourcesName = "resources"

@@ -7,7 +7,7 @@ import (
 	"io"
 	"maps"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Providers can rotate a key in place. Compare bounded local fingerprints

@@ -1,5 +1,5 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import {
   actOnBrowserPage,
   type BrowserInput,

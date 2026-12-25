@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // A state that differs at an index no multiple of the hash period is

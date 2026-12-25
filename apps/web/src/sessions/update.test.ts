@@ -1,5 +1,5 @@
-import { Failure } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
+import { Failure } from "@openvandra/keywire/state";
 import { UpdateFailureReason, UpdateSchema, UpdateState } from "@vandra/app";
 import { expect, it } from "vitest";
 import {

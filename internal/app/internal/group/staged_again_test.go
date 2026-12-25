@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // A learner whose Node joins again, under a new raft id, is staged

@@ -1,4 +1,4 @@
-import type { Row } from "@bowl42/keywire/state";
+import type { Row } from "@openvandra/keywire/state";
 import { type CommandPort, decodeAgentProcess, type Session, ToolKind } from "@vandra/app";
 import { byTitle } from "./latestSearch.ts";
 import { inLists, sessionTitle } from "./projects.ts";

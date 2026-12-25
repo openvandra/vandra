@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/apppb"
 	"golang.org/x/net/idna"
 	"google.golang.org/protobuf/proto"
 )

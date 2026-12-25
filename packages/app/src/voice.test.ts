@@ -1,5 +1,5 @@
-import type { Channel, Remote } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import type { Channel, Remote } from "@openvandra/keywire/state";
 import { expect, test } from "vitest";
 import { DictationSchema } from "./gen/vandra/app/v1/voice_pb.ts";
 import { openDictation } from "./voice.ts";

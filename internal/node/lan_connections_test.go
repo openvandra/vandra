@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 func TestLANListenerConnections(t *testing.T) {

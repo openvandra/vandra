@@ -1,4 +1,4 @@
-import { indexedDBDeviceStore, KeptDevice } from "@bowl42/keywire/nodekit";
+import { indexedDBDeviceStore, KeptDevice } from "@openvandra/keywire/nodekit";
 import { DOMAIN } from "@vandra/app";
 import { forgetDrafts } from "../sessions/drafts.ts";
 import { saveFlow } from "../sessions/flow.ts";

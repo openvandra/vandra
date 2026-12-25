@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/node/sqlitedb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/node/sqlitedb"
 )
 
 func save(t *testing.T, x *Cache, from int, h app.TranscriptHead, marks []app.TranscriptMark, usage map[int]app.Usage) {

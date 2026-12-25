@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 const (

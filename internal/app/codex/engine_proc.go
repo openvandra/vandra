@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
-	"github.com/Bowl42/vandra/internal/app/internal/tail"
+	"github.com/openvandra/vandra/internal/app/internal/hidden"
+	"github.com/openvandra/vandra/internal/app/internal/tail"
 )
 
 // Engine threads are ephemeral and need raw events and per-thread tool

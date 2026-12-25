@@ -6,7 +6,7 @@ import "vandra/app/v1/agent_manage.proto";
 import "vandra/app/v1/app.proto";
 import "vandra/app/v1/prompts.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // Events: what happened on a Node, in the order it happened. Each is
 // appended to the Node's feed "events" in the transaction of the change

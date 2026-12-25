@@ -1,5 +1,5 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import { API, declared } from "./api.ts";
 import {
   TranscriptBackSchema,

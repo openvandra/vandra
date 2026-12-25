@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 // Up to 34 plans with eight windows and JSON-escaped 128-byte keys.

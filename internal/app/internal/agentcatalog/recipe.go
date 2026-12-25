@@ -2,7 +2,7 @@
 // to find, install and update.
 package agentcatalog
 
-import "github.com/Bowl42/vandra/internal/apppb"
+import "github.com/openvandra/vandra/internal/apppb"
 
 // Recipe is one agent of the catalog. Nothing is installed from it but on
 // request; an Automatic one is added and enabled once found installed,

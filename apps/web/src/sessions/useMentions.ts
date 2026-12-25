@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { type SearchResults, search } from "@vandra/app";
 import { useEffect, useMemo, useState } from "react";
 import { type Answer, latestSearch } from "./latestSearch.ts";

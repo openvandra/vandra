@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/nodekit"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/nodekit"
 )
 
 // temporaryDevice is a device let in by a handoff at the returned time,

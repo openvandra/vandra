@@ -26,9 +26,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/agentplugin"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // These tests drive a real Codex (scripts/test-codex.sh runs them in

@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"math"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error) {

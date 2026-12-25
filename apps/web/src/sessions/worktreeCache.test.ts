@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import { CheckoutSchema, WorktreesSchema } from "@vandra/app";
 import { expect, it, vi } from "vitest";
 import { askWorktrees, knownPaths, knownWorktrees } from "./worktreeCache.ts";

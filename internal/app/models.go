@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/prices"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/prices"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Modeled is an Agent that can say which models its sessions can use.

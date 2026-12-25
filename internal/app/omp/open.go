@@ -3,8 +3,8 @@ package omp
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
 )
 
 // Open makes, for a plugin, omp run from the program the Node chose, or

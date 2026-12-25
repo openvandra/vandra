@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/fakeacp"
 )
 
 // A compaction by the agent's command shows as one, live and kept, takes

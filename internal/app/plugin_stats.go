@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/broker"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/broker"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // statsWindow bounds the recent calls whose decision times stats keep.

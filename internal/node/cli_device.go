@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	keywire "github.com/Bowl42/keywire/go"
+	keywire "github.com/openvandra/keywire/go"
 )
 
 // cliDevice is the device the person at the Node's machine calls the API

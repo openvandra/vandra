@@ -1,6 +1,6 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ed25519 } from "@noble/curves/ed25519.js";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import { expect, test } from "vitest";
 import {
   AnswerRequestSchema,

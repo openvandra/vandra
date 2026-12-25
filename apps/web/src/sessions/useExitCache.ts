@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import { EXITS, ExitSchema } from "@vandra/app";
 import { useCollections } from "../node/hooks.ts";
 import { byExit, type ExitCache } from "./cacheRate.ts";

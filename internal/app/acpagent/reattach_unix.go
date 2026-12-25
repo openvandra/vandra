@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/acp"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // detachClaimTimeout bounds waiting for the Node to call Reattach for a turn

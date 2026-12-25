@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // Kernel messages between members: the plugin's own, and the kernel's

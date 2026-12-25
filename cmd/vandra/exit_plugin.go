@@ -5,10 +5,10 @@ import (
 	"errors"
 	"path/filepath"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/agentplugin"
-	"github.com/Bowl42/vandra/internal/app/claude"
-	"github.com/Bowl42/vandra/internal/app/codex"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
+	"github.com/openvandra/vandra/internal/app/claude"
+	"github.com/openvandra/vandra/internal/app/codex"
 )
 
 func openExitPlugin(id string, personal bool, vault string) (agentplugin.Open, error) {

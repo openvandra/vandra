@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // Local is a registrar of one Node: it commits at once, and is fresh

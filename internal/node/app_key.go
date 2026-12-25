@@ -13,7 +13,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 const maxAppKeyFile = 1024

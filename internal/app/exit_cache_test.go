@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // A borrower's slots stay bounded however long it borrows, and drop what

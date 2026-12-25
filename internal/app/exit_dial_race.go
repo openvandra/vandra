@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	keywire "github.com/Bowl42/keywire/go"
+	keywire "github.com/openvandra/keywire/go"
 )
 
 var errExitDiscovery = errors.New("exit locality discovery failed")

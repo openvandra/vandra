@@ -1,5 +1,5 @@
-import type { Channel, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import type { Channel, Remote } from "@openvandra/keywire/state";
 import { API, declared, query } from "./api.ts";
 import { commandResult } from "./command.ts";
 import {

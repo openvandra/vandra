@@ -9,8 +9,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // A process at rest with a wakeup scheduled is kept, as the wakeup ends

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/apps/windows/relaunch"
+	"github.com/openvandra/vandra/apps/windows/relaunch"
 )
 
 // serviceRestart is how long a Node that failed waits to be started again.

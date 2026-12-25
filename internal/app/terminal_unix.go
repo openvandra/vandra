@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	proctail "github.com/Bowl42/vandra/internal/app/internal/tail"
+	proctail "github.com/openvandra/vandra/internal/app/internal/tail"
 )
 
 // A service may inherit no SHELL, or one belonging to the program that

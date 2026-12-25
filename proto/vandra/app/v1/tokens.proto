@@ -4,7 +4,7 @@ package vandra.app.v1;
 
 import "vandra/app/v1/api_options.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // Personal access tokens let a caller outside the Network, a script or an
 // agent on another machine, use the Network's HTTP API, at any of its

@@ -5,7 +5,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // scutilTimeout and scutilOutput bound asking macOS for its proxy

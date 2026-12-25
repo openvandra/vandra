@@ -1,5 +1,5 @@
-import { generateSealedKeypair } from "@bowl42/keywire";
 import { create } from "@bufbuild/protobuf";
+import { generateSealedKeypair } from "@openvandra/keywire";
 import { SharedSchema } from "@vandra/app";
 import { afterEach, expect, test, vi } from "vitest";
 import { storage } from "../node/storageFixture.ts";

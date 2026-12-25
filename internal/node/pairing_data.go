@@ -3,7 +3,7 @@ package node
 import (
 	"encoding/json"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 // pairData is what a device brings in keywire.PairRequest.Data when it

@@ -5,9 +5,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/discovery"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/discovery"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // inviteLink is the invite id makes to its Network's Node; open, if not

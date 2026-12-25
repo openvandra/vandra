@@ -1,11 +1,11 @@
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import {
   type CommandOutcome,
   Failure,
   type PendingCommand,
   type RemoteState,
   Uncertain,
-} from "@bowl42/keywire/state";
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+} from "@openvandra/keywire/state";
 import {
   decodeQueue,
   ItemSchema,

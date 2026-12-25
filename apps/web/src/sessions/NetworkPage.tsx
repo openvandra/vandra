@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import type { Device } from "@vandra/app";
 import {
   type AppCommands,

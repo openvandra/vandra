@@ -1,4 +1,4 @@
-import { Failure } from "@bowl42/keywire/state";
+import { Failure } from "@openvandra/keywire/state";
 import { expect, it } from "vitest";
 import { FileDownloads } from "./fileDownloads.ts";
 import type { PrepareClient } from "./filePrepare.ts";

@@ -3,8 +3,8 @@ package claude
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // takeSteers lets the turn listening to p take the user's words.

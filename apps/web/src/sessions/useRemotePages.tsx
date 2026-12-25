@@ -1,4 +1,4 @@
-import type { Remote as StateRemote } from "@bowl42/keywire/state";
+import type { Remote as StateRemote } from "@openvandra/keywire/state";
 import {
   actOnBrowserPage,
   type BrowserInput,

@@ -3,7 +3,7 @@ import {
   MAX_BLOB_CHUNKS,
   type ReadBlobOptions,
   type Remote,
-} from "@bowl42/keywire/state";
+} from "@openvandra/keywire/state";
 
 // blobLimits let a read take a blob as large as the protocol carries, as
 // the Node does: a file an agent shows has no bound of its own.

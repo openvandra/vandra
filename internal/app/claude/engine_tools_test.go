@@ -3,7 +3,7 @@ package claude
 import (
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // A run goes on as a requester's tools grow, but only then: a tool that

@@ -1,4 +1,4 @@
-import type { Owner } from "@bowl42/keywire";
+import type { Owner } from "@openvandra/keywire";
 
 // ownerOS reads the system a Node's owner record names. Records are JSON
 // ({"os":…}); a Node not yet updated still writes the bare name.

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Bowl42/vandra/scripts/internal/gates"
+	"github.com/openvandra/vandra/scripts/internal/gates"
 )
 
 func main() {

@@ -23,7 +23,7 @@ pnpm exec wrangler deploy
 Or with the button, which forks the repository into your account and
 deploys this directory:
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Bowl42/vandra/tree/main/apps/relay-worker)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/openvandra/vandra/tree/main/apps/relay-worker)
 
 Variables, in `wrangler.jsonc` or the dashboard:
 

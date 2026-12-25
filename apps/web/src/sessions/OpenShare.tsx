@@ -1,6 +1,6 @@
-import { isKeywireError, validName } from "@bowl42/keywire";
-import type { Remote } from "@bowl42/keywire/state";
 import { UserIcon } from "@hugeicons/core-free-icons";
+import { isKeywireError, validName } from "@openvandra/keywire";
+import type { Remote } from "@openvandra/keywire/state";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

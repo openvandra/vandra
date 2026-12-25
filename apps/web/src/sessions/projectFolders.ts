@@ -1,6 +1,6 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
 import { FolderGitIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import { type Directories, listDirectories } from "@vandra/app";
 import { createElement } from "react";
 import type { ViewerFile } from "@/components/files-viewer";

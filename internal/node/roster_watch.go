@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 const (

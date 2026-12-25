@@ -3,8 +3,8 @@ package codex
 import (
 	"encoding/json"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 type inputParams struct {

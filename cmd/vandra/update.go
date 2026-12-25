@@ -7,8 +7,8 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 // errUpdated ends a Node that installed a release, as a restart does, so

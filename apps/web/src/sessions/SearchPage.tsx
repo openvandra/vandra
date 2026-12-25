@@ -1,4 +1,4 @@
-import { Failure } from "@bowl42/keywire/state";
+import { Failure } from "@openvandra/keywire/state";
 import { newId, type SearchResults, search } from "@vandra/app";
 import { useEffect, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";

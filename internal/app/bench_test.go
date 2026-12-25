@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // streamer emits n partials of one reply, each 32 bytes longer.

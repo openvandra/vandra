@@ -1,4 +1,4 @@
-import type { CommandOutcome } from "@bowl42/keywire/state";
+import type { CommandOutcome } from "@openvandra/keywire/state";
 import type { Elsewhere } from "@vandra/app";
 import { useState } from "react";
 import { AgentRequest, AgentRequestFooter, AgentRequestTitle } from "@/components/agent-request";

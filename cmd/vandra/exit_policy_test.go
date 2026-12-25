@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 func TestHostedExitPolicyGuardsEveryTurn(t *testing.T) {

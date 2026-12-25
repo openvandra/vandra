@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { Client, dialGuest, importKeypair, Roster } from "@bowl42/keywire";
-import { defaultStateLimits, MAX_BLOB_CHUNKS, State } from "@bowl42/keywire/state";
+import { Client, dialGuest, importKeypair, Roster } from "@openvandra/keywire";
+import { defaultStateLimits, MAX_BLOB_CHUNKS, State } from "@openvandra/keywire/state";
 import { DOMAIN } from "./domain.ts";
 
 const input = JSON.parse(readFileSync(0, "utf8"));

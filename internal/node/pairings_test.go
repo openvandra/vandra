@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 // waitForAnswer starts a pairing waiting for a person through the nodekit

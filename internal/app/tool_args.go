@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/Bowl42/vandra/internal/app/internal/api"
+	"github.com/openvandra/vandra/internal/app/internal/api"
 	"google.golang.org/protobuf/proto"
 )
 

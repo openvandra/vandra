@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/agentplugin/plugincheck"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/agentplugin/plugincheck"
 )
 
 // checkPlugin is vandra plugin check: it tries an agent plugin on its own,

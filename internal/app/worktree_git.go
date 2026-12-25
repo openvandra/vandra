@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/safegit"
+	"github.com/openvandra/vandra/internal/app/internal/safegit"
 )
 
 const (

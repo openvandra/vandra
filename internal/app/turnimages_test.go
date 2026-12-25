@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/apppb"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func TestATurnShowsThePicturesItWasSent(t *testing.T) {

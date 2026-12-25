@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/acp"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // maxCommands bounds the sessions whose commands are kept.

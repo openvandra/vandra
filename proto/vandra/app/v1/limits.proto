@@ -4,7 +4,7 @@ package vandra.app.v1;
 
 import "vandra/app/v1/app.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // ListedLimits is the read-only view of local plans and Exit snapshots.
 message ListedLimits {

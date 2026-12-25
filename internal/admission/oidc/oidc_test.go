@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/admission"
 	"github.com/coreos/go-oidc/v3/oidc/oidctest"
+	"github.com/openvandra/vandra/internal/admission"
 	"golang.org/x/oauth2"
 )
 

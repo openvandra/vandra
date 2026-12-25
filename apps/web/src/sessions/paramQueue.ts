@@ -1,4 +1,4 @@
-import type { CommandOutcome } from "@bowl42/keywire/state";
+import type { CommandOutcome } from "@openvandra/keywire/state";
 
 // LatestGuard drops stale async completions so an older parameter update
 // cannot overwrite or clear the UI status of a newer choice or another session.

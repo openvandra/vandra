@@ -1,6 +1,6 @@
-import type { CommandOutcome } from "@bowl42/keywire/state";
 import { Task01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { CommandOutcome } from "@openvandra/keywire/state";
 import type { Item, SessionQueue, Turn } from "@vandra/app";
 import { useId, useState } from "react";
 import { StatusMark } from "@/components/status-mark";

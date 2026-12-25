@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 func exitReachStatus(dir string, host *exit.Host, relays func() []string, status func(context.Context) (string, error)) func(context.Context) (string, error) {

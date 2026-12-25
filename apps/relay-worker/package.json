@@ -10,8 +10,8 @@
     "typecheck": "wrangler types && tsc --noEmit"
   },
   "dependencies": {
-    "@bowl42/keywire": "0.9.2",
-    "@bowl42/keywire-relay-cloudflare": "0.9.2"
+    "@openvandra/keywire": "0.10.0",
+    "@openvandra/keywire-relay-cloudflare": "0.10.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

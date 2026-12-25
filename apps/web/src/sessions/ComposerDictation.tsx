@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { decodeVoice, openDictation, VOICE, type Voice } from "@vandra/app";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ComposerVoice, type ComposerVoiceLabels } from "@/components/composer";

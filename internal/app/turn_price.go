@@ -3,7 +3,7 @@ package app
 import (
 	"cmp"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // turnPrice is at whose prices what a turn used is priced: the zero value

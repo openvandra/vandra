@@ -8,9 +8,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // TerminalNamer reads the CLI's title for the held process. Once identified,

@@ -3,8 +3,8 @@ package claude
 import (
 	"encoding/json"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // retryID and compactingID are the live items of Claude Code retrying a

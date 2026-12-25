@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 func TestConnectionListKeepsMembersAndRelays(t *testing.T) {

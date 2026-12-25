@@ -2,16 +2,16 @@ package node
 
 import (
 	"errors"
-	"github.com/Bowl42/vandra/internal/admission"
-	"github.com/Bowl42/vandra/internal/admission/oidc"
+	"github.com/openvandra/vandra/internal/admission"
+	"github.com/openvandra/vandra/internal/admission/oidc"
 	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // passwordNode starts a Node taking knocks on one fake local-network

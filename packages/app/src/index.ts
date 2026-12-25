@@ -1,4 +1,3 @@
-import type { BlobStreamSource, CommandOutcome, Remote } from "@bowl42/keywire/state";
 import {
   create,
   type DescMethodUnary,
@@ -6,6 +5,7 @@ import {
   type MessageInitShape,
   toBinary,
 } from "@bufbuild/protobuf";
+import type { BlobStreamSource, CommandOutcome, Remote } from "@openvandra/keywire/state";
 import { API, command, declared, query } from "./api.ts";
 import { commandResult } from "./command.ts";
 import {

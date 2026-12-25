@@ -1,4 +1,4 @@
-import { openKeypair, type SealedKeypair } from "@bowl42/keywire";
+import { openKeypair, type SealedKeypair } from "@openvandra/keywire";
 import type { Shared } from "@vandra/app";
 import { ANONYMOUS, transaction } from "../node/storage.ts";
 import { shareId } from "./guestModel.ts";

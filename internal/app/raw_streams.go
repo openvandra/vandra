@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	keywire "github.com/Bowl42/keywire/go"
+	keywire "github.com/openvandra/keywire/go"
 )
 
 // RefuseRawStreams rejects service zero: Vandra's application protocol uses

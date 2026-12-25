@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { SmartPhone01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import type { NodeIdentity } from "@vandra/app";
 import { useState } from "react";
 import { AgentAppRailItem } from "@/components/agent-app/agent-app-rail";

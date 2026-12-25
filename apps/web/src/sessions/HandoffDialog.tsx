@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { ComputerIcon, SmartPhone01Icon } from "@hugeicons/core-free-icons";
+import type { Remote } from "@openvandra/keywire/state";
 import { DEVICES, decodeDevice, type NodeIdentity, openHandoff } from "@vandra/app";
 import { useEffect, useMemo, useState } from "react";
 import { QrCode } from "@/components/qr-code";

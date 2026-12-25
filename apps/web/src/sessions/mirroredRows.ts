@@ -1,4 +1,4 @@
-import type { RowChanges } from "@bowl42/keywire/state";
+import type { RowChanges } from "@openvandra/keywire/state";
 
 // The mirror has already checked versions and reconciled resets. Keep
 // exactly its current rows, in insertion order, including across epochs.

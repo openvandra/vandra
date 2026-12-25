@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"io"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // tether reads the app's word on how the Node it started ends: "stop", as

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // A stray is a Claude Code whose holder did not answer when it was to be

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/testwait"
+	"github.com/openvandra/vandra/internal/app/internal/testwait"
 )
 
 func TestWaitSlotsOnFailure(t *testing.T) {

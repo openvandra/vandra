@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func skill(name, scope string) nativeSkill {

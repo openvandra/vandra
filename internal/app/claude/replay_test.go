@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // stubHolder serves a session's socket as a holder does, by hand, so that

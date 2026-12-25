@@ -4,7 +4,7 @@ package vandra.app.v1;
 
 import "vandra/app/v1/api_fields.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 message WatchSession {
   // Agents omit session_id to watch their own conversation.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app/acp"
 )
 
 // closeTimeout bounds closing the session discovery opened.

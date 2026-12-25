@@ -9,11 +9,11 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/agentplugin"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/node"
-	"github.com/Bowl42/vandra/internal/webui"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/webui"
 )
 
 // minUpdater is the oldest updater this build lets install it, by its

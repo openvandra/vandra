@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // assistantLine is a session file's reply from provider/model, having used

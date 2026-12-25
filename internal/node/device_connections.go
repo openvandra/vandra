@@ -1,6 +1,6 @@
 package node
 
-import "github.com/Bowl42/keywire/go"
+import "github.com/openvandra/keywire/go"
 
 // maxLiveConns bounds accepted connections, including multiple per device.
 const maxLiveConns = 256

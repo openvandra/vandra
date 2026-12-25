@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/url"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 // NormalizeEndpoint converts an HTTP origin to its transport endpoint.

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 func TestChooseFound(t *testing.T) {

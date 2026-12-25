@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // With memory short, one process goes at a time, and one with wakeups only

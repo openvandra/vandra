@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/app/internal/refs"
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/app/internal/refs"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
 )
 
 // Collections of the messages sessions send and receive.

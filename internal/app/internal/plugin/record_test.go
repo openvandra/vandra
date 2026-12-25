@@ -3,7 +3,7 @@ package plugin
 import (
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // A record the audit log could not tell apart would be written as

@@ -1,4 +1,4 @@
-import type { LogRange, Remote } from "@bowl42/keywire/state";
+import type { LogRange, Remote } from "@openvandra/keywire/state";
 import { type Item, type QueuedMessage, type Session, SessionState, type Turn } from "@vandra/app";
 import { conversation } from "./model.ts";
 import { rows } from "./turns.ts";

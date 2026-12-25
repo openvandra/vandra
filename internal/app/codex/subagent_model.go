@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // SubagentModel reads the latest model recorded in the child's bounded tail.

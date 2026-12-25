@@ -4,11 +4,11 @@ import (
 	"context"
 	"time"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
-	"github.com/Bowl42/vandra/internal/app/internal/group"
-	"github.com/Bowl42/vandra/internal/app/internal/plugin"
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/group"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // The caller comes from the authenticated command, never from its payload.

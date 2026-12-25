@@ -11,7 +11,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/Bowl42/vandra/apps/windows/relaunch"
+	"github.com/openvandra/vandra/apps/windows/relaunch"
 	"golang.org/x/sys/windows"
 )
 

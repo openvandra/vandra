@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { LogHandler, Remote } from "@bowl42/keywire/state";
+import type { LogHandler, Remote } from "@openvandra/keywire/state";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";

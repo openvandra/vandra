@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // mcp posts body to /mcp as a caller at addr, with token and headers in

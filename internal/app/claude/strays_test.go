@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // leftWedged has h's session left with work by an earlier Node, its holder

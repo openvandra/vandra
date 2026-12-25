@@ -1,6 +1,6 @@
-import { TokenKind, verifyToken } from "@bowl42/keywire";
-import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary } from "@bufbuild/protobuf";
+import { TokenKind, verifyToken } from "@openvandra/keywire";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   AppCommands,
   DOMAIN,

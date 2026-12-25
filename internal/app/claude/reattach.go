@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Reattach follows the turn an earlier Node left Claude Code running for s,

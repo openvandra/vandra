@@ -17,9 +17,9 @@ import (
 
 	"github.com/Bowl42/modelwire/dialect"
 	"github.com/Bowl42/modelwire/dialect/anthropic"
-	"github.com/Bowl42/vandra/internal/app/internal/bridgewire"
-	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/bridgewire"
+	"github.com/openvandra/vandra/internal/app/internal/fakemodel"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // A requester's Claude Code loading a deferred tool by its tool search

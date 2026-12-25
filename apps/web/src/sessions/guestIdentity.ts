@@ -1,4 +1,4 @@
-import type { Keypair } from "@bowl42/keywire";
+import type { Keypair } from "@openvandra/keywire";
 import type { Device } from "../node/device.ts";
 
 export type GuestIdentity =

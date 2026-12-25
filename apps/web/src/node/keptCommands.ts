@@ -1,3 +1,4 @@
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import {
   type CommandOutcome,
   Failure,
@@ -6,8 +7,7 @@ import {
   type Remote,
   type RemoteState,
   Uncertain,
-} from "@bowl42/keywire/state";
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+} from "@openvandra/keywire/state";
 import { newId, SendMessageSchema, type SentFile, type SentMessage } from "@vandra/app";
 import { OUTBOX, transaction } from "./storage.ts";
 

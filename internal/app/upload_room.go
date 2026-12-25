@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
+	"github.com/openvandra/keywire/go/state"
 )
 
 // storeUse is what of the uploads store is in use: the room held for the

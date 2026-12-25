@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { removeVoice, saveVoice, type Voice } from "@vandra/app";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";

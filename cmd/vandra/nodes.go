@@ -10,7 +10,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 func runNodes(args []string) error {

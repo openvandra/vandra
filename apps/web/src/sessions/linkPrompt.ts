@@ -1,4 +1,4 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import { API, type Prompt, PromptOutcome, query } from "@vandra/app";
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");

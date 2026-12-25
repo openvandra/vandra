@@ -18,10 +18,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/bridgeconv"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
 )
 
 // maxProcesses bounds how many Claude Code children are kept: past it, one

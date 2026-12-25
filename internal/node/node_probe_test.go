@@ -9,8 +9,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Bowl42/keywire/go/discovery"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go/discovery"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // Any page learns that a Node serves an address; only a page that may

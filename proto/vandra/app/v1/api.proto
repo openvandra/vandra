@@ -26,7 +26,7 @@ import "vandra/app/v1/update.proto";
 import "vandra/app/v1/voice.proto";
 import "vandra/app/v1/watch.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // Vandra is the API a Vandra Node serves, declared once: every operation
 // and every state surface, with who may use it. A client reaches it over

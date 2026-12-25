@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // An empty terminal ID watches the list without attaching to a shell.
 message TerminalOpen {

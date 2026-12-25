@@ -1,4 +1,4 @@
-import { Failure } from "@bowl42/keywire/state";
+import { Failure } from "@openvandra/keywire/state";
 import { type Update, type UpdateFailure, UpdateFailureReason, UpdateState } from "@vandra/app";
 import type { StatusTone } from "@/components/status-mark";
 import { type MessageKey, t } from "../shared/messages.ts";

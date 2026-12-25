@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // heldWriter adapts Held.Write to io.Writer without implementing io.Closer,

@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { type GuestTranscript, GuestTranscriptStore } from "./guestTranscript.ts";
 

@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Bowl42/keywire/go/nodekit"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go/nodekit"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 func nodeEndpoints(user []string, https app.HTTPSInfo, lan app.LANInfo) []string {

@@ -1,5 +1,5 @@
-import { Failure } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import { Failure } from "@openvandra/keywire/state";
 import {
   API,
   LinkPromptSchema,

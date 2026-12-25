@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // maxRevokes bounds the permissions this Node holds revokes of: a revoke

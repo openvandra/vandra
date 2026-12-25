@@ -4,7 +4,7 @@ package vandra.app.v1;
 
 import "vandra/app/v1/api_fields.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // Collection "prompts" holds what agents ask a person to do without
 // waiting for it, by prompt id, on the Node of the session that opened

@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentops"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/app/internal/agentops"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
 )
 
 func (a *App) runWatch(node, ctx context.Context, job watchJob) watchResult {

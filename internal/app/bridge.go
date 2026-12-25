@@ -1,6 +1,6 @@
 package app
 
-import "github.com/Bowl42/vandra/internal/bridge"
+import "github.com/openvandra/vandra/internal/bridge"
 
 type Engine = bridge.Engine
 type BridgeCaller = bridge.BridgeCaller

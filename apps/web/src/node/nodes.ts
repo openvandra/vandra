@@ -1,5 +1,5 @@
-import type { NodePath, Owner, PeerState, Reaching } from "@bowl42/keywire";
-import type { Remote, RemoteState } from "@bowl42/keywire/state";
+import type { NodePath, Owner, PeerState, Reaching } from "@openvandra/keywire";
+import type { Remote, RemoteState } from "@openvandra/keywire/state";
 import { ownerOS } from "../shared/ownerOS.ts";
 import type { LostStanding } from "./connect.ts";
 import type { Device } from "./device.ts";

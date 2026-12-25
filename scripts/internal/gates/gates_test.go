@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/node/selfupdate"
+	"github.com/openvandra/vandra/internal/node/selfupdate"
 )
 
 func TestAcceptance(t *testing.T) {

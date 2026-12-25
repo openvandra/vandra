@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   encodeShareLink,
   GuestSchema,

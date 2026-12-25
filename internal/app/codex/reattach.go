@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // Reattach follows the turn an earlier Node left app-server running for s.

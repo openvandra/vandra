@@ -1,4 +1,4 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import type { SentFile } from "@vandra/app";
 import {
   type ReactNode,

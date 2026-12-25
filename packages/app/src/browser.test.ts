@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
+import type { Remote } from "@openvandra/keywire/state";
 import { expect, test } from "vitest";
 import { clipboardLimits, pasteInputs, readClipboard } from "./browser.ts";
 import {

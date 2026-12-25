@@ -1,4 +1,3 @@
-import type { Remote } from "@bowl42/keywire/state";
 import {
   ChartColumnIcon,
   CloudServerIcon,
@@ -9,6 +8,7 @@ import {
   Share01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import { useAgentAppLayout } from "@/components/agent-app/agent-app";
 import {
   AgentAppRail,

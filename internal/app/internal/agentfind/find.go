@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // maxPath bounds a path a person gives.

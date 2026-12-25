@@ -4,7 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 func (o nodeOptions) httpsConfig() (*node.HTTPSConfig, error) {

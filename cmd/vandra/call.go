@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Bowl42/vandra/internal/apiclient"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/apiclient"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 // runCall is vandra call: one call of the API of the Node running on this

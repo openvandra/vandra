@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { ComputerIcon, SmartPhone01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import { DEVICES, decodeDevice } from "@vandra/app";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { QrCode } from "@/components/qr-code";

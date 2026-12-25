@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { Link01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import { API, command, type Prompt } from "@vandra/app";
 import { useEffect, useState } from "react";
 import {

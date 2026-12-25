@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/agentplugin"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 var cliNumber = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]+$")

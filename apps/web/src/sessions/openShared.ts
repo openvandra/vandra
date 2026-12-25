@@ -1,6 +1,6 @@
-import { KeywireError, MAX_NAME_RECORDS } from "@bowl42/keywire";
-import type { Remote } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
+import { KeywireError, MAX_NAME_RECORDS } from "@openvandra/keywire";
+import type { Remote } from "@openvandra/keywire/state";
 import { addShared, type Shared, SharedSchema } from "@vandra/app";
 import type { Device } from "../node/device.ts";
 import { dialShare } from "./guestConnection.ts";

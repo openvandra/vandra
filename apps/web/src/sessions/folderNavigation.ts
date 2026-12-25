@@ -1,4 +1,4 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import { type Directories, listDirectories } from "@vandra/app";
 import { t } from "../shared/messages.ts";
 import { looksAbsolute } from "./folders.ts";

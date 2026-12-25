@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Cause is why a bridged request failed, as a log line says it: a class

@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
+
+import { create, toBinary } from "@bufbuild/protobuf";
 import {
   Failure,
   type Mirror,
   type Remote,
   type Row,
   type RowChanges,
-} from "@bowl42/keywire/state";
-import { create, toBinary } from "@bufbuild/protobuf";
+} from "@openvandra/keywire/state";
 import { UPDATE, type Update, UpdateFailureReason, UpdateSchema, UpdateState } from "@vandra/app";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

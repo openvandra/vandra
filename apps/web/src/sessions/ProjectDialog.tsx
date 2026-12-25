@@ -1,6 +1,6 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { GitBranchIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import { useState } from "react";
 import { ProjectPicker } from "@/components/agent-app/project-picker";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";

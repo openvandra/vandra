@@ -1,4 +1,4 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 
 // commandResult submits a state-changing command and returns the result
 // bytes recorded by the Node, throwing Failure if the Node rejected it.

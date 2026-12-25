@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 func askAppKey(t *testing.T, dir string) (appKeyAnswer, keywire.Keypair) {

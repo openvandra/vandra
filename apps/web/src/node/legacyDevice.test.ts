@@ -1,6 +1,6 @@
 // Remove these migration tests before the first public release.
-import { generateSealedKeypair } from "@bowl42/keywire";
-import { memoryDeviceStore } from "@bowl42/keywire/nodekit";
+import { generateSealedKeypair } from "@openvandra/keywire";
+import { memoryDeviceStore } from "@openvandra/keywire/nodekit";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadDevice } from "./device.ts";
 import { migrateLegacyDevice } from "./legacyDevice.ts";

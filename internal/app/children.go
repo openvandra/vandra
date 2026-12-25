@@ -3,8 +3,8 @@ package app
 import (
 	"sync"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // childIndex holds the sessions of this Node by the URI of the session

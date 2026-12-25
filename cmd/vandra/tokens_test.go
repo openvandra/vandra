@@ -13,10 +13,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apiclient"
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/fakeagent"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/apiclient"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/fakeagent"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 func TestLocalTokenLifecycle(t *testing.T) {

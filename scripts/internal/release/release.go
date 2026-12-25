@@ -17,8 +17,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/node/selfupdate"
-	"github.com/Bowl42/vandra/scripts/internal/gates"
+	"github.com/openvandra/vandra/internal/node/selfupdate"
+	"github.com/openvandra/vandra/scripts/internal/gates"
 )
 
 var platforms = map[string]string{

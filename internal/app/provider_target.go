@@ -12,7 +12,7 @@ import (
 	catalogdata "github.com/Bowl42/modelwire/catalog/embedded"
 	"github.com/Bowl42/modelwire/dialect"
 	"github.com/Bowl42/modelwire/upstream"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 
 	// The dialects agents reach providers through, and those that list
 	// their models: a dialect resolves only with its codec registered.

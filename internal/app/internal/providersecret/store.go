@@ -16,7 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Bowl42/vandra/internal/app/internal/plugin"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
 )
 
 var ErrInvalid = errors.New("invalid provider credential or holding")

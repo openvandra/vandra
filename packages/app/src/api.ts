@@ -1,4 +1,3 @@
-import type { Remote } from "@bowl42/keywire/state";
 import {
   create,
   type DescMethod,
@@ -9,6 +8,7 @@ import {
   type MessageShape,
   toBinary,
 } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import { commandResult } from "./command.ts";
 import { type Method, MethodKind, method } from "./gen/vandra/app/v1/api_options_pb.ts";
 import { Vandra } from "./gen/vandra/app/v1/api_pb.ts";

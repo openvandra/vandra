@@ -6,7 +6,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func TestDirectCompactionsKeepCancellationPauseUntilMessageRuns(t *testing.T) {

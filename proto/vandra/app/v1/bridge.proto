@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 import "vandra/app/v1/app.proto";
 

@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func (w *sessionWatch) setSchedule(timer *apppb.WatchTimer, limit uint32) error {

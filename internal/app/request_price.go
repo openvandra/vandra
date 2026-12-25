@@ -1,8 +1,8 @@
 package app
 
 import (
-	"github.com/Bowl42/vandra/internal/app/internal/prices"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/prices"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // charge is what one request cost, and the model it was priced as, nil

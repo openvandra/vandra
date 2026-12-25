@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // maxForkLine bounds one transcript line CheckFork reads, as the Node

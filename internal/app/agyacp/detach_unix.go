@@ -5,8 +5,8 @@ package agyacp
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/acpagent"
 )
 
 var _ app.Reattacher = (*Agent)(nil)

@@ -3,7 +3,7 @@ package claude
 import (
 	"encoding/json"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // planTool ends plan mode once the user approves the plan in its input.

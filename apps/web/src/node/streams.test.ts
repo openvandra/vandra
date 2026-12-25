@@ -1,4 +1,4 @@
-import type { LogHandler, Mirror, Remote, Row, RowChanges } from "@bowl42/keywire/state";
+import type { LogHandler, Mirror, Remote, Row, RowChanges } from "@openvandra/keywire/state";
 import { expect, it } from "vitest";
 import { Streams } from "./streams.ts";
 

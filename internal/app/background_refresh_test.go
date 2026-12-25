@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // failedBackgroundStore fails the background scan of sessions once the Node

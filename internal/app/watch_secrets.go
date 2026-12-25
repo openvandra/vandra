@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
+	"github.com/openvandra/keywire/go/state"
 )
 
 const watchRefPrefix = "vandra-secret:"

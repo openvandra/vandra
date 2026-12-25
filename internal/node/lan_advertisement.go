@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/nodekit/lan"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/nodekit/lan"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 const lanService = "_vandra._tcp"

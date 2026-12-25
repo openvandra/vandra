@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { CpuIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import { decodeAgentProcess, PROCESSES } from "@vandra/app";
 import { DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { useCollection } from "../node/hooks.ts";

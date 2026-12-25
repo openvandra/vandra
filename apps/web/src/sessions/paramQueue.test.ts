@@ -1,4 +1,4 @@
-import type { CommandOutcome } from "@bowl42/keywire/state";
+import type { CommandOutcome } from "@openvandra/keywire/state";
 import { describe, expect, test } from "vitest";
 import { LatestGuard, PermissionQueue, type PermissionResult } from "./paramQueue.ts";
 

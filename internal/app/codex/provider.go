@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // providerPrefix marks the providers Vandra defines for a thread, which

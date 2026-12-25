@@ -1,4 +1,4 @@
-import { normalizeReach } from "@bowl42/keywire/discovery";
+import { normalizeReach } from "@openvandra/keywire/discovery";
 import { linkOfHash } from "../sessions/route.ts";
 import { type Address, readAddress } from "./address.ts";
 

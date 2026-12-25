@@ -1,5 +1,5 @@
-import { generateSealedKeypair, KeywireError, validName } from "@bowl42/keywire";
 import { create } from "@bufbuild/protobuf";
+import { generateSealedKeypair, KeywireError, validName } from "@openvandra/keywire";
 import { type Shared, SharedSchema } from "@vandra/app";
 import {
   AnonymousShareLimitError,

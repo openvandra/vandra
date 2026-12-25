@@ -3,8 +3,8 @@ package node
 import (
 	"bytes"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/nodekit"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/nodekit"
 )
 
 func (d *devices) grantMember(key keywire.Key, name string, meta []byte) (bool, error) {

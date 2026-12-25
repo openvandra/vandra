@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 func pairedListenerDevice(t *testing.T, n *running) (*keywire.Network, *keywire.Conn) {

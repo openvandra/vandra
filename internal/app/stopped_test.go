@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // The sidebar lists conversations by when each last stopped: a turn that

@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // A zero Raft identifies an inherited invitation. Removal consumes it

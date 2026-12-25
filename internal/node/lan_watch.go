@@ -3,7 +3,7 @@ package node
 import (
 	"context"
 
-	"github.com/Bowl42/keywire/go/nodekit/netwatch"
+	"github.com/openvandra/keywire/go/nodekit/netwatch"
 )
 
 // follow watches while serving the LAN is wanted. Called with opMu held.

@@ -1,6 +1,6 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import { type AppCommands, newId, type PastSession, type Session } from "@vandra/app";
 import { type ReactNode, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";

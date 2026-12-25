@@ -6,8 +6,8 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // output stands in for the Node a turn reports to. It keeps what the

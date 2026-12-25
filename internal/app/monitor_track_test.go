@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/claude"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/claude"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Each way Claude Code (2.1.318 to 2.1.355) says a call left something

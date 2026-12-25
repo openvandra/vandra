@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
-	"github.com/Bowl42/vandra/internal/app/internal/consensus/raft"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus/raft"
 )
 
 // Net is what a Node reaches its peers through: consensus messages,

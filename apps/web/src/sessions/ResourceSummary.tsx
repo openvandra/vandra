@@ -1,6 +1,6 @@
-import type { Remote, Row } from "@bowl42/keywire/state";
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote, Row } from "@openvandra/keywire/state";
 import { API, command, decodeMachineResources, MEMORY_POLICY, RESOURCES } from "@vandra/app";
 import { useId, useState } from "react";
 import { Fact, FactList } from "@/components/stat";

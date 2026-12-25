@@ -1,4 +1,4 @@
-import type { MirrorCopy } from "@bowl42/keywire/state";
+import type { MirrorCopy } from "@openvandra/keywire/state";
 import { afterEach, expect, it, vi } from "vitest";
 import { heldMirror, keepMirror, loadMirror, loadMirrors, saveMirror } from "./mirrorCache.ts";
 import { storage } from "./storageFixture.ts";

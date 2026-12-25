@@ -3,8 +3,8 @@ package app
 import (
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/app/browser"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/browser"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // A page's one stream goes at the most frugal picture its viewers ask for:

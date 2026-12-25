@@ -1,5 +1,3 @@
-import type { NodePath } from "@bowl42/keywire";
-import type { RemoteState } from "@bowl42/keywire/state";
 import {
   ArrowDataTransferHorizontalIcon,
   GlobeIcon,
@@ -7,6 +5,8 @@ import {
   Wifi01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import type { NodePath } from "@openvandra/keywire";
+import type { RemoteState } from "@openvandra/keywire/state";
 import { StatusMark, type StatusTone } from "@/components/status-mark";
 import { useRtt } from "../node/latency.ts";
 import type { NodeClient } from "../node/nodes.ts";

@@ -1,4 +1,4 @@
-import { type DiscoveredNode, nearby, normalizeReach, reach } from "@bowl42/keywire/discovery";
+import { type DiscoveredNode, nearby, normalizeReach, reach } from "@openvandra/keywire/discovery";
 import { type OIDCTarget, oidcTarget } from "./oidc.ts";
 
 // A Node this browser may knock on: one a relay has from its network, as

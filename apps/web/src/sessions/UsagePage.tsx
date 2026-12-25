@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { ChartColumnIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import { type AppCommands, decodeHourUsage, type HourUsage, USAGE_HOURS } from "@vandra/app";
 import { type ReactNode, useMemo, useState } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";

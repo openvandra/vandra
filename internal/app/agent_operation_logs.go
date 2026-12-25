@@ -9,10 +9,10 @@ import (
 	"strings"
 	"sync"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/agentops"
-	"github.com/Bowl42/vandra/internal/app/internal/netroute"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/agentops"
+	"github.com/openvandra/vandra/internal/app/internal/netroute"
 )
 
 // operationLogPrefix names the logs of what operations' installers print:

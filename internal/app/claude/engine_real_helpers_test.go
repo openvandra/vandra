@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
+	"github.com/openvandra/vandra/internal/app/internal/fakemodel"
 )
 
 // realEnv has a real Claude Code, run by a test, use home and config only,

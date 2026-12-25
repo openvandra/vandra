@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/tail"
+	"github.com/openvandra/vandra/internal/app/internal/tail"
 )
 
 // A holder is a small process that runs one agent and holds its pipes, so

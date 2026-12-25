@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/bridgewire"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/bridgewire"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // The contract tests run the real claude command against a local stand-in

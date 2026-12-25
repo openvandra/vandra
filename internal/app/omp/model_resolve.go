@@ -3,7 +3,7 @@ package omp
 import (
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/openvandra/vandra/internal/app/acpagent"
 )
 
 // ResolveModel maps an Oh My Pi ACP model option id (such as "claude-opus-4-6",

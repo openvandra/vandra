@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // Woken has woke told the sessions whose Claude Code begins a turn on its

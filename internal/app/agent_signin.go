@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // SignIner is an agent that can sign its own configuration in by its

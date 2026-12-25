@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
 )
 
 // emptyStateExtension is a state extension carrying no collections, which a

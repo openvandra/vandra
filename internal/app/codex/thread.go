@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // level is how Codex runs at one of Vandra's permission levels.

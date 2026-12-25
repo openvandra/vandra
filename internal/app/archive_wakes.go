@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // ErrWakesUnknown says an agent cannot tell whether wakeups a session

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // ShotPrefix starts a prompt that makes the agent take pretend screenshots

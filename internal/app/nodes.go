@@ -3,8 +3,8 @@ package app
 import (
 	"context"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
 )
 
 // Nodes is how the app reaches the other Nodes of its Network.

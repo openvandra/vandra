@@ -3,7 +3,7 @@ package claude
 import (
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // A standalone Claude plugin already has its own scoped OAuth token.

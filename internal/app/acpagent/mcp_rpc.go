@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/acp"
 )
 
 type mcpRequest struct {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 func (p *lanPublications) wait(t *testing.T, want func(app.LANInfo) bool) app.LANInfo {

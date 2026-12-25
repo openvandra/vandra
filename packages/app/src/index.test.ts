@@ -1,5 +1,5 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import { expect, test, vi } from "vitest";
 import { ownProvidersOf } from "./agents.ts";
 import {

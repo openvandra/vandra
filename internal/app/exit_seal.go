@@ -11,7 +11,7 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func (a *App) readSealRoot(id string) ([]byte, error) {

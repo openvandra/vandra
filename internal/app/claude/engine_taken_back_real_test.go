@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/fakemodel"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // A request whose last answer never reached the requester comes again,

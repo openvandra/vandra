@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // acknowledge persists a new execution receipt for s's turn beside its

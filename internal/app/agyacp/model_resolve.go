@@ -3,7 +3,7 @@ package agyacp
 import (
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/openvandra/vandra/internal/app/acpagent"
 )
 
 // antigravityAliases map Antigravity's documented Orchestrator / Worker role

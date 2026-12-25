@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app/acp"
 )
 
 // mcpReconnectTimeout bounds how long BridgeMCP waits for a restarted plugin

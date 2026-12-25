@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { openTerminal } from "@vandra/app";
 import { useCallback } from "react";
 import { AgentAppHeader } from "@/components/agent-app/agent-app";

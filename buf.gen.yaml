@@ -5,4 +5,4 @@ inputs:
 plugins:
   - local: ["go", "tool", "protoc-gen-go"]
     out: .
-    opt: module=github.com/Bowl42/vandra
+    opt: module=github.com/openvandra/vandra

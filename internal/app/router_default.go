@@ -6,10 +6,10 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/router"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/router"
 )
 
 // routerDefaultKey is the control document's entry naming the Network's
