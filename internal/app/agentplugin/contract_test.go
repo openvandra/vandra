@@ -1,12 +1,14 @@
 package agentplugin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,6 +35,8 @@ func TestTheProtocolIsAsRecorded(t *testing.T) {
 	for _, k := range kinds {
 		got = append(got, "error-kind "+k.kind)
 	}
+	got = append(got, errorForms(t)...)
+	got = append(got, processCalls(t)...)
 	got = append(got, messages(apppb.File_vandra_app_v1_agent_plugin_proto)...)
 	got = append(got, nodeCalls(t)...)
 	got = append(got, pluginCalls(t)...)
@@ -116,31 +120,99 @@ func messages(file protoreflect.FileDescriptor) []string {
 	return out
 }
 
-// wire is a conversation whose far side takes every call and records its
-// method and params.
+// errorForms are errors as they are answered, one of each code and shape.
+func errorForms(t *testing.T) []string {
+	var out []string
+	for _, err := range []error{errNotFound, invalid(errors.New("e")), errors.New("e"), context.Canceled, errors.Join(app.ErrOAuthExpired, app.ErrSignedOut)} {
+		e := toWire(err)
+		e.Message = "m"
+		b, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, "error "+string(b))
+	}
+	return out
+}
+
+// wire is a conversation that records what each side writes: the members
+// of each message, and the methods with the params given.
 type wire struct {
+	near, far heard
+	// started is told of each turn that waits to be given up.
+	started chan struct{}
+}
+
+type heard struct {
+	w io.Writer
+
 	mu    sync.Mutex
-	calls []string
+	lines []string // each "frame …" or "call …"
+}
+
+func (h *heard) Write(b []byte) (int, error) {
+	frame, call := said(b)
+	h.mu.Lock()
+	h.lines = append(h.lines, frame)
+	if call != "" {
+		h.lines = append(h.lines, "call "+call)
+	}
+	h.mu.Unlock()
+	return h.w.Write(b)
+}
+
+// said is a message's members, and its method with the params it gives.
+func said(line []byte) (frame, call string) {
+	names := func(b []byte) []string {
+		var m map[string]json.RawMessage
+		_ = json.Unmarshal(b, &m)
+		return slices.Sorted(maps.Keys(m))
+	}
+	var m message
+	_ = json.Unmarshal(line, &m)
+	return "frame " + strings.Join(names(line), " "), strings.TrimSpace(m.Method + " " + strings.Join(names(m.Params), " "))
+}
+
+func (h *heard) calls(as string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := slices.Clone(h.lines)
+	for i, l := range out {
+		if c, ok := strings.CutPrefix(l, "call "); ok {
+			out[i] = as + " " + c
+		}
+	}
+	return out
 }
 
 func (w *wire) join(t *testing.T, near handler) *conn {
 	t.Helper()
 	ar, bw := io.Pipe()
 	br, aw := io.Pipe()
-	a := newConn(ar, aw, near)
-	b := newConn(br, bw, func(_ context.Context, method string, params json.RawMessage) (proto.Message, error) {
-		var given map[string]json.RawMessage
-		if err := json.Unmarshal(params, &given); err != nil {
-			return nil, err
+	w.started = make(chan struct{})
+	w.near.w, w.far.w = aw, bw
+	a := newConn(ar, &w.near, near)
+	var b *conn
+	b = newConn(br, &w.far, func(ctx context.Context, method string, params json.RawMessage) (proto.Message, error) {
+		switch {
+		case method == "turn" && strings.Contains(string(params), `"wait"`):
+			w.started <- struct{}{}
+			<-ctx.Done()
+			return nil, context.Cause(ctx)
+		case method == "stream":
+			line, err := proto.Marshal(&apppb.PluginLinesRead{Lines: []*apppb.PluginLineRead{{Size: 1}}})
+			if err != nil {
+				return nil, err
+			}
+			return nil, b.send(ctx, 1, func() (*apppb.PluginChunk, error) {
+				if line == nil {
+					return nil, nil
+				}
+				ch := &apppb.PluginChunk{Read: line}
+				line = nil
+				return ch, nil
+			})
 		}
-		names := make([]string, 0, len(given))
-		for n := range given {
-			names = append(names, n)
-		}
-		slices.Sort(names)
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		w.calls = append(w.calls, strings.TrimSpace(method+" "+strings.Join(names, " ")))
 		return nil, nil
 	})
 	go func() { _ = a.run() }()
@@ -149,14 +221,58 @@ func (w *wire) join(t *testing.T, near handler) *conn {
 	return a
 }
 
-func (w *wire) lines(prefix string) []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	out := make([]string, len(w.calls))
-	for i, c := range w.calls {
-		out[i] = prefix + " " + c
+// processCalls are the calls of a plugin's own process: those it is started
+// and let go of with.
+func processCalls(t *testing.T) []string {
+	dir := t.TempDir()
+	p, err := Start(t.Context(), "test", []string{os.Args[0]}, Init{
+		ExtraEnv: []string{asPlugin + "=listening"}, Dir: dir, LegacyIDs: []string{"l"}, Program: "p", Path: []string{"d"}, Version: "v",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Detach()
+	b, err := os.ReadFile(filepath.Join(dir, "heard"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for line := range bytes.Lines(b) {
+		frame, call := said(line)
+		out = append(out, frame, "node-calls "+call)
 	}
 	return out
+}
+
+// serveListening answers every call, and keeps what it was sent.
+func serveListening() int {
+	c := newConn(os.Stdin, os.Stdout, nil)
+	var kept *os.File
+	for {
+		line, err := c.readLine()
+		if err != nil {
+			return 0
+		}
+		var m message
+		if json.Unmarshal(line, &m) != nil || m.ID == nil {
+			return 1
+		}
+		var answer proto.Message
+		if kept == nil {
+			var in apppb.PluginInitialize
+			if decode(m.Params, &in) != nil {
+				return 1
+			}
+			if kept, err = os.Create(filepath.Join(in.GetDir(), "heard")); err != nil {
+				return 1
+			}
+			answer = &apppb.PluginInfo{Protocol: Protocol}
+		}
+		if _, err := kept.Write(append(line, '\n')); err != nil {
+			return 1
+		}
+		c.reply(*m.ID, answer, nil)
+	}
 }
 
 // nodeCalls are the methods the Node calls, with the params it gives.
@@ -172,9 +288,17 @@ func nodeCalls(t *testing.T) []string {
 	_ = p.Turn(ctx, s, app.Prompt{Text: "hi"}, out)
 	p.Transcript(s)
 	_, _ = p.ReadLines(r, true, nil)
-	_ = p.StreamLines(ctx, r, true, nil, func([]app.LineRead) error { return nil })
+	if err := p.StreamLines(ctx, r, true, nil, func([]app.LineRead) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
 	_, _ = p.History(ctx, 1)
-	_ = p.c.call(ctx, "detach", &apppb.PluginEmpty{}, nil)
+	// Given up, by a person and as the Node restarts.
+	for _, why := range []error{context.Canceled, app.ErrDetached} {
+		turn, stop := context.WithCancelCause(ctx)
+		go func() { <-w.started; stop(why) }()
+		_ = p.Turn(turn, s, app.Prompt{Text: "wait"}, out)
+	}
+	_, _ = p.Project([]byte("l"))
 	p.TerminalTitle(ctx, 1, "c")
 	_, _ = p.Models(ctx)
 	_ = p.DiscoverModels(ctx)
@@ -212,13 +336,14 @@ func nodeCalls(t *testing.T) []string {
 	_ = p.StopSession(ctx, s)
 	_ = p.StartSession(ctx, s)
 	_, _ = p.PlanLimits(ctx, true)
+	_, _ = p.AccountPlanLimits(ctx, &app.Provider{ID: "p"}, true)
 	_ = p.PrepareRewind(s)
 	_ = p.CheckFork(s)
 	_, _ = p.Held(ctx, s)
 	_, _ = p.AccountProbe(ctx, "p", true)
 	_, _ = p.AccountSignIn(ctx, "p", "e", nil)
 	_ = p.AccountDelete(ctx, "p")
-	return w.lines("node-calls")
+	return append(w.near.calls("node-calls"), w.far.calls("plugin-calls")...)
 }
 
 // pluginCalls are the methods a plugin calls of the Node, with their params
@@ -238,7 +363,7 @@ func pluginCalls(t *testing.T) []string {
 	_ = o.Account(&apppb.AgentAccount{}, &apppb.AgentRestrictions{})
 	_ = o.Limits([]*apppb.LimitWindow{{}})
 	_, _ = o.Call(ctx, "tool", json.RawMessage("{}"))
-	lines := w.lines("plugin-calls")
+	lines := w.near.calls("plugin-calls")
 	// The rest are those the Node knows of the names given.
 	p := &Plugin{name: "test"}
 	known := func(method string, err error) {

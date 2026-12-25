@@ -127,6 +127,11 @@ enum WakeupKind WAKEUP_KIND_ONCE = 2
 enum WakeupKind WAKEUP_KIND_RECURRING = 1
 enum WakeupKind WAKEUP_KIND_SELF = 3
 enum WakeupKind WAKEUP_KIND_UNSPECIFIED = 0
+error {"code":-32000,"message":"m","data":{"kind":"canceled"}}
+error {"code":-32000,"message":"m","data":{"kind":"oauth_expired","signed_out":true}}
+error {"code":-32000,"message":"m"}
+error {"code":-32601,"message":"m"}
+error {"code":-32602,"message":"m"}
 error-kind before_limited
 error-kind before_no_balance
 error-kind before_revoked
@@ -143,6 +148,10 @@ error-kind transient
 error-kind turn_stopped
 error-kind wakes_durable
 error-kind wakes_unknown
+frame error id jsonrpc
+frame id jsonrpc method params
+frame id jsonrpc result
+frame jsonrpc method params
 line-limit 67108864
 message AgentAccount
 message AgentAccount.email = 2 optional string
@@ -812,6 +821,8 @@ message UserMessage.attachedTo = 3 optional string
 message UserMessage.images = 2 repeated Image
 message UserMessage.steer = 4 optional bool
 message UserMessage.text = 1 optional string
+node-calls $/cancel detached id
+node-calls $/cancel id
 node-calls account
 node-calls account-delete provider
 node-calls account-probe discover provider
@@ -832,14 +843,17 @@ node-calls elsewhere
 node-calls follow-woken out session
 node-calls history limit
 node-calls holds id
+node-calls initialize dir legacyIds path program protocol version
 node-calls installed
 node-calls ledger
 node-calls live
 node-calls models
 node-calls plan-limits afterTurn
+node-calls plan-limits afterTurn provider
 node-calls prepare-rewind id
 node-calls processes
 node-calls prune
+node-calls read lines project
 node-calls read project range
 node-calls reattach out session
 node-calls release ended session
@@ -853,6 +867,7 @@ node-calls stop-for-archive id
 node-calls stop-resting
 node-calls stop-session id
 node-calls stream project range window
+node-calls stream/credit chunks stream
 node-calls subagent call modelOnly session
 node-calls subagent call session
 node-calls subagent call session stateOnly
@@ -879,6 +894,7 @@ plugin-calls output/receipt out receipt
 plugin-calls output/sign-in
 plugin-calls prune/tasked
 plugin-calls settled
+plugin-calls stream/chunk read stream
 plugin-calls woke
 protocol 3
 window 4

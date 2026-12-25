@@ -57,6 +57,8 @@ func TestMain(m *testing.M) {
 		newConn(os.Stdin, os.Stdout, nil).reply(*init.ID, &apppb.PluginInfo{Protocol: Protocol}, nil)
 		time.Sleep(time.Minute)
 		os.Exit(1)
+	case "listening":
+		os.Exit(serveListening())
 	case "lying":
 		os.Exit(serveLying())
 	case "output-first":
