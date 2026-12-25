@@ -77,10 +77,15 @@ test("offers each Node of a Network by its own name, at its own address", () => 
   });
   const other = node("Studio", 3, { network: new Uint8Array(32).fill(2), networkName: "Work" });
   const choices = nearbyChoices([node("Studio", 1), node("Desk", 2, { here: true }), other]);
-  expect(choices.map((c) => [c.label, c.node.url])).toEqual([
-    ["Desk", "ws://192.0.2.2:7878/ws"],
-    ["Studio · Home", "ws://192.0.2.1:7878/ws"],
-    ["Studio · Work", "ws://192.0.2.3:7878/ws"],
+  expect(choices.map(({ node, tag }) => [node.name, tag, node.url])).toEqual([
+    ["Desk", undefined, "ws://192.0.2.2:7878/ws"],
+    ["Studio", "Home", "ws://192.0.2.1:7878/ws"],
+    ["Studio", "Work", "ws://192.0.2.3:7878/ws"],
+  ]);
+  const duplicates = nearbyChoices([node("Studio · Work", 1), node("Studio · Work", 2)]);
+  expect(duplicates.map(({ node, tag }) => [node.name, tag])).toEqual([
+    ["Studio · Work", "010101"],
+    ["Studio · Work", "020202"],
   ]);
 });
 

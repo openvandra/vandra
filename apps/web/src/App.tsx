@@ -22,7 +22,7 @@ import { Critter } from "./sessions/Critter.tsx";
 import { GuestConnections } from "./sessions/guestConnection.ts";
 import { HomeScreenFirst } from "./sessions/HomeScreenFirst.tsx";
 import { welcomeHandoff } from "./sessions/handoffWelcome.ts";
-import { JoinScene } from "./sessions/JoinScene.tsx";
+import { AllowOn, JoinScene } from "./sessions/JoinScene.tsx";
 import { OpenShare } from "./sessions/OpenShare.tsx";
 import { linkOfHash, navigate, useRoute } from "./sessions/route.ts";
 import { useShareEntry } from "./sessions/useShareEntry.ts";
@@ -248,7 +248,7 @@ function WaitingForApproval({
           <h1 className="font-semibold">{t(code ? "pair.waiting" : "pair.pairing")}</h1>
           {code && (
             <p className="text-muted-foreground text-sm">
-              {on ? t("first.allowOn", { name: on }) : t("pair.approve")}
+              {on ? <AllowOn name={on} /> : t("pair.approve")}
             </p>
           )}
         </div>

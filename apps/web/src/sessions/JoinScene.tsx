@@ -3,6 +3,7 @@ import { CodeReadout } from "@/components/code-readout";
 import { useIsMobile } from "@/hooks/use-mobile";
 import styles from "../shared/Doodle.module.css";
 import { DoodleBox, InkDots, Tie } from "../shared/Doodle.tsx";
+import { Masked, useMasking } from "../shared/Masked.tsx";
 import { t } from "../shared/messages.ts";
 import { Critter } from "./Critter.tsx";
 
@@ -25,6 +26,7 @@ export function JoinScene({
   // On a phone the three stay in one row, smaller, rather than wrapping
   // the machine under the code.
   const small = useIsMobile();
+  const masked = useMasking();
   const critter = small ? 64 : 88;
   const box = small ? 160 : 200;
   const side = small ? "w-20" : "w-32";
@@ -46,7 +48,9 @@ export function JoinScene({
       </div>
       <div className={`${label || peer.name ? "mb-12" : "mb-6"} flex flex-col items-center gap-2`}>
         <DoodleBox width={box} height={small ? 64 : 76} seed={9} draw boil={!!code && !approved}>
-          {code ? (
+          {code && masked ? (
+            <Masked value={code} />
+          ) : code ? (
             <CodeReadout
               key={code}
               value={code}
@@ -65,9 +69,22 @@ export function JoinScene({
           <Critter id={peer.id} mood="happy" size={critter} umbrella icon={ComputerIcon} />
         </div>
         {peer.name && (
-          <span className="max-w-full truncate font-semibold text-sm">{peer.name}</span>
+          <span className="max-w-full truncate font-semibold text-sm">
+            <Masked value={peer.name} />
+          </span>
         )}
       </div>
     </div>
+  );
+}
+
+export function AllowOn({ name }: { name: string }) {
+  const [before, after] = t("first.allowOn", { name: "{name}" }).split("{name}");
+  return (
+    <>
+      {before}
+      <Masked value={name} />
+      {after}
+    </>
   );
 }

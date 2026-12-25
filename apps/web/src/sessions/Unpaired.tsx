@@ -1,5 +1,3 @@
-import { ComputerIcon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -19,7 +17,7 @@ import {
 import { pageRelay } from "../node/pageRelay.ts";
 import { BrandWait } from "../shared/BrandWait.tsx";
 import styles from "../shared/Doodle.module.css";
-import { brandPalette, DoodleBox, DrawnMark } from "../shared/Doodle.tsx";
+import { brandPalette, DrawnMark } from "../shared/Doodle.tsx";
 import { useMasking } from "../shared/Masked.tsx";
 import { privateText } from "../shared/masking.ts";
 import { shellDiscovery, shellPairing } from "../shared/shell.ts";
@@ -31,6 +29,7 @@ import { site } from "./addMachine.ts";
 import { Manuals } from "./Manuals.tsx";
 import { OIDCPairing } from "./OIDCPairing.tsx";
 import { PairField } from "./PairField.tsx";
+import { PairingChoice } from "./PairingChoice.tsx";
 import { type Knock, PasswordEntry } from "./PasswordEntry.tsx";
 import { usePairInput } from "./usePairInput.ts";
 import { OutInTheRain } from "./Weather.tsx";
@@ -185,29 +184,16 @@ export function Unpaired({
                 {choices.length ? (
                   // One for each Node: knocking on it joins its Network.
                   <ul className="flex flex-wrap justify-center gap-4">
-                    {choices.map(({ node, label }, i) => (
-                      <li key={hex(node.key)} className={styles.pop}>
-                        <button
-                          type="button"
-                          title={node.networkName}
-                          className={`${styles.wiggles} flex w-36 flex-col items-center gap-2 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50`}
-                          onClick={() => knock(node)}
-                        >
-                          <DoodleBox
-                            width={144}
-                            height={96}
-                            seed={i + 7}
-                            draw
-                            className={styles.wiggle}
-                          >
-                            <HugeiconsIcon icon={ComputerIcon} size={32} strokeWidth={2} />
-                          </DoodleBox>
-                          <span className="max-w-full truncate font-medium">{label}</span>
-                          {node.here && (
-                            <span className="text-muted-foreground text-sm">{t("pair.here")}</span>
-                          )}
-                        </button>
-                      </li>
+                    {choices.map(({ node, tag }, i) => (
+                      <PairingChoice
+                        key={hex(node.key)}
+                        name={node.name}
+                        tag={tag}
+                        here={node.here}
+                        title={node.networkName}
+                        seed={i + 7}
+                        onChoose={() => knock(node)}
+                      />
                     ))}
                   </ul>
                 ) : (

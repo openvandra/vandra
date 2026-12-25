@@ -22,16 +22,18 @@ import {
 import { inviteOf, invitePeer } from "../node/invite.ts";
 import { BrandWait } from "../shared/BrandWait.tsx";
 import styles from "../shared/Doodle.module.css";
-import { brandPalette, DoodleBox, DrawnMark, StepDots } from "../shared/Doodle.tsx";
-import { Masked } from "../shared/Masked.tsx";
+import { brandPalette, DrawnMark, StepDots } from "../shared/Doodle.tsx";
+import { useMasking } from "../shared/Masked.tsx";
+import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { PrivateError } from "../shared/PrivateError.tsx";
 import { computer, type Found, firstLaunch, LocalNetworkDenied } from "../shared/shell.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import { useWaitPhase } from "../shared/useWaitPhase.ts";
 import { networksOf } from "./foundNetworks.ts";
-import { JoinScene } from "./JoinScene.tsx";
+import { AllowOn, JoinScene } from "./JoinScene.tsx";
 import { validateNetworkName } from "./networkName.ts";
+import { PairingChoice } from "./PairingChoice.tsx";
 import { peerName } from "./peerName.ts";
 import { linkOfHash } from "./route.ts";
 import { SetupStep, SetupSteps } from "./SetupSteps.tsx";
@@ -59,6 +61,7 @@ type Step =
 // Mac, or join one found on the local network or by an invite link.
 export function FirstLaunch() {
   useMessages();
+  const masked = useMasking();
   const [step, setStep] = useState<Step>({ kind: "choose" });
   // rejoining is this machine leaving its Network for another, as the
   // person chose: what it starts with, should the join fail, is the Network
@@ -173,7 +176,7 @@ export function FirstLaunch() {
           <DrawnMark size={160} drawn />
         </div>
         <p className={`${styles.fade} text-muted-foreground text-sm`} role="status">
-          {t("first.starting", { name: name ?? "", computer: computer() })}
+          {t("first.starting", { name: privateText(name ?? "", masked), computer: computer() })}
         </p>
       </Stage>
     );
@@ -215,7 +218,9 @@ export function FirstLaunch() {
             <span className={styles.tick}>{t("first.allowed")}</span>
           ) : (
             shown.code && (
-              <span className={styles.fade}>{t("first.allowOn", { name: shown.peer })}</span>
+              <span className={styles.fade}>
+                <AllowOn name={shown.peer} />
+              </span>
             )
           )}
         </p>
@@ -256,6 +261,7 @@ export function FirstLaunch() {
                 <FieldLabel htmlFor="network-name">{t("network.name")}</FieldLabel>
                 <Input
                   id="network-name"
+                  type={masked ? "password" : "text"}
                   autoComplete="name"
                   value={name ?? ""}
                   aria-invalid={!!nameError}
@@ -287,21 +293,14 @@ export function FirstLaunch() {
           // One for each Network: joining any of its Nodes joins it.
           <ul className="flex flex-wrap justify-center gap-3">
             {networksOf(found).map((n, i) => (
-              <li key={n.network} className={styles.pop}>
-                <button
-                  type="button"
-                  title={n.nodes.map((f) => f.name).join("\n")}
-                  className={`${styles.wiggles} flex w-32 flex-col items-center gap-1 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50`}
-                  onClick={() => void join(n.node.link, n.node.name)}
-                >
-                  <DoodleBox width={128} height={84} seed={i + 7} draw className={styles.wiggle}>
-                    <HugeiconsIcon icon={ComputerIcon} size={28} strokeWidth={2} />
-                  </DoodleBox>
-                  <span className="max-w-full truncate text-sm">
-                    <Masked value={n.name} />
-                  </span>
-                </button>
-              </li>
+              <PairingChoice
+                key={n.network}
+                compact
+                name={n.name}
+                title={n.nodes.map((f) => f.name).join("\n")}
+                seed={i + 7}
+                onChoose={() => void join(n.node.link, n.node.name)}
+              />
             ))}
           </ul>
         ) : (

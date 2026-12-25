@@ -1115,8 +1115,8 @@ export function Workspace({
                 area={area}
                 nodes={nodes}
                 entryKey={entryKey}
-                // Not on the phone itself.
-                {...(phone ? {} : { invite: entry.client })}
+                // Both the phone invite and the handoff can expose a pairing code.
+                {...(phone || masked ? {} : { invite: entry.client })}
                 handoff={
                   session && !session.nativeTerminal && !temporary
                     ? { client, session: session.id, machine: selected.entry }
