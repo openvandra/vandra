@@ -143,3 +143,30 @@ func TestModelsTakeTheirFamilyFromThePrices(t *testing.T) {
 		}
 	}
 }
+
+func TestModelPriceSummaryKeepsInputAndOutputInSameTier(t *testing.T) {
+	c, err := prices.FromModelsDev([]byte(`{"openai":{"models":{
+		"gpt-x":{"cost":{"input":1,"output":2,
+			"tiers":[{"input":100,"output":200,"tier":{"type":"context","size":2000}},
+			         {"input":10,"output":20,"tier":{"type":"context","size":1000}}],
+			"context_over_200k":{"input":1000,"output":2000}}},
+		"gpt-y":{"cost":{"input":1,"output":2,"context_over_200k":{"input":100}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	a.prices.Store(prices.New(c))
+	got := a.withFamilies([]*apppb.Model{
+		{Id: "gpt-x"},
+		{Id: "gpt-y"},
+	})
+	want := []string{
+		"$1/$2 per Mtok ($10/$20 over 1k, $100/$200 over 2k)",
+		"$1/$2 per Mtok ($100/$2 over 200k)",
+	}
+	for i := range got {
+		if p := got[i].GetPrice(); p != want[i] {
+			t.Errorf("%s: price %q, want %q", got[i].GetId(), p, want[i])
+		}
+	}
+}

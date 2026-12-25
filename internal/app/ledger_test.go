@@ -485,6 +485,51 @@ func TestLedgerRebuildsBeforeUsingVersionOneContext(t *testing.T) {
 	}
 }
 
+// Upgrading past snapshot version 3 invalidates unchanged snapshots so a
+// newly metered agent re-reads historical transcript lines from offset 0.
+func TestLedgerRebuildsVersionThreeSnapshotForNewMeter(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.write("s1", meterLine{ID: "r1", At: now - 30, In: 100, Out: 20, Model: priced, Cwd: "/p"})
+	f.pass()
+	path := filepath.Join(t.TempDir(), "ledger")
+	if err := f.l.save(path); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap ledgerSnapshot
+	if err := gob.NewDecoder(bytes.NewReader(raw)).Decode(&snap); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an unchanged version-3 snapshot written before the new meter
+	// existed: same prices/book sums and file position already at EOF, but
+	// with empty session usage.
+	snap.Version = 3
+	snap.Sessions = nil
+	snap.Hours = nil
+	var b bytes.Buffer
+	if err := gob.NewEncoder(&b).Encode(&snap); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	f.store = memStore()
+	f.app = New(Offered{ID: "m", Name: "M", Agent: f.agent})
+	openState(f.app, f.store)
+	f.l = newLedger()
+	if ok, err := f.l.restore(path, f.app); ok || err != nil {
+		t.Fatalf("accepted version-3 snapshot: ok=%v err=%v", ok, err)
+	}
+	f.pass()
+	if got := showModels(f.session("s1")); !strings.HasPrefix(got, priced+":1:100/0/0/20:") {
+		t.Fatalf("historical line was not re-metered: %s", got)
+	}
+}
+
 // A ledger taken up from a snapshot, as on the Node starting again, reads
 // only what the records gained since, and sums as one that read them all.
 func TestLedgerTakesUpFromItsSnapshot(t *testing.T) {

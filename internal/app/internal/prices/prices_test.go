@@ -79,6 +79,17 @@ func TestLongPromptsAreBilledAtTheirTier(t *testing.T) {
 	if got := priced(t, p, "openai", "gpt-y", Tokens{Input: 200_001, Output: 1e6}); !near(got, 200_001*100/1e6+2) {
 		t.Fatalf("over 200k: %v", got)
 	}
+	mx, ok := p.Lookup("openai", "gpt-x")
+	if !ok {
+		t.Fatal("gpt-x not found")
+	}
+	tiers, ok := mx.PriceTiers(at)
+	if !ok || len(tiers) != 3 ||
+		tiers[0] != (PriceTier{Above: 0, InputUSD: 1, OutputUSD: 2}) ||
+		tiers[1] != (PriceTier{Above: 1000, InputUSD: 10, OutputUSD: 20}) ||
+		tiers[2] != (PriceTier{Above: 2000, InputUSD: 100, OutputUSD: 200}) {
+		t.Fatalf("gpt-x tiers: ok=%v tiers=%+v", ok, tiers)
+	}
 }
 
 func TestAModelWithoutAPriceForATokenIsUnpriced(t *testing.T) {

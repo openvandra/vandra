@@ -220,6 +220,89 @@ func (l *listed) cost(t Tokens, at time.Time) (Cost, bool) {
 // inDollars picks the dollar book of a provider quoting several currencies.
 var inDollars = pricing.WithCurrency("USD")
 
+// priceTiers derives per-million-token input and output USD prices from the
+// same prompt-size tier: the base tier and each higher context-token tier.
+func (l *listed) priceTiers(at time.Time) ([]PriceTier, bool) {
+	inUSD, outUSD, ok := l.unitPricesAt(1, at)
+	if !ok {
+		return nil, false
+	}
+	tiers := []PriceTier{{InputUSD: inUSD, OutputUSD: outUSD}}
+	if l.rates == nil {
+		return tiers, true
+	}
+	for _, th := range l.rates.in {
+		above := int64(th)
+		if above <= 0 {
+			continue
+		}
+		inTier, outTier, ok := l.unitPricesAt(above+1, at)
+		if !ok {
+			continue
+		}
+		prev := tiers[len(tiers)-1]
+		if inTier == prev.InputUSD && outTier == prev.OutputUSD {
+			continue
+		}
+		tiers = append(tiers, PriceTier{Above: above, InputUSD: inTier, OutputUSD: outTier})
+	}
+	return tiers, true
+}
+
+func (l *listed) unitPricesAt(prompt int64, at time.Time) (inUSD, outUSD float64, ok bool) {
+	u := neutral.Usage{
+		InputTokens:  int(prompt),
+		OutputTokens: 1,
+		Reported:     neutral.UsageInputTokens | neutral.UsageOutputTokens,
+	}
+	qs, err := pricing.Quantities(u, l.model)
+	if err != nil {
+		return 0, 0, false
+	}
+	attrs := pricing.UsageAttrs(u, catalog.Attrs{Time: at})
+	a, err := pricing.Assess(l.src, qs, attrs, inDollars)
+	if !dollars(a, err) {
+		return 0, 0, false
+	}
+	var gotIn, gotOut bool
+	million := big.NewRat(1_000_000, 1)
+	for _, it := range a.Items {
+		rate, rok := itemPerMillion(it, million)
+		if !rok {
+			return 0, 0, false
+		}
+		switch it.Meter {
+		case "text_in":
+			inUSD, gotIn = rate, true
+		case "text_out":
+			outUSD, gotOut = rate, true
+		}
+	}
+	if !gotIn || !gotOut {
+		return 0, 0, false
+	}
+	return inUSD, outUSD, true
+}
+
+func itemPerMillion(it pricing.Item, million *big.Rat) (float64, bool) {
+	if len(it.Tiers) > 0 {
+		last := it.Tiers[len(it.Tiers)-1]
+		if last.Price != nil && last.Per != nil && last.Per.Sign() != 0 {
+			perM := new(big.Rat).Quo(last.Price, last.Per)
+			perM.Mul(perM, million)
+			v, _ := perM.Float64()
+			return v, true
+		}
+	}
+	if it.Amount == nil || it.Quantity == nil || it.Quantity.Sign() == 0 {
+		return 0, false
+	}
+	perM := new(big.Rat).Quo(it.Amount, it.Quantity)
+	perM.Mul(perM, million)
+	v, _ := perM.Float64()
+	return v, true
+}
+
 // dollars says a is all priced, in US dollars.
 func dollars(a *pricing.Assessment, err error) bool {
 	return err == nil && a.AllPriced() && (len(a.Items) == 0 || a.Currency == "USD")
