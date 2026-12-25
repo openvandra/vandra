@@ -288,13 +288,29 @@ func TestRealAgy(t *testing.T) {
 	// A command asks first, and runs once allowed.
 	target := filepath.Join(cwd, "out.txt")
 	out = &realOutput{asked: make(chan *apppb.Request, 4), option: "allow"}
-	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "VANDRA-RUN echo hi > " + target}, out); err != nil {
+	if err := a.Turn(realCtx(t), s, app.Prompt{Text: "VANDRA-RUN echo hi | tee " + target}, out); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case q := <-out.asked:
 		if q.GetPermission() == nil || q.Call == "" {
 			t.Fatalf("asked %v", q)
+		}
+		var running, ended string
+		for _, it := range out.live {
+			if res := it.GetToolResult(); res.GetCallId() == q.Call {
+				if res.GetRunning() {
+					if res.Output == "" {
+						t.Fatal("empty command progress")
+					}
+					running = it.GetId()
+				} else {
+					ended = it.GetId()
+				}
+			}
+		}
+		if ended == "" || running != "" && ended != running {
+			t.Fatalf("command progress %q, final result %q", running, ended)
 		}
 	default:
 		t.Fatal("not asked")
