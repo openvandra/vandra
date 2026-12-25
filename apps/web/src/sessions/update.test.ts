@@ -120,3 +120,99 @@ it("lets authoritative installation state supersede an unknown acknowledgement",
     expect(installationUnconfirmed(update({ available: "1.1.0", state }))).toBe(false);
   expect(installationUnconfirmed(update({ version: "1.1.0" }))).toBe(false);
 });
+
+it("keeps unconfirmed state until the Node changes from pre-click failure or error state", () => {
+  const oldFailure = {
+    version: "1.1.0",
+    reason: UpdateFailureReason.CRASHED,
+    detail: "crashed",
+    failedMs: 1000n,
+    refused: true,
+  };
+  const idleWithFailure = update({
+    available: "1.1.0",
+    availableRefused: true,
+    lastFailure: oldFailure,
+  });
+  expect(installationUnconfirmed(idleWithFailure, idleWithFailure)).toBe(true);
+  expect(
+    installationUnconfirmed(
+      update({
+        available: "1.1.0",
+        availableRefused: true,
+        lastFailure: { ...oldFailure, failedMs: 2000n },
+      }),
+      idleWithFailure,
+    ),
+  ).toBe(false);
+  expect(
+    installationUnconfirmed(
+      update({
+        available: "1.1.0",
+        state: UpdateState.ERROR,
+        error: "crashed",
+        availableRefused: true,
+        lastFailure: oldFailure,
+      }),
+      idleWithFailure,
+    ),
+  ).toBe(false);
+
+  const errorWithFailure = update({
+    available: "1.1.0",
+    state: UpdateState.ERROR,
+    error: "1.1.0 did not pass its trial start: crashed",
+    availableRefused: true,
+    lastFailure: oldFailure,
+  });
+  expect(installationUnconfirmed(errorWithFailure, errorWithFailure)).toBe(true);
+  expect(
+    installationUnconfirmed(
+      update({
+        available: "1.1.0",
+        state: UpdateState.ERROR,
+        error: "1.1.0 did not pass its trial start: crashed",
+        availableRefused: true,
+        lastFailure: { ...oldFailure, failedMs: 2000n },
+      }),
+      errorWithFailure,
+    ),
+  ).toBe(false);
+  expect(
+    installationUnconfirmed(
+      update({
+        available: "1.1.0",
+        state: UpdateState.ERROR,
+        error: "different failure",
+        availableRefused: true,
+        lastFailure: oldFailure,
+      }),
+      errorWithFailure,
+    ),
+  ).toBe(false);
+  expect(
+    installationUnconfirmed(
+      update({
+        available: "1.1.0",
+        state: UpdateState.DOWNLOADING,
+        availableRefused: true,
+        lastFailure: oldFailure,
+      }),
+      errorWithFailure,
+    ),
+  ).toBe(false);
+
+  const errorOnly = update({
+    available: "1.1.0",
+    state: UpdateState.ERROR,
+    error: "dial timeout",
+  });
+  expect(installationUnconfirmed(errorOnly, errorOnly)).toBe(true);
+  expect(
+    installationUnconfirmed(
+      update({ available: "1.1.0", state: UpdateState.ERROR, error: "503" }),
+      errorOnly,
+    ),
+  ).toBe(false);
+  expect(installationUnconfirmed(update({ available: "1.1.0" }), errorOnly)).toBe(false);
+});

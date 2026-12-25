@@ -22,7 +22,6 @@ import { useNodeUpdates } from "./nodeUpdates.tsx";
 import { relative } from "./PastSessions.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import {
-  installationUnconfirmed,
   installing,
   statusShown,
   updateFailure,
@@ -38,7 +37,7 @@ import { useUpdateInstall } from "./useUpdateInstall.tsx";
 export function useUpdates(nodes: NodeClient[], entryKey: string) {
   const updates = useNodeUpdates();
   const appState = useAppUpdate();
-  const installer = useUpdateInstall(entryKey);
+  const installer = useUpdateInstall(entryKey, updates);
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
   const [checking, setChecking] = useState(false);
   // checked are the Nodes asked to check here last, listed with the rest
@@ -86,9 +85,6 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
     setChecked((keys) => (keys.size ? new Set() : keys));
     setCheckErrors((all) => (Object.keys(all).length ? {} : all));
   }, []);
-  const uncertain = Object.fromEntries(
-    Object.entries(installer.uncertain).filter(([key]) => installationUnconfirmed(updates[key])),
-  );
   return {
     ...installer,
     ...appState,
@@ -104,7 +100,7 @@ export function useUpdates(nodes: NodeClient[], entryKey: string) {
     installAll,
     check,
     checking,
-    errors: { ...uncertain, ...checkErrors, ...installer.errors },
+    errors: { ...installer.uncertain, ...checkErrors, ...installer.errors },
   };
 }
 

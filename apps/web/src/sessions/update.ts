@@ -1,5 +1,5 @@
 import { Failure } from "@bowl42/keywire/state";
-import { type Update, UpdateFailureReason, UpdateState } from "@vandra/app";
+import { type Update, type UpdateFailure, UpdateFailureReason, UpdateState } from "@vandra/app";
 import type { StatusTone } from "@/components/status-mark";
 import { type MessageKey, t } from "../shared/messages.ts";
 
@@ -148,8 +148,45 @@ export async function updateEach<T>(
   return { running, failed, uncertain };
 }
 
-export function installationUnconfirmed(update: Update | undefined): boolean {
+function sameFailure(a: UpdateFailure | undefined, b: UpdateFailure | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
   return (
-    !update || (update.state === UpdateState.IDLE && !!update.available && !updateFailure(update))
+    a.version === b.version &&
+    a.built === b.built &&
+    a.stage === b.stage &&
+    a.reason === b.reason &&
+    a.detail === b.detail &&
+    a.failedMs === b.failedMs &&
+    a.required === b.required &&
+    a.refused === b.refused &&
+    a.retryMs === b.retryMs
   );
+}
+
+export function installationUnconfirmed(update: Update | undefined, before?: Update): boolean {
+  if (!update) return true;
+  if (
+    update.state === UpdateState.CHECKING ||
+    update.state === UpdateState.DOWNLOADING ||
+    update.state === UpdateState.READY
+  ) {
+    return false;
+  }
+  if (!update.available) return false;
+  if (!before) return update.state === UpdateState.IDLE && !updateFailure(update);
+  if (
+    update.version !== before.version ||
+    update.built !== before.built ||
+    update.available !== before.available ||
+    update.availableSha256 !== before.availableSha256 ||
+    update.unsupported !== before.unsupported ||
+    update.availableRefused !== before.availableRefused ||
+    update.checkedMs !== before.checkedMs ||
+    update.state !== before.state
+  ) {
+    return false;
+  }
+  if (update.state === UpdateState.ERROR && update.error !== before.error) return false;
+  return sameFailure(update.lastFailure, before.lastFailure);
 }
