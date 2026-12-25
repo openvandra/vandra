@@ -161,3 +161,48 @@ it("keeps the opening boundary on a failed earlier read and lets the reader retr
     await f.close();
   }
 });
+
+it("keeps read entries and reveals the deferred prefix when a later page is empty", async () => {
+  const read = vi
+    .fn<Remote["readLog"]>()
+    .mockResolvedValueOnce({ offset: 5n, epoch, entries: entries(0, 0) })
+    .mockResolvedValueOnce({ offset: 5n, epoch, entries: [] });
+  const f = await follow(read);
+  try {
+    await act(async () => {
+      f.handler.reset?.(7n, epoch);
+      f.handler.entries(7n, entries(0, 0, 1, 0, 1, 0), true);
+    });
+    expect(f.view()).toMatchObject({ base: 9n, entries: entries(1, 0, 1, 0) });
+    await act(async () => f.view().loadEarlier());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(f.view()).toMatchObject({
+      base: 5n,
+      entries: entries(0, 0, 0, 0, 1, 0, 1, 0),
+      loading: false,
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+it("reveals the deferred prefix when the first earlier page is empty", async () => {
+  const read = vi.fn<Remote["readLog"]>().mockResolvedValueOnce({ offset: 7n, epoch, entries: [] });
+  const f = await follow(read);
+  try {
+    await act(async () => {
+      f.handler.reset?.(7n, epoch);
+      f.handler.entries(7n, entries(0, 0, 1, 0, 1, 0), true);
+    });
+    expect(f.view()).toMatchObject({ base: 9n, entries: entries(1, 0, 1, 0) });
+    await act(async () => f.view().loadEarlier());
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(f.view()).toMatchObject({
+      base: 7n,
+      entries: entries(0, 0, 1, 0, 1, 0),
+      loading: false,
+    });
+  } finally {
+    await f.close();
+  }
+});

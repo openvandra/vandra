@@ -390,7 +390,8 @@ export function useLog(
         const earlier = await client.readLog(log, from.epoch, base, ask);
         if (stale()) return;
         ask = Math.min(ask * 2, maxAsk);
-        if (!sameBytes(earlier.epoch, from.epoch) || earlier.entries.length === 0) return;
+        if (!sameBytes(earlier.epoch, from.epoch)) return;
+        if (earlier.entries.length === 0) break;
         base = earlier.offset;
         entries = [...earlier.entries, ...entries];
         read += earlier.entries.length;
