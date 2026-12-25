@@ -798,6 +798,7 @@ export const en = {
     "Steps in their original order, with the last reply from each fully loaded turn.",
   "flow.decision": "Answer the pending request in the conversation to continue.",
   "flow.step": "Step {n}",
+  "flow.close": "Close",
   "flow.add": "Add step",
   "flow.remove": "Remove last step",
   "flow.limit": "Use plain text up to 64 KiB per step and 256 KiB in total.",

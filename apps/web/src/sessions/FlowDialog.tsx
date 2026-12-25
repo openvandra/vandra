@@ -86,7 +86,7 @@ export function FlowDialog({
         if (!open && !pending) close();
       }}
     >
-      <DialogContent showCloseButton={!pending}>
+      <DialogContent showCloseButton={!pending} closeLabel={t("flow.close")}>
         <DialogHeader>
           <DialogTitle>{t("flow.title")}</DialogTitle>
           <DialogDescription className="break-words">
