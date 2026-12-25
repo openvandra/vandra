@@ -49,7 +49,7 @@ checked_handshake() {
   scripts/test-release-handshake.sh "$version" "$out/Vandra.app.zip" \
     "${previous#v}" "${VANDRA_PREVIOUS_ZIP:-bin/release/$previous/Vandra.app.zip}" "$check/receipt"
 
-  # The release directory can change while the browser job is queued.
+  # The release directory can change while the browser handshake runs.
   go run ./scripts/releasecheck "$@" -receipt "$check/after" >"$check/after-uploads"
   cmp "$check/receipt" "$check/after"
   cmp "$check/uploads" "$check/after-uploads"

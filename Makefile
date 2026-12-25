@@ -4,7 +4,7 @@ check: private layers generated lint test windows
 
 test-handshake:
 	pnpm install --frozen-lockfile
-	VANDRA_TEST_REMOTE=1 go test -race -v -count=1 -run '^TestFrameBound' ./internal/app
+	VANDRA_TEST_REMOTE=1 python3 -I -c 'import json, subprocess, sys; need = {"TestFrameBoundDefaultClient", "TestFrameBoundRemote/member", "TestFrameBoundRemote/guest"}; passed = set(); p = subprocess.Popen(["go", "test", "-race", "-count=1", "-json", "-run", "^TestFrameBound", "./internal/app"], stdout=subprocess.PIPE, text=True); [([sys.stdout.write(ev["Output"])] if ev.get("Output") else None, passed.add(ev["Test"]) if ev.get("Test") in need and ev.get("Action") == "pass" else (sys.exit("test-handshake: " + ev["Test"] + " " + ev["Action"]) if ev.get("Test") in need and ev.get("Action") in ("fail", "skip") else None)) for line in p.stdout for ev in (json.loads(line),)]; rc = p.wait(); missing = sorted(need - passed); sys.exit(rc if rc else ("test-handshake: missing PASS for " + ", ".join(missing) if missing else 0))'
 
 test:
 	VANDRA_TEST_REMOTE=1 go test -race ./...
