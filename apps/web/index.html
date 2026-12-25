@@ -12,17 +12,20 @@
     <title>Vandra</title>
     <style>
       body { margin: 0; }
-      .startup { display: grid; min-height: 100dvh; place-items: center; }
+      .startup:not([hidden]) { display: grid; min-height: 100dvh; place-items: center; }
+      #startup-error :is(p, button) { all: revert; }
     </style>
   </head>
   <body>
     <div id="root">
       <div class="startup">
-        <img id="startup-mark" src="/favicon-auto.svg" width="48" height="48" fetchpriority="high" alt="Vandra" />
-        <div id="startup-error" role="alert" hidden>
-          <p>Vandra could not load.</p>
-          <button type="button">Reload</button>
-        </div>
+        <img src="/favicon-auto.svg" width="48" height="48" fetchpriority="high" alt="Vandra" />
+      </div>
+    </div>
+    <div id="startup-error" class="startup" role="alert" hidden>
+      <div>
+        <p>Vandra could not load.</p>
+        <button type="button">Reload</button>
       </div>
     </div>
     <div class="standalone-status-bar" aria-hidden="true"></div>

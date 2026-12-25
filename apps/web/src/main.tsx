@@ -5,6 +5,7 @@ import { FirstLaunch } from "./sessions/FirstLaunch.tsx";
 import { CatchCrash } from "./shared/Crashed.tsx";
 import { initializeLanguage } from "./shared/language.ts";
 import { maskSelection } from "./shared/masking.ts";
+import { t } from "./shared/messages.ts";
 import "./shared/pageState.ts";
 import { appPage, reportError } from "./shared/shell.ts";
 import { followStandaloneViewport } from "./shared/standaloneViewport.ts";
@@ -27,7 +28,7 @@ followUpdates();
 addEventListener("error", (e) => reportError(e.error ?? e.message, "runtime"));
 addEventListener("unhandledrejection", (e) => reportError(e.reason, "rejection"));
 
-export async function start() {
+export async function start(showFailure: (message?: string, label?: string) => void) {
   await initializeLanguage();
   const Page =
     location.pathname === "/join-node"
@@ -35,7 +36,17 @@ export async function start() {
       : appPage(location)
         ? FirstLaunch
         : App;
-  createRoot(document.getElementById("root")!).render(
+  createRoot(document.getElementById("root")!, {
+    onUncaughtError(error, info) {
+      try {
+        showFailure(t("app.crashed"), t("app.reload"));
+      } catch {
+        // The language catalog itself may have broken the crash screen.
+        showFailure();
+      }
+      reportError(error, "render", info.componentStack ?? "");
+    },
+  }).render(
     <StrictMode>
       <CatchCrash>
         <Page />
