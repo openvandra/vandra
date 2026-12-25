@@ -3,6 +3,7 @@ package pi
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -10,7 +11,13 @@ import (
 )
 
 func TestPiAnswersOnlyForTheExecutionItAcknowledged(t *testing.T) {
-	a := &Agent{Holds: t.TempDir()}
+	// Short, as a Unix socket's path must be.
+	holds, err := os.MkdirTemp("", "vh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(holds) })
+	a := &Agent{Holds: holds}
 	s := app.SessionRef{ID: "s-receipt"}
 	socket, err := a.socket(s.ID)
 	if err != nil {
