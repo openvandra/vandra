@@ -607,6 +607,7 @@ export function ProviderForm({
           ready={resolves}
           saved={
             fetcher?.holds === true &&
+            provider?.noKey === keyless &&
             provider?.target !== undefined &&
             equals(ProviderTargetSchema, provider.target, target)
           }
