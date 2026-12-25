@@ -8,6 +8,13 @@ drive them from any device, anywhere. No required server, no third-party account
 
 Status: early development.
 
+## Adding your own agent
+
+An agent Vandra does not ship joins as a plugin, a program of its own in any
+language. [Writing an agent plugin](examples/agent-plugin/README.md) starts
+from a small working one. A plugin has no sandbox and inherits the Node's
+environment: add only programs you trust.
+
 ## Updating Nodes
 
 Use the desktop client once to upgrade older Nodes to a build supporting
