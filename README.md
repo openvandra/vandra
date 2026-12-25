@@ -165,7 +165,7 @@ On a host with Docker, a public IP, and DNS for your relay's name:
 
 ```sh
 cd deploy/relay
-cp .env.example .env    # set RELAY_DOMAIN
+cp .env.example .env    # set RELAY_DOMAIN and RELAY_PAGE
 docker compose up -d
 ```
 
@@ -283,11 +283,11 @@ link can be opened on another device for a headless Node. Use `vandra nodes`
 and `vandra nodes remove <key prefix>` on an existing Node to remove an owner.
 
 Existing paired devices can reconnect without an identity provider. To
-remove a paired browser's access, revoke it in Devices. Removing a
+remove a paired browser's access, revoke it in **Devices & relays**. Removing a
 subject from the provider configuration prevents future pairings for
 that subject.
 
-Open the target Node in Settings → Nodes and expand **Joining → OpenID
+Open the target Node in **Network → Machines** and expand **Joining → OpenID
 Connect**. Enter its HTTPS origin, trusted web client origins (if hosted
 separately), and add providers. Each provider needs an alphanumeric lowercase
 ID beginning with a letter, issuer URL, client ID, client secret and a
@@ -348,6 +348,17 @@ sits outside the Node service, Vandra refuses to move agents out of a leaf
 with its own memory high or hard limit. Place shared limits on the parent
 slice. A new holder checks both limits before starting its agent. If setup
 fails, that agent cannot start under this policy.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for prerequisites, build and test
+commands, code generation, and pull request guidelines.
+
+## Security
+
+Do not report security vulnerabilities in public issues. See
+[SECURITY.md](SECURITY.md) for supported versions and private reporting
+instructions.
 
 ## License
 
