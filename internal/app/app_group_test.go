@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -143,6 +144,66 @@ func TestANodeWithoutAnIDStartsOnlyOutsideAGroup(t *testing.T) {
 	}
 	if err := again.startGroup(f.ctx); err == nil {
 		t.Fatal("a Node holding a group's state started without the group")
+	}
+}
+
+// countingNodes counts the times the other Node is asked for.
+type countingNodes struct {
+	manyNodes
+	asked *atomic.Int32
+}
+
+func (n countingNodes) Client(ctx context.Context, id keywire.NodeID) (*state.Client, error) {
+	n.asked.Add(1)
+	return n.manyNodes.Client(ctx, id)
+}
+
+// A message can reach the group while Run ends and after: what Run waited
+// for has ended, and the group starts nothing more.
+func TestTheGroupStartsNoWorkOnceRunEnds(t *testing.T) {
+	var asked atomic.Int32
+	self, other := nodeID(1, 0), nodeID(2, 0)
+	a := New()
+	a.Nodes, a.Consensus = countingNodes{manyNodes{self: self, others: []NodeInfo{{ID: other}}}, &asked}, t.TempDir()
+	openState(a, memStore())
+	if err := a.startGroup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	g := a.group.node.Load()
+	defer g.Stop()
+	raftID, err := g.FormRaftID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Form(t.Context(), consensus.Epoch{N: 1, Node: 1}, []consensus.Member{
+		{ID: 1, Raft: raftID, Role: consensus.Voter}, {ID: 2, Raft: 2, Role: consensus.Learner},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; asked.Load() == 0; i++ {
+		if i == 1000 {
+			t.Fatal("the group sent its other member nothing")
+		}
+		g.Tick()
+		time.Sleep(time.Millisecond)
+	}
+
+	ticked := make(chan struct{})
+	go func() {
+		defer close(ticked)
+		for range 100 {
+			g.Tick()
+		}
+	}()
+	a.turns.closeAndWait()
+	<-ticked
+	before := asked.Load()
+	for range 100 {
+		g.Tick()
+	}
+	a.turns.Wait()
+	if after := asked.Load(); after != before {
+		t.Fatalf("the group sent %d batches after Run ended", after-before)
 	}
 }
 

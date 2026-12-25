@@ -71,7 +71,10 @@ func (a *App) startGroup(ctx context.Context) error {
 	if id == 0 {
 		return a.refuseGroupState(ctx)
 	}
-	sender := groupnet.NewSender(ctx, a.deliverConsensus, a.turns.Go)
+	// Another Node's request can ask for this work as Run ends: then none
+	// starts, and what a request finds afterwards is a stopped group.
+	background := func(f func()) { a.turns.begin(f) }
+	sender := groupnet.NewSender(ctx, a.deliverConsensus, background)
 	transport := groupTransport{a, sender}
 	g, err := consgroup.New(ctx, consgroup.Config{
 		Self: id, Network: hex.EncodeToString(network[:]), Witness: a.Witness, Dir: a.Consensus, Store: groupStore{a}, Transport: transport,
@@ -90,7 +93,7 @@ func (a *App) startGroup(ctx context.Context) error {
 			}
 			return ids
 		},
-		Clock: consgroup.SystemClock(), Go: a.turns.Go,
+		Clock: consgroup.SystemClock(), Go: background,
 		Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.Relayed) },
 	})
 	if err != nil {
