@@ -29,7 +29,13 @@ import { RelayServing } from "./RelayServing.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
 import { ResourceSummary } from "./ResourceSummary.tsx";
-import { updateFailure, updateOffered, updateRefused, updateStatus } from "./update.ts";
+import {
+  installationUnconfirmed,
+  updateFailure,
+  updateOffered,
+  updateRefused,
+  updateStatus,
+} from "./update.ts";
 import { useUpdateInstall } from "./useUpdateInstall.tsx";
 
 // NodesPage is one machine: its agents, how it is reached and its own
@@ -117,7 +123,7 @@ function MachineFacts({
   const rows = useCollection(node.client, UPDATE);
   const row = rows?.find((r) => r.id === UPDATE);
   const update = row && decodeUpdate(row.data);
-  const { install, errors, busy, dialog } = useUpdateInstall(entryKey);
+  const { install, errors, uncertain, busy, dialog } = useUpdateInstall(entryKey);
   const status = update && updateStatus(update, (ms) => relative(ms));
   const working =
     update?.state === UpdateState.CHECKING ||
@@ -128,7 +134,8 @@ function MachineFacts({
   const failure = update && updateOffered(update) ? updateFailure(update) : undefined;
   const os = machineOS(node.entry.os, update?.osVersion);
   const masked = useMasking();
-  const error = errors[node.entry.key];
+  const unconfirmed = installationUnconfirmed(update) ? uncertain[node.entry.key] : undefined;
+  const error = errors[node.entry.key] ?? unconfirmed;
   return (
     <>
       <Facts
