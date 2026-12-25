@@ -1,5 +1,7 @@
 package prices
 
+import "slices"
+
 // Meter names what a rule prices: a kind of token.
 type Meter string
 
@@ -127,4 +129,75 @@ func (r Rate) Cost(t Tokens) (float64, bool) {
 		cost += float64(q.n) * rule.Per / float64(rule.PerN)
 	}
 	return cost, true
+}
+
+func (r Rate) priceTiers() ([]PriceTier, bool) {
+	if r.Currency != "USD" {
+		return nil, false
+	}
+	baseIn, okIn := r.rule(TextIn, map[string]int64{ContextTokens: 0})
+	baseOut, okOut := r.rule(TextOut, map[string]int64{ContextTokens: 0})
+	if !okIn || !okOut {
+		return nil, false
+	}
+	tiers := []PriceTier{{
+		InputUSD:  rulePerMillion(baseIn),
+		OutputUSD: rulePerMillion(baseOut),
+	}}
+	type threshold struct {
+		above  int64
+		sample int64
+	}
+	var cuts []threshold
+	for _, rule := range r.Rules {
+		for _, c := range rule.When {
+			if c.Attr != ContextTokens || c.Num <= 0 {
+				continue
+			}
+			sample := c.Num + 1
+			if c.Op == ">=" {
+				sample = c.Num
+			}
+			cuts = append(cuts, threshold{above: c.Num, sample: sample})
+		}
+	}
+	slices.SortFunc(cuts, func(a, b threshold) int {
+		if a.sample != b.sample {
+			if a.sample < b.sample {
+				return -1
+			}
+			return 1
+		}
+		if a.above < b.above {
+			return -1
+		}
+		if a.above > b.above {
+			return 1
+		}
+		return 0
+	})
+	cuts = slices.Compact(cuts)
+	for _, cut := range cuts {
+		attrs := map[string]int64{ContextTokens: cut.sample}
+		inRule, okIn := r.rule(TextIn, attrs)
+		outRule, okOut := r.rule(TextOut, attrs)
+		if !okIn || !okOut {
+			continue
+		}
+		inUSD := rulePerMillion(inRule)
+		outUSD := rulePerMillion(outRule)
+		prev := tiers[len(tiers)-1]
+		if inUSD == prev.InputUSD && outUSD == prev.OutputUSD {
+			continue
+		}
+		tiers = append(tiers, PriceTier{Above: cut.above, InputUSD: inUSD, OutputUSD: outUSD})
+	}
+	return tiers, true
+}
+
+func rulePerMillion(r Rule) float64 {
+	if r.PerN == 1_000_000 {
+		return r.Per
+	}
+	return r.Per * 1_000_000 / float64(r.PerN)
 }

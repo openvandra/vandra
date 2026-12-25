@@ -30,6 +30,27 @@ type Model struct {
 // the cache cost less than reading the same prompt uncached.
 type Cost struct{ USD, Saved float64 }
 
+// PriceTier is one prompt-size tier's per-million-token input and output USD
+// unit prices. Above is 0 for the base tier, or the prompt token threshold
+// above which this tier applies.
+type PriceTier struct {
+	Above     int64
+	InputUSD  float64
+	OutputUSD float64
+}
+
+// PriceTiers returns m's per-million-token input and output USD prices for
+// each prompt-size tier, deriving both unit prices from the same tier.
+func (m *Model) PriceTiers(at time.Time) ([]PriceTier, bool) {
+	if m.listed != nil {
+		return m.listed.priceTiers(at)
+	}
+	if m.rate == nil {
+		return nil, false
+	}
+	return m.rate.priceTiers()
+}
+
 // Cost prices t, used at at; false if a token it used has no price, or
 // the record leaves the price open, as a cache write of a lifetime it
 // does not say where the model has several.

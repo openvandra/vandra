@@ -3,10 +3,13 @@ package app
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/app/internal/prices"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -81,10 +84,12 @@ func boundedOwnProviders(list []*apppb.AgentOwnProvider, models []*apppb.Model) 
 	return out
 }
 
-// withFamilies sets each model's family from the prices in use, by the
-// model it runs as; the agent's default's by the model it stands for.
+// withFamilies sets each model's family and catalog price (when not already
+// stated by the agent) from the prices in use, by the model it runs as; the
+// agent's default's by the model it stands for.
 func (a *App) withFamilies(list []*apppb.Model) []*apppb.Model {
 	c := a.prices.Load()
+	now := time.Now()
 	for _, m := range list {
 		name := cmp.Or(m.GetResolved(), m.GetId())
 		if name == "" && m.GetStandsFor() != "" {
@@ -93,8 +98,48 @@ func (a *App) withFamilies(list []*apppb.Model) []*apppb.Model {
 			}
 		}
 		m.Family = truncate(c.Family(name), maxModelText)
+		if m.GetPrice() == "" && name != "" {
+			if price := modelPriceSummary(c, name, now); price != "" {
+				m.Price = truncate(price, maxModelText)
+			}
+		}
 	}
 	return list
+}
+
+func modelPriceSummary(c *prices.Prices, name string, at time.Time) string {
+	pm, ok := c.Lookup("", name)
+	if !ok {
+		return ""
+	}
+	tiers, ok := pm.PriceTiers(at)
+	if !ok || len(tiers) == 0 {
+		return ""
+	}
+	base := tiers[0]
+	summary := fmt.Sprintf("$%g/$%g per Mtok", base.InputUSD, base.OutputUSD)
+	if base.InputUSD == 0 && base.OutputUSD == 0 {
+		summary = "Free"
+	}
+	if len(tiers) == 1 {
+		return summary
+	}
+	extra := make([]string, 0, len(tiers)-1)
+	for _, t := range tiers[1:] {
+		extra = append(extra, fmt.Sprintf("$%g/$%g over %s", t.InputUSD, t.OutputUSD, formatTokenThreshold(t.Above)))
+	}
+	return summary + " (" + strings.Join(extra, ", ") + ")"
+}
+
+func formatTokenThreshold(n int64) string {
+	switch {
+	case n >= 1_000_000 && n%1_000_000 == 0:
+		return fmt.Sprintf("%dM", n/1_000_000)
+	case n >= 1_000 && n%1_000 == 0:
+		return fmt.Sprintf("%dk", n/1_000)
+	default:
+		return fmt.Sprintf("%d", n)
+	}
 }
 
 // chooseModel sets s to use provider, and model at effort among those it

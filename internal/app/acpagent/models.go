@@ -19,7 +19,8 @@ type KeptModels struct {
 	effort string
 	// probed says each model's levels are learned by probing it, so a
 	// model not yet probed has no levels rather than the default's.
-	probed bool
+	probed  bool
+	resolve func(raw string) (provider, model string)
 
 	mu   sync.Mutex
 	kept keptModels
@@ -72,6 +73,14 @@ func NewProbedModels(path, modelOption, effortOption, version string) *KeptModel
 		k.kept = keptModels{Version: version}
 	}
 	return k
+}
+
+// SetResolver configures a model id resolver used to populate Model.Resolved
+// for family grouping and catalog price lookup.
+func (k *KeptModels) SetResolver(fn func(raw string) (provider, model string)) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.resolve = fn
 }
 
 // Keep updates the remembered models and thinking levels from a session
@@ -241,7 +250,13 @@ func (k *KeptModels) Models(context.Context) ([]*apppb.Model, error) {
 		case !k.probed:
 			efforts = def
 		}
-		out = append(out, &apppb.Model{Id: m.ID, Name: m.Name, Efforts: efforts})
+		var resolved string
+		if k.resolve != nil {
+			if _, r := k.resolve(m.ID); r != "" && r != m.ID {
+				resolved = r
+			}
+		}
+		out = append(out, &apppb.Model{Id: m.ID, Name: m.Name, Resolved: resolved, Efforts: efforts})
 	}
 	return out, nil
 }

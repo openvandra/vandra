@@ -198,6 +198,7 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 		keySet:     id == "" && hasKey(checkEnv),
 		keptModels: acpagent.NewProbedModels(keptPath, modelOption, effortOption, a.cfg.AgyVersion),
 	}
+	rt.keptModels.SetResolver(ResolveModel)
 	rt.plan = &agyplan.Reader{
 		Path:    a.cfg.Path,
 		Version: a.cfg.AgyVersion,
@@ -242,6 +243,7 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 	inner.Used = func(u acp.PromptUsage) {
 		rt.plan.Spent(u.InputTokens, u.OutputTokens, u.ThoughtTokens, u.CachedReadTokens)
 	}
+	inner.ResolveModel = ResolveModel
 	inner.Started = func(ctx context.Context, out app.Output) error {
 		account, restrictions, err := rt.accountInfo()
 		if err != nil {

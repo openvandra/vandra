@@ -86,3 +86,31 @@ func TestANewSessionSaysTheDefaultsModelAndLevelsTogether(t *testing.T) {
 		t.Errorf("default levels kept from a session before: %v", models[0].GetEfforts())
 	}
 }
+
+func TestKeptModelsSetResolverPopulatesResolved(t *testing.T) {
+	k := NewKeptModels(filepath.Join(t.TempDir(), "kept.json"), "model", "thought_level")
+	k.SetResolver(func(raw string) (string, string) {
+		if raw == "gemini-pro-orchestrator-neon" {
+			return "google", "gemini-4-neon"
+		}
+		return "", raw
+	})
+	k.Keep(setupOf(t, `{"configOptions":[
+		{"id":"model","type":"select","currentValue":"gemini-pro-orchestrator-neon","options":[
+			{"value":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"},
+			{"value":"gemini-4-neon","name":"Gemini 4 Neon"}
+		]}]}`), true)
+	models, err := k.Models(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 3 {
+		t.Fatalf("models = %v", models)
+	}
+	if models[1].GetId() != "gemini-pro-orchestrator-neon" || models[1].GetResolved() != "gemini-4-neon" {
+		t.Errorf("orchestrator model = %v, want resolved gemini-4-neon", models[1])
+	}
+	if models[2].GetId() != "gemini-4-neon" || models[2].GetResolved() != "" {
+		t.Errorf("direct model = %v, want empty resolved", models[2])
+	}
+}
