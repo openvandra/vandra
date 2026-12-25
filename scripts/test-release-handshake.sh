@@ -9,6 +9,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/vandra-handshake.XXXXXX")
 runner_pid=""
 cleanup() {
   status=$?
+  trap '' HUP INT TERM
   trap - EXIT
   if [ -n "$runner_pid" ]; then
     kill -TERM "$runner_pid" 2>/dev/null || true
@@ -40,37 +41,80 @@ stage candidate "$1" "$2" "${5:-}"
 stage previous "$3" "$4"
 
 timeout_secs="${VANDRA_HANDSHAKE_TIMEOUT:-420}"
+grace_secs="${VANDRA_HANDSHAKE_GRACE:-12}"
+kill_wait_secs="${VANDRA_HANDSHAKE_KILL_WAIT:-5}"
 node --input-type=module -e '
   import { spawn } from "node:child_process";
-  const seconds = Number(process.argv[1]);
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    console.error(`test-release-handshake: invalid timeout ${process.argv[1]}`);
-    process.exit(2);
-  }
-  const child = spawn("/bin/sh", ["-eu", "-c", process.argv[2]], {
-    cwd: process.argv[3],
+  const parsePositive = (raw, name) => {
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value <= 0) {
+      console.error(`test-release-handshake: invalid ${name} ${raw}`);
+      process.exit(2);
+    }
+    return value;
+  };
+  const timeoutSecs = parsePositive(process.argv[1], "timeout");
+  const graceMs = parsePositive(process.argv[2], "grace") * 1000;
+  const killWaitMs = parsePositive(process.argv[3], "kill-wait") * 1000;
+  const child = spawn("/bin/sh", ["-eu", "-c", process.argv[4]], {
+    cwd: process.argv[5],
     stdio: "inherit",
     detached: true,
   });
+  const pgid = child.pid;
   let timedOut = false;
   let signaled = false;
+  let reaping = null;
+  let finishing = false;
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const killGroup = (sig) => {
-    try { process.kill(-child.pid, sig); } catch {}
+    try { process.kill(-pgid, sig); } catch {}
   };
-  const terminate = (delayMs) => {
-    killGroup("SIGTERM");
-    setTimeout(() => killGroup("SIGKILL"), delayMs).unref();
+  const groupAlive = () => {
+    try {
+      process.kill(-pgid, 0);
+      return true;
+    } catch (err) {
+      return Boolean(err && err.code !== "ESRCH");
+    }
   };
+  const waitGroupGone = async (maxMs) => {
+    const deadline = Date.now() + maxMs;
+    while (Date.now() < deadline) {
+      if (!groupAlive()) return true;
+      await sleep(50);
+    }
+    return !groupAlive();
+  };
+  const reapGroup = () => {
+    if (reaping) return reaping;
+    reaping = (async () => {
+      killGroup("SIGTERM");
+      if (await waitGroupGone(graceMs)) return;
+      killGroup("SIGKILL");
+      await waitGroupGone(killWaitMs);
+    })();
+    return reaping;
+  };
+  const finish = (code) => {
+    if (finishing) return;
+    finishing = true;
+    clearTimeout(timer);
+    void reapGroup().finally(() => process.exit(code));
+  };
+
   const timer = setTimeout(() => {
     timedOut = true;
-    console.error(`test-release-handshake: timed out after ${seconds}s`);
-    terminate(5000);
-  }, seconds * 1000);
+    console.error(`test-release-handshake: timed out after ${timeoutSecs}s`);
+    finish(124);
+  }, timeoutSecs * 1000);
   timer.unref();
+
   for (const sig of ["SIGHUP", "SIGINT", "SIGTERM"]) {
     process.on(sig, () => {
       signaled = true;
-      terminate(3000);
+      finish(1);
     });
   }
   child.on("error", (err) => {
@@ -80,18 +124,25 @@ node --input-type=module -e '
   });
   child.on("exit", (code, signal) => {
     clearTimeout(timer);
-    if (timedOut) process.exit(124);
-    if (signaled || signal) process.exit(1);
+    if (timedOut || signaled || finishing) return;
+    if (groupAlive()) killGroup("SIGKILL");
+    if (signal) process.exit(1);
     process.exit(code ?? 1);
   });
-' "$timeout_secs" '
+' "$timeout_secs" "$grace_secs" "$kill_wait_secs" '
   npm ci --ignore-scripts --no-audit --no-fund --userconfig /dev/null
   /usr/bin/sandbox-exec -p '\''(version 1)(allow default)(deny network-outbound)
     (allow network-outbound (remote ip "localhost:*") (remote unix-socket))'\'' node release.mjs
 ' "$work" &
 runner_pid=$!
+set +e
 wait "$runner_pid"
+rc=$?
+set -e
 runner_pid=""
+if [ "$rc" -ne 0 ]; then
+  exit "$rc"
+fi
 
 unchanged() {
   cmp "$2" "$work/$1/Vandra.app.zip"
