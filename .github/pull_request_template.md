@@ -16,3 +16,7 @@
 ## Screenshots
 
 <!-- For UI changes, attach screenshots with credentials and personal information removed. -->
+
+## Rollout and compatibility
+
+<!-- Note any upgrade steps or compatibility effects, if applicable. -->
