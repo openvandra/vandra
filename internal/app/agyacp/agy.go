@@ -123,7 +123,7 @@ var levels = []*apppb.PermissionLevel{
 	{Id: "plan", Label: "Plan", Description: "Plans before doing anything", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
 	{Id: "default", Label: "Default", Description: "Asks before edits and commands, as agy's settings say", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK, Default: true},
 	{Id: "accept-edits", Label: "Accept edits", Description: "Edits files in the workspace without asking", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
-	{Id: "auto", Label: "Auto", Description: "Edits and runs safe commands without asking; asks before irreversible actions", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
+	{Id: "auto", Label: "Auto", Description: "Edits without asking and runs safe commands when Auto is available", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
 }
 
 var (
@@ -230,6 +230,9 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 	for _, l := range levels {
 		inner.Modes[l.GetId()] = l.GetId()
 	}
+	// Auto requires a terminal sandbox and is not offered on every host.
+	// The Node still decides each command approval in Dangerous.
+	inner.ModeFallback = map[string]string{"auto": "accept-edits"}
 	inner.ModelOption, inner.EffortOption = modelOption, effortOption
 	inner.Setup = rt.setup
 	inner.Config = rt.keptModels.KeepConfig

@@ -79,6 +79,9 @@ type Agent struct {
 	// asking as the agent decides.
 	Levels []*apppb.PermissionLevel
 	Modes  map[string]string
+	// ModeFallback names a less permissive mode to use when a session
+	// explicitly offers it and omits the requested mode.
+	ModeFallback map[string]string
 	// ModelOption and EffortOption name the select config option IDs or
 	// categories a session's model and effort set; empty, they cannot be
 	// chosen.
@@ -357,7 +360,7 @@ func (a *Agent) Update(n acp.SessionNotification) {
 		// The mode a level is put in force by is compared with this, so it
 		// follows every move the agent makes, in a turn or not.
 		if p := a.cur.Load(); p != nil {
-			p.open.setMode(n.SessionID, n.Update.CurrentModeID)
+			n.Update.CurrentModeID = p.open.reportedMode(n.SessionID, n.Update.CurrentModeID)
 		}
 	case acp.UpdateConfig:
 		if p := a.cur.Load(); p != nil {

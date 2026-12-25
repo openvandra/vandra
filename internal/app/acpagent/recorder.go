@@ -409,8 +409,12 @@ func (r *recorder) permit(ctx context.Context, q acp.RequestPermissionRequest) (
 	}
 	reject := ""
 	for _, o := range q.Options {
-		kind := apppb.OptionKind_OPTION_KIND_ALLOW_ONCE
-		if o.Kind == acp.RejectOnce || o.Kind == acp.RejectAlways {
+		// Only a one-time grant is eligible for automatic approval.
+		kind := apppb.OptionKind_OPTION_KIND_UNSPECIFIED
+		switch o.Kind {
+		case acp.AllowOnce:
+			kind = apppb.OptionKind_OPTION_KIND_ALLOW_ONCE
+		case acp.RejectOnce, acp.RejectAlways:
 			kind = apppb.OptionKind_OPTION_KIND_REJECT
 			if reject == "" {
 				reject = o.OptionID

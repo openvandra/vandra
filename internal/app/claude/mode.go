@@ -15,7 +15,7 @@ var levels = []*apppb.PermissionLevel{
 	{Id: "plan", Label: "Plan", Description: "Reads and plans; changes nothing until a plan is approved", Risk: apppb.PermissionRisk_PERMISSION_RISK_READ_ONLY},
 	{Id: "default", Label: "Ask", Description: "Asks before editing files or running commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_ASK, Default: true},
 	{Id: "acceptEdits", Label: "Accept edits", Description: "Edits files without asking; asks before running commands", Risk: apppb.PermissionRisk_PERMISSION_RISK_AUTO_EDIT},
-	{Id: "bypassPermissions", Label: "Full access", Description: "Does anything without asking", Risk: apppb.PermissionRisk_PERMISSION_RISK_FULL},
+	{Id: "bypassPermissions", Label: "Full access", Description: "Uses Claude Code's full access. Choose Dangerous to approve remaining tool prompts", Risk: apppb.PermissionRisk_PERMISSION_RISK_FULL},
 }
 
 func (*Agent) Permissions() []*apppb.PermissionLevel { return levels }

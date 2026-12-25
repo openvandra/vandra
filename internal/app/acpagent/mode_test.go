@@ -957,3 +957,36 @@ func TestProbeFlightCoalescingAndCancellation(t *testing.T) {
 		}
 	})
 }
+
+func TestFallbackEchoDoesNotChangeTheRequestedLevel(t *testing.T) {
+	opened := newOpenSessions()
+	opened.add("s", acp.SessionSetup{Modes: &acp.SessionModeState{
+		CurrentModeID: "default", AvailableModes: []acp.SessionMode{{ID: "default"}, {ID: "edit"}},
+	}}, map[string]string{"auto": "edit"})
+	if got := opened.targetMode("s", "auto"); got != "edit" {
+		t.Fatalf("fallback %q", got)
+	}
+	if got := opened.reportedMode("s", "edit"); got != "auto" {
+		t.Fatalf("echo lowered the requested level to %q", got)
+	}
+	if got := opened.reportedMode("s", "default"); got != "default" {
+		t.Fatalf("agent's move was lost: %q", got)
+	}
+	if got := opened.reportedMode("s", "edit"); got != "edit" {
+		t.Fatalf("stale fallback after agent's move: %q", got)
+	}
+}
+
+func TestPersistentPermissionIsNeverOfferedAsAllowOnce(t *testing.T) {
+	out := &output{asked: make(chan *apppb.Request, 1), answer: func(*apppb.Request) app.Answer { return app.Answer{Option: "once"} }}
+	r := newRecorder(&Agent{}, io.Discard, out)
+	res, err := r.permit(ctx(t), acp.RequestPermissionRequest{ToolCall: acp.SessionUpdate{ToolCallID: "c"},
+		Options: []acp.PermissionOption{{OptionID: "always", Kind: acp.AllowAlways}, {OptionID: "once", Kind: acp.AllowOnce}}})
+	if err != nil || res.OptionID != "once" {
+		t.Fatalf("choice %+v, %v", res, err)
+	}
+	opts := (<-out.asked).GetPermission().GetOptions()
+	if len(opts) != 2 || opts[0].GetKind() == apppb.OptionKind_OPTION_KIND_ALLOW_ONCE || opts[1].GetKind() != apppb.OptionKind_OPTION_KIND_ALLOW_ONCE {
+		t.Fatalf("options %v", opts)
+	}
+}
