@@ -131,5 +131,5 @@ func (a *App) poolMembers(tx state.Tx, p providerPool) ([]poolMember, error) {
 }
 
 func poolProvider(p *apppb.Provider) bool {
-	return p.GetExitId() == "" && (p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT || p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT)
+	return p.GetExitId() == "" && !isLocalAgentAccount(p.GetKind()) && (p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT || p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT)
 }

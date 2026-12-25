@@ -376,7 +376,7 @@ func TestGuestMethodPermissionMatrix(t *testing.T) {
 	}
 
 	// 6. EVERY channel is refused to MANAGE guest!
-	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, voiceDictateChannel, "agent.signIn", bridgeChannel, resumeChannel} {
+	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, voiceDictateChannel, "agent.signIn", "provider.signIn", bridgeChannel, resumeChannel} {
 		ch, err := manageCl.OpenChannel(ctx, name, nil)
 		if err == nil {
 			_, err = ch.Recv(ctx)

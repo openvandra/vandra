@@ -52,7 +52,7 @@ func TestAuthorizeAdmitsEachCallerToWhatIsDeclaredForIt(t *testing.T) {
 		{state.KindCommand, "admission.configure admission.setPassword exit.offer exit.revoke exit.setExpiry exit.setParticipation exit.setErrors device.invite device.handoff pairing.answer router.save token.create token.revoke session.watch", "device"},
 		{state.KindQuery, "exit.hostEngines file.read", "device"},
 		{state.KindReadBlob, "file/00", "device"},
-		{state.KindOpenChannel, "terminal.view", "device"},
+		{state.KindOpenChannel, "terminal.view provider.signIn", "device"},
 		{state.KindQuery, "session.list session.read session.follow bridge.engines", anyDevice + " node"},
 		{state.KindCommand, "session.follow", anyDevice + " node"},
 		{state.KindQuery, "node.inspectUpdate provider.pull provider.stamps provider.changed provider.cleanup cloudflare.shared node.build antigravity.shared childDefaults.shared exit.shared session.act message.party voice.route", "node"},

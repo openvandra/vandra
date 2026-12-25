@@ -22,7 +22,7 @@ func (q limitsLister) Query(ctx context.Context, _ keywire.Peer, _ []byte) ([]by
 	var ids []string
 	if err := a.eachEntity(ctx, providers, func(b []byte) {
 		p := &apppb.Provider{}
-		if proto.Unmarshal(b, p) == nil && (p.ExitId != "" || p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT) {
+		if proto.Unmarshal(b, p) == nil && (p.ExitId != "" || p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT || isLocalAgentAccount(p.GetKind())) {
 			ids = append(ids, p.Id)
 		}
 	}); err != nil {
@@ -73,6 +73,11 @@ func (q limitsLister) Query(ctx context.Context, _ keywire.Peer, _ []byte) ([]by
 				}
 				plan, err = a.exitPlan(tx, p, now)
 			case p.Kind == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT:
+				plan, err = localPlan(tx, id, p.Name, now)
+			case isLocalAgentAccount(p.GetKind()):
+				if p.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+					continue
+				}
 				plan, err = localPlan(tx, id, p.Name, now)
 			}
 			if err != nil {

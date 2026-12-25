@@ -3,11 +3,14 @@ package agyacp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/app/acp"
 	"github.com/Bowl42/vandra/internal/apppb"
 )
 
@@ -121,16 +124,16 @@ func readSettings(path string) (settings, bool) {
 }
 
 // account is the account kind as a person would name it.
-func account(k Kind, tier Tier) *apppb.AgentAccount {
+func account(k Kind, tier Tier, email string) *apppb.AgentAccount {
 	switch k {
 	case KindGoogle:
 		label := "Google account"
 		if tier.Name != "" {
 			label = tier.Name
 		}
-		return &apppb.AgentAccount{Label: label}
+		return &apppb.AgentAccount{Label: label, Email: email}
 	case KindEnterprise:
-		return &apppb.AgentAccount{Label: "Gemini Enterprise"}
+		return &apppb.AgentAccount{Label: "Gemini Enterprise", Email: email}
 	case KindAPIKey:
 		return &apppb.AgentAccount{Label: "Gemini API key"}
 	case KindPlatform:
@@ -163,4 +166,58 @@ func Restrictions(k Kind) *apppb.AgentRestrictions {
 		Restricted: true,
 		Reason:     "Vandra cannot tell how Antigravity signs in, so it runs no sessions with it.",
 	}
+}
+
+// parseStatusOutput extracts the signed-in email from `agy login --status`
+// standard output (e.g. "Signed in as <email> (Google OAuth)." or
+// "Signed in as <email>.").
+func parseStatusOutput(stdout []byte) (email string, signedIn bool) {
+	for _, raw := range strings.Split(string(stdout), "\n") {
+		line := strings.TrimSpace(raw)
+		rest, ok := strings.CutPrefix(line, "Signed in as ")
+		if !ok {
+			continue
+		}
+		if fields := strings.Fields(rest); len(fields) > 0 {
+			cand := strings.TrimRight(fields[0], ".,;:)")
+			if validEmail(cand) {
+				return cand, true
+			}
+		}
+		return "", true
+	}
+	return "", false
+}
+
+func validEmail(s string) bool {
+	if s == "" || len(s) > 256 || !strings.Contains(s, "@") {
+		return false
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// classifyTurnError wraps agy's authentication failure (-32000 Authentication
+// required) as ErrOAuthExpired, adding ErrSignedOut only for the default
+// login so an added account expiry never marks the default login signed out.
+func classifyTurnError(accountID string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var rpcErr *acp.RPCError
+	if !errors.As(err, &rpcErr) || rpcErr.Code != -32000 {
+		return err
+	}
+	msg := strings.ToLower(rpcErr.Message)
+	if !strings.Contains(msg, "authentication required") && !strings.Contains(msg, "not signed in") && !strings.Contains(msg, "unauthenticated") {
+		return err
+	}
+	if accountID == "" {
+		return fmt.Errorf("%w: %w", errors.Join(app.ErrOAuthExpired, app.ErrSignedOut), err)
+	}
+	return fmt.Errorf("%w: %w", app.ErrOAuthExpired, err)
 }

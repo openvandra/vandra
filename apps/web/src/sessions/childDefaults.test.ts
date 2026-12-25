@@ -1,7 +1,15 @@
 import { create } from "@bufbuild/protobuf";
-import { AgentSchema, ChildDefaultsSchema } from "@vandra/app";
+import { AgentSchema, ChildDefaultsSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
-import { factOf, formOf, initOf, levelsOf, withModel, withRow } from "./childDefaults.ts";
+import {
+  factOf,
+  formOf,
+  initOf,
+  levelsOf,
+  networkChoices,
+  withModel,
+  withRow,
+} from "./childDefaults.ts";
 
 const codex = create(AgentSchema, {
   id: "codex",
@@ -78,5 +86,18 @@ describe("child defaults", () => {
     expect(withModel(codex, [], { effort: "low" }, { provider: "", model: "astra" }).effort).toBe(
       "low",
     );
+  });
+
+  it("excludes local agent accounts and bridges from shared child default providers", () => {
+    const shared = create(ProviderSchema, { id: "shared", kind: ProviderKind.ENDPOINT });
+    const bridge = create(ProviderSchema, { id: "br", kind: ProviderKind.BRIDGE });
+    const localAcct = create(ProviderSchema, {
+      id: "local-agy",
+      kind: ProviderKind.AGENT_ACCOUNT,
+      local: true,
+      agent: "agy-acp",
+    });
+    const choices = networkChoices([{ agents: [codex], providers: [shared, bridge, localAcct] }]);
+    expect(choices.providers.map((p) => p.id)).toEqual(["shared"]);
   });
 });

@@ -1399,7 +1399,18 @@ export const ja = {
   "providers.title": "プロバイダー",
   "providers.services": "サービス",
   "providers.compatible": "互換性あり",
-  "providers.accounts": "Claude アカウント",
+  "providers.accounts": "アカウント",
+  "providers.agentAccountName": "{agent} アカウント",
+  "providers.accountSignIn": "サインイン",
+  "providers.reSignIn": "再サインイン",
+  "providers.signInStarting": "サインインを開始しています…",
+  "providers.signInStepOpen":
+    "ブラウザでサインインリンクを開き、認可コードまたはコールバック URL を下に貼り付けてください。",
+  "providers.signInCodePlaceholder": "認可コードまたはコールバック URL",
+  "providers.signInSubmit": "続行",
+  "providers.signInSubmitting": "サインイン中…",
+  "providers.signInFailedGeneric": "サインインに失敗しました。",
+  "providers.agentAccountLocalHint": "このマシンにのみ保存され、他のマシンには共有されません。",
   "providers.add": "追加",
   "providers.own": "独自設定",
   "providers.ownOff": "オフ",
@@ -1428,6 +1439,8 @@ export const ja = {
   "providers.deleteTitle": "{name} を削除しますか？",
   "providers.deleteHint":
     "キーはすべてのマシンから削除されます。そのキーを使用している会話には別のプロバイダーが必要です。",
+  "providers.deleteAgentAccountHint":
+    "このマシン上のこのアカウントの分離ログインのみを削除します。エージェントの既定サインインは変更されません。",
   "providers.noAgents": "このマシンではプロバイダーを使用できるエージェントがありません",
   "providers.name": "名前",
   "providers.baseUrl": "ベース URL",
@@ -1473,6 +1486,9 @@ export const ja = {
     "{chosen} を選択済み。次のメッセージから適用されます（現在は {running} で実行中）",
   "permission.autoApproved": "自動で許可しました: {title}",
   "draft.noAgent": "Node は会話を開始するためのエージェントを提供していません。",
+  "draft.accountRemoved": "選択したアカウントは削除されました。別のアカウントを選択してください。",
+  "draft.accountSignedOut":
+    "選択したアカウントはサインアウト済みです。サインインするか別のアカウントを選択してください。",
   "session.send": "送信",
   "notice.done": "完了",
   "notice.failed": "失敗：{error}",

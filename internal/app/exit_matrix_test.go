@@ -82,7 +82,7 @@ func TestExitOperationRefusalMatrix(t *testing.T) {
 			mustDenyExitOperation(t, err)
 		})
 	}
-	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, voiceDictateChannel, "agent.signIn"} {
+	for _, name := range []string{browserViewChannel, "terminal.view", commandOutputChannel, voiceDictateChannel, "agent.signIn", "provider.signIn"} {
 		t.Run("channel/"+name, func(t *testing.T) {
 			ch, err := cl.OpenChannel(f.ctx, name, nil)
 			if err == nil {

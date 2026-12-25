@@ -1,0 +1,305 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Bowl42/vandra/internal/app"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+func TestProvidersListShowsLocalAgentAccountDetails(t *testing.T) {
+	list, err := json.Marshal([]app.ProviderInfo{
+		{
+			ID:           "aaaaaaaaaaaaaaaaaaaaaaaaaa",
+			Name:         "Work\x1b[31m",
+			Kind:         "agent_account",
+			Local:        true,
+			Agent:        "agy-acp",
+			Email:        "work@example.com",
+			AccountLabel: "Google AI Pro",
+			AccountState: "ready",
+			Models:       []string{"gemini-2.5-pro"},
+		},
+		{
+			ID:       "bbbbbbbbbbbbbbbbbbbbbbbbbb",
+			Name:     "Relay",
+			Kind:     "endpoint",
+			BaseURL:  "https://relay.example",
+			Dialects: []string{"anthropic.messages"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	cli := providerClient{
+		ask: func(_, req string) (string, error) {
+			if req != "providers" {
+				t.Fatalf("unexpected ask %q", req)
+			}
+			return string(list), nil
+		},
+	}
+	if err := runProvidersIO(t.Context(), []string{"--dir", t.TempDir()}, strings.NewReader(""), &stdout, &stderr, cli); err != nil {
+		t.Fatal(err)
+	}
+	got := stdout.String()
+	if strings.Contains(got, "\x1b") {
+		t.Fatalf("terminal escape not sanitized: %q", got)
+	}
+	for _, want := range []string{"agent_account", "agy-acp", "Google AI Pro", "work@example.com", "ready", "gemini-2.5-pro", "Relay"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("list output missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestProvidersAddLocalAccountWithInteractiveSignInAndNoLogin(t *testing.T) {
+	var savedID string
+	var gotCode string
+	cli := providerClient{
+		call: func(_, name string, req []byte) ([]byte, error) {
+			if name != "provider.save" {
+				t.Fatalf("unexpected call %q", name)
+			}
+			var m apppb.SaveProvider
+			if err := protojson.Unmarshal(req, &m); err != nil {
+				t.Fatal(err)
+			}
+			if m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT || !m.GetLocal() || m.GetAgent() != "agy-acp" || m.GetName() != "Work" {
+				t.Fatalf("unexpected save: %+v", &m)
+			}
+			savedID = m.GetId()
+			return []byte("{}"), nil
+		},
+		stream: func(_ context.Context, _, name string, req []byte, input io.Reader, output io.Writer) error {
+			if name != "provider.signIn" {
+				t.Fatalf("unexpected stream %q", name)
+			}
+			var open apppb.ProviderSignIn
+			if err := protojson.Unmarshal(req, &open); err != nil {
+				t.Fatal(err)
+			}
+			if open.GetProvider() != savedID {
+				t.Fatalf("signIn provider = %q, want %q", open.GetProvider(), savedID)
+			}
+			ev1, _ := protojson.Marshal(&apppb.ProviderSignInEvent{
+				Event: &apppb.ProviderSignInEvent_Challenge{
+					Challenge: &apppb.AgentSignInChallenge{Url: "https://accounts.google.com/o/oauth2/v2/auth?state=synthetic"},
+				},
+			})
+			_, _ = output.Write(append(ev1, '\n'))
+			line, err := bufio.NewReader(input).ReadString('\n')
+			if err != nil {
+				return err
+			}
+			var reply apppb.ProviderSignInReply
+			if err := protojson.Unmarshal([]byte(line), &reply); err != nil {
+				return err
+			}
+			gotCode = reply.GetCode()
+			ev2, _ := protojson.Marshal(&apppb.ProviderSignInEvent{
+				Event: &apppb.ProviderSignInEvent_Done{Done: &apppb.AgentSignInDone{SignedIn: true}},
+			})
+			_, _ = output.Write(append(ev2, '\n'))
+			return nil
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := runProvidersIO(t.Context(), []string{"add", "--agent", "agy-acp", "--dir", t.TempDir(), "Work"}, strings.NewReader("synthetic-auth-code-123\n"), &stdout, &stderr, cli); err != nil {
+		t.Fatal(err)
+	}
+	if savedID == "" || gotCode != "synthetic-auth-code-123" {
+		t.Fatalf("savedID=%q gotCode=%q", savedID, gotCode)
+	}
+	if !strings.Contains(stdout.String(), "https://accounts.google.com/o/oauth2/v2/auth?state=synthetic") || !strings.Contains(stdout.String(), "Signed in.") {
+		t.Fatalf("unexpected stdout:\n%s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), gotCode) || strings.Contains(stderr.String(), gotCode) {
+		t.Fatalf("authorization code leaked to output")
+	}
+
+	// --no-login must not open provider.signIn.
+	streamCalled := false
+	cli.stream = func(context.Context, string, string, []byte, io.Reader, io.Writer) error {
+		streamCalled = true
+		return nil
+	}
+	stdout.Reset()
+	if err := runProvidersIO(t.Context(), []string{"add", "--agent", "agy-acp", "--no-login", "--dir", t.TempDir(), "Work"}, strings.NewReader(""), &stdout, &stderr, cli); err != nil {
+		t.Fatal(err)
+	}
+	if streamCalled {
+		t.Fatal("--no-login unexpectedly opened sign-in stream")
+	}
+}
+
+func TestProvidersAddRejectsConflictingFlags(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := runProvidersIO(t.Context(), []string{"add", "--agent", "agy-acp", "--url", "https://example.invalid", "Bad"}, strings.NewReader(""), &stdout, &stderr, providerClient{}); err == nil {
+		t.Fatal("accepted --agent with --url")
+	}
+	if err := runProvidersIO(t.Context(), []string{"add", "--no-login", "Bad"}, strings.NewReader(""), &stdout, &stderr, providerClient{}); err == nil {
+		t.Fatal("accepted --no-login without --agent")
+	}
+}
+
+func TestProvidersRenameRemoveAndResolveErrors(t *testing.T) {
+	rows := []app.ProviderInfo{
+		{ID: "acct-1", Name: "Work", Kind: "agent_account", Local: true, Agent: "agy-acp", UpdatedMs: 123, KeyVersion: "kv-1"},
+		{ID: "acct-2", Name: "Dup", Kind: "agent_account", Local: true, Agent: "agy-acp", UpdatedMs: 456, KeyVersion: "kv-2"},
+		{ID: "acct-3", Name: "Dup", Kind: "agent_account", Local: true, Agent: "agy-acp", UpdatedMs: 789, KeyVersion: "kv-3"},
+		{ID: "relay-1", Name: "Relay", Kind: "endpoint"},
+	}
+	rowsJSON, _ := json.Marshal(rows)
+
+	var lastMethod string
+	var lastBody []byte
+	var nextCallErr error
+	cli := providerClient{
+		ask: func(_, _ string) (string, error) { return string(rowsJSON), nil },
+		call: func(_, name string, req []byte) ([]byte, error) {
+			lastMethod, lastBody = name, append([]byte(nil), req...)
+			return []byte("{}"), nextCallErr
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	// Rename by unique name preserves agent/kind/local.
+	if err := runProvidersIO(t.Context(), []string{"rename", "--dir", t.TempDir(), "Work", "Work Renamed"}, strings.NewReader(""), &stdout, &stderr, cli); err != nil {
+		t.Fatal(err)
+	}
+	if lastMethod != "provider.save" {
+		t.Fatalf("method = %q, want provider.save", lastMethod)
+	}
+	var saved apppb.SaveProvider
+	if err := protojson.Unmarshal(lastBody, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.GetId() != "acct-1" || saved.GetName() != "Work Renamed" || saved.GetAgent() != "agy-acp" || !saved.GetLocal() || saved.GetKind() != apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT {
+		t.Fatalf("unexpected rename save: %+v", &saved)
+	}
+
+	// Remove sends expected revision and surfaces busy rejections cleanly.
+	nextCallErr = errors.New("busy: account has a running turn")
+	if err := runProvidersIO(t.Context(), []string{"remove", "--dir", t.TempDir(), "acct-1"}, strings.NewReader(""), &stdout, &stderr, cli); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("remove error = %v, want busy", err)
+	}
+	var del apppb.DeleteProvider
+	if err := protojson.Unmarshal(lastBody, &del); err != nil {
+		t.Fatal(err)
+	}
+	if del.GetId() != "acct-1" || del.GetExpected().GetUpdatedMs() != 123 || del.GetExpected().GetKeyVersion() != "kv-1" {
+		t.Fatalf("unexpected delete payload: %+v", &del)
+	}
+
+	// Ambiguous name, missing account, and non-agent-account ID all fail clearly.
+	nextCallErr = nil
+	if err := runProvidersIO(t.Context(), []string{"remove", "--dir", t.TempDir(), "Dup"}, strings.NewReader(""), &stdout, &stderr, cli); err == nil || !strings.Contains(err.Error(), "more than one") {
+		t.Fatalf("duplicate name err = %v", err)
+	}
+	if err := runProvidersIO(t.Context(), []string{"remove", "--dir", t.TempDir(), "missing"}, strings.NewReader(""), &stdout, &stderr, cli); err == nil || !strings.Contains(err.Error(), "no local agent account") {
+		t.Fatalf("missing err = %v", err)
+	}
+	if err := runProvidersIO(t.Context(), []string{"login", "--dir", t.TempDir(), "relay-1"}, strings.NewReader(""), &stdout, &stderr, cli); err == nil || !strings.Contains(err.Error(), "not a local agent account") {
+		t.Fatalf("non-agent-account err = %v", err)
+	}
+}
+
+func TestProvidersLoginFailureReturnsSanitizedProblem(t *testing.T) {
+	rowsJSON, _ := json.Marshal([]app.ProviderInfo{
+		{ID: "acct-1", Name: "Work", Kind: "agent_account", Local: true, Agent: "agy-acp"},
+	})
+	cli := providerClient{
+		ask: func(_, _ string) (string, error) { return string(rowsJSON), nil },
+		stream: func(_ context.Context, _, _ string, _ []byte, _ io.Reader, output io.Writer) error {
+			ev, _ := protojson.Marshal(&apppb.ProviderSignInEvent{
+				Event: &apppb.ProviderSignInEvent_Done{Done: &apppb.AgentSignInDone{SignedIn: false, Problem: "account already signing in"}},
+			})
+			_, _ = output.Write(append(ev, '\n'))
+			return nil
+		},
+	}
+	var stdout, stderr bytes.Buffer
+	err := runProvidersIO(t.Context(), []string{"login", "--dir", t.TempDir(), "Work"}, strings.NewReader(""), &stdout, &stderr, cli)
+	if err == nil || !strings.Contains(err.Error(), "account already signing in") {
+		t.Fatalf("login err = %v", err)
+	}
+}
+
+func TestProvidersRenameAndRemoveWriteFlagErrorsToStderr(t *testing.T) {
+	for _, sub := range []string{"rename", "remove"} {
+		var stdout, stderr bytes.Buffer
+		err := runProvidersIO(t.Context(), []string{sub, "--unknown-flag"}, strings.NewReader(""), &stdout, &stderr, providerClient{})
+		if err == nil {
+			t.Fatalf("%s accepted unknown flag", sub)
+		}
+		if stdout.Len() != 0 || !strings.Contains(stderr.String(), "unknown-flag") {
+			t.Fatalf("%s flag error output: stdout=%q stderr=%q", sub, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestProvidersLoginCancelWhileWaitingForCode(t *testing.T) {
+	rowsJSON, _ := json.Marshal([]app.ProviderInfo{
+		{ID: "acct-1", Name: "Work", Kind: "agent_account", Local: true, Agent: "agy-acp"},
+	})
+	challengeSent := make(chan struct{})
+	streamClosed := make(chan struct{})
+	cli := providerClient{
+		ask: func(_, _ string) (string, error) { return string(rowsJSON), nil },
+		stream: func(ctx context.Context, _, _ string, _ []byte, _ io.Reader, output io.Writer) error {
+			defer close(streamClosed)
+			ev, _ := protojson.Marshal(&apppb.ProviderSignInEvent{
+				Event: &apppb.ProviderSignInEvent_Challenge{
+					Challenge: &apppb.AgentSignInChallenge{Url: "https://accounts.google.com/o/oauth2/v2/auth?state=cancel"},
+				},
+			})
+			_, _ = output.Write(append(ev, '\n'))
+			close(challengeSent)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	}
+
+	inR, inW := io.Pipe()
+	t.Cleanup(func() {
+		_ = inW.Close()
+		_ = inR.Close()
+	})
+	signCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var stdout, stderr bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- runProvidersIO(signCtx, []string{"login", "--dir", t.TempDir(), "Work"}, inR, &stdout, &stderr, cli)
+	}()
+
+	<-challengeSent
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("runProvidersIO hung waiting for code input after context cancel")
+	}
+	select {
+	case <-streamClosed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("sign-in stream was not torn down after cancel")
+	}
+}

@@ -61,10 +61,11 @@ type Plugin struct {
 	// for all, as when the plugin starts again; registered again then.
 	settled func(id string)
 
-	outs    sync.Map // out id → app.Output
-	signIns sync.Map // out id → func(app.SignInChallenge) error
-	bridges sync.Map // out id → func(*apppb.BridgeEvent) error
-	nextOut atomic.Int64
+	outs           sync.Map // out id → app.Output
+	signIns        sync.Map // out id → func(app.SignInChallenge) error
+	accountSignIns sync.Map // out id → func(context.Context, app.SignInChallenge) (string, error)
+	bridges        sync.Map // out id → func(*apppb.BridgeEvent) error
+	nextOut        atomic.Int64
 }
 
 // ErrStartupPanic identifies a fault in the plugin's code, reported as it
@@ -389,6 +390,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return info.GetInlineFiles()
 	case reflect.TypeFor[app.Provided]():
 		return len(info.GetProviderDialects()) > 0 || info.GetClaudeAccount()
+	case reflect.TypeFor[app.AgentAccounts]():
+		return info.GetAgentAccounts() || has(capAgentAccounts)
 	}
 	return false
 }
@@ -837,6 +840,25 @@ func (p *Plugin) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		return nil, v.(func(app.SignInChallenge) error)(ch)
 	}
+	if method == "output/account-sign-in" {
+		var in apppb.PluginSignInChallenge
+		if err := decode(params, &in); err != nil {
+			return nil, err
+		}
+		v, ok := p.accountSignIns.Load(in.GetOut())
+		if !ok {
+			return nil, fmt.Errorf("agentplugin: no account sign-in open as %q", in.GetOut())
+		}
+		ch := app.SignInChallenge{URL: in.GetUrl(), Code: in.GetCode()}
+		if in.GetExpiresMs() > 0 {
+			ch.Expires = time.UnixMilli(in.GetExpiresMs())
+		}
+		code, err := v.(func(context.Context, app.SignInChallenge) (string, error))(ctx, ch)
+		if err != nil {
+			return nil, err
+		}
+		return &apppb.PluginSignInCode{Code: code}, nil
+	}
 	if method == "output/bridge" {
 		var in apppb.PluginBridgeEvent
 		if err := decode(params, &in); err != nil {
@@ -972,4 +994,39 @@ func (p *Plugin) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 
 func (p *Plugin) DiscoverModels(ctx context.Context) error {
 	return p.call(ctx, "discoverModels", &apppb.PluginEmpty{}, &apppb.PluginEmpty{})
+}
+
+func (p *Plugin) AgentAccounts() bool {
+	info := p.about()
+	return info.GetAgentAccounts() || slices.Contains(info.GetCapabilities(), capAgentAccounts)
+}
+
+func (p *Plugin) AccountPlanLimits(ctx context.Context, pr *app.Provider, afterTurn bool) ([]*apppb.LimitWindow, error) {
+	var got apppb.PluginLimits
+	if err := p.call(ctx, "plan-limits", &apppb.PluginPlanRead{AfterTurn: afterTurn, Provider: providerOut(pr)}, &got); err != nil {
+		return nil, err
+	}
+	if got.GetLaterMs() > 0 {
+		return nil, &app.PlanLater{After: time.Duration(min(got.GetLaterMs(), time.Hour.Milliseconds())) * time.Millisecond}
+	}
+	return got.GetWindows(), nil
+}
+
+func (p *Plugin) AccountProbe(ctx context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+	var got apppb.PluginAccountProbeResult
+	err := p.call(ctx, "account-probe", &apppb.PluginAccountProbe{Provider: providerID, Discover: discover}, &got)
+	return &got, err
+}
+
+func (p *Plugin) AccountSignIn(ctx context.Context, providerID, expectedEmail string, challenge func(context.Context, app.SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+	id := strconv.FormatInt(p.nextOut.Add(1), 10)
+	p.accountSignIns.Store(id, challenge)
+	defer p.accountSignIns.Delete(id)
+	var got apppb.PluginAccountSignInResult
+	err := p.call(ctx, "account-sign-in", &apppb.PluginAccountSignIn{Out: id, Provider: providerID, ExpectedEmail: expectedEmail}, &got)
+	return &got, err
+}
+
+func (p *Plugin) AccountDelete(ctx context.Context, providerID string) error {
+	return p.call(ctx, "account-delete", &apppb.PluginAccountRef{Provider: providerID}, &apppb.PluginEmpty{})
 }

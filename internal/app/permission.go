@@ -97,6 +97,7 @@ func pendingChange(t *turn, s *apppb.Session) *change {
 		return nil
 	}
 	r := ref(s)
+	r.Provider = t.ref.Provider
 	if t.record.GetGuest() != nil && !t.managed {
 		var err error
 		r.Permission, err = guestPermission(t.agent, r.Permission)

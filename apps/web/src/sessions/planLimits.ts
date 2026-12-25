@@ -34,15 +34,15 @@ export function networkLimits(own: PlanLimits, others: readonly PlanLimits[]): P
   return out;
 }
 
+const isAccountKind = (kind: ProviderKind | undefined) =>
+  kind === ProviderKind.ACCOUNT || kind === ProviderKind.AGENT_ACCOUNT;
+
 // An endpoint (or a provider no longer in the catalog) has no plan allowance.
 export function planLimitsKey(
   choice: { provider: string; agent: string },
   providers: Provider[],
 ): string | undefined {
-  if (
-    choice.provider &&
-    providers.find((p) => p.id === choice.provider)?.kind !== ProviderKind.ACCOUNT
-  )
+  if (choice.provider && !isAccountKind(providers.find((p) => p.id === choice.provider)?.kind))
     return undefined;
   return limitsId(choice.provider, choice.agent);
 }
@@ -73,7 +73,7 @@ export function accountWindow(
 
 // accountLimits is what was seen of an account provider's plan.
 export function accountLimits(limits: PlanLimits, p: Provider): ProviderLimits | undefined {
-  return p.kind === ProviderKind.ACCOUNT ? limits.get(limitsId(p.id, "")) : undefined;
+  return isAccountKind(p.kind) ? limits.get(limitsId(p.id, "")) : undefined;
 }
 
 // windowReached says a window is used up: the agent said so, or its use

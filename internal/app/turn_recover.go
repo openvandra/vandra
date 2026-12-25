@@ -208,7 +208,13 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 			if !ok {
 				return errProviderUnavailable
 			}
-			if ids := modelsFor(p, d); len(ids) > 0 {
+			if isLocalAgentAccount(p.GetKind()) {
+				if p.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+					return errProviderUnavailable
+				}
+				list = p.GetAccountModels()
+				known = len(list) > 0
+			} else if ids := modelsFor(p, d); len(ids) > 0 {
 				known = true
 				list = nil
 				for _, id := range ids {

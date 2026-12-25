@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -104,6 +105,7 @@ func (a *Agent) Detach() {
 // and finishing the transcript once the prompt ends; returns app.ErrNoTurn if
 // no held turn exists for s.
 func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) error {
+	defer a.enterTurn()()
 	p, dt, err := a.claimDetached(ctx, s)
 	if err != nil {
 		return err
@@ -227,6 +229,10 @@ func (a *Agent) adoptHeldLocked(ctx context.Context) (*proc, error) {
 		endHeld(ctx, h)
 		return nil, nil
 	}
+	if tag.Account != a.cfg.AccountID {
+		h.Release()
+		return nil, fmt.Errorf("acpagent: held process belongs to account %q, not %q", tag.Account, a.cfg.AccountID)
+	}
 	maxInID, sentPrompts, answered := sentBefore(h.Input)
 	valid := make(map[string]keptTurn, len(tag.Turns))
 	toolsByNative := map[string][]app.Tool{}
@@ -326,6 +332,7 @@ func (a *Agent) abandonDetached(key string, dt *detachedTurn) {
 	_ = dt.proc.p.Cancel(dt.kept.Native)
 	a.syncTag(dt.proc)
 	a.markIfIdle(dt.proc)
+	a.notifyIdle()
 }
 
 func (a *Agent) clearDetachedLocked() {

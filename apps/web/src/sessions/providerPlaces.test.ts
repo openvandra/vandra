@@ -72,6 +72,20 @@ it("lists each provider once, where it belongs, and never a bridge", () => {
   expect(names(places.add).at(-1)).toBe("Claude account");
 });
 
+it("groups local agent accounts under accounts and offers adding another", () => {
+  const agy = create(AgentSchema, { id: "agy-acp", name: "Antigravity", agentAccounts: true });
+  const local = create(ProviderSchema, {
+    id: "work-agy",
+    name: "Work",
+    kind: ProviderKind.AGENT_ACCOUNT,
+    local: true,
+    agent: "agy-acp",
+  });
+  const places = providerPlaces([local], catalogPresets(undefined, [agy], [local]));
+  expect(names(places.accounts)).toEqual(["Work"]);
+  expect(places.add.map((p) => p.selection)).toContainEqual({ preset: "agent-account:agy-acp" });
+});
+
 it("offers only what the Network's agents can use", () => {
   const places = providerPlaces([], catalogPresets(undefined, [], []));
   expect(places.add.map((p) => p.selection)).toEqual([{ preset: "endpoint" }]);

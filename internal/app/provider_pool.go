@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
 )
 
 const poolStoreKey = "provider-pools"
@@ -167,8 +166,8 @@ func (a *App) poolControl(ctx context.Context, raw string) (string, error) {
 				if err != nil && !isNotFound(err) {
 					return err
 				}
-				if row.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
-					return errors.New("cannot replace a bridge with a pool")
+				if row != nil && !poolProvider(row) {
+					return errors.New("cannot replace this provider with a pool")
 				}
 			}
 			if _, ok := db.Sessions[req.Session]; !ok && len(db.Sessions) >= 1024 {

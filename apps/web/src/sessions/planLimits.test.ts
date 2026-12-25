@@ -227,3 +227,39 @@ it("shows each account of one agent its own plan, one used up as such, none as u
     vi.unstubAllEnvs();
   }
 });
+
+it("resolves and isolates plan limits for local agent accounts", () => {
+  const acct = create(ProviderSchema, {
+    id: "agy-acct-1",
+    kind: ProviderKind.AGENT_ACCOUNT,
+    local: true,
+    agent: "agy-acp",
+  });
+  const rows = new Map([
+    [
+      "home:agy-acp",
+      create(ProviderLimitsSchema, {
+        provider: "home:agy-acp",
+        windows: [{ id: "pro", label: "Pro", usedFraction: 0.9, status: LimitStatus.WARNING }],
+      }),
+    ],
+    [
+      "agy-acct-1",
+      create(ProviderLimitsSchema, {
+        provider: "agy-acct-1",
+        windows: [{ id: "pro", label: "Pro", usedFraction: 0.2, status: LimitStatus.OK }],
+      }),
+    ],
+  ]);
+  expect(planLimitsKey({ agent: "agy-acp", provider: "agy-acct-1" }, [acct])).toBe("agy-acct-1");
+  expect(accountLimits(rows, acct)?.provider).toBe("agy-acct-1");
+  expect(
+    limitsFor(rows, { agent: "agy-acp", provider: "agy-acct-1" }, [acct])?.windows[0]?.usedFraction,
+  ).toBe(0.2);
+  expect(
+    limitsFor(rows, { agent: "agy-acp", provider: "" }, [acct])?.windows[0]?.usedFraction,
+  ).toBe(0.9);
+  expect(
+    accountWindow(rows, { agent: "agy-acp", provider: "agy-acct-1" }, [acct])?.usedFraction,
+  ).toBe(0.2);
+});

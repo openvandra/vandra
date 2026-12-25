@@ -45,9 +45,10 @@ const (
 )
 
 // sharedKind tells whether providers of kind k are shared with the Network's
-// other Nodes: endpoints and accounts are, while a bridge is this Node's.
+// other Nodes: endpoints and accounts are, while bridges and local agent
+// accounts stay on their own Node.
 func sharedKind(k apppb.ProviderKind) bool {
-	return k == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT || k == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT
+	return !isLocalAgentAccount(k) && (k == apppb.ProviderKind_PROVIDER_KIND_ENDPOINT || k == apppb.ProviderKind_PROVIDER_KIND_ACCOUNT)
 }
 
 // networkShared tells whether p is shared with the Network's other Nodes.

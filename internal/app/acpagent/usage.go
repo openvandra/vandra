@@ -16,7 +16,7 @@ import (
 // Ledger lists the transcripts kept here: ACP keeps no record a Node
 // could read, so a session counts from its turns through Vandra.
 func (a *Agent) Ledger(ctx context.Context) ([]app.LedgerFile, error) {
-	dir := filepath.Join(a.cfg.Dir, transcriptsDir)
+	dir := filepath.Join(a.cfg.transcriptRoot(), transcriptsDir)
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ctx.Err()

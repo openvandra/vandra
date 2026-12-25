@@ -8,7 +8,7 @@ import {
   ProviderSchema,
 } from "@vandra/app";
 import { expect, it } from "vitest";
-import { changeDraftChoice, draftChoices, draftReason } from "./draftChoices.ts";
+import { changeDraftChoice, draftAccountIssue, draftChoices, draftReason } from "./draftChoices.ts";
 
 const agents = ["claude", "codex"].map((id) =>
   create(AgentSchema, {
@@ -216,4 +216,93 @@ it("uses the level marked default rather than the first level", () => {
   expect(draftChoices(ordered, [], [], { permission: "gone" })).toMatchObject({
     permission: "default",
   });
+});
+
+it("never auto-stands-in a local agent account when default is signed out or turned off", () => {
+  const agyOut = create(AgentSchema, {
+    id: "agy-acp",
+    agentAccounts: true,
+    state: AgentState.SIGNED_OUT,
+    models: [{ id: "default-model" }],
+    permissions: [{ id: "default", default: true }],
+  });
+  const agyOff = create(AgentSchema, { ...agyOut, state: AgentState.READY, ownOff: true });
+  const acct = create(ProviderSchema, {
+    id: "acct-a",
+    name: "Work",
+    kind: ProviderKind.AGENT_ACCOUNT,
+    local: true,
+    agent: "agy-acp",
+    state: AgentState.READY,
+    accountModels: [{ id: "acct-model" }],
+  });
+  expect(draftChoices([agyOut], [acct], [])).toMatchObject({ agent: "agy-acp", provider: "" });
+  expect(draftChoices([agyOff], [acct], [])).toMatchObject({
+    agent: "agy-acp",
+    provider: "",
+    model: "",
+  });
+  // Choosing the local agent account explicitly picks its own model (or "" if empty).
+  expect(draftChoices([agyOut], [acct], [], { provider: "acct-a" })).toMatchObject({
+    agent: "agy-acp",
+    provider: "acct-a",
+    model: "acct-model",
+  });
+  const emptyAcct = create(ProviderSchema, { ...acct, id: "acct-b", accountModels: [] });
+  expect(draftChoices([agyOut], [emptyAcct], [], { provider: "acct-b" })).toMatchObject({
+    agent: "agy-acp",
+    provider: "acct-b",
+    model: "",
+  });
+});
+
+it("keeps a deleted or signed-out local agent account id without borrowing default models", () => {
+  const agy = create(AgentSchema, {
+    id: "agy-acp",
+    agentAccounts: true,
+    state: AgentState.READY,
+    models: [{ id: "default-model", name: "Default Model" }],
+    permissions: [{ id: "default", default: true }],
+  });
+  const signedOutAcct = create(ProviderSchema, {
+    id: "acct-out",
+    name: "Signed Out",
+    kind: ProviderKind.AGENT_ACCOUNT,
+    local: true,
+    agent: "agy-acp",
+    state: AgentState.SIGNED_OUT,
+    accountModels: [],
+  });
+  // Deleted remembered account: keep original id, never fall back to "" or borrow default models.
+  expect(
+    draftChoices([agy], [], [used("agy-acp", "acct-gone", "old-model", "", "default")]),
+  ).toMatchObject({
+    agent: "agy-acp",
+    provider: "acct-gone",
+    model: "",
+    effort: "",
+  });
+  // Signed-out remembered account: keep id, no model borrowed.
+  expect(
+    draftChoices([agy], [signedOutAcct], [used("agy-acp", "acct-out", "old-model", "", "default")]),
+  ).toMatchObject({
+    agent: "agy-acp",
+    provider: "acct-out",
+    model: "",
+    effort: "",
+  });
+  const baseDraft = { synced: true, offline: false, hasAgent: true, creating: false, branch: "" };
+  expect(draftAccountIssue(agy, [], "acct-gone")).toBe("missing");
+  expect(draftReason({ ...baseDraft, accountIssue: draftAccountIssue(agy, [], "acct-gone") })).toBe(
+    "draft.accountRemoved",
+  );
+  expect(draftAccountIssue(agy, [signedOutAcct], "acct-out")).toBe("signedOut");
+  expect(
+    draftReason({
+      ...baseDraft,
+      accountIssue: draftAccountIssue(agy, [signedOutAcct], "acct-out"),
+    }),
+  ).toBe("draft.accountSignedOut");
+  // Agents without local agent accounts keep existing fallback behavior.
+  expect(draftAccountIssue(agents[0], [], "gone")).toBeUndefined();
 });

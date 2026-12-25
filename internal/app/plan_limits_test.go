@@ -191,7 +191,7 @@ func TestAReadAfterATurnWaitsAloneAndEndsWithItsSession(t *testing.T) {
 func planIdle(a *App, agent string) bool {
 	a.plans.mu.Lock()
 	defer a.plans.mu.Unlock()
-	return a.plans.agents[agent] == nil
+	return a.plans.plans["home:"+agent] == nil
 }
 
 // scriptedPlan answers each plan read with what the test sends it.
