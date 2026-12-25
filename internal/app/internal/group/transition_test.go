@@ -132,6 +132,8 @@ func TestRecoveryRestartsBeforeElection(t *testing.T) {
 	if n.local.provisional || n.Status().Term <= 1 || w.nodes[nodeA].m.Epoch != p.Epoch {
 		t.Fatal(n.Status(), w.nodes[nodeA].Status())
 	}
+	everyFileCounts(t, w.cfgs[nodeA].Dir)
+	everyFileCounts(t, w.cfgs[nodeB].Dir)
 	deadline, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	if got, err := n.ExecuteRecovery(deadline, req, h); err != nil || got != p.Epoch {

@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -142,8 +145,8 @@ func TestANodeWithoutAnIDStartsOnlyOutsideAGroup(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := again.startGroup(f.ctx); err == nil {
-		t.Fatal("a Node holding a group's state started without the group")
+	if err := again.startGroup(f.ctx); err == nil || !strings.Contains(err.Error(), consgroup.LocalCollection) {
+		t.Fatalf("a Node holding a group's state started without the group: %v", err)
 	}
 }
 
@@ -204,6 +207,35 @@ func TestTheGroupStartsNoWorkOnceRunEnds(t *testing.T) {
 	a.turns.Wait()
 	if after := asked.Load(); after != before {
 		t.Fatalf("the group sent %d batches after Run ended", after-before)
+	}
+}
+
+// A Node whose consensus directory was opened in a file manager is still
+// one in no group; a name the group may have written says which.
+func TestFilesThatAreNoGroupsDoNotStopANode(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, nodes := range []Nodes{loneNode{}, unnamedNode{}} {
+		a := New()
+		a.Nodes, a.Consensus = nodes, dir
+		openState(a, memStore())
+		if err := a.startGroup(t.Context()); err != nil {
+			t.Fatalf("%T: %v", nodes, err)
+		}
+	}
+	kept := filepath.Join(dir, "unknown")
+	if err := os.WriteFile(kept, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, nodes := range []Nodes{loneNode{}, unnamedNode{}} {
+		a := New()
+		a.Nodes, a.Consensus = nodes, dir
+		openState(a, memStore())
+		if err := a.startGroup(t.Context()); err == nil || !strings.Contains(err.Error(), kept) {
+			t.Fatalf("%T beside a file that may be a group's: %v", nodes, err)
+		}
 	}
 }
 

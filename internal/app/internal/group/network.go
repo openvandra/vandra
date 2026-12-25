@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // networkFile names the Network the group in this directory is of.
@@ -22,7 +24,7 @@ func (n *Node) ofNetwork() (bool, error) {
 		return false, nil
 	}
 	if err == nil && string(b) != n.cfg.Network && n.cfg.LoadLocal != nil {
-		return false, ErrEvidence
+		return false, fmt.Errorf("%w: %s names another Network", ErrEvidence, filepath.Join(n.cfg.Dir, networkFile))
 	}
 	return err == nil && string(b) == n.cfg.Network, err
 }
@@ -36,28 +38,46 @@ func (n *Node) recordNetwork() error {
 	return writeSynced(filepath.Join(n.cfg.Dir, networkFile), []byte(n.cfg.Network))
 }
 
-// Empty snapshot directories are created by openSnapshots on standalone Nodes.
-func HasArtifacts(dir string) (bool, error) {
+// Artifact is the path of a file in dir that may be a group's, empty if
+// there is none. Every name counts but those a group never writes, so one
+// this version does not know is taken for a group's. A Node in no group has
+// an empty snapshots directory, made by openSnapshots.
+func Artifact(dir string) (string, error) {
 	if dir == "" {
-		return false, nil
+		return "", nil
 	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	for _, e := range entries {
-		if e.Name() != "snapshots" {
-			return true, nil
+		path := filepath.Join(dir, e.Name())
+		if foreign(e.Name()) {
+			continue
 		}
-		files, err := os.ReadDir(filepath.Join(dir, e.Name()))
-		if err != nil || len(files) > 0 {
-			return true, err
+		if e.Name() != "snapshots" {
+			return path, nil
+		}
+		files, err := os.ReadDir(path)
+		if err != nil {
+			return "", err
+		}
+		for _, f := range files {
+			if !foreign(f.Name()) {
+				return filepath.Join(path, f.Name()), nil
+			}
 		}
 	}
-	return false, nil
+	return "", nil
+}
+
+// foreign reports a name that only a file manager or another program
+// leaves: a group writes no hidden file and none of Windows' own.
+func foreign(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.EqualFold(name, "desktop.ini") || strings.EqualFold(name, "thumbs.db")
 }
 
 type authority struct {
@@ -116,12 +136,16 @@ func (n *Node) restoreAuthority(ctx context.Context, m *registrar.Machine, rows 
 		return false, err
 	}
 	if !mine {
-		evidence, err := HasArtifacts(n.repair.root)
-		if err != nil {
+		found, err := Artifact(n.repair.root)
+		switch {
+		case err != nil:
 			return false, err
-		}
-		if evidence || rows != 0 || len(local) != 0 {
-			return false, ErrEvidence
+		case found != "":
+			return false, fmt.Errorf("%w: %s is there, but not what says which group it is of", ErrEvidence, found)
+		case rows != 0:
+			return false, fmt.Errorf("%w: collection %q holds rows of no known group", ErrEvidence, registrar.Collection)
+		case len(local) != 0:
+			return false, fmt.Errorf("%w: collection %q holds rows of no known group", ErrEvidence, LocalCollection)
 		}
 		return false, nil
 	}

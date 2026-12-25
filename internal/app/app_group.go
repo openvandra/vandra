@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -109,12 +110,16 @@ func (a *App) startGroup(ctx context.Context) error {
 // refuseGroupState fails if this Node holds a group's state, whose
 // restrictions it cannot apply without the group.
 func (a *App) refuseGroupState(ctx context.Context) error {
-	if found, err := consgroup.HasArtifacts(a.Consensus); err != nil || found {
-		return errors.Join(errors.New("app: cannot establish group authority"), err)
+	found, err := consgroup.Artifact(a.Consensus)
+	if err != nil {
+		return fmt.Errorf("app: cannot tell whether this Node holds a group's state: %w", err)
+	}
+	if found != "" {
+		return fmt.Errorf("app: %s may be a consensus group's, which this Node cannot run without a consensus directory and an id of its own in the Network", found)
 	}
 	for _, collection := range []string{registrar.Collection, consgroup.LocalCollection} {
 		if err := a.readRows(ctx, collection, func([]byte) error {
-			return errors.New("app: group state requires an active Network and consensus directory")
+			return fmt.Errorf("app: collection %q holds a consensus group's state, which this Node cannot run without a consensus directory and an id of its own in the Network", collection)
 		}); err != nil {
 			return err
 		}
