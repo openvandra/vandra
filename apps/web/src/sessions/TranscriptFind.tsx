@@ -6,13 +6,14 @@ import { useEffect, useRef, useState } from "react";
 import { agentTurnFolds } from "@/components/agent-turn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useMessageScroller, useMessageScrollerRelease } from "@/components/ui/message-scroller";
 import { useSetFold } from "@/hooks/use-fold";
 import { t } from "../shared/messages.ts";
 import { followMatches } from "./followMatches.ts";
 import { navigate, useRoute } from "./route.ts";
 import { parts } from "./TurnView.tsx";
 import { highlightTranscript } from "./transcriptHighlights.ts";
-import type { Row } from "./turns.ts";
+import { messageRow, type Row } from "./turns.ts";
 
 type Props = {
   rows: Row[];
@@ -112,6 +113,8 @@ function FindBar({
   const [failed, setFailed] = useState(false);
   const last = useRef("");
   const setFold = useSetFold();
+  const { scrollToMessage } = useMessageScroller();
+  const release = useMessageScrollerRelease();
   useEffect(() => {
     input.current?.focus();
     input.current?.select();
@@ -122,6 +125,7 @@ function FindBar({
       setFailed(true);
       return;
     }
+    let firstReply = true;
     const search = followMatches(
       client,
       {
@@ -135,6 +139,10 @@ function FindBar({
           setTarget({ index: 0n, item: "" });
           return;
         }
+        // Navigating to the only match should reveal it again after scrolling
+        // away. Background refreshes of that match must leave the reader alone.
+        if (firstReply) last.current = "";
+        firstReply = false;
         position.current = match?.index ?? 0n;
         setResult(match);
       },
@@ -166,13 +174,18 @@ function FindBar({
     }
     const root = container.current;
     if (!root) return;
-    const key = JSON.stringify([text, result.item, result.occurrence]);
+    const { item, occurrence } = result;
+    const key = JSON.stringify([text, item, occurrence]);
     const jump = key !== last.current;
     if (jump) {
-      const row = rows.find(
-        (r) => r.kind === "turn" && r.entries.some((e) => e.id === result.item),
-      );
-      if (row?.kind === "turn") {
+      const row = messageRow(rows, item);
+      if (!row) return;
+      // A distant row is an empty box until it scrolls into view. Only
+      // then can the highlighter locate the words inside it.
+      const id = row.kind === "turn" ? row.id : row.entry.id;
+      if (root.querySelector(`[data-message-id="${CSS.escape(id)}"][data-windowed]`))
+        scrollToMessage(id, { align: "center" });
+      if (row.kind === "turn") {
         const turn = {
           id: row.id,
           status: row.state,
@@ -183,16 +196,9 @@ function FindBar({
             new Set(),
           ),
         };
-        for (const key of agentTurnFolds(turn, result.item)) setFold(key, true);
+        for (const fold of agentTurnFolds(turn, item)) setFold(fold, true);
       }
     }
-    if (
-      jump &&
-      root.querySelector(
-        `[data-message-id="${CSS.escape(result.item)}"] [data-slot=user-message-text] [data-clamped]`,
-      )
-    )
-      setFold(`${result.item}:clamp`, true);
     // Let the scroller settle after prepending a page or expanding a message.
     let clear: (() => void) | undefined;
     let frame = 0;
@@ -202,9 +208,20 @@ function FindBar({
       frame = requestAnimationFrame(() => {
         frame = 0;
         clear?.();
-        const marks = highlightTranscript(root!, text, result!.item, result!.occurrence, jump);
+        const clamp =
+          jump &&
+          root!.querySelector(
+            `[data-message-id="${CSS.escape(item)}"] [data-slot=user-message-text] [data-clamped]`,
+          );
+        if (clamp) {
+          retry.observe(clamp, { attributeFilter: ["data-clamped"] });
+          setFold(`${item}:clamp`, true);
+          return;
+        }
+        const marks = highlightTranscript(root!, text, item, occurrence, jump);
         clear = marks.clear;
         if (marks.found) {
+          if (jump) release();
           last.current = key;
           retry.disconnect();
         } else retry.observe(root!, { childList: true, subtree: true });
@@ -216,7 +233,21 @@ function FindBar({
       cancelAnimationFrame(frame);
       clear?.();
     };
-  }, [result, base, epoch, loading, loadEarlier, container, rows, text, setFold, head, live]);
+  }, [
+    result,
+    base,
+    epoch,
+    loading,
+    loadEarlier,
+    container,
+    rows,
+    text,
+    setFold,
+    head,
+    live,
+    scrollToMessage,
+    release,
+  ]);
   const total = result?.total ?? 0n;
   const move = (step: bigint) => {
     requested.current = undefined;

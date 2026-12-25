@@ -20,6 +20,7 @@ import {
   elsewhereSince,
   forkPoint,
   keptByFork,
+  messageRow,
   rewindPoint,
   rows,
   runningSince,
@@ -363,6 +364,14 @@ describe("duration", () => {
     expect(duration(125_000)).toBe("2m 5s");
     expect(duration(3_725_000)).toBe("1h 2m");
   });
+});
+
+it("locates search hits by their scroller row before their text is mounted", () => {
+  const entries = [user("question", 0), agent("first", 1), agent("answer", 2)];
+  const shown = rows(entries, idle(), [], 0n, epoch);
+  expect(messageRow(shown, "question")).toMatchObject({ kind: "user", entry: { id: "question" } });
+  expect(messageRow(shown, "answer")).toMatchObject({ kind: "turn", id: "first" });
+  expect(messageRow(shown, "not-loaded")).toBeUndefined();
 });
 
 describe("startsTurn", () => {
