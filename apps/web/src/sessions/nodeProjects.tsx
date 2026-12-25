@@ -17,7 +17,7 @@ import {
   waitingSessions,
 } from "./projects.ts";
 import { type SessionEdge, sessionParents } from "./sessionEdges.ts";
-import { subagentOfRow, subagentRows, withSubagents } from "./subagents.ts";
+import { subagentRowId, subagentRows, withSubagents } from "./subagents.ts";
 
 // nodeProjects merges every Node's sessions and projects. Directories known
 // only from the agents' own history are left out unless withHistory. Where
@@ -102,16 +102,16 @@ export function nodeProjects(
   };
   const listed = sources
     .flatMap(({ node, rows, history, projects }) => {
-      const waiting = waitingSessions(models.get(node.key)!.requests);
+      const waiting = waitingByNode.get(node.key)!;
+      const added = new Set(projects.filter((p) => !p.hidden).map((p) => p.path));
       const remote = multi && node.key !== here;
       return projectsOf(rows, waiting, projects, withHistory ? history : undefined).map(
         (project) => {
-          const row = projects.find((p) => p.path === project.path);
           return {
             ...project,
             id: scopedId(node.key, project.id),
             ...(remote ? { mark: <NodeMark node={node} /> } : {}),
-            added: row !== undefined && !row.hidden,
+            added: added.has(project.path),
             conversations: inOrder(project.conversations.map((c) => conversation(node.key, c.id))),
           };
         },
@@ -165,9 +165,12 @@ export function nodeProjects(
     ),
   );
   // And under each its agent's own subagents, as its Node lists them.
+  const subagentTimes = new Map<string, number>();
   const subagentsOf = (id: string) => {
     const row = byId.get(id)?.row;
     if (!row?.subagents.length) return [];
+    for (const sub of row.subagents)
+      subagentTimes.set(subagentRowId(id, sub.call), Number(sub.sinceMs));
     const subs = subagentRows(row, id, agentIcon(row.agent));
     if (!masked) return subs;
     return subs.map((sub) => ({
@@ -176,17 +179,10 @@ export function nodeProjects(
       titleContent: <MaskedText value={sub.title} />,
     }));
   };
-  // Children by the same key: a conversation by when it last stopped, a
-  // subagent by when it started.
+  // Sorting siblings must not scan the subagent list on every comparison.
   const at = (id: string) => {
-    const sub = subagentOfRow(id);
-    if (!sub) {
-      const row = byId.get(id)?.row;
-      return row ? Number(latest(row)) : 0;
-    }
-    return Number(
-      byId.get(sub.conversation)?.row.subagents.find((s) => s.call === sub.call)?.sinceMs ?? 0n,
-    );
+    const source = byId.get(id);
+    return source ? latest(source.row) : (subagentTimes.get(id) ?? 0);
   };
   const withOwn = placed.map((rows) => withSubagents(rows, subagentsOf, at));
   const projects = listed.flatMap(({ added, ...p }, i) =>
