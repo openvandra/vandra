@@ -107,6 +107,11 @@ type handler func(ctx context.Context, method string, params json.RawMessage) (p
 type conn struct {
 	r      *bufio.Reader
 	handle handler
+	// arrive, set, sees each call as it is read, in the order the other
+	// side sent them, before any is answered, and says what answers it in
+	// handle's place; one it refuses is answered with why, and never
+	// handled. answered is false for a notification. It must not block.
+	arrive func(method string, params json.RawMessage, answered bool) (handler, error)
 
 	writing chan struct{}
 	w       io.Writer
@@ -241,6 +246,11 @@ func (c *conn) dispatch(m *message) {
 }
 
 func (c *conn) serve(m *message) {
+	handle := c.handle
+	var refused error
+	if c.arrive != nil {
+		handle, refused = c.arrive(m.Method, m.Params, m.ID != nil)
+	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	c.mu.Lock()
 	if m.ID != nil {
@@ -257,7 +267,11 @@ func (c *conn) serve(m *message) {
 	c.mu.Unlock()
 	go func() {
 		defer c.finished.Done()
-		res, err := c.handle(ctx, m.Method, m.Params)
+		var res proto.Message
+		err := refused
+		if err == nil {
+			res, err = handle(ctx, m.Method, m.Params)
+		}
 		if m.Method == "steer" {
 			err = steeringReply(err)
 		}

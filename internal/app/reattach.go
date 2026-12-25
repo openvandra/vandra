@@ -144,7 +144,7 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 		return nil, false, nil
 	}
 	record, ok, err := loadTurn(tx, s.GetId(), turnID(s.GetTurns()))
-	if err != nil || !ok || record.GetOutcome() != nil {
+	if err != nil || !ok || record.GetOutcome() != nil || receiptless(agent, record) {
 		return nil, false, err
 	}
 	// On the plan the turn started on, which its process still runs with.
@@ -192,6 +192,7 @@ func (a *App) reattaching(tx state.Tx, s *apppb.Session, agent Agent) (*turn, bo
 	}
 	r.Turn = turnName(s.GetId(), record.GetId())
 	r.NativeTurn = record.GetNativeTurn()
+	r.Receipt = record.GetReceipt()
 	level := runAt(agent, &r)
 	rev := s.GetPermissionRevision()
 	return &turn{level: level, managed: managed, agent: agent, ref: r, reattach: true, followingPool: followingPool, planless: planless, startRevision: rev, revision: rev, record: record}, true, nil

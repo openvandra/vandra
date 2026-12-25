@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Bowl42/vandra/internal/app"
@@ -127,22 +126,34 @@ type openedThread struct {
 	needsBind    bool
 	handoffFrom  string
 	verifiedTurn string
+	// found is what a thread resumed to follow its turn again was found at,
+	// and path its rollout: neither is kept until the turn is confirmed.
+	found followed
+	path  string
 }
 
-// thread opens s's Codex thread for reattachment (following == true), where
-// no binding change or provider handoff takes place.
-func (a *Agent) thread(ctx context.Context, r *rpc, s app.SessionRef, out app.Output, following bool) (string, error) {
-	th, err := a.openThread(ctx, r, s, out, following)
+// findFollowed finds what the thread resumed as t, to follow its turn again,
+// runs, failing with errBusy where that cannot be told.
+func (a *Agent) findFollowed(ctx context.Context, r *rpc, t threadReply) (followed, error) {
+	rests, err := resting(t.Thread.Status.Type)
+	switch {
+	case err != nil:
+		return followed{}, fmt.Errorf("%w: cannot confirm status %q of resumed thread %q", errBusy, t.Thread.Status.Type, t.Thread.ID)
+	case rests:
+		return followed{}, nil
+	case t.Thread.Status.Type != statusErrored:
+		_, err := findActive(ctx, r, t.Thread.ID)
+		return followed{}, err
+	}
+	last, err := findErrored(ctx, r, t.Thread.ID)
 	if err != nil {
-		return "", err
+		return followed{}, err
 	}
-	if err := bindThread(out, th); err != nil {
-		if th.handoffFrom != "" {
-			a.unloadQuietly(r, th.id)
-		}
-		return "", err
+	found := followed{errored: true, turn: last.ID}
+	if last.ID != "" && !found.admits(last) {
+		return followed{}, errUnnamed
 	}
-	return th.id, nil
+	return found, nil
 }
 
 // openThread starts s's Codex thread, forks the one it copies, or resumes s's
@@ -181,28 +192,11 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		if s.Native != "" && t.Thread.ID != s.Native {
 			return openedThread{}, fmt.Errorf("codex: resumed thread %q as %q", s.Native, t.Thread.ID)
 		}
-		switch {
-		case t.Thread.Status.Type == "active":
-			id, err := findActive(ctx, r, t.Thread.ID)
-			if err != nil {
-				return openedThread{}, err
-			}
-			if id == "" {
-				return openedThread{}, fmt.Errorf("%w: active thread %q reported no in-progress turn", errBusy, t.Thread.ID)
-			}
-		case isInactiveStatus(t.Thread.Status.Type):
-		default:
-			return openedThread{}, fmt.Errorf("%w: cannot confirm status %q of resumed thread %q", errBusy, t.Thread.Status.Type, t.Thread.ID)
+		found, err := a.findFollowed(ctx, r, t)
+		if err != nil {
+			return openedThread{}, err
 		}
-		if t.Thread.Path != "" {
-			a.remember(t.Thread.ID, t.Thread.Path)
-		}
-		a.mu.Lock()
-		if a.rpc == r {
-			a.loaded[t.Thread.ID] = t.ModelProvider
-		}
-		a.mu.Unlock()
-		return openedThread{id: t.Thread.ID, provider: t.ModelProvider, exclusive: isVandraProvider(t.ModelProvider)}, nil
+		return openedThread{id: t.Thread.ID, provider: t.ModelProvider, exclusive: isVandraProvider(t.ModelProvider), found: found, path: t.Thread.Path}, nil
 	}
 
 	knownMismatch := false
@@ -258,7 +252,7 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		}
 	}
 	if knownMismatch {
-		if err := a.prepareHandoff(ctx, r, s.Native, prevProvider, prevStatus); err != nil {
+		if err := a.prepareHandoff(ctx, r, s, s.Native, prevProvider, prevStatus); err != nil {
 			return openedThread{}, err
 		}
 	}
@@ -327,7 +321,7 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 	if err := r.call(ctx, method, params, &t); err != nil {
 		if method == "thread/resume" {
 			if prev, ok := needsProviderHandoff(err, target); ok {
-				if herr := a.prepareHandoff(ctx, r, s.Native, prev, ""); herr != nil {
+				if herr := a.prepareHandoff(ctx, r, s, s.Native, prev, ""); herr != nil {
 					return openedThread{}, herr
 				}
 				if serr := startFresh(); serr != nil {
@@ -348,24 +342,14 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		// retry thread/resume (older Codex silently switches in-place and sends
 		// old history to the new provider). Verify active ownership first, then
 		// unload and hand off to a fresh thread on the requested provider.
-		switch {
-		case isInactiveStatus(t.Thread.Status.Type):
-		case t.Thread.Status.Type == "active":
-			if !strings.HasPrefix(t.ModelProvider, providerPrefix) {
-				return openedThread{}, fmt.Errorf("codex: the thread runs with provider %q: another client may have it open", t.ModelProvider)
-			}
-			turn, err := findActive(ctx, r, s.Native)
-			if err != nil {
-				return openedThread{}, err
-			}
-			if turn == "" {
-				return openedThread{}, fmt.Errorf("%w: another client may have it open", errBusy)
-			}
-			if err := settleTurn(ctx, r, s.Native, turn); err != nil {
-				return openedThread{}, err
-			}
-		default:
+		rests, err := resting(t.Thread.Status.Type)
+		if err != nil {
 			return openedThread{}, fmt.Errorf("codex: cannot confirm status %q of thread %q before handoff", t.Thread.Status.Type, s.Native)
+		}
+		if !rests {
+			if err := a.endRunning(ctx, r, s, s.Native, t.ModelProvider, t.Thread.Status.Type); err != nil {
+				return openedThread{}, err
+			}
 		}
 		if err := a.unload(ctx, r, s.Native); err != nil {
 			return openedThread{}, err
@@ -397,23 +381,25 @@ func (a *Agent) openThread(ctx context.Context, r *rpc, s app.SessionRef, out ap
 		a.remember(t.Thread.ID, t.Thread.Path)
 	}
 	var verifiedTurn string
+	rests, err := resting(t.Thread.Status.Type)
 	switch {
-	case t.Thread.Status.Type == "active":
-		// Still running a turn; only record it for settling if this session
-		// owns it (never interrupt another client's non-Vandra turn).
-		var err error
-		verifiedTurn, err = a.findActiveForSession(ctx, r, s, t.Thread.ID, t.ModelProvider)
+	case err != nil && method == "thread/resume":
+		return openedThread{}, fmt.Errorf("%w: cannot confirm status %q of resumed thread %q", errBusy, t.Thread.Status.Type, t.Thread.ID)
+	case err == nil && !rests:
+		// Still running a turn, or may be; only record it for settling if
+		// this session owns it (never interrupt another client's turn).
+		turn, err := findRunning(ctx, r, t.Thread.ID, t.Thread.Status.Type)
 		if err != nil {
 			return openedThread{}, err
 		}
-	case method == "thread/resume" && !isInactiveStatus(t.Thread.Status.Type):
-		return openedThread{}, fmt.Errorf("%w: cannot confirm status %q of resumed thread %q", errBusy, t.Thread.Status.Type, t.Thread.ID)
+		if turn != nil {
+			if !a.owns(s, t.Thread.ID, t.ModelProvider, turn) {
+				return openedThread{}, errForeign
+			}
+			verifiedTurn = turn.ID
+		}
 	}
-	a.mu.Lock()
-	if a.rpc == r {
-		a.loaded[t.Thread.ID] = t.ModelProvider
-	}
-	a.mu.Unlock()
+	a.keepLoaded(r, t.Thread.ID, t.ModelProvider, "")
 	res := openedThread{
 		id:           t.Thread.ID,
 		provider:     t.ModelProvider,
@@ -449,15 +435,34 @@ func rollbackThread(out app.Output, previous string) error {
 	return out.Bind(previous)
 }
 
+// keepLoaded has thread, resumed with provider on r, used on it from now on
+// without being resumed again, and its rollout found at path, if given.
+func (a *Agent) keepLoaded(r *rpc, thread, provider, path string) {
+	if path != "" {
+		a.remember(thread, path)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.rpc == r {
+		a.loaded[thread] = provider
+	}
+}
+
+// forgetLoaded has thread resumed, and what it runs looked for, before it is
+// used on this connection again.
+func (a *Agent) forgetLoaded(r *rpc, thread string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.rpc == r {
+		delete(a.loaded, thread)
+	}
+}
+
 // unload lets thread go from this connection, so that resuming it again
 // applies a provider; Codex keeps a loaded thread's otherwise. It uses the
 // reserved cleanup call pool so saturated normal calls cannot block cleanup.
 func (a *Agent) unload(ctx context.Context, r *rpc, thread string) error {
-	a.mu.Lock()
-	if a.rpc == r {
-		delete(a.loaded, thread)
-	}
-	a.mu.Unlock()
+	a.forgetLoaded(r, thread)
 	return r.callCleanup(ctx, "thread/unsubscribe", map[string]any{"threadId": thread}, nil)
 }
 
@@ -533,11 +538,11 @@ func (a *Agent) inspectThread(ctx context.Context, r *rpc, threadID string) (pro
 }
 
 // prepareHandoff ensures an existing thread on prevProvider can safely be left
-// behind before starting a fresh thread on another provider. Active turns on a
-// non-Vandra (or unknown/conflicting) provider may belong to another client
-// and are never interrupted; active turns on a verified Vandra provider are
-// settled before unloading.
-func (a *Agent) prepareHandoff(ctx context.Context, r *rpc, threadID, prevProvider, knownStatus string) error {
+// behind before starting a fresh thread on another provider. A turn it runs, or
+// may be running on past an error, is settled before unloading if it is known
+// to be session s's; any other may belong to another client and is never
+// interrupted, nor left running behind the session.
+func (a *Agent) prepareHandoff(ctx context.Context, r *rpc, s app.SessionRef, threadID, prevProvider, knownStatus string) error {
 	status := knownStatus
 	liveProvider := prevProvider
 	if status == "" {
@@ -565,27 +570,17 @@ func (a *Agent) prepareHandoff(ctx context.Context, r *rpc, threadID, prevProvid
 			return err
 		}
 	}
-	switch {
-	case isInactiveStatus(status):
-	case status == "active":
+	rests, err := resting(status)
+	if err != nil {
+		return fmt.Errorf("codex: cannot confirm status %q of thread %q before handoff", status, threadID)
+	}
+	if !rests {
 		if prevProvider != "" && liveProvider != prevProvider {
 			return fmt.Errorf("codex: thread %q reports provider %q (expected %q): another client may have it open", threadID, liveProvider, prevProvider)
 		}
-		if !strings.HasPrefix(liveProvider, providerPrefix) {
-			return fmt.Errorf("codex: the thread runs with provider %q: another client may have it open", liveProvider)
-		}
-		turn, err := findActive(ctx, r, threadID)
-		if err != nil {
+		if err := a.endRunning(ctx, r, s, threadID, liveProvider, status); err != nil {
 			return err
 		}
-		if turn == "" {
-			return fmt.Errorf("%w: another client may have it open", errBusy)
-		}
-		if err := settleTurn(ctx, r, threadID, turn); err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("codex: cannot confirm status %q of thread %q before handoff", status, threadID)
 	}
 	a.mu.Lock()
 	_, ok := a.loaded[threadID]

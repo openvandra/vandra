@@ -222,6 +222,10 @@ type listener struct {
 // start runs Claude Code with Vandra's MCP server offering tools; an
 // engine's are the requester's own, always loaded and always allowed.
 func start(ctx context.Context, holder []string, socket, name string, args, env []string, dir string, tools []app.Tool, engine bool) (*process, error) {
+	// A new process answers for no execution an earlier one had.
+	if err := agentprocess.ClearReceipt(socket); err != nil {
+		return nil, fmt.Errorf("claude: start: %w", err)
+	}
 	// exec sets PWD to Dir only for an environment it builds itself; keep
 	// that, so that nothing started there sees the Node's directory.
 	h, err := agentprocess.Hold(ctx, holder, agentprocess.Spec{

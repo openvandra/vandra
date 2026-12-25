@@ -68,6 +68,95 @@ func TestActiveThreadOnAnotherClientsProviderIsNotInterrupted(t *testing.T) {
 	}
 }
 
+// A turn left running in a thread, active or past an error, is ended before
+// the session goes on, in that thread or in a fresh one of another provider,
+// if it is the session's; another client's is neither interrupted nor left
+// running behind the session. At systemError a turn interrupted is known to
+// be over only by the time it completed at.
+func TestATurnLeftRunningIsEndedOnlyIfTheSessionsOwn(t *testing.T) {
+	poll := pollInterval
+	pollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { pollInterval = poll })
+	for name, tc := range map[string]struct {
+		errored, masked bool
+		// active is running, last the status of one that is not, timed
+		// that it has the time it completed at; own has it be the session's.
+		active bool
+		last   string
+		timed  bool
+		own    bool
+		// asks is how many times app-server is asked to end it, goes on
+		// whether the session then does.
+		asks   int
+		goesOn bool
+	}{
+		"active, own":                                    {active: true, own: true, asks: 1, goesOn: true},
+		"active, another's":                              {active: true},
+		"at an error, own listed in progress":            {errored: true, active: true, own: true, asks: 2, goesOn: true},
+		"at an error, own listed interrupted":            {errored: true, masked: true, active: true, own: true, asks: 2, goesOn: true},
+		"at an error, another's listed in progress":      {errored: true, active: true},
+		"at an error, another's listed interrupted":      {errored: true, masked: true, active: true},
+		"at an error, another's of an unknown status":    {errored: true, last: "synthetic"},
+		"at an error, another's failed":                  {errored: true, last: "failed", goesOn: true},
+		"at an error, another's completed":               {errored: true, last: "completed", goesOn: true},
+		"at an error, no turn":                           {errored: true, goesOn: true},
+		"at an error, own interrupted and since at rest": {errored: true, last: "interrupted", own: true, asks: 1, goesOn: true},
+		"at an error, another's interrupted, no time":    {errored: true, last: "interrupted"},
+		"at an error, another's interrupted at a time":   {errored: true, last: "interrupted", timed: true, goesOn: true},
+		"at an error, own interrupted at a time":         {errored: true, last: "interrupted", timed: true, own: true, goesOn: true},
+	} {
+		for _, switches := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, switching provider %v", name, switches), func(t *testing.T) {
+				a, s := newServer(t)
+				// The turn ends without a word: a thread not resumed on this
+				// connection tells it of none.
+				s.errored, s.masked, s.ends = tc.errored, tc.masked, tc.asks
+				if tc.active {
+					s.active = "turn-old"
+				} else if tc.last != "" {
+					s.last = map[string]any{"id": "turn-old", "status": tc.last}
+					if tc.timed {
+						s.last["completedAt"] = 1
+					}
+				}
+				if tc.own {
+					s.clients = map[string]any{"turn-old": "s/1"}
+				}
+				bound := session
+				bound.Native, bound.Turn = "thr-old", "s/2"
+				if switches {
+					bound.Provider = &app.Provider{ID: "test", BaseURL: "https://example.invalid", SecretFile: "/synthetic/key"}
+				}
+				r := &recorder{}
+				err := a.Turn(ctx(t), bound, app.Prompt{Text: "hi"}, r)
+				sent := methodsAfter(s, 0)
+				s.mu.Lock()
+				asked := len(s.interrupts)
+				s.mu.Unlock()
+				if asked != tc.asks {
+					t.Fatalf("asked %d times to end it, sent %v", asked, sent)
+				}
+				if !tc.goesOn {
+					if !errors.Is(err, errBusy) || slices.Contains(sent, "thread/start") || slices.Contains(sent, "turn/start") || slices.Contains(sent, "thread/unsubscribe") {
+						t.Fatalf("ended %v, sent %v", err, sent)
+					}
+					return
+				}
+				if err != nil || slices.Contains(sent, "thread/fork") || slices.Contains(sent, "thread/start") != switches || (len(r.handoffs) == 1) != switches {
+					t.Fatalf("ended %v, sent %v, handed off %v", err, sent, r.handoffs)
+				}
+				next := "turn/start"
+				if switches {
+					next = "thread/start"
+				}
+				if ended := slices.Index(sent, "turn/interrupt"); ended > slices.Index(sent, next) {
+					t.Fatalf("went on before the turn was ended: %v", sent)
+				}
+			})
+		}
+	}
+}
+
 // A thread's provider names the Vandra provider it went through, so that
 // what it used is priced as that provider is; one of Codex's own names
 // none.
@@ -1455,11 +1544,10 @@ func TestMaxActiveOverflowFailsClosed(t *testing.T) {
 	if _, err := readConfig(ctx(t), conn, "/w"); err != nil {
 		t.Fatal(err)
 	}
-	if conn.setActiveIfUnchanged(loadedID, "turn-T2-overflow") {
-		t.Fatal("setActiveIfUnchanged returned true after maxActive overflow")
-	}
-	if conn.replaceActiveIf(loadedID, "", "turn-T2-overflow") {
-		t.Fatal("replaceActiveIf returned true after maxActive overflow")
+	w := conn.watch(loadedID)
+	defer conn.unwatch(w)
+	if conn.setListed(w, "turn-T2-overflow", "") {
+		t.Fatal("setListed returned true after maxActive overflow")
 	}
 	if _, _, ok := conn.activeState(loadedID); ok {
 		t.Fatal("activeState returned ok=true after maxActive overflow")
@@ -1489,6 +1577,7 @@ func TestReattachActiveContradictionDoesNotCacheLoadedForNextTurn(t *testing.T) 
 		{"empty-turns-list", []any{}},
 		{"missing-status", []any{map[string]any{"id": "turn-T2"}}},
 		{"unknown-status", []any{map[string]any{"id": "turn-T2", "status": "paused"}}},
+		{"interrupted", []any{map[string]any{"id": "turn-T2", "status": "interrupted"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1503,6 +1592,12 @@ func TestReattachActiveContradictionDoesNotCacheLoadedForNextTurn(t *testing.T) 
 
 			if err := a.Reattach(ctx(t), bound, &recorder{}); !errors.Is(err, errBusy) {
 				t.Fatalf("expected Reattach errBusy for %s, got %v", tc.name, err)
+			}
+			// Held to a receipt, the turn is not the one the thread runs.
+			receipted := bound
+			receipted.Receipt = receipt("thr-ext", "turn-T2")
+			if err := a.Reattach(ctx(t), receipted, &receipting{recorder: &recorder{}}); !errors.Is(err, app.ErrReceiptMismatch) {
+				t.Fatalf("expected Reattach ErrReceiptMismatch for %s, got %v", tc.name, err)
 			}
 			a.mu.Lock()
 			_, loaded := a.loaded["thr-ext"]
@@ -1524,6 +1619,122 @@ func TestReattachActiveContradictionDoesNotCacheLoadedForNextTurn(t *testing.T) 
 				t.Fatalf("follow-up Turn acted despite active contradiction: turns=%d interrupts=%d", turns, interrupts)
 			}
 		})
+	}
+}
+
+// A turn told to be running, but listed as anything else than running or
+// over, or not at all, may be running on: it is not followed again as one
+// that ended, whichever list says so, nor is its thread kept as loaded. One
+// that ends between the lists, or as it is listed, is told as it ended.
+func TestReattachRefusesAListContradictingANotification(t *testing.T) {
+	turn := func(status string) []any {
+		listed := map[string]any{"id": "turn-T", "items": []any{map[string]any{"type": "userMessage", "clientId": "s/1"}}}
+		if status != "" {
+			listed["status"] = status
+		}
+		return []any{listed}
+	}
+	type scenario struct {
+		// lists is what is listed each time, the last from then on. The turn
+		// is told to be running as the thread is resumed, or as it is first
+		// listed, and to have ended before the answer to list ends, if any.
+		// The thread is resumed at rest if idle.
+		lists    [][]any
+		idle     bool
+		asListed bool
+		ends     int64
+		followed bool
+	}
+	running, stale, none, done := turn("inProgress"), turn("interrupted"), []any{}, turn("completed")
+	before := []any{map[string]any{"id": "turn-S", "status": "completed", "completedAt": 1, "items": []any{map[string]any{"type": "userMessage", "clientId": "s/0"}}}}
+	cases := map[string]scenario{
+		"ended between, told":                         {lists: [][]any{running, done}, ends: 2, followed: true},
+		"ended between, not yet told":                 {lists: [][]any{running, done}, followed: true},
+		"ended as listed interrupted":                 {lists: [][]any{running, stale, stale, done}, ends: 3, followed: true},
+		"ended as listed interrupted, none before":    {lists: [][]any{running, none, stale, done}, ends: 3, followed: true},
+		"ended as not listed, interrupted before it":  {lists: [][]any{running, stale, none, done}, ends: 3, followed: true},
+		"begun and ended as the one before is listed": {lists: [][]any{before, done}, idle: true, asListed: true, ends: 1, followed: true},
+	}
+	for name, list := range map[string][]any{"no turn": none, "no status": turn(""), "unknown status": turn("paused"), "interrupted": stale} {
+		cases[name+", told before"] = scenario{lists: [][]any{list}}
+		cases[name+", told meanwhile"] = scenario{lists: [][]any{list}, asListed: true}
+		cases[name+", listed running first"] = scenario{lists: [][]any{running, list}}
+	}
+	for name, tc := range cases {
+		for _, receipted := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, receipt %v", name, receipted), func(t *testing.T) {
+				t.Parallel()
+				a, s := newServer(t)
+				if !tc.idle {
+					s.activeByThread = map[string]string{"thr-ext": "turn-T"}
+				}
+				s.readPath = "/synthetic/rollout.jsonl"
+				tell := func(method, status string) {
+					s.notifyThread("thr-ext", method, map[string]any{"turn": map[string]any{"id": "turn-T", "status": status}})
+				}
+				s.onResume = func(map[string]any) *rpcError {
+					if !tc.asListed {
+						tell("turn/started", "inProgress")
+					}
+					return nil
+				}
+				var lists atomic.Int64
+				s.onTurnsList = func(map[string]any) []any {
+					n := lists.Add(1)
+					if n == 1 && tc.asListed {
+						tell("turn/started", "inProgress")
+					}
+					if n == tc.ends {
+						tell("turn/completed", "completed")
+					}
+					return tc.lists[min(n, int64(len(tc.lists)))-1]
+				}
+				bound := session
+				bound.Native, bound.Turn = "thr-ext", "s/1"
+				if receipted {
+					bound.Receipt = receipt("thr-ext", "turn-T")
+				}
+				out := &receipting{recorder: &recorder{}}
+				err := a.Reattach(ctx(t), bound, out)
+				given, _ := out.given()
+				a.mu.Lock()
+				_, loaded := a.loaded["thr-ext"]
+				path := a.paths["thr-ext"]
+				a.mu.Unlock()
+				if tc.followed {
+					if err != nil || len(given) == 1 != receipted || len(out.accounts) != 1 || !loaded || path == "" {
+						t.Fatalf("ended %v with %v, %d accounts, loaded %v at %q", err, given, len(out.accounts), loaded, path)
+					}
+					return
+				}
+				want := errBusy
+				if receipted {
+					want = app.ErrReceiptMismatch
+				}
+				if !errors.Is(err, want) || len(given) != 0 || len(out.accounts) != 0 || len(out.live) != 0 || loaded || path != "" {
+					t.Fatalf("ended %v with %v, %d accounts, loaded %v at %q", err, given, len(out.accounts), loaded, path)
+				}
+			})
+		}
+	}
+}
+
+// A turn listed as interrupted with no time, of a thread at rest nothing is
+// told of, is told as interrupted by the first list: no other will differ.
+func TestReattachTellsAnOldInterruptionAtOnce(t *testing.T) {
+	a, s := newServer(t)
+	var lists atomic.Int64
+	s.onTurnsList = func(map[string]any) []any {
+		lists.Add(1)
+		return []any{map[string]any{"id": "turn-T", "status": "interrupted", "items": []any{map[string]any{"type": "userMessage", "clientId": "s/1"}}}}
+	}
+	bound := session
+	bound.Native, bound.Turn, bound.Receipt = "thr-ext", "s/1", receipt("thr-ext", "turn-T")
+	out := &receipting{recorder: &recorder{}}
+	err := a.Reattach(ctx(t), bound, out)
+	given, _ := out.given()
+	if err == nil || err.Error() != "codex: turn interrupted" || len(given) != 1 || lists.Load() != 1 {
+		t.Fatalf("ended %v with %v after %d lists", err, given, lists.Load())
 	}
 }
 

@@ -117,6 +117,12 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		return err
 	}
 	a.noteOwnedTurn(s.ID, th.id, started.Turn.ID)
+	if err := acknowledge(out, th.id, started.Turn.ID); err != nil {
+		if started.Turn.ID != "" {
+			interrupt(r, th.id, started.Turn.ID)
+		}
+		return err
+	}
 	// Codex takes the level with the turn; nothing has run yet.
 	if err := out.Applied(); err != nil {
 		interrupt(r, th.id, started.Turn.ID)

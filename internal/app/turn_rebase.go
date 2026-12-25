@@ -18,9 +18,7 @@ import (
 // is named by where it starts, so it is named again. The scan goes on
 // where it was; one under another epoch begins again.
 func (a *App) rebaseTurns(ctx context.Context, id string, h transcriptHead, k *scanning) error {
-	var moved []*apppb.Turn
-	// gone are the ids moved records leave, by their place in moved.
-	gone := map[int]string{}
+	var moved []string
 	for after := uint64(0); ; {
 		page, err := a.srv.Read(ctx, turnsOf(id), after, 256, 4<<20)
 		if err != nil {
@@ -29,18 +27,9 @@ func (a *App) rebaseTurns(ctx context.Context, id string, h transcriptHead, k *s
 		for _, e := range page.Rows {
 			after = e.Version
 			r := &apppb.Turn{}
-			if e.Deleted || proto.Unmarshal(e.Data, r) != nil || !bytes.Equal(r.GetEpoch(), h.prev) {
-				continue
+			if !e.Deleted && proto.Unmarshal(e.Data, r) == nil && bytes.Equal(r.GetEpoch(), h.prev) {
+				moved = append(moved, r.GetId())
 			}
-			r.Epoch, r.Start = h.epoch, r.GetStart()+h.shift
-			if r.End != nil {
-				*r.End += h.shift
-			}
-			if r.GetExternal() {
-				gone[len(moved)] = r.GetId()
-				r.Id = externalID(r.GetStart())
-			}
-			moved = append(moved, r)
 		}
 		if !page.More {
 			break
@@ -56,12 +45,6 @@ func (a *App) rebaseTurns(ctx context.Context, id string, h transcriptHead, k *s
 				k.state.Owner = externalID(start + h.shift)
 			}
 		}
-		k.owner = nil
-		for _, r := range moved {
-			if r.GetId() == k.state.GetOwner() {
-				k.owner = r
-			}
-		}
 	}
 	// A few at a time, each record with the id it leaves, the scan's state
 	// with the last: a record moved already is under the new epoch, so a
@@ -70,22 +53,57 @@ func (a *App) rebaseTurns(ctx context.Context, id string, h transcriptHead, k *s
 		to := min(from+scanBatch, len(moved))
 		last := to == len(moved)
 		if err := a.updateScan(ctx, id, h, func(tx state.Tx) error {
-			for i := from; i < to; i++ {
-				if g, ok := gone[i]; ok {
-					if err := tx.Delete(turnsOf(id), g); err != nil {
-						return err
-					}
-				}
-				if err := saveTurn(tx, id, moved[i]); err != nil {
+			for _, turn := range moved[from:to] {
+				if err := h.move(tx, id, turn); err != nil {
 					return err
 				}
 			}
 			if last && bytes.Equal(k.state.GetEpoch(), h.epoch) {
-				return saveScan(tx, id, k.state)
+				return k.resume(tx, id, h.epoch)
 			}
 			return nil
 		}); err != nil || last {
 			return err
 		}
 	}
+}
+
+// resume saves where the scan of session stands under epoch, with the
+// record of the turn items go to as it is stored, if one found; one the
+// Node ran is its own to change. A scan whose turn is gone begins again.
+func (k *scanning) resume(tx state.Tx, session string, epoch []byte) error {
+	k.owner = nil
+	if strings.HasPrefix(k.state.GetOwner(), "x") {
+		r, ok, err := loadTurn(tx, session, k.state.GetOwner())
+		if err != nil {
+			return err
+		}
+		if !ok || !bytes.Equal(r.GetEpoch(), epoch) {
+			k.state = &apppb.TurnScan{}
+			return nil
+		}
+		k.owner = r
+	}
+	return saveScan(tx, session, k.state)
+}
+
+// move places session's turn, under h's previous epoch, under its present
+// one, naming it again if it was found. The record is read here, so that
+// what it was given meanwhile, as an execution receipt, moves with it.
+func (h transcriptHead) move(tx state.Tx, session, turn string) error {
+	r, ok, err := loadTurn(tx, session, turn)
+	if err != nil || !ok || !bytes.Equal(r.GetEpoch(), h.prev) {
+		return err
+	}
+	r.Epoch, r.Start = h.epoch, r.GetStart()+h.shift
+	if r.End != nil {
+		*r.End += h.shift
+	}
+	if r.GetExternal() {
+		if err := tx.Delete(turnsOf(session), turn); err != nil {
+			return err
+		}
+		r.Id = externalID(r.GetStart())
+	}
+	return saveTurn(tx, session, r)
 }

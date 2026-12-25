@@ -19,6 +19,11 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	if err != nil {
 		return err
 	}
+	// Only the execution the turn was acknowledged with is the turn's; a
+	// process at rest or in another execution is left alone.
+	if err := held(socket, s); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	cur := a.procs[s.ID]
 	if a.closing || cur != nil && (cur.busy || cur.proc == nil || cur.proc.alive()) {
@@ -48,15 +53,34 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 		return err
 	}
 	p := adopt(h)
+	sent := sentBefore(h.Input)
+	if s.Receipt != "" {
+		if p.resting || p.woken {
+			// At rest, or in a turn of its own: not the execution
+			// acknowledged, and answering for none.
+			_ = a.forget(s)
+			h.Release()
+			a.drop(s.ID, slot)
+			return app.ErrReceiptMismatch
+		}
+		// In the turn it was given: it answers for it before anything else.
+		if sent.inputID != "" || h.Lost {
+			if err := vouch(s, out); err != nil {
+				h.Release()
+				a.drop(s.ID, slot)
+				return err
+			}
+		}
+	}
 	frames, commands, _, stop := p.listen()
 	defer stop()
-	sent := sentBefore(h.Input)
 	// Node tools it calls as the logs replay wait for followAgain to
 	// serve them.
 	go p.read(h.Output())
 	// With the logs lost, the turn is followed from here on.
 	if sent.inputID == "" && !h.Lost && !p.woken {
 		// Stopped between starting the turn and giving the prompt.
+		_ = a.forget(s)
 		p.kill()
 		a.drop(s.ID, slot)
 		return app.ErrNoTurn
@@ -88,6 +112,7 @@ func (a *Agent) followAgain(ctx context.Context, s app.SessionRef, out app.Outpu
 	}
 	t.stopped.Store(sent.stop)
 	err := a.follow(t, s, frames)
+	a.ended(ctx, s, err)
 	p.rest(err)
 	return err
 }

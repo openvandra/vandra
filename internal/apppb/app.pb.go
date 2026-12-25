@@ -6762,8 +6762,13 @@ type Turn struct {
 	// model and effort are the session's chosen model and effort when the
 	// turn started ("" for the agent's default). Unset for a turn recorded
 	// without them.
-	Model         *string `protobuf:"bytes,44,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Effort        *string `protobuf:"bytes,45,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	Model  *string `protobuf:"bytes,44,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort *string `protobuf:"bytes,45,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	// receipt is the execution receipt the agent acknowledged the turn with,
+	// persisted by its plugin against the running execution; unset for an
+	// agent that gives none. A turn is followed again after a restart only
+	// on the same receipt.
+	Receipt       string `protobuf:"bytes,46,opt,name=receipt,proto3" json:"receipt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7110,6 +7115,13 @@ func (x *Turn) GetModel() string {
 func (x *Turn) GetEffort() string {
 	if x != nil && x.Effort != nil {
 		return *x.Effort
+	}
+	return ""
+}
+
+func (x *Turn) GetReceipt() string {
+	if x != nil {
+		return x.Receipt
 	}
 	return ""
 }
@@ -28526,7 +28538,7 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x0fScheduledWakeup\x12-\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.vandra.app.v1.WakeupKindR\x04kind\x12\x1a\n" +
 	"\bschedule\x18\x02 \x01(\tR\bschedule\x12\x15\n" +
-	"\x06due_ms\x18\x03 \x01(\x03R\x05dueMs\"\xbb\r\n" +
+	"\x06due_ms\x18\x03 \x01(\x03R\x05dueMs\"\xd5\r\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -28578,7 +28590,8 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\bprovider\x18( \x01(\tH\x03R\bprovider\x88\x01\x01\x12+\n" +
 	"\x11unconfirmed_steer\x18+ \x01(\x03R\x10unconfirmedSteer\x12\x19\n" +
 	"\x05model\x18, \x01(\tH\x04R\x05model\x88\x01\x01\x12\x1b\n" +
-	"\x06effort\x18- \x01(\tH\x05R\x06effort\x88\x01\x01B\b\n" +
+	"\x06effort\x18- \x01(\tH\x05R\x06effort\x88\x01\x01\x12\x18\n" +
+	"\areceipt\x18. \x01(\tR\areceiptB\b\n" +
 	"\x06pricedB\x06\n" +
 	"\x04_endB\x10\n" +
 	"\x0e_before_tokensB\v\n" +

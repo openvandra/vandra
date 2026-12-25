@@ -16,5 +16,5 @@ func (a *Agent) CompactWithInstructions(ctx context.Context, s app.SessionRef, o
 	if instructions != "" {
 		text += " " + instructions
 	}
-	return a.Turn(ctx, s, app.Prompt{Text: text}, out)
+	return a.turn(ctx, s, app.Prompt{Text: text}, out, false)
 }

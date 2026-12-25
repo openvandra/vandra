@@ -101,6 +101,10 @@ func (a *Agent) FollowWoken(ctx context.Context, s app.SessionRef, out app.Outpu
 			return err
 		}
 	}
+	// A turn it began on its own answers for no execution receipt.
+	if err := a.forget(s); err != nil {
+		return err
+	}
 	// What a Node attaching later catches up on starts here; the frames
 	// before are this Node's alone.
 	p.markWoken(true)
@@ -115,6 +119,7 @@ func (a *Agent) FollowWoken(ctx context.Context, s app.SessionRef, out app.Outpu
 	p.mu.Unlock()
 	t := newTurn(ctx, p, out, mode, s.Native)
 	err := a.follow(t, s, frames)
+	a.ended(ctx, s, err)
 	p.rest(err)
 	return err
 }

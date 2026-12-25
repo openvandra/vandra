@@ -44,6 +44,7 @@ const (
 	capLinewise       = "usage-linewise"
 	capTitles         = "titles"
 	capReattach       = "reattach"
+	capReceipts       = "receipts"
 	capSubagent       = "subagent"
 	capSubagentState  = "subagent-state"
 	capSubagentModel  = "subagent-model"
@@ -635,6 +636,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(titles, capTitles)
 	_, reattach := a.(app.Reattacher)
 	has(reattach, capReattach)
+	_, receipts := a.(app.Receipting)
+	has(reattach && receipts, capReceipts)
 	_, subagent := a.(app.Delegating)
 	has(subagent, capSubagent)
 	_, subagentModel := a.(app.SubagentModeling)
@@ -729,6 +732,10 @@ func (o *output) Ask(ctx context.Context, r *apppb.Request) (app.Answer, error) 
 
 func (o *output) BindTurn(native string) error {
 	return o.c.call(context.Background(), "output/bind-turn", &apppb.PluginBind{Out: o.out, Native: native}, nil)
+}
+
+func (o *output) Receipt(id string) error {
+	return o.c.call(context.Background(), "output/receipt", &apppb.PluginReceipt{Out: o.out, Receipt: id}, nil)
 }
 
 func (o *output) Bind(native string) error {

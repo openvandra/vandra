@@ -125,6 +125,24 @@ import "vandra/app/v1/bridge.proto";
 // "restricts": until its "account" first answers, the Node starts no turn
 // on it but a person's. One that does not is never waited on.
 //
+// A plugin that declares "receipts" gives each "turn" an execution
+// receipt: an id unique to that execution, which it persists against the
+// running execution, then gives "output/receipt" before the turn's prompt
+// can reach the model; one whose agent names an execution only once it has
+// taken the prompt, as Codex does, gives it as soon as it is named. The
+// Node keeps it with the turn, and follows such a turn again after it
+// restarts only if it has one: "reattach" then gives it as the session's
+// receipt, and the plugin follows the turn only while its execution holds
+// that receipt, calling "output/receipt" with it before any other output.
+// It must wait for the answer before it sends any: the Node refuses output
+// that arrives before it has confirmed the receipt, and the turn with it.
+// The receipt is a call, never a notification, which is refused as well.
+// Otherwise the plugin answers "no_turn", as for a process at rest or
+// running another execution. A receipt is 16 to 128 of the characters A-Z,
+// a-z, 0-9, "-", "_", "." and ":". Compactions and turns an agent begins on
+// its own have none. A plugin without "receipts" gives none, and its turns
+// are followed again without one.
+//
 // A method whose capability the plugin does not declare is never called.
 // While a turn, reattachment or compaction runs, the plugin calls the
 // Node's methods named "output/…" for it, giving the call's "out":
@@ -133,6 +151,7 @@ import "vandra/app/v1/bridge.proto";
 //   output/ask       PluginAsk, PluginAnswer
 //   output/bind      PluginBind, PluginEmpty (optional preserve_history/rollback)
 //   output/bind-turn PluginBind, PluginEmpty
+//   output/receipt   PluginReceipt, PluginEmpty      capability "receipts"
 //   output/applied   PluginOut, PluginEmpty
 //   output/alive     PluginOut, a notification
 //   output/moved     PluginMoved, PluginEmpty
@@ -260,6 +279,9 @@ message PluginSessionRef {
   // The agent's own turn id, if bound before reattachment.
   string native_turn = 13;
   string claude_auto_memory = 14;
+  // receipt is the execution receipt the turn acknowledged, set only when
+  // a turn is followed again.
+  string receipt = 15;
 }
 
 // PluginProvider is where a turn's model runs, other than where the
@@ -547,6 +569,12 @@ message PluginBind {
   // rollback restores native after a handoff was rejected before starting a
   // turn, reverting the prefix recorded by that handoff.
   bool rollback = 4;
+}
+
+// PluginReceipt acknowledges a turn with its execution receipt.
+message PluginReceipt {
+  string out = 1;
+  string receipt = 2;
 }
 
 message PluginMoved {

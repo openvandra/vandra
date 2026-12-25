@@ -50,7 +50,10 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 	if err != nil {
 		return err
 	}
-	return a.run(ctx, s, out, func(ctx context.Context, t *turn) (bool, error) {
+	err = a.run(ctx, s, out, func(ctx context.Context, t *turn) (bool, error) {
+		if err := a.acknowledge(s, out); err != nil {
+			return false, err
+		}
 		out.Submitted()
 		data, err := t.p.call(ctx, "prompt", msg)
 		if err != nil {
@@ -63,7 +66,13 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, o
 		// An extension's command may answer it without a run.
 		return r.Disposition != "handled", nil
 	})
+	a.ended(ctx, s, err)
+	return err
 }
+
+// ExecutionReceipts: a turn's receipt is drawn for it and kept beside its
+// process's holder.
+func (a *Agent) ExecutionReceipts() {}
 
 // promptCommand gives pi the prompt's text, with the pictures it looks at
 // as such and other files named by their paths.

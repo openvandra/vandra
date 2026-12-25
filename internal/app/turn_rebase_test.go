@@ -31,7 +31,8 @@ func TestTurnsMoveToTheEpochOfATailFoundAgain(t *testing.T) {
 	f.stop()
 	e1, e2, other := []byte("e1"), []byte("e2"), []byte("other")
 	end := uint64(9)
-	own := &apppb.Turn{Id: turnID(1), Epoch: e1, Start: 5, End: &end}
+	own := &apppb.Turn{Id: turnID(1), Epoch: e1, Start: 5, End: &end,
+		Receipt: "0123456789abcdef:first", Model: proto.String("synthetic"), Effort: proto.String("high")}
 	found := &apppb.Turn{Id: externalID(12), Epoch: e1, Start: 12, External: true}
 	stale := &apppb.Turn{Id: turnID(2), Epoch: other, Start: 3}
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
@@ -60,7 +61,8 @@ func TestTurnsMoveToTheEpochOfATailFoundAgain(t *testing.T) {
 			got[e.ID] = r
 		}
 	}
-	if r := got[turnID(1)]; !bytes.Equal(r.GetEpoch(), e2) || r.GetStart() != 105 || r.GetEnd() != 109 {
+	if r := got[turnID(1)]; !bytes.Equal(r.GetEpoch(), e2) || r.GetStart() != 105 || r.GetEnd() != 109 ||
+		r.GetReceipt() != own.GetReceipt() || r.GetModel() != "synthetic" || r.GetEffort() != "high" {
 		t.Fatalf("own turn %v", r)
 	}
 	if r := got[externalID(112)]; !bytes.Equal(r.GetEpoch(), e2) || r.GetStart() != 112 || got[externalID(12)] != nil {
@@ -71,6 +73,115 @@ func TestTurnsMoveToTheEpochOfATailFoundAgain(t *testing.T) {
 	}
 	if s := k.state; !bytes.Equal(s.GetEpoch(), e2) || s.GetScanned() != 120 || s.GetOwner() != externalID(112) || k.owner.GetStart() != 112 {
 		t.Fatalf("scan %v owner %v", s, k.owner)
+	}
+}
+
+// scanMoved has a session's transcript of two items, scanned whole with
+// owner the turn they go to, move to another epoch, and returns a function
+// that scans it on.
+func scanMoved(t *testing.T, owner *apppb.Turn) (*fixture, func()) {
+	t.Helper()
+	f := newFixture(t)
+	create(f)
+	f.stop()
+	ref := SessionRef{ID: sid}
+	for _, l := range [][2]string{{"user", "hello"}, {"agent", "hi"}} {
+		if err := f.agent.write(ref, l[0], l[1], l[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr := f.app.transcripts
+	if err := tr.warm(f.ctx, sid); err != nil {
+		t.Fatal(err)
+	}
+	e1 := []byte("epoch-before-000")
+	rebaseHead(t, f, []byte("epoch-since-0000"), e1, 100)
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := saveTurn(tx, sid, owner); err != nil {
+			return err
+		}
+		return saveScan(tx, sid, &apppb.TurnScan{Epoch: e1, Scanned: 2, Owner: owner.GetId()})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kept := map[string]*scanning{}
+	return f, func() {
+		t.Helper()
+		if err := tr.warm(f.ctx, sid); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.app.scanTurns(f.ctx, sid, tr.heads()[sid], tr.snapshot(), kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// What a turn the Node runs is given after it moved to another epoch, its
+// execution receipt and its outcome, is not undone as its items are
+// scanned.
+func TestAScanGoingOnLeavesTheNodesMovedTurn(t *testing.T) {
+	f, scan := scanMoved(t, &apppb.Turn{Id: turnID(1), Epoch: []byte("epoch-before-000")})
+	scan()
+	r := readAllTurns(t, f, sid)[turnID(1)]
+	if r.GetStart() != 100 {
+		t.Fatalf("moved to %v", r)
+	}
+	r.Receipt, r.Outcome = "0123456789abcdef:first", &apppb.TurnOutcome{Status: apppb.TurnStatus_TURN_STATUS_FAILED}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return saveTurn(tx, sid, r) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range [][2]string{{"agent", "more"}, {"user", "from a terminal"}} {
+		if err := f.agent.write(SessionRef{ID: sid}, l[0], l[1], l[1]); err != nil {
+			t.Fatal(err)
+		}
+		scan()
+	}
+	turns := readAllTurns(t, f, sid)
+	if got := turns[turnID(1)]; !proto.Equal(got, r) {
+		t.Fatalf("the scan left %v, not %v", got, r)
+	}
+	if found := turns[externalID(103)]; found == nil || len(turns) != 2 {
+		t.Fatalf("found %v of %d turns", found, len(turns))
+	}
+}
+
+// A scan whose found turn did not move with it, changed meanwhile, begins
+// again rather than going on with the record it had.
+func TestAScanWhoseTurnDidNotMoveBeginsAgain(t *testing.T) {
+	f, scan := scanMoved(t, &apppb.Turn{Id: externalID(0), Epoch: []byte("epoch-another-00"), External: true, EndedMs: 999})
+	scan()
+	if err := f.agent.write(SessionRef{ID: sid}, "agent", "more", "more"); err != nil {
+		t.Fatal(err)
+	}
+	scan()
+	turns := readAllTurns(t, f, sid)
+	r := turns[externalID(100)]
+	if len(turns) != 1 || r.GetStart() != 100 || r.GetEndedMs() == 999 || string(r.GetEpoch()) != "epoch-since-0000" {
+		t.Fatalf("found %v of %d turns", r, len(turns))
+	}
+	if s := readTurnScanState(t, f, sid); s.GetScanned() != 103 || s.GetOwner() != r.GetId() {
+		t.Fatalf("scan %v", s)
+	}
+}
+
+// A turn acknowledged after it was listed to be moved keeps its execution
+// receipt.
+func TestAReceiptGivenAsItsTurnMovesIsKept(t *testing.T) {
+	f := newFixture(t)
+	create(f)
+	f.stop()
+	const receipt = "0123456789abcdef:first"
+	h := transcriptHead{epoch: []byte("e2"), prev: []byte("e1"), shift: 100}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := saveTurn(tx, sid, &apppb.Turn{Id: turnID(1), Epoch: h.prev, Start: 5, Receipt: receipt}); err != nil {
+			return err
+		}
+		return h.move(tx, sid, turnID(1))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := readAllTurns(t, f, sid)[turnID(1)]; r.GetReceipt() != receipt || r.GetStart() != 105 || !bytes.Equal(r.GetEpoch(), h.epoch) {
+		t.Fatalf("moved to %v", r)
 	}
 }
 
