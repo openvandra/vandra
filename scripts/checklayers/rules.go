@@ -40,10 +40,10 @@ func goImportAllowed(from, to string) bool {
 	if f == "app" && (t == "exit" || t == "bridge" || t == "router" || t == "provider" || t == "apppb") {
 		return to == facade(t)
 	}
-	// proto embeds the source of the proto files: the app reads its API's
-	// comments from it.
+	// proto embeds the source of the proto files, for the package that
+	// reads the API's comments from it.
 	if t == "proto" && f == "app" {
-		return to == module+"/proto"
+		return from == module+"/internal/app/internal/api" && to == module+"/proto"
 	}
 	// mcp is a leaf, of the standard library alone: what serves tools
 	// over MCP, for the app's /mcp and apiclient's vandra mcp.

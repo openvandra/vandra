@@ -30,6 +30,7 @@ func TestGoImportAllowed(t *testing.T) {
 		{m + "internal/app", m + "internal/apppb", true},
 
 		{m + "internal/app/internal/api", m + "proto", true},
+		{m + "internal/app", m + "proto", false},
 		{m + "internal/exit", m + "proto", false},
 		{m + "internal/mcp", m + "proto", false},
 

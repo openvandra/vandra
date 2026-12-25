@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -135,6 +136,11 @@ func TestSourceDeclaresWhatIsCompiled(t *testing.T) {
 	var set descriptorpb.FileDescriptorSet
 	if err := proto.Unmarshal(descriptors(), &set); err != nil {
 		t.Fatal(err)
+	}
+	// The built set was one file every change to the API conflicted in: a
+	// merge that keeps it brings back a file nothing reads.
+	if _, err := os.Stat("catalogue.binpb"); err == nil {
+		t.Error("catalogue.binpb is back: git rm it")
 	}
 	var compared int
 	for _, f := range set.GetFile() {
