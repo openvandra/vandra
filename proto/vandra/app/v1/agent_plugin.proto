@@ -10,7 +10,7 @@ import "vandra/app/v1/bridge.proto";
 
 // The agent plugin protocol connects a Node to an agent run as a plugin, a
 // process of its own. They speak JSON-RPC 2.0 over the plugin's standard
-// input and output, one JSON object a line, each line at most 32 MiB. The
+// input and output, one JSON object a line, each line at most 64 MiB. The
 // params and result of every method are the messages below, in protobuf's
 // JSON form; a method's comment names them. Either side may call the
 // other while calls are open, and calls answer in any order.
@@ -57,7 +57,10 @@ import "vandra/app/v1/bridge.proto";
 //   stop-session    PluginSessionRef, PluginEmpty        capability "stops"
 //   start-session   PluginSessionRef, PluginEmpty        capability "stops"
 //   plan-limits     PluginPlanRead, PluginLimits         capability "plan_limits"
+//   prepare-rewind  PluginSessionRef, PluginEmpty        capability "fork"
 //   check-fork      PluginSessionRef, PluginEmpty        capability "fork_points"
+//   stop-for-archive PluginSessionRef, PluginEmpty       capability "stop-for-archive"
+//   check-wakes     PluginSessionRef, PluginEmpty        capability "check-wakes"
 //   settles         PluginEmpty, PluginEmpty             capability "settles"
 //   holds           PluginSessionRef, PluginHolds        capability "holds"
 //   account-probe   PluginAccountProbe,                  capability "agent_accounts"
@@ -65,6 +68,10 @@ import "vandra/app/v1/bridge.proto";
 //   account-sign-in PluginAccountSignIn,                 capability "agent_accounts"
 //                     PluginAccountSignInResult
 //   account-delete  PluginAccountRef, PluginEmpty        capability "agent_accounts"
+//
+// A plugin answers "initialize", "turn", "transcript", "read", "stream",
+// "history" and "detach" whatever it declares. examples/agent-plugin is one
+// that answers no more, and "vandra plugin check" tries one without a Node.
 //
 // "plan-limits" reads the plan of the agent's own sign-in, for an agent
 // that says it only when asked rather than with its turns: when a person
@@ -120,6 +127,24 @@ import "vandra/app/v1/bridge.proto";
 // with which provider.
 //
 //   settled          PluginSettled, a notification
+//
+// "stop-for-archive" ends the process kept for a session that is to be
+// archived, only if it has nothing to lose: the plugin checks for turns and
+// tasks of its own and claims the process for its end in one step, so none
+// begins in between, and refuses otherwise. With kind "wakes_unknown" it
+// refuses as it cannot tell whether wakeups the session scheduled are
+// still to come, with "wakes_durable" as the session saved wakeups in its
+// project. One it takes leaves the session dormant, so a plugin declares
+// "dormant" with it. "check-wakes" says, also while a turn runs, whether
+// "stop-for-archive" would refuse for the session's wakeups, with the same
+// kinds, and ends nothing; one that declares it lists its processes too.
+//
+// Some capabilities add no method but change one. "own_providers" has
+// "models" answer own_providers, "compactInstructions" lets "compact" be
+// given instructions, "titles" has lines read name the session's title,
+// "usage-linewise" meters each line on its own, and "claude_auto_memory"
+// has a session's claude_auto_memory obeyed. "subagent-model" and
+// "subagent-state" let "subagent" be asked with model_only and state_only.
 //
 // A plugin whose account may permit only some uses also declares
 // "restricts": until its "account" first answers, the Node starts no turn
@@ -190,13 +215,34 @@ import "vandra/app/v1/bridge.proto";
 // call it made. "detach", which the Node calls before it closes the
 // plugin's input, has the plugin let go of its sessions with work in
 // flight for the next Node rather than end them; it may still ask the
-// Node's methods until it answers. An error's data, where it means more than its
-// message, names it in "kind": "signed_out" (account), "no_turn",
-// "transient" (an unexpected process exit), "canceled", "earlier_work" (a process an earlier Node left still carries work, with other settings),
-// "fork_point" (check-fork), "oauth_expired" or "oauth_revoked" (turn),
-// "turn_stopped" (ended at the user's request, shown as completed).
-// OAuth errors also set "signed_out": true when the agent's own
-// configuration needs signing in.
+// Node's methods until it answers.
+//
+// An error's code is -32601 for a method the other side does not have,
+// -32602 for params that do not parse and -32000 for all else. Where it
+// means more than its message, its data names it in "kind":
+//
+//   canceled           the call was given up with "$/cancel"
+//   signed_out         the agent's own configuration is not signed in
+//   oauth_expired      a turn's sign-in has expired
+//   oauth_revoked      a turn's sign-in was revoked
+//   turn_stopped       the turn ended at the user's request, shown as completed
+//   transient          the agent's process ended unexpectedly
+//   lost_track         the plugin lost touch with an agent that may still
+//                      run the turn, which is then followed again
+//   no_turn            reattach found no such turn running
+//   steer_refused      steer did not reach the turn, and may be sent again
+//   earlier_work       a process an earlier Node left still carries work,
+//                      with other settings
+//   before_no_balance  the turn was refused before the model ran, for want
+//                      of balance
+//   before_revoked     the same, as the credential was revoked
+//   before_limited     the same, as its rate limit was reached
+//   fork_point         check-fork refuses the item
+//   wakes_unknown      see "stop-for-archive"
+//   wakes_durable      see "stop-for-archive"
+//
+// OAuth errors also set "signed_out": true beside "kind" when the agent's
+// own configuration needs signing in.
 
 // PluginInitialize starts the conversation.
 message PluginInitialize {

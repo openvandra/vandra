@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -58,6 +57,8 @@ func TestMain(m *testing.M) {
 		newConn(os.Stdin, os.Stdout, nil).reply(*init.ID, &apppb.PluginInfo{Protocol: Protocol}, nil)
 		time.Sleep(time.Minute)
 		os.Exit(1)
+	case "listening":
+		os.Exit(serveListening())
 	case "lying":
 		os.Exit(serveLying())
 	case "output-first":
@@ -792,30 +793,6 @@ func TestDetachHasThePluginLetGoOfItsSessions(t *testing.T) {
 				t.Fatalf("the plugin was told %q as it detached", b)
 			}
 		})
-	}
-}
-
-func TestAnExternalPluginRunsAThirdPartyAgent(t *testing.T) {
-	// A binary that is not this test's and imports nothing of Vandra's,
-	// speaking the protocol by hand, as a third-party agent would.
-	bin := filepath.Join(t.TempDir(), "extagent")
-	if out, err := exec.Command("go", "build", "-o", bin, "../../../test/extagent").CombinedOutput(); err != nil {
-		t.Fatalf("building extagent: %v\n%s", err, out)
-	}
-	p, err := Start(t.Context(), "ext", []string{bin}, Init{Dir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(p.Close)
-	if ls := p.Permissions(); len(ls) != 1 || ls[0].GetId() != "default" {
-		t.Fatalf("permissions %v", ls)
-	}
-	out := &recorded{}
-	if err := p.Turn(t.Context(), app.SessionRef{ID: "s"}, app.Prompt{Text: "hi"}, out); err != nil {
-		t.Fatalf("turn: %v", err)
-	}
-	if out.native != "ext-hi" {
-		t.Fatalf("the external agent bound %q", out.native)
 	}
 }
 

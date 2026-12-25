@@ -1,0 +1,900 @@
+capability account
+capability agent_accounts
+capability check-wakes
+capability claude_auto_memory
+capability command-output
+capability command-ports
+capability command-stop
+capability commands
+capability compact
+capability compactInstructions
+capability context-windows
+capability discoverModels
+capability dormant
+capability engine
+capability fork
+capability fork_points
+capability holds
+capability installed
+capability models
+capability own_providers
+capability permission
+capability plan_limits
+capability processes
+capability prune
+capability reattach
+capability receipts
+capability resting
+capability restricts
+capability settles
+capability shared
+capability sign_in
+capability steer
+capability stop-for-archive
+capability stops
+capability subagent
+capability subagent-model
+capability subagent-state
+capability tasking
+capability terminal_title
+capability titles
+capability usage
+capability usage-linewise
+capability waker
+enum AgentUse AGENT_USE_AGENT = 2
+enum AgentUse AGENT_USE_BRIDGE = 5
+enum AgentUse AGENT_USE_GUEST = 4
+enum AgentUse AGENT_USE_PERSON = 1
+enum AgentUse AGENT_USE_SCHEDULED = 3
+enum AgentUse AGENT_USE_UNSPECIFIED = 0
+enum BridgeErrorKind BRIDGE_ERROR_KIND_AUTH = 3
+enum BridgeErrorKind BRIDGE_ERROR_KIND_BUSY = 4
+enum BridgeErrorKind BRIDGE_ERROR_KIND_FAILED = 6
+enum BridgeErrorKind BRIDGE_ERROR_KIND_INVALID = 1
+enum BridgeErrorKind BRIDGE_ERROR_KIND_QUOTA = 2
+enum BridgeErrorKind BRIDGE_ERROR_KIND_REFUSED = 5
+enum BridgeErrorKind BRIDGE_ERROR_KIND_UNSPECIFIED = 0
+enum BridgeErrorReason BRIDGE_ERROR_REASON_CONTEXT_LENGTH = 1
+enum BridgeErrorReason BRIDGE_ERROR_REASON_MODEL_NOT_OFFERED = 2
+enum BridgeErrorReason BRIDGE_ERROR_REASON_UNSPECIFIED = 0
+enum BridgeStopReason BRIDGE_STOP_REASON_END = 1
+enum BridgeStopReason BRIDGE_STOP_REASON_LENGTH = 3
+enum BridgeStopReason BRIDGE_STOP_REASON_REFUSED = 4
+enum BridgeStopReason BRIDGE_STOP_REASON_TOOL = 2
+enum BridgeStopReason BRIDGE_STOP_REASON_UNSPECIFIED = 0
+enum EngineProtection ENGINE_PROTECTION_AT_REST_SEALED = 3
+enum EngineProtection ENGINE_PROTECTION_PROTECTED_EPHEMERAL = 2
+enum EngineProtection ENGINE_PROTECTION_STANDARD = 1
+enum EngineProtection ENGINE_PROTECTION_UNSPECIFIED = 0
+enum FileChangeKind FILE_CHANGE_KIND_ADD = 1
+enum FileChangeKind FILE_CHANGE_KIND_DELETE = 2
+enum FileChangeKind FILE_CHANGE_KIND_UNSPECIFIED = 0
+enum FileChangeKind FILE_CHANGE_KIND_UPDATE = 3
+enum LimitKind LIMIT_KIND_FIVE_HOUR = 1
+enum LimitKind LIMIT_KIND_MODEL_WEEK = 3
+enum LimitKind LIMIT_KIND_OTHER = 4
+enum LimitKind LIMIT_KIND_UNSPECIFIED = 0
+enum LimitKind LIMIT_KIND_WEEK = 2
+enum LimitStatus LIMIT_STATUS_OK = 1
+enum LimitStatus LIMIT_STATUS_REACHED = 3
+enum LimitStatus LIMIT_STATUS_UNSPECIFIED = 0
+enum LimitStatus LIMIT_STATUS_WARNING = 2
+enum OptionKind OPTION_KIND_ALLOW_ONCE = 1
+enum OptionKind OPTION_KIND_REJECT = 2
+enum OptionKind OPTION_KIND_REJECT_AND_STOP = 3
+enum OptionKind OPTION_KIND_UNSPECIFIED = 0
+enum PermissionRisk PERMISSION_RISK_ASK = 2
+enum PermissionRisk PERMISSION_RISK_AUTO_EDIT = 3
+enum PermissionRisk PERMISSION_RISK_FULL = 4
+enum PermissionRisk PERMISSION_RISK_READ_ONLY = 1
+enum PermissionRisk PERMISSION_RISK_UNSPECIFIED = 0
+enum PlanStatus PLAN_STATUS_COMPLETED = 3
+enum PlanStatus PLAN_STATUS_DELETED = 4
+enum PlanStatus PLAN_STATUS_IN_PROGRESS = 2
+enum PlanStatus PLAN_STATUS_PENDING = 1
+enum PlanStatus PLAN_STATUS_UNSPECIFIED = 0
+enum ProviderKind PROVIDER_KIND_ACCOUNT = 2
+enum ProviderKind PROVIDER_KIND_AGENT_ACCOUNT = 4
+enum ProviderKind PROVIDER_KIND_BRIDGE = 3
+enum ProviderKind PROVIDER_KIND_ENDPOINT = 1
+enum ProviderKind PROVIDER_KIND_UNSPECIFIED = 0
+enum SubagentState SUBAGENT_STATE_DONE = 2
+enum SubagentState SUBAGENT_STATE_FAILED = 3
+enum SubagentState SUBAGENT_STATE_RUNNING = 1
+enum SubagentState SUBAGENT_STATE_STOPPED = 4
+enum SubagentState SUBAGENT_STATE_UNSPECIFIED = 0
+enum SwapStatus SWAP_STATUS_DISABLED = 1
+enum SwapStatus SWAP_STATUS_ENCRYPTED = 2
+enum SwapStatus SWAP_STATUS_UNENCRYPTED = 3
+enum SwapStatus SWAP_STATUS_UNSPECIFIED = 0
+enum TaskStatus TASK_STATUS_COMPLETED = 1
+enum TaskStatus TASK_STATUS_FAILED = 2
+enum TaskStatus TASK_STATUS_STOPPED = 3
+enum TaskStatus TASK_STATUS_UNSPECIFIED = 0
+enum ToolKind TOOL_KIND_DELEGATE = 6
+enum ToolKind TOOL_KIND_EDIT = 2
+enum ToolKind TOOL_KIND_EXECUTE = 4
+enum ToolKind TOOL_KIND_FETCH = 5
+enum ToolKind TOOL_KIND_READ = 1
+enum ToolKind TOOL_KIND_SEARCH = 3
+enum ToolKind TOOL_KIND_UNSPECIFIED = 0
+enum UnpricedReason UNPRICED_REASON_CACHE_LIFETIME = 3
+enum UnpricedReason UNPRICED_REASON_ENDPOINT = 2
+enum UnpricedReason UNPRICED_REASON_MODEL = 1
+enum UnpricedReason UNPRICED_REASON_SPEED = 4
+enum UnpricedReason UNPRICED_REASON_UNSPECIFIED = 0
+enum WakeupKind WAKEUP_KIND_ONCE = 2
+enum WakeupKind WAKEUP_KIND_RECURRING = 1
+enum WakeupKind WAKEUP_KIND_SELF = 3
+enum WakeupKind WAKEUP_KIND_UNSPECIFIED = 0
+error {"code":-32000,"message":"m","data":{"kind":"canceled"}}
+error {"code":-32000,"message":"m","data":{"kind":"oauth_expired","signed_out":true}}
+error {"code":-32000,"message":"m"}
+error {"code":-32601,"message":"m"}
+error {"code":-32602,"message":"m"}
+error-kind before_limited
+error-kind before_no_balance
+error-kind before_revoked
+error-kind canceled
+error-kind earlier_work
+error-kind fork_point
+error-kind lost_track
+error-kind no_turn
+error-kind oauth_expired
+error-kind oauth_revoked
+error-kind signed_out
+error-kind steer_refused
+error-kind transient
+error-kind turn_stopped
+error-kind wakes_durable
+error-kind wakes_unknown
+frame error id jsonrpc
+frame id jsonrpc method params
+frame id jsonrpc result
+frame jsonrpc method params
+line-limit 67108864
+message AgentAccount
+message AgentAccount.email = 2 optional string
+message AgentAccount.label = 1 optional string
+message AgentMessage
+message AgentMessage.text = 1 optional string
+message AgentOwnProvider
+message AgentOwnProvider.id = 1 optional string
+message AgentOwnProvider.models = 3 repeated string
+message AgentOwnProvider.name = 2 optional string
+message AgentRestrictions
+message AgentRestrictions.allowed = 2 repeated AgentUse
+message AgentRestrictions.reason = 3 optional string
+message AgentRestrictions.restricted = 1 optional bool
+message AgentRetry
+message AgentRetry.attempt = 1 optional uint32
+message AgentRetry.delayMs = 3 optional int64
+message AgentRetry.error = 4 optional string
+message AgentRetry.max = 2 optional uint32
+message AgentRetry.status = 5 optional uint32
+message Answer
+message Answer.answers = 3 repeated QuestionAnswer
+message Answer.message = 2 optional string
+message Answer.optionId = 1 optional string
+message Answer.remember = 5 optional bool
+message Answer.start = 4 optional StartChoice
+message BridgeError
+message BridgeError.kind = 1 optional BridgeErrorKind
+message BridgeError.message = 2 optional string
+message BridgeError.reason = 4 optional BridgeErrorReason
+message BridgeError.resetMs = 3 optional int64
+message BridgeError.tokens = 5 optional int64
+message BridgeError.window = 6 optional int64
+message BridgeEvent
+message BridgeEvent.call = 3 optional BridgeToolCall oneof kind
+message BridgeEvent.error = 6 optional BridgeError oneof kind
+message BridgeEvent.exitProcessingUs = 10 optional int64
+message BridgeEvent.model = 7 optional string oneof kind
+message BridgeEvent.native = 8 optional BridgeNativeDelta oneof kind
+message BridgeEvent.nativeNeeded = 9 optional BridgeNativeNeeded oneof kind
+message BridgeEvent.stop = 5 optional BridgeStop oneof kind
+message BridgeEvent.text = 1 optional string oneof kind
+message BridgeEvent.thinking = 2 optional BridgeThinking oneof kind
+message BridgeEvent.usage = 4 optional BridgeUsage oneof kind
+message BridgeImage
+message BridgeImage.data = 2 optional bytes
+message BridgeImage.mediaType = 1 optional string
+message BridgeItem
+message BridgeItem.assistant = 2 optional string oneof kind
+message BridgeItem.call = 4 optional BridgeToolCall oneof kind
+message BridgeItem.image = 6 optional BridgeImage oneof kind
+message BridgeItem.result = 5 optional BridgeToolResult oneof kind
+message BridgeItem.thinking = 3 optional BridgeThinking oneof kind
+message BridgeItem.user = 1 optional string oneof kind
+message BridgeNative
+message BridgeNative.binding = 2 optional bytes
+message BridgeNative.data = 1 optional bytes
+message BridgeNative.mac = 3 optional bytes
+message BridgeNative.size = 4 optional uint64
+message BridgeNativeDelta
+message BridgeNativeDelta.binding = 3 optional bytes
+message BridgeNativeDelta.data = 2 optional bytes
+message BridgeNativeDelta.mac = 4 optional bytes
+message BridgeNativeDelta.offset = 1 optional uint64
+message BridgeNativeNeeded
+message BridgeStop
+message BridgeStop.reason = 1 optional BridgeStopReason
+message BridgeThinking
+message BridgeThinking.signature = 2 optional string
+message BridgeThinking.text = 1 optional string
+message BridgeTool
+message BridgeTool.description = 2 optional string
+message BridgeTool.name = 1 optional string
+message BridgeTool.schema = 3 optional string
+message BridgeToolCall
+message BridgeToolCall.arguments = 3 optional string
+message BridgeToolCall.id = 1 optional string
+message BridgeToolCall.name = 2 optional string
+message BridgeToolResult
+message BridgeToolResult.callId = 1 optional string
+message BridgeToolResult.error = 4 optional bool
+message BridgeToolResult.images = 3 repeated BridgeImage
+message BridgeToolResult.text = 2 optional string
+message BridgeTurn
+message BridgeTurn.conversation = 1 optional string
+message BridgeTurn.effort = 6 optional string
+message BridgeTurn.items = 3 repeated BridgeItem
+message BridgeTurn.maxTokens = 7 optional int32
+message BridgeTurn.model = 5 optional string
+message BridgeTurn.native = 8 optional BridgeNative
+message BridgeTurn.sealKey = 9 optional bytes
+message BridgeTurn.system = 2 optional string
+message BridgeTurn.tools = 4 repeated BridgeTool
+message BridgeUsage
+message BridgeUsage.cacheRead = 3 optional int64
+message BridgeUsage.cacheWrite = 4 optional int64
+message BridgeUsage.cacheWrite1h = 8 optional int64
+message BridgeUsage.cacheWrite5m = 7 optional int64
+message BridgeUsage.contextWindow = 6 optional int64
+message BridgeUsage.input = 1 optional int64
+message BridgeUsage.output = 2 optional int64
+message BridgeUsage.reasoning = 5 optional int64
+message Choice
+message Choice.description = 2 optional string
+message Choice.label = 1 optional string
+message Command
+message Command.argumentHint = 3 optional string
+message Command.description = 2 optional string
+message Command.name = 1 optional string
+message CommandPort
+message CommandPort.port = 2 optional uint32
+message CommandPort.task = 1 optional string
+message Compaction
+message Compaction.summary = 1 optional string
+message Effort
+message Effort.description = 3 optional string
+message Effort.id = 1 optional string
+message Effort.name = 2 optional string
+message ExitAttestation
+message ExitAttestation.agent = 3 optional string
+message ExitAttestation.build = 11 optional string
+message ExitAttestation.cliVerified = 10 optional bool
+message ExitAttestation.cliVersion = 9 optional string
+message ExitAttestation.level = 2 optional EngineProtection
+message ExitAttestation.plaintextFallback = 12 optional bool
+message ExitAttestation.pluginGen = 5 optional bytes
+message ExitAttestation.provider = 4 optional string
+message ExitAttestation.rootId = 6 optional bytes
+message ExitAttestation.swap = 8 optional SwapStatus
+message ExitAttestation.vaultId = 7 optional bytes
+message ExitAttestation.version = 1 optional uint32
+message FileChange
+message FileChange.diff = 3 optional string
+message FileChange.diffTruncated = 4 optional bool
+message FileChange.kind = 2 optional FileChangeKind
+message FileChange.movePath = 5 optional string
+message FileChange.path = 1 optional string
+message Guest
+message Guest.anonymous = 5 optional bool
+message Guest.device = 4 optional bytes
+message Guest.name = 3 optional string
+message Guest.network = 2 optional bytes
+message Guest.share = 1 optional bytes
+message Image
+message Image.at = 7 optional uint32
+message Image.blob = 5 optional string
+message Image.data = 6 optional bytes
+message Image.height = 4 optional uint32
+message Image.mediaType = 1 optional string
+message Image.size = 2 optional uint64
+message Image.width = 3 optional uint32
+message Interruption
+message Item
+message Item.agent = 3 optional AgentMessage oneof kind
+message Item.atMs = 10 optional int64
+message Item.compaction = 7 optional Compaction oneof kind
+message Item.id = 1 optional string
+message Item.interruption = 8 optional Interruption oneof kind
+message Item.notice = 9 optional Notice oneof kind
+message Item.plan = 12 optional Plan oneof kind
+message Item.reasoning = 4 optional Reasoning oneof kind
+message Item.retry = 14 optional AgentRetry oneof kind
+message Item.task = 13 optional TaskUpdate oneof kind
+message Item.toolCall = 5 optional ToolCall oneof kind
+message Item.toolResult = 6 optional ToolResult oneof kind
+message Item.usage = 11 optional Usage oneof kind
+message Item.user = 2 optional UserMessage oneof kind
+message LimitWindow
+message LimitWindow.agent = 8 optional string
+message LimitWindow.group = 9 optional string
+message LimitWindow.id = 1 optional string
+message LimitWindow.kind = 2 optional LimitKind
+message LimitWindow.label = 3 optional string
+message LimitWindow.observedAtMs = 7 optional int64
+message LimitWindow.resetsAtMs = 5 optional int64
+message LimitWindow.status = 6 optional LimitStatus
+message LimitWindow.usedFraction = 4 optional double
+message Model
+message Model.defaultEffort = 5 optional string
+message Model.description = 3 optional string
+message Model.efforts = 4 repeated Effort
+message Model.family = 8 optional string
+message Model.id = 1 optional string
+message Model.name = 2 optional string
+message Model.price = 7 optional string
+message Model.resolved = 9 optional string
+message Model.standsFor = 6 optional string
+message Notice
+message Notice.error = 2 optional bool
+message Notice.text = 1 optional string
+message Option
+message Option.id = 1 optional string
+message Option.kind = 3 optional OptionKind
+message Option.label = 2 optional string
+message Permission
+message Permission.detail = 6 optional string
+message Permission.input = 3 optional string
+message Permission.inputTruncated = 4 optional bool
+message Permission.node = 7 optional bool
+message Permission.options = 5 repeated Option
+message Permission.title = 2 optional string
+message Permission.tool = 1 optional string
+message PermissionLevel
+message PermissionLevel.default = 5 optional bool
+message PermissionLevel.description = 3 optional string
+message PermissionLevel.id = 1 optional string
+message PermissionLevel.label = 2 optional string
+message PermissionLevel.risk = 4 optional PermissionRisk
+message Plan
+message Plan.steps = 2 repeated PlanStep
+message Plan.whole = 1 optional bool
+message PlanStep
+message PlanStep.id = 1 optional string
+message PlanStep.status = 3 optional PlanStatus
+message PlanStep.text = 2 optional string
+message PluginAccount
+message PluginAccount.account = 1 optional AgentAccount
+message PluginAccount.restrictions = 2 optional AgentRestrictions
+message PluginAccountProbe
+message PluginAccountProbe.discover = 2 optional bool
+message PluginAccountProbe.provider = 1 optional string
+message PluginAccountProbeResult
+message PluginAccountProbeResult.account = 1 optional AgentAccount
+message PluginAccountProbeResult.models = 4 repeated Model
+message PluginAccountProbeResult.restrictions = 2 optional AgentRestrictions
+message PluginAccountProbeResult.signedOut = 3 optional bool
+message PluginAccountRef
+message PluginAccountRef.provider = 1 optional string
+message PluginAccountSignIn
+message PluginAccountSignIn.expectedEmail = 3 optional string
+message PluginAccountSignIn.out = 1 optional string
+message PluginAccountSignIn.provider = 2 optional string
+message PluginAccountSignInResult
+message PluginAccountSignInResult.account = 3 optional AgentAccount
+message PluginAccountSignInResult.models = 5 repeated Model
+message PluginAccountSignInResult.problem = 2 optional string
+message PluginAccountSignInResult.restrictions = 4 optional AgentRestrictions
+message PluginAccountSignInResult.signedIn = 1 optional bool
+message PluginAnswer
+message PluginAnswer.answers = 3 repeated QuestionAnswer
+message PluginAnswer.message = 2 optional string
+message PluginAnswer.option = 1 optional string
+message PluginAsk
+message PluginAsk.out = 1 optional string
+message PluginAsk.request = 2 optional Request
+message PluginAwake
+message PluginAwake.awake = 1 optional bool
+message PluginBind
+message PluginBind.native = 2 optional string
+message PluginBind.out = 1 optional string
+message PluginBind.preserveHistory = 3 optional bool
+message PluginBind.rollback = 4 optional bool
+message PluginBridgeEvent
+message PluginBridgeEvent.event = 2 optional BridgeEvent
+message PluginBridgeEvent.out = 1 optional string
+message PluginCall
+message PluginCall.args = 4 optional string
+message PluginCall.call = 2 optional string
+message PluginCall.out = 1 optional string
+message PluginCall.tool = 3 optional string
+message PluginCallResult
+message PluginCallResult.text = 1 optional string
+message PluginCancel
+message PluginCancel.detached = 2 optional bool
+message PluginCancel.id = 1 optional int64
+message PluginChunk
+message PluginChunk.read = 2 optional bytes
+message PluginChunk.state = 3 optional bytes
+message PluginChunk.stream = 1 optional int64
+message PluginCommandOutput
+message PluginCommandOutput.at = 2 optional int64
+message PluginCommandOutput.data = 1 optional bytes
+message PluginCommandOutput.ok = 4 optional bool
+message PluginCommandOutput.size = 3 optional int64
+message PluginCommandOutput.stopRun = 5 optional string
+message PluginCommandOutputRequest
+message PluginCommandOutputRequest.at = 3 optional int64
+message PluginCommandOutputRequest.max = 4 optional int32
+message PluginCommandOutputRequest.session = 1 optional PluginSessionRef
+message PluginCommandOutputRequest.task = 2 optional string
+message PluginCommandPorts
+message PluginCommandPorts.ports = 1 repeated CommandPort
+message PluginCommandPortsRequest
+message PluginCommandPortsRequest.session = 1 optional PluginSessionRef
+message PluginCommandPortsRequest.tasks = 2 repeated string
+message PluginCommands
+message PluginCommands.commands = 1 repeated Command
+message PluginCompact
+message PluginCompact.instructions = 3 optional string
+message PluginCompact.out = 1 optional string
+message PluginCompact.session = 2 optional PluginSessionRef
+message PluginContextWindow
+message PluginContextWindow.catalogWindow = 6 optional int64
+message PluginContextWindow.model = 2 optional string
+message PluginContextWindow.provider = 1 optional string
+message PluginContextWindow.providerWindow = 4 optional int64
+message PluginContextWindow.reportedModel = 3 optional string
+message PluginContextWindow.reportedWindow = 5 optional int64
+message PluginContextWindow.sessionId = 7 optional string
+message PluginContextWindows
+message PluginContextWindows.entries = 1 repeated PluginContextWindow
+message PluginContextWindows.windows = 2 repeated int64
+message PluginCredit
+message PluginCredit.chunks = 2 optional uint32
+message PluginCredit.stream = 1 optional int64
+message PluginDormant
+message PluginDormant.dormant = 1 optional bool
+message PluginEmpty
+message PluginFile
+message PluginFile.at = 5 optional uint32
+message PluginFile.mediaType = 2 optional string
+message PluginFile.name = 1 optional string
+message PluginFile.path = 4 optional string
+message PluginFile.size = 3 optional int64
+message PluginFollowWoken
+message PluginFollowWoken.out = 1 optional string
+message PluginFollowWoken.session = 2 optional PluginSessionRef
+message PluginHistory
+message PluginHistory.sessions = 1 repeated PluginPast
+message PluginHistoryRequest
+message PluginHistoryRequest.limit = 1 optional uint32
+message PluginHolds
+message PluginHolds.holds = 1 optional bool
+message PluginInfo
+message PluginInfo.agentAccounts = 15 optional bool
+message PluginInfo.bridgeGlobalInstructions = 9 optional bool
+message PluginInfo.capabilities = 2 repeated string
+message PluginInfo.claudeAccount = 8 optional bool
+message PluginInfo.engineRoot = 14 optional string
+message PluginInfo.inlineFiles = 6 optional bool
+message PluginInfo.permissions = 3 repeated PermissionLevel
+message PluginInfo.pluginGen = 13 optional bytes
+message PluginInfo.protocol = 1 optional uint32
+message PluginInfo.providerDialects = 7 repeated string
+message PluginInfo.resume = 4 optional string
+message PluginInfo.terminalProgram = 10 optional string
+message PluginInfo.terminalPromptFlag = 11 optional string
+message PluginInfo.terminalResumeFlag = 12 optional string
+message PluginInitialize
+message PluginInitialize.dir = 2 optional string
+message PluginInitialize.legacyIds = 6 repeated string
+message PluginInitialize.path = 4 repeated string
+message PluginInitialize.program = 3 optional string
+message PluginInitialize.protocol = 1 optional uint32
+message PluginInitialize.version = 5 optional string
+message PluginInstalled
+message PluginInstalled.installed = 1 optional string
+message PluginLedger
+message PluginLedger.files = 1 repeated PluginLedgerFile
+message PluginLedgerFile
+message PluginLedgerFile.main = 3 optional bool
+message PluginLedgerFile.native = 2 optional string
+message PluginLedgerFile.path = 1 optional string
+message PluginLimits
+message PluginLimits.laterMs = 3 optional int64
+message PluginLimits.out = 1 optional string
+message PluginLimits.windows = 2 repeated LimitWindow
+message PluginLineRead
+message PluginLineRead.items = 2 repeated Item
+message PluginLineRead.size = 1 optional int64
+message PluginLineRead.title = 4 optional string
+message PluginLineRead.usage = 3 repeated PluginUsage
+message PluginLines
+message PluginLines.lines = 1 repeated bytes
+message PluginLinesRead
+message PluginLinesRead.lines = 1 repeated PluginLineRead
+message PluginLive
+message PluginLive.item = 2 optional Item
+message PluginLive.out = 1 optional string
+message PluginLive.replaces = 3 optional string
+message PluginLiveSession
+message PluginLiveSession.native = 1 optional string
+message PluginLiveSession.sinceMs = 2 optional int64
+message PluginLiveSessions
+message PluginLiveSessions.sessions = 1 repeated PluginLiveSession
+message PluginMeterState
+message PluginMeterState.state = 1 optional bytes
+message PluginModels
+message PluginModels.models = 1 repeated Model
+message PluginModels.ownProviders = 2 repeated AgentOwnProvider
+message PluginMoved
+message PluginMoved.level = 2 optional string
+message PluginMoved.out = 1 optional string
+message PluginOut
+message PluginOut.out = 1 optional string
+message PluginOutAccount
+message PluginOutAccount.account = 2 optional AgentAccount
+message PluginOutAccount.out = 1 optional string
+message PluginOutAccount.restrictions = 3 optional AgentRestrictions
+message PluginOutCommands
+message PluginOutCommands.commands = 2 repeated Command
+message PluginOutCommands.out = 1 optional string
+message PluginOutside
+message PluginOutside.sessions = 1 repeated PluginOutsideSession
+message PluginOutsideSession
+message PluginOutsideSession.busy = 2 optional bool
+message PluginOutsideSession.native = 1 optional string
+message PluginOutsideSession.terminal = 3 optional bool
+message PluginPast
+message PluginPast.branch = 5 optional string
+message PluginPast.cwd = 2 optional string
+message PluginPast.native = 1 optional string
+message PluginPast.title = 3 optional string
+message PluginPast.updatedMs = 4 optional int64
+message PluginPlanRead
+message PluginPlanRead.afterTurn = 1 optional bool
+message PluginPlanRead.provider = 2 optional PluginProvider
+message PluginProcess
+message PluginProcess.carries = 4 optional bool
+message PluginProcess.id = 1 optional string
+message PluginProcess.idle = 10 optional bool
+message PluginProcess.moreWakeups = 8 optional uint32
+message PluginProcess.pid = 2 optional int64
+message PluginProcess.provider = 3 optional string
+message PluginProcess.tasks = 5 optional bool
+message PluginProcess.wakes = 6 optional string
+message PluginProcess.wakeups = 7 repeated ScheduledWakeup
+message PluginProcess.wakeupsStale = 9 optional bool
+message PluginProcesses
+message PluginProcesses.processes = 1 repeated PluginProcess
+message PluginPrompt
+message PluginPrompt.files = 2 repeated PluginFile
+message PluginPrompt.text = 1 optional string
+message PluginProvider
+message PluginProvider.baseUrl = 5 optional string
+message PluginProvider.bridged = 10 optional bool
+message PluginProvider.contextWindow = 9 optional int64
+message PluginProvider.dialect = 8 optional string
+message PluginProvider.id = 1 optional string
+message PluginProvider.kind = 3 optional ProviderKind
+message PluginProvider.models = 7 repeated string
+message PluginProvider.name = 2 optional string
+message PluginProvider.secretFile = 6 optional string
+message PluginPruneQuery
+message PluginPruneQuery.id = 1 optional string
+message PluginRange
+message PluginRange.from = 2 optional int64
+message PluginRange.maxBytes = 5 optional int64
+message PluginRange.maxLines = 4 optional uint32
+message PluginRange.path = 1 optional string
+message PluginRange.to = 3 optional int64
+message PluginRead
+message PluginRead.images = 5 optional bool
+message PluginRead.lines = 2 optional PluginLines oneof source
+message PluginRead.meter = 4 optional PluginMeterState
+message PluginRead.project = 3 optional bool
+message PluginRead.range = 1 optional PluginRange oneof source
+message PluginReadResult
+message PluginReadResult.read = 1 optional bytes
+message PluginReadResult.state = 2 optional bytes
+message PluginReattach
+message PluginReattach.out = 1 optional string
+message PluginReattach.session = 2 optional PluginSessionRef
+message PluginReceipt
+message PluginReceipt.out = 1 optional string
+message PluginReceipt.receipt = 2 optional string
+message PluginRelease
+message PluginRelease.ended = 2 optional bool
+message PluginRelease.session = 1 optional string
+message PluginServe
+message PluginServe.attest = 7 optional ExitAttestation
+message PluginServe.caller = 2 optional string
+message PluginServe.grantId = 6 optional string
+message PluginServe.out = 1 optional string
+message PluginServe.provider = 3 optional PluginProvider
+message PluginServe.session = 5 optional string
+message PluginServe.turn = 4 optional BridgeTurn
+message PluginSessionRef
+message PluginSessionRef.claudeAutoMemory = 14 optional string
+message PluginSessionRef.cwd = 2 optional string
+message PluginSessionRef.effort = 8 optional string
+message PluginSessionRef.forkAt = 5 optional string
+message PluginSessionRef.forkFrom = 4 optional string
+message PluginSessionRef.id = 1 optional string
+message PluginSessionRef.model = 7 optional string
+message PluginSessionRef.native = 3 optional string
+message PluginSessionRef.nativeTurn = 13 optional string
+message PluginSessionRef.permission = 6 optional string
+message PluginSessionRef.provider = 9 optional PluginProvider
+message PluginSessionRef.receipt = 15 optional string
+message PluginSessionRef.rewinds = 12 optional uint32
+message PluginSessionRef.tools = 11 repeated PluginTool
+message PluginSessionRef.turn = 10 optional string
+message PluginSettled
+message PluginSettled.id = 1 optional string
+message PluginSignIn
+message PluginSignIn.out = 1 optional string
+message PluginSignInChallenge
+message PluginSignInChallenge.code = 3 optional string
+message PluginSignInChallenge.expiresMs = 4 optional int64
+message PluginSignInChallenge.out = 1 optional string
+message PluginSignInChallenge.url = 2 optional string
+message PluginSignInCode
+message PluginSignInCode.code = 1 optional string
+message PluginSignInResult
+message PluginSignInResult.problem = 2 optional string
+message PluginSignInResult.signedIn = 1 optional bool
+message PluginSteer
+message PluginSteer.prompt = 2 optional PluginPrompt
+message PluginSteer.session = 1 optional PluginSessionRef
+message PluginStopCommand
+message PluginStopCommand.run = 3 optional string
+message PluginStopCommand.session = 1 optional PluginSessionRef
+message PluginStopCommand.task = 2 optional string
+message PluginStream
+message PluginStream.images = 4 optional bool
+message PluginStream.meter = 3 optional PluginMeterState
+message PluginStream.project = 2 optional bool
+message PluginStream.range = 1 optional PluginRange
+message PluginStream.window = 5 optional uint32
+message PluginSubagentRequest
+message PluginSubagentRequest.call = 2 optional string
+message PluginSubagentRequest.modelOnly = 4 optional bool
+message PluginSubagentRequest.session = 1 optional PluginSessionRef
+message PluginSubagentRequest.stateOnly = 3 optional bool
+message PluginSubagentResult
+message PluginSubagentResult.items = 1 repeated Item
+message PluginSubagentResult.model = 4 optional string
+message PluginSubagentResult.ok = 2 optional bool
+message PluginSubagentResult.state = 3 optional SubagentState
+message PluginTakeOver
+message PluginTakeOver.native = 1 optional string
+message PluginTasked
+message PluginTasked.known = 2 optional bool
+message PluginTasked.tasked = 1 optional bool
+message PluginTerminalTitle
+message PluginTerminalTitle.conversation = 1 optional string
+message PluginTerminalTitle.title = 2 optional string
+message PluginTerminalTitleRequest
+message PluginTerminalTitleRequest.conversation = 2 optional string
+message PluginTerminalTitleRequest.pid = 1 optional int64
+message PluginTokens
+message PluginTokens.cacheRead = 2 optional int64
+message PluginTokens.cacheWrite = 3 optional int64
+message PluginTokens.cacheWriteHour = 4 optional int64
+message PluginTokens.cacheWriteUnstated = 6 optional int64
+message PluginTokens.input = 1 optional int64
+message PluginTokens.output = 5 optional int64
+message PluginTool
+message PluginTool.description = 2 optional string
+message PluginTool.name = 1 optional string
+message PluginTool.schema = 3 optional string
+message PluginTranscript
+message PluginTranscript.copied = 1 repeated PluginTranscriptPart
+message PluginTranscript.path = 2 optional string
+message PluginTranscriptPart
+message PluginTranscriptPart.path = 1 optional string
+message PluginTranscriptPart.size = 2 optional int64
+message PluginTurn
+message PluginTurn.out = 1 optional string
+message PluginTurn.prompt = 3 optional PluginPrompt
+message PluginTurn.session = 2 optional PluginSessionRef
+message PluginUsage
+message PluginUsage.atMs = 2 optional int64
+message PluginUsage.compacted = 11 optional bool
+message PluginUsage.context = 10 optional int64
+message PluginUsage.cwd = 5 optional string
+message PluginUsage.id = 1 optional string
+message PluginUsage.model = 4 optional string
+message PluginUsage.provider = 3 optional string
+message PluginUsage.subagent = 8 optional bool
+message PluginUsage.through = 12 optional string
+message PluginUsage.tokens = 6 optional PluginTokens
+message PluginUsage.unpriced = 7 optional bool
+message PluginUsage.window = 9 optional int64
+message PluginWoke
+message PluginWoke.id = 1 optional string
+message Question
+message Question.choices = 4 repeated Choice
+message Question.header = 2 optional string
+message Question.id = 1 optional string
+message Question.multiple = 5 optional bool
+message Question.other = 6 optional bool
+message Question.text = 3 optional string
+message QuestionAnswer
+message QuestionAnswer.choices = 2 repeated string
+message QuestionAnswer.questionId = 1 optional string
+message QuestionAnswer.text = 3 optional string
+message Questions
+message Questions.questions = 1 repeated Question
+message Reasoning
+message Reasoning.text = 1 optional string
+message Request
+message Request.answer = 5 optional Answer
+message Request.call = 8 optional string
+message Request.createdMs = 3 optional int64
+message Request.guest = 7 optional Guest
+message Request.id = 1 optional string
+message Request.permission = 4 optional Permission oneof kind
+message Request.questions = 6 optional Questions oneof kind
+message Request.secret = 10 optional SecretRequest oneof kind
+message Request.sessionId = 2 optional string
+message Request.start = 9 optional StartRequest oneof kind
+message ScheduledWakeup
+message ScheduledWakeup.dueMs = 3 optional int64
+message ScheduledWakeup.kind = 1 optional WakeupKind
+message ScheduledWakeup.schedule = 2 optional string
+message SecretField
+message SecretField.label = 2 optional string
+message SecretField.multiline = 4 optional bool
+message SecretField.name = 1 optional string
+message SecretField.shown = 3 optional bool
+message SecretRequest
+message SecretRequest.fields = 4 repeated SecretField
+message SecretRequest.label = 1 optional string
+message SecretRequest.reason = 2 optional string
+message SecretRequest.reference = 5 optional bool
+message SecretRequest.url = 3 optional string
+message StartChoice
+message StartChoice.agent = 2 optional string
+message StartChoice.child = 9 optional bool
+message StartChoice.cwd = 7 optional string
+message StartChoice.effort = 5 optional string
+message StartChoice.model = 4 optional string
+message StartChoice.node = 1 optional string
+message StartChoice.permission = 6 optional string
+message StartChoice.prompt = 10 optional string
+message StartChoice.provider = 3 optional string
+message StartChoice.title = 8 optional string
+message StartRequest
+message StartRequest.choice = 1 optional StartChoice
+message StartRequest.copy = 3 optional bool
+message StartRequest.prompt = 2 optional string
+message TaskUpdate
+message TaskUpdate.call = 2 optional string
+message TaskUpdate.durationMs = 9 optional int64
+message TaskUpdate.event = 6 optional string
+message TaskUpdate.exitCode = 10 optional int32
+message TaskUpdate.result = 5 optional string
+message TaskUpdate.status = 3 optional TaskStatus
+message TaskUpdate.summary = 4 optional string
+message TaskUpdate.task = 1 optional string
+message TaskUpdate.tokens = 7 optional int64
+message TaskUpdate.toolUses = 8 optional int64
+message ToolCall
+message ToolCall.callId = 1 optional string
+message ToolCall.changes = 7 repeated FileChange
+message ToolCall.input = 5 optional string
+message ToolCall.inputTruncated = 6 optional bool
+message ToolCall.kind = 4 optional ToolKind
+message ToolCall.nodeTool = 8 optional string
+message ToolCall.title = 3 optional string
+message ToolCall.tool = 2 optional string
+message ToolResult
+message ToolResult.callId = 1 optional string
+message ToolResult.error = 2 optional bool
+message ToolResult.images = 5 repeated Image
+message ToolResult.output = 3 optional string
+message ToolResult.outputHeadCut = 8 optional bool
+message ToolResult.outputTruncated = 4 optional bool
+message ToolResult.running = 7 optional bool
+message ToolResult.task = 6 optional string
+message Usage
+message Usage.cacheRead = 2 optional int64
+message Usage.cacheWrite = 3 optional int64
+message Usage.cost = 6 optional double
+message Usage.estimated = 11 optional bool
+message Usage.input = 1 optional int64
+message Usage.model = 5 optional string
+message Usage.output = 4 optional int64
+message Usage.priced = 7 optional bool
+message Usage.saved = 8 optional double
+message Usage.unpriced = 10 optional UnpricedReason
+message Usage.window = 9 optional int64
+message UserMessage
+message UserMessage.attachedTo = 3 optional string
+message UserMessage.images = 2 repeated Image
+message UserMessage.steer = 4 optional bool
+message UserMessage.text = 1 optional string
+node-calls $/cancel detached id
+node-calls $/cancel id
+node-calls account
+node-calls account-delete provider
+node-calls account-probe discover provider
+node-calls account-sign-in expectedEmail out provider
+node-calls awake id
+node-calls check-fork id
+node-calls check-wakes id
+node-calls command-output at max session task
+node-calls command-ports session tasks
+node-calls command-stop run session task
+node-calls commands
+node-calls compact instructions out session
+node-calls context-windows entries
+node-calls detach
+node-calls discoverModels
+node-calls dormant id
+node-calls elsewhere
+node-calls follow-woken out session
+node-calls history limit
+node-calls holds id
+node-calls initialize dir legacyIds path program protocol version
+node-calls installed
+node-calls ledger
+node-calls live
+node-calls models
+node-calls plan-limits afterTurn
+node-calls plan-limits afterTurn provider
+node-calls prepare-rewind id
+node-calls processes
+node-calls prune
+node-calls read lines project
+node-calls read project range
+node-calls reattach out session
+node-calls release ended session
+node-calls serve caller out provider turn
+node-calls set-permission id
+node-calls settles
+node-calls sign-in out
+node-calls start-session id
+node-calls steer prompt session
+node-calls stop-for-archive id
+node-calls stop-resting
+node-calls stop-session id
+node-calls stream project range window
+node-calls stream/credit chunks stream
+node-calls subagent call modelOnly session
+node-calls subagent call session
+node-calls subagent call session stateOnly
+node-calls take-over native
+node-calls terminal_title conversation pid
+node-calls transcript id
+node-calls turn out prompt session
+node-calls woken
+plugin-calls output/account account out restrictions
+plugin-calls output/account-sign-in
+plugin-calls output/alive
+plugin-calls output/applied out
+plugin-calls output/ask out request
+plugin-calls output/bind native out
+plugin-calls output/bind-turn native out
+plugin-calls output/bridge
+plugin-calls output/bridge-limits
+plugin-calls output/call args out tool
+plugin-calls output/commands commands out
+plugin-calls output/limits out windows
+plugin-calls output/live item out replaces
+plugin-calls output/moved level out
+plugin-calls output/receipt out receipt
+plugin-calls output/sign-in
+plugin-calls prune/tasked
+plugin-calls settled
+plugin-calls stream/chunk read stream
+plugin-calls woke
+protocol 3
+window 4
