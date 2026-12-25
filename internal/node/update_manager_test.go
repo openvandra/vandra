@@ -131,7 +131,12 @@ func TestUpdateInstallTakesThePublishedRelease(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := &app.App{Nodes: newAppNodes(id, nil), Updates: m}
+			nodes, stopNodes, err := newAppNodes(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stopNodes()
+			a := &app.App{Nodes: nodes, Updates: m}
 			ln, err := listenControl(dir)
 			if err != nil {
 				t.Fatal(err)

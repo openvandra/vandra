@@ -3,6 +3,7 @@ package group
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
@@ -59,6 +60,7 @@ func (n *Node) committed(ents []consensus.Entry) {
 		n.m, fresh = registrar.NewMachine(epoch), true
 	}
 	s := n.cons.Status()
+	n.revalidate(s.Conf, n.cons.Members(), s.Joint)
 	var done []applied
 	err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error {
 		for _, e := range ents {
@@ -77,8 +79,18 @@ func (n *Node) committed(ents []consensus.Entry) {
 				res := n.m.Apply(e.Index, p)
 				done = append(done, applied{opKey{p.Principal, p.Op}, res, p.Command.Digest()})
 			}
+			if e.Index == s.Conf && !s.Joint {
+				if err := n.m.CommitMembership(e.Index, n.cons.Members()); err != nil {
+					return err
+				}
+			}
 			if e.Index%hashEvery == 0 {
 				n.remember()
+			}
+		}
+		if fresh || n.hashesDirty {
+			if err := n.putAuthority(tx, n.m, nil, false); err != nil {
+				return err
 			}
 		}
 		if fresh {
@@ -86,6 +98,12 @@ func (n *Node) committed(ents []consensus.Entry) {
 		}
 		return n.m.Flush(tx)
 	})
+	if err == nil && n.cfg.LoadLocal != nil {
+		n.hashesDirty = false
+	}
+	if err == nil && n.repair.installed != nil {
+		err = n.reconcileInvitations()
+	}
 	if err == nil && fresh && n.join != nil {
 		err = n.joined()
 	}
@@ -100,6 +118,7 @@ func (n *Node) committed(ents []consensus.Entry) {
 		n.fail(err)
 		return
 	}
+	n.publishApplied()
 	for _, a := range done {
 		n.answer(a)
 	}
@@ -163,11 +182,11 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 		n.failed = err
 		return err
 	}
+	n.revalidate(ref.Index, ref.Members, n.cons.Status().Joint)
 	if n.contains(ref) {
 		return nil
 	}
-	if err := n.cfg.Store.Update(context.Background(), m.Save); err != nil {
-		n.failed = err
+	if err := n.saveReplacement(m); err != nil {
 		return err
 	}
 	if n.join != nil {
@@ -177,8 +196,111 @@ func (n *Node) install(ref consensus.SnapshotRef) error {
 		}
 	}
 	n.m, n.lastSnap, n.snapBytes = m, ref.Index, 0
+	if err := n.reconcileInvitations(); err != nil {
+		n.fail(err)
+		return err
+	}
+	n.publishApplied()
 	if m.Applied%hashEvery == 0 {
 		n.remember()
 	}
 	return nil
+}
+
+func (n *Node) revalidate(conf uint64, members []consensus.Member, joint bool) {
+	if n.cfg.LoadLocal == nil {
+		return
+	}
+	raft := n.cons.Status().Raft
+	if !joint && n.local.conf == conf && slices.ContainsFunc(members, func(m consensus.Member) bool { return m.ID == n.cfg.Self && m.Raft == raft }) {
+		return
+	}
+	n.local.mu.Lock()
+	n.repair.version++
+	n.local.conf = conf
+	n.local.provisional = true
+	n.local.mu.Unlock()
+	for id, r := range n.reads {
+		r.finish(registrar.Entry{}, registrar.ErrUnavailable)
+		delete(n.reads, id)
+	}
+	n.repair.barrier = nil
+}
+
+// Publish the reduced overlay only with its covering snapshot. A crash
+// before the transaction must leave every old denial in force. The fold,
+// encoding and shadowed view are prepared off the local gate; under it
+// only the version check, the transaction and publication remain.
+func (n *Node) saveReplacement(m *registrar.Machine) error {
+	prepared := preparedRows{}
+	if err := m.Save(prepared); err != nil {
+		return err
+	}
+	if n.cfg.LoadLocal == nil {
+		err := n.cfg.Store.Update(context.Background(), n.replacement(m, prepared, nil))
+		if err != nil {
+			n.failed = err
+		}
+		return err
+	}
+	// n.m is stable while the caller holds n.mu.
+	var applied *registrar.Restrictions
+	if n.m != nil {
+		a := n.m.Restrictions()
+		if err := m.RemoveCovered(&a); err != nil {
+			return err
+		}
+		applied = &a
+	}
+	prepare := func(o *overlay) error {
+		if err := m.RemoveCovered(&o.held); err != nil {
+			return err
+		}
+		if applied != nil {
+			if code := o.held.Merge(*applied); code != registrar.CodeOK {
+				return (registrar.Result{Code: code}).Err()
+			}
+		}
+		if !m.CoversRetirements(o.held) {
+			return ErrEvidence
+		}
+		if err := o.encode(n.cfg.Network); err != nil {
+			return err
+		}
+		o.view = m.AppliedView()
+		o.view.Shadow(o.held)
+		return nil
+	}
+	return n.replaceOverlay(prepare, func(o overlay) error { return n.commitReplacement(m, prepared, o) })
+}
+
+// commitReplacement runs with the local gate held.
+func (n *Node) commitReplacement(m *registrar.Machine, prepared preparedRows, o overlay) error {
+	if err := n.saveHeld(n.replacement(m, prepared, o.rows)); err != nil {
+		n.failed = err
+		return err
+	}
+	l := &n.local
+	l.held, l.view = o.held, o.view
+	l.version++
+	return nil
+}
+
+// replacement is the transaction that makes m, saved as prepared, the
+// applied state, with the held overlay it leaves.
+func (n *Node) replacement(m *registrar.Machine, prepared preparedRows, held heldRows) func(registrar.Tx) error {
+	return func(tx registrar.Tx) error {
+		if err := tx.Drop(registrar.Collection); err != nil {
+			return err
+		}
+		for key, b := range prepared {
+			if err := tx.Put(registrar.Collection, key, b); err != nil {
+				return err
+			}
+		}
+		if err := held.put(tx); err != nil {
+			return err
+		}
+		return n.putAuthority(tx, m, nil, false)
+	}
 }

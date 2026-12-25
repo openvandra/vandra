@@ -193,3 +193,17 @@ func (l *ledger) list() []ledgerEntry {
 	}
 	return out
 }
+
+// VisitApplied visits retained receipts in log order. Missing indexes may
+// include evictions, configuration records or leader no-ops.
+func (m *Machine) VisitApplied(after uint64, visit func(uint64, string) error) error {
+	for _, key := range m.ledger.order {
+		e := m.ledger.entries[key]
+		if e.Index > after {
+			if err := visit(e.Index, e.Op); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

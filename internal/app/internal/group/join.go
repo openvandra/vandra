@@ -62,6 +62,31 @@ func (n *Node) Join(epoch consensus.Epoch, members []consensus.Member) error {
 	}
 	n.cons.Stop()
 	n.volatile()
+	if n.cfg.LoadLocal != nil {
+		root := n.repair.root
+		snaps, err := openSnapshots(root)
+		if err != nil {
+			return err
+		}
+		js := joinState{Epoch: epoch, Members: members, Nonce: raft}
+		if err := n.persistJoin(&js); err != nil {
+			n.fail(err)
+			return err
+		}
+		n.cfg.Dir, n.snaps = root, snaps
+		if prior := n.repair.installed; prior != nil && prior.Plan.Epoch.Node == n.cfg.Self {
+			result := prior.archived()
+			if n.repair.history == nil {
+				n.repair.history = map[opKey]RecoveryResult{}
+			}
+			n.repair.history[result.key()] = result
+		}
+		n.repair.installed, n.repair.fence = nil, nil
+		n.m, n.lastSnap, n.snapBytes, n.join = nil, 0, 0, &js
+		clear(n.hashes)
+		n.diverged = false
+		return n.cons.Start(consensus.Start{Dir: n.cfg.Dir, Epoch: epoch, Self: n.cfg.Self, Members: members, Force: true, Join: raft})
+	}
 	// Dropped before the join is recorded: a Node that stops between the
 	// two holds neither and joins again.
 	err = n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return tx.Drop(registrar.Collection) })
@@ -115,6 +140,13 @@ func (n *Node) resumeJoin() error {
 
 // recordJoin writes the join a restart resumes, whole or not at all.
 func (n *Node) recordJoin(js joinState) error {
+	if n.cfg.LoadLocal != nil {
+		err := n.cfg.Store.Update(context.Background(), func(tx registrar.Tx) error { return n.putAuthority(tx, nil, &js, true) })
+		if err == nil {
+			n.join = &js
+		}
+		return err
+	}
 	b, err := json.Marshal(js)
 	if err != nil {
 		return err
@@ -154,6 +186,10 @@ func (n *Node) loadJoin() error {
 // replaces its log: the removal is synced so a restart does not resume
 // a join whose log is gone.
 func (n *Node) joined() error {
+	if n.cfg.LoadLocal != nil {
+		n.join = nil
+		return nil
+	}
 	err := os.Remove(filepath.Join(n.cfg.Dir, joinFile))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -163,5 +199,55 @@ func (n *Node) joined() error {
 	if err == nil || was {
 		return n.syncMembershipDir(n.cfg.Dir)
 	}
+	return nil
+}
+
+func (n *Node) persistJoin(js *joinState) error {
+	// The old machine may be the only durable copy of a denial. n.m is
+	// stable while the caller holds n.mu.
+	var applied *registrar.Restrictions
+	if n.m != nil {
+		a := n.m.Restrictions()
+		applied = &a
+	}
+	prepare := func(o *overlay) error {
+		if applied != nil {
+			if code := o.held.Merge(*applied); code != registrar.CodeOK {
+				return (registrar.Result{Code: code}).Err()
+			}
+		}
+		return o.encode(n.cfg.Network)
+	}
+	return n.replaceOverlay(prepare, func(o overlay) error { return n.commitJoin(js, o) })
+}
+
+// commitJoin runs with the local gate held.
+func (n *Node) commitJoin(js *joinState, o overlay) error {
+	l := &n.local
+	err := n.saveHeld(func(tx registrar.Tx) error {
+		if err := tx.Drop(registrar.Collection); err != nil {
+			return err
+		}
+		if err := o.rows.put(tx); err != nil {
+			return err
+		}
+		if err := tx.Delete(LocalCollection, "transition"); err != nil {
+			return err
+		}
+		if err := tx.Delete(LocalCollection, "adoption"); err != nil {
+			return err
+		}
+		if err := n.archiveResult(tx); err != nil {
+			return err
+		}
+		return n.putAuthority(tx, nil, js, true)
+	})
+	if err != nil {
+		return err
+	}
+	l.held = o.held
+	l.version++
+	l.provisional = true
+	l.view = nil
 	return nil
 }

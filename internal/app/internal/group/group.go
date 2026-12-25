@@ -7,6 +7,7 @@ package group
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
@@ -52,7 +53,17 @@ type Clock interface {
 
 // Config is what a Node's group needs.
 type Config struct {
-	Self uint64
+	// Exchange asks another Node a recovery question. Its error is
+	// ErrUnreachable when no path reached that Node.
+	Exchange  func(context.Context, uint64, []byte) ([]byte, error)
+	LoadLocal func(context.Context) (map[string][]byte, error)
+	Peers     func() []uint64
+	// RosterVersion is a counter that has moved on once a change of the
+	// roster Peers reads is done, and never returns to an earlier value.
+	// It is read under the kernel's locks: it takes none and never blocks.
+	// Peers needs it.
+	RosterVersion func() uint64
+	Self          uint64
 	// Network is the Network the group is of: a group this Node holds
 	// for another is none of this one's.
 	Network string
@@ -80,14 +91,19 @@ var (
 	// ErrStopped is a Node whose store or log failed: it does nothing
 	// until it is restarted.
 	ErrStopped = errors.New("group: stopped after a failure of its store")
+	// ErrUnreachable is a Node no path reaches now. It answered nothing,
+	// so it neither votes nor refuses.
+	ErrUnreachable = errors.New("group: no path reaches the Node")
 )
 
 // Node is one member's kernel.
 type Node struct {
-	cfg  Config
-	mu   sync.Mutex
-	cons consensus.Plugin
-	m    *registrar.Machine
+	repair recoveryState
+	local  localState
+	cfg    Config
+	mu     sync.Mutex
+	cons   consensus.Plugin
+	m      *registrar.Machine
 	// join is a join whose snapshot has not arrived.
 	join              *joinState
 	syncMembershipDir func(string) error
@@ -97,10 +113,16 @@ type Node struct {
 	ticks     int
 	failed    error
 
-	pending map[opKey][]*Pending
-	reads   map[string]*read
-	// heard is when each member was last heard from.
+	inflightRestrictions map[string]consensus.Proposed
+	pending              map[opKey][]*Pending
+	reads                map[string]*read
+	// heard is when each Node last showed that it takes part in this
+	// group, which is what a membership change counts as reachable.
 	heard map[uint64]time.Duration
+	// seen is when each Node last sent anything at all, a recovery query
+	// included: it is up, though it may be fenced, retired or in another
+	// epoch. Recovery leaves out only a Node it has not seen.
+	seen map[uint64]time.Duration
 	// witnesses are the Nodes heard to run as witnesses; like heard, it
 	// holds only Nodes the transport delivers from.
 	witnesses map[uint64]bool
@@ -136,6 +158,9 @@ type Node struct {
 
 // New loads the Node's applied state; it starts nothing.
 func New(ctx context.Context, cfg Config) (*Node, error) {
+	if cfg.Peers != nil && cfg.RosterVersion == nil {
+		return nil, errors.New("group: a roster without its version")
+	}
 	if cfg.SnapEvery == 0 {
 		cfg.SnapEvery = 10000
 	}
@@ -159,18 +184,32 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	mine, err := n.ofNetwork()
+	n.repair.root = cfg.Dir
+	if err := n.loadTransition(ctx, m); err != nil {
+		return nil, err
+	}
+	var mine bool
+	if cfg.LoadLocal != nil {
+		mine, err = n.restoreAuthority(ctx, m, len(rows))
+	} else {
+		mine, err = n.ofNetwork()
+	}
 	if err != nil {
 		return nil, err
 	}
 	if !mine {
+		if cfg.LoadLocal != nil && (ok || len(rows) > 0) {
+			return nil, ErrEvidence
+		}
 		return n, nil
 	}
 	if ok {
 		n.m, n.lastSnap = m, m.Applied
 	}
-	if err := n.loadHashes(); err != nil {
-		return nil, err
+	if cfg.LoadLocal == nil {
+		if err := n.loadHashes(); err != nil {
+			return nil, err
+		}
 	}
 	if n.m != nil {
 		if _, saved := n.hashes[n.m.Applied]; saved {
@@ -179,7 +218,15 @@ func New(ctx context.Context, cfg Config) (*Node, error) {
 			n.hashes[n.m.Applied] = n.m.Hash()
 		}
 	}
-	if err := n.loadJoin(); err != nil {
+	if cfg.LoadLocal == nil && n.repair.installed == nil {
+		if err := n.loadJoin(); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.LoadLocal != nil && n.m == nil && n.join == nil {
+		return nil, ErrEvidence
+	}
+	if err := n.restoreLocal(ctx); err != nil {
 		return nil, err
 	}
 	return n, nil
@@ -197,12 +244,15 @@ func (n *Node) volatile() {
 	}
 	n.pending, n.reads, n.heard, n.witnesses = map[opKey][]*Pending{}, map[string]*read{}, map[uint64]time.Duration{}, map[uint64]bool{}
 	n.leaders = map[uint64]said{}
+	n.seen = map[uint64]time.Duration{}
 	if n.change != nil {
 		n.change.finish(ErrExpired)
 		n.change = nil
 	}
+	clear(n.inflightRestrictions)
 	n.status, n.readyTerm = consensus.Status{}, 0
 	n.stamp, n.hasStamp, n.stampAsk = stamp{}, false, ""
+	n.repair.barrier = nil
 	n.incarnation = newIncarnation()
 	n.cons = n.cfg.Plugin(host{n})
 }
@@ -259,7 +309,12 @@ func (n *Node) Form(ctx context.Context, epoch consensus.Epoch, members []consen
 		return err
 	}
 	n.snaps.named(ref.Digest)
-	if err = n.cfg.Store.Update(ctx, n.m.Save); err == nil {
+	if err = n.cfg.Store.Update(ctx, func(tx registrar.Tx) error {
+		if err := n.m.Save(tx); err != nil {
+			return err
+		}
+		return n.putAuthority(tx, n.m, nil, true)
+	}); err == nil && n.cfg.LoadLocal == nil {
 		err = n.recordNetwork()
 	}
 	if err != nil {
@@ -275,7 +330,14 @@ func (n *Node) Start() error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.failed = nil
+	if n.retired() {
+		n.cons.Stop()
+		return nil
+	}
 	if n.m == nil && n.join != nil {
+		n.local.mu.Lock()
+		n.local.provisional = n.cfg.LoadLocal != nil
+		n.local.mu.Unlock()
 		return n.resumeJoin()
 	}
 	if n.m == nil {
@@ -295,6 +357,10 @@ func (n *Node) Start() error {
 func (n *Node) Stop() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.repair.probe, n.repair.preview, n.repair.key = nil, nil, nil
+	n.local.mu.Lock()
+	n.local.provisional = n.cfg.LoadLocal != nil
+	n.local.mu.Unlock()
 	n.cons.Stop()
 	n.volatile()
 }
@@ -303,6 +369,9 @@ func (n *Node) Stop() {
 // be ahead of what was written, so it acts on nothing until restarted.
 func (n *Node) fail(err error) {
 	n.failed = err
+	n.local.mu.Lock()
+	n.local.uncertain = true
+	n.local.mu.Unlock()
 	n.cons.Stop()
 	n.volatile()
 }
@@ -327,11 +396,34 @@ func (n *Node) Tick() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.ticks++
+	if n.repair.fence != nil || n.retired() {
+		if n.ticks%gossipEvery == 0 {
+			if a := n.repair.fence; a != nil && !a.Removed && !a.Manual && a.Pending != nil && !n.repair.busy {
+				members := a.Pending.Plan.Members
+				to := members[n.repair.contact%len(members)].ID
+				n.repair.contact = (n.repair.contact + 1) % len(members)
+				if n.repair.reservations[a.Epoch.Node].Plan != a.Plan {
+					// A durable learner invitation can outlive every original
+					// bootstrap sender. Ask the current Network directly.
+					n.offerAdoption(to, *a.Pending)
+				} else if to != n.cfg.Self {
+					b, err := json.Marshal(a.Pending)
+					if err == nil {
+						n.bootstrap(to, b)
+					}
+				}
+			}
+			n.sendRestriction()
+		}
+		return
+	}
 	n.snaps.arrived()
 	n.snaps.settle(n.cons.Snapshot().Digest)
 	n.cons.Tick()
 	n.stampRound()
 	if n.ticks%gossipEvery == 0 {
+		n.heal()
+		n.sendRestriction()
 		n.gossip()
 		n.askStamp()
 		n.advanceChange()
@@ -405,6 +497,12 @@ func (n *Node) Member() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.m != nil
+}
+
+func (n *Node) Bound() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.m != nil || n.join != nil
 }
 
 // Stopped reports a Node whose store or log failed.

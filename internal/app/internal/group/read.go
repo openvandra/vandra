@@ -87,6 +87,13 @@ func (n *Node) GetLinear(ctx context.Context, key string) (registrar.Entry, erro
 func (n *Node) startRead(key string) (*read, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.fenced() {
+		return nil, registrar.ErrUnavailable
+	}
+	return n.startReadLocked(key)
+}
+
+func (n *Node) startReadLocked(key string) (*read, error) {
 	if err := n.writable(); err != nil {
 		return nil, err
 	}

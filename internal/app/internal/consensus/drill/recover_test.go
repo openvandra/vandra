@@ -375,7 +375,11 @@ func TestAdoptionKeepsATailOnlyRestrictionAndListsTailWrites(t *testing.T) {
 	c.deliverLink(nodeA, witness)
 	clear(c.queues)
 	c.crash(nodeA)
-	if len(w.tail()) < 2 || w.store[r.Key()].Hi != 0 || w.IsCommitted(r) {
+	count := 0
+	if err := w.scanTail(func(consensus.Entry) { count++ }); err != nil {
+		t.Fatal(err)
+	}
+	if count < 2 || w.store[r.Key()].Hi != 0 || w.IsCommitted(r) {
 		t.Fatal("setup: the witness should hold both only in its tail")
 	}
 

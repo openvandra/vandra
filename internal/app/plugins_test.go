@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Bowl42/vandra/internal/app/internal/plugin"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
 // loadedPlugins waits for f's Run to load its plugins.
@@ -43,5 +44,40 @@ func TestPluginStateOutlivesARestart(t *testing.T) {
 	}
 	if len(again.held) == 0 {
 		t.Error("the disable taken here was not kept")
+	}
+}
+
+// crowdedNode has an id of its own, and other owners in its roster that
+// are all in conflict, so it can reach none.
+type crowdedNode struct{ loneNode }
+
+func (crowdedNode) Alone() bool { return false }
+
+// Widening is a single Node's to do on its own only while its Network has
+// no other: a conflict that hides the others does not make it one.
+// Narrowing goes on.
+func TestOnlyANodeAloneWidensWithoutAGroup(t *testing.T) {
+	for name, tc := range map[string]struct {
+		nodes Nodes
+		want  error
+	}{
+		"the only Node":                   {loneNode{}, nil},
+		"a Node without an id":            {unnamedNode{}, registrar.ErrUnavailable},
+		"a Node whose others are at odds": {crowdedNode{}, registrar.ErrUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Nodes = tc.nodes })
+			p := loadedPlugins(t, f)
+			by := plugin.Caller{Device: &plugin.Device{Key: "c1", Member: true}}
+			if _, _, err := p.grants.Disable(f.ctx, "sticky", by); err != nil {
+				t.Fatalf("disable: %v", err)
+			}
+			if _, err := p.grants.Enable(f.ctx, "sticky", by); !errors.Is(err, tc.want) {
+				t.Fatalf("enable: %v, want %v", err, tc.want)
+			}
+			if _, current := p.reg.StampAge(); current != (tc.want == nil) {
+				t.Fatalf("its document is current: %v", current)
+			}
+		})
 	}
 }

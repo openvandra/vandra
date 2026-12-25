@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Bowl42/keywire/go"
@@ -18,6 +19,8 @@ type appNodes struct {
 	roster *keywire.Roster
 	key    keywire.Key
 	net    *keywire.Network
+	// version counts the roster's changes.
+	version atomic.Uint64
 
 	mu sync.Mutex
 	// Each owner Node holds at most one client, kept by its static key. A
@@ -28,13 +31,22 @@ type appNodes struct {
 
 var _ app.Nodes = (*appNodes)(nil)
 
-func newAppNodes(id identity, net *keywire.Network) *appNodes {
-	return &appNodes{
+// newAppNodes watches id's roster until stop is called.
+func newAppNodes(id identity, net *keywire.Network) (nodes *appNodes, stop func(), err error) {
+	n := &appNodes{
 		id: id.Network, roster: id.Roster, key: id.Keypair.Public,
 		net:     net,
 		clients: make(map[keywire.Key]*state.Client),
 	}
+	// The roster calls this before the change that caused it returns.
+	stop, err = n.roster.Watch(func() { n.version.Add(1) })
+	if err != nil {
+		return nil, nil, err
+	}
+	return n, stop, nil
 }
+
+func (n *appNodes) RosterVersion() uint64 { return n.version.Load() }
 
 func (n *appNodes) Self() (keywire.NetworkID, keywire.NodeID) {
 	node, _ := n.roster.NodeOf(n.key)
@@ -58,6 +70,11 @@ func (n *appNodes) Others() []app.NodeInfo {
 		}
 	}
 	return others
+}
+
+func (n *appNodes) Alone() bool {
+	owners := n.roster.Owners()
+	return len(owners) == 1 && owners[0].NoiseKey == n.key && !owners[0].Conflict && owners[0].Node != (keywire.NodeID{})
 }
 
 // nodeKey finds the static key of the owner Node node names, if admitted.

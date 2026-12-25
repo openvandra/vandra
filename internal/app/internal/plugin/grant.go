@@ -91,6 +91,7 @@ type GrantInput struct {
 // overrides it only if it names it. What is held is handed to Keep each
 // time it changes, until the restrictions' records replace it.
 type Grants struct {
+	Authority AppliedAuthority
 	Registrar registrar.Registrar
 	// Node is this Node's id, the origin of the revokes it takes.
 	Node string
@@ -219,6 +220,9 @@ func (g *Grants) Grant(ctx context.Context, in GrantInput, by Caller) (string, [
 // longer the instance's active one, or the instance has changed since
 // revision, when it applies it.
 func (g *Grants) commit(ctx context.Context, gr Grant, revision registrar.Revision) error {
+	if g.Authority != nil && g.Authority.Restricted(gr.Instance, gr.Generation.String(), gr.Permission, gr.After) {
+		return ErrRevoked
+	}
 	b, err := json.Marshal(gr)
 	if err != nil {
 		return err

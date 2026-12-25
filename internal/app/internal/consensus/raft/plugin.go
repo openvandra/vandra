@@ -35,8 +35,9 @@ var Relayed = Timing{Election: 20, Heartbeat: 3, Quiet: 10}
 
 // Plugin is one member's raft instance.
 type Plugin struct {
-	host   consensus.Host
-	timing Timing
+	tailVersion uint64
+	host        consensus.Host
+	timing      Timing
 	// openFS opens the directory Start names; crash tests replace it.
 	openFS func(dir string) fsys
 
@@ -398,6 +399,7 @@ func (p *Plugin) Compact(ref consensus.SnapshotRef) error {
 	if _, err := st.CreateSnapshot(ref.Index, st.conf, consensus.MarshalRef(ref)); err != nil {
 		return err
 	}
+	p.tailVersion++
 	if err := st.Compact(ref.Index); err != nil {
 		return err
 	}
@@ -475,33 +477,80 @@ func (p *Plugin) Snapshot() consensus.SnapshotRef {
 }
 
 // Tail pages through the entries held beyond from, committed or not.
-func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64) {
+func (p *Plugin) Tail(from uint64, limit int) ([]consensus.Entry, uint64, error) {
 	if p.st == nil || p.st.MemoryStorage == nil {
-		return nil, 0
+		return nil, 0, consensus.ErrStopped
 	}
-	st := p.st
-	first, _ := st.FirstIndex()
-	last, _ := st.LastIndex()
+	return readTail(p.st.MemoryStorage, from, limit)
+}
+
+// PinTail retains the synchronized storage while the kernel scans off-turn.
+func (p *Plugin) PinTail() (uint64, func(uint64, int) ([]consensus.Entry, uint64, error)) {
+	if p.st == nil || p.st.MemoryStorage == nil {
+		return p.tailVersion, nil
+	}
+	st := p.st.MemoryStorage
+	return p.tailVersion, func(from uint64, limit int) ([]consensus.Entry, uint64, error) { return readTail(st, from, limit) }
+}
+
+func (p *Plugin) VoterSets() ([]uint64, []uint64) {
+	convert := func(ids []uint64) []uint64 {
+		var out []uint64
+		for _, id := range ids {
+			out = append(out, p.st.nodes[id])
+		}
+		slices.Sort(out)
+		return out
+	}
+	return convert(p.st.conf.GetVoters()), convert(p.st.conf.GetVotersOutgoing())
+}
+
+func readTail(st *etcdraft.MemoryStorage, from uint64, limit int) ([]consensus.Entry, uint64, error) {
+	if limit < 1 || limit > 64 || from == ^uint64(0) {
+		return nil, 0, errors.New("raft: invalid tail range")
+	}
+	first, err := st.FirstIndex()
+	if err != nil {
+		return nil, 0, err
+	}
+	last, err := st.LastIndex()
+	if err != nil {
+		return nil, 0, err
+	}
+	if from != 0 && from+1 < first {
+		return nil, 0, etcdraft.ErrCompacted
+	}
 	lo := max(from+1, first)
 	if lo > last {
-		return nil, 0
+		return nil, 0, nil
 	}
-	hi := min(last+1, lo+uint64(limit))
+	if last == ^uint64(0) {
+		return nil, 0, errors.New("raft: tail index exhausted")
+	}
+	hi := lo + min(last+1-lo, uint64(limit))
 	ents, err := st.Entries(lo, hi, consensus.MaxMessageSize)
 	if err != nil {
-		return nil, 0
+		return nil, 0, err
+	}
+	if len(ents) == 0 {
+		return nil, 0, errors.New("raft: tail made no progress")
 	}
 	out := make([]consensus.Entry, 0, len(ents))
-	for _, e := range ents {
-		if e.GetType() == pb.EntryNormal && len(e.GetData()) > 0 {
-			out = append(out, consensus.Entry{Index: e.GetIndex(), Term: e.GetTerm(), Data: e.GetData()})
+	for i, e := range ents {
+		if e.GetIndex() != lo+uint64(i) {
+			return nil, 0, errors.New("raft: tail gap")
 		}
+		data := e.GetData()
+		if e.GetType() != pb.EntryNormal {
+			data = append([]byte{0, byte(e.GetType())}, data...)
+		}
+		out = append(out, consensus.Entry{Index: e.GetIndex(), Term: e.GetTerm(), Data: data})
 	}
 	next := uint64(0)
 	if n := ents[len(ents)-1].GetIndex(); n < last {
 		next = n
 	}
-	return out, next
+	return out, next, nil
 }
 
 func (p *Plugin) Status() consensus.Status {
@@ -566,6 +615,9 @@ func (p *Plugin) process() {
 		}
 		if !etcdraft.IsEmptySnap(rd.Snapshot) {
 			_ = st.ApplySnapshot(rd.Snapshot)
+		}
+		if len(rd.Entries) > 0 || !etcdraft.IsEmptySnap(rd.Snapshot) {
+			p.tailVersion++
 		}
 		_ = st.Append(rd.Entries)
 		if n := len(rd.Entries); n > 0 {
@@ -657,6 +709,12 @@ func (p *Plugin) send(m *pb.Message) {
 func (p *Plugin) commit(ents []*pb.Entry) bool {
 	if len(ents) == 0 {
 		return true
+	}
+	// Publish each configuration before applying a later one in this batch.
+	for i, e := range ents[:len(ents)-1] {
+		if e.GetType() != pb.EntryNormal {
+			return p.commit(ents[:i+1]) && p.commit(ents[i+1:])
+		}
 	}
 	out := make([]consensus.Entry, 0, len(ents))
 	changed := false

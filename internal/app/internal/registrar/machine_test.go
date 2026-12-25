@@ -1,6 +1,7 @@
 package registrar
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -156,5 +157,39 @@ func TestLedgerBounds(t *testing.T) {
 	}
 	if _, _, ok := m.Op("quiet", "q", 0); ok {
 		t.Fatal("an entry older than a day was kept")
+	}
+}
+
+func TestRecoveryManifestCorruption(t *testing.T) {
+	for _, bad := range []string{"missing-p00", "missing-h00", "missing-r00", "p00", "r00", "negative", "extra", "oversize", "duplicate"} {
+		m := NewMachine(epoch1)
+		store := rows{}
+		if err := m.Save(store); err != nil {
+			t.Fatal(err)
+		}
+		switch bad {
+		case "missing-p00", "missing-h00", "missing-r00":
+			name := bad[len("missing-"):]
+			delete(m.chunks, name)
+			delete(store, name+"/0")
+		case "negative":
+			m.chunks["p00"] = -1
+		case "extra":
+			store["r00/1"] = []byte{1}
+		case "oversize":
+			store["p00/0"] = make([]byte, chunkSize+1)
+		case "duplicate":
+			name := fmt.Sprintf("e%02x", bucketOf("k"))
+			m.chunks[name] = 1
+			store[name+"/0"], _ = json.Marshal([]keyed{{Key: "k"}, {Key: "k"}})
+		default:
+			m.chunks[bad] = 0
+		}
+		if err := m.putMeta(store); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := LoadMachine(store); ok || err == nil {
+			t.Fatal(bad)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/Bowl42/vandra/internal/app/internal/consensus/raft"
 	consgroup "github.com/Bowl42/vandra/internal/app/internal/group"
 	"github.com/Bowl42/vandra/internal/app/internal/groupnet"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 )
 
 const (
@@ -56,22 +58,43 @@ func (a *App) consensusNode(id uint64) (keywire.NodeID, bool) {
 	return found, n == 1
 }
 
-// startGroup loads this Node's consensus group and runs it until ctx
-// ends. A Node that holds none for its Network waits: a group is formed
-// only when a person asks.
+// startGroup loads this Node's consensus group before plugin startup. A Node
+// that holds none for its Network waits: a group is formed only when a
+// person asks. One that cannot take part, as while another Node has its id,
+// goes on without a group unless it holds one's state.
 func (a *App) startGroup(ctx context.Context) error {
-	if a.Consensus == "" || a.Nodes == nil {
-		return nil
+	var network keywire.NetworkID
+	var self keywire.NodeID
+	if a.Consensus != "" && a.Nodes != nil {
+		network, self = a.Nodes.Self()
 	}
-	network, self := a.Nodes.Self()
 	id := consensusID(self)
 	if id == 0 {
-		return errors.New("app: this Node's id cannot name it in a consensus group")
+		return a.refuseGroupState(ctx)
 	}
-	sender := groupnet.NewSender(ctx, a.deliverConsensus, a.turns.Go)
+	// Another Node's request can ask for this work as Run ends: then none
+	// starts, and what a request finds afterwards is a stopped group.
+	background := func(f func()) { a.turns.begin(f) }
+	sender := groupnet.NewSender(ctx, a.deliverConsensus, background)
+	transport := groupTransport{a, sender}
 	g, err := consgroup.New(ctx, consgroup.Config{
-		Self: id, Network: hex.EncodeToString(network[:]), Witness: a.Witness, Dir: a.Consensus, Store: groupStore{a}, Transport: groupTransport{a, sender},
-		Clock: consgroup.SystemClock(), Go: a.turns.Go,
+		Self: id, Network: hex.EncodeToString(network[:]), Witness: a.Witness, Dir: a.Consensus, Store: groupStore{a}, Transport: transport,
+		LoadLocal: func(ctx context.Context) (map[string][]byte, error) {
+			return (groupStore{a}).load(ctx, consgroup.LocalCollection)
+		},
+		Exchange: transport.exchange, RosterVersion: a.Nodes.RosterVersion,
+		Peers: func() []uint64 {
+			others := a.Nodes.Others()
+			if len(others) > 255 {
+				return []uint64{0}
+			}
+			ids := make([]uint64, 0, len(others))
+			for _, o := range others {
+				ids = append(ids, consensusID(o.ID))
+			}
+			return ids
+		},
+		Clock: consgroup.SystemClock(), Go: background,
 		Plugin: func(h consensus.Host) consensus.Plugin { return raft.New(h, raft.Relayed) },
 	})
 	if err != nil {
@@ -81,7 +104,26 @@ func (a *App) startGroup(ctx context.Context) error {
 		return err
 	}
 	a.group.node.Store(g)
-	a.turns.Go(func() { a.groupLoop(ctx, g) })
+	return nil
+}
+
+// refuseGroupState fails if this Node holds a group's state, whose
+// restrictions it cannot apply without the group.
+func (a *App) refuseGroupState(ctx context.Context) error {
+	found, err := consgroup.Artifact(a.Consensus)
+	if err != nil {
+		return fmt.Errorf("app: cannot tell whether this Node holds a group's state: %w", err)
+	}
+	if found != "" {
+		return fmt.Errorf("app: %s may be a consensus group's, which this Node cannot run without a consensus directory and an id of its own in the Network", found)
+	}
+	for _, collection := range []string{registrar.Collection, consgroup.LocalCollection} {
+		if err := a.readRows(ctx, collection, func([]byte) error {
+			return fmt.Errorf("app: collection %q holds a consensus group's state, which this Node cannot run without a consensus directory and an id of its own in the Network", collection)
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

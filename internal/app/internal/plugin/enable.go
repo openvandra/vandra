@@ -86,7 +86,7 @@ func SeedShipped(ctx context.Context, r registrar.Registrar) error {
 // Enabled answers instance id if it may run on this Node now: its
 // active generation, enabled in the document and not disabled here.
 func (g *Grants) Enabled(ctx context.Context, id string) (Instance, error) {
-	in, err := loadInstance(ctx, g.Registrar, id)
+	in, err := g.AppliedInstance(ctx, id)
 	if err != nil {
 		return Instance{}, err
 	}
@@ -123,6 +123,22 @@ func (g *Grants) Enable(ctx context.Context, id string, by Caller) ([]Record, er
 	rec.Generation = in.Generation
 	if err != nil {
 		return refuse(err)
+	}
+	if g.Authority != nil {
+		in.EnabledAfter, err = g.Authority.DisableCoverage(id, in.Generation.String(), in.revision)
+		if err != nil {
+			return refuse(err)
+		}
+		in.Disabled = false
+		value, err := json.Marshal(in)
+		if err != nil {
+			return refuse(err)
+		}
+		_, err = g.Registrar.Commit(ctx, registrar.Command{Kind: registrar.KindInstance, Key: instancePrefix + id, IfRevision: in.revision, Value: value, Instance: id, Generation: in.Generation.String()})
+		if err != nil {
+			return refuse(err)
+		}
+		return []Record{rec}, nil
 	}
 	g.mu.Lock()
 	if g.disabledHere(in) {
@@ -163,6 +179,20 @@ func (g *Grants) Disable(ctx context.Context, id string, by Caller) (Disabling, 
 	}
 	if by.Device != nil && !by.Device.permanent() || by.Device == nil && by.Token == "" {
 		return refuse(ErrNotPerson)
+	}
+	if g.Authority != nil {
+		in, err := g.AppliedInstance(ctx, id)
+		if err != nil {
+			return refuse(err)
+		}
+		if in.Removed {
+			return refuse(ErrStaleGeneration)
+		}
+		rec.Generation = in.Generation
+		if _, err := g.take(in, "disable", "", by); err != nil {
+			return refuse(err)
+		}
+		return Disabling{}, []Record{rec}, nil
 	}
 	finish := g.beginWrite()
 	defer finish()
@@ -244,6 +274,9 @@ func (in Instance) Kind() Kind {
 // disabledHere reports whether in's generation was disabled on this Node.
 // The caller holds g.mu.
 func (g *Grants) disabledHere(in Instance) bool {
+	if g.Authority != nil && g.Authority.Restricted(in.ID, in.Generation.String(), "", nil) {
+		return true
+	}
 	gen, ok := g.disabled[in.ID]
 	return ok && gen == in.Generation
 }

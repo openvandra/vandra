@@ -208,7 +208,11 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	// Importing session edges requires the roster identity before the
 	// transport is ready. No clients can call the Node during registration.
-	nodes := newAppNodes(id, nil)
+	nodes, stopNodes, err := newAppNodes(id, nil)
+	if err != nil {
+		return err
+	}
+	defer stopNodes()
 	application.Nodes = nodes
 	if err := application.Register(srv); err != nil {
 		return err

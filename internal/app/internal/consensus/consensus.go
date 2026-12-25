@@ -180,7 +180,7 @@ type Plugin interface {
 	// Compact tells the plugin a kernel snapshot at ref is durable.
 	Compact(ref SnapshotRef) error
 	// Tail returns the entries held beyond from, committed or not.
-	Tail(from uint64, limit int) (entries []Entry, next uint64)
+	Tail(from uint64, limit int) (entries []Entry, next uint64, err error)
 	Status() Status
 	// Members is the configuration the plugin last applied.
 	Members() []Member

@@ -49,11 +49,21 @@ func (a *App) pluginsLoaded() (*plugins, error) {
 
 // alone reports whether this Node is the Network's only one: its
 // registrar is fresh only then, until the consensus group stands.
-func (a *App) alone() bool { return a.Nodes == nil || len(a.Nodes.Others()) == 0 }
+func (a *App) alone() bool { return a.Nodes == nil || a.Nodes.Alone() }
 
 // loadPlugins reads what this Node kept of the control document and of
 // its revokes, and adds the shipped plugins the document lacks.
 func (a *App) loadPlugins(ctx context.Context) error {
+	// What runs on this Node is recorded here, in a group too.
+	local, err := a.loadLedger(ctx, nil, pluginLocalLedger)
+	if err != nil {
+		return err
+	}
+	if g := a.group.node.Load(); g != nil && g.Bound() {
+		p := &plugins{reg: g, local: local, grants: &plugin.Grants{Registrar: g, Authority: g, Node: g.Origin()}}
+		a.plugins.Store(p)
+		return nil
+	}
 	var entries []registrar.Entry
 	if err := a.readRows(ctx, pluginRegistrarName, func(b []byte) error {
 		var e registrar.Entry
@@ -66,10 +76,6 @@ func (a *App) loadPlugins(ctx context.Context) error {
 		return err
 	}
 	reg, err := a.loadLedger(ctx, entries, pluginLedgerName)
-	if err != nil {
-		return err
-	}
-	local, err := a.loadLedger(ctx, nil, pluginLocalLedger)
 	if err != nil {
 		return err
 	}

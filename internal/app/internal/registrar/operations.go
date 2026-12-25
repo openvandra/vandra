@@ -36,7 +36,8 @@ func ForCaller(ctx context.Context, proposal Proposal) Proposal {
 	return proposal
 }
 
-func (m *Machine) execute(entry ledgerEntry, command Command) Result {
+func (m *Machine) execute(entry ledgerEntry, p Proposal) Result {
+	command := p.Command
 	if command.Kind == KindComplete || command.Kind == KindAck {
 		return m.settle(entry, command)
 	}
@@ -51,6 +52,10 @@ func (m *Machine) execute(entry ledgerEntry, command Command) Result {
 		if command.Key == "" || len(command.Key) > maxTarget || command.Call == "" || len(command.Call) > MaxOp || command.Method == "" || command.Generation == "" || len(command.Value) > MaxEntry {
 			return Result{Code: CodeInvalid}
 		}
+		// Not recorded, so the same op can be asked again once confirmed.
+		if m.Recovering() {
+			return Result{Code: CodeReserved}
+		}
 		entry.Result.Status = Pending
 		entry.Result.Call = command.Call
 	}
@@ -58,7 +63,10 @@ func (m *Machine) execute(entry ledgerEntry, command Command) Result {
 		return Result{Code: CodeLedgerFull}
 	}
 	if command.Kind != KindDispatch {
-		entry.Result = m.run(revision, command)
+		entry.Result = m.preflight(entry.Index, p)
+	}
+	if command.Kind == KindRestrict && (entry.Result.Code == CodeFull || entry.Result.Code == CodeStaleGen) {
+		return entry.Result
 	}
 	m.ledger.add(entry, &m.dirty)
 	return entry.Result

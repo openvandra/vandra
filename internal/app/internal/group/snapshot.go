@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -224,10 +225,40 @@ func (s *snapshots) arrived() {
 // meanwhile is not served.
 func (n *Node) ServeSnapshot(from uint64, d [32]byte) ([]byte, bool) {
 	n.mu.Lock()
-	isFrom := func(m consensus.Member) bool { return m.ID == from }
-	asks := slices.ContainsFunc(n.cons.Members(), isFrom) || n.change != nil && slices.ContainsFunc(n.change.target, isFrom)
+	var bound uint64
+	if r := n.repair.installed; r != nil {
+		ref := n.cons.Snapshot()
+		members := ref.Members
+		if d == r.Plan.Image {
+			members = r.Plan.Members
+		} else if ref.Digest != d {
+			n.mu.Unlock()
+			return nil, false
+		}
+		for _, m := range members {
+			if m.ID == from {
+				bound = m.Raft
+			}
+		}
+		if bound == 0 {
+			n.mu.Unlock()
+			return nil, false
+		}
+	}
+	isFrom := func(m consensus.Member) bool { return m.ID == from && (bound == 0 || bound == m.Raft) }
+	authorized := func() bool {
+		return n.failed == nil && !n.retired() && n.repair.fence == nil && (slices.ContainsFunc(n.cons.Members(), isFrom) || n.repair.installed == nil && n.change != nil && slices.ContainsFunc(n.change.target, isFrom))
+	}
+	run := n.incarnation
+	asks := authorized()
 	own := asks && slices.Contains(n.snaps.own, d)
 	path := n.snaps.path(d)
+	if r := n.repair.installed; asks && r != nil && r.Plan.Image == d {
+		own = true
+		path = filepath.Join(n.cfg.Dir, "bootstrap")
+	} else if n.local.provisional {
+		own = false
+	}
 	n.mu.Unlock()
 	if !own {
 		return nil, false
@@ -236,13 +267,22 @@ func (n *Node) ServeSnapshot(from uint64, d [32]byte) ([]byte, bool) {
 	if err != nil || sha256.Sum256(b) != d {
 		return nil, false
 	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if run != n.incarnation || !authorized() {
+		return nil, false
+	}
 	return b, true
 }
 
 // snapshot writes the applied state as one of this Node's blobs and
 // returns its ref.
 func (n *Node) snapshot() (consensus.SnapshotRef, error) {
-	d, err := n.snaps.put(n.m.Encode())
+	body := n.m.Encode()
+	if len(body) == 0 || len(body) > 16<<20 {
+		return consensus.SnapshotRef{}, registrar.ErrFull
+	}
+	d, err := n.snaps.put(body)
 	return consensus.SnapshotRef{Epoch: n.m.Epoch, Index: n.m.Applied, Digest: d}, err
 }
 

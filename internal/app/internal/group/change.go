@@ -47,6 +47,13 @@ func (c *Changing) finish(err error) {
 func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.changeMembers(cs...)
+}
+
+func (n *Node) changeMembers(cs ...consensus.Change) (*Changing, error) {
+	if n.local.provisional {
+		return nil, consensus.ErrNoQuorum
+	}
 	cur := n.cons.Members()
 	next := cur
 	unnamed := false
@@ -104,6 +111,11 @@ func (n *Node) ChangeMembers(cs ...consensus.Change) (*Changing, error) {
 	}
 	if !n.ready() {
 		return nil, consensus.ErrNotLeader
+	}
+	if n.m != nil {
+		if err := n.m.AppliedView().CommitMembership(n.m.Applied+1, next); err != nil {
+			return nil, err
+		}
 	}
 	c := &Changing{target: next, done: make(chan struct{}), deadline: n.cfg.Clock.Now() + changeWait}
 	n.change = c
