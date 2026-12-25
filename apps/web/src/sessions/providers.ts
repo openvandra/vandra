@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import {
   type Agent,
   type AgentOwnProvider,
+  AgentState,
   type Model,
   ModelSchema,
   type Provider,
@@ -10,7 +11,7 @@ import {
 import { maskText, placeholder } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 
-type ProviderAccess = Pick<Provider, "kind" | "dialects">;
+type ProviderAccess = Pick<Provider, "kind" | "dialects"> & Partial<Pick<Provider, "agent">>;
 
 // bridgeDialects are those a bridge's fronts speak.
 const bridgeDialects = ["anthropic.messages", "openai.responses"];
@@ -30,12 +31,14 @@ function dialectOf(agent: Agent, p: ProviderAccess): string | undefined {
 // canUse says whether sessions of agent can use p.
 function canUse(agent: Agent, p: ProviderAccess): boolean {
   if (p.kind === ProviderKind.ACCOUNT) return agent.claudeAccount;
+  if (p.kind === ProviderKind.AGENT_ACCOUNT)
+    return Boolean(agent.agentAccounts && p.agent === agent.id);
   return dialectOf(agent, p) !== undefined;
 }
 
 // usesProviders says whether agent can do without its own configuration.
 export const usesProviders = (agent: Agent) =>
-  agent.providerDialects.length > 0 || agent.claudeAccount;
+  agent.providerDialects.length > 0 || agent.claudeAccount || agent.agentAccounts;
 
 // providersFor lists the providers agent can use, by name.
 export function providersFor(providers: Provider[], agent: Agent | undefined): Provider[] {
@@ -75,9 +78,11 @@ function offeredTo(agent: Agent, p: Provider): string[] {
 }
 
 // modelsWith are the models a session of agent can use with provider: the
-// ones it lists, after the default, or else the agent's own.
+// ones it lists, after the default, or else the agent's own. A local agent
+// account uses strictly its own observed models and never borrows agent.models.
 export function modelsWith(agent: Agent, provider: Provider | undefined): Model[] {
   if (!provider) return agent.models;
+  if (provider.kind === ProviderKind.AGENT_ACCOUNT) return provider.accountModels;
   // Through a provider a model is named: the agent's default is the
   // account's to choose, which the Node does not know.
   const offered = offeredTo(agent, provider);
@@ -117,9 +122,16 @@ export function hiddenOwnModelIds(agent: Agent): Set<string> {
 }
 
 // providerAddress says where p is: a catalogued provider by its catalog
-// id, site and region, a relay by its URL.
-export function providerAddress(p: Pick<Provider, "kind" | "target">): string {
+// id, site and region, a relay by its URL, or a local agent account by its
+// tier/email or signed-out status.
+export function providerAddress(
+  p: Pick<Provider, "kind" | "target"> & Partial<Pick<Provider, "account" | "state">>,
+): string {
   if (p.kind === ProviderKind.ACCOUNT) return t("providers.accountCommand");
+  if (p.kind === ProviderKind.AGENT_ACCOUNT) {
+    if (p.state === AgentState.SIGNED_OUT) return t("providers.ownSignedOut");
+    return [p.account?.label, p.account?.email].filter(Boolean).join(" · ");
+  }
   const target = p.target?.target;
   if (target?.case === "manual")
     return target.value.baseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");

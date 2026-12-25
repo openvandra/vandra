@@ -10,38 +10,55 @@ import (
 // closeTimeout bounds closing the session discovery opened.
 const closeTimeout = 5 * time.Second
 
-// DiscoverModels opens one empty session to learn the account's catalog
-// and the thinking levels of each model not yet known, only when a person
-// opens the picker. It sends no prompt. A model that could not be probed
-// stays unknown, offering no levels, and is probed again once its wait
-// is over.
+// DiscoverModels opens one empty session on the default login to learn its
+// catalog and the thinking levels of each model not yet known, only when a
+// person opens the picker.
 func (a *Agent) DiscoverModels(ctx context.Context) error {
-	a.discoverMu.Lock()
-	defer a.discoverMu.Unlock()
-	now := a.now()
-	unprobed, known := a.Unprobed()
-	if known {
+	return a.defaultRT.discoverModels(ctx, false)
+}
+
+// discoverModels opens one empty session on rt to learn the account's catalog,
+// tier, and the thinking levels of each model not yet known. It sends no
+// prompt. A model that could not be probed stays unknown, offering no levels,
+// and is probed again once its wait is over. When learnTier is true, an empty
+// session is also opened if the account's tier has not yet been seen in this
+// run (such as after sign-in or an explicit refresh).
+func (rt *accountRuntime) discoverModels(ctx context.Context, learnTier bool) error {
+	rt.discoverMu.Lock()
+	defer rt.discoverMu.Unlock()
+	now := rt.agent.now()
+	unprobed, known := rt.keptModels.Unprobed()
+	needTier := false
+	if learnTier {
+		rt.mu.Lock()
+		needTier = rt.tier == (Tier{})
+		rt.mu.Unlock()
+	}
+	if known && !needTier {
 		due := false
 		for _, m := range unprobed {
-			due = due || !a.waits.waiting(probeKey{a.agyVersion, m}, now)
+			due = due || !rt.waits.waiting(probeKey{rt.agent.cfg.AgyVersion, m}, now)
 		}
 		if !due {
 			return nil
 		}
 	}
-	p, err := a.Process(ctx)
+	rt.cancelIdleReap()
+	done := rt.acp.EnterActivity()
+	defer done()
+	p, err := rt.acp.Process(ctx)
 	if err != nil {
 		return err
 	}
-	setup, err := p.NewSession(ctx, a.dir)
+	setup, err := p.NewSession(ctx, rt.dir)
 	if err != nil {
-		return err
+		return classifyTurnError(rt.id, err)
 	}
-	a.setup(setup, true)
-	err = a.probe(ctx, p, setup, now)
+	rt.setup(setup, true)
+	err = rt.probe(ctx, p, setup, now)
 	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 	defer cancel()
-	if a.Initialized().AgentCapabilities.SessionCapabilities.Close != nil {
+	if rt.acp.Initialized().AgentCapabilities.SessionCapabilities.Close != nil {
 		_ = p.CloseSession(closing, setup.SessionID)
 	}
 	return err
@@ -53,12 +70,12 @@ func (a *Agent) DiscoverModels(ctx context.Context) error {
 // run it; one that failed waits before it is probed again, from when it
 // failed. Should ctx end, it stops, the waits as they were for the models
 // it did not probe.
-func (a *Agent) probe(ctx context.Context, p *acp.Process, setup acp.SessionSetup, start time.Time) error {
+func (rt *accountRuntime) probe(ctx context.Context, p *acp.Process, setup acp.SessionSetup, start time.Time) error {
 	modelOpt := findOption(setup.ConfigOptions, modelOption)
 	if modelOpt == nil {
 		return nil
 	}
-	unprobed, _ := a.Unprobed()
+	unprobed, _ := rt.keptModels.Unprobed()
 	unknown := make(map[string]bool, len(unprobed))
 	for _, m := range unprobed {
 		unknown[m] = true
@@ -67,15 +84,15 @@ func (a *Agent) probe(ctx context.Context, p *acp.Process, setup acp.SessionSetu
 	// many as models at most.
 	waits := probeWaits{}
 	for _, v := range modelOpt.Options {
-		k := probeKey{a.agyVersion, v.Value}
-		if pw, ok := a.waits[k]; ok && unknown[v.Value] {
+		k := probeKey{rt.agent.cfg.AgyVersion, v.Value}
+		if pw, ok := rt.waits[k]; ok && unknown[v.Value] {
 			waits[k] = pw
 		}
 	}
-	defer func() { a.waits = waits }()
+	defer func() { rt.waits = waits }()
 	optionID := modelOpt.ID
 	for _, v := range modelOpt.Options {
-		k := probeKey{a.agyVersion, v.Value}
+		k := probeKey{rt.agent.cfg.AgyVersion, v.Value}
 		if !unknown[v.Value] || waits.waiting(k, start) {
 			continue
 		}
@@ -84,17 +101,17 @@ func (a *Agent) probe(ctx context.Context, p *acp.Process, setup acp.SessionSetu
 			return ctx.Err()
 		}
 		if err != nil {
-			waits.failed(k, a.now())
+			waits.failed(k, rt.agent.now())
 			continue
 		}
-		a.KeepConfig(opts)
+		rt.keptModels.KeepConfig(opts)
 		// The agent may offer the model option under another ID now.
 		now := findOption(opts, modelOption)
 		if now != nil {
 			optionID = now.ID
 		}
 		if now == nil || now.Current() != v.Value {
-			waits.failed(k, a.now())
+			waits.failed(k, rt.agent.now())
 			continue
 		}
 		delete(waits, k)

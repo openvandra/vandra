@@ -43,6 +43,8 @@ type startArgs struct {
 	fitEffort bool
 	// reserve holds a local slot until the first ask is posted.
 	reserve bool
+	// explicitOwn remembers that the caller explicitly asked for provider "own".
+	explicitOwn bool
 }
 
 func (a *App) startTool(ctx context.Context, session string, ask asker, args json.RawMessage) (string, error) {
@@ -185,6 +187,7 @@ func inherit(in *startArgs, c starter) {
 func (a *App) startSession(ctx context.Context, c starter, in startArgs) (string, error) {
 	if strings.EqualFold(in.Provider, ownProvider) {
 		in.Provider = ""
+		in.explicitOwn = true
 	} else if in.Provider == "" && in.Via == nil && in.From == "" {
 		// The agent's own configuration cannot run: the provider it last ran
 		// through stands in, if any.
@@ -234,6 +237,12 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 		}
 		if in.Agent != "" && in.Agent != src.GetAgent() {
 			return invalid("a session continued from another keeps its agent " + src.GetAgent())
+		}
+		if a.supportsAgentAccounts(src.GetAgent()) {
+			if (in.explicitOwn && src.GetProvider() != "") || (in.Provider != "" && in.Provider != src.GetProvider()) {
+				return invalid("copying a session must keep its original account")
+			}
+			m.Provider = src.GetProvider()
 		}
 		m.Copy, m.Agent = src.GetId(), src.GetAgent()
 	}
@@ -290,7 +299,7 @@ func (a *App) startFor(tx state.Tx, c starter, id string, in startArgs) error {
 	if err := a.activeSlot(tx, id, in.reserve); err != nil {
 		return err
 	}
-	if err := a.createChild(tx, m, parent); err != nil {
+	if err := a.createChild(tx, m, parent, in.explicitOwn); err != nil {
 		return err
 	}
 	s, err := loadSession(tx, id)

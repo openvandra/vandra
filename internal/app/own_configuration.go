@@ -47,7 +47,7 @@ func (a *App) setOwnConfiguration(tx state.Tx, id string, off bool) error {
 	if a.agent(id) == nil {
 		return &state.Rejection{Code: "unavailable", Message: "no agent " + id + " on this Node"}
 	}
-	if off && len(a.dialects(id)) == 0 && !a.claudeAccount(id) {
+	if off && len(a.dialects(id)) == 0 && !a.claudeAccount(id) && !a.supportsAgentAccounts(id) {
 		return invalid("agent " + id + " can use no provider: its own configuration stays on")
 	}
 	var err error

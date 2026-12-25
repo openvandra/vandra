@@ -71,18 +71,22 @@ export function providerPlaces(
     icon: preset.icon,
     preset,
   });
-  const account = presets.find((p) => p.kind === ProviderKind.ACCOUNT);
+  const accountPresets = presets.filter(
+    (p) => p.kind === ProviderKind.ACCOUNT || p.kind === ProviderKind.AGENT_ACCOUNT,
+  );
   return {
     services: endpoints.flatMap((preset) => shown.filter((p) => offered(p) === preset).map(saved)),
     compatible: shown.filter((p) => p.kind === ProviderKind.ENDPOINT && !offered(p)).map(saved),
-    accounts: shown.filter((p) => p.kind === ProviderKind.ACCOUNT).map(saved),
+    accounts: shown
+      .filter((p) => p.kind === ProviderKind.ACCOUNT || p.kind === ProviderKind.AGENT_ACCOUNT)
+      .map(saved),
     own: nodes
       .filter((node) => ownAgents(node.agents).length > 0)
       .map((node) => ({ selection: { own: true }, name: node.name, icon: ApiIcon, node })),
     add: [
       ...endpoints.filter((preset) => !shown.some((p) => offered(p) === preset)).map(toAdd),
       { selection: { preset: "endpoint" }, name: t("providers.endpointName"), icon: ApiIcon },
-      ...(account ? [toAdd(account)] : []),
+      ...accountPresets.map(toAdd),
     ],
   };
 }

@@ -123,6 +123,13 @@ func (a *App) canRun(tx state.Tx, agent, provider, model string) bool {
 	if !ok {
 		return false
 	}
+	if isLocalAgentAccount(p.GetKind()) {
+		if p.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+			return false
+		}
+		list := p.GetAccountModels()
+		return model == "" || len(list) == 0 || slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
+	}
 	// A bridge runs only what its answering Node offers, once that has said;
 	// a listing without its agent or provider offers it nothing.
 	if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {

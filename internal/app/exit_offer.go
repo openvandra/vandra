@@ -62,8 +62,8 @@ func checkExitEngines(in *apppb.Engines, now time.Time) (*apppb.Engines, error) 
 			e.Windows = e.Windows[:maxExitModels]
 		}
 		for _, p := range e.GetProviders() {
-			if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
-				return nil, invalid("Exit offered a bridge")
+			if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE || isLocalAgentAccount(p.GetKind()) {
+				return nil, invalid("Exit offered a bridge or local agent account")
 			}
 			if !validID(p.GetId()) || len(p.GetName()) > maxProviderName || !printable(p.GetName()) || len(p.GetModels()) > maxExitModels || slices.ContainsFunc(p.GetModels(), func(m string) bool { return !validModel(m) }) {
 				return nil, invalid("invalid Exit engines")

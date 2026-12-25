@@ -1,11 +1,15 @@
 package acpagent
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -41,14 +45,15 @@ const (
 // ACP put it, a chunked message whole and a tool call with its updates
 // merged.
 type line struct {
-	ID     string              `json:"id"`
-	At     int64               `json:"at,omitempty"`
-	Kind   string              `json:"kind"`
-	Text   string              `json:"text,omitempty"`
-	Images []image             `json:"images,omitempty"`
-	Tool   *acp.SessionUpdate  `json:"tool,omitempty"`
-	Plan   []acp.PlanEntry     `json:"plan,omitempty"`
-	Stop   *acp.PromptResponse `json:"stop,omitempty"`
+	ID      string              `json:"id"`
+	At      int64               `json:"at,omitempty"`
+	Account string              `json:"account,omitempty"`
+	Kind    string              `json:"kind"`
+	Text    string              `json:"text,omitempty"`
+	Images  []image             `json:"images,omitempty"`
+	Tool    *acp.SessionUpdate  `json:"tool,omitempty"`
+	Plan    []acp.PlanEntry     `json:"plan,omitempty"`
+	Stop    *acp.PromptResponse `json:"stop,omitempty"`
 	// Window is a stop line's context window, in tokens, where the agent
 	// said, and Used what it held as the turn ended.
 	Window int64 `json:"window,omitempty"`
@@ -77,12 +82,35 @@ func (a *Agent) Transcript(s app.SessionRef) app.Transcript {
 }
 
 func (a *Agent) transcriptPath(native string) string {
-	return SavedTranscript(a.cfg.Dir, native).Path
+	return SavedTranscript(a.cfg.transcriptRoot(), native).Path
 }
 
 // SavedTranscript locates an existing recording without asking the agent to replay it.
 func SavedTranscript(dir, native string) app.Transcript {
 	return app.Transcript{Path: filepath.Join(dir, transcriptsDir, fileName(native)+".jsonl")}
+}
+
+// RecordingAccount reads the first line of path to determine which account
+// recorded it. Legacy recordings without an account field belong to the
+// default login (""). Returns ("", false) if path does not exist or is empty.
+func RecordingAccount(path string) (account string, exists bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = f.Close() }()
+	r := bufio.NewReaderSize(f, 64<<10)
+	raw, err := r.ReadBytes('\n')
+	if (err != nil && !errors.Is(err, io.EOF)) || len(raw) == 0 {
+		return "", false
+	}
+	var hdr struct {
+		Account string `json:"account"`
+	}
+	if json.Unmarshal(raw, &hdr) != nil {
+		return "", true
+	}
+	return hdr.Account, true
 }
 
 // fileName is native as a file's name: itself where it is plainly one,

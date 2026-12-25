@@ -75,7 +75,7 @@ func (a *App) moveProvider(tx state.Tx, m *apppb.SaveProvider) error {
 	if err != nil {
 		return err
 	}
-	if !sharedKind(old.GetKind()) || !sharedKind(m.GetKind()) {
+	if isLocalAgentAccount(old.GetKind()) || isLocalAgentAccount(m.GetKind()) || !sharedKind(old.GetKind()) || !sharedKind(m.GetKind()) {
 		return invalid("only endpoints and accounts can move")
 	}
 	if _, err := loadProvider(tx, to); !isNotFound(err) {

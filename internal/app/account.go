@@ -219,10 +219,26 @@ func (a *App) probeAccount(ctx context.Context, gen *generation) {
 }
 
 func (o *output) Account(account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) error {
-	// Through a provider it is the provider's account, not how the agent
-	// signs in of itself.
-	if o.t.ref.Provider != nil || o.t.planless {
+	if o.t.planless {
 		return nil
+	}
+	if o.t.ref.Provider != nil {
+		if !isLocalAgentAccount(o.t.ref.Provider.Kind) {
+			return nil
+		}
+		var p *apppb.Provider
+		err := o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {
+			s, err := loadSession(tx, o.id)
+			if err != nil {
+				return err
+			}
+			p, err = o.a.updateLocalAccountFromTurn(tx, s.GetAgent(), o.t.ref.Provider.ID, o.t.homeVersion, account, restrictions)
+			return err
+		})
+		if err != nil || p == nil || o.t.use == apppb.AgentUse_AGENT_USE_UNSPECIFIED {
+			return err
+		}
+		return checkRestrictions("account "+p.GetName(), p.GetRestrictions(), o.t.use)
 	}
 	var agent string
 	err := o.a.srv.Update(o.t.ctx, func(tx state.Tx) error {

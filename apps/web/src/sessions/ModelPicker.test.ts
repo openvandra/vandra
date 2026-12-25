@@ -204,6 +204,75 @@ describe("picker groups", () => {
     const [group] = pickerGroups(own, [], { provider: "", model: "", effort: "" });
     expect(group?.models.map((m) => m.label)).toEqual(["Default · Gone", "Big 2"]);
   });
+
+  it("locks account switching for started local-account sessions while keeping same-account models", () => {
+    const agy = create(AgentSchema, {
+      id: "agy-acp",
+      name: "Antigravity",
+      agentAccounts: true,
+      models: [{ id: "def-1", name: "Def 1" }],
+    });
+    const acctA = create(ProviderSchema, {
+      id: "acct-a",
+      name: "Acct A",
+      kind: ProviderKind.AGENT_ACCOUNT,
+      local: true,
+      agent: "agy-acp",
+      state: AgentState.READY,
+      accountModels: [
+        { id: "m-a1", name: "A1" },
+        { id: "m-a2", name: "A2" },
+      ],
+    });
+    const acctB = create(ProviderSchema, {
+      id: "acct-b",
+      name: "Acct B",
+      kind: ProviderKind.AGENT_ACCOUNT,
+      local: true,
+      agent: "agy-acp",
+      state: AgentState.READY,
+      accountModels: [{ id: "m-b1", name: "B1" }],
+    });
+    const signedOut = create(ProviderSchema, {
+      id: "acct-out",
+      name: "Signed Out",
+      kind: ProviderKind.AGENT_ACCOUNT,
+      local: true,
+      agent: "agy-acp",
+      state: AgentState.SIGNED_OUT,
+    });
+
+    // Draft (unlocked): shows own + ready accounts, hides signed-out account.
+    const unlocked = pickerGroups(
+      agy,
+      [acctA, acctB, signedOut],
+      { provider: "acct-a", model: "m-a1", effort: "" },
+      undefined,
+      false,
+    );
+    expect(unlocked.map((g) => g.id)).toEqual(["own", "acct-a", "acct-b"]);
+
+    // Started (locked on acct-a): only acct-a remains, with all its models selectable.
+    const lockedAcct = pickerGroups(
+      agy,
+      [acctA, acctB, signedOut],
+      { provider: "acct-a", model: "m-a1", effort: "" },
+      undefined,
+      true,
+    );
+    expect(lockedAcct.map((g) => g.id)).toEqual(["acct-a"]);
+    expect(lockedAcct[0]!.models.map((m) => m.label)).toEqual(["A1", "A2"]);
+
+    // Started (locked on default): only own remains.
+    const lockedOwn = pickerGroups(
+      agy,
+      [acctA, acctB],
+      { provider: "", model: "def-1", effort: "" },
+      undefined,
+      true,
+    );
+    expect(lockedOwn.map((g) => g.id)).toEqual(["own"]);
+  });
 });
 
 describe("agent groups", () => {

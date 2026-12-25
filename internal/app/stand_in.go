@@ -71,7 +71,7 @@ func (a *App) standInFor(tx state.Tx, agent string) (string, string, error) {
 		if err != nil {
 			return "", "", err
 		}
-		if _, ok := a.dialectFor(agent, p); !ok || p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE {
+		if _, ok := a.dialectFor(agent, p); !ok || p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE || isLocalAgentAccount(p.GetKind()) {
 			continue
 		}
 		return c.provider, c.model, nil

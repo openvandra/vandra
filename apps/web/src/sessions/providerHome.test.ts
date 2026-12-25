@@ -1,11 +1,13 @@
 import { create } from "@bufbuild/protobuf";
-import { ProviderKind, ProviderSchema } from "@vandra/app";
+import { AgentSchema, ProviderKind, ProviderSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import {
+  agentAccountMachines,
   everywhere,
   fetchVia,
   type HomeNode,
   networkProviders,
+  resolveAgentAccountHome,
   type SaveIO,
   saveAs,
   savePlan,
@@ -185,5 +187,58 @@ it("requests session mapping only for an old copy present on the destination", a
     id: "bbbbbbbbbbbbbbbbbbbbbbbbba",
     movedFrom: "old",
     local: true,
+  });
+});
+
+describe("agentAccountMachines", () => {
+  const agyOn = create(AgentSchema, { id: "agy-acp", agentAccounts: true });
+  const agyOff = create(AgentSchema, { id: "agy-acp", agentAccounts: false });
+  const machines = [
+    { key: "win", agents: [agyOff] },
+    { key: "mac", agents: [agyOn] },
+    { key: "linux", agents: [agyOn] },
+  ];
+
+  it("lists only machines supporting local accounts for the agent and defaults to selected when eligible", () => {
+    const eligible = agentAccountMachines(machines, "agy-acp");
+    expect(eligible.map((m) => m.key)).toEqual(["mac", "linux"]);
+    expect(resolveAgentAccountHome(eligible, undefined, "linux")).toEqual({ node: "linux" });
+    expect(resolveAgentAccountHome(eligible, undefined, "win")).toEqual({ node: "mac" });
+  });
+
+  it("picks the single eligible machine directly when only one supports local accounts", () => {
+    const eligible = agentAccountMachines([machines[0]!, machines[1]!], "agy-acp");
+    expect(eligible.map((m) => m.key)).toEqual(["mac"]);
+    expect(resolveAgentAccountHome(eligible, undefined, "win")).toEqual({ node: "mac" });
+  });
+
+  it("returns undefined when no machine is eligible and switches to the default eligible machine when machines arrive later", () => {
+    // Initially empty (or only unsupported entry machine): cannot save.
+    const empty = agentAccountMachines([machines[0]!], "agy-acp");
+    expect(resolveAgentAccountHome(empty, undefined, "win")).toBeUndefined();
+    expect(resolveAgentAccountHome(empty, { node: "win" }, "win")).toBeUndefined();
+
+    // Multiple eligible machines arrive later: never stays stuck on unsupported entry machine "win".
+    const arrived = agentAccountMachines(machines, "agy-acp");
+    expect(resolveAgentAccountHome(arrived, { node: "win" }, "win")).toEqual({ node: "mac" });
+    expect(resolveAgentAccountHome(arrived, undefined, "linux")).toEqual({ node: "linux" });
+  });
+
+  it("falls back to the default eligible machine if the chosen machine loses support", () => {
+    const bsd = { key: "bsd", agents: [agyOn] };
+    const afterLoss = agentAccountMachines([machines[0]!, machines[2]!, bsd], "agy-acp");
+    expect(resolveAgentAccountHome(afterLoss, { node: "mac" }, "win")).toEqual({ node: "linux" });
+    expect(resolveAgentAccountHome(afterLoss, { node: "mac" }, "bsd")).toEqual({ node: "bsd" });
+  });
+
+  it("preserves an explicit valid choice when additional eligible machines arrive later", () => {
+    const initial = agentAccountMachines([machines[0]!, machines[1]!], "agy-acp");
+    const picked = resolveAgentAccountHome(initial, { node: "mac" }, "linux");
+    expect(picked).toEqual({ node: "mac" });
+
+    // Even when selected ("linux") and another machine arrive later, user's valid pick ("mac") is preserved.
+    const bsd = { key: "bsd", agents: [agyOn] };
+    const later = agentAccountMachines([machines[0]!, machines[1]!, machines[2]!, bsd], "agy-acp");
+    expect(resolveAgentAccountHome(later, picked, "linux")).toEqual({ node: "mac" });
   });
 });

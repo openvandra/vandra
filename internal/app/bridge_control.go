@@ -25,13 +25,20 @@ type BridgeInfo struct {
 
 // ProviderInfo is a provider of this Node, without its secret.
 type ProviderInfo struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Kind     string   `json:"kind"`
-	Catalog  string   `json:"catalog,omitempty"`
-	BaseURL  string   `json:"base_url,omitempty"`
-	Dialects []string `json:"dialects,omitempty"`
-	Models   []string `json:"models,omitempty"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Kind         string   `json:"kind"`
+	Local        bool     `json:"local,omitempty"`
+	Agent        string   `json:"agent,omitempty"`
+	Email        string   `json:"email,omitempty"`
+	AccountLabel string   `json:"account_label,omitempty"`
+	AccountState string   `json:"account_state,omitempty"`
+	Catalog      string   `json:"catalog,omitempty"`
+	BaseURL      string   `json:"base_url,omitempty"`
+	Dialects     []string `json:"dialects,omitempty"`
+	Models       []string `json:"models,omitempty"`
+	UpdatedMs    int64    `json:"updated_ms,omitempty"`
+	KeyVersion   string   `json:"key_version,omitempty"`
 }
 
 // NewProvider is what "providers add" takes: an endpoint, a catalogued
@@ -121,11 +128,35 @@ func (a *App) providersInfo(ctx context.Context) ([]ProviderInfo, error) {
 		if proto.Unmarshal(b, p) == nil {
 			kind := strings.ToLower(strings.TrimPrefix(p.GetKind().String(), "PROVIDER_KIND_"))
 			var models []string
-			for _, ids := range p.GetModels() {
-				models = append(models, ids.GetIds()...)
+			if p.GetKind() == apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT {
+				for _, m := range p.GetAccountModels() {
+					models = append(models, m.GetId())
+				}
+			} else {
+				for _, ids := range p.GetModels() {
+					models = append(models, ids.GetIds()...)
+				}
 			}
-			list = append(list, ProviderInfo{ID: p.GetId(), Name: p.GetName(), Kind: kind, Catalog: p.GetTarget().GetCatalog().GetProvider(),
-				BaseURL: p.GetTarget().GetManual().GetBaseUrl(), Dialects: p.GetDialects(), Models: slices.Compact(slices.Sorted(slices.Values(models)))})
+			accountState := ""
+			if st := p.GetState(); st != apppb.AgentState_AGENT_STATE_UNSPECIFIED {
+				accountState = strings.ToLower(strings.TrimPrefix(st.String(), "AGENT_STATE_"))
+			}
+			list = append(list, ProviderInfo{
+				ID:           p.GetId(),
+				Name:         p.GetName(),
+				Kind:         kind,
+				Local:        p.GetLocal(),
+				Agent:        p.GetAgent(),
+				Email:        p.GetAccount().GetEmail(),
+				AccountLabel: p.GetAccount().GetLabel(),
+				AccountState: accountState,
+				Catalog:      p.GetTarget().GetCatalog().GetProvider(),
+				BaseURL:      p.GetTarget().GetManual().GetBaseUrl(),
+				Dialects:     p.GetDialects(),
+				Models:       slices.Compact(slices.Sorted(slices.Values(models))),
+				UpdatedMs:    p.GetUpdatedMs(),
+				KeyVersion:   p.GetKeyVersion(),
+			})
 		}
 	})
 	return list, err

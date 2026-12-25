@@ -1381,7 +1381,18 @@ export const ko = {
   "providers.title": "제공업체",
   "providers.services": "서비스",
   "providers.compatible": "호환 가능",
-  "providers.accounts": "Claude 계정",
+  "providers.accounts": "계정",
+  "providers.agentAccountName": "{agent} 계정",
+  "providers.accountSignIn": "로그인",
+  "providers.reSignIn": "다시 로그인",
+  "providers.signInStarting": "로그인 시작 중…",
+  "providers.signInStepOpen":
+    "브라우저에서 로그인 링크를 연 뒤 인증 코드 또는 콜백 URL을 아래에 붙여 넣으세요.",
+  "providers.signInCodePlaceholder": "인증 코드 또는 콜백 URL",
+  "providers.signInSubmit": "계속",
+  "providers.signInSubmitting": "로그인 중…",
+  "providers.signInFailedGeneric": "로그인에 실패했습니다.",
+  "providers.agentAccountLocalHint": "이 머신에만 저장되며 다른 머신과 공유되지 않습니다.",
   "providers.add": "추가",
   "providers.own": "자체 설정",
   "providers.ownOff": "꺼짐",
@@ -1409,6 +1420,8 @@ export const ko = {
   "providers.deleteTitle": "{name}을(를) 삭제할까요?",
   "providers.deleteHint":
     "키가 모든 머신에서 삭제됩니다. 이 제공업체를 사용하는 대화는 다른 제공업체가 필요합니다.",
+  "providers.deleteAgentAccountHint":
+    "이 머신의 이 계정 격리 로그인만 삭제됩니다. 에이전트의 기본 로그인은 유지됩니다.",
   "providers.noAgents": "여기에는 공급자를 사용할 수 있는 에이전트가 없습니다.",
   "providers.name": "이름",
   "providers.baseUrl": "기본 URL",
@@ -1453,6 +1466,9 @@ export const ko = {
     "{chosen} 선택됨. 다음 메시지부터 적용됩니다 (지금은 {running}에서 실행 중)",
   "permission.autoApproved": "자동으로 허용했습니다: {title}",
   "draft.noAgent": "이 Node에는 대화를 시작할 수 있는 에이전트가 없습니다.",
+  "draft.accountRemoved": "선택한 계정이 삭제되었습니다. 다른 계정을 선택해 주세요.",
+  "draft.accountSignedOut":
+    "선택한 계정이 로그아웃되었습니다. 다시 로그인하거나 다른 계정을 선택해 주세요.",
   "session.send": "보내기",
   "notice.done": "완료됨",
   "notice.failed": "실패: {error}",

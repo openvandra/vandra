@@ -542,7 +542,7 @@ func TestAnArchivedSessionsWokenTurnIsNotFollowed(t *testing.T) {
 			return err
 		}
 		var procs *processAsk
-		got, err := f.app.woken(tx, s, f.app.agent(s.GetAgent()), &procs)
+		got, err := f.app.woken(tx, s, f.app.agent(s.GetAgent()), &procs, nil)
 		if err == nil && got != nil {
 			t.Error("followed a woken turn of an archived session")
 		}

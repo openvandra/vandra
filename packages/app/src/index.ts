@@ -655,6 +655,8 @@ export class AppCommands {
     local: boolean;
     // noKey saves a relay or local server that takes no key, secret empty.
     noKey: boolean;
+    // agent names the agent owning a local agent account.
+    agent?: string;
     movedFrom?: string;
     moveSource?: ProviderMoveSource;
   }): Promise<CommandOutcome> {

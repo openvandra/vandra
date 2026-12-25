@@ -23,6 +23,19 @@ export function offeredAgent(agents: Agent[], id: string | undefined) {
   return other && agents.some((a) => a.id === other) ? other : id;
 }
 
+export function draftAccountIssue(
+  agent: Agent | undefined,
+  providers: Provider[],
+  providerId: string,
+): "missing" | "signedOut" | undefined {
+  if (!agent?.agentAccounts || !providerId) return undefined;
+  const p = providersFor(providers, agent).find((x) => x.id === providerId);
+  if (!p) return "missing";
+  if (p.kind === ProviderKind.AGENT_ACCOUNT && p.state === AgentState.SIGNED_OUT)
+    return "signedOut";
+  return undefined;
+}
+
 // draftChoices is a draft's choices: those picked, else as the latest
 // conversation that matches those before them chose (used, latest first).
 export function draftChoices(
@@ -48,32 +61,52 @@ export function draftChoices(
   const providerId = picked.provider ?? ofAgent[0]?.provider;
   const usable = providersFor(providers, agent);
   // A signed-out agent's own configuration cannot run, nor one turned
-  // off: its first provider stands in.
+  // off: its first non-local-account provider stands in. Local agent accounts
+  // are explicit choices only and never stand in for the default sign-in.
+  // For an agent with local accounts, a remembered or picked non-empty account
+  // that was deleted stays pinned by id (never falling back to default) so the
+  // draft can block sending until the user explicitly chooses another account.
+  const missingLocalAccount = Boolean(
+    agent.agentAccounts && providerId && !usable.some((p) => p.id === providerId),
+  );
+  const standIns = usable.filter((p) => p.kind !== ProviderKind.AGENT_ACCOUNT);
   const provider =
     usable.find((p) => p.id === providerId) ??
-    (agent.ownOff || agent.state === AgentState.SIGNED_OUT ? usable[0] : undefined);
-  const providerKey = provider?.id ?? "";
+    (!missingLocalAccount && (agent.ownOff || agent.state === AgentState.SIGNED_OUT)
+      ? standIns[0]
+      : undefined);
+  const providerKey = missingLocalAccount ? providerId! : (provider?.id ?? "");
   // A model picked for the own configuration is not the stand-in's.
   const kept = provider && provider.id !== providerId ? {} : picked;
-  const ownUnavailable = !provider && agent.ownOff;
+  const ownUnavailable = !provider && !missingLocalAccount && agent.ownOff;
+  const accountSignedOut =
+    provider?.kind === ProviderKind.AGENT_ACCOUNT && provider.state === AgentState.SIGNED_OUT;
+  const accountUnavailable = missingLocalAccount || accountSignedOut;
   const hidden = provider ? undefined : hiddenOwnModelIds(agent);
-  const models = ownUnavailable
-    ? []
-    : modelsWith(agent, provider).filter((m) => !hidden?.has(m.id));
+  const models =
+    ownUnavailable || accountUnavailable
+      ? []
+      : modelsWith(agent, provider).filter((m) => !hidden?.has(m.id));
   // Free model ids are valid choices, even when absent from the catalog.
   const ofProvider = ofAgent.filter((u) => u.provider === providerKey);
   const remembered = kept.model ?? ofProvider.find((u) => !hidden?.has(u.model))?.model;
   // Through a provider a model is named, never the agent's default; a
-  // bridge's models and efforts are its engine's, whose default is one.
+  // bridge's or local agent account's models include its own default.
   const bridged = provider?.kind === ProviderKind.BRIDGE;
-  const model = ownUnavailable
+  const agentAccount = provider?.kind === ProviderKind.AGENT_ACCOUNT;
+  const model =
+    ownUnavailable || accountUnavailable
+      ? ""
+      : bridged
+        ? (remembered ?? "")
+        : agentAccount
+          ? (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "")
+          : provider
+            ? remembered || models[0]?.id || ""
+            : (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "");
+  const effort = accountUnavailable
     ? ""
-    : bridged
-      ? (remembered ?? "")
-      : provider
-        ? remembered || models[0]?.id || ""
-        : (remembered ?? (models.find((m) => m.id === "") ?? models[0])?.id ?? "");
-  const effort = kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "";
+    : (kept.effort ?? ofProvider.find((u) => u.model === model)?.effort ?? "");
   const permission = picked.permission ?? ofAgent[0]?.permission;
   return {
     agent: agent.id,
@@ -118,6 +151,7 @@ export function draftReason({
   offline,
   hasAgent,
   ownOff,
+  accountIssue,
   creating,
   branch,
   needsProject,
@@ -126,6 +160,7 @@ export function draftReason({
   offline: boolean;
   hasAgent: boolean;
   ownOff?: boolean;
+  accountIssue?: "missing" | "signedOut" | undefined;
   creating: boolean;
   branch: string;
   needsProject?: boolean;
@@ -134,6 +169,8 @@ export function draftReason({
   if (offline) return "draft.machineOffline";
   if (!hasAgent) return "draft.noAgent";
   if (ownOff) return "session.ownModelOff";
+  if (accountIssue === "missing") return "draft.accountRemoved";
+  if (accountIssue === "signedOut") return "draft.accountSignedOut";
   if (needsProject) return "draft.terminalNeedsProject";
   if (creating && /\s/.test(branch)) return "draft.branchSpaces";
   return undefined;

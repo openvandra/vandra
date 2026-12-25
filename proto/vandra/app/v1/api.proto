@@ -2390,6 +2390,20 @@ service Vandra {
     };
   }
 
+  rpc ProviderSignIn(.vandra.app.v1.ProviderSignIn) returns (stream .vandra.app.v1.ProviderSignInEvent) {
+    option (method) = {
+      name: "provider.signIn"
+      kind: METHOD_KIND_CHANNEL
+      callers: CALLER_KIND_DEVICE
+      permanent: true
+      frames: "vandra.app.v1.ProviderSignInReply"
+      description:
+        "Signs a local agent account in via the agent's non-browser login flow: "
+        "the Node sends a one-time challenge URL and outcome; the device sends "
+        "the pasted authorization code as a ProviderSignInReply frame."
+    };
+  }
+
   rpc ProviderModels(.vandra.app.v1.ListProviderModels) returns (.vandra.app.v1.ProviderModelList) {
     option (method) = {
       name: "provider.models"

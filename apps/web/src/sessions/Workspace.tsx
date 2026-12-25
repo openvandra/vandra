@@ -905,6 +905,7 @@ export function Workspace({
                   .filter((p) => p.local)
                   .map((p) => [p.id, { updatedMs: p.updatedMs, keyVersion: p.keyVersion }]),
               ),
+              agents: m.agents,
               client: n.client,
               commands: m.commands,
             },

@@ -89,6 +89,14 @@ const usage = `usage:
                      [--models M,...] [--account] <name>
                                      add a catalogued provider, a relay, or a Claude
                                      account; read the key or token from standard input unless --no-key
+  vandra providers add --agent ID [--no-login] [--dir DIR] <name>
+                                     add a local agent account and sign in unless --no-login
+  vandra providers login [--dir DIR] <id|name>
+                                     sign in or re-sign in to a local agent account
+  vandra providers rename [--dir DIR] <id|name> <new-name>
+                                     rename a local agent account
+  vandra providers remove [--dir DIR] <id|name>
+                                     remove a local agent account from this Node
   vandra session-parent [--node URL] SESSION PARENT_URI|root
   vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
   vandra compact-policy [--session SESSION] [on|off|inherit]

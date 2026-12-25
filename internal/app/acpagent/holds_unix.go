@@ -41,10 +41,58 @@ type holdsState struct {
 
 // heldTag is the bounded state left with the holder for the next plugin.
 type heldTag struct {
-	Init   acp.InitializeResponse `json:"init"`
-	NextID int64                  `json:"nextId,omitempty"`
-	Open   map[string]keptSession `json:"open,omitempty"`
-	Turns  map[string]keptTurn    `json:"turns,omitempty"`
+	Account string                 `json:"account,omitempty"`
+	Init    acp.InitializeResponse `json:"init"`
+	NextID  int64                  `json:"nextId,omitempty"`
+	Open    map[string]keptSession `json:"open,omitempty"`
+	Turns   map[string]keptTurn    `json:"turns,omitempty"`
+}
+
+func (a *Agent) heldBusyLocked() bool {
+	return len(a.held.active) > 0 || len(a.held.detached) > 0
+}
+
+// HasHeldTurn probes the holder socket for (holdsDir, holdKey, accountID)
+// without disrupting it, reporting whether an earlier Node left an unclaimed
+// running turn on that account.
+func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool {
+	if holdsDir == "" || holdKey == "" {
+		return false
+	}
+	sum := sha256.Sum256([]byte(holdKey))
+	socket := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
+	if _, err := os.Stat(socket); err != nil {
+		return false
+	}
+	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	h, err := agentprocess.Attach(pctx, socket)
+	if errors.Is(err, agentprocess.ErrNotHeld) {
+		return false
+	}
+	if err != nil {
+		// Fail closed if the socket exists and could not be cleanly probed.
+		return true
+	}
+	defer h.Release()
+	var tag heldTag
+	if json.Unmarshal(h.Tag, &tag) != nil {
+		return false
+	}
+	if tag.Account != accountID {
+		return false
+	}
+	_, sentPrompts, _ := sentBefore(h.Input)
+	for _, kt := range tag.Turns {
+		if kt.Native == "" || kt.PromptID <= 0 {
+			continue
+		}
+		if !h.Lost && sentPrompts[kt.PromptID] != kt.Native {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 type keptSession struct {
@@ -100,13 +148,17 @@ func (a *Agent) cleanupHolds() {
 }
 
 // socket is where this agent's holder serves: one deterministic name per
-// plugin directory, so the next plugin finds it.
+// plugin directory (or HoldKey when set), so the next plugin finds it.
 func (a *Agent) socket() (string, error) {
 	dir, err := a.holds()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(a.cfg.Dir))
+	key := a.cfg.HoldKey
+	if key == "" {
+		key = a.cfg.Dir
+	}
+	sum := sha256.Sum256([]byte(key))
 	return filepath.Join(dir, hex.EncodeToString(sum[:8])), nil
 }
 
@@ -198,10 +250,11 @@ func (a *Agent) syncTag(p *proc) {
 	}
 	a.mu.Unlock()
 	tag := heldTag{
-		Init:   p.init,
-		NextID: p.p.NextID(),
-		Open:   p.open.snapshot(),
-		Turns:  turns,
+		Account: a.cfg.AccountID,
+		Init:    p.init,
+		NextID:  p.p.NextID(),
+		Open:    p.open.snapshot(),
+		Turns:   turns,
 	}
 	if b, err := json.Marshal(tag); err == nil {
 		_ = p.p.Held().SetTag(b)

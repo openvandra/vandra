@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { type Provider, ProviderKind, ProviderMoveSourceSchema } from "@vandra/app";
+import { type Agent, type Provider, ProviderKind, ProviderMoveSourceSchema } from "@vandra/app";
 
 // HomeNode is a machine of the Network as a provider can be kept on it.
 export type HomeNode = {
@@ -41,6 +41,33 @@ export function networkProviders(
         if (local) owners.set(p.id, key);
       }
   return { providers: [...seen.values()], owners };
+}
+
+// agentAccountMachines lists the machines that support local accounts for agentId.
+export function agentAccountMachines<M extends { key: string; agents?: Agent[] }>(
+  machines: M[],
+  agentId: string,
+): M[] {
+  if (!agentId) return [];
+  return machines.filter((m) => m.agents?.some((a) => a.id === agentId && a.agentAccounts));
+}
+
+// resolveAgentAccountHome picks the target machine for a new local agent
+// account: keeps chosen if it is still in eligible (so late-arriving machines
+// never override an explicit valid pick), otherwise falls back to selected if
+// eligible, else the first eligible machine, or undefined when none is
+// eligible.
+export function resolveAgentAccountHome(
+  eligible: { key: string }[],
+  chosen: Home | undefined,
+  selected: string,
+): { node: string } | undefined {
+  if (eligible.length === 0) return undefined;
+  if (chosen && "node" in chosen && eligible.some((m) => m.key === chosen.node)) {
+    return { node: chosen.node };
+  }
+  if (eligible.some((m) => m.key === selected)) return { node: selected };
+  return { node: eligible[0]!.key };
 }
 
 // homeOf is where provider id is kept now.

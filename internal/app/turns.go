@@ -126,9 +126,21 @@ func (a *App) step(ctx context.Context, id string) error {
 	// held leases the generation of the session's agent a turn would
 	// start on, for the turn to keep.
 	var held *lease
+	// startingAccount holds the local agent account turn-start reservation
+	// from before commit until start is inserted into a.active.
+	var startingAccount string
+	defer func() {
+		if startingAccount != "" {
+			a.endAccountTurnStart(startingAccount)
+		}
+	}()
 	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
 		waitingForMemory = false
 		start, running, seen = nil, nil, nil
+		if startingAccount != "" {
+			a.endAccountTurnStart(startingAccount)
+			startingAccount = ""
+		}
 		if held != nil {
 			held.release()
 			held = nil
@@ -169,6 +181,8 @@ func (a *App) step(ctx context.Context, id string) error {
 					return err
 				}
 				version = string(b)
+			} else if p, err := loadProvider(tx, s.GetProvider()); err == nil && isLocalAgentAccount(p.GetKind()) {
+				version = p.GetKeyVersion()
 			}
 			l, gated := a.gens.tryAcquire(s.GetAgent())
 			if gated {
@@ -279,6 +293,13 @@ func (a *App) step(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
+			if refused == "" && provider != nil && isLocalAgentAccount(provider.Kind) {
+				var ok bool
+				refused, ok = a.beginAccountTurnStart(provider.ID)
+				if ok {
+					startingAccount = provider.ID
+				}
+			}
 			if refused != "" {
 				o, err := providerFailure(tx, s)
 				if err != nil {
@@ -356,11 +377,15 @@ func (a *App) step(ctx context.Context, id string) error {
 			}
 			return saveSession(tx, s)
 		case s.GetState() == apppb.SessionState_SESSION_STATE_IDLE:
-			start, err = a.woken(tx, s, agent, procs)
+			start, err = a.woken(tx, s, agent, procs, &startingAccount)
 			return err
 		}
 		if t, ok, err := a.reattaching(tx, s, agent); err != nil || ok {
 			start = t
+			if err == nil && start != nil && start.ref.Provider != nil && isLocalAgentAccount(start.ref.Provider.Kind) {
+				a.beginAccountTurnStartForce(start.ref.Provider.ID)
+				startingAccount = start.ref.Provider.ID
+			}
 			return err
 		}
 		// The agent that ran this turn is gone; its outcome is unknown.
@@ -415,11 +440,20 @@ func (a *App) step(ctx context.Context, id string) error {
 	start.ctx, start.cancel = context.WithCancelCause(ctx)
 	start.ctx, start.failSteering = turnctx.WithSteeringFailure(start.ctx)
 	start.alive.Store(time.Now().UnixNano())
+	if hook := a.onBeforeActiveTurn; hook != nil {
+		hook(id)
+	}
 	a.mu.Lock()
 	start.steeringClosed = true
 	a.active[id] = start
 	start.stall = a.stall
+	var accountWaiters []string
+	if startingAccount != "" {
+		accountWaiters = a.endAccountTurnStartLocked(startingAccount)
+		startingAccount = ""
+	}
 	a.mu.Unlock()
+	a.wakeAccountOpWaiters(accountWaiters)
 	a.turns.Add(2)
 	slog.Info("dispatching turn", "agent", seen.GetAgent(), "session", id, "turn", start.record.GetId(), "woken", start.woken, "reattach", start.reattach)
 	go a.run(ctx, id, start)
@@ -448,9 +482,28 @@ func (a *App) turnProvider(tx state.Tx, s *apppb.Session) (_ *Provider, refused 
 	if gone {
 		return nil, "the provider this session uses was removed or no longer serves its agent: choose another", nil
 	}
+	if provider != nil && isLocalAgentAccount(provider.Kind) {
+		if a.providerSigningIn(provider.ID) {
+			return nil, "account is signing in; retry after sign-in finishes", nil
+		}
+		row, err := loadProvider(tx, provider.ID)
+		if isNotFound(err) {
+			return nil, "the provider this session uses was removed or no longer serves its agent: choose another", nil
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		if row.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+			return nil, "account " + row.GetName() + " is signed out; sign in again to continue", nil
+		}
+		return provider, "", nil
+	}
 	off, err := ownOff(tx, s.GetAgent())
 	if err != nil || provider != nil || !off {
 		return provider, "", err
+	}
+	if a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0) {
+		return nil, ownOffText(s.GetAgent()), nil
 	}
 	id, model, err := a.standInFor(tx, s.GetAgent())
 	if err != nil {
@@ -571,7 +624,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	}
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
+	accountExpired := errors.Is(err, ErrOAuthExpired) && t.ref.Provider != nil && isLocalAgentAccount(t.ref.Provider.Kind)
 	var agentID string
+	var cancelExpiredPlan bool
 	// Before the end commits, so that whoever sees the session idle finds
 	// nothing of the turn still live.
 	if a.liveLogs.end(id, t) {
@@ -623,7 +678,14 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 				return err
 			}
 		}
-		if !signedOut && !t.planless && !t.record.GetCompaction() && login != apppb.PlanLogin_STATUS_UNSPECIFIED {
+		if accountExpired {
+			var changed bool
+			if changed, err = a.markLocalAccountExpired(tx, s.GetAgent(), t.ref.Provider.ID, t.homeVersion); err != nil {
+				return err
+			}
+			cancelExpiredPlan = changed
+		}
+		if !signedOut && !accountExpired && !t.planless && !t.record.GetCompaction() && login != apppb.PlanLogin_STATUS_UNSPECIFIED {
 			if err := recordLogin(tx, agentID, t.ref.Provider, t.homeVersion, t.record.GetStartedMs(), login); err != nil {
 				return err
 			}
@@ -651,9 +713,14 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		return saveSession(tx, s)
 	})
-	// What the turn used of its agent's own plan may be worth reading.
+	if cancelExpiredPlan {
+		a.plans.cancel(t.ref.Provider.ID)
+	}
+	// What the turn used of its agent's own plan or local account's plan may be worth reading.
 	if committed && !unconfirmed && agentID != "" && t.ref.Provider == nil {
 		a.readPlanAfterTurn(ctx, id, agentID, t.homeVersion)
+	} else if committed && !unconfirmed && !accountExpired && agentID != "" && t.ref.Provider != nil && isLocalAgentAccount(t.ref.Provider.Kind) {
+		a.readAccountPlanAfterTurn(ctx, id, agentID, t.ref.Provider, t.homeVersion)
 	}
 	if a.stopAsked(id) {
 		// Its process stops now the turn has ended.

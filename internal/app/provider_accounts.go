@@ -1,0 +1,790 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/url"
+	"strings"
+	"time"
+
+	keywire "github.com/Bowl42/keywire/go"
+	"github.com/Bowl42/keywire/go/state"
+	"github.com/Bowl42/vandra/internal/apppb"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	// maxAgentAccounts bounds local isolated accounts per agent on one Node.
+	maxAgentAccounts = 8
+	// accountCleanupPrefix keys crash-safe deletion markers in sharePrivate.
+	accountCleanupPrefix = "account-cleanup/"
+	// maxAccountSignInCode bounds the authorization code or callback URL frame.
+	maxAccountSignInCode = 4 << 10
+	// accountDeleteTimeout bounds removing one deleted account's directory.
+	accountDeleteTimeout = 30 * time.Second
+)
+
+// AgentAccounts is an Agent that manages local isolated accounts on this Node.
+type AgentAccounts interface {
+	// AgentAccounts reports whether local accounts are supported on this host.
+	AgentAccounts() bool
+	// AccountPlanLimits reads the plan usage of local account p (or the default
+	// login when p is nil).
+	AccountPlanLimits(ctx context.Context, p *Provider, afterTurn bool) ([]*apppb.LimitWindow, error)
+	// AccountProbe checks whether local account providerID is signed in and,
+	// when discover is true, learns its tier and model catalog.
+	AccountProbe(ctx context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error)
+	// AccountSignIn runs headless sign-in for providerID, invoking challenge
+	// with the verification URL and waiting for the authorization code.
+	AccountSignIn(ctx context.Context, providerID, expectedEmail string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error)
+	// AccountDelete stops any runtime for providerID and removes its isolated directory.
+	AccountDelete(ctx context.Context, providerID string) error
+}
+
+// isLocalAgentAccount reports whether kind is a Node-local agent account.
+// Local agent accounts are never moved, synced, pooled, bridged, or offered on Exits.
+func isLocalAgentAccount(k apppb.ProviderKind) bool {
+	return k == apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT
+}
+
+func (a *App) supportsAgentAccounts(agent string) bool {
+	aa, ok := as[AgentAccounts](a.agent(agent))
+	return ok && aa.AgentAccounts()
+}
+
+// providerRowCounts counts all provider rows and local accounts for agent.
+func (a *App) providerRowCounts(agent string) (total, agentAccounts int, err error) {
+	if a.srv == nil {
+		return 0, 0, nil
+	}
+	err = a.eachEntity(context.Background(), providers, func(b []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) != nil {
+			return
+		}
+		total++
+		if isLocalAgentAccount(p.GetKind()) && p.GetAgent() == agent {
+			agentAccounts++
+		}
+	})
+	return total, agentAccounts, err
+}
+
+// accountOpState tracks exclusive Node-side operations on one local agent
+// account, guarded by App.mu. Multiple turns may start concurrently (starting
+// counter), while signing and deleting are mutually exclusive with starting,
+// active turns, and each other. Probes and plan reads do not enter this gate.
+const maxAccountOpWaiters = 1024
+
+type accountOpState struct {
+	starting int
+	signing  bool
+	deleting bool
+	waiters  map[string]struct{}
+}
+
+func (a *App) accountOpLocked(id string) *accountOpState {
+	st := a.accountOps[id]
+	if st == nil {
+		st = &accountOpState{}
+		a.accountOps[id] = st
+	}
+	return st
+}
+
+func (a *App) pruneAccountOpLocked(id string) {
+	if st := a.accountOps[id]; st != nil && st.starting == 0 && !st.signing && !st.deleting && len(st.waiters) == 0 {
+		delete(a.accountOps, id)
+	}
+}
+
+func (a *App) providerSigningIn(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	st := a.accountOps[id]
+	return st != nil && (st.signing || st.deleting)
+}
+
+// providerHasActiveTurnLocked reports whether any active turn uses provider id.
+// Called with a.mu held.
+func (a *App) providerHasActiveTurnLocked(id string) bool {
+	for _, t := range a.active {
+		if t.ref.Provider != nil && t.ref.Provider.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// beginAccountTurnStart reserves a local agent account from before step's
+// state commit until start is inserted into a.active, refusing if a sign-in
+// or deletion holds the account.
+func (a *App) beginAccountTurnStart(id string) (refused string, ok bool) {
+	return a.beginAccountTurnStartWait(id, "")
+}
+
+// beginAccountTurnStartWait atomically checks account occupancy and either
+// claims a starting slot or registers waitSession on the same accountOps entry
+// so it is touched once the blocking operation releases.
+func (a *App) beginAccountTurnStartWait(id, waitSession string) (refused string, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	st := a.accountOps[id]
+	if st != nil && (st.signing || st.deleting) {
+		if waitSession != "" {
+			if st.waiters == nil {
+				st.waiters = map[string]struct{}{}
+			}
+			if len(st.waiters) < maxAccountOpWaiters {
+				st.waiters[waitSession] = struct{}{}
+			}
+		}
+		if st.signing {
+			return "account is signing in; retry after sign-in finishes", false
+		}
+		return "account is being removed", false
+	}
+	a.accountOpLocked(id).starting++
+	return "", true
+}
+
+// beginAccountTurnStartForce records a reattaching turn whose process is
+// already running in the plugin holder so delete/sign-in see it before
+// insertion into a.active.
+func (a *App) beginAccountTurnStartForce(id string) {
+	a.mu.Lock()
+	a.accountOpLocked(id).starting++
+	a.mu.Unlock()
+}
+
+func (a *App) takeAccountOpWaitersLocked(id string) []string {
+	st := a.accountOps[id]
+	if st == nil || st.signing || st.deleting || len(st.waiters) == 0 {
+		return nil
+	}
+	waiters := make([]string, 0, len(st.waiters))
+	for sid := range st.waiters {
+		waiters = append(waiters, sid)
+	}
+	st.waiters = nil
+	a.pruneAccountOpLocked(id)
+	return waiters
+}
+
+func (a *App) wakeAccountOpWaiters(waiters []string) {
+	for _, sid := range waiters {
+		a.touch(sid)
+	}
+}
+
+func (a *App) endAccountTurnStart(id string) {
+	a.mu.Lock()
+	waiters := a.endAccountTurnStartLocked(id)
+	a.mu.Unlock()
+	a.wakeAccountOpWaiters(waiters)
+}
+
+func (a *App) endAccountTurnStartLocked(id string) []string {
+	if st := a.accountOps[id]; st != nil && st.starting > 0 {
+		st.starting--
+		waiters := a.takeAccountOpWaitersLocked(id)
+		a.pruneAccountOpLocked(id)
+		return waiters
+	}
+	return nil
+}
+
+// beginAccountSignIn atomically checks for conflicting operations or active
+// turns and marks id as signing in. Never waits or cancels turns.
+func (a *App) beginAccountSignIn(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if st := a.accountOps[id]; st != nil {
+		if st.signing {
+			return &state.Rejection{Code: "busy", Message: "account is signing in already"}
+		}
+		if st.deleting {
+			return &state.Rejection{Code: "busy", Message: "account is being removed"}
+		}
+		if st.starting > 0 {
+			return &state.Rejection{Code: "busy", Message: "account has a turn starting; wait for it to finish before signing in"}
+		}
+	}
+	if a.providerHasActiveTurnLocked(id) {
+		return &state.Rejection{Code: "busy", Message: "account has a running turn; wait for it to finish before signing in"}
+	}
+	a.accountOpLocked(id).signing = true
+	return nil
+}
+
+func (a *App) endAccountSignIn(id string) {
+	a.mu.Lock()
+	var waiters []string
+	if st := a.accountOps[id]; st != nil {
+		st.signing = false
+		waiters = a.takeAccountOpWaitersLocked(id)
+		a.pruneAccountOpLocked(id)
+	}
+	a.mu.Unlock()
+	a.wakeAccountOpWaiters(waiters)
+}
+
+// beginAccountDelete atomically checks for conflicting operations or active
+// turns and marks id as deleting. Never waits or cancels turns.
+func (a *App) beginAccountDelete(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if st := a.accountOps[id]; st != nil {
+		if st.signing {
+			return &state.Rejection{Code: "busy", Message: "account is signing in; cancel sign-in before removing it"}
+		}
+		if st.deleting {
+			return &state.Rejection{Code: "busy", Message: "account is already being removed"}
+		}
+		if st.starting > 0 {
+			return &state.Rejection{Code: "busy", Message: "account has a turn starting; stop it before removing the account"}
+		}
+	}
+	if a.providerHasActiveTurnLocked(id) {
+		return &state.Rejection{Code: "busy", Message: "account has a running turn; stop it before removing the account"}
+	}
+	a.accountOpLocked(id).deleting = true
+	return nil
+}
+
+func (a *App) endAccountDelete(id string) {
+	a.mu.Lock()
+	var waiters []string
+	if st := a.accountOps[id]; st != nil {
+		st.deleting = false
+		waiters = a.takeAccountOpWaitersLocked(id)
+		a.pruneAccountOpLocked(id)
+	}
+	a.mu.Unlock()
+	a.wakeAccountOpWaiters(waiters)
+}
+
+// providerSignIn serves channel "provider.signIn" for a permanent paired device.
+// The sign-in URL and authorization code are relayed only on this channel and
+// never written to persistent events, BoltDB, logs, sync, or error details.
+func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte, ch state.Channel) error {
+	var m apppb.ProviderSignIn
+	if proto.Unmarshal(payload, &m) != nil {
+		return invalid("malformed payload")
+	}
+	id := m.GetProvider()
+	if !validID(id) {
+		return invalid("provider id must be 26 lowercase base32 characters")
+	}
+
+	var agentID, expectedEmail string
+	var signingHeld bool
+	defer func() {
+		if signingHeld {
+			a.endAccountSignIn(id)
+		}
+	}()
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		p, err := loadProvider(tx, id)
+		if err != nil {
+			return err
+		}
+		if !isLocalAgentAccount(p.GetKind()) {
+			return &state.Rejection{Code: "unsupported", Message: "provider does not support interactive sign-in"}
+		}
+		agentID = p.GetAgent()
+		if !a.supportsAgentAccounts(agentID) {
+			return &state.Rejection{Code: "unsupported", Message: "agent " + agentID + " does not support local accounts"}
+		}
+		expectedEmail = strings.TrimSpace(p.GetAccount().GetEmail())
+		hadSignIn := p.GetState() == apppb.AgentState_AGENT_STATE_READY || p.GetAccount() != nil
+		if hadSignIn && expectedEmail == "" {
+			return &state.Rejection{Code: "invalid", Message: "re-login requires a known email; delete and recreate this account"}
+		}
+		if err := a.beginAccountSignIn(id); err != nil {
+			return err
+		}
+		signingHeld = true
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	l, err := a.gens.acquire(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	defer l.release()
+	aa, ok := as[AgentAccounts](l.Agent)
+	if !ok || !aa.AgentAccounts() {
+		return &state.Rejection{Code: "unsupported", Message: "agent " + agentID + " does not support local accounts"}
+	}
+
+	res, err := aa.AccountSignIn(ctx, id, expectedEmail, func(chCtx context.Context, c SignInChallenge) (string, error) {
+		if !validProviderSignInURL(c.URL) {
+			return "", errors.New("invalid sign-in URL")
+		}
+		chMsg := &apppb.AgentSignInChallenge{Url: c.URL}
+		if !c.Expires.IsZero() {
+			chMsg.ExpiresMs = c.Expires.UnixMilli()
+		}
+		b, merr := proto.Marshal(&apppb.ProviderSignInEvent{
+			Event: &apppb.ProviderSignInEvent_Challenge{Challenge: chMsg},
+		})
+		if merr != nil {
+			return "", merr
+		}
+		if serr := ch.Send(chCtx, b); serr != nil {
+			return "", serr
+		}
+		raw, rerr := ch.Recv(chCtx)
+		if rerr != nil {
+			return "", rerr
+		}
+		var reply apppb.ProviderSignInReply
+		if proto.Unmarshal(raw, &reply) != nil {
+			return "", errors.New("invalid authorization code")
+		}
+		code := strings.TrimSpace(reply.GetCode())
+		if code == "" || len(code) > maxAccountSignInCode || strings.ContainsFunc(code, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			return "", errors.New("invalid authorization code")
+		}
+		return code, nil
+	})
+	if ctx.Err() != nil {
+		return nil
+	}
+	signedIn := false
+	problem := ""
+	if err != nil {
+		problem = "sign-in failed"
+	} else if res != nil {
+		signedIn = res.GetSignedIn()
+		problem = sanitizeSignInProblem(res.GetProblem())
+	}
+
+	var newVersion string
+	if signedIn {
+		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			p, err := loadProvider(tx, id)
+			if err != nil {
+				return err
+			}
+			if !isLocalAgentAccount(p.GetKind()) || p.GetAgent() != agentID {
+				return invalid("provider changed during sign-in")
+			}
+			p.Account = boundedAgentAccount(res.GetAccount())
+			p.Restrictions = boundRestrictions(res.GetRestrictions())
+			p.State = apppb.AgentState_AGENT_STATE_READY
+			p.AccountModels = a.withFamilies(bounded(res.GetModels()))
+			newVersion = newKeyVersion()
+			p.KeyVersion = newVersion
+			p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
+			if err := clearLocalPlan(tx, id); err != nil {
+				return err
+			}
+			b, err := proto.Marshal(p)
+			if err != nil {
+				return err
+			}
+			return tx.Put(providers, id, b)
+		}); err != nil {
+			signedIn, problem = false, "sign-in failed"
+		} else {
+			a.plans.cancel(id)
+			a.triggerAccountPlanRead(agentID, id, newVersion)
+		}
+	}
+
+	doneBytes, err := proto.Marshal(&apppb.ProviderSignInEvent{
+		Event: &apppb.ProviderSignInEvent_Done{Done: &apppb.AgentSignInDone{
+			SignedIn: signedIn,
+			Problem:  problem,
+		}},
+	})
+	if err != nil {
+		return err
+	}
+	return ch.Send(ctx, doneBytes)
+}
+
+func validProviderSignInURL(raw string) bool {
+	if raw == "" || len(raw) > maxSignInURL {
+		return false
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return u.Scheme == "https" && strings.EqualFold(u.Hostname(), "accounts.google.com") && u.Port() == "" && u.User == nil
+}
+
+// sanitizeSignInProblem maps plugin problem text to an allowlisted fixed
+// message so raw output, URLs, codes, or credential paths can never escape.
+func sanitizeSignInProblem(problem string) string {
+	switch problem {
+	case "",
+		"sign-in canceled",
+		"sign-in timed out",
+		"sign-in failed",
+		"invalid sign-in URL",
+		"isolated home is already signed in",
+		"sign-in did not write an isolated credential file",
+		"default sign-in changed during login; aborted to avoid overwriting it",
+		"signed in with a different email; keeping the existing login",
+		"re-login requires a known email; delete and recreate this account",
+		"invalid authorization code",
+		"account sign-in already in progress",
+		"sign-in failed and restoring the previous login failed; sign in again or recreate this account":
+		return problem
+	default:
+		return "sign-in failed"
+	}
+}
+
+func boundedAgentAccount(in *apppb.AgentAccount) *apppb.AgentAccount {
+	if in == nil {
+		return nil
+	}
+	return &apppb.AgentAccount{
+		Label: truncate(in.GetLabel(), maxModelText),
+		Email: truncate(in.GetEmail(), maxModelText),
+	}
+}
+
+// queueLocalAccountProbe asynchronously probes local agent accounts for
+// agentFilter (or all agents when empty) with model discovery enabled.
+func (a *App) queueLocalAccountProbe(agentFilter string) {
+	a.mu.Lock()
+	run := a.runCtx
+	a.mu.Unlock()
+	if run == nil {
+		return
+	}
+	a.turns.Go(func() {
+		a.probeLocalAccounts(run, agentFilter, true)
+	})
+}
+
+// probeLocalAccounts checks local agent accounts for agentFilter (empty = all)
+// and updates their stored Account, State, Restrictions, and cached models.
+func (a *App) probeLocalAccounts(ctx context.Context, agentFilter string, discover bool) {
+	type target struct {
+		id, agent, version string
+	}
+	var list []target
+	if err := a.eachEntity(ctx, providers, func(b []byte) {
+		p := &apppb.Provider{}
+		if proto.Unmarshal(b, p) != nil || !isLocalAgentAccount(p.GetKind()) {
+			return
+		}
+		if agentFilter != "" && p.GetAgent() != agentFilter {
+			return
+		}
+		list = append(list, target{id: p.GetId(), agent: p.GetAgent(), version: p.GetKeyVersion()})
+	}); err != nil {
+		return
+	}
+	for _, item := range list {
+		if ctx.Err() != nil {
+			return
+		}
+		if a.providerSigningIn(item.id) {
+			continue
+		}
+		a.probeOneLocalAccount(ctx, item.agent, item.id, item.version, discover)
+	}
+}
+
+func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, versionBefore string, discover bool) {
+	probeCtx, cancel := context.WithTimeout(ctx, offerTimeout)
+	defer cancel()
+	held, err := a.gens.acquire(probeCtx, agentID)
+	if err != nil {
+		return
+	}
+	aa, ok := as[AgentAccounts](held.Agent)
+	if !ok || !aa.AgentAccounts() {
+		held.release()
+		return
+	}
+	res, err := aa.AccountProbe(probeCtx, providerID, discover)
+	held.release()
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("local agent account probe failed", "agent", agentID, "provider", providerID)
+		}
+		return
+	}
+	if ctx.Err() != nil || res == nil {
+		return
+	}
+	var cancelPlan bool
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		if a.providerSigningIn(providerID) {
+			return nil
+		}
+		p, err := loadProvider(tx, providerID)
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !isLocalAgentAccount(p.GetKind()) || p.GetAgent() != agentID || p.GetKeyVersion() != versionBefore {
+			return nil
+		}
+		if res.GetSignedOut() {
+			if p.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+				return nil
+			}
+			p.State = apppb.AgentState_AGENT_STATE_SIGNED_OUT
+			p.KeyVersion = newKeyVersion()
+			p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
+			cancelPlan = true
+			if err := tx.Delete(limits, providerID); err != nil {
+				return err
+			}
+			b, err := proto.Marshal(p)
+			if err != nil {
+				return err
+			}
+			return tx.Put(providers, providerID, b)
+		}
+		prevAccount, prevState := p.GetAccount(), p.GetState()
+		prevRestrictions := p.GetRestrictions()
+		acct := boundedAgentAccount(res.GetAccount())
+		if acct != nil && acct.GetEmail() == "" && prevAccount.GetEmail() != "" {
+			acct.Email = prevAccount.GetEmail()
+		}
+		p.Account = acct
+		p.Restrictions = boundRestrictions(res.GetRestrictions())
+		p.State = apppb.AgentState_AGENT_STATE_READY
+		modelsChanged := false
+		if len(res.GetModels()) > 0 {
+			nextModels := a.withFamilies(bounded(res.GetModels()))
+			modelsChanged = !modelsEqual(p.GetAccountModels(), nextModels)
+			p.AccountModels = nextModels
+		}
+		if prevState == p.GetState() && proto.Equal(prevAccount, p.GetAccount()) && proto.Equal(prevRestrictions, p.GetRestrictions()) && !modelsChanged {
+			return nil
+		}
+		p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
+		b, err := proto.Marshal(p)
+		if err != nil {
+			return err
+		}
+		return tx.Put(providers, providerID, b)
+	}); err != nil && ctx.Err() == nil {
+		slog.Warn("local agent account state not saved", "agent", agentID, "provider", providerID)
+	}
+	if cancelPlan {
+		a.plans.cancel(providerID)
+	}
+}
+
+func modelsEqual(a, b []*apppb.Model) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !proto.Equal(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func queueAccountCleanup(tx state.Tx, agent, providerID string) error {
+	return tx.Put(sharePrivate, accountCleanupPrefix+agent+"/"+providerID, []byte(providerID))
+}
+
+func (a *App) accountCleanupLoop(ctx context.Context) {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	a.runAccountCleanups(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			a.runAccountCleanups(ctx)
+		case <-a.accountCleanups:
+			a.runAccountCleanups(ctx)
+		}
+	}
+}
+
+func (a *App) runAccountCleanups(ctx context.Context) {
+	// Serialize behind any committing deleteProvider transaction that signaled
+	// accountCleanups before its BoltDB write transaction finished committing.
+	if err := a.srv.Update(ctx, func(state.Tx) error { return nil }); err != nil {
+		return
+	}
+	type pending struct {
+		key, agent, id string
+	}
+	var items []pending
+	var after uint64
+	for {
+		page, err := a.srv.Read(ctx, sharePrivate, after, sessionPage, 4<<20)
+		if err != nil {
+			return
+		}
+		for _, row := range page.Rows {
+			after = row.Version
+			if row.Deleted {
+				continue
+			}
+			rest, ok := strings.CutPrefix(row.ID, accountCleanupPrefix)
+			if !ok {
+				continue
+			}
+			agent, id, ok := strings.Cut(rest, "/")
+			if !ok || !validAgentID(agent) || !validID(id) {
+				continue
+			}
+			items = append(items, pending{key: row.ID, agent: agent, id: id})
+		}
+		if len(page.Rows) == 0 || after >= page.Head {
+			break
+		}
+	}
+	for _, item := range items {
+		if ctx.Err() != nil {
+			return
+		}
+		cleanCtx, cancel := context.WithTimeout(ctx, accountDeleteTimeout)
+		// Re-verify the provider row is genuinely absent before deleting its
+		// isolated directory on disk.
+		var stillExists bool
+		if err := a.srv.Update(cleanCtx, func(tx state.Tx) error {
+			_, ok, err := tx.Get(providers, item.id)
+			if err != nil {
+				return err
+			}
+			stillExists = ok
+			if ok {
+				return tx.Delete(sharePrivate, item.key)
+			}
+			return nil
+		}); err != nil {
+			cancel()
+			continue
+		}
+		if stillExists {
+			cancel()
+			continue
+		}
+		held, err := a.gens.acquire(cleanCtx, item.agent)
+		if err != nil {
+			cancel()
+			continue
+		}
+		aa, ok := as[AgentAccounts](held.Agent)
+		var delErr error
+		if ok && aa.AgentAccounts() {
+			delErr = aa.AccountDelete(cleanCtx, item.id)
+		}
+		held.release()
+		cancel()
+		if delErr != nil {
+			if ctx.Err() == nil {
+				slog.Warn("local agent account directory cleanup failed", "agent", item.agent, "provider", item.id)
+			}
+			continue
+		}
+		_ = a.srv.Update(ctx, func(tx state.Tx) error {
+			return tx.Delete(sharePrivate, item.key)
+		})
+	}
+}
+
+// markLocalAccountExpired records an OAuth expiry for a local agent account
+// without touching the default agent row, rotating its version stamp, deleting
+// only limits/<id>, and persisting plan-login/<id> = expired.
+func (a *App) markLocalAccountExpired(tx state.Tx, agentID, providerID, version string) (bool, error) {
+	p, err := loadProvider(tx, providerID)
+	if isNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !isLocalAgentAccount(p.GetKind()) || p.GetAgent() != agentID || p.GetKeyVersion() != version {
+		return false, nil
+	}
+	p.State = apppb.AgentState_AGENT_STATE_SIGNED_OUT
+	p.KeyVersion = newKeyVersion()
+	p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
+	b, err := proto.Marshal(p)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Put(providers, providerID, b); err != nil {
+		return false, err
+	}
+	if err := tx.Delete(limits, providerID); err != nil {
+		return false, err
+	}
+	if err := putMessage(tx, sharePrivate, planLoginKey+providerID, &apppb.PlanLogin{
+		Status:       apppb.PlanLogin_expired,
+		ObservedAtMs: time.Now().UnixMilli(),
+	}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// updateLocalAccountFromTurn updates a local agent account's stored Account,
+// State, and Restrictions from a turn's Output.Account callback without
+// touching the default agent row.
+func (a *App) updateLocalAccountFromTurn(tx state.Tx, agentID, providerID, version string, account *apppb.AgentAccount, restrictions *apppb.AgentRestrictions) (*apppb.Provider, error) {
+	p, err := loadProvider(tx, providerID)
+	if isNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !isLocalAgentAccount(p.GetKind()) || p.GetAgent() != agentID || p.GetKeyVersion() != version {
+		return p, nil
+	}
+	prevAccount, prevState, prevRestrictions := p.GetAccount(), p.GetState(), p.GetRestrictions()
+	nextAccount := boundedAgentAccount(account)
+	if nextAccount != nil && nextAccount.GetEmail() == "" && prevAccount.GetEmail() != "" {
+		nextAccount.Email = prevAccount.GetEmail()
+	}
+	if nextAccount != nil {
+		p.Account = nextAccount
+		p.State = apppb.AgentState_AGENT_STATE_READY
+	}
+	p.Restrictions = boundRestrictions(restrictions)
+	if prevState == p.GetState() && proto.Equal(prevAccount, p.GetAccount()) && proto.Equal(prevRestrictions, p.GetRestrictions()) {
+		return p, nil
+	}
+	p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
+	b, err := proto.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	return p, tx.Put(providers, providerID, b)
+}
+
+func (a *App) triggerAccountPlanRead(agentID, providerID, version string) {
+	a.mu.Lock()
+	run := a.runCtx
+	a.mu.Unlock()
+	if run == nil {
+		return
+	}
+	if a.plans.start(providerID, version, "") {
+		go a.readAccountPlansAsked(run, agentID, providerID)
+	}
+}

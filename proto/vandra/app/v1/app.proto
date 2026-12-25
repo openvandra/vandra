@@ -539,6 +539,9 @@ message Agent {
   // Retained for existing conversations, unavailable for new work.
   bool new_work_disabled = 29;
   SessionCapabilities session_capabilities = 30;
+  // agent_accounts says its sessions can use local agent accounts
+  // (PROVIDER_KIND_AGENT_ACCOUNT) managed on this Node alone.
+  bool agent_accounts = 31;
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with
@@ -613,6 +616,9 @@ enum ProviderKind {
   // A bridge: another agent's own sign-in answers, on a Node of this
   // Network, through whichever API the agent using it speaks.
   PROVIDER_KIND_BRIDGE = 3;
+  // An agent's own local account, signed in through the agent's native login
+  // flow and kept locally on this Node alone (never synced or bridged).
+  PROVIDER_KIND_AGENT_ACCOUNT = 4;
 }
 
 // ProviderTarget is where an endpoint's requests go: a provider the model
@@ -741,6 +747,18 @@ message Provider {
   ProviderMoveSource move_source = 25;
   // exit_id names the cross-Network grant used by this bridge.
   string exit_id = 26;
+  // agent is the id of the agent owning a local agent account
+  // (PROVIDER_KIND_AGENT_ACCOUNT), immutable once created.
+  string agent = 27;
+  // account is the signed-in identity of a local agent account (label and
+  // email), never credentials.
+  AgentAccount account = 28;
+  // state is whether a local agent account is signed in and ready.
+  AgentState state = 29;
+  // restrictions are the uses a local agent account permits.
+  AgentRestrictions restrictions = 30;
+  // account_models are the models last observed for a local agent account.
+  repeated Model account_models = 31;
 }
 
 // Model is a model an agent can run turns with.
@@ -1936,6 +1954,31 @@ message SaveProvider {
   // moved_from requests local session remapping from a usable existing copy.
   string moved_from = 18;
   ProviderMoveSource move_source = 19;
+  // agent names the owning agent for a PROVIDER_KIND_AGENT_ACCOUNT.
+  string agent = 20;
+}
+
+// Channel "provider.signIn", opened with ProviderSignIn, runs a local agent
+// account's native non-browser login for the permanent device that opened it
+// alone: the Node sends ProviderSignInEvent (a one-time challenge URL, then
+// done); the device sends ProviderSignInReply carrying the pasted code or
+// callback URL. Nothing of the URL, code, or raw login output is persisted,
+// logged, synced, or returned in errors.
+message ProviderSignIn {
+  string provider = 1 [(required) = true];
+}
+
+message ProviderSignInEvent {
+  oneof event {
+    AgentSignInChallenge challenge = 1;
+    AgentSignInDone done = 2;
+  }
+}
+
+message ProviderSignInReply {
+  // code is the authorization code or callback URL pasted by the user
+  // (one line, at most 4 KiB). Ephemeral: never stored or logged.
+  string code = 1 [(required) = true];
 }
 
 // Command "provider.delete" removes a provider and its secret. Sessions

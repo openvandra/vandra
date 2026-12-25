@@ -44,8 +44,20 @@ type Config struct {
 	// Name is the agent's, for people.
 	Name    string
 	Command acp.Command
-	// Dir is the plugin's own directory: transcripts are kept in it.
+	// Dir is the plugin's own directory: transcripts are kept in it unless
+	// TranscriptDir is set.
 	Dir string
+	// TranscriptDir, when set, holds the transcripts subdirectory instead of Dir.
+	TranscriptDir string
+	// HoldKey, when set, is hashed to name the holder Unix socket instead of
+	// Dir so multiple accounts within one plugin use distinct holders.
+	HoldKey string
+	// AccountID identifies the account owning this agent's holder; recorded in
+	// the holder tag and verified before adopting a held process.
+	AccountID string
+	// AllowProvider permits turns whose SessionRef carries a Provider, for
+	// wrappers that validate and route providers themselves.
+	AllowProvider bool
 	// Version is Vandra's, said to the agent with its name.
 	Version string
 	// Holds is the directory of Unix sockets this agent's holder and MCP
@@ -95,9 +107,13 @@ type Agent struct {
 	// ResolveModel, if set, maps an ACP model option id to its canonical
 	// catalog (provider, model) pair for usage pricing and family lookup.
 	ResolveModel func(raw string) (provider, model string)
+	// OnIdle, if set, is called whenever the last in-flight or detached turn
+	// finishes and the agent has no remaining work.
+	OnIdle func()
 
-	mu   sync.Mutex
-	proc *proc
+	mu       sync.Mutex
+	proc     *proc
+	inFlight int
 	// cur is proc, read without waiting for a program starting.
 	cur  atomic.Pointer[proc]
 	held holdsState
@@ -128,10 +144,17 @@ type proc struct {
 	open *openSessions
 }
 
+func (c Config) transcriptRoot() string {
+	if c.TranscriptDir != "" {
+		return c.TranscriptDir
+	}
+	return c.Dir
+}
+
 // New prepares the agent and, unless Lazy, starts its program to learn
 // what it can do.
 func New(ctx context.Context, cfg Config) (*Agent, error) {
-	if err := os.MkdirAll(filepath.Join(cfg.Dir, transcriptsDir), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(cfg.transcriptRoot(), transcriptsDir), 0o700); err != nil {
 		return nil, err
 	}
 	a := &Agent{cfg: cfg}
@@ -219,6 +242,66 @@ func (a *Agent) Close() {
 		p.p.Close()
 	}
 	a.cleanupHolds()
+}
+
+// Busy reports whether the agent has any in-flight turn or activity,
+// unclaimed detached turn, or active session sink.
+func (a *Agent) Busy() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.inFlight > 0 || a.heldBusyLocked() || !a.sinks.empty()
+}
+
+// EnterActivity marks a non-turn activity (such as model discovery) as
+// in-flight so StopIfIdle does not stop the process mid-operation, and
+// triggers OnIdle once all work finishes.
+func (a *Agent) EnterActivity() func() {
+	return a.enterTurn()
+}
+
+// StopIfIdle ends the agent's program when no turn is in flight or held,
+// keeping the agent usable for future turns. It returns false if work is active.
+func (a *Agent) StopIfIdle() bool {
+	a.mu.Lock()
+	if a.inFlight > 0 || a.heldBusyLocked() || !a.sinks.empty() {
+		a.mu.Unlock()
+		return false
+	}
+	p := a.proc
+	a.proc = nil
+	a.cur.Store(nil)
+	a.mu.Unlock()
+	if p != nil {
+		p.open.closeMCP()
+		p.p.Close()
+	}
+	return true
+}
+
+func (a *Agent) enterTurn() func() {
+	a.mu.Lock()
+	a.inFlight++
+	a.mu.Unlock()
+	return func() {
+		a.mu.Lock()
+		a.inFlight--
+		idle := a.inFlight == 0 && !a.heldBusyLocked() && a.sinks.empty() && a.proc != nil
+		cb := a.OnIdle
+		a.mu.Unlock()
+		if idle && cb != nil {
+			cb()
+		}
+	}
+}
+
+func (a *Agent) notifyIdle() {
+	a.mu.Lock()
+	idle := a.inFlight == 0 && !a.heldBusyLocked() && a.sinks.empty() && a.proc != nil
+	cb := a.OnIdle
+	a.mu.Unlock()
+	if idle && cb != nil {
+		cb()
+	}
 }
 
 // Permissions are the Levels, or the one level of asking as the agent
@@ -380,4 +463,10 @@ func (s *sinks) drop(id string, k sink) {
 	if s.m[id] == k {
 		delete(s.m, id)
 	}
+}
+
+func (s *sinks) empty() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.m) == 0
 }

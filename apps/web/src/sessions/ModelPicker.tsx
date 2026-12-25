@@ -134,22 +134,38 @@ export function pickerGroups(
   providers: Provider[],
   value: ModelChoice,
   own = t("model.own", { agent: agent.name || agent.id }),
+  accountLocked = false,
 ): ModelGroup[] {
   const otherFamily = t("model.otherFamily");
+  const locked = accountLocked && agent.agentAccounts;
+  const visibleProviders = providers.filter(
+    (p) =>
+      !(
+        p.kind === ProviderKind.AGENT_ACCOUNT &&
+        p.state === AgentState.SIGNED_OUT &&
+        p.id !== value.provider
+      ),
+  );
   const ownless =
     agent.ownOff ||
-    (value.provider !== "" && agent.state === AgentState.SIGNED_OUT && providers.length > 0);
+    (value.provider !== "" && agent.state === AgentState.SIGNED_OUT && visibleProviders.length > 0);
   const native = ownModelProviders(agent);
   const hidden = hiddenOwnModelIds(agent);
-  const sources = [
-    ...(ownless ? [] : [{ id: "", name: own }]),
-    ...providers.map((p) => ({ id: p.id, name: p.name })),
-  ];
+  const sources = locked
+    ? value.provider === ""
+      ? agent.ownOff
+        ? []
+        : [{ id: "", name: own }]
+      : visibleProviders
+          .filter((p) => p.id === value.provider)
+          .map((p) => ({ id: p.id, name: p.name }))
+    : [
+        ...(ownless ? [] : [{ id: "", name: own }]),
+        ...visibleProviders.map((p) => ({ id: p.id, name: p.name })),
+      ];
   return sources.map((src) => {
-    const listed = modelsWith(
-      agent,
-      providers.find((p) => p.id === src.id),
-    );
+    const provider = providers.find((p) => p.id === src.id);
+    const listed = modelsWith(agent, provider);
     const target = defaultOf(listed);
     const own = listed.find((m) => m.id === "");
     const families = listed.some((m) => m.family);
@@ -192,6 +208,14 @@ export function pickerGroups(
         });
       }
     }
+    if (
+      provider?.kind === ProviderKind.AGENT_ACCOUNT &&
+      listed.length === 0 &&
+      models.length === 0 &&
+      provider.state !== AgentState.SIGNED_OUT
+    ) {
+      models.push({ id: pickId(src.id, ""), label: t("model.default") });
+    }
     return { id: src.id || "own", label: src.name, models };
   });
 }
@@ -207,6 +231,7 @@ export function agentGroups(
   marked: boolean,
   limits: PlanLimits = noPlanLimits,
   bridgeSources?: Provider[],
+  accountLocked = false,
 ): ModelGroup[] {
   const sources =
     bridgeSources ?? providersFor(providers, agent).filter((p) => p.kind !== ProviderKind.BRIDGE);
@@ -214,7 +239,7 @@ export function agentGroups(
   // Keep a local catalogue's only source available for typed ids, even
   // before it lists any. Bridges accept only ids their machine offers.
   const keepOwn = !bridgeSources && agent.ownProvidersSupported && sources.length === 0;
-  return pickerGroups(agent, sources, value, own)
+  return pickerGroups(agent, sources, value, own, accountLocked)
     .filter((g) => g.models.length > 0 || g.id !== "own" || keepOwn)
     .map((g) => {
       const choice = { agent: agent.id, provider: g.id === "own" ? "" : g.id };
@@ -475,6 +500,7 @@ export function ModelPicker({
   node,
   unset,
   field = false,
+  accountLocked = false,
 }: {
   agent: Agent | undefined;
   agents?: Agent[];
@@ -494,6 +520,8 @@ export function ModelPicker({
   unset?: { label: string; chosen: boolean; choose: () => void };
   // field, a settings form's field, not the composer's pill.
   field?: boolean;
+  // accountLocked pins a started local-account session to its current account.
+  accountLocked?: boolean;
 }) {
   const bridging = useBridging(node);
   const masked = useMasking();
@@ -631,12 +659,15 @@ export function ModelPicker({
       ];
     }
     const mine = runner.id === agent.id;
+    const locked = accountLocked && runner.agentAccounts;
     const local = agentGroups(
       runner,
       providers,
       mine && !current ? value : noChoice,
       marked,
       limits,
+      undefined,
+      locked,
     ).map((g) => ({
       ...g,
       ...(bridging ? { place: here } : {}),
@@ -644,7 +675,7 @@ export function ModelPicker({
     }));
     const on = mine && current ? { bridge: current, model: value.model } : undefined;
     const machines = bridging?.machines ?? [];
-    const bridged = bridgeGroups(machines, on, known, runner.id, here, protectionNow);
+    const bridged = locked ? [] : bridgeGroups(machines, on, known, runner.id, here, protectionNow);
     const shown =
       on && bridged.some((g) => g.models.some((m) => m.id === bridgeValue(on.bridge, on.model)));
     // The bridge chosen, while its machine has not said yet or no longer
@@ -805,8 +836,12 @@ export function ModelPicker({
       });
     }
   };
-  const canChooseTarget = (target: LocalTarget) =>
-    Boolean(target.provider) || !choosing.some((a) => a.id === target.agent && a.ownOff);
+  const canChooseTarget = (target: LocalTarget) => {
+    if (accountLocked && agent.agentAccounts) {
+      if (target.agent !== agent.id || target.provider !== value.provider) return false;
+    }
+    return Boolean(target.provider) || !choosing.some((a) => a.id === target.agent && a.ownOff);
+  };
   const chooseModel = (target: LocalTarget, id: string) => {
     if (!canChooseTarget(target)) return;
     say({ provider: target.provider, model: id, effort: "" }, target.agent);

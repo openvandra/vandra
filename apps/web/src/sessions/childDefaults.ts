@@ -72,12 +72,13 @@ function newest(held: (ChildDefaults | undefined)[]): ChildDefaults | undefined 
   return best;
 }
 
-// shared are the providers every Node may run through: a bridge is its
-// Node's alone.
+// shared are the providers every Node may run through: a bridge or a local
+// agent account is its Node's alone.
 function sharedProviders(lists: Provider[][]): Provider[] {
   const seen = new Map<string, Provider>();
   for (const p of lists.flat())
-    if (p.kind !== ProviderKind.BRIDGE && !seen.has(p.id)) seen.set(p.id, p);
+    if (p.kind !== ProviderKind.BRIDGE && p.kind !== ProviderKind.AGENT_ACCOUNT && !seen.has(p.id))
+      seen.set(p.id, p);
   return [...seen.values()];
 }
 

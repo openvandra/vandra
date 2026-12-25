@@ -26,14 +26,31 @@ func useOf(m *apppb.QueuedMessage) apppb.AgentUse {
 // restrictions are about; a session on a provider uses the provider's.
 func onOwnAccount(s *apppb.Session) bool { return s.GetProvider() == "" }
 
-// mayRun refuses use of s's agent as mayUse does, unless s runs on a
-// provider.
+// mayRun refuses use of s's agent as mayUse does, and enforces account
+// restrictions for local agent accounts (including refusing signed-out or
+// unprobed accounts).
 func (a *App) mayRun(tx state.Tx, s *apppb.Session, use apppb.AgentUse) error {
 	if _, terminal := as[TerminalAgent](a.agent(s.GetAgent())); terminal || s.GetNativeTerminal() {
 		return invalid("send input through the native terminal")
 	}
 	if !onOwnAccount(s) {
-		return nil
+		p, err := loadProvider(tx, s.GetProvider())
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !isLocalAgentAccount(p.GetKind()) {
+			return nil
+		}
+		if p.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
+			return &state.Rejection{Code: "unavailable", Message: "account " + p.GetName() + " is signed out; sign in again to continue"}
+		}
+		if p.GetAccount() == nil {
+			return &state.Rejection{Code: "forbidden", Message: "account " + p.GetName() + " has not reported its sign-in yet"}
+		}
+		return checkRestrictions("account "+p.GetName(), p.GetRestrictions(), use)
 	}
 	return mayUse(tx, s.GetAgent(), use)
 }
@@ -46,11 +63,14 @@ func mayUse(tx state.Tx, agent string, use apppb.AgentUse) error {
 	if err != nil {
 		return err
 	}
-	r := row.GetRestrictions()
+	return checkRestrictions("agent "+agent, row.GetRestrictions(), use)
+}
+
+func checkRestrictions(subject string, r *apppb.AgentRestrictions, use apppb.AgentUse) error {
 	if !r.GetRestricted() || slices.Contains(r.GetAllowed(), use) {
 		return nil
 	}
-	msg := "agent " + agent + " does not allow " + useText(use) + " with the account it is signed in with"
+	msg := subject + " does not allow " + useText(use) + " with the account it is signed in with"
 	if r.GetReason() != "" {
 		msg += ": " + r.GetReason()
 	}
