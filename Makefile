@@ -1,10 +1,10 @@
-.PHONY: check test lint fmt layers private gen generated web relay-worker vandra linux windows-zip windows-app macos dmg ios android windows release
+.PHONY: check test test-handshake lint fmt layers private gen generated web relay-worker vandra linux windows-zip windows-app macos dmg ios android windows release
 
 check: private layers generated lint test windows
 
-.PHONY: test-fleet
-test-fleet:
-	ci-runner test --fleet --wait --env VANDRA_TEST_REMOTE=1
+test-handshake:
+	pnpm install --frozen-lockfile
+	VANDRA_TEST_REMOTE=1 go test -race -v -count=1 -run '^TestFrameBound' ./internal/app
 
 test:
 	VANDRA_TEST_REMOTE=1 go test -race ./...

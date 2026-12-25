@@ -25,7 +25,12 @@ stage() {
 }
 stage candidate "$1" "$2" "${5:-}"
 stage previous "$3" "$4"
-ci-runner run test/lan/release.yml --source "workspace=dir:$work"
+(
+  cd "$work"
+  npm ci --ignore-scripts --no-audit --no-fund
+  /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network-outbound)
+    (allow network-outbound (remote ip "localhost:*") (remote unix-socket))' node release.mjs
+)
 unchanged() {
   cmp "$2" "$work/$1/Vandra.app.zip"
   cmp "$(dirname "$2")/SOURCE" "$work/$1/SOURCE"

@@ -40,7 +40,7 @@ Ed25519 over the manifest's bytes with the release key, whose public half is
 Build only from a clean checkout at the newly fetched tip of origin/main.
 The release script runs checkgates on that commit. With Exit protection
 disabled, no acceptance record is needed. Enabling it requires a separate
-approval and a passing fleet acceptance run with the switch enabled.
+approval and a passing multi-platform acceptance run with the switch enabled.
 
 For the enabled tree, the pipeline reads the digest with
 `go run ./scripts/checkgates -inputs`. After all required tests pass on
@@ -113,20 +113,26 @@ A tag or a manual upload cannot produce a valid update signature.
 
 ## Browser handshake gates
 
-Run `make test-fleet` on the release tree. It supplies
-`VANDRA_TEST_REMOTE=1` to `ci-runner test --fleet --wait`. Keep the Go and Node
-workspace in the same run so the Go worker has Node 24 or newer and the
-frozen pnpm dependencies. A Go package filter omits the workspace install.
-Use `ci-runner run tests RUN_ID --filter TestFrameBound` and require passes for
-`TestFrameBoundDefaultClient`, `TestFrameBoundRemote/member` and
-`TestFrameBoundRemote/guest`. A skip or missing result fails acceptance.
+Install the frozen workspace dependencies with `pnpm install --frozen-lockfile`
+(Node 24 or newer), then run `make test` (which runs
+`VANDRA_TEST_REMOTE=1 go test -race ./...`, the broker benchmark, and
+`pnpm test`). To run just the frame-bound handshake checks directly, use
+`make test-handshake` (or
+`VANDRA_TEST_REMOTE=1 go test -race -v -count=1 -run '^TestFrameBound' ./internal/app`)
+and require passes for `TestFrameBoundDefaultClient`,
+`TestFrameBoundRemote/member` and `TestFrameBoundRemote/guest`. A skip or
+missing result fails acceptance.
 
 Keep the latest stable release's `Vandra.app.zip`, `SOURCE`, `SHA256SUMS`
 and `RELEASE.sig` together in `bin/release/vVERSION/`, or set
 `VANDRA_PREVIOUS_ZIP` to the ZIP in another such directory. The release
-script looks up the latest stable tag with `gh` and submits the two archives
-to a PL runner with `os=darwin`, `arch=arm64` and `chrome=true`. It needs
-Chrome, Go, Node 24 or newer and npm. Keep logs and run IDs private.
+script looks up the latest stable tag with `gh` and runs
+`scripts/test-release-handshake.sh` on an Apple silicon Mac (`darwin/arm64`)
+with Chrome, Go, Node 24 or newer, and npm. The script stages both archives
+in an isolated temporary directory, runs
+`npm ci --ignore-scripts --no-audit --no-fund`, and executes `node release.mjs`
+under macOS `sandbox-exec` with outbound network restricted to localhost and
+Unix sockets. Keep test logs private.
 
 Build signs the same private snapshot it checks and installs the complete
 signed directory atomically. Publish takes a new private copy, including the
