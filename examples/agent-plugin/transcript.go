@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -197,6 +198,6 @@ func (p *plugin) history(params json.RawMessage) (any, error) {
 		sessions = append(sessions, past{Native: strings.TrimSuffix(filepath.Base(path), ".jsonl"),
 			Cwd: e.Cwd, Title: e.Text, Updated: st.ModTime().UnixMilli()})
 	}
-	slices.SortFunc(sessions, func(a, b past) int { return int(b.Updated - a.Updated) })
-	return map[string]any{"sessions": sessions[:min(len(sessions), in.Limit)]}, nil
+	slices.SortFunc(sessions, func(a, b past) int { return cmp.Compare(b.Updated, a.Updated) })
+	return map[string]any{"sessions": sessions[:min(len(sessions), max(in.Limit, 0))]}, nil
 }

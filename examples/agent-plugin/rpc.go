@@ -156,6 +156,9 @@ func (c *conn) serve(ctx context.Context, m *message) {
 	c.mu.Unlock()
 	c.calls.Go(func() {
 		result, err := c.handle(ctx, *m.ID, m.Method, m.Params)
+		if result == nil {
+			result = empty{} // an answer is an object, never null
+		}
 		c.mu.Lock()
 		delete(c.serving, *m.ID)
 		c.mu.Unlock()
