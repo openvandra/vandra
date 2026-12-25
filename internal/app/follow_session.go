@@ -24,6 +24,9 @@ const (
 	maxFollowWait = time.Minute
 	// maxFollowWaiters bounds the follows waiting at once on this Node.
 	maxFollowWaiters = 1024
+	// followQueryReserve leaves room for a ForwardedAnswer envelope around
+	// SessionFollowed so forwarded token follows also fit within MaxQueryResult.
+	followQueryReserve = 128
 )
 
 // followWaits wakes the follows waiting on a session when its transcript
@@ -308,13 +311,28 @@ func (a *App) followed(ctx context.Context, id string, from followPlace, untilId
 	out.LiveFull = full
 	at := followPlace{epoch: head.Epoch[:], after: after, liveEpoch: epoch[:], liveHead: liveHead}
 	out.Cursor = at.cursor()
+	budget := state.DefaultLimits().MaxQueryResult - followQueryReserve
+	used := proto.Size(out)
 	for _, it := range items {
 		if token {
 			hideLink(it)
 		}
-		if turn, ok := readTurn(it); ok {
-			out.Live = append(out.Live, turn)
+		turn, ok := readTurn(it)
+		if !ok {
+			continue
 		}
+		itemSize := proto.Size(&apppb.SessionFollowed{Live: []*apppb.ReadTurn{turn}})
+		// Reserve 2 bytes in case setting LiveFull=true grows the encoded response.
+		if used+itemSize > budget-2 {
+			out.LiveFull = true
+			break
+		}
+		out.Live = append(out.Live, turn)
+		used += itemSize
+	}
+	for len(out.Live) > 0 && proto.Size(out) > budget {
+		out.Live = out.Live[:len(out.Live)-1]
+		out.LiveFull = true
 	}
 	return out, at, events, nil
 }
