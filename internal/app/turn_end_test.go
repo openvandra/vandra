@@ -207,6 +207,12 @@ func (g *finishAfterStop) Turn(ctx context.Context, s SessionRef, p Prompt, out 
 	g.started <- p.Text
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
+	// The command records the stop before the worker cancels the turn.
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+		return context.DeadlineExceeded
+	}
 	select {
 	case err := <-g.release:
 		if err != nil {

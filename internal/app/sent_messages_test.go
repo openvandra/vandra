@@ -13,11 +13,9 @@ import (
 
 func (f *fixture) sentMessages() []*apppb.SentMessage {
 	f.t.Helper()
-	index := &apppb.QueueIndex{}
-	if err := proto.Unmarshal(f.rows(queueCollection(sid))[queueIndex], index); err != nil {
-		f.t.Fatal(err)
-	}
-	return index.GetSent()
+	// The agent can receive a steer before the transaction recording it
+	// commits. Read in the next transaction to see its outcome.
+	return f.queueIndex(sid).GetSent()
 }
 
 func TestSentOutcomesSurviveUnobservedRemoteQueueChanges(t *testing.T) {

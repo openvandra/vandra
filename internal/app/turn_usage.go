@@ -54,6 +54,7 @@ func (a *App) markRecorded(ctx context.Context, session string, t *turn) error {
 	if !r.GetUnrecorded() || r.GetStartedMs() == 0 || !a.transcripts.userSince(session, r.GetEpoch(), r.GetStart()) {
 		return nil
 	}
+	// Token steering can save the same record while the agent publishes.
 	return a.srv.Update(ctx, func(tx state.Tx) error {
 		r.Unrecorded = false
 		return t.saveRecord(tx, session)

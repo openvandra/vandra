@@ -41,9 +41,9 @@ func (a *App) begin(ctx context.Context, id string, t *turn) error {
 	}
 	r := t.record
 	epoch, head := a.transcripts.head(id)
-	r.Epoch, r.Start = epoch, head
-	r.StartedMs, r.Unrecorded = time.Now().UnixMilli(), !t.woken
 	return a.srv.Update(ctx, func(tx state.Tx) error {
+		r.Epoch, r.Start = epoch, head
+		r.StartedMs, r.Unrecorded = time.Now().UnixMilli(), !t.woken
 		if t.woken {
 			start, err := wokenStart(tx, id, epoch, head)
 			if err != nil {
