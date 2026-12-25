@@ -20,9 +20,11 @@ programs you trust, and do not log your environment.
 
 ## Try the example
 
-You need Go, and `vandra` built from this checkout. In the checkout:
+You need Go 1.27, Node.js 24 and pnpm 11, and `vandra` built from this
+checkout. In the checkout:
 
 ```sh
+pnpm install
 make web
 go build -tags webui -o bin/vandra ./cmd/vandra
 go build -o bin/agent-plugin ./examples/agent-plugin
@@ -72,12 +74,18 @@ Then, on the machine's page, under **Agents**:
 
 It is listed as ready once it has started. If it is not, the line says why.
 
-Without the page, `--plugin` does the same for one run of the Node:
+Without the page, `--plugin` adds it as the Node starts:
 
 ```sh
 bin/vandra node --dir /tmp/plugin-node --listen 127.0.0.1:7979 \
   --plugin "echo=$PWD/bin/agent-plugin"
 ```
+
+The Node keeps what is added this way: it goes on running the plugin when
+started without `--plugin`. To be rid of it, remove it on the machine's page.
+Once the Node knows the name, `echo` here, `--plugin` no longer changes it:
+another command given for it is ignored, and one removed does not come back.
+To run another command, remove the agent and add it again on the page.
 
 ### 3. Run a turn
 
@@ -157,10 +165,13 @@ error. The items a transcript is made of are `Item` in
 - `read` in the answer of `read`, and in a chunk, is a `PluginLinesRead` in
   protobuf's binary form. Generated code makes this one call;
   [`items.go`](items.go) does it by hand.
+- Begin at `from`, stop before `to`, and read at most `maxLines`: the Node
+  goes on from where it last got to, and `to` may fall within a line.
 - Answer every line read, with `size` counting its newline, also when it
   gives no items. Leave out a last line that is not finished.
 - Send a chunk only when you have room: `window` to begin with, and one more
-  for each credit. Beyond it, the Node gives the stream up.
+  for each credit. Beyond it, the Node gives the stream up. Send none
+  without lines: answer the call once there are none left.
 - A stopped turn answers with an error whose `data` is
   `{"kind": "canceled"}`. Write what was said until then first.
 - The Node also runs your program alone with `--version`, with no input, to
