@@ -127,6 +127,18 @@ After the reply finishes, press Ctrl+C in the first terminal and start
 `vandra node --agents auto` from the second. This offers installed agents.
 Start a new conversation and choose the one you want.
 
+### Place images in a prompt
+
+In a conversation with an agent that supports inline files, such as
+Claude Code or Codex, paste an image at the cursor. Its attachment chip
+marks its position in the text. For example, type `Before`, paste the
+first image, then type `After` and paste the second. To change an image's
+position, remove its chip and paste the image at the new position.
+
+If the composer shows attachments in a separate row, the agent receives
+the files together. To make the order clear, attach them in the desired
+order and refer to them by filename in your prompt.
+
 ### If Claude Code cannot sign in
 
 First check which account handled the request. A local conversation can use
