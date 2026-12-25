@@ -30,8 +30,8 @@ describe("parseBarMessage", () => {
 });
 
 describe("barMenu", () => {
-  it("has the theme as a choice and the updates only while one waits", () => {
-    const menu = barMenu({ scheme: "dark", sends: false, update: false });
+  it("has the theme as a choice and the updates independently of the badge", () => {
+    const menu = barMenu({ scheme: "dark", sends: false });
     expect(menu.map((m) => m.id)).toEqual([
       "providers",
       "sharing",
@@ -39,9 +39,10 @@ describe("barMenu", () => {
       "scheme.light",
       "scheme.dark",
       "enterSends",
+      "update",
     ]);
     expect(menu.filter((m) => m.checked).map((m) => m.id)).toEqual(["scheme.dark"]);
-    expect(barMenu({ scheme: "system", sends: true, update: true }).at(-1)).toEqual({
+    expect(barMenu({ scheme: "system", sends: true }).at(-1)).toEqual({
       id: "update",
     });
   });

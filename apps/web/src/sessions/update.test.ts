@@ -4,6 +4,7 @@ import { UpdateFailureReason, UpdateSchema, UpdateState } from "@vandra/app";
 import { expect, it } from "vitest";
 import {
   forceable,
+  installationUnconfirmed,
   statusShown,
   updateEach,
   updateFailure,
@@ -43,7 +44,7 @@ it("updates the Node it goes through last, and the others past one that refuses"
   const { running, failed } = await updateEach(order, async (key) => {
     asked.push(key);
     if (key === "a") throw new Failure("running", "turns");
-    if (key === "b") throw new Error("lost");
+    if (key === "b") throw new Failure("unavailable", "lost");
   });
   expect(asked).toEqual(order);
   expect(running).toEqual(["a"]);
@@ -100,4 +101,22 @@ it("keeps saying why the release offered is not installed, and no other's failur
     "of its own",
   );
   expect(updateFailure(update({ available: "1.2.0", lastFailure }))).toBeUndefined();
+});
+
+it("distinguishes missing installation acknowledgements from explicit rejection", async () => {
+  const result = await updateEach(["slow", "denied", "ok"], async (key) => {
+    if (key === "slow") throw new DOMException("deadline", "TimeoutError");
+    if (key === "denied") throw new Failure("unavailable", "denied");
+  });
+  expect([...result.uncertain.keys()]).toEqual(["slow"]);
+  expect([...result.failed.keys()]).toEqual(["denied"]);
+  expect(result.uncertain.get("slow")).not.toContain("Not done");
+});
+
+it("lets authoritative installation state supersede an unknown acknowledgement", () => {
+  expect(installationUnconfirmed(undefined)).toBe(true);
+  expect(installationUnconfirmed(update({ available: "1.1.0" }))).toBe(true);
+  for (const state of [UpdateState.DOWNLOADING, UpdateState.READY, UpdateState.ERROR])
+    expect(installationUnconfirmed(update({ available: "1.1.0", state }))).toBe(false);
+  expect(installationUnconfirmed(update({ version: "1.1.0" }))).toBe(false);
 });

@@ -329,8 +329,11 @@ export const ja = {
   "update.available": "バージョン {version} が利用可能です",
   "update.availableElsewhere":
     "バージョン {version} が利用可能です；手動でインストールしてください：{why}",
+  "update.offline": "オフラインです。再接続して更新を確認してください。",
   "update.unchecked": "まだ確認されていません",
   "update.current": "最新です。確認日：{when}",
+  "update.unconfirmed":
+    "インストールの確認を受信できませんでした。ノードで処理が続いている可能性があります。再試行前に再接続して状態を確認してください。",
   "update.failed": "完了できませんでした：{error}",
   "update.retry": "再試行",
   "update.notInstalled": "バージョン {version} はインストールされませんでした：{reason}",
@@ -466,7 +469,6 @@ export const ja = {
   "voice.timeout": "返事がありませんでした",
   "voice.behind": "接続速度が音声入力に遅すぎます",
   "voice.failed": "言葉を読み取ることに失敗しました",
-  "updates.thisApp": "このアプリ",
   "updates.from": "{from} → {to}",
   "updates.one": "Vandra を更新",
   "updates.all": "Vandra のみ更新",
