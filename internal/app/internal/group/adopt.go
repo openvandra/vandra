@@ -285,6 +285,19 @@ func outlasting(ctx context.Context, limit time.Duration) (context.Context, cont
 	return context.WithTimeout(context.WithoutCancel(ctx), limit)
 }
 
+// ended is why ctx is over, nil while it is not. Err alone says so only once
+// a timer of the context's own has run, which can be after its deadline; what
+// cannot be taken back asks the clock too.
+func ended(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if t, ok := ctx.Deadline(); ok && !time.Now().Before(t) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 // fenceFor fences this Node for d, whose proof was gathered under roster.
 func (n *Node) fenceFor(ctx context.Context, d decision, run string, roster uint64) (*adoption, error) {
 	p := d.Plan
@@ -316,7 +329,7 @@ func (n *Node) fenceFor(ctx context.Context, d decision, run string, roster uint
 	if n.cfg.RosterVersion() != roster {
 		return nil, ErrChanged
 	}
-	if err = ctx.Err(); err != nil {
+	if err = ended(ctx); err != nil {
 		return nil, err
 	}
 	write, stop := outlasting(ctx, fenceWrite)

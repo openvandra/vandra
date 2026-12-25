@@ -223,7 +223,7 @@ func (n *Node) stage(ctx context.Context, d decision, image []byte, token cut, a
 		l.mu.Unlock()
 		return ErrEvidence
 	}
-	if err = ctx.Err(); err != nil {
+	if err = ended(ctx); err != nil {
 		l.mu.Unlock()
 		return err
 	}
@@ -357,7 +357,7 @@ func (n *Node) ExecuteRecovery(ctx context.Context, req RecoveryRequest, consent
 	err = c.reserveMembers(sealing, n, "seal")
 	if err == nil {
 		// The last answer may have come after the window closed.
-		err = sealing.Err()
+		err = ended(sealing)
 	}
 	stop()
 	if err != nil {

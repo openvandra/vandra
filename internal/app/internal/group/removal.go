@@ -133,7 +133,7 @@ func (n *Node) checkRemoval(d *decision) {
 		n.mu.Lock()
 		defer n.mu.Unlock()
 		n.local.mu.Lock()
-		if n.incarnation != run || n.repair.installed != d || !n.local.provisional || n.repair.fence != nil || n.cfg.RosterVersion() != roster || ctx.Err() != nil {
+		if n.incarnation != run || n.repair.installed != d || !n.local.provisional || n.repair.fence != nil || n.cfg.RosterVersion() != roster || ended(ctx) != nil {
 			n.local.mu.Unlock()
 			return
 		}
@@ -169,7 +169,7 @@ func (n *Node) checkPendingRemoval(parent context.Context, a *adoption, raft uin
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.local.mu.Lock()
-	if n.repair.fence != a || n.cfg.RosterVersion() != roster || ctx.Err() != nil {
+	if n.repair.fence != a || n.cfg.RosterVersion() != roster || ended(ctx) != nil {
 		n.local.mu.Unlock()
 		return
 	}
