@@ -18,7 +18,13 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "../shared/messages.ts";
 import { PrivateError } from "../shared/PrivateError.tsx";
-import { decisionError, flowCheckpoint, flowProgress, type StepDecision } from "./flowProgress.ts";
+import {
+  decisionError,
+  flowCheckpoint,
+  flowProgress,
+  flowQueueWait,
+  type StepDecision,
+} from "./flowProgress.ts";
 
 export function FlowProgressButton({
   queue,
@@ -46,6 +52,7 @@ export function FlowProgressButton({
   const [open, setOpen] = useState(false);
   const checkpoint = idle ? flowCheckpoint(queue) : undefined;
   const steps = open ? flowProgress(queue, records, items, base, epoch, waitingTurn) : [];
+  const queueWait = open && flowQueueWait(queue);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
@@ -65,7 +72,13 @@ export function FlowProgressButton({
         <DialogHeader>
           <DialogTitle>{t("flow.title")}</DialogTitle>
           <DialogDescription>
-            {steps.some((step) => step.waiting) ? t("flow.decision") : t("flow.progress")}
+            {steps.some((step) => step.waiting === "decision")
+              ? t("flow.decision")
+              : queueWait === "capacity"
+                ? t("flow.capacity")
+                : queueWait === "earlier"
+                  ? t("queue.waitingEarlier")
+                  : t("flow.progress")}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-4">

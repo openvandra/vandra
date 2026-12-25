@@ -54,9 +54,23 @@ export function decisionError(
     return "flow.decisionTooLong";
 }
 
-export function flowCheckpoint(queue: SessionQueue) {
+function queuedFlowStep(queue: SessionQueue) {
   const next = queue.flow.find((step) => !step.turn && !step.removed);
-  if (next?.pauseBefore && queue.entries.some((m) => m.id === next.entry)) return next.entry;
+  return next && queue.entries.some((m) => m.id === next.entry) ? next : undefined;
+}
+
+export function flowCheckpoint(queue: SessionQueue) {
+  const next = queuedFlowStep(queue);
+  if (next?.pauseBefore) return next.entry;
+}
+
+// Admission and earlier work block the queue. Only a memory hold
+// identifies a specific starting entry.
+export function flowQueueWait(queue: SessionQueue) {
+  const next = queuedFlowStep(queue);
+  if (!next || next.pauseBefore) return;
+  if (queue.waitingForEarlierWork) return "earlier";
+  if (queue.waitingForSlot) return "capacity";
 }
 
 export function flowProgress(
@@ -70,10 +84,15 @@ export function flowProgress(
   return queue.flow.map((step) => {
     const turn = step.turn ? records.find((r) => r.id === step.turn && !r.rewound) : undefined;
     const answer = turn && reply(turn, items, base, epoch);
-    const waiting = !!turn && !turn.outcome && turn.id === waitingTurn;
     const queued = queue.entries.find((m) => m.id === step.entry);
     const starting = queue.starting?.id === step.entry ? queue.starting : undefined;
-    const label: MessageKey = step.removed
+    const waiting =
+      turn && !turn.outcome && turn.id === waitingTurn
+        ? ("decision" as const)
+        : starting && queue.waitingForMemory
+          ? ("memory" as const)
+          : undefined;
+    let label: MessageKey = step.removed
       ? "queue.announceRemovedOne"
       : turn
         ? status(turn)
@@ -84,9 +103,11 @@ export function flowProgress(
               ? "flow.confirmation"
               : "queue.justQueued"
             : "flow.unavailable";
+    if (waiting === "memory") label = "resources.waiting";
+    if (waiting === "decision") label = "work.waiting";
     return {
       entry: step.entry,
-      label: waiting ? ("work.waiting" as const) : label,
+      label,
       waiting,
       prompt: turn?.prompt ?? starting?.text ?? queued?.text,
       error: turn?.outcome?.error,

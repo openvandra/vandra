@@ -792,6 +792,7 @@ export const en = {
   "flow.invalidDecision": "Enter an answer or clear the field.",
   "flow.decisionTooLong": "The prompt and answer together must fit within 65,536 bytes.",
   "flow.resume": "Continue flow",
+  "flow.capacity": "The queue is waiting for capacity on the Node.",
   "flow.starting": "Starting",
   "flow.unavailable": "Unavailable",
   "flow.progress":
