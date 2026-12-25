@@ -683,6 +683,10 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
+github.com/bufbuild/protocompile v0.14.1
+
+Copyright 2020-2024 Buf Technologies, Inc.
+
 github.com/coreos/go-oidc/v3 v3.22.0
 
 CoreOS Project

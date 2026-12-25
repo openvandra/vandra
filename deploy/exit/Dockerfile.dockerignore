@@ -3,6 +3,7 @@
 !go.sum
 !cmd
 !internal
+!proto
 !apps/windows/relaunch
 !package.json
 !pnpm-lock.yaml

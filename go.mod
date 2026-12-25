@@ -9,6 +9,7 @@ require (
 	github.com/Bowl42/keywire/go/state/sqlitestore v0.9.2
 	github.com/Bowl42/modelwire v0.4.24
 	github.com/aymanbagabas/go-pty v0.2.3
+	github.com/bufbuild/protocompile v0.14.1
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/coder/websocket v1.8.16
 	github.com/coreos/go-oidc/v3 v3.22.0
