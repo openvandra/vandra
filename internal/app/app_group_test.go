@@ -9,6 +9,7 @@ import (
 	keywire "github.com/Bowl42/keywire/go"
 	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	consgroup "github.com/Bowl42/vandra/internal/app/internal/group"
 	"github.com/Bowl42/vandra/internal/app/internal/groupnet"
 	"github.com/Bowl42/vandra/internal/app/internal/registrar"
 	"github.com/Bowl42/vandra/internal/apppb"
@@ -104,6 +105,42 @@ func TestALoneNodeFormsNoGroupOfItself(t *testing.T) {
 	f.eventually("the group is loaded", func() bool { return f.app.group.node.Load() != nil })
 	if g := f.app.group.node.Load(); g.Member() || g.Fresh() {
 		t.Fatal("a lone Node formed a group without a person")
+	}
+}
+
+// unnamedNode is a Node its roster gives no id, as while another Node
+// claims the same one.
+type unnamedNode struct{ loneNode }
+
+func (unnamedNode) Self() (keywire.NetworkID, keywire.NodeID) {
+	return keywire.NetworkID{1}, keywire.NodeID{}
+}
+
+// A Node without an id starts as long as it was never in a group; one that
+// holds a group's state cannot apply its restrictions, and does not.
+func TestANodeWithoutAnIDStartsOnlyOutsideAGroup(t *testing.T) {
+	dir := t.TempDir()
+	f, _ := newMessagingFixture(t, func(a *App) { a.Nodes, a.Consensus = loneNode{}, dir })
+	f.eventually("plugins are loaded", func() bool { return f.app.plugins.Load() != nil })
+	f.stop()
+
+	again := New(f.offered)
+	again.Nodes, again.Consensus = unnamedNode{}, dir
+	openState(again, f.store)
+	if err := again.startGroup(f.ctx); err != nil {
+		t.Fatalf("a Node that was in no group did not start: %v", err)
+	}
+	if again.group.node.Load() != nil {
+		t.Fatal("a Node without an id runs a group")
+	}
+
+	if err := (groupStore{again}).Update(f.ctx, func(tx registrar.Tx) error {
+		return tx.Put(consgroup.LocalCollection, "adoption", []byte("{}"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := again.startGroup(f.ctx); err == nil {
+		t.Fatal("a Node holding a group's state started without the group")
 	}
 }
 

@@ -57,26 +57,19 @@ func (a *App) consensusNode(id uint64) (keywire.NodeID, bool) {
 	return found, n == 1
 }
 
-// startGroup loads this Node's consensus group before plugin startup. A Node that holds none for its Network waits: a group is formed
-// only when a person asks.
+// startGroup loads this Node's consensus group before plugin startup. A Node
+// that holds none for its Network waits: a group is formed only when a
+// person asks. One that cannot take part, as while another Node has its id,
+// goes on without a group unless it holds one's state.
 func (a *App) startGroup(ctx context.Context) error {
-	if a.Consensus == "" || a.Nodes == nil {
-		if found, err := consgroup.HasArtifacts(a.Consensus); err != nil || found {
-			return errors.New("app: cannot establish group authority")
-		}
-		for _, collection := range []string{registrar.Collection, consgroup.LocalCollection} {
-			if err := a.readRows(ctx, collection, func([]byte) error {
-				return errors.New("app: group state requires an active Network and consensus directory")
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
+	var network keywire.NetworkID
+	var self keywire.NodeID
+	if a.Consensus != "" && a.Nodes != nil {
+		network, self = a.Nodes.Self()
 	}
-	network, self := a.Nodes.Self()
 	id := consensusID(self)
 	if id == 0 {
-		return errors.New("app: this Node's id cannot name it in a consensus group")
+		return a.refuseGroupState(ctx)
 	}
 	sender := groupnet.NewSender(ctx, a.deliverConsensus, a.turns.Go)
 	transport := groupTransport{a, sender}
@@ -107,6 +100,22 @@ func (a *App) startGroup(ctx context.Context) error {
 		return err
 	}
 	a.group.node.Store(g)
+	return nil
+}
+
+// refuseGroupState fails if this Node holds a group's state, whose
+// restrictions it cannot apply without the group.
+func (a *App) refuseGroupState(ctx context.Context) error {
+	if found, err := consgroup.HasArtifacts(a.Consensus); err != nil || found {
+		return errors.Join(errors.New("app: cannot establish group authority"), err)
+	}
+	for _, collection := range []string{registrar.Collection, consgroup.LocalCollection} {
+		if err := a.readRows(ctx, collection, func([]byte) error {
+			return errors.New("app: group state requires an active Network and consensus directory")
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
