@@ -1130,10 +1130,14 @@ func (a *App) Run(ctx context.Context) error {
 	if err := a.startGroup(groupCtx); err != nil {
 		return err
 	}
+	g := a.group.node.Load()
 	if err := a.loadPlugins(ctx); err != nil {
+		if g != nil {
+			g.Stop()
+		}
 		return err
 	}
-	if g := a.group.node.Load(); g != nil {
+	if g != nil {
 		a.turns.Go(func() { a.groupLoop(groupCtx, g) })
 	}
 	if err := a.publishRouters(ctx); err != nil {
