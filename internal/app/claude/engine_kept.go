@@ -38,16 +38,20 @@ type keptRun struct {
 }
 
 func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings, group, identity string) (*run, bridgeconv.Input, error) {
+	launch, err := a.prepareLaunch(ctx, p, turn, model, key, settings)
+	if err != nil {
+		return nil, bridgeconv.Input{}, err
+	}
 	if a.Engine == "" || identity == "" {
-		return a.startRun(ctx, p, turn, model, key, settings)
+		return launch(nil, nil)
 	}
 	branched := a.branch(group, caller.GrantID, settings, turn)
 	if branched == nil {
 		if fork := a.fork(group, caller.GrantID, settings, turn); fork != nil {
-			r, in, err := a.launchRun(ctx, p, turn, model, key, settings, nil, fork)
+			r, in, err := launch(nil, fork)
 			if err != nil && ctx.Err() == nil {
 				slog.Info("bridge fork not launched", "group", shortID(group))
-				return a.startRun(ctx, p, turn, model, key, settings)
+				return launch(nil, nil)
 			}
 			return r, in, err
 		}
@@ -108,7 +112,7 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 	a.kept[chosen.ID] = chosen
 	chosen.active = true
 	a.mu.Unlock()
-	r, in, err := a.launchRun(ctx, p, turn, model, key, settings, chosen, nil)
+	r, in, err := launch(chosen, nil)
 	if err != nil {
 		a.mu.Lock()
 		a.removeKept(chosen)
@@ -116,7 +120,7 @@ func (a *Agent) startKeptRun(ctx context.Context, caller app.BridgeCaller, p *ap
 		// A missing or damaged native session changes cache reuse, never authority.
 		if ctx.Err() == nil {
 			slog.Info("bridge checkpoint not launched", "group", shortID(group), "resumed", chosen.Ready)
-			return a.startRun(ctx, p, turn, model, key, settings)
+			return launch(nil, nil)
 		}
 	}
 	return r, in, err

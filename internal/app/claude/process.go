@@ -234,6 +234,10 @@ func start(ctx context.Context, holder []string, socket, name string, args, env 
 	if err != nil {
 		return nil, fmt.Errorf("claude: start: %w", err)
 	}
+	return initializeProcess(ctx, h, tools, engine)
+}
+
+func initializeProcess(ctx context.Context, h *agentprocess.Held, tools []app.Tool, engine bool) (*process, error) {
 	p := newProcess(h)
 	p.mcp.tools, p.mcp.key, p.mcp.engine = copyTools(tools), toolsKey(tools), engine
 	go p.read(h.Output())

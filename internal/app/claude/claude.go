@@ -101,7 +101,9 @@ type Agent struct {
 	engineSessions map[string]bool
 	// openings are what Claude Code adds after a session's first message,
 	// by provider, model and request settings.
-	openings map[string]*opening
+	openings       map[string]*opening
+	openingFlights map[string]*openingFlight
+	openingWG      sync.WaitGroup
 	// windows are the engine's models' context windows, as answers said.
 	windows bridgeconv.Windows
 	// Session defaults can resolve differently even on the same provider.

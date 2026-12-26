@@ -226,7 +226,7 @@ func appendResults(data []byte, session, work string, pending []string, answers 
 		content[i] = (&resultEntry{res: &apppb.BridgeToolResult{CallId: id, Text: a.Text, Images: a.Images, Error: a.Failed}}).block()
 	}
 	w.entry("user", map[string]any{}, userMessage{Role: "user", Content: content})
-	return append(bytes.Clone(data), w.buf.Bytes()...)
+	return bytes.Join([][]byte{data, w.buf.Bytes()}, nil)
 }
 
 // recorded tells whether data, Claude Code's transcript, holds the answer

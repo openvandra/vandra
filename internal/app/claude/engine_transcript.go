@@ -45,6 +45,9 @@ type transcriptOf struct {
 // transcript writes the history Claude Code resumes.
 func transcript(t transcriptOf) []byte {
 	w := transcriptWriter{transcriptOf: t}
+	if t.opening != nil {
+		w.seedEnvironment()
+	}
 	var said []any
 	var user []any
 	var results []*resultEntry
@@ -321,7 +324,9 @@ func (w *transcriptWriter) line(fields map[string]any) {
 }
 
 func (w *transcriptWriter) entry(kind string, fields map[string]any, message any) {
-	w.messages++
+	if fields["isVirtual"] != true {
+		w.messages++
+	}
 	fields["type"], fields["message"] = kind, message
 	w.line(fields)
 }
@@ -332,12 +337,7 @@ func (w *transcriptWriter) attachment(raw json.RawMessage) {
 	if json.Unmarshal(raw, &att) != nil {
 		return
 	}
-	switch att["type"] {
-	case "environment":
-		if snap, ok := att["snapshot"].(map[string]any); ok {
-			snap["workingDirectory"] = w.work
-		}
-	case "date":
+	if att["type"] == "date" {
 		att["date"] = w.day
 	}
 	w.line(map[string]any{"type": "attachment", "attachment": att})

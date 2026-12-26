@@ -5,6 +5,8 @@ package claude
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -35,7 +37,13 @@ func newRealEngine(t *testing.T, url string) *Agent {
 }
 
 // syntheticPNG is a one-pixel image.
-var syntheticPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")
+var syntheticPNG = func() []byte {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		panic(err)
+	}
+	return b.Bytes()
+}()
 
 // modelRead is what a request had the model read, but for where Claude
 // Code marks the cache.

@@ -61,6 +61,7 @@ var events = map[string]string{
 	"bridge run kept":                                 "group run" + failureFields,
 	"bridge run ended":                                "group run" + failureFields,
 	"bridge run taken back":                           "run group points_back",
+	"bridge opening failed":                           "reason",
 	"bridge checkpoint needed":                        "group",
 	"bridge checkpoint accepted":                      "group reason",
 	"bridge checkpoint rejected":                      "group reason",
@@ -98,6 +99,7 @@ var events = map[string]string{
 // reasons are why a seal or answer went as it did, and why no kept run
 // took a turn: FollowReason's, and a new run's own.
 var reasons = []string{"link_lost", "not_confirmed", "length", "engine", "open_failed", "write_failed",
+	"probe_start", "probe_exit", "probe_invalid", "probe_private", "probe_timeout",
 	"calls_changed", "history_changed", "no_input", "results_changed", "unexpected_input",
 	"answering", "settings_changed", "no_run", "no_key", "uncertain",
 	// why a checkpoint reference was or was not taken (openNative)

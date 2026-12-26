@@ -96,7 +96,7 @@ func TestNativeForkSeedAndCleanup(t *testing.T) {
 	a.keptRefs[id]++
 	a.mu.Unlock()
 	fork := &sideFork{keptID: id, work: parent.work, project: parent.project, state: parent.conv.State(), data: data}
-	child, _, err := a.launchRun(t.Context(), nil, next, "claude-fake", "synthetic", settings, nil, fork)
+	child, _, err := a.launchRun(t.Context(), nil, next, "claude-fake", "synthetic", settings, a.keptRoot, nil, nil, fork)
 	if err != nil {
 		t.Fatal(err)
 	}

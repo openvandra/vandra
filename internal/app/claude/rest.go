@@ -56,6 +56,9 @@ func (a *Agent) PrepareDetach() {
 func (a *Agent) stop(detach bool) {
 	a.mu.Lock()
 	a.closing = true
+	for _, flight := range a.openingFlights {
+		flight.cancel()
+	}
 	if a.keptTimer != nil {
 		a.keptTimer.Stop()
 		a.keptTimer = nil
@@ -85,6 +88,7 @@ func (a *Agent) stop(detach bool) {
 		}
 	}
 	wg.Wait()
+	a.openingWG.Wait()
 	a.closeAllRuns()
 	// Settles holds' first use, so that its directory is seen here.
 	a.holdsOnce.Do(func() {})

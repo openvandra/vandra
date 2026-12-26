@@ -192,6 +192,11 @@ func TestRealEngineSideForkPreservesLiveToolWaitAndCache(t *testing.T) {
 	concurrentSideRead := readsAfterBusy[len(readsAfterBusy)-1]
 	// Both busyTurn and concurrentSide share the full prefix through afterTool.
 	assertCachedPrefix(t, afterTool, concurrentSideRead, len(afterTool.messages))
+	for _, read := range []modelRead{sideRead, concurrentSideRead} {
+		if strings.Contains(strings.Join(read.messages, ""), a.Engine) {
+			t.Error("side fork exposed the private working folder")
+		}
+	}
 
 	a.Close()
 	assertNoNativeFiles(t, a)
