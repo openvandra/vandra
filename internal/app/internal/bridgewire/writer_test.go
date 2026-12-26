@@ -3,6 +3,7 @@ package bridgewire
 import (
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -38,25 +39,9 @@ func TestAnswerRoundTrip(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				var resp *neutral.Response
-				if stream {
-					s := api.ReadStream(rec.Result())
-					defer func() { _ = s.Close() }()
-					var a neutral.Accumulator
-					for s.Next() {
-						if err = a.Add(s.Event()); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if err = s.Err(); err != nil {
-						t.Fatal(err)
-					}
-					resp, _ = a.Response()
-				} else {
-					resp, err = api.ReadResponse(rec.Result())
-					if err != nil {
-						t.Fatal(err)
-					}
+				resp, err := read(api, rec, stream)
+				if err != nil {
+					t.Fatal(err)
 				}
 				if resp.Model != "answer-model" || len(resp.Parts) != 3 || resp.Parts[1].Text != "hello world" || string(resp.Parts[2].ToolCall.Arguments) != `{"text":"hi"}` || resp.StopReason != neutral.StopToolCall {
 					t.Fatalf("answer: %+v; wire %s", resp, rec.Body)
@@ -207,4 +192,69 @@ func TestCacheWritesKeepTheirLifetimes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A usage count the requester's API cannot carry does not cost an answer its
+// end: without it the requester takes the answer as cut off and asks again.
+func TestSplitCacheWritesDoNotCutTheAnswer(t *testing.T) {
+	for _, api := range []*API{anthropic.Messages, responses.Responses} {
+		for _, stream := range []bool{false, true} {
+			for _, u := range []*apppb.BridgeUsage{
+				{Input: 1, Output: 1, CacheWrite: 30, CacheWrite_5M: proto.Int64(10), CacheWrite_1H: proto.Int64(20)},
+				{Input: 1, Output: 1, CacheWrite_5M: proto.Int64(0), CacheWrite_1H: proto.Int64(0)},
+			} {
+				rec := httptest.NewRecorder()
+				w, err := NewWriter(api, rec, &neutral.Request{Model: "synthetic", Stream: stream})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range []*apppb.BridgeEvent{
+					{Kind: &apppb.BridgeEvent_Text{Text: "hi"}},
+					{Kind: &apppb.BridgeEvent_Usage{Usage: u}},
+					{Kind: &apppb.BridgeEvent_Stop{Stop: &apppb.BridgeStop{Reason: apppb.BridgeStopReason_BRIDGE_STOP_REASON_END}}},
+				} {
+					if err := w.Send(e); err != nil {
+						t.Fatalf("%s, stream %v: %v", api.Name(), stream, err)
+					}
+				}
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s, stream %v: status %d: %s", api.Name(), stream, rec.Code, rec.Body)
+				}
+				resp, err := read(api, rec, stream)
+				if err != nil {
+					t.Fatalf("%s, stream %v: %v; wire %s", api.Name(), stream, err, rec.Body)
+				}
+				if len(resp.Parts) != 1 || resp.Parts[0].Text != "hi" || resp.StopReason != neutral.StopEnd {
+					t.Fatalf("%s, stream %v: answer %+v; wire %s", api.Name(), stream, resp, rec.Body)
+				}
+				written := 0
+				for _, n := range resp.Usage.CacheWriteTokens {
+					written += n
+				}
+				if want := int(u.GetCacheWrite()); written != want || resp.Usage.InputTokens != want+1 || resp.Usage.OutputTokens != 1 {
+					t.Fatalf("%s, stream %v: usage %+v; wire %s", api.Name(), stream, resp.Usage, rec.Body)
+				}
+			}
+		}
+	}
+}
+
+// read is the whole answer a requester reads from rec.
+func read(api *API, rec *httptest.ResponseRecorder, stream bool) (*neutral.Response, error) {
+	if !stream {
+		return api.ReadResponse(rec.Result())
+	}
+	s := api.ReadStream(rec.Result())
+	defer func() { _ = s.Close() }()
+	var a neutral.Accumulator
+	for s.Next() {
+		if err := a.Add(s.Event()); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.Err(); err != nil {
+		return nil, err
+	}
+	resp, _ := a.Response()
+	return resp, nil
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Bowl42/modelwire/dialect"
 	"github.com/openvandra/vandra/internal/apppb"
 	"github.com/openvandra/vandra/internal/bridge"
 )
@@ -19,8 +20,22 @@ type bridgeWatch struct {
 	failure *apppb.BridgeError
 	stopped bool
 	// shown says content reached the agent before the failure.
-	shown  bool
-	unsent bool
+	shown bool
+	// unsent is why an event first could not be passed on. It is kept from
+	// where it happened: an engine in a plugin returns it as words alone.
+	unsent error
+}
+
+// watching is send, with what passes through it followed.
+func (w *bridgeWatch) watching(send func(*apppb.BridgeEvent) error) func(*apppb.BridgeEvent) error {
+	return func(e *apppb.BridgeEvent) error {
+		w.saw(e)
+		err := send(e)
+		if err != nil && w.unsent == nil {
+			w.unsent = err
+		}
+		return err
+	}
 }
 
 func (w *bridgeWatch) saw(e *apppb.BridgeEvent) {
@@ -45,8 +60,11 @@ func (w *bridgeWatch) log(ctx context.Context, bridgeID string, err error) {
 	cause := bridge.Cause{Class: bridge.CauseNoStop}
 	kind := ""
 	switch {
-	case w.unsent:
+	case w.unsent != nil:
 		cause.Class = bridge.CauseRequesterGone
+		if is := (*dialect.IssueError)(nil); errors.As(w.unsent, &is) {
+			cause.Class = bridge.CauseUnwritable
+		}
 	case w.failure != nil:
 		cause = bridge.FailureCause(w.failure)
 		kind = strings.ToLower(strings.TrimPrefix(w.failure.GetKind().String(), "BRIDGE_ERROR_KIND_"))

@@ -134,7 +134,7 @@ func diagnosticField(k, v string) (any, bool) {
 	case "outcome":
 		return v, slices.Contains([]string{"failed", "failed_kept", "tool", "end", "length", "stop", "hit", "miss"}, v)
 	case "cause":
-		return v, slices.Contains([]string{CauseAPI, CauseInvalidRequest, CauseTooLong, CauseOverloaded, CauseUsageLimit, CauseAuth, CauseStreamCut, CauseConnection, CauseUpstreamTimeout, CauseModelStart, CauseAnswerClose, CauseEngineExited, CauseEngineEnded, CauseEngineIO, CauseCancelled, CauseRequesterGone, CauseDeadline, CauseRefused, CauseBusy, CauseLinkLost, CauseExitUnreachable, CauseNoStop, CauseUnknown}, v)
+		return v, slices.Contains([]string{CauseAPI, CauseInvalidRequest, CauseTooLong, CauseOverloaded, CauseUsageLimit, CauseAuth, CauseStreamCut, CauseConnection, CauseUpstreamTimeout, CauseModelStart, CauseAnswerClose, CauseEngineExited, CauseEngineEnded, CauseEngineIO, CauseCancelled, CauseRequesterGone, CauseUnwritable, CauseDeadline, CauseRefused, CauseBusy, CauseLinkLost, CauseExitUnreachable, CauseNoStop, CauseUnknown}, v)
 	default:
 		n, err := strconv.ParseUint(v, 10, 64)
 		return n, err == nil

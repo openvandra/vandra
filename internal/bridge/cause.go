@@ -45,6 +45,7 @@ const (
 	CauseEngineIO        = "engine_io"        // the engine could not be started or given the request
 	CauseCancelled       = "cancelled"        // the requester went away or stopped the request
 	CauseRequesterGone   = "requester_gone"   // the answer could not be passed on to the requester
+	CauseUnwritable      = "unwritable"       // the requester's API cannot carry the answer
 	CauseDeadline        = "deadline"         // a deadline of the bridge's own ran out
 	CauseRefused         = "refused"          // the engine or Exit turned the request away
 	CauseBusy            = "busy"             // the engine had no room for the request
