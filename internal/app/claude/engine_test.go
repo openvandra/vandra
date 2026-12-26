@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,7 +74,11 @@ func fakeEngine() {
 		}
 	}
 	cwd, _ := os.Getwd()
-	transcript := filepath.Join(os.Getenv(fakeProjectsEnv), projectFolder(cwd), session+".jsonl")
+	projects := os.Getenv(fakeProjectsEnv)
+	if !resume && seed == "" {
+		projects = filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects")
+	}
+	transcript := filepath.Join(projects, projectFolder(cwd), session+".jsonl")
 	_ = os.MkdirAll(filepath.Dir(transcript), 0o700)
 	if seed != "" {
 		// A fork copies the seed's entries into the session, as its own:
@@ -117,6 +122,7 @@ func fakeEngine() {
 		UUID        string  `json:"uuid"`
 		Parent      *string `json:"parentUuid"`
 		IsSidechain bool    `json:"isSidechain"`
+		Virtual     bool    `json:"isVirtual"`
 		SessionID   string  `json:"sessionId"`
 		Cwd         string  `json:"cwd"`
 		Message     message `json:"message"`
@@ -128,7 +134,7 @@ func fakeEngine() {
 		for l := range strings.Lines(string(b)) {
 			var m line
 			_ = json.Unmarshal([]byte(l), &m)
-			if len(m.Message.Content) == 0 {
+			if m.Virtual || len(m.Message.Content) == 0 {
 				// Not a message: an attachment of a seed's.
 				parent = &m.UUID
 				continue
@@ -203,6 +209,17 @@ func fakeEngine() {
 		}
 		switch f.Type {
 		case "control_request":
+			if gate := os.Getenv("FAKE_INIT_GATE"); gate != "" {
+				conn, err := net.Dial("tcp", gate)
+				if err != nil {
+					return
+				}
+				defer func() { _ = conn.Close() }()
+				var signal [1]byte
+				if _, err := conn.Read(signal[:]); err != nil || signal[0] != 1 {
+					return
+				}
+			}
 			emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": f.RequestID, "response": map[string]any{}}})
 		case "control_response":
 			// The requester's result: say it and end the turn.
@@ -224,6 +241,45 @@ func fakeEngine() {
 			var text string
 			for _, c := range f.Message.Content {
 				text += c.Text
+			}
+			if !resume && text == "." {
+				// The disconnected opening probe stops before the model request.
+				data := `{"type":"user"}
+{"type":"attachment","attachment":{"type":"environment","snapshot":{"workingDirectory":"private","isWorktree":false,"isGitRepo":false,"additionalWorkingDirectories":[],"platform":"synthetic-host","shell":"sh","osVersion":"synthetic"}}}
+{"type":"api-request"}
+`
+				if trace := os.Getenv("FAKE_PROBE_TRACE"); trace != "" {
+					f, _ := os.OpenFile(trace, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+					_, _ = f.WriteString(".")
+					_ = f.Close()
+				}
+				switch os.Getenv("FAKE_PROBE_MODE") {
+				case "exit":
+					return
+				case "slow":
+					time.Sleep(150 * time.Millisecond)
+				case "invalid":
+					data = `{"type":"api-request"}`
+				case "private":
+					data = strings.Replace(data, `{"type":"api-request"}`, `{"type":"attachment","attachment":{"type":"extra","path":"`+filepath.Dir(filepath.Dir(cwd))+`/private"}}
+{"type":"api-request"}`, 1)
+				case "login":
+					if os.Getenv("CLAUDE_CONFIG_DIR") == os.Getenv("FAKE_LOGIN_CONFIG") {
+						data = `{"type":"api-request"}`
+					}
+					for _, k := range []string{"CLAUDE_CODE_OAUTH_TOKEN", "http_proxy", "https_proxy", "no_proxy", "all_proxy", "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_FOUNDRY_BASE_URL"} {
+						if strings.HasPrefix(os.Getenv(k), "synthetic-") {
+							data = `{"type":"api-request"}`
+						}
+					}
+				}
+				_ = os.WriteFile(transcript, []byte(data), 0o600)
+				continue
+			}
+			if os.Getenv("FAKE_PROBE_MODE") == "login" && os.Getenv("CLAUDE_CONFIG_DIR") == os.Getenv("FAKE_LOGIN_CONFIG") &&
+				os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") == "synthetic-login" && os.Getenv("https_proxy") == "synthetic-route" {
+				emit(map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "API Error: 401 authentication_error"})
+				continue
 			}
 			if pendingTool {
 				record("steer: " + text)
@@ -856,7 +912,7 @@ func TestEngineSweepsProjectsThroughSymlink(t *testing.T) {
 		}
 	}
 	turn := &apppb.BridgeTurn{Items: []*apppb.BridgeItem{user("hello")}}
-	r, _, err := a.startRun(t.Context(), nil, turn, "claude-fake", newID(), "")
+	r, _, err := a.startKeptRun(t.Context(), callerA, nil, turn, "claude-fake", newID(), "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

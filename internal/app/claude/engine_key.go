@@ -12,9 +12,7 @@ import (
 // A conversation's runs are its caller's and session's alone: its key is
 // its caller (a Node, or a grant's key), session, name and thread, hashed, so
 // that nothing of the caller shows. The key names the folder its runs
-// work in, which Claude Code names to the model, and its run's session:
-// both the same across runs, restarts and Exits, so that a run started
-// anew has the model read what it read before. A run of the conversation
+// work in and its run's session. A run of the conversation
 // beside one alive, as a side request's, takes a session of its own,
 // derived from the key and the history it is given, in the same folder.
 

@@ -173,6 +173,10 @@ func RunHolder(spec io.Reader, ready io.WriteCloser) error {
 
 // Serve holds s's agent, as RunHolder does, calling ready exactly once.
 func Serve(s Spec, ready func(error)) error {
+	return serve(s, ready, nil)
+}
+
+func serve(s Spec, ready func(error), stop <-chan struct{}) error {
 	ln, err := listen(s.Socket)
 	if err != nil {
 		ready(err)
@@ -193,12 +197,16 @@ func Serve(s Spec, ready func(error)) error {
 	ready(nil)
 	if h.terminal != nil {
 		go h.terminalReplies()
+		defer h.closeTerminal()
+	}
+	// A temporary holder may stop before a Node even attaches to it.
+	// Reap the process before its caller removes the working directory.
+	if h.terminal != nil || stop != nil {
 		pumped := make(chan struct{})
 		go func() { defer close(pumped); h.pump(out) }()
 		defer func() {
 			h.kill()
 			<-pumped
-			h.closeTerminal()
 		}()
 	} else {
 		defer h.kill()
@@ -218,6 +226,8 @@ func Serve(s Spec, ready func(error)) error {
 	defer tick.Stop()
 	for {
 		select {
+		case <-stop:
+			return nil
 		case <-h.quit:
 			return nil
 		case <-deadline:

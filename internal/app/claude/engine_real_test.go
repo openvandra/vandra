@@ -180,14 +180,13 @@ func TestRealEngineGoesOnAndStartsAnewAlike(t *testing.T) {
 			t.Fatalf("restart %d: request %d read otherwise:\n%s\n%s", i, again, live[again].Body, got[len(got)-1].Body)
 		}
 	}
-	// Only the private engine root may change on a different host.
+	// Even on a different host the model reads the same prefix.
 	b := newRealEngine(t, model.URL())
 	turn(b, items)
 	got := requestsWith(model, "GOES_ON")
 	other := got[len(got)-1]
-	other.Body = bytes.ReplaceAll(other.Body, []byte(b.Engine), []byte(a.Engine))
 	if !sameRequest(other, live[3]) {
-		t.Fatal("another engine changed the request beyond its private root")
+		t.Fatal("another engine changed the request")
 	}
 }
 
@@ -296,23 +295,31 @@ func TestRealEngineKeepsCallersApart(t *testing.T) {
 		return fakemodel.AnthropicReply{Blocks: []fakemodel.Block{fakemodel.Text("ok")}}
 	})
 	a := newRealEngine(t, model.URL())
+	keys := map[string]bool{}
 	turn := func(by app.BridgeCaller, items []*apppb.BridgeItem) {
-		serveAs(t, a, by, &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items})
+		req := &apppb.BridgeTurn{Conversation: "c", System: "BRIDGE_SYSTEM", Model: "claude-fake", Items: items}
+		keys[runKey(by, req)] = true
+		serveAs(t, a, by, req)
 	}
-	turn(callerA, []*apppb.BridgeItem{user("APART first of a")})
+	turn(callerA, []*apppb.BridgeItem{user("APART private message")})
 	other := app.BridgeCaller{Node: "node-b", Session: callerA.Session}
 	for _, by := range []app.BridgeCaller{callerB, other} {
 		turn(by, []*apppb.BridgeItem{user("APART first of another")})
 	}
-	turn(callerA, []*apppb.BridgeItem{user("APART first of a"), assistant("ok"), user("APART second of a")})
-	keys := map[string]bool{}
-	for _, by := range []app.BridgeCaller{callerA, callerB, other} {
-		keys[runKey(by, &apppb.BridgeTurn{Conversation: "c"})] = true
-	}
+	turn(callerA, []*apppb.BridgeItem{user("APART private message"), assistant("ok"), user("APART second of a")})
 	if len(keys) != 3 {
 		t.Fatal("callers share a key")
 	}
+	root, err := filepath.EvalSymlinks(a.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
 	a.mu.Lock()
+	for key := range keys {
+		if a.engineFolders[projectFolder(filepath.Join(root, "work", key))] != 1 {
+			t.Error("caller missing its own working folder")
+		}
+	}
 	folders := len(a.engineFolders)
 	a.mu.Unlock()
 	if folders != 3 {
@@ -324,8 +331,9 @@ func TestRealEngineKeepsCallersApart(t *testing.T) {
 		t.Fatalf("a caller's conversation reached another's:\n%q\n%q", first.messages, last.messages)
 	}
 	for _, r := range reads[1:3] {
-		if r.messages[1] == first.messages[1] {
-			t.Fatal("another caller's run works in the first's folder")
+		text := strings.Join(r.messages, "")
+		if strings.Contains(text, "private message") || strings.Contains(text, a.Engine) {
+			t.Fatal("another caller saw the first message or a private folder")
 		}
 	}
 }

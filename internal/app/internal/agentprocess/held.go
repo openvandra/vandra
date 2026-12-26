@@ -85,6 +85,33 @@ func Hold(ctx context.Context, command []string, spec Spec) (*Held, error) {
 	return Attach(ctx, spec.Socket)
 }
 
+// HoldTemporary ties an in-process holder to ctx, including the interval
+// before Attach succeeds. There is no later Node to take over this child.
+// Call finish after ending the child to wait for the holder to stop.
+func HoldTemporary(ctx context.Context, spec Spec) (*Held, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	ready := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = serve(spec, func(err error) { ready <- err }, ctx.Done())
+	}()
+	finish := func() { cancel(); <-done }
+	err := <-ready
+	if err == nil {
+		var h *Held
+		h, err = Attach(ctx, spec.Socket)
+		if err == nil {
+			return h, finish, nil
+		}
+	}
+	finish()
+	return nil, nil, err
+}
+
 // spawnHolder runs command as a holder of its own, apart from this
 // process's group and console, and reports on ready once it serves.
 func spawnHolder(command []string, spec Spec, ready chan<- error) error {

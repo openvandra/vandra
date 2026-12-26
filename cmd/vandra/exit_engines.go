@@ -49,6 +49,7 @@ type exitEngines struct {
 	providers       []exitProvider
 	providerSources map[string]string
 	homeSources     map[string]string
+	claudeTokenHash string
 	mu              sync.Mutex
 	models          map[string][]*apppb.Model
 	// storage is each agent's storage as last checked: "fallback",
@@ -123,6 +124,9 @@ func openExitEngines(ctx context.Context, dir, providers string, personal bool, 
 			continue
 		}
 		extra := signIn.Env(id)
+		if id == "claude" && !personal {
+			e.claudeTokenHash = setupTokenDigest(extra)
+		}
 		if id == "codex" && !personal {
 			if err := checkExitCodexHome(codexHome); err != nil {
 				e.states[id] = exitAgentStatus{Agent: id, State: "unavailable"}

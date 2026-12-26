@@ -109,6 +109,16 @@ func TestRealEngineGoesOnInItsRunAsAToolSearchLoadsATool(t *testing.T) {
 	if len(rebuilt) != 3 {
 		t.Fatalf("%d requests after resume", len(rebuilt))
 	}
+	requester, err := filepath.EvalSymlinks(c.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, read := range rebuilt {
+		text := read.system + strings.Join(read.messages, "\n")
+		if !strings.Contains(text, requester) || strings.Contains(text, a.Engine) {
+			t.Errorf("request %d: missing requester directory or exposed engine directory", i)
+		}
+	}
 	assertCachedPrefix(t, second, rebuilt[2], len(second.messages))
 
 }

@@ -67,11 +67,10 @@ func TestRealHostedEngineMarker(t *testing.T) {
 	if len(reads) < 2 {
 		t.Fatal("missing continuation request")
 	}
-	t.Logf("same model prefix across working directories: %t", goesOn(reads[0], reads[len(reads)-1], len(reads[0].messages)))
+	assertCachedPrefix(t, reads[0], reads[len(reads)-1], len(reads[0].messages))
 	for _, req := range model.Requests() {
 		if bytes.Contains(req.Body, []byte(root)) {
-			t.Log("working directory present in model request")
-			break
+			t.Fatal("working directory present in model request")
 		}
 	}
 	next.Close()

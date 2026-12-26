@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,16 +19,35 @@ import (
 // goOn asks Claude Code on from results it took as recorded.
 const goOn = "Continue from the tool results above."
 
-// startRun starts a Claude Code for turn's conversation, of key: anew for
-// its first message, else resuming a transcript written from the
-// conversation so far, in the key's folder, as the key's session or, beside
-// a run alive in it, a session of its own.
-func (a *Agent) startRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string) (*run, bridgeconv.Input, error) {
-	return a.launchRun(ctx, p, turn, model, key, settings, nil, nil)
+type launchFunc func(*keptRun, *sideFork) (*run, bridgeconv.Input, error)
+
+// Learn the private environment before claiming or replacing a checkpoint.
+// Even a fallback to rebuilding history uses the same opening.
+func (a *Agent) prepareLaunch(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string) (launchFunc, error) {
+	if err := bridgeconv.Fits(bridgeconv.EstimateItems(turn.GetItems()), a.windows.Of(model)); err != nil {
+		return nil, err
+	}
+	root, err := engineRoot(a.Engine)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	a.sweepEngine(root)
+	a.mu.Unlock()
+	o, err := a.openingFor(ctx, p, turn, model, root)
+	if err != nil {
+		return nil, err
+	}
+	return func(kept *keptRun, fork *sideFork) (*run, bridgeconv.Input, error) {
+		return a.launchRun(ctx, p, turn, model, key, settings, root, o, kept, fork)
+	}, nil
 }
 
-func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings string, kept *keptRun, fork *sideFork) (*run, bridgeconv.Input, error) {
+func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.BridgeTurn, model, key, settings, root string, o *opening, kept *keptRun, fork *sideFork) (*run, bridgeconv.Input, error) {
 	r := &run{model: model, windows: &a.windows, settings: settings, kept: kept}
+	if kept != nil && kept.data != nil {
+		defer clear(kept.data)
+	}
 	if a.EngineOnly {
 		// An Exit's runs leave no process records: removed as each ends.
 		r.sessions = a.Sessions
@@ -50,17 +68,9 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	if !ok {
 		return fail(&bridgeconv.Refusal{Kind: apppb.BridgeErrorKind_BRIDGE_ERROR_KIND_INVALID, Msg: "the conversation does not end on a message or on the results of its last calls"})
 	}
-	if err := bridgeconv.Fits(bridgeconv.EstimateItems(turn.GetItems()), a.windows.Of(model)); err != nil {
-		return fail(err)
-	}
-	root, err := engineRoot(a.Engine)
-	if err != nil {
-		return fail(err)
-	}
 	a.mu.Lock()
-	a.sweepEngine(root)
 	workRoot := filepath.Join(root, "work")
-	err = os.MkdirAll(workRoot, 0700)
+	err := os.MkdirAll(workRoot, 0700)
 	if err == nil && kept == nil {
 		// The run's own: its system prompt.
 		r.dir, err = os.MkdirTemp(root, "vandra-bridge-")
@@ -83,12 +93,25 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	if holdErr != nil {
 		return fail(holdErr)
 	}
-	resumed := len(history) != 0
-	native := (kept != nil && kept.Ready) || fork != nil
+	var data []byte
 	r.origin = "new"
-	if resumed {
+	if len(history) != 0 {
 		r.origin = "history"
 	}
+	if kept != nil && kept.Ready {
+		prefix := turn.GetNative().GetData()
+		if kept.data != nil {
+			prefix = kept.data
+			kept.data = nil
+		}
+		// Rebuild older checkpoints with a visible host environment
+		// from the request instead of rewriting the signed transcript.
+		data = o.resumeEnvironment(prefix, r.claude, r.work)
+		if len(data) > len(prefix) {
+			defer clear(data) // Our copy, never the requester's prefix.
+		}
+	}
+	native := fork != nil || data != nil
 	var seed string
 	if fork != nil {
 		r.origin = "forked"
@@ -107,7 +130,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		}
 	} else if native {
 		r.origin = "checkpoint"
-		if kept.data != nil {
+		if kept.origin != "" {
 			r.origin = kept.origin
 		}
 		r.conv = bridgeconv.Restore(kept.State)
@@ -115,13 +138,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		if !ok {
 			return fail(errors.New("claude: retained conversation changed"))
 		}
-		data := turn.GetNative().GetData()
-		if kept.data != nil {
-			data = kept.data
-			kept.data = nil
-			defer clear(data)
-		}
-		if len(data) > 0 && len(data) <= maxNative {
+		if len(data) <= maxNative {
 			r.points = []point{{state: kept.State, settings: kept.Settings, size: len(data), digest: sha256.Sum256(data)}}
 		}
 		if input.Answers != nil {
@@ -130,6 +147,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 			// Code resumes and takes the calls for interrupted.
 			foldToolResultExtras(&input, r.conv.Pending())
 			data = appendResults(data, r.claude, r.work, r.conv.Pending(), input.Answers)
+			defer clear(data)
 			if len(input.Message) == 0 {
 				input = bridgeconv.Input{Message: []bridgeconv.Part{{Text: goOn}}}
 			} else {
@@ -139,7 +157,6 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)
 		}
-		resumed = true
 	}
 	if input.Answers != nil && !native {
 		// Results of calls this run did not make: Claude Code takes them
@@ -155,17 +172,14 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 			input.Answers = nil
 		}
 	}
-	if resumed && !native {
-		o, err := a.openingFor(ctx, p, turn, model, root)
-		if err != nil {
-			slog.Warn("bridge opening not learned", "agent", "claude")
-		}
+	if !native {
 		transcriptModel := turn.GetModel()
-		if o != nil && o.model != "" {
+		if o.model != "" {
 			transcriptModel = o.model
 		}
 		data := transcript(transcriptOf{history: history, session: r.claude, work: r.work, opening: o, retries: a.retryPoints(r.retryKey),
 			name: engineToolName, model: transcriptModel, day: today()})
+		defer clear(data)
 		if err := os.WriteFile(filepath.Join(r.project, r.claude+".jsonl"), data, 0o600); err != nil {
 			return fail(err)
 		}
@@ -190,7 +204,7 @@ func (a *Agent) launchRun(ctx context.Context, p *app.Provider, turn *apppb.Brid
 	// one for a model it knows only by name, as "opus", where this Claude
 	// Code knows the model's own, as a session of its own would use.
 	env = engineEnv(env, r.work)
-	args := engineArgs(p, turn, model, system, appended, r.claude, resumed, seed, nil)
+	args := engineArgs(p, turn, model, system, appended, r.claude, true, seed, nil)
 	if kept == nil {
 		args = append(args, "--no-session-persistence")
 	}
