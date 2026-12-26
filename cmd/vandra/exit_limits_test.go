@@ -45,12 +45,12 @@ func TestExitPlanSurvivesRestartAndAccountChange(t *testing.T) {
 	if err = after.windows.Keep(db); err != nil {
 		t.Fatal(err)
 	}
-	after.windows.SignedIn("codex", account)
+	after.windows.SignedIn("codex", exit.AccountDigest(account))
 	rows := after.Plans(t.Context(), []string{"home:codex"})
 	if len(rows) != 1 || len(rows[0].Windows) != 1 || rows[0].Windows[0].Id != "weekly" {
 		t.Fatalf("restarted limits = %v", rows)
 	}
-	after.windows.SignedIn("codex", &apppb.AgentAccount{Label: "Synthetic Other", Email: "b@example.invalid"})
+	after.windows.SignedIn("codex", exit.AccountDigest(&apppb.AgentAccount{Label: "Synthetic Other", Email: "b@example.invalid"}))
 	if rows = after.Plans(t.Context(), []string{"home:codex"}); len(rows) != 0 {
 		t.Fatalf("old account limits retained: %v", rows)
 	}

@@ -92,14 +92,19 @@ func (e *exitEngines) Plans(_ context.Context, ids []string) []*apppb.ProviderLi
 	if err != nil {
 		slog.Error("Exit plan limits not read")
 	}
-	// While the two account probes disagree neither snapshot describes a
-	// verified home plan. Never combine their windows.
-	if e.nodeHosted {
-		rows = slices.DeleteFunc(rows, func(row *apppb.ProviderLimits) bool {
-			agent, home := strings.CutPrefix(row.Provider, "home:")
-			return home && !e.sameHome(agent)
-		})
-	}
+	// An unidentified sign-in can lend turns but cannot claim old windows.
+	// On a hosted Exit both account probes must also agree.
+	rows = slices.DeleteFunc(rows, func(row *apppb.ProviderLimits) bool {
+		agent, home := strings.CutPrefix(row.Provider, "home:")
+		if !home {
+			return false
+		}
+		if e.nodeHosted {
+			return !e.sameHome(agent)
+		}
+		s, known := e.states[agent]
+		return known && (s.Own || agent == "claude") && s.account == ""
+	})
 	// A clock far ahead must not win a duplicate or crowd valid windows
 	// out of the bounded result. A lone future window is still listed as stale.
 	latest := time.Now().Add(app.MaxLimitClockSkew).UnixMilli()

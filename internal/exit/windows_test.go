@@ -66,7 +66,7 @@ func TestSignInChangeDropsWindows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "exit.db")
 	var w Windows
 	keepWindows(t, &w, path)
-	pro := &apppb.AgentAccount{Label: "Synthetic Pro", Email: "a@example.invalid"}
+	pro := AccountDigest(&apppb.AgentAccount{Label: "Synthetic Pro", Email: "a@example.invalid"})
 	w.SignedIn("claude", pro)
 	w.Learn("claude", "", "synthetic-a", 200_000)
 	w.Learn("codex", "", "synthetic-b", 400_000)
@@ -77,7 +77,7 @@ func TestSignInChangeDropsWindows(t *testing.T) {
 
 	var after Windows
 	keepWindows(t, &after, path)
-	after.SignedIn("claude", &apppb.AgentAccount{Label: "Synthetic Max", Email: "a@example.invalid"})
+	after.SignedIn("claude", AccountDigest(&apppb.AgentAccount{Label: "Synthetic Max", Email: "a@example.invalid"}))
 	if got := window(&after, "claude", "", "synthetic-a"); got != 0 {
 		t.Fatalf("window kept after the plan changed: %d", got)
 	}

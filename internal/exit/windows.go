@@ -98,22 +98,23 @@ func AccountDigest(account *apppb.AgentAccount) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SignedIn notes the account agent is signed in with on this Exit: when
-// it differs from the one its windows were learned under, they are
-// dropped and learned again under the new plan.
-func (w *Windows) SignedIn(agent string, account *apppb.AgentAccount) {
+// SignedIn binds windows to the same local digest used for bridge reports.
+// A changed login must invalidate its old plan before accepting new reports.
+func (w *Windows) SignedIn(agent, digest string) bool {
 	if w == nil {
-		return
+		return false
 	}
-	digest := AccountDigest(account)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.accounts == nil {
 		w.accounts = map[string]string{}
 	}
 	old, ok := w.accounts[agent]
-	if old == digest || !ok && len(w.accounts) >= maxAccounts {
-		return
+	if old == digest {
+		return true
+	}
+	if !ok && len(w.accounts) >= maxAccounts {
+		return false
 	}
 	w.accounts[agent] = digest
 	if ok {
@@ -123,17 +124,28 @@ func (w *Windows) SignedIn(agent string, account *apppb.AgentAccount) {
 			}
 		}
 	}
-	w.save()
+	if w.save() {
+		return true
+	}
+	// Retry the change on the next probe.
+	if ok {
+		w.accounts[agent] = old
+	} else {
+		delete(w.accounts, agent)
+	}
+	return false
 }
 
 // save is called with w.mu held.
-func (w *Windows) save() {
+func (w *Windows) save() bool {
 	if w.database == nil {
-		return
+		return true
 	}
 	if err := w.database.saveWindows(w.m, w.accounts); err != nil {
 		slog.Error("Exit model windows not kept")
+		return false
 	}
+	return true
 }
 
 // of are agent's windows.
