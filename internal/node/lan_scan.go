@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/Bowl42/keywire/go/nodekit/lan"
+	"github.com/openvandra/keywire/go/nodekit/lan"
 )
 
 var errNoLANAddresses = errors.New("no eligible LAN addresses")

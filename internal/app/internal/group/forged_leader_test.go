@@ -6,8 +6,8 @@ import (
 	pb "go.etcd.io/raft/v3/raftpb"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // stranger is a Node of the Network outside the group: its own claims of

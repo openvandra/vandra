@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+	"github.com/openvandra/vandra/internal/app/internal/fakeacp"
 )
 
 // A session that fails to load is not taken for open, so that a turn on it

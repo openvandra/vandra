@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 func catalogModel(models []*apppb.Model, id string) bool {

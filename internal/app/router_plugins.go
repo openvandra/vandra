@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/plugin"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/router"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/router"
 )
 
 // inprocRouters are the shipped routers, run in the Node as instances of

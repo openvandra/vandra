@@ -3,15 +3,15 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/plugin"
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/router"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/router"
 )
 
 // boundRouter is an external router bound to this Node.

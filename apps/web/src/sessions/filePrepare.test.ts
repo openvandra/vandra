@@ -1,5 +1,5 @@
-import type { Row } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import type { Row } from "@openvandra/keywire/state";
 import { PREPARES, PreparePhase, ShownPrepareSchema } from "@vandra/app";
 import { expect, it } from "vitest";
 import { type PrepareClient, prepare } from "./filePrepare.ts";

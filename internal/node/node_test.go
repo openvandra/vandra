@@ -13,9 +13,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/fakeagent"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/fakeagent"
 )
 
 // syncBuffer collects output written while the Node runs.

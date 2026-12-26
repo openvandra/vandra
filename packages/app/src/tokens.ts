@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import { API, command } from "./api.ts";
 import { TokenLevel } from "./gen/vandra/app/v1/api_options_pb.ts";
 import { type Token, TokenSchema, type TokenScope } from "./gen/vandra/app/v1/tokens_pb.ts";

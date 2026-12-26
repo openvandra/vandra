@@ -1,6 +1,6 @@
 // Remove this migration before the first public release.
-import type { SealedKeypair } from "@bowl42/keywire";
-import type { DeviceStore } from "@bowl42/keywire/nodekit";
+import type { SealedKeypair } from "@openvandra/keywire";
+import type { DeviceStore } from "@openvandra/keywire/nodekit";
 import { transaction } from "./storage.ts";
 
 interface LegacyDevice {

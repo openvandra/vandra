@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"unicode"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 // pairingVia is the way a pairing's request came to the Node, as its

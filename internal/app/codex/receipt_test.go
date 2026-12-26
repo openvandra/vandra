@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // receipting is a recorder that keeps the execution receipts it is given,

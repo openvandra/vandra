@@ -4,7 +4,7 @@ import (
 	"encoding/hex"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 // standing tells whether key is a member whose grant has not run out,

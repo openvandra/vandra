@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 const updateHelp = "Older Nodes must first be upgraded with the Vandra client to a version supporting CLI updates."

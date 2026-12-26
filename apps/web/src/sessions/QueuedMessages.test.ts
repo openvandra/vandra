@@ -1,5 +1,5 @@
-import type { CommandOutcome } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
+import type { CommandOutcome } from "@openvandra/keywire/state";
 import { QueuedMessageSchema } from "@vandra/app";
 import { describe, expect, it, vi } from "vitest";
 import { unqueueForEdit } from "./QueuedMessages.tsx";

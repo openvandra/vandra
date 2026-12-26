@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/netroute"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/netroute"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // The bounds of asking for a release.

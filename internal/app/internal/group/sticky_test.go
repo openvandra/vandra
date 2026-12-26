@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // A peer's sticky history overflow for a generation this Node ended

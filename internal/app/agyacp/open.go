@@ -3,8 +3,8 @@ package agyacp
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
 )
 
 // Open locates agy and prepares its plugin without running the program.

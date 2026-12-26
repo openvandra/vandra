@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // maxTokens bounds the token counts a failure carries.

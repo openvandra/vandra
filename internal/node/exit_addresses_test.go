@@ -2,7 +2,7 @@ package node
 
 import (
 	"fmt"
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/exit"
 	"testing"
 )
 

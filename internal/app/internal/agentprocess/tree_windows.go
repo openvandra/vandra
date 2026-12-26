@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"github.com/openvandra/vandra/internal/app/internal/hidden"
 	"golang.org/x/sys/windows"
 )
 

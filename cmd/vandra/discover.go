@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 // discoverWait is how long a search listens for answers.

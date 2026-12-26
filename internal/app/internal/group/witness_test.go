@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
-	"github.com/Bowl42/vandra/internal/app/internal/consensus/raft"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus/raft"
 )
 
 // A Node run as a witness is a member only as one: it joins as nothing

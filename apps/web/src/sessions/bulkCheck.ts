@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { checkUpdate, refreshAgents, type Update } from "@vandra/app";
 import type { NodeClient } from "../node/nodes.ts";
 import { updateError } from "./update.ts";

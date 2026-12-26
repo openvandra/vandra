@@ -4,7 +4,7 @@ package vandra.app.v1;
 
 import "vandra/app/v1/api_fields.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // Files an agent shows that are too large to copy are kept by reference
 // to where they are, and not read when shown: their blob reads fail as

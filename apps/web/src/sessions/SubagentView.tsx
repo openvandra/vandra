@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { type Agent, type Provider, type Session, SubagentState } from "@vandra/app";
 import { useMemo } from "react";
 import { AgentAppColumn, AgentAppDock, AgentAppHeader } from "@/components/agent-app/agent-app";

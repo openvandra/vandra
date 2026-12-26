@@ -1,6 +1,6 @@
 import { formatNumber } from "../shared/format.ts";
 
-export { MAX_RELAYS } from "@bowl42/keywire";
+export { MAX_RELAYS } from "@openvandra/keywire";
 
 export function urlHost(value: string, port = false): string {
   const url = new URL(value);

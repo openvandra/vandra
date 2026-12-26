@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
-	"github.com/Bowl42/vandra/internal/app/internal/consensus/raft"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus/raft"
 )
 
 // A sole voter whose plugin's log fails stops with it: it is not fresh

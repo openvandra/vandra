@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // lentLimits are the current plan windows of what out lends: each lent

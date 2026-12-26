@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // The Nodes of a Network that can reach one another elect which of them does
 // a chore for the whole Network: of those ready to do it, the newest build,

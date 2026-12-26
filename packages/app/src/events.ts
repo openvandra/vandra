@@ -1,5 +1,5 @@
-import type { FeedEntry, Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { FeedEntry, Remote } from "@openvandra/keywire/state";
 import { type Event, EventSchema } from "./gen/vandra/app/v1/events_pb.ts";
 
 export * from "./gen/vandra/app/v1/events_pb.ts";

@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/fakemodel"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // A model stream lost after only reasoning, Claude Code's retries spent:

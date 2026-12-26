@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { FileDiffIcon, GitBranchIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   ChangeScope,
   type Changes,

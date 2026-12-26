@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // liveEvery bounds how often a block still being written is shown again.

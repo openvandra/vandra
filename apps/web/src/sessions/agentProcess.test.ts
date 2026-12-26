@@ -1,5 +1,5 @@
-import type { Row } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import type { Row } from "@openvandra/keywire/state";
 import { AgentProcessSchema } from "@vandra/app";
 import { expect, test } from "vitest";
 import { heaviestFirst, memoryText, runningElsewhere } from "./agentProcess.ts";

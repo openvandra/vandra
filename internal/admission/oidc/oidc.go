@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/admission"
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/openvandra/vandra/internal/admission"
 	"golang.org/x/oauth2"
 )
 

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 const nativeTTL = time.Hour + 5*time.Minute

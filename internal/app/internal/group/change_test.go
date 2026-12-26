@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // twoVotersAlone reports a configuration of two voters and no witness on

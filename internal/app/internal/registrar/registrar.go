@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // Bounds of the control document.

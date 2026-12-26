@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
-	"github.com/Bowl42/vandra/internal/apppb"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // starter is the session that starts, stops or changes another: one of

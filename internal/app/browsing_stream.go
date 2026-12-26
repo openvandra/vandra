@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/browser"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/browser"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 const (

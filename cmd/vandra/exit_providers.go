@@ -5,10 +5,10 @@ import (
 	"errors"
 	"net/url"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
-	"github.com/Bowl42/vandra/internal/exit"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 func (e *exitEngines) Resolve(_ context.Context, agent, id string) (*bridge.Provider, error) {

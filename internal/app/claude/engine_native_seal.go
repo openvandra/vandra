@@ -17,9 +17,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/bridgeconv"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 const maxNative = 8 << 20

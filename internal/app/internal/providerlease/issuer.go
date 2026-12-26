@@ -9,7 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/Bowl42/vandra/internal/app/internal/providersecret"
+	"github.com/openvandra/vandra/internal/app/internal/providersecret"
 )
 
 var (

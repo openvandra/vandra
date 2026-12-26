@@ -5,8 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // maxToolCalls bounds the calls of the turn's tools under way at once.

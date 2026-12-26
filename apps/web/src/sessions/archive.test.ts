@@ -1,4 +1,4 @@
-import type { CommandOutcome, Mirror, Remote } from "@bowl42/keywire/state";
+import type { CommandOutcome, Mirror, Remote } from "@openvandra/keywire/state";
 import { describe, expect, it, vi } from "vitest";
 import { archiveDescendants, observeStopped, stopAndArchive } from "./archive.ts";
 

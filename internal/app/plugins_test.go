@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/plugin"
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // loadedPlugins waits for f's Run to load its plugins.

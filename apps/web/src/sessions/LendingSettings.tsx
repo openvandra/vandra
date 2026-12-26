@@ -1,7 +1,7 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary } from "@bufbuild/protobuf";
 import { ArrowRight01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   createExitOffer,
   type Engine,

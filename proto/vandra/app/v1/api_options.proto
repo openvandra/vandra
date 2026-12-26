@@ -5,7 +5,7 @@ package vandra.app.v1;
 import "google/protobuf/descriptor.proto";
 import "vandra/app/v1/app.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // The options here declare Vandra's API in api.proto: what each operation
 // is, who may call it and what it needs. Every transport, keywire, agent

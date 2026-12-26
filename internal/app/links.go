@@ -3,7 +3,7 @@ package app
 import (
 	"errors"
 
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
 )
 
 // ErrUnsupportedLink is a well-formed vandra:// link of a kind a newer

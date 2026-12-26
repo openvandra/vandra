@@ -12,12 +12,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/agentcatalog"
-	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
-	"github.com/Bowl42/vandra/internal/app/internal/agentops"
-	"github.com/Bowl42/vandra/internal/app/internal/netroute"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/agentcatalog"
+	"github.com/openvandra/vandra/internal/app/internal/agentfind"
+	"github.com/openvandra/vandra/internal/app/internal/agentops"
+	"github.com/openvandra/vandra/internal/app/internal/netroute"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 const (

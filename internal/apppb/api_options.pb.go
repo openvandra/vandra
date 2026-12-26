@@ -588,7 +588,7 @@ const file_vandra_app_v1_api_options_proto_rawDesc = "" +
 	"\x17SURFACE_KIND_BLOB_WRITE\x10\x04\x12\x15\n" +
 	"\x11SURFACE_KIND_FEED\x10\x05:O\n" +
 	"\x06method\x12\x1e.google.protobuf.MethodOptions\x18\xb8\x8e\x03 \x01(\v2\x15.vandra.app.v1.MethodR\x06method:S\n" +
-	"\asurface\x12\x1f.google.protobuf.ServiceOptions\x18\xb8\x8e\x03 \x03(\v2\x16.vandra.app.v1.SurfaceR\asurfaceB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\asurface\x12\x1f.google.protobuf.ServiceOptions\x18\xb8\x8e\x03 \x03(\v2\x16.vandra.app.v1.SurfaceR\asurfaceB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_api_options_proto_rawDescOnce sync.Once

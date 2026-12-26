@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/bridgeconv"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // v0.2.89 recorded work under --dir as given: a link in it, or a relative

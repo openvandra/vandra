@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   type Agent,
   listProviderModels,

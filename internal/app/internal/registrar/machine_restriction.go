@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 type Delta struct {

@@ -12,14 +12,14 @@ import (
 	"strings"
 	"time"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
 	"github.com/Bowl42/modelwire/auth"
 	"github.com/Bowl42/modelwire/catalog"
 	"github.com/Bowl42/modelwire/dialect"
 	"github.com/Bowl42/modelwire/neutral"
 	"github.com/Bowl42/modelwire/upstream"
-	"github.com/Bowl42/vandra/internal/apppb"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 

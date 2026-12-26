@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/prices"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/prices"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // providerPrefix starts the ids of the providers Vandra gives a turn,

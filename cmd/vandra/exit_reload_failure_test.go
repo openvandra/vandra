@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 func TestExitReloadFailureDropsPreviousProviders(t *testing.T) {

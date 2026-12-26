@@ -3,7 +3,7 @@ package codex
 import (
 	"encoding/json"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // planTool is how the model keeps its plan: each call gives the whole list.

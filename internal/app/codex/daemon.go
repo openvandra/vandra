@@ -10,8 +10,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
-	"github.com/Bowl42/vandra/internal/app/internal/tail"
+	"github.com/openvandra/vandra/internal/app/internal/hidden"
+	"github.com/openvandra/vandra/internal/app/internal/tail"
 )
 
 const (

@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/acp"
 )
 
 // maxImages bounds the bytes of pictures a prompt gives the agent as

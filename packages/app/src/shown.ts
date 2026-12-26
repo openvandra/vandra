@@ -1,5 +1,5 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import { API, command } from "./api.ts";
 import {
   PrepareShownSchema,

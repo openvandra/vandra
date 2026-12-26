@@ -6,8 +6,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 // ExitInfo is one of the Network's Exits as "vandra exits" lists it.

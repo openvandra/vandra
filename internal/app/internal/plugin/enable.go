@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // maxWriteTries bounds the retries of an instance write that lost a race

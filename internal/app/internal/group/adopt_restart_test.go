@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // A fence outlives a restart without a roster to ask: it is kept, and

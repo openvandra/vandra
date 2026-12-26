@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/Bowl42/vandra/internal/admission"
+	"github.com/openvandra/vandra/internal/admission"
 )
 
 var configSchema = json.RawMessage(`{"type":"object","required":["origin","providers"],"properties":{"origin":{"type":"string","title":"Node HTTPS origin","maxLength":2048},"clients":{"type":"string","title":"Trusted web client origins","description":"Comma-separated HTTPS origins","maxLength":2048},"providers":{"type":"array","title":"Providers","maxItems":8,"items":{"type":"object","required":["id","issuer","clientId","subjects","clientSecret"],"properties":{"id":{"type":"string","title":"Provider ID","maxLength":24},"name":{"type":"string","title":"Display name","maxLength":100},"issuer":{"type":"string","title":"Issuer URL","maxLength":2048},"clientId":{"type":"string","title":"Client ID","maxLength":256},"subjects":{"type":"string","title":"Allowed subjects","description":"Comma-separated subject IDs","maxLength":1024},"clientSecret":{"type":"string","title":"Client secret","maxLength":1024,"secret":true}}}}}}`)

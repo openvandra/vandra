@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { decodeTranscriptLoad, LOADING } from "@vandra/app";
 import { Progress } from "@/components/ui/progress";
 import { useCollection } from "../node/hooks.ts";

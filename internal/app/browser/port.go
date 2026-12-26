@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
 	"github.com/coder/websocket"
+	"github.com/openvandra/vandra/internal/app/internal/hidden"
 )
 
 // portWait bounds how long the browser takes to say its port.

@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/apppb"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 )

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // heldHarness is a harness whose holders a second Agent, as the next

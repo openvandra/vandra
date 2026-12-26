@@ -1,4 +1,3 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
 import {
   Alert02Icon,
@@ -9,6 +8,7 @@ import {
   Shield01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   encodeShareLink,
   generateInviteKey,

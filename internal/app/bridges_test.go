@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Serve makes the test agent an engine: it says who asked, with which

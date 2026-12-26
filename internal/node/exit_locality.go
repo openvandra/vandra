@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Bowl42/keywire/go/locality"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go/locality"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // Locality proves the Exit's own LAN listener, never the parent Node's address.

@@ -11,14 +11,14 @@ import (
 	"slices"
 	"time"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/nodekit"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/nodekit"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 // ExitConfig deliberately has no application, session, web or admission configuration.

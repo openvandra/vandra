@@ -1,4 +1,4 @@
-import type { RemoteState } from "@bowl42/keywire/state";
+import type { RemoteState } from "@openvandra/keywire/state";
 
 // What a running turn says of its link to the Node: reconnecting, on
 // which try, or offline once the client no longer tries.

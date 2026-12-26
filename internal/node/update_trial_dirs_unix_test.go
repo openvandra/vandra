@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/node/selfupdate"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/node/selfupdate"
 )
 
 func TestTrialRetryAfterLeaseRelease(t *testing.T) {

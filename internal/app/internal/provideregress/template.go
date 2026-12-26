@@ -10,7 +10,7 @@ import (
 
 	"github.com/Bowl42/modelwire/dialect"
 	_ "github.com/Bowl42/modelwire/dialect/all"
-	"github.com/Bowl42/vandra/internal/provider"
+	"github.com/openvandra/vandra/internal/provider"
 )
 
 var atom = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)

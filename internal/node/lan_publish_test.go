@@ -15,8 +15,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
 	"github.com/coder/websocket"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 func TestLANInvitesFollowRuntimeChanges(t *testing.T) {

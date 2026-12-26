@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { ApiIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   type Agent,
   discoverAgentModels,

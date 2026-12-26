@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/hidden"
 )
 
 // closeGrace is how long the browser has to close before it is killed.

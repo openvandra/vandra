@@ -1,4 +1,4 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import { decodeShownPrepare, PREPARES, PreparePhase, prepareShown } from "@vandra/app";
 import { streamsOf } from "../node/streams.ts";
 

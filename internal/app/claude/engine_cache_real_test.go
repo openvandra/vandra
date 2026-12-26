@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/fakemodel"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Compare the whole cached history, including assistant blocks and tool

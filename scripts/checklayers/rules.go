@@ -2,7 +2,7 @@ package main
 
 import "strings"
 
-const module = "github.com/Bowl42/vandra"
+const module = "github.com/openvandra/vandra"
 
 // rank orders the layers; a layer may only depend on lower ranks. The
 // transport and protocol layers are keywire's, outside the module.

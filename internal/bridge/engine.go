@@ -3,7 +3,7 @@ package bridge
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Engine is an Agent that can answer other agents' model requests through

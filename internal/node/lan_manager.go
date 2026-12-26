@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Bowl42/keywire/go/nodekit/lan"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go/nodekit/lan"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 type lanManager struct {

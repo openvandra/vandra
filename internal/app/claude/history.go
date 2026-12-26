@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // peek bounds what History reads from each end of a transcript.

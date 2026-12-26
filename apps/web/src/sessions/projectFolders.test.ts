@@ -1,5 +1,5 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import { DirectoriesSchema, ListDirectoriesSchema } from "@vandra/app";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";

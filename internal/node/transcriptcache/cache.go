@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/node/sqlitedb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/node/sqlitedb"
 )
 
 // version covers both the schema and how text is indexed.

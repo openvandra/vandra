@@ -1,5 +1,5 @@
-import { importKeypair } from "@bowl42/keywire";
-import { KeptDevice } from "@bowl42/keywire/nodekit";
+import { importKeypair } from "@openvandra/keywire";
+import { KeptDevice } from "@openvandra/keywire/nodekit";
 import { DOMAIN } from "@vandra/app";
 import { deviceKey } from "../shared/shell.ts";
 import { type Device, nodeURL } from "./device.ts";

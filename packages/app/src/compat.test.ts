@@ -1,5 +1,5 @@
-import { Failure } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import { Failure } from "@openvandra/keywire/state";
 import { expect, test } from "vitest";
 import { earlierCount, openingPlace } from "./compat.ts";
 import { TranscriptPlaceSchema } from "./gen/vandra/app/v1/app_pb.ts";

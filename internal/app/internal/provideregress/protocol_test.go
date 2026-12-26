@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/provider"
+	"github.com/openvandra/vandra/internal/provider"
 )
 
 func TestModelBounds(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/router"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/router"
 	"google.golang.org/protobuf/proto"
 )
 

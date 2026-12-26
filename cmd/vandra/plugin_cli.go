@@ -12,8 +12,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apiclient"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/apiclient"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 const pluginUsage = `a command sent again under the same --op runs once and is answered as it

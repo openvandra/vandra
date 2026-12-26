@@ -1,7 +1,7 @@
-import type { Client } from "@bowl42/keywire";
-import { deflate } from "@bowl42/keywire/compress";
-import type { KeptDevice } from "@bowl42/keywire/nodekit";
-import { type Remote, State } from "@bowl42/keywire/state";
+import type { Client } from "@openvandra/keywire";
+import { deflate } from "@openvandra/keywire/compress";
+import type { KeptDevice } from "@openvandra/keywire/nodekit";
+import { type Remote, State } from "@openvandra/keywire/state";
 import { blobLimits } from "./blobs.ts";
 
 // APP names Vandra to keywire: a Node and its devices must agree on it.

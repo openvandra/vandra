@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
 	"google.golang.org/protobuf/proto"
 )
 

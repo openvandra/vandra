@@ -1,4 +1,4 @@
-import { validName } from "@bowl42/keywire";
+import { validName } from "@openvandra/keywire";
 
 // randomGuestName sets a guest apart until they give a name: "Guest" and
 // four hex digits from random.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // defaultRetryDelays are how long the Node waits before each resume of a

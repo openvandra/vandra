@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
 	"io"
 	"net"
 	"net/http"
@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/api"
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/api"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 

@@ -26,7 +26,7 @@ func TestGoImportAllowed(t *testing.T) {
 		{m + "internal/exit", m + "internal/bridge", true},
 		{m + "internal/exit", m + "internal/apppb", true},
 		{m + "internal/app/claude", m + "internal/app", true},
-		{m + "internal/app", "github.com/Bowl42/keywire/go/state", true},
+		{m + "internal/app", "github.com/openvandra/keywire/go/state", true},
 		{m + "internal/app", m + "internal/apppb", true},
 
 		{m + "internal/app/internal/api", m + "proto", true},

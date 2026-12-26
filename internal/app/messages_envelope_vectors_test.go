@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 var updateEnvelopes = flag.Bool("update", false, "regenerate the shared message envelope vectors")

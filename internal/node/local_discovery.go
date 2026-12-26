@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/Bowl42/keywire/go/discovery"
+	"github.com/openvandra/keywire/go/discovery"
 )
 
 // A browser on this computer finds its Node without a relay: the page asks

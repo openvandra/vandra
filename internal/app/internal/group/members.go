@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // Candidate is a Node a person may make a member.

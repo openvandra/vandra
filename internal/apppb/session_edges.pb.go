@@ -181,7 +181,7 @@ const file_vandra_app_v1_session_edges_proto_rawDesc = "" +
 	"\x1cSESSION_EDGE_TYPE_DEPENDS_ON\x10\x02\x12\x1d\n" +
 	"\x19SESSION_EDGE_TYPE_REVIEWS\x10\x03\x12 \n" +
 	"\x1cSESSION_EDGE_TYPE_SUPERSEDES\x10\x04\x12 \n" +
-	"\x1cSESSION_EDGE_TYPE_STARTED_BY\x10\x05B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x1cSESSION_EDGE_TYPE_STARTED_BY\x10\x05B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_session_edges_proto_rawDescOnce sync.Once

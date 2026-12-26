@@ -3,8 +3,8 @@ package app
 import (
 	"io"
 
-	"github.com/Bowl42/vandra/internal/app/browser"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/browser"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // RunHolder runs as an agent's holder: it reads what to run from spec,

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go/discovery"
+	"github.com/openvandra/keywire/go/discovery"
 )
 
 // passwordInfo is the listing's Info while the Node takes a password, so

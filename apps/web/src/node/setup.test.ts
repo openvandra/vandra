@@ -1,13 +1,13 @@
-import { generateSealedKeypair, KeywireError } from "@bowl42/keywire";
-import * as kit from "@bowl42/keywire/nodekit";
+import { generateSealedKeypair, KeywireError } from "@openvandra/keywire";
+import * as kit from "@openvandra/keywire/nodekit";
 import { DOMAIN, encode, formatInvite, twinLink } from "@vandra/app";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as app from "./appDevice.ts";
 import * as devices from "./device.ts";
 import { knock, loadKept, setUp } from "./setup.ts";
 
-vi.mock("@bowl42/keywire/nodekit", async (original) => ({
-  ...(await original<typeof import("@bowl42/keywire/nodekit")>()),
+vi.mock("@openvandra/keywire/nodekit", async (original) => ({
+  ...(await original<typeof import("@openvandra/keywire/nodekit")>()),
   pairDevice: vi.fn(),
 }));
 

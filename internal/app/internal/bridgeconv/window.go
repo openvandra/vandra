@@ -3,8 +3,8 @@ package bridgeconv
 import (
 	"sync"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 // maxWindows bounds the models whose context window an engine keeps.

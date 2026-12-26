@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // switchedLAN is a LAN whose API setting is on while on is.

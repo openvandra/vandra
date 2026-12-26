@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/keywire/go/state"
+	"github.com/openvandra/keywire/go/state"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // queueKinds names a session's queue, a compaction as "<compact>".

@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
 )
 
 // boundSink keeps the last blob written, of at most most bytes.

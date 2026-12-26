@@ -1,6 +1,6 @@
-import type { CommandOutcome } from "@bowl42/keywire/state";
 import { FolderRemoveIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { CommandOutcome } from "@openvandra/keywire/state";
 import { listDirectories } from "@vandra/app";
 import { useState } from "react";
 import type { AppConversation } from "@/components/agent-app/agent-app-sidebar";

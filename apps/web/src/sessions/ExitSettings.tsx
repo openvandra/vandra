@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { addExit, type ExitStatus, exitStatuses, removeExit } from "@vandra/app";
 import { useEffect, useState } from "react";
 import { AgentAppProjectSection } from "@/components/agent-app/agent-app-project";

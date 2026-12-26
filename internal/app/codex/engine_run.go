@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/bridgeconv"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // conv, pending and turn belong to the Serve holding the run busy. mu protects closing and waiter registration.

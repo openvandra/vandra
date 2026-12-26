@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // An Anthropic Messages request may defer tools: those marked

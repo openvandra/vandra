@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // RecordKind is what an audit record of a grant says happened.

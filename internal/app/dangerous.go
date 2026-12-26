@@ -3,7 +3,7 @@ package app
 import (
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // dangerous is the level the Node adds to every agent's: the agent runs

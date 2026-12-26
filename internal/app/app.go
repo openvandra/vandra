@@ -12,13 +12,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/api"
-	"github.com/Bowl42/vandra/internal/app/internal/prices"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/exit"
-	"github.com/Bowl42/vandra/internal/router"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/api"
+	"github.com/openvandra/vandra/internal/app/internal/prices"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/router"
 	"golang.org/x/time/rate"
 	"google.golang.org/protobuf/proto"
 )
@@ -589,7 +589,9 @@ type App struct {
 	// StateDir is the Node's own state directory, holding identity keys and
 	// private state; file.read refuses paths inside it other than Scratch
 	// and Worktrees. Set it before the Node serves.
-	StateDir string
+	StateDir             string
+	privatePathsWarnMu   sync.Mutex
+	privatePathsLastWarn string
 	// Scratch holds the directories of sessions in no project, one each;
 	// without it there are none. Set it before the Node serves.
 	Scratch string

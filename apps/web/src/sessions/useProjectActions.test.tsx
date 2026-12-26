@@ -1,5 +1,5 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import {
   type AppCommands,
   DirectoriesSchema,

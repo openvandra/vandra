@@ -1,8 +1,8 @@
 package app
 
 import (
-	consgroup "github.com/Bowl42/vandra/internal/app/internal/group"
-	"github.com/Bowl42/vandra/internal/apppb"
+	consgroup "github.com/openvandra/vandra/internal/app/internal/group"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // groupStatus is g as this Node's "consensus" row shows it.

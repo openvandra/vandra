@@ -1,4 +1,4 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import { newId, type Session } from "@vandra/app";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

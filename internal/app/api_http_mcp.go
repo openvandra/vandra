@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/Bowl42/vandra/internal/app/internal/api"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/mcp"
+	"github.com/openvandra/vandra/internal/app/internal/api"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/mcp"
 )
 
 // serveMCP answers one POST to /mcp for token t: one MCP message, its

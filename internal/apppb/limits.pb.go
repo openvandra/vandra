@@ -592,7 +592,7 @@ const file_vandra_app_v1_limits_proto_rawDesc = "" +
 	"\x15FRESHNESS_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05fresh\x10\x01\x12\t\n" +
 	"\x05stale\x10\x02B\x10\n" +
-	"\x0e_used_fractionB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x0e_used_fractionB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_limits_proto_rawDescOnce sync.Once

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // The bounds of downloading a vendor's installer.

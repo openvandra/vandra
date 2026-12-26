@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 var errDeviceNotFound = errors.New("no device matches")

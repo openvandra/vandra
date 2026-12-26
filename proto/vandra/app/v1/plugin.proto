@@ -1,6 +1,6 @@
 syntax = "proto3";
 package vandra.app.v1;
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // PluginInstance is a plugin installed in the Network, as this Node's
 // control document has it.

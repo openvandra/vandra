@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 func findOwner(roster *keywire.Roster, name string) (keywire.Owner, error) {

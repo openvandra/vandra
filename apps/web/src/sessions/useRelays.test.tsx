@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import * as app from "@vandra/app";
 import { RelaysSchema } from "@vandra/app";
 import * as React from "react";

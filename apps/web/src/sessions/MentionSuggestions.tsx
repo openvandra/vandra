@@ -1,6 +1,6 @@
-import { Failure, type Remote } from "@bowl42/keywire/state";
 import { BubbleChatAddIcon, BubbleChatIcon, File01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import { type FoundFiles, findFiles } from "@vandra/app";
 import { createContext, useContext, useEffect, useState } from "react";
 import { type ComposerSuggestion, ComposerSuggestions } from "@/components/composer";

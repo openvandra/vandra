@@ -6,7 +6,7 @@ import type {
   Remote,
   Row,
   RowChanges,
-} from "@bowl42/keywire/state";
+} from "@openvandra/keywire/state";
 
 // SharedMirror is a page's hold on a collection: every hold on the same
 // collection of a Node shares one stream.

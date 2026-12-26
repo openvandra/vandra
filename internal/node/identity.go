@@ -10,9 +10,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/nodekit"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/nodekit"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // identity holds the Node's signing and transport keys.

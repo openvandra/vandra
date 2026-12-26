@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import { UpdateSessionSchema } from "./gen/vandra/app/v1/app_pb.ts";
 import {
   RouterInfoSchema,

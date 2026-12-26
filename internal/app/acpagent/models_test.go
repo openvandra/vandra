@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app/acp"
 )
 
 func setupOf(t *testing.T, raw string) acp.SessionSetup {

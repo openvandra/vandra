@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/admission"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/admission"
 )
 
 const entryTries = 5

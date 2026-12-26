@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // maxOutput bounds what is read of agy's output; its usage is a few KiB.

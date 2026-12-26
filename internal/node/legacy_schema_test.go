@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Bowl42/keywire/go/state/sqlitestore"
+	"github.com/openvandra/keywire/go/state/sqlitestore"
 )
 
 func TestRenumberStateSchema(t *testing.T) {

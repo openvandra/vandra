@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/apiclient"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/apiclient"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 func pairRequest(args []string) (dir, request string, err error) {

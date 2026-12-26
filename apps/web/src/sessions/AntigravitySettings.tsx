@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { type Antigravity, saveAntigravity, usesACP } from "@vandra/app";
 import { useState } from "react";
 import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";

@@ -853,7 +853,7 @@ const file_vandra_app_v1_watch_proto_rawDesc = "" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x17\n" +
 	"\x04exit\x18\x04 \x01(\x05H\x00R\x04exit\x88\x01\x01\x12\x16\n" +
 	"\x06output\x18\x05 \x01(\tR\x06outputB\a\n" +
-	"\x05_exitB)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x05_exitB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_watch_proto_rawDescOnce sync.Once

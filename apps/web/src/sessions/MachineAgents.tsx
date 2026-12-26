@@ -1,4 +1,3 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import {
   ArrowDown01Icon,
   CommandLineIcon,
@@ -11,6 +10,7 @@ import {
   RefreshIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import {
   AgentPhase,
   addAgent,

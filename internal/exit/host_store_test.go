@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	keywire "github.com/Bowl42/keywire/go"
+	keywire "github.com/openvandra/keywire/go"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func TestHostStoreRejectsInvalidAndOversizedRecords(t *testing.T) {

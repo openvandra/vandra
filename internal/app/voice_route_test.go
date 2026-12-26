@@ -12,8 +12,8 @@ import (
 
 	"github.com/Bowl42/hark"
 	"github.com/Bowl42/hark/engine/mock"
-	"github.com/Bowl42/vandra/internal/apppb"
 	"github.com/coder/websocket"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func wsURL(s *httptest.Server) string { return "ws" + strings.TrimPrefix(s.URL, "http") }

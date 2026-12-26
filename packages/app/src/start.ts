@@ -1,5 +1,5 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import { type StartSettings, StartSettingsSchema } from "./gen/vandra/app/v1/app_pb.ts";
 
 // START_SETTINGS holds, under START_SETTINGS_ID, how a Node starts the

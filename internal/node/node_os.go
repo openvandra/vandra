@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"runtime"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 type deviceMetadata struct {

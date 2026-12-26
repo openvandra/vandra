@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 // cacheRewriteLine is the share of the prompt cache all grants' requests

@@ -1,4 +1,4 @@
-import type { Mirror } from "@bowl42/keywire/state";
+import type { Mirror } from "@openvandra/keywire/state";
 import { AGENTS, HISTORY, PROJECTS, PROVIDERS, REQUESTS, SESSIONS } from "@vandra/app";
 
 // The machine view uses projects, sessions and history; its composer needs

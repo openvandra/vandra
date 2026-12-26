@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 // relayLog logs what plugin p writes to its standard error. An Exit's

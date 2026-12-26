@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/Bowl42/keywire/go/nodekit/lan"
+	"github.com/openvandra/keywire/go/nodekit/lan"
 )
 
 // Found is a Node advertising on the local network, with the link to join

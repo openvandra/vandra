@@ -1,4 +1,4 @@
-import type { Row } from "@bowl42/keywire/state";
+import type { Row } from "@openvandra/keywire/state";
 import { type AgentProcess, decodeAgentProcess } from "@vandra/app";
 import { getMessageLocale } from "../shared/messages.ts";
 

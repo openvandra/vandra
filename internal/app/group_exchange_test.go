@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"testing"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
-	consgroup "github.com/Bowl42/vandra/internal/app/internal/group"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
+	consgroup "github.com/openvandra/vandra/internal/app/internal/group"
 )
 
 // failedPath is a device whose every stream fails to open with err.

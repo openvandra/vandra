@@ -1,4 +1,4 @@
-import { MAX_PAIR_DATA } from "@bowl42/keywire";
+import { MAX_PAIR_DATA } from "@openvandra/keywire";
 
 export function encodePairData(data: {
   os?: string;

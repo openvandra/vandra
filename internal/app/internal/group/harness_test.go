@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
-	"github.com/Bowl42/vandra/internal/app/internal/consensus/raft"
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus/raft"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 // memStore is a Node's store: a transaction applies whole or not at all

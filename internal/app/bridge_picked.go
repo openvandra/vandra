@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // longContextName is the suffix by which Claude Code names a model with

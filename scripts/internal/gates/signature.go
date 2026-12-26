@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/node/selfupdate"
+	"github.com/openvandra/vandra/internal/node/selfupdate"
 )
 
 // SignaturePath holds the release key's signature of the acceptance record:

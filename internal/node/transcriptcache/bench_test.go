@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 var words = strings.Fields("the deploy cluster worker queue retry token model session agent file test build 部署 集群 服务 配置 测试")

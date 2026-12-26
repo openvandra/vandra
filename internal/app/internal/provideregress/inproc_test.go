@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/broker"
-	"github.com/Bowl42/vandra/internal/provider"
+	"github.com/openvandra/vandra/internal/app/internal/broker"
+	"github.com/openvandra/vandra/internal/provider"
 )
 
 func TestInprocGrantDestination(t *testing.T) {

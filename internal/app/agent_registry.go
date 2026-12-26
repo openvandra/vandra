@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentcatalog"
-	"github.com/Bowl42/vandra/internal/app/internal/agentops"
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/agentcatalog"
+	"github.com/openvandra/vandra/internal/app/internal/agentops"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // registryTimeout and registryOutput bound asking npm which registry it

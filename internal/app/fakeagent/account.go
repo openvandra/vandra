@@ -3,7 +3,7 @@ package fakeagent
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func (Agent) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {

@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
 )
 
 const usage = "usage: pair-dial [-state FILE] <invite link> | -state FILE dial <owner> | -state FILE reach <owner> | -state FILE key | -state FILE voice <owner> <url>... | -state FILE dictate <owner> | -state FILE token <owner> <name> <level> <scope> <seconds> | -state FILE revoke <owner> <id> | -state FILE calls <owner> | -state FILE lanapi <owner> on|off"

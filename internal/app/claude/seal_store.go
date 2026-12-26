@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 func sealDirectory(vault, id string, create bool) (*os.Root, error) {

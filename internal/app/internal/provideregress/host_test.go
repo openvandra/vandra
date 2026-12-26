@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/plugin"
-	"github.com/Bowl42/vandra/internal/provider"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
+	"github.com/openvandra/vandra/internal/provider"
 )
 
 const fixtureKey = "sample?key+9"

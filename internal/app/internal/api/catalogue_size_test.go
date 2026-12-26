@@ -3,8 +3,8 @@ package api
 import (
 	"testing"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Every caller's api.catalogue answer is one query's answer: past

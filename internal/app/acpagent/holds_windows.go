@@ -5,7 +5,7 @@ package acpagent
 import (
 	"context"
 
-	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app/acp"
 )
 
 type holdsState struct{}

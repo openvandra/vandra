@@ -1,4 +1,4 @@
-import type { LogHandler, Remote, Row } from "@bowl42/keywire/state";
+import type { LogHandler, Remote, Row } from "@openvandra/keywire/state";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { heldLog, holdLog, type KeptLog, loadLog, saveLog } from "./logCache.ts";
 import { heldMirror, keepMirror, loadMirror } from "./mirrorCache.ts";

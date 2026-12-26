@@ -1,4 +1,4 @@
-import { Failure } from "@bowl42/keywire/state";
+import { Failure } from "@openvandra/keywire/state";
 import { type BlobReads, download, type FileSink } from "./fileDownload.ts";
 import { type PrepareClient, prepare } from "./filePrepare.ts";
 import type { ShownFile } from "./shownFiles.ts";

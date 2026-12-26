@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"github.com/openvandra/vandra/internal/app/internal/hidden"
 )
 
 // group starts cmd in a process group of its own and, stopped, ends its

@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Bowl42/keywire/go/discovery"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go/discovery"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // A page served elsewhere, the official web app's or a Relay page's, may

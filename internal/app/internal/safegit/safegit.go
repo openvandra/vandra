@@ -21,7 +21,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/internal/hidden"
+	"github.com/openvandra/vandra/internal/app/internal/hidden"
 )
 
 // ErrConditionalInclude refuses a write whose configuration could change

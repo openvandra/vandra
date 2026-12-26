@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // changeWait is how long a membership change may take, a new voter's

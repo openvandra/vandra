@@ -1,4 +1,4 @@
-import { type CommandOutcome, Failure, Stopped, Uncertain } from "@bowl42/keywire/state";
+import { type CommandOutcome, Failure, Stopped, Uncertain } from "@openvandra/keywire/state";
 import type { AppCommands, SentFile } from "@vandra/app";
 import type { DraftChoices } from "./draftChoices.ts";
 import { draftTitle } from "./projects.ts";

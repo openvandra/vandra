@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 const endpointUsage = "usage: vandra endpoint add|remove <url> | list [--dir DIR]"

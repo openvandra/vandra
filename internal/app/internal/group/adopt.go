@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
 type ancestor struct {

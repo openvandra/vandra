@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 func TestRecoveryPolicyBarrier(t *testing.T) {

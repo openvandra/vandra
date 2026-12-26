@@ -1,6 +1,6 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import type { NodeIdentity, SessionUsage as SessionUsageRow } from "@vandra/app";
 import {
   AGENT_COMMANDS,

@@ -3,7 +3,7 @@ package app
 import (
 	"errors"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // engineWith is p as agent answers bridges with it: never a bridge itself,

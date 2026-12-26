@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/provider"
+	"github.com/openvandra/vandra/internal/provider"
 )
 
 var (

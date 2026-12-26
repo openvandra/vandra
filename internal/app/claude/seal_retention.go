@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 type sealedFile struct {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/fakeacp"
+	"github.com/openvandra/vandra/internal/app/internal/fakeacp"
 )
 
 type recorder struct {

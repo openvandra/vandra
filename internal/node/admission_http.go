@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/admission"
+	"github.com/openvandra/vandra/internal/admission"
 )
 
 func (a *admissions) hasHTTP() bool {

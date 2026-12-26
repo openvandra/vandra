@@ -1,5 +1,5 @@
-import type { Owner, PeerState, Reaching } from "@bowl42/keywire";
-import type { Remote, RemoteState } from "@bowl42/keywire/state";
+import type { Owner, PeerState, Reaching } from "@openvandra/keywire";
+import type { Remote, RemoteState } from "@openvandra/keywire/state";
 import { expect, it, vi } from "vitest";
 import type { Device } from "./device.ts";
 import { type Network, openNetwork } from "./network.ts";

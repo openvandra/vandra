@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { answerReview, type Review } from "@vandra/app";
 import { useState } from "react";
 import {

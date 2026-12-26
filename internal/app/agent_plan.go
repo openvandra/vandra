@@ -8,11 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentcatalog"
-	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
-	"github.com/Bowl42/vandra/internal/app/internal/agentops"
-	"github.com/Bowl42/vandra/internal/app/internal/netroute"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/agentcatalog"
+	"github.com/openvandra/vandra/internal/app/internal/agentfind"
+	"github.com/openvandra/vandra/internal/app/internal/agentops"
+	"github.com/openvandra/vandra/internal/app/internal/netroute"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // installerEnv are the variables an installer is given of the Node's:

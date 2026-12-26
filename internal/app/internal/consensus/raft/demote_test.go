@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // A voter demoted in a joint change still votes until raft leaves the

@@ -1,3 +1,4 @@
+import { fromBinary } from "@bufbuild/protobuf";
 import {
   dialGuest,
   dialGuestRelay,
@@ -7,9 +8,14 @@ import {
   type Roster,
   TokenKind,
   verifyToken,
-} from "@bowl42/keywire";
-import { Failure, type Mirror, type Remote, type RemoteState, State } from "@bowl42/keywire/state";
-import { fromBinary } from "@bufbuild/protobuf";
+} from "@openvandra/keywire";
+import {
+  Failure,
+  type Mirror,
+  type Remote,
+  type RemoteState,
+  State,
+} from "@openvandra/keywire/state";
 import {
   DOMAIN,
   type Reach,

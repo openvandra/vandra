@@ -3,7 +3,7 @@ package app
 import (
 	"encoding/binary"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 )

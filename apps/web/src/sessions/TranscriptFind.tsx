@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import type { Item, TranscriptMatch } from "@vandra/app";
 import { useEffect, useRef, useState } from "react";
 import { agentTurnFolds } from "@/components/agent-turn";

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/bridgeconv"
 )
 
 // minVersion is the oldest Codex whose rollouts record items by the ids

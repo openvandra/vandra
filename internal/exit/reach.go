@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 // Addresses is the only host information a redeemed grantee may refresh:

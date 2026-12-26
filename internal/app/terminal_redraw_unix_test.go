@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 func TestTerminalRepaintsTruncatedFullScreen(t *testing.T) {

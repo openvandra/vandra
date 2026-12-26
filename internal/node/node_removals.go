@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 // removeOwnerWithApp plans revoking target's verified linked desktop app key

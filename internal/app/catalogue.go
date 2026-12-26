@@ -3,8 +3,8 @@ package app
 import (
 	"context"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/app/internal/api"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/app/internal/api"
 )
 
 const catalogueQuery = "api.catalogue"

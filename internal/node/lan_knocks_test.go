@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Bowl42/keywire/go/discovery"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go/discovery"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // At its LAN listener a Node takes knocks from devices' apps, and from its

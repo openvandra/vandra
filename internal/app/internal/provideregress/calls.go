@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/broker"
+	"github.com/openvandra/vandra/internal/app/internal/broker"
 )
 
 var ErrPrepareFailed = errors.New("prepare_failed")

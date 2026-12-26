@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { type PathEntry, type PathInfo, PathKind, readPath } from "@vandra/app";
 import type { ReactNode } from "react";
 import type { BrowserFile, BrowserPage } from "@/components/browser";

@@ -12,10 +12,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
-	"github.com/Bowl42/vandra/internal/exit"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 // A Node started by a test runs this binary as its shipped plugins and as

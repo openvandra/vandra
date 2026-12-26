@@ -1,6 +1,6 @@
-import type { CommandOutcome, Remote } from "@bowl42/keywire/state";
 import { CheckmarkCircle02Icon, RefreshIcon, Settings01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { CommandOutcome, Remote } from "@openvandra/keywire/state";
 import { type Agent, AgentState, type AppCommands, ownProvidersOf } from "@vandra/app";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";

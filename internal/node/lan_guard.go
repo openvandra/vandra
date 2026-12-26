@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"net/netip"
 
-	"github.com/Bowl42/keywire/go/nodekit/lan"
+	"github.com/openvandra/keywire/go/nodekit/lan"
 )
 
 func lanGuard(next http.Handler) http.Handler {

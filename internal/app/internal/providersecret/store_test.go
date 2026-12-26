@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/plugin"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
 )
 
 func TestRetention(t *testing.T) {

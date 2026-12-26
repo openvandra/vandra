@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // Codex may keep a loaded thread's provider through any resume; the session

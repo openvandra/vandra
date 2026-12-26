@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/agentfind"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Installed is an Agent run from a program on disk, which an upgrade

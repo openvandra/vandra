@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/tail"
+	"github.com/openvandra/vandra/internal/app/internal/tail"
 )
 
 func TestTerminalAttachmentRestoresVisibleScreenWithoutKeystrokes(t *testing.T) {

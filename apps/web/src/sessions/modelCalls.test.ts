@@ -1,5 +1,5 @@
-import type { Row } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import type { Row } from "@openvandra/keywire/state";
 import { ModelCallSchema, ModelCallsSchema } from "@vandra/app";
 import { describe, expect, it } from "vitest";
 import { cacheShare, callsOf } from "./modelCalls.ts";

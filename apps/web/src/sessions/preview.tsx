@@ -1,6 +1,6 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { Folder01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import { type PathEntry, PathKind, readPath, scopedId } from "@vandra/app";
 import {
   type ComponentProps,

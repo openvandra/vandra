@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/admission"
+	"github.com/openvandra/vandra/internal/admission"
 )
 
 func init() {

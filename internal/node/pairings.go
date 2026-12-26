@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go/nodekit"
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/keywire/go/nodekit"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // pairingAppears bounds how long an answer to a code waits for its

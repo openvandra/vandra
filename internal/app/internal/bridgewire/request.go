@@ -10,7 +10,7 @@ import (
 
 	"github.com/Bowl42/modelwire/dialect/openai/responses"
 	"github.com/Bowl42/modelwire/neutral"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 const MaxItems = 20000

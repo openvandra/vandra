@@ -7,12 +7,12 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/acpagent"
-	"github.com/Bowl42/vandra/internal/app/agentplugin"
-	"github.com/Bowl42/vandra/internal/app/agyacp"
-	"github.com/Bowl42/vandra/internal/app/agyplan"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/acpagent"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
+	"github.com/openvandra/vandra/internal/app/agyacp"
+	"github.com/openvandra/vandra/internal/app/agyplan"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 type agent struct {

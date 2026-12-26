@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import { PastSessionSchema, ProjectSchema, SessionSchema } from "@vandra/app";
 import { expect, it } from "vitest";
 import { Latency } from "../node/latency.ts";

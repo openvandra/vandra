@@ -7,8 +7,8 @@ import (
 	"github.com/Bowl42/modelwire/dialect/anthropic"
 	"github.com/Bowl42/modelwire/dialect/openai/responses"
 	"github.com/Bowl42/modelwire/neutral"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 // Error is a bridge's failure as api's own error would say it, for the

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app/acp"
 )
 
 // A replay of many pictures in one message keeps them within the bounds a

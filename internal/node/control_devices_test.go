@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
+	"github.com/openvandra/keywire/go"
 )
 
 func deviceList(t *testing.T, dir string) []Device {

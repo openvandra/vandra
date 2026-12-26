@@ -1,6 +1,6 @@
 package exit
 
-import "github.com/Bowl42/vandra/internal/apppb"
+import "github.com/openvandra/vandra/internal/apppb"
 
 // LendingPolicy includes the Node's latest observations for this agent.
 type LendingPolicy struct {

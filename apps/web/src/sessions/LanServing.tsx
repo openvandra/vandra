@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { Wifi01Icon } from "@hugeicons/core-free-icons";
+import type { Remote } from "@openvandra/keywire/state";
 import { decodeLan, LAN } from "@vandra/app";
 import { useCollection } from "../node/hooks.ts";
 import { useMasking } from "../shared/Masked.tsx";

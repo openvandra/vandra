@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/broker"
+	"github.com/openvandra/vandra/internal/app/internal/broker"
 )
 
 func respondingProcess(t *testing.T, host *Host, reply string) *Process {

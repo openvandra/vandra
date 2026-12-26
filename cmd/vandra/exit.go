@@ -14,10 +14,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/bridge"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/bridge"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 func defaultExitDir() string { return filepath.Join(defaultDir(), "exit") }

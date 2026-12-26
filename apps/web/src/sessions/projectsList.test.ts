@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { create } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   type HourUsage,
   HourUsageSchema,

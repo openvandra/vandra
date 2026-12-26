@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Bowl42/vandra/scripts/internal/release"
+	"github.com/openvandra/vandra/scripts/internal/release"
 )
 
 func main() {

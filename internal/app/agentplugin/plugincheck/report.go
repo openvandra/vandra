@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Bowl42/vandra/internal/app/agentplugin"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
 )
 
 // report tells what each step came to, a line each, as it is known.

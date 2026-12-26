@@ -3,7 +3,7 @@ package app
 import (
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // envelope is how a message reaches the agent of the session it is for:

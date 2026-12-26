@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/vandra/internal/app/internal/fakemodel"
+	"github.com/openvandra/vandra/internal/app/internal/fakemodel"
 )
 
 func post(t *testing.T, url, body string) *http.Response {

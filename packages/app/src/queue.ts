@@ -1,5 +1,5 @@
-import type { Row } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { Row } from "@openvandra/keywire/state";
 import {
   type FlowStep,
   type QueuedMessage,

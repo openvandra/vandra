@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/acp"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/acp"
 )
 
 // Ledger lists the transcripts kept here: ACP keeps no record a Node

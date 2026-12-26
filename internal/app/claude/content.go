@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // maxImage bounds an image sent to the model as one: the API takes up to

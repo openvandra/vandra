@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Keep the physical FIFO intact until dispatch. A policy change therefore

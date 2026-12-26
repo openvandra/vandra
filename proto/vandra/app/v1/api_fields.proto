@@ -4,7 +4,7 @@ package vandra.app.v1;
 
 import "google/protobuf/descriptor.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // Field options of the API's requests, read with the declarations in
 // api.proto.

@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package vandra.app.v1;
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // The Nodes of a Network register at the same relays: each asks the others
 // for the list they hold and takes it if newer. A Node whose relays were

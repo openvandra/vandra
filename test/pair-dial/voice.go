@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Bowl42/keywire/go/state"
+	"github.com/openvandra/keywire/go/state"
 	"google.golang.org/protobuf/encoding/protowire"
 )
 

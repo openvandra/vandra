@@ -2,8 +2,8 @@ package main
 
 import (
 	"errors"
-	"github.com/Bowl42/vandra/internal/admission"
-	"github.com/Bowl42/vandra/internal/admission/oidc"
+	"github.com/openvandra/vandra/internal/admission"
+	"github.com/openvandra/vandra/internal/admission/oidc"
 	"os"
 )
 

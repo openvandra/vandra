@@ -1,5 +1,5 @@
-import type { Remote, RowChanges } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { Remote, RowChanges } from "@openvandra/keywire/state";
 import {
   AGENTS,
   ANTIGRAVITY,

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // The test binary doubles as a fake Claude Code: with fakeEnv set it speaks

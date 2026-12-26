@@ -3,8 +3,8 @@ package exit
 import (
 	"context"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/bridge"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/bridge"
 )
 
 // engine resolves what answers a bridge here: agent, which must answer

@@ -1,4 +1,3 @@
-import type { Remote } from "@bowl42/keywire/state";
 import {
   ArrowDown01Icon,
   Download04Icon,
@@ -8,6 +7,7 @@ import {
   RefreshIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Remote } from "@openvandra/keywire/state";
 import {
   checkUpdate,
   decodeStartSettings,

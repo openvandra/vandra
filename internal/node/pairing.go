@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/nodekit"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/nodekit"
 )
 
 // handoffTTL bounds how long a handoff invite stays usable.

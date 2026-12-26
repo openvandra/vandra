@@ -1,4 +1,4 @@
-import type { MirrorCopy } from "@bowl42/keywire/state";
+import type { MirrorCopy } from "@openvandra/keywire/state";
 import { Held } from "./held.ts";
 import { MIRROR_TIMES, MIRRORS, transaction } from "./storage.ts";
 

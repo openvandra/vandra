@@ -1,5 +1,5 @@
-import type { LogSubscription, Remote } from "@bowl42/keywire/state";
 import { fromBinary } from "@bufbuild/protobuf";
+import type { LogSubscription, Remote } from "@openvandra/keywire/state";
 import { type Item, LiveEntrySchema } from "./gen/vandra/app/v1/app_pb.ts";
 
 export const liveLog = (session: string) => `live-log/${session}`;

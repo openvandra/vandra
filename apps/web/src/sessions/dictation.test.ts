@@ -1,4 +1,4 @@
-import { Failure } from "@bowl42/keywire/state";
+import { Failure } from "@openvandra/keywire/state";
 import type { Dictation, DictationChannel } from "@vandra/app";
 import { expect, test } from "vitest";
 import { DictationError, reasonOf, startTake, type Words } from "./dictation.ts";

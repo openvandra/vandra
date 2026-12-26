@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/router"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/router"
 )
 
 // RouterPlugin declares a stdio router command.

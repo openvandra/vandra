@@ -9,8 +9,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/bridgeconv"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/internal/bridgeconv"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // maxPoints bounds the stops a run keeps to be taken back to.

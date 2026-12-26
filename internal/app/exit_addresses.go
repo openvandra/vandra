@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/exit"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/exit"
 )
 
 func (a *App) refreshExitAddresses(ctx context.Context, cl *state.Client, connected *apppb.Exit) {

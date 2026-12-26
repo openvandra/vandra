@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // mcpWait bounds a call waiting for the turn making it to be served: past

@@ -1,5 +1,5 @@
-import type { FeedHandler, Remote } from "@bowl42/keywire/state";
 import { create, toBinary } from "@bufbuild/protobuf";
+import type { FeedHandler, Remote } from "@openvandra/keywire/state";
 import { expect, test } from "vitest";
 import { EventSchema, followEvents } from "./events.ts";
 

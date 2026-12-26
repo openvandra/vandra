@@ -1,5 +1,5 @@
-import { KeywireError, Roster } from "@bowl42/keywire";
 import { fromBinary } from "@bufbuild/protobuf";
+import { KeywireError, Roster } from "@openvandra/keywire";
 import { AddSharedSchema, DOMAIN, encodeShareLink } from "@vandra/app";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Device } from "../node/device.ts";

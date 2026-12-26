@@ -3,8 +3,8 @@ package app
 import (
 	"errors"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // exitDefault names, for s through an Exit with no model chosen, the

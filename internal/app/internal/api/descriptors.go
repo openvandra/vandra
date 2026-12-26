@@ -5,10 +5,10 @@ import (
 	"io"
 	"sync"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	protosource "github.com/Bowl42/vandra/proto"
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/protoutil"
+	"github.com/openvandra/vandra/internal/apppb"
+	protosource "github.com/openvandra/vandra/proto"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"

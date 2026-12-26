@@ -3,7 +3,7 @@ package app
 import (
 	"sync"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentfind"
+	"github.com/openvandra/vandra/internal/app/internal/agentfind"
 )
 
 // changing marks agents and an installation as an operation's to change

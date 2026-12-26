@@ -8,8 +8,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Why a read gave nothing: each is logged once, never with agy's output.

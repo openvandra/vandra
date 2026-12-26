@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/browser"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/app/browser"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func TestBrowserQualityIsTheMostFrugalOfThoseLooking(t *testing.T) {

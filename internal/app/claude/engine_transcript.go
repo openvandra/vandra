@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Claude Code takes a conversation's history only by resuming a

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // noFork is an agent that cannot continue a copy of a conversation.

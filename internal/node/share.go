@@ -1,7 +1,7 @@
 package node
 
 import (
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // shareNetwork tells the application how other Networks see and reach this

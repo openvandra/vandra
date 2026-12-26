@@ -11,9 +11,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/exit"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/exit"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 const exitsUsage = "usage: vandra exits [--dir DIR] | exits add [--dir DIR] [--address IP:PORT ...] <offer code or -> | exits remove [--dir DIR] <id prefix>"

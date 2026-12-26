@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/cloudflare"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/cloudflare"
 )
 
 // cloudflareDeployer deploys the Worker this build carries through the

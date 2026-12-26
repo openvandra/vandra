@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 func runAppKey(args []string) error {

@@ -1,4 +1,4 @@
-import type { ReadBlobOptions } from "@bowl42/keywire/state";
+import type { ReadBlobOptions } from "@openvandra/keywire/state";
 import { expect, test, vi } from "vitest";
 import { ImageCache } from "./imageCache.ts";
 

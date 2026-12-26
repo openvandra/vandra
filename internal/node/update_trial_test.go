@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
-	"github.com/Bowl42/vandra/internal/node/selfupdate"
+	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/node/selfupdate"
 )
 
 // TestMain has the test binary be a release under trial, which does what

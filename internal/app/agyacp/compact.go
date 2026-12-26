@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/acpagent"
 )
 
 // Compact has agy summarize s's context by its own /compact on the session's

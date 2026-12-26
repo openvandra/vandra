@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/agentprocess"
+	"github.com/openvandra/vandra/internal/app/internal/agentprocess"
 )
 
 // Spec is an installer to run: argv run directly, never through a shell,

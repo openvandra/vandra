@@ -997,7 +997,7 @@ const file_vandra_app_v1_prompts_proto_rawDesc = "" +
 	"\x10PromptWithdrawal\x12!\n" +
 	"\x1dPROMPT_WITHDRAWAL_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cPROMPT_WITHDRAWAL_SUPERSEDED\x10\x01\x12\x1e\n" +
-	"\x1aPROMPT_WITHDRAWAL_ARCHIVED\x10\x02B)Z'github.com/Bowl42/vandra/internal/apppbb\x06proto3"
+	"\x1aPROMPT_WITHDRAWAL_ARCHIVED\x10\x02B-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
 var (
 	file_vandra_app_v1_prompts_proto_rawDescOnce sync.Once

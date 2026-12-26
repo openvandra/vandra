@@ -4,7 +4,7 @@ package vandra.app.v1;
 
 import "vandra/app/v1/events.proto";
 
-option go_package = "github.com/Bowl42/vandra/internal/apppb";
+option go_package = "github.com/openvandra/vandra/internal/apppb";
 
 // Store only the forward direction. Only PARENT and STARTED_BY are written today.
 enum SessionEdgeType {

@@ -1,4 +1,4 @@
-import { generateSealedKeypair } from "@bowl42/keywire";
+import { generateSealedKeypair } from "@openvandra/keywire";
 import { afterEach, expect, it, vi } from "vitest";
 import { deviceStore, loadDevice, nodeURL } from "./device.ts";
 import { forgetDevice } from "./roster.ts";

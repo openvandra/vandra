@@ -1,6 +1,6 @@
-import relay, { type Env } from "@bowl42/keywire-relay-cloudflare";
+import relay, { type Env } from "@openvandra/keywire-relay-cloudflare";
 
-export { DiscoveryDirectoryObject, RelayNetwork } from "@bowl42/keywire-relay-cloudflare";
+export { DiscoveryDirectoryObject, RelayNetwork } from "@openvandra/keywire-relay-cloudflare";
 
 // DEPLOYMENT names the upload, as the Node deploying it set it: a health
 // check reports it, so that an answer from the Worker as it was before,

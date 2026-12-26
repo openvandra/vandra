@@ -4,7 +4,7 @@ package agentfind
 import (
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // The bounds of finding, which keep it from scanning the home directory.

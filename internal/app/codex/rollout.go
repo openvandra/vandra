@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 var errSkipped = errors.New("codex: record not shown")

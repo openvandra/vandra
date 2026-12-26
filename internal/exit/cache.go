@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // MinCacheTokens is the least prompt cache, read and written, a window

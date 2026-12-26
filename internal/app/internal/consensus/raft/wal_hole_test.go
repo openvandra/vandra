@@ -7,7 +7,7 @@ import (
 	etcdraft "go.etcd.io/raft/v3"
 	pb "go.etcd.io/raft/v3/raftpb"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 var holeMeta = meta{epoch: consensus.Epoch{N: 1, Node: 1}, self: 1, conf: &pb.ConfState{Voters: []uint64{1}},

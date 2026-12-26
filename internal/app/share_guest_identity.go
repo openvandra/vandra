@@ -3,8 +3,8 @@ package app
 import (
 	"bytes"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/apppb"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 func guestIdentity(s *apppb.Share, peer keywire.Peer) *apppb.Guest {

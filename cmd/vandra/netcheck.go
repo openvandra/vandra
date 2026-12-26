@@ -9,8 +9,8 @@ import (
 	"os"
 	"text/tabwriter"
 
-	"github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/node"
+	"github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/node"
 )
 
 func runNetcheck(args []string) error {

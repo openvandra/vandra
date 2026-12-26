@@ -1,4 +1,4 @@
-import type { BlobStreamSource } from "@bowl42/keywire/state";
+import type { BlobStreamSource } from "@openvandra/keywire/state";
 
 // piece bounds what the source gives at once: keywire takes no piece past
 // its chunk size, at least 64 KiB, and a browser reads a file in pieces

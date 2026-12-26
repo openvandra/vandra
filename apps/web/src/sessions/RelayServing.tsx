@@ -1,5 +1,5 @@
-import type { Remote } from "@bowl42/keywire/state";
 import { GlobeIcon } from "@hugeicons/core-free-icons";
+import type { Remote } from "@openvandra/keywire/state";
 import { useMasking } from "../shared/Masked.tsx";
 import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";

@@ -1,4 +1,4 @@
-import { type BlobRead, Failure, type ReadBlobOptions } from "@bowl42/keywire/state";
+import { type BlobRead, Failure, type ReadBlobOptions } from "@openvandra/keywire/state";
 
 // BlobReads reads blobs as streams, as a Remote does.
 export interface BlobReads {

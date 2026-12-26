@@ -28,7 +28,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Bowl42/vandra/internal/app/internal/uri"
+	"github.com/openvandra/vandra/internal/app/internal/uri"
 )
 
 // Name is which tag a Tag is.

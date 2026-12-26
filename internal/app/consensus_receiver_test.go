@@ -5,14 +5,14 @@ import (
 	"errors"
 	"testing"
 
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/keywire/go/state"
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
-	"github.com/Bowl42/vandra/internal/app/internal/consensus/raft"
-	consgroup "github.com/Bowl42/vandra/internal/app/internal/group"
-	"github.com/Bowl42/vandra/internal/app/internal/groupnet"
-	"github.com/Bowl42/vandra/internal/app/internal/registrar"
-	"github.com/Bowl42/vandra/internal/apppb"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/keywire/go/state"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus/raft"
+	consgroup "github.com/openvandra/vandra/internal/app/internal/group"
+	"github.com/openvandra/vandra/internal/app/internal/groupnet"
+	"github.com/openvandra/vandra/internal/app/internal/registrar"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // manyNodes is a Network whose Nodes are given.

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app/internal/consensus"
+	"github.com/openvandra/vandra/internal/app/internal/consensus"
 )
 
 // Stamp is proof that a majority confirmed a leader at Index in Epoch.

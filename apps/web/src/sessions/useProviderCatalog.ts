@@ -1,4 +1,4 @@
-import type { Remote } from "@bowl42/keywire/state";
+import type { Remote } from "@openvandra/keywire/state";
 import { listProviderCatalog, type ProviderCatalog } from "@vandra/app";
 import { useEffect, useState } from "react";
 

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Bowl42/vandra/internal/app/internal/api"
+	"github.com/openvandra/vandra/internal/app/internal/api"
 )
 
 func main() {

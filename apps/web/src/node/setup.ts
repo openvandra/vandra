@@ -1,5 +1,5 @@
-import { isKeywireError } from "@bowl42/keywire";
-import { type DeviceStore, pairDevice, type StoredDevice } from "@bowl42/keywire/nodekit";
+import { isKeywireError } from "@openvandra/keywire";
+import { type DeviceStore, pairDevice, type StoredDevice } from "@openvandra/keywire/nodekit";
 import { DOMAIN } from "@vandra/app";
 import { linkOfHash } from "../sessions/route.ts";
 import { t } from "../shared/messages.ts";

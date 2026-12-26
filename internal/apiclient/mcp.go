@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/Bowl42/vandra/internal/mcp"
+	"github.com/openvandra/vandra/internal/mcp"
 )
 
 // ServeMCP serves the Model Context Protocol over in and out, as an MCP

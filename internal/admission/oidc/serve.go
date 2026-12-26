@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/admission"
+	"github.com/openvandra/vandra/internal/admission"
 )
 
 func Serve(in io.Reader, out io.Writer) error {

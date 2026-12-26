@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Bowl42/vandra/internal/app"
-	"github.com/Bowl42/vandra/internal/app/acpagent"
+	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/acpagent"
 )
 
 // History never imports sessions from the installation shared with the terminal.

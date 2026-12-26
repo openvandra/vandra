@@ -1,4 +1,4 @@
-import { Uncertain } from "@bowl42/keywire/state";
+import { Uncertain } from "@openvandra/keywire/state";
 import { expect, it, vi } from "vitest";
 import { flowRun, startConversation, uncertainCode } from "./startConversation.ts";
 

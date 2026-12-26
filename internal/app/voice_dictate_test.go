@@ -10,8 +10,8 @@ import (
 
 	"github.com/Bowl42/hark"
 	"github.com/Bowl42/hark/engine/mock"
-	keywire "github.com/Bowl42/keywire/go"
-	"github.com/Bowl42/vandra/internal/apppb"
+	keywire "github.com/openvandra/keywire/go"
+	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 

@@ -10,7 +10,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/Bowl42/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app"
 )
 
 // The wakeups a session schedules, with ScheduleWakeup, CronCreate or

@@ -1,7 +1,7 @@
 package app
 
 import (
-	keywire "github.com/Bowl42/keywire/go"
+	keywire "github.com/openvandra/keywire/go"
 )
 
 // Origin is who a request comes from, as this Node established it: from
