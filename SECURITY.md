@@ -49,16 +49,19 @@ The following are in scope as security issues:
   macOS code-signature and Team ID verification during self-update.
 - **Relay, Exit, and guest boundaries**: Breaking end-to-end encryption or
   Network membership checks on a relay, escaping guest share restrictions,
-  crossing Exit grant or isolation boundaries, leaving borrowed-turn secrets
-  unencrypted on disk where disk protection applies, or leaking stored agent or
-  provider credentials.
+  crossing Exit grant or isolation boundaries, bypassing Claude Code sealed
+  snapshot encryption or RAM-backed Exit storage when active on macOS or
+  Linux, or leaking stored agent or provider credentials.
 
 ## Out of Scope
 
 - **Agent plugins**: Plugins run unsandboxed as the Node's OS user and inherit
   its environment; only add plugins you trust.
-- **Lender visibility on an Exit**: Whoever controls a lending machine can read
-  a live borrowed turn's memory on that machine.
+- **Exit host and fallback limits**: Whoever controls a lending machine can
+  read a live borrowed turn's memory on that machine. Plaintext disk fallback
+  (on Windows, or when macOS/Linux RAM storage or vault setup fails) and
+  unencrypted Linux swap are documented limitations rather than enforced
+  security boundaries in default mode.
 - **Plain HTTP on a LAN**: `--lan` and `--lan-api` serve unencrypted HTTP by
   design and are intended only for trusted local networks.
 - **Third-party coding agents**: Vulnerabilities in external agent tools
