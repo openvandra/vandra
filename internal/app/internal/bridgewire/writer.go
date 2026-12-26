@@ -19,8 +19,11 @@ import (
 type API = dialect.API[neutral.Request, neutral.Response, neutral.Event]
 
 // Bridge events do not report every usage count, nor usage before content.
-// Leave those fields unstated instead of inventing zero counts.
-var losses = dialect.WithResponseLoss("usage_unstated")
+// Leave those fields unstated instead of inventing zero counts. A count the
+// API has no field for is left out as well: a streamed Messages answer, and
+// any Responses one, tells five-minute and one-hour cache writes only in
+// total, and refusing the split would cost the answer its end.
+var losses = dialect.WithResponseLoss("usage_unstated", "usage_field")
 
 // Writer converts bridge events into sequential neutral parts. Content is bounded
 // even for streaming: Responses includes complete items in its final event.
