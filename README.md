@@ -370,8 +370,7 @@ instructions.
 
 ## License
 
-[AGPL-3.0](LICENSE). Contributions require signing the contributor license
-agreement; see [CONTRIBUTING.md](CONTRIBUTING.md).
+[AGPL-3.0](LICENSE). Contributions are accepted under the same license.
 
 Run `vandra licenses` offline to read the [Vandra license and third-party
 notices](cmd/vandra/LICENSES.txt) for the Node's Go dependencies.

@@ -131,7 +131,8 @@ with your change; `make generated` fails if generated code is stale or unstaged.
   links, local paths, and personal information before posting logs or
   screenshots in issues or pull requests.
 
-## Contributor License Agreement
+## License of contributions
 
-Contributions require a signed contributor license agreement (CLA). It allows
-the project to be relicensed or offered under additional licenses later.
+There is no agreement to sign. By submitting a contribution, you agree to
+license it under the project's [AGPL-3.0](LICENSE) license, and you confirm
+that you have the right to do so. You keep the copyright to your work.
