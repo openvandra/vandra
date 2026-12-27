@@ -18,14 +18,14 @@ func TestPairingDenyAndTimeout(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			published := &publications{}
-			n := startWith(t, shortDir(t), Config{pairTimeout: 500 * time.Millisecond, hooks: published.hooks()})
+			n := startWith(t, shortDir(t), Config{pairTimeout: 2 * time.Second, hooks: published.hooks()})
 			kp, _ := keywire.GenerateKeypair()
 			c := client(t, n.network, kp)
 			attempt := beginPair(t, n, c, n.secret)
+			// Publishing sends the latest list, so a deny or timeout that
+			// came first would leave the pairing never shown.
+			eventually(t, func() bool { return len(published.pending()) == 1 })
 			if deny {
-				// Publishing sends the latest list, so a deny that came
-				// first would leave the pairing never shown.
-				eventually(t, func() bool { return len(published.pending()) == 1 })
 				answerCode(t, n.dir, attempt.code, false)
 			}
 			if conn, err := attempt.finish(t); err == nil {

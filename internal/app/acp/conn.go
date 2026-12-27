@@ -13,6 +13,7 @@ import (
 	"io"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,6 +31,8 @@ const (
 	// cancelGrace is how long a cancelled prompt waits for the agent to
 	// end its turn before giving up on it.
 	cancelGrace = 5 * time.Second
+	// writeGrace is how long a write may still take once its ctx has ended.
+	writeGrace = time.Second
 
 	codeMethodNotFound = -32601
 	codeInvalidParams  = -32602
@@ -577,8 +580,9 @@ func (c *Conn) reply(id json.RawMessage, result any, rpcErr *RPCError) {
 	}
 }
 
-// write writes m, giving up when ctx ends first. A message ctx ends in
-// the middle of cannot be taken back, so that ends the connection, which
+// write writes m, giving up when ctx ends first. A write under way then
+// gets writeGrace to finish: the agent may have taken the whole message.
+// One still stuck cannot be taken back, so it ends the connection, which
 // also ends the write.
 func (c *Conn) write(ctx context.Context, m any) error {
 	b, err := json.Marshal(m)
@@ -605,13 +609,35 @@ func (c *Conn) write(ctx context.Context, m any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Exactly one of the write and its time limit settles it, and either
+	// closes the connection before wsem lets another message follow.
+	var settled atomic.Bool
+	written := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
-		c.Close(fmt.Errorf("acp: a message was left half written: %w", ctx.Err()))
+		select {
+		case <-written:
+		case <-time.After(writeGrace):
+			if settled.CompareAndSwap(false, true) {
+				c.Close(fmt.Errorf("acp: a message was left half written: %w", ctx.Err()))
+			}
+		}
 	})
+	defer stop()
 	_, err = c.w.Write(b)
-	if !stop() {
+	inTime := settled.CompareAndSwap(false, true)
+	close(written)
+	if !inTime {
+		<-c.done
 		return c.Err()
 	}
+	if err == nil {
+		return nil
+	}
+	if ended := ctx.Err(); ended != nil {
+		c.Close(fmt.Errorf("acp: a message was left half written: %w", ended))
+		return c.Err()
+	}
+	c.Close(err)
 	return err
 }
 
