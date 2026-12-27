@@ -177,6 +177,9 @@ mount(() => {
     // The device is read before the old machine is left.
     await later((await Storage.getItem("slow-switch")) === node ? 3000 : 400);
     if (await once("fail-switch")) throw new Error("Synthetic switch failure");
+    const { nodeId, projects: previous, sessions, sidebarNodes } = client.snapshot;
+    const next = machine(node as keyof typeof projects);
+    const returning = sidebarNodes.find((entry) => entry.key === node);
     client.worktrees.attach(undefined);
     update({ connected: false, projects: [], sessions: [], agents: [] });
     await later(100);
@@ -184,7 +187,11 @@ mount(() => {
     update({
       connected: true,
       agents: [agent],
-      ...machine(node as keyof typeof projects),
+      ...next,
+      sessions: returning?.sessions ?? next.sessions,
+      sidebarNodes: [
+        { key: nodeId, name: nodeId, resource: nodeId, projects: previous, sessions, requests: [] },
+      ],
     });
   };
   client.projectBranch = async () => "feature/open";

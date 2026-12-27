@@ -9,8 +9,12 @@ import { machine, paired, resumed } from "./resume-machines.ts";
 import { COMMAND_TIMEOUT_MS } from "./timeout.ts";
 import { toldOn } from "./told-mirror.ts";
 
-for (const accepted of [false, true]) {
-  test(`an outcome check consumes a late fork ${accepted ? "acceptance" : "rejection"} once`, async () => {
+for (const [accepted, interrupted] of [
+  [false, false],
+  [false, true],
+  [true, true],
+]) {
+  test(`${interrupted ? "an interrupted" : "a completed"} outcome check consumes a late fork ${accepted ? "acceptance" : "rejection"} once`, async () => {
     const clock = installFakeClock();
     const wire = createBlackholeRemote();
     const commands = new ForkCommands(() => ({ remote: wire.remote, current: () => true }));
@@ -24,11 +28,11 @@ for (const accepted of [false, true]) {
       expect(wire.calls[1]!.kind).toBe("outcome");
       wire.calls[0]!.resolve(accepted ? { accepted } : { accepted, message: "Fork refused" });
       await clock.advance(0);
+      if (interrupted) wire.calls[1]!.reject(new Error("Lookup interrupted"));
+      else wire.calls[1]!.resolve({ state: "pending", epoch: Uint8Array.of(1) });
       if (accepted) {
-        wire.calls[1]!.reject(new Error("Lookup interrupted"));
         expect(await checking).toBe(fromBinary(API.sessionCreate.input, wire.calls[0]!.data!).id);
       } else {
-        wire.calls[1]!.resolve({ state: "pending", epoch: Uint8Array.of(1) });
         await expect(checking).rejects.toThrow("Fork refused");
       }
       const fresh = fork();

@@ -317,6 +317,36 @@ test("each machine has its own project, whatever is pressed while one is left", 
   expect(app.storage().created).toBe('{"node":"laptop","path":"/laptop/app"}');
 });
 
+test("a mounted phone draft follows the sidebar project across the Node change and next frame", async () => {
+  const app = await open("./DraftPlaceProbe.tsx", {
+    ...outer,
+    storage: { "reject-message": "yes" },
+  });
+  await startNew(app);
+  await option(app, "Project");
+  await app.press("app");
+  await app.type(editor, "Synthetic message");
+  await app.press("role:button[Send]");
+  await app.waitFor("Error: Synthetic delivery failure");
+  expect(app.storage().created).toBe('{"node":"laptop","path":"/laptop/app"}');
+  expect(app.storage()["sent-origin"]).toBe("laptop/made-1");
+  await option(app, "Machine");
+  await app.press("server");
+  await app.waitFor("Starts on server, outside any project");
+  await app.press("label:Toggle Sidebar");
+  await app.press("role:button[New conversation in site]");
+  // Wait for the destination frame, whether it restored a session or chose a new place.
+  await app.waitUntil(
+    () => !!app.count("id:made-place") || !!app.count("Starts in /laptop/site on laptop"),
+  );
+  await sent(app);
+  expect(app.storage().created).toBe('{"node":"laptop","path":"/laptop/site"}');
+  expect(app.storage()["conversations-made"]).toBe("2");
+  expect(app.storage()["sent-origin"]).toBe("laptop/made-2");
+  expect(app.storage()["sent-to"]).toBe("made-2");
+  expect(app.storage().sent).toBe("Synthetic message");
+});
+
 test("a conversation whose message failed is used again, after leaving and coming back", async () => {
   const app = await open("./DraftPlaceProbe.tsx", {
     ...outer,

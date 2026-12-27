@@ -119,11 +119,17 @@ for (const [screen, size, over] of [
     const list = (open: boolean) =>
       until(`the list ${open ? "opens" : "closes"}`, (shows) => shows?.projects === open);
     const startNew = async () => {
+      const create = "role:button[New conversation]";
       if (over) {
         say({ tap: "projects" });
         await list(true);
+        // The bar reports the open request before the sheet has slid into view.
+        await app.waitUntil(() => {
+          const button = app.layout(create);
+          return !!button?.width && button.x >= 0 && button.x + button.width <= size[0];
+        });
       }
-      await app.press("role:button[New conversation]");
+      await app.press(create);
       await app.waitFor("What should we work on?");
       if (over) await list(false);
     };

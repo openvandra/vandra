@@ -19,9 +19,12 @@ import (
 // button. testdata/released-api holds what each release's api.proto
 // declares, a kind and a name to a line, * ending a prefix.
 
+const senders = `query|command|commandResult|openChannel|send|mirror|log|follow|feed|writeBlob|openBlob|CollectionStore`
+
 var (
 	apiRefRe = regexp.MustCompile(`\bAPI\.([A-Za-z]+)`)
-	sendRe   = regexp.MustCompile(`(\.|\.#)?\b(query|command|commandResult|openChannel|send|mirror|log|follow|feed|writeBlob|openBlob|CollectionStore)\s*(?:\?\.\s*)?[(<]`)
+	sendRe   = regexp.MustCompile(`(\.|\.#)?\b(` + senders + `)\s*(?:\?\.\s*)?[(<]`)
+	aliasRe  = regexp.MustCompile(`(?m)\b(?:const|let|var)\s+\w+\s*=\s*(?:\w+\.)+(` + senders + `)\s*(?:;|$)`)
 	defineRe = regexp.MustCompile(`(?:function|async|get|set)\s+#?$`)
 	// A definition's first parameter says its type.
 	parameterRe = regexp.MustCompile(`^[A-Za-z]+\??: `)
@@ -158,6 +161,8 @@ func TestNshNameScanCatches(t *testing.T) {
 		"nested command":      {`client.command<Map<string, Page<Item>>>("queue.remove", args)`, true},
 		"unclosed type":       {`client.query<Page<Result>("new.method", args)`, false},
 		"indirect generic":    {`const ask = client.query<Page<Result>>; ask(name, args)`, false},
+		"indirect method":     {`const ask = client.query; ask(name, args)`, false},
+		"quoted type":         {`client.query<Page<"a\">b">>("git.changes", args)`, true},
 		"collection type":     {`let store: CollectionStore<Page<Result>>;`, true},
 		"command as query":    {`client.query("queue.remove", args)`, false},
 		"declared as query":   {`client.query(declared(API.queueRemove).name, args)`, false},
@@ -253,6 +258,9 @@ func names(sources map[string]string, methods map[string]sent) (all []sent, unre
 				}
 			}
 		}
+		for _, m := range aliasRe.FindAllStringSubmatch(src, -1) {
+			unread = append(unread, file+" "+m[1]+" indirect call")
+		}
 		for _, at := range sendRe.FindAllStringSubmatchIndex(src, -1) {
 			if defineRe.MatchString(src[:at[0]]) || at[0] > 0 && src[at[0]] == '#' {
 				continue
@@ -342,9 +350,10 @@ func typeEnd(src string, start int) int {
 		c := src[i]
 		switch {
 		case quote != 0:
-			if c == '\\' {
+			switch c {
+			case '\\':
 				i++
-			} else if c == quote {
+			case quote:
 				quote = 0
 			}
 		case c == '"' || c == '\'' || c == '`':

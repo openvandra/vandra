@@ -20,8 +20,10 @@ function slowStorage() {
   let passing = 0;
   let failDrafts = false;
   let blocked: string | undefined;
+  let unreadable: string | undefined;
   Object.assign(Storage, {
     getItem: async (key: string) => {
+      if (key === unreadable) throw new Error("Outbox read failed.");
       if (writing.has(key)) early++;
       return kept.get(key) ?? null;
     },
@@ -41,6 +43,9 @@ function slowStorage() {
   });
   return {
     kept,
+    blockRead(key?: string) {
+      unreadable = key;
+    },
     blockOutbox(key?: string) {
       blocked = key;
     },
@@ -218,23 +223,25 @@ test("a Node removed and immediately readmitted cannot replay an old write", asy
   }
 });
 
+async function openStored(cluster: ReturnType<typeof install>) {
+  const client = new NativeClient(undefined, storedDrafts("removed"));
+  const count = cluster.connections.length;
+  const restoring = client.restore();
+  while (cluster.connections.length === count) await toldOn();
+  cluster.connections[count]!.link();
+  cluster.connections[count]!.tell();
+  await restoring;
+  await toldOn();
+  await toldOn();
+  return client;
+}
+
 test("a failed draft write keeps removed text through restart without replay or duplication", async () => {
   const a = machine(1, { s1: "One" });
   const machines = [a, machine(2, { other: "Elsewhere" })];
   const storage = slowStorage();
   const cluster = install(machines);
-  const open = async () => {
-    const client = new NativeClient(undefined, storedDrafts("removed"));
-    const count = cluster.connections.length;
-    const restoring = client.restore();
-    while (cluster.connections.length === count) await toldOn();
-    cluster.connections[count]!.link();
-    cluster.connections[count]!.tell();
-    await restoring;
-    await toldOn();
-    await toldOn();
-    return client;
-  };
+  const open = () => openStored(cluster);
   let client = await open();
   try {
     const node = hex(a.key);
@@ -273,6 +280,88 @@ test("a failed draft write keeps removed text through restart without replay or 
     expect(text()).toBe("unsent\n\nexisting");
     expect(storage.kept.has(key)).toBe(false);
     expect(cluster.connections.map(({ sent }) => sent)).toEqual([[], [], []]);
+  } finally {
+    await client.close();
+    storage.restore();
+    cluster.restore();
+  }
+});
+
+test("an interrupted removal restores only unsent text once before clearing the outbox", async () => {
+  const a = machine(1, { s1: "One" });
+  const b = machine(2, { other: "Elsewhere" });
+  const machines = [a, b];
+  const storage = slowStorage();
+  const cluster = install(machines);
+  let client = await openStored(cluster);
+  try {
+    const { ownKey, networkId } = client.snapshot;
+    const node = hex(a.key);
+    const key = outboxStorageKey(ownKey, node);
+    const draft = `${networkId}/new`;
+    await client.sendTo("s1", "accepted", [], false, node);
+    await client.sendTo("s1", "pending", [], false, node);
+    await client.network!.node(node)!.outbox!.drain();
+    await client.selectNode(hex(b.key));
+    const rows = JSON.parse(storage.kept.get(key)!);
+    rows[1].status = "pending";
+    const raw = JSON.stringify(rows);
+    storage.kept.set(key, raw);
+    // Stop removal after the marker but before the original array can be read.
+    storage.blockRead(key);
+    machines.shift();
+    await resumed({ client, cluster });
+    await beingStored(key);
+    await client.close();
+    expect(storage.kept.get(key)).toBe(raw);
+
+    machines.unshift(a);
+    storage.blockRead();
+    storage.failDrafts(true);
+    client = await openStored(cluster);
+    expect(client.drafts.take(draft)?.value).toEqual([{ text: "pending" }]);
+    expect(storage.kept.has(key)).toBe(true);
+    await client.close();
+
+    // This time the draft is durable, but the original array still cannot be erased.
+    storage.failDrafts(false);
+    storage.blockOutbox(key);
+    client = await openStored(cluster);
+    expect(storage.kept.get("native-drafts:removed")).toContain("pending");
+    await client.close();
+    storage.blockOutbox();
+    client = await openStored(cluster);
+    expect(client.drafts.take(draft)?.value).toEqual([{ text: "pending" }]);
+    expect(storage.kept.has(key)).toBe(false);
+    expect(cluster.connections.slice(1).flatMap(({ sent }) => sent)).toEqual([]);
+  } finally {
+    await client.close();
+    storage.restore();
+    cluster.restore();
+  }
+});
+
+test("an interrupted explicit discard never restores the old text as a draft", async () => {
+  const a = machine(1, { s1: "One" });
+  const storage = slowStorage();
+  const cluster = install([a]);
+  let client = await openStored(cluster);
+  try {
+    const { ownKey, networkId } = client.snapshot;
+    const node = hex(a.key);
+    const key = outboxStorageKey(ownKey, node);
+    await client.sendTo("s1", "discarded", [], false, node);
+    await client.close();
+    const rows = JSON.parse(storage.kept.get(key)!);
+    rows[0].status = "pending";
+    storage.kept.set(key, JSON.stringify(rows));
+    storage.blockOutbox(key);
+    await clearOutboxStorage(ownKey, node);
+    storage.blockOutbox();
+    client = await openStored(cluster);
+    expect(client.drafts.take(`${networkId}/new`)).toBe(undefined);
+    expect(storage.kept.has(key)).toBe(false);
+    expect(cluster.connections[1]!.sent).toEqual([]);
   } finally {
     await client.close();
     storage.restore();

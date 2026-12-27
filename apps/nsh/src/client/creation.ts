@@ -124,7 +124,10 @@ export class ForkCommands extends CommandTracker<string> {
           if (await recovery.check()) return id;
         } catch (cause) {
           // The original reply can settle the fork even if the lookup failed.
-          if (this.get(node, key, id)?.phase === "accepted") return id;
+          const reply = this.get(node, key, id);
+          if (reply?.phase === "accepted") return id;
+          if (reply?.phase === "rejected")
+            throw new Error(reply.error || "The Node refused the fork.");
           throw cause;
         } finally {
           this.takeLate(node, key, id);

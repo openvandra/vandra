@@ -90,6 +90,17 @@ async function eraseOutbox(key: string) {
 }
 
 type RecoverRemoved = (id: string, text: string) => Promise<boolean>;
+type QueuedText = { id: string; text: string };
+
+// Only unsent text survives, never commands, previews or old destinations.
+function removedText(messages: Unsent[], queued: QueuedText[] = []) {
+  const texts = new Map<string, string>();
+  const ids = new Set(messages.map((m) => m.sentId));
+  for (const m of messages)
+    if (m.status !== "accepted" && m.text) texts.set(m.sentId ?? m.id, m.text);
+  for (const row of queued) if (!ids.has(row.id) && row.text) texts.set(row.id, row.text);
+  return [...texts.values()].join("\n\n");
+}
 
 // An outbox is an array. A removed Node may instead have a text-only record
 // while the draft store is unavailable. It can never be resumed as a command.
@@ -104,7 +115,7 @@ function removedDraft(raw: string | null): { removed: string; text: string } | u
 export async function clearOutboxStorage(
   ownKey: string,
   nodeKey: string,
-  recover?: { text(messages: Unsent[]): string; save: RecoverRemoved },
+  recover?: { queued: QueuedText[]; save: RecoverRemoved },
 ): Promise<void> {
   if (!ownKey || !nodeKey) return;
   const key = outboxStorageKey(ownKey, nodeKey);
@@ -113,11 +124,11 @@ export async function clearOutboxStorage(
   // removal separately and retain any earlier text awaiting recovery.
   const marker = recover ? await Storage.getItem(removalKey(key)).catch(() => null) : null;
   try {
-    if (marker === null) await Storage.setItem(removalKey(key), "1");
+    if (marker === null) await Storage.setItem(removalKey(key), recover ? "1" : "discard");
   } catch {
     uncleared.add(key);
   }
-  if (recover) {
+  if (recover && marker !== "discard") {
     let messages = last;
     let held: ReturnType<typeof removedDraft>;
     if (!messages?.length) {
@@ -131,14 +142,17 @@ export async function clearOutboxStorage(
       }
     }
     if (!held) {
-      const text = recover.text(messages ?? []);
+      const text = removedText(messages ?? [], recover.queued);
       if (text) {
         held = { removed: newId(), text };
         const draft = JSON.stringify(held);
         // Keep the same recovery ID if only the separate key is writable.
-        await Storage.setItem(key, draft)
-          .catch(() => Storage.setItem(removalKey(key), draft))
-          .catch(() => {});
+        try {
+          await Storage.setItem(key, draft).catch(() => Storage.setItem(removalKey(key), draft));
+        } catch {
+          // Do not merge without a durable recovery ID.
+          return;
+        }
       }
     }
     if (held && !(await recover.save(held.removed, held.text))) return;
@@ -611,8 +625,22 @@ export class NodeStore {
         read: async () => {
           const raw = await Storage.getItem(namespace);
           const marker = await Storage.getItem(removalKey(namespace));
-          const held = removedDraft(raw) ?? removedDraft(marker);
+          let held = marker === "discard" ? undefined : (removedDraft(raw) ?? removedDraft(marker));
           if (!held && marker === null && !uncleared.has(namespace)) return raw;
+          // Removal may have stopped after marking the array but before saving its text.
+          if (!held && marker === "1") {
+            const text = removedText(Outbox.saved(raw));
+            if (text) {
+              if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");
+              held = { removed: newId(), text };
+              const saving = Storage.setItem(removalKey(namespace), JSON.stringify(held));
+              void storeLast(
+                namespace,
+                saving.catch(() => {}),
+              );
+              await saving;
+            }
+          }
           if (held && !(await this.#recoverRemoved?.(held.removed, held.text)))
             throw new Error("Earlier messages could not be saved to drafts.");
           if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");

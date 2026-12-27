@@ -34,12 +34,14 @@ function sharedFiles() {
   };
 }
 
-for (const [source, replace] of [
-  ["pairing", false],
-  ["pairing", true],
-  ["owned connection", true],
+for (const [source, replace, writing] of [
+  ["pairing", false, false],
+  ["pairing", true, false],
+  ["pairing", true, true],
+  ["pairing", false, true],
+  ["owned connection", true, false],
 ] as const) {
-  test(`forget during the first ${source} read ${replace ? "preserves a replacement device and its draft" : "clears the confirmed device and its draft"}`, async () => {
+  test(`forget during the first ${source} ${writing ? "write" : "read"} ${replace ? "preserves a replacement device and its draft" : "clears the confirmed device and its draft"}`, async () => {
     const { first, second, raw, cleanup } = sharedFiles();
     const { device } = parseAppKey(appKey);
     let stored = "";
@@ -49,9 +51,9 @@ for (const [source, replace] of [
         stored = value;
       },
     });
-    let reading!: () => void;
+    let blocked!: () => void;
     const started = new Promise<void>((resolve) => {
-      reading = resolve;
+      blocked = resolve;
     });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -62,11 +64,18 @@ for (const [source, replace] of [
       {
         ...first,
         async load() {
-          if (block) {
-            reading();
+          if (block && !writing) {
+            blocked();
             await gate;
           }
           return first.load();
+        },
+        async save(next, records) {
+          if (writing) {
+            blocked();
+            await gate;
+          }
+          await first.save(next, records);
         },
       },
       drafts,
@@ -89,17 +98,23 @@ for (const [source, replace] of [
       await first.save(device, []);
       await client.restore();
       expect(client.snapshot.pendingPairing).toBe(true);
+      const version = client.snapshot.pairingVersion;
+      const replaceDevice = async () => {
+        await second.load();
+        await second.save(
+          { ...device, url: "wss://node.example.test/ws", sealed: await generateIdentity() },
+          [],
+        );
+      };
+      if (writing && replace) await replaceDevice();
       block = true;
       const pairing =
         source === "pairing"
           ? client.pair("https://node.example.test")
           : expect(client.connectOwned(appKey)).rejects.toThrow("cancelled");
       await started;
-      const forgetting = client.forget(client.snapshot.pairingVersion);
-      if (replace) {
-        await second.load();
-        await second.save({ ...device, sealed: await generateIdentity() }, []);
-      }
+      const forgetting = client.forget(version);
+      if (!writing && replace) await replaceDevice();
       const before = await raw();
       expect(!!before).toBe(true);
       drafts.keep("message", [{ text: "Unsent" }], new Map());

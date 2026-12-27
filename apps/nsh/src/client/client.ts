@@ -764,8 +764,9 @@ export class NativeClient {
       load,
       save: async (device, records) => {
         await this.store.save(device, records);
-        written = { identity: deviceIdentity(device), pending: !records.length };
-        this.#unconfirmedPairing = false;
+        // Reusing a replacement device's key does not authorize deleting it.
+        if (!this.#unconfirmedPairing)
+          written = { identity: deviceIdentity(device), pending: !records.length };
       },
       saveRecords: (records) => this.store.saveRecords(records),
       clear: () => this.store.clear(),
@@ -1656,17 +1657,7 @@ export class NativeClient {
             // Register the erase behind the old writer and ahead of any readmission.
             const erase = clearOutboxStorage(ownKey, key, {
               save: recoverRemoved,
-              text(messages) {
-                // Only text survives, never a command, preview or old destination.
-                const texts = new Map<string, string>();
-                const ids = new Set(messages.map((m) => m.sentId));
-                for (const m of messages)
-                  if (m.status !== "accepted" && m.text) texts.set(m.sentId ?? m.id, m.text);
-                for (const row of queued)
-                  if (row.network === networkId && row.node === key && !ids.has(row.id) && row.text)
-                    texts.set(row.id, row.text);
-                return [...texts.values()].join("\n\n");
-              },
+              queued: queued.filter((row) => row.network === networkId && row.node === key),
             });
             void storeLast(outboxStorageKey(ownKey, key), erase, () => []);
           }

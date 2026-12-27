@@ -860,10 +860,10 @@ export function NativeApp(props: {
     props.client.open("");
     // A phone comes back to the project its unsent message was to start in.
     const { networkId, nodeId } = props.client.snapshot;
-    project.set(
-      path ??
-        (isPhone() ? props.client.starts.of(networkId, NEW_DRAFT).projects.get(nodeId) : undefined),
-    );
+    const projects = isPhone() ? props.client.starts.of(networkId, NEW_DRAFT).projects : undefined;
+    // The mounted phone draft restores this Node's choice on the next frame.
+    if (path !== undefined) projects?.set(nodeId, path);
+    project.set(path ?? projects?.get(nodeId));
     navigatePage("new");
     error.set("");
     remember();

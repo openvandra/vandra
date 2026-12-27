@@ -531,8 +531,17 @@ for (const timeout of [false, true]) {
         const refused = expect(forgetting).rejects.toThrow("not forgotten");
         await clock.advance(STORE_TIMEOUT_MS);
         await refused;
+        // The version returns only after the native write and recovery read settle.
+        expect(client.snapshot.pairingVersion).toBe(undefined);
+        const settled = new Promise<void>((resolve) => {
+          const stop = client.watch((next) => {
+            if (next.pairingVersion === undefined) return;
+            stop();
+            resolve();
+          });
+        });
         finish();
-        await clock.advance(0);
+        await settled;
         expect(events).toEqual(["save"]);
         expect(client.snapshot.pendingPairing).toBe(true);
         await client.forget();
