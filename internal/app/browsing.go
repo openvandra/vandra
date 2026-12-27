@@ -24,6 +24,8 @@ import (
 const (
 	browserName     = "browser"
 	browserTabsName = "browser-tabs"
+	// browserShots is the directory pictures of pages are kept in.
+	browserShots = "shots"
 	// maxTabs bounds the pages open at once.
 	maxTabs = 16
 	// browserIdle is how long the browser runs with nobody looking at any
@@ -61,7 +63,7 @@ func (bs *browsing) dir() string { return bs.a.Browser }
 
 // shot is where page t's picture for an agent is kept, one a page.
 func (bs *browsing) shot(t *tab) string {
-	return filepath.Join(bs.dir(), "shots", "page-"+t.row.GetId()+".jpg")
+	return filepath.Join(bs.dir(), browserShots, "page-"+t.row.GetId()+".jpg")
 }
 
 // row is the browser's state as clients see it.

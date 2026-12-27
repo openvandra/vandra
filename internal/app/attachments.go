@@ -48,7 +48,7 @@ type Prompt struct {
 	Files []File
 }
 
-func (a *App) up() uploads { return uploads{a.Uploads, maxUploads, &a.uploadUse} }
+func (a *App) up() uploads { return uploads{a.Uploads, maxUploads, &a.uploadUse, a} }
 
 // uploads keeps the files clients write: their bytes in <dir>/<sha256>,
 // and each name they are sent under linked to them in <dir>/named/<sha256>/.
@@ -57,6 +57,8 @@ type uploads struct {
 	limit int64
 	// use is what of the store is in use.
 	use *storeUse
+	// app says which of the files shown from where they are may be read.
+	app *App
 }
 
 // touch marks the file id as used now, so that it is the last to go.

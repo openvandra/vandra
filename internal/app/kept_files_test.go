@@ -97,6 +97,16 @@ func allocatedBy(t *testing.T, f func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
+// show keeps the file at path as showing it does.
+func (u uploads) show(ctx context.Context, path string) (string, int64, error) {
+	_, f, info, err := u.app.openReadable(ctx, path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = f.Close() }()
+	return u.keepShown(ctx, path, f, info)
+}
+
 // A file larger than a quarter of the store's budget is not copied, nor
 // read when shown: it is read from where it is once prepared, and only
 // while it is as it was shown.
@@ -122,7 +132,7 @@ func TestALargeFileIsReadFromWhereItIsOnlyOncePrepared(t *testing.T) {
 		if err != nil || !ok || time.Since(began) > 3*time.Second {
 			t.Fatalf("shown as %q in %v: %v", blob, time.Since(began), err)
 		}
-		if _, _, err := u.openRef(id); rejected(err) != "unprepared" {
+		if _, _, err := u.openRef(t.Context(), id); rejected(err) != "unprepared" {
 			t.Fatalf("read before it was prepared: %v", err)
 		}
 	})
@@ -176,11 +186,11 @@ func TestALargeFileIsReadFromWhereItIsOnlyOncePrepared(t *testing.T) {
 	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := u.openRef(id); rejected(err) != "gone" {
+	if _, _, err := u.openRef(t.Context(), id); rejected(err) != "gone" {
 		t.Fatalf("swapped: %v", err)
 	}
 	_ = os.Remove(other)
-	if _, _, err := u.openRef(id); rejected(err) != "gone" {
+	if _, _, err := u.openRef(t.Context(), id); rejected(err) != "gone" {
 		t.Fatalf("gone: %v", err)
 	}
 }
@@ -238,7 +248,7 @@ func TestAFileChangedBeforeItIsPreparedIsRefused(t *testing.T) {
 		if err := u.prepareRef(ctx, id, func(uint64) {}); rejected(err) != "gone" {
 			t.Fatalf("%s: prepared: %v", name, err)
 		}
-		if _, _, err := u.openRef(id); rejected(err) != "gone" {
+		if _, _, err := u.openRef(t.Context(), id); rejected(err) != "gone" {
 			t.Fatalf("%s: read: %v", name, err)
 		}
 	}
@@ -348,7 +358,7 @@ func dirBytes(t *testing.T, dir string, counted func(string) bool) int64 {
 
 func readRef(t *testing.T, u uploads, id string) []byte {
 	t.Helper()
-	r, ok, err := u.openRef(id)
+	r, ok, err := u.openRef(t.Context(), id)
 	if err != nil || !ok {
 		t.Fatalf("open: %v, %v", ok, err)
 	}
@@ -378,7 +388,7 @@ func TestNoByteOfAFileChangedWhileReadIsGivenOut(t *testing.T) {
 	if err := u.prepareRef(ctx, strings.TrimPrefix(blob, refPrefix), func(uint64) {}); err != nil {
 		t.Fatal(err)
 	}
-	r, ok, err := u.openRef(strings.TrimPrefix(blob, refPrefix))
+	r, ok, err := u.openRef(t.Context(), strings.TrimPrefix(blob, refPrefix))
 	if err != nil || !ok {
 		t.Fatalf("open: %v, %v", ok, err)
 	}
@@ -526,7 +536,7 @@ func TestOtherBytesShownAgainWithoutStampsReadAsThemselves(t *testing.T) {
 		t.Fatal("the bytes shown again read otherwise")
 	}
 	// The first file's chunks' hashes refuse the second's bytes.
-	if r, ok, err := u.openRef(strings.TrimPrefix(blobA, refPrefix)); err == nil && ok {
+	if r, ok, err := u.openRef(t.Context(), strings.TrimPrefix(blobA, refPrefix)); err == nil && ok {
 		err = readChunks(r, func([]byte) {})
 		_ = r.Close()
 		if err == nil {
@@ -637,7 +647,7 @@ func TestAnUploadNamedAsAReferenceLeavesItsHashes(t *testing.T) {
 	}
 	_ = os.Chtimes(path, info.ModTime(), info.ModTime())
 	sent := func() bool {
-		r, ok, err := u.openRef(id)
+		r, ok, err := u.openRef(t.Context(), id)
 		if err != nil || !ok {
 			return false
 		}

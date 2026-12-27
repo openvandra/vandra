@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import {
+  AgentAccountSchema,
   LimitKind,
   LimitStatus,
   ProviderKind,
@@ -10,6 +11,7 @@ import { expect, it, vi } from "vitest";
 import {
   accountLimits,
   accountWindow,
+  displayableWindow,
   limitFreshness,
   limitPercent,
   limitReset,
@@ -45,6 +47,22 @@ it("chooses observed exhaustion before higher usage, ignoring unknown utilizatio
     )?.id,
   ).toBe("five");
   expect(tightestWindow(undefined)).toBeUndefined();
+});
+
+it("keeps unmetered exhaustion alongside a measured window until reset", () => {
+  const row = create(ProviderLimitsSchema, {
+    windows: [
+      { id: "week", usedFraction: 0.38 },
+      { id: "five", status: LimitStatus.REACHED, resetsAtMs: 200n },
+      { id: "unknown", status: LimitStatus.WARNING },
+    ],
+  });
+  const active = (now: number) =>
+    row.windows.filter((w) => displayableWindow(w, now)).map((w) => w.id);
+  expect(active(199)).toEqual(["week", "five"]);
+  expect(tightestWindow(row, 199)?.id).toBe("five");
+  expect(active(200)).toEqual(["week"]);
+  expect(tightestWindow(row, 200)?.id).toBe("week");
 });
 
 it("resolves session and draft provider keys without exposing endpoint limits", () => {
@@ -262,4 +280,48 @@ it("resolves and isolates plan limits for local agent accounts", () => {
   expect(
     accountWindow(rows, { agent: "agy-acp", provider: "agy-acct-1" }, [acct])?.usedFraction,
   ).toBe(0.2);
+});
+
+it("marks an unreported sign-in as unknown even when another account has usage", () => {
+  const choice = { provider: "", agent: "claude" };
+  const rows = new Map([
+    [
+      "account",
+      create(ProviderLimitsSchema, { provider: "account", windows: [{ usedFraction: 0.59 }] }),
+    ],
+  ]);
+  expect(accountWindow(rows, choice, [])).toBeNull();
+  rows.set("home:claude", create(ProviderLimitsSchema, { windows: [{ usedFraction: 0 }] }));
+  expect(accountWindow(rows, choice, [])?.usedFraction).toBe(0);
+});
+
+it("distinguishes a missing plan reading from a sign-in without a subscription", () => {
+  const own = (agent: string, label: string) =>
+    accountWindow(
+      new Map(),
+      { agent, provider: "", account: create(AgentAccountSchema, { label }) },
+      [],
+    );
+  expect(own("claude", "Claude Pro")).toBeNull();
+  expect(own("pi", "Provider (sign-in)")).toBeUndefined();
+  expect(own("claude", "API key")).toBeUndefined();
+  expect(own("codex", "API key")).toBeUndefined();
+  expect(own("agy-acp", "Gemini API key")).toBeUndefined();
+});
+
+it("uses a named provider's subscription independently of the agent's sign-in", () => {
+  const key = create(AgentAccountSchema, { label: "API key" });
+  const providers = [
+    create(ProviderSchema, { id: "team", kind: ProviderKind.ACCOUNT }),
+    create(ProviderSchema, { id: "key", kind: ProviderKind.AGENT_ACCOUNT, account: key }),
+    create(ProviderSchema, { id: "relay", kind: ProviderKind.ENDPOINT }),
+  ];
+  const choice = { agent: "claude", provider: "team", account: key };
+  expect(accountWindow(new Map(), choice, providers)).toBeNull();
+  expect(
+    accountWindow(new Map(), { ...choice, provider: "key", account: undefined }, providers),
+  ).toBeUndefined();
+  const relay = { ...choice, provider: "relay", account: undefined };
+  expect(accountWindow(new Map(), relay, providers)).toBeUndefined();
+  expect(accountWindow(new Map(), relay, [])).toBeUndefined();
 });

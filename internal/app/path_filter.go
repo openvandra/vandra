@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -159,10 +160,10 @@ func hasTraversalSegment(rel string) bool {
 }
 
 func hasWindowsDrivePrefix(s string) bool {
-	if len(s) < 2 || s[1] != ':' {
-		return false
-	}
-	c := s[0]
+	return len(s) >= 2 && s[1] == ':' && isDriveLetter(s[0])
+}
+
+func isDriveLetter(c byte) bool {
 	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }
 
@@ -215,6 +216,10 @@ func cleanWindowsAbsolutePath(raw string) (string, error) {
 		parts[1] == "." || parts[1] == ".." {
 		return "", fmt.Errorf("invalid UNC path %q", raw)
 	}
+	if (strings.EqualFold(parts[0], "localhost") || parts[0] == "127.0.0.1") &&
+		len(parts[1]) == 2 && parts[1][1] == '$' && isDriveLetter(parts[1][0]) {
+		return cleanWindowsAbsolutePath(parts[1][:1] + ":/" + strings.Join(parts[2:], "/"))
+	}
 	root := `\\` + parts[0] + `\` + parts[1]
 	if len(parts) == 2 {
 		return root, nil
@@ -226,11 +231,25 @@ func cleanWindowsAbsolutePath(raw string) (string, error) {
 	return root + strings.ReplaceAll(rest, "/", `\`), nil
 }
 
+// Windows may return an extended name for a resolved home. This conversion
+// is for filesystem results only. Device paths in user rules stay invalid.
+func windowsFilesystemPath(p string) string {
+	if rest, ok := strings.CutPrefix(p, `\\?\`); ok {
+		if hasWindowsDrivePrefix(rest) {
+			return rest
+		}
+		if len(rest) >= 4 && strings.EqualFold(rest[:4], `UNC\`) {
+			return `\\` + rest[4:]
+		}
+	}
+	return p
+}
+
 func joinHomeForOS(home, cleanRel string, windows bool) (string, error) {
 	if !windows {
 		return path.Join(home, cleanRel), nil
 	}
-	cleanHome, err := cleanWindowsAbsolutePath(home)
+	cleanHome, err := cleanWindowsAbsolutePath(windowsFilesystemPath(home))
 	if err != nil {
 		return "", err
 	}
@@ -323,7 +342,7 @@ func splitPrefixForOS(p string, windows bool) (string, string, bool) {
 }
 
 var logPrivatePathsWarn = func(cfgPath string, err error) {
-	slog.Warn("private path filter config invalid; blocking file.read", "path", cfgPath, "err", err)
+	slog.Warn("private path filter rules cannot be applied; blocking file reads", "path", cfgPath, "err", err)
 }
 
 func (a *App) warnPrivatePaths(cfgPath string, err error) {
@@ -341,6 +360,33 @@ func (a *App) warnPrivatePaths(cfgPath string, err error) {
 	}
 }
 
+// maxPrivatePathNotes bounds the notes remembered as made.
+const maxPrivatePathNotes = 1024
+
+var logPrivatePathNote = func(what, path string, err error) {
+	slog.Warn(what, "path", path, "err", err)
+}
+
+// notePrivatePath logs once what protection the private path lacks.
+func (a *App) notePrivatePath(what, path string, err error) {
+	if a == nil {
+		return
+	}
+	key := what + "\x00" + path
+	a.privatePathsWarnMu.Lock()
+	noted := a.privatePathsNoted[key]
+	if !noted {
+		if a.privatePathsNoted == nil || len(a.privatePathsNoted) >= maxPrivatePathNotes {
+			a.privatePathsNoted = make(map[string]bool)
+		}
+		a.privatePathsNoted[key] = true
+	}
+	a.privatePathsWarnMu.Unlock()
+	if !noted {
+		logPrivatePathNote(what, path, err)
+	}
+}
+
 func (a *App) clearPrivatePathsWarn() {
 	if a == nil {
 		return
@@ -350,48 +396,46 @@ func (a *App) clearPrivatePathsWarn() {
 	a.privatePathsWarnMu.Unlock()
 }
 
-type pathFilter func(path, real string) bool
-
-// Resolve protected roots once per request, including for directory listings.
-// Opening a blob builds a fresh filter in case a link has changed.
-func newPathFilter(a *App) pathFilter {
-	var always, prefixes []string
-	add := func(p string) {
-		if p != "" {
-			p = filepath.Clean(p)
-			always = append(always, strings.ToLower(p))
-			if real := resolveCanonical(p); real != p {
-				always = append(always, strings.ToLower(real))
-			}
-		}
-	}
-	addPrefix := func(dir, name string) {
-		add(filepath.Join(dir, name))
-		for _, base := range []string{dir, resolveCanonical(dir)} {
-			prefixes = append(prefixes, strings.ToLower(filepath.Join(base, name)))
-		}
-	}
-	var home, stateRoot, privatePathsFile string
+// Each check gets one snapshot of protected roots. Directory entries
+// share the snapshot taken after opening the directory. ctx is the request's.
+func newPathFilter(ctx context.Context, a *App) *pathFilter {
+	filter := &pathFilter{ctx: ctx, app: a, names: make(map[string]bool), ownNames: make(map[string]bool), scans: make(map[string][]string)}
+	add, addPrefix := filter.add, filter.addPrefix
+	var home, privatePathsFile string
 	if a != nil {
 		add(a.Secrets)
 		add(a.CloudflareFile)
 		add(a.VoiceFile)
-		add(a.Browser)
 		add(a.TerminalHolds)
 		add(a.BridgesAddr)
 		home = a.Home
 		if a.StateDir != "" {
-			stateRoot = resolveCanonical(a.StateDir)
+			filter.state = filter.addOwn(a.StateDir)
+			for _, dir := range []string{a.Scratch, a.Worktrees} {
+				if dir != "" {
+					if st, err := pathStat(dir); err == nil && st.IsDir() && !os.SameFile(filter.state, st) {
+						filter.workspaces = append(filter.workspaces, st)
+					}
+				}
+			}
 			privatePathsFile = filepath.Join(a.StateDir, privatePathsFileName)
 			add(privatePathsFile)
 		}
+		if a.Browser != "" {
+			filter.addOwn(a.Browser)
+			// Screenshots are taken for agents to show. The directory must be
+			// the browser's own, not a link or a junction put in its place.
+			if st, err := os.Lstat(filepath.Join(a.Browser, browserShots)); err == nil && st.Mode().Type() == fs.ModeDir {
+				filter.workspaces = append(filter.workspaces, st)
+			}
+		}
 	}
-	// The default config directory can also be the active state directory.
-	// Apply its workspace exceptions below, keeping other config roots private.
-	addConfig := func(dir string) {
-		root := resolveCanonical(filepath.Join(dir, "vandra"))
-		if root != stateRoot {
-			add(filepath.Join(dir, "vandra"))
+	// A default directory can also be the active state directory. Its
+	// workspace exceptions then apply; any other is private throughout.
+	addVandra := func(dir string) {
+		root := filepath.Join(dir, "vandra")
+		if st, err := pathStat(root); err != nil || filter.state == nil || !os.SameFile(filter.state, st) {
+			add(root)
 		}
 	}
 	if home == "" {
@@ -407,9 +451,9 @@ func newPathFilter(a *App) pathFilter {
 			homes = append(homes, realHome)
 		}
 	}
-	failClosed := func(err error) pathFilter {
+	failClosed := func(err error) *pathFilter {
 		a.warnPrivatePaths(privatePathsFile, err)
-		return func(string, string) bool { return true }
+		return nil
 	}
 	localCfg, err := loadLocalPrivatePaths(privatePathsFile)
 	if err != nil {
@@ -466,9 +510,8 @@ func newPathFilter(a *App) pathFilter {
 		}
 		addPrefix(dir, base)
 	}
-	a.clearPrivatePathsWarn()
 	addUserConfig := func(dir string) {
-		addConfig(dir)
+		addVandra(dir)
 		for _, name := range []string{
 			"gh", "gemini", "omp", "opencode", "cloudflare", "sops",
 			"google-chrome", "chromium", "microsoft-edge", "BraveSoftware", "vivaldi",
@@ -481,17 +524,19 @@ func newPathFilter(a *App) pathFilter {
 		}
 	}
 	addUserData := func(dir string) {
-		for _, name := range []string{"vandra", "opencode", "fish/fish_history", "powershell/PSReadLine"} {
+		addVandra(dir)
+		for _, name := range []string{"opencode", "fish/fish_history", "powershell/PSReadLine"} {
 			add(filepath.Join(dir, name))
 		}
 	}
 	for _, h := range homes {
 		addUserConfig(filepath.Join(h, ".config"))
 		addUserData(filepath.Join(h, ".local", "share"))
+		addVandra(filepath.Join(h, ".local", "state"))
 		for _, name := range []string{
 			".ssh", ".gnupg", ".aws", ".netrc", ".git-credentials", ".kube", ".docker",
 			".npmrc", ".pypirc", ".claude", ".claude.json", ".codex", ".pi", ".gemini", ".omp",
-			".local/state/vandra", ".zsh_sessions", ".bash_sessions",
+			".zsh_sessions", ".bash_sessions",
 			".mozilla", "Library/Keychains", "Library/Safari", "Library/Containers/com.apple.Safari",
 			"Library/Group Containers/group.com.apple.Safari",
 			"AppData/Roaming/Mozilla/Firefox", "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
@@ -519,7 +564,7 @@ func newPathFilter(a *App) pathFilter {
 		}
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		addConfig(cfgDir)
+		addVandra(cfgDir)
 	}
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
 		add(dir)
@@ -534,31 +579,28 @@ func newPathFilter(a *App) pathFilter {
 		addUserData(xdg)
 	}
 	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" {
-		add(filepath.Join(xdg, "vandra"))
+		addVandra(xdg)
 	}
-	return func(p, real string) bool {
-		// Check both spellings: a protected name may itself be a symlink.
-		for _, candidate := range []string{p, real} {
-			folded := strings.ToLower(filepath.Clean(candidate))
-			for _, root := range always {
-				if within(root, folded) {
-					return true
-				}
-			}
-			for _, prefix := range prefixes {
-				if strings.HasPrefix(folded, prefix) {
-					return true
-				}
-			}
-		}
-		if stateRoot == "" || !within(strings.ToLower(stateRoot), strings.ToLower(real)) {
-			return false
-		}
-		for _, dir := range []string{a.Scratch, a.Worktrees} {
-			if dir != "" && within(resolveCanonical(dir), real) {
-				return false
-			}
-		}
-		return true
+	if err := filter.scanPrefixes(); err != nil {
+		return failClosed(err)
 	}
+	a.clearPrivatePathsWarn()
+	return filter
+}
+
+// Reject ambiguous namespaces before accessing a requested path. A share of
+// this machine, or a drive's administrative share, may report different IDs
+// from the local volume. Keep ordinary UNC shares available.
+func windowsReadPath(p string) bool {
+	clean, err := cleanWindowsAbsolutePath(p)
+	if err != nil || clean != p && clean != strings.TrimSuffix(p, `\`) {
+		return false
+	}
+	if host, share, ok := splitShare(p); ok && (loopbackHost(host) || administrativeShare(share)) {
+		return false
+	}
+	if hasWindowsDrivePrefix(p) {
+		p = p[2:]
+	}
+	return !strings.ContainsRune(p, ':')
 }

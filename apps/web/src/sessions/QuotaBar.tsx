@@ -147,7 +147,7 @@ export function QuotaFigures({
       <span className={cn("w-8 text-end", texts[tone(window)])}>
         {window.usedFraction !== undefined
           ? limitPercent(window.usedFraction)
-          : t("limits.unknown")}
+          : t("limits.placeholder")}
       </span>
       <time
         className="truncate text-muted-foreground"

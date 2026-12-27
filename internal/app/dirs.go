@@ -56,7 +56,7 @@ func (h dirLister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]by
 	if !cleanAbs(path) {
 		return nil, invalid("path must be an absolute, clean path")
 	}
-	out, err := listDirs(ctx, path, q.GetHidden(), listLimits)
+	out, err := listDirs(ctx, h.a, path, q.GetHidden(), listLimits)
 	if err != nil {
 		return nil, err
 	}
@@ -66,16 +66,21 @@ func (h dirLister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]by
 
 // listDirs lists the subdirectories of path, following links, reading it in
 // chunks and stopping at the limits.
-func listDirs(ctx context.Context, path string, hidden bool, limits dirsLimits) (*apppb.Directories, error) {
-	f, err := os.Open(path)
+func listDirs(ctx context.Context, a *App, path string, hidden bool, limits dirsLimits) (*apppb.Directories, error) {
+	filter := newPathFilter(ctx, a)
+	checked, err := resolveReadablePath(filter, path)
 	if err != nil {
-		return nil, &state.Rejection{Code: "not_found", Message: "no directory to list at " + truncate(path, 256)}
+		return nil, err
 	}
-	defer func() { _ = f.Close() }()
-	if st, err := f.Stat(); err != nil || !st.IsDir() {
+	if !checked.info.IsDir() {
 		return nil, &state.Rejection{Code: "not_found", Message: "not a directory: " + truncate(path, 256)}
 	}
-	path = realDir(path)
+	f, err := checked.openDir(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	path = checked.real
 	out := &apppb.Directories{Path: path}
 	if parent := filepath.Dir(path); parent != path {
 		out.Parent = parent
@@ -93,7 +98,7 @@ func listDirs(ctx context.Context, path string, hidden bool, limits dirsLimits) 
 				break
 			}
 			name := e.Name()
-			if !hidden && strings.HasPrefix(name, ".") || !utf8.ValidString(name) || !isDir(path, e) {
+			if !hidden && strings.HasPrefix(name, ".") || !utf8.ValidString(name) || !isDir(f, path, e) {
 				continue
 			}
 			if len(out.Dirs) == limits.dirs {
@@ -120,15 +125,18 @@ func listDirs(ctx context.Context, path string, hidden bool, limits dirsLimits) 
 	return out, nil
 }
 
-// isDir reports whether e is a directory, or a link or junction to one; it
-// stats only entries that are not plainly a directory or a file.
-func isDir(dir string, e fs.DirEntry) bool {
+// isDir reports whether e, of d at dir, is a directory to list, or a link or
+// junction to one; private ones are left out. It follows only entries that
+// are not plainly a directory or a file.
+func isDir(d openedDir, dir string, e fs.DirEntry) bool {
+	full := filepath.Join(dir, e.Name())
 	if e.IsDir() {
-		return true
+		info, err := d.root.Lstat(e.Name())
+		return err == nil && info.IsDir() && !d.filter.blocked(full, info, true)
 	}
 	if e.Type()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
 		return false
 	}
-	st, err := os.Stat(filepath.Join(dir, e.Name()))
-	return err == nil && st.IsDir()
+	checked, err := resolveReadablePath(d.filter, full)
+	return err == nil && checked.info.IsDir()
 }

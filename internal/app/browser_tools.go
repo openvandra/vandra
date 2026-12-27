@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"os"
 	"path/filepath"
@@ -253,7 +254,7 @@ func (a *App) browserConsoleTool(ctx context.Context, _ string, raw json.RawMess
 	return b.String(), nil
 }
 
-func (a *App) browserMediaTool(_ context.Context, _ string, raw json.RawMessage) (string, error) {
+func (a *App) browserMediaTool(ctx context.Context, _ string, raw json.RawMessage) (string, error) {
 	var q apppb.BrowserMediaRequest
 	if err := toolRequest("browser_media", raw, &q); err != nil {
 		return "", err
@@ -262,7 +263,7 @@ func (a *App) browserMediaTool(_ context.Context, _ string, raw json.RawMessage)
 	if err != nil {
 		return "", err
 	}
-	cleared, err := mediaPage(t, q.GetMicrophone(), q.GetCamera())
+	cleared, err := mediaPage(ctx, t, q.GetMicrophone(), q.GetCamera())
 	if err != nil {
 		return "", err
 	}
@@ -274,23 +275,28 @@ func (a *App) browserMediaTool(_ context.Context, _ string, raw json.RawMessage)
 
 // readMediaFile is the file at path to play as a microphone or camera;
 // nil for no path.
-func readMediaFile(path string) (*mediaFile, error) {
+func (a *App) readMediaFile(ctx context.Context, path string) (*mediaFile, error) {
 	if path == "" {
 		return nil, nil
 	}
 	if !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("%q is not an absolute path", path)
 	}
-	info, err := os.Stat(path)
+	_, f, info, err := a.openReadable(ctx, filepath.Clean(path))
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = f.Close() }()
+	large := fmt.Errorf("%s is larger than %d MB", path, maxMediaFile>>20)
 	if info.Size() > maxMediaFile {
-		return nil, fmt.Errorf("%s is larger than %d MB", path, maxMediaFile>>20)
+		return nil, large
 	}
-	data, err := os.ReadFile(path)
+	data, err := io.ReadAll(io.LimitReader(f, maxMediaFile+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(data) > maxMediaFile {
+		return nil, large
 	}
 	kind := mime.TypeByExtension(filepath.Ext(path))
 	return &mediaFile{kind: kind, data: data, done: true}, nil

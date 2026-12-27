@@ -44,6 +44,8 @@ func betterFile(a, b rankedFile) bool {
 // fileRank keeps the best limit paths for a text, scoring each as a
 // case-insensitive subsequence match; its buffers are reused across paths.
 type fileRank struct {
+	// keep has the last word on a path about to be among the best.
+	keep      func(path string) bool
 	query     []rune
 	ascii     [128]bool
 	limit     int
@@ -87,6 +89,9 @@ func (r *fileRank) add(path string) {
 		f.length = len(r.path)
 	}
 	if len(r.best) == r.limit && !betterFile(f, r.best[0]) {
+		return
+	}
+	if r.keep != nil && !r.keep(path) {
 		return
 	}
 	if len(r.query) != 0 {

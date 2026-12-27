@@ -66,7 +66,7 @@ func itoa(n int32) string { return strconv.Itoa(int(n)) }
 
 func TestChangesListsWhatIsUncommittedNewFilesIncluded(t *testing.T) {
 	dir := changesRepo(t)
-	c, err := changes(context.Background(), dir, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "")
+	c, err := changeLister{}.changes(context.Background(), dir, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestChangesDetectsSameSizeEditAtIndexTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("latest\n")
-	c, err := changes(t.Context(), dir, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "committed.txt")
+	c, err := changeLister{}.changes(t.Context(), dir, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "committed.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,14 +127,14 @@ func TestChangesDetectsSameSizeEditAtIndexTime(t *testing.T) {
 
 func TestChangesOnABranchCountFromItsBase(t *testing.T) {
 	dir := changesRepo(t)
-	c, err := changes(context.Background(), dir, apppb.ChangeScope_CHANGE_SCOPE_BRANCH, "")
+	c, err := changeLister{}.changes(context.Background(), dir, apppb.ChangeScope_CHANGE_SCOPE_BRANCH, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, want := changedPaths(c), "committed.txt +1 -0, kept.txt +2 -1, new.txt +1 -0, moved.txt->sub/renamed.txt +0 -0"; got != want {
 		t.Fatalf("files %s, want %s", got, want)
 	}
-	one, err := changes(context.Background(), dir, apppb.ChangeScope_CHANGE_SCOPE_BRANCH, "committed.txt")
+	one, err := changeLister{}.changes(context.Background(), dir, apppb.ChangeScope_CHANGE_SCOPE_BRANCH, "committed.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestChangesOutsideARepositoryAreNone(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	c, err := changes(context.Background(), t.TempDir(), apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "")
+	c, err := changeLister{}.changes(context.Background(), t.TempDir(), apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "")
 	if err != nil || c.GetRepository() || len(c.GetFiles()) != 0 {
 		t.Fatalf("%v, %v", c, err)
 	}

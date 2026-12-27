@@ -59,7 +59,7 @@ func TestNodeGitRunsNoRepositoryProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := changes(context.Background(), repo, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "")
+	c, err := changeLister{}.changes(context.Background(), repo, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestChangesDoNotRunASubmodulesConfiguration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(parent, "sub", "s.txt"), []byte("two lines\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := changes(context.Background(), parent, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, ""); err != nil {
+	if _, err := (changeLister{}).changes(context.Background(), parent, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, ""); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(marks)
@@ -151,7 +151,7 @@ func TestChangesDoNotWaitOnAnIndexPipe(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := changes(context.Background(), repo, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "")
+		_, err := changeLister{}.changes(context.Background(), repo, apppb.ChangeScope_CHANGE_SCOPE_UNCOMMITTED, "")
 		done <- err
 	}()
 	select {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"os"
@@ -226,34 +227,43 @@ func (a *App) showFile(ctx context.Context, dir, path string) (*apppb.Attachment
 		}
 		path = filepath.Join(dir, path)
 	}
-	info, err := os.Stat(path)
+	path = filepath.Clean(path)
+	_, f, info, err := a.openReadable(ctx, path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, image.Point{}, invalid(fmt.Sprintf("%s: %s", orig, err.Error()))
+		var rej *state.Rejection
+		switch {
+		case errors.As(err, &rej) && rej.Code != "not_found":
+			return nil, image.Point{}, &state.Rejection{Code: rej.Code, Message: orig + ": " + rej.Message}
+		case rej != nil, errors.Is(err, os.ErrNotExist), errors.Is(err, errNotFile):
+			return nil, image.Point{}, invalid(orig + ": " + errorText(err))
 		}
 		return nil, image.Point{}, fmt.Errorf("%s: %w", orig, err)
 	}
-	if !info.Mode().IsRegular() {
-		return nil, image.Point{}, invalid(fmt.Sprintf("%s: not a file", orig))
-	}
-	blob, size, err := a.up().show(ctx, path)
+	defer func() { _ = f.Close() }()
+	blob, size, err := a.up().keepShown(ctx, path, f, info)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, image.Point{}, invalid(fmt.Sprintf("%s: %s", orig, err.Error()))
-		}
 		var rej *state.Rejection
 		if errors.As(err, &rej) {
 			return nil, image.Point{}, fmt.Errorf("%s: %s", orig, rej.Message)
 		}
 		return nil, image.Point{}, fmt.Errorf("%s: %w", orig, err)
 	}
-	sniffed := sniff(path)
+	sniffed := sniffFile(f)
 	var shape image.Point
 	// A file kept by reference is read no further than its start.
 	if pictures[sniffed] && strings.HasPrefix(blob, uploadPrefix) {
-		shape = pictureSize(path)
+		shape = pictureFileSize(f)
 	}
 	return &apppb.Attachment{Blob: blob, Name: filepath.Base(path), MediaType: shownType(path, sniffed), Size: uint64(size)}, shape, nil
+}
+
+// errorText is what err says, of a rejection its message alone.
+func errorText(err error) string {
+	var rej *state.Rejection
+	if errors.As(err, &rej) {
+		return rej.Message
+	}
+	return err.Error()
 }
 
 // sniff is the media type the start of the file at path says.
@@ -263,19 +273,18 @@ func sniff(path string) string {
 		return ""
 	}
 	defer func() { _ = f.Close() }()
+	return sniffFile(f)
+}
+
+func sniffFile(f *os.File) string {
 	head := make([]byte, 512)
-	n, _ := io.ReadFull(f, head)
+	n, _ := f.ReadAt(head, 0)
 	return http.DetectContentType(head[:n])
 }
 
-// pictureSize is the size of the picture at path, if it says.
-func pictureSize(path string) image.Point {
-	f, _, err := openRegular(path)
-	if err != nil {
-		return image.Point{}
-	}
-	defer func() { _ = f.Close() }()
-	c, _, err := image.DecodeConfig(f)
+// pictureFileSize is the size of the picture f holds, if it says.
+func pictureFileSize(f *os.File) image.Point {
+	c, _, err := image.DecodeConfig(io.NewSectionReader(f, 0, math.MaxInt64))
 	if err != nil {
 		return image.Point{}
 	}
@@ -383,7 +392,7 @@ func (a *App) openShown(ctx context.Context, session, at string) (state.BlobRead
 		return nil, false, err
 	}
 	if ref {
-		return a.up().openRef(id)
+		return a.up().openRef(ctx, id)
 	}
 	return a.up().open(ctx, id)
 }

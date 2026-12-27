@@ -3,6 +3,7 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -62,15 +63,16 @@ func (c changeLister) queryMember(ctx context.Context, args []byte) ([]byte, err
 	if !ok {
 		return nil, &state.Rejection{Code: "not_found", Message: "no such session"}
 	}
-	out, err := changes(ctx, s.Cwd, scope, path)
+	out, err := c.changes(ctx, s.Cwd, scope, path)
 	if err != nil {
 		return nil, err
 	}
 	return proto.Marshal(out)
 }
 
-// changes lists what dir's repository changed in scope.
-func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path string) (*apppb.Changes, error) {
+// changes lists what dir's repository changed in scope, but for what is
+// private: a home directory can be a repository, too.
+func (c changeLister) changes(ctx context.Context, dir string, scope apppb.ChangeScope, path string) (*apppb.Changes, error) {
 	out := &apppb.Changes{}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return out, nil
@@ -80,6 +82,11 @@ func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path stri
 	}
 	out.Repository = true
 	top, err := gitLine(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, err
+	}
+	// The repository's own configuration can place its files elsewhere.
+	filter, checked, err := c.a.readableDir(ctx, filepath.Clean(filepath.FromSlash(top)))
 	if err != nil {
 		return nil, err
 	}
@@ -113,16 +120,18 @@ func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path stri
 	// Never into submodules: their configuration is theirs, and git
 	// passes them none of the overrides.
 	diff := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "-M", from}
-	if path != "" {
-		diff = append(diff, "--", path)
-	}
-	numstat, partial, err := runGit(ctx, r, slices.Insert(slices.Clone(diff), 1, "--numstat", "-z")...)
+	diff = append(diff, "--", cmp.Or(path, "."))
+	diff = append(diff, filter.pathspecs(checked.real)...)
+	diff, files, partial, cut, err := readableDiff(ctx, r, diff, newFoundPaths(filter, checked.real))
 	if err != nil {
 		return nil, err
 	}
-	out.Files, out.Partial = parseNumstat(numstat)
+	out.Partial = partial || cut || len(files) > maxChangedFiles
+	out.Files = slices.Clone(files[:min(len(files), maxChangedFiles)])
 	slices.SortFunc(out.Files, func(x, y *apppb.ChangedFile) int { return strings.Compare(x.GetPath(), y.GetPath()) })
-	out.Partial = out.Partial || partial
+	if cut {
+		return out, c.unchanged(ctx, checked, files) // the rest of the files were not checked
+	}
 	text, partial, err := runGit(ctx, r, diff...)
 	if err != nil {
 		return nil, err
@@ -135,7 +144,87 @@ func changes(ctx context.Context, dir string, scope apppb.ChangeScope, path stri
 		out.Partial = true
 	}
 	out.Diff = string(text)
-	return out, nil
+	// It can tell of a file that was not named, and so not checked, before.
+	again, _, err := namedFiles(ctx, r, diff)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.EqualFunc(files, again, sameFile) {
+		return nil, &state.Rejection{Code: "forbidden", Message: "the files changed while they were read"}
+	}
+	return out, c.unchanged(ctx, checked, files)
+}
+
+// unchanged refuses changes when, once they were read, the directory is no
+// longer the one checked, or one of the files is private.
+func (c changeLister) unchanged(ctx context.Context, checked readablePath, files []*apppb.ChangedFile) error {
+	filter, now, err := c.a.readableDir(ctx, checked.path)
+	if err != nil || !checked.same(now) {
+		return pathForbidden()
+	}
+	found := newFoundPaths(filter, checked.real)
+	for _, f := range files {
+		for _, path := range []string{f.GetPath(), f.GetOldPath()} {
+			if path != "" && !found.readable(ctx, path) {
+				return pathForbidden()
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+const (
+	// maxLeftOut bounds the files a diff is told by name to leave out.
+	maxLeftOut = 256
+	// maxDiffTries bounds how often one is made again for more of them.
+	maxDiffTries = 3
+)
+
+// readableDiff is diff, a git diff that ends in its pathspecs, leaving out
+// the files it names that found does not have readable, with the files that
+// are left: partial, if any were left out; cut, if git named more than was
+// read. The rules' own paths are left out already: these are other names of
+// private files.
+func readableDiff(ctx context.Context, r *safegit.Repo, diff []string, found *foundPaths) (_ []string, _ []*apppb.ChangedFile, partial, cut bool, _ error) {
+	left := 0
+	for range maxDiffTries {
+		files, cut, err := namedFiles(ctx, r, diff)
+		if err != nil {
+			return nil, nil, false, false, err
+		}
+		was := left
+		for _, f := range files {
+			for _, path := range []string{f.GetPath(), f.GetOldPath()} {
+				if path != "" && !found.readable(ctx, path) {
+					diff = append(diff, ":(top,exclude,literal)"+path)
+					left++
+				}
+			}
+			if left > maxLeftOut {
+				return nil, nil, false, false, pathForbidden()
+			}
+		}
+		if left == was {
+			return diff, files, left > 0, cut, nil
+		}
+	}
+	return nil, nil, false, false, pathForbidden()
+}
+
+// namedFiles are the files diff tells of, and whether git named more than
+// was read.
+func namedFiles(ctx context.Context, r *safegit.Repo, diff []string) ([]*apppb.ChangedFile, bool, error) {
+	numstat, cut, err := runGit(ctx, r, slices.Insert(slices.Clone(diff), 1, "--numstat", "-z")...)
+	if err != nil {
+		return nil, false, err
+	}
+	files, short := parseNumstat(numstat)
+	return files, cut || short, nil
+}
+
+// sameFile says whether both name one file, whatever is in it by now.
+func sameFile(x, y *apppb.ChangedFile) bool {
+	return x.GetPath() == y.GetPath() && x.GetOldPath() == y.GetOldPath()
 }
 
 // newFilesIndex returns git for top using a copy of its index in which
@@ -308,16 +397,14 @@ func gitLine(ctx context.Context, dir string, args ...string) (string, error) {
 }
 
 // parseNumstat reads `git diff --numstat -z`, reporting whether it was cut
-// short.
+// short. A name that is cut is none of the files.
 func parseNumstat(b []byte) ([]*apppb.ChangedFile, bool) {
 	var files []*apppb.ChangedFile
-	fields := strings.Split(string(b), "\x00")
+	whole := b[:bytes.LastIndexByte(b, 0)+1]
+	fields := strings.Split(string(whole), "\x00")
 	for i := 0; i < len(fields); i++ {
 		if fields[i] == "" {
 			continue
-		}
-		if len(files) == maxChangedFiles {
-			return files, true
 		}
 		parts := strings.SplitN(fields[i], "\t", 3)
 		if len(parts) != 3 {
@@ -325,7 +412,7 @@ func parseNumstat(b []byte) ([]*apppb.ChangedFile, bool) {
 		}
 		f := &apppb.ChangedFile{Path: parts[2]}
 		if parts[2] == "" { // a rename: its old and new paths follow
-			if i+2 >= len(fields) {
+			if i+2 >= len(fields) || fields[i+2] == "" {
 				return files, true
 			}
 			f.OldPath, f.Path = fields[i+1], fields[i+2]
@@ -340,5 +427,5 @@ func parseNumstat(b []byte) ([]*apppb.ChangedFile, bool) {
 		}
 		files = append(files, f)
 	}
-	return files, false
+	return files, len(whole) != len(b)
 }

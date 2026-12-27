@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -148,18 +147,6 @@ func requirePermanentFilePeer(a *App, peer keywire.Peer) error {
 	return nil
 }
 
-func resolveReadablePath(blocked pathFilter, path string) (string, error) {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", &state.Rejection{Code: "not_found", Message: "no file or directory at " + truncate(path, 256)}
-	}
-	real = filepath.Clean(real)
-	if blocked(path, real) {
-		return "", &state.Rejection{Code: "forbidden", Message: "path is not readable"}
-	}
-	return real, nil
-}
-
 // fileReader answers the "file.read" query.
 type fileReader struct {
 	app   *App
@@ -178,36 +165,38 @@ func (h fileReader) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 	if !cleanAbs(path) {
 		return nil, invalid("path must be an absolute, clean path")
 	}
-	blocked := newPathFilter(h.app)
-	real, err := resolveReadablePath(blocked, path)
+	filter := newPathFilter(ctx, h.app)
+	checked, err := resolveReadablePath(filter, path)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(real)
-	if err != nil {
-		return nil, &state.Rejection{Code: "not_found", Message: "no file or directory at " + truncate(path, 256)}
-	}
-	if info.IsDir() {
-		out, err := listPathDir(ctx, blocked, real, q.GetHidden(), pathReadLimits)
+	if checked.info.IsDir() {
+		out, err := listPathDir(ctx, filter, checked, q.GetHidden(), pathReadLimits)
 		if err != nil {
 			return nil, err
 		}
 		return proto.Marshal(out)
 	}
-	if !info.Mode().IsRegular() {
+	if !checked.info.Mode().IsRegular() {
 		return nil, &state.Rejection{Code: "not_found", Message: "not a file or directory: " + truncate(path, 256)}
 	}
-	f, fInfo, err := openRegular(real)
+	f, fInfo, err := checked.open(ctx, filter)
 	if err != nil {
-		return nil, &state.Rejection{Code: "not_found", Message: "no file or directory at " + truncate(path, 256)}
+		if rejectionCode(err) == "" {
+			err = &state.Rejection{Code: "not_found", Message: "no file or directory at " + truncate(path, 256)}
+		}
+		return nil, err
 	}
-	ref, _ := refOf(real, f, fInfo)
-	_ = f.Close()
+	defer func() { _ = f.Close() }()
+	ref, stamped := refOf(path, f, fInfo)
+	if !stamped {
+		return nil, pathForbidden()
+	}
 
-	sniffed := sniff(real)
+	sniffed := sniffFile(f)
 	var width, height uint32
 	if pictures[sniffed] {
-		shape := pictureSize(real)
+		shape := pictureFileSize(f)
 		width = uint32(max(shape.X, 0))
 		height = uint32(max(shape.Y, 0))
 	}
@@ -216,7 +205,7 @@ func (h fileReader) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 		Name:       filepath.Base(path),
 		Kind:       apppb.PathKind_PATH_KIND_FILE,
 		Size:       uint64(max(fInfo.Size(), 0)),
-		MediaType:  shownType(real, sniffed),
+		MediaType:  shownType(checked.real, sniffed),
 		ModifiedMs: fInfo.ModTime().UnixMilli(),
 		Blob:       h.files.grant(peer.Key, ref),
 		Width:      width,
@@ -225,22 +214,18 @@ func (h fileReader) Query(ctx context.Context, peer keywire.Peer, args []byte) (
 	return proto.Marshal(out)
 }
 
-func listPathDir(ctx context.Context, blocked pathFilter, path string, hidden bool, limits pathLimits) (*apppb.PathInfo, error) {
-	f, err := os.Open(path)
+func listPathDir(ctx context.Context, filter *pathFilter, checked readablePath, hidden bool, limits pathLimits) (*apppb.PathInfo, error) {
+	path := checked.real
+	f, err := checked.openDir(ctx, filter)
 	if err != nil {
-		return nil, &state.Rejection{Code: "not_found", Message: "no directory at " + truncate(path, 256)}
+		return nil, err
 	}
-	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil || !st.IsDir() {
-		return nil, &state.Rejection{Code: "not_found", Message: "not a directory: " + truncate(path, 256)}
-	}
-	path = realDir(path)
+	defer f.Close()
 	out := &apppb.PathInfo{
 		Path:       path,
 		Name:       filepath.Base(path),
 		Kind:       apppb.PathKind_PATH_KIND_DIRECTORY,
-		ModifiedMs: st.ModTime().UnixMilli(),
+		ModifiedMs: f.info.ModTime().UnixMilli(),
 	}
 	if parent := filepath.Dir(path); parent != path {
 		out.Parent = parent
@@ -261,7 +246,7 @@ func listPathDir(ctx context.Context, blocked pathFilter, path string, hidden bo
 			if !hidden && strings.HasPrefix(name, ".") || !utf8.ValidString(name) {
 				continue
 			}
-			entry, ok := pathEntry(blocked, path, e)
+			entry, ok := pathEntry(ctx, f, path, name)
 			if !ok {
 				continue
 			}
@@ -295,22 +280,19 @@ func listPathDir(ctx context.Context, blocked pathFilter, path string, hidden bo
 	return out, nil
 }
 
-func pathEntry(blocked pathFilter, dir string, e fs.DirEntry) (*apppb.PathEntry, bool) {
-	full := filepath.Join(dir, e.Name())
-	real, err := filepath.EvalSymlinks(full)
+func pathEntry(ctx context.Context, d openedDir, dir, name string) (*apppb.PathEntry, bool) {
+	full := filepath.Join(dir, name)
+	info, err := d.root.Lstat(name)
 	if err != nil {
 		return nil, false
 	}
-	if blocked(full, real) {
-		return nil, false
-	}
-	var info fs.FileInfo
-	if e.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-		info, err = os.Stat(real)
-	} else {
-		info, err = e.Info()
-	}
-	if err != nil {
+	if info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		checked, err := resolveReadablePath(d.filter, full)
+		if err != nil {
+			return nil, false
+		}
+		info = checked.info
+	} else if d.filter.blocked(full, info, true) {
 		return nil, false
 	}
 	var kind apppb.PathKind
@@ -319,13 +301,18 @@ func pathEntry(blocked pathFilter, dir string, e fs.DirEntry) (*apppb.PathEntry,
 	case info.IsDir():
 		kind = apppb.PathKind_PATH_KIND_DIRECTORY
 	case info.Mode().IsRegular():
+		// One that could not be checked is listed: it is refused, and why
+		// is said, when it is read.
+		if err := d.filter.checkLinks(ctx, nil, info); err != nil && !errors.Is(err, errLinksUnknown) {
+			return nil, false
+		}
 		kind = apppb.PathKind_PATH_KIND_FILE
 		size = uint64(max(info.Size(), 0))
 	default:
 		return nil, false
 	}
 	return &apppb.PathEntry{
-		Name:       e.Name(),
+		Name:       name,
 		Path:       full,
 		Kind:       kind,
 		Size:       size,
@@ -350,13 +337,12 @@ func (b fileBlobs) OpenBlob(ctx context.Context, peer keywire.Peer, name string,
 	if !ok {
 		return nil, false, nil
 	}
-	real, err := resolveReadablePath(newPathFilter(b.app), h.ref.Path)
+	_, f, info, err := b.app.openReadable(ctx, h.ref.Path)
 	if err != nil {
+		if rejectionCode(err) == "" {
+			err = gone()
+		}
 		return nil, false, err
-	}
-	f, info, err := openRegular(real)
-	if err != nil {
-		return nil, false, gone()
 	}
 	if !h.ref.is(f, info) {
 		_ = f.Close()
