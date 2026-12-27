@@ -22,6 +22,7 @@ type streamHandler func(context.Context, string, []byte, state.Channel) error
 type localAPI struct {
 	call   func(context.Context, string, []byte) ([]byte, error)
 	stream streamHandler
+	upload uploadHandler
 }
 
 type socketStream struct {

@@ -196,6 +196,9 @@ func serveControlWithHealth(ctx context.Context, ln net.Listener, pair func() st
 			case strings.HasPrefix(request, "stream ") && local != nil:
 				limit.N = 1<<63 - 1
 				serveStream(ctx, c, reader, strings.TrimPrefix(request, "stream "), local.stream)
+			case strings.HasPrefix(request, "upload ") && local != nil && local.upload != nil:
+				limit.N = 1<<63 - 1
+				serveLocalUpload(ctx, c, reader, strings.TrimPrefix(request, "upload "), local.upload)
 			case strings.HasPrefix(request, "call ") && local != nil:
 				serveLocalCall(ctx, c, strings.TrimPrefix(request, "call "), local.call)
 			case request == "health" && health != nil:

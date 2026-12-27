@@ -807,6 +807,14 @@ func Run(ctx context.Context, cfg Config) error {
 					return err
 				}
 				return application.StreamAsDevice(ctx, key, name, request, ch)
+			}, upload: func(ctx context.Context, size uint64, digest [32]byte, r io.Reader) (string, error) {
+				key, err := cli.key()
+				if err != nil {
+					return "", err
+				}
+				blob, err := application.UploadAsDevice(ctx, key, size, digest, r)
+				cfg.Log.Info("control socket upload", "device", key.String()[:12], "bytes", size, "ok", err == nil)
+				return blob, err
 			}}, health)
 	})
 	if cfg.OnReady != nil {
