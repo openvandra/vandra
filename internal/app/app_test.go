@@ -156,7 +156,11 @@ func (g *gate) Turn(ctx context.Context, session SessionRef, p Prompt, out Outpu
 	if err := g.write(session, "user", fmt.Sprint("u", n), prompt); err != nil {
 		return err
 	}
-	g.started <- prompt
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case g.started <- prompt:
+	}
 	if prompt == "signed-out" {
 		return fmt.Errorf("gate: not signed in: %w", ErrSignedOut)
 	}
