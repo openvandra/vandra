@@ -33,6 +33,9 @@ One native client for macOS, iOS and Android, built on
 goes there. The web client stays supported and gets fixes, but few new
 features.
 
+The client is being merged into this repository. Until `apps/nsh` is on
+`main`, open an issue before starting on it.
+
 - Close the remaining gaps with the current desktop and mobile apps.
 - Accessibility: screen reader labels, keyboard navigation and large text.
 - Foldables, tablets and small windows.
@@ -55,7 +58,8 @@ removed. `vandra service install` is the starting point.
 
 - Keep the size of a model's context window separate from the point where a
   conversation is compacted, consistently for every provider.
-- Equivalent automatic compaction for agents other than Claude Code.
+- Automatic compaction of long Claude Code sessions while they are idle. This
+  is in review. Equivalent support for other agents comes after it.
 
 ## Next
 
