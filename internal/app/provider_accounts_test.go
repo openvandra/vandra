@@ -70,7 +70,7 @@ func (a *localAccountGate) AgentAccounts() bool { return a.supported }
 func (a *localAccountGate) Models(context.Context) ([]*apppb.Model, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return slices.Clone(a.defaultModels), nil
+	return proto.CloneOf(&apppb.PluginModels{Models: a.defaultModels}).GetModels(), nil
 }
 
 func (a *localAccountGate) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
@@ -275,6 +275,29 @@ func seedReadyLocalAccount(t *testing.T, f *fixture, id, email, label string, re
 		t.Fatal(err)
 	}
 	return out
+}
+
+// setDefaultModels updates the agent's own catalog through offerLoop so an
+// asynchronous startup account probe refresh cannot overwrite a test's list.
+func setDefaultModels(t *testing.T, f *fixture, g *localAccountGate, list []*apppb.Model) {
+	t.Helper()
+	cloned := proto.CloneOf(&apppb.PluginModels{Models: list}).GetModels()
+	g.mu.Lock()
+	g.defaultModels = cloned
+	g.mu.Unlock()
+	f.app.gens.refresh("gate")
+	want := f.app.withFamilies(bounded(proto.CloneOf(&apppb.PluginModels{Models: list}).GetModels()))
+	f.eventually("default models", func() bool {
+		return modelsEqual(f.agentRow("gate").GetModels(), want)
+	})
+}
+
+// readyLocalAccountProbe keeps an asynchronous startup probeLocalAccounts from
+// marking a freshly saved test account signed out without touching its models.
+func readyLocalAccountProbe(email, label string) func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
+	return func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
+		return &apppb.PluginAccountProbeResult{Account: &apppb.AgentAccount{Email: email, Label: label}}, nil
+	}
 }
 
 func loadProviderRow(t *testing.T, f *fixture, id string) *apppb.Provider {
@@ -1779,7 +1802,11 @@ func TestEffortResetKeepsListedModel(t *testing.T) {
 	for _, provider := range []string{"", uri.NewID().String()} {
 		for _, cold := range [][]*apppb.Model{nil, {{Name: "Default"}}} {
 			t.Run("account="+provider, func(t *testing.T) {
-				f, lg := newLocalAccountFixture(t)
+				f, lg := newLocalAccountFixture(t, func(_ *App, g *localAccountGate) {
+					if provider != "" {
+						g.probeFn = readyLocalAccountProbe("a@example.com", "Extra")
+					}
+				})
 				waitModels(t, f)
 				if provider != "" {
 					saveLocalAccount(t, f, provider, "Extra", "gate")
@@ -1789,9 +1816,7 @@ func TestEffortResetKeepsListedModel(t *testing.T) {
 						seedReadyLocalAccount(t, f, provider, "a@example.com", "Extra", nil, list)
 						return
 					}
-					f.app.mu.Lock()
-					f.app.models["gate"] = list
-					f.app.mu.Unlock()
+					setDefaultModels(t, f, lg, list)
 				}
 				set([]*apppb.Model{{Id: "big", Efforts: []*apppb.Effort{{Id: "low"}}}})
 				f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: provider, Cwd: t.TempDir(), Model: "big", Effort: "low"})
