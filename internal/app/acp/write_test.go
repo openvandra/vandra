@@ -29,7 +29,7 @@ func TestAWriteTheAgentDoesNotReadDoesNotHoldUpCancelling(t *testing.T) {
 	ctx, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer stop()
 	start := time.Now()
-	if _, err := c.NewSession(ctx, "/w"); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
+	if _, err := c.NewSession(ctx, "/w"); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > writeGrace+2*time.Second {
 		t.Fatalf("ended with %v after %v", err, time.Since(start))
 	}
 

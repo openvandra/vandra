@@ -168,3 +168,17 @@ it("ignores a late failure from the previous picker opening", async () => {
   await finished.promise;
   expect(finish).toHaveBeenCalledExactlyOnceWith("ready");
 });
+
+it("discovers Antigravity chat models without a provider catalog", async () => {
+  const chat = create(AgentSchema, { id: "agy-acp", agentAccounts: true });
+  expect(canDiscoverModels(chat)).toBe(true);
+  expect(canDiscoverModels({ ...chat, terminal: true })).toBe(false);
+  expect(canDiscoverModels({ ...chat, ownOff: true })).toBe(false);
+  expect(canDiscoverModels({ ...chat, newWorkDisabled: true })).toBe(false);
+  const command = vi.fn().mockResolvedValue({ accepted: true });
+  await refreshOwnConfiguration({ command }, chat);
+  expect(command.mock.calls.map(([name]) => name)).toEqual(["agent.refresh"]);
+  command.mockClear();
+  discoverForPicker({ command }, chat.id, vi.fn());
+  expect(command.mock.calls.map(([name]) => name)).toEqual(["agent.discoverModels"]);
+});

@@ -88,6 +88,9 @@ type Agent struct {
 	// categories a session's model and effort set; empty, they cannot be
 	// chosen.
 	ModelOption, EffortOption string
+	// CheckResumedModel treats named choices on resume/load as authoritative
+	// even when the session still reports a removed model as current.
+	CheckResumedModel bool
 	// Setup, if set, is told what each session the agent opens says of
 	// itself; fresh says it is new, so its model is the agent's default.
 	Setup func(setup acp.SessionSetup, fresh bool)
@@ -144,9 +147,10 @@ type effortProbe struct {
 
 // proc is the agent's program running and what it opened.
 type proc struct {
-	p    *acp.Process
-	init acp.InitializeResponse
-	open *openSessions
+	tagMu sync.Mutex
+	p     *acp.Process
+	init  acp.InitializeResponse
+	open  *openSessions
 }
 
 func (c Config) transcriptRoot() string {
@@ -368,8 +372,8 @@ func (a *Agent) Update(n acp.SessionNotification) {
 			n.Update.CurrentModeID = p.open.reportedMode(n.SessionID, n.Update.CurrentModeID)
 		}
 	case acp.UpdateConfig:
-		if p := a.cur.Load(); p != nil {
-			p.open.setConfig(n.SessionID, n.Update.ConfigOptions)
+		if p := a.cur.Load(); p != nil && p.open.setConfig(n.SessionID, n.Update.ConfigOptions, a.ModelOption) {
+			a.syncTag(p)
 		}
 		if a.Config != nil {
 			a.Config(n.Update.ConfigOptions)

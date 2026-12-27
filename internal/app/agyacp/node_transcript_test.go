@@ -4,6 +4,7 @@ package agyacp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"os"
@@ -15,18 +16,22 @@ import (
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/agentplugin"
 	"github.com/openvandra/vandra/internal/app/internal/uri"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 
-func TestNodeReadsLocalAccountDefaultAndSwitchedTranscripts(t *testing.T) {
-	realHome := t.TempDir()
-	pluginDir := t.TempDir()
-	agy, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
-		LoginEmail: "work@example.com",
-	})
+type agyNode struct {
+	ctx      context.Context
+	srv      *state.State
+	client   *state.Client
+	command  func(string, proto.Message)
+	waitTurn func(string, int64) *apppb.Session
+}
 
+func startAgyNode(t *testing.T, agy app.Agent) agyNode {
+	t.Helper()
 	store, err := state.NewMemStore(state.DefaultMemLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +131,7 @@ func TestNodeReadsLocalAccountDefaultAndSwitchedTranscripts(t *testing.T) {
 	t.Cleanup(func() { _ = dev.Close() })
 
 	testCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	cl, err := state.NewClient(state.ForPeer(dev, nk.Public), state.ClientOptions{RequestTimeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -193,6 +198,101 @@ func TestNodeReadsLocalAccountDefaultAndSwitchedTranscripts(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+
+	return agyNode{testCtx, srv, cl, mustCmd, waitTurnDone}
+}
+
+func TestNodeSendsTypedModelWithOnlyDefault(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GEMINI_API_KEY", "")
+	dir, cwd := t.TempDir(), t.TempDir()
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{""}
+	first := startIn(t, dir, o, "")
+	seed := &output{}
+	sid := uri.NewID().String()
+	if err := first.Turn(ctx(t), app.SessionRef{ID: sid, Cwd: cwd, Model: "A", Effort: "low"}, app.Prompt{Text: "seed"}, seed); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+
+	b, err := json.Marshal(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := agentplugin.Start(ctx(t), "agy-acp", []string{os.Args[0]}, agentplugin.Init{
+		Dir: dir, ExtraEnv: []string{fakeEnv + "=" + string(b), pluginEnv + "=" + t.TempDir()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(plugin.Close)
+	node := startAgyNode(t, plugin)
+	for {
+		rec, ok, err := node.srv.Get(node.ctx, "agents", "agy-acp")
+		var agent apppb.Agent
+		if err != nil || !ok {
+			t.Fatalf("agent row: ok=%v err=%v", ok, err)
+		}
+		if err := proto.Unmarshal(rec.Data, &agent); err != nil {
+			t.Fatal(err)
+		}
+		if models := agent.GetModels(); len(models) > 0 {
+			if len(models) != 1 || models[0].GetId() != "" || models[0].GetName() != "Default" {
+				t.Fatalf("expected only Default, got %v", models)
+			}
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Restore the binding from the previous process. The model change and
+	// the prompt both go through the member client's normal commands.
+	node.command("session.create", &apppb.CreateSession{Id: sid, Agent: "agy-acp", Cwd: cwd, Model: "A"})
+	if err := node.srv.Update(node.ctx, func(tx state.Tx) error {
+		b, ok, err := tx.Get("sessions", sid)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("missing session")
+		}
+		var s apppb.Session
+		if err := proto.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		s.Native, s.Effort = seed.bound, "low"
+		b, err = proto.Marshal(&s)
+		if err != nil {
+			return err
+		}
+		return tx.Put("sessions", sid, b)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	node.command("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("B"), Effort: proto.String("")})
+	node.command("session.send", &apppb.SendMessage{SessionId: sid, Text: "send once"})
+	row := node.waitTurn(sid, 1)
+	if row.Native != seed.bound || !row.CustomModel || row.Model != "B" || row.Effort != "" || row.GetLastTurn().GetCode() != "" {
+		t.Fatalf("typed model not delivered: %v", row)
+	}
+	sessions := savedFakeSessions(t, o.Dir)
+	got := sessions[seed.bound]
+	if len(sessions) != 1 || got.Model != "B" || got.Effort != "low" || len(got.Turns) != 2 || got.Turns[1][0] != "send once" {
+		t.Fatalf("expected one prompt on B with the reported effort and no probe: %+v", sessions)
+	}
+}
+
+func TestNodeReadsLocalAccountDefaultAndSwitchedTranscripts(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	agy, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
+		LoginEmail: "work@example.com",
+	})
+
+	node := startAgyNode(t, agy)
+	testCtx, srv, cl := node.ctx, node.srv, node.client
+	mustCmd, waitTurnDone := node.command, node.waitTurn
 
 	assertTranscriptContains := func(label, sid string, wantUser, wantAgent []string) {
 		t.Helper()

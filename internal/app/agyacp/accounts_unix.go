@@ -249,7 +249,7 @@ func (a *Agent) probeLocked(ctx context.Context, id string, lock *os.File, disco
 	rt.mu.Unlock()
 
 	if discover {
-		if err := rt.discoverModels(ctx, true); err != nil {
+		if err := rt.discoverModels(ctx); err != nil {
 			if errors.Is(err, app.ErrOAuthExpired) {
 				return a.signedOut(id), nil
 			}
@@ -499,7 +499,7 @@ func (a *Agent) probeStaging(
 	rt.email = email
 	rt.mu.Unlock()
 
-	if err := rt.discoverModels(ctx, true); err != nil {
+	if err := rt.discoverModels(ctx); err != nil {
 		if ctx.Err() != nil || errors.Is(err, app.ErrOAuthExpired) {
 			return nil, nil, nil, signInProblem(ctx, err).GetProblem()
 		}

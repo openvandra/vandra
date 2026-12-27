@@ -8,6 +8,8 @@ import (
 	"github.com/openvandra/vandra/internal/app/acpagent"
 )
 
+func (*Agent) CompactsWithoutChatModel() {}
+
 // Compact has agy summarize s's context by its own /compact on the session's
 // chosen account, which, given nothing more, ends the turn once it has.
 func (a *Agent) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {

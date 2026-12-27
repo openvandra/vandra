@@ -102,8 +102,12 @@ export const placeRoute = (place: ProviderPlace, at?: string): Route => {
   return { kind: "providers", selection: place.selection, ...(node ? { node } : {}) };
 };
 
+// Antigravity discovers models on demand without a provider catalog.
 export const canDiscoverModels = (agent: Agent) =>
-  agent.ownProvidersSupported && !agent.ownOff && !agent.terminal;
+  (agent.ownProvidersSupported || agent.id === "agy-acp") &&
+  !agent.newWorkDisabled &&
+  !agent.ownOff &&
+  !agent.terminal;
 
 // A picker can close or switch agents before discovery finishes. The
 // Node may still publish models, but its reply belongs to the old view.
@@ -122,12 +126,13 @@ export function discoverForPicker(
   };
 }
 
-// Refresh the normal catalog first so it can update even when starting an
-// extension takes time. Only agents with their own provider list need the
-// picker request here.
+// The Node refreshes session-based catalogs with the agent. Only provider
+// extensions need a separate discovery request here.
 export async function refreshOwnConfiguration(client: Pick<Remote, "command">, agent: Agent) {
   const out = await refreshAgents(client, agent.id);
-  if (out.accepted && canDiscoverModels(agent)) await discoverAgentModels(client, agent.id);
+  if (out.accepted && agent.ownProvidersSupported && canDiscoverModels(agent)) {
+    await discoverAgentModels(client, agent.id);
+  }
   return out;
 }
 

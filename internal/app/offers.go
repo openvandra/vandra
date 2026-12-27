@@ -38,6 +38,13 @@ type Compactor interface {
 	Compact(ctx context.Context, s SessionRef, out Output) error
 }
 
+// A ModelIndependentCompactor does not use the session's chat model
+// to compact, so removing that model need not prevent compaction.
+type ModelIndependentCompactor interface {
+	Compactor
+	CompactsWithoutChatModel()
+}
+
 // IdleCompactor supplies main-request measurements, reports native
 // boundaries and preserves native overflow protection when managed.
 type IdleCompactor interface {

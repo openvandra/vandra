@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -563,20 +564,88 @@ func (a *App) probeLocalAccounts(ctx context.Context, agentFilter string, discov
 	}
 }
 
+type accountProbeKey struct {
+	id, version string
+}
+
+type accountProbe struct {
+	done     chan struct{}
+	discover bool
+}
+
+// A queued probe may have waited behind an update or a sign-in.
+func (a *App) probeTarget(tx state.Tx, gen *generation, key accountProbeKey) (*apppb.Provider, error) {
+	if a.gens.currentOf(gen.ID) != gen || a.providerSigningIn(key.id) {
+		return nil, nil
+	}
+	p, err := loadProvider(tx, key.id)
+	if isNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !isLocalAgentAccount(p.GetKind()) || p.GetAgent() != gen.ID || p.GetKeyVersion() != key.version {
+		return nil, nil
+	}
+	return p, nil
+}
+
+func (a *App) accountForProbe(ctx context.Context, gen *generation, key accountProbeKey) *apppb.Provider {
+	var p *apppb.Provider
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		var err error
+		p, err = a.probeTarget(tx, gen, key)
+		return err
+	}); err != nil {
+		return nil
+	}
+	return p
+}
+
 func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, versionBefore string, discover bool) {
+	gen := a.gens.currentOf(agentID)
+	if gen == nil {
+		return
+	}
+	key := accountProbeKey{providerID, versionBefore}
+	// A refresh can share another refresh, but must follow a startup
+	// check through its writeback before asking for the newer catalog.
+	a.mu.Lock()
+	prev := gen.accountProbes[key]
+	if prev.done != nil && (prev.discover || !discover) {
+		a.mu.Unlock()
+		return
+	}
+	done := make(chan struct{})
+	gen.accountProbes[key] = accountProbe{done, discover}
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		if gen.accountProbes[key].done == done {
+			delete(gen.accountProbes, key)
+		}
+		close(done)
+		a.mu.Unlock()
+	}()
+	if prev.done != nil {
+		<-prev.done
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, offerTimeout)
 	defer cancel()
 	held, err := a.gens.acquire(probeCtx, agentID)
 	if err != nil {
 		return
 	}
+	defer held.release()
+	if held.generation != gen || a.accountForProbe(probeCtx, gen, key) == nil {
+		return
+	}
 	aa, ok := as[AgentAccounts](held.Agent)
 	if !ok || !aa.AgentAccounts() {
-		held.release()
 		return
 	}
 	res, err := aa.AccountProbe(probeCtx, providerID, discover)
-	held.release()
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Warn("local agent account probe failed", "agent", agentID, "provider", providerID)
@@ -586,20 +655,11 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 	if ctx.Err() != nil || res == nil {
 		return
 	}
-	var cancelPlan bool
+	var cancelPlan, refresh bool
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
-		if a.providerSigningIn(providerID) {
-			return nil
-		}
-		p, err := loadProvider(tx, providerID)
-		if isNotFound(err) {
-			return nil
-		}
-		if err != nil {
+		p, err := a.probeTarget(tx, gen, key)
+		if err != nil || p == nil {
 			return err
-		}
-		if !isLocalAgentAccount(p.GetKind()) || p.GetAgent() != agentID || p.GetKeyVersion() != versionBefore {
-			return nil
 		}
 		if res.GetSignedOut() {
 			if p.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
@@ -612,11 +672,7 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 			if err := tx.Delete(limits, providerID); err != nil {
 				return err
 			}
-			b, err := proto.Marshal(p)
-			if err != nil {
-				return err
-			}
-			return tx.Put(providers, providerID, b)
+			return putMessage(tx, providers, providerID, p)
 		}
 		prevAccount, prevState := p.GetAccount(), p.GetState()
 		prevRestrictions := p.GetRestrictions()
@@ -627,23 +683,30 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 		p.Account = acct
 		p.Restrictions = boundRestrictions(res.GetRestrictions())
 		p.State = apppb.AgentState_AGENT_STATE_READY
-		modelsChanged := false
-		if len(res.GetModels()) > 0 {
-			nextModels := a.withFamilies(bounded(res.GetModels()))
-			modelsChanged = !modelsEqual(p.GetAccountModels(), nextModels)
-			p.AccountModels = nextModels
+		// A probe's snapshot can be older or newer than a turn's. Let the
+		// same reader fetch the plugin's current catalog in either case.
+		models := a.withFamilies(bounded(res.GetModels()))
+		changed := prevState != p.State || !proto.Equal(prevAccount, p.Account) || !proto.Equal(prevRestrictions, p.Restrictions)
+		if len(models) > 0 {
+			if gen.sessionModels != nil {
+				// Even a matching row can be overwritten by an older read.
+				refresh = true
+			} else if !modelsEqual(p.AccountModels, models) {
+				// Agents without a cache reader can only report models here.
+				p.AccountModels, changed = models, true
+			}
 		}
-		if prevState == p.GetState() && proto.Equal(prevAccount, p.GetAccount()) && proto.Equal(prevRestrictions, p.GetRestrictions()) && !modelsChanged {
+		if !changed {
 			return nil
 		}
 		p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
-		b, err := proto.Marshal(p)
-		if err != nil {
-			return err
+		return putMessage(tx, providers, providerID, p)
+	}); err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("local agent account state not saved", "agent", agentID, "provider", providerID)
 		}
-		return tx.Put(providers, providerID, b)
-	}); err != nil && ctx.Err() == nil {
-		slog.Warn("local agent account state not saved", "agent", agentID, "provider", providerID)
+	} else if refresh {
+		a.refreshAccountCatalog(gen, key)
 	}
 	if cancelPlan {
 		a.plans.cancel(providerID)
@@ -651,15 +714,7 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 }
 
 func modelsEqual(a, b []*apppb.Model) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if !proto.Equal(a[i], b[i]) {
-			return false
-		}
-	}
-	return true
+	return slices.EqualFunc(a, b, func(x, y *apppb.Model) bool { return proto.Equal(x, y) })
 }
 
 func queueAccountCleanup(tx state.Tx, agent, providerID string) error {
@@ -848,4 +903,59 @@ func (a *App) triggerAccountPlanRead(agentID, providerID, version string) {
 	if a.plans.start(providerID, version, "") {
 		go a.readAccountPlansAsked(run, agentID, providerID)
 	}
+}
+
+// Coalesce overlapping requests into one more read after writeback.
+func (a *App) refreshAccountCatalog(gen *generation, key accountProbeKey) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	run := a.runCtx
+	if run == nil {
+		return
+	}
+	if _, running := gen.accountReads[key]; running {
+		gen.accountReads[key] = true
+		return
+	}
+	gen.accountReads[key] = false
+	a.turns.Go(func() {
+		for {
+			a.readAccountCatalog(run, gen, key)
+			a.mu.Lock()
+			if !gen.accountReads[key] {
+				delete(gen.accountReads, key)
+				a.mu.Unlock()
+				return
+			}
+			gen.accountReads[key] = false
+			a.mu.Unlock()
+		}
+	})
+}
+
+func (a *App) readAccountCatalog(run context.Context, gen *generation, key accountProbeKey) {
+	ctx, cancel := context.WithTimeout(run, 5*time.Second)
+	defer cancel()
+	held, err := a.gens.acquire(ctx, gen.ID)
+	if err != nil {
+		return
+	}
+	defer held.release()
+	if held.generation != gen || a.accountForProbe(ctx, gen, key).GetState() != apppb.AgentState_AGENT_STATE_READY {
+		return
+	}
+	list, err := gen.sessionModels.AccountModels(ctx, key.id)
+	if err != nil || len(list) == 0 {
+		return
+	}
+	list = a.withFamilies(bounded(list))
+	_ = a.srv.Update(ctx, func(tx state.Tx) error {
+		p, err := a.probeTarget(tx, gen, key)
+		if err != nil || p.GetState() != apppb.AgentState_AGENT_STATE_READY || modelsEqual(p.AccountModels, list) {
+			return err
+		}
+		p.AccountModels = list
+		p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
+		return putMessage(tx, providers, key.id, p)
+	})
 }

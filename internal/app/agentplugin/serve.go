@@ -33,11 +33,13 @@ const (
 	capTerminalTitle  = "terminal_title"
 	capModels         = "models"
 	capDiscoverModels = "discoverModels"
+	capSessionModels  = "session_models"
 	capOwnProviders   = "own_providers"
 	capCommands       = "commands"
 	capAccount        = "account"
 	capSteer          = "steer"
 	capCompact        = "compact"
+	capCompactNoModel = "compact-without-chat-model"
 	capIdleCompact    = "idle-compact"
 	capCompactGuide   = "compactInstructions"
 	capUsage          = "usage"
@@ -78,12 +80,12 @@ const (
 
 // capabilities are all of the above: the ones a Node knows.
 var capabilities = []string{
-	capTerminalTitle, capModels, capDiscoverModels, capOwnProviders, capCommands, capAccount, capSteer, capCompact,
+	capTerminalTitle, capModels, capDiscoverModels, capOwnProviders, capCommands, capAccount, capSteer, capCompact, capCompactNoModel,
 	capCompactGuide, capIdleCompact, capUsage, capContextWindows, capLinewise, capTitles, capReattach, capReceipts, capSubagent,
 	capSubagentState, capSubagentModel, capEngine, capPermit, capInstall, capShared, capTasking, capWaker, capDormant,
 	capArchiveStop, capCheckWakes, capPrune, capRecord, capCommandStop, capCommandPorts, capSignIn, capResting,
 	capRestrict, capRunning, capStops, capSettles, capHolds, capClaudeMemory, capFork, capPlanLimits, capForkPoints,
-	capAgentAccounts,
+	capAgentAccounts, capSessionModels,
 }
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -150,10 +152,10 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		}
 		out := &output{c: s.c, out: in.GetOut()}
 		err := a.Turn(ctx, sessionIn(in.GetSession()), promptIn(in.GetPrompt()), out)
-		if out.submitted.Load() && (app.RejectedBeforeExecution(err) || errors.Is(err, app.ErrEarlierWork)) {
+		if out.submitted.Load() && refusedBeforeSubmission(err) {
 			return nil, errors.New("agent reported a rejection after submission")
 		}
-		return nil, err
+		return &apppb.PluginTurnResult{EffortReset: out.effortReset.Load()}, err
 	case "terminal_title":
 		var in apppb.PluginTerminalTitleRequest
 		if err := decode(params, &in); err != nil {
@@ -252,6 +254,15 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			return &apppb.PluginEmpty{}, aa.AccountDelete(ctx, in.GetProvider())
+		}
+	case "account-models":
+		if source, ok := a.(app.SessionModelSource); ok {
+			var in apppb.PluginAccountRef
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			models, err := source.AccountModels(ctx, in.GetProvider())
+			return &apppb.PluginModels{Models: models}, err
 		}
 	case "discoverModels":
 		if d, ok := a.(app.ModelDiscoverer); ok {
@@ -619,6 +630,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	}
 	_, discovers := a.(app.ModelDiscoverer)
 	has(discovers, capDiscoverModels)
+	_, learns := a.(app.SessionModelSource)
+	has(learns, capSessionModels)
 	_, plans := a.(app.PlanReader)
 	has(plans, capPlanLimits)
 	_, models := a.(app.Modeled)
@@ -635,6 +648,8 @@ func info(a app.Agent) *apppb.PluginInfo {
 	has(steer, capSteer)
 	_, compact := a.(app.Compactor)
 	has(compact, capCompact)
+	_, independent := a.(app.ModelIndependentCompactor)
+	has(independent, capCompactNoModel)
 	_, idle := a.(app.IdleCompactor)
 	has(idle, capIdleCompact)
 	_, instructed := a.(app.InstructedCompactor)
@@ -726,9 +741,10 @@ func info(a app.Agent) *apppb.PluginInfo {
 
 // output is a turn's app.Output, told to the Node.
 type output struct {
-	c         *conn
-	out       string
-	submitted atomic.Bool
+	c           *conn
+	out         string
+	submitted   atomic.Bool
+	effortReset atomic.Bool
 }
 
 func (o *output) Live(l app.Live) error {
@@ -765,6 +781,8 @@ func (o *output) RollbackHandoff(previous string) error {
 
 // Once submitted, even a typed denial cannot certify non-execution.
 func (o *output) Submitted() { o.submitted.Store(true) }
+
+func (o *output) EffortReset() { o.effortReset.Store(true) }
 
 func (o *output) Applied() error {
 	return o.c.call(context.Background(), "output/applied", &apppb.PluginOut{Out: o.out}, nil)

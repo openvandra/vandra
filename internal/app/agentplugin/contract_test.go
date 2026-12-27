@@ -302,6 +302,7 @@ func nodeCalls(t *testing.T) []string {
 	p.TerminalTitle(ctx, 1, "c")
 	_, _ = p.Models(ctx)
 	_ = p.DiscoverModels(ctx)
+	_, _ = p.AccountModels(ctx, "p")
 	_, _ = p.Commands(ctx)
 	_, _, _ = p.Account(ctx)
 	_ = p.Steer(ctx, s, app.Prompt{Text: "hi"})

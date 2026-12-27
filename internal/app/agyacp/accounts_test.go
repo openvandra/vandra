@@ -1860,3 +1860,29 @@ func TestAccountSignInAcrossPluginGenerations(t *testing.T) {
 		t.Fatalf("AccountSignIn reported SignedIn=true despite missing backup and reverted token: %+v", res2)
 	}
 }
+
+func TestAccountModelReadsDoNotStartAProcess(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "starts.log")
+	a, _ := newTestAgent(t, t.TempDir(), t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{}, fakeStartLogEnv+"="+log)
+	id := uri.NewID().String()
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Provider: accountProvider(id)}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.StopResting(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	before := readStartCounts(t, log)
+	if list, err := a.AccountModels(ctx(t), id); err != nil || len(list) != 3 || list[2].Id != "gemini-b" {
+		t.Fatalf("learned catalog: %v %v", list, err)
+	}
+	if list, err := a.AccountModels(ctx(t), uri.NewID().String()); err != nil || len(list) != 0 {
+		t.Fatalf("another account: %v %v", list, err)
+	}
+	if list, err := a.Models(ctx(t)); err != nil || len(list) != 1 {
+		t.Fatalf("default login: %v %v", list, err)
+	}
+	if after := readStartCounts(t, log); len(before) != 1 || !reflect.DeepEqual(before, after) {
+		t.Fatalf("process starts before %v, after %v", before, after)
+	}
+}

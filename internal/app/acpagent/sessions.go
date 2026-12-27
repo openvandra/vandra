@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openvandra/vandra/internal/app"
 	"github.com/openvandra/vandra/internal/app/acp"
 	"github.com/openvandra/vandra/internal/apppb"
 )
@@ -13,25 +14,25 @@ import (
 // maxCommands bounds the sessions whose commands are kept.
 const maxCommands = 256
 
-// maxUncertainModels bounds per-session uncertain-effort model entries;
-// past it, effortUncertainAll stays fail-closed for the session.
-const maxUncertainModels = 64
-
 // openSession is a session open on the agent's program, as it last said.
 type openSession struct {
-	mcp                *mcpServer
-	mode               string
-	fallback           map[string]string
-	requested          string
-	config             map[string]string
-	categories         map[string]string
-	defaultEfforts     map[string]string
-	modelUncertain     bool
-	effortUncertain    map[string]bool
-	effortUncertainAll bool
-	effortDirty        bool
-	used               uint64
-	stopped            time.Time
+	mcp            *mcpServer
+	mode           string
+	fallback       map[string]string
+	requested      string
+	config         map[string]string
+	categories     map[string]string
+	defaultEfforts map[string]string
+	modelUncertain bool
+	// kept says the config is what the process before this one last wrote down.
+	kept        bool
+	effortDirty bool
+	namedModels bool
+	used        uint64
+	stopped     time.Time
+	// Non-nil until the first chat after resume. An empty slice means
+	// there is no complete named list to check against yet.
+	pendingModels []string
 }
 
 // openSessions are those open on one program, the least recently used
@@ -58,16 +59,15 @@ func (o *openSessions) get(id string) *openSession {
 
 // add opens id as setup says, returning a session to close to stay within
 // maxOpen, if any.
-func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[string]string) (*openSession, string) {
+func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[string]string, modelOpt string, checkModel bool) string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.clock++
 	s := &openSession{
-		config:          map[string]string{},
-		categories:      map[string]string{},
-		defaultEfforts:  map[string]string{},
-		effortUncertain: map[string]bool{},
-		used:            o.clock,
+		config:         map[string]string{},
+		categories:     map[string]string{},
+		defaultEfforts: map[string]string{},
+		used:           o.clock,
 	}
 	if was := o.m[id]; was != nil {
 		s.stopped = was.stopped
@@ -91,9 +91,12 @@ func (o *openSessions) add(id string, setup acp.SessionSetup, fallback map[strin
 			}
 		}
 	}
-	s.replaceConfig(setup.ConfigOptions)
+	if checkModel {
+		s.pendingModels = []string{}
+	}
+	s.replaceConfig(setup.ConfigOptions, modelOpt)
 	o.m[id] = s
-	return s, o.evict(id)
+	return o.evict(id)
 }
 
 // reserve marks id open before what it says is known, keeping what an
@@ -108,11 +111,10 @@ func (o *openSessions) reserve(id string) string {
 		return ""
 	}
 	o.m[id] = &openSession{
-		config:          map[string]string{},
-		categories:      map[string]string{},
-		defaultEfforts:  map[string]string{},
-		effortUncertain: map[string]bool{},
-		used:            o.clock,
+		config:         map[string]string{},
+		categories:     map[string]string{},
+		defaultEfforts: map[string]string{},
+		used:           o.clock,
 	}
 	return o.evict(id)
 }
@@ -129,11 +131,16 @@ func (o *openSessions) evict(kept string) string {
 			oldest, at = k, v.used
 		}
 	}
-	if s := o.m[oldest]; s.mcp != nil {
+	o.remove(oldest)
+	return oldest
+}
+
+// remove forgets one open session under o.mu, leaving its native history intact.
+func (o *openSessions) remove(id string) {
+	if s := o.m[id]; s != nil && s.mcp != nil {
 		s.mcp.close()
 	}
-	delete(o.m, oldest)
-	return oldest
+	delete(o.m, id)
 }
 
 // stopping says whether to cancel a turn the agent began by itself in
@@ -187,12 +194,15 @@ func (o *openSessions) reportedMode(id, mode string) string {
 	return mode
 }
 
-func (o *openSessions) setConfig(id string, opts []acp.ConfigOption) {
+// setConfig reports whether the holder needs the latest choices for a pending check.
+func (o *openSessions) setConfig(id string, opts []acp.ConfigOption, modelOpt string) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
-		s.replaceConfig(opts)
+		s.replaceConfig(opts, modelOpt)
+		return s.pendingModels != nil
 	}
+	return false
 }
 
 func (o *openSessions) markModelUncertain(id string) {
@@ -200,6 +210,16 @@ func (o *openSessions) markModelUncertain(id string) {
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
 		s.modelUncertain = true
+	}
+}
+
+// doubtKept makes a session taken over confirm its model once: what was
+// written down may be older than its last switch.
+func (o *openSessions) doubtKept(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil && s.kept {
+		s.kept, s.modelUncertain = false, true
 	}
 }
 
@@ -220,52 +240,70 @@ func (o *openSessions) isModelUncertain(id string) bool {
 	return false
 }
 
-func (o *openSessions) markEffortUncertain(id, model string) {
+// A failed write may have changed the agent's effort. Keep the option
+// available for a retry but do not trust its pre-write value.
+func (o *openSessions) forgetEffort(id, configID string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
-		if s.effortUncertainAll {
-			return
+		if _, offered := s.config[configID]; offered {
+			s.config[configID] = ""
 		}
-		if s.effortUncertain == nil {
-			s.effortUncertain = map[string]bool{}
-		}
-		if !s.effortUncertain[model] && len(s.effortUncertain) >= maxUncertainModels {
-			s.effortUncertainAll = true
-			clear(s.effortUncertain)
-			return
-		}
-		s.effortUncertain[model] = true
 	}
 }
 
-func (o *openSessions) clearEffortUncertain(id, model string) {
+// Only the latest named choices can rule out a saved model. On rejection
+// forget the session so a retry gets a fresh list.
+func (o *openSessions) rejectResumedModel(id, model string, custom bool) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if s := o.m[id]; s != nil {
-		delete(s.effortUncertain, model)
+	s := o.m[id]
+	if s == nil || s.pendingModels == nil {
+		return false
 	}
-}
-
-func (o *openSessions) isEffortUncertain(id, model string) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if s := o.m[id]; s != nil {
-		return s.effortUncertainAll || s.effortUncertain[model]
+	choices := s.pendingModels
+	s.pendingModels = nil
+	if custom || model == "" || len(choices) == 0 || slices.Contains(choices, model) {
+		return false
 	}
-	return false
+	o.remove(id)
+	return true
 }
 
 // replaceConfig takes opts as the session's whole configuration, as ACP
 // always sends it: a new model can offer its effort under another ID in
 // the same category, and the old ID must not linger.
-func (s *openSession) replaceConfig(opts []acp.ConfigOption) {
+func (s *openSession) replaceConfig(opts []acp.ConfigOption, modelOpt string) {
+	s.namedModels = false
+	collect := s.pendingModels != nil
+	if collect {
+		s.pendingModels = []string{}
+	}
 	clear(s.config)
 	clear(s.categories)
 	for _, c := range opts {
 		s.config[c.ID] = c.Current()
 		if c.Category != "" {
 			s.categories[c.Category] = c.ID
+		}
+		if modelOpt == "" || (c.ID != modelOpt && c.Category != modelOpt) {
+			continue
+		}
+		for _, v := range c.Options {
+			if v.Value == "" {
+				continue
+			}
+			s.namedModels = true
+			if !collect {
+				break
+			}
+			if len(s.pendingModels) == app.MaxOfferedModels {
+				// A partial list cannot rule out any saved choice.
+				s.pendingModels = []string{}
+				collect = false
+				break
+			}
+			s.pendingModels = append(s.pendingModels, v.Value)
 		}
 	}
 }
@@ -316,6 +354,17 @@ func (o *openSessions) markEffortDirty(id string) {
 	}
 }
 
+func (o *openSessions) currentWithoutChoices(id, name, model string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	s := o.m[id]
+	if s == nil || s.namedModels || s.modelUncertain {
+		return false
+	}
+	_, current, _ := s.option(name)
+	return model == "" || current == model
+}
+
 // defaultEffort returns the recorded default effort for model in session id.
 func (o *openSessions) defaultEffort(id, model string) (string, bool) {
 	o.mu.Lock()
@@ -327,36 +376,35 @@ func (o *openSessions) defaultEffort(id, model string) (string, bool) {
 	return "", false
 }
 
-// offers says the session has the config option name (an option ID or
-// category), as the agent last said.
-func (o *openSessions) offers(id, name string) bool {
+// option resolves an ID or category against one configuration. A failed
+// write clears the value but leaves the option available for a retry.
+func (o *openSessions) option(id, name string) (configID, cur string, offered bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	s := o.m[id]
-	if s == nil {
-		return false
-	}
-	_, byID := s.config[name]
-	_, byCategory := s.categories[name]
-	return byID || byCategory
+	return o.m[id].option(name)
 }
 
-// optionID resolves name (an option ID or category) to the session's
-// config ID and its current value.
+func (o *openSessions) offers(id, name string) bool {
+	_, _, offered := o.option(id, name)
+	return offered
+}
+
 func (o *openSessions) optionID(id, name string) (string, string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	s := o.m[id]
+	configID, cur, _ := o.option(id, name)
+	return configID, cur
+}
+
+func (s *openSession) option(name string) (string, string, bool) {
 	if s == nil {
-		return name, ""
+		return name, "", false
 	}
 	if cur, ok := s.config[name]; ok {
-		return name, cur
+		return name, cur, true
 	}
 	if cid, ok := s.categories[name]; ok {
-		return cid, s.config[cid]
+		return cid, s.config[cid], true
 	}
-	return name, ""
+	return name, "", false
 }
 
 // closeLater closes a session pushed out of those open, if the agent can.

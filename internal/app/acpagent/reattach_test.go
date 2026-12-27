@@ -61,31 +61,82 @@ func waitUntil(t *testing.T, cond func() bool, msg string) {
 }
 
 func TestTurnRunningAcrossDetachResumesAndCompletes(t *testing.T) {
+	for _, effort := range []string{"", "low", "high"} {
+		t.Run("effort="+effort, func(t *testing.T) { runAcrossDetach(t, effort, false) })
+	}
+}
+
+func TestCompactionAcrossDetachStillChecksResumedModel(t *testing.T) {
+	runAcrossDetach(t, "", true)
+}
+
+func TestRestoreOversizedPendingModels(t *testing.T) {
+	open := newOpenSessions()
+	open.restore("s", keptSession{NamedModels: true, PendingModels: make([]string, app.MaxOfferedModels+1)})
+	if got := open.snapshot()["s"].PendingModels; got == nil || len(got) != 0 {
+		t.Fatalf("restored pending choices = %d, want a non-nil empty list", len(got))
+	}
+	if open.rejectResumedModel("s", "absent", false) {
+		t.Fatal("rejected a saved model using an oversized holder list")
+	}
+}
+
+func runAcrossDetach(t *testing.T, effort string, compact bool) {
 	pluginDir := t.TempDir()
 	holdsDir := shortTempDir(t)
 	agentDir := t.TempDir()
 	gate := filepath.Join(t.TempDir(), "go")
-	opts := fakeacp.Options{Dir: agentDir}
+	seed := fake(t, fakeacp.Options{Dir: agentDir, Models: []string{"saved"}})
+	seed.ModelOption, seed.EffortOption = "model", "thought_level"
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "saved", Effort: "low"}
+	out := &output{}
+	if err := seed.Turn(ctx(t), s, app.Prompt{Text: "seed"}, out); err != nil {
+		t.Fatal(err)
+	}
+	seed.Close()
+	s.Native, s.Effort = out.bound, effort
 
-	a1 := heldAgent(t, pluginDir, holdsDir, opts)
+	start := func() *Agent {
+		a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir})
+		a.ModelOption, a.EffortOption, a.CheckResumedModel = "model", "thought_level", true
+		return a
+	}
+	a1 := start()
+	// Another session reported a different default.
+	a1.DefaultEffort = func(string) (string, bool) { return "high", true }
+	var config []acp.ConfigOption
+	a1.Setup = func(setup acp.SessionSetup, _ bool) { config = setup.ConfigOptions }
+	a1.Config = func(opts []acp.ConfigOption) { config = opts }
 	out1 := &output{}
-	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
 	turnCtx, detach := context.WithCancelCause(ctx(t))
 	errc := make(chan error, 1)
-	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1) }()
+	go func() {
+		if compact {
+			errc <- a1.CompactWith(turnCtx, s, out1, "gate "+gate)
+			return
+		}
+		errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1)
+	}()
 
 	waitUntil(t, func() bool {
 		return strings.Contains(summary(liveOf(out1)), "agent:Before")
 	}, "initial streamed output")
+
+	if compact {
+		// The first named choices arrive after the holder saved the prompt.
+		a1.Update(acp.SessionNotification{SessionID: s.Native, Update: acp.SessionUpdate{
+			SessionUpdate: acp.UpdateConfig,
+			ConfigOptions: []acp.ConfigOption{{ID: "model", CurrentValue: []byte(`"saved"`), Options: acp.ConfigValues{{Value: "other"}}}},
+		}})
+	}
 
 	detach(app.ErrDetached)
 	if err := <-errc; !errors.Is(err, app.ErrDetached) {
 		t.Fatalf("first turn ended with %v, want ErrDetached", err)
 	}
 	a1.Detach()
-	s.Native = out1.bound
 
-	a2 := heldAgent(t, pluginDir, holdsDir, opts)
+	a2 := start()
 	defer a2.Close()
 	out2 := &output{}
 	reattachErr := make(chan error, 1)
@@ -103,6 +154,16 @@ func TestTurnRunningAcrossDetachResumesAndCompletes(t *testing.T) {
 	if err := <-reattachErr; err != nil {
 		t.Fatalf("reattach: %v", err)
 	}
+	if compact {
+		out := &output{}
+		if err := a2.Turn(ctx(t), s, app.Prompt{Text: "next"}, out); !errors.Is(err, app.ErrModelUnavailable) || out.applied {
+			t.Fatalf("removed model after held compaction: err=%v applied=%v", err, out.applied)
+		}
+		if _, _, n := readFakeSession(t, agentDir, s.Native); n != 2 {
+			t.Fatalf("native turns=%d, want seed and compaction only", n)
+		}
+		return
+	}
 	want := "user:gate " + gate + " | thought:Thinking | agent:Before After | usage"
 	if got := summary(items(t, a2, s)); got != want {
 		t.Fatalf("transcript = %q, want %q", got, want)
@@ -110,10 +171,27 @@ func TestTurnRunningAcrossDetachResumesAndCompletes(t *testing.T) {
 	if got := summary(liveOf(out2)); !strings.Contains(got, "agent:Before After") {
 		t.Fatalf("reattached live output = %q", got)
 	}
+	check := func(turns int) {
+		t.Helper()
+		want := effort
+		if want == "" {
+			want = "low"
+		}
+		if model, got, n := readFakeSession(t, agentDir, s.Native); model != s.Model || got != want || n != turns {
+			t.Fatalf("native model=%q effort=%q turns=%d, want saved/%s/%d", model, got, n, want, turns)
+		}
+	}
+	check(2)
+	a2.Update(acp.SessionNotification{SessionID: s.Native, Update: acp.SessionUpdate{SessionUpdate: acp.UpdateConfig, ConfigOptions: config}})
+	if err := a2.CompactWith(ctx(t), s, &output{}, "/compact"); err != nil {
+		t.Fatal(err)
+	}
+	check(3)
 	// Follow-up turn continues on the adopted process.
 	if err := a2.Turn(ctx(t), s, app.Prompt{Text: "next"}, &output{}); err != nil {
 		t.Fatalf("follow-up turn: %v", err)
 	}
+	check(4)
 	if got := summary(items(t, a2, s)); !strings.HasSuffix(got, "user:next | thought:Thinking | agent:Heard: next | usage") {
 		t.Fatalf("follow-up transcript = %q", got)
 	}
@@ -476,5 +554,226 @@ func TestHoldKeySeparatesAccountsAndRejectsMismatchedAccountTag(t *testing.T) {
 	}
 	if got := summary(items(t, a2, s)); !strings.Contains(got, "agent:Before After") {
 		t.Fatalf("transcript = %q", got)
+	}
+}
+
+func TestCompactionUpdateCannotOverwritePromptID(t *testing.T) {
+	runSessionTakenOver(t, takeoverCase{
+		model: "saved", effort: "high", models: []string{"saved", "other"}, compact: true,
+	})
+}
+
+type pausedSubmission struct {
+	*output
+	ready, resume chan struct{}
+	ctx           context.Context
+}
+
+func (o *pausedSubmission) Submitted() {
+	close(o.ready)
+	select {
+	case <-o.resume:
+	case <-o.ctx.Done():
+	}
+}
+
+// Hold the compaction's config snapshot at the write boundary while the
+// other session obtains its prompt ID. Neither turn needs to race a timer.
+func saveDuringSubmission(t *testing.T, a *Agent, idle, long app.SessionRef, out *pausedSubmission) {
+	t.Helper()
+	p := a.cur.Load()
+	opts := []acp.ConfigOption{{ID: "model", CurrentValue: []byte(`"saved"`), Options: acp.ConfigValues{{Value: "other"}}}}
+	if !p.open.setConfig(idle.Native, opts, a.ModelOption) {
+		t.Fatal("compacted session no longer pending validation")
+	}
+	a.writeTag(p, func(b []byte) error {
+		var tag heldTag
+		if err := json.Unmarshal(b, &tag); err != nil {
+			t.Fatal(err)
+		}
+		if kt := tag.Turns[long.ID]; kt.Native != long.Native || kt.PromptID != 0 {
+			t.Fatalf("expected a prepared turn without a prompt ID, got %+v", kt)
+		}
+		canOvertake := p.tagMu.TryLock()
+		if canOvertake {
+			p.tagMu.Unlock()
+		}
+		close(out.resume)
+		waitUntil(t, func() bool {
+			if !a.mu.TryLock() {
+				return false
+			}
+			defer a.mu.Unlock()
+			return a.held.active[long.ID].PromptID != 0
+		}, "the prompt ID to be assigned during the holder write")
+		if canOvertake {
+			// Let an unprotected prompt write finish first, so the stale
+			// snapshot deterministically overwrites its ID on regression.
+			waitUntil(t, func() bool {
+				return strings.Contains(summary(liveOf(out.output)), "agent:Before")
+			}, "the prompt overtaking the stalled write")
+		}
+		if err := p.p.Held().SetTag(b); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	})
+}
+
+func TestSessionTakenOverConfirmsItsModel(t *testing.T) {
+	models := []string{"saved", "other"}
+	for _, tc := range []takeoverCase{
+		// With no named choices, keep the saved model's effort.
+		{name: "named_model", model: "saved", effort: "low", failAfterSnapshot: true,
+			nextModel: "saved", wantEffort: "low"},
+		// The snapshot still says saved, even though the agent already switched.
+		{name: "default_model", models: models, model: "saved", effort: "high", failBeforeSnapshot: true,
+			nextEffort: "high", wantEffort: "high"},
+		// Confirming the model can echo the previous turn's explicit effort.
+		{name: "default_effort", models: models, model: "saved", effort: "low",
+			nextModel: "saved", wantEffort: "high"},
+		{name: "no_model_option"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { runSessionTakenOver(t, tc) })
+	}
+}
+
+type takeoverCase struct {
+	name                                  string
+	models                                []string
+	model, effort                         string
+	compact                               bool
+	failBeforeSnapshot, failAfterSnapshot bool
+	nextModel, nextEffort                 string
+	wantEffort                            string
+}
+
+func runSessionTakenOver(t *testing.T, tc takeoverCase) {
+	pluginDir, holdsDir, agentDir := t.TempDir(), shortTempDir(t), t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	var seedModels []string
+	if tc.model != "" {
+		seedModels = []string{tc.model}
+	}
+	seed := fake(t, fakeacp.Options{Dir: agentDir, Models: seedModels})
+	seed.ModelOption, seed.EffortOption = "model", "thought_level"
+	refs := make([]app.SessionRef, 2)
+	for i, id := range []string{"v1", "v2"} {
+		refs[i] = app.SessionRef{ID: id, Cwd: t.TempDir(), Model: tc.model, Effort: tc.effort}
+		out := &output{}
+		if err := seed.Turn(ctx(t), refs[i], app.Prompt{Text: "seed"}, out); err != nil {
+			t.Fatal(err)
+		}
+		refs[i].Native = out.bound
+		if len(tc.models) == 0 {
+			refs[i].Effort = ""
+		}
+	}
+	seed.Close()
+	long, idle := refs[0], refs[1]
+
+	start := func() *Agent {
+		a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{
+			Dir: agentDir, Models: tc.models, Modes: []string{"default"},
+			OmitModelOnce: tc.failBeforeSnapshot || tc.failAfterSnapshot,
+		})
+		a.ModelOption, a.EffortOption, a.CheckResumedModel = "model", "thought_level", true
+		kept := NewKeptModels(filepath.Join(pluginDir, "models.json"), a.ModelOption, a.EffortOption)
+		a.Setup, a.Config, a.DefaultModel = kept.Keep, kept.KeepConfig, kept.DefaultModel
+		a.DefaultEffort, a.KeepDefaultEffort = kept.DefaultEffort, kept.KeepDefaultEffort
+		return a
+	}
+	a1 := start()
+	if tc.compact {
+		if err := a1.CompactWith(ctx(t), idle, &output{}, "/compact"); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := a1.Turn(ctx(t), idle, app.Prompt{Text: "one"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	failSwitch := func() {
+		t.Helper()
+		other := idle
+		other.Model = "other"
+		if err := a1.Turn(ctx(t), other, app.Prompt{Text: "refused"}, &output{}); err == nil || !strings.Contains(err.Error(), "did not confirm model") {
+			t.Fatalf("want unconfirmed model switch, got %v", err)
+		}
+		if model, _, n := readFakeSession(t, agentDir, idle.Native); model != "other" || n != 2 {
+			t.Fatalf("after unconfirmed switch: model=%q turns=%d, want other/2", model, n)
+		}
+	}
+	if tc.failBeforeSnapshot {
+		failSwitch()
+	}
+	// Starting the long turn writes a snapshot of both sessions.
+	out1 := &output{}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	var sink app.Output = out1
+	if tc.compact {
+		sink = &pausedSubmission{output: out1, ready: make(chan struct{}), resume: make(chan struct{}), ctx: turnCtx}
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, long, app.Prompt{Text: "gate " + gate}, sink) }()
+	if paused, ok := sink.(*pausedSubmission); ok {
+		select {
+		case <-paused.ready:
+			saveDuringSubmission(t, a1, idle, long, paused)
+		case err := <-errc:
+			t.Fatalf("turn ended before submission: %v", err)
+		case <-turnCtx.Done():
+			t.Fatal(turnCtx.Err())
+		}
+	}
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(out1)), "agent:Before")
+	}, "the long turn's output")
+	if tc.failAfterSnapshot {
+		failSwitch()
+	}
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatal(err)
+	}
+	a1.Detach()
+
+	a2 := start()
+	defer a2.Close()
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a2.Reattach(ctx(t), long, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if tc.compact {
+		if got := summary(items(t, a2, long)); !strings.Contains(got, "agent:Before After") {
+			t.Fatalf("missing reply after takeover: %q", got)
+		}
+		if err := a2.Turn(ctx(t), idle, app.Prompt{Text: "two"}, &output{}); !errors.Is(err, app.ErrModelUnavailable) {
+			t.Fatalf("expected the latest choices to exclude the compacted session's model, got %v", err)
+		}
+		return
+	}
+	idle.Model, idle.Effort = tc.nextModel, tc.nextEffort
+	if err := a2.Turn(ctx(t), idle, app.Prompt{Text: "two"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if idle.Model == "" && a2.DefaultModel() != tc.model {
+		t.Errorf("learned default model = %q, want %q", a2.DefaultModel(), tc.model)
+	}
+	if got := summary(items(t, a2, idle)); !strings.Contains(got, "Heard: two [ "+tc.model+"]") {
+		t.Errorf("reply = %q, want model %q", got, tc.model)
+	}
+	if model, effort, n := readFakeSession(t, agentDir, idle.Native); model != tc.model || effort != tc.wantEffort || n != 3 {
+		t.Errorf("native model=%q effort=%q turns=%d, want %q/%q/3", model, effort, n, tc.model, tc.wantEffort)
+	}
+	if len(tc.models) > 0 && idle.Effort == "" {
+		if got, ok := a2.DefaultEffort(tc.model); !ok || got != tc.wantEffort {
+			t.Errorf("shared default effort = %q, known=%v, want %q", got, ok, tc.wantEffort)
+		}
+	}
+	if tc.model == "" {
+		if list, err := a2.History(ctx(t), 100); err != nil || len(list) != 2 {
+			t.Errorf("without a model option: sessions=%d err=%v, want two sessions and no probe", len(list), err)
+		}
 	}
 }

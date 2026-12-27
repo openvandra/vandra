@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -35,6 +36,15 @@ func TestExitSetupTokenLimits(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("PATH", bin)
+	// Strip inherited agent-session markers so ClearAgentEnv keeps the
+	// synthetic standalone token even when the test runs under an agent.
+	for _, entry := range os.Environ() {
+		key, value, _ := strings.Cut(entry, "=")
+		if app.AgentParent([]string{entry}) {
+			_ = os.Unsetenv(key)
+			t.Cleanup(func() { _ = os.Setenv(key, value) })
+		}
+	}
 	// Answer only the discovery handshake, with no email or subscription.
 	const cli = `#!/bin/sh
 [ "$1" = --version ] && exit 0

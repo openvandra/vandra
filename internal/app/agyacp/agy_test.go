@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -219,6 +220,8 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 		{reflect.TypeFor[app.Accounted](), true},
 		{reflect.TypeFor[app.Modeled](), true},
 		{reflect.TypeFor[app.ModelDiscoverer](), true},
+		{reflect.TypeFor[app.SessionModelSource](), true},
+		{reflect.TypeFor[app.ModelIndependentCompactor](), true},
 		{reflect.TypeFor[app.Reattacher](), runtime.GOOS != "windows"},
 		{reflect.TypeFor[app.Engine](), false},
 		{reflect.TypeFor[app.Steerer](), false},
@@ -227,6 +230,9 @@ func TestThePluginDeclaresWhatAgyHas(t *testing.T) {
 		if p.Declares(c.typ) != c.want {
 			t.Errorf("declares %v: %v", c.typ, !c.want)
 		}
+	}
+	if models, err := p.AccountModels(ctx(t), "absent"); err != nil || len(models) != 0 {
+		t.Fatalf("absent account: %v %v", models, err)
 	}
 	if err := p.DiscoverModels(ctx(t)); err != nil {
 		t.Fatal(err)
@@ -369,14 +375,14 @@ func TestPickerLearnsModelsAndKeepsThemWithoutStartingAtDiscovery(t *testing.T) 
 		t.Fatalf("models after picker: %v", models)
 	}
 	a.Close()
-	// A new plugin has the catalog; even a picker needs no process.
+	// A new plugin can read the catalog even if an explicit refresh fails.
 	b, err := New(ctx(t), Config{Path: "/missing/agy", Dir: dir, AgyVersion: agyVersion, Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if err := b.DiscoverModels(ctx(t)); err != nil {
-		t.Fatalf("forgot models: %v", err)
+	if err := b.DiscoverModels(ctx(t)); err == nil {
+		t.Fatal("reported a successful refresh with no executable")
 	}
 	if models, _ := b.Models(ctx(t)); len(models) != 3 {
 		t.Fatalf("kept %v", models)
@@ -625,5 +631,284 @@ func TestAutoUsesOnlyAnOfferedFallback(t *testing.T) {
 		if got := lastReply(t, a, ref); got != "Heard: hi ["+want+" gemini-a]" {
 			t.Fatalf("with Auto available %v, replied %q", available, got)
 		}
+	}
+}
+
+// Locate-only installations supply the program path without a version.
+func TestLocateOnlyRestartKeepsModelsAndResumes(t *testing.T) {
+	for _, effort := range []string{"", "low"} {
+		t.Run("effort="+effort, func(t *testing.T) {
+			dir, home := t.TempDir(), t.TempDir()
+			o := fakeOptions(t, googleTier)
+			o.NoResume = effort != ""
+			b, _ := json.Marshal(o)
+			marker := filepath.Join(dir, "started")
+			cfg := Config{Path: os.Args[0], Dir: dir, Home: home,
+				Env: append(os.Environ(), fakeEnv+"="+string(b), "VANDRA_ACP_START_MARKER="+marker)}
+			first, err := New(ctx(t), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "gemini-b", Effort: effort}
+			out := &output{}
+			err = first.Turn(ctx(t), s, app.Prompt{Text: "one"}, out)
+			first.Close()
+			if err != nil || out.bound == "" {
+				t.Fatalf("initial turn: %v", err)
+			}
+			s.Native = out.bound
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+			// Another installation must not inherit the saved levels.
+			other := cfg
+			other.Path = filepath.Join(dir, "different.exe")
+			if err := os.WriteFile(other.Path, []byte("other"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			changed, err := New(ctx(t), other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			models, err := changed.Models(ctx(t))
+			changed.Close()
+			if err != nil || len(models) != 1 || models[0].Id != "" {
+				t.Fatalf("models survived an executable change: %v, %v", models, err)
+			}
+			next, err := New(ctx(t), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer next.Close()
+			if models, err := next.Models(ctx(t)); err != nil || len(models) != 3 || models[2].Id != s.Model || len(models[2].Efforts) != 2 {
+				t.Errorf("lost model or efforts on restart: %v, %v", models, err)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatal("reading the catalog started the agent")
+			}
+			if err := next.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(o.Dir, "sessions.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var kept struct {
+				Sessions map[string]struct {
+					Model, Effort string
+					Turns         [][2]string
+				}
+			}
+			if err := json.Unmarshal(data, &kept); err != nil {
+				t.Fatal(err)
+			}
+			got := kept.Sessions[s.Native]
+			want := effort
+			if want == "" {
+				want = "high"
+			}
+			if got.Model != s.Model || got.Effort != want || len(got.Turns) != 2 || got.Turns[1][0] != "two" {
+				t.Fatalf("wrong resumed session: %+v", got)
+			}
+		})
+	}
+}
+
+type trackingOutput struct {
+	output
+	submitted atomic.Bool
+	reset     bool
+}
+
+func (o *trackingOutput) EffortReset() { o.reset = true }
+
+func (o *trackingOutput) Submitted() { o.submitted.Store(true) }
+
+type savedFakeSession struct {
+	Model, Effort string
+	Turns         [][2]string
+}
+
+func savedFakeSessions(t *testing.T, dir string) map[string]savedFakeSession {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "sessions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted struct{ Sessions map[string]savedFakeSession }
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	return persisted.Sessions
+}
+
+func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
+	for _, method := range []string{"resume", "load"} {
+		for _, tc := range []struct {
+			name         string
+			models       []string
+			effort, want string
+			reject       bool
+		}{
+			{"removed", []string{"gemini-a"}, "low", "low", true},
+			{"custom", []string{"gemini-a"}, "low", "low", false},
+			{"listed", []string{"gemini-a", "gemini-b"}, "", "high", false},
+			{"empty", nil, "", "low", false},
+			{"reset pending", nil, "", "low", false},
+			{"reset confirmed", []string{"gemini-a", "gemini-b"}, "", "high", false},
+			{"unnamed", []string{""}, "", "low", false},
+			{"no-effort-option", nil, "", "low", false},
+			{"same", nil, "low", "low", false},
+			{"different", nil, "high", "high", false},
+			{"ignored", nil, "high", "low", true},
+			{"unsupported", nil, "high", "low", true},
+			{"switch-failed", nil, "", "low", false},
+		} {
+			t.Run(method+"/"+tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				o := fakeOptions(t, googleTier)
+				o.NoResume = method == "load"
+				first := startIn(t, dir, o, "")
+				s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "gemini-b", Effort: "low"}
+				out := &output{}
+				if err := first.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+					t.Fatal(err)
+				}
+				s.Native = out.bound
+				path := first.Transcript(s).Path
+				first.Close()
+
+				s.Effort, o.Models = tc.effort, tc.models
+				switch tc.name {
+				case "reset pending", "reset confirmed":
+					s.ResetEffort = true
+				case "custom":
+					s.CustomModel = true
+				case "ignored":
+					o.IgnoreEffort = s.Effort
+				case "unsupported", "no-effort-option":
+					o.ModelEfforts = map[string][]string{s.Model: {}}
+					o.IgnoreEffort = s.Effort
+				case "switch-failed":
+					o.FailModel = map[string]int{"gemini-a": 1}
+				}
+				b, _ := json.Marshal(o)
+				t.Setenv(fakeEnv, string(b))
+				t.Setenv(pluginEnv, t.TempDir())
+				p, err := agentplugin.Start(ctx(t), "agy", []string{os.Args[0]}, agentplugin.Init{Dir: dir})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer p.Close()
+				if tc.name == "switch-failed" {
+					other := s
+					other.Model = "gemini-a"
+					if err := p.Turn(ctx(t), other, app.Prompt{Text: "refused"}, &output{}); err == nil {
+						t.Fatal("the refused model ran")
+					}
+				}
+				for _, text := range []string{"second-prompt", "third-prompt"} {
+					next := &trackingOutput{}
+					err := p.Turn(ctx(t), s, app.Prompt{Text: text}, next)
+					if next.reset != (tc.name == "reset confirmed") {
+						t.Errorf("reset confirmation through plugin: %v", next.reset)
+					}
+					if tc.reject {
+						if err == nil || (tc.name == "removed" && (!errors.Is(err, app.ErrModelUnavailable) || next.submitted.Load() || next.applied)) {
+							t.Errorf("rejection: %v, submitted=%v applied=%v", err, next.submitted.Load(), next.applied)
+						}
+					} else if err != nil || !next.submitted.Load() {
+						t.Fatalf("cold catalog: %v", err)
+					}
+				}
+				sessions := savedFakeSessions(t, o.Dir)
+				want := 3
+				if tc.reject {
+					want = 1
+					if transcript, err := os.ReadFile(path); err != nil || strings.Contains(string(transcript), "-prompt") {
+						t.Fatalf("rejected prompt in transcript or unreadable file: %v", err)
+					}
+				}
+				got := sessions[s.Native]
+				if tc.name != "listed" && tc.name != "reset confirmed" && len(sessions) != 1 {
+					t.Fatalf("unexpected probe: %d sessions", len(sessions))
+				}
+				if got.Model != s.Model || got.Effort != tc.want || len(got.Turns) != want ||
+					(!tc.reject && (got.Turns[1][0] != "second-prompt" || got.Turns[2][0] != "third-prompt")) {
+					t.Fatalf("native session: %+v", got)
+				}
+			})
+		}
+	}
+}
+
+type waitingContext struct {
+	context.Context
+	waiting chan struct{}
+}
+
+func (c waitingContext) Done() <-chan struct{} {
+	select {
+	case c.waiting <- struct{}{}:
+	default:
+	}
+	return c.Context.Done()
+}
+
+func TestExplicitDiscoveryRefreshesCompleteCacheOnce(t *testing.T) {
+	dir := t.TempDir()
+	o := fakeOptions(t, googleTier)
+	o.Models = []string{"gemini-a"}
+	first := startIn(t, dir, o, "")
+	if err := first.DiscoverModels(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+	o.Models = append(o.Models, "gemini-b")
+	marker := filepath.Join(dir, "started")
+	a := startIn(t, dir, o, "", "VANDRA_ACP_START_MARKER="+marker)
+	if list, err := a.Models(ctx(t)); err != nil || len(list) != 2 || list[1].Id != "gemini-a" {
+		t.Fatalf("passive read: %v %v", list, err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("passive read started the agent")
+	}
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	a.now = func() time.Time {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return time.Now()
+	}
+	run := ctx(t)
+	results := make(chan error, 2)
+	go func() { results <- a.DiscoverModels(run) }()
+	<-entered
+	canceled, cancel := context.WithCancel(run)
+	cancel()
+	if err := a.DiscoverModels(canceled); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled caller: %v", err)
+	}
+	other := waitingContext{run, make(chan struct{}, 1)}
+	go func() { results <- a.DiscoverModels(other) }()
+	select {
+	case <-other.waiting:
+	case <-time.After(2 * time.Second):
+		t.Error("second caller did not join the in-flight query")
+	}
+	close(release)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if list, err := a.Models(run); err != nil || len(list) != 3 || list[2].Id != "gemini-b" || calls.Load() != 1 {
+		t.Fatalf("after discovery: %v %v, queries=%d", list, err, calls.Load())
+	}
+	if err := a.DiscoverModels(run); err != nil || calls.Load() != 2 {
+		t.Fatalf("later explicit query: %v, queries=%d", err, calls.Load())
 	}
 }
