@@ -1,4 +1,4 @@
-"""Select documentation and Windows terminal checks from verified changes."""
+"""Select documentation, Windows terminal and macOS shell checks from verified changes."""
 
 import os
 import subprocess
@@ -23,6 +23,15 @@ def terminal_path(path):
     )
 
 
+def macos_shell_path(path):
+    # The Swift package builds from its own directory alone.
+    return path.startswith(b"apps/macos/") or path in {
+        b"scripts/ci-scope.py",
+        b".github/workflows/ci.yml",
+        b".github/workflows/platforms.yml",
+    }
+
+
 def documentation(path):
     # Manuals are build inputs, and some fixtures are Markdown.
     return (b"/" not in path and path.endswith(b".md")) or path in {
@@ -43,19 +52,19 @@ def classify():
     base, tip = os.environ["BASE"], os.environ["TIP"]
     if event == "pull_request":
         if git("show", "-s", "--format=%P", "HEAD").decode().split() != [base, tip]:
-            return "full", True
+            return "full", True, True
         ancestors = git("merge-base", "--all", base, tip).split()
         if len(ancestors) != 1:
-            return "full", True
+            return "full", True, True
         # Cover both the submitted changes and the actual merge tree.
         comparisons = [(ancestors[0].decode(), tip), (base, "HEAD")]
     elif event == "push" and base.strip("0") and git("rev-parse", "HEAD").decode().strip() == tip:
         comparisons = [(base, tip)]
     else:
-        return "full", True
+        return "full", True, True
 
     docs = event == "pull_request"
-    conpty = False
+    conpty = shell = False
     for revisions in comparisons:
         # Keep both sides of renames and handle paths containing newlines.
         raw = git("diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none",
@@ -65,22 +74,25 @@ def classify():
             continue
         fields = raw.split(b"\0")
         if fields.pop() or len(fields) % 2:
-            return "full", True
+            return "full", True, True
         for metadata, path in zip(fields[::2], fields[1::2]):
             old, new, _, _, status = metadata.removeprefix(b":").split()
             # A later path may still require ConPTY after docs is ruled out.
             if terminal_path(path):
                 conpty = True
+            if macos_shell_path(path):
+                shell = True
             if ({old, new} - {b"000000", b"100644"} or status not in (b"A", b"M", b"D")
                     or not documentation(path)):
                 docs = False
-    return ("docs" if docs else "full"), conpty
+    return ("docs" if docs else "full"), conpty, shell
 
 
 if __name__ == "__main__":
     try:
-        scope, conpty = classify()
+        scope, conpty, shell = classify()
     except (KeyError, ValueError, OSError, subprocess.CalledProcessError):
-        scope, conpty = "full", True
+        scope, conpty, shell = "full", True, True
     print("scope=" + scope)
     print("conpty=" + ("true" if conpty else "false"))
+    print("macos_shell=" + ("true" if shell else "false"))
