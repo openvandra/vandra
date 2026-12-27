@@ -160,7 +160,10 @@ func (h *hostedExit) start(run context.Context, stop context.CancelCauseFunc) {
 	diagnostics := &exitHostErrors{}
 	cmd.Stderr = diagnostics
 	cmd.Env = hostedExitEnv(os.Environ(), h.env)
-	cmd.Dir = h.dir
+	// A relative dir is resolved from this process's directory, by the child too.
+	if filepath.IsAbs(h.dir) {
+		cmd.Dir = h.dir
+	}
 	cmd.Stdin = read
 	cmd.Cancel = func() error { return write.Close() }
 	cmd.WaitDelay = exitChildWait

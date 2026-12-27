@@ -42,15 +42,15 @@ func (l *dirLock) verify() error {
 
 func lockDir(dir string) (*dirLock, error) {
 	dir = filepath.Clean(dir)
-	if err := secureControlDir(dir); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
-	}
 	dirInfo, err := os.Lstat(dir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
 	}
 	if !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
 		return nil, fmt.Errorf("%w: %s must be a directory, not a link", ErrInvalidDir, dir)
+	}
+	if err := secureControlDir(dir); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
 	}
 	path := filepath.Join(dir, ownerLockName)
 	utf16Path, err := windows.UTF16PtrFromString(path)

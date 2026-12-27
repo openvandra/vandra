@@ -495,3 +495,48 @@ func TestExitSetParticipationOffDoesNotDeadlockWithFailingChild(t *testing.T) {
 		t.Fatalf("disable exit: %v", err)
 	}
 }
+
+// A Node started with a relative state directory hosts its Exit in that same
+// directory, not in one nested below it.
+func TestHostedExitUsesARelativeDir(t *testing.T) {
+	root, err := os.MkdirTemp("", "host-exit-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	t.Chdir(root)
+	dir := filepath.Join("state", "exit")
+	if err := os.MkdirAll(filepath.Join(dir, "keys"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(dir, "providers.json"), []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &hostedExit{
+		dir: dir, exe: exe, relaysMoved: make(chan struct{}, 1),
+		relays: func() []string { return nil }, name: func() string { return "Synthetic Node" },
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	defer func() { _ = h.SetEnabled(context.Background(), false) }()
+	if err := h.SetEnabled(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ask(ctx, ExitRequest{Command: "status"}); err != nil {
+		t.Fatalf("Exit does not answer: %v", err)
+	}
+	lock, err := lockDir(filepath.Join(root, dir))
+	if err == nil {
+		_ = lock.Close()
+	}
+	if !errors.Is(err, ErrDirLocked) {
+		t.Fatalf("second lock = %v, want %v", err, ErrDirLocked)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "state")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Exit made a nested state directory: %v", err)
+	}
+}
