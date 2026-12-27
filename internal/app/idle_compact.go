@@ -21,6 +21,34 @@ func (a *App) idlePlugin(ctx context.Context) bool {
 	return err == nil && hosted(in)
 }
 
+// Use the selected provider even on its first turn, before there is
+// a measurement in the session. Only managed launches carry a target.
+func compactLaunch(s *apppb.Session, r *SessionRef, n int32, enabled bool) int64 {
+	if p := r.Provider; p != nil && p.ContextWindow > 0 {
+		s.CompactWindow = p.ContextWindow
+	}
+	limit := idlecompact.Threshold(n, s.CompactWindow)
+	r.IdleCompact = enabled && limit > 0
+	r.IdleCompactThreshold = 0
+	if r.IdleCompact {
+		r.IdleCompactThreshold = limit
+	}
+	return limit
+}
+
+// Resolve a new model outside the store transaction. Until a first
+// measurement, the launch target for an unknown window is the user value.
+func resolveCompactLaunch(ctx context.Context, agent Agent, r *SessionRef) {
+	if !r.IdleCompact {
+		return
+	}
+	var c compactReading
+	c.resolveWindow(ctx, agent, *r)
+	if c.window > 0 {
+		r.IdleCompactThreshold = idlecompact.Threshold(int32(r.IdleCompactThreshold), c.window)
+	}
+}
+
 func (a *App) prepareCompaction(tx state.Tx, s *apppb.Session, t *turn, q *apppb.QueuedMessage, enabled bool) error {
 	_, supported := as[IdleCompactor](t.agent)
 	if !supported && !t.record.Compaction {
@@ -30,9 +58,8 @@ func (a *App) prepareCompaction(tx state.Tx, s *apppb.Session, t *turn, q *apppb
 	if err != nil {
 		return err
 	}
-	t.ref.IdleCompact = enabled && supported && n > 0
 	if supported {
-		t.record.CompactThreshold = proto.Int64(idlecompact.Threshold(n, s.CompactWindow))
+		t.record.CompactThreshold = proto.Int64(compactLaunch(s, &t.ref, n, enabled))
 	}
 	if q.CompactThreshold != nil {
 		t.record.CompactThreshold = q.CompactThreshold
@@ -106,13 +133,12 @@ func (c *compactReading) measure(ctx context.Context, agent IdleCompactor, t *tu
 	}
 }
 
-func (c *compactReading) resolveWindow(ctx context.Context, t *turn) {
-	r := t.ref
+func (c *compactReading) resolveWindow(ctx context.Context, agent Agent, r SessionRef) {
 	if r.Provider != nil && r.Provider.ContextWindow > 0 {
 		c.window = r.Provider.ContextWindow
 		return
 	}
-	if resolver, ok := as[ContextWindowResolver](t.agent); ok {
+	if resolver, ok := as[ContextWindowResolver](agent); ok {
 		ctx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		w, err := resolver.ContextWindows(ctx, []*apppb.PluginContextWindow{{SessionId: r.ID, Provider: providerID(r.Provider), Model: r.Model, ReportedModel: c.model, ReportedWindow: c.window}})

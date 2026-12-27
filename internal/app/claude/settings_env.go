@@ -32,19 +32,16 @@ var settingsKeys = map[string]bool{
 	"ANTHROPIC_FOUNDRY_RESOURCE": true, "ANTHROPIC_FOUNDRY_BASE_URL": true, "AZURE_CLIENT_ID": true, "AZURE_CLIENT_SECRET": true, "AZURE_TENANT_ID": true,
 }
 
-// settingsEnv is env with how the user had Claude Code reach the model
-// and sign in, given in their settings' env, for a Claude Code started
-// with the user's settings off: without its proxy or its token, a machine
-// set up that way never answers, or answers signed out. The values go
-// only to that Claude Code, as its own settings would give them. A key env already sets, in any
-// case, is env's; a missing or malformed file changes nothing. Managed
-// settings Claude Code reads whatever the sources.
-func settingsEnv(env []string) []string {
-	set := map[string]bool{}
+type userSettings struct {
+	Env               map[string]json.RawMessage `json:"env"`
+	AutoCompactWindow json.RawMessage            `json:"autoCompactWindow"`
+	APIKeyHelper      json.RawMessage            `json:"apiKeyHelper"`
+}
+
+func readUserSettings(env []string) userSettings {
 	vars := map[string]string{}
 	for _, e := range env {
 		k, v, _ := strings.Cut(e, "=")
-		set[strings.ToUpper(k)] = true
 		vars[k] = v
 	}
 	dir := vars["CLAUDE_CONFIG_DIR"]
@@ -54,24 +51,46 @@ func settingsEnv(env []string) []string {
 			home = vars["USERPROFILE"]
 		}
 		if home == "" {
-			return env
+			return userSettings{}
 		}
 		dir = filepath.Join(home, ".claude")
 	}
-	f, err := os.Open(filepath.Join(dir, "settings.json"))
+	return readSettings(filepath.Join(dir, "settings.json"))
+}
+
+func readSettings(path string) userSettings {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || info.Size() > maxSettingsFile {
+		return userSettings{}
+	}
+	f, err := os.Open(path)
 	if err != nil {
-		return env
+		return userSettings{}
 	}
 	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, maxSettingsFile+1))
 	if err != nil || len(b) > maxSettingsFile {
-		return env
+		return userSettings{}
 	}
-	var settings struct {
-		Env map[string]json.RawMessage `json:"env"`
-	}
+	var settings userSettings
 	if json.Unmarshal(b, &settings) != nil {
-		return env
+		return userSettings{}
+	}
+	return settings
+}
+
+// settingsEnv is env with how the user had Claude Code reach the model
+// and sign in, given in their settings' env, for a Claude Code started
+// with the user's settings off: without its proxy or its token, a machine
+// set up that way never answers, or answers signed out. The values go
+// only to that Claude Code, as its own settings would give them. A key env already sets, in any
+// case, is env's; a missing or malformed file changes nothing. Managed
+// settings Claude Code reads whatever the sources.
+func settingsEnv(env []string) []string {
+	set := map[string]bool{}
+	settings := readUserSettings(env)
+	for _, e := range env {
+		k, _, _ := strings.Cut(e, "=")
+		set[strings.ToUpper(k)] = true
 	}
 	keys := make([]string, 0, len(settings.Env))
 	for k := range settings.Env {

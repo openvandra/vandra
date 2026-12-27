@@ -106,8 +106,8 @@ func (p *process) wakesNow(out *app.Process) (never bool) {
 	return p.wakeups.known && p.wakeups.count == 0 && !p.wakeups.durable
 }
 
-// waking says whether cur's process is known to have a wakeup scheduled,
-// which ends with it: it is work of its own to come, though it is settled.
+// waking says whether cur's process has a wakeup or may have scheduled one
+// since its last list. Either can be lost when the process ends.
 func waking(cur *session) bool {
 	p := cur.proc
 	if p == nil || !p.alive() {
@@ -115,7 +115,7 @@ func waking(cur *session) bool {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.wakeups.count > 0
+	return p.wakeups.count > 0 || p.wakeups.called && !p.wakeups.known
 }
 
 // schedules says which tools that schedule a wakeup message, an

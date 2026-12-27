@@ -330,10 +330,8 @@ func TestAFollowerFailingAsTheTurnEndsRestsIt(t *testing.T) {
 	}
 }
 
-// An earlier Node named a process's provider without its URL or key file:
-// a turn on that provider still runs on the process carrying work, and
-// only one on another provider is refused.
-func TestACarriedProcessKeepsAProviderNamedTheEarlierWay(t *testing.T) {
+// A provider ID alone cannot prove that the endpoint and key are unchanged.
+func TestACarriedProcessRequiresMoreThanAProviderID(t *testing.T) {
 	retireAt(t, time.Hour, time.Hour)
 	h := heldHarness(t)
 	h.agent.PruneAround(known(true))
@@ -351,10 +349,11 @@ func TestACarriedProcessKeepsAProviderNamedTheEarlierWay(t *testing.T) {
 	}
 	next.mu.Lock()
 	next.procs[sid].proc.provider = "saved"
+	next.procs[sid].proc.identity = ""
 	next.mu.Unlock()
 	h.ref.Provider = &app.Provider{ID: "saved", BaseURL: "http://127.0.0.1:1", SecretFile: "/nonexistent/saved"}
-	if _, err := h.turn(ctx(t), "again"); err != nil {
-		t.Fatal(err)
+	if _, err := h.turn(ctx(t), "again"); !errors.Is(err, errCarriesWork) {
+		t.Fatalf("sent to an unverified endpoint: %v", err)
 	}
 	if n := h.launches(); n != 1 {
 		t.Fatalf("launched %d times", n)

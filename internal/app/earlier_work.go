@@ -94,7 +94,11 @@ func (k *heldAsk) ask(id string) {
 	defer cancel()
 	k.held, k.err = k.h.Held(ctx, k.ref)
 	k.asked = true
-	if k.err != nil {
+	if errors.Is(k.err, ErrEarlierWork) {
+		// RPC errors do not carry the bool. Keep the first message queued
+		// and let resumeEarlier bound the wait for a definite answer.
+		k.held = true
+	} else if k.err != nil {
 		slog.Warn("asking whether earlier work holds a session", "session", id, "err", k.err)
 	}
 }

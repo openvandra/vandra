@@ -21,13 +21,14 @@ import (
 // Its process may begin a turn of its own, as wakes.
 type holding struct {
 	*wakes
-	held    *atomic.Bool
-	failing *atomic.Bool
-	askedOn *atomic.Pointer[string]
-	old     bool
-	turns   *atomic.Int32
-	stops   chan string
-	settles *atomic.Pointer[func(string)]
+	held      *atomic.Bool
+	failing   *atomic.Bool
+	uncertain *atomic.Bool
+	askedOn   *atomic.Pointer[string]
+	old       bool
+	turns     *atomic.Int32
+	stops     chan string
+	settles   *atomic.Pointer[func(string)]
 }
 
 func (h holding) Turn(ctx context.Context, s SessionRef, p Prompt, out Output) error {
@@ -41,6 +42,9 @@ func (h holding) Held(_ context.Context, s SessionRef) (bool, error) {
 		on = s.Provider.ID
 	}
 	h.askedOn.Store(&on)
+	if h.uncertain.Load() {
+		return false, ErrEarlierWork
+	}
 	if h.failing.Load() {
 		return false, errors.New("the plugin is starting again")
 	}
@@ -75,7 +79,7 @@ func (h holding) settle(id string) {
 func holdingFixture(t *testing.T, old bool, setup ...func(*App)) (*fixture, holding) {
 	var h holding
 	f := newFixtureWith(t, func(g *gate) Agent {
-		h = holding{wakes: &wakes{gate: g}, held: new(atomic.Bool), failing: new(atomic.Bool), askedOn: new(atomic.Pointer[string]),
+		h = holding{wakes: &wakes{gate: g}, held: new(atomic.Bool), failing: new(atomic.Bool), uncertain: new(atomic.Bool), askedOn: new(atomic.Pointer[string]),
 			old: old, turns: new(atomic.Int32), stops: make(chan string, 4), settles: new(atomic.Pointer[func(string)])}
 		h.held.Store(true)
 		return h
@@ -266,4 +270,41 @@ func TestEarlierWorkWithoutSettlingLeavesTheMessageQueued(t *testing.T) {
 	f.started("kept")
 	f.agent.release <- nil
 	f.waitIdle(sid)
+}
+
+func TestEarlierWorkUnknownAtFirstSend(t *testing.T) {
+	f, h := holdingFixture(t, false)
+	h.uncertain.Store(true)
+	f.must("session.send", send("kept"))
+	f.eventually("held or started", func() bool {
+		return h.turns.Load() != 0 || f.queueIndex(sid).GetPaused()
+	})
+	if h.turns.Load() != 0 || f.session(sid).GetLastTurn().GetCode() != "earlier_work" {
+		t.Fatalf("unconfirmed dispatch: %d turns started", h.turns.Load())
+	}
+	equal(t, queueTexts(f.queue(sid)), "kept")
+	h.held.Store(false)
+	h.uncertain.Store(false)
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].GetId(), Run: true})
+	f.started("kept")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	if h.turns.Load() != 1 || len(f.queue(sid)) != 0 {
+		t.Fatal("expected one delivery after resuming the paused queue")
+	}
+}
+
+func TestEarlierWorkUnknownThenSettled(t *testing.T) {
+	f, h := holdingFixture(t, false, func(a *App) { a.workWait = time.Minute })
+	h.uncertain.Store(true)
+	f.must("session.send", send("kept"))
+	f.eventually("waiting for identity", func() bool { return f.queueIndex(sid).GetWaitingForEarlierWork() })
+	h.held.Store(false)
+	h.uncertain.Store(false)
+	f.started("kept")
+	f.agent.release <- nil
+	f.waitIdle(sid)
+	if h.turns.Load() != 1 || len(f.queue(sid)) != 0 {
+		t.Fatal("queued prompt was not delivered exactly once")
+	}
 }

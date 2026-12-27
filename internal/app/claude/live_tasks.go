@@ -35,6 +35,7 @@ func liveTasks(line []byte) (some, ok bool) {
 func (p *process) setTasks(some bool) {
 	p.mu.Lock()
 	changed := p.tasks != some
+	p.taskGrace = p.taskGrace || p.tasks && !some
 	p.tasks = some
 	p.mu.Unlock()
 	if changed {

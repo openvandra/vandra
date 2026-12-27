@@ -395,3 +395,131 @@ func TestIdleCompactIgnoresCopiedBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestCompactLineUsesSelectedProviderAtLaunch(t *testing.T) {
+	f, g := idleFixture(t)
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		s := &apppb.Session{CompactWindow: 1000000}
+		for _, tc := range []struct{ window, want int64 }{{200000, 140000}, {1000000, 300000}} {
+			tr := &turn{agent: g, record: &apppb.Turn{}, ref: SessionRef{Provider: &Provider{ContextWindow: tc.window}}}
+			if err := f.app.prepareCompaction(tx, s, tr, &apppb.QueuedMessage{}, true); err != nil {
+				return err
+			}
+			if got := tr.record.GetCompactThreshold(); got != tc.want {
+				t.Errorf("window %d: launch threshold %d, want %d", tc.window, got, tc.want)
+			}
+			s.CompactWindow = tc.window
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type compactModelGate struct{ *idleGate }
+
+func (g compactModelGate) ContextWindows(_ context.Context, entries []*apppb.PluginContextWindow) ([]int64, error) {
+	switch entries[0].Model {
+	case "small":
+		return []int64{200000}, nil
+	case "large":
+		return []int64{1000000}, nil
+	case "unavailable":
+		return nil, errors.New("resolver offline")
+	}
+	return nil, nil
+}
+
+func TestCompactLineLaunchMatrix(t *testing.T) {
+	f, g := idleFixture(t)
+	agent := compactModelGate{g}
+	for _, account := range []string{"own", "borrowed", "bridge"} {
+		for _, model := range []string{"large", "small", "unknown"} {
+			for _, mode := range []string{"managed", "disabled", "session-off"} {
+				for _, preference := range []string{"default", "custom"} {
+					t.Run(strings.Join([]string{account, model, mode, preference}, "/"), func(t *testing.T) {
+						s := &apppb.Session{Model: model}
+						want := int64(300000)
+						if preference == "custom" {
+							s.CompactThreshold = proto.Int32(110000)
+							want = 110000
+						} else if model == "small" {
+							want = 140000
+						}
+						if mode == "session-off" {
+							s.CompactThreshold = proto.Int32(0)
+						}
+						if mode != "managed" {
+							want = 0
+						}
+						tr := &turn{agent: agent, record: &apppb.Turn{}, ref: SessionRef{Model: model}}
+						if account != "own" {
+							s.Provider = account
+							window := map[string]int64{"large": 1000000, "small": 200000}[model]
+							tr.ref.Provider = &Provider{ID: account, ContextWindow: window, Bridged: account == "bridge"}
+						}
+						if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+							return f.app.prepareCompaction(tx, s, tr, &apppb.QueuedMessage{}, mode != "disabled")
+						}); err != nil {
+							t.Fatal(err)
+						}
+						if s.CompactWindow == 0 {
+							resolveCompactLaunch(f.ctx, agent, &tr.ref)
+						}
+						if tr.ref.IdleCompact != (want > 0) || tr.ref.IdleCompactThreshold != want {
+							t.Fatalf("managed %t, threshold %d, want %d", tr.ref.IdleCompact, tr.ref.IdleCompactThreshold, want)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestCompactLineModelChange(t *testing.T) {
+	f := newModeledFixture(t)
+	create(f)
+	s := f.session(sid)
+	for _, tc := range []struct {
+		model string
+		want  int64
+	}{{"small", 140000}, {"large", 300000}, {"unavailable", 300000}} {
+		s.CompactWindow = 128000
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			return f.app.chooseModel(tx, s, "", tc.model, "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if s.CompactWindow != 0 {
+			t.Fatal("retained the previous model window")
+		}
+		r := ref(s)
+		compactLaunch(s, &r, idlecompact.Default, true)
+		resolveCompactLaunch(f.ctx, compactModelGate{}, &r)
+		if r.IdleCompactThreshold != tc.want {
+			t.Fatalf("%s: got %d, want %d", tc.model, r.IdleCompactThreshold, tc.want)
+		}
+	}
+}
+
+func TestCompactLineNativeCrossingAfterRestart(t *testing.T) {
+	f, g := idleFixture(t)
+	f.must("node.compactPolicy", &apppb.CompactPolicy{CompactThreshold: proto.Int32(20000)})
+	f.send(sid, "native")
+	f.started("native")
+	g.release <- nil
+	f.waitIdle(sid)
+	if !f.session(sid).CompactBlocked || g.calls.Load() != 0 {
+		t.Fatal("expected a single native attempt and a blocked high summary")
+	}
+	f.stop()
+	f.restart()
+	loadedPlugins(t, f)
+	f.send(sid, "high")
+	f.started("high")
+	g.release <- nil
+	f.waitIdle(sid)
+	if g.calls.Load() != 0 {
+		t.Fatal("repeated the same crossing after restart")
+	}
+}
