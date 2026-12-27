@@ -88,6 +88,9 @@ func (up *upload) checkpoint() error {
 	if err := up.f.Sync(); err != nil {
 		return err
 	}
+	if up.u.use.afterCheckpoint != nil {
+		up.u.use.afterCheckpoint()
+	}
 	st, err := up.h.(encoding.BinaryMarshaler).MarshalBinary()
 	if err != nil {
 		return err
