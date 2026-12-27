@@ -3,22 +3,34 @@ package exit
 import (
 	"context"
 	"encoding/hex"
-	"log/slog"
 	"math"
+	"time"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
 )
 
-func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error) {
+// TurnStopLimit covers plugin cancellation and a final chance to return
+// after forced termination. Accounting has its own budget after this.
+const TurnStopLimit = PluginGrace + 250*time.Millisecond
+const PluginGrace = 500 * time.Millisecond
+
+// A hosted run can be cancelled before shutdown (for example, by revocation).
+// The separate cutoff still ends its accounting if the engine never returns.
+type runContext struct {
+	context.Context
+	host *Host
+}
+
+func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage) bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r, err := h.check(p, o)
 	if err != nil {
 		return nil, nil, err
 	}
-	if h.draining {
+	if h.draining || h.stopped {
 		// Busy, not refused: the borrower tries again, and finds the
 		// restarted Exit.
 		return nil, nil, Restarting()
@@ -52,10 +64,15 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 		h.turns[id] = turns
 	}
 	turns[turn] = struct{}{}
-	return ctx, func(usage *apppb.BridgeUsage) {
+	h.runs.Add(1)
+	return runContext{ctx, h}, func(usage *apppb.BridgeUsage) bool {
 		cancel()
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		if _, live := turns[turn]; !live {
+			return true
+		}
+		defer h.runs.Done()
 		delete(turns, turn)
 		if len(turns) == 0 {
 			delete(h.turns, id)
@@ -67,12 +84,38 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 			r.Grant.CacheWriteTokens = saturate(r.Grant.CacheWriteTokens, usage.CacheWrite)
 			if err := h.file.save(h.records); err != nil {
 				r.Grant.InputTokens, r.Grant.OutputTokens, r.Grant.CacheWriteTokens = input, output, written
-				slog.Error("recording Exit grant usage failed")
+				return false
 			}
 		}
+		return true
 	}, nil
 }
 func saturate(total, used int64) int64 { return total + min(max(0, used), math.MaxInt64-total) }
+
+// CancelTurns permanently stops admission before closing the transport.
+// Disconnect alone leaves runs alive for reconnecting borrowers.
+func (h *Host) CancelTurns() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return
+	}
+	h.stopped = true
+	if len(h.turns) > 0 {
+		time.AfterFunc(TurnStopLimit, h.force)
+	}
+	for _, live := range h.turns {
+		for turn := range live {
+			turn.cancel()
+		}
+	}
+}
+
+// StopTurns waits for both usage writes outside the lock needed to finish.
+func (h *Host) StopTurns() {
+	h.CancelTurns()
+	h.runs.Wait()
+}
 
 // Drain refuses new runs from now, as busy, and says how many are still
 // running; Resume takes runs again.

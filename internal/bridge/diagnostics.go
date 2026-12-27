@@ -82,7 +82,7 @@ var events = map[string]string{
 	"Exit agent lists no models":                      "agent",
 	"Standalone Codex unavailable":                    "",
 	"Exit plan limits not read":                       "",
-	"Exit model windows not kept":                     "",
+	"Exit model windows not kept":                     "count",
 	"reading Exit cache use failed":                   "",
 	"recording Exit grant usage failed":               "",
 	"Exit usage not recorded":                         "",

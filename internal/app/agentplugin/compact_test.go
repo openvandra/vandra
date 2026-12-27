@@ -126,7 +126,7 @@ func TestStalledPluginCannotHoldUpDetach(t *testing.T) {
 					cancel()
 				}
 				detach(app.ErrDetached)
-				defer p.beginShutdown(wait)()
+				defer p.BeginShutdownWithin(wait)()
 				var guidance string
 				if stage == "compact write" {
 					guidance = strings.Repeat("x", 2<<20)

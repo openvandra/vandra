@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,6 +60,7 @@ func (e standaloneEngine) Serve(ctx context.Context, _ bridge.BridgeCaller, _ *b
 // its synthetic engine.
 type standaloneExit struct {
 	dir  string
+	stop func()
 	ask  func(ExitRequest) (string, error)
 	dial func(keywire.Keypair, []byte) *keywire.Conn
 	cl   *state.Client
@@ -95,12 +97,19 @@ func runStandaloneExit(t *testing.T, ctx context.Context, e standaloneEngine) *s
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
+	stop := sync.OnceFunc(func() {
 		cancel()
 		if err := <-result; err != nil {
 			t.Error(err)
 		}
 	})
+	t.Cleanup(stop)
+	dial, cl := connectExitOffer(t, ctx, code)
+	return &standaloneExit{dir: dir, stop: stop, ask: ask, dial: dial, cl: cl}
+}
+
+func connectExitOffer(t *testing.T, ctx context.Context, code string) (func(keywire.Keypair, []byte) *keywire.Conn, *state.Client) {
+	t.Helper()
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(code, "vandra-exit:"))
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +139,42 @@ func runStandaloneExit(t *testing.T, ctx context.Context, e standaloneEngine) *s
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &standaloneExit{dir: dir, ask: ask, dial: dial, cl: cl}
+	return dial, cl
+}
+
+func TestStandaloneExitShutdownFinishesUsage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	e := standaloneEngine{entered: make(chan struct{}), ended: make(chan struct{})}
+	x := runStandaloneExit(t, ctx, e)
+	head, _ := proto.Marshal(&apppb.EngineOpen{Agent: "synthetic"})
+	ch, err := x.cl.OpenChannel(ctx, "bridge.turn", head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, _ := proto.Marshal(&apppb.BridgeTurn{})
+	if err := bridge.WriteChunked(ctx, ch, turn); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-e.entered:
+	case <-ctx.Done():
+		t.Fatal("engine did not report usage")
+	}
+	// A run can outlive the borrower's connection, but not its Exit.
+	x.stop()
+	select {
+	case <-e.ended:
+	default:
+		t.Error("Exit returned with an engine still running")
+	}
+	loaded, err := exit.OpenHost(x.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := loaded.Grants(); len(g) != 1 || g[0].Turns != 1 || g[0].InputTokens != 7 || g[0].OutputTokens != 3 {
+		t.Error("Exit returned before persisting the turn's usage")
+	}
 }
 
 func TestStandaloneExitPersistsOnlyAuthorityAndCancelsRevokedTurn(t *testing.T) {

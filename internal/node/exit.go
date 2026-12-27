@@ -66,11 +66,38 @@ type ExitRequest struct {
 	Relays []string `json:",omitempty"`
 }
 
+// All shutdown work shares a single deadline. HTTP drains in parallel with
+// the engines. Leave room for usage writes, service cleanup and process exit.
+const (
+	exitWriteBudget = 1750 * time.Millisecond
+	exitCloseBudget = time.Second
+	exitStopLimit   = exit.TurnStopLimit + exitWriteBudget + exitCloseBudget
+	exitChildWait   = exitStopLimit + 1500*time.Millisecond
+)
+
 // RunExit reuses the Node's identity and reachability managers, with only
 // a bridge State extension and a local, owner-only command socket.
 func RunExit(ctx context.Context, cfg ExitConfig) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runExit(ctx, cancel, cfg) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	// Include the deferred closes. A blocked store or plugin must not extend
+	// the process lifetime past the supervisor's kill deadline.
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(exitStopLimit):
+		return errors.New("timed out shutting down the Exit")
+	}
+}
+
+func runExit(ctx context.Context, cancel context.CancelFunc, cfg ExitConfig) error {
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return err
 	}
@@ -87,6 +114,13 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	if err != nil {
 		return err
 	}
+	// Keep plugin termination armed through services.Close, including idle plugins.
+	var disarm []func()
+	defer func() {
+		for _, stop := range disarm {
+			stop()
+		}
+	}()
 	defer services.Close()
 	host, err := exit.OpenHost(cfg.Dir)
 	if err != nil {
@@ -186,6 +220,21 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	}()
 	mux.Handle("/ws", network)
 	server := &http.Server{ErrorLog: bridge.PrivateHTTPLog, Handler: mux, ReadHeaderTimeout: readHeaderTimeout, BaseContext: func(net.Listener) context.Context { return ctx }}
+	defer func() {
+		host.CancelTurns()
+		cancel()
+		for _, offered := range host.Server.Engines.Offered() {
+			if p, ok := host.Server.Engines.Engine(offered.ID).(interface{ BeginShutdownWithin(time.Duration) func() }); ok {
+				disarm = append(disarm, p.BeginShutdownWithin(exit.PluginGrace))
+			}
+		}
+		shutdown, stop := context.WithTimeout(context.Background(), exit.PluginGrace)
+		defer stop()
+		if server.Shutdown(shutdown) != nil {
+			_ = server.Close()
+		}
+		host.StopTurns()
+	}()
 	lan.networkChanged = network.NetworkChanged
 	if err = https.start(cfg.HTTPS); err != nil {
 		return ErrExitTLS
@@ -218,10 +267,6 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	case <-ctx.Done():
 	case err = <-errs:
 	}
-	cancel()
-	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
-	defer stop()
-	_ = server.Shutdown(shutdown)
 	return err
 }
 

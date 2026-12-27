@@ -49,7 +49,7 @@ func (h *fixtureExitHost) Peer(p keywire.Peer) error { return h.current.Load().P
 func (h *fixtureExitHost) Open(p keywire.Peer, o *apppb.EngineOpen) error {
 	return h.current.Load().Open(p, o)
 }
-func (h *fixtureExitHost) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error) {
+func (h *fixtureExitHost) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage) bool, error) {
 	return h.current.Load().Begin(ctx, p, o)
 }
 func (h *fixtureExitHost) Use(ctx context.Context, a, p string) error {
