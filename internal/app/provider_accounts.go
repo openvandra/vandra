@@ -626,10 +626,11 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 		// same reader fetch the plugin's current catalog in either case.
 		models := a.withFamilies(bounded(res.GetModels()))
 		changed := prevState != p.State || !proto.Equal(prevAccount, p.Account) || !proto.Equal(prevRestrictions, p.Restrictions)
-		if len(models) > 0 && !modelsEqual(p.AccountModels, models) {
+		if len(models) > 0 {
 			if gen.sessionModels != nil {
+				// Even a matching row can be overwritten by an older read.
 				refresh = true
-			} else {
+			} else if !modelsEqual(p.AccountModels, models) {
 				// Agents without a cache reader can only report models here.
 				p.AccountModels, changed = models, true
 			}

@@ -140,7 +140,6 @@ error-kind before_no_balance
 error-kind before_revoked
 error-kind canceled
 error-kind earlier_work
-error-kind effort_required
 error-kind fork_point
 error-kind lost_track
 error-kind model_unavailable
@@ -717,6 +716,8 @@ message PluginTurn
 message PluginTurn.out = 1 optional string
 message PluginTurn.prompt = 3 optional PluginPrompt
 message PluginTurn.session = 2 optional PluginSessionRef
+message PluginTurnResult
+message PluginTurnResult.effortReset = 1 optional bool
 message PluginUsage
 message PluginUsage.atMs = 2 optional int64
 message PluginUsage.boundary = 13 optional CompactBoundary

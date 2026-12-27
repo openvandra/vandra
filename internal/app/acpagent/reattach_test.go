@@ -62,11 +62,15 @@ func waitUntil(t *testing.T, cond func() bool, msg string) {
 
 func TestTurnRunningAcrossDetachResumesAndCompletes(t *testing.T) {
 	for _, effort := range []string{"", "low", "high"} {
-		t.Run("effort="+effort, func(t *testing.T) { runAcrossDetach(t, effort) })
+		t.Run("effort="+effort, func(t *testing.T) { runAcrossDetach(t, effort, false) })
 	}
 }
 
-func runAcrossDetach(t *testing.T, effort string) {
+func TestCompactionAcrossDetachStillChecksResumedModel(t *testing.T) {
+	runAcrossDetach(t, "", true)
+}
+
+func runAcrossDetach(t *testing.T, effort string, compact bool) {
 	pluginDir := t.TempDir()
 	holdsDir := shortTempDir(t)
 	agentDir := t.TempDir()
@@ -95,11 +99,25 @@ func runAcrossDetach(t *testing.T, effort string) {
 	out1 := &output{}
 	turnCtx, detach := context.WithCancelCause(ctx(t))
 	errc := make(chan error, 1)
-	go func() { errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1) }()
+	go func() {
+		if compact {
+			errc <- a1.CompactWith(turnCtx, s, out1, "gate "+gate)
+			return
+		}
+		errc <- a1.Turn(turnCtx, s, app.Prompt{Text: "gate " + gate}, out1)
+	}()
 
 	waitUntil(t, func() bool {
 		return strings.Contains(summary(liveOf(out1)), "agent:Before")
 	}, "initial streamed output")
+
+	if compact {
+		// The first named choices arrive after the holder saved the prompt.
+		a1.Update(acp.SessionNotification{SessionID: s.Native, Update: acp.SessionUpdate{
+			SessionUpdate: acp.UpdateConfig,
+			ConfigOptions: []acp.ConfigOption{{ID: "model", CurrentValue: []byte(`"saved"`), Options: acp.ConfigValues{{Value: "other"}}}},
+		}})
+	}
 
 	detach(app.ErrDetached)
 	if err := <-errc; !errors.Is(err, app.ErrDetached) {
@@ -124,6 +142,16 @@ func runAcrossDetach(t *testing.T, effort string) {
 	}
 	if err := <-reattachErr; err != nil {
 		t.Fatalf("reattach: %v", err)
+	}
+	if compact {
+		out := &output{}
+		if err := a2.Turn(ctx(t), s, app.Prompt{Text: "next"}, out); !errors.Is(err, app.ErrModelUnavailable) || out.applied {
+			t.Fatalf("removed model after held compaction: err=%v applied=%v", err, out.applied)
+		}
+		if _, _, n := readFakeSession(t, agentDir, s.Native); n != 2 {
+			t.Fatalf("native turns=%d, want seed and compaction only", n)
+		}
+		return
 	}
 	want := "user:gate " + gate + " | thought:Thinking | agent:Before After | usage"
 	if got := summary(items(t, a2, s)); got != want {

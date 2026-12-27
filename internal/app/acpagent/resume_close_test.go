@@ -48,6 +48,39 @@ func TestCompactionResumesWithRemovedChatModel(t *testing.T) {
 	}
 }
 
+func TestCompactionUsesLatestModelChoices(t *testing.T) {
+	for _, change := range []string{"added", "removed"} {
+		t.Run(change, func(t *testing.T) {
+			listed := change == "added"
+			next, s, dir := resumeWithRemovedModel(t)
+			if !listed {
+				// Start with a listed choice and remove it before the first chat.
+				s.Model = "other"
+			}
+			if err := next.CompactWith(ctx(t), s, &output{}, "/compact"); err != nil {
+				t.Fatal(err)
+			}
+			next.Update(acp.SessionNotification{SessionID: s.Native, Update: acp.SessionUpdate{
+				SessionUpdate: acp.UpdateConfig,
+				ConfigOptions: []acp.ConfigOption{{ID: "model", CurrentValue: []byte(`"gone"`), Options: acp.ConfigValues{{Value: "gone"}}}},
+			}})
+			err := next.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{})
+			want := 3
+			if !listed {
+				want = 2
+				if !errors.Is(err, app.ErrModelUnavailable) {
+					t.Fatalf("removed choice accepted: %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("newly listed choice rejected: %v", err)
+			}
+			if _, _, n := readFakeSession(t, dir, s.Native); n != want {
+				t.Fatalf("listed=%v: native turns=%d, want %d", listed, n, want)
+			}
+		})
+	}
+}
+
 func TestRemovedModelClosesDespiteTurnCancellation(t *testing.T) {
 	next, s, dir := resumeWithRemovedModel(t)
 	run, cancel := context.WithCancel(ctx(t))

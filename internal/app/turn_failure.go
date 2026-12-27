@@ -21,17 +21,12 @@ var errBridgeUnavailable = errors.New("the bridge machine is offline")
 // ErrModelUnavailable refuses an unlisted model before prompt submission.
 var ErrModelUnavailable = errors.New("the chosen model is no longer available")
 
-var ErrEffortRequired = errors.New("choose an effort for this model before sending your message")
-
 func failureCode(err error) string {
 	if errors.Is(err, errProviderUnavailable) {
 		return "provider_unavailable"
 	}
 	if errors.Is(err, ErrModelUnavailable) {
 		return "model_unavailable"
-	}
-	if errors.Is(err, ErrEffortRequired) {
-		return "effort_required"
 	}
 	if errors.Is(err, errBridgeUnavailable) {
 		return "bridge_unavailable"
@@ -48,8 +43,6 @@ func unrecordedNotice(code string) string {
 	switch code {
 	case "model_unavailable":
 		return "The selected model is no longer listed. Refresh the model list or choose another model, then resend your message."
-	case "effort_required":
-		return "Choose an effort for the selected model, then resend your message."
 	case "provider_unavailable":
 		return "The selected provider is unavailable. Check the provider before resending your message."
 	case "bridge_unavailable":

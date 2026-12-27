@@ -717,9 +717,30 @@ func TestLocateOnlyRestartKeepsModelsAndResumes(t *testing.T) {
 type trackingOutput struct {
 	output
 	submitted atomic.Bool
+	reset     bool
 }
 
+func (o *trackingOutput) EffortReset() { o.reset = true }
+
 func (o *trackingOutput) Submitted() { o.submitted.Store(true) }
+
+type savedFakeSession struct {
+	Model, Effort string
+	Turns         [][2]string
+}
+
+func savedFakeSessions(t *testing.T, dir string) map[string]savedFakeSession {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "sessions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted struct{ Sessions map[string]savedFakeSession }
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	return persisted.Sessions
+}
 
 func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 	for _, method := range []string{"resume", "load"} {
@@ -733,13 +754,15 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 			{"custom", []string{"gemini-a"}, "low", "low", false},
 			{"listed", []string{"gemini-a", "gemini-b"}, "", "high", false},
 			{"empty", nil, "", "low", false},
+			{"reset pending", nil, "", "low", false},
+			{"reset confirmed", []string{"gemini-a", "gemini-b"}, "", "high", false},
 			{"unnamed", []string{""}, "", "low", false},
 			{"no-effort-option", nil, "", "low", false},
 			{"same", nil, "low", "low", false},
 			{"different", nil, "high", "high", false},
 			{"ignored", nil, "high", "low", true},
 			{"unsupported", nil, "high", "low", true},
-			{"switch-failed", nil, "", "low", true},
+			{"switch-failed", nil, "", "low", false},
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				dir := t.TempDir()
@@ -757,6 +780,8 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 
 				s.Effort, o.Models = tc.effort, tc.models
 				switch tc.name {
+				case "reset pending", "reset confirmed":
+					s.ResetEffort = true
 				case "custom":
 					s.CustomModel = true
 				case "ignored":
@@ -785,29 +810,18 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 				for _, text := range []string{"second-prompt", "third-prompt"} {
 					next := &trackingOutput{}
 					err := p.Turn(ctx(t), s, app.Prompt{Text: text}, next)
+					if next.reset != (tc.name == "reset confirmed") {
+						t.Errorf("reset confirmation through plugin: %v", next.reset)
+					}
 					if tc.reject {
-						if err == nil ||
-							(tc.name == "removed" && (!errors.Is(err, app.ErrModelUnavailable) || next.submitted.Load() || next.applied)) ||
-							(tc.name == "switch-failed" && (!errors.Is(err, app.ErrEffortRequired) || next.submitted.Load())) {
+						if err == nil || (tc.name == "removed" && (!errors.Is(err, app.ErrModelUnavailable) || next.submitted.Load() || next.applied)) {
 							t.Errorf("rejection: %v, submitted=%v applied=%v", err, next.submitted.Load(), next.applied)
 						}
 					} else if err != nil || !next.submitted.Load() {
 						t.Fatalf("cold catalog: %v", err)
 					}
 				}
-				data, err := os.ReadFile(filepath.Join(o.Dir, "sessions.json"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				var persisted struct {
-					Sessions map[string]struct {
-						Model, Effort string
-						Turns         [][2]string
-					}
-				}
-				if err := json.Unmarshal(data, &persisted); err != nil {
-					t.Fatal(err)
-				}
+				sessions := savedFakeSessions(t, o.Dir)
 				want := 3
 				if tc.reject {
 					want = 1
@@ -815,9 +829,9 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 						t.Fatalf("rejected prompt in transcript or unreadable file: %v", err)
 					}
 				}
-				got := persisted.Sessions[s.Native]
-				if tc.name != "listed" && len(persisted.Sessions) != 1 {
-					t.Fatalf("unexpected probe: %d sessions", len(persisted.Sessions))
+				got := sessions[s.Native]
+				if tc.name != "listed" && tc.name != "reset confirmed" && len(sessions) != 1 {
+					t.Fatalf("unexpected probe: %d sessions", len(sessions))
 				}
 				if got.Model != s.Model || got.Effort != tc.want || len(got.Turns) != want ||
 					(!tc.reject && (got.Turns[1][0] != "second-prompt" || got.Turns[2][0] != "third-prompt")) {

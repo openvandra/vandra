@@ -217,32 +217,15 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 		keep = true
 		return setup.SessionID, nil
 	}
-	session := p.open.get(s.Native)
-	if session == nil {
+	if p.open.get(s.Native) == nil {
 		setup, err := a.reopen(ctx, p, s, held)
 		if err != nil {
 			return "", err
 		}
-		session = a.opened(p, s.Native, setup, false)
-		if a.CheckResumedModel {
-			session.resumedOptions = setup.ConfigOptions
-		}
+		a.opened(p, s.Native, setup, false)
 	}
-	if compact || session.resumedOptions == nil {
-		return s.Native, nil
-	}
-	opts := session.resumedOptions
-	session.resumedOptions = nil
-	if s.Model == "" || s.CustomModel {
-		return s.Native, nil
-	}
-	named, listed := modelChoices(opts, a.ModelOption, s.Model)
-	if named && !listed {
-		// A retry must check again, including after an explicit refresh.
+	if !compact && p.open.rejectResumedModel(s.Native, s.Model, s.CustomModel) {
 		// Finish closing before a retry can reopen the same native session.
-		p.open.mu.Lock()
-		p.open.remove(s.Native)
-		p.open.mu.Unlock()
 		if p.init.AgentCapabilities.CanClose() {
 			closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
 			defer cancel()
@@ -251,28 +234,6 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 		return "", app.ErrModelUnavailable
 	}
 	return s.Native, nil
-}
-
-// Only a named list is evidence against a saved choice. Current can be stale.
-func modelChoices(opts []acp.ConfigOption, name, model string) (named, listed bool) {
-	if name == "" {
-		return false, false
-	}
-	for _, opt := range opts {
-		if opt.ID != name && opt.Category != name {
-			continue
-		}
-		for _, v := range opt.Options {
-			if v.Value == "" {
-				continue
-			}
-			if model == "" || v.Value == model {
-				return true, v.Value == model
-			}
-			named = true
-		}
-	}
-	return named, false
 }
 
 // reopen opens a session this program has not: resumed where the agent
@@ -305,11 +266,11 @@ func (a *Agent) reopen(ctx context.Context, p *proc, s app.SessionRef, held sink
 	return acp.SessionSetup{}, ErrCannotContinue
 }
 
-func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup, fresh bool) *openSession {
+func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup, fresh bool) {
 	if a.Setup != nil {
 		a.Setup(setup, fresh)
 	}
-	session, pushed := p.open.add(id, setup, a.ModeFallback, a.ModelOption)
+	pushed := p.open.add(id, setup, a.ModeFallback, a.ModelOption, !fresh && a.CheckResumedModel)
 	if fresh {
 		a.noteFreshDefaultEffort(setup.ConfigOptions)
 		if model, effort, ok := p.open.noteDefaultEffort(id, a.ModelOption, a.EffortOption, setup.ConfigOptions); ok {
@@ -320,7 +281,6 @@ func (a *Agent) opened(p *proc, id string, setup acp.SessionSetup, fresh bool) *
 		p.open.markEffortDirty(id)
 	}
 	p.closeLater(pushed)
-	return session
 }
 
 // apply puts the session's level, model and effort in force.
@@ -343,9 +303,8 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
-	resuming := a.CheckResumedModel && s.Native != "" && s.Model != "" && s.Effort == ""
 	sameModel := false
-	if resuming {
+	if a.CheckResumedModel && s.Native != "" && s.Model != "" && s.Effort == "" {
 		// Check before applyModel clears a failed switch or asks a
 		// taken-over session to confirm its model.
 		_, current := p.open.optionID(id, a.ModelOption)
@@ -362,28 +321,19 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		if a.ModelOption != "" {
 			_, curModel = p.open.optionID(id, a.ModelOption)
 		}
-		effortUncertain := p.open.isEffortUncertain(id, curModel)
-		noChoices := resuming && p.open.currentWithoutChoices(id, a.ModelOption, s.Model)
-		canKeepEffort := sameModel && !effortUncertain
-		if noChoices && canKeepEffort && !s.ResetEffort {
-			return nil
-		}
-		if !p.open.offers(id, a.EffortOption) && !effortUncertain {
-			return nil
-		}
 		configID, cur := p.open.optionID(id, a.EffortOption)
+		noChoices := a.CheckResumedModel && (s.Model != "" || s.ResetEffort) && p.open.currentWithoutChoices(id, a.ModelOption, s.Model)
+		if noChoices && sameModel && !s.ResetEffort && cur != "" {
+			return nil
+		}
 		def, ok := p.open.defaultEffort(id, curModel)
 		if !ok {
 			def, ok = a.defaultEffortFor(curModel)
 		}
-		if noChoices && (!ok || def == "") {
-			if canKeepEffort {
-				return nil
-			}
-			// The model is now confirmed, but its reply may still echo
-			// the previous effort. A retry must not accept that value.
-			p.open.markEffortUncertain(id, curModel)
-			return app.ErrEffortRequired
+		// A confirmed model with no named choices keeps the reported
+		// effort. A requested reset waits until its default is known.
+		if (!ok || def == "") && (noChoices || !p.open.offers(id, a.EffortOption)) {
+			return nil
 		}
 		if !ok {
 			var err error
@@ -393,37 +343,33 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 			}
 		}
 		if def == "" {
-			if cur == "" && !effortUncertain {
+			if cur == "" {
 				return nil
 			}
 			return fmt.Errorf("%s does not say which effort is the default for model %q, so the session cannot be returned to it; choose an effort", a.cfg.Name, curModel)
 		}
-		if cur == def && !effortUncertain {
-			return nil
+		if cur != def {
+			if _, err := a.setConfig(ctx, p, id, "effort", configID, a.EffortOption, def); err != nil {
+				return err
+			}
 		}
-		if _, err := a.setConfig(ctx, p, id, "effort", configID, a.EffortOption, def, curModel); err != nil {
-			return err
+		if s.ResetEffort {
+			app.ConfirmEffortReset(out)
 		}
 		return nil
 	}
 	if a.EffortOption == "" {
 		return fmt.Errorf("%s offers no choice of effort", a.cfg.Name)
 	}
-	curModel := ""
-	if a.ModelOption != "" {
-		_, curModel = p.open.optionID(id, a.ModelOption)
-	}
 	// Resolved after the model is: a model can offer its levels under an
 	// option of its own.
 	configID, cur := p.open.optionID(id, a.EffortOption)
 	p.open.markEffortDirty(id)
-	if cur == s.Effort && !p.open.isEffortUncertain(id, curModel) {
+	if cur == s.Effort {
 		return nil
 	}
-	if _, err := a.setConfig(ctx, p, id, "effort", configID, a.EffortOption, s.Effort, curModel); err != nil {
-		return err
-	}
-	return nil
+	_, err := a.setConfig(ctx, p, id, "effort", configID, a.EffortOption, s.Effort)
+	return err
 }
 
 // applyModel puts model in force in the session, or for none the model
@@ -462,18 +408,9 @@ func (a *Agent) applyModel(ctx context.Context, p *proc, id, cwd, model string) 
 	if cur == model && !p.open.isModelUncertain(id) {
 		return nil
 	}
-	opts, err := a.setConfig(ctx, p, id, "model", configID, a.ModelOption, model, "")
+	opts, err := a.setConfig(ctx, p, id, "model", configID, a.ModelOption, model)
 	if err != nil {
 		return err
-	}
-	if a.EffortOption != "" {
-		if _, _, hasEffort := optionValue(opts, a.EffortOption); !hasEffort {
-			if def, ok := p.open.defaultEffort(id, model); ok && def != "" {
-				p.open.markEffortUncertain(id, model)
-			} else if def, ok := a.defaultEffortFor(model); ok && def != "" {
-				p.open.markEffortUncertain(id, model)
-			}
-		}
 	}
 	if m, effort, ok := p.open.noteDefaultEffort(id, a.ModelOption, a.EffortOption, opts); ok {
 		a.rememberDefaultEffort(m, effort)
@@ -658,14 +595,12 @@ func (a *Agent) learnDefault(ctx context.Context, p *proc, cwd string) error {
 
 // setConfig sets a config option of the session, verifies the agent reports
 // optionName with the requested value, and only then updates open config state.
-// On any failure the option (scoped by modelScope for effort) is marked
-// uncertain so later turns cannot skip re-applying it based on a stale value.
-func (a *Agent) setConfig(ctx context.Context, p *proc, id, what, configID, optionName, value, modelScope string) ([]acp.ConfigOption, error) {
+func (a *Agent) setConfig(ctx context.Context, p *proc, id, what, configID, optionName, value string) ([]acp.ConfigOption, error) {
 	mark := func() {
 		if what == "model" {
 			p.open.markModelUncertain(id)
 		} else {
-			p.open.markEffortUncertain(id, modelScope)
+			p.open.forgetEffort(id, configID)
 		}
 	}
 	opts, err := p.p.SetConfigOption(ctx, id, configID, value)
@@ -685,8 +620,6 @@ func (a *Agent) setConfig(ctx context.Context, p *proc, id, what, configID, opti
 	p.open.setConfig(id, opts, a.ModelOption)
 	if what == "model" {
 		p.open.clearModelUncertain(id)
-	} else {
-		p.open.clearEffortUncertain(id, modelScope)
 	}
 	if a.Config != nil {
 		a.Config(opts)

@@ -84,3 +84,12 @@ func TestSessionModelChoiceOverTheWire(t *testing.T) {
 		}
 	}
 }
+
+func TestEarlierPluginLeavesEffortResetPending(t *testing.T) {
+	result := &apppb.PluginTurnResult{}
+	overTheWire(t, &apppb.PluginEmpty{}, result)
+	if result.GetEffortReset() {
+		t.Fatal("an empty turn reply acknowledged an effort reset")
+	}
+	overTheWire(t, &apppb.PluginTurnResult{EffortReset: true}, &apppb.PluginEmpty{})
+}

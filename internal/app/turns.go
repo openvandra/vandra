@@ -33,6 +33,7 @@ type turn struct {
 	routed             bool
 	upstream           *routedUpstream
 	submitted          atomic.Bool
+	effortReset        atomic.Bool
 	recoveredTransient bool
 	// limitReset is when the latest plan limit the turn reached resets,
 	// in Unix milliseconds; 0 while it has reached none.
@@ -673,7 +674,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		paused := unconfirmed || t.record.GetKeepQueuePaused()
 		stopped(s)
 		s.LastTurn = outcome(status, msg)
-		if t.ref.ResetEffort && status == apppb.TurnStatus_TURN_STATUS_COMPLETED && s.GetModel() == t.ref.Model {
+		if t.ref.ResetEffort && t.effortReset.Load() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED && s.GetModel() == t.ref.Model {
 			s.ResetEffort = false
 		}
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {

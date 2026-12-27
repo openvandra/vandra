@@ -369,8 +369,8 @@ func (a *Agent) Update(n acp.SessionNotification) {
 			n.Update.CurrentModeID = p.open.reportedMode(n.SessionID, n.Update.CurrentModeID)
 		}
 	case acp.UpdateConfig:
-		if p := a.cur.Load(); p != nil {
-			p.open.setConfig(n.SessionID, n.Update.ConfigOptions, a.ModelOption)
+		if p := a.cur.Load(); p != nil && p.open.setConfig(n.SessionID, n.Update.ConfigOptions, a.ModelOption) {
+			a.syncTag(p)
 		}
 		if a.Config != nil {
 			a.Config(n.Update.ConfigOptions)

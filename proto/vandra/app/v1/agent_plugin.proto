@@ -17,7 +17,7 @@ import "vandra/app/v1/bridge.proto";
 //
 // The Node calls first "initialize" (PluginInitialize, PluginInfo). Then:
 //
-//   turn            PluginTurn, PluginEmpty
+//   turn            PluginTurn, PluginTurnResult
 //   transcript      PluginSessionRef, PluginTranscript
 //   read            PluginRead, PluginReadResult
 //   stream          PluginStream, PluginEmpty, streamed as PluginChunk
@@ -243,8 +243,6 @@ import "vandra/app/v1/bridge.proto";
 //   steer_refused      steer did not reach the turn, and may be sent again
 //   model_unavailable  the restored session no longer offers the chosen model,
 //                      refused before submission
-//   effort_required    the model's default effort is unknown after a switch,
-//                      refused before submission until an effort is chosen
 //   earlier_work       a process an earlier Node left still carries work,
 //                      with other settings
 //   before_no_balance  the turn was refused before the model ran, for want
@@ -1020,4 +1018,10 @@ message PluginAccountSignInResult {
   AgentAccount account = 3;
   AgentRestrictions restrictions = 4;
   repeated Model models = 5;
+}
+
+// An empty reply from an older plugin leaves a requested reset pending.
+message PluginTurnResult {
+  // True only after the agent confirms the model's default effort.
+  bool effort_reset = 1;
 }

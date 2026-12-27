@@ -232,7 +232,7 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 	// Changing only effort does not make a saved choice a hand-typed ID,
 	// even while the first catalog is still missing.
 	learns := false
-	if (provider == "" || isAgentAccount) && model != "" {
+	if provider == "" || isAgentAccount {
 		gen := a.gens.currentOf(s.GetAgent())
 		learns = gen != nil && gen.sessionModels != nil
 	}

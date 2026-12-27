@@ -48,6 +48,36 @@ func TestFinalReplyClosesStreamBeforeLateChunk(t *testing.T) {
 	})
 }
 
+func TestCatalogDeadlineWhilePluginInitializes(t *testing.T) {
+	for _, method := range []string{"models", "account-models"} {
+		t.Run(method, func(t *testing.T) {
+			p := &Plugin{c: newConn(nil, io.Discard, nil)}
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				var err error
+				if method == "models" {
+					_, err = p.Models(ctx)
+				} else {
+					_, err = p.AccountModels(ctx, "account")
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.DeadlineExceeded) || p.c.next.Load() != 0 {
+					t.Fatalf("read while initializing: %v, requests=%d", err, p.c.next.Load())
+				}
+			case <-time.After(time.Second):
+				t.Fatal("read still waiting for the plugin lock after its deadline")
+			}
+		})
+	}
+}
+
 func TestSilentReadForgetsLateReplies(t *testing.T) {
 	for _, method := range []string{"transcript", "read", "models", "account-models", "queued account-models", "stream", "stalled stream"} {
 		t.Run(method, func(t *testing.T) {

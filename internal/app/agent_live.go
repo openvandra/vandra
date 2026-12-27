@@ -143,8 +143,7 @@ func (a *App) refreshSessionCatalog(t *turn, result error) {
 	if t.lease == nil || t.pool != nil || t.lease.sessionModels == nil {
 		return
 	}
-	cold := t.coldModels && (result == nil || errors.Is(result, context.Canceled))
-	if !cold && !errors.Is(result, ErrModelUnavailable) {
+	if !t.coldModels && !errors.Is(result, ErrModelUnavailable) {
 		return
 	}
 	if p := t.ref.Provider; p == nil {

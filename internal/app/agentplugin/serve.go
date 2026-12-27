@@ -155,7 +155,7 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 		if out.submitted.Load() && refusedBeforeSubmission(err) {
 			return nil, errors.New("agent reported a rejection after submission")
 		}
-		return nil, err
+		return &apppb.PluginTurnResult{EffortReset: out.effortReset.Load()}, err
 	case "terminal_title":
 		var in apppb.PluginTerminalTitleRequest
 		if err := decode(params, &in); err != nil {
@@ -741,9 +741,10 @@ func info(a app.Agent) *apppb.PluginInfo {
 
 // output is a turn's app.Output, told to the Node.
 type output struct {
-	c         *conn
-	out       string
-	submitted atomic.Bool
+	c           *conn
+	out         string
+	submitted   atomic.Bool
+	effortReset atomic.Bool
 }
 
 func (o *output) Live(l app.Live) error {
@@ -780,6 +781,8 @@ func (o *output) RollbackHandoff(previous string) error {
 
 // Once submitted, even a typed denial cannot certify non-execution.
 func (o *output) Submitted() { o.submitted.Store(true) }
+
+func (o *output) EffortReset() { o.effortReset.Store(true) }
 
 func (o *output) Applied() error {
 	return o.c.call(context.Background(), "output/applied", &apppb.PluginOut{Out: o.out}, nil)

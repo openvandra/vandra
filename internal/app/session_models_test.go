@@ -40,9 +40,12 @@ func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 			}
 			offer(&apppb.Model{Id: "other"})
 			g.mu.Lock()
-			g.turnHook = func(_ context.Context, s SessionRef, p Prompt, _ Output) (bool, error) {
-				if s.CustomModel != (p.Text == "typed") || s.ResetEffort != (p.Text == "reset") {
+			g.turnHook = func(_ context.Context, s SessionRef, p Prompt, out Output) (bool, error) {
+				if s.CustomModel != (p.Text == "typed") || s.ResetEffort != (p.Text == "pending" || p.Text == "reset") {
 					t.Errorf("%s: custom=%v reset=%v", p.Text, s.CustomModel, s.ResetEffort)
+				}
+				if p.Text == "reset" {
+					ConfirmEffortReset(out)
 				}
 				return false, nil
 			}
@@ -62,6 +65,10 @@ func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 				t.Errorf("listed choice was not applied: %v", s)
 			}
 			f.must("session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("")})
+			run("pending")
+			if !f.session(sid).GetResetEffort() {
+				t.Fatal("successful prompt lost an unconfirmed reset")
+			}
 			run("reset")
 			if f.session(sid).GetResetEffort() {
 				t.Error("the next turn will repeat an already completed reset")
@@ -70,8 +77,32 @@ func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 			g.release <- nil
 			f.send(sid, "second")
 			f.waitIdle(sid)
-			if s := f.session(sid); s.GetLastTurn().GetCode() != "model_unavailable" || g.replies.Load() != 3 {
+			if s := f.session(sid); s.GetLastTurn().GetCode() != "model_unavailable" || g.replies.Load() != 4 {
 				t.Fatalf("removed model reached the agent: %v", s.GetLastTurn())
+			}
+		})
+	}
+}
+
+func TestClearEffortOnDefaultModel(t *testing.T) {
+	for _, provider := range []string{"", uri.NewID().String()} {
+		t.Run("account="+provider, func(t *testing.T) {
+			list := []*apppb.Model{{Name: "Default", Efforts: []*apppb.Effort{{Id: "low"}}}}
+			f, _ := newLocalAccountFixture(t, func(_ *App, g *localAccountGate) {
+				g.defaultModels = list
+			})
+			f.eventually("default model", func() bool {
+				models := f.agentRow("gate").GetModels()
+				return len(models) == 1 && len(models[0].GetEfforts()) == 1
+			})
+			if provider != "" {
+				saveLocalAccount(t, f, provider, "Extra", "gate")
+				seedReadyLocalAccount(t, f, provider, "a@example.com", "Extra", nil, list)
+			}
+			f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: provider, Cwd: t.TempDir(), Effort: "low"})
+			f.must("session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("")})
+			if s := f.session(sid); !s.ResetEffort || s.Model != "" || s.CustomModel || s.Effort != "" {
+				t.Fatalf("default model lost reset: %v", s)
 			}
 		})
 	}
@@ -408,6 +439,37 @@ func TestAccountCatalogFollowsPluginAfterProbe(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestMatchingProbeFollowsOlderAccountRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, g, key := catalogAccount(t)
+		a := f.app
+		latest := a.withFamilies([]*apppb.Model{{Id: "a"}, {Id: "b"}})
+		seedReadyLocalAccount(t, f, key.id, "a@example.com", "Extra", nil, latest)
+		release := make(chan struct{})
+		g.modelReadHook = func(context.Context) ([]*apppb.Model, error) {
+			<-release
+			return []*apppb.Model{{Id: "a"}}, nil
+		}
+		a.refreshAccountCatalog(a.gens.currentOf("gate"), key)
+		synctest.Wait()
+		g.modelReadHook = func(context.Context) ([]*apppb.Model, error) { return latest, nil }
+		g.probeFn = func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
+			return &apppb.PluginAccountProbeResult{Models: latest}, nil
+		}
+		a.probeLocalAccounts(f.ctx, "gate", true)
+		synctest.Wait()
+		if len(g.modelReads) != 1 {
+			t.Errorf("reads overlapped: %v", g.modelReads)
+		}
+		close(release)
+		synctest.Wait()
+		got := loadProviderRow(t, f, key.id).GetAccountModels()
+		if len(g.modelReads) != 2 || !modelsEqual(got, latest) {
+			t.Fatalf("matching discovery lost to stale read: reads=%d models=%v", len(g.modelReads), got)
+		}
+	})
 }
 
 func TestAccountCatalogCoalescesLateRejections(t *testing.T) {
