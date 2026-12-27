@@ -280,6 +280,8 @@ func (a *App) followed(ctx context.Context, id string, from followPlace, untilId
 		after, out.StartedOver = head.Start, true
 	}
 	size := 0
+	calls := uiCalls{}
+	pageStart := after
 	for after < head.Head && len(out.Turns) < maxReadLimit && size < maxReadBytes {
 		page, err := a.transcripts.readLog(ctx, log, after, maxReadLimit-len(out.Turns), 256<<10)
 		if err != nil {
@@ -297,7 +299,8 @@ func (a *App) followed(ctx context.Context, id string, from followPlace, untilId
 			if token {
 				hideLink(&it)
 			}
-			if turn, ok := readTurn(&it); ok {
+			a.priorUICalls(ctx, log, head.Epoch, head.Start, pageStart, calls, &it)
+			if turn, ok := calls.render(&it); ok {
 				out.Turns = append(out.Turns, turn)
 				size += len(turn.GetText())
 			}
@@ -317,7 +320,8 @@ func (a *App) followed(ctx context.Context, id string, from followPlace, untilId
 		if token {
 			hideLink(it)
 		}
-		turn, ok := readTurn(it)
+		a.priorUICalls(ctx, log, head.Epoch, head.Start, head.Head, calls, it)
+		turn, ok := calls.render(it)
 		if !ok {
 			continue
 		}

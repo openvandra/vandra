@@ -109,6 +109,8 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 	}
 	out.Turns = []*apppb.ReadTurn{}
 	var offsets []uint64
+	calls := uiCalls{}
+	pageStart := from
 	for from < before {
 		page, err := r.a.transcripts.readLog(ctx, log, from, int(before-from), 256<<10)
 		if err != nil {
@@ -126,7 +128,8 @@ func (r sessionReader) Query(ctx context.Context, peer keywire.Peer, args []byte
 			if token {
 				hideLink(&it)
 			}
-			if turn, ok := readTurn(&it); ok {
+			r.a.priorUICalls(ctx, log, head.Epoch, head.Start, pageStart, calls, &it)
+			if turn, ok := calls.render(&it); ok {
 				out.Turns = append(out.Turns, turn)
 				offsets = append(offsets, from)
 				size += len(turn.GetText())

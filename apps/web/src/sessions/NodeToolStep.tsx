@@ -132,12 +132,41 @@ function Details({ view }: { view: NodeToolView }) {
   );
 }
 
+function CardText({ text }: { text: string }) {
+  const masked = useMasking();
+  return (
+    <section className="min-w-0 space-y-2 rounded-lg border p-3">
+      <strong className="text-xs text-muted-foreground">AI card</strong>
+      <div className="whitespace-pre-wrap wrap-anywhere text-sm">{privateText(text, masked)}</div>
+    </section>
+  );
+}
+
 export function nodeToolStep(
   e: Entry & { kind: "tool" },
   status: AgentToolCall["status"],
   asks: ReadonlyMap<string, MessageStatus>,
   sending?: AskNow,
 ): AgentToolCall | undefined {
+  if (e.nodeTool === "ui_show" || /(^|[_.])ui_show$/.test(e.tool)) {
+    let text = "";
+    if (e.result && !e.result.running && !e.result.error && !e.result.truncated) {
+      try {
+        const value = JSON.parse(e.result.output);
+        if (value?.a2ui?.version === "1.0" && typeof value.text === "string") text = value.text;
+      } catch {
+        /* Incomplete results never become markup. */
+      }
+    }
+    return {
+      type: "tool",
+      id: e.id,
+      status,
+      kind: "node-card",
+      title: "AI card",
+      media: e.result && !e.result.running ? <CardText text={text || "Card unavailable."} /> : null,
+    };
+  }
   if (e.inputTruncated || e.result?.truncated) return;
   const view = nodeToolView(e.nodeTool, e.input, e.result?.output, e.result?.error, asks);
   if (!view) return;

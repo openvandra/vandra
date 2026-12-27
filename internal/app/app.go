@@ -468,6 +468,7 @@ type App struct {
 	gated       map[string]map[string]struct{}
 	replacing   map[string]bool
 	transcripts *transcripts
+	uiStreams   uiStreams
 	liveLogs    *liveLogs
 	findCache   findCache
 	imageFit    *imageFit
@@ -883,6 +884,7 @@ func New(offered ...Offered) *App {
 	a.offerMessaging()
 	a.offerBrowser()
 	a.offerShow()
+	a.offerUI()
 	a.offerAsking("request_secret", a.secretTool)
 	a.offerAsking("session_watch", a.watchTool)
 	a.offer("session_unwatch", a.unwatchTool)

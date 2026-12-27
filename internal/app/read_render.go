@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"google.golang.org/protobuf/proto"
 	"strings"
 	"unicode/utf8"
 
@@ -11,7 +13,49 @@ import (
 
 const maxReadChars = 2000
 
-func readTurn(it *apppb.Item) (*apppb.ReadTurn, bool) {
+type uiCalls map[string]bool
+
+func (calls uiCalls) note(call *apppb.ToolCall) {
+	if calls != nil && call.GetCallId() != "" {
+		calls[call.GetCallId()] = isUIToolCall(call)
+	}
+}
+
+// A page can begin between a tool call and its result. Only look back for
+// a candidate card, and never carry identifiers across transcript epochs.
+func (a *App) priorUICalls(ctx context.Context, log string, epoch [16]byte, start, before uint64, calls uiCalls, it *apppb.Item) {
+	result := it.GetToolResult()
+	if result == nil || result.CallId == "" || result.Error || result.Running || !strings.Contains(result.Output, `"a2ui"`) {
+		return
+	}
+	if _, known := calls[result.CallId]; known {
+		return
+	}
+	from := max(start, before-min(before, uint64(maxReadLimit)))
+	prior := uiCalls{}
+	for from < before {
+		page, err := a.transcripts.readLog(ctx, log, from, int(before-from), 256<<10)
+		if err != nil || page.Epoch != epoch || len(page.Entries) == 0 {
+			return
+		}
+		for _, b := range page.Entries {
+			var row apppb.Item
+			if proto.Unmarshal(b, &row) == nil {
+				prior.note(row.GetToolCall())
+			}
+			from++
+		}
+	}
+	for id, ok := range prior {
+		if _, seen := calls[id]; !seen {
+			calls[id] = ok
+		}
+	}
+	calls[result.CallId] = prior[result.CallId]
+}
+
+func readTurn(it *apppb.Item) (*apppb.ReadTurn, bool) { return uiCalls(nil).render(it) }
+func (calls uiCalls) render(it *apppb.Item) (*apppb.ReadTurn, bool) {
 	var role, text string
 	limit, truncated := maxReadChars, false
 	switch k := it.GetKind().(type) {
@@ -29,7 +73,12 @@ func readTurn(it *apppb.Item) (*apppb.ReadTurn, bool) {
 		}
 		role = "reasoning"
 	case *apppb.Item_ToolCall:
+		calls.note(k.ToolCall)
 		role, limit = "tool_call", 300
+		if isUIToolCall(k.ToolCall) {
+			text = "ui_show"
+			break
+		}
 		detail := k.ToolCall.GetTitle()
 		if detail == "" {
 			detail = k.ToolCall.GetInput()
@@ -38,6 +87,12 @@ func readTurn(it *apppb.Item) (*apppb.ReadTurn, bool) {
 		truncated = k.ToolCall.GetInputTruncated()
 	case *apppb.Item_ToolResult:
 		role, text = "tool_result", k.ToolResult.GetOutput()
+		if calls[k.ToolResult.GetCallId()] && !k.ToolResult.GetRunning() && !k.ToolResult.GetError() {
+			if summary, ok := uiToolSummary(text); ok {
+				text, limit = summary, maxReadBytes
+				break
+			}
+		}
 		if k.ToolResult.GetError() {
 			role = "tool_error"
 		}
