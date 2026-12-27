@@ -1018,6 +1018,9 @@ message PluginAccountSignInResult {
   AgentAccount account = 3;
   AgentRestrictions restrictions = 4;
   repeated Model models = 5;
+  // For account verification failures only. Relay to the requesting device
+  // on the sign-in channel, never in problem text or logs.
+  string verification_url = 6;
 }
 
 // An empty reply from an older plugin leaves a requested reset pending.

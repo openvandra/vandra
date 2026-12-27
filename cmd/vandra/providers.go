@@ -294,117 +294,116 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 		return err
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	defer func() {
-		_ = inW.Close()
-		_ = outR.Close()
-	}()
 	var streamErr error
 	streamDone := make(chan struct{})
 	go func() {
 		defer close(streamDone)
 		streamErr = cli.stream(streamCtx, dir, "provider.signIn", req, inR, outW)
+		_ = inR.Close()
 		_ = outW.Close()
 	}()
-	stopStream := func() {
+	defer func() {
 		cancel()
 		_ = inW.Close()
 		_ = outR.Close()
 		<-streamDone
-	}
+	}()
 
-	stdinReader := bufio.NewReader(io.LimitReader(stdin, 16<<10))
+	// The agent can report a verification failure while the prompt is
+	// still open. Keep accepting Node events while reading the reply.
 	events := bufio.NewScanner(outR)
 	events.Buffer(nil, 256<<10)
-	var (
-		doneSeen bool
-		doneErr  error
-	)
-	for events.Scan() {
+	frames := make(chan []byte)
+	go func() {
+		defer close(frames)
+		for events.Scan() {
+			select {
+			case frames <- bytes.Clone(events.Bytes()):
+			case <-streamCtx.Done():
+				return
+			}
+		}
+	}()
+	type lineResult struct {
+		line string
+		err  error
+	}
+	var lineCh chan lineResult
+	var doneSeen bool
+loop:
+	for {
+		var frame []byte
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case res := <-lineCh:
+			if doneSeen {
+				// The Node has answered; the unused reply cannot change that.
+				continue
+			}
+			if res.err != nil && !errors.Is(res.err, io.EOF) {
+				return res.err
+			}
+			if err := sendSignInCode(inW, res.line); err != nil && !errors.Is(err, io.ErrClosedPipe) {
+				return err
+			}
+			_ = inW.Close()
+			continue
+		case b, ok := <-frames:
+			if !ok {
+				break loop
+			}
+			frame = b
+		}
 		var ev apppb.ProviderSignInEvent
-		if err := protojson.Unmarshal(events.Bytes(), &ev); err != nil {
-			stopStream()
+		if err := protojson.Unmarshal(frame, &ev); err != nil {
 			return errors.New("invalid sign-in event from Node")
 		}
 		switch kind := ev.Event.(type) {
 		case *apppb.ProviderSignInEvent_Challenge:
+			if lineCh != nil {
+				return errors.New("unexpected second sign-in challenge")
+			}
 			c := kind.Challenge
-			if url := plain(c.GetUrl()); url != "" {
+			if url := c.GetUrl(); app.ValidProviderSignInURL(url) {
 				_, _ = fmt.Fprintf(stdout, "Open this link in your browser:\n  %s\n", url)
+			} else {
+				return errors.New("invalid sign-in URL")
 			}
 			if code := plain(c.GetCode()); code != "" {
 				_, _ = fmt.Fprintf(stdout, "Code: %s\n", code)
 			}
 			_, _ = fmt.Fprint(stderr, "Paste the authorization code or callback URL: ")
-			type lineResult struct {
-				line string
-				err  error
-			}
-			lineCh := make(chan lineResult, 1)
+			lineCh = make(chan lineResult, 1)
 			go func() {
-				line, err := stdinReader.ReadString('\n')
+				line, err := bufio.NewReader(io.LimitReader(stdin, 16<<10)).ReadString('\n')
 				lineCh <- lineResult{line: line, err: err}
 			}()
-			var line string
-			var readErr error
-			select {
-			case res := <-lineCh:
-				line, readErr = res.line, res.err
-			case <-ctx.Done():
-				stopStream()
-				return ctx.Err()
-			case <-streamDone:
-				stopStream()
-				if streamErr != nil {
-					return streamErr
-				}
-				return errors.New("sign-in stream ended before completion")
-			}
-			if readErr != nil && !errors.Is(readErr, io.EOF) {
-				stopStream()
-				return readErr
-			}
-			code := strings.TrimSpace(line)
-			if code == "" {
-				stopStream()
-				return errors.New("sign-in cancelled: no authorization code provided")
-			}
-			reply, err := protojson.Marshal(&apppb.ProviderSignInReply{Code: code})
-			if err != nil {
-				stopStream()
-				return err
-			}
-			var compact bytes.Buffer
-			if err := json.Compact(&compact, reply); err != nil {
-				stopStream()
-				return err
-			}
-			compact.WriteByte('\n')
-			if _, err := inW.Write(compact.Bytes()); err != nil {
-				stopStream()
-				return err
-			}
-			_ = inW.Close()
 		case *apppb.ProviderSignInEvent_Done:
 			doneSeen = true
+			_ = inW.Close()
+			if lineCh != nil {
+				_, _ = fmt.Fprintln(stderr)
+			}
 			if kind.Done.GetSignedIn() {
 				_, _ = fmt.Fprintln(stdout, "Signed in.")
 			} else {
-				doneErr = errors.New(plain(cmp.Or(kind.Done.GetProblem(), "sign-in failed")))
+				if url := kind.Done.GetVerificationUrl(); app.ValidProviderVerificationURL(url, "") {
+					_, _ = fmt.Fprintf(stdout, "Verify your account, then sign in again:\n  %s\n", url)
+				}
+				return errors.New(plain(cmp.Or(kind.Done.GetProblem(), "sign-in failed")))
 			}
 		}
 	}
-	_ = inW.Close()
-	_ = outR.Close()
-	<-streamDone
-	if doneErr != nil {
-		return doneErr
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	if err := events.Err(); err != nil {
 		return err
 	}
+	<-streamDone
 	if streamErr != nil {
 		return streamErr
 	}
@@ -412,4 +411,22 @@ func runProviderSignIn(ctx context.Context, dir, providerID string, stdin io.Rea
 		return errors.New("sign-in ended before completing")
 	}
 	return nil
+}
+
+func sendSignInCode(inW io.Writer, line string) error {
+	code := strings.TrimSpace(line)
+	if code == "" {
+		return errors.New("sign-in cancelled: no authorization code provided")
+	}
+	reply, err := protojson.Marshal(&apppb.ProviderSignInReply{Code: code})
+	if err != nil {
+		return err
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, reply); err != nil {
+		return err
+	}
+	compact.WriteByte('\n')
+	_, err = inW.Write(compact.Bytes())
+	return err
 }

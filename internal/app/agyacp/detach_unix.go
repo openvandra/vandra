@@ -40,10 +40,11 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 			return app.ErrNoTurn
 		}
 	}
-	rt, err := a.runtimeForReattach(ctx, s.Provider)
+	rt, lock, err := a.runtimeFor(ctx, id, false)
 	if err != nil {
 		return err
 	}
+	defer releaseAccount(lock)
 	rt.cancelIdleReap()
 	return classifyTurnError(rt.id, rt.acp.Reattach(ctx, s, out))
 }
