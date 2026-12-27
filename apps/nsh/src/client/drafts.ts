@@ -12,6 +12,8 @@ type Stored = { key: string; ms: number; value: ComposerPart[]; recovered?: stri
 
 const MAX_DRAFTS = 64;
 const MAX_BYTES = 256 * 1024;
+// A quoted 26-character message ID and its separator. Never evict IDs still needed for a retry.
+const MAX_RECOVERIES = Math.floor(MAX_BYTES / 29);
 // Files stay in memory alone, for the drafts written last.
 const MAX_WITH_FILES = 4;
 const STORE_AFTER_MS = 300;
@@ -111,16 +113,19 @@ export class Drafts {
 
   // A removed Node's text can outlive a failed write or an interrupted outbox
   // cleanup. Merge it once and acknowledge only rows that fit and were stored.
-  async recover(key: string, id: string, merge: () => void): Promise<boolean> {
-    if (this.#storedRecoveries.has(id)) return true;
-    if (!this.#held.get(key)?.recovered?.includes(id)) {
-      merge();
+  async recover(key: string, texts: ReadonlyMap<string, string>, merge: (text: string) => void) {
+    const ids = [...texts.keys()];
+    const held = new Set(this.#held.get(key)?.recovered);
+    const fresh = ids.filter((id) => !held.has(id) && !this.#storedRecoveries.has(id));
+    if (held.size + fresh.length > MAX_RECOVERIES) return false;
+    if (fresh.length) {
+      merge(fresh.map((id) => texts.get(id)).join("\n\n"));
       const draft = this.#held.get(key);
       if (!draft) return false;
-      draft.recovered = [...(draft.recovered ?? []), id].slice(-MAX_DRAFTS);
+      draft.recovered = [...held, ...fresh];
     }
     await this.flush();
-    return !this.storage || this.#storedRecoveries.has(id);
+    return !this.storage || ids.every((id) => this.#storedRecoveries.has(id));
   }
 
   // clear forgets every draft. It fails when they could not be taken off the
@@ -215,7 +220,7 @@ function validRow(row: unknown): row is Stored {
     typeof r.ms === "number" &&
     (r.recovered === undefined ||
       (Array.isArray(r.recovered) &&
-        r.recovered.length <= MAX_DRAFTS &&
+        r.recovered.length <= MAX_RECOVERIES &&
         r.recovered.every((id) => typeof id === "string" && id.length === 26))) &&
     Array.isArray(r.value) &&
     r.value.every(validPart)

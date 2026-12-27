@@ -4,7 +4,7 @@ import { storedDrafts } from "../draft-box.ts";
 import { localSendsFor } from "../local-sends.ts";
 import { NativeClient } from "./client.ts";
 import { clearOutboxStorage, outboxStorageKey } from "./node-store.ts";
-import { hex } from "./outbox.ts";
+import { hex, Outbox } from "./outbox.ts";
 import { beingStored } from "./outbox-storing.ts";
 import { install, machine, paired, resumed } from "./resume-machines.ts";
 import { toldOn } from "./told-mirror.ts";
@@ -19,6 +19,7 @@ function slowStorage() {
   let early = 0;
   let passing = 0;
   let failDrafts = false;
+  const faults: { write?: (key: string, value: string) => boolean } = {};
   let blocked: string | undefined;
   let unreadable: string | undefined;
   Object.assign(Storage, {
@@ -28,7 +29,7 @@ function slowStorage() {
       return kept.get(key) ?? null;
     },
     setItem: async (key: string, value: string) => {
-      if (key === blocked) throw new Error("Outbox write failed.");
+      if (key === blocked || faults.write?.(key, value)) throw new Error("Outbox write failed.");
       if (failDrafts && key.startsWith("native-drafts:")) throw new Error("Draft write failed.");
       writing.add(key);
       if (passing > 0) passing--;
@@ -43,6 +44,7 @@ function slowStorage() {
   });
   return {
     kept,
+    faults,
     blockRead(key?: string) {
       unreadable = key;
     },
@@ -241,8 +243,7 @@ test("a failed draft write keeps removed text through restart without replay or 
   const machines = [a, machine(2, { other: "Elsewhere" })];
   const storage = slowStorage();
   const cluster = install(machines);
-  const open = () => openStored(cluster);
-  let client = await open();
+  let client = await openStored(cluster);
   try {
     const node = hex(a.key);
     const key = outboxStorageKey(client.snapshot.ownKey, node);
@@ -265,18 +266,18 @@ test("a failed draft write keeps removed text through restart without replay or 
     await toldOn();
     expect(await first).toBe("sent");
     expect(text()).toBe("unsent\n\nexisting");
-    expect(storage.kept.get(key)?.includes("unsent")).toBe(true);
+    expect(Outbox.saved(storage.kept.get(key)!).map((m) => m.text)).toEqual(["unsent"]);
     await client.close();
 
     machines.unshift(a);
-    client = await open();
+    client = await openStored(cluster);
     expect(text()).toBe("unsent\n\nexisting");
-    expect(storage.kept.get(key)?.includes("unsent")).toBe(true);
+    expect(Outbox.saved(storage.kept.get(key)!).map((m) => m.text)).toEqual(["unsent"]);
     expect(unsent(client)).toEqual([]);
     storage.failDrafts(false);
     await client.drafts.flush();
     await client.close();
-    client = await open();
+    client = await openStored(cluster);
     expect(text()).toBe("unsent\n\nexisting");
     expect(storage.kept.has(key)).toBe(false);
     expect(cluster.connections.map(({ sent }) => sent)).toEqual([[], [], []]);
@@ -287,220 +288,254 @@ test("a failed draft write keeps removed text through restart without replay or 
   }
 });
 
-test("an interrupted removal restores only unsent text once before clearing the outbox", async () => {
+// Leave the last message pending on disk while another Node is active.
+async function inactive() {
   const a = machine(1, { s1: "One" });
   const b = machine(2, { other: "Elsewhere" });
   const machines = [a, b];
   const storage = slowStorage();
   const cluster = install(machines);
   let client = await openStored(cluster);
-  try {
-    const { ownKey, networkId } = client.snapshot;
-    const node = hex(a.key);
-    const key = outboxStorageKey(ownKey, node);
-    const draft = `${networkId}/new`;
-    await client.sendTo("s1", "accepted", [], false, node);
-    await client.sendTo("s1", "pending", [], false, node);
-    await client.network!.node(node)!.outbox!.drain();
-    await client.selectNode(hex(b.key));
-    const rows = JSON.parse(storage.kept.get(key)!);
-    rows[1].status = "pending";
-    const raw = JSON.stringify(rows);
-    storage.kept.set(key, raw);
-    // Stop removal after the marker but before the original array can be read.
+  const { ownKey, networkId, nodeId: node } = client.snapshot;
+  const key = outboxStorageKey(ownKey, node);
+  const draft = () => client.drafts.take(`${networkId}/new`)?.value;
+  const sent = () => cluster.connections.slice(1).flatMap(({ sent }) => sent);
+  await client.sendTo("s1", "accepted", [], false, node);
+  await client.sendTo("s1", "pending", [], false, node);
+  await client.network!.node(node)!.outbox!.drain();
+  await client.selectNode(hex(b.key));
+  const rows = JSON.parse(storage.kept.get(key)!);
+  rows[1].status = "pending";
+  const raw = JSON.stringify(rows);
+  storage.kept.set(key, raw);
+  return {
+    storage,
+    key,
+    raw,
+    draft,
+    node,
+    ownKey,
+    sent,
+    check(text?: string) {
+      expect(sent()).toEqual([]);
+      expect(draft()).toEqual(text ? [{ text }] : undefined);
+      expect(storage.kept.has(key)).toBe(false);
+      expect(storage.kept.has(`removed:${key}`)).toBe(false);
+    },
+    async remove() {
+      machines.shift();
+      await resumed({ client, cluster });
+      await beingStored(key);
+      machines.unshift(a);
+    },
+    async rejoin() {
+      cluster.roster();
+      await client.selectNode(node);
+      await client.network!.node(node)!.ensureOutbox();
+      return client;
+    },
+    async restart(blockErase = false) {
+      await client.close();
+      // Restore just the disk image, without an in-process removal.
+      const disk = new Map(storage.kept);
+      storage.blockOutbox();
+      await clearOutboxStorage(ownKey, node);
+      storage.kept.clear();
+      for (const [k, value] of disk) storage.kept.set(k, value);
+      if (blockErase) storage.blockOutbox(key);
+      client = await openStored(cluster);
+      return client;
+    },
+    async close() {
+      await client.close();
+      storage.restore();
+      cluster.restore();
+    },
+  };
+}
+
+function removalTest(
+  name: string,
+  run: (f: Awaited<ReturnType<typeof inactive>>) => Promise<void>,
+) {
+  test(name, async () => {
+    const f = await inactive();
+    try {
+      await run(f);
+    } finally {
+      await f.close();
+    }
+  });
+}
+
+removalTest(
+  "an interrupted removal restores only unsent text once before clearing the outbox",
+  async (f) => {
+    const { storage, key, raw } = f;
     storage.blockRead(key);
-    machines.shift();
-    await resumed({ client, cluster });
-    await beingStored(key);
-    await client.close();
+    await f.remove();
     expect(storage.kept.get(key)).toBe(raw);
 
-    machines.unshift(a);
     storage.blockRead();
     storage.failDrafts(true);
-    client = await openStored(cluster);
-    expect(client.drafts.take(draft)?.value).toEqual([{ text: "pending" }]);
+    await f.restart();
+    expect(f.draft()).toEqual([{ text: "pending" }]);
     expect(storage.kept.has(key)).toBe(true);
-    await client.close();
 
-    // This time the draft is durable, but the original array still cannot be erased.
     storage.failDrafts(false);
-    storage.blockOutbox(key);
-    client = await openStored(cluster);
+    await f.restart(true);
     expect(storage.kept.get("native-drafts:removed")).toContain("pending");
-    await client.close();
-    storage.blockOutbox();
-    client = await openStored(cluster);
-    expect(client.drafts.take(draft)?.value).toEqual([{ text: "pending" }]);
-    expect(storage.kept.has(key)).toBe(false);
-    expect(cluster.connections.slice(1).flatMap(({ sent }) => sent)).toEqual([]);
-  } finally {
-    await client.close();
-    storage.restore();
-    cluster.restore();
-  }
+    await f.restart();
+    f.check("pending");
+  },
+);
+
+removalTest("readmission recovers text after all writes failed", async (f) => {
+  const { storage, key } = f;
+  storage.faults.write = () => true;
+  storage.blockOutbox(key);
+  await f.remove();
+  expect(storage.kept.get(key)).toBe(f.raw);
+  expect(storage.kept.has(`removed:${key}`)).toBe(false);
+  storage.faults.write = undefined;
+  storage.blockOutbox();
+  await f.rejoin();
+  f.check("pending");
+  expect(storage.kept.get("native-drafts:removed")).toContain("pending");
 });
 
-test("an interrupted explicit discard never restores the old text as a draft", async () => {
-  const a = machine(1, { s1: "One" });
-  const storage = slowStorage();
-  const cluster = install([a]);
-  let client = await openStored(cluster);
-  try {
-    const { ownKey, networkId } = client.snapshot;
-    const node = hex(a.key);
-    const key = outboxStorageKey(ownKey, node);
-    await client.sendTo("s1", "discarded", [], false, node);
-    await client.close();
-    const rows = JSON.parse(storage.kept.get(key)!);
-    rows[0].status = "pending";
-    storage.kept.set(key, JSON.stringify(rows));
-    storage.blockOutbox(key);
-    await clearOutboxStorage(ownKey, node);
-    storage.blockOutbox();
-    client = await openStored(cluster);
-    expect(client.drafts.take(`${networkId}/new`)).toBe(undefined);
-    expect(storage.kept.has(key)).toBe(false);
-    expect(cluster.connections[1]!.sent).toEqual([]);
-  } finally {
-    await client.close();
-    storage.restore();
-    cluster.restore();
-  }
+removalTest("a restart cannot replay a read-only but deletable outbox", async (f) => {
+  const { storage, key } = f;
+  storage.faults.write = (k) => k === key || k === `removed:${key}`;
+  await f.remove();
+  storage.faults.write = undefined;
+  await f.restart();
+  f.check("pending");
 });
 
-test("a removed outbox that resisted deletion and replacement cannot replay after restart", async () => {
-  const a = machine(1, { s1: "One" });
-  const b = machine(2, { other: "Elsewhere" });
-  const machines = [a, b];
-  const storage = slowStorage();
-  let opened = await paired(machines);
-  try {
-    const { client } = opened;
-    const { ownKey, networkId } = client.snapshot;
-    const node = hex(a.key);
-    const key = outboxStorageKey(ownKey, node);
-    await client.sendTo("s1", "old", [], false, node);
-    await client.network!.node(node)!.outbox!.drain();
-    await client.selectNode(hex(b.key));
-    const rows = JSON.parse(storage.kept.get(key)!);
-    rows[0].status = "pending";
-    const pending = JSON.stringify(rows);
-    storage.kept.set(key, pending);
-    storage.blockOutbox(key);
-    machines.shift();
-    await resumed(opened);
-    await beingStored(key);
-    expect(storage.kept.get(key)).toBe(pending);
-    expect(client.drafts.take(`${networkId}/new`)?.value[0]?.text).toBe("old");
-    await client.close();
-    opened.cluster.restore();
+removalTest("another removal waits for an unreadable discard marker", async (f) => {
+  const { storage, key } = f;
+  const marker = `removed:${key}`;
+  storage.blockOutbox(key);
+  await clearOutboxStorage(f.ownKey, f.node);
+  storage.blockOutbox();
+  storage.blockRead(marker);
+  await f.remove();
+  expect(f.draft()).toBe(undefined);
+  expect(storage.kept.get(marker)).toBe("discard");
+  expect(storage.kept.get(key)).toBe(f.raw);
+  storage.blockRead();
+  await f.restart();
+  f.check();
+});
 
-    // Simulate a fresh process: clear any in-memory block, then restore only the disk image.
-    const disk = new Map(storage.kept);
-    storage.blockOutbox();
-    await clearOutboxStorage(ownKey, node);
-    for (const [key, value] of disk) storage.kept.set(key, value);
+removalTest("an interrupted explicit discard never restores the old text as a draft", async (f) => {
+  f.storage.blockOutbox(f.key);
+  await clearOutboxStorage(f.ownKey, f.node);
+  expect(f.storage.kept.get(f.key)).toBe(f.raw);
+  await f.restart();
+  f.check();
+});
+
+removalTest(
+  "a removed outbox that resisted deletion and replacement cannot replay after restart",
+  async (f) => {
+    const { storage, key, node, raw } = f;
     storage.blockOutbox(key);
-    machines.unshift(a);
-    opened = await paired(machines);
-    const next = opened.client;
+    await f.remove();
+    expect(storage.kept.get(key)).toBe(raw);
+    expect(f.draft()).toEqual([{ text: "pending" }]);
+
+    const next = await f.restart(true);
     const target = next.network!.node(node)!;
     await expect(target.ensureOutbox()).rejects.toThrow("could not be cleared");
-    expect(opened.cluster.connections[0]!.sent).toEqual([]);
-    expect(storage.kept.get(key)).toBe(pending);
+    expect(f.sent()).toEqual([]);
+    expect(storage.kept.get(key)).toBe(raw);
     storage.blockOutbox();
     await target.ensureOutbox();
-    expect(storage.kept.has(key)).toBe(false);
-    expect(next.drafts.take(`${networkId}/new`)?.value).toEqual([{ text: "old" }]);
+    f.check("pending");
     expect(unsent(next)).toEqual([]);
-    expect(opened.cluster.connections[0]!.sent).toEqual([]);
     await next.sendTo("s1", "new", [], false, node);
-    expect(opened.cluster.connections[0]!.sent).toEqual([`${node}:resume`]);
-  } finally {
-    await opened.client.close();
-    opened.cluster.restore();
-    storage.restore();
-  }
-});
+    expect(f.sent()).toEqual([`${node}:resume`]);
+  },
+);
 
-test("removal while offline recovers only unsent text, even for an inactive Node", async () => {
-  const a = machine(1, { s1: "One" });
-  const b = machine(2, { other: "Elsewhere" });
-  const machines = [a, b];
-  const storage = slowStorage();
-  const opened = await paired(machines);
-  const { client, cluster } = opened;
-  try {
-    const { ownKey, networkId } = client.snapshot;
-    const node = hex(a.key);
-    const key = outboxStorageKey(ownKey, node);
-    await client.sendTo("s1", "old", [], false, node);
-    await toldOn();
-    await client.selectNode(hex(b.key));
-    const rows = JSON.parse(storage.kept.get(key)!);
-    rows[0].status = "pending";
-    storage.kept.set(key, JSON.stringify(rows));
-    machines.shift();
-    await resumed(opened);
-    expect(storage.kept.has(key)).toBe(false);
-    machines.unshift(a);
-    cluster.roster();
-    await client.selectNode(node);
-    await toldOn();
+removalTest(
+  "removal while offline recovers only unsent text, even for an inactive Node",
+  async (f) => {
+    await f.remove();
+    expect(f.storage.kept.has(f.key)).toBe(false);
+    const client = await f.rejoin();
     expect(unsent(client)).toEqual([]);
-    expect(cluster.connections[1]!.sent).toEqual([]);
-    expect(client.drafts.take(`${networkId}/new`)?.value[0]?.text).toBe("old");
-  } finally {
-    await client.close();
-    storage.restore();
-    cluster.restore();
-  }
-});
+    f.check("pending");
+  },
+);
 
-test("roster loss keeps the queued and persisting text once without releasing files or sends", async () => {
-  const a = machine(1, { s1: "One" });
-  const machines = [a, machine(2, { other: "Elsewhere" })];
-  const storage = slowStorage();
-  const { client, cluster } = await paired(machines);
-  try {
-    const { networkId: network, nodeId: node } = client.snapshot;
-    const queue = localSendsFor(client);
-    storage.hold();
-    for (const text of ["persisting", "queued"]) {
-      queue.enqueue({
-        network,
-        node,
-        session: "s1",
-        text,
-        files: [],
-        parts: [{ text }],
-        attachments: new Map(),
-        steer: false,
-        talk: false,
-        send: (entry) => client.sendTo("s1", text, [], false, node, undefined, entry.id),
-      });
+for (const [name, fault] of [
+  [
+    "roster loss keeps the queued and persisting text once without releasing files or sends",
+    "none",
+  ],
+  ["queued text survives when only the short removal marker and drafts are writable", "records"],
+  ["queued text survives a failed marker read through readmission", "read"],
+  ["queued text survives a failed draft write through readmission", "draft"],
+] as const)
+  test(name, async () => {
+    const a = machine(1, { s1: "One" });
+    const machines = [a, machine(2, { other: "Elsewhere" })];
+    const storage = slowStorage();
+    const cluster = install(machines);
+    const client = await openStored(cluster);
+    try {
+      const { networkId: network, nodeId: node } = client.snapshot;
+      const key = outboxStorageKey(client.snapshot.ownKey, node);
+      const queue = localSendsFor(client);
+      storage.hold();
+      for (const text of ["persisting", "queued"]) {
+        queue.enqueue({
+          network,
+          node,
+          session: "s1",
+          text,
+          files: [],
+          parts: [{ text }],
+          attachments: new Map(),
+          steer: false,
+          talk: false,
+          send: (entry) => client.sendTo("s1", text, [], false, node, undefined, entry.id),
+        });
+      }
+      await toldOn();
+      if (fault === "records")
+        storage.faults.write = (k, value) => k === key || (k === `removed:${key}` && value !== "1");
+      if (fault === "read") storage.blockRead(`removed:${key}`);
+      if (fault === "draft") storage.failDrafts(true);
+      machines.shift();
+      cluster.roster();
+      storage.go();
+      await beingStored(key);
+      if (fault === "read") expect(client.drafts.take(`${network}/new`)).toBe(undefined);
+      if (fault !== "none") {
+        storage.faults.write = undefined;
+        storage.blockRead();
+        storage.failDrafts(false);
+        machines.unshift(a);
+        cluster.roster();
+        await client.selectNode(node);
+        await client.network!.node(node)!.ensureOutbox();
+      }
+      expect(client.drafts.take(`${network}/new`)?.value).toEqual([
+        { text: "persisting\n\nqueued" },
+      ]);
+      expect(storage.kept.get("native-drafts:removed")).toContain("queued");
+      expect(queue.forScope(network, node, "s1")).toEqual([]);
+      expect(cluster.connections[0]!.sent).toEqual([]);
+    } finally {
+      await client.close();
+      storage.restore();
+      cluster.restore();
     }
-    await toldOn();
-    machines.shift();
-    cluster.roster();
-    storage.go();
-    await toldOn();
-    await toldOn();
-    expect(
-      client.drafts
-        .take(`${network}/new`)
-        ?.value.map((p) => p.text)
-        .join(""),
-    ).toBe("persisting\n\nqueued");
-    expect(queue.forScope(network, node, "s1")).toEqual([]);
-    expect(cluster.connections[0]!.sent).toEqual([]);
-  } finally {
-    await client.close();
-    storage.restore();
-    cluster.restore();
-  }
-});
+  });
 
 test("a Node being forgotten while its messages wait to be read sends none", async () => {
   const a = machine(1, { s1: "One" });

@@ -35,7 +35,6 @@ import {
   ExitParticipationSchema,
   LIMITS,
   limitsId,
-  newId,
   type openWorkspaceTerminal,
   PRICES,
   PROJECT_CHILD_DEFAULTS,
@@ -79,85 +78,74 @@ const baseCollections = ["sessions", "projects", "requests", "connections"] as c
 
 export const outboxStorageKey = (ownKey: string, nodeKey: string) => `outbox:${ownKey}:${nodeKey}`;
 
-const uncleared = new Set<string>();
-const removalKey = (key: string) => `removed:${key}`;
+type RecoverRemoved = (texts: ReadonlyMap<string, string>) => Promise<boolean>;
+// A failed marker write must still fence this process. Keep only text, never files or commands.
+const removals = new Map<string, "discard" | Map<string, string>>();
 
-async function eraseOutbox(key: string) {
-  await Storage.removeItem(key).catch(() => Storage.setItem(key, "[]"));
-  // Only lift the fence once there are no commands left to replay.
-  await Storage.removeItem(removalKey(key));
-  uncleared.delete(key);
-}
+async function readOutbox(key: string, save?: RecoverRemoved) {
+  const marker = `removed:${key}`;
+  const mode = await Storage.getItem(marker);
+  const held = removals.get(key);
+  if (mode === null && !held) return Storage.getItem(key);
+  if (mode !== null && mode !== "1" && mode !== "discard")
+    throw new Error("Invalid outbox removal marker.");
 
-type RecoverRemoved = (id: string, text: string) => Promise<boolean>;
-type QueuedText = { id: string; text: string };
+  const pending = mode === "discard" ? "discard" : (held ?? new Map<string, string>());
+  removals.set(key, pending);
+  const intent = pending === "discard" ? "discard" : "1";
+  if (mode !== intent) await Storage.setItem(marker, intent).catch(() => {});
 
-// Only unsent text survives, never commands, previews or old destinations.
-function removedText(messages: Unsent[], queued: QueuedText[] = []) {
-  const texts = new Map<string, string>();
-  const ids = new Set(messages.map((m) => m.sentId));
-  for (const m of messages)
-    if (m.status !== "accepted" && m.text) texts.set(m.sentId ?? m.id, m.text);
-  for (const row of queued) if (!ids.has(row.id) && row.text) texts.set(row.id, row.text);
-  return [...texts.values()].join("\n\n");
-}
-
-// An outbox is an array. A removed Node may instead have a text-only record
-// while the draft store is unavailable. It can never be resumed as a command.
-function removedDraft(raw: string | null): { removed: string; text: string } | undefined {
-  if (!raw?.startsWith("{")) return;
-  const row = JSON.parse(raw);
-  if (typeof row.removed !== "string" || row.removed.length !== 26 || typeof row.text !== "string")
-    throw new Error("Invalid removed messages.");
-  return row;
+  if (pending !== "discard") {
+    const texts = new Map<string, string>();
+    for (const row of Outbox.saved(await Storage.getItem(key))) {
+      const id = row.sentId ?? row.id;
+      if (row.status === "accepted") pending.delete(id);
+      else if (row.text) texts.set(id, row.text);
+    }
+    for (const [id, text] of pending) {
+      if (text) texts.set(id, text);
+      else texts.delete(id);
+    }
+    if (texts.size && !(await save?.(texts)))
+      throw new Error("Earlier messages could not be saved to drafts.");
+  }
+  try {
+    await Storage.removeItem(key);
+    if (pending !== "discard") pending.clear();
+    await Storage.removeItem(marker);
+    removals.delete(key);
+  } catch {
+    throw new Error("Earlier messages could not be cleared.");
+  }
+  return null;
 }
 
 export async function clearOutboxStorage(
   ownKey: string,
   nodeKey: string,
-  recover?: { queued: QueuedText[]; save: RecoverRemoved },
+  recover?: { queued: { id: string; text: string }[]; save: RecoverRemoved },
 ): Promise<void> {
   if (!ownKey || !nodeKey) return;
   const key = outboxStorageKey(ownKey, nodeKey);
-  const last = await beingStored(key);
-  // The payload may resist both deletion and replacement. Record the
-  // removal separately and retain any earlier text awaiting recovery.
-  const marker = recover ? await Storage.getItem(removalKey(key)).catch(() => null) : null;
-  try {
-    if (marker === null) await Storage.setItem(removalKey(key), recover ? "1" : "discard");
-  } catch {
-    uncleared.add(key);
-  }
-  if (recover && marker !== "discard") {
-    let messages = last;
-    let held: ReturnType<typeof removedDraft>;
-    if (!messages?.length) {
-      try {
-        const raw = await Storage.getItem(key);
-        held = removedDraft(raw) ?? removedDraft(marker);
-        if (!held && !messages) messages = Outbox.saved(raw);
-      } catch {
-        console.warn("The removed Node's saved messages could not be read.");
-        return;
-      }
+  const remove = async () => {
+    const last = await beingStored(key);
+    const pending = removals.get(key) ?? new Map<string, string>();
+    if (!recover || pending === "discard") removals.set(key, "discard");
+    else {
+      for (const { id, text } of recover.queued) pending.set(id, text);
+      // A later acceptance supersedes a pending copy on disk or in the local queue.
+      for (const row of last ?? [])
+        pending.set(row.sentId ?? row.id, row.status === "accepted" ? "" : row.text);
+      removals.set(key, pending);
     }
-    if (!held) {
-      const text = removedText(messages ?? [], recover.queued);
-      if (text) {
-        held = { removed: newId(), text };
-        const draft = JSON.stringify(held);
-        // Keep the same recovery ID if only the separate key is writable.
-        try {
-          await Storage.setItem(key, draft).catch(() => Storage.setItem(removalKey(key), draft));
-        } catch {
-          // Do not merge without a durable recovery ID.
-          return;
-        }
-      }
+    try {
+      await readOutbox(key, recover?.save);
+    } catch {
+      console.warn("The removed Node's messages will be handled when it next opens.");
     }
-    if (held && !(await recover.save(held.removed, held.text))) return;
-  }
-  await eraseOutbox(key).catch(() => {});
+  };
+  // Register behind the old writer and ahead of any readmission.
+  await storeLast(key, remove(), () => []);
 }
 
 export type TerminalChannel = Awaited<ReturnType<typeof openWorkspaceTerminal>>;
@@ -622,38 +610,7 @@ export class NodeStore {
     const outbox = new Outbox(
       this.remote,
       {
-        read: async () => {
-          const raw = await Storage.getItem(namespace);
-          const marker = await Storage.getItem(removalKey(namespace));
-          let held = marker === "discard" ? undefined : (removedDraft(raw) ?? removedDraft(marker));
-          if (!held && marker === null && !uncleared.has(namespace)) return raw;
-          // Removal may have stopped after marking the array but before saving its text.
-          if (!held && marker === "1") {
-            const text = removedText(Outbox.saved(raw));
-            if (text) {
-              if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");
-              held = { removed: newId(), text };
-              const saving = Storage.setItem(removalKey(namespace), JSON.stringify(held));
-              void storeLast(
-                namespace,
-                saving.catch(() => {}),
-              );
-              await saving;
-            }
-          }
-          if (held && !(await this.#recoverRemoved?.(held.removed, held.text)))
-            throw new Error("Earlier messages could not be saved to drafts.");
-          if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");
-          const clearing = eraseOutbox(namespace);
-          void storeLast(
-            namespace,
-            clearing.catch(() => {}),
-          );
-          await clearing.catch(() => {
-            throw new Error("Earlier messages could not be cleared.");
-          });
-          return null;
-        },
+        read: () => readOutbox(namespace, this.#recoverRemoved),
         write: (value) => Storage.setItem(namespace, value),
       },
       this.#ownKey,
@@ -671,7 +628,13 @@ export class NodeStore {
         this.#holdUnsent(unsent);
         if (this.#closed || this.#outboxForbidden) throw new Error("The Node is closed.");
       }
-      await outbox.start();
+      // A new removal must wait for any cleanup already in progress.
+      const opening = outbox.start();
+      void storeLast(
+        namespace,
+        opening.catch(() => {}),
+      );
+      await opening;
     };
     const starting = read()
       .then(async () => {

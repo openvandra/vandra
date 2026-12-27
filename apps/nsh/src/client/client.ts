@@ -110,15 +110,9 @@ import { type NearbyNode, nearbyTarget } from "./nearby.ts";
 import { NetworkSettingsClient } from "./network-settings.ts";
 import { NetworkStore, type PeerLinkInfo, type RosterOwnerEntry } from "./network-store.ts";
 import { NEW_DRAFT, NewStarts } from "./new-start.ts";
-import {
-  clearOutboxStorage,
-  type NodeStore,
-  outboxStorageKey,
-  providerLimits,
-} from "./node-store.ts";
+import { clearOutboxStorage, type NodeStore, providerLimits } from "./node-store.ts";
 import type { OpenSharedInvite } from "./open-shared.ts";
 import { hex, type Outbox, type Unsent } from "./outbox.ts";
-import { storeLast } from "./outbox-storing.ts";
 import { ownModelUnavailable } from "./own-model.ts";
 import { pairIdentity } from "./pair.ts";
 import { addressTarget } from "./pair-address.ts";
@@ -1436,11 +1430,13 @@ export class NativeClient {
     const networkId = hex(device.network);
     this.#sessionCache.clearOtherNetworks(networkId);
     const admission = this.#admission;
-    const recoverRemoved = async (id: string, text: string) => {
+    const recoverRemoved = async (texts: ReadonlyMap<string, string>) => {
       await this.drafts.loaded;
       if (admission !== this.#admission || this.#forgetting) return true;
       const draft = `${networkId}/${NEW_DRAFT}`;
-      return this.drafts.recover(draft, id, () => recoverDraft(this.drafts, draft, [{ text }]));
+      return this.drafts.recover(draft, texts, (text) =>
+        recoverDraft(this.drafts, draft, [{ text }]),
+      );
     };
     const network = new NetworkStore({
       state,
@@ -1580,11 +1576,7 @@ export class NativeClient {
       });
       const nodes = network.nodeKeys;
       void this.#release().catch(() => {});
-      // Release registered the old writers synchronously. Make a fresh
-      // admission wait for their removal before reading the same storage.
-      for (const key of nodes) {
-        void storeLast(outboxStorageKey(ownKey, key), clearOutboxStorage(ownKey, key), () => []);
-      }
+      for (const key of nodes) void clearOutboxStorage(ownKey, key);
       this.#clearPairing({ error: "Access to this Network has ended." });
     });
     awaitingRoster = false;
@@ -1654,12 +1646,10 @@ export class NativeClient {
           if (!prevActiveId && this.snapshot.ownKey === ownKey)
             for (const { id } of previous) if (!presentKeys.has(id)) removed.add(id);
           for (const key of removed) {
-            // Register the erase behind the old writer and ahead of any readmission.
-            const erase = clearOutboxStorage(ownKey, key, {
+            void clearOutboxStorage(ownKey, key, {
               save: recoverRemoved,
               queued: queued.filter((row) => row.network === networkId && row.node === key),
             });
-            void storeLast(outboxStorageKey(ownKey, key), erase, () => []);
           }
         }
         // A fallback Node does not establish that other Nodes have left.
