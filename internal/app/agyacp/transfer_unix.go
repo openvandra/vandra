@@ -3,6 +3,7 @@
 package agyacp
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -28,6 +30,8 @@ import (
 
 const (
 	transfersDirName    = "transfers"
+	transferLockFile    = "transfer.lock"
+	transferJournalFile = "journal.json"
 	transferStagePrefix = ".transfer-"
 	transferBackPrefix  = ".transfer-backup-"
 	transferLockTimeout = 2 * time.Second
@@ -37,8 +41,16 @@ const (
 	maxAnnotationBytes  = 64 << 20
 )
 
-var (
-	errSessionBusy = errors.New("agy-acp: session is busy")
+var errTransferBusy = errors.New("agy-acp: account transfer is busy")
+
+type transferPhase string
+
+const (
+	phaseStaged     transferPhase = "staged"
+	phaseInstalling transferPhase = "installing"
+	phaseInstalled  transferPhase = "installed"
+	phaseCommitted  transferPhase = "committed"
+	phaseCleaning   transferPhase = "cleaning"
 )
 
 type transferRecord struct {
@@ -48,33 +60,55 @@ type transferRecord struct {
 }
 
 type pendingTransfer struct {
-	From   string           `json:"from"`
-	To     string           `json:"to"`
-	Staged *sessionSnapshot `json:"staged,omitempty"`
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 type sessionSnapshot struct {
-	DBHash         string            `json:"db_hash,omitempty"`
-	HasAnnotations bool              `json:"has_annotations,omitempty"`
-	AnnHash        string            `json:"ann_hash,omitempty"`
-	BrainFiles     map[string]string `json:"brain_files,omitempty"`
-	MaxMtimeNs     int64             `json:"max_mtime_ns,omitempty"`
+	DBHash     string            `json:"db_hash,omitempty"`
+	AnnHash    string            `json:"ann_hash,omitempty"`
+	BrainFiles map[string]string `json:"brain_files,omitempty"`
+}
+
+type transferFile struct {
+	Rel           string `json:"rel"`
+	ExistedBefore bool   `json:"existed_before,omitempty"`
+	BeforeHash    string `json:"before_hash,omitempty"`
+	AfterHash     string `json:"after_hash,omitempty"`
+}
+
+type activeTransfer struct {
+	Op        string         `json:"op"`
+	From      string         `json:"from"`
+	To        string         `json:"to"`
+	Native    string         `json:"native"`
+	StageDir  string         `json:"stage_dir"`
+	BackupDir string         `json:"backup_dir"`
+	Phase     transferPhase  `json:"phase"`
+	Files     []transferFile `json:"files"`
+}
+
+type cleanupEntry struct {
+	To        string `json:"to"`
+	StageDir  string `json:"stage_dir,omitempty"`
+	BackupDir string `json:"backup_dir,omitempty"`
+}
+
+type transferJournal struct {
+	Active       *activeTransfer `json:"active,omitempty"`
+	PendingClean []cleanupEntry  `json:"pending_clean,omitempty"`
 }
 
 // AccountSwitchSupported declares that this plugin can transfer idle started
 // sessions between local accounts on Linux and macOS.
 func (a *Agent) AccountSwitchSupported() bool { return true }
 
-// validNativeID restricts native session ids to a single safe path component.
 func validNativeID(native string) bool {
 	if native == "" || len(native) > 128 {
 		return false
 	}
 	for i, r := range native {
-		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
-		if i > 0 {
-			ok = ok || r == '-' || r == '_'
-		}
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || (i > 0 && (r == '-' || r == '_'))
 		if !ok {
 			return false
 		}
@@ -82,221 +116,255 @@ func validNativeID(native string) bool {
 	return true
 }
 
-func (a *Agent) transfersDir() (string, error) {
+func validSingleName(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`) && filepath.Base(name) == name
+}
+
+func validTransferRel(native, rel string) bool {
+	if !validNativeID(native) || rel == "" || strings.HasPrefix(rel, "/") || strings.Contains(rel, `\`) || filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel))) != rel {
+		return false
+	}
+	switch rel {
+	case "conversations/" + native + ".db", "conversations/" + native + ".db-wal", "conversations/" + native + ".db-shm", "annotations/" + native + ".pbtxt":
+		return true
+	}
+	prefix := "brain/" + native + "/"
+	return strings.HasPrefix(rel, prefix) && len(rel) > len(prefix) && !strings.Contains(rel[len(prefix):], "..")
+}
+
+func (a *Agent) transferPath(name string) (string, error) {
 	if a.dir == "" {
 		return "", errors.New("agy-acp: plugin directory not configured")
 	}
-	return ensureDirChain(a.dir, transfersDirName)
-}
-
-func (a *Agent) transferRecordPath(native string) (string, error) {
-	dir, err := a.transfersDir()
+	dir, err := ensureDirChain(a.dir, transfersDirName)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, native+".json"), nil
+	return filepath.Join(dir, name), nil
 }
 
-func (a *Agent) lockNativeTransfer(ctx context.Context, native string) (*os.File, error) {
-	dir, err := a.transfersDir()
-	if err != nil {
-		return nil, err
-	}
-	path := filepath.Join(dir, native+".lock")
-	limit, cancel := context.WithTimeout(ctx, transferLockTimeout)
+func pollLock(ctx context.Context, timeout time.Duration, busyErr error, try func() (*os.File, error)) (*os.File, error) {
+	limit, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for limit.Err() == nil {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
-		if err != nil {
-			return nil, err
-		}
-		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
-			return f, nil
-		} else {
-			_ = f.Close()
-			if !errors.Is(err, syscall.EWOULDBLOCK) {
-				return nil, err
-			}
+		if f, err := try(); err == nil || !errors.Is(err, busyErr) {
+			return f, err
 		}
 		select {
 		case <-limit.Done():
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return nil, errSessionBusy
+	return nil, cmp.Or(ctx.Err(), busyErr)
 }
 
-func readTransferRecord(path string) (*transferRecord, bool, error) {
+func (a *Agent) tryLockTransfer() (*os.File, error) {
+	path, err := a.transferPath(transferLockFile)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errTransferBusy
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
+func (a *Agent) lockTransfer(ctx context.Context) (*os.File, error) {
+	return pollLock(ctx, transferLockTimeout, errTransferBusy, a.tryLockTransfer)
+}
+
+func readJSONFile(path string, dst any) (bool, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
+		return false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
-	var rec transferRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return nil, false, err
-	}
-	if rec.Accounts == nil {
-		rec.Accounts = map[string]sessionSnapshot{}
-	}
-	return &rec, true, nil
+	return true, json.Unmarshal(b, dst)
 }
 
-func writeTransferRecord(path string, rec *transferRecord) error {
-	b, err := json.Marshal(rec)
+func writeJSONFile(path string, v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".rec-*")
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
+	name := tmp.Name()
+	_, werr := tmp.Write(b)
+	if err := errors.Join(tmp.Chmod(0o600), werr, tmp.Sync(), tmp.Close()); err != nil {
+		_ = os.Remove(name)
 		return err
 	}
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
+	if err := os.Rename(name, path); err != nil {
+		_ = os.Remove(name)
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return err
-	}
-	cleanup = false
 	_ = fsyncDir(dir)
 	return nil
 }
 
+func (a *Agent) readJournal() (*transferJournal, string, error) {
+	path, err := a.transferPath(transferJournalFile)
+	if err != nil {
+		return nil, "", err
+	}
+	var j transferJournal
+	_, err = readJSONFile(path, &j)
+	return &j, path, err
+}
+
+func (a *Agent) saveJournal(path string, j *transferJournal) error {
+	if j.Active == nil && len(j.PendingClean) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		_ = fsyncDir(filepath.Dir(path))
+		return nil
+	}
+	return writeJSONFile(path, j)
+}
+
+func (a *Agent) phaseHook(phase transferPhase, op string) error {
+	if a.onTransferPhase != nil {
+		return a.onTransferPhase(string(phase), op)
+	}
+	return nil
+}
+
 // checkSessionOwner verifies whether accountID is authorized to run native.
-// Returns (authorized, needsSettle). A foreign/terminal session without a
-// Vandra transcript recording is always rejected.
+// A foreign/terminal session without a Vandra transcript is always rejected.
 func (a *Agent) checkSessionOwner(native, accountID string) (authorized bool, needsSettle bool) {
-	path := acpagent.SavedTranscript(a.dir, native).Path
-	recOwner, exists := acpagent.RecordingAccount(path)
+	recOwner, exists := acpagent.RecordingAccount(acpagent.SavedTranscript(a.dir, native).Path)
 	if !exists {
 		return false, false
 	}
 	if validNativeID(native) && a.dir != "" {
-		recPath := filepath.Join(a.dir, transfersDirName, native+".json")
-		if rec, ok, err := readTransferRecord(recPath); err == nil && ok {
+		var rec transferRecord
+		if ok, err := readJSONFile(filepath.Join(a.dir, transfersDirName, native+".json"), &rec); err == nil && ok {
 			if rec.Owner == accountID {
 				return true, rec.Pending != nil
 			}
-			if rec.Pending != nil && rec.Pending.To == accountID {
-				return true, true
-			}
-			return false, false
+			return rec.Pending != nil && rec.Pending.To == accountID, rec.Pending != nil && rec.Pending.To == accountID
 		}
 	}
 	return recOwner == accountID, false
 }
 
 // settlePendingOwnership resolves an uncommitted/unfinalized transfer after a
-// crash once the Node unambiguously runs the next turn on winnerID.
+// crash once the Node runs the next turn on winnerID.
 func (a *Agent) settlePendingOwnership(ctx context.Context, native, winnerID string) {
 	if !validNativeID(native) || a.dir == "" {
 		return
 	}
-	lock, err := a.lockNativeTransfer(ctx, native)
+	lock, err := a.lockTransfer(ctx)
 	if err != nil {
 		return
 	}
 	defer func() { _ = lock.Close() }()
-	recPath, err := a.transferRecordPath(native)
+	recPath, err := a.transferPath(native + ".json")
 	if err != nil {
 		return
 	}
-	rec, ok, err := readTransferRecord(recPath)
-	if err != nil || !ok || rec.Pending == nil {
+	var rec transferRecord
+	if ok, err := readJSONFile(recPath, &rec); err != nil || !ok || rec.Pending == nil {
 		return
 	}
 	if rec.Pending.To == winnerID {
 		rec.Owner = winnerID
 		rec.Pending = nil
-		_ = writeTransferRecord(recPath, rec)
+		_ = writeJSONFile(recPath, &rec)
 	} else if rec.Owner == winnerID {
 		rec.Pending = nil
-		_ = writeTransferRecord(recPath, rec)
+		_ = writeJSONFile(recPath, &rec)
 	}
 }
 
-// AccountTransfer quiesces native on fromProvider and toProvider, copies the
-// whitelisted per-session files atomically into toProvider without modifying
-// or deleting fromProvider's files, and marks toProvider as a pending target.
+// recoverActiveTransfer runs once at startup without blocking a live older
+// generation. Recovery reads only transfers/journal.json, never dir prefixes.
+func (a *Agent) recoverActiveTransfer() {
+	if a.dir == "" {
+		return
+	}
+	lock, err := a.tryLockTransfer()
+	if err != nil {
+		return
+	}
+	defer func() { _ = lock.Close() }()
+	_ = a.recoverActiveTransferLocked(context.Background())
+}
+
+// AccountTransfer quiesces native on fromID and toID, copies the whitelisted
+// per-session files into toID under the single plugin-wide transfer lock, and
+// persists phaseInstalled so AccountTransferFinish can commit and clean.
 func (a *Agent) AccountTransfer(ctx context.Context, native, fromID, toID string) error {
 	if !validNativeID(native) {
 		return errors.New("agy-acp: invalid native session id")
 	}
-	if fromID != "" && !uri.ValidID(fromID) {
-		return errors.New("agy-acp: invalid source account id")
-	}
-	if toID != "" && !uri.ValidID(toID) {
-		return errors.New("agy-acp: invalid target account id")
+	if (fromID != "" && !uri.ValidID(fromID)) || (toID != "" && !uri.ValidID(toID)) {
+		return errors.New("agy-acp: invalid account id")
 	}
 	if fromID == toID {
 		return nil
 	}
-	if a.dir == "" {
-		return errors.New("agy-acp: plugin directory not configured")
-	}
 	a.mu.Lock()
 	closed := a.closed
 	a.mu.Unlock()
-	if closed {
+	if closed || a.dir == "" {
 		return errors.New("agy-acp: agent is closed")
 	}
 
-	// Lock hierarchy: per-native lock first, then account locks in sorted order.
-	nativeLock, err := a.lockNativeTransfer(ctx, native)
+	xlock, err := a.lockTransfer(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = nativeLock.Close() }()
+	defer func() { _ = xlock.Close() }()
 
-	locks, err := a.lockTransferAccounts(ctx, fromID, toID)
-	if err != nil {
+	if err := a.recoverActiveTransferLocked(ctx); err != nil {
 		return err
 	}
+
+	// Pure directory locks on accounts/<id> without touching credential files.
+	ids := []string{fromID, toID}
+	slices.Sort(ids)
+	var locks []*os.File
 	defer func() {
 		for i := len(locks) - 1; i >= 0; i-- {
 			releaseAccount(locks[i])
 		}
 	}()
-
-	// Verify ownership before touching any process or file.
-	if authorized, _ := a.checkSessionOwner(native, fromID); !authorized {
-		return errors.New("agy-acp: session does not belong to source account")
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		lock, err := a.lockAccountDirRead(ctx, id)
+		if err != nil {
+			return err
+		}
+		locks = append(locks, lock)
 	}
 
-	// Ensure neither account has an active or detached turn on this session,
-	// and close native on both runtimes so neither resident process writes it.
+	if ok, _ := a.checkSessionOwner(native, fromID); !ok {
+		return errors.New("agy-acp: session does not belong to source account")
+	}
 	if err := a.quiesceSession(ctx, fromID, native); err != nil {
 		return err
 	}
 	if err := a.quiesceSession(ctx, toID, native); err != nil {
 		return err
 	}
-
 	srcDir, err := a.accountCLIDir(fromID, false)
 	if err != nil {
 		return err
@@ -305,15 +373,11 @@ func (a *Agent) AccountTransfer(ctx context.Context, native, fromID, toID string
 	if err != nil {
 		return err
 	}
-	if err := recoverTransfers(dstDir); err != nil {
-		return err
-	}
-
-	return a.copySessionFiles(ctx, native, fromID, toID, srcDir, dstDir)
+	return a.transferSessionLocked(ctx, native, fromID, toID, srcDir, dstDir)
 }
 
-// AccountTransferFinish finalizes (commit=true) or aborts (commit=false) a
-// pending transfer after the Node's state transaction completes or fails.
+// AccountTransferFinish records phaseCommitted (when commit=true), updates
+// session ownership, and cleans up the exact stage and backup directories.
 func (a *Agent) AccountTransferFinish(ctx context.Context, native, fromID, toID string, commit bool) error {
 	if !validNativeID(native) {
 		return errors.New("agy-acp: invalid native session id")
@@ -321,91 +385,104 @@ func (a *Agent) AccountTransferFinish(ctx context.Context, native, fromID, toID 
 	if fromID == toID {
 		return nil
 	}
-	nativeLock, err := a.lockNativeTransfer(ctx, native)
+	xlock, err := a.lockTransfer(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = nativeLock.Close() }()
+	defer func() { _ = xlock.Close() }()
 
-	recPath, err := a.transferRecordPath(native)
+	j, jPath, err := a.readJournal()
 	if err != nil {
 		return err
 	}
-	rec, ok, err := readTransferRecord(recPath)
-	if err != nil || !ok {
+	a.retryPendingCleanups(j, jPath)
+
+	recPath, err := a.transferPath(native + ".json")
+	if err != nil {
 		return err
 	}
-	if rec.Pending == nil || rec.Pending.From != fromID || rec.Pending.To != toID {
-		return nil
+	var rec transferRecord
+	ok, err := readJSONFile(recPath, &rec)
+	if err != nil {
+		return err
 	}
-	if commit {
-		rec.Owner = toID
+	matchesActive := j.Active != nil && j.Active.Native == native && j.Active.From == fromID && j.Active.To == toID
+	if commit && matchesActive && j.Active.Phase == phaseInstalled {
+		j.Active.Phase = phaseCommitted
+		if err := a.saveJournal(jPath, j); err != nil {
+			return err
+		}
+		if err := a.phaseHook(phaseCommitted, j.Active.Op); err != nil {
+			return err
+		}
 	}
-	rec.Pending = nil
-	return writeTransferRecord(recPath, rec)
+	if ok && rec.Pending != nil && rec.Pending.From == fromID && rec.Pending.To == toID {
+		if commit {
+			rec.Owner = toID
+		}
+		rec.Pending = nil
+		if err := writeJSONFile(recPath, &rec); err != nil {
+			return err
+		}
+	}
+	if matchesActive {
+		a.cleanActiveTransferLocked(j, jPath)
+	}
+	return nil
 }
 
-func (a *Agent) lockTransferAccounts(ctx context.Context, fromID, toID string) ([]*os.File, error) {
-	ids := []string{fromID, toID}
-	slices.Sort(ids)
-	var locks []*os.File
-	releaseAll := func() {
-		for i := len(locks) - 1; i >= 0; i-- {
-			releaseAccount(locks[i])
-		}
+// lockAccountDirRead takes a shared flock on accounts/<id> without creating,
+// linking, reading, or writing any credential file.
+func (a *Agent) lockAccountDirRead(ctx context.Context, id string) (*os.File, error) {
+	if !uri.ValidID(id) || a.dir == "" {
+		return nil, errors.New("agy-acp: invalid account directory")
 	}
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
-		lock, ready, err := a.beginAccountRead(ctx, id, false)
-		if err != nil {
-			releaseAll()
-			return nil, err
-		}
-		if lock == nil {
-			releaseAll()
-			if id == toID {
-				return nil, errors.New("agy-acp: target account is not signed in")
-			}
-			return nil, errors.New("agy-acp: source account directory not found")
-		}
-		if id == toID && !ready {
-			releaseAccount(lock)
-			releaseAll()
-			return nil, errors.New("agy-acp: target account is not signed in")
-		}
-		locks = append(locks, lock)
+	a.mu.Lock()
+	closed, busy := a.closed, a.deleting[id] || a.signing[id] != nil
+	var exists bool
+	var err error
+	if !closed && !busy {
+		exists, err = verifyRealDirChain(a.dir, "accounts", id)
 	}
-	return locks, nil
+	a.mu.Unlock()
+	if closed {
+		return nil, errors.New("agy-acp: agent is closed")
+	}
+	if busy {
+		return nil, errAccountBusy
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, errors.New("agy-acp: account directory not found")
+	}
+	dir := filepath.Join(a.dir, "accounts", id)
+	return pollLock(ctx, time.Second, errAccountBusy, func() (*os.File, error) {
+		return tryAccountLock(dir, syscall.LOCK_SH)
+	})
 }
 
 func (a *Agent) quiesceSession(ctx context.Context, accountID, native string) error {
-	if acpagent.HasHeldSession(ctx, a.cfg.Holds, a.holdKey(accountID), accountID, native) {
-		return errSessionBusy
-	}
-	var rt *accountRuntime
-	if accountID == "" {
-		rt = a.defaultRT
-	} else {
+	rt := a.defaultRT
+	if accountID != "" {
 		a.mu.Lock()
 		rt = a.accounts[accountID]
 		a.mu.Unlock()
 	}
-	if rt == nil {
-		return nil
+	if rt != nil {
+		return rt.acp.CloseSession(ctx, native)
 	}
-	return rt.acp.CloseSession(ctx, native)
+	return acpagent.CheckHeldSessionIdle(ctx, a.cfg.Holds, cmp.Or(a.holdKey(accountID), a.dir), accountID, native)
 }
 
 func (a *Agent) accountCLIDir(id string, ensure bool) (string, error) {
 	if id == "" {
 		fi, err := os.Lstat(a.cfg.Home)
 		if errors.Is(err, os.ErrNotExist) && ensure {
-			if mkErr := os.MkdirAll(a.cfg.Home, 0o700); mkErr != nil {
-				return "", mkErr
+			if err = os.MkdirAll(a.cfg.Home, 0o700); err == nil {
+				fi, err = os.Lstat(a.cfg.Home)
 			}
-			fi, err = os.Lstat(a.cfg.Home)
 		}
 		if err != nil {
 			return "", err
@@ -419,16 +496,13 @@ func (a *Agent) accountCLIDir(id string, ensure bool) (string, error) {
 		return ensureDirChain(a.dir, "accounts", id, "home", ".gemini", "antigravity-cli")
 	}
 	ok, err := verifyRealDirChain(a.dir, "accounts", id, "home", ".gemini", "antigravity-cli")
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		return "", errors.New("agy-acp: source account directory not found")
+	if err != nil || !ok {
+		return "", cmp.Or(err, errors.New("agy-acp: account directory not found"))
 	}
 	return filepath.Join(a.dir, "accounts", id, "home", ".gemini", "antigravity-cli"), nil
 }
 
-func (a *Agent) copySessionFiles(ctx context.Context, native, fromID, toID, srcDir, dstDir string) error {
+func (a *Agent) transferSessionLocked(ctx context.Context, native, fromID, toID, srcDir, dstDir string) error {
 	srcRoot, err := os.OpenRoot(srcDir)
 	if err != nil {
 		return err
@@ -440,17 +514,15 @@ func (a *Agent) copySessionFiles(ctx context.Context, native, fromID, toID, srcD
 	}
 	defer func() { _ = dstRoot.Close() }()
 
-	// Validate source conversations/<native>.db is a real regular file.
-	dbRel := filepath.Join("conversations", native+".db")
-	dbInfo, err := statRealRegular(srcRoot, dbRel)
-	if err != nil {
+	dbRel := "conversations/" + native + ".db"
+	if _, err := statRealRegular(srcRoot, filepath.FromSlash(dbRel)); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return errors.New("agy-acp: source session database not found")
 		}
 		return err
 	}
 	for _, suf := range []string{"-wal", "-shm"} {
-		if _, err := statRealRegular(srcRoot, dbRel+suf); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if _, err := statRealRegular(srcRoot, filepath.FromSlash(dbRel+suf)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
@@ -459,488 +531,490 @@ func (a *Agent) copySessionFiles(ctx context.Context, native, fromID, toID, srcD
 	if _, err := rand.Read(rnd[:]); err != nil {
 		return err
 	}
-	suffix := native + "-" + hex.EncodeToString(rnd[:])
-	stageRel := transferStagePrefix + suffix
+	op := hex.EncodeToString(rnd[:])
+	stageRel, backupRel := transferStagePrefix+op, transferBackPrefix+op
 	stageAbs := filepath.Join(dstDir, stageRel)
 	if err := dstRoot.Mkdir(stageRel, 0o700); err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(stageAbs) }()
-
-	if hook := a.onBeforeTransferStage; hook != nil {
-		if err := hook(native, fromID, toID); err != nil {
-			return err
+	manifestWritten := false
+	defer func() {
+		if !manifestWritten {
+			_ = os.RemoveAll(stageAbs)
 		}
-	}
+	}()
 
-	// Stage 1: Consistent SQLite snapshot of conversations/<native>.db.
-	stageConvDir := filepath.Join(stageAbs, "conversations")
-	if err := os.Mkdir(stageConvDir, 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(stageAbs, "conversations"), 0o700); err != nil {
 		return err
 	}
-	stagedDB := filepath.Join(stageConvDir, native+".db")
-	scratchDir := filepath.Join(stageAbs, ".scratch")
-	if err := snapshotSQLite(ctx, filepath.Join(srcDir, dbRel), stagedDB, scratchDir); err != nil {
+	stagedDB := filepath.Join(stageAbs, "conversations", native+".db")
+	if err := snapshotSQLite(ctx, filepath.Join(srcDir, filepath.FromSlash(dbRel)), stagedDB, filepath.Join(stageAbs, ".scratch")); err != nil {
 		return err
 	}
-	_ = os.RemoveAll(scratchDir)
+	_ = os.RemoveAll(filepath.Join(stageAbs, ".scratch"))
 
 	dbHash, err := hashFile(stagedDB)
 	if err != nil {
 		return err
 	}
-	srcSnap := sessionSnapshot{
-		DBHash:     dbHash,
-		MaxMtimeNs: dbInfo.ModTime().UnixNano(),
-	}
-	if walInfo, err := srcRoot.Lstat(dbRel + "-wal"); err == nil && walInfo.ModTime().UnixNano() > srcSnap.MaxMtimeNs {
-		srcSnap.MaxMtimeNs = walInfo.ModTime().UnixNano()
-	}
+	srcSnap := sessionSnapshot{DBHash: dbHash}
+	stagedHashes := map[string]string{dbRel: dbHash}
 
-	// Stage 2: brain/<native>/ (optional directory tree).
 	brainRel := filepath.Join("brain", native)
-	hasSrcBrain := false
 	if fi, err := srcRoot.Lstat(brainRel); err == nil {
 		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 			return errors.New("agy-acp: source brain path is not a real directory")
 		}
-		hasSrcBrain = true
 		stageBrain := filepath.Join(stageAbs, brainRel)
 		if err := os.MkdirAll(stageBrain, 0o700); err != nil {
 			return err
 		}
-		brainFiles, maxMt, err := copyBrainTree(srcRoot, brainRel, stageBrain)
-		if err != nil {
+		if srcSnap.BrainFiles, err = walkBrainTree(srcRoot, brainRel, stageBrain); err != nil {
 			return err
 		}
-		srcSnap.BrainFiles = brainFiles
-		if maxMt > srcSnap.MaxMtimeNs {
-			srcSnap.MaxMtimeNs = maxMt
+		for sub, h := range srcSnap.BrainFiles {
+			stagedHashes["brain/"+native+"/"+sub] = h
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 
-	// Stage 3: annotations/<native>.pbtxt (optional regular file).
-	annRel := filepath.Join("annotations", native+".pbtxt")
-	if fi, err := statRealRegular(srcRoot, annRel); err == nil {
+	annRel := "annotations/" + native + ".pbtxt"
+	if fi, err := statRealRegular(srcRoot, filepath.FromSlash(annRel)); err == nil {
 		if fi.Size() > maxAnnotationBytes {
 			return errors.New("agy-acp: annotations file exceeds size limit")
 		}
-		stageAnnDir := filepath.Join(stageAbs, "annotations")
-		if err := os.Mkdir(stageAnnDir, 0o700); err != nil {
+		if err := os.Mkdir(filepath.Join(stageAbs, "annotations"), 0o700); err != nil {
 			return err
 		}
-		stagedAnn := filepath.Join(stageAnnDir, native+".pbtxt")
-		annHash, err := copyRegularFile(srcRoot, annRel, stagedAnn, maxAnnotationBytes)
+		annHash, err := copyRootFile(srcRoot, filepath.FromSlash(annRel), filepath.Join(stageAbs, filepath.FromSlash(annRel)), maxAnnotationBytes)
 		if err != nil {
 			return err
 		}
-		srcSnap.HasAnnotations = true
 		srcSnap.AnnHash = annHash
-		if fi.ModTime().UnixNano() > srcSnap.MaxMtimeNs {
-			srcSnap.MaxMtimeNs = fi.ModTime().UnixNano()
-		}
+		stagedHashes[annRel] = annHash
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 
-	// Read existing transfer provenance record.
-	recPath, err := a.transferRecordPath(native)
+	recPath, err := a.transferPath(native + ".json")
 	if err != nil {
 		return err
 	}
-	rec, _, err := readTransferRecord(recPath)
-	if err != nil {
+	rec := transferRecord{Owner: fromID}
+	if _, err := readJSONFile(recPath, &rec); err != nil {
 		return err
 	}
-	if rec == nil {
-		rec = &transferRecord{Owner: fromID, Accounts: map[string]sessionSnapshot{}}
+	if rec.Accounts == nil {
+		rec.Accounts = map[string]sessionSnapshot{}
 	}
 
-	// Inspect target for pre-existing files of the same native id.
-	installedSnap := cloneSnapshot(srcSnap)
+	installedSnap := sessionSnapshot{DBHash: srcSnap.DBHash, AnnHash: srcSnap.AnnHash, BrainFiles: maps.Clone(srcSnap.BrainFiles)}
 	hasDst, dstSnap, err := inspectTargetSession(ctx, dstRoot, dstDir, native, filepath.Join(stageAbs, ".inspect"))
 	_ = os.RemoveAll(filepath.Join(stageAbs, ".inspect"))
 	if err != nil {
 		return err
 	}
-	if hasDst {
-		if !snapshotsEqual(dstSnap, srcSnap) {
-			prev, known := rec.Accounts[toID]
-			matchedPrev := known && targetMatchesRecorded(dstSnap, prev)
-			// Also recognize a target left behind by a crash right after swap
-			// before accounts[toID] was updated.
-			if !matchedPrev && rec.Pending != nil && rec.Pending.To == toID && rec.Pending.Staged != nil && targetMatchesRecorded(dstSnap, *rec.Pending.Staged) {
-				known = true
-				matchedPrev = true
-			}
-			if !known {
-				return errors.New("agy-acp: target account already has conflicting files for this session")
-			}
-			if !matchedPrev {
-				return errors.New("agy-acp: target account files were modified since last transfer; refusing to overwrite")
-			}
-			// Preserve any unmodified target-only brain files absent from source.
-			for rel, h := range dstSnap.BrainFiles {
-				if _, inSrc := installedSnap.BrainFiles[rel]; inSrc {
-					continue
-				}
-				dstFileRel := filepath.Join(brainRel, rel)
-				stageFileAbs := filepath.Join(stageAbs, dstFileRel)
-				if err := os.MkdirAll(filepath.Dir(stageFileAbs), 0o700); err != nil {
-					return err
-				}
-				copiedHash, err := copyRegularFile(dstRoot, dstFileRel, stageFileAbs, maxBrainBytes)
-				if err != nil {
-					return err
-				}
-				if copiedHash != h {
-					return errors.New("agy-acp: target brain file changed during transfer")
-				}
+	if hasDst && (!targetMatchesRecorded(dstSnap, srcSnap) || len(dstSnap.BrainFiles) != len(srcSnap.BrainFiles)) {
+		prev, known := rec.Accounts[toID]
+		if !known {
+			return errors.New("agy-acp: target account already has conflicting files for this session")
+		}
+		if !targetMatchesRecorded(dstSnap, prev) {
+			return errors.New("agy-acp: target account files were modified since last transfer; refusing to overwrite")
+		}
+		for sub, h := range dstSnap.BrainFiles {
+			if _, inSrc := installedSnap.BrainFiles[sub]; !inSrc {
 				if installedSnap.BrainFiles == nil {
 					installedSnap.BrainFiles = map[string]string{}
 				}
-				installedSnap.BrainFiles[rel] = h
-				hasSrcBrain = true
+				installedSnap.BrainFiles[sub] = h
 			}
-			// Preserve unmodified target annotations if source has none.
-			if dstSnap.HasAnnotations && !installedSnap.HasAnnotations {
-				stageAnnDir := filepath.Join(stageAbs, "annotations")
-				if err := os.MkdirAll(stageAnnDir, 0o700); err != nil {
-					return err
-				}
-				copiedHash, err := copyRegularFile(dstRoot, annRel, filepath.Join(stageAnnDir, native+".pbtxt"), maxAnnotationBytes)
-				if err != nil {
-					return err
-				}
-				if copiedHash != dstSnap.AnnHash {
-					return errors.New("agy-acp: target annotations changed during transfer")
-				}
-				installedSnap.HasAnnotations = true
-				installedSnap.AnnHash = copiedHash
-			}
+		}
+		if dstSnap.AnnHash != "" && installedSnap.AnnHash == "" {
+			installedSnap.AnnHash = dstSnap.AnnHash
 		}
 	}
 
-	// Persist pending intent BEFORE installing while keeping rec.Accounts[toID]
-	// at its previous snapshot until the swap succeeds, so a failed or
-	// interrupted swap that rolls back never invalidates the recorded target.
-	// Record fromID's actual on-disk DB hash when no -wal exists so inspecting
-	// fromID later as a target matches byte-for-byte without re-vacuuming.
-	fromSnap := cloneSnapshot(srcSnap)
-	if _, walErr := srcRoot.Lstat(dbRel + "-wal"); errors.Is(walErr, os.ErrNotExist) {
-		if h, herr := hashFile(filepath.Join(srcDir, dbRel)); herr == nil {
-			fromSnap.DBHash = h
-		}
+	files, err := buildTransferFiles(dstRoot, native, stagedHashes)
+	if err != nil {
+		return err
 	}
-	stagedCopy := cloneSnapshot(installedSnap)
+	j, jPath, err := a.readJournal()
+	if err != nil {
+		return err
+	}
+	active := &activeTransfer{
+		Op: op, From: fromID, To: toID, Native: native,
+		StageDir: stageRel, BackupDir: backupRel, Phase: phaseStaged, Files: files,
+	}
+	j.Active = active
+	if err := a.saveJournal(jPath, j); err != nil {
+		return err
+	}
+	manifestWritten = true
+	if err := a.phaseHook(phaseStaged, op); err != nil {
+		_ = a.undoActiveTransferLocked(j, jPath)
+		return err
+	}
+
+	// Persist pending provenance and installing phase BEFORE moving any target file.
 	rec.Owner = fromID
-	rec.Pending = &pendingTransfer{From: fromID, To: toID, Staged: &stagedCopy}
-	rec.Accounts[fromID] = fromSnap
-	if err := writeTransferRecord(recPath, rec); err != nil {
+	rec.Pending = &pendingTransfer{From: fromID, To: toID}
+	rec.Accounts[fromID] = sessionSnapshot{DBHash: srcSnap.DBHash, AnnHash: srcSnap.AnnHash, BrainFiles: maps.Clone(srcSnap.BrainFiles)}
+	if err := writeJSONFile(recPath, &rec); err != nil {
+		_ = a.undoActiveTransferLocked(j, jPath)
+		return err
+	}
+	active.Phase = phaseInstalling
+	if err := a.saveJournal(jPath, j); err != nil {
+		_ = a.undoActiveTransferLocked(j, jPath)
+		return err
+	}
+	if err := a.phaseHook(phaseInstalling, op); err != nil {
+		_ = a.undoActiveTransferLocked(j, jPath)
 		return err
 	}
 
-	if hook := a.onBeforeTransferSwap; hook != nil {
-		if err := hook(native, fromID, toID); err != nil {
-			rec.Pending = nil
-			_ = writeTransferRecord(recPath, rec)
-			return err
+	if err := a.installManifestFiles(dstRoot, dstDir, active); err != nil {
+		if undoErr := a.undoActiveTransferLocked(j, jPath); undoErr != nil {
+			return fmt.Errorf("%w (rollback failed: %v)", err, undoErr)
 		}
-	}
-
-	if err := a.installStagedSession(dstRoot, dstDir, stageRel, native, hasSrcBrain, installedSnap.HasAnnotations, suffix); err != nil {
-		rec.Pending = nil
-		_ = writeTransferRecord(recPath, rec)
 		return err
 	}
+
 	rec.Accounts[toID] = installedSnap
-	return writeTransferRecord(recPath, rec)
+	if err := writeJSONFile(recPath, &rec); err != nil {
+		return err
+	}
+	active.Phase = phaseInstalled
+	if err := a.saveJournal(jPath, j); err != nil {
+		return err
+	}
+	return a.phaseHook(phaseInstalled, op)
 }
 
-func (a *Agent) installStagedSession(dstRoot *os.Root, dstDir, stageRel, native string, hasBrain, hasAnn bool, suffix string) error {
-	// Ensure target parent directories exist as real directories (0700).
-	if err := ensureRootDir(dstRoot, "conversations"); err != nil {
-		return err
-	}
-	if hasBrain {
-		if err := ensureRootDir(dstRoot, "brain"); err != nil {
-			return err
+func buildTransferFiles(dstRoot *os.Root, native string, stagedHashes map[string]string) ([]transferFile, error) {
+	keys := slices.Collect(maps.Keys(stagedHashes))
+	rank := func(rel string) int {
+		if strings.HasPrefix(rel, "conversations/") {
+			return 0
 		}
-	}
-	if hasAnn {
-		if err := ensureRootDir(dstRoot, "annotations"); err != nil {
-			return err
+		if strings.HasPrefix(rel, "brain/") {
+			return 1
 		}
+		return 2
 	}
+	slices.SortFunc(keys, func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a, b))
+	})
 
-	backupRel := transferBackPrefix + suffix
-	backupAbs := filepath.Join(dstDir, backupRel)
+	files := make([]transferFile, 0, len(keys)+2)
+	add := func(rel, afterHash string) error {
+		fsRel := filepath.FromSlash(rel)
+		tf := transferFile{Rel: rel, AfterHash: afterHash}
+		if _, err := statRealRegular(dstRoot, fsRel); err == nil {
+			h, herr := hashRootFile(dstRoot, fsRel, maxBrainBytes)
+			if herr != nil {
+				return herr
+			}
+			tf.ExistedBefore, tf.BeforeHash = true, h
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		} else if afterHash == "" {
+			return nil
+		}
+		files = append(files, tf)
+		return nil
+	}
+	for _, rel := range keys {
+		if err := add(rel, stagedHashes[rel]); err != nil {
+			return nil, err
+		}
+	}
+	for _, suf := range []string{"-wal", "-shm"} {
+		if err := add("conversations/"+native+".db"+suf, ""); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+func (a *Agent) installManifestFiles(dstRoot *os.Root, dstDir string, op *activeTransfer) error {
 	backupCreated := false
-	ensureBackup := func(sub string) error {
+	for _, f := range op.Files {
+		if !f.ExistedBefore {
+			continue
+		}
 		if !backupCreated {
-			if err := dstRoot.Mkdir(backupRel, 0o700); err != nil {
+			if err := dstRoot.Mkdir(op.BackupDir, 0o700); err != nil {
 				return err
 			}
 			backupCreated = true
 		}
-		if sub != "" {
-			if err := ensureRootDir(dstRoot, filepath.Join(backupRel, sub)); err != nil {
+		dstBack := filepath.Join(op.BackupDir, filepath.FromSlash(f.Rel))
+		if err := ensureRootDirChain(dstRoot, filepath.Dir(dstBack)); err != nil {
+			return err
+		}
+		if err := dstRoot.Rename(filepath.FromSlash(f.Rel), dstBack); err != nil {
+			return err
+		}
+	}
+	touched := map[string]bool{}
+	for _, f := range op.Files {
+		if f.AfterHash == "" {
+			continue
+		}
+		fsRel := filepath.FromSlash(f.Rel)
+		parent := filepath.Dir(fsRel)
+		if err := ensureRootDirChain(dstRoot, parent); err != nil {
+			return err
+		}
+		if err := dstRoot.Rename(filepath.Join(op.StageDir, fsRel), fsRel); err != nil {
+			return err
+		}
+		touched[parent] = true
+		if a.onAfterInstallFile != nil {
+			if err := a.onAfterInstallFile(f.Rel); err != nil {
 				return err
 			}
 		}
-		return nil
 	}
-
-	// Move any existing target items (including stale -wal and -shm) to backup.
-	type movedItem struct{ live, back string }
-	var backedUp []movedItem
-	var installed []string
-
-	rollback := func() {
-		for _, live := range installed {
-			_ = dstRoot.RemoveAll(live)
-		}
-		for i := len(backedUp) - 1; i >= 0; i-- {
-			_ = dstRoot.Rename(backedUp[i].back, backedUp[i].live)
-		}
-		if backupCreated {
-			_ = os.RemoveAll(backupAbs)
-		}
-	}
-
-	moveToBackup := func(sub, rel string) error {
-		if _, err := dstRoot.Lstat(rel); errors.Is(err, os.ErrNotExist) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		if err := ensureBackup(sub); err != nil {
-			return err
-		}
-		back := filepath.Join(backupRel, rel)
-		if err := dstRoot.Rename(rel, back); err != nil {
-			return err
-		}
-		backedUp = append(backedUp, movedItem{live: rel, back: back})
-		return nil
-	}
-
-	dbRel := filepath.Join("conversations", native+".db")
-	for _, rel := range []string{dbRel, dbRel + "-wal", dbRel + "-shm"} {
-		if err := moveToBackup("conversations", rel); err != nil {
-			rollback()
-			return err
-		}
-	}
-	brainRel := filepath.Join("brain", native)
-	if hasBrain {
-		if err := moveToBackup("brain", brainRel); err != nil {
-			rollback()
-			return err
-		}
-	}
-	annRel := filepath.Join("annotations", native+".pbtxt")
-	if hasAnn {
-		if err := moveToBackup("annotations", annRel); err != nil {
-			rollback()
-			return err
-		}
-	}
-
-	if hook := a.onMidTransferSwap; hook != nil {
-		if err := hook(native); err != nil {
-			rollback()
-			return err
-		}
-	}
-
-	// Atomically rename staged files into place.
-	installOne := func(rel string) error {
-		if err := dstRoot.Rename(filepath.Join(stageRel, rel), rel); err != nil {
-			return err
-		}
-		installed = append(installed, rel)
-		return nil
-	}
-	if err := installOne(dbRel); err != nil {
-		rollback()
-		return err
-	}
-	if hasBrain {
-		if err := installOne(brainRel); err != nil {
-			rollback()
-			return err
-		}
-	}
-	if hasAnn {
-		if err := installOne(annRel); err != nil {
-			rollback()
-			return err
-		}
-	}
-
-	_ = fsyncDir(filepath.Join(dstDir, "conversations"))
-	if hasBrain {
-		_ = fsyncDir(filepath.Join(dstDir, "brain"))
-	}
-	if hasAnn {
-		_ = fsyncDir(filepath.Join(dstDir, "annotations"))
-	}
-	if backupCreated {
-		_ = os.RemoveAll(backupAbs)
+	for dir := range touched {
+		_ = fsyncDir(filepath.Join(dstDir, dir))
 	}
 	return nil
 }
 
-// recoverTransfers cleans up incomplete staging directories and restores any
-// backup left behind by a crash mid-swap.
-func recoverTransfers(cliDir string) error {
-	entries, err := os.ReadDir(cliDir)
-	if errors.Is(err, os.ErrNotExist) {
+func (a *Agent) recoverActiveTransferLocked(ctx context.Context) error {
+	j, jPath, err := a.readJournal()
+	if err != nil {
+		return err
+	}
+	a.retryPendingCleanups(j, jPath)
+	if j.Active == nil {
 		return nil
 	}
-	if err != nil {
-		return err
+	op := j.Active
+	if !validNativeID(op.Native) || (op.To != "" && !uri.ValidID(op.To)) || !validSingleName(op.StageDir) || !validSingleName(op.BackupDir) {
+		return errors.New("agy-acp: corrupt transfer journal")
 	}
-	root, err := os.OpenRoot(cliDir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-
-	// Restore backups first so interrupted swaps revert cleanly to prior target state.
-	for _, e := range entries {
-		name := e.Name()
-		if !e.IsDir() || !strings.HasPrefix(name, transferBackPrefix) {
-			continue
+	for _, f := range op.Files {
+		if !validTransferRel(op.Native, f.Rel) {
+			return errors.New("agy-acp: corrupt transfer file entry in journal")
 		}
-		for _, sub := range []string{"conversations", "brain", "annotations"} {
-			subDir := filepath.Join(cliDir, name, sub)
-			subEntries, err := os.ReadDir(subDir)
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if err := ensureRootDir(root, sub); err != nil {
-				return err
-			}
-			for _, item := range subEntries {
-				liveRel := filepath.Join(sub, item.Name())
-				backRel := filepath.Join(name, liveRel)
-				_ = root.RemoveAll(liveRel)
-				if err := root.Rename(backRel, liveRel); err != nil {
+	}
+	if op.To != "" {
+		lock, err := a.lockAccountDirRead(ctx, op.To)
+		if err != nil {
+			return err
+		}
+		defer releaseAccount(lock)
+	}
+	switch op.Phase {
+	case phaseStaged, phaseInstalling:
+		return a.undoActiveTransferLocked(j, jPath)
+	case phaseInstalled, phaseCommitted, phaseCleaning:
+		// Never overwrite installed/committed target files with old backups.
+		a.cleanActiveTransferLocked(j, jPath)
+		return nil
+	default:
+		return fmt.Errorf("agy-acp: unknown transfer phase %q", op.Phase)
+	}
+}
+
+func (a *Agent) undoActiveTransferLocked(j *transferJournal, jPath string) error {
+	op := j.Active
+	if op == nil {
+		return nil
+	}
+	dstDir, err := a.accountCLIDir(op.To, false)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			j.Active = nil
+			return a.saveJournal(jPath, j)
+		}
+		return err
+	}
+	dstRoot, err := os.OpenRoot(dstDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dstRoot.Close() }()
+
+	if op.Phase == phaseInstalling {
+		for _, f := range op.Files {
+			fsRel := filepath.FromSlash(f.Rel)
+			backRel := filepath.Join(op.BackupDir, fsRel)
+			if f.ExistedBefore {
+				if _, err := dstRoot.Lstat(backRel); errors.Is(err, os.ErrNotExist) {
+					continue
+				} else if err != nil {
+					return err
+				}
+				if err := dstRoot.Remove(fsRel); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+				if err := ensureRootDirChain(dstRoot, filepath.Dir(fsRel)); err != nil {
+					return err
+				}
+				if err := dstRoot.Rename(backRel, fsRel); err != nil {
+					return err
+				}
+			} else if f.AfterHash != "" {
+				if _, err := statRealRegular(dstRoot, fsRel); err == nil {
+					h, herr := hashRootFile(dstRoot, fsRel, maxBrainBytes)
+					if herr != nil {
+						return herr
+					}
+					if h == f.AfterHash {
+						if err := dstRoot.Remove(fsRel); err != nil {
+							return err
+						}
+					}
+				} else if !errors.Is(err, os.ErrNotExist) {
 					return err
 				}
 			}
 		}
-		if err := root.RemoveAll(name); err != nil {
-			return err
-		}
-	}
-	// Remove any leftover incomplete staging directories.
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() && strings.HasPrefix(name, transferStagePrefix) {
-			if err := root.RemoveAll(name); err != nil {
-				return err
+		for _, f := range op.Files {
+			if f.ExistedBefore || !strings.HasPrefix(f.Rel, "brain/"+op.Native+"/") {
+				continue
+			}
+			for cur := filepath.Dir(filepath.FromSlash(f.Rel)); cur != "." && cur != "brain"; cur = filepath.Dir(cur) {
+				_ = dstRoot.Remove(cur)
 			}
 		}
 	}
+
+	if recPath, err := a.transferPath(op.Native + ".json"); err == nil {
+		var rec transferRecord
+		if ok, err := readJSONFile(recPath, &rec); err == nil && ok && rec.Pending != nil && rec.Pending.From == op.From && rec.Pending.To == op.To {
+			rec.Pending = nil
+			_ = writeJSONFile(recPath, &rec)
+		}
+	}
+	a.cleanActiveTransferLocked(j, jPath)
 	return nil
 }
 
-func hasPendingTransferDirs(cliDir string) (bool, error) {
-	entries, err := os.ReadDir(cliDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+func (a *Agent) cleanActiveTransferLocked(j *transferJournal, jPath string) {
+	op := j.Active
+	if op == nil {
+		return
 	}
-	if err != nil {
-		return false, err
+	if op.Phase != phaseCleaning {
+		op.Phase = phaseCleaning
+		_ = a.saveJournal(jPath, j)
 	}
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() && (strings.HasPrefix(name, transferStagePrefix) || strings.HasPrefix(name, transferBackPrefix)) {
-			return true, nil
+	_ = a.phaseHook(phaseCleaning, op.Op)
+	rem := a.removeExactTransferDirs(cleanupEntry{To: op.To, StageDir: op.StageDir, BackupDir: op.BackupDir})
+	j.Active = nil
+	if rem.StageDir != "" || rem.BackupDir != "" {
+		j.PendingClean = append(j.PendingClean, rem)
+	}
+	_ = a.saveJournal(jPath, j)
+}
+
+func (a *Agent) retryPendingCleanups(j *transferJournal, jPath string) {
+	if len(j.PendingClean) == 0 {
+		return
+	}
+	var kept []cleanupEntry
+	changed := false
+	for _, entry := range j.PendingClean {
+		rem := a.removeExactTransferDirs(entry)
+		if rem.StageDir != "" || rem.BackupDir != "" {
+			kept = append(kept, rem)
+		}
+		if rem != entry {
+			changed = true
 		}
 	}
-	return false, nil
+	if changed {
+		j.PendingClean = kept
+		_ = a.saveJournal(jPath, j)
+	}
+}
+
+func (a *Agent) removeExactTransferDirs(entry cleanupEntry) cleanupEntry {
+	if entry.To != "" && !uri.ValidID(entry.To) {
+		return cleanupEntry{}
+	}
+	dstDir, err := a.accountCLIDir(entry.To, false)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return cleanupEntry{}
+		}
+		return entry
+	}
+	dstRoot, err := os.OpenRoot(dstDir)
+	if err != nil {
+		return entry
+	}
+	defer func() { _ = dstRoot.Close() }()
+	out := cleanupEntry{To: entry.To}
+	for _, pair := range []struct {
+		name string
+		dst  *string
+	}{{entry.StageDir, &out.StageDir}, {entry.BackupDir, &out.BackupDir}} {
+		if validSingleName(pair.name) {
+			if err := dstRoot.RemoveAll(pair.name); err != nil && !errors.Is(err, os.ErrNotExist) {
+				*pair.dst = pair.name
+			}
+		}
+	}
+	return out
 }
 
 func snapshotSQLite(ctx context.Context, srcPath, dstPath, scratchDir string) error {
 	tctx, cancel := context.WithTimeout(ctx, sqliteCopyTimeout)
 	defer cancel()
-
-	// If -wal exists without -shm, SQLite's read-only open would still create
-	// a -shm file in the source directory when writable. Replay on a private
-	// scratch copy instead so the source directory is never mutated.
-	walPath := srcPath + "-wal"
-	shmPath := srcPath + "-shm"
-	_, walErr := os.Lstat(walPath)
-	_, shmErr := os.Lstat(shmPath)
+	// Replay in a private scratch copy when -wal exists without -shm so
+	// read-only open never creates -shm in the writable source directory.
+	_, walErr := os.Lstat(srcPath + "-wal")
+	_, shmErr := os.Lstat(srcPath + "-shm")
 	if walErr == nil && errors.Is(shmErr, os.ErrNotExist) {
-		if err := snapshotSQLiteViaScratch(tctx, srcPath, walPath, dstPath, scratchDir); err != nil {
+		if err := snapshotSQLiteViaScratch(tctx, srcPath, srcPath+"-wal", dstPath, scratchDir); err != nil {
 			return err
 		}
-		return verifyStagedSQLite(tctx, dstPath)
-	}
-
-	// Primary path: read-only VACUUM INTO produces a transactionally consistent
-	// standalone copy without modifying the source DB or WAL.
-	if err := vacuumIntoReadOnly(tctx, srcPath, dstPath); err != nil {
-		return fmt.Errorf("agy-acp: copying session database: %w", err)
+	} else {
+		_ = os.Remove(dstPath)
+		db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: srcPath, RawQuery: "mode=ro&_pragma=busy_timeout(1500)"}).String())
+		if err != nil {
+			return err
+		}
+		_, err = db.ExecContext(tctx, "VACUUM INTO ?", dstPath)
+		_ = db.Close()
+		if err != nil {
+			_ = os.Remove(dstPath)
+			return fmt.Errorf("agy-acp: copying session database: %w", err)
+		}
 	}
 	return verifyStagedSQLite(tctx, dstPath)
 }
 
-func vacuumIntoReadOnly(ctx context.Context, srcPath, dstPath string) error {
-	_ = os.Remove(dstPath)
-	u := url.URL{Scheme: "file", Path: srcPath, RawQuery: "mode=ro&_pragma=busy_timeout(1500)"}
-	db, err := sql.Open("sqlite", u.String())
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", dstPath); err != nil {
-		_ = os.Remove(dstPath)
-		return err
-	}
-	return nil
-}
-
 func snapshotSQLiteViaScratch(ctx context.Context, srcPath, walPath, dstPath, scratchDir string) error {
-	beforeDB, err := os.Lstat(srcPath)
-	if err != nil || !beforeDB.Mode().IsRegular() {
-		return errors.New("agy-acp: source session database is not a regular file")
-	}
-	beforeWAL, err := os.Lstat(walPath)
-	if err != nil || !beforeWAL.Mode().IsRegular() {
-		return errors.New("agy-acp: source session WAL is not a regular file")
+	beforeDB, err1 := os.Lstat(srcPath)
+	beforeWAL, err2 := os.Lstat(walPath)
+	if err1 != nil || !beforeDB.Mode().IsRegular() || err2 != nil || !beforeWAL.Mode().IsRegular() {
+		return errors.New("agy-acp: source session database or WAL is not a regular file")
 	}
 	if err := os.MkdirAll(scratchDir, 0o700); err != nil {
 		return err
 	}
 	scratchDB := filepath.Join(scratchDir, "session.db")
-	if err := copyPlainFile(srcPath, scratchDB); err != nil {
-		return err
-	}
-	if err := copyPlainFile(walPath, scratchDB+"-wal"); err != nil {
+	if err := errors.Join(copyPlainFile(srcPath, scratchDB), copyPlainFile(walPath, scratchDB+"-wal")); err != nil {
 		return err
 	}
 	afterDB, err1 := os.Lstat(srcPath)
 	afterWAL, err2 := os.Lstat(walPath)
-	if err1 != nil || err2 != nil ||
-		afterDB.Size() != beforeDB.Size() || !afterDB.ModTime().Equal(beforeDB.ModTime()) ||
+	if err1 != nil || err2 != nil || afterDB.Size() != beforeDB.Size() || !afterDB.ModTime().Equal(beforeDB.ModTime()) ||
 		afterWAL.Size() != beforeWAL.Size() || !afterWAL.ModTime().Equal(beforeWAL.ModTime()) {
 		return errors.New("agy-acp: source session database changed during transfer")
 	}
-
 	_ = os.Remove(dstPath)
-	u := url.URL{Scheme: "file", Path: scratchDB, RawQuery: "_pragma=busy_timeout(1500)"}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: scratchDB, RawQuery: "_pragma=busy_timeout(1500)"}).String())
 	if err != nil {
 		return err
 	}
@@ -956,14 +1030,14 @@ func snapshotSQLiteViaScratch(ctx context.Context, srcPath, walPath, dstPath, sc
 }
 
 func verifyStagedSQLite(ctx context.Context, path string) error {
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(1500)"}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(1500)"}).String())
 	if err != nil {
 		return err
 	}
-	defer func() { _ = db.Close() }()
 	var check string
-	if err := db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check); err != nil {
+	err = db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check)
+	_ = db.Close()
+	if err != nil {
 		return fmt.Errorf("agy-acp: verifying session database: %w", err)
 	}
 	if check != "ok" {
@@ -972,30 +1046,32 @@ func verifyStagedSQLite(ctx context.Context, path string) error {
 	if err := os.Chmod(path, 0o600); err != nil {
 		return err
 	}
-	return fsyncFile(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	_ = f.Close()
+	return err
 }
 
+// inspectTargetSession computes a canonical snapshot of target's session files.
+// Always hashes target SQLite via read-only VACUUM INTO so WAL and checkpointed
+// non-WAL states match identically across round-trips.
 func inspectTargetSession(ctx context.Context, dstRoot *os.Root, dstDir, native, scratchDir string) (exists bool, snap sessionSnapshot, err error) {
 	dbRel := filepath.Join("conversations", native+".db")
-	if fi, err := statRealRegular(dstRoot, dbRel); err == nil {
+	if _, err := statRealRegular(dstRoot, dbRel); err == nil {
 		exists = true
-		var h string
-		if _, walErr := dstRoot.Lstat(dbRel + "-wal"); errors.Is(walErr, os.ErrNotExist) {
-			h, err = hashFile(filepath.Join(dstDir, dbRel))
-		} else {
-			if mkErr := os.MkdirAll(scratchDir, 0o700); mkErr != nil {
-				return false, snap, mkErr
-			}
-			tmpDB := filepath.Join(scratchDir, "dst.db")
-			if err = snapshotSQLite(ctx, filepath.Join(dstDir, dbRel), tmpDB, filepath.Join(scratchDir, "wal")); err == nil {
-				h, err = hashFile(tmpDB)
-			}
-		}
-		if err != nil {
+		if err := os.MkdirAll(scratchDir, 0o700); err != nil {
 			return false, snap, err
 		}
-		snap.DBHash = h
-		snap.MaxMtimeNs = fi.ModTime().UnixNano()
+		tmpDB := filepath.Join(scratchDir, "dst.db")
+		if err := snapshotSQLite(ctx, filepath.Join(dstDir, dbRel), tmpDB, filepath.Join(scratchDir, "wal")); err != nil {
+			return false, snap, err
+		}
+		if snap.DBHash, err = hashFile(tmpDB); err != nil {
+			return false, snap, err
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, snap, err
 	}
@@ -1006,59 +1082,27 @@ func inspectTargetSession(ctx context.Context, dstRoot *os.Root, dstDir, native,
 			return false, snap, errors.New("agy-acp: target brain path is not a real directory")
 		}
 		exists = true
-		files, maxMt, err := hashBrainTree(dstRoot, brainRel)
-		if err != nil {
+		if snap.BrainFiles, err = walkBrainTree(dstRoot, brainRel, ""); err != nil {
 			return false, snap, err
-		}
-		snap.BrainFiles = files
-		if maxMt > snap.MaxMtimeNs {
-			snap.MaxMtimeNs = maxMt
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, snap, err
 	}
 
 	annRel := filepath.Join("annotations", native+".pbtxt")
-	if fi, err := statRealRegular(dstRoot, annRel); err == nil {
+	if _, err := statRealRegular(dstRoot, annRel); err == nil {
 		exists = true
-		h, err := hashRootFile(dstRoot, annRel, maxAnnotationBytes)
-		if err != nil {
+		if snap.AnnHash, err = hashRootFile(dstRoot, annRel, maxAnnotationBytes); err != nil {
 			return false, snap, err
-		}
-		snap.HasAnnotations = true
-		snap.AnnHash = h
-		if fi.ModTime().UnixNano() > snap.MaxMtimeNs {
-			snap.MaxMtimeNs = fi.ModTime().UnixNano()
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, snap, err
 	}
-
 	return exists, snap, nil
 }
 
-func snapshotsEqual(a, b sessionSnapshot) bool {
-	if a.DBHash != b.DBHash || a.HasAnnotations != b.HasAnnotations || a.AnnHash != b.AnnHash {
-		return false
-	}
-	if len(a.BrainFiles) != len(b.BrainFiles) {
-		return false
-	}
-	for k, v := range a.BrainFiles {
-		if b.BrainFiles[k] != v {
-			return false
-		}
-	}
-	return true
-}
-
-// targetMatchesRecorded checks that target has not gained untracked or modified
-// content since recorded was captured.
 func targetMatchesRecorded(cur, recorded sessionSnapshot) bool {
-	if cur.DBHash != recorded.DBHash {
-		return false
-	}
-	if cur.HasAnnotations != recorded.HasAnnotations || cur.AnnHash != recorded.AnnHash {
+	if cur.DBHash != recorded.DBHash || cur.AnnHash != recorded.AnnHash {
 		return false
 	}
 	for rel, h := range cur.BrainFiles {
@@ -1067,17 +1111,6 @@ func targetMatchesRecorded(cur, recorded sessionSnapshot) bool {
 		}
 	}
 	return true
-}
-
-func cloneSnapshot(in sessionSnapshot) sessionSnapshot {
-	out := in
-	if in.BrainFiles != nil {
-		out.BrainFiles = make(map[string]string, len(in.BrainFiles))
-		for k, v := range in.BrainFiles {
-			out.BrainFiles[k] = v
-		}
-	}
-	return out
 }
 
 func statRealRegular(root *os.Root, rel string) (os.FileInfo, error) {
@@ -1091,34 +1124,39 @@ func statRealRegular(root *os.Root, rel string) (os.FileInfo, error) {
 	return fi, nil
 }
 
-func ensureRootDir(root *os.Root, rel string) error {
-	fi, err := root.Lstat(rel)
-	if errors.Is(err, os.ErrNotExist) {
-		if mkErr := root.Mkdir(rel, 0o700); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
-			return mkErr
+func ensureRootDirChain(root *os.Root, rel string) error {
+	if rel == "" || rel == "." {
+		return nil
+	}
+	cur := ""
+	for _, p := range strings.Split(filepath.ToSlash(rel), "/") {
+		if p == "" || p == "." {
+			continue
 		}
-		fi, err = root.Lstat(rel)
-	}
-	if err != nil {
-		return err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return fmt.Errorf("agy-acp: %s is not a real directory", rel)
+		cur = filepath.Join(cur, p)
+		fi, err := root.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			if mkErr := root.Mkdir(cur, 0o700); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
+				return mkErr
+			}
+			fi, err = root.Lstat(cur)
+		}
+		if err != nil {
+			return err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+			return fmt.Errorf("agy-acp: %s is not a real directory", cur)
+		}
 	}
 	return nil
 }
 
-func copyBrainTree(srcRoot *os.Root, brainRel, dstAbs string) (map[string]string, int64, error) {
+func walkBrainTree(root *os.Root, brainRel, dstAbs string) (map[string]string, error) {
 	hashes := map[string]string{}
 	var totalBytes int64
-	var maxMtime int64
 	var walk func(sub string) error
 	walk = func(sub string) error {
-		curRel := brainRel
-		if sub != "" {
-			curRel = filepath.Join(brainRel, sub)
-		}
-		f, err := srcRoot.Open(curRel)
+		f, err := root.Open(filepath.Join(brainRel, sub))
 		if err != nil {
 			return err
 		}
@@ -1128,80 +1166,7 @@ func copyBrainTree(srcRoot *os.Root, brainRel, dstAbs string) (map[string]string
 			return err
 		}
 		for _, e := range entries {
-			name := e.Name()
-			childSub := name
-			if sub != "" {
-				childSub = filepath.Join(sub, name)
-			}
-			childRel := filepath.Join(brainRel, childSub)
-			fi, err := srcRoot.Lstat(childRel)
-			if err != nil {
-				return err
-			}
-			if fi.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("agy-acp: refusing to follow symlink %s", childRel)
-			}
-			if fi.IsDir() {
-				if err := os.Mkdir(filepath.Join(dstAbs, childSub), 0o700); err != nil {
-					return err
-				}
-				if err := walk(childSub); err != nil {
-					return err
-				}
-				continue
-			}
-			if !fi.Mode().IsRegular() {
-				return fmt.Errorf("agy-acp: refusing to copy non-regular file %s", childRel)
-			}
-			if len(hashes) >= maxBrainFiles {
-				return errors.New("agy-acp: session brain directory exceeds file count limit")
-			}
-			totalBytes += fi.Size()
-			if totalBytes > maxBrainBytes {
-				return errors.New("agy-acp: session brain directory exceeds size limit")
-			}
-			h, err := copyRegularFile(srcRoot, childRel, filepath.Join(dstAbs, childSub), maxBrainBytes)
-			if err != nil {
-				return err
-			}
-			hashes[filepath.ToSlash(childSub)] = h
-			if mt := fi.ModTime().UnixNano(); mt > maxMtime {
-				maxMtime = mt
-			}
-		}
-		return nil
-	}
-	if err := walk(""); err != nil {
-		return nil, 0, err
-	}
-	return hashes, maxMtime, nil
-}
-
-func hashBrainTree(root *os.Root, brainRel string) (map[string]string, int64, error) {
-	hashes := map[string]string{}
-	var totalBytes int64
-	var maxMtime int64
-	var walk func(sub string) error
-	walk = func(sub string) error {
-		curRel := brainRel
-		if sub != "" {
-			curRel = filepath.Join(brainRel, sub)
-		}
-		f, err := root.Open(curRel)
-		if err != nil {
-			return err
-		}
-		entries, err := f.ReadDir(-1)
-		_ = f.Close()
-		if err != nil {
-			return err
-		}
-		for _, e := range entries {
-			name := e.Name()
-			childSub := name
-			if sub != "" {
-				childSub = filepath.Join(sub, name)
-			}
+			childSub := filepath.Join(sub, e.Name())
 			childRel := filepath.Join(brainRel, childSub)
 			fi, err := root.Lstat(childRel)
 			if err != nil {
@@ -1211,39 +1176,42 @@ func hashBrainTree(root *os.Root, brainRel string) (map[string]string, int64, er
 				return fmt.Errorf("agy-acp: refusing to follow symlink %s", childRel)
 			}
 			if fi.IsDir() {
+				if dstAbs != "" {
+					if err := os.Mkdir(filepath.Join(dstAbs, childSub), 0o700); err != nil {
+						return err
+					}
+				}
 				if err := walk(childSub); err != nil {
 					return err
 				}
 				continue
 			}
 			if !fi.Mode().IsRegular() {
-				return fmt.Errorf("agy-acp: refusing to inspect non-regular file %s", childRel)
+				return fmt.Errorf("agy-acp: refusing to read non-regular file %s", childRel)
 			}
 			if len(hashes) >= maxBrainFiles {
-				return errors.New("agy-acp: target brain directory exceeds file count limit")
+				return errors.New("agy-acp: session brain directory exceeds file count limit")
 			}
-			totalBytes += fi.Size()
-			if totalBytes > maxBrainBytes {
-				return errors.New("agy-acp: target brain directory exceeds size limit")
+			if totalBytes += fi.Size(); totalBytes > maxBrainBytes {
+				return errors.New("agy-acp: session brain directory exceeds size limit")
 			}
-			h, err := hashRootFile(root, childRel, maxBrainBytes)
+			var h string
+			if dstAbs != "" {
+				h, err = copyRootFile(root, childRel, filepath.Join(dstAbs, childSub), maxBrainBytes)
+			} else {
+				h, err = hashRootFile(root, childRel, maxBrainBytes)
+			}
 			if err != nil {
 				return err
 			}
 			hashes[filepath.ToSlash(childSub)] = h
-			if mt := fi.ModTime().UnixNano(); mt > maxMtime {
-				maxMtime = mt
-			}
 		}
 		return nil
 	}
-	if err := walk(""); err != nil {
-		return nil, 0, err
-	}
-	return hashes, maxMtime, nil
+	return hashes, walk("")
 }
 
-func copyRegularFile(srcRoot *os.Root, srcRel, dstAbs string, maxBytes int64) (string, error) {
+func copyRootFile(srcRoot *os.Root, srcRel, dstAbs string, maxBytes int64) (string, error) {
 	in, err := srcRoot.Open(srcRel)
 	if err != nil {
 		return "", err
@@ -1255,23 +1223,10 @@ func copyRegularFile(srcRoot *os.Root, srcRel, dstAbs string, maxBytes int64) (s
 	}
 	h := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(out, h), io.LimitReader(in, maxBytes+1))
-	syncErr := out.Sync()
-	closeErr := out.Close()
-	if copyErr != nil {
+	err = errors.Join(copyErr, out.Sync(), out.Close())
+	if err != nil || n > maxBytes {
 		_ = os.Remove(dstAbs)
-		return "", copyErr
-	}
-	if n > maxBytes {
-		_ = os.Remove(dstAbs)
-		return "", errors.New("agy-acp: file exceeds size limit")
-	}
-	if syncErr != nil {
-		_ = os.Remove(dstAbs)
-		return "", syncErr
-	}
-	if closeErr != nil {
-		_ = os.Remove(dstAbs)
-		return "", closeErr
+		return "", cmp.Or(err, errors.New("agy-acp: file exceeds size limit"))
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -1287,12 +1242,27 @@ func copyPlainFile(src, dst string) error {
 		return err
 	}
 	_, copyErr := io.Copy(out, in)
-	closeErr := out.Close()
-	if copyErr != nil {
+	if err := errors.Join(copyErr, out.Close()); err != nil {
 		_ = os.Remove(dst)
-		return copyErr
+		return err
 	}
-	return closeErr
+	return nil
+}
+
+func hashReader(r io.Reader, maxBytes int64) (string, error) {
+	h := sha256.New()
+	if maxBytes > 0 {
+		n, err := io.Copy(h, io.LimitReader(r, maxBytes+1))
+		if err != nil {
+			return "", err
+		}
+		if n > maxBytes {
+			return "", errors.New("agy-acp: file exceeds size limit")
+		}
+	} else if _, err := io.Copy(h, r); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func hashFile(path string) (string, error) {
@@ -1301,11 +1271,7 @@ func hashFile(path string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hashReader(f, 0)
 }
 
 func hashRootFile(root *os.Root, rel string, maxBytes int64) (string, error) {
@@ -1314,25 +1280,7 @@ func hashRootFile(root *os.Root, rel string, maxBytes int64) (string, error) {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(f, maxBytes+1))
-	if err != nil {
-		return "", err
-	}
-	if n > maxBytes {
-		return "", errors.New("agy-acp: file exceeds size limit")
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func fsyncFile(path string) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return err
-	}
-	err = f.Sync()
-	_ = f.Close()
-	return err
+	return hashReader(f, maxBytes)
 }
 
 func fsyncDir(path string) error {

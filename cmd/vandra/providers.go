@@ -254,6 +254,7 @@ func runProvidersUse(args []string, stdout, stderr io.Writer, cli providerClient
 	fl := flag.NewFlagSet("providers use", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	dir := fl.String("dir", defaultDir(), "directory of the running Node")
+	defaultFlag := fl.Bool("default", false, "switch to the agent's default sign-in")
 	var modelFlag, effortFlag string
 	var modelSet, effortSet bool
 	fl.Func("model", "model id on the target account (empty for default)", func(v string) error {
@@ -269,20 +270,51 @@ func runProvidersUse(args []string, stdout, stderr io.Writer, cli providerClient
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
-	if fl.NArg() != 2 || strings.TrimSpace(fl.Arg(0)) == "" || strings.TrimSpace(fl.Arg(1)) == "" {
-		return errors.New("usage: vandra providers use [--dir DIR] [--model ID] [--effort ID] <session> <id|name|default>")
-	}
-	sessionID := strings.TrimSpace(fl.Arg(0))
-	target := strings.TrimSpace(fl.Arg(1))
-	providerID := ""
-	label := "default sign-in"
-	if target != "default" && target != "own" {
-		p, err := resolveLocalAgentAccount(*dir, target, cli)
-		if err != nil {
-			return err
+	const usage = "usage: vandra providers use [--dir DIR] [--model ID] [--effort ID] (--default <session> | <session> <id|name|default>)"
+	var sessionID, providerID, label string
+	if *defaultFlag {
+		if fl.NArg() != 1 || strings.TrimSpace(fl.Arg(0)) == "" {
+			if fl.NArg() > 1 {
+				return errors.New("--default cannot be combined with a target account argument")
+			}
+			return errors.New(usage)
 		}
-		providerID = p.ID
-		label = plain(cmp.Or(p.Name, p.ID))
+		sessionID = strings.TrimSpace(fl.Arg(0))
+		providerID = ""
+		label = "default sign-in"
+	} else {
+		if fl.NArg() != 2 || strings.TrimSpace(fl.Arg(0)) == "" || strings.TrimSpace(fl.Arg(1)) == "" {
+			return errors.New(usage)
+		}
+		sessionID = strings.TrimSpace(fl.Arg(0))
+		target := strings.TrimSpace(fl.Arg(1))
+		if target == "default" {
+			list, err := listProvidersInfo(*dir, cli)
+			if err != nil {
+				return err
+			}
+			var named []app.ProviderInfo
+			for _, p := range list {
+				if p.Kind == "agent_account" && (p.ID == "default" || p.Name == "default") {
+					named = append(named, p)
+				}
+			}
+			if len(named) == 1 {
+				return fmt.Errorf("ambiguous target %q: a local agent account is named %q (id %s); pass --default for the default sign-in or use its id", "default", "default", plain(named[0].ID))
+			}
+			if len(named) > 1 {
+				return fmt.Errorf("ambiguous target %q: multiple local agent accounts are named %q; pass --default for the default sign-in or use an account id", "default", "default")
+			}
+			providerID = ""
+			label = "default sign-in"
+		} else {
+			p, err := resolveLocalAgentAccount(*dir, target, cli)
+			if err != nil {
+				return err
+			}
+			providerID = p.ID
+			label = plain(cmp.Or(p.Name, p.ID))
+		}
 	}
 	req := &apppb.UpdateSession{
 		SessionId: sessionID,

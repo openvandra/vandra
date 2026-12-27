@@ -19,13 +19,34 @@ import (
 type localAccountSwitchGate struct {
 	*localAccountGate
 
-	switchMu        sync.Mutex
-	switchSupported bool
-	transferFn      func(ctx context.Context, native, fromID, toID string) error
-	finishFn        func(ctx context.Context, native, fromID, toID string, commit bool) error
+	switchMu          sync.Mutex
+	switchSupported   bool
+	defaultAccountErr error
+	transferFn        func(ctx context.Context, native, fromID, toID string) error
+	finishFn          func(ctx context.Context, native, fromID, toID string, commit bool) error
 
 	transfers []transferCall
 	finishes  []transferFinishCall
+}
+
+func (a *localAccountSwitchGate) Models(context.Context) ([]*apppb.Model, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]*apppb.Model, len(a.defaultModels))
+	for i, m := range a.defaultModels {
+		out[i] = proto.CloneOf(m)
+	}
+	return out, nil
+}
+
+func (a *localAccountSwitchGate) Account(ctx context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
+	a.switchMu.Lock()
+	err := a.defaultAccountErr
+	a.switchMu.Unlock()
+	if err != nil {
+		return nil, nil, err
+	}
+	return a.localAccountGate.Account(ctx)
 }
 
 type transferCall struct {
@@ -477,5 +498,176 @@ func TestAccountSwitchPermissionsAndUnsupportedAgent(t *testing.T) {
 	permPeer := keywire.Peer{Key: permKey, Role: keywire.RoleMember}
 	if err := f.doAs(permPeer, "session.update", &apppb.UpdateSession{SessionId: sID, Provider: proto.String(id2)}); err != nil {
 		t.Fatalf("permanent device switch failed: %v", err)
+	}
+}
+
+func TestAccountSwitchBlockedForTokensMCPAndForwardedAllowedForDeviceCLI(t *testing.T) {
+	permKey := keywire.Key{7}
+	roster := &fakeDevices{standings: map[string]string{
+		(keywire.Key{}).String(): "member",
+		permKey.String():         "member",
+	}}
+	f, sg := newSwitchFixture(t, func(a *App, _ *localAccountSwitchGate) {
+		a.Devices = roster
+	})
+	idA := uri.NewID().String()
+	idB := uri.NewID().String()
+	saveLocalAccount(t, f, idA, "A", "gate")
+	saveLocalAccount(t, f, idB, "B", "gate")
+	seedReadyLocalAccount(t, f, idA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: ""}})
+	seedReadyLocalAccount(t, f, idB, "b@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: ""}})
+
+	sID := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sID, Agent: "gate", Cwd: t.TempDir(), Provider: idA})
+	runOneTurn(t, f, sg, sID, "hello")
+
+	// Full-network CONTROL token MUST NOT switch local agent accounts via /mcp,
+	// /api (used by `vandra mcp`), or forwarded `token.call` across Nodes.
+	token, kept := f.newToken(apppb.TokenLevel_TOKEN_LEVEL_CONTROL, networkScope(), time.Hour)
+
+	// 1. Same-Node /mcp tools/call session_update (to default "" and to idB).
+	for _, target := range []string{"", idB} {
+		w := f.mcp(loopback, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"session_update","arguments":{"session":"`+sID+`","provider":"`+target+`"}}}`)
+		if !strings.Contains(w.Body.String(), `"isError":true`) || !strings.Contains(w.Body.String(), "forbidden:") {
+			t.Fatalf("/mcp switch to %q = %s, want forbidden tool error", target, w.Body.String())
+		}
+		if got := f.session(sID).GetProvider(); got != idA {
+			t.Fatalf("provider changed after /mcp attempt: %q", got)
+		}
+	}
+
+	// 2. Same-Node /api/session.update (used by `vandra mcp` stdio bridge).
+	if code, out := f.api(loopback, token, "session.update", `{"session":"`+sID+`","provider":"`+idB+`"}`); code != 403 || out["code"] != "forbidden" {
+		t.Fatalf("/api switch = %d %v, want 403 forbidden", code, out)
+	}
+	if got := f.session(sID).GetProvider(); got != idA {
+		t.Fatalf("provider changed after /api attempt: %q", got)
+	}
+
+	// 3. Forwarded cross-Node token.call (tokenForwarder).
+	fwdPayload, err := proto.Marshal(&apppb.UpdateSession{SessionId: sID, Provider: proto.String(idB)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fwdArgs, err := proto.Marshal(&apppb.ForwardTokenCall{
+		Token:     kept.GetId(),
+		Method:    "session.update",
+		Payload:   fwdPayload,
+		CommandId: make([]byte, 16),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, fwdErr := (tokenForwarder{a: f.app, route: tokenForwardCommand}).Query(f.ctx, keywire.Peer{Role: keywire.RoleOwner}, fwdArgs)
+	if rejected(fwdErr) != "forbidden" {
+		t.Fatalf("forwarded token.call switch = %v, want forbidden", fwdErr)
+	}
+	if got := f.session(sID).GetProvider(); got != idA {
+		t.Fatalf("provider changed after forwarded token.call: %q", got)
+	}
+
+	// 4. Non-switch update (e.g. title) via /mcp still works when idle, and
+	// guest/agent updates are rejected with busy during Phase 2 transfer.
+	inTransfer := make(chan struct{})
+	finishTransfer := make(chan struct{})
+	sg.switchMu.Lock()
+	sg.transferFn = func(context.Context, string, string, string) error {
+		close(inTransfer)
+		<-finishTransfer
+		return nil
+	}
+	sg.switchMu.Unlock()
+
+	cliDone := make(chan error, 1)
+	go func() {
+		// 5. User's own local CLI (`vandra providers use` / `vandra call`) calls
+		// CallAsDevice as a permanent device and MUST succeed.
+		_, err := f.app.CallAsDevice(f.ctx, permKey, "session.update", []byte(`{"session":"`+sID+`","provider":"`+idB+`"}`))
+		cliDone <- err
+	}()
+	<-inTransfer
+
+	guestTitle, _ := proto.Marshal(&apppb.UpdateSession{SessionId: sID, Title: proto.String("guest rename")})
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		return f.app.manageCommand(f.ctx, state.Call{Tx: tx, Payload: guestTitle}, "session.update", &apppb.Grant{Session: sID, Level: apppb.ShareLevel_SHARE_LEVEL_MANAGE}, &apppb.Guest{})
+	}); rejected(err) != "busy" {
+		t.Fatalf("guest update during switch = %v, want busy", err)
+	}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		_, err := f.app.updateFor(tx, starter{uri: f.app.sessionURI(sID)}, sID, updateArgs{Title: proto.String("agent rename")})
+		return err
+	}); rejected(err) != "busy" {
+		t.Fatalf("agent updateFor during switch = %v, want busy", err)
+	}
+
+	close(finishTransfer)
+	if err := <-cliDone; err != nil {
+		t.Fatalf("user CLI CallAsDevice switch failed: %v", err)
+	}
+	if got := f.session(sID).GetProvider(); got != idB {
+		t.Fatalf("provider after user CLI switch = %q, want %q", got, idB)
+	}
+}
+
+func TestAccountSwitchProbesUnknownDefaultLogin(t *testing.T) {
+	f, sg := newSwitchFixture(t)
+	idA := uri.NewID().String()
+	saveLocalAccount(t, f, idA, "A", "gate")
+	seedReadyLocalAccount(t, f, idA, "a@example.com", "Google AI Pro", personalRestrictions(), []*apppb.Model{{Id: ""}})
+
+	sID := uri.NewID().String()
+	f.must("session.create", &apppb.CreateSession{Id: sID, Agent: "gate", Cwd: t.TempDir(), Provider: idA})
+	runOneTurn(t, f, sg, sID, "hello")
+
+	setDefaultRow := func(st apppb.AgentState, problem string) {
+		t.Helper()
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+			ag, err := loadAgent(tx, "gate")
+			if err != nil {
+				return err
+			}
+			ag.State, ag.Problem = st, problem
+			return putAgent(tx, "gate", ag)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Default state UNSPECIFIED -> probe reports ErrSignedOut -> reject with
+	// clear reason and remain on account A.
+	setDefaultRow(apppb.AgentState_AGENT_STATE_UNSPECIFIED, "")
+	sg.switchMu.Lock()
+	sg.defaultAccountErr = ErrSignedOut
+	sg.switchMu.Unlock()
+	err := f.do("session.update", &apppb.UpdateSession{SessionId: sID, Provider: proto.String("")})
+	if rejected(err) != "unavailable" || !strings.Contains(err.Error(), "signed out") {
+		t.Fatalf("unknown default + signed out probe = %v, want unavailable signed out", err)
+	}
+	if got := f.session(sID).GetProvider(); got != idA {
+		t.Fatalf("session left account A after signed-out probe: %q", got)
+	}
+
+	// 2. Default state FAILED -> probe fails with error -> reject with error
+	// detail and remain on account A.
+	setDefaultRow(apppb.AgentState_AGENT_STATE_FAILED, "old failure")
+	sg.switchMu.Lock()
+	sg.defaultAccountErr = errors.New("status command failed")
+	sg.switchMu.Unlock()
+	err = f.do("session.update", &apppb.UpdateSession{SessionId: sID, Provider: proto.String("")})
+	if rejected(err) != "unavailable" || !strings.Contains(err.Error(), "status command failed") {
+		t.Fatalf("failed default + probe error = %v, want unavailable with reason", err)
+	}
+	if got := f.session(sID).GetProvider(); got != idA {
+		t.Fatalf("session left account A after failed probe: %q", got)
+	}
+
+	// 3. Default state UNSPECIFIED -> probe succeeds (READY) -> switch succeeds!
+	setDefaultRow(apppb.AgentState_AGENT_STATE_UNSPECIFIED, "")
+	sg.switchMu.Lock()
+	sg.defaultAccountErr = nil
+	sg.switchMu.Unlock()
+	f.must("session.update", &apppb.UpdateSession{SessionId: sID, Provider: proto.String("")})
+	if got := f.session(sID).GetProvider(); got != "" {
+		t.Fatalf("provider after verified default probe = %q, want empty", got)
 	}
 }

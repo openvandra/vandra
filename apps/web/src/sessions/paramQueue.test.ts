@@ -1,6 +1,11 @@
 import type { CommandOutcome } from "@openvandra/keywire/state";
 import { describe, expect, test } from "vitest";
-import { LatestGuard, PermissionQueue, type PermissionResult } from "./paramQueue.ts";
+import {
+  AccountSwitchGuard,
+  LatestGuard,
+  PermissionQueue,
+  type PermissionResult,
+} from "./paramQueue.ts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -21,6 +26,47 @@ describe("LatestGuard", () => {
     expect(guard.isCurrent(second)).toBe(true);
     guard.reset();
     expect(guard.isCurrent(second)).toBe(false);
+  });
+});
+
+describe("AccountSwitchGuard", () => {
+  test("blocks re-entry during an active switch and cleans up by independent switch id even if LatestGuard advances", () => {
+    const modelGuard = new LatestGuard();
+    const switchGuard = new AccountSwitchGuard();
+
+    const switchId = switchGuard.begin("Account B");
+    expect(switchId).toBeDefined();
+    expect(switchGuard.switching).toBe(true);
+    expect(switchGuard.label).toBe("Account B");
+
+    // Re-entrant switch or secondary model/effort submission sees switching=true.
+    expect(switchGuard.begin("Account C")).toBeUndefined();
+    const firstModelSeq = modelGuard.next();
+    // Simulate an unrelated modelGuard tick; switch cleanup must remain independent.
+    modelGuard.next();
+    expect(modelGuard.isCurrent(firstModelSeq)).toBe(false);
+
+    expect(switchGuard.finish(switchId!)).toBe(true);
+    expect(switchGuard.switching).toBe(false);
+    expect(switchGuard.label).toBeUndefined();
+  });
+
+  test("reset invalidates an in-flight switch so stale finish does not clear a newer session's switch", () => {
+    const switchGuard = new AccountSwitchGuard();
+    const oldId = switchGuard.begin("Account B");
+    expect(oldId).toBeDefined();
+
+    switchGuard.reset();
+    expect(switchGuard.switching).toBe(false);
+
+    const newId = switchGuard.begin("Account C");
+    expect(newId).toBeDefined();
+    expect(switchGuard.finish(oldId!)).toBe(false);
+    expect(switchGuard.switching).toBe(true);
+    expect(switchGuard.label).toBe("Account C");
+
+    expect(switchGuard.finish(newId!)).toBe(true);
+    expect(switchGuard.switching).toBe(false);
   });
 });
 

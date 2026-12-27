@@ -179,24 +179,39 @@ func Serve(s Spec, ready func(error)) error {
 	return serve(s, ready, nil)
 }
 
+func inspectSocket(socket string) string { return socket + ".q" }
+
 func serve(s Spec, ready func(error), stop <-chan struct{}) error {
 	ln, err := listen(s.Socket)
 	if err != nil {
 		ready(err)
 		return err
 	}
-	// Closing the listener unlinks the socket before it stops serving;
-	// removing it again could take away the socket of a holder started
-	// for the same session since.
-	h, out, err := startHeld(s)
+	qln, err := listen(inspectSocket(s.Socket))
 	if err != nil {
 		_ = ln.Close()
 		ready(err)
 		return err
 	}
-	defer func() { _ = ln.Close() }()
+	// Closing the listeners unlinks the sockets before they stop serving;
+	// removing them again could take away the sockets of a holder started
+	// for the same session since.
+	h, out, err := startHeld(s)
+	if err != nil {
+		_ = qln.Close()
+		_ = ln.Close()
+		ready(err)
+		return err
+	}
+	defer func() {
+		_ = qln.Close()
+		_ = ln.Close()
+	}()
 	// Nothing the agent started outlives its holder.
-	h.unlisten = sync.OnceFunc(func() { _ = ln.Close() })
+	h.unlisten = sync.OnceFunc(func() {
+		_ = qln.Close()
+		_ = ln.Close()
+	})
 	ready(nil)
 	if h.terminal != nil {
 		go h.terminalReplies()
@@ -218,6 +233,7 @@ func serve(s Spec, ready func(error), stop <-chan struct{}) error {
 	writerDone := make(chan struct{})
 	defer close(writerDone)
 	go h.write(writerDone)
+	go h.acceptInspect(qln)
 	go h.accept(ln)
 	var deadline <-chan time.Time
 	if !s.Deadline.IsZero() {
@@ -508,6 +524,45 @@ func (h *holder) accept(ln net.Listener) {
 			return
 		}
 		h.attach(c)
+	}
+}
+
+func (h *holder) acceptInspect(ln net.Listener) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go h.serveInspect(c)
+	}
+}
+
+// serveInspect answers a read-only snapshot of the holder's tag and attachment
+// state without touching or disrupting any active Node connection.
+func (h *holder) serveInspect(c net.Conn) {
+	defer func() { _ = c.Close() }()
+	h.mu.Lock()
+	info := HeldInfo{
+		Version:  holdVersion,
+		Pid:      h.pid,
+		Attached: h.node != nil,
+		Exited:   h.exit != nil,
+		Lost:     h.lost,
+		Input:    len(h.in),
+		Tag:      bytes.Clone(h.tag),
+	}
+	in := bytes.Clone(h.in)
+	h.mu.Unlock()
+	b, err := json.Marshal(info)
+	if err != nil {
+		return
+	}
+	_ = c.SetWriteDeadline(time.Now().Add(sendTimeout))
+	if err := writeChunks(c, frameHello, b); err != nil {
+		return
+	}
+	if len(in) > 0 {
+		_ = writeChunks(c, frameInput, in)
 	}
 }
 

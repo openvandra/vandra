@@ -7,6 +7,7 @@
 package acpagent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -315,7 +316,10 @@ func (a *Agent) CloseSession(ctx context.Context, native string) error {
 		default:
 		}
 	}
-	if p != nil && p.open.get(native) != nil {
+	if p == nil {
+		return CheckHeldSessionIdle(ctx, a.cfg.Holds, cmp.Or(a.cfg.HoldKey, a.cfg.Dir), a.cfg.AccountID, native)
+	}
+	if p.open.get(native) != nil {
 		if p.init.AgentCapabilities.CanClose() {
 			cctx, cancel := context.WithTimeout(ctx, callTimeout)
 			err := p.p.CloseSession(cctx, native)
@@ -331,11 +335,7 @@ func (a *Agent) CloseSession(ctx context.Context, native string) error {
 				}
 			}
 			p.open.forget(native)
-			a.mu.Lock()
-			if a.proc == p {
-				a.syncTag(p)
-			}
-			a.mu.Unlock()
+			a.syncTag(p)
 		} else if !a.StopIfIdle() {
 			return errors.New("acpagent: cannot close session while another turn is running on this account")
 		} else {

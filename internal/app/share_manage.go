@@ -47,6 +47,9 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 	forceSession(m, g.GetSession())
 	switch v := m.(type) {
 	case *apppb.UpdateSession:
+		if a.isSwitching(g.GetSession()) {
+			return &state.Rejection{Code: "busy", Message: "session is already switching accounts; retry in a moment"}
+		}
 		if v.Provider != nil {
 			s, err := loadSession(c.Tx, g.GetSession())
 			if err != nil {

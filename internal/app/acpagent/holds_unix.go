@@ -66,45 +66,51 @@ func (a *Agent) heldBusyNativeLocked(native string) bool {
 	return false
 }
 
-// HasHeldSession reports whether an earlier Node left an unclaimed running
-// turn for native on (holdsDir, holdKey, accountID).
-func HasHeldSession(ctx context.Context, holdsDir, holdKey, accountID, native string) bool {
+// CheckHeldSessionIdle verifies via a non-disruptive read-only query that no
+// leftover holder on (holdsDir, holdKey, accountID) is running or holding open
+// native. Fails closed whenever the holder state cannot be cleanly confirmed.
+func CheckHeldSessionIdle(ctx context.Context, holdsDir, holdKey, accountID, native string) error {
 	if holdsDir == "" || holdKey == "" || native == "" {
-		return false
+		return nil
 	}
 	sum := sha256.Sum256([]byte(holdKey))
 	socket := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
-	if _, err := os.Stat(socket); err != nil {
-		return false
-	}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	h, err := agentprocess.Attach(pctx, socket)
+	info, err := agentprocess.Inspect(pctx, socket)
 	if errors.Is(err, agentprocess.ErrNotHeld) {
-		return false
+		return nil
 	}
 	if err != nil {
-		return true
+		return fmt.Errorf("acpagent: cannot confirm held session is idle: %w", err)
 	}
-	defer h.Release()
+	if info.Exited {
+		return nil
+	}
+	if info.Attached {
+		return errors.New("acpagent: session holder is in use by another process")
+	}
 	var tag heldTag
-	if json.Unmarshal(h.Tag, &tag) != nil {
-		return false
+	if err := json.Unmarshal(info.Tag, &tag); err != nil {
+		return errors.New("acpagent: cannot read held session state")
 	}
 	if tag.Account != accountID {
-		return false
+		return errors.New("acpagent: held process belongs to another account")
 	}
-	_, sentPrompts, _ := sentBefore(h.Input)
+	_, sentPrompts, _ := sentBefore(info.InputLog)
 	for _, kt := range tag.Turns {
 		if kt.Native != native || kt.PromptID <= 0 {
 			continue
 		}
-		if !h.Lost && sentPrompts[kt.PromptID] != kt.Native {
+		if !info.Lost && sentPrompts[kt.PromptID] != kt.Native {
 			continue
 		}
-		return true
+		return errors.New("acpagent: the session is busy")
 	}
-	return false
+	if _, open := tag.Open[native]; open {
+		return errors.New("acpagent: a leftover process still holds this session open")
+	}
+	return nil
 }
 
 // HasHeldTurn probes the holder socket for (holdsDir, holdKey, accountID)
@@ -116,12 +122,9 @@ func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool 
 	}
 	sum := sha256.Sum256([]byte(holdKey))
 	socket := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
-	if _, err := os.Stat(socket); err != nil {
-		return false
-	}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	h, err := agentprocess.Attach(pctx, socket)
+	info, err := agentprocess.Inspect(pctx, socket)
 	if errors.Is(err, agentprocess.ErrNotHeld) {
 		return false
 	}
@@ -129,20 +132,22 @@ func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool 
 		// Fail closed if the socket exists and could not be cleanly probed.
 		return true
 	}
-	defer h.Release()
+	if info.Exited {
+		return false
+	}
 	var tag heldTag
-	if json.Unmarshal(h.Tag, &tag) != nil {
+	if json.Unmarshal(info.Tag, &tag) != nil {
 		return false
 	}
 	if tag.Account != accountID {
 		return false
 	}
-	_, sentPrompts, _ := sentBefore(h.Input)
+	_, sentPrompts, _ := sentBefore(info.InputLog)
 	for _, kt := range tag.Turns {
 		if kt.Native == "" || kt.PromptID <= 0 {
 			continue
 		}
-		if !h.Lost && sentPrompts[kt.PromptID] != kt.Native {
+		if !info.Lost && sentPrompts[kt.PromptID] != kt.Native {
 			continue
 		}
 		return true

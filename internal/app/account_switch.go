@@ -1,7 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +18,8 @@ const (
 	accountSwitchTimeout       = 25 * time.Second
 	accountSwitchFinishTimeout = 5 * time.Second
 )
+
+var errNeedDefaultProbe = errors.New("default account state unknown")
 
 func (a *App) isSwitching(id string) bool {
 	a.mu.Lock()
@@ -101,75 +106,87 @@ func (a *App) updateCommandUnlocked(ctx context.Context, command state.UnlockedC
 	defer release()
 
 	// Phase 1: either complete an ordinary update in one transaction, or
-	// validate and reserve a started-session local-account switch.
-	err := a.update(runCtx, func(tx state.Tx) error {
-		s, err := loadSession(tx, m.GetSessionId())
-		if err != nil {
-			return err
-		}
-		if a.isSwitching(s.GetId()) {
-			return &state.Rejection{Code: "busy", Message: "session is already switching accounts; retry in a moment"}
-		}
-		needSwitch := m.Provider != nil && *m.Provider != s.GetProvider() &&
-			a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0)
-		if !needSwitch {
-			return a.updateSessionCmd(tx, command.Peer, &m, reaches)
-		}
-		if t == nil && !a.pairedForGood(command.Peer) {
-			return forbidden()
-		}
-		if !a.supportsAgentAccountSwitch(s.GetAgent()) {
-			return invalid("cannot change account after a conversation has started")
-		}
-		if err := a.checkSessionSwitchIdle(tx, s, false); err != nil {
-			return err
-		}
-		targetID := *m.Provider
-		targetVersion, err := a.validateSwitchTarget(tx, s.GetAgent(), targetID)
-		if err != nil {
-			return err
-		}
-		// Dry-run all other requested fields before transferring files.
-		if err := a.validateSwitchUpdateFields(tx, command.Peer, s, &m, reaches); err != nil {
-			return err
-		}
-		// A session with turns > 0 but no bound native id has no native files
-		// to transfer; apply the switch directly in this transaction.
-		if s.GetNative() == "" {
-			if err := a.applySwitchedSessionUpdate(tx, command.Peer, s, &m, reaches); err != nil {
+	// validate and reserve a started-session local-account switch. If the
+	// default login state is unknown/failed, probe it once outside BoltDB first.
+	var probeAgent string
+	runPhase1 := func(allowProbe bool) error {
+		return a.update(runCtx, func(tx state.Tx) error {
+			s, err := loadSession(tx, m.GetSessionId())
+			if err != nil {
 				return err
 			}
-			a.markAccountSwitched(s.GetId())
+			if a.isSwitching(s.GetId()) {
+				return &state.Rejection{Code: "busy", Message: "session is already switching accounts; retry in a moment"}
+			}
+			needSwitch := m.Provider != nil && *m.Provider != s.GetProvider() &&
+				a.supportsAgentAccounts(s.GetAgent()) && (s.GetNative() != "" || s.GetTurns() > 0)
+			if !needSwitch {
+				return a.updateSessionCmd(tx, command.Peer, &m, reaches)
+			}
+			if t != nil || !device(command.Peer) || !a.pairedForGood(command.Peer) {
+				return &state.Rejection{Code: "forbidden", Message: "only permanent Network devices may switch local agent accounts"}
+			}
+			if !a.supportsAgentAccountSwitch(s.GetAgent()) {
+				return invalid("cannot change account after a conversation has started")
+			}
+			if err := a.checkSessionSwitchIdle(tx, s, false); err != nil {
+				return err
+			}
+			targetID := *m.Provider
+			targetVersion, err := a.validateSwitchTarget(tx, s.GetAgent(), targetID, allowProbe)
+			if err != nil {
+				if errors.Is(err, errNeedDefaultProbe) {
+					probeAgent = s.GetAgent()
+				}
+				return err
+			}
+			// Dry-run all other requested fields before transferring files.
+			if err := a.validateSwitchUpdateFields(tx, command.Peer, s, &m, reaches); err != nil {
+				return err
+			}
+			// A session with turns > 0 but no bound native id has no native files
+			// to transfer; apply the switch directly in this transaction.
+			if s.GetNative() == "" {
+				if err := a.applySwitchedSessionUpdate(tx, command.Peer, s, &m, reaches); err != nil {
+					return err
+				}
+				a.markAccountSwitched(s.GetId())
+				return nil
+			}
+			held, gated := a.gens.tryAcquire(s.GetAgent())
+			if gated {
+				return &state.Rejection{Code: "busy", Message: "agent " + s.GetAgent() + " is busy; retry in a moment"}
+			}
+			if held == nil {
+				return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
+			}
+			asw, ok := as[AccountSwitcher](held.Agent)
+			if !ok || !asw.AgentAccounts() || !asw.AccountSwitchSupported() {
+				held.release()
+				return invalid("cannot change account after a conversation has started")
+			}
+			if err := a.beginAccountSwitch(s.GetId(), s.GetProvider(), targetID); err != nil {
+				held.release()
+				return err
+			}
+			plan = &switchPlan{
+				agent:         s.GetAgent(),
+				native:        s.GetNative(),
+				from:          s.GetProvider(),
+				to:            targetID,
+				turns:         s.GetTurns(),
+				targetVersion: targetVersion,
+				held:          held,
+				asw:           asw,
+			}
 			return nil
-		}
-		held, gated := a.gens.tryAcquire(s.GetAgent())
-		if gated {
-			return &state.Rejection{Code: "busy", Message: "agent " + s.GetAgent() + " is busy; retry in a moment"}
-		}
-		if held == nil {
-			return &state.Rejection{Code: "unavailable", Message: "agent " + s.GetAgent() + " is not available on this Node"}
-		}
-		asw, ok := as[AccountSwitcher](held.Agent)
-		if !ok || !asw.AgentAccounts() || !asw.AccountSwitchSupported() {
-			held.release()
-			return invalid("cannot change account after a conversation has started")
-		}
-		if err := a.beginAccountSwitch(s.GetId(), s.GetProvider(), targetID); err != nil {
-			held.release()
-			return err
-		}
-		plan = &switchPlan{
-			agent:         s.GetAgent(),
-			native:        s.GetNative(),
-			from:          s.GetProvider(),
-			to:            targetID,
-			turns:         s.GetTurns(),
-			targetVersion: targetVersion,
-			held:          held,
-			asw:           asw,
-		}
-		return nil
-	})
+		})
+	}
+	err := runPhase1(true)
+	if errors.Is(err, errNeedDefaultProbe) && probeAgent != "" {
+		a.probeDefaultAccountForSwitch(ctx, probeAgent)
+		err = runPhase1(false)
+	}
 	if err != nil || plan == nil {
 		return err
 	}
@@ -194,7 +211,7 @@ func (a *App) updateCommandUnlocked(ctx context.Context, command state.UnlockedC
 		if err := a.checkSessionSwitchIdle(tx, s, true); err != nil {
 			return err
 		}
-		if _, err := a.validateSwitchTarget(tx, s.GetAgent(), plan.to); err != nil {
+		if _, err := a.validateSwitchTarget(tx, s.GetAgent(), plan.to, false); err != nil {
 			return err
 		}
 		return a.applySwitchedSessionUpdate(tx, command.Peer, s, &m, reaches)
@@ -364,7 +381,15 @@ func (a *App) hasPendingRequest(tx state.Tx, sessionID string) (bool, error) {
 	return false, nil
 }
 
-func (a *App) validateSwitchTarget(tx state.Tx, agentID, targetID string) (string, error) {
+func (a *App) probeDefaultAccountForSwitch(ctx context.Context, agentID string) {
+	gen := a.gens.currentOf(agentID)
+	if gen == nil {
+		return
+	}
+	a.probeAccount(ctx, gen)
+}
+
+func (a *App) validateSwitchTarget(tx state.Tx, agentID, targetID string, allowProbe bool) (string, error) {
 	agent := a.agent(agentID)
 	if agent == nil {
 		return "", &state.Rejection{Code: "unavailable", Message: "agent " + agentID + " is not available on this Node"}
@@ -380,13 +405,28 @@ func (a *App) validateSwitchTarget(tx state.Tx, agentID, targetID string) (strin
 		if err != nil {
 			return "", err
 		}
-		if ok {
-			var ag apppb.Agent
-			if proto.Unmarshal(b, &ag) == nil && ag.GetState() == apppb.AgentState_AGENT_STATE_SIGNED_OUT {
-				return "", &state.Rejection{Code: "unavailable", Message: "the default sign-in is signed out; sign in first"}
-			}
+		var ag apppb.Agent
+		st := apppb.AgentState_AGENT_STATE_UNSPECIFIED
+		if ok && proto.Unmarshal(b, &ag) == nil {
+			st = ag.GetState()
 		}
-		return "", nil
+		switch st {
+		case apppb.AgentState_AGENT_STATE_READY:
+			if r := ag.GetRestrictions(); r.GetRestricted() && !slices.Contains(r.GetAllowed(), apppb.AgentUse_AGENT_USE_PERSON) {
+				return "", &state.Rejection{Code: "unavailable", Message: cmp.Or(r.GetReason(), "the default sign-in cannot be used for sessions")}
+			}
+			return "", nil
+		case apppb.AgentState_AGENT_STATE_SIGNED_OUT:
+			return "", &state.Rejection{Code: "unavailable", Message: "the default sign-in is signed out; sign in first"}
+		default:
+			if allowProbe {
+				return "", errNeedDefaultProbe
+			}
+			if st == apppb.AgentState_AGENT_STATE_FAILED && ag.GetProblem() != "" {
+				return "", &state.Rejection{Code: "unavailable", Message: "could not verify the default sign-in: " + ag.GetProblem()}
+			}
+			return "", &state.Rejection{Code: "unavailable", Message: "could not verify the default sign-in status; sign in and try again"}
+		}
 	}
 	p, err := loadProvider(tx, targetID)
 	if isNotFound(err) {
@@ -510,7 +550,7 @@ func switchTransferRejection(err error) error {
 	msg := err.Error()
 	low := strings.ToLower(msg)
 	switch {
-	case strings.Contains(low, "busy"):
+	case strings.Contains(low, "busy") || strings.Contains(low, "in use") || strings.Contains(low, "holds this session") || strings.Contains(low, "held session"):
 		return &state.Rejection{Code: "busy", Message: msg}
 	case strings.Contains(low, "not signed in"):
 		return &state.Rejection{Code: "unavailable", Message: msg}

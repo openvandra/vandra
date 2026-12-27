@@ -777,3 +777,148 @@ func runSessionTakenOver(t *testing.T, tc takeoverCase) {
 		}
 	}
 }
+
+func TestCloseSessionWithDetachedHolderNoDeadlock(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir})
+	defer a.Close()
+
+	s := app.SessionRef{ID: "v1", Cwd: t.TempDir()}
+	out := &output{}
+	if err := a.Turn(ctx(t), s, app.Prompt{Text: "hello"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if out.bound == "" {
+		t.Fatal("session did not bind native id")
+	}
+
+	// CloseSession must syncTag after unlocking a.mu; previously deadlocked here
+	// when a detached holder was active (p.p.Held() != nil).
+	done := make(chan error, 1)
+	go func() {
+		done <- a.CloseSession(ctx(t), out.bound)
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("CloseSession: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("CloseSession deadlocked with detached holder")
+	}
+	// Runtime lock must remain usable after CloseSession.
+	if a.Busy() {
+		t.Fatal("agent reported busy after idle CloseSession")
+	}
+}
+
+func TestCloseSessionWhileAnotherSessionStreamsOnSameHeldAccount(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir})
+	defer a.Close()
+
+	// Seed two sessions on the same resident held process.
+	cwd := t.TempDir()
+	s1 := app.SessionRef{ID: "stream-1", Cwd: cwd}
+	out1 := &output{}
+	if err := a.Turn(ctx(t), s1, app.Prompt{Text: "seed 1"}, out1); err != nil {
+		t.Fatal(err)
+	}
+	s1.Native = out1.bound
+
+	s2 := app.SessionRef{ID: "idle-2", Cwd: cwd}
+	out2 := &output{}
+	if err := a.Turn(ctx(t), s2, app.Prompt{Text: "seed 2"}, out2); err != nil {
+		t.Fatal(err)
+	}
+	s2.Native = out2.bound
+
+	// Start a streaming turn on s1 that waits for gate.
+	liveOut := &output{}
+	errc := make(chan error, 1)
+	go func() {
+		errc <- a.Turn(ctx(t), s1, app.Prompt{Text: "gate " + gate}, liveOut)
+	}()
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(liveOut)), "agent:Before")
+	}, "s1 streaming output")
+
+	// Closing idle s2 on the same account must succeed WITHOUT disconnecting s1
+	// and without stopping the shared process.
+	if err := a.CloseSession(ctx(t), s2.Native); err != nil {
+		t.Fatalf("CloseSession(s2) while s1 streaming: %v", err)
+	}
+
+	// Release s1 and confirm it finishes cleanly with full output.
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errc; err != nil {
+		t.Fatalf("s1 streaming turn disrupted: %v", err)
+	}
+	if got := summary(items(t, a, s1)); !strings.Contains(got, "agent:Before After") {
+		t.Fatalf("s1 missing output after s2 CloseSession: %q", got)
+	}
+}
+
+func TestCheckHeldSessionIdleNonDisruptiveAndFailClosed(t *testing.T) {
+	pluginDir := t.TempDir()
+	holdsDir := shortTempDir(t)
+	agentDir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	a1 := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir})
+
+	cwd := t.TempDir()
+	s1 := app.SessionRef{ID: "held-1", Cwd: cwd}
+	out1 := &output{}
+	if err := a1.Turn(ctx(t), s1, app.Prompt{Text: "seed"}, out1); err != nil {
+		t.Fatal(err)
+	}
+	s1.Native = out1.bound
+
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	liveOut := &output{}
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, s1, app.Prompt{Text: "gate " + gate}, liveOut) }()
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(liveOut)), "agent:Before")
+	}, "s1 before detach")
+
+	// While a1 is still attached, external CheckHeldSessionIdle must fail closed
+	// WITHOUT disrupting a1's streaming connection.
+	if err := CheckHeldSessionIdle(ctx(t), holdsDir, pluginDir, "", "unrelated-session"); err == nil {
+		t.Fatal("CheckHeldSessionIdle allowed while another generation is attached")
+	}
+
+	// Detach a1: now holder is unattached with s1 actively running.
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
+		t.Fatalf("detach turn err = %v, want ErrDetached", err)
+	}
+	a1.Detach()
+
+	waitUntil(t, func() bool {
+		return CheckHeldSessionIdle(ctx(t), holdsDir, pluginDir, "", "unrelated-session") == nil
+	}, "detached holder to show unattached")
+
+	// s1 itself must be refused (running turn), while an unrelated session not
+	// in tag.Open/tag.Turns is allowed.
+	if err := CheckHeldSessionIdle(ctx(t), holdsDir, pluginDir, "", s1.Native); err == nil {
+		t.Fatal("CheckHeldSessionIdle allowed active detached session")
+	}
+
+	// Clean up by reattaching and releasing gate.
+	a2 := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir})
+	defer a2.Close()
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a2.Reattach(ctx(t), s1, &output{}); err != nil {
+		t.Fatalf("reattach after CheckHeldSessionIdle: %v", err)
+	}
+}

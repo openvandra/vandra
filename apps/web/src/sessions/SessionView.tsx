@@ -128,7 +128,7 @@ import { PendingMessage } from "./PendingMessage.tsx";
 import { PermissionRequest } from "./PermissionRequest.tsx";
 import { levelName } from "./Permissions.tsx";
 import { ProcessLabel } from "./ProcessLabel.tsx";
-import { LatestGuard, PermissionQueue } from "./paramQueue.ts";
+import { AccountSwitchGuard, LatestGuard, PermissionQueue } from "./paramQueue.ts";
 import {
   hasPendingModelOrEffort,
   joinNotices,
@@ -292,6 +292,7 @@ export function SessionView({
     permissionQueue.current = new PermissionQueue(session.permissionRevision);
   }
   const modelGuard = useRef(new LatestGuard());
+  const switchGuard = useRef(new AccountSwitchGuard());
   const exitPrivacyGuard = useRef(new LatestGuard());
   const memoryGuard = useRef(new LatestGuard());
   const sessionRef = useRef(session);
@@ -303,19 +304,23 @@ export function SessionView({
     if (!session.id) return;
     const queue = permissionQueue.current;
     const mGuard = modelGuard.current;
+    const sGuard = switchGuard.current;
     const eGuard = exitPrivacyGuard.current;
     const memGuard = memoryGuard.current;
     queue?.reset(sessionRef.current.permissionRevision);
     mGuard.reset();
+    sGuard.reset();
     eGuard.reset();
     memGuard.reset();
     setPermissionError(undefined);
     setModelError(undefined);
+    setSwitchingAccount(undefined);
     setForkError(undefined);
     setCompactError(undefined);
     return () => {
       queue?.invalidate();
       mGuard.reset();
+      sGuard.reset();
       eGuard.reset();
       memGuard.reset();
     };
@@ -391,21 +396,25 @@ export function SessionView({
   const [switchingAccount, setSwitchingAccount] = useState<string>();
   const setModel = useCallback(
     async (choice: ModelChange) => {
-      const seq = modelGuard.current.next();
+      if (switchGuard.current.switching) return;
       const targetProvider = choice.provider;
       const isAccountSwitch =
         targetProvider !== undefined &&
         targetProvider !== session.provider &&
         Boolean(agent?.agentAccounts) &&
         (session.native !== "" || session.turns > 0n);
+      let switchId: number | undefined;
       if (isAccountSwitch) {
         const label =
           targetProvider === ""
             ? t("model.own", { agent: agent?.name ?? session.agent })
             : providers.find((p) => p.id === targetProvider)?.name || t("model.unknownProvider");
+        switchId = switchGuard.current.begin(label);
+        if (switchId === undefined) return;
         setSwitchingAccount(label);
         setModelError(undefined);
       }
+      const seq = modelGuard.current.next();
       try {
         const out = await commands.updateSession(session.id, choice);
         if (!modelGuard.current.isCurrent(seq)) return;
@@ -414,12 +423,22 @@ export function SessionView({
         if (!modelGuard.current.isCurrent(seq)) return;
         setModelError(error instanceof Error ? error.message : String(error));
       } finally {
-        if (isAccountSwitch && modelGuard.current.isCurrent(seq)) {
+        if (switchId !== undefined && switchGuard.current.finish(switchId)) {
           setSwitchingAccount(undefined);
         }
       }
     },
-    [agent?.agentAccounts, agent?.name, commands, providers, session.agent, session.id, session.native, session.provider, session.turns],
+    [
+      agent?.agentAccounts,
+      agent?.name,
+      commands,
+      providers,
+      session.agent,
+      session.id,
+      session.native,
+      session.provider,
+      session.turns,
+    ],
   );
   const [forkError, setForkError] = useState<string>();
   // fork starts a copy of the conversation through the item at, with its
@@ -813,9 +832,7 @@ export function SessionView({
   if (switchingAccount) {
     aboveNodes.push(
       <Alert key="switching-account" variant="info">
-        <AlertDescription>
-          {t("account.switching", { account: switchingAccount })}
-        </AlertDescription>
+        <AlertDescription>{t("account.switching", { account: switchingAccount })}</AlertDescription>
       </Alert>,
     );
   }
@@ -904,6 +921,7 @@ export function SessionView({
           <SessionTools
             modelOpen={modelOpen}
             onModelOpenChange={setModelOpen}
+            canSwitchAccount={!temporary}
             switching={Boolean(switchingAccount)}
             node={nodeKey}
             agent={agent}

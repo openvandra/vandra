@@ -614,6 +614,7 @@ export function ModelPicker({
   const discovery = useModelDiscovery(isOpen ? bridging?.client : undefined, probing?.id);
   if (!agent) return null;
   const tell = (part: Told) => {
+    if (switching) return;
     const first = Object.keys(told.current).length === 0;
     told.current = { ...told.current, ...part };
     if (first) queueMicrotask(sayTold);
@@ -883,6 +884,7 @@ export function ModelPicker({
     ? { bridge: current }
     : { agent: agent.id, provider: value.provider };
   const onCustomModel = (id: string, at: ModelCustomPlace) => {
+    if (switching) return;
     if (!modelId.test(id)) return;
     const runner = at.scope ?? agent.id;
     if (choosing.find((a) => a.id === runner)?.terminal) return;
@@ -1021,7 +1023,10 @@ export function ModelPicker({
           ? {}
           : {
               effort: value.effort || null,
-              onEffortChange: (next: string) => tell({ effort: next }),
+              onEffortChange: (next: string) => {
+                if (switching) return;
+                tell({ effort: next });
+              },
             })}
         {...(canProvide ? { onManage: () => navigate({ kind: "providers" }) } : {})}
         open={isOpen}

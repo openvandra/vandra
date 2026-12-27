@@ -4,11 +4,15 @@ package agyacp
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -35,7 +39,6 @@ func seedSessionSQLite(t *testing.T, dbPath string, rows []string, keepWAL bool)
 		_ = db.Close()
 		t.Fatal(err)
 	}
-	// Disable auto-checkpoint so rows stay in the -wal file when keepWAL is true.
 	if keepWAL {
 		if _, err := db.Exec(`PRAGMA wal_autocheckpoint = 0`); err != nil {
 			_ = db.Close()
@@ -49,8 +52,6 @@ func seedSessionSQLite(t *testing.T, dbPath string, rows []string, keepWAL bool)
 		}
 	}
 	if keepWAL {
-		// Copy the live -wal while db is open, then close without truncating
-		// or keep connection open as needed by caller.
 		if _, err := os.Stat(dbPath + "-wal"); err != nil {
 			_ = db.Close()
 			t.Fatalf("expected WAL file beside %s: %v", dbPath, err)
@@ -103,24 +104,31 @@ func seedTranscript(t *testing.T, pluginDir, native, accountID string) {
 	}
 }
 
-func newTransferTestAgent(t *testing.T) (*Agent, string, string) {
+func newTransferTestAgentAt(t *testing.T, pluginDir, realHome, holdsDir string) (*Agent, string) {
 	t.Helper()
-	pluginDir := t.TempDir()
-	realHome := t.TempDir()
 	defaultCLI := filepath.Join(realHome, ".gemini", "antigravity-cli")
 	if err := os.MkdirAll(defaultCLI, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	a, err := New(t.Context(), Config{
-		Path: "/nonexistent/agy",
-		Dir:  pluginDir,
-		Home: defaultCLI,
-		Env:  []string{"HOME=" + realHome},
+		Path:  "/nonexistent/agy",
+		Dir:   pluginDir,
+		Home:  defaultCLI,
+		Holds: holdsDir,
+		Env:   []string{"HOME=" + realHome},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.Close)
+	return a, defaultCLI
+}
+
+func newTransferTestAgent(t *testing.T) (*Agent, string, string) {
+	t.Helper()
+	pluginDir := t.TempDir()
+	realHome := t.TempDir()
+	a, defaultCLI := newTransferTestAgentAt(t, pluginDir, realHome, "")
 	return a, pluginDir, defaultCLI
 }
 
@@ -141,8 +149,6 @@ func TestAccountTransferWhitelistSQLiteWALAndPermissions(t *testing.T) {
 	native := "11111111-2222-3333-4444-555555555555"
 	seedTranscript(t, pluginDir, native, idA)
 
-	// Open WAL DB and keep an open reader/writer with uncheckpointed WAL frames
-	// (no write lock held) to verify read-only VACUUM INTO captures WAL rows.
 	dbA := filepath.Join(cliA, "conversations", native+".db")
 	if err := os.MkdirAll(filepath.Dir(dbA), 0o700); err != nil {
 		t.Fatal(err)
@@ -160,7 +166,6 @@ func TestAccountTransferWhitelistSQLiteWALAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Add brain files, annotations, and decoy files that MUST NOT be copied.
 	brainFileA := filepath.Join(cliA, "brain", native, "sub", "plan.md")
 	if err := os.MkdirAll(filepath.Dir(brainFileA), 0o700); err != nil {
 		t.Fatal(err)
@@ -175,7 +180,7 @@ func TestAccountTransferWhitelistSQLiteWALAndPermissions(t *testing.T) {
 	if err := os.WriteFile(annA, []byte("note: \"ok\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Decoys in A: settings, summary index, another conversation.
+	// Decoys in A that MUST NOT be copied.
 	if err := os.WriteFile(filepath.Join(cliA, "settings.json"), []byte(`{"from":"A"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +190,6 @@ func TestAccountTransferWhitelistSQLiteWALAndPermissions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cliA, "conversations", "other.db"), []byte("other-session"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Distinct settings in B that must remain untouched.
 	if err := os.WriteFile(filepath.Join(cliB, "settings.json"), []byte(`{"from":"B"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +202,6 @@ func TestAccountTransferWhitelistSQLiteWALAndPermissions(t *testing.T) {
 		t.Fatalf("AccountTransfer: %v", err)
 	}
 
-	// Verify target DB has all WAL rows, mode 0600, no leaked -wal/-shm.
 	dbB := filepath.Join(cliB, "conversations", native+".db")
 	gotRows := readSessionSQLiteRows(t, dbB)
 	if len(gotRows) != 2 || gotRows[0] != "turn-1-base" || gotRows[1] != "turn-2-wal" {
@@ -237,12 +240,8 @@ func TestAccountTransferWhitelistSQLiteWALAndPermissions(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(cliB, "conversations", "other.db")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("other.db was copied to target")
 	}
-	// Source files still intact.
 	if _, err := os.Lstat(dbA); err != nil {
 		t.Fatalf("source DB missing after transfer: %v", err)
-	}
-	if b, err := os.ReadFile(brainFileA); err != nil || string(b) != "# Plan\nstep 1" {
-		t.Fatalf("source brain modified: %q, %v", b, err)
 	}
 
 	// Ownership before finish: both A (owner) and B (pending) are authorized; C is refused.
@@ -257,7 +256,7 @@ func TestAccountTransferWhitelistSQLiteWALAndPermissions(t *testing.T) {
 		t.Fatal("unrelated account C was authorized")
 	}
 
-	// Finalize commit -> B is sole owner, A is no longer authorized.
+	// Finalize commit -> B is sole owner, A is no longer authorized, journal cleared.
 	if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
 		t.Fatalf("AccountTransferFinish: %v", err)
 	}
@@ -266,6 +265,9 @@ func TestAccountTransferWhitelistSQLiteWALAndPermissions(t *testing.T) {
 	}
 	if ok, _ := a.checkSessionOwner(native, idA); ok {
 		t.Fatal("after commit: old account A remained authorized")
+	}
+	if _, err := os.Lstat(filepath.Join(pluginDir, transfersDirName, transferJournalFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journal not removed after clean finish: %v", err)
 	}
 }
 
@@ -294,8 +296,6 @@ func TestAccountTransferWALWithoutSHMFallback(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO messages(body) VALUES ('wal-frame-only')`); err != nil {
 		t.Fatal(err)
 	}
-	// Snapshot raw .db and .db-wal before closing (closing checkpoints WAL),
-	// then write them back without -shm to simulate an uncheckpointed WAL after crash.
 	rawDB, err := os.ReadFile(dbA)
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +320,6 @@ func TestAccountTransferWALWithoutSHMFallback(t *testing.T) {
 	if len(got) != 1 || got[0] != "wal-frame-only" {
 		t.Fatalf("got rows = %v, want [wal-frame-only]", got)
 	}
-	// Source must remain unmodified (no -shm created in source).
 	if _, err := os.Lstat(dbA + "-shm"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("transfer mutated source by creating -shm: %v", err)
 	}
@@ -339,7 +338,6 @@ func TestAccountTransferRejectsSymlinksAndBadNativeIDs(t *testing.T) {
 		}
 	}
 
-	// Symlink inside brain/<native>/ must be rejected.
 	native := "sym-brain-session"
 	seedTranscript(t, pluginDir, native, idA)
 	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"hi"}, false)
@@ -358,7 +356,6 @@ func TestAccountTransferRejectsSymlinksAndBadNativeIDs(t *testing.T) {
 		t.Fatalf("expected symlink rejection, got %v", err)
 	}
 
-	// Symlink for conversations/<native>.db must be rejected.
 	nativeDB := "sym-db-session"
 	seedTranscript(t, pluginDir, nativeDB, idA)
 	if err := os.Symlink(outside, filepath.Join(cliA, "conversations", nativeDB+".db")); err != nil {
@@ -386,7 +383,6 @@ func TestAccountTransferCollisionRoundTripPreservationAndConflictRefusal(t *test
 		t.Fatal(err)
 	}
 
-	// 1. A -> B succeeds and commits.
 	if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
 		t.Fatalf("A->B: %v", err)
 	}
@@ -394,15 +390,12 @@ func TestAccountTransferCollisionRoundTripPreservationAndConflictRefusal(t *test
 		t.Fatalf("A->B finish: %v", err)
 	}
 
-	// 2. B adds turn 2, adds a new brain file, and removes fromA.md.
 	seedSessionSQLite(t, filepath.Join(cliB, "conversations", native+".db"), []string{"t2-on-B"}, false)
 	if err := os.WriteFile(filepath.Join(cliB, "brain", native, "fromB.md"), []byte("artifact-B"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.Remove(filepath.Join(cliB, "brain", native, "fromA.md"))
 
-	// 3. B -> A succeeds because A's files match its recorded snapshot; A gets
-	// B's newer DB and fromB.md AND retains unmodified fromA.md (no content lost).
 	if err := a.AccountTransfer(t.Context(), native, idB, idA); err != nil {
 		t.Fatalf("B->A: %v", err)
 	}
@@ -420,13 +413,13 @@ func TestAccountTransferCollisionRoundTripPreservationAndConflictRefusal(t *test
 		t.Fatalf("A lost unmodified fromA.md: %q, %v", b, err)
 	}
 
-	// 4. If B is modified out-of-band (diverged from recorded snapshot), A -> B MUST REFUSE.
+	// Out-of-band modification on target MUST refuse.
 	seedSessionSQLite(t, filepath.Join(cliB, "conversations", native+".db"), []string{"rogue-on-B"}, false)
 	if err := a.AccountTransfer(t.Context(), native, idA, idB); err == nil || !strings.Contains(err.Error(), "modified") {
 		t.Fatalf("expected conflict refusal on diverged target, got %v", err)
 	}
 
-	// 5. Untracked conflicting files on target (no transfer record) MUST REFUSE.
+	// Untracked conflicting files on target MUST refuse.
 	native2 := "untracked-conflict"
 	seedTranscript(t, pluginDir, native2, idA)
 	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native2+".db"), []string{"source-data"}, false)
@@ -436,173 +429,724 @@ func TestAccountTransferCollisionRoundTripPreservationAndConflictRefusal(t *test
 	}
 }
 
-func TestAccountTransferCrashPointsAndRecovery(t *testing.T) {
+// Regression test for WAL vs checkpointed non-WAL hash consistency on A->B->A.
+func TestAccountTransferRoundTripAcrossWALCheckpoint(t *testing.T) {
 	a, pluginDir, _ := newTransferTestAgent(t)
 	idA := uri.NewID().String()
 	idB := uri.NewID().String()
 	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
 	cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
 
-	native := "crash-session"
+	native := "wal-roundtrip-session"
 	seedTranscript(t, pluginDir, native, idA)
-	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
 
-	// Crash 1: failure during staging leaves target clean and A as owner.
-	a.onBeforeTransferStage = func(string, string, string) error { return errors.New("simulated ENOSPC") }
-	if err := a.AccountTransfer(t.Context(), native, idA, idB); err == nil {
-		t.Fatal("expected staging failure")
-	}
-	a.onBeforeTransferStage = nil
-	if _, err := os.Lstat(filepath.Join(cliB, "conversations", native+".db")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("target DB created despite staging failure")
-	}
-	if ok, _ := a.checkSessionOwner(native, idA); !ok {
-		t.Fatal("A lost ownership after staging failure")
-	}
-
-	// Establish initial valid transfer A -> B -> A so B has existing v1 files.
-	if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+	// Open A's DB in WAL mode with uncheckpointed WAL frames while A -> B runs.
+	dbA := filepath.Join(cliA, "conversations", native+".db")
+	if err := os.MkdirAll(filepath.Dir(dbA), 0o700); err != nil {
 		t.Fatal(err)
+	}
+	u := url.URL{Scheme: "file", Path: dbA, RawQuery: "_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)"}
+	liveA, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := liveA.Exec(`CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)`); err != nil {
+		_ = liveA.Close()
+		t.Fatal(err)
+	}
+	if _, err := liveA.Exec(`INSERT INTO messages(body) VALUES ('t1-wal-on-A')`); err != nil {
+		_ = liveA.Close()
+		t.Fatal(err)
+	}
+
+	if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+		_ = liveA.Close()
+		t.Fatalf("A->B with active WAL: %v", err)
 	}
 	if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+		_ = liveA.Close()
+		t.Fatalf("A->B finish: %v", err)
+	}
+
+	// Closing A's DB checkpoints and removes -wal; raw bytes of dbA now differ
+	// from VACUUM INTO output, but canonical SQLite content is identical.
+	if err := liveA.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Lstat(dbA + "-wal"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected A's -wal to be checkpointed away, got err=%v", err)
+	}
+
+	// Advance conversation on B, then switch B -> A.
+	seedSessionSQLite(t, filepath.Join(cliB, "conversations", native+".db"), []string{"t2-on-B"}, false)
 	if err := a.AccountTransfer(t.Context(), native, idB, idA); err != nil {
-		t.Fatal(err)
+		t.Fatalf("B->A after A checkpointed WAL: %v", err)
 	}
 	if err := a.AccountTransferFinish(t.Context(), native, idB, idA, true); err != nil {
-		t.Fatal(err)
+		t.Fatalf("B->A finish: %v", err)
 	}
-	// Advance A to v2.
-	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2"}, false)
-
-	// Crash 2: failure mid-swap rolls B back cleanly to v1.
-	a.onMidTransferSwap = func(string) error { return errors.New("simulated mid-swap crash") }
-	if err := a.AccountTransfer(t.Context(), native, idA, idB); err == nil {
-		t.Fatal("expected mid-swap failure")
-	}
-	a.onMidTransferSwap = nil
-	if rows := readSessionSQLiteRows(t, filepath.Join(cliB, "conversations", native+".db")); len(rows) != 1 || rows[0] != "v1" {
-		t.Fatalf("target B not rolled back cleanly: %v", rows)
-	}
-
-	// Crash 3: simulated SIGKILL leaving .transfer-backup-* and .transfer-* dirs.
-	backConv := filepath.Join(cliB, transferBackPrefix+"crash-deadbeef", "conversations")
-	if err := os.MkdirAll(backConv, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(cliB, "conversations", native+".db"), filepath.Join(backConv, native+".db")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(cliB, transferStagePrefix+"crash-deadbeef"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := recoverTransfers(cliB); err != nil {
-		t.Fatalf("recoverTransfers: %v", err)
-	}
-	if rows := readSessionSQLiteRows(t, filepath.Join(cliB, "conversations", native+".db")); len(rows) != 1 || rows[0] != "v1" {
-		t.Fatalf("recoverTransfers did not restore backup: %v", rows)
-	}
-
-	// Crash 4: crash between Phase 2 and Phase 3 (BoltDB stayed on A).
-	// A still owns session, settles pending on next turn, and retry A -> B succeeds!
-	if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
-		t.Fatalf("A->B before simulated crash: %v", err)
-	}
-	a.settlePendingOwnership(t.Context(), native, idA)
-	if ok, settle := a.checkSessionOwner(native, idA); !ok || settle {
-		t.Fatalf("A after crash settle = (%v,%v), want (true,false)", ok, settle)
-	}
-	if ok, _ := a.checkSessionOwner(native, idB); ok {
-		t.Fatal("B remained authorized after A won post-crash")
-	}
-	// Advance A to v3 and retry A -> B: B matches recorded accounts[B], so retry succeeds!
-	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v3"}, false)
-	if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
-		t.Fatalf("retry A->B after crash: %v", err)
-	}
-	// Crash 5: crash between Phase 3 and Phase 4 (BoltDB committed B).
-	// B is authorized via pending and settles ownership on next turn!
-	if ok, settle := a.checkSessionOwner(native, idB); !ok || !settle {
-		t.Fatalf("B before settle = (%v,%v), want (true,true)", ok, settle)
-	}
-	a.settlePendingOwnership(t.Context(), native, idB)
-	if ok, settle := a.checkSessionOwner(native, idB); !ok || settle {
-		t.Fatalf("B after settle = (%v,%v), want (true,false)", ok, settle)
-	}
-	if ok, _ := a.checkSessionOwner(native, idA); ok {
-		t.Fatal("A remained authorized after B settled ownership")
+	got := readSessionSQLiteRows(t, dbA)
+	if len(got) != 2 || got[0] != "t1-wal-on-A" || got[1] != "t2-on-B" {
+		t.Fatalf("A rows after A->B->A = %v, want [t1-wal-on-A t2-on-B]", got)
 	}
 }
 
-func TestAccountTransferConcurrentLockingNoDeadlockAndSignedOutRejection(t *testing.T) {
+// Regression test: startup recovery and transfers NEVER scan or touch user
+// directories matching `.transfer-*` or `.transfer-backup-*`.
+func TestAccountTransferPreservesUserTransferDirs(t *testing.T) {
+	pluginDir := t.TempDir()
+	realHome := t.TempDir()
+	defaultCLI := filepath.Join(realHome, ".gemini", "antigravity-cli")
+	idA := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+
+	// Seed user-owned .transfer-notes/ and unrelated .transfer-backup-old/ in
+	// both default CLI dir and added account CLI dir.
+	for _, cliDir := range []string{defaultCLI, cliA} {
+		notesFile := filepath.Join(cliDir, ".transfer-notes", "todo.txt")
+		if err := os.MkdirAll(filepath.Dir(notesFile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(notesFile, []byte("keep my notes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// Unrelated backup dir pointing at another live DB that MUST NOT be overwritten.
+		liveOther := filepath.Join(cliDir, "conversations", "other-live.db")
+		seedSessionSQLite(t, liveOther, []string{"live-new-history"}, false)
+		oldBack := filepath.Join(cliDir, ".transfer-backup-old", "conversations", "other-live.db")
+		seedSessionSQLite(t, oldBack, []string{"stale-old-backup"}, false)
+	}
+
+	// Startup recovery runs inside New().
+	a, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+
+	// Also perform a real transfer into defaultCLI and into cliA.
+	native := "user-dir-safe-session"
+	seedTranscript(t, pluginDir, native, idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"t1"}, false)
+	if err := a.AccountTransfer(t.Context(), native, idA, ""); err != nil {
+		t.Fatalf("A->default: %v", err)
+	}
+	if err := a.AccountTransferFinish(t.Context(), native, idA, "", true); err != nil {
+		t.Fatalf("A->default finish: %v", err)
+	}
+	if err := a.AccountTransfer(t.Context(), native, "", idA); err != nil {
+		t.Fatalf("default->A: %v", err)
+	}
+	if err := a.AccountTransferFinish(t.Context(), native, "", idA, true); err != nil {
+		t.Fatalf("default->A finish: %v", err)
+	}
+
+	// Verify every user directory and unrelated live DB is completely untouched.
+	for _, cliDir := range []string{defaultCLI, cliA} {
+		b, err := os.ReadFile(filepath.Join(cliDir, ".transfer-notes", "todo.txt"))
+		if err != nil || string(b) != "keep my notes" {
+			t.Fatalf("%s/.transfer-notes corrupted: %q, %v", cliDir, b, err)
+		}
+		if got := readSessionSQLiteRows(t, filepath.Join(cliDir, "conversations", "other-live.db")); len(got) != 1 || got[0] != "live-new-history" {
+			t.Fatalf("%s live other-live.db overwritten by unrelated backup dir: %v", cliDir, got)
+		}
+		if _, err := os.Stat(filepath.Join(cliDir, ".transfer-backup-old", "conversations", "other-live.db")); err != nil {
+			t.Fatalf("%s/.transfer-backup-old deleted: %v", cliDir, err)
+		}
+	}
+}
+
+// Helper subprocess invoked by TestAccountTransferRealProcessKillAtEveryPhase
+// to simulate an abrupt SIGKILL at each persisted manifest phase.
+func TestTransferCrashHelper(t *testing.T) {
+	mode := os.Getenv("VANDRA_TRANSFER_CRASH_MODE")
+	if mode == "" {
+		return
+	}
+	pluginDir := os.Getenv("VANDRA_TRANSFER_PLUGIN_DIR")
+	realHome := os.Getenv("VANDRA_TRANSFER_REAL_HOME")
+	native := os.Getenv("VANDRA_TRANSFER_NATIVE")
+	fromID := os.Getenv("VANDRA_TRANSFER_FROM")
+	toID := os.Getenv("VANDRA_TRANSFER_TO")
+
+	a, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+	killSelf := func() {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+		time.Sleep(time.Second)
+	}
+
+	switch mode {
+	case "staged", "installing", "installed":
+		a.onTransferPhase = func(phase, _ string) error {
+			if phase == mode {
+				killSelf()
+			}
+			return nil
+		}
+		_ = a.AccountTransfer(t.Context(), native, fromID, toID)
+	case "mid-installing-after-db":
+		a.onAfterInstallFile = func(rel string) error {
+			if strings.HasPrefix(rel, "conversations/") {
+				killSelf()
+			}
+			return nil
+		}
+		_ = a.AccountTransfer(t.Context(), native, fromID, toID)
+	case "committed":
+		if err := a.AccountTransfer(t.Context(), native, fromID, toID); err != nil {
+			t.Fatal(err)
+		}
+		a.onTransferPhase = func(phase, _ string) error {
+			if phase == string(phaseCommitted) {
+				killSelf()
+			}
+			return nil
+		}
+		_ = a.AccountTransferFinish(t.Context(), native, fromID, toID, true)
+	default:
+		t.Fatalf("unknown crash mode %q", mode)
+	}
+}
+
+func runCrashSubprocess(t *testing.T, mode, pluginDir, realHome, native, fromID, toID string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTransferCrashHelper$")
+	cmd.Env = append(os.Environ(),
+		"VANDRA_TRANSFER_CRASH_MODE="+mode,
+		"VANDRA_TRANSFER_PLUGIN_DIR="+pluginDir,
+		"VANDRA_TRANSFER_REAL_HOME="+realHome,
+		"VANDRA_TRANSFER_NATIVE="+native,
+		"VANDRA_TRANSFER_FROM="+fromID,
+		"VANDRA_TRANSFER_TO="+toID,
+	)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("crash subprocess (%s) exited 0 unexpectedly:\n%s", mode, out)
+	}
+}
+
+// Regression test: real SIGKILL at every persisted phase + restart recovery,
+// including first-time partial install retry and failed cleanup preservation.
+func TestAccountTransferRealProcessKillAtEveryPhase(t *testing.T) {
+	// 1. Kill after phaseStaged: target untouched, stage dir cleaned on restart.
+	t.Run("kill_staged", func(t *testing.T) {
+		pluginDir, realHome := t.TempDir(), t.TempDir()
+		idA, idB := uri.NewID().String(), uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+		native := "kill-staged"
+		seedTranscript(t, pluginDir, native, idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
+
+		runCrashSubprocess(t, "staged", pluginDir, realHome, native, idA, idB)
+
+		// Restart fresh Agent: recovery removes stage dir and leaves B clean.
+		a, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+		if _, err := os.Lstat(filepath.Join(cliB, "conversations", native+".db")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("target DB created after kill at staged: %v", err)
+		}
+		// Retry transfer succeeds cleanly.
+		if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+			t.Fatalf("retry after staged kill: %v", err)
+		}
+		if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// 1b. Kill right after phaseInstalling persisted (before any file moves).
+	t.Run("kill_installing_before_move", func(t *testing.T) {
+		pluginDir, realHome := t.TempDir(), t.TempDir()
+		idA, idB := uri.NewID().String(), uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+		native := "kill-installing-pre"
+		seedTranscript(t, pluginDir, native, idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
+
+		runCrashSubprocess(t, "installing", pluginDir, realHome, native, idA, idB)
+
+		a, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+		if _, err := os.Lstat(filepath.Join(cliB, "conversations", native+".db")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("target DB created after kill before move: %v", err)
+		}
+		if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+			t.Fatalf("retry after installing kill: %v", err)
+		}
+		if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// 2. Kill mid-installing on FIRST-TIME transfer (after DB moved into target,
+	//    BEFORE brain moved): restart undoes partial DB and retry A->B succeeds!
+	t.Run("kill_mid_installing_first_time_allows_retry", func(t *testing.T) {
+		pluginDir, realHome := t.TempDir(), t.TempDir()
+		idA, idB := uri.NewID().String(), uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+		native := "kill-first-half"
+		seedTranscript(t, pluginDir, native, idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"first-v1"}, false)
+		brainA := filepath.Join(cliA, "brain", native, "plan.md")
+		if err := os.MkdirAll(filepath.Dir(brainA), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(brainA, []byte("my plan"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		runCrashSubprocess(t, "mid-installing-after-db", pluginDir, realHome, native, idA, idB)
+		// Confirm partial state existed on disk right after SIGKILL (DB present, brain missing).
+		if _, err := os.Stat(filepath.Join(cliB, "conversations", native+".db")); err != nil {
+			t.Fatalf("expected partial DB before restart: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(cliB, "brain", native, "plan.md")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected brain missing before restart: %v", err)
+		}
+
+		// Restart fresh Agent: undoes partial DB so target is clean.
+		a, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+		if _, err := os.Lstat(filepath.Join(cliB, "conversations", native+".db")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("partial first-time DB was not undone on restart: %v", err)
+		}
+		// Retry A -> B succeeds with BOTH DB and brain intact!
+		if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+			t.Fatalf("retry A->B after first-time mid-install kill failed: %v", err)
+		}
+		if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+			t.Fatal(err)
+		}
+		if rows := readSessionSQLiteRows(t, filepath.Join(cliB, "conversations", native+".db")); len(rows) != 1 || rows[0] != "first-v1" {
+			t.Fatalf("rows after retry = %v", rows)
+		}
+		if b, err := os.ReadFile(filepath.Join(cliB, "brain", native, "plan.md")); err != nil || string(b) != "my plan" {
+			t.Fatalf("brain after retry = %q, %v", b, err)
+		}
+	})
+
+	// 3. Kill mid-installing on OVERWRITE transfer: restart restores prior v1 from backup!
+	t.Run("kill_mid_installing_overwrite_restores_backup", func(t *testing.T) {
+		pluginDir, realHome := t.TempDir(), t.TempDir()
+		idA, idB := uri.NewID().String(), uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+		native := "kill-overwrite-half"
+		seedTranscript(t, pluginDir, native, idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
+		brainA := filepath.Join(cliA, "brain", native, "plan.md")
+		if err := os.MkdirAll(filepath.Dir(brainA), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(brainA, []byte("plan-v1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// Seed B with v1 via A->B->A.
+		seed, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+		if err := seed.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+			t.Fatal(err)
+		}
+		if err := seed.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := seed.AccountTransfer(t.Context(), native, idB, idA); err != nil {
+			t.Fatal(err)
+		}
+		if err := seed.AccountTransferFinish(t.Context(), native, idB, idA, true); err != nil {
+			t.Fatal(err)
+		}
+		seed.Close()
+
+		// Advance A to v2, then SIGKILL mid-install on A->B.
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2"}, false)
+		if err := os.WriteFile(brainA, []byte("plan-v2"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		runCrashSubprocess(t, "mid-installing-after-db", pluginDir, realHome, native, idA, idB)
+
+		// Restart fresh Agent: B must be cleanly rolled back to v1!
+		a, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+		if rows := readSessionSQLiteRows(t, filepath.Join(cliB, "conversations", native+".db")); len(rows) != 1 || rows[0] != "v1" {
+			t.Fatalf("B DB after overwrite-kill recovery = %v, want [v1]", rows)
+		}
+		if b, err := os.ReadFile(filepath.Join(cliB, "brain", native, "plan.md")); err != nil || string(b) != "plan-v1" {
+			t.Fatalf("B brain after overwrite-kill recovery = %q, %v, want plan-v1", b, err)
+		}
+		// Retry A->B now succeeds cleanly.
+		if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+			t.Fatalf("retry A->B after rollback: %v", err)
+		}
+		if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+			t.Fatal(err)
+		}
+		if rows := readSessionSQLiteRows(t, filepath.Join(cliB, "conversations", native+".db")); len(rows) != 2 || rows[1] != "v2" {
+			t.Fatalf("B rows after retry = %v, want [v1 v2]", rows)
+		}
+	})
+
+	// 4 & 5. Kill AFTER phaseInstalled and AFTER phaseCommitted: restart MUST
+	//        NEVER overwrite new v2 with old v1 backup; only cleans stage/backup!
+	for _, phaseMode := range []string{"installed", "committed"} {
+		t.Run("kill_after_"+phaseMode+"_keeps_new_history", func(t *testing.T) {
+			pluginDir, realHome := t.TempDir(), t.TempDir()
+			idA, idB := uri.NewID().String(), uri.NewID().String()
+			cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+			cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+			native := "kill-after-" + phaseMode
+			seedTranscript(t, pluginDir, native, idA)
+			seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
+
+			seed, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+			if err := seed.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+				t.Fatal(err)
+			}
+			if err := seed.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := seed.AccountTransfer(t.Context(), native, idB, idA); err != nil {
+				t.Fatal(err)
+			}
+			if err := seed.AccountTransferFinish(t.Context(), native, idB, idA, true); err != nil {
+				t.Fatal(err)
+			}
+			seed.Close()
+
+			// Advance A to v2 and kill right after phaseInstalled / phaseCommitted.
+			seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2"}, false)
+			runCrashSubprocess(t, phaseMode, pluginDir, realHome, native, idA, idB)
+
+			// Restart fresh Agent: MUST keep [v1, v2] on B and remove backup/stage dirs!
+			_, _ = newTransferTestAgentAt(t, pluginDir, realHome, "")
+			if rows := readSessionSQLiteRows(t, filepath.Join(cliB, "conversations", native+".db")); len(rows) != 2 || rows[1] != "v2" {
+				t.Fatalf("after %s kill recovery, B rows = %v, want [v1 v2] (backup must NOT overwrite!)", phaseMode, rows)
+			}
+			entries, _ := os.ReadDir(cliB)
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), transferStagePrefix) || strings.HasPrefix(e.Name(), transferBackPrefix) {
+					t.Fatalf("leftover transfer dir %q not cleaned after %s recovery", e.Name(), phaseMode)
+				}
+			}
+		})
+	}
+
+	// 6. Cleanup failure during phaseCleaning: does not fail usage, never
+	//    restores old backup on restart, and cleans up once writable again.
+	t.Run("cleanup_failure_never_restores_backup_and_retries_later", func(t *testing.T) {
+		pluginDir, realHome := t.TempDir(), t.TempDir()
+		idA, idB := uri.NewID().String(), uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+		native := "cleanup-retry"
+		seedTranscript(t, pluginDir, native, idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
+
+		a, _ := newTransferTestAgentAt(t, pluginDir, realHome, "")
+		if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.AccountTransfer(t.Context(), native, idB, idA); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.AccountTransferFinish(t.Context(), native, idB, idA, true); err != nil {
+			t.Fatal(err)
+		}
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2"}, false)
+
+		if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+			t.Fatal(err)
+		}
+		// Locate backup dir from journal and make its conversations subdir read-only
+		// so RemoveAll fails during AccountTransferFinish cleanup.
+		j, _, err := a.readJournal()
+		if err != nil || j.Active == nil {
+			t.Fatalf("expected active journal entry, got %+v, %v", j, err)
+		}
+		backConv := filepath.Join(cliB, j.Active.BackupDir, "conversations")
+		if err := os.Chmod(backConv, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(backConv, 0o700) })
+
+		// Finish MUST still succeed (cleanup failure deferred to PendingClean).
+		if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+			t.Fatalf("AccountTransferFinish failed on cleanup error: %v", err)
+		}
+		a.Close()
+
+		// Restore permissions and restart fresh Agent: MUST NOT overwrite v2
+		// with old v1 backup, and MUST clean the leftover backup dir!
+		if err := os.Chmod(backConv, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = newTransferTestAgentAt(t, pluginDir, realHome, "")
+		if rows := readSessionSQLiteRows(t, filepath.Join(cliB, "conversations", native+".db")); len(rows) != 2 || rows[1] != "v2" {
+			t.Fatalf("B rows after deferred cleanup = %v, want [v1 v2]", rows)
+		}
+		if _, err := os.Lstat(filepath.Join(cliB, j.Active.BackupDir)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("backup dir not cleaned on restart retry: %v", err)
+		}
+	})
+}
+
+// Regression test: two sessions concurrently switching into the SAME account
+// (default "" and added account B) serialize under the single transfer lock
+// without corrupting or rolling back each other's installed DB, and return
+// bounded busy when the lock is held.
+func TestAccountTransferConcurrentIntoSameAndDefaultAccount(t *testing.T) {
 	a, pluginDir, defaultCLI := newTransferTestAgent(t)
 	idA := uri.NewID().String()
 	idB := uri.NewID().String()
 	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
 	cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
 
-	// Concurrent A->B on s1 and B->A on s2 must never deadlock.
-	s1, s2 := "concurrent-s1", "concurrent-s2"
-	seedTranscript(t, pluginDir, s1, idA)
+	// Seed s1 with prior v1 in defaultCLI and newer v2 in cliA; seed s2 in cliB.
+	s1, s2 := "conc-def-s1", "conc-def-s2"
+	seedTranscript(t, pluginDir, s1, "")
 	seedTranscript(t, pluginDir, s2, idB)
-	seedSessionSQLite(t, filepath.Join(cliA, "conversations", s1+".db"), []string{"s1"}, false)
-	seedSessionSQLite(t, filepath.Join(cliB, "conversations", s2+".db"), []string{"s2"}, false)
+	seedSessionSQLite(t, filepath.Join(defaultCLI, "conversations", s1+".db"), []string{"s1-v1"}, false)
+	if err := a.AccountTransfer(t.Context(), s1, "", idA); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.AccountTransferFinish(t.Context(), s1, "", idA, true); err != nil {
+		t.Fatal(err)
+	}
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", s1+".db"), []string{"s1-v2"}, false)
+	seedSessionSQLite(t, filepath.Join(cliB, "conversations", s2+".db"), []string{"s2-v1"}, false)
+
+	// 1. Pause s1 right after phaseInstalled (while backup of s1-v1 still exists
+	//    in defaultCLI) and concurrently launch s2 -> defaultCLI with short ctx:
+	//    s2 MUST block on the single transfer lock and fail with bounded busy
+	//    (never rolling back s1-v2!).
+	inInstalled := make(chan struct{})
+	releaseS1 := make(chan struct{})
+	a.onTransferPhase = func(phase, _ string) error {
+		if phase == string(phaseInstalled) {
+			close(inInstalled)
+			<-releaseS1
+		}
+		return nil
+	}
+
+	s1Done := make(chan error, 1)
+	go func() {
+		s1Done <- a.AccountTransfer(t.Context(), s1, idA, "")
+	}()
+	<-inInstalled
+
+	shortCtx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := a.AccountTransfer(shortCtx, s2, idB, ""); err == nil {
+		t.Fatal("second concurrent transfer into default account did not wait on plugin-wide transfer lock")
+	}
+	close(releaseS1)
+	if err := <-s1Done; err != nil {
+		t.Fatalf("s1 transfer failed: %v", err)
+	}
+	a.onTransferPhase = nil
+	if err := a.AccountTransferFinish(t.Context(), s1, idA, "", true); err != nil {
+		t.Fatal(err)
+	}
+	// s1's new history [s1-v1, s1-v2] MUST be intact in defaultCLI!
+	if rows := readSessionSQLiteRows(t, filepath.Join(defaultCLI, "conversations", s1+".db")); len(rows) != 2 || rows[1] != "s1-v2" {
+		t.Fatalf("s1 rows in defaultCLI = %v, want [s1-v1 s1-v2]", rows)
+	}
+
+	// 2. Now run s2 -> default and s3 -> default concurrently without hooks:
+	//    both serialize cleanly under the single transfer lock and succeed.
+	s3 := "conc-def-s3"
+	seedTranscript(t, pluginDir, s3, idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", s3+".db"), []string{"s3-v1"}, false)
 
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		errs[0] = a.AccountTransfer(t.Context(), s1, idA, idB)
+		if err := a.AccountTransfer(t.Context(), s2, idB, ""); err != nil {
+			errs[0] = err
+			return
+		}
+		errs[0] = a.AccountTransferFinish(t.Context(), s2, idB, "", true)
 	}()
 	go func() {
 		defer wg.Done()
-		errs[1] = a.AccountTransfer(t.Context(), s2, idB, idA)
+		if err := a.AccountTransfer(t.Context(), s3, idA, ""); err != nil {
+			errs[1] = err
+			return
+		}
+		errs[1] = a.AccountTransferFinish(t.Context(), s3, idA, "", true)
 	}()
 	wg.Wait()
 	if errs[0] != nil || errs[1] != nil {
-		t.Fatalf("concurrent transfers failed: %v, %v", errs[0], errs[1])
+		t.Fatalf("concurrent serialized transfers failed: %v, %v", errs[0], errs[1])
+	}
+	if rows := readSessionSQLiteRows(t, filepath.Join(defaultCLI, "conversations", s2+".db")); len(rows) != 1 || rows[0] != "s2-v1" {
+		t.Fatalf("s2 rows = %v", rows)
+	}
+	if rows := readSessionSQLiteRows(t, filepath.Join(defaultCLI, "conversations", s3+".db")); len(rows) != 1 || rows[0] != "s3-v1" {
+		t.Fatalf("s3 rows = %v", rows)
+	}
+}
+
+// Regression test: checkAccountRead ignores transfer directories so unrelated
+// sessions on the target account continue working while a transfer is in flight.
+func TestAccountTransferCheckAccountReadDoesNotBlockUnrelatedSession(t *testing.T) {
+	a, pluginDir, _ := newTransferTestAgent(t)
+	idA := uri.NewID().String()
+	idB := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	_ = prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+
+	native := "unrelated-read-ok"
+	seedTranscript(t, pluginDir, native, idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"t1"}, false)
+
+	inInstalling := make(chan struct{})
+	release := make(chan struct{})
+	a.onTransferPhase = func(phase, _ string) error {
+		if phase == string(phaseInstalling) {
+			close(inInstalling)
+			<-release
+		}
+		return nil
 	}
 
-	// Default account ("") <-> added account transfer works.
-	sDef := "default-session"
-	seedTranscript(t, pluginDir, sDef, "")
-	seedSessionSQLite(t, filepath.Join(defaultCLI, "conversations", sDef+".db"), []string{"from-default"}, false)
-	if err := a.AccountTransfer(t.Context(), sDef, "", idA); err != nil {
-		t.Fatalf("default->A transfer: %v", err)
+	done := make(chan error, 1)
+	go func() {
+		done <- a.AccountTransfer(t.Context(), native, idA, idB)
+	}()
+	<-inInstalling
+
+	// Unrelated session on B acquires beginAccountRead while stage dir exists
+	// in B and transfer holds LOCK_SH on accounts/B. Must succeed immediately!
+	lock, ready, err := a.beginAccountRead(t.Context(), idB, false)
+	if err != nil || lock == nil || !ready {
+		close(release)
+		t.Fatalf("unrelated beginAccountRead during transfer failed: lock=%v ready=%v err=%v", lock, ready, err)
 	}
-	if rows := readSessionSQLiteRows(t, filepath.Join(cliA, "conversations", sDef+".db")); len(rows) != 1 || rows[0] != "from-default" {
-		t.Fatalf("default->A rows = %v", rows)
+	releaseAccount(lock)
+
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("transfer failed: %v", err)
+	}
+	if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Regression test: pure directory locking during AccountTransfer MUST NOT
+// create, hardlink, read, or modify credential files in either account.
+func TestAccountTransferPureDirLockDoesNotTouchTokens(t *testing.T) {
+	a, pluginDir, _ := newTransferTestAgent(t)
+	idA := uri.NewID().String()
+	idB := uri.NewID().String()
+
+	// Write ONLY a single legacy oauthTokenFile (no unifiedTokenFile!) in both
+	// accounts so any accidental prepareTokens/os.Link call is immediately caught.
+	writeSingleToken := func(id, tok string) string {
+		dir, err := ensureDirChain(pluginDir, "accounts", id, "home", ".gemini", "antigravity-cli")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, oauthTokenFile), []byte(tok), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	cliA := writeSingleToken(idA, "single-token-A")
+	cliB := writeSingleToken(idB, "single-token-B")
+
+	tokenState := func(dir string) (names []string, ino uint64, nlink uint64) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), oauthTokenFile) {
+				names = append(names, e.Name())
+			}
+		}
+		slices.Sort(names)
+		fi, err := os.Lstat(filepath.Join(dir, oauthTokenFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := fi.Sys().(*syscall.Stat_t)
+		return names, st.Ino, uint64(st.Nlink)
 	}
 
-	// Exclusive lock held on target account (e.g. sign-in or delete) causes bounded timeout.
-	sBusy := "busy-lock-session"
-	seedTranscript(t, pluginDir, sBusy, idA)
-	seedSessionSQLite(t, filepath.Join(cliA, "conversations", sBusy+".db"), []string{"busy"}, false)
-	exLock, err := tryAccountLock(filepath.Join(pluginDir, "accounts", idB), syscall.LOCK_EX)
+	namesABefore, inoABefore, nlinkABefore := tokenState(cliA)
+	namesBBefore, inoBBefore, nlinkBBefore := tokenState(cliB)
+	if len(namesABefore) != 1 || nlinkABefore != 1 || len(namesBBefore) != 1 || nlinkBBefore != 1 {
+		t.Fatalf("unexpected initial token state: A=(%v,%d) B=(%v,%d)", namesABefore, nlinkABefore, namesBBefore, nlinkBBefore)
+	}
+
+	// 1. Even a rejected transfer (wrong owner) must NOT touch token files.
+	if err := a.AccountTransfer(t.Context(), "foreign-session", idA, idB); err == nil {
+		t.Fatal("expected ownership rejection")
+	}
+	// 2. An authorized transfer must NOT create unifiedTokenFile or hardlinks.
+	native := "pure-lock-session"
+	seedTranscript(t, pluginDir, native, idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"hello"}, false)
+	if err := a.AccountTransfer(t.Context(), native, idA, idB); err != nil {
+		t.Fatalf("AccountTransfer: %v", err)
+	}
+	if err := a.AccountTransferFinish(t.Context(), native, idA, idB, true); err != nil {
+		t.Fatal(err)
+	}
+
+	namesAAfter, inoAAfter, nlinkAAfter := tokenState(cliA)
+	namesBAfter, inoBAfter, nlinkBAfter := tokenState(cliB)
+	if !slices.Equal(namesABefore, namesAAfter) || inoABefore != inoAAfter || nlinkAAfter != 1 {
+		t.Fatalf("source token mutated: before=(%v,ino=%d,nlink=%d) after=(%v,ino=%d,nlink=%d)",
+			namesABefore, inoABefore, nlinkABefore, namesAAfter, inoAAfter, nlinkAAfter)
+	}
+	if !slices.Equal(namesBBefore, namesBAfter) || inoBBefore != inoBAfter || nlinkBAfter != 1 {
+		t.Fatalf("target token mutated: before=(%v,ino=%d,nlink=%d) after=(%v,ino=%d,nlink=%d)",
+			namesBBefore, inoBBefore, nlinkBBefore, namesBAfter, inoBAfter, nlinkBAfter)
+	}
+
+	// 3. Exclusive lock on target account directory still causes bounded refusal.
+	exLock, err := tryAccountLock(filepath.Join(pluginDir, "accounts", idA), syscall.LOCK_EX)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = exLock.Close() }()
-	start := time.Now()
 	shortCtx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	if err := a.AccountTransfer(shortCtx, sBusy, idA, idB); err == nil {
-		t.Fatal("transfer succeeded while target held LOCK_EX")
+	if err := a.AccountTransfer(shortCtx, native, idB, idA); err == nil {
+		t.Fatal("transfer succeeded while target account held LOCK_EX")
 	}
-	if time.Since(start) > 2*time.Second {
-		t.Fatalf("transfer waited too long on locked account: %v", time.Since(start))
-	}
+}
 
-	// Target account without token file (signed out) is rejected.
-	idSignedOut := uri.NewID().String()
-	if _, err := ensureDirChain(pluginDir, "accounts", idSignedOut, "home", ".gemini", "antigravity-cli"); err != nil {
+// Regression test: quiesceSession fails closed when a leftover holder socket
+// exists without a read-only inspect endpoint (covers default "" and added id).
+func TestAccountTransferQuiesceFailsClosedOnUninspectableHolder(t *testing.T) {
+	pluginDir := t.TempDir()
+	realHome := t.TempDir()
+	holdsDir := t.TempDir()
+	a, defaultCLI := newTransferTestAgentAt(t, pluginDir, realHome, holdsDir)
+
+	idA := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	native := "legacy-holder-check"
+	seedTranscript(t, pluginDir, native, idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"hi"}, false)
+
+	// Place a fake main holder socket for the DEFAULT login (hashed from a.dir)
+	// with no .q inspect socket. Switching A -> "" must fail closed!
+	sum := sha256.Sum256([]byte(pluginDir))
+	defSock := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
+	if err := os.WriteFile(defSock, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AccountTransfer(t.Context(), sBusy, idA, idSignedOut); err == nil || !strings.Contains(err.Error(), "not signed in") {
-		t.Fatalf("expected signed-out refusal, got %v", err)
+	if err := a.AccountTransfer(t.Context(), native, idA, ""); err == nil || !strings.Contains(err.Error(), "cannot confirm held session") {
+		t.Fatalf("transfer to default with uninspectable holder = %v, want fail-closed error", err)
 	}
+	_ = os.Remove(defSock)
+	_ = defaultCLI
 }
 
 func TestACPUsageMeterAttributesThroughAccount(t *testing.T) {

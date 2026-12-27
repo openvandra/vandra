@@ -456,3 +456,62 @@ func TestProvidersUseSwitchesSessionAccount(t *testing.T) {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }
+
+func TestProvidersUseDisambiguatesOwnAndDefaultNames(t *testing.T) {
+	rowsJSON, _ := json.Marshal([]app.ProviderInfo{
+		{ID: "acct-own-id", Name: "own", Kind: "agent_account", Local: true, Agent: "agy-acp"},
+		{ID: "acct-def-id", Name: "default", Kind: "agent_account", Local: true, Agent: "agy-acp"},
+	})
+	var calls []*apppb.UpdateSession
+	cli := providerClient{
+		ask: func(_, _ string) (string, error) { return string(rowsJSON), nil },
+		call: func(_, method string, req []byte) ([]byte, error) {
+			if method != "session.update" {
+				t.Fatalf("unexpected method %q", method)
+			}
+			var u apppb.UpdateSession
+			if err := protojson.Unmarshal(req, &u); err != nil {
+				t.Fatal(err)
+			}
+			calls = append(calls, &u)
+			return []byte("{}"), nil
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	// 1. Account literally named "own" must select that account, NOT default sign-in.
+	if err := runProvidersIO(t.Context(), []string{"use", "--dir", t.TempDir(), "sess-1", "own"}, strings.NewReader(""), &stdout, &stderr, cli); err != nil {
+		t.Fatalf("providers use own: %v", err)
+	}
+	if len(calls) != 1 || calls[0].GetProvider() != "acct-own-id" {
+		t.Fatalf("own resolved to %+v, want acct-own-id", calls)
+	}
+
+	// 2. Bare "default" when an account is named "default" must fail with explicit disambiguation.
+	if err := runProvidersIO(t.Context(), []string{"use", "--dir", t.TempDir(), "sess-1", "default"}, strings.NewReader(""), &stdout, &stderr, cli); err == nil || !strings.Contains(err.Error(), "--default") || !strings.Contains(err.Error(), "acct-def-id") {
+		t.Fatalf("ambiguous default err = %v, want disambiguation mentioning --default and acct-def-id", err)
+	}
+
+	// 3. --default unambiguously selects the agent's default sign-in.
+	stdout.Reset()
+	if err := runProvidersIO(t.Context(), []string{"use", "--dir", t.TempDir(), "--default", "sess-1"}, strings.NewReader(""), &stdout, &stderr, cli); err != nil {
+		t.Fatalf("providers use --default: %v", err)
+	}
+	if len(calls) != 2 || calls[1].Provider == nil || calls[1].GetProvider() != "" {
+		t.Fatalf("--default call = %+v, want empty provider", calls[1])
+	}
+
+	// 4. Passing the account's ID unambiguously selects the account named "default".
+	stdout.Reset()
+	if err := runProvidersIO(t.Context(), []string{"use", "--dir", t.TempDir(), "sess-1", "acct-def-id"}, strings.NewReader(""), &stdout, &stderr, cli); err != nil {
+		t.Fatalf("providers use acct-def-id: %v", err)
+	}
+	if len(calls) != 3 || calls[2].GetProvider() != "acct-def-id" {
+		t.Fatalf("acct-def-id call = %+v, want acct-def-id", calls[2])
+	}
+
+	// 5. Combining --default with a positional target is rejected.
+	if err := runProvidersIO(t.Context(), []string{"use", "--dir", t.TempDir(), "--default", "sess-1", "acct-def-id"}, strings.NewReader(""), &stdout, &stderr, cli); err == nil {
+		t.Fatal("accepted --default with positional target")
+	}
+}
