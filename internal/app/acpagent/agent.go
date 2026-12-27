@@ -126,6 +126,9 @@ type Agent struct {
 	mu       sync.Mutex
 	proc     *proc
 	inFlight int
+	// closing, if set, is closed once the program StopIfIdle is ending has
+	// ended.
+	closing chan struct{}
 	// cur is proc, read without waiting for a program starting.
 	cur  atomic.Pointer[proc]
 	held holdsState
@@ -202,7 +205,9 @@ func (a *Agent) Process(ctx context.Context) (*acp.Process, error) {
 }
 
 func (a *Agent) process(ctx context.Context) (*proc, error) {
-	a.mu.Lock()
+	if err := a.lockStopped(ctx); err != nil {
+		return nil, err
+	}
 	defer a.mu.Unlock()
 	if a.proc != nil {
 		select {
@@ -257,6 +262,21 @@ func (a *Agent) Close() {
 	a.cleanupHolds()
 }
 
+// Running reports whether the agent currently has a live program attached.
+func (a *Agent) Running() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.proc == nil {
+		return false
+	}
+	select {
+	case <-a.proc.p.Done():
+		return false
+	default:
+		return true
+	}
+}
+
 // Busy reports whether the agent has any in-flight turn or activity,
 // unclaimed detached turn, or active session sink.
 func (a *Agent) Busy() bool {
@@ -281,13 +301,23 @@ func (a *Agent) StopIfIdle() bool {
 		return false
 	}
 	p := a.proc
+	if p == nil {
+		a.mu.Unlock()
+		return true
+	}
+	stopped := make(chan struct{})
+	a.closing = stopped
 	a.proc = nil
 	a.cur.Store(nil)
 	a.mu.Unlock()
-	if p != nil {
-		p.open.closeMCP()
-		p.p.Close()
-	}
+	defer func() {
+		a.mu.Lock()
+		a.closing = nil
+		a.mu.Unlock()
+		close(stopped)
+	}()
+	p.open.closeMCP()
+	p.p.Close()
 	return true
 }
 
@@ -305,7 +335,10 @@ func (a *Agent) CloseSession(ctx context.Context, native string) error {
 	if _, left := a.left.Load(native); left {
 		return errors.New("acpagent: the session is busy")
 	}
-	a.mu.Lock()
+	// A program still ending may be writing this session yet.
+	if err := a.lockStopped(ctx); err != nil {
+		return err
+	}
 	if a.heldBusyNativeLocked(native) {
 		a.mu.Unlock()
 		return errors.New("acpagent: the session is busy")
@@ -348,6 +381,25 @@ func (a *Agent) CloseSession(ctx context.Context, native string) error {
 	// Release any lingering SQLite/presence handles when no other turn uses the process.
 	a.StopIfIdle()
 	return nil
+}
+
+// lockStopped locks a.mu once no program is being ended by StopIfIdle, so a
+// new turn neither attaches to a program on its way out nor starts a second
+// one beside it. The caller unlocks a.mu unless an error is returned.
+func (a *Agent) lockStopped(ctx context.Context) error {
+	for {
+		a.mu.Lock()
+		stopped := a.closing
+		if stopped == nil {
+			return nil
+		}
+		a.mu.Unlock()
+		select {
+		case <-stopped:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (a *Agent) enterTurn() func() {

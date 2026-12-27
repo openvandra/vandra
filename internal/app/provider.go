@@ -400,16 +400,13 @@ func (a *App) saveProviderAt(tx state.Tx, m *apppb.SaveProvider, at int64) error
 	case old.GetNoKey() && !m.GetNoKey() && secret == "" && m.GetKind() != apppb.ProviderKind_PROVIDER_KIND_BRIDGE:
 		return invalid("a provider taking a key needs it")
 	}
-	if old == nil {
-		total, agentAccounts, err := a.providerRowCounts(m.GetAgent())
+	if old == nil && !isLocalAgentAccount(m.GetKind()) {
+		total, err := a.nonAccountProviderCount()
 		if err != nil {
 			return err
 		}
 		if total >= maxProviders || a.providerCount() >= maxProviders {
 			return invalid("a Node keeps at most 32 providers")
-		}
-		if isLocalAgentAccount(m.GetKind()) && agentAccounts >= maxAgentAccounts {
-			return invalid("an agent keeps at most 8 local accounts")
 		}
 	}
 	if m.GetKind() == apppb.ProviderKind_PROVIDER_KIND_BRIDGE && (old == nil || old.GetKind() != m.GetKind()) {

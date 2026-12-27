@@ -1958,3 +1958,43 @@ func TestAccountModelReadsDoNotStartAProcess(t *testing.T) {
 		t.Fatalf("process starts before %v, after %v", before, after)
 	}
 }
+
+func TestColdDiscoveryProbeStopsProcess(t *testing.T) {
+	realHome := t.TempDir()
+	pluginDir := t.TempDir()
+	idCold := uri.NewID().String()
+	idWarm := uri.NewID().String()
+	writeSyntheticToken(t, filepath.Join(pluginDir, "accounts", idCold, "home"), "cold@example.com", "cold-tok")
+	writeSyntheticToken(t, filepath.Join(pluginDir, "accounts", idWarm, "home"), "warm@example.com", "warm-tok")
+
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+	a.idleAfter = time.Hour
+
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "def", Cwd: t.TempDir()}, app.Prompt{Text: "hello"}, &output{}); err != nil {
+		t.Fatalf("default turn: %v", err)
+	}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "warm", Cwd: t.TempDir(), Provider: accountProvider(idWarm)}, app.Prompt{Text: "hello"}, &output{}); err != nil {
+		t.Fatalf("warm turn: %v", err)
+	}
+
+	resCold, err := a.AccountProbe(ctx(t), idCold, true)
+	if err != nil || resCold.GetSignedOut() || len(resCold.GetModels()) == 0 {
+		t.Fatalf("cold AccountProbe = (%+v, %v)", resCold, err)
+	}
+	rtCold, err := a.existingRuntime(accountProvider(idCold))
+	if err != nil || rtCold == nil || rtCold.acp.Running() {
+		t.Fatalf("cold discovery probe left agy acp process running: rt=%v err=%v", rtCold, err)
+	}
+
+	resWarm, err := a.AccountProbe(ctx(t), idWarm, true)
+	if err != nil || resWarm.GetSignedOut() {
+		t.Fatalf("warm AccountProbe = (%+v, %v)", resWarm, err)
+	}
+	rtWarm, err := a.existingRuntime(accountProvider(idWarm))
+	if err != nil || rtWarm == nil || !rtWarm.acp.Running() {
+		t.Fatalf("warm account probe unexpectedly closed warm process: rt=%v err=%v", rtWarm, err)
+	}
+	if !a.defaultRT.acp.Running() {
+		t.Fatal("default login process was unexpectedly closed")
+	}
+}

@@ -97,7 +97,7 @@ func (p *planReads) archived(session string) {
 	}
 }
 
-func (p *planReads) next(ctx context.Context, planID string) (context.Context, string, bool) {
+func (p *planReads) next(ctx context.Context, planID string, queued bool) (context.Context, string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	read := p.plans[planID]
@@ -112,12 +112,20 @@ func (p *planReads) next(ctx context.Context, planID string) (context.Context, s
 		return nil, "", false
 	}
 	afterTurn := !read.manual
-	timeout := planReadTimeout
 	if afterTurn {
 		read.current, read.pending = read.pending, nil
-		timeout += planLaterMax
 	}
 	read.manual = false
+	if queued {
+		// Queued local-account reads wait for a slot before starting their
+		// per-call timeout, so only cancellation applies while waiting.
+		ctx, read.cancel = context.WithCancel(ctx)
+		return ctx, read.version, afterTurn
+	}
+	timeout := planReadTimeout
+	if afterTurn {
+		timeout += planLaterMax
+	}
 	ctx, read.cancel = context.WithTimeout(ctx, timeout)
 	return ctx, read.version, afterTurn
 }
@@ -146,8 +154,17 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 	}); err != nil {
 		return nil, err
 	}
+	type homeJob struct {
+		agent, version string
+	}
+	type accountJob struct {
+		agent, provider, version string
+	}
 	mode := &apppb.Antigravity{}
+	var homeJobs []homeJob
+	var accountJobs []accountJob
 	if err := q.a.update(ctx, func(tx state.Tx) error {
+		homeJobs, accountJobs = nil, nil
 		b, ok, err := tx.Get(antigravity, antigravityID)
 		if err != nil {
 			return err
@@ -178,9 +195,7 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 			if err != nil {
 				return err
 			}
-			if q.a.plans.start(planID, string(version), "") {
-				go q.a.readPlansAsked(run, o.ID)
-			}
+			homeJobs = append(homeJobs, homeJob{agent: o.ID, version: string(version)})
 		}
 		for _, pid := range accountIDs {
 			p, err := loadProvider(tx, pid)
@@ -196,13 +211,21 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 			if fresh, err := planIsFreshTx(tx, pid, p.GetAgent()); err != nil || fresh {
 				continue
 			}
-			if q.a.plans.start(pid, p.GetKeyVersion(), "") {
-				go q.a.readAccountPlansAsked(run, p.GetAgent(), pid)
-			}
+			accountJobs = append(accountJobs, accountJob{agent: p.GetAgent(), provider: pid, version: p.GetKeyVersion()})
 		}
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	for _, j := range homeJobs {
+		if q.a.plans.start("home:"+j.agent, j.version, "") {
+			go q.a.readPlansAsked(run, j.agent)
+		}
+	}
+	for _, j := range accountJobs {
+		if q.a.plans.start(j.provider, j.version, "") {
+			go q.a.readAccountPlansAsked(run, j.agent, j.provider)
+		}
 	}
 	return nil, nil
 }
@@ -255,7 +278,7 @@ func (a *App) readPlanAfterTurn(ctx context.Context, session, id, version string
 func (a *App) readPlansAsked(ctx context.Context, id string) {
 	planID := "home:" + id
 	for {
-		read, version, afterTurn := a.plans.next(ctx, planID)
+		read, version, afterTurn := a.plans.next(ctx, planID, false)
 		if read == nil {
 			return
 		}
@@ -289,7 +312,7 @@ func (a *App) readAccountPlanAfterTurn(ctx context.Context, session, agentID str
 
 func (a *App) readAccountPlansAsked(ctx context.Context, agentID, providerID string) {
 	for {
-		read, version, afterTurn := a.plans.next(ctx, providerID)
+		read, version, afterTurn := a.plans.next(ctx, providerID, true)
 		if read == nil {
 			return
 		}
@@ -297,64 +320,77 @@ func (a *App) readAccountPlansAsked(ctx context.Context, agentID, providerID str
 	}
 }
 
+type accountPlanResult struct {
+	before   map[string]*apppb.LimitWindow
+	windows  []*apppb.LimitWindow
+	retiring <-chan struct{}
+	skip     bool
+}
+
 // readAccountPlan reads one local agent account's plan limits and drops the
 // result if the account signed out, re-logged in, or was removed meanwhile.
 func (a *App) readAccountPlan(ctx context.Context, agentID, providerID, version string, afterTurn bool) {
 	ref := &Provider{ID: providerID, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}
+	var waited time.Duration
+	var res accountPlanResult
+	var ran bool
 	var err error
-	var before map[string]*apppb.LimitWindow
-	var windows []*apppb.LimitWindow
 	for {
-		read, cancel := context.WithTimeout(ctx, planReadTimeout)
-		held, errAcquire := a.gens.acquire(read, agentID)
-		if errAcquire != nil {
-			cancel()
+		res, ran, err = runSerial(ctx, &a.accountPlans, providerID, planReadTimeout, func(read context.Context) (accountPlanResult, error) {
+			held, errAcquire := a.gens.acquire(read, agentID)
+			if errAcquire != nil {
+				return accountPlanResult{skip: true}, nil
+			}
+			defer held.release()
+			aa, ok := as[AgentAccounts](held.Agent)
+			var valid bool
+			if ok && aa.AgentAccounts() {
+				_ = a.srv.Update(read, func(tx state.Tx) error {
+					id, _, err := currentPlanID(tx, agentID, ref, version)
+					valid = err == nil && id != ""
+					return err
+				})
+			}
+			if !valid {
+				return accountPlanResult{skip: true}, nil
+			}
+			before, err := planWindows(read, a.srv, providerID)
+			if err != nil {
+				return accountPlanResult{skip: true}, nil
+			}
+			windows, err := aa.AccountPlanLimits(read, ref, afterTurn)
+			return accountPlanResult{before: before, windows: windows, retiring: held.retiring}, err
+		})
+		if !ran || res.skip || ctx.Err() != nil {
 			return
 		}
-		aa, ok := as[AgentAccounts](held.Agent)
-		var valid bool
-		if ok && aa.AgentAccounts() {
-			_ = a.srv.Update(read, func(tx state.Tx) error {
-				id, _, err := currentPlanID(tx, agentID, ref, version)
-				valid = err == nil && id != ""
-				return err
-			})
-		}
-		if !valid {
-			held.release()
-			cancel()
-			return
-		}
-		before, err = planWindows(read, a.srv, providerID)
-		if err != nil {
-			held.release()
-			cancel()
-			return
-		}
-		windows, err = aa.AccountPlanLimits(read, ref, afterTurn)
-		held.release()
-		cancel()
 		var later *PlanLater
 		if !afterTurn || !errors.As(err, &later) {
 			break
 		}
-		wait := time.NewTimer(min(max(later.After, time.Second), planLaterMax))
+		remain := planLaterMax - waited
+		if remain <= 0 {
+			return
+		}
+		d := min(max(later.After, time.Second), remain)
+		waited += d
+		wait := time.NewTimer(d)
 		select {
 		case <-wait.C:
-		case <-held.retiring:
+		case <-res.retiring:
 			wait.Stop()
 		case <-ctx.Done():
 			wait.Stop()
 			return
 		}
 	}
-	if ctx.Err() != nil || err == nil && len(windows) == 0 {
+	if ctx.Err() != nil || err == nil && len(res.windows) == 0 {
 		return
 	}
-	failed := err != nil || !validLimits(windows)
+	failed := err != nil || !validLimits(res.windows)
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
 		if !failed {
-			room, err := notChangedSince(tx, providerID, windows, before)
+			room, err := notChangedSince(tx, providerID, res.windows, res.before)
 			if err != nil || len(room) == 0 {
 				return err
 			}

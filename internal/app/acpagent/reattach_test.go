@@ -996,3 +996,21 @@ func TestHeldTagActiveClassification(t *testing.T) {
 		t.Fatal("RetireIdleHeld did not fail closed on legacy holder without inspect socket")
 	}
 }
+
+// A turn asking for one left running also waits for an ending program.
+func TestClaimingATurnWaitsForAnEndingProgram(t *testing.T) {
+	a := fake(t, fakeacp.Options{Dir: t.TempDir()})
+	stopped := make(chan struct{})
+	a.mu.Lock()
+	a.closing = stopped
+	a.mu.Unlock()
+	gone, cancel := context.WithCancel(ctx(t))
+	cancel()
+	if _, _, err := a.claimDetached(gone, app.SessionRef{ID: "v1"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("claimDetached while the last program ends = %v, want canceled", err)
+	}
+	a.mu.Lock()
+	a.closing = nil
+	a.mu.Unlock()
+	close(stopped)
+}
