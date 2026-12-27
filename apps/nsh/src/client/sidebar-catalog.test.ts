@@ -9,17 +9,70 @@ import {
   SessionSchema,
 } from "@vandra/app";
 import { expect, test } from "nsh/test";
+import { Decoding } from "./decoding.ts";
+import type { NetworkStore } from "./network-store.ts";
 import { SidebarCatalog, type SidebarNode } from "./sidebar-catalog.ts";
-import { sidebarNavigation } from "./sidebar-navigation.ts";
+import { sidebarNavigation, watchSidebarNodes } from "./sidebar-navigation.ts";
 import { toldMirror, toldOn } from "./told-mirror.ts";
+
+test("a returning Node can change a session back to its pre-disconnect title", () => {
+  let rebind!: () => void;
+  let changed!: (ids: string[]) => void;
+  const unused = () => () => {};
+  const session = (title: string) => create(SessionSchema, { id: "row", title });
+  let rows = new Map([["row", session("First")]]);
+  const net = {
+    nodeKeys: ["node"],
+    watchNodeOrder(fn: () => void) {
+      rebind = fn;
+      fn();
+      return () => {};
+    },
+    node: () => ({
+      sessions: {
+        entries: rows,
+        get: rows.get.bind(rows),
+        watchChangedIds(fn: typeof changed) {
+          changed = fn;
+          return () => {};
+        },
+      },
+      projects: { watchList: unused },
+      requests: { watchList: unused },
+      connection: { watchField: unused },
+    }),
+  } as unknown as NetworkStore;
+  const seen: string[] = [];
+  const read = () => seen.push(rows.get("row")!.title);
+  const stop = watchSidebarNodes(net, read, read);
+  rows = new Map([["row", session("Second")]]);
+  rebind();
+  rows.set("row", session("First"));
+  changed(["row"]);
+  changed(["row"]);
+  stop();
+  expect(seen).toEqual(["First", "Second", "First"]);
+});
 
 test("sidebar retains complete catalogs, missing directories and separate Node ownership", async () => {
   let nodes: SidebarNode[] = [];
   let closed = 0;
   const mirrors: ReturnType<typeof toldMirror>[] = [];
-  const catalog = new SidebarCatalog((value) => {
-    nodes = value;
-  });
+  const decoding = new Decoding();
+  const ready: Promise<void>[] = [];
+  const catalog = new SidebarCatalog(
+    (value) => {
+      nodes = value;
+    },
+    {
+      register: decoding.register.bind(decoding),
+      follow(remote, collection, decode, changed, options) {
+        const rows = decoding.follow(remote, collection, decode, changed, options);
+        ready.push(rows.settled());
+        return rows;
+      },
+    },
+  );
   const sessions = Array.from({ length: 620 }, (_, i) => ({
     id: `session-${i}`,
     data: toBinary(
@@ -52,7 +105,7 @@ test("sidebar retains complete catalogs, missing directories and separate Node o
     }) as Remote;
   const owners = ["one", "two"].map((key) => ({ key, resource: key, name: `Synthetic ${key}` }));
   catalog.sync(owners, remote);
-  await toldOn();
+  await Promise.all(ready);
   const nav = sidebarNavigation(nodes, "one");
   expect(nav.projects.map((project) => project.conversations.length)).toEqual([619, 619]);
   expect(nav.targets.get("two:session-618")).toEqual({ node: "two", id: "session-618" });

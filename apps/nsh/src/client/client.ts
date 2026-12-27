@@ -30,7 +30,6 @@ import {
   listDirectories,
   listProviderCatalog,
   listProviderModels,
-  newId,
   openDictation,
   openWorkspaceTerminal,
   PRICES,
@@ -74,7 +73,7 @@ import { localSendsFor } from "../local-sends.ts";
 import { parseAppKey } from "./app-key.ts";
 import { NativeBridges } from "./bridges.ts";
 import { NativeBrowser } from "./browser.ts";
-import { SessionCreation } from "./creation.ts";
+import { ForkCommands, SessionCreation } from "./creation.ts";
 import { type DecodedRows, Decoding } from "./decoding.ts";
 import {
   type CommandActionMap,
@@ -146,6 +145,7 @@ import {
   commandWithin,
   READ_TIMEOUT_MS,
   readWithin,
+  within,
   withinControl,
   withSignal,
 } from "./timeout.ts";
@@ -289,18 +289,21 @@ function nodeCommands(
   },
 ) {
   const session = new CommandTracker<SessionOperation>(changed);
+  const forks = new ForkCommands(target);
   const own = new CommandTracker<"configure">(changed);
   const provider = new OpposingWrites<"save" | "delete">(changed, ["save", "delete"]);
   const device = new OpposingWrites<DeviceOperation>(changed, ["keep", "revoke"]);
   const voice = new CommandTracker<"save" | "remove">(changed);
   return {
     session,
+    forks,
     own,
     provider,
     device,
     voice,
     creation: new SessionCreation(),
     clearRecoveries() {
+      forks.clear();
       device.clear();
       provider.clear();
     },
@@ -523,6 +526,7 @@ export class NativeClient {
   #downloadNodeKey = "";
   #stopReconnect?: () => void;
   #pairing?: AbortController;
+  #pairingDone?: Promise<void>;
   #settlingPairing = false;
   #lookup = 0;
   #pendingIdentity = "";
@@ -724,13 +728,21 @@ export class NativeClient {
     return this.#pairTarget(localNodeTarget(node, deviceOS(), password), true);
   }
 
+  get #canPair() {
+    return !this.#closed && !this.#forgetting && this.snapshot.phase === "unpaired";
+  }
+
   async #pairTarget(target: PairTarget, passwordLoopback = false): Promise<void> {
-    if (this.#closed || this.snapshot.phase !== "unpaired")
-      throw new Error("Pairing is unavailable");
+    if (!this.#canPair) throw new Error("Pairing is unavailable");
     if (this.#settlingPairing) throw new Error("Pairing is still finishing. Try again shortly.");
     this.#lookup++;
     const pairing = new AbortController();
     this.#pairing = pairing;
+    // A watcher can request deletion as soon as the pairing phase is published.
+    let finish!: (settled: Promise<void>) => void;
+    this.#pairingDone = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     this.#update({ phase: "pairing", error: "", code: "" });
     const admission = withinControl(
       (_, signal) =>
@@ -751,6 +763,7 @@ export class NativeClient {
         timeoutMessage: "Pairing timed out. Check the device list before trying again.",
       },
     );
+    let settled = admission.settled;
     try {
       const device = await admission.result;
       if (this.#closed) return;
@@ -763,9 +776,11 @@ export class NativeClient {
       // finishes. Do not retry or forget until the final roster is known.
       this.#pairingVersion++;
       this.#settlingPairing = true;
-      void admission.settled.then(async () => {
+      settled = admission.settled.then(async () => {
         try {
-          if (!this.#closed) this.#rememberPending(pendingIdentity(await this.store.load()));
+          // A fresh load during deletion could authorize clearing a replacement identity.
+          if (!this.#closed && !this.#forgetting)
+            this.#rememberPending(pendingIdentity(await this.store.load()));
         } catch {
           // A read failure never authorizes deletion.
           this.#rememberPending("");
@@ -785,12 +800,13 @@ export class NativeClient {
         });
     } finally {
       this.#pairing = undefined;
+      finish(settled);
     }
   }
 
   async forgetPendingPairing(version: number | undefined): Promise<boolean> {
     const expected = this.#pendingIdentity;
-    if (this.#closed || this.snapshot.phase !== "unpaired" || !expected) return false;
+    if (!this.#canPair || !expected) return false;
     if (this.#settlingPairing) {
       this.#update({ error: "Pairing is still finishing. Try again shortly." });
       return false;
@@ -819,7 +835,8 @@ export class NativeClient {
    * starting an owned Network would overwrite. Aborts on store read failure.
    */
   async ensureClearForOwned(allowExistingOwn: boolean): Promise<void> {
-    if (this.#settlingPairing) throw new Error("Pairing is still finishing. Try again shortly.");
+    if (this.#forgetting || this.#settlingPairing)
+      throw new Error("Pairing is still finishing. Try again shortly.");
     this.#lookup++;
     const saved = await this.store.load();
     this.#rememberPending(pendingIdentity(saved));
@@ -833,8 +850,7 @@ export class NativeClient {
   }
 
   async connectOwned(key: string): Promise<void> {
-    if (this.#closed || this.#settlingPairing || this.snapshot.phase !== "unpaired")
-      throw new Error("Connecting is unavailable");
+    if (!this.#canPair || this.#settlingPairing) throw new Error("Connecting is unavailable");
     this.#lookup++;
     this.#update({ phase: "restoring", error: "" });
     try {
@@ -868,7 +884,7 @@ export class NativeClient {
   }
 
   async restore(options: { pendingOnly?: boolean } = {}): Promise<void> {
-    if (this.#closed || this.#settlingPairing || this.snapshot.phase !== "unpaired") return;
+    if (!this.#canPair || this.#settlingPairing) return;
     this.#lookup++;
     this.#update({ phase: "restoring", error: "" });
     try {
@@ -1809,6 +1825,11 @@ export class NativeClient {
     try {
       // A connection being made would outlive the release, and one made anew
       // the deletion: nothing connected may write the pairing back.
+      if (this.#pairingDone)
+        await within(
+          this.#pairingDone,
+          "Pairing is still finishing. The Network was not forgotten. Try again shortly.",
+        );
       await this.#changing;
       collectKnown();
       if (this.#network) {
@@ -1825,6 +1846,7 @@ export class NativeClient {
       }
       const [primary, ...rest] = outboxes;
       await forgetPairing(this.store, primary, this.drafts);
+      this.#rememberPending("");
       for (const extra of rest) {
         await extra.clear().catch(() => {});
       }
@@ -1838,6 +1860,7 @@ export class NativeClient {
       }
     } catch (cause) {
       this.#forgetting = false;
+      if (this.snapshot.phase === "unpaired") this.#update({ error: String(cause) });
       void this.resume();
       throw cause;
     }
@@ -2034,19 +2057,12 @@ export class NativeClient {
       !this.snapshot.items.some((i) => i.id === at && i.kind.case === "agent")
     )
       throw new Error("Choose a recorded agent message to fork from.");
-    const id = newId();
-    const outcome = await commandWithin(
-      (sig) =>
-        new AppCommands(withSignal(locked.remote, sig)).forkSession(id, session.id, at, {
-          permission: session.permission,
-          provider: session.provider,
-          model: session.model,
-          effort: session.effort,
-        }),
-      { ms: COMMAND_TIMEOUT_MS, remote: locked.remote },
-    );
-    if (!outcome.accepted) throw new Error(outcome.message);
-    return id;
+    return this.#commands(locked.key).forks.fork(locked.key, session.id, at, {
+      permission: session.permission,
+      provider: session.provider,
+      model: session.model,
+      effort: session.effort,
+    });
   }
 
   async renameSession(id: string, typed: string, originNode?: string): Promise<void> {

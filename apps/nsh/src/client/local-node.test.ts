@@ -1,6 +1,7 @@
 import { type DeviceStore, KeptDevice, type StoredDevice } from "@openvandra/keywire/nodekit";
 import { expect, test } from "nsh/test";
 import { parseAppKey } from "./app-key.ts";
+import { installFakeClock } from "./blackhole-remote.ts";
 import { NativeClient } from "./client.ts";
 import {
   dedupeNearbyWithLocal,
@@ -14,6 +15,7 @@ import {
 } from "./local-node.ts";
 import { generateIdentity } from "./pair.ts";
 import { PasswordRequired } from "./pair-address.ts";
+import { STORE_TIMEOUT_MS } from "./timeout.ts";
 
 const VALID_BODY = JSON.stringify({
   vandra: "node",
@@ -486,6 +488,68 @@ test("a cancelled pairing offers recovery after a busy identity write settles", 
     await client.close();
   }
 });
+
+for (const timeout of [false, true]) {
+  test(`forget during a native pairing write ${timeout ? "times out without clearing" : "clears only after the write"}`, async () => {
+    let writing!: () => void;
+    const started = new Promise<void>((resolve) => {
+      writing = resolve;
+    });
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const events: string[] = [];
+    let saved: StoredDevice | undefined;
+    const client = new NativeClient({
+      async load() {
+        return saved && { device: saved, records: [] };
+      },
+      async save(device) {
+        writing();
+        await gate;
+        saved = device;
+        events.push("save");
+      },
+      async saveRecords() {},
+      async clear() {
+        events.push("clear");
+        saved = undefined;
+      },
+    });
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(VALID_BODY);
+    const clock = installFakeClock();
+    try {
+      const pairing = client.pair("https://node.example.test");
+      await started;
+      const forgetting = client.forget(client.snapshot.pairingVersion);
+      await pairing;
+      await clock.advance(0);
+      expect(events).toEqual([]);
+      if (timeout) {
+        const refused = expect(forgetting).rejects.toThrow("not forgotten");
+        await clock.advance(STORE_TIMEOUT_MS);
+        await refused;
+        finish();
+        await clock.advance(0);
+        expect(events).toEqual(["save"]);
+        expect(client.snapshot.pendingPairing).toBe(true);
+        await client.forget();
+      } else {
+        finish();
+        await forgetting;
+      }
+      expect(events).toEqual(["save", "clear"]);
+      expect(client.snapshot.pendingPairing).toBe(false);
+    } finally {
+      clock.restore();
+      globalThis.fetch = fetch;
+      finish();
+      await client.close();
+    }
+  });
+}
 
 test("an unfinished loopback response is inconclusive after the deadline", async () => {
   const reply = await probeLocalNode({

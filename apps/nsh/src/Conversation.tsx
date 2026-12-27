@@ -38,7 +38,7 @@ import { composerMessage, composerSuggestions } from "./composer-suggestions.ts"
 import { conversationOps } from "./conversation-ops.ts";
 import { dictation } from "./dictation.ts";
 import { draftBox, recoverDraft } from "./draft-box.ts";
-import { appendDraftParts } from "./draft-parts.ts";
+import { appendDraftParts, draftAfterEdit, type EditSend } from "./draft-parts.ts";
 import { type LocalSend, localSendsFor } from "./local-sends.ts";
 import { askForNotices, openMade } from "./notifications.ts";
 import { PermissionRequest } from "./PermissionRequest.tsx";
@@ -145,32 +145,15 @@ export function Conversation(props: {
   const { error, unattached, compacting, uploading } = ops;
   let routerScope = currentScope();
   let attachmentEpoch = 0;
-  let editAttempt:
-    | {
-        controller: AbortController;
-        spoken?: ComposerPart[];
-        submitted?: ComposerPart[];
-        newer?: boolean;
-      }
-    | undefined;
+  let editAttempt: (EditSend & { controller: AbortController; newer?: boolean }) | undefined;
   const leaveEdit = (discard = false) => {
     const held = editing();
     const attempt = editAttempt;
     editAttempt = undefined;
     attempt?.controller.abort();
     if (held?.owns() && !discard) {
-      // Once handed to the local queue the submitted version is already
-      // retained by ID. Only unsent edits belong in the draft here.
-      if (!attempt?.submitted) {
-        recoverDraft(
-          props.client.drafts,
-          held.key,
-          appendDraftParts(attempt?.spoken ?? [], edited()),
-        );
-      } else if (edited() !== attempt.submitted) {
-        attempt.newer = true;
-        recoverDraft(props.client.drafts, held.key, edited());
-      }
+      if (attempt) attempt.newer = edited() !== attempt.typed;
+      recoverDraft(props.client.drafts, held.key, draftAfterEdit(edited(), attempt));
     }
     editingBusy.set(false);
     editing.set(undefined);
@@ -416,6 +399,7 @@ export function Conversation(props: {
     // trigger the follow-up send, even after switching away and back.
     const attempt: NonNullable<typeof editAttempt> = {
       controller: new AbortController(),
+      typed: editValue,
       spoken: talk ? next : undefined,
     };
     editAttempt = attempt;
@@ -444,7 +428,7 @@ export function Conversation(props: {
       editing.set({ ...held, phase: "rewound" });
     }
     if (!current()) return;
-    attempt.submitted = editValue;
+    attempt.queued = true;
     localSends.enqueue({
       ...enqueue,
       onSent: () => {
@@ -464,12 +448,8 @@ export function Conversation(props: {
         }
         // A definite pre-outbox failure. A newer edit already saved on
         // departure supersedes the typed version, but not a voice message.
-        const restore = talk
-          ? appendDraftParts(next, attempt.newer ? [] : editValue)
-          : attempt.newer
-            ? []
-            : next;
-        recoverDraft(props.client.drafts, originKey, restore, heldAttachments);
+        if (talk || !attempt.newer)
+          recoverDraft(props.client.drafts, originKey, next, heldAttachments);
       },
     });
   };

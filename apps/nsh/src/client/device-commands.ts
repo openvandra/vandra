@@ -96,7 +96,7 @@ export class CommandTracker<Operation extends string> {
     }
   }
 
-  protected takeLate(node: string, key: string, operation: Operation) {
+  takeLate(node: string, key: string, operation: Operation) {
     const held = this.#held.get(node)?.get(slotOf(key, operation));
     if (!held?.late) return false;
     held.late = false;

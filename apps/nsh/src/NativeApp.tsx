@@ -97,7 +97,7 @@ import { reuse } from "./client/reuse.ts";
 import { scanPairing } from "./client/scan-pairing.ts";
 import { archivable, fitsTitle, resumeCommand } from "./client/session-actions.ts";
 import type { SidebarNode } from "./client/sidebar-catalog.ts";
-import { sidebarNavigation } from "./client/sidebar-navigation.ts";
+import { sidebarNavigation, watchSidebarNodes } from "./client/sidebar-navigation.ts";
 import { MISMATCH } from "./client/write-guard.ts";
 import { ExitManagement } from "./ExitManagement.tsx";
 import { ForgetPairing } from "./ForgetPairing.tsx";
@@ -960,14 +960,10 @@ export function NativeApp(props: {
   const networkStore = signal(props.client.network);
   cleanup(props.client.watchNetwork(networkStore.set));
   const runningFromStore = signal(0);
-  const sidebarSessionSig = (s: Session) =>
-    `${s.unlisted ? 1 : 0}\0${s.title}\0${s.agent}\0${s.state}\0${s.elsewhere?.busy ? 1 : 0}\0${s.lastTurn?.status ?? 0}\0${s.retry ? 1 : 0}\0${s.background.length}\0${s.stoppedMs}\0${s.createdMs}\0${s.scratch ? 1 : 0}\0${s.home ? 1 : 0}\0${s.cwd}\0${s.checkout}\0${s.parent}`;
   const sidebarTick = signal(0);
   effect(() => {
     const net = networkStore();
     if (!net) return;
-    const unsubs: (() => void)[] = [];
-    const sigsByNode = new Map<string, Map<string, string>>();
     let tick = 0;
     let pending = false;
     let closed = false;
@@ -979,55 +975,12 @@ export function NativeApp(props: {
         if (!closed) sidebarTick.set(++tick);
       });
     };
-    const rebindNodes = () => {
-      while (unsubs.length > 0) unsubs.pop()!();
-      for (const key of net.nodeKeys) {
-        const node = net.node(key);
-        if (!node || node.closed) continue;
-        let sigs = sigsByNode.get(key);
-        if (!sigs) {
-          sigs = new Map();
-          for (const [id, session] of node.sessions.entries) {
-            sigs.set(id, sidebarSessionSig(session));
-          }
-          sigsByNode.set(key, sigs);
-        }
-        const nodeSigs = sigs;
-        const onSessionIds = (ids: readonly string[]) => {
-          let relevant = false;
-          for (const id of ids) {
-            const session = node.sessions.get(id);
-            if (!session) {
-              if (nodeSigs.delete(id)) relevant = true;
-              continue;
-            }
-            const nextSig = sidebarSessionSig(session);
-            const path = session.checkout || session.cwd;
-            const hiddenProj = path ? node.projects.get(path)?.hidden === true : false;
-            if (nodeSigs.get(id) !== nextSig || hiddenProj) {
-              nodeSigs.set(id, nextSig);
-              relevant = true;
-            }
-          }
-          if (relevant) bump();
-        };
-        unsubs.push(
-          node.sessions.watchChangedIds(onSessionIds),
-          node.projects.watchList(bump),
-          node.requests.watchList(bump),
-          node.connection.watchField("name", bump),
-          node.connection.watchField("resourceId", bump),
-        );
-      }
-      sidebarTick.set(++tick);
-    };
     const uRun = net.watchTotalRunning(runningFromStore.set, true);
-    const uOrder = net.watchNodeOrder(rebindNodes, true);
+    const uOrder = watchSidebarNodes(net, bump, () => sidebarTick.set(++tick));
     return () => {
       closed = true;
       uRun();
       uOrder();
-      while (unsubs.length > 0) unsubs.pop()!();
     };
   });
   const selectedFromStore = signal<Session | undefined>(undefined);

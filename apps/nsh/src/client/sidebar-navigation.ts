@@ -1,6 +1,7 @@
 import { decodeId, type Project, parseUri, type Request, type Session } from "@vandra/app";
 import { replacements } from "./list-updates.ts";
 import { latest, navigation, sessionRow } from "./navigation.ts";
+import type { NetworkStore } from "./network-store.ts";
 import type { SidebarNode } from "./sidebar-catalog.ts";
 
 const navCache = new WeakMap<
@@ -292,4 +293,54 @@ export function sidebarNavigation(nodes: SidebarNode[], here: string, previous?:
   for (const [id, entry] of locations) index.rows.set(id, entry);
   indexes.set(tree, { ...index, nodes: nodes.slice(), waiting });
   return tree;
+}
+
+const sidebarSessionSig = (s: Session) =>
+  `${s.unlisted ? 1 : 0}\0${s.title}\0${s.agent}\0${s.state}\0${s.elsewhere?.busy ? 1 : 0}\0${s.lastTurn?.status ?? 0}\0${s.retry ? 1 : 0}\0${s.background.length}\0${s.stoppedMs}\0${s.createdMs}\0${s.scratch ? 1 : 0}\0${s.home ? 1 : 0}\0${s.cwd}\0${s.checkout}\0${s.parent}`;
+
+// Signatures belong to a subscription. A returning Node can have the same
+// key but different rows, including no rows until its first update.
+export function watchSidebarNodes(net: NetworkStore, bump: () => void, rebound: () => void) {
+  const unsubs: (() => void)[] = [];
+  const stop = net.watchNodeOrder(() => {
+    while (unsubs.length > 0) unsubs.pop()!();
+    for (const key of net.nodeKeys) {
+      const node = net.node(key);
+      if (!node || node.closed) continue;
+      const nodeSigs = new Map<string, string>();
+      for (const [id, session] of node.sessions.entries) {
+        nodeSigs.set(id, sidebarSessionSig(session));
+      }
+      const onSessionIds = (ids: readonly string[]) => {
+        let relevant = false;
+        for (const id of ids) {
+          const session = node.sessions.get(id);
+          if (!session) {
+            if (nodeSigs.delete(id)) relevant = true;
+            continue;
+          }
+          const nextSig = sidebarSessionSig(session);
+          const path = session.checkout || session.cwd;
+          const hiddenProj = path ? node.projects.get(path)?.hidden === true : false;
+          if (nodeSigs.get(id) !== nextSig || hiddenProj) {
+            nodeSigs.set(id, nextSig);
+            relevant = true;
+          }
+        }
+        if (relevant) bump();
+      };
+      unsubs.push(
+        node.sessions.watchChangedIds(onSessionIds),
+        node.projects.watchList(bump),
+        node.requests.watchList(bump),
+        node.connection.watchField("name", bump),
+        node.connection.watchField("resourceId", bump),
+      );
+    }
+    rebound();
+  }, true);
+  return () => {
+    stop();
+    while (unsubs.length > 0) unsubs.pop()!();
+  };
 }

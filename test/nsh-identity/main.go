@@ -35,7 +35,7 @@ func main() {
 	}
 	node, err := keywire.New(keywire.Config{App: "vandra", Network: network, Keypair: key, Roster: roster, Signer: signer, Approve: func(context.Context, keywire.Pairing) keywire.Approval { return keywire.Approval{Allow: true} }})
 	must(err)
-	defer node.Close()
+	defer func() { _ = node.Close() }()
 	server := httptest.NewServer(node.Knocks())
 	defer server.Close()
 	data, err := json.Marshal(map[string]string{"url": "ws" + strings.TrimPrefix(server.URL, "http"), "network": hex.EncodeToString(network[:]), "publicKey": hex.EncodeToString(key.Public[:])})

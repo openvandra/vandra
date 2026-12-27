@@ -53,7 +53,7 @@ export async function diskFile(
     name,
     type,
     size,
-    preview: () => DiskFiles.preview(path, was),
+    preview: (await DiskFiles.previews()) ? () => DiskFiles.preview(path, was) : undefined,
     open(offset) {
       let at = offset;
       let rest = new Uint8Array(0);

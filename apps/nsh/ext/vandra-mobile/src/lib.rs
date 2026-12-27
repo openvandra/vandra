@@ -325,6 +325,10 @@ impl DiskFiles {
             Err("unreadable".into())
         }
     }
+    /// Whether this build can make a thumbnail without uploading the file.
+    pub async fn previews() -> Result<bool, String> {
+        Ok(cfg!(target_os = "macos"))
+    }
     /// A small preview of a streamed photo still matching the file chosen.
     pub async fn preview(path: String, was: Vec<f64>) -> Result<String, String> {
         #[cfg(target_os = "macos")]

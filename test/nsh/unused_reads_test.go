@@ -118,11 +118,7 @@ func collectNshScannedFiles(t *testing.T, root string) []string {
 			if len(m) < 2 {
 				continue
 			}
-			target := filepath.Clean(filepath.Join(dir, m[1]))
-			if strings.Contains(filepath.Base(target), ".test.") {
-				continue
-			}
-			add(target)
+			add(resolveNshImport(filepath.Join(dir, m[1])))
 		}
 	}
 
@@ -153,6 +149,19 @@ func collectNshScannedFiles(t *testing.T, root string) []string {
 	return queue
 }
 
+func resolveNshImport(path string) string {
+	if filepath.Ext(path) == "" {
+		for _, base := range []string{path, filepath.Join(path, "index")} {
+			for _, ext := range []string{".ts", ".tsx"} {
+				if info, err := os.Stat(base + ext); err == nil && !info.IsDir() {
+					return base + ext
+				}
+			}
+		}
+	}
+	return path
+}
+
 func findForbiddenToken(src string, tokens []string) string {
 	for _, tok := range tokens {
 		re := regexp.MustCompile(`\b` + regexp.QuoteMeta(tok) + `\b`)
@@ -173,4 +182,28 @@ export { load } from "./data.ts";`
 	if got := strings.Join(imports, ","); got != "./screen.ts,./data.ts" {
 		t.Fatalf("runtime imports: %s", got)
 	}
+}
+
+func TestNshScansExtensionlessImports(t *testing.T) {
+	root := t.TempDir()
+	for path, src := range map[string]string{
+		"apps/nsh/src/main.ts":      `import { screen } from "../../web/src/screen";`,
+		"apps/web/src/screen.tsx":   `export { screen } from "./model";`,
+		"apps/web/src/model.ts":     `export const screen = update.lastFailure;`,
+		"packages/app/src/empty.ts": "",
+	} {
+		file := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range collectNshScannedFiles(t, root) {
+		if file == filepath.Join(root, "apps/web/src/model.ts") {
+			return
+		}
+	}
+	t.Fatal("missed a field read behind extensionless .tsx and .ts imports")
 }

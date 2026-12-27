@@ -258,6 +258,7 @@ export class ProjectClient {
     const scoped = `${this.#node}:${key}`;
     let id = this.#opened.get(scoped);
     if (!id || (fork && this.snapshot.commands.get(key)?.phase === "accepted")) {
+      if (id && this.#commands.takeLate(this.#node, key, "open")) return id;
       if (!id && this.#opened.size >= 500) {
         for (const existing of this.#opened.keys()) {
           const [node, k] = existing.split(":", 2);
@@ -290,9 +291,9 @@ export class ProjectClient {
     return id;
   }
   opened(key: string) {
-    return this.snapshot.commands.get(key)?.phase === "accepted"
-      ? this.#opened.get(`${this.#node}:${key}`)
-      : undefined;
+    if (this.snapshot.commands.get(key)?.phase !== "accepted") return;
+    this.#commands.takeLate(this.#node, key, "open");
+    return this.#opened.get(`${this.#node}:${key}`);
   }
   check(key: string) {
     return this.#commands.check(this.#node, key, this.#require());

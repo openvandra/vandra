@@ -1,7 +1,13 @@
+import { create } from "@bufbuild/protobuf";
+import type { Remote } from "@openvandra/keywire/state";
+import { ImageSchema } from "@vandra/app";
 import { expect, open, test } from "nsh/test";
+import { DiskFiles } from "vandra-mobile";
+import { TranscriptMedia } from "./client/media.ts";
 import { ComposerFiles } from "./composer-files.ts";
 import { diskFile } from "./disk-file.ts";
 import { pickComposerFiles } from "./pick-composer-files.ts";
+import { previewSource, transcriptImages } from "./views/transcriptMedia.ts";
 
 test("native paste preserves file bytes after the draft clears", async () => {
   const files = new ComposerFiles();
@@ -216,11 +222,50 @@ test("a large file is read from its path as it is sent, from any place in it", a
 test("a streamed picture can supply a small preview independently of its upload", async () => {
   const photo = await diskFile("bench/pixel.png", "image/png", 0);
   if (!("open" in photo)) throw new Error("held whole");
-  const preview =
-    "preview" in photo && typeof photo.preview === "function" ? await photo.preview() : "";
-  expect(preview.startsWith("data:image/png;base64,")).toBe(true);
-  expect(preview.length < 256 * 1024).toBe(true);
+  const smallPreview = (preview: string) => {
+    expect(preview.startsWith("data:image/png;base64,")).toBe(true);
+    expect(preview.length < 256 * 1024).toBe(true);
+  };
+  // Headless tests can emulate a different platform from the native build.
+  if (await DiskFiles.previews()) {
+    if (!photo.preview) throw new Error("Missing disk preview");
+    smallPreview(await photo.preview());
+  } else {
+    expect(photo.preview).toBe(undefined);
+    const local = create(ImageSchema, { blob: "local:photo:0", mediaType: photo.type });
+    const [pending] = transcriptImages([local], {}, () => {}, "Photo");
+    expect(pending.status).toBe("pending");
+    expect(pending.hasLoadRequest).toBe(false);
+  }
+
   const reader = photo.open(0).getReader();
-  expect((await reader.read()).value?.length).toBe(67);
+  const { value } = await reader.read();
+  expect(value?.length).toBe(67);
   await reader.cancel();
+
+  // Once the Node records the upload, its preview works without a local source.
+  const image = create(ImageSchema, { blob: "image/photo", mediaType: photo.type, size: 67n });
+  const media = new TranscriptMedia({
+    async readBlob(blob: string) {
+      if (blob !== image.blob) throw new Error("Unknown image");
+      return {
+        size: photo.size,
+        stream: new ReadableStream<Uint8Array>({
+          start(out) {
+            out.enqueue(value!);
+            out.close();
+          },
+        }),
+      };
+    },
+  } as unknown as Remote);
+  try {
+    media.setImages([image]);
+    await media.load(image.blob);
+    const source = previewSource(media.states[image.blob]);
+    expect(source?.status).toBe("done");
+    smallPreview(source?.src ?? "");
+  } finally {
+    media.close();
+  }
 });

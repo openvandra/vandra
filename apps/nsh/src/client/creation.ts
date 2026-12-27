@@ -85,3 +85,65 @@ export class SessionCreation {
     }
   }
 }
+
+// Each source message has its own slot. The operation names the destination
+// session, so even a retry after a missing wire outcome uses the same ID.
+export class ForkCommands extends CommandTracker<string> {
+  constructor(
+    private readonly target: () => { remote: Remote | undefined; current: () => boolean },
+  ) {
+    super(() => {});
+  }
+
+  async fork(
+    node: string,
+    from: string,
+    at: string,
+    settings: Parameters<AppCommands["forkSession"]>[3],
+  ): Promise<string> {
+    const key = JSON.stringify([from, at]);
+    const previous = this.snapshot(node).get(key);
+    if (previous) {
+      const id = previous.operation;
+      if (previous.phase === "pending") throw new Error("Wait for the current fork.");
+      if (this.takeLate(node, key, id)) {
+        if (previous.phase === "accepted") return id;
+        throw new Error(previous.error || "The Node refused the fork.");
+      }
+      if (previous.phase === "uncertain") {
+        const { remote, current } = this.target();
+        const choice = () => this.recoveries(node, remote, current).find((r) => r.action === id);
+        const recovery = choice();
+        if (!recovery || recovery.status === "no-id")
+          throw new Error("Cannot check the previous fork. Check the Node's conversations.");
+        if (recovery.status === "missing") {
+          await recovery.retry();
+          return id;
+        }
+        const accepted = await recovery.check();
+        this.takeLate(node, key, id);
+        if (accepted) return id;
+        if (!current()) throw new Error("The Node connection changed. Check the previous fork.");
+        throw new Error(
+          choice()?.status === "missing"
+            ? "The Node has no record of the fork. Choose Fork again to retry."
+            : "The previous fork is still unconfirmed. Choose Fork again to check.",
+        );
+      }
+    }
+    const id = newId();
+    const send = (): Promise<void> => {
+      const { remote, current } = this.target();
+      if (!remote || !current()) throw new Error("The Node is disconnected.");
+      return this.run(
+        node,
+        key,
+        id,
+        (sig) => new AppCommands(withSignal(remote, sig)).forkSession(id, from, at, settings),
+        { remote, retry: send },
+      );
+    };
+    await send();
+    return id;
+  }
+}
