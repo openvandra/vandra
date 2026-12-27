@@ -6,7 +6,25 @@ Vandra is a self-hosted workspace for the coding agents you already use
 (Claude Code, Codex, pi). Agents run on your own machines; you watch and
 drive them from any device, anywhere. No required server, no third-party account.
 
-Status: early development.
+Status: early development. See the [roadmap](ROADMAP.md) for what is next
+and where you can help.
+
+## Quick start
+
+Install a published build and start your first conversation with the
+[user manual](apps/web/src/manuals/user.md).
+
+To run from source instead, install the
+[prerequisites](CONTRIBUTING.md#prerequisites) and start a Node with a
+simulated agent, which needs no account:
+
+```sh
+pnpm install --frozen-lockfile
+make vandra
+bin/vandra node --agents fake
+```
+
+Use `--agents auto` to offer the agents installed on your machine.
 
 ## Adding your own agent
 
