@@ -151,6 +151,7 @@ func TestTranslationPathBoundary(t *testing.T) {
 		"https://example.org/search?tags=go,web&q=中文", "https://example.org/search?tags=go,中文",
 		"请检查 https://example.org/wiki/Category:物理学", "https://example.org/docs#usage说明",
 		"https://example.org/wiki/Category:Go语言", "www.example.org/docs#usage说明", "example.org/search?q=Go语言",
+		"请检查 www.example.org?q=中文", "https://example.org/api?q=one返回的是空数组", "example.org?q=中文", "请打开 www.example.org#安装", "example.org:8080?q=Go语言",
 		"请对比src/a.go和src/b.go", "src/app.go里的foo_bar", "src/app.go里的foo-bar", "src/app.go里的foo.bar",
 		"./data/2025-备份.csv", "./src/app_测试.go", "docs/api-说明.md", `C:\work\report-中文.txt`,
 		"./src/a.中文", "./src/v2配置.ts", "/tmp/test中文.txt", "docs/README中文版.md", "备份2025/data.csv",
@@ -217,6 +218,10 @@ func TestTranslationPathProse(t *testing.T) {
 	for _, tc := range []struct{ language, source, answer, want string }{
 		{"zh", "检查(src/app.go)的问题", "Check the issue in (⟦0⟧).", "Check the issue in (src/app.go)."},
 		{"zh", "检查src/app.go,然后运行测试", "Check ⟦0⟧, then run the tests.", "Check src/app.go, then run the tests."},
+		{"zh", "src/app.go:42的报错", "The error at ⟦0⟧", "The error at src/app.go:42"},
+		{"zh", "src/app.go#L12的逻辑", "The logic at ⟦0⟧", "The logic at src/app.go#L12"},
+		{"zh", "可以吗?谢谢", "Is that OK? Thanks", "Is that OK? Thanks"},
+		{"zh", "看www.example.org的内容", "See the content of ⟦0⟧", "See the content of www.example.org"},
 		{"zh", "src/app.go在哪里?", "Where is ⟦0⟧?", "Where is src/app.go?"},
 		{"ja", "日本語/英語", "Japanese/English", "Japanese/English"},
 		{"ja", "src/app.goを確認して", "Check ⟦0⟧.", "Check src/app.go."},

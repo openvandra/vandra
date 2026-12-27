@@ -27,11 +27,13 @@ const pathBody = `^(?:\p{Han}+(?:[A-Za-z([{<"'*]|\.\.?[/\\]))?[!-~]*`
 const pathSuffix = `[` + pathScripts + `][` + pathScripts + `A-Za-z0-9]*[.,;:!?\])}>"'*]*`
 
 var asciiPathWithProse = regexp.MustCompile(pathBody + `(?:(?:[A-Za-z0-9\])}>"'*]|/\.\.\.)` + pathSuffix + `)?$`)
+var pathLike = regexp.MustCompile(`[/\\]|(?i:www\.)|\.[A-Za-z]{2,}(?::[0-9]+)?\?[!-~]*=`)
 var openTail = regexp.MustCompile(`\?.*[^!-~]|(?i:://|www\.)(?:.*#.*|[^/]*/.*:.*|[^/]*:)[^!-~]`)
 var pathWithSeparator = regexp.MustCompile(pathBody + `[,;:!]` + pathSuffix + `$`)
 
 func nonASCIILetter(r rune) bool { return r > unicode.MaxASCII && unicode.IsLetter(r) }
 
+// Check paths and URLs, including a host directly followed by a query.
 // Split only at whitespace or non-ASCII punctuation so the mask and guard see
 // the same ASCII run. Except for alternatives like 启用/禁用, prose can only
 // surround one ASCII path. Han can precede a letter, ./, ../ or opening bracket;
@@ -46,7 +48,7 @@ func ambiguousPath(text string) bool {
 		return unicode.IsSpace(r) || r > unicode.MaxASCII && unicode.IsPunct(r)
 	})
 	for _, word := range words {
-		if !strings.ContainsAny(word, `/\`) {
+		if !pathLike.MatchString(word) {
 			continue
 		}
 		if openTail.MatchString(word) {

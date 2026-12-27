@@ -50,7 +50,6 @@ out	../config/dev.yaml没有被打包进去	The build left out ../config/dev.yam
 out	/workspace下的临时产物可以删吗	Can I delete the temporary files in /workspace?
 out	/data挂载成只读了	The system mounted /data as read-only.
 out	/cache目录权限帮忙核对一下	Please check the permissions on /cache.
-out	https://example.org/api?q=one返回的是空数组	I get an empty array from https://example.org/api?q=one.
 out	https://example.org/docs#setup，这里的安装命令过期了	The installation command at https://example.org/docs#setup is out of date.
 out	https://example.org/issue/42对应的提交回滚了吗	Was the commit for https://example.org/issue/42 reverted?
 out	https://example.org/status（预发环境）访问超时	The staging request to https://example.org/status timed out.
