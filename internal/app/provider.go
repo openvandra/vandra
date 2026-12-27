@@ -86,6 +86,9 @@ func (a *App) provider(tx state.Tx, s *apppb.Session) (_ *Provider, gone bool, _
 	if err != nil {
 		return nil, false, err
 	}
+	if s.Provider != id {
+		s.CompactWindow = 0
+	}
 	s.Provider = id
 	return a.providerByID(tx, s, id)
 }

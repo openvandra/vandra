@@ -144,8 +144,10 @@ type process struct {
 	commandsLive liveCommands
 	// tasks says Claude Code last listed background tasks of the
 	// session's at work.
-	tasks   bool
-	wakeups wakeups
+	tasks bool
+	// taskGrace lasts until settled after either source reported work.
+	taskGrace bool
+	wakeups   wakeups
 	// idle holds frames read while no turn listened, from the first of a
 	// turn Claude Code began on its own; woke is told as it begins.
 	idle  []frame
@@ -165,7 +167,9 @@ type process struct {
 	// model, effort, provider and memory are the ones it was started with.
 	model, effort, provider, memory string
 	idleCompact                     bool
-	environment                     string
+	idleThreshold                   int64
+	window                          int64
+	environment, identity           string
 	// native is Claude Code's session it runs, as started or moved on to;
 	// empty when the holder did not record it.
 	native string
@@ -186,11 +190,14 @@ type process struct {
 
 // kept is what the holder keeps of a process for the next Node.
 type kept struct {
+	Identity    string          `json:"identity,omitempty"`
 	Environment string          `json:"environment,omitempty"`
 	Mode        string          `json:"mode"`
 	Model       string          `json:"model,omitempty"`
 	Memory      string          `json:"claude_auto_memory,omitempty"`
 	IdleCompact bool            `json:"idle_compact,omitempty"`
+	Threshold   int64           `json:"idle_compact_threshold,omitempty"`
+	Window      int64           `json:"native_window,omitempty"`
 	Effort      string          `json:"effort,omitempty"`
 	Provider    string          `json:"provider,omitempty"`
 	Init        json.RawMessage `json:"init,omitempty"`
@@ -326,9 +333,10 @@ func adopt(h *agentprocess.Held) *process {
 	_ = json.Unmarshal(h.Tag, &k)
 	p.memory = k.Memory
 	p.idleCompact = k.IdleCompact
+	p.idleThreshold, p.window = k.Threshold, k.Window
 	p.mode, p.model, p.effort, p.provider, p.init = k.Mode, k.Model, k.Effort, k.Provider, k.Init
 	p.installed = k.Installed
-	p.environment = k.Environment
+	p.environment, p.identity = k.Environment, k.Identity
 	p.commands, p.nativeCommands = decodeCommands(k.Commands), k.Commands
 	p.mcp.tools, p.mcp.key = k.Tools, k.ToolsKey
 	p.woken, p.session, p.resting, p.native, p.tasks = k.Woken, k.Session, k.Resting, k.Native, k.Tasks
@@ -346,7 +354,7 @@ func adopt(h *agentprocess.Held) *process {
 // keep leaves with the holder what the next Node needs to take p on.
 func (p *process) keep() {
 	p.mu.Lock()
-	b, err := json.Marshal(kept{Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, IdleCompact: p.idleCompact, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed, Wakeups: p.wakeups.keep()})
+	b, err := json.Marshal(kept{Identity: p.identity, Environment: p.environment, Mode: p.mode, Model: p.model, Effort: p.effort, Memory: p.memory, IdleCompact: p.idleCompact, Threshold: p.idleThreshold, Window: p.window, Provider: p.provider, Init: p.init, Commands: p.nativeCommands, Tools: p.mcp.tools, ToolsKey: p.mcp.key, Woken: p.woken, Session: p.session, Native: p.native, Resting: p.resting, Tasks: p.tasks, Installed: p.installed, Wakeups: p.wakeups.keep()})
 	p.mu.Unlock()
 	if err == nil {
 		_ = p.h.SetTag(b)

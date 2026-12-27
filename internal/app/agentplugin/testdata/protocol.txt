@@ -632,6 +632,7 @@ message PluginSessionRef.forkAt = 5 optional string
 message PluginSessionRef.forkFrom = 4 optional string
 message PluginSessionRef.id = 1 optional string
 message PluginSessionRef.idleCompact = 16 optional bool
+message PluginSessionRef.idleCompactThreshold = 17 optional int64
 message PluginSessionRef.model = 7 optional string
 message PluginSessionRef.native = 3 optional string
 message PluginSessionRef.nativeTurn = 13 optional string

@@ -2,22 +2,29 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
 )
 
 func (*Agent) SupportsIdleCompact() {}
 
-// Claude Code caps this window at the model limit. Keep its own emergency
-// compaction for long turns, independent of the Node's idle threshold.
+// An older Node sends only the management flag. Preserve its model-level
+// fallback when there is no effective threshold to translate.
 func compactFallback(s app.SessionRef) map[string]string {
 	if !s.IdleCompact {
 		return nil
 	}
-	window := int64(1_000_000)
+	window := defaultNativeWindow
+	if s.IdleCompactThreshold > 0 {
+		window = idlecompact.ClaudeWindow(s.IdleCompactThreshold)
+	}
 	env := map[string]string{
 		"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "100",
 		"DISABLE_AUTO_COMPACT":            "0",
@@ -25,10 +32,72 @@ func compactFallback(s app.SessionRef) map[string]string {
 	}
 	if p := s.Provider; p != nil && p.ContextWindow > 0 {
 		window = min(window, p.ContextWindow)
-		env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = strconv.FormatInt(p.ContextWindow, 10)
 	}
-	env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.FormatInt(window, 10)
+	env[nativeWindow] = strconv.FormatInt(window, 10)
 	return env
+}
+
+const (
+	nativeWindow              = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+	defaultNativeWindow int64 = 1_000_000
+)
+
+// A recognized alias can ignore MAX_CONTEXT_TOKENS. Bound its native
+// window too, without changing enablement or the user's percentage.
+func unmanagedWindow(capacity int64, env []string, user userSettings, cwd string) string {
+	// Unix treats other spellings as unrelated variables. On Windows
+	// prefer the canonical name, then a stable order for case variants.
+	prefer := func(key, prior string) bool {
+		return key == nativeWindow || runtime.GOOS == "windows" &&
+			strings.EqualFold(key, nativeWindow) && (prior == "" || key < prior)
+	}
+	var variable, inherited string
+	for _, entry := range env {
+		if key, value, _ := strings.Cut(entry, "="); prefer(key, inherited) {
+			inherited, variable = key, value
+		}
+	}
+	// Merge each setting from low to high precedence. The effective
+	// environment variable overrides the top-level window across scopes.
+	var top string
+	apply := func(settings userSettings) {
+		if len(settings.AutoCompactWindow) != 0 {
+			top = windowValue(settings.AutoCompactWindow)
+		}
+		var match string
+		for key := range settings.Env {
+			if prefer(key, match) {
+				match = key
+			}
+		}
+		if match != "" {
+			variable = windowValue(settings.Env[match])
+		}
+	}
+	apply(user)
+	if cwd != "" {
+		dir := filepath.Join(cwd, ".claude")
+		apply(readSettings(filepath.Join(dir, "settings.json")))
+		apply(readSettings(filepath.Join(dir, "settings.local.json")))
+	}
+	for _, value := range []string{variable, top} {
+		if n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil && n > 0 {
+			return strconv.FormatInt(min(n, capacity), 10)
+		}
+	}
+	return strconv.FormatInt(capacity, 10)
+}
+
+func windowValue(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var n int64
+	if json.Unmarshal(raw, &n) == nil {
+		return strconv.FormatInt(n, 10)
+	}
+	return ""
 }
 
 // Supply the same overrides at startup and in --settings, so neither

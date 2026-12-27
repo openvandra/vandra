@@ -77,6 +77,8 @@ type SessionRef struct {
 	// ClaudeAutoMemory is empty to inherit, or "on" or "off".
 	ClaudeAutoMemory string
 	IdleCompact      bool
+	// Effective launch threshold. Older Nodes send only IdleCompact.
+	IdleCompactThreshold int64
 	// Provider is where the turn's model is to run; nil means where the
 	// agent's own configuration says. Set for turns only.
 	Provider *Provider

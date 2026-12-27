@@ -122,6 +122,7 @@ func (a *App) moveProvider(tx state.Tx, m *apppb.SaveProvider) error {
 		if dest == "" {
 			return
 		}
+		s.CompactWindow = 0
 		s.Provider = dest
 		updateErr = saveSession(tx, s)
 	})

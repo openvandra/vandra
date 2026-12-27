@@ -15,6 +15,8 @@ type AnthropicReply struct {
 	StopReason string
 	Status     int
 	Message    string
+	// InputTokens overrides the synthetic usage reported for this request.
+	InputTokens int64
 	// Pieces is how many deltas each block streams in, Pace how long
 	// before each: a slow answer.
 	Pieces int
@@ -123,7 +125,7 @@ func (a *Anthropic) message(w http.ResponseWriter, r *http.Request, body []byte)
 	}
 	message := map[string]any{
 		"id": fmt.Sprintf("msg_%d", a.sequence.Add(1)), "type": "message", "role": "assistant", "model": wire.Model,
-		"content": content, "stop_reason": stop, "stop_sequence": nil, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1},
+		"content": content, "stop_reason": stop, "stop_sequence": nil, "usage": map[string]any{"input_tokens": max(1, reply.InputTokens), "output_tokens": 1},
 	}
 	resp, err := decodeReply(anthropic.Messages, marshal(message))
 	if err != nil {

@@ -67,13 +67,10 @@ func (a *App) runRecovering(id string, t *turn) error {
 			return err
 		}
 		retryCause = err
-		if t.pool != nil && (RejectedBeforeExecution(err) || errors.Is(err, ErrEarlierWork)) && !a.poolQuiet(id, t) {
+		if (t.pool != nil && RejectedBeforeExecution(err) || errors.Is(err, ErrEarlierWork)) && !a.poolQuiet(id, t) {
 			return err
 		}
 		if errors.Is(err, ErrEarlierWork) {
-			if t.pool != nil && t.submitted.Load() {
-				return err
-			}
 			if until.IsZero() {
 				until = time.Now().Add(wait)
 			}
