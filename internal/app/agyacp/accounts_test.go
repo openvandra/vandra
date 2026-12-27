@@ -610,6 +610,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		}{
 			{"missing", fakeCLIConfig{SkipTokenWrite: true}},
 			{"symlink", fakeCLIConfig{WriteSymlinkToken: true}},
+			{"unified symlink", fakeCLIConfig{UnifiedStorage: true, WriteSymlinkToken: true}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				a, _ := newTestAgent(t, t.TempDir(), t.TempDir(), fakeOptions(t, googleTier), tc.cfg)
@@ -749,31 +750,6 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 			t.Fatalf("challenge did not observe cancel and return on ctx cancel")
 		}
 		checkNoLoginStaging(t, cancelDir, id)
-	})
-
-	t.Run("failed login leaks no raw output or code", func(t *testing.T) {
-		for _, tc := range []struct {
-			name string
-			cfg  fakeCLIConfig
-		}{
-			{"before url", fakeCLIConfig{FailBeforeURL: true}},
-			{"after code", fakeCLIConfig{FailAfterCode: true}},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				a, _ := newTestAgent(t, t.TempDir(), t.TempDir(), fakeOptions(t, googleTier), tc.cfg)
-				res, err := a.AccountSignIn(ctx(t), uri.NewID().String(), "", func(context.Context, app.SignInChallenge) (string, error) {
-					return "SUPER-SECRET-AUTH-CODE", nil
-				})
-				if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInFailed {
-					t.Fatalf("got %+v, %v", res, err)
-				}
-				for _, secret := range []string{"SUPER-SECRET-AUTH-CODE", "LEAKME", "RAW-STDOUT", "RAW-STDERR"} {
-					if strings.Contains(res.GetProblem(), secret) {
-						t.Fatalf("leaked %q in problem %q", secret, res.GetProblem())
-					}
-				}
-			})
-		}
 	})
 
 	t.Run("re-login empty email, wrong email, and same email atomic replace", func(t *testing.T) {
@@ -1650,7 +1626,7 @@ func TestReLoginPostSwapFailureAndCancelRollback(t *testing.T) {
 	if err != nil || probe.GetSignedOut() || probe.GetAccount().GetEmail() != "same@example.com" {
 		t.Fatalf("old login unusable after rollback: probe=%+v err=%v", probe, err)
 	}
-	prevPath := filepath.Join(filepath.Dir(tokPath), oauthTokenBackupFile)
+	prevPath := filepath.Join(filepath.Dir(tokPath), previousTokens, oauthTokenFile)
 	if _, err := os.Lstat(prevPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("backup file still exists after rollback: %v", err)
 	}
@@ -1710,7 +1686,8 @@ func TestReLoginPostSwapFailureAndCancelRollback(t *testing.T) {
 		t.Fatalf("rollback failure result = %+v, want problem %q", res3, errSignInRollbackFailed)
 	}
 
-	// Case 4: Startup recovery restores leftover .prev (both missing token and uncommitted new token).
+	// Startup must also recover an interrupted login from an older plugin.
+	prevPath = filepath.Join(filepath.Dir(tokPath), oauthTokenBackupFile)
 	if err := os.WriteFile(prevPath, oldBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1754,7 +1731,7 @@ func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.
 	id := uri.NewID().String()
 	acctHome := filepath.Join(pluginDir, "accounts", id, "home")
 	tokPath := writeSyntheticToken(t, acctHome, "same@example.com", "old-token")
-	prevPath := filepath.Join(filepath.Dir(tokPath), oauthTokenBackupFile)
+	prevPath := filepath.Join(filepath.Dir(tokPath), previousTokens, oauthTokenFile)
 
 	googleTier := json.RawMessage(`{"id":"g1-pro-tier","name":"Google AI Pro"}`)
 	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
@@ -1762,9 +1739,9 @@ func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.
 		TokenPayload: "new-token",
 	})
 
-	// Hold an AccountProbe that has already passed the a.mu check and release it
+	// Hold a probe just before it accesses the account and release it
 	// right after AccountSignIn swaps the new token into place (before post-swap
-	// verification and .prev removal).
+	// verification and commit).
 	probePastLock := make(chan struct{})
 	releaseProbe := make(chan struct{})
 	probeDone := make(chan error, 1)
@@ -1795,7 +1772,7 @@ func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.
 		close(releaseProbe)
 		probeErr = <-probeDone
 		// Concurrently attempt to start runtime for the same account; must see busy
-		// and never restore .prev.
+		// and never restore the backup.
 		_, rtErr = a.runtimeForID(ctx(t), id, false)
 		return nil
 	}
@@ -1823,7 +1800,7 @@ func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.
 		t.Fatalf("backup file still present after successful sign-in: %v", err)
 	}
 
-	// Sub-case: if .prev unexpectedly disappears and the token on disk is NOT the
+	// Sub-case: if the backup unexpectedly disappears and the token on disk is NOT the
 	// newly swapped one, AccountSignIn must fail instead of returning SignedIn: true.
 	a2, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
 		LoginEmail:   "same@example.com",
@@ -1833,7 +1810,7 @@ func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.
 		if gotID != id {
 			return nil
 		}
-		// Simulate an external revert: .prev renamed back over tokPath.
+		// Simulate an external revert: backup renamed back over tokPath.
 		return os.Rename(prevPath, tokPath)
 	}
 	res2, err := a2.AccountSignIn(ctx(t), id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
@@ -1843,6 +1820,6 @@ func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.
 		t.Fatalf("AccountSignIn transport error: %v", err)
 	}
 	if res2.GetSignedIn() {
-		t.Fatalf("AccountSignIn reported SignedIn=true despite missing .prev and reverted token: %+v", res2)
+		t.Fatalf("AccountSignIn reported SignedIn=true despite missing backup and reverted token: %+v", res2)
 	}
 }

@@ -3,20 +3,16 @@
 package agyacp
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -29,12 +25,7 @@ import (
 )
 
 const (
-	oauthTokenFile       = "antigravity-oauth-token"
-	oauthTokenBackupFile = "antigravity-oauth-token.prev"
-	maxSignInURL         = 2048
-	maxSignInCode        = 4 << 10
-	maxSignInOutput      = 64 << 10
-	maxStatusOutput      = 32 << 10
+	maxStatusOutput = 32 << 10
 
 	// Allowlisted fixed error strings for structured sign-in. Raw agy output,
 	// URLs, authorization codes, and credential paths are never included.
@@ -49,18 +40,14 @@ const (
 	errSignInDifferentEmail  = "signed in with a different email; keeping the existing login"
 	errSignInMissingEmail    = "re-login requires a known email; delete and recreate this account"
 	errSignInInvalidCode     = "invalid authorization code"
-	errSignInBusy            = "account sign-in already in progress"
 )
 
-var (
-	xdgVars = []string{
-		"XDG_CONFIG_HOME",
-		"XDG_DATA_HOME",
-		"XDG_CACHE_HOME",
-		"XDG_STATE_HOME",
-	}
-	ansiPattern = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))`)
-)
+var xdgVars = []string{
+	"XDG_CONFIG_HOME",
+	"XDG_DATA_HOME",
+	"XDG_CACHE_HOME",
+	"XDG_STATE_HOME",
+}
 
 // homeSymlinks are top-level entries from the real home symlinked into an
 // added account's isolated HOME when present. Never includes .gemini or Library.
@@ -136,7 +123,9 @@ func (a *Agent) runtimeForReattach(ctx context.Context, p *app.Provider) (*accou
 	return a.runtimeForID(ctx, id, false)
 }
 
-func (a *Agent) runtimeForID(ctx context.Context, id string, allowDuringSignIn bool) (*accountRuntime, error) {
+// Status can refresh credentials too. Share the initialization barrier so
+// neither re-login nor deletion can move files out from under that process.
+func (a *Agent) beginAccountRead(ctx context.Context, id string, verifying bool) (func(), error) {
 	if !uri.ValidID(id) {
 		return nil, errors.New("agy-acp: invalid account id")
 	}
@@ -149,84 +138,90 @@ func (a *Agent) runtimeForID(ctx context.Context, id string, allowDuringSignIn b
 			a.mu.Unlock()
 			return nil, errors.New("agy-acp: agent is closed")
 		}
-		if a.deleting[id] {
+		if a.deleting[id] || (!verifying && a.signing[id] != nil) {
 			a.mu.Unlock()
 			return nil, errAccountBusy
 		}
-		if !allowDuringSignIn && a.signing[id] != nil {
-			a.mu.Unlock()
-			return nil, errAccountBusy
-		}
-		if rt := a.accounts[id]; rt != nil {
-			a.mu.Unlock()
-			return rt, nil
-		}
-		if waitCh := a.initWait[id]; waitCh != nil {
+		if wait := a.initWait[id]; wait != nil {
 			a.mu.Unlock()
 			select {
-			case <-waitCh:
+			case <-wait:
 				continue
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
 		}
-		waitCh := make(chan struct{})
-		a.initWait[id] = waitCh
+		done := make(chan struct{})
+		a.initWait[id] = done
 		a.mu.Unlock()
+		return func() {
+			a.mu.Lock()
+			delete(a.initWait, id)
+			close(done)
+			a.mu.Unlock()
+		}, nil
+	}
+}
 
-		var rt *accountRuntime
-		var initErr error
-		if hook := a.onBeforeInit; hook != nil {
-			hook(id)
-		}
-		if !allowDuringSignIn {
-			_ = a.recoverAccountToken(id)
-		}
-		acctDir, acctHome, settingsDir, wrapperBin, err := a.prepareAccountHome(id, a.wrapOS == "darwin")
-		if err != nil {
-			initErr = err
-		} else {
-			planEnv := a.accountEnv(acctHome, "")
-			acpEnv := a.accountEnv(acctHome, wrapperBin)
-			rt, initErr = a.newRuntime(
-				context.Background(),
-				id,
-				acctDir,
-				acctHome,
-				settingsDir,
-				acpEnv,
-				planEnv,
-				filepath.Join(acctDir, accountKeptFile),
-				a.holdKey(id),
-				true,
-			)
-		}
-
-		a.mu.Lock()
-		delete(a.initWait, id)
-		close(waitCh)
-		if a.closed {
-			a.mu.Unlock()
-			if rt != nil {
-				rt.close()
-			}
-			return nil, errors.New("agy-acp: agent is closed")
-		}
-		if a.deleting[id] || (!allowDuringSignIn && a.signing[id] != nil) {
-			a.mu.Unlock()
-			if rt != nil {
-				rt.close()
-			}
-			return nil, errAccountBusy
-		}
-		if initErr != nil {
-			a.mu.Unlock()
-			return nil, initErr
-		}
-		a.accounts[id] = rt
-		a.mu.Unlock()
+func (a *Agent) runtimeForID(ctx context.Context, id string, verifying bool) (*accountRuntime, error) {
+	end, err := a.beginAccountRead(ctx, id, verifying)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	a.mu.Lock()
+	rt := a.accounts[id]
+	a.mu.Unlock()
+	if _, err := a.prepareAccountTokens(id, verifying); err != nil {
+		return nil, err
+	}
+	if rt != nil {
 		return rt, nil
 	}
+	if hook := a.onBeforeInit; hook != nil {
+		hook(id)
+	}
+	acctDir, acctHome, settingsDir, wrapperBin, err := a.prepareAccountHome(id, a.wrapOS == "darwin")
+	if err != nil {
+		return nil, err
+	}
+	rt, err = a.newRuntime(
+		context.Background(), id, acctDir, acctHome, settingsDir,
+		a.accountEnv(acctHome, wrapperBin), a.accountEnv(acctHome, ""),
+		filepath.Join(acctDir, accountKeptFile), a.holdKey(id), true,
+	)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	if a.closed || a.deleting[id] {
+		closed := a.closed
+		a.mu.Unlock()
+		rt.close()
+		if closed {
+			return nil, errors.New("agy-acp: agent is closed")
+		}
+		return nil, errAccountBusy
+	}
+	a.accounts[id] = rt
+	a.mu.Unlock()
+	return rt, nil
+}
+
+func (a *Agent) accountStatus(ctx context.Context, id string, verifying bool) (string, bool, error) {
+	if !verifying && a.onBeforeProbeRead != nil {
+		a.onBeforeProbeRead(id)
+	}
+	end, err := a.beginAccountRead(ctx, id, verifying)
+	if err != nil {
+		return "", false, err
+	}
+	defer end()
+	if ok, err := a.prepareAccountTokens(id, verifying); err != nil || !ok {
+		return "", false, err
+	}
+	dir := filepath.Join(a.dir, "accounts", id)
+	return a.runStatus(ctx, dir, a.accountEnv(filepath.Join(dir, "home"), ""))
 }
 
 // AccountProbe checks whether the isolated account is signed in, updates its
@@ -236,28 +231,6 @@ func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bo
 }
 
 func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, allowDuringSignIn bool) (*apppb.PluginAccountProbeResult, error) {
-	if !uri.ValidID(providerID) {
-		return nil, errors.New("agy-acp: invalid account id")
-	}
-	if a.dir == "" {
-		return nil, errors.New("agy-acp: plugin directory not configured")
-	}
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		return nil, errors.New("agy-acp: agent is closed")
-	}
-	if a.deleting[providerID] || (!allowDuringSignIn && a.signing[providerID] != nil) {
-		a.mu.Unlock()
-		return nil, errAccountBusy
-	}
-	a.mu.Unlock()
-	if !allowDuringSignIn {
-		if hook := a.onBeforeProbeRead; hook != nil {
-			hook(providerID)
-		}
-	}
-
 	clearCachedEmail := func() {
 		a.mu.Lock()
 		rt := a.accounts[providerID]
@@ -270,29 +243,7 @@ func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, a
 		}
 	}
 
-	exists, err := verifyRealDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		clearCachedEmail()
-		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
-	}
-	acctDir := filepath.Join(a.dir, "accounts", providerID)
-	acctHome := filepath.Join(acctDir, "home")
-	settingsDir := filepath.Join(acctHome, ".gemini", "antigravity-cli")
-
-	tokExists, tokSize, err := lstatTokenFile(settingsDir)
-	if err != nil {
-		return nil, err
-	}
-	if !tokExists || tokSize == 0 {
-		clearCachedEmail()
-		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
-	}
-
-	planEnv := a.accountEnv(acctHome, "")
-	email, signedIn, err := a.runStatus(ctx, acctDir, planEnv)
+	email, signedIn, err := a.accountStatus(ctx, providerID, allowDuringSignIn)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +288,7 @@ func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, a
 
 // AccountSignIn runs headless `agy login --no-browser` inside a fresh staging
 // HOME, verifies isolation and default-account invariance, enforces email
-// matching on re-login, and atomically moves the credential file into place.
+// matching on re-login, and verifies the installed login before committing.
 func (a *Agent) AccountSignIn(
 	ctx context.Context,
 	providerID, expectedEmail string,
@@ -409,11 +360,11 @@ func (a *Agent) AccountSignIn(
 	}
 	if targetExists {
 		targetSettings := filepath.Join(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
-		tokExists, _, err := lstatTokenFile(targetSettings)
+		existing, err := tokenFiles(targetSettings)
 		if err != nil {
 			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 		}
-		if tokExists && wantEmail == "" {
+		if len(existing) > 0 && wantEmail == "" {
 			return &apppb.PluginAccountSignInResult{Problem: errSignInMissingEmail}, nil
 		}
 	}
@@ -463,22 +414,20 @@ func (a *Agent) AccountSignIn(
 	}
 
 	// Run headless `agy login --no-browser` in stagingDir.
-	if problem := a.runSignInProcess(signCtx, stagingDir, stagingEnv, challenge); problem != "" {
-		return &apppb.PluginAccountSignInResult{Problem: problem}, nil
+	if failure := a.runSignInProcess(signCtx, stagingDir, stagingEnv, challenge); failure != nil {
+		return failure, nil
 	}
 
 	// Post-check 1: staging directory chain and regular credential file must exist.
-	stagingOK, err := verifyRealDirChain(stagingDir, "home", ".gemini", "antigravity-cli")
-	if err != nil || !stagingOK {
-		return &apppb.PluginAccountSignInResult{Problem: errSignInNoCredFile}, nil
+	stagingReady := func() bool {
+		if ok, err := verifyRealDirChain(stagingDir, "home", ".gemini", "antigravity-cli"); err != nil || !ok {
+			return false
+		}
+		ok, err := prepareTokens(stagingSettings)
+		return err == nil && ok
 	}
-	tokExists, tokSize, err := lstatTokenFile(stagingSettings)
-	if err != nil || !tokExists || tokSize == 0 {
+	if !stagingReady() {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInNoCredFile}, nil
-	}
-	stagingToken := filepath.Join(stagingSettings, oauthTokenFile)
-	if err := os.Chmod(stagingToken, 0o600); err != nil {
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
 
 	// Post-check 2: staging HOME must now report signed in.
@@ -507,6 +456,9 @@ func (a *Agent) AccountSignIn(
 	// Post-check 5 (BEFORE swapping): probe tier, restrictions, and models
 	// inside the staging HOME so any discovery failure or cancellation leaves
 	// the existing login completely untouched.
+	if !stagingReady() {
+		return &apppb.PluginAccountSignInResult{Problem: errSignInNoCredFile}, nil
+	}
 	stagedAcct, stagedRestrictions, stagedModels, stageProblem := a.probeStaging(signCtx, stagingDir, stagingHome, stagingSettings, stagingEnv, newEmail)
 	if stageProblem != "" {
 		return &apppb.PluginAccountSignInResult{Problem: stageProblem}, nil
@@ -531,127 +483,10 @@ func (a *Agent) AccountSignIn(
 		return nil, errAccountBusy
 	}
 
-	// Atomic commit with in-directory backup and rollback:
-	//   1) If an old token exists, keep it at oauthTokenBackupFile (0600) in
-	//      the same settingsDir before renaming the staged token into place.
-	//   2) Verify the swapped token in acctHome; if post-swap verification
-	//      fails or signCtx is canceled, atomically rename .prev back.
-	//   3) Remove .prev only right before returning SignedIn: true.
-	a.dropRuntime(providerID)
-	targetSettings, err := ensureDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
-	if err != nil {
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+	postRes, problem := a.installLogin(signCtx, providerID, acctDir, stagingName, newEmail)
+	if problem != "" {
+		return &apppb.PluginAccountSignInResult{Problem: problem}, nil
 	}
-	hadPrev, _, err := lstatTokenFile(targetSettings)
-	if err != nil {
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-	}
-	if _, _, err := lstatRegularFile(targetSettings, oauthTokenBackupFile); err != nil {
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-	}
-	relFrom := filepath.Join(stagingName, "home", ".gemini", "antigravity-cli", oauthTokenFile)
-	relTo := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenFile)
-	relPrev := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenBackupFile)
-
-	rollback := func() error {
-		a.dropRuntime(providerID)
-		r, rerr := os.OpenRoot(acctDir)
-		if rerr != nil {
-			return rerr
-		}
-		defer func() { _ = r.Close() }()
-		if hadPrev {
-			return r.Rename(relPrev, relTo)
-		}
-		if err := r.Remove(relTo); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-
-	root, err := os.OpenRoot(acctDir)
-	if err != nil {
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-	}
-	stagedHash, err := hashRootRegularFile(root, relFrom)
-	if err != nil {
-		_ = root.Close()
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-	}
-	if hadPrev {
-		if err := os.Chmod(filepath.Join(targetSettings, oauthTokenFile), 0o600); err != nil {
-			_ = root.Close()
-			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-		}
-		if err := root.Rename(relTo, relPrev); err != nil {
-			_ = root.Close()
-			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-		}
-		if err := os.Chmod(filepath.Join(targetSettings, oauthTokenBackupFile), 0o600); err != nil {
-			_ = root.Close()
-			if rollback() != nil {
-				return &apppb.PluginAccountSignInResult{Problem: errSignInRollbackFailed}, nil
-			}
-			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-		}
-	}
-	renameErr := root.Rename(relFrom, relTo)
-	_ = root.Close()
-	if renameErr != nil {
-		if rollback() != nil {
-			return &apppb.PluginAccountSignInResult{Problem: errSignInRollbackFailed}, nil
-		}
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-	}
-
-	postSwapFail := func(defaultProblem string) *apppb.PluginAccountSignInResult {
-		if rollback() != nil {
-			return &apppb.PluginAccountSignInResult{Problem: errSignInRollbackFailed}
-		}
-		if signCtx.Err() != nil {
-			return &apppb.PluginAccountSignInResult{Problem: errSignInCanceled}
-		}
-		return &apppb.PluginAccountSignInResult{Problem: defaultProblem}
-	}
-
-	if hook := a.onAfterTokenSwap; hook != nil {
-		if herr := hook(signCtx, providerID); herr != nil {
-			return postSwapFail(errSignInFailed), nil
-		}
-	}
-	if signCtx.Err() != nil {
-		return postSwapFail(errSignInCanceled), nil
-	}
-
-	// Post-swap lightweight status verification in acctHome to confirm the
-	// swapped credential file is readable and active before discarding .prev.
-	postRes, err := a.accountProbe(signCtx, providerID, false, true)
-	if err != nil || postRes == nil || postRes.GetSignedOut() {
-		return postSwapFail(errSignInFailed), nil
-	}
-
-	if hadPrev {
-		r, rerr := os.OpenRoot(acctDir)
-		if rerr != nil {
-			return postSwapFail(errSignInFailed), nil
-		}
-		rmErr := r.Remove(relPrev)
-		if rmErr != nil {
-			if errors.Is(rmErr, os.ErrNotExist) {
-				gotHash, herr := hashRootRegularFile(r, relTo)
-				_ = r.Close()
-				if herr != nil || gotHash != stagedHash {
-					return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-				}
-			} else {
-				_ = r.Close()
-				return postSwapFail(errSignInFailed), nil
-			}
-		} else {
-			_ = r.Close()
-		}
-	}
-	_ = os.RemoveAll(stagingDir)
 
 	acct := stagedAcct
 	if acct == nil {
@@ -728,21 +563,11 @@ func (a *Agent) probeStaging(
 	return acct, restrictions, models, ""
 }
 
-// recoverAllAccountTokens scans plugin accounts at startup and restores any
-// leftover oauthTokenBackupFile (.prev) left by a crash during re-login.
-//
-// Crash-recovery invariant: .prev is created right before renaming the staged
-// token over oauthTokenFile, and removed only after post-swap verification
-// succeeds and right before returning SignedIn: true to the Node. Therefore:
-//   - Crash after renaming old -> .prev and before renaming staged -> token:
-//     token is missing and .prev holds the old login -> rename .prev -> token.
-//   - Crash after renaming staged -> token and before removing .prev:
-//     Node never received SignedIn: true, so .prev still matches Node state ->
-//     rename .prev -> token to roll back the uncommitted swap.
-//   - Crash after removing .prev:
-//     .prev is absent -> keep the committed new token as-is.
 func (a *Agent) recoverAllAccountTokens() {
 	if a.dir == "" {
+		return
+	}
+	if ok, err := verifyRealDirChain(a.dir, "accounts"); err != nil || !ok {
 		return
 	}
 	accountsDir := filepath.Join(a.dir, "accounts")
@@ -762,30 +587,64 @@ func (a *Agent) recoverAccountToken(providerID string) error {
 	if a.dir == "" || !uri.ValidID(providerID) {
 		return nil
 	}
-	exists, err := verifyRealDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
+	exists, err := verifyRealDirChain(a.dir, "accounts", providerID)
 	if err != nil || !exists {
 		return err
 	}
-	acctDir := filepath.Join(a.dir, "accounts", providerID)
-	settingsDir := filepath.Join(acctDir, "home", ".gemini", "antigravity-cli")
-	prevExists, _, err := lstatRegularFile(settingsDir, oauthTokenBackupFile)
-	if err != nil || !prevExists {
+	accountDir := filepath.Join(a.dir, "accounts", providerID)
+	if err := removeAbandonedLogins(accountDir); err != nil {
 		return err
 	}
-	if _, _, err := lstatTokenFile(settingsDir); err != nil {
+	exists, err = verifyRealDirChain(accountDir, "home", ".gemini", "antigravity-cli")
+	if err != nil || !exists {
 		return err
 	}
-	if err := os.Chmod(filepath.Join(settingsDir, oauthTokenBackupFile), 0o600); err != nil {
+	dir := filepath.Join(accountDir, "home", ".gemini", "antigravity-cli")
+	if err := restoreTokens(dir); err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(acctDir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	relPrev := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenBackupFile)
-	relTo := filepath.Join("home", ".gemini", "antigravity-cli", oauthTokenFile)
-	return root.Rename(relPrev, relTo)
+	return root.RemoveAll(discardedTokens)
+}
+
+// A crash before installation can leave credentials in a staging HOME.
+// Only startup and the exclusive sign-in path know no login is using it.
+func removeAbandonedLogins(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	for {
+		entries, err := f.ReadDir(16)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			suffix, ok := strings.CutPrefix(entry.Name(), ".login-")
+			if !ok || !entry.IsDir() || len(suffix) != 32 {
+				continue
+			}
+			if _, err := hex.DecodeString(suffix); err != nil {
+				continue
+			}
+			if err := root.RemoveAll(entry.Name()); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // AccountDelete closes any idle runtime for providerID and removes its isolated
@@ -909,242 +768,6 @@ func (a *Agent) defaultStatusEnv() []string {
 	return os.Environ()
 }
 
-func signInProblem(ctx context.Context, err error) *apppb.PluginAccountSignInResult {
-	switch {
-	case errors.Is(ctx.Err(), context.Canceled):
-		return &apppb.PluginAccountSignInResult{Problem: errSignInCanceled}
-	case errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded):
-		return &apppb.PluginAccountSignInResult{Problem: errSignInTimeout}
-	default:
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}
-	}
-}
-
-func (a *Agent) runSignInProcess(
-	ctx context.Context,
-	stagingDir string,
-	stagingEnv []string,
-	challenge func(context.Context, app.SignInChallenge) (string, error),
-) string {
-	timeout := a.signInTimeout
-	if timeout <= 0 {
-		timeout = 15 * time.Minute
-	}
-	lctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	cmd, err := agentprocess.Command(a.cfg.Path, "login", "--no-browser")
-	if err != nil {
-		return errSignInFailed
-	}
-	cmd.Dir = stagingDir
-	cmd.Env = stagingEnv
-	cmd.Stderr = io.Discard
-	cmd.WaitDelay = time.Second
-
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return errSignInFailed
-	}
-	pr, pw := io.Pipe()
-	cmd.Stdout = pw
-
-	// Keep Linux Pdeathsig tied to a thread that lives until cmd.Wait finishes.
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-
-	tree, err := agentprocess.StartTied(cmd)
-	if err != nil {
-		_ = stdin.Close()
-		_ = pr.Close()
-		_ = pw.Close()
-		return errSignInFailed
-	}
-	stop := context.AfterFunc(lctx, tree.Kill)
-	defer stop()
-
-	type waitResult struct{ err error }
-	waitCh := make(chan waitResult, 1)
-	go func() {
-		waitCh <- waitResult{err: cmd.Wait()}
-	}()
-
-	type urlEvent struct {
-		url     string
-		problem string
-	}
-	urlCh := make(chan urlEvent, 1)
-	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		url, problem := readSignInURL(pr)
-		urlCh <- urlEvent{url: url, problem: problem}
-		_, _ = io.Copy(io.Discard, pr)
-	}()
-
-	finish := func(waited bool) {
-		_ = stdin.Close()
-		tree.Kill()
-		if !waited {
-			<-waitCh
-		}
-		_ = pw.Close()
-		<-readDone
-		_ = pr.Close()
-	}
-
-	ctxProblem := func() string {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return errSignInCanceled
-		}
-		if errors.Is(lctx.Err(), context.DeadlineExceeded) {
-			return errSignInTimeout
-		}
-		return errSignInFailed
-	}
-
-	var authURL string
-	select {
-	case ev := <-urlCh:
-		if ev.problem != "" {
-			finish(false)
-			return ev.problem
-		}
-		authURL = ev.url
-	case <-waitCh:
-		finish(true)
-		ev := <-urlCh
-		if ev.problem != "" {
-			return ev.problem
-		}
-		return ctxProblem()
-	case <-lctx.Done():
-		finish(false)
-		return ctxProblem()
-	}
-
-	chCtx, chCancel := context.WithCancel(lctx)
-	type codeEvent struct {
-		code string
-		err  error
-	}
-	codeCh := make(chan codeEvent, 1)
-	go func() {
-		deadline, _ := lctx.Deadline()
-		c, cerr := challenge(chCtx, app.SignInChallenge{URL: authURL, Expires: deadline})
-		codeCh <- codeEvent{code: c, err: cerr}
-	}()
-
-	var rawCode string
-	select {
-	case ce := <-codeCh:
-		chCancel()
-		if ce.err != nil {
-			finish(false)
-			if p := ctxProblem(); p != errSignInFailed {
-				return p
-			}
-			return errSignInCanceled
-		}
-		rawCode = ce.code
-	case <-waitCh:
-		chCancel()
-		<-codeCh
-		finish(true)
-		return ctxProblem()
-	case <-lctx.Done():
-		chCancel()
-		<-codeCh
-		finish(false)
-		return ctxProblem()
-	}
-
-	code, ok := sanitizeSignInCode(rawCode)
-	if !ok {
-		finish(false)
-		return errSignInInvalidCode
-	}
-	if _, err := io.WriteString(stdin, code+"\n"); err != nil {
-		finish(false)
-		return errSignInFailed
-	}
-	_ = stdin.Close()
-
-	waitRes := <-waitCh
-	finish(true)
-	if !stop() {
-		return ctxProblem()
-	}
-	if waitRes.err != nil {
-		return errSignInFailed
-	}
-	return ""
-}
-
-// readSignInURL scans stdout up to maxSignInOutput bytes for the first URL
-// line, strips ANSI escape codes and trailing punctuation, and validates it
-// strictly as https://accounts.google.com/...
-func readSignInURL(r io.Reader) (authURL, problem string) {
-	br := bufio.NewReader(io.LimitReader(r, maxSignInOutput))
-	for {
-		line, err := br.ReadString('\n')
-		cleaned := strings.TrimSpace(ansiPattern.ReplaceAllString(line, ""))
-		if candidate := extractURLCandidate(cleaned); candidate != "" {
-			if !validGoogleSignInURL(candidate) {
-				return "", errSignInInvalidURL
-			}
-			return candidate, ""
-		}
-		if err != nil {
-			return "", errSignInFailed
-		}
-	}
-}
-
-func extractURLCandidate(line string) string {
-	for _, field := range strings.Fields(line) {
-		trimmed := strings.TrimLeft(field, `(<[{"'`)
-		trimmed = strings.TrimRight(trimmed, `.,;:!?)]}>"'`)
-		lower := strings.ToLower(trimmed)
-		if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
-			return trimmed
-		}
-	}
-	return ""
-}
-
-func validGoogleSignInURL(raw string) bool {
-	if raw == "" || len(raw) > maxSignInURL {
-		return false
-	}
-	for _, r := range raw {
-		if r < 0x20 || r == 0x7f {
-			return false
-		}
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	return u.Scheme == "https" &&
-		strings.EqualFold(u.Hostname(), "accounts.google.com") &&
-		u.Port() == "" &&
-		u.User == nil
-}
-
-func sanitizeSignInCode(raw string) (string, bool) {
-	code := strings.TrimSpace(raw)
-	if code == "" || len(code) > maxSignInCode {
-		return "", false
-	}
-	for _, r := range code {
-		if r < 0x20 || r == 0x7f {
-			return "", false
-		}
-	}
-	return code, true
-}
-
 func (a *Agent) runStatus(ctx context.Context, dir string, env []string) (email string, signedIn bool, err error) {
 	timeout := a.statusTimeout
 	if timeout <= 0 {
@@ -1199,9 +822,10 @@ type cappedBuffer struct {
 }
 
 func (c *cappedBuffer) Write(p []byte) (int, error) {
-	if c.buf.Len()+len(p) > c.max {
+	// Drain extra diagnostics so a full pipe cannot interrupt sign-in.
+	if c.over || c.buf.Len()+len(p) > c.max {
 		c.over = true
-		return 0, errors.New("output exceeded bound")
+		return len(p), nil
 	}
 	return c.buf.Write(p)
 }
@@ -1286,47 +910,6 @@ func verifyRealDirChain(base string, parts ...string) (bool, error) {
 	return true, nil
 }
 
-func lstatTokenFile(settingsDir string) (exists bool, size int64, err error) {
-	return lstatRegularFile(settingsDir, oauthTokenFile)
-}
-
-func lstatRegularFile(dir, name string) (exists bool, size int64, err error) {
-	fi, err := os.Lstat(filepath.Join(dir, name))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, 0, nil
-	}
-	if err != nil {
-		return false, 0, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return false, 0, errors.New("agy-acp: credential path is not a regular file")
-	}
-	return true, fi.Size(), nil
-}
-
-func hashRootRegularFile(root *os.Root, rel string) ([sha256.Size]byte, error) {
-	var zero [sha256.Size]byte
-	fi, err := root.Lstat(rel)
-	if err != nil {
-		return zero, err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return zero, errors.New("agy-acp: credential path is not a regular file")
-	}
-	f, err := root.Open(rel)
-	if err != nil {
-		return zero, err
-	}
-	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, io.LimitReader(f, 1<<20)); err != nil {
-		return zero, err
-	}
-	var sum [sha256.Size]byte
-	copy(sum[:], h.Sum(nil))
-	return sum, nil
-}
-
 func syncSymlinkList(srcDir, dstDir string, names []string) error {
 	for _, name := range names {
 		src := filepath.Join(srcDir, name)
@@ -1405,6 +988,9 @@ func (a *Agent) accountEnv(acctHome, wrapperBin string) []string {
 	}
 
 	set("HOME", acctHome)
+	// A private HOME on macOS has no default keychain. Use the same
+	// backend for login and every later read or renewal.
+	set("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
 	if a.wrapOS == "linux" {
 		// Short non-connectable address avoids Linux sun_path limits and blocks
 		// Secret Service fallback to $XDG_RUNTIME_DIR/bus or autolaunch.

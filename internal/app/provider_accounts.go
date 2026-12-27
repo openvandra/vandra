@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
@@ -322,7 +324,7 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 	}
 
 	res, err := aa.AccountSignIn(ctx, id, expectedEmail, func(chCtx context.Context, c SignInChallenge) (string, error) {
-		if !validProviderSignInURL(c.URL) {
+		if !ValidProviderSignInURL(c.URL) {
 			return "", errors.New("invalid sign-in URL")
 		}
 		chMsg := &apppb.AgentSignInChallenge{Url: c.URL}
@@ -357,11 +359,15 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 	}
 	signedIn := false
 	problem := ""
+	var verificationURL string
 	if err != nil {
 		problem = "sign-in failed"
 	} else if res != nil {
 		signedIn = res.GetSignedIn()
 		problem = sanitizeSignInProblem(res.GetProblem())
+		if !signedIn && problem == "account verification required" && ValidProviderSignInURL(res.GetVerificationUrl()) {
+			verificationURL = res.GetVerificationUrl()
+		}
 	}
 
 	var newVersion string
@@ -399,8 +405,9 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 
 	doneBytes, err := proto.Marshal(&apppb.ProviderSignInEvent{
 		Event: &apppb.ProviderSignInEvent_Done{Done: &apppb.AgentSignInDone{
-			SignedIn: signedIn,
-			Problem:  problem,
+			SignedIn:        signedIn,
+			Problem:         problem,
+			VerificationUrl: verificationURL,
 		}},
 	})
 	if err != nil {
@@ -409,20 +416,19 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 	return ch.Send(ctx, doneBytes)
 }
 
-func validProviderSignInURL(raw string) bool {
-	if raw == "" || len(raw) > maxSignInURL {
+// ValidProviderSignInURL restricts local account links to Google's HTTPS
+// origin, including when opened by a browser or printed in a terminal.
+func ValidProviderSignInURL(raw string) bool {
+	if len(raw) > maxSignInURL || !strings.HasPrefix(raw, "https://accounts.google.com/") || !utf8.ValidString(raw) {
 		return false
 	}
 	for _, r := range raw {
-		if r < 0x20 || r == 0x7f {
+		if r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return false
 		}
 	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	return u.Scheme == "https" && strings.EqualFold(u.Hostname(), "accounts.google.com") && u.Port() == "" && u.User == nil
+	_, err := url.Parse(raw)
+	return err == nil
 }
 
 // sanitizeSignInProblem maps plugin problem text to an allowlisted fixed
@@ -440,6 +446,10 @@ func sanitizeSignInProblem(problem string) string {
 		"signed in with a different email; keeping the existing login",
 		"re-login requires a known email; delete and recreate this account",
 		"invalid authorization code",
+		"authorization code is invalid or expired",
+		"account verification required",
+		"could not complete authorization. Request a new code and try again",
+		"could not start sign-in. Try again",
 		"account sign-in already in progress",
 		"sign-in failed and restoring the previous login failed; sign in again or recreate this account":
 		return problem

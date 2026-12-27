@@ -6,6 +6,7 @@ import { modelId } from "./modelId.ts";
 import {
   agentNames,
   modelsWith,
+  providerAccountLink,
   providerAddress,
   providerLabel,
   providerReach,
@@ -50,6 +51,23 @@ const other = create(ProviderSchema, {
   dialects: ["openai.responses"],
 });
 const account = create(ProviderSchema, { id: "a", name: "Max", kind: ProviderKind.ACCOUNT });
+
+it("accepts only bounded Google account links for sign-in and verification", () => {
+  const url = "https://accounts.google.com/v3/signin/continue?state=synthetic&step=2";
+  expect(providerAccountLink(url)?.href).toBe(url);
+  for (const unsafe of [
+    "http://accounts.google.com/",
+    "https://accounts.google.com.example.org/",
+    "https://accounts.google.com@example.org/",
+    "https://accounts.google.com:443/",
+    "https://example.org@accounts.google.com/",
+    "https://accounts.google.com\\@example.org/",
+    url + "\n",
+    url + "é".repeat(1024),
+  ]) {
+    expect(providerAccountLink(unsafe)).toBeUndefined();
+  }
+});
 
 describe("providers", () => {
   it("serve every agent that speaks one of their dialects, by name", () => {

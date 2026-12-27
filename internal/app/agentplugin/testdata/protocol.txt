@@ -395,6 +395,7 @@ message PluginAccountSignInResult.models = 5 repeated Model
 message PluginAccountSignInResult.problem = 2 optional string
 message PluginAccountSignInResult.restrictions = 4 optional AgentRestrictions
 message PluginAccountSignInResult.signedIn = 1 optional bool
+message PluginAccountSignInResult.verificationUrl = 6 optional string
 message PluginAnswer
 message PluginAnswer.answers = 3 repeated QuestionAnswer
 message PluginAnswer.message = 2 optional string

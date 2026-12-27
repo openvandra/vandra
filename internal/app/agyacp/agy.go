@@ -90,7 +90,7 @@ type Agent struct {
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
 	signing  map[string]context.CancelFunc // provider IDs currently in AccountSignIn
 	deleting map[string]bool               // provider IDs currently being deleted
-	initWait map[string]chan struct{}      // per-account initialization barrier
+	initWait map[string]chan struct{}      // per-account initialization and status barrier
 	signInWG sync.WaitGroup                // active AccountSignIn calls
 	closed   bool
 }

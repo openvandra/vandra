@@ -1700,3 +1700,44 @@ func TestWokenNilStartingAccountLeavesNoStartingCount(t *testing.T) {
 		t.Fatalf("woken with nil startingAccount mutated session: state=%v turns=%d", s.GetState(), s.GetTurns())
 	}
 }
+
+func TestProviderSignInVerificationChannel(t *testing.T) {
+	const required = "account verification required"
+	const link = "https://accounts.google.com/v3/signin/continue?state=synthetic"
+	f, lg := newLocalAccountFixture(t)
+	id := uri.NewID().String()
+	saveLocalAccount(t, f, id, "Account", "gate")
+	before := loadProviderRow(t, f, id)
+	for _, tc := range []struct {
+		name, problem, url, wantProblem, wantURL string
+	}{
+		{"verification", required, link, required, link},
+		{"spoofed host", required, "https://accounts.google.com.example.org/", required, ""},
+		{"user info", required, "https://user@accounts.google.com/", required, ""},
+		{"explicit port", required, "https://accounts.google.com:443/", required, ""},
+		{"insecure", required, "http://accounts.google.com/", required, ""},
+		{"terminal control", required, link + "\x1b", required, ""},
+		{"oversized", required, link + strings.Repeat("x", maxSignInURL), required, ""},
+		{"untrusted problem", "code=synthetic " + link, link, "sign-in failed", ""},
+		{"code error", "authorization code is invalid or expired", link, "authorization code is invalid or expired", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lg.mu.Lock()
+			lg.signInFn = func(context.Context, string, string, func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+				return &apppb.PluginAccountSignInResult{Problem: tc.problem, VerificationUrl: tc.url}, nil
+			}
+			lg.mu.Unlock()
+			ch := newFakeSignInChannel()
+			if err := f.app.providerSignIn(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.ProviderSignIn{Provider: id}), ch); err != nil {
+				t.Fatal(err)
+			}
+			done := ch.nextEvent(t).GetDone()
+			if done.GetSignedIn() || done.GetProblem() != tc.wantProblem || done.GetVerificationUrl() != tc.wantURL {
+				t.Fatal("unexpected failure details on sign-in channel")
+			}
+			if !proto.Equal(before, loadProviderRow(t, f, id)) {
+				t.Fatal("failed sign-in changed the provider")
+			}
+		})
+	}
+}

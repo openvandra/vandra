@@ -18,12 +18,13 @@ const (
 )
 
 type fakeCLIConfig struct {
+	UnifiedStorage       bool               `json:"unified_storage,omitempty"`
 	AuthURL              string             `json:"auth_url,omitempty"`
 	LoginEmail           string             `json:"login_email,omitempty"`
 	TokenPayload         string             `json:"token_payload,omitempty"`
 	ForceSignedInEmail   string             `json:"force_signed_in_email,omitempty"`
-	FailBeforeURL        bool               `json:"fail_before_url,omitempty"`
-	FailAfterCode        bool               `json:"fail_after_code,omitempty"`
+	FailBeforeURL        string             `json:"fail_before_url,omitempty"`
+	FailAfterCode        string             `json:"fail_after_code,omitempty"`
 	SkipTokenWrite       bool               `json:"skip_token_write,omitempty"`
 	WriteSymlinkToken    bool               `json:"write_symlink_token,omitempty"`
 	MutateDefaultHome    string             `json:"mutate_default_home,omitempty"`
@@ -55,8 +56,18 @@ func maybeRunFakeHelpers() bool {
 	switch os.Args[1] {
 	case "login":
 		os.Exit(runFakeLogin(cfgPath, os.Args[2:]))
-	case "usage":
-		os.Exit(runFakeUsage(cfgPath))
+	case "usage", "acp":
+		cfg := loadFakeCLIConfig(cfgPath)
+		if cfg.UnifiedStorage {
+			b, err := os.ReadFile(cfg.tokenPath())
+			var rec fakeTokenRecord
+			if err != nil || json.Unmarshal(b, &rec) != nil || rec.Email == "" {
+				os.Exit(1)
+			}
+		}
+		if os.Args[1] == "usage" {
+			os.Exit(runFakeUsage(cfg))
+		}
 	}
 	return false
 }
@@ -83,10 +94,18 @@ func loadFakeCLIConfig(path string) fakeCLIConfig {
 	return cfg
 }
 
+func (cfg fakeCLIConfig) tokenPath() string {
+	name := "antigravity-oauth-token"
+	if cfg.UnifiedStorage && os.Getenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") == "1" {
+		name += "-unified"
+	}
+	return filepath.Join(os.Getenv("HOME"), ".gemini", "antigravity-cli", name)
+}
+
 func runFakeLogin(cfgPath string, args []string) int {
 	cfg := loadFakeCLIConfig(cfgPath)
 	home := os.Getenv("HOME")
-	tokenPath := filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+	tokenPath := cfg.tokenPath()
 
 	if len(args) > 0 && args[0] == "--status" {
 		// Emit noisy stderr as real agy does when system keyring is absent.
@@ -119,9 +138,9 @@ func runFakeLogin(cfgPath string, args []string) int {
 			_, _ = bufio.NewReader(os.Stdin).ReadByte()
 			return 1
 		}
-		if cfg.FailBeforeURL {
+		if cfg.FailBeforeURL != "" {
 			_, _ = fmt.Fprintln(os.Stdout, "RAW-STDOUT-SECRET-TOKEN-12345")
-			_, _ = fmt.Fprintln(os.Stderr, "RAW-STDERR-SECRET-DETAIL-67890")
+			_, _ = fmt.Fprintln(os.Stderr, cfg.FailBeforeURL)
 			return 1
 		}
 		authURL := cfg.AuthURL
@@ -144,8 +163,8 @@ func runFakeLogin(cfgPath string, args []string) int {
 			_, _ = fmt.Fprintln(os.Stderr, "Error: login cancelled")
 			return 1
 		}
-		if cfg.FailAfterCode {
-			_, _ = fmt.Fprintf(os.Stderr, "Error: exchange failed for code=%s secret=LEAKME\n", code)
+		if cfg.FailAfterCode != "" {
+			_, _ = fmt.Fprintf(os.Stderr, "Error: %s\ncode=%s secret=LEAKME\n", cfg.FailAfterCode, code)
 			return 1
 		}
 		if cfg.MutateDefaultHome != "" {
@@ -154,11 +173,17 @@ func runFakeLogin(cfgPath string, args []string) int {
 			rec, _ := json.Marshal(fakeTokenRecord{Email: cfg.MutateDefaultEmail, Payload: "mutated"})
 			_ = os.WriteFile(filepath.Join(defDir, "antigravity-oauth-token"), rec, 0o600)
 		}
-		if cfg.SkipTokenWrite {
+		// With no default keychain, login still exits successfully.
+		if cfg.SkipTokenWrite || cfg.UnifiedStorage && os.Getenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") != "1" {
 			return 0
 		}
 		if err := os.MkdirAll(filepath.Dir(tokenPath), 0o700); err != nil {
 			return 1
+		}
+		if cfg.UnifiedStorage {
+			if err := os.WriteFile(tokenPath+"-session", nil, 0o600); err != nil {
+				return 1
+			}
 		}
 		if cfg.WriteSymlinkToken {
 			outside := filepath.Join(home, "outside-token")
@@ -184,8 +209,7 @@ func runFakeLogin(cfgPath string, args []string) int {
 	return 2
 }
 
-func runFakeUsage(cfgPath string) int {
-	cfg := loadFakeCLIConfig(cfgPath)
+func runFakeUsage(cfg fakeCLIConfig) int {
 	home := os.Getenv("HOME")
 	rem, ok := cfg.UsageByHome[home]
 	if !ok {

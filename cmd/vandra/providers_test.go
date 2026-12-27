@@ -237,6 +237,44 @@ func TestProvidersLoginFailureReturnsSanitizedProblem(t *testing.T) {
 	}
 }
 
+func TestProviderVerificationLinkOnlyOnStdout(t *testing.T) {
+	const problem = "account verification required"
+	const link = "https://accounts.google.com/v3/signin/continue?state=synthetic&step=2"
+	for _, tc := range []struct {
+		name, url string
+		show      bool
+	}{
+		{"verification", link, true},
+		{"wrong host", "https://accounts.google.com.example.org/?state=synthetic", false},
+		{"terminal escape", link + "\x1b[31m", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cli := providerClient{
+				stream: func(_ context.Context, _, _ string, _ []byte, _ io.Reader, output io.Writer) error {
+					ev, err := protojson.Marshal(&apppb.ProviderSignInEvent{
+						Event: &apppb.ProviderSignInEvent_Done{Done: &apppb.AgentSignInDone{
+							Problem: problem, VerificationUrl: tc.url,
+						}},
+					})
+					if err != nil {
+						return err
+					}
+					_, err = output.Write(append(ev, '\n'))
+					return err
+				},
+			}
+			var stdout, stderr bytes.Buffer
+			err := runProviderSignIn(t.Context(), t.TempDir(), "acct-1", strings.NewReader(""), &stdout, &stderr, cli)
+			if err == nil || err.Error() != problem || stderr.Len() != 0 {
+				t.Fatal("expected only the fixed problem in the returned error and no diagnostics")
+			}
+			if tc.show && !strings.Contains(stdout.String(), link) || !tc.show && stdout.Len() != 0 {
+				t.Fatal("expected only the trusted verification URL on stdout")
+			}
+		})
+	}
+}
+
 func TestProvidersRenameAndRemoveWriteFlagErrorsToStderr(t *testing.T) {
 	for _, sub := range []string{"rename", "remove"} {
 		var stdout, stderr bytes.Buffer
@@ -301,5 +339,26 @@ func TestProvidersLoginCancelWhileWaitingForCode(t *testing.T) {
 	case <-streamClosed:
 	case <-time.After(2 * time.Second):
 		t.Fatal("sign-in stream was not torn down after cancel")
+	}
+}
+
+func TestProviderVerificationWhileWaitingForInput(t *testing.T) {
+	const link = "https://accounts.google.com/v3/signin/continue?state=synthetic"
+	cli := providerClient{
+		stream: func(_ context.Context, _, _ string, _ []byte, _ io.Reader, output io.Writer) error {
+			_, err := io.WriteString(output, `{"challenge":{"url":"https://accounts.google.com/login"}}
+{"done":{"problem":"account verification required","verificationUrl":"`+link+`"}}
+`)
+			return err
+		},
+	}
+	reader, writer := io.Pipe()
+	defer func() { _ = writer.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	err := runProviderSignIn(ctx, t.TempDir(), "acct-1", reader, &out, io.Discard, cli)
+	if err == nil || err.Error() != "account verification required" || !strings.Contains(out.String(), link) {
+		t.Fatal("verification failure should reach the terminal without waiting for a reply")
 	}
 }
