@@ -81,13 +81,15 @@ type Agent struct {
 	wrapOS        string
 
 	// Test hooks for deterministic concurrency ordering without sleeps.
-	onBeforeInit         func(id string)
-	onBeforeDeleteRemove func(id string)
-	onAfterTokenSwap     func(ctx context.Context, id string) error
-	onTransferPhase      func(phase string, op string) error
-	onAfterTargetScan    func(native string) error
-	onAfterInstallFile   func(rel string) error
-	onBeforeCommitRecord func(native string) error
+	onBeforeInit            func(id string)
+	onBeforeDeleteRemove    func(id string)
+	onAfterTokenSwap        func(ctx context.Context, id string) error
+	onTransferPhase         func(phase string, op string) error
+	onAfterTargetDBSnapshot func(native string) error
+	onAfterTargetScan       func(native string) error
+	onAfterPrecheck         func(native string) error
+	onAfterInstallFile      func(rel string) error
+	onBeforeCommitRecord    func(native string) error
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime

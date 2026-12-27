@@ -1493,6 +1493,158 @@ func TestAccountDeleteFailsClosedOnUninspectableHolder(t *testing.T) {
 	}
 }
 
+// Regression test: if a message is appended into target's WAL right after the
+// target SQLite snapshot completes (before post-snapshot sidecar checks), the
+// transfer must reject as active/changed and keep the WAL message intact.
+func TestAccountTransferRejectsWALWriteDuringTargetSnapshot(t *testing.T) {
+	a, pluginDir, defaultCLI := newTransferTestAgent(t)
+	idA := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	native := "wal-write-during-snapshot"
+	seedTranscript(t, pluginDir, native, "")
+	defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+	if err := os.MkdirAll(filepath.Dir(defDB), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	u := url.URL{Scheme: "file", Path: defDB, RawQuery: "_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)"}
+	liveDef, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = liveDef.Close() }()
+	if _, err := liveDef.Exec(`CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v1-in-wal')`); err != nil {
+		t.Fatal(err)
+	}
+
+	mustCompleteTransfer(t, a, native, "", idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+	a.onAfterTargetDBSnapshot = func(string) error {
+		_, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v2-concurrent-wal')`)
+		return err
+	}
+	err = a.AccountTransfer(t.Context(), native, idA, "")
+	a.onAfterTargetDBSnapshot = nil
+	if err == nil || !strings.Contains(err.Error(), "changed during transfer") {
+		t.Fatalf("AccountTransfer with concurrent WAL write = %v, want changed-during-transfer rejection", err)
+	}
+	if got := readSessionSQLiteRows(t, defDB); !slices.Equal(got, []string{"v1-in-wal", "v2-concurrent-wal"}) {
+		t.Fatalf("concurrent WAL message lost: %v", got)
+	}
+}
+
+// Regression test: if the first brain file (or DB WAL) is modified after the
+// whole-batch pre-check passes, the just-in-time re-check before mutation must
+// stop with conflict, preserve both target and staged copies, and yield the
+// same conflict on restart recovery.
+func TestAccountTransferRejectsEditAfterPrecheck(t *testing.T) {
+	t.Run("first_brain_file_edited_after_precheck", func(t *testing.T) {
+		a, pluginDir, defaultCLI := newTransferTestAgent(t)
+		idA := uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		native := "brain-edit-after-precheck"
+		seedTranscript(t, pluginDir, native, "")
+		seedSessionSQLite(t, filepath.Join(defaultCLI, "conversations", native+".db"), []string{"v1"}, false)
+		firstDef := filepath.Join(defaultCLI, "brain", native, "a-first.md")
+		secondDef := filepath.Join(defaultCLI, "brain", native, "b-second.md")
+		if err := os.MkdirAll(filepath.Dir(firstDef), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(firstDef, []byte("v1-a"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(secondDef, []byte("v1-b"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		mustCompleteTransfer(t, a, native, "", idA)
+
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+		if err := os.WriteFile(filepath.Join(cliA, "brain", native, "a-first.md"), []byte("v2-a"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cliA, "brain", native, "b-second.md"), []byte("v2-b"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		a.onAfterPrecheck = func(string) error {
+			return os.WriteFile(firstDef, []byte("v3-user-edit"), 0o600)
+		}
+		err := a.AccountTransfer(t.Context(), native, idA, "")
+		a.onAfterPrecheck = nil
+		if err == nil || !strings.Contains(err.Error(), "conflict") {
+			t.Fatalf("AccountTransfer after post-precheck edit = %v, want conflict", err)
+		}
+		if b, rerr := os.ReadFile(firstDef); rerr != nil || string(b) != "v3-user-edit" {
+			t.Fatalf("user edit overwritten: %q, %v", b, rerr)
+		}
+		if b, rerr := os.ReadFile(secondDef); rerr != nil || string(b) != "v1-b" {
+			t.Fatalf("subsequent brain file overwritten after conflict: %q, %v", b, rerr)
+		}
+		rec, ok, rerr := readTransferRecord(filepath.Join(pluginDir, transfersDirName, native+".json"))
+		if rerr != nil || !ok || rec.Active == nil {
+			t.Fatalf("expected active record preserved: %+v, %v", rec, rerr)
+		}
+		stagedFirst := filepath.Join(defaultCLI, rec.Active.StageDir, "brain", native, "a-first.md")
+		if b, rerr := os.ReadFile(stagedFirst); rerr != nil || string(b) != "v2-a" {
+			t.Fatalf("staged copy not preserved: %q, %v", b, rerr)
+		}
+
+		// Restart recovery must reach the same conflict conclusion and keep both copies.
+		a2, _ := newTransferTestAgentAt(t, pluginDir, a.realHome, "")
+		if err := a2.AccountTransfer(t.Context(), native, idA, ""); err == nil || !strings.Contains(err.Error(), "conflict") {
+			t.Fatalf("post-restart recovery = %v, want conflict", err)
+		}
+		if b, rerr := os.ReadFile(firstDef); rerr != nil || string(b) != "v3-user-edit" {
+			t.Fatalf("user edit lost on restart: %q, %v", b, rerr)
+		}
+		if b, rerr := os.ReadFile(stagedFirst); rerr != nil || string(b) != "v2-a" {
+			t.Fatalf("staged copy lost on restart: %q, %v", b, rerr)
+		}
+	})
+
+	t.Run("db_wal_written_after_precheck_preserves_main_db", func(t *testing.T) {
+		a, pluginDir, defaultCLI := newTransferTestAgent(t)
+		idA := uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		native := "wal-edit-after-precheck"
+		seedTranscript(t, pluginDir, native, "")
+		defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+		seedSessionSQLite(t, defDB, []string{"v1"}, false)
+
+		mustCompleteTransfer(t, a, native, "", idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+		var liveDef *sql.DB
+		defer func() {
+			if liveDef != nil {
+				_ = liveDef.Close()
+			}
+		}()
+		a.onAfterPrecheck = func(string) error {
+			u := url.URL{Scheme: "file", Path: defDB, RawQuery: "_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)"}
+			var err error
+			liveDef, err = sql.Open("sqlite", u.String())
+			if err != nil {
+				return err
+			}
+			_, err = liveDef.Exec(`INSERT INTO messages(body) VALUES ('v2-after-precheck-wal')`)
+			return err
+		}
+		err := a.AccountTransfer(t.Context(), native, idA, "")
+		a.onAfterPrecheck = nil
+		if err == nil || !strings.Contains(err.Error(), "conflict") {
+			t.Fatalf("AccountTransfer after post-precheck WAL write = %v, want conflict", err)
+		}
+		if got := readSessionSQLiteRows(t, defDB); !slices.Equal(got, []string{"v1", "v2-after-precheck-wal"}) {
+			t.Fatalf("target DB overwritten despite post-precheck WAL write: %v", got)
+		}
+	})
+}
+
 func TestACPUsageMeterAttributesThroughAccount(t *testing.T) {
 	a, _, _ := newTransferTestAgent(t)
 	m := a.Meter()

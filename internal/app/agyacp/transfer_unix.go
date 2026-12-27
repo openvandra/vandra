@@ -621,14 +621,14 @@ func (a *Agent) transferSessionLocked(ctx context.Context, native, fromID, toID,
 		return err
 	}
 
-	_, srcSnap, stagedHashes, err := scanSession(ctx, srcRoot, srcDir, native, stageAbs, filepath.Join(stageAbs, ".scratch"))
+	_, srcSnap, stagedHashes, err := a.scanSession(ctx, srcRoot, srcDir, native, stageAbs, filepath.Join(stageAbs, ".scratch"))
 	_ = os.RemoveAll(filepath.Join(stageAbs, ".scratch"))
 	if err != nil {
 		return err
 	}
 
 	installedSnap := sessionSnapshot{DBHash: srcSnap.DBHash, AnnHash: srcSnap.AnnHash, BrainFiles: maps.Clone(srcSnap.BrainFiles)}
-	hasDst, dstSnap, dstRawHashes, err := scanSession(ctx, dstRoot, dstDir, native, "", filepath.Join(stageAbs, ".inspect"))
+	hasDst, dstSnap, dstRawHashes, err := a.scanSession(ctx, dstRoot, dstDir, native, "", filepath.Join(stageAbs, ".inspect"))
 	_ = os.RemoveAll(filepath.Join(stageAbs, ".inspect"))
 	if err != nil {
 		return err
@@ -682,51 +682,102 @@ func (a *Agent) transferSessionLocked(ctx context.Context, native, fromID, toID,
 	return a.applyPreparedLocked(dstRoot, dstDir, native, recPath, rec)
 }
 
+func statAndHashOptional(root *os.Root, rel string) (bool, string, error) {
+	fsRel := filepath.FromSlash(rel)
+	if _, err := statRealRegular(root, fsRel); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, "", nil
+		}
+		return false, "", err
+	}
+	h, err := hashPath(root, fsRel, maxBytesForRel(rel), false)
+	if err != nil {
+		return false, "", err
+	}
+	return true, h, nil
+}
+
 // scanSession walks the whitelisted per-session files under root. When stageAbs
 // is non-empty, files are copied into stageAbs and rawHashes holds the staged
 // file digests; otherwise root is scanned read-only and rawHashes holds the
 // live file digests (including SQLite sidecars) from that exact scan.
-func scanSession(ctx context.Context, root *os.Root, cliDir, native, stageAbs, scratchDir string) (exists bool, snap sessionSnapshot, rawHashes map[string]string, err error) {
+func (a *Agent) scanSession(ctx context.Context, root *os.Root, cliDir, native, stageAbs, scratchDir string) (exists bool, snap sessionSnapshot, rawHashes map[string]string, err error) {
 	rawHashes = map[string]string{}
 	dbRel := "conversations/" + native + ".db"
-	if _, err := statRealRegular(root, filepath.FromSlash(dbRel)); err == nil {
-		exists = true
-		dstDB := filepath.Join(scratchDir, "dst.db")
-		if stageAbs != "" {
-			dstDB = filepath.Join(stageAbs, "conversations", native+".db")
-		} else {
-			if rawHashes[dbRel], err = hashPath(root, filepath.FromSlash(dbRel), 0, false); err != nil {
+	if stageAbs != "" {
+		if _, err := statRealRegular(root, filepath.FromSlash(dbRel)); err == nil {
+			exists = true
+			dstDB := filepath.Join(stageAbs, "conversations", native+".db")
+			if err := os.MkdirAll(filepath.Dir(dstDB), 0o700); err != nil {
 				return false, snap, nil, err
 			}
-		}
-		if err := os.MkdirAll(filepath.Dir(dstDB), 0o700); err != nil {
-			return false, snap, nil, err
-		}
-		if err := snapshotSQLite(ctx, filepath.Join(cliDir, filepath.FromSlash(dbRel)), dstDB, filepath.Join(scratchDir, "wal")); err != nil {
-			return false, snap, nil, err
-		}
-		if snap.DBHash, err = hashPath(nil, dstDB, 0, true); err != nil {
-			return false, snap, nil, err
-		}
-		if stageAbs != "" {
+			if err := snapshotSQLite(ctx, filepath.Join(cliDir, filepath.FromSlash(dbRel)), dstDB, filepath.Join(scratchDir, "wal")); err != nil {
+				return false, snap, nil, err
+			}
+			if snap.DBHash, err = hashPath(nil, dstDB, 0, true); err != nil {
+				return false, snap, nil, err
+			}
 			if rawHashes[dbRel], err = hashPath(nil, dstDB, 0, false); err != nil {
 				return false, snap, nil, err
 			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, snap, nil, err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, snap, nil, err
-	}
-	if stageAbs == "" {
-		for _, suf := range []string{"-wal", "-shm"} {
-			sideRel := dbRel + suf
-			if _, err := statRealRegular(root, filepath.FromSlash(sideRel)); err == nil {
-				exists = true
-				if rawHashes[sideRel], err = hashPath(root, filepath.FromSlash(sideRel), 0, false); err != nil {
-					return false, snap, nil, err
-				}
-			} else if !errors.Is(err, os.ErrNotExist) {
+	} else {
+		// Record pre-snapshot state of the main DB and -wal before opening SQLite.
+		dbExists, dbBefore, err := statAndHashOptional(root, dbRel)
+		if err != nil {
+			return false, snap, nil, err
+		}
+		walRel := dbRel + "-wal"
+		walExists, walBefore, err := statAndHashOptional(root, walRel)
+		if err != nil {
+			return false, snap, nil, err
+		}
+		if dbExists {
+			exists = true
+			rawHashes[dbRel] = dbBefore
+			dstDB := filepath.Join(scratchDir, "dst.db")
+			if err := os.MkdirAll(filepath.Dir(dstDB), 0o700); err != nil {
 				return false, snap, nil, err
 			}
+			if err := snapshotSQLite(ctx, filepath.Join(cliDir, filepath.FromSlash(dbRel)), dstDB, filepath.Join(scratchDir, "wal")); err != nil {
+				return false, snap, nil, err
+			}
+			if snap.DBHash, err = hashPath(nil, dstDB, 0, true); err != nil {
+				return false, snap, nil, err
+			}
+			if a.onAfterTargetDBSnapshot != nil {
+				if err := a.onAfterTargetDBSnapshot(native); err != nil {
+					return false, snap, nil, err
+				}
+			}
+			dbAfterExists, dbAfter, err := statAndHashOptional(root, dbRel)
+			if err != nil {
+				return false, snap, nil, err
+			}
+			walAfterExists, walAfter, err := statAndHashOptional(root, walRel)
+			if err != nil {
+				return false, snap, nil, err
+			}
+			if dbAfterExists != dbExists || dbAfter != dbBefore || walAfterExists != walExists || walAfter != walBefore {
+				return false, snap, nil, errors.New("agy-acp: target session database changed during transfer; conversation may still be active")
+			}
+		}
+		if walExists {
+			exists = true
+			rawHashes[walRel] = walBefore
+		}
+		// -shm is a derived WAL index that read-only SQLite access may refresh,
+		// so it is excluded from the stability check above and recorded afterward.
+		shmRel := dbRel + "-shm"
+		shmExists, shmHash, err := statAndHashOptional(root, shmRel)
+		if err != nil {
+			return false, snap, nil, err
+		}
+		if shmExists {
+			exists = true
+			rawHashes[shmRel] = shmHash
 		}
 	}
 
@@ -819,61 +870,98 @@ func buildTransferFiles(native string, stagedHashes, dstRawHashes map[string]str
 	return files, nil
 }
 
+type transferAction uint8
+
+const (
+	actionSkip transferAction = iota
+	actionRemove
+	actionInstall
+)
+
+func checkFileAction(dstRoot *os.Root, native string, f transferFile) (transferAction, error) {
+	if !validTransferRel(native, f.Rel) {
+		return actionSkip, fmt.Errorf("agy-acp: invalid transfer file %q in session %s", f.Rel, native)
+	}
+	fsRel := filepath.FromSlash(f.Rel)
+	exists := false
+	var curHash string
+	if _, err := statRealRegular(dstRoot, fsRel); err == nil {
+		exists = true
+		if curHash, err = hashPath(dstRoot, fsRel, maxBytesForRel(f.Rel), false); err != nil {
+			return actionSkip, fmt.Errorf("agy-acp: reading target %s: %w", f.Rel, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return actionSkip, fmt.Errorf("agy-acp: recovery conflict on %s: %w (both copies preserved)", f.Rel, err)
+	}
+	if f.AfterHash == "" {
+		if !exists {
+			return actionSkip, nil
+		}
+		if !f.ExistedBefore || curHash != f.BeforeHash {
+			return actionSkip, fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", f.Rel)
+		}
+		return actionRemove, nil
+	}
+	if exists && curHash == f.AfterHash {
+		return actionSkip, nil
+	}
+	if (!f.ExistedBefore && exists) || (f.ExistedBefore && (!exists || curHash != f.BeforeHash)) {
+		return actionSkip, fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", f.Rel)
+	}
+	return actionInstall, nil
+}
+
 // applyPreparedLocked verifies every manifest entry against the live target
-// before mutating anything (treating the SQLite DB and its sidecars as a unit).
-// Only when every entry matches either its expected old or new state does it
-// remove old sidecars, rename staged files in, and atomically commit the target
-// snapshot and stateCleaning in one write.
+// before mutating anything, then re-verifies the SQLite group as a unit before
+// its first mutation and each regular file right before its rename. Only once
+// all entries are in place does it atomically commit the target snapshot and
+// stateCleaning in one write.
 func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath string, rec *transferRecord) error {
 	op := rec.Active
 	if op == nil || op.State != statePrepared || op.ToSnap == nil {
 		return errors.New("agy-acp: transfer record is missing prepared manifest")
 	}
-	type fileAction uint8
-	const (
-		actionSkip fileAction = iota
-		actionRemove
-		actionInstall
-	)
-	actions := make([]fileAction, len(op.Files))
+	actions := make([]transferAction, len(op.Files))
 	for i, f := range op.Files {
-		if !validTransferRel(native, f.Rel) {
-			return fmt.Errorf("agy-acp: invalid transfer file %q in session %s", f.Rel, native)
+		act, err := checkFileAction(dstRoot, native, f)
+		if err != nil {
+			return err
 		}
-		fsRel := filepath.FromSlash(f.Rel)
-		exists := false
-		var curHash string
-		if _, err := statRealRegular(dstRoot, fsRel); err == nil {
-			exists = true
-			if curHash, err = hashPath(dstRoot, fsRel, maxBytesForRel(f.Rel), false); err != nil {
-				return fmt.Errorf("agy-acp: reading target %s: %w", f.Rel, err)
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("agy-acp: recovery conflict on %s: %w (both copies preserved)", f.Rel, err)
+		actions[i] = act
+	}
+	if a.onAfterPrecheck != nil {
+		if err := a.onAfterPrecheck(native); err != nil {
+			return err
 		}
-		if f.AfterHash == "" {
-			if !exists {
-				actions[i] = actionSkip
-				continue
-			}
-			if !f.ExistedBefore || curHash != f.BeforeHash {
-				return fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", f.Rel)
-			}
-			actions[i] = actionRemove
-			continue
-		}
-		if exists && curHash == f.AfterHash {
-			actions[i] = actionSkip
-			continue
-		}
-		if (!f.ExistedBefore && exists) || (f.ExistedBefore && (!exists || curHash != f.BeforeHash)) {
-			return fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", f.Rel)
-		}
-		actions[i] = actionInstall
 	}
 
 	touched := map[string]bool{}
+	dbGroupRechecked := false
 	for i, f := range op.Files {
+		if actions[i] == actionSkip {
+			continue
+		}
+		if strings.HasPrefix(f.Rel, "conversations/") {
+			if !dbGroupRechecked {
+				for j, g := range op.Files {
+					if !strings.HasPrefix(g.Rel, "conversations/") {
+						continue
+					}
+					act, err := checkFileAction(dstRoot, native, g)
+					if err != nil {
+						return err
+					}
+					actions[j] = act
+				}
+				dbGroupRechecked = true
+			}
+		} else {
+			act, err := checkFileAction(dstRoot, native, f)
+			if err != nil {
+				return err
+			}
+			actions[i] = act
+		}
 		fsRel := filepath.FromSlash(f.Rel)
 		switch actions[i] {
 		case actionSkip:
@@ -1018,7 +1106,11 @@ func snapshotSQLite(ctx context.Context, srcPath, dstPath, scratchDir string) er
 	openPath, openQuery := srcPath, "mode=ro&_pragma=busy_timeout(1500)"
 	_, walErr := os.Lstat(srcPath + "-wal")
 	_, shmErr := os.Lstat(srcPath + "-shm")
-	if walErr == nil && errors.Is(shmErr, os.ErrNotExist) {
+	if errors.Is(walErr, os.ErrNotExist) {
+		// Opening a WAL-mode DB read-only without immutable=1 creates an empty
+		// -wal/-shm pair even when no WAL exists.
+		openQuery = "mode=ro&immutable=1&_pragma=busy_timeout(1500)"
+	} else if walErr == nil && errors.Is(shmErr, os.ErrNotExist) {
 		walPath := srcPath + "-wal"
 		bDB, e1 := os.Lstat(srcPath)
 		bWAL, e2 := os.Lstat(walPath)

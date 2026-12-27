@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1823,8 +1824,30 @@ func TestPeerSignInAndDeleteRetireProbeOnlyACP(t *testing.T) {
 	if res, err := a2.AccountProbe(ctx(t), id2, true); err != nil || res.GetSignedOut() {
 		t.Fatalf("AccountProbe(id2): %+v, %v", res, err)
 	}
+	a2.mu.Lock()
+	rt2 := a2.accounts[id2]
+	a2.mu.Unlock()
+	if rt2 == nil {
+		t.Fatal("expected probe runtime for id2")
+	}
+	p2, err := rt2.acp.Process(ctx(t))
+	if err != nil || p2.Held() == nil || p2.Held().Pid <= 0 {
+		t.Fatalf("expected live held probe process for id2: p=%v err=%v", p2, err)
+	}
+	probePID := p2.Held().Pid
+	if err := syscall.Kill(probePID, 0); err != nil {
+		t.Fatalf("probe process %d not alive before delete: %v", probePID, err)
+	}
 	if err := peer.AccountDelete(ctx(t), id2); err != nil {
 		t.Fatalf("peer AccountDelete(id2): %v", err)
+	}
+	select {
+	case <-p2.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe process handle did not close after peer AccountDelete")
+	}
+	if err := syscall.Kill(probePID, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("probe process %d still alive after peer AccountDelete: %v", probePID, err)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "accounts", id2)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("id2 directory remained after peer delete: %v", err)
