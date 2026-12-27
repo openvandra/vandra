@@ -50,8 +50,9 @@ type inbound struct {
 	disk uint64
 	// free, set by tests, says how much space dir's disk has free.
 	free func(dir string) (uint64, error)
-	// attaching, reclaiming, and afterSync are hooks set by tests.
-	attaching, reclaiming, afterSync func()
+	// attaching, reclaiming, afterSync, afterCheckpoint, and beforePublishLock
+	// are hooks set by tests.
+	attaching, reclaiming, afterSync, afterCheckpoint, beforePublishLock func()
 }
 
 // uploadSink keeps the files clients write to send: streamed to disk a
@@ -310,14 +311,14 @@ func (up *upload) commitChecked(hashes [][32]byte, check func() error) (string, 
 	if up.u.use.afterSync != nil {
 		up.u.use.afterSync()
 	}
-	if check != nil {
-		if authErr := check(); authErr != nil {
-			_ = os.Remove(up.path)
-			_ = os.Remove(up.statePath())
-			return "", authErr
-		}
-	}
 	if err != nil {
+		if check != nil {
+			if authErr := check(); authErr != nil {
+				_ = os.Remove(up.path)
+				_ = os.Remove(up.statePath())
+				return "", authErr
+			}
+		}
 		return "", err
 	}
 	// Chunks resumed were hashed by an earlier attempt: should what was
@@ -329,7 +330,21 @@ func (up *upload) commitChecked(hashes [][32]byte, check func() error) (string, 
 	}
 	id := hex.EncodeToString(up.h.Sum(nil))
 	c := up.u.use
+	if c.beforePublishLock != nil {
+		c.beforePublishLock()
+	}
+	// Lock order: storeUse.mu -> Devices.Standing (leaf roster lock).
+	// Device standing and revocation never acquire storeUse.mu, so checking
+	// authorization under storeUse.mu before pin/publishing cannot deadlock.
 	c.mu.Lock()
+	if check != nil {
+		if authErr := check(); authErr != nil {
+			c.mu.Unlock()
+			_ = os.Remove(up.path)
+			_ = os.Remove(up.statePath())
+			return "", authErr
+		}
+	}
 	err = up.u.pin(id)
 	if err == nil {
 		err = up.u.publishing(up.path, id, hashes)
@@ -345,9 +360,33 @@ func (up *upload) commitChecked(hashes [][32]byte, check func() error) (string, 
 
 // Abort keeps what was written for a later attempt.
 func (up *upload) Abort(context.Context) {
+	_ = up.abortChecked(nil)
+}
+
+// abortChecked finishes a failed upload while it still owns its key in
+// writing. If check fails either before or after writing the checkpoint
+// (Sync and state file), both the partial file and state file are removed
+// before end releases ownership.
+func (up *upload) abortChecked(check func() error) error {
 	defer up.end()
+	if check != nil {
+		if authErr := check(); authErr != nil {
+			_ = up.f.Close()
+			_ = os.Remove(up.path)
+			_ = os.Remove(up.statePath())
+			return authErr
+		}
+	}
 	_ = up.checkpoint()
 	_ = up.f.Close()
+	if check != nil {
+		if authErr := check(); authErr != nil {
+			_ = os.Remove(up.path)
+			_ = os.Remove(up.statePath())
+			return authErr
+		}
+	}
+	return nil
 }
 
 // end lets go of the upload's place and the room it still holds.

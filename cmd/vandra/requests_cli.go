@@ -69,13 +69,19 @@ func runRequestsList(ctx context.Context, args []string, makeClient func(string)
 	if len(pos) != 0 {
 		return usageError("usage: vandra requests [list] [--dir DIR] [--session ID] [--json]")
 	}
-	list, truncated, err := fetchPendingRequests(ctx, makeClient(*dir), *session)
+	res, err := fetchPendingRequests(ctx, makeClient(*dir), *session)
 	if err != nil {
 		return err
 	}
-	if truncated {
+	switch {
+	case res.truncated && res.incomplete:
+		return errors.New("requests list truncated by Node limit and incomplete; some rows could not be decoded")
+	case res.truncated:
 		return errors.New("requests list truncated by Node limit; cannot guarantee all pending requests were read")
+	case res.incomplete:
+		return errors.New("requests list incomplete; some rows could not be decoded")
 	}
+	list := res.list
 	if *asJSON {
 		out := make([]map[string]any, 0, len(list))
 		for _, r := range list {

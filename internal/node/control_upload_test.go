@@ -175,6 +175,60 @@ func TestUploadConnStreamsAndValidates(t *testing.T) {
 	}
 }
 
+func TestUploadConnShortReadPreservesLocalErrorUnlessServerRejected(t *testing.T) {
+	payload := []byte("0123456789abcdef")
+	digest, _, err := state.HashBlob(t.Context(), bytes.NewReader(payload), uint64(len(payload)), app.UploadChunkSize())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Local short read when server has not rejected must return the local read
+	// error rather than a connection-closed transport error from closing conn.
+	c1, s1 := net.Pipe()
+	go func() {
+		defer func() { _ = s1.Close() }()
+		r := bufio.NewReader(s1)
+		if _, err := r.ReadString('\n'); err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, r)
+	}()
+	_, err = uploadToConn(t.Context(), c1, bytes.NewReader(payload[:4]), uint64(len(payload)), digest, "short.bin")
+	_ = c1.Close()
+	if !errors.Is(err, io.ErrUnexpectedEOF) || !strings.Contains(err.Error(), "short.bin") {
+		t.Fatalf("local short read err = %v, want io.ErrUnexpectedEOF for short.bin", err)
+	}
+
+	// An explicit server rejection already received may still override a local
+	// short read.
+	c2, s2 := net.Pipe()
+	rejected := make(chan struct{})
+	go func() {
+		defer func() { _ = s2.Close() }()
+		r := bufio.NewReader(s2)
+		if _, err := r.ReadString('\n'); err != nil {
+			return
+		}
+		_, _ = io.WriteString(s2, "error: forbidden: revoked\n")
+		close(rejected)
+	}()
+	slowShort := &gatedShortReader{gate: rejected}
+	_, err = uploadToConn(t.Context(), c2, slowShort, uint64(len(payload)), digest, "short.bin")
+	_ = c2.Close()
+	if err == nil || !strings.Contains(err.Error(), "forbidden: revoked") {
+		t.Fatalf("server reject before short read err = %v, want forbidden: revoked", err)
+	}
+}
+
+type gatedShortReader struct {
+	gate <-chan struct{}
+}
+
+func (g *gatedShortReader) Read([]byte) (int, error) {
+	<-g.gate
+	return 0, io.ErrUnexpectedEOF
+}
+
 func TestControlSocketUploadAndCallOp(t *testing.T) {
 	dir := shortDir(t)
 	ln, err := listenControl(dir)

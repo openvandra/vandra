@@ -65,8 +65,9 @@ func checkUploadSize(size uint64) error {
 }
 
 type uploadReply struct {
-	blob string
-	err  error
+	blob   string
+	err    error
+	server bool
 }
 
 func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, digest [32]byte, path string) (string, error) {
@@ -92,7 +93,7 @@ func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, 
 		if msg, ok := strings.CutPrefix(answer, "error: "); ok {
 			// Record the server error before closing the connection so the
 			// writer sees the real rejection even if SetDeadline races Close.
-			replyCh <- uploadReply{err: errors.New(msg)}
+			replyCh <- uploadReply{err: errors.New(msg), server: true}
 			_ = conn.Close()
 			return
 		}
@@ -111,30 +112,30 @@ func uploadToConn(ctx context.Context, conn net.Conn, f io.Reader, size uint64, 
 		default:
 		}
 		if err := setConnDeadline(ctx, conn, callTimeout); err != nil {
-			return "", preferUploadReplyError(replyCh, err)
+			return "", preferServerReplyError(replyCh, err)
 		}
 		want := int(min(uint64(len(buf)), size-sent))
 		n, rerr := io.ReadFull(f, buf[:want])
 		if rerr != nil {
 			_ = conn.Close()
-			return "", preferUploadReplyError(replyCh, fmt.Errorf("read %s: %w", path, rerr))
+			return "", preferServerReplyError(replyCh, fmt.Errorf("read %s: %w", path, rerr))
 		}
 		if _, werr := conn.Write(buf[:n]); werr != nil {
-			return "", preferUploadReplyError(replyCh, werr)
+			return "", preferServerReplyError(replyCh, werr)
 		}
 		sent += uint64(n)
 	}
 	if err := setConnDeadline(ctx, conn, callTimeout); err != nil {
-		return "", preferUploadReplyError(replyCh, err)
+		return "", preferServerReplyError(replyCh, err)
 	}
 	rep := <-replyCh
 	return rep.blob, rep.err
 }
 
-func preferUploadReplyError(replyCh <-chan uploadReply, fallback error) error {
+func preferServerReplyError(replyCh <-chan uploadReply, fallback error) error {
 	select {
 	case rep := <-replyCh:
-		if rep.err != nil {
+		if rep.server && rep.err != nil {
 			return rep.err
 		}
 	case <-time.After(200 * time.Millisecond):

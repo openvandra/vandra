@@ -206,8 +206,20 @@ func TestRequestsListAndShowFailWhenTruncated(t *testing.T) {
 	}
 	out.Reset()
 	err = requestsCommand(t.Context(), []string{"list"}, bBad.client, strings.NewReader(""), &out, &errOut)
-	if err == nil || strings.Contains(out.String(), "no pending requests") {
+	if err == nil || strings.Contains(out.String(), "no pending requests") ||
+		!strings.Contains(strings.ToLower(err.Error()), "incomplete") ||
+		strings.Contains(strings.ToLower(err.Error()), "truncated") {
 		t.Fatalf("unparseable row list err=%v out=%q", err, out.String())
+	}
+
+	// Show of a missing ID when a row could not be decoded reports an
+	// incomplete list rather than server pagination truncation or not_found.
+	out.Reset()
+	err = requestsCommand(t.Context(), []string{"show", "req-missing"}, bBad.client, strings.NewReader(""), &out, &errOut)
+	if err == nil || strings.Contains(err.Error(), "not_found") ||
+		!strings.Contains(strings.ToLower(err.Error()), "incomplete") ||
+		strings.Contains(strings.ToLower(err.Error()), "truncated") {
+		t.Fatalf("unparseable row show err=%v", err)
 	}
 }
 

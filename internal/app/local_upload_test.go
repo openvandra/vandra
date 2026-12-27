@@ -214,3 +214,99 @@ func TestUploadAsDeviceRevokedDuringCommitSyncDiscardsPartial(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadAsDeviceRevokedDuringAbortCheckpointDiscardsPartial(t *testing.T) {
+	d := newFakeDevices()
+	member := peerOf(1, keywire.RoleMember).Key
+	d.stand(member.String(), "member")
+	uploadsDir := filepath.Join(t.TempDir(), "uploads")
+	var revokedWhileOwned bool
+	var f *fixture
+	f = newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+		a.Devices = d
+		a.Uploads = uploadsDir
+		a.uploadUse.afterCheckpoint = func() {
+			a.uploadUse.mu.Lock()
+			revokedWhileOwned = len(a.uploadUse.writing) == 1
+			a.uploadUse.mu.Unlock()
+			d.stand(member.String(), "")
+		}
+	})
+
+	// Two chunks: chunk 1 writes cleanly, chunk 2 cuts short while the device
+	// is still authorized so abort enters checkpoint(). Revocation happens
+	// after Sync() inside checkpoint() before ownership is released.
+	data := bytes.Repeat([]byte("c"), UploadChunkSize()+32)
+	digest, _, err := state.HashBlob(f.ctx, bytes.NewReader(data), uint64(len(data)), UploadChunkSize())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := &revokeThenShortReader{
+		r:         bytes.NewReader(data),
+		after:     UploadChunkSize(),
+		onTrigger: func() {},
+	}
+	blob, err := f.app.UploadAsDevice(f.ctx, member, uint64(len(data)), digest, reader)
+	if !revokedWhileOwned {
+		t.Fatal("expected upload ownership to still be held during checkpoint sync")
+	}
+	if err == nil || !strings.HasPrefix(err.Error(), "forbidden:") {
+		t.Fatalf("revoked during abort checkpoint = (%q, %v), want forbidden error", blob, err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(uploadsDir, "partial")); len(entries) != 0 {
+		t.Fatalf("partial or state files left behind after checkpoint revocation: %v", entries)
+	}
+}
+
+func TestUploadAsDeviceRevokedWhileWaitingForPublishLockDiscardsPartial(t *testing.T) {
+	d := newFakeDevices()
+	member := peerOf(1, keywire.RoleMember).Key
+	d.stand(member.String(), "member")
+	uploadsDir := filepath.Join(t.TempDir(), "uploads")
+	locked := make(chan struct{})
+	readyToRevoke := make(chan struct{})
+	revoked := make(chan struct{})
+	unlocked := make(chan struct{})
+
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+		a.Devices = d
+		a.Uploads = uploadsDir
+		a.uploadUse.afterSync = func() {
+			go func() {
+				a.uploadUse.mu.Lock()
+				close(locked)
+				<-readyToRevoke
+				d.stand(member.String(), "")
+				close(revoked)
+				a.uploadUse.mu.Unlock()
+				close(unlocked)
+			}()
+			<-locked
+		}
+		a.uploadUse.beforePublishLock = func() {
+			close(readyToRevoke)
+			<-revoked
+		}
+	})
+
+	data := []byte("revoked while waiting for upload store lock before publish")
+	digest, _, err := state.HashBlob(f.ctx, bytes.NewReader(data), uint64(len(data)), UploadChunkSize())
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := f.app.UploadAsDevice(f.ctx, member, uint64(len(data)), digest, bytes.NewReader(data))
+	<-unlocked
+	if err == nil || !strings.HasPrefix(err.Error(), "forbidden:") {
+		t.Fatalf("revoked while waiting for store lock = (%q, %v), want forbidden error", blob, err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(uploadsDir, "partial")); len(entries) != 0 {
+		t.Fatalf("partial or state files left behind after publish-lock revocation: %v", entries)
+	}
+	if entries, _ := os.ReadDir(uploadsDir); len(entries) > 0 {
+		for _, e := range entries {
+			if validUpload(e.Name()) {
+				t.Fatalf("blob %s published despite revocation while waiting for store lock", e.Name())
+			}
+		}
+	}
+}

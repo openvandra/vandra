@@ -15,13 +15,19 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
+type pendingRequests struct {
+	list       []*apppb.Request
+	truncated  bool
+	incomplete bool
+}
+
 // fetchPendingRequests reads the Node's "requests" collection and returns
 // unanswered requests, optionally filtered to one session, oldest first,
-// along with whether the Node truncated the collection read.
-func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID string) ([]*apppb.Request, bool, error) {
+// along with whether the Node truncated the page or any row failed to decode.
+func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID string) (pendingRequests, error) {
 	answer, err := cl.call(ctx, "requests", "", nil)
 	if err != nil {
-		return nil, false, err
+		return pendingRequests{}, err
 	}
 	var page struct {
 		Rows []struct {
@@ -31,7 +37,7 @@ func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID strin
 		More bool `json:"more"`
 	}
 	if err := json.Unmarshal(answer, &page); err != nil {
-		return nil, false, errors.New("invalid requests collection from Node")
+		return pendingRequests{}, errors.New("invalid requests collection from Node")
 	}
 	var pending []*apppb.Request
 	incomplete := false
@@ -52,21 +58,30 @@ func fetchPendingRequests(ctx context.Context, cl sessionClient, sessionID strin
 	slices.SortFunc(pending, func(a, b *apppb.Request) int {
 		return cmp.Or(cmp.Compare(a.GetCreatedMs(), b.GetCreatedMs()), cmp.Compare(a.GetId(), b.GetId()))
 	})
-	return pending, page.More || incomplete, nil
+	return pendingRequests{
+		list:       pending,
+		truncated:  page.More,
+		incomplete: incomplete,
+	}, nil
 }
 
 func findPendingRequest(ctx context.Context, cl sessionClient, reqID string) (*apppb.Request, error) {
-	list, truncated, err := fetchPendingRequests(ctx, cl, "")
+	res, err := fetchPendingRequests(ctx, cl, "")
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range list {
+	for _, r := range res.list {
 		if r.GetId() == reqID {
 			return r, nil
 		}
 	}
-	if truncated {
+	switch {
+	case res.truncated && res.incomplete:
+		return nil, fmt.Errorf("requests list truncated by Node limit and incomplete (some rows could not be decoded); request %s may still be pending", sanitizeTerminal(reqID, false))
+	case res.truncated:
 		return nil, fmt.Errorf("requests list truncated by Node limit; request %s may still be pending", sanitizeTerminal(reqID, false))
+	case res.incomplete:
+		return nil, fmt.Errorf("requests list incomplete (some rows could not be decoded); request %s may still be pending", sanitizeTerminal(reqID, false))
 	}
 	return nil, fmt.Errorf("not_found: pending request %s not found", sanitizeTerminal(reqID, false))
 }

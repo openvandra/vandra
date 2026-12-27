@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"io"
-	"os"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
@@ -40,13 +39,12 @@ func (a *App) UploadAsDevice(ctx context.Context, device keywire.Key, size uint6
 		return "", localError(err)
 	}
 	// Every failure path after begin goes through failUpload so revocation
-	// always discards partial data, while ordinary failures keep checkpoints.
+	// before or during checkpointing discards partial data before releasing
+	// upload ownership, while authorized failures keep checkpoints.
 	failUpload := func(cause error) (string, error) {
-		if authErr := checkAuth(); authErr != nil {
-			up.discard()
+		if authErr := up.abortChecked(checkAuth); authErr != nil {
 			return "", authErr
 		}
-		up.Abort(ctx)
 		return "", localError(cause)
 	}
 
@@ -86,13 +84,4 @@ func (a *App) UploadAsDevice(ctx context.Context, device keywire.Key, size uint6
 		return "", localError(err)
 	}
 	return blob, nil
-}
-
-// discard ends an unauthorized upload and removes its partial file and
-// resume checkpoint instead of keeping them on disk.
-func (up *upload) discard() {
-	defer up.end()
-	_ = up.f.Close()
-	_ = os.Remove(up.path)
-	_ = os.Remove(up.statePath())
 }
