@@ -339,6 +339,10 @@ loop:
 		case <-ctx.Done():
 			return ctx.Err()
 		case res := <-lineCh:
+			if doneSeen {
+				// The Node has answered; the unused reply cannot change that.
+				continue
+			}
 			if res.err != nil && !errors.Is(res.err, io.EOF) {
 				return res.err
 			}
