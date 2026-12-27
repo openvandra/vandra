@@ -721,8 +721,8 @@ export class AppCommands {
   }
 
   // editQueued changes a queued message's text, keeping its attachments.
-  editQueued(sessionId: string, id: bigint, text: string): Promise<CommandOutcome> {
-    return this.#send(API.queueEdit, { sessionId, id, text });
+  editQueued(sessionId: string, id: bigint, text: string, attempt = ""): Promise<CommandOutcome> {
+    return this.#send(API.queueEdit, { sessionId, id, text, attempt });
   }
 
   // reorderQueue gives the full new order of a session's queued messages.

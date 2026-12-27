@@ -252,7 +252,7 @@ out	部署之前可能需要先清空一下缓存	You may first need to clear th
 out	把 3.5 万条历史订单归档到 archive_orders 表，按每批 500 条处理	Archive the 35,000 historical orders to the archive_orders table in batches of 500.
 out	把报错弹窗里的「连接已断开」改成「正在重连」，保留重试按钮	Change "连接已断开" in the error dialog to "正在重连" and keep the retry button.
 out	压测发现 256MB 内存不够，改成 1GB 再测，预计 5 月 12 号前合入	Load testing showed 256 MB of memory isn't enough; change it to 1 GB and retest, aiming to merge before May 12.
-out	把 12 月 26 号的发布说明更新一下，同步到 docs/changelog.md	Update the December 26 release notes and sync them to docs/changelog.md.	Update the Dec 26 release notes and sync them to docs/changelog.md.
+out	把 12 月 26 号的发布说明更新一下，同步到 notes/changelog.md	Update the December 26 release notes and sync them to notes/changelog.md.	Update the Dec 26 release notes and sync them to notes/changelog.md.
 out	刚才跑 ```pnpm test --filter web``` 挂了，日志如下：\n```\nAssertionError: expected 200 to equal 500\n``` 帮我看下是不是 mock 写错了	Running ```pnpm test --filter web``` just failed with this log:\n```\nAssertionError: expected 200 to equal 500\n``` Can you check if the mock is wrong?
 bad	本地启动报错：\n```\nError: EADDRINUSE: address already in use :::8080\n怎么把占用端口的进程杀掉	I got an error on startup:\n⟦0⟧
 out	第 1 步先备份数据库，第 2 步再跑 migration，完成后通知 @backend	First back up the database, then run the migration as the second step, and notify @backend when done.
@@ -289,7 +289,7 @@ out	2 次	twice
 bad	1 次	once
 out	“登录失败了怎么办”	"What should I do if login fails?"
 bad	把按钮文案改成“立即登录”	Change the button label to "立即登录."
-out	打开 `docs/设计文档.md`	Open `docs/设计文档.md`.
+out	打开 `notes/设计文档.md`	Open `notes/设计文档.md`.
 in	**Note:** check	**注意：** 请检查
 allow	用户数到 3 千万了	3 thousand users
 allow	打开文件然后检查	Open 3 files

@@ -2847,6 +2847,9 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "attempt": {
+                    "type": "string"
+                  },
                   "id": {
                     "description": "id is the queued message's, as the session's queue names it.",
                     "type": "integer"

@@ -14,8 +14,7 @@ import (
 // Unrelated writes wake guest views too. Read one committed snapshot
 // outside the global writer and look up all parts in memory.
 func (a *App) guestDisplayCopies(ctx context.Context, session string) ([]*apppb.TranslationCopy, error) {
-	// Room for the queue, 1,024 blocks, metadata and 10,000 tombstones.
-	page, err := a.srv.Read(ctx, queueCollection(session), 0, 16<<10, 2*hardQueueBytes)
+	page, err := a.srv.Read(ctx, translationsOf(session), 0, 16<<10, 2*hardQueueBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -24,7 +23,7 @@ func (a *App) guestDisplayCopies(ctx context.Context, session string) ([]*apppb.
 	}
 	rows := make(map[string][]byte)
 	for _, row := range page.Rows {
-		if !row.Deleted && (row.ID == translationOrder || strings.HasPrefix(row.ID, "translation:")) {
+		if !row.Deleted {
 			rows[row.ID] = row.Data
 		}
 	}
@@ -112,7 +111,7 @@ func (a *App) guestTranslations(ctx context.Context, peer keywire.Peer, g *apppb
 			if err != nil {
 				return err
 			}
-			if !ok || t.Rewound || !(len(t.Epoch) == 0 && t.Start == 0) && !slices.Equal(t.Epoch, page.Epoch[:]) {
+			if !ok || t.StartedMs == 0 || t.Rewound || (len(t.Epoch) != 0 || t.Start != 0) && !slices.Equal(t.Epoch, page.Epoch[:]) {
 				continue
 			}
 			for offset, body := range prompts {

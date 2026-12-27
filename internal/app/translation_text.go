@@ -19,6 +19,54 @@ var literal = regexp.MustCompile(`[A-Za-z][\w+.-]*://[!-~]+|[\w.+-]*@[\w./-]+|(?
 
 var shortAcronym = regexp.MustCompile(`^[A-Z]{2,5}$`)
 
+var pathToken = regexp.MustCompile(`(?:[\pL\pM\pN_.~:+@%-]*[/\\])+[\pL\pM\pN_.~+@%-]*`)
+var pathExtension = regexp.MustCompile(`\.[a-zA-Z0-9]+`)
+
+func nonASCII(r rune) bool { return r > unicode.MaxASCII }
+
+func unicodePaths(text string) []textSpan {
+	var paths []textSpan
+	for _, match := range pathToken.FindAllStringIndex(text, -1) {
+		start, end := match[0], match[1]
+		path := text[start:end]
+		if !strings.ContainsFunc(path, nonASCII) || strings.Contains(path, "://") {
+			continue
+		}
+		first, last := strings.IndexAny(path, `/\`), strings.LastIndexAny(path, `/\`)
+		// Keep prose touching a relative prefix or an absolute path outside
+		// the literal. A single slash between words can also mean "or".
+		if prefix := path[:first]; strings.ContainsFunc(prefix, nonLatinLetter) {
+			switch {
+			case strings.HasSuffix(prefix, "."):
+				start += len(strings.TrimRight(prefix, "."))
+			case strings.HasSuffix(prefix, ":") && first >= 2 && prefix[first-2] < 0x80:
+				start += first - 2
+			case first != last && (start == 0 || !strings.ContainsFunc(path[first:], nonASCII)):
+				start += first
+			case first == last && !pathExtension.MatchString(path[last+1:]):
+				continue
+			}
+			path = text[start:end]
+			last = strings.LastIndexAny(path, `/\`)
+		}
+		name := path[last+1:]
+		if ext := pathExtension.FindAllStringIndex(name, -1); len(ext) != 0 {
+			stop := ext[len(ext)-1][1]
+			if stop < len(name) && name[stop] >= 0x80 {
+				end = start + last + 1 + stop
+			}
+		} else if len(name) > 0 && name[0] < 0x80 && strings.ContainsFunc(name, nonLatinLetter) && !strings.ContainsFunc(path[:last], nonASCII) {
+			continue
+		}
+		if !strings.ContainsFunc(text[start:end], nonASCII) {
+			continue
+		}
+		end = start + len(strings.TrimRight(text[start:end], "."))
+		paths = append(paths, textSpan{start, end})
+	}
+	return paths
+}
+
 // A numeric pair is prose, not a path. Keep units next to their
 // digits instead of turning e.g. MB into an identifier placeholder.
 var numericPair = regexp.MustCompile(`^[0-9]+/[0-9]+$`)
@@ -134,6 +182,15 @@ func sortedSpans(spans []textSpan) []textSpan {
 
 func literalSpans(s string, files []*apppb.Attachment) []textSpan {
 	parts, open := verbatimSpans(s, files)
+	parts = append(parts, unicodePaths(s)...)
+	for _, match := range digits.FindAllStringIndex(s, -1) {
+		start, end := match[0], match[1]
+		if start > 0 && s[start-1] == '#' {
+			parts = append(parts, textSpan{start - 1, end})
+		} else if s[start] == '0' && end-start > 1 && !strings.ContainsAny(s[start:end], ".,") {
+			parts = append(parts, textSpan{start, end})
+		}
+	}
 	if open != "" {
 		// Never send an unfinished code block to the processor.
 		parts = append(parts, textSpan{len(s) - len(open), len(s)})

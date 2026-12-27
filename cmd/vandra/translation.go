@@ -62,7 +62,9 @@ func runTranslation(args []string, out io.Writer) error {
 		return err
 	}
 	if m.Settings != nil {
-		fmt.Fprintf(out, "Sending text for translation to provider %q, model %q.\n", m.Settings.Provider, m.Settings.Model)
+		if _, err := fmt.Fprintf(out, "Sending text for translation to provider %q, model %q.\n", m.Settings.Provider, m.Settings.Model); err != nil {
+			return err
+		}
 	}
 	return runCall([]string{"--dir", dir, "session.translation", string(data)}, nil, out)
 }

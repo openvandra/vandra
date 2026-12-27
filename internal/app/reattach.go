@@ -109,6 +109,9 @@ func (a *App) indexSessions(ctx context.Context) error {
 			break
 		}
 	}
+	if err := a.pruneTranslations(ctx, rows); err != nil {
+		return err
+	}
 	return a.restoreParents(ctx, rows, !imported)
 }
 

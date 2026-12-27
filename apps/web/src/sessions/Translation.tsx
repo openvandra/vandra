@@ -7,7 +7,6 @@ import {
   type Provider,
   ProviderKind,
   type QueuedMessage,
-  type SentFile,
   type TranslationCopy,
   type TranslationSettings,
 } from "@vandra/app";
@@ -23,10 +22,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { Masked } from "../shared/Masked.tsx";
 import { getMessageLocale } from "../shared/messages.ts";
 import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
+import { queuedRefs } from "./queuedRefs.ts";
 import { outgoingCopy, replyCopy, type SteerOccurrence, translatedBody } from "./translation.ts";
 import {
   languageChoice,
@@ -275,6 +276,65 @@ function TranslationDialog({
   );
 }
 
+export function TranslationEditor({
+  client,
+  session,
+  entry,
+  close,
+}: {
+  client: Remote;
+  session: string;
+  entry: QueuedMessage;
+  close: () => void;
+}) {
+  const t = useMessages();
+  const [refs] = useState(() => queuedRefs(entry.text));
+  const [text, setText] = useState(refs.shown);
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    if (waiting || !entry.translation) return;
+    setWaiting(true);
+    try {
+      await command(client, API.queueEdit, {
+        sessionId: session,
+        id: entry.id,
+        attempt: entry.translation.attempt,
+        text: refs.restore(text),
+      });
+      close();
+    } catch (error) {
+      setError(t(error instanceof Failure ? "translation.rejected" : "translation.unknown"));
+    } finally {
+      setWaiting(false);
+    }
+  }
+  return (
+    <div className="grid gap-2">
+      <Textarea
+        aria-label={t("queue.edit")}
+        value={text}
+        disabled={waiting}
+        onChange={(event) => setText(event.target.value)}
+      />
+      {error && <span role="alert">{error}</span>}
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          size="sm"
+          disabled={waiting || (!text && !entry.attachments.length)}
+          onClick={() => void save()}
+        >
+          {t("dialog.save")}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={close}>
+          {t("dialog.cancel")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function TranslationState({
   client,
   session,
@@ -282,7 +342,6 @@ export function TranslationState({
   attempt,
   failed,
   entry,
-  onLoad,
   text,
 }: {
   client: Remote;
@@ -291,20 +350,19 @@ export function TranslationState({
   attempt: string;
   failed: boolean;
   entry?: QueuedMessage | undefined;
-  onLoad?: (text: string, files: SentFile[]) => void;
   text?: string;
 }) {
   const t = useMessages();
   const [waiting, setWaiting] = useState(false);
   const [unknown, setUnknown] = useState(false);
   const [rejected, setRejected] = useState(false);
-  async function resolve(original: boolean, action?: "edit" | "remove") {
+  const [editing, setEditing] = useState(false);
+  async function resolve(original: boolean, action?: "remove") {
     if (waiting) return;
     setWaiting(true);
     try {
       if (action && entry) {
         await command(client, API.queueRemove, { sessionId: session, id, run: false });
-        if (action === "edit") onLoad?.(entry.text, entry.attachments);
       } else
         await command(client, API.queueTranslate, { sessionId: session, id, attempt, original });
     } catch (error) {
@@ -313,6 +371,16 @@ export function TranslationState({
     } finally {
       setWaiting(false);
     }
+  }
+  if (editing && entry) {
+    return (
+      <TranslationEditor
+        client={client}
+        session={session}
+        entry={entry}
+        close={() => setEditing(false)}
+      />
+    );
   }
   return (
     <div className="grid gap-1 text-sm" role="status">
@@ -345,13 +413,8 @@ export function TranslationState({
           <Button size="sm" variant="ghost" disabled={waiting} onClick={() => void resolve(true)}>
             {t("translation.sendOriginal")}
           </Button>
-          {entry && onLoad && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={waiting}
-              onClick={() => void resolve(false, "edit")}
-            >
+          {entry && (
+            <Button size="sm" variant="ghost" disabled={waiting} onClick={() => setEditing(true)}>
               {t("queue.edit")}
             </Button>
           )}
@@ -373,10 +436,32 @@ export function TranslationState({
   );
 }
 
-export function DeliveryNotice({ copy }: { copy: TranslationCopy }) {
+export function DeliveryNotice({
+  client,
+  session,
+  copy,
+}: {
+  client: Remote;
+  session: string;
+  copy: TranslationCopy;
+}) {
   const t = useMessages();
-  const [dismissed, setDismissed] = useState(false);
-  if (dismissed) return null;
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState("");
+  async function dismiss() {
+    setWaiting(true);
+    try {
+      await command(client, API.queueTranslate, {
+        sessionId: session,
+        id: copy.entry,
+        dismiss: true,
+      });
+    } catch (error) {
+      setError(t(error instanceof Failure ? "translation.rejected" : "translation.unknown"));
+    } finally {
+      setWaiting(false);
+    }
+  }
   return (
     <div className="grid min-w-0 gap-1 text-sm">
       <p role="status" className="text-muted-foreground">
@@ -385,12 +470,14 @@ export function DeliveryNotice({ copy }: { copy: TranslationCopy }) {
       <p className="whitespace-pre-wrap wrap-anywhere" dir="auto">
         <Masked value={copy.text} />
       </p>
+      {error && <span role="alert">{error}</span>}
       {copy.uncertain && (
         <Button
           size="xs"
           variant="ghost"
           className="justify-self-start"
-          onClick={() => setDismissed(true)}
+          disabled={waiting}
+          onClick={() => void dismiss()}
         >
           {t("prompt.dismiss")}
         </Button>

@@ -89,7 +89,7 @@ func TestPrivateCollectionsRefusedToMembersAndPublicAllowed(t *testing.T) {
 	// Explicit public collections (including renamed kebab-case ones and prefixes) succeed.
 	for _, col := range []string{
 		sessions, commands, routerSettingsName, childDefaults, projectDefaults,
-		startSettings, voiceReachName, turnsOf(sid), queueCollection(sid), modelCallsOf(sid),
+		startSettings, voiceReachName, turnsOf(sid), queueCollection(sid), translationsOf(sid), modelCallsOf(sid),
 	} {
 		sub, err := cl.Subscribe(ctx, col, nil)
 		if err != nil {

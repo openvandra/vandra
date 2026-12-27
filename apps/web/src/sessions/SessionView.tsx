@@ -1212,9 +1212,6 @@ export function SessionView({
                                       attempt={entry.translation.attempt}
                                       failed={entry.translation.failed}
                                       entry={entry}
-                                      onLoad={(text, attachments) =>
-                                        composer.current?.load(text, attachments)
-                                      }
                                       text={entry.text}
                                     />
                                   </MessageScrollerItem>
@@ -1224,7 +1221,7 @@ export function SessionView({
                               .filter((v) => v.uncertain || v.delivering)
                               .map((v) => (
                                 <MessageScrollerItem key={`unconfirmed:${v.entry}`}>
-                                  <DeliveryNotice copy={v} />
+                                  <DeliveryNotice client={client} session={session.id} copy={v} />
                                 </MessageScrollerItem>
                               ))}
                             {sessionReviews.map((review) => (
@@ -1250,9 +1247,6 @@ export function SessionView({
                                   attempt={queue.starting.translation.attempt}
                                   failed={queue.starting.translation.failed}
                                   entry={queue.starting}
-                                  onLoad={(text, attachments) =>
-                                    composer.current?.load(text, attachments)
-                                  }
                                 />
                               </MessageScrollerItem>
                             ) : (

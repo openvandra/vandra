@@ -14,15 +14,15 @@ import (
 // These are constant correction hints. Never echo a provider response into
 // the instructions, a command error or a log.
 var (
-	markers         = regexp.MustCompile(`⟦[0-9]+⟧`)
-	extraBrackets   = errors.New("Do not add ⟦ ⟧.")
-	missingMarker   = errors.New("Copy every numbered placeholder once, without changing its spelling or adding any.")
-	joinedMarker    = errors.New("Separate placeholders from adjacent words and each other. Only a plural s may be attached.")
-	emptyLine       = errors.New("Translate every nonempty source line on its own line. Do not omit a line.")
-	changedNumber   = errors.New("An original number is missing or changed. Keep the original digits, including repeats.")
-	untranslated    = errors.New("Translate all remaining source-language prose.")
-	changedMarkdown = errors.New("Keep the original Markdown structure and code blocks intact.")
-	messageReply    = errors.New("Return only the translated text. Never start with <vandra-message, even after whitespace.")
+	markers            = regexp.MustCompile(`⟦[0-9]+⟧`)
+	errExtraBrackets   = errors.New("do not add ⟦ ⟧")
+	errMissingMarker   = errors.New("copy every numbered placeholder once, without changing its spelling or adding any")
+	errJoinedMarker    = errors.New("separate placeholders from adjacent words and each other. Only a plural s may be attached")
+	errEmptyLine       = errors.New("translate every nonempty source line on its own line. Do not omit a line")
+	errChangedNumber   = errors.New("an original number is missing or changed. Keep the original digits, including repeats")
+	errUntranslated    = errors.New("translate all remaining source-language prose")
+	errChangedMarkdown = errors.New("keep the original Markdown structure and code blocks intact")
+	errMessageReply    = errors.New("return only the translated text. Never start with <vandra-message, even after whitespace")
 )
 
 func sameLines(source, result string) bool {
@@ -150,7 +150,7 @@ func protectSpans(s string, files []*apppb.Attachment, spans []textSpan, keepLin
 	source := masked.String()
 	return source, types, func(reply string) (string, error) {
 		if strings.TrimSpace(reply) == "" {
-			return "", emptyLine
+			return "", errEmptyLine
 		}
 		if !utf8.ValidString(reply) || len(reply) > 256<<10 {
 			return "", errTranslation
@@ -159,12 +159,16 @@ func protectSpans(s string, files []*apppb.Attachment, spans []textSpan, keepLin
 		prose := markers.ReplaceAllString(reply, " ")
 		if len(found) != len(spans) || strings.ContainsAny(prose, "⟦⟧") {
 			if len(spans) == 0 {
-				return "", extraBrackets
+				return "", errExtraBrackets
 			}
-			return "", missingMarker
+			return "", errMissingMarker
 		}
-		if !sameNumbers(markers.ReplaceAllString(source, " "), prose) {
-			return "", changedNumber
+		original := markers.ReplaceAllString(source, " ")
+		if strings.ContainsFunc(original, unicode.IsLetter) && !strings.ContainsFunc(prose, unicode.IsLetter) {
+			return "", errUntranslated
+		}
+		if !sameNumbers(original, prose) {
+			return "", errChangedNumber
 		}
 		seen := make([]bool, len(spans))
 		offsets := make([]uint32, len(files))
@@ -179,22 +183,30 @@ func protectSpans(s string, files []*apppb.Attachment, spans []textSpan, keepLin
 			key := reply[m[0]+len("⟦") : m[1]-len("⟧")]
 			j, err := strconv.Atoi(key)
 			if err != nil || j >= len(spans) || seen[j] || strconv.Itoa(j) != key {
-				return "", missingMarker
+				return "", errMissingMarker
 			}
 			seen[j] = true
 			p := spans[j]
 			value := s[p.start:p.end]
 			gap := reply[last:m[0]]
 			line += strings.Count(gap, "\n")
-			if keepLines && rows[j] != line {
-				return "", emptyLine
+			multiline := strings.Contains(value, "\n")
+			if (keepLines || multiline) && rows[j] != line {
+				return "", errEmptyLine
+			}
+			if multiline && !keepLines {
+				tail, _, _ := strings.Cut(s[p.end:], "\n")
+				after, _, _ := strings.Cut(reply[m[1]:], "\n")
+				if m[0] > 0 && reply[m[0]-1] != '\n' || strings.TrimSpace(tail) == "" && strings.TrimSpace(after) != "" {
+					return "", errChangedMarkdown
+				}
 			}
 			next := len(reply)
 			if i+1 < len(found) {
 				next = found[i+1][0]
 			}
 			if joinsWord(value, gap, reply[m[1]:next]) || wordLiteral(previous) && wordLiteral(value) && strings.Trim(gap, ".-_/\\\u200c\u200d") == "" {
-				return "", joinedMarker
+				return "", errJoinedMarker
 			}
 			out.WriteString(gap)
 			for k, pos := range origin {
@@ -213,7 +225,7 @@ func protectSpans(s string, files []*apppb.Attachment, spans []textSpan, keepLin
 		out.WriteString(reply[last:])
 		result := out.String()
 		if !sameLines(s, result) {
-			return "", emptyLine
+			return "", errEmptyLine
 		}
 		if len(result) > maxPrompt || strings.TrimSpace(result) == "" {
 			return "", errTranslation
@@ -232,11 +244,12 @@ func protectSpans(s string, files []*apppb.Attachment, spans []textSpan, keepLin
 }
 
 // Exclude only original verbatim material from the second language check.
-// Paths, mentions and identifiers are deliberately checked after unmasking.
+// Mentions and identifiers are deliberately checked after unmasking.
 func visibleProse(s string, files []*apppb.Attachment) string {
 	var b strings.Builder
 	at := 0
 	parts, _ := verbatimSpans(s, files)
+	parts = append(parts, unicodePaths(s)...)
 	for _, part := range sortedSpans(parts) {
 		b.WriteString(s[at:part.start])
 		b.WriteByte(' ')

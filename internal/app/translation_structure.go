@@ -18,6 +18,28 @@ type inlineBlock struct {
 	refs  []linkBinding
 }
 
+func inlineText(parent ast.Node, source []byte) string {
+	var text strings.Builder
+	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
+		switch node := child.(type) {
+		case *ast.Text:
+			text.Write(node.Value(source))
+			if node.SoftLineBreak() {
+				text.WriteByte('\n')
+			}
+		case *ast.String:
+			text.Write(node.Value)
+		case *ast.AutoLink:
+			text.Write(node.Label(source))
+		case *ast.RawHTML:
+			text.Write(node.Segments.Value(source))
+		default:
+			text.WriteString(inlineText(node, source))
+		}
+	}
+	return text.String()
+}
+
 // Sort siblings, never descendants of different parents. A link's target,
 // for example, stays attached to the subtree that describes its label.
 func (b *inlineBlock) children(parent ast.Node, source []byte) string {
@@ -37,11 +59,11 @@ func (b *inlineBlock) children(parent ast.Node, source []byte) string {
 			attr = fmt.Sprint(v.Level)
 		case *ast.Link:
 			attr = fmt.Sprintf("%q %q", v.Destination, v.Title)
-			b.links = append(b.links, linkBinding{string(v.Text(source)), attr})
+			b.links = append(b.links, linkBinding{inlineText(v, source), attr})
 		case *ast.Image:
-			attr = fmt.Sprintf("%q %q %q", v.Destination, v.Title, v.Text(source))
+			attr = fmt.Sprintf("%q %q %q", v.Destination, v.Title, inlineText(v, source))
 		case *ast.CodeSpan:
-			attr = string(v.Text(source))
+			attr = inlineText(v, source)
 		case *ast.RawHTML:
 			attr = string(v.Segments.Value(source))
 		case *ast.AutoLink:
@@ -138,14 +160,14 @@ func (m *markdownTemplate) indexCells(s string, spans []textSpan) {
 
 var (
 	pipePadding    = regexp.MustCompile(`[ \t]*\|[ \t]*`)
-	tableDelimiter = regexp.MustCompile(`^[ \t>]*(?:\|(?:(?::?-+:?)\|)+(?::?-+:?)?|(?::?-+:?)(?:\|(?::?-+:?))+)[ \t]*\r?$`)
+	tableDelimiter = regexp.MustCompile(`^[ \t>]*\|?:?-+:?(?:\|:?-+:?)*\|?[ \t]*\r?$`)
 	dashRun        = regexp.MustCompile(`-+`)
 )
 
 func normalizeTableGap(s string) string {
 	lines := strings.Split(pipePadding.ReplaceAllString(s, "|"), "\n")
 	for i, line := range lines {
-		if tableDelimiter.MatchString(line) {
+		if strings.Contains(line, "|") && tableDelimiter.MatchString(line) {
 			cr := ""
 			if strings.HasSuffix(line, "\r") {
 				line, cr = line[:len(line)-1], "\r"
@@ -161,7 +183,7 @@ func normalizeTableGap(s string) string {
 // keeps its original grid.
 func (m *markdownTemplate) reconcile(s, result string, dst markdownTemplate) (string, error) {
 	if !slices.Equal(m.shape, dst.shape) || !slices.EqualFunc(m.inline, dst.inline, sameInline) || len(m.lines) != len(dst.lines) {
-		return "", changedMarkdown
+		return "", errChangedMarkdown
 	}
 	var out strings.Builder
 	left, right := 0, 0
@@ -172,11 +194,11 @@ func (m *markdownTemplate) reconcile(s, result string, dst markdownTemplate) (st
 			a, b = m.lines[i], dst.lines[i]
 		}
 		if a.start < left || b.start < right || a.cell != b.cell || (a.start == a.end) != (b.start == b.end) || !slices.Equal(a.protected, b.protected) {
-			return "", changedMarkdown
+			return "", errChangedMarkdown
 		}
 		x, y := s[left:a.start], result[right:b.start]
-		if x != y && (!(a.cell || afterCell) || normalizeTableGap(x) != normalizeTableGap(y)) {
-			return "", changedMarkdown
+		if x != y && (!a.cell && !afterCell || normalizeTableGap(x) != normalizeTableGap(y)) {
+			return "", errChangedMarkdown
 		}
 		out.WriteString(x)
 		out.WriteString(result[b.start:b.end])

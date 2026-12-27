@@ -2180,6 +2180,7 @@ message EditQueued {
   // text may be empty if the message has attachments. The same text and
   // queue size limits apply as when sending.
   string text = 3;
+  string attempt = 4;
 }
 
 // Command "queue.reorder" changes the order messages will be sent.
@@ -4930,6 +4931,7 @@ message ResolveTranslation {
   int64 id = 2;
   string attempt = 3;
   bool original = 4;
+  bool dismiss = 5;
 }
 
 // A queue entry cannot be handed over until this has a result.

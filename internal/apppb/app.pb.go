@@ -12904,6 +12904,7 @@ type EditQueued struct {
 	// text may be empty if the message has attachments. The same text and
 	// queue size limits apply as when sending.
 	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Attempt       string `protobuf:"bytes,4,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12955,6 +12956,13 @@ func (x *EditQueued) GetId() int64 {
 func (x *EditQueued) GetText() string {
 	if x != nil {
 		return x.Text
+	}
+	return ""
+}
+
+func (x *EditQueued) GetAttempt() string {
+	if x != nil {
+		return x.Attempt
 	}
 	return ""
 }
@@ -28768,6 +28776,7 @@ type ResolveTranslation struct {
 	Id            int64                  `protobuf:"varint,2,opt,name=id,proto3" json:"id,omitempty"`
 	Attempt       string                 `protobuf:"bytes,3,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	Original      bool                   `protobuf:"varint,4,opt,name=original,proto3" json:"original,omitempty"`
+	Dismiss       bool                   `protobuf:"varint,5,opt,name=dismiss,proto3" json:"dismiss,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -28826,6 +28835,13 @@ func (x *ResolveTranslation) GetAttempt() string {
 func (x *ResolveTranslation) GetOriginal() bool {
 	if x != nil {
 		return x.Original
+	}
+	return false
+}
+
+func (x *ResolveTranslation) GetDismiss() bool {
+	if x != nil {
+		return x.Dismiss
 	}
 	return false
 }
@@ -30377,13 +30393,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x10\n" +
 	"\x03run\x18\x03 \x01(\bR\x03run\x127\n" +
 	"\bdecision\x18\x04 \x01(\v2\x1b.vandra.app.v1.FlowDecisionR\bdecision\x12)\n" +
-	"\x10original_attempt\x18\x05 \x01(\tR\x0foriginalAttempt\"W\n" +
+	"\x10original_attempt\x18\x05 \x01(\tR\x0foriginalAttempt\"q\n" +
 	"\n" +
 	"EditQueued\x12%\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"G\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x18\n" +
+	"\aattempt\x18\x04 \x01(\tR\aattempt\"G\n" +
 	"\fReorderQueue\x12%\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x10\n" +
@@ -31634,13 +31651,14 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x11TranslationStatus\x12>\n" +
 	"\bsettings\x18\x01 \x01(\v2\".vandra.app.v1.TranslationSettingsR\bsettings\x129\n" +
 	"\x06failed\x18\x02 \x03(\v2!.vandra.app.v1.ResolveTranslationR\x06failed\x126\n" +
-	"\x06recent\x18\x03 \x03(\v2\x1e.vandra.app.v1.TranslationCopyR\x06recent\"}\n" +
+	"\x06recent\x18\x03 \x03(\v2\x1e.vandra.app.v1.TranslationCopyR\x06recent\"\x97\x01\n" +
 	"\x12ResolveTranslation\x12!\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\x04\xc0\xf3\x18\x01R\asession\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x18\n" +
 	"\aattempt\x18\x03 \x01(\tR\aattempt\x12\x1a\n" +
-	"\boriginal\x18\x04 \x01(\bR\boriginal\"\xf5\x01\n" +
+	"\boriginal\x18\x04 \x01(\bR\boriginal\x12\x18\n" +
+	"\adismiss\x18\x05 \x01(\bR\adismiss\"\xf5\x01\n" +
 	"\x10TranslationDraft\x12>\n" +
 	"\bsettings\x18\x01 \x01(\v2\".vandra.app.v1.TranslationSettingsR\bsettings\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\tR\aattempt\x12\x16\n" +

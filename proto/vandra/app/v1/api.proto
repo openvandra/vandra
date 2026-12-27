@@ -69,6 +69,17 @@ service Vandra {
   };
 
   option (surface) = {
+    name: "translations/"
+    prefix: true
+    kind: SURFACE_KIND_COLLECTION
+    row: "vandra.app.v1.TranslationCopy"
+    callers: CALLER_KIND_DEVICE
+    description:
+      "Translation copies for a session. The translations and pending rows "
+      "are TranslationCache directories for display and outstanding deliveries."
+  };
+
+  option (surface) = {
     name: "requests"
     kind: SURFACE_KIND_COLLECTION
     row: "vandra.app.v1.Request"

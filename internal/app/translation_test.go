@@ -109,6 +109,8 @@ func TestTranslationAtHandoff(t *testing.T) {
 	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "继续", Steer: true})
 	f.steered("Continue")
 	f.agent.release <- nil
+	f.waitIdle(sid)
+	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: f.queue(sid)[0].Id, Run: true})
 	f.started("New")
 	f.agent.release <- nil
 	f.waitIdle(sid)

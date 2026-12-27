@@ -15,6 +15,7 @@ import {
 // queueCollection holds a session's queue: its entries, by id, and their
 // order in the row "index".
 export const queueCollection = (session: string) => `queue/${session}`;
+export const translationsCollection = (session: string) => `translations/${session}`;
 
 // SessionQueue is what a session was sent and has not handed to its agent:
 // the queue in order, and the entry about to start.
@@ -49,21 +50,27 @@ export const emptyQueue: SessionQueue = {
 
 // decodeQueue reads a session's queue from its collection's rows. An entry
 // the index names but the rows lack yet is left out.
-export function decodeQueue(rows: readonly Pick<Row, "id" | "data">[]): SessionQueue {
+export function decodeQueue(
+  rows: readonly Pick<Row, "id" | "data">[],
+  translationRows: readonly Pick<Row, "id" | "data">[] = [],
+): SessionQueue {
   const index = rows.find((r) => r.id === "index");
   if (!index) return emptyQueue;
   const order = fromBinary(QueueIndexSchema, index.data);
   const byId = new Map<bigint, QueuedMessage>();
-  const copies = new Map<string, TranslationCopy>();
-  let keys: string[] = [];
   for (const r of rows) {
-    if (r.id === "translations") {
-      keys = fromBinary(TranslationCacheSchema, r.data).slots.map((s) => s.key);
-    } else if (r.id.startsWith("translation:")) {
-      copies.set(r.id, fromBinary(TranslationCopySchema, r.data));
-    } else if (r.id !== "index") {
+    if (r.id !== "index") {
       const m = fromBinary(QueuedMessageSchema, r.data);
       byId.set(m.id, m);
+    }
+  }
+  const copies = new Map<string, TranslationCopy>();
+  const keys: string[] = [];
+  for (const row of translationRows) {
+    if (row.id === "translations" || row.id === "pending") {
+      for (const slot of fromBinary(TranslationCacheSchema, row.data).slots) keys.push(slot.key);
+    } else if (row.id.startsWith("translation:")) {
+      copies.set(row.id, fromBinary(TranslationCopySchema, row.data));
     }
   }
   // Only complete prefixes are visible. Mirror rows may arrive out of

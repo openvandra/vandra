@@ -87,8 +87,7 @@ func TestTranslationSteerInProgress(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = q.handOver(&apppb.QueuedMessage{Id: 1, Text: "继续", Translation: &apppb.TranslationDraft{Result: "Continue"}}, "turn", true)
-		return err
+		return q.handOver(&apppb.QueuedMessage{Id: 1, Text: "继续", Translation: &apppb.TranslationDraft{Result: "Continue"}}, "turn", true)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +133,7 @@ func TestTranslationLongStreamWork(t *testing.T) {
 	if !f.translationView().Translations[0].Failed {
 		t.Fatal("missing fallback at block limit")
 	}
-	before, err := f.srv.Read(f.ctx, queueCollection(sid), 0, 1000, 1<<20)
+	before, err := f.srv.Read(f.ctx, translationsOf(sid), 0, 1000, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +141,7 @@ func TestTranslationLongStreamWork(t *testing.T) {
 		s += "more\n\n"
 		r.process(replyText{item: "limit", text: s})
 	}
-	after, err := f.srv.Read(f.ctx, queueCollection(sid), 0, 1000, 1<<20)
+	after, err := f.srv.Read(f.ctx, translationsOf(sid), 0, 1000, 1<<20)
 	if err != nil || before.Head != after.Head {
 		t.Errorf("rewrote capped copy: %d -> %d, %v", before.Head, after.Head, err)
 	}

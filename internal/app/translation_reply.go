@@ -89,7 +89,7 @@ func (r *replyTranslations) offer(it *apppb.Item, final bool) {
 // in the transcript, so a slow translator needs a cursor, not a backlog
 // of message bodies. Never wait for a model in publish or turn cleanup.
 func (r *replyTranslations) recorded(record *apppb.Turn, epoch []byte, head uint64, final bool) {
-	if r == nil || r.ctx.Err() != nil || (record.Start != 0 && !slices.Equal(record.Epoch, epoch)) {
+	if r == nil || record.GetStartedMs() == 0 || r.ctx.Err() != nil || (record.Start != 0 && !slices.Equal(record.Epoch, epoch)) {
 		return
 	}
 	r.mu.Lock()

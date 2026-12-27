@@ -23,7 +23,7 @@ func TestTranslationEndpoint(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Model != "small" || len(payload.Tools) > 0 || len(payload.Messages) != 2 || !strings.Contains(payload.Messages[0].Content, "Restore the missing number.") || payload.Messages[1].Content != "你好" || r.URL.Path != "/v1/chat/completions" {
 			t.Error("unexpected request")
 		}
-		fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"content":"Hello"}}]}`)
+		_, _ = fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"content":"Hello"}}]}`)
 	}))
 	defer server.Close()
 	req := &apppb.TextRequest{Model: "small", Text: "你好", BaseUrl: server.URL + "/v1", Source: "zh", Target: "en", Feedback: "Restore the missing number."}
@@ -68,7 +68,7 @@ func TestTranslationPromptByContent(t *testing.T) {
 			return
 		}
 		prompts <- payload.Messages[0].Content
-		fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"content":"OK"}}]}`)
+		_, _ = fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"content":"OK"}}]}`)
 	}))
 	defer server.Close()
 	request := func(input string) string {
@@ -127,7 +127,7 @@ func TestTranslationMarkdownPrompt(t *testing.T) {
 			if reasoning {
 				extra = `"reasoning_content":"private analysis",`
 			}
-			fmt.Fprintf(w, `{"choices":[{"finish_reason":"stop","message":{%s"content":"## 构建\n\n- 拉取\n- 运行 ⟦0⟧"}}]}`, extra)
+			_, _ = fmt.Fprintf(w, `{"choices":[{"finish_reason":"stop","message":{%s"content":"## 构建\n\n- 拉取\n- 运行 ⟦0⟧"}}]}`, extra)
 		}))
 		got, err := translateText(t.Context(), &apppb.TextRequest{BaseUrl: server.URL, Source: "en", Target: "zh", Text: text, Direction: "in", MarkerTypes: []string{"code"}})
 		server.Close()

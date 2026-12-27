@@ -234,9 +234,6 @@ func (a *App) step(ctx context.Context, id string) error {
 				if !errors.As(err, &rejection) {
 					return err
 				}
-				if err := queue.clearStarting(turnID(s.GetTurns() + 1)); err != nil {
-					return err
-				}
 				return a.failStarting(tx, s, q, rejection.Message)
 			}
 			if pool != nil && onOwnAccount(s) {
@@ -262,13 +259,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				return err
 			}
 			orig := q
-			q, err = queue.handOver(q, turnID(s.GetTurns()+1), false)
-			if err != nil {
-				return err
-			}
-			if err := queue.clearStarting(turnID(s.GetTurns() + 1)); err != nil {
-				return err
-			}
+			q = translatedEntry(orig)
 			prompt := Prompt{Text: q.GetText()}
 			cmd := q.GetCommand().GetCompact()
 			compact := cmd != nil
@@ -282,13 +273,13 @@ func (a *App) step(ctx context.Context, id string) error {
 			messages := q.GetMessages()
 			guest := q.GetGuest()
 			if ferr != nil {
-				return a.failStarting(tx, s, q, ferr.Error())
+				return a.failStarting(tx, s, orig, ferr.Error())
 			}
 			prompt.Files = placed(agent, files)
 			if agent == nil {
 				// Accepted while the agent was here; it has gone since.
 				gone := "agent " + s.GetAgent() + " is not available on this Node"
-				return a.failStarting(tx, s, q, gone)
+				return a.failStarting(tx, s, orig, gone)
 			}
 			// Allowed when it was queued, it may not be now: the account
 			// the agent is signed in with may have changed since.
@@ -297,13 +288,13 @@ func (a *App) step(ctx context.Context, id string) error {
 				if !errors.As(rej, &refusal) {
 					return rej
 				}
-				return a.failStarting(tx, s, q, refusal.Message)
+				return a.failStarting(tx, s, orig, refusal.Message)
 			}
 			if refused, err := a.exitDefault(tx, s); err != nil || refused != "" {
 				if err != nil {
 					return err
 				}
-				return a.failStarting(tx, s, q, refused)
+				return a.failStarting(tx, s, orig, refused)
 			}
 			provider, refused, err := a.turnProvider(tx, s)
 			if err != nil {
@@ -325,7 +316,13 @@ func (a *App) step(ctx context.Context, id string) error {
 					o.Error = refused
 					o.ProviderName = ""
 				}
-				return a.failStartingOutcome(tx, s, q, o)
+				return a.failStartingOutcome(tx, s, orig, o)
+			}
+			if err := queue.handOver(orig, turnID(s.Turns+1), false); err != nil {
+				return err
+			}
+			if err := queue.clearStarting(turnID(s.Turns + 1)); err != nil {
+				return err
 			}
 			rev := s.GetPermissionRevision()
 			s.Turns++
@@ -426,7 +423,7 @@ func (a *App) step(ctx context.Context, id string) error {
 		}
 		// The agent that ran this turn is gone; its outcome is unknown.
 		stopped(s)
-		if err := unsteerAll(tx, id); err != nil {
+		if err := a.returnUnsent(tx, id, true); err != nil {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_INTERRUPTED, "")
@@ -709,10 +706,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		s.QuietSinceMs, s.StopAtMs = 0, 0
 		ended(t.record, s.GetLastTurn(), epoch, head)
-		if t.record.End != nil {
-			if err := t.replies.remember(tx); err != nil {
-				return err
-			}
+		if err := t.replies.remember(tx, t.record); err != nil {
+			return err
 		}
 		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded
 		if idleCapable {
@@ -778,7 +773,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 			}
 		}
 		// What the turn did not take yet waits first for the next.
-		if err := unsteerAll(tx, id); err != nil {
+		if err := a.returnUnsent(tx, id, cancelling || status != apppb.TurnStatus_TURN_STATUS_COMPLETED); err != nil {
 			return err
 		}
 		if restore && !cancelling {

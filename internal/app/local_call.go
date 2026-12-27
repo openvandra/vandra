@@ -49,12 +49,15 @@ func (a *App) CallAsDevice(ctx context.Context, device keywire.Key, name string,
 		out, err := a.callMethodAsDevice(ctx, peer, m, request)
 		return out, localError(err)
 	}
-	if s, ok := api.Node.Surface(apppb.SurfaceKind_SURFACE_KIND_COLLECTION, name); ok && !s.Prefix {
+	if s, ok := api.Node.Surface(apppb.SurfaceKind_SURFACE_KIND_COLLECTION, name); ok {
+		if s.Prefix && (name == s.Name || s.Name != queuePrefix && s.Name != translationsPrefix) {
+			return nil, &localCallError{Code: "not_found", Message: "no such method or collection"}
+		}
 		body := bytes.Trim(request, " \t\r\n")
 		if len(body) < 2 || body[0] != '{' || body[len(body)-1] != '}' || len(bytes.Trim(body[1:len(body)-1], " \t\r\n")) != 0 {
 			return nil, &localCallError{Code: "invalid", Message: "a collection takes only an empty JSON object"}
 		}
-		out, err := a.readAsDevice(ctx, peer, s)
+		out, err := a.readAsDevice(ctx, peer, name, s)
 		return out, localError(err)
 	}
 	return nil, &localCallError{Code: "not_found", Message: "no such method or collection"}
@@ -124,15 +127,15 @@ type localRows struct {
 	More bool       `json:"more,omitempty"`
 }
 
-func (a *App) readAsDevice(ctx context.Context, peer keywire.Peer, s *api.Surface) ([]byte, error) {
-	if err := a.Authorize(ctx, state.AuthRequest{Peer: peer, Kind: state.KindSubscribe, Name: s.Name}); err != nil {
+func (a *App) readAsDevice(ctx context.Context, peer keywire.Peer, name string, s *api.Surface) ([]byte, error) {
+	if err := a.Authorize(ctx, state.AuthRequest{Peer: peer, Kind: state.KindSubscribe, Name: name}); err != nil {
 		return nil, &localCallError{Code: "forbidden", Message: err.Error()}
 	}
 	mt, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(s.Row))
 	if err != nil {
 		return nil, err
 	}
-	page, err := a.srv.Read(ctx, s.Name, 0, maxLocalRows, maxLocalRowBytes)
+	page, err := a.srv.Read(ctx, name, 0, maxLocalRows, maxLocalRowBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +145,12 @@ func (a *App) readAsDevice(ctx context.Context, peer keywire.Peer, s *api.Surfac
 			continue
 		}
 		msg := mt.New().Interface()
+		switch {
+		case s.Name == queuePrefix && r.ID == queueIndex:
+			msg = new(apppb.QueueIndex)
+		case s.Name == translationsPrefix && (r.ID == translationOrder || r.ID == pendingOrder):
+			msg = new(apppb.TranslationCache)
+		}
 		if err := proto.Unmarshal(r.Data, msg); err != nil {
 			return nil, err
 		}

@@ -185,6 +185,21 @@ func (a *App) failStartingOutcome(tx state.Tx, s *apppb.Session, q *apppb.Queued
 	stopped(s)
 	s.CompactedBefore, s.LastCompacted = s.LastCompacted, false
 	s.LastTurn = o
+	if err := a.returnUnsent(tx, s.Id, true); err != nil {
+		return err
+	}
+	if q.Translation != nil {
+		return saveSession(tx, s)
+	}
+	queue, err := loadQueue(tx, s.Id)
+	if err != nil {
+		return err
+	}
+	if queue.starting() != nil {
+		if err := queue.clearStarting(turnID(s.Turns + 1)); err != nil {
+			return err
+		}
+	}
 	if err := a.settleCarried(tx, s.GetId(), q.GetMessages(), apppb.TurnStatus_TURN_STATUS_FAILED, "", msg); err != nil {
 		return err
 	}

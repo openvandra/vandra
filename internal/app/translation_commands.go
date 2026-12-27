@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var commandReply = errors.New("Translate into ordinary prose. Do not start the reply with a slash command, even after whitespace.")
+var errCommandReply = errors.New("translate into ordinary prose. Do not start the reply with a slash command, even after whitespace")
 
 func (q *sessionQueue) newDraft(s *apppb.Session, text string) (*apppb.TranslationDraft, error) {
 	settings := q.index.Translation

@@ -742,32 +742,26 @@ func (a *App) endTurn(tx state.Tx, s *apppb.Session, userCancel bool) error {
 	slog.Info("canceling turn", "agent", s.GetAgent(), "session", s.GetId(), "starting", starting != nil, "user_cancel", userCancel)
 	switch {
 	case starting != nil:
-		a.cancelTranslation(starting)
 		// Not yet handed to the agent, so it ends here.
 		if q.index.WaitingForMemory {
 			// The step observes the committed cancellation before retiring its waiter.
 			a.touch(s.Id)
 		}
 		stopped(s)
-		if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
-			return err
-		}
-		if userCancel && starting.Translation != nil {
-			s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
-			if err := q.parkTranslation(); err != nil {
+		if starting.Translation == nil {
+			if err := a.settleCarried(tx, s.GetId(), starting.GetMessages(), apppb.TurnStatus_TURN_STATUS_CANCELLED, "", ""); err != nil {
 				return err
 			}
-			return unsteerAll(tx, s.Id)
+			q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
+			if err := q.clearStarting(""); err != nil {
+				return err
+			}
 		}
-		q.sent(starting.GetSender(), starting.GetSentId(), apppb.SentMessage_STATE_REMOVED, "")
-		if err := q.clearStarting(""); err != nil {
+		if err := a.returnUnsent(tx, s.Id, true); err != nil {
 			return err
 		}
 		s.LastTurn = outcome(apppb.TurnStatus_TURN_STATUS_CANCELLED, "")
 		if userCancel {
-			if err := unsteerAll(tx, s.GetId()); err != nil {
-				return err
-			}
 			return a.finishQueue(tx, s, true, !starting.GetKeepQueuePaused())
 		}
 	default:

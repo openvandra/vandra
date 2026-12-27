@@ -3,7 +3,6 @@ package app_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -33,14 +32,14 @@ func (s *translationReadStore) Update(ctx context.Context, fn func(state.StoreTx
 }
 
 func (tx translationReadTx) Get(name, id string) (state.Row, bool, error) {
-	if name == "queue/"+sessionID && (id == "translations" || strings.HasPrefix(id, "translation:")) {
+	if name == "translations/"+sessionID {
 		tx.store.gets.Add(1)
 	}
 	return tx.StoreTx.Get(name, id)
 }
 
 func (s *translationReadStore) ReadRows(ctx context.Context, name string, after uint64, limit, maxBytes int) (state.Page, error) {
-	if name == "queue/"+sessionID {
+	if name == "translations/"+sessionID {
 		if s.writing.Load() {
 			return state.Page{}, fmt.Errorf("guest read inside write transaction")
 		}
@@ -58,7 +57,7 @@ func TestTranslationGuestBatchAfterUnrelatedWrite(t *testing.T) {
 	must(t, err)
 	must(t, f.App.Register(srv))
 	f.Server = srv
-	const collection = "queue/" + sessionID
+	const collection = "translations/" + sessionID
 	cache := new(apppb.TranslationCache)
 	for n := range 16 {
 		key := fmt.Sprintf("translation:%d", n)

@@ -125,12 +125,12 @@ func TestTranslationAppendRows(t *testing.T) {
 	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "已处理。", nil })
 	r := newReplies(f.app, f.ctx, sid, turnID(1), f.queueIndex(sid).Translation)
 	r.process(replyText{item: "response", text: "First paragraph.\n\n"})
-	page, err := f.srv.Read(f.ctx, queueCollection(sid), 0, 1000, 1<<20)
+	page, err := f.srv.Read(f.ctx, translationsOf(sid), 0, 1000, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.process(replyText{item: "response", text: "First paragraph.\n\nSecond paragraph.", final: true})
-	delta, err := f.srv.Read(f.ctx, queueCollection(sid), page.Head, 1000, 1<<20)
+	delta, err := f.srv.Read(f.ctx, translationsOf(sid), page.Head, 1000, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestTranslationBlockEviction(t *testing.T) {
 			}
 		}
 		for _, id := range []string{prefix, prefix + ":part:5"} {
-			if _, ok, err := tx.Get(queueCollection(sid), id); err != nil || ok {
+			if _, ok, err := tx.Get(translationsOf(sid), id); err != nil || ok {
 				t.Errorf("stale display block %s", id)
 			}
 		}

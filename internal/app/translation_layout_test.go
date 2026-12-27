@@ -100,6 +100,29 @@ func TestTranslationTableDelimiterDashes(t *testing.T) {
 	}
 }
 
+func TestTranslationTableOuterPipes(t *testing.T) {
+	for _, left := range []string{"", "|"} {
+		for _, right := range []string{"", "|"} {
+			grid := func(header, delimiter, content string) string {
+				return left + header + right + "\n" + left + delimiter + right + "\n" + left + content + right
+			}
+			_, restore := protectMarkdown(grid("Key|Value", ":---|---:", "Mode|Ready"))
+			got, err := restore(grid("键|值", ":-----|-----:", "模式|就绪"))
+			if err != nil || got != grid("键|值", ":---|---:", "模式|就绪") {
+				t.Errorf("pipes %q %q: %q, %v", left, right, got, err)
+			}
+			if _, err := restore(grid("键|值", "-----|-----:", "模式|就绪")); err == nil {
+				t.Fatal("lost column alignment")
+			}
+		}
+	}
+	for _, line := range []string{"| ---", "--- |"} {
+		if normalizeTableGap(line) != normalizeTableGap(strings.ReplaceAll(line, "---", "-----")) {
+			t.Errorf("one-column delimiter rejected: %q", line)
+		}
+	}
+}
+
 func TestTranslationEarlierWorkRestoresOriginal(t *testing.T) {
 	for _, disable := range []bool{false, true} {
 		name := "enabled"

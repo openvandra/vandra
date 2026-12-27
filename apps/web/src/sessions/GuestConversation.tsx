@@ -674,7 +674,12 @@ function GuestContent({
                   {view.translations
                     .filter((v) => v.uncertain || v.delivering)
                     .map((v) => (
-                      <DeliveryNotice key={v.entry.toString()} copy={v} />
+                      <DeliveryNotice
+                        key={v.entry.toString()}
+                        client={client}
+                        session={session.id}
+                        copy={v}
+                      />
                     ))}
                   {view.translationFailures.map((v) => (
                     <TranslationState
@@ -688,7 +693,6 @@ function GuestContent({
                           ? view.starting
                           : view.queued.find((m) => m.id === v.id)
                       }
-                      onLoad={(text, attachments) => composer.current?.load(text, attachments)}
                       failed
                     />
                   ))}

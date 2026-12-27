@@ -211,6 +211,13 @@ func (a *App) markedElsewhere(ctx context.Context) (map[string]struct{}, error) 
 
 // eachEntity calls f with every entity in collection.
 func (a *App) eachEntity(ctx context.Context, collection string, f func([]byte)) error {
+	return a.eachRow(ctx, collection, func(row state.Row) error {
+		f(row.Data)
+		return nil
+	})
+}
+
+func (a *App) eachRow(ctx context.Context, collection string, f func(state.Row) error) error {
 	var after uint64
 	for {
 		page, err := a.srv.Read(ctx, collection, after, sessionPage, 4<<20)
@@ -220,7 +227,9 @@ func (a *App) eachEntity(ctx context.Context, collection string, f func([]byte))
 		for _, e := range page.Rows {
 			after = e.Version
 			if !e.Deleted {
-				f(e.Data)
+				if err := f(e); err != nil {
+					return err
+				}
 			}
 		}
 		if len(page.Rows) == 0 || after >= page.Head {

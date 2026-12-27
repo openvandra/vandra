@@ -43,7 +43,7 @@ test("queue commands carry message ids and return the Node outcome", async () =>
   } as unknown as Remote;
   const app = new AppCommands(client);
   const id = 9007199254740993n;
-  expect(await app.editQueued("s", id, "edited")).toBe(outcome);
+  expect(await app.editQueued("s", id, "edited", "revision")).toBe(outcome);
   expect(await app.reorderQueue("s", [id + 1n, id])).toBe(outcome);
   const decision = { prompt: "apply", text: "Use the second option." };
   expect(await app.unqueue("s", id, true, decision)).toBe(outcome);
@@ -58,6 +58,7 @@ test("queue commands carry message ids and return the Node outcome", async () =>
     sessionId: "s",
     id,
     text: "edited",
+    attempt: "revision",
   });
   expect(fromBinary(ReorderQueueSchema, sent[1]![1])).toMatchObject({
     sessionId: "s",

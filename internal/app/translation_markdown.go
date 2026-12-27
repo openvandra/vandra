@@ -306,7 +306,7 @@ func (src markdownTemplate) mask(s string, prose *string) (string, []string, fun
 			return "", err
 		}
 		if strings.HasPrefix(strings.TrimSpace(reply), "/") && !strings.HasPrefix(strings.TrimSpace(masked), "/") {
-			return "", changedMarkdown
+			return "", errChangedMarkdown
 		}
 		dst := markdownParts(result)
 		// Match only restored source placeholders so translated prose like "3 次/天" does not add a cell literal.

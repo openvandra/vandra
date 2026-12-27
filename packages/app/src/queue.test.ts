@@ -97,7 +97,6 @@ test("mirrors translation failure and display copies without rewriting queued te
     create(TranslationCopySchema, { source: "Hello", text: "你好" }),
   );
   const rows = [
-    { id: "index", data },
     {
       id: "translations",
       data: toBinary(
@@ -106,8 +105,9 @@ test("mirrors translation failure and display copies without rewriting queued te
       ),
     },
   ];
-  expect(decodeQueue(rows).translations).toEqual([]);
-  const q = decodeQueue([
+  const queue = [{ id: "index", data }];
+  expect(decodeQueue(queue, rows).translations).toEqual([]);
+  const q = decodeQueue(queue, [
     ...rows,
     { id: "translation:1", data: copy },
     { id: "translation:old", data: copy },
@@ -120,10 +120,23 @@ test("mirrors translation failure and display copies without rewriting queued te
   expect(q.translations?.[0]?.text).toBe("你好");
 });
 
+test("keeps unconfirmed delivery visible without a display cache", () => {
+  const key = "translation:pending:1";
+  const body = { outgoing: true, uncertain: true, entry: 1n, text: "继续" };
+  const rows = [
+    {
+      id: "pending",
+      data: toBinary(TranslationCacheSchema, create(TranslationCacheSchema, { slots: [{ key }] })),
+    },
+    { id: key, data: toBinary(TranslationCopySchema, create(TranslationCopySchema, body)) },
+  ];
+  expect(decodeQueue([index([])], rows).translations).toMatchObject([body]);
+  expect(decodeQueue([index([])], rows.slice(1)).translations).toEqual([]);
+});
+
 test("assembles only contiguous reply blocks and keeps a marked original tail", () => {
   const key = "translation:in:a";
   const root = [
-    index([]),
     {
       id: "translations",
       data: toBinary(TranslationCacheSchema, create(TranslationCacheSchema, { slots: [{ key }] })),
@@ -139,9 +152,10 @@ test("assembles only contiguous reply blocks and keeps a marked original tail", 
   const first = block(key, "Hi🙂\n\n", "你好！\n\n");
   const second = block(`${key}:part:8`, "OK", "好");
   const marker = block(`${key}:part:10`, "", "", true);
-  expect(decodeQueue([...root, marker, first]).translations[0]?.failed).toBe(false);
-  expect(decodeQueue([...root, second]).translations).toHaveLength(0);
-  expect(decodeQueue([...root, marker, second, first]).translations[0]).toMatchObject({
+  const queue = [index([])];
+  expect(decodeQueue(queue, [...root, marker, first]).translations[0]?.failed).toBe(false);
+  expect(decodeQueue(queue, [...root, second]).translations).toHaveLength(0);
+  expect(decodeQueue(queue, [...root, marker, second, first]).translations[0]).toMatchObject({
     source: "Hi🙂\n\nOK",
     text: "你好！\n\n好",
     failed: true,

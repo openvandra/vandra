@@ -31,11 +31,15 @@ func TestTranslationBatchStreamBudget(t *testing.T) {
 	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { calls++; return "已检查", nil })
 	r := newReplies(f.app, f.ctx, sid, turnID(1), f.queueIndex(sid).Translation)
 	r.running = true // Drain each admitted snapshot immediately, with no coalescing.
-	page, err := f.srv.Read(f.ctx, queueCollection(sid), 0, 1000, 1<<20)
+	page, err := f.srv.Read(f.ctx, translationsOf(sid), 0, 1000, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var writes, indexWrites int
+	index, _, err := f.srv.Get(f.ctx, queueCollection(sid), queueIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var writes int
 	s := ""
 	emit := func(chunk string, final bool) {
 		s += chunk
@@ -45,16 +49,11 @@ func TestTranslationBatchStreamBudget(t *testing.T) {
 		}
 		r.process(*r.pending)
 		r.pending = nil
-		page, err = f.srv.Read(f.ctx, queueCollection(sid), page.Head, 1000, 1<<20)
+		page, err = f.srv.Read(f.ctx, translationsOf(sid), page.Head, 1000, 1<<20)
 		if err != nil {
 			t.Fatal(err)
 		}
 		writes += len(page.Rows)
-		for _, row := range page.Rows {
-			if row.ID == queueIndex {
-				indexWrites++
-			}
-		}
 	}
 	emit("Intro\n\n```go\n", false)
 	for range 500 {
@@ -66,8 +65,11 @@ func TestTranslationBatchStreamBudget(t *testing.T) {
 	}
 	before := writes
 	emit("", true)
-	t.Logf("parses=%d writes=%d queue index writes=%d model calls=%d", counter.parses.Load(), writes, indexWrites, calls)
-	if indexWrites != 0 || writes > 66 || writes != before || writes == 0 || counter.parses.Load() > 205 || calls != 63 {
+	if current, _, err := f.srv.Get(f.ctx, queueCollection(sid), queueIndex); err != nil || current.Version != index.Version {
+		t.Fatalf("streaming changed the queue index: %v", err)
+	}
+	t.Logf("parses=%d writes=%d model calls=%d", counter.parses.Load(), writes, calls)
+	if writes > 66 || writes != before || writes == 0 || counter.parses.Load() > 205 || calls != 63 {
 		t.Error("unbounded work or missed prefix")
 	}
 	copies := f.translationView().Translations
@@ -84,7 +86,16 @@ func TestTranslationBatchFailedEditOrRemove(t *testing.T) {
 		q := awaitTranslation(t, f, func(q *translationView) bool { return q.GetStarting().GetTranslation().GetFailed() })
 		id := q.Starting.Id
 		if edit {
-			f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: "改过"})
+			change := &apppb.EditQueued{SessionId: sid, Id: id, Text: "改过"}
+			f.reject("conflict", "queue.edit", change)
+			change.Attempt = "stale"
+			f.reject("conflict", "queue.edit", change)
+			if f.starting(sid).GetText() != "继续" {
+				t.Fatal("a stale edit removed the failed draft")
+			}
+			change.Attempt = q.Starting.Translation.Attempt
+			f.must("queue.edit", change)
+			f.reject("conflict", "queue.edit", change)
 			if queueOf(f.queue(sid)) != "改过" || !f.queueIndex(sid).Paused {
 				t.Fatal("edit sent without consent")
 			}

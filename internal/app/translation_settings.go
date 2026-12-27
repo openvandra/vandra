@@ -11,6 +11,10 @@ func staleDraft(q *sessionQueue, e *apppb.QueuedMessage) bool {
 	return e.GetTranslation() != nil && (stoppedDraft(e) || !proto.Equal(e.Translation.Settings, q.index.Translation))
 }
 
+func originalOnly(settings *apppb.TranslationSettings) bool {
+	return settings == nil || baseLanguage(settings.Mine) == baseLanguage(settings.Ai)
+}
+
 // Rebind only drafts that have not crossed the handoff. Never let a
 // settings change send an original or retry a previously failed message.
 func (a *App) rebindDraft(q *sessionQueue, e *apppb.QueuedMessage) bool {
@@ -20,14 +24,14 @@ func (a *App) rebindDraft(q *sessionQueue, e *apppb.QueuedMessage) bool {
 		return false
 	}
 	a.cancelTranslation(e)
-	if s == nil || stoppedDraft(e) {
+	if originalOnly(s) || stoppedDraft(e) {
 		e.Translation = heldDraft(s)
 		q.index.Paused = true
 	} else {
 		e.Translation = draftTranslation(s, e.Text)
 		if e.Translation != nil {
 			e.Translation.Failed = d.Failed
-			e.Translation.UnclosedFence = d.UnclosedFence && baseLanguage(s.Mine) != baseLanguage(s.Ai)
+			e.Translation.UnclosedFence = d.UnclosedFence
 		}
 	}
 	return true

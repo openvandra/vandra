@@ -30,16 +30,6 @@ func stoppedDraft(e *apppb.QueuedMessage) bool {
 	return e.GetTranslation().GetHeld()
 }
 
-func (q *sessionQueue) parkTranslation() error {
-	m := q.starting()
-	m.Translation = heldDraft(q.index.Translation)
-	q.index.Starting = nil
-	q.index.WaitingForMemory = false
-	q.index.Paused = true
-	q.withSession = true
-	return q.restore([]*apppb.QueuedMessage{m})
-}
-
 func (q *sessionQueue) translating(id int64) *apppb.QueuedMessage {
 	if e := q.starting(); e != nil && e.Id == id {
 		return e
@@ -162,27 +152,32 @@ func (a *App) cancelTranslation(e *apppb.QueuedMessage) {
 }
 
 // Only at the handoff does the canonical agent prompt replace the draft.
-func (q *sessionQueue) handOver(e *apppb.QueuedMessage, turn string, steer bool) (*apppb.QueuedMessage, error) {
+func translatedEntry(e *apppb.QueuedMessage) *apppb.QueuedMessage {
 	d := e.GetTranslation()
 	if d == nil {
-		return e, nil
+		return e
 	}
 	sent := proto.CloneOf(e)
 	sent.Text, sent.Translation = d.Result, nil
 	for i, pos := range d.Positions {
 		sent.Attachments[i].At = pos
 	}
-	if e.Text != sent.Text || steer {
-		copy := &apppb.TranslationCopy{Outgoing: true, Turn: turn, Entry: e.Id, Source: sent.Text, Text: e.Text, Steer: steer, Delivering: steer}
-		if steer {
-			copy.Guest = e.Guest
-		}
-		for _, f := range e.Attachments {
-			copy.Positions = append(copy.Positions, f.At)
-		}
-		return sent, q.keepTranslation(copy)
+	return sent
+}
+
+func (q *sessionQueue) handOver(e *apppb.QueuedMessage, turn string, steer bool) error {
+	if e.Translation == nil || !steer && e.Text == e.Translation.Result {
+		return nil
 	}
-	return sent, nil
+	copy := &apppb.TranslationCopy{Outgoing: true, Turn: turn, Entry: e.Id, Source: e.Translation.Result, Text: e.Text, Steer: steer, Delivering: steer}
+	for _, file := range e.Attachments {
+		copy.Positions = append(copy.Positions, file.At)
+	}
+	if steer {
+		copy.Guest = e.Guest
+		return q.setPending(e.Id, copy)
+	}
+	return q.keepTranslation(copy)
 }
 
 // Queue contents take precedence over optional display copies, including

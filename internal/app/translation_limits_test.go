@@ -85,3 +85,46 @@ func TestTranslationProtectedBoundaries(t *testing.T) {
 		t.Fatalf("natural reordering failed: %q, %v", got, err)
 	}
 }
+
+func TestTranslationRejectsMarkerOnlyInstruction(t *testing.T) {
+	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "⟦0⟧!", nil })
+	f.must("session.send", send("不要删除 `config.json`"))
+	view := awaitTranslation(t, f, func(view *translationView) bool {
+		return view.Starting.GetTranslation().GetFailed() || len(view.Translations) != 0
+	})
+	if view.Starting.GetText() != "不要删除 `config.json`" || f.session(sid).Turns != 0 {
+		t.Fatal("the literal was sent without its instruction")
+	}
+}
+
+func TestTranslationWholePathAndNumberedID(t *testing.T) {
+	f := translating(t, func(_ context.Context, request *apppb.TextRequest) (string, error) {
+		if request.Text != "检查 ⟦0⟧" {
+			t.Fatalf("incomplete literal: %q", request.Text)
+		}
+		return "Check ⟦0⟧", nil
+	})
+	settings := f.queueIndex(sid).Translation
+	for _, value := range []string{"/项目/配置.json", "./src/配置.ts", `C:\项目\报告.txt`, "资料/报告.md", "/café", "#0012", "#12", "0012"} {
+		got, err := f.app.translate(f.ctx, sid, settings, "out", "检查 "+value, nil)
+		if err != nil || got != "Check "+value {
+			t.Errorf("lost literal %q: %q, %v", value, got, err)
+		}
+	}
+	masked, restore := protectText("检查 000.500 和 1,000 个文件", nil)
+	if _, err := restore("Check 0.5 and 1000 files"); err != nil || masked != "检查 000.500 和 1,000 个文件" {
+		t.Fatalf("ordinary quantities masked as IDs: %q, %v", masked, err)
+	}
+}
+
+func TestTranslationFenceStaysOnItsOwnLine(t *testing.T) {
+	_, restore := protectText("请看\n```go\nrun()\n```\n示例", nil)
+	for _, answer := range []string{"See ⟦0⟧\nbelow\nexample", "See\nbelow ⟦0⟧\nexample", "See\n⟦0⟧ below\nexample"} {
+		if _, err := restore(answer); err == nil {
+			t.Fatalf("attached a fence to prose: %q", answer)
+		}
+	}
+	if _, err := restore("See\n⟦0⟧\nexample"); err != nil {
+		t.Fatal(err)
+	}
+}

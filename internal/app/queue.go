@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
@@ -100,13 +101,14 @@ func (a *App) unqueueCmd(_ context.Context, c state.Call) error {
 
 func (a *App) unqueueCall(c state.Call, m *apppb.Unqueue) error {
 	var result apppb.UnqueueResult
-	if err := a.unqueue(c.Tx, m, &result, device(c.Peer)); err != nil {
+	if err := a.unqueue(c.Tx, m, &result, c.Peer); err != nil {
 		return err
 	}
 	return setCallResult(c, mustMarshal(&result))
 }
 
-func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult, owner bool) error {
+func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult, peer keywire.Peer) error {
+	owner := device(peer)
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
@@ -196,12 +198,15 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 	}
 	held := stoppedDraft(e)
 	if m.OriginalAttempt != "" {
-		if !held || q.index.Translation != nil || e.Translation.Attempt != m.OriginalAttempt {
+		if !owner && !ownsGuest(e.Guest, peer) {
+			return forbidden()
+		}
+		if !held || !originalOnly(q.index.Translation) || e.Translation.Attempt != m.OriginalAttempt {
 			return &state.Rejection{Code: "conflict", Message: "the untranslated draft changed"}
 		}
 		e.Translation = nil
 	} else if held {
-		if q.index.Translation == nil {
+		if originalOnly(q.index.Translation) {
 			return invalid("choose Send original for this draft")
 		}
 		e.Translation, err = q.newDraft(s, e.Text)

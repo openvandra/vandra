@@ -77,6 +77,11 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 	if a.awaitText(t.ctx, q, q.index.Steering[0]) {
 		return nil, nil
 	}
+	if entry := q.index.Steering[0]; entry.Translation != nil {
+		if room, err := q.pendingRoom(a.queueRoom(), entry); err != nil || !room {
+			return nil, err
+		}
+	}
 	a.mu.Lock()
 	if t.steeringClosed || t.steeringDone != nil {
 		t.steeringPending = true
@@ -105,8 +110,8 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 		}
 	}
 	m := q.index.Steering[0]
-	sent, err := q.handOver(m, t.record.Id, true)
-	if err != nil {
+	sent := translatedEntry(m)
+	if err := q.handOver(m, t.record.Id, true); err != nil {
 		finish()
 		return nil, err
 	}
@@ -260,13 +265,26 @@ func (q *sessionQueue) restore(back []*apppb.QueuedMessage) error {
 	return q.save()
 }
 
-// unsteerAll puts back first in session id's queue what waits for a
-// turn that ended before taking it.
-func unsteerAll(tx state.Tx, id string) error {
+func (a *App) returnUnsent(tx state.Tx, id string, interrupted bool) error {
 	q, err := loadQueue(tx, id)
-	back := q.index.GetSteering()
-	if err != nil || len(back) == 0 {
+	if err != nil {
 		return err
+	}
+	back := q.index.Steering
+	if start := q.starting(); start.GetTranslation() != nil {
+		back = append([]*apppb.QueuedMessage{start}, back...)
+		q.index.Starting = nil
+		q.index.WaitingForMemory = false
+	}
+	if len(back) == 0 {
+		return nil
+	}
+	for _, entry := range back {
+		if entry.Translation != nil && (interrupted || entry.Translation.Failed) {
+			a.cancelTranslation(entry)
+			entry.Translation = heldDraft(q.index.Translation)
+			q.index.Paused = true
+		}
 	}
 	q.index.Steering = nil
 	q.withSession = true

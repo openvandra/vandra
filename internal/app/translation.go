@@ -101,6 +101,13 @@ func (a *App) resolveTranslation(tx state.Tx, peer keywire.Peer, m *apppb.Resolv
 	if err != nil {
 		return err
 	}
+	if m.Dismiss {
+		if err := q.dismissPending(peer, m.Id); err != nil {
+			return err
+		}
+		a.touch(q.session)
+		return nil
+	}
 	e := q.translating(m.Id)
 	d := e.GetTranslation()
 	if !d.GetFailed() || d.Attempt != m.Attempt {
@@ -215,24 +222,24 @@ func (a *App) translate(ctx context.Context, id string, s *apppb.TranslationSett
 		var result string
 		if strings.EqualFold(strings.TrimSpace(reply), strings.TrimSpace(masked)) ||
 			residual(markers.ReplaceAllString(withoutCopiedQuotes(masked, reply), " "), source, target) {
-			err = untranslated
+			err = errUntranslated
 		} else {
 			result, err = restore(reply)
 			if direction != "in" {
 				prose = result
 			}
 			if err == nil && residual(visibleProse(withoutCopiedQuotes(text, prose), files), source, target) {
-				err = untranslated
+				err = errUntranslated
 			}
 		}
 		// Check restored markers too. A leading newline may already have
 		// failed line validation, but the command needs specific feedback.
 		candidate := result
-		if err == emptyLine {
+		if err == errEmptyLine {
 			candidate = reply
 		}
 		if strings.HasPrefix(strings.TrimSpace(candidate), "<vandra-message") {
-			err = messageReply
+			err = errMessageReply
 		} else if direction == "out" && strings.HasPrefix(strings.TrimSpace(candidate), "/") {
 			var command bool
 			if checkErr := a.srv.Update(ctx, func(tx state.Tx) error {
@@ -243,7 +250,7 @@ func (a *App) translate(ctx context.Context, id string, s *apppb.TranslationSett
 				return "", errTranslation
 			}
 			if command {
-				err = commandReply
+				err = errCommandReply
 			}
 		}
 		if err == nil {

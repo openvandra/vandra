@@ -61,8 +61,8 @@ func (r *replyTranslations) store(copy *apppb.TranslationCopy, sourceAt, textAt 
 // reads that turn's transcript, never submits a prompt to the agent.
 const pendingReplies = "pending-reply-translations"
 
-func (r *replyTranslations) remember(tx state.Tx) error {
-	if r == nil {
+func (r *replyTranslations) remember(tx state.Tx, record *apppb.Turn) error {
+	if r == nil || record.GetStartedMs() == 0 || record.End == nil {
 		return nil
 	}
 	return putMessage(tx, pendingReplies, turnName(r.session, r.turn), &apppb.PendingReplyTranslation{
@@ -80,33 +80,38 @@ func (r *replyTranslations) forget() {
 }
 
 func (a *App) recoverReplies(ctx context.Context) {
-	if a.ProcessText == nil {
-		return
-	}
 	_ = a.eachEntity(ctx, pendingReplies, func(data []byte) {
 		var marker apppb.PendingReplyTranslation
 		if proto.Unmarshal(data, &marker) != nil {
 			return
 		}
 		r := newReplies(a, ctx, marker.SessionId, marker.Turn, marker.Settings)
-		if r == nil {
-			return
-		}
 		var record *apppb.Turn
 		if err := a.srv.Update(ctx, func(tx state.Tx) error {
+			if _, exists, err := tx.Get(sessions, marker.SessionId); err != nil {
+				return err
+			} else if !exists || r == nil {
+				return tx.Delete(pendingReplies, turnName(marker.SessionId, marker.Turn))
+			}
+			if a.ProcessText == nil {
+				return nil
+			}
 			q, err := loadQueue(tx, r.session)
-			if err != nil || !proto.Equal(q.index.Translation, r.settings) {
+			if err != nil {
 				return err
 			}
-			record, _, err = loadTurn(tx, r.session, r.turn)
-			return err
-		}); err != nil {
+			turn, _, err := loadTurn(tx, r.session, r.turn)
+			if err != nil {
+				return err
+			}
+			if !proto.Equal(q.index.Translation, r.settings) || turn.GetStartedMs() == 0 || turn.Rewound || turn.End == nil {
+				return tx.Delete(pendingReplies, turnName(r.session, r.turn))
+			}
+			record = turn
+			return nil
+		}); err != nil || record == nil {
 			return
 		}
-		if record != nil && !record.Rewound && record.End != nil {
-			r.recorded(record, record.Epoch, record.GetEnd(), true)
-		} else {
-			r.forget()
-		}
+		r.recorded(record, record.Epoch, record.GetEnd(), true)
 	})
 }

@@ -1,17 +1,25 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/proto"
 )
 
-const translationOrder = "translations"
+const (
+	translationsPrefix = "translations/"
+	translationOrder   = "translations"
+	pendingOrder       = "pending"
+)
+
+func translationsOf(session string) string { return translationsPrefix + session }
 
 // Keep row names bounded even when an agent supplies a long item id.
 // Queue operations never read or rewrite the bodies of display copies.
@@ -28,12 +36,12 @@ type copyReader func(string) ([]byte, bool, error)
 
 func (q *sessionQueue) copyRows() copyReader {
 	return func(id string) ([]byte, bool, error) {
-		return q.tx.Get(queueCollection(q.session), id)
+		return q.tx.Get(translationsOf(q.session), id)
 	}
 }
 
-func (get copyReader) cacheOrder() (*apppb.TranslationCache, error) {
-	b, ok, err := get(translationOrder)
+func (get copyReader) cacheOrder(id string) (*apppb.TranslationCache, error) {
+	b, ok, err := get(id)
 	c := new(apppb.TranslationCache)
 	if err != nil || !ok {
 		return c, err
@@ -94,9 +102,16 @@ func (q *sessionQueue) displayCopies(turn string) ([]*apppb.TranslationCopy, err
 }
 
 func (get copyReader) displayCopies(turn string) ([]*apppb.TranslationCopy, error) {
-	c, err := get.cacheOrder()
+	c, err := get.cacheOrder(translationOrder)
 	if err != nil {
 		return nil, err
+	}
+	if turn == "" {
+		pending, err := get.cacheOrder(pendingOrder)
+		if err != nil {
+			return nil, err
+		}
+		c.Slots = append(c.Slots, pending.Slots...)
 	}
 	var copies []*apppb.TranslationCopy
 	for _, slot := range c.Slots {
@@ -118,12 +133,31 @@ func (get copyReader) displayCopies(turn string) ([]*apppb.TranslationCopy, erro
 // changes republish the directory to devices subscribed to this session.
 const translationUsage = "translation-usage"
 
+// Session tombstones may already have been compacted at startup. Archived
+// sessions still have a row and keep their outstanding deliveries.
+func (a *App) pruneTranslations(ctx context.Context, indexed map[string]*parentRow) error {
+	return a.eachRow(ctx, translationUsage, func(row state.Row) error {
+		if _, ok := indexed[row.ID]; ok {
+			return nil
+		}
+		return a.srv.Update(ctx, func(tx state.Tx) error {
+			if _, exists, err := tx.Get(sessions, row.ID); err != nil || exists {
+				return err
+			}
+			if err := tx.Drop(translationsOf(row.ID)); err != nil {
+				return err
+			}
+			return tx.Delete(translationUsage, row.ID)
+		})
+	})
+}
+
 func (q *sessionQueue) keepTranslation(v *apppb.TranslationCopy) error {
 	return q.writeCopy(copyKey(v), v, 0, 0)
 }
 
 func (q *sessionQueue) writeCopy(key string, v *apppb.TranslationCopy, sourceAt, textAt int) error {
-	c, err := q.copyRows().cacheOrder()
+	c, err := q.copyRows().cacheOrder(translationOrder)
 	if err != nil {
 		return err
 	}
@@ -132,22 +166,27 @@ func (q *sessionQueue) writeCopy(key string, v *apppb.TranslationCopy, sourceAt,
 	if err != nil {
 		return err
 	}
-	if ok {
+	if ok && len(b) != 0 {
 		if err := proto.Unmarshal(b, usage); err != nil {
 			return err
 		}
 	} else {
 		for _, slot := range c.Slots {
-			usage.Rows++
-			usage.Bytes += slot.Size + uint32(len(slot.Key))
+			if err := q.copyRows().walkCopy(slot.Key, func(_ string, _ *apppb.TranslationCopy, size int) error {
+				usage.Rows++
+				usage.Bytes += uint32(size)
+				return nil
+			}); err != nil {
+				return err
+			}
 		}
 	}
-	name := queueCollection(q.session)
+	name := translationsOf(q.session)
 	changed := false
 	remove := func(i int) error {
 		err := q.copyRows().walkCopy(c.Slots[i].Key, func(id string, _ *apppb.TranslationCopy, size int) error {
-			usage.Bytes -= uint32(size)
-			usage.Rows--
+			usage.Bytes -= min(usage.Bytes, uint32(size))
+			usage.Rows -= min(usage.Rows, 1)
 			return q.tx.Delete(name, id)
 		})
 		c.Slots = slices.Delete(c.Slots, i, i+1)
@@ -181,7 +220,7 @@ func (q *sessionQueue) writeCopy(key string, v *apppb.TranslationCopy, sourceAt,
 		usage.Bytes += uint32(len(id) + proto.Size(v))
 	}
 	// Bound deletes as well as bytes, even with many tiny paragraphs.
-	for usage.Bytes > 384<<10 || usage.Rows > 1024 || len(c.Slots) > 256 {
+	for len(c.Slots) > 1 && (usage.Bytes > 384<<10 || usage.Rows > 1024 || len(c.Slots) > 256) {
 		oldest := 0
 		if c.Slots[0].Key == key {
 			oldest++
@@ -196,21 +235,4 @@ func (q *sessionQueue) writeCopy(key string, v *apppb.TranslationCopy, sourceAt,
 		}
 	}
 	return putMessage(q.tx, translationUsage, q.session, usage)
-}
-
-func (q *sessionQueue) settleTranslation(id int64, status apppb.SentMessage_State) error {
-	key := copyKey(&apppb.TranslationCopy{Outgoing: true, Entry: id})
-	v, err := q.copyRows().readCopy(key)
-	if err != nil || v == nil {
-		return err
-	}
-	if status == apppb.SentMessage_STATE_QUEUED {
-		return q.writeCopy(key, nil, 0, 0)
-	}
-	v.Delivering = false
-	v.Uncertain = status == apppb.SentMessage_STATE_UNCONFIRMED
-	if !v.Uncertain {
-		v.Guest = nil
-	}
-	return q.writeCopy(key, v, 0, 0)
 }

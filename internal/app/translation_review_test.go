@@ -26,7 +26,7 @@ func TestTranslationReviewOperators(t *testing.T) {
 		}
 	}
 	_, restore := protectText("I can", nil)
-	for _, v := range []string{"می‌توانم", "Working 👩‍💻"} {
+	for _, v := range []string{"می\u200cتوانم", "Working 👩\u200d💻"} {
 		if got, err := restore(v); err != nil || got != v {
 			t.Errorf("legitimate joiner rejected: %v", err)
 		}
