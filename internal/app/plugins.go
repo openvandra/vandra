@@ -27,6 +27,7 @@ const (
 // plugins are the Network's plugins as this Node knows them: the
 // registrar it writes the control document through, and the grants.
 type plugins struct {
+	config map[string]configAdapter
 	local  *registrar.Local
 	reg    registrar.Registrar
 	grants *plugin.Grants
@@ -54,13 +55,17 @@ func (a *App) alone() bool { return a.Nodes == nil || a.Nodes.Alone() }
 // loadPlugins reads what this Node kept of the control document and of
 // its revokes, and adds the shipped plugins the document lacks.
 func (a *App) loadPlugins(ctx context.Context) error {
+	config, err := a.pluginConfigs()
+	if err != nil {
+		return err
+	}
 	// What runs on this Node is recorded here, in a group too.
 	local, err := a.loadLedger(ctx, nil, pluginLocalLedger)
 	if err != nil {
 		return err
 	}
 	if g := a.group.node.Load(); g != nil && g.Bound() {
-		p := &plugins{reg: g, local: local, grants: &plugin.Grants{Registrar: g, Authority: g, Node: g.Origin()}}
+		p := &plugins{config: config, reg: g, local: local, grants: &plugin.Grants{Registrar: g, Authority: g, Node: g.Origin()}}
 		a.plugins.Store(p)
 		return nil
 	}
@@ -79,7 +84,7 @@ func (a *App) loadPlugins(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p := &plugins{reg: reg, local: local, held: map[string][]byte{}}
+	p := &plugins{config: config, reg: reg, local: local, held: map[string][]byte{}}
 	var held plugin.Held
 	if err := a.readRows(ctx, pluginHeldName, func(b []byte) error {
 		var h plugin.Held

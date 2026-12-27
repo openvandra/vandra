@@ -8,5 +8,32 @@
   "data_version": 0,
   "start": "eager",
   "placement": "every",
+  "config": {
+    "type": "object",
+    "x-ui": {
+      "version": 1,
+      "groups": [
+        { "id": "idle", "title": "Automatic compaction" },
+        { "id": "queue", "title": "Queue", "advanced": true }
+      ]
+    },
+    "properties": {
+      "compactThreshold": {
+        "type": "integer",
+        "title": "Compact at",
+        "description": "Set to zero to turn off automatic compaction.",
+        "minimum": 0,
+        "maximum": 1000000,
+        "default": 300000,
+        "x-ui": { "group": "idle", "unit": "tokens", "scopes": ["node", "session"] }
+      },
+      "compactPriority": {
+        "type": "boolean",
+        "title": "Give compaction urgent priority",
+        "default": true,
+        "x-ui": { "group": "queue", "scopes": ["node", "session"] }
+      }
+    }
+  },
   "contributes": { "compact_policy": {} }
 }

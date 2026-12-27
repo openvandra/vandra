@@ -240,6 +240,7 @@ var tokenScoped = map[string]bool{
 	"session.search":     true,
 	"session.create":     true,
 	"request.answer":     true,
+	pluginConfigure:      true,
 	pluginOpQuery:        true,
 	pluginListQuery:      true,
 	pluginInfoQuery:      true,
@@ -266,7 +267,21 @@ func (a *App) authorizeUnnamed(ctx context.Context, t *apppb.Token, m *api.Metho
 		return a.scopeHere(scope)
 	case limitsListQuery, agentListQuery:
 		return a.scopeHere(scope)
-	case pluginOpQuery, pluginListQuery, pluginInfoQuery, pluginStatsQuery, pluginRestart, pluginRetry:
+	case pluginListQuery, pluginInfoQuery, pluginConfigure:
+		if req.Get(m.Input.Fields().ByName("scope")).String() == "session" {
+			id := req.Get(m.Input.Fields().ByName("session_id")).String()
+			if !validID(id) {
+				return errTokenScope
+			}
+			return a.sessionInScope(ctx, scope, id)
+		}
+		if !a.wholeNode(scope) {
+			return errTokenScope
+		}
+	case pluginOpQuery:
+		// A narrow token can only look up its own local settings command.
+		return a.scopeHere(scope)
+	case pluginStatsQuery, pluginRestart, pluginRetry:
 		// Plugins are the Network's, run on each Node: a token reaches
 		// them from the whole Network, or on its own Node.
 		if !a.wholeNode(scope) {
