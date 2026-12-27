@@ -231,7 +231,10 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 			}
 		}
 		t.coldModels = !known
-		if !skipModelCheck && t.ref.Model != "" && !t.ref.CustomModel && known && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == t.ref.Model }) {
+		// A list this long may have been cut short, so it cannot rule out
+		// a saved choice. An agent that learns models by session checks it.
+		complete := !learns || len(list) < MaxOfferedModels
+		if !skipModelCheck && t.ref.Model != "" && !t.ref.CustomModel && known && complete && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == t.ref.Model }) {
 			return ErrModelUnavailable
 		}
 		return nil

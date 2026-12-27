@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -193,5 +194,35 @@ func TestOrdinaryEmptyCatalogStillRejects(t *testing.T) {
 		if err := f.app.checkTurnChoice(f.ctx, sid, tr); !errors.Is(err, ErrModelUnavailable) {
 			t.Errorf("accepted unlisted model with %v: %v", list, err)
 		}
+	}
+}
+
+func TestTruncatedCatalogLeavesModelCheckToAgent(t *testing.T) {
+	f := newModeledFixture(t)
+	f.must("session.create", &apppb.CreateSession{Agent: "gate", Id: sid, Cwd: t.TempDir(), Model: "big"})
+	list := []*apppb.Model{{Name: "Default"}}
+	for i := range MaxOfferedModels {
+		list = append(list, &apppb.Model{Id: fmt.Sprintf("other-%d", i)})
+	}
+	learning := &coldModelsGate{modeledGate: modeledGate{&gate{}}}
+	for _, tc := range []struct {
+		name  string
+		agent Agent
+		size  int
+		want  error
+	}{
+		{"complete", learning, MaxOfferedModels - 1, ErrModelUnavailable},
+		{"truncated", learning, len(list), nil},
+		{"ordinary agent", f.app.agent("gate"), len(list), ErrModelUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.app.mu.Lock()
+			f.app.models["gate"] = bounded(list[:tc.size])
+			f.app.mu.Unlock()
+			tr := &turn{agent: tc.agent, ref: SessionRef{ID: sid, Model: "big"}}
+			if err := f.app.checkTurnChoice(f.ctx, sid, tr); !errors.Is(err, tc.want) {
+				t.Errorf("check = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
