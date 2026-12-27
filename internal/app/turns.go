@@ -47,6 +47,8 @@ type turn struct {
 	// as the agent runs it.
 	level  string
 	prompt Prompt
+	// Keep the original entry until dispatch, including sender and file references.
+	entry *apppb.QueuedMessage
 	// removed says the session's directory must be rebuilt first.
 	removed bool
 	// reattach follows a turn the last Node started, and woken one the
@@ -134,6 +136,7 @@ func (a *App) step(ctx context.Context, id string) error {
 			a.endAccountTurnStart(startingAccount)
 		}
 	}()
+	idleEnabled := a.idlePlugin(ctx)
 	err := a.updateFollowing(ctx, id, func(tx state.Tx, ask **heldAsk, procs **processAsk) error {
 		waitingForMemory = false
 		start, running, seen = nil, nil, nil
@@ -332,7 +335,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				r.Tools = nil
 			}
 			level := runAt(agent, &r)
-			start = &turn{level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+			start = &turn{entry: q, level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), DecisionId: q.GetDecisionId(), Priority: q.GetPriority(), TriggerSource: q.GetTriggerSource(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
@@ -354,6 +357,9 @@ func (a *App) step(ctx context.Context, id string) error {
 						start.record.BeforeTokens = proto.Int64(u.GetContext())
 					}
 				}
+			}
+			if err := a.prepareCompaction(tx, s, start, q, idleEnabled); err != nil {
+				return err
 			}
 			if err := recordSent(tx, id, q.GetSender(), q.GetSentId(), apppb.SentMessage_STATE_STARTED, start.record.GetId()); err != nil {
 				return err
@@ -433,6 +439,9 @@ func (a *App) step(ctx context.Context, id string) error {
 			held.release()
 		}
 		return err
+	}
+	if seen.GetCompactWindow() == 0 {
+		resolveCompactLaunch(ctx, start.agent, &start.ref)
 	}
 	start.homeVersion = version
 	start.lease = held
@@ -576,17 +585,29 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	var head uint64
 	var said string
 	var used *apppb.TurnUsage
+	var reading compactReading
+	idleAgent, idleCapable := as[IdleCompactor](t.agent)
+	var segment LineRange
 	var recorded bool
 	// A silent plugin can hold either transcript lock. Commit uncertainty
 	// without even consulting the cached head, leaving the end unknown.
 	if !unconfirmed {
 		readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
-		_ = a.publish(readCtx, id, t)
-		epoch, head = a.transcripts.head(id)
+		publishErr := a.publish(readCtx, id, t)
+		epoch, head, segment = a.transcripts.turnHead(id)
 		if len(t.record.GetMessages()) > 0 {
 			said = a.lastSaid(readCtx, id, t.record, epoch, head)
 		}
+		if idleCapable {
+			reading.measure(readCtx, idleAgent, t, epoch, segment)
+			if publishErr != nil {
+				reading.tokens = 0
+			}
+		}
 		used = a.turnUsage(readCtx, id, t.record, epoch, head)
+		if idleCapable {
+			reading.resolveWindow(readCtx, t.agent, t.ref)
+		}
 		recorded = t.record.GetStartedMs() != 0 && a.transcripts.userSince(id, t.record.GetEpoch(), t.record.GetStart())
 		cancelRead()
 	}
@@ -622,6 +643,10 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	if unconfirmed {
 		status, msg, code, err = apppb.TurnStatus_TURN_STATUS_FAILED, ErrSteerUnconfirmed.Error(), "", ErrSteerUnconfirmed
 	}
+	// A holder can be discovered after the queue's initial check. Only a
+	// definite pre-submission refusal may return to the head at timeout.
+	restore := errors.Is(err, ErrEarlierWork) && status == apppb.TurnStatus_TURN_STATUS_FAILED &&
+		t.entry != nil && !t.record.GetCompaction() && !t.submitted.Load() && !recorded
 	login := turnLogin(status, used, err)
 	signedOut := errors.Is(err, ErrSignedOut) && t.ref.Provider == nil
 	accountExpired := errors.Is(err, ErrOAuthExpired) && t.ref.Provider != nil && isLocalAgentAccount(t.ref.Provider.Kind)
@@ -632,6 +657,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 	if a.liveLogs.end(id, t) {
 		a.liveChanged(id)
 	}
+	idleEnabled := idleCapable && a.idlePlugin(ctx)
 	committed := a.recordEnd(ctx, id, t, func(tx state.Tx) error {
 		s, err := loadSession(tx, id)
 		if err != nil {
@@ -648,6 +674,15 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		s.QuietSinceMs, s.StopAtMs = 0, 0
 		ended(t.record, s.GetLastTurn(), epoch, head)
 		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded
+		if idleCapable {
+			if t.record.CompactStartByte != nil && t.record.End != nil {
+				t.record.CompactEndByte = proto.Int64(segment.To)
+			}
+			if err := reading.finishPolicy(tx, s, t.record); err != nil {
+				return err
+			}
+		}
+		compactRecords(s, t.record, reading)
 		s.LastCompacted = t.record.GetCompaction() && status == apppb.TurnStatus_TURN_STATUS_COMPLETED
 		if s.LastCompacted {
 			if err := recordSent(tx, id, t.record.GetSender(), t.record.GetSentId(), apppb.SentMessage_STATE_COMPACTED, t.record.GetId()); err != nil {
@@ -660,7 +695,10 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		// goes on once it resets only if the user asks.
 		// A folder path can contain a service error such as "503".
 		carried := t.record.GetMessages()
-		if t.pool == nil && !t.followingPool && status == apppb.TurnStatus_TURN_STATUS_FAILED && !folderUnavailable &&
+		if restore && !cancelling {
+			carried = nil
+			paused = true
+		} else if t.pool == nil && !t.followingPool && status == apppb.TurnStatus_TURN_STATUS_FAILED && !folderUnavailable &&
 			!t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient &&
 			!errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
@@ -702,11 +740,31 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if err := unsteerAll(tx, id); err != nil {
 			return err
 		}
+		if restore && !cancelling {
+			q, err := loadQueue(tx, id)
+			if err != nil {
+				return err
+			}
+			q.withSession = true
+			for _, step := range q.index.Flow {
+				if step.Entry == t.entry.Id {
+					step.Turn = ""
+				}
+			}
+			if err := q.restore([]*apppb.QueuedMessage{t.entry}); err != nil {
+				return err
+			}
+		}
 		// Cancellation may commit after the agent returned success.
 		completed := status == apppb.TurnStatus_TURN_STATUS_COMPLETED
 		if cancelling || paused || completed {
 			advance := !paused && ctx.Err() == nil && (completed || status == apppb.TurnStatus_TURN_STATUS_CANCELLED)
 			if err := a.finishQueue(tx, s, cancelling || paused, advance); err != nil {
+				return err
+			}
+		}
+		if idleEnabled && !paused && !cancelling && completed && ctx.Err() == nil && t.ctx.Err() == nil {
+			if err := a.idleCompact(tx, s, t, reading); err != nil {
 				return err
 			}
 		}

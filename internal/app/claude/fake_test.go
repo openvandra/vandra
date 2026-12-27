@@ -440,11 +440,19 @@ func (f *fake) turn(userUUID, prompt string) {
 			map[string]any{"task_type": "local_bash", "task_id": "legacy"},
 		}})
 		f.result("success", false, "")
-	case "monitor":
+	case "monitor", "monitor-wake", "monitor-window":
+		if prompt == "monitor-window" {
+			f.log("window " + os.Getenv(nativeWindow))
+		}
 		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{
 			map[string]any{"task_type": "local_bash", "task_id": "watch", "run_id": "run1"},
 		}})
 		f.result("success", false, "")
+		if prompt == "monitor-wake" {
+			<-f.fire
+			f.write(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "watch", "status": "completed"})
+			f.turn(newID(), "news")
+		}
 	case "monitor-ends":
 		f.write(map[string]any{"type": "system", "subtype": "background_tasks_changed", "session_id": f.session, "tasks": []any{}})
 		f.result("success", false, "")

@@ -358,6 +358,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capSteer)
 	case reflect.TypeFor[app.Compactor]():
 		return has(capCompact)
+	case reflect.TypeFor[app.IdleCompactor]():
+		return has(capCompact) && has(capIdleCompact) && has(capUsage) && has(capLinewise)
 	case reflect.TypeFor[app.InstructedCompactor]():
 		return has(capCompact) && has(capCompactGuide)
 	case reflect.TypeFor[app.Metered]():
@@ -822,6 +824,8 @@ func (p *Plugin) ContextWindows(ctx context.Context, entries []*apppb.PluginCont
 	err := p.call(ctx, capContextWindows, &apppb.PluginContextWindows{Entries: entries}, &got)
 	return got.GetWindows(), err
 }
+
+func (*Plugin) SupportsIdleCompact() {}
 
 // MetersLinewise is declared by "usage-linewise".
 func (p *Plugin) MetersLinewise() {}

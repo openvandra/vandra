@@ -1,0 +1,12 @@
+{
+  "manifest": 1,
+  "id": "idle-compact",
+  "name": "Idle compaction",
+  "version": "0.1.0",
+  "vandra": ">=0.0.0",
+  "driver": "inproc/1",
+  "data_version": 0,
+  "start": "eager",
+  "placement": "every",
+  "contributes": { "compact_policy": {} }
+}

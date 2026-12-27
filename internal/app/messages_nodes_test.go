@@ -184,7 +184,33 @@ func newNodeFixtures(t *testing.T, setup ...func(*App)) (one, two *fixture, oneN
 	// until Run returns, before the Networks below are closed.
 	defer t.Cleanup(func() { one.stop(); two.stop() })
 	pair.wire(oneNodes, twoNodes, one.srv, two.srv)
+	// A connection can precede plugin registration on either Node.
+	waitForSticky(t, one, "one")
+	waitForSticky(t, two, "two")
 	return one, two, oneNodes, twoNodes
+}
+
+func waitForSticky(t *testing.T, f *fixture, side string) {
+	t.Helper()
+	if f.app.Witness || f.app.inproc["sticky"] == nil {
+		t.Fatalf("Node %s must be a non-witness with the sticky router", side)
+	}
+	sub, err := f.srv.Watch(f.ctx, routersName, nil)
+	if err != nil {
+		t.Fatalf("Node %s: watching routers: %v", side, err)
+	}
+	defer func() { _ = sub.Close() }()
+	for {
+		batch, err := sub.Next(f.ctx)
+		if err != nil {
+			t.Fatalf("Node %s did not publish sticky: %v", side, err)
+		}
+		for _, row := range batch.Rows {
+			if row.ID == "sticky" && !row.Deleted {
+				return
+			}
+		}
+	}
 }
 
 func TestNodeFixtureShutdownKeepsNetworksUntilAppsStop(t *testing.T) {

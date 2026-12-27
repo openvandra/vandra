@@ -39,7 +39,7 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 			// Auto memory is shared with other sessions in the host project.
 			return forbidden()
 		}
-		if u.ExitPrivacy != nil || u.Parent != nil || u.Router != nil || u.CompactPriority != nil {
+		if u.ExitPrivacy != nil || u.Parent != nil || u.Router != nil || u.CompactPriority != nil || u.CompactThreshold != nil {
 			// Only this Network's own devices choose routers.
 			return forbidden()
 		}

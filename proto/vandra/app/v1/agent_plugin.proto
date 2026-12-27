@@ -142,6 +142,9 @@ import "vandra/app/v1/bridge.proto";
 // Some capabilities add no method but change one. "own_providers" has
 // "models" answer own_providers, "compactInstructions" lets "compact" be
 // given instructions, "titles" has lines read name the session's title,
+// "idle-compact" with "compact" and "usage-linewise" projects main-request
+// usage and meters native compaction boundaries. When idle_compact is set, keep the agent's
+// own compaction as a high-water fallback during long turns.
 // "usage-linewise" meters each line on its own, and "claude_auto_memory"
 // has a session's claude_auto_memory obeyed. "subagent-model" and
 // "subagent-state" let "subagent" be asked with model_only and state_only.
@@ -328,6 +331,10 @@ message PluginSessionRef {
   // receipt is the execution receipt the turn acknowledged, set only when
   // a turn is followed again.
   string receipt = 15;
+  // "idle-compact" agents keep native auto-compaction as a safety net.
+  bool idle_compact = 16;
+  // Effective idle threshold in tokens. Zero if unmanaged or from an older Node.
+  int64 idle_compact_threshold = 17;
 }
 
 // PluginProvider is where a turn's model runs, other than where the
@@ -578,6 +585,8 @@ message PluginUsage {
   // apart from tokens; 0 is their prompt, below 0 unknown.
   int64 context = 10;
   bool compacted = 11;
+  // Metadata on a main-context compaction. It adds no transcript item.
+  CompactBoundary boundary = 13;
   // through is the id of the Vandra provider the request went through,
   // where the agent's record names it.
   string through = 12;

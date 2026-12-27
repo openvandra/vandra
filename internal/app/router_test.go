@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"reflect"
+	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,8 +16,30 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type slowCandidateNodes struct {
+	Nodes
+	armed   atomic.Bool
+	delayed atomic.Bool
+}
+
+func (n *slowCandidateNodes) Others() []NodeInfo {
+	// Others has no context. Only the candidate walk may consume the
+	// delay, even if peer authorization or background sync lists Nodes first.
+	if n.armed.Load() {
+		pc, _, _, ok := runtime.Caller(1)
+		walk := reflect.ValueOf((*App).routerCandidates).Pointer()
+		if ok && runtime.FuncForPC(pc).Entry() == walk && n.armed.Swap(false) {
+			time.Sleep(20 * time.Millisecond)
+			n.delayed.Store(true)
+		}
+	}
+	return n.Nodes.Others()
+}
+
 func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
-	one, two, _, twoNodes := newNodeFixtures(t, withBridges(t), delayDiscovery)
+	one, two, _, twoNodes := newNodeFixtures(t, withBridges(t), func(a *App) {
+		a.Nodes = &slowCandidateNodes{Nodes: a.Nodes}
+	})
 	// A shared default is a Network setting, rather than a picker mutation.
 	one.must("router.save", &apppb.SaveRouter{Router: "sticky"})
 	two.app.pullAllRouters(two.ctx)
@@ -54,10 +79,12 @@ func TestRouterKeepsTheAnsweringUpstreamThroughContinuations(t *testing.T) {
 		t.Fatalf("concurrent routing was queued: %v", busy)
 	}
 	in := &apppb.BridgeTurn{Model: "synthetic-model"}
-	slow := func() { time.Sleep(20 * time.Millisecond) }
-	one.app.Nodes.(*delayedNodes).onList.Store(&slow)
-	ctx := one.ctx
-	selected, err := one.app.routeBridge(ctx, picked, sidA, in)
+	nodes := one.app.Nodes.(*slowCandidateNodes)
+	nodes.armed.Store(true)
+	selected, err := one.app.routeBridge(one.ctx, picked, sidA, in)
+	if !nodes.delayed.Load() {
+		t.Fatalf("candidate discovery delay did not run: %v", err)
+	}
 	if err != nil || selected == nil || selected.provider.GetNode() != picked.GetNode() {
 		t.Fatalf("first selection %+v: %v", selected, err)
 	}
@@ -198,22 +225,47 @@ func TestStickyUsesHealthyPreviousWhenPickIsNotAdvertised(t *testing.T) {
 	}
 }
 
+// Peer authorization and background sync also list Nodes. Arm the hook
+// after startup so prepareRoute consumes it during capability discovery.
+type discoverySticky struct {
+	router.Router
+	onInfo atomic.Pointer[func()]
+}
+
+func withDiscoverySticky(a *App) {
+	a.inproc["sticky"] = &discoverySticky{Router: a.inproc["sticky"]}
+}
+
+func (r *discoverySticky) Info() router.RouterInfo {
+	if f := r.onInfo.Swap(nil); f != nil {
+		(*f)()
+	}
+	return r.Router.Info()
+}
+
 func TestRouterDisableDuringDiscovery(t *testing.T) {
-	one, _, _, nodes := newNodeFixtures(t, withBridges(t), delayDiscovery)
+	one, _, _, nodes := newNodeFixtures(t, withBridges(t), withDiscoverySticky)
 	one.must("router.save", &apppb.SaveRouter{Router: "sticky"})
 	id, _ := bridgeTo(t, one, nodes.self, "gate", "")
 	pick := one.storedProvider(id)
 	one.send(sidA, "hold")
 	defer func() { one.app.agent("gate").(*caller).hold <- struct{}{} }()
 	one.eventually("active turn", func() bool { one.app.mu.Lock(); defer one.app.mu.Unlock(); return one.app.active[sidA] != nil })
+	disabled := make(chan error, 1)
 	disable := func() {
 		_, err := one.app.disablePlugin(one.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.DisablePlugin{Instance: "sticky"}))
-		if err != nil {
-			t.Fatal(err)
-		}
+		disabled <- err
 	}
-	one.app.Nodes.(*delayedNodes).onList.Store(&disable)
+	one.app.inproc["sticky"].(*discoverySticky).onInfo.Store(&disable)
 	u, err := one.app.routeBridge(one.ctx, pick, sidA, &apppb.BridgeTurn{})
+	select {
+	case disableErr := <-disabled:
+		if disableErr != nil {
+			t.Fatal(disableErr)
+		}
+	default:
+		t.Fatalf("disable did not complete during discovery: %+v %v", u, err)
+	}
 	if err != nil || u == nil || u.provider != pick || u.router != "sticky" || u.decidedUs == 0 || u.fallback != routeDisabled {
 		t.Fatalf("late disable: %+v %v", u, err)
 	}

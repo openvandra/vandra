@@ -9,17 +9,18 @@ import (
 type Kind string
 
 const (
-	KindAgent        Kind = "agent"
-	KindRouter       Kind = "router"
-	KindAdmission    Kind = "admission"
-	KindApprovals    Kind = "approvals"
-	KindNoticePolicy Kind = "notice_policy"
-	KindChannels     Kind = "channels"
-	KindTools        Kind = "tools"
-	KindCommands     Kind = "commands"
-	KindViews        Kind = "views"
-	KindEvents       Kind = "events"
-	KindConsensus    Kind = "consensus"
+	KindAgent         Kind = "agent"
+	KindCompactPolicy Kind = "compact_policy"
+	KindRouter        Kind = "router"
+	KindAdmission     Kind = "admission"
+	KindApprovals     Kind = "approvals"
+	KindNoticePolicy  Kind = "notice_policy"
+	KindChannels      Kind = "channels"
+	KindTools         Kind = "tools"
+	KindCommands      Kind = "commands"
+	KindViews         Kind = "views"
+	KindEvents        Kind = "events"
+	KindConsensus     Kind = "consensus"
 )
 
 // Bounds on what one manifest contributes.
@@ -55,7 +56,7 @@ var listKinds = map[Kind]struct {
 
 // singleKinds are the kinds declared as one object.
 var singleKinds = map[Kind]bool{
-	KindAgent: true, KindRouter: true, KindAdmission: true,
+	KindCompactPolicy: true, KindAgent: true, KindRouter: true, KindAdmission: true,
 	KindApprovals: true, KindNoticePolicy: true, KindConsensus: true,
 }
 

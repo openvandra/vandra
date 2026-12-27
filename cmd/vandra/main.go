@@ -99,7 +99,7 @@ const usage = `usage:
                                      remove a local agent account from this Node
   vandra session-parent [--node URL] SESSION PARENT_URI|root
   vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
-  vandra compact-policy [--session SESSION] [on|off|inherit]
+  vandra compact-policy [--session SESSION] [on|off|inherit | --threshold TOKENS|off|inherit | --page N]
   vandra call [--dir DIR] [--op OP] <method or collection> ['<json>' | -]
                                      call a device query or command on this machine's Node
                                      or read a collection. Use api.catalogue to list methods.

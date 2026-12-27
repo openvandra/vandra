@@ -998,7 +998,7 @@ service Vandra {
         "Change only what the user asked for. Returns where the session now "
         "stands."
       token_description:
-        "Changes compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, "
+        "Changes compactThreshold (-1 inherits, 0 disables), compactPriority (inherit/on/off), title, provider, model, effort, Claude auto memory or permission, "
         "only those given, a change of provider, model, effort or Claude auto memory from its "
         "next turn on; a permission goes with the permission_revision "
         "session_list answers. It answers nothing."
@@ -1012,7 +1012,7 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_READ
-      description: "Reads pending compactions and the effective urgent policy. Set compactPriority through session.update."
+      description: "Reads pending compactions, urgent policy, idle threshold and up to 32 recent compactions. Use session.update to change compactThreshold or compactPriority."
     };
   }
 
@@ -1023,7 +1023,7 @@ service Vandra {
       callers: CALLER_KIND_DEVICE
       callers: CALLER_KIND_TOKEN
       token_level: TOKEN_LEVEL_MANAGE
-      description: "Reads or sets urgent compaction promotion on this Node (default enabled). Requires whole-Node management. Omit enabled to read."
+      description: "Reads or sets urgent promotion (enabled) and idle compactThreshold in tokens (default 300000, 0 disables). Requires whole-Node management."
     };
   }
 

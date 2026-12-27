@@ -76,6 +76,9 @@ type SessionRef struct {
 	Model, Effort string
 	// ClaudeAutoMemory is empty to inherit, or "on" or "off".
 	ClaudeAutoMemory string
+	IdleCompact      bool
+	// Effective launch threshold. Older Nodes send only IdleCompact.
+	IdleCompactThreshold int64
 	// Provider is where the turn's model is to run; nil means where the
 	// agent's own configuration says. Set for turns only.
 	Provider *Provider
@@ -359,6 +362,7 @@ type Usage struct {
 	// Compacted marks no request but the session's context replaced by a
 	// summary at At: how full it is is unknown until the next request.
 	Compacted bool
+	Boundary  *apppb.CompactBoundary
 }
 
 // Tokens are what one request used: the prompt read uncached, read from

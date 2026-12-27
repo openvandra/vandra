@@ -15,6 +15,7 @@ capability engine
 capability fork
 capability fork_points
 capability holds
+capability idle-compact
 capability installed
 capability models
 capability own_providers
@@ -264,6 +265,10 @@ message Command.name = 1 optional string
 message CommandPort
 message CommandPort.port = 2 optional uint32
 message CommandPort.task = 1 optional string
+message CompactBoundary
+message CompactBoundary.afterTokens = 3 optional int64
+message CompactBoundary.beforeTokens = 2 optional int64
+message CompactBoundary.trigger = 1 optional string
 message Compaction
 message Compaction.summary = 1 optional string
 message Effort
@@ -626,6 +631,8 @@ message PluginSessionRef.effort = 8 optional string
 message PluginSessionRef.forkAt = 5 optional string
 message PluginSessionRef.forkFrom = 4 optional string
 message PluginSessionRef.id = 1 optional string
+message PluginSessionRef.idleCompact = 16 optional bool
+message PluginSessionRef.idleCompactThreshold = 17 optional int64
 message PluginSessionRef.model = 7 optional string
 message PluginSessionRef.native = 3 optional string
 message PluginSessionRef.nativeTurn = 13 optional string
@@ -706,6 +713,7 @@ message PluginTurn.prompt = 3 optional PluginPrompt
 message PluginTurn.session = 2 optional PluginSessionRef
 message PluginUsage
 message PluginUsage.atMs = 2 optional int64
+message PluginUsage.boundary = 13 optional CompactBoundary
 message PluginUsage.compacted = 11 optional bool
 message PluginUsage.context = 10 optional int64
 message PluginUsage.cwd = 5 optional string

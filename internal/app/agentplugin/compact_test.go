@@ -94,13 +94,13 @@ func TestDetachBeforeCompactionBindsItsNativeTurn(t *testing.T) {
 type compactMeter struct{ lineMeter }
 
 func (compactMeter) Line([]byte) []app.Usage {
-	return []app.Usage{{Compacted: true, At: time.UnixMilli(1234)}}
+	return []app.Usage{{Compacted: true, At: time.UnixMilli(1234), Boundary: &apppb.CompactBoundary{Trigger: "auto"}}}
 }
 func (compactingAgent) Meter() app.Meter { return compactMeter{} }
 
 func TestPluginMeterPreservesCompactionBoundary(t *testing.T) {
 	got := startAs(t, "compacting").Meter().Line([]byte("boundary"))
-	if len(got) != 1 || !got[0].Compacted || got[0].At.UnixMilli() != 1234 {
+	if len(got) != 1 || !got[0].Compacted || got[0].At.UnixMilli() != 1234 || got[0].Boundary.GetTrigger() != "auto" {
 		t.Fatalf("usage: %v", got)
 	}
 }
@@ -142,5 +142,18 @@ func TestStalledPluginCannotHoldUpDetach(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCompactLineSessionRef(t *testing.T) {
+	for _, target := range []int64{0, 140000, 300000} {
+		r := app.SessionRef{IdleCompact: true, IdleCompactThreshold: target}
+		got := sessionIn(sessionOut(r))
+		if !got.IdleCompact || got.IdleCompactThreshold != target {
+			t.Fatalf("lost launch target %d", target)
+		}
+	}
+	if got := sessionIn(&apppb.PluginSessionRef{}); got.IdleCompact || got.IdleCompactThreshold != 0 {
+		t.Fatal("managed a legacy launch")
 	}
 }

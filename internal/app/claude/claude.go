@@ -235,35 +235,6 @@ func (*Agent) SupportsClaudeMemory() {}
 
 func (*Agent) Forks() {}
 
-type launchEnvironment struct {
-	vars   []string
-	digest string
-	err    error
-}
-
-// Read the account token outside the agent lock. Hash the effective settings
-// after provider overrides so in-place token rotations invalidate reuse.
-func environmentFor(p *app.Provider) launchEnvironment {
-	env, err := providerEnv(os.Environ(), p)
-	if err != nil {
-		return launchEnvironment{err: err}
-	}
-	// Shell and app launch metadata changes across Node restarts even when
-	// the provider, sign-in, network and Claude configuration are identical.
-	var relevant []string
-	for _, entry := range env {
-		key, _, _ := strings.Cut(entry, "=")
-		key = strings.ToUpper(key)
-		if settingsKeys[key] || strings.HasPrefix(key, "ANTHROPIC_") || strings.HasPrefix(key, "CLAUDE_CODE_") ||
-			key == "CLAUDE_CONFIG_DIR" || key == "HOME" || key == "USERPROFILE" || key == "DISABLE_TELEMETRY" || key == "DISABLE_AUTOUPDATER" {
-			relevant = append(relevant, entry)
-		}
-	}
-	slices.Sort(relevant)
-	sum := sha256.Sum256([]byte(strings.Join(relevant, "\x00")))
-	return launchEnvironment{vars: env, digest: hex.EncodeToString(sum[:])}
-}
-
 // acquire returns s's process, starting one if needed, and marks it busy.
 // One being ended is waited for, and then replaced.
 // A process being ended is waited for, and then replaced; one taken on
@@ -272,7 +243,7 @@ func environmentFor(p *app.Provider) launchEnvironment {
 // this one rather than taken for its own.
 func (a *Agent) acquire(ctx context.Context, s app.SessionRef) (*process, error) {
 	installed := a.Installed()
-	launch := environmentFor(s.Provider)
+	launch := a.dispatchEnvironment(s, &installed)
 	bound := time.NewTimer(replayWait)
 	defer bound.Stop()
 	waited := false
@@ -294,9 +265,7 @@ func (a *Agent) acquire(ctx context.Context, s app.SessionRef) (*process, error)
 
 // acquireLocked is acquire, called with a.mu held, which it lets go of;
 // it gives what to wait for before trying again where it cannot go on.
-// waited says the turn has waited replayWait for the replay. Whether a
-// session has background tasks is as the retire loop last learnt it: no
-// turn waits on asking.
+// waited says the turn has waited replayWait for the replay.
 func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed string, waited bool, launch launchEnvironment) (*process, <-chan struct{}, error) {
 	var stale *process
 	if a.closing {
@@ -338,30 +307,25 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 			a.mu.Unlock()
 			return nil, nil, errTurnRunning
 		}
-		c := carryOf(cur, s, launch)
-		same := c.sameRun && cur.proc.provider == key && c.sameEnv
-		current := cur.proc.mcp.key == toolsKey(s.Tools) && cur.proc.installed == installed
+		c := a.carryOf(cur, s, launch)
+		p := cur.proc
 		switch {
-		case c.carries && !c.sameEnv:
+		case c.holds():
 			// Leave outstanding work alone without sending it a new turn.
 			a.mu.Unlock()
 			return nil, nil, errCarriesWork
-		case c.carries && !c.sameRun && c.switchable:
+		case c.carries && !c.sameRun:
 			// Only its model or effort differs: Claude Code switches a
 			// running session's when asked, and goes on with the work it
 			// carries.
 			cur.busy = true
-			p := cur.proc
 			a.mu.Unlock()
 			if err := switchSettings(ctx, p, s); err != nil {
 				a.release(s)
 				return nil, nil, fmt.Errorf("%w: %v", errCarriesWork, err)
 			}
 			return p, nil, nil
-		case c.carries && !c.sameRun:
-			a.mu.Unlock()
-			return nil, nil, errCarriesWork
-		case c.carries || alive && same && (!cur.retire && current || waking(cur)):
+		case c.carries || alive && !cur.retire && c.current(p, s, launch, installed):
 			// One that woke, or may be about to, carries the turn it begins;
 			// one carrying work, or with a wakeup scheduled, with the tools
 			// and program it has.
@@ -402,7 +366,7 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 	err := launch.err
 	var settings []string
 	if err == nil {
-		settings, err = sessionSettings(s.Provider, s.ClaudeAutoMemory)
+		settings, err = sessionSettings(s.Provider, s.ClaudeAutoMemory, launch.fallback)
 	}
 	if _, ok := forkEntry(s.ForkAt); err == nil && !ok {
 		err = errors.New("claude: no transcript entry to fork at " + s.ForkAt)
@@ -457,10 +421,13 @@ func (a *Agent) acquireLocked(ctx context.Context, s app.SessionRef, installed s
 		p.mu.Lock()
 		p.mode = mode(s)
 		p.memory = s.ClaudeAutoMemory
+		p.idleCompact = s.IdleCompact
+		p.idleThreshold = s.IdleCompactThreshold
+		p.window = launch.window
 		p.model, p.effort, p.provider = s.Model, s.Effort, key
 		p.native = s.Native
 		p.installed = installed
-		p.environment = launch.digest
+		p.environment, p.identity = launch.digest, launch.identity
 		p.session = s.ID
 		// Claude Code takes up some of what a resumed conversation scheduled;
 		// one that does not list it as it starts leaves it unknown.
@@ -498,12 +465,22 @@ func (a *Agent) release(s app.SessionRef) {
 // Not known, as before the Node has read its transcript, it has them.
 func (a *Agent) noTasks(id string) bool {
 	a.mu.Lock()
-	tasked := a.tasked
+	tasked, cur := a.tasked, a.procs[id]
 	a.mu.Unlock()
 	if tasked == nil {
 		return false
 	}
 	t, known := tasked(id)
+	if known && t && cur != nil {
+		a.mu.Lock()
+		if cur == a.procs[id] && cur.proc != nil {
+			cur.doneSince = time.Time{}
+			cur.proc.mu.Lock()
+			cur.proc.taskGrace = true
+			cur.proc.mu.Unlock()
+		}
+		a.mu.Unlock()
+	}
 	return known && !t
 }
 
