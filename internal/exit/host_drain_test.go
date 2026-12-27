@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +25,7 @@ func hostWithGrant(t *testing.T, dir string) (*Host, keywire.Peer, *apppb.Engine
 	caller := [32]byte{9}
 	g := &apppb.ExitGrant{Id: make([]byte, 16), Label: "synthetic", Entries: []*apppb.ExitEntry{{Agent: "gate"}}, ExpiresMs: NoExpiry, Caller: caller[:]}
 	g.Id[0] = 1
-	h.records[hex.EncodeToString(g.Id)] = &hostGrant{Grant: g, Spent: true}
+	h.records[hex.EncodeToString(g.Id)] = &hostGrant{Grant: g, InviteKey: make([]byte, 32), Spent: true}
 	peer := keywire.Peer{Role: keywire.RoleGuest, Key: keywire.Key(caller), Guest: &keywire.GuestPeer{Anonymous: true, Share: [16]byte(g.Id), Grant: []byte(GrantMarker)}}
 	open := &apppb.EngineOpen{Agent: "gate"}
 	return h, peer, open
@@ -140,4 +142,132 @@ func TestExitSettlesUnresponsiveEngineOnce(t *testing.T) {
 	}
 	finish(&apppb.BridgeUsage{Input: 99})
 	check()
+}
+
+type closingEngine struct {
+	recordEngine
+	reported chan struct{}
+}
+
+func (e closingEngine) Serve(ctx context.Context, _ bridge.BridgeCaller, _ *bridge.Provider, _ *apppb.BridgeTurn, send func(*apppb.BridgeEvent) error) error {
+	for _, u := range []*apppb.BridgeUsage{{Input: 7}, {Input: 7, Output: 3, ContextWindow: 1000}} {
+		if err := send(&apppb.BridgeEvent{Kind: &apppb.BridgeEvent_Usage{Usage: u}}); err != nil {
+			return err
+		}
+	}
+	if e.reported != nil {
+		close(e.reported)
+		<-ctx.Done()
+	}
+	return ctx.Err()
+}
+
+type blockedIO func()
+
+func (block blockedIO) Write(p []byte) (int, error) {
+	block()
+	return len(p), nil
+}
+
+func (block blockedIO) Models(context.Context) map[string][]*apppb.Model {
+	block()
+	return map[string][]*apppb.Model{"gate": {{Id: "synthetic"}}}
+}
+
+func TestExitSettlesWithBlockedIO(t *testing.T) {
+	for _, stage := range []string{"log", "catalog"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			h, peer, open := hostWithGrant(t, dir)
+			db, err := OpenDatabase(filepath.Join(dir, "exit.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			entered, release := make(chan struct{}), make(chan struct{})
+			block := blockedIO(sync.OnceFunc(func() {
+				close(entered)
+				<-release
+			}))
+			e := closingEngine{}
+			s := Server{Grants: h, Limits: e, Database: db}
+			if stage == "catalog" {
+				s.Catalog, s.Windows = block, &Windows{}
+			} else {
+				e.reported = make(chan struct{})
+			}
+			var answers Answers
+			a, _, err := answers.join([32]byte{1}, 0, false, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, finish, err := h.Begin(t.Context(), peer, open)
+			if err != nil {
+				t.Fatal(err)
+			}
+			returned := make(chan struct{})
+			go func() {
+				defer close(returned)
+				turn := &apppb.BridgeTurn{Model: "synthetic"}
+				s.run(ctx, finish, &answers, a, peer, open, e, nil, turn, s.record(peer), time.Now(), time.Now())
+			}()
+			if stage == "log" {
+				select {
+				case <-e.reported:
+				case <-returned:
+					t.Fatal("run returned before reporting usage")
+				}
+				defer slog.SetDefault(slog.Default())
+				slog.SetDefault(slog.New(slog.NewTextHandler(block, nil)))
+				h.CancelTurns()
+			}
+			select {
+			case <-entered:
+			case <-returned:
+				t.Fatalf("run returned without blocking on %s", stage)
+			}
+			stopped := make(chan struct{})
+			go func() {
+				h.StopTurns()
+				close(stopped)
+			}()
+			select {
+			case <-stopped:
+			case <-time.After(TurnStopLimit + 3*time.Second):
+				t.Errorf("shutdown waited for blocked %s", stage)
+			}
+			checkSavedUsage(t, dir)
+			close(release)
+			<-returned
+			<-stopped
+			checkSavedUsage(t, dir)
+			if stage == "catalog" {
+				events, _, _, _, _ := answers.next(a, 0)
+				if len(events) != 1 || window(s.Windows, "gate", "", "synthetic") != 0 {
+					t.Error("late catalog result changed the answer or window")
+				}
+			}
+		})
+	}
+}
+
+func checkSavedUsage(t *testing.T, dir string) {
+	t.Helper()
+	saved, err := OpenHost(dir)
+	if err != nil {
+		t.Error(err)
+	} else if g := saved.Grants(); len(g) != 1 || g[0].Turns != 1 || g[0].InputTokens != 7 || g[0].OutputTokens != 3 {
+		t.Error("wrong grant usage on disk")
+	}
+	history, err := OpenDatabase(filepath.Join(dir, "exit.db"))
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer func() { _ = history.Close() }()
+	var requests, input, output int
+	err = history.db.QueryRow("SELECT coalesce(sum(requests),0), coalesce(sum(input),0), coalesce(sum(output),0) FROM hourly").Scan(&requests, &input, &output)
+	if err != nil || requests != 1 || input != 7 || output != 3 {
+		t.Errorf("hourly requests/input/output: %d/%d/%d, %v", requests, input, output, err)
+	}
 }

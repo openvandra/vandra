@@ -190,18 +190,17 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		}
 		settled = true
 		mu.Unlock()
-		if err != nil {
-			slog.Info("exit turn failed", append(exitCause(err).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
-		}
 		if hosted && record != nil {
 			// Count the database write before releasing the grant. A busy
 			// SQLite writer must not also prevent saving grants.json.
 			run.host.runs.Add(1)
-			defer run.host.runs.Done()
 		}
 		finish(usage)
 		if record != nil {
 			h.Database.finish(record, err)
+			if hosted {
+				run.host.runs.Done()
+			}
 		}
 		told := err
 		if err != nil && peer.Role == keywire.RoleGuest {
@@ -211,20 +210,42 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 			told = followedError{told}
 		}
 		answers.end(a, told, whole && err == nil)
+		if err != nil {
+			slog.Info("exit turn failed", append(exitCause(err).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
+		}
 	}
 	if hosted {
 		defer context.AfterFunc(run.host.cutoff, func() { end(context.Canceled) })()
 	}
+	// Keep events in order across catalog and window I/O without making
+	// shutdown wait for either.
+	var events sync.Mutex
 	err := e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
+		events.Lock()
+		defer events.Unlock()
 		mu.Lock()
-		defer mu.Unlock()
 		if settled {
+			mu.Unlock()
 			return context.Canceled
 		}
 		if record != nil {
 			record.event(ev)
 		}
+		if u := ev.GetUsage(); u != nil {
+			usage = proto.CloneOf(u)
+			if peer.Role == keywire.RoleGuest {
+				usage.ProtoReflect().SetUnknown(nil)
+			}
+		}
+		mu.Unlock()
+
 		if n := reportedWindow(ev); n > 0 && h.Windows != nil && h.windowAllowed(ctx, open.GetAgent(), engine, turn.GetModel()) {
+			mu.Lock()
+			done := settled
+			mu.Unlock()
+			if done {
+				return context.Canceled
+			}
 			h.Windows.Learn(open.GetAgent(), open.GetProvider(), turn.GetModel(), n)
 		}
 		terminal := ev.GetStop() != nil || ev.GetError() != nil || ev.GetNativeNeeded() != nil
@@ -235,15 +256,17 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 				ev.ExitProcessingUs = time.Since(receivedAt).Microseconds()
 			}
 		}
-		if ev.GetUsage() != nil {
-			usage = proto.CloneOf(ev.GetUsage())
-		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		b, err := proto.Marshal(ev)
 		if err != nil {
 			return err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if settled {
+			return context.Canceled
 		}
 		if err := answers.add(a, b, terminal); err != nil {
 			return err
