@@ -22,7 +22,7 @@ func promotion(tx state.Tx, s *apppb.Session) (bool, error) {
 	return p.GetEnabled(), err
 }
 
-func nodePolicy(tx state.Tx) (*apppb.CompactPolicy, error) {
+func storedPolicy(tx state.Tx) (*apppb.CompactPolicy, error) {
 	b, ok, err := tx.Get(compactPolicies, "default")
 	if err != nil {
 		return nil, err
@@ -33,13 +33,21 @@ func nodePolicy(tx state.Tx) (*apppb.CompactPolicy, error) {
 			return nil, err
 		}
 	}
+	return &p, nil
+}
+
+func nodePolicy(tx state.Tx) (*apppb.CompactPolicy, error) {
+	p, err := storedPolicy(tx)
+	if err != nil {
+		return nil, err
+	}
 	if p.Enabled == nil {
 		p.Enabled = proto.Bool(true)
 	}
 	if p.CompactThreshold == nil {
 		p.CompactThreshold = proto.Int32(idlecompact.Default)
 	}
-	return &p, nil
+	return p, nil
 }
 
 func validateThreshold(n int32) error {
@@ -68,7 +76,7 @@ func (a *App) compactPolicyCmd(ctx context.Context, c state.Call) error {
 	if proto.Unmarshal(c.Payload, &p) != nil {
 		return invalid("malformed policy")
 	}
-	current, err := nodePolicy(c.Tx)
+	current, err := storedPolicy(c.Tx)
 	if err != nil {
 		return err
 	}
@@ -82,11 +90,15 @@ func (a *App) compactPolicyCmd(ctx context.Context, c state.Call) error {
 		if p.Enabled != nil {
 			current.Enabled = p.Enabled
 		}
-		if err := putMessage(c.Tx, compactPolicies, "default", current); err != nil {
+		if err := saveCompactPolicy(c.Tx, current); err != nil {
 			return err
 		}
 	}
-	return setCallResult(c, mustMarshal(current))
+	effective, err := nodePolicy(c.Tx)
+	if err != nil {
+		return err
+	}
+	return setCallResult(c, mustMarshal(effective))
 }
 
 func (a *App) wholeNode(scope *apppb.TokenScope) bool {

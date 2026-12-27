@@ -42,7 +42,9 @@ type PluginInstance struct {
 	// runs the way it did before plugins.
 	Hosted bool `protobuf:"varint,9,opt,name=hosted,proto3" json:"hosted,omitempty"`
 	// asks are the permissions its manifest asks for.
-	Asks          []string `protobuf:"bytes,10,rep,name=asks,proto3" json:"asks,omitempty"`
+	Asks []string `protobuf:"bytes,10,rep,name=asks,proto3" json:"asks,omitempty"`
+	// Absent on older Nodes and for plugins without settings at this scope.
+	Config        *PluginConfigSummary `protobuf:"bytes,11,opt,name=config,proto3" json:"config,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -143,6 +145,13 @@ func (x *PluginInstance) GetHosted() bool {
 func (x *PluginInstance) GetAsks() []string {
 	if x != nil {
 		return x.Asks
+	}
+	return nil
+}
+
+func (x *PluginInstance) GetConfig() *PluginConfigSummary {
+	if x != nil {
+		return x.Config
 	}
 	return nil
 }
@@ -252,7 +261,10 @@ func (x *PluginGrant) GetRevoked() bool {
 }
 
 type ListPlugins struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty selects the Node. "session" requires a local session id.
+	Scope         string `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	SessionId     string `protobuf:"bytes,2,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -285,6 +297,20 @@ func (x *ListPlugins) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListPlugins.ProtoReflect.Descriptor instead.
 func (*ListPlugins) Descriptor() ([]byte, []int) {
 	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ListPlugins) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *ListPlugins) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
 }
 
 type ListedPlugins struct {
@@ -334,6 +360,8 @@ func (x *ListedPlugins) GetPlugins() []*PluginInstance {
 type ReadPlugin struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Instance      string                 `protobuf:"bytes,1,opt,name=instance,proto3" json:"instance,omitempty"`
+	Scope         string                 `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
+	SessionId     string                 `protobuf:"bytes,3,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -375,12 +403,27 @@ func (x *ReadPlugin) GetInstance() string {
 	return ""
 }
 
+func (x *ReadPlugin) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *ReadPlugin) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
 type PluginDetail struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Plugin *PluginInstance        `protobuf:"bytes,1,opt,name=plugin,proto3" json:"plugin,omitempty"`
 	Grants []*PluginGrant         `protobuf:"bytes,2,rep,name=grants,proto3" json:"grants,omitempty"`
 	// fresh says this Node may make widening writes now: enable and grant.
-	Fresh         bool `protobuf:"varint,3,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	Fresh         bool          `protobuf:"varint,3,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	Config        *PluginConfig `protobuf:"bytes,4,opt,name=config,proto3" json:"config,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -436,6 +479,495 @@ func (x *PluginDetail) GetFresh() bool {
 	return false
 }
 
+func (x *PluginDetail) GetConfig() *PluginConfig {
+	if x != nil {
+		return x.Config
+	}
+	return nil
+}
+
+type PluginConfigSummary struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Version        uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Fields         uint32                 `protobuf:"varint,2,opt,name=fields,proto3" json:"fields,omitempty"`
+	Editable       bool                   `protobuf:"varint,3,opt,name=editable,proto3" json:"editable,omitempty"`
+	Reason         string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	SchemaRevision string                 `protobuf:"bytes,5,opt,name=schema_revision,json=schemaRevision,proto3" json:"schema_revision,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PluginConfigSummary) Reset() {
+	*x = PluginConfigSummary{}
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginConfigSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginConfigSummary) ProtoMessage() {}
+
+func (x *PluginConfigSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginConfigSummary.ProtoReflect.Descriptor instead.
+func (*PluginConfigSummary) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *PluginConfigSummary) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *PluginConfigSummary) GetFields() uint32 {
+	if x != nil {
+		return x.Fields
+	}
+	return 0
+}
+
+func (x *PluginConfigSummary) GetEditable() bool {
+	if x != nil {
+		return x.Editable
+	}
+	return false
+}
+
+func (x *PluginConfigSummary) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *PluginConfigSummary) GetSchemaRevision() string {
+	if x != nil {
+		return x.SchemaRevision
+	}
+	return ""
+}
+
+type PluginConfig struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Scope          string                 `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	SessionId      string                 `protobuf:"bytes,2,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	Revision       string                 `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	ParentRevision string                 `protobuf:"bytes,4,opt,name=parent_revision,json=parentRevision,proto3" json:"parent_revision,omitempty"`
+	SchemaRevision string                 `protobuf:"bytes,5,opt,name=schema_revision,json=schemaRevision,proto3" json:"schema_revision,omitempty"`
+	SchemaJson     []byte                 `protobuf:"bytes,6,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	Fields         []*PluginConfigField   `protobuf:"bytes,7,rep,name=fields,proto3" json:"fields,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PluginConfig) Reset() {
+	*x = PluginConfig{}
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginConfig) ProtoMessage() {}
+
+func (x *PluginConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginConfig.ProtoReflect.Descriptor instead.
+func (*PluginConfig) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *PluginConfig) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *PluginConfig) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *PluginConfig) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *PluginConfig) GetParentRevision() string {
+	if x != nil {
+		return x.ParentRevision
+	}
+	return ""
+}
+
+func (x *PluginConfig) GetSchemaRevision() string {
+	if x != nil {
+		return x.SchemaRevision
+	}
+	return ""
+}
+
+func (x *PluginConfig) GetSchemaJson() []byte {
+	if x != nil {
+		return x.SchemaJson
+	}
+	return nil
+}
+
+func (x *PluginConfig) GetFields() []*PluginConfigField {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+type PluginConfigField struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Absent JSON means unset. Zero, false and the empty string are values.
+	LocalJson     []byte `protobuf:"bytes,2,opt,name=local_json,json=localJson,proto3" json:"local_json,omitempty"`
+	EffectiveJson []byte `protobuf:"bytes,3,opt,name=effective_json,json=effectiveJson,proto3" json:"effective_json,omitempty"`
+	Source        string `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	RestoreJson   []byte `protobuf:"bytes,5,opt,name=restore_json,json=restoreJson,proto3" json:"restore_json,omitempty"`
+	Editable      bool   `protobuf:"varint,6,opt,name=editable,proto3" json:"editable,omitempty"`
+	Reason        string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
+	// Secret fields return only this bit in place of values and source.
+	SecretSet     *bool `protobuf:"varint,8,opt,name=secret_set,json=secretSet,proto3,oneof" json:"secret_set,omitempty"`
+	Visible       bool  `protobuf:"varint,9,opt,name=visible,proto3" json:"visible,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginConfigField) Reset() {
+	*x = PluginConfigField{}
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginConfigField) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginConfigField) ProtoMessage() {}
+
+func (x *PluginConfigField) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginConfigField.ProtoReflect.Descriptor instead.
+func (*PluginConfigField) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PluginConfigField) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PluginConfigField) GetLocalJson() []byte {
+	if x != nil {
+		return x.LocalJson
+	}
+	return nil
+}
+
+func (x *PluginConfigField) GetEffectiveJson() []byte {
+	if x != nil {
+		return x.EffectiveJson
+	}
+	return nil
+}
+
+func (x *PluginConfigField) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *PluginConfigField) GetRestoreJson() []byte {
+	if x != nil {
+		return x.RestoreJson
+	}
+	return nil
+}
+
+func (x *PluginConfigField) GetEditable() bool {
+	if x != nil {
+		return x.Editable
+	}
+	return false
+}
+
+func (x *PluginConfigField) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *PluginConfigField) GetSecretSet() bool {
+	if x != nil && x.SecretSet != nil {
+		return *x.SecretSet
+	}
+	return false
+}
+
+func (x *PluginConfigField) GetVisible() bool {
+	if x != nil {
+		return x.Visible
+	}
+	return false
+}
+
+type ConfigurePlugin struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Instance   string                 `protobuf:"bytes,1,opt,name=instance,proto3" json:"instance,omitempty"`
+	Generation string                 `protobuf:"bytes,2,opt,name=generation,proto3" json:"generation,omitempty"`
+	// Only "node" and "session" are accepted.
+	Scope            string `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
+	SessionId        string `protobuf:"bytes,4,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	SchemaRevision   string `protobuf:"bytes,5,opt,name=schema_revision,json=schemaRevision,proto3" json:"schema_revision,omitempty"`
+	ExpectedRevision string `protobuf:"bytes,6,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	// Required at session scope. Omit at Node scope.
+	ParentRevision string `protobuf:"bytes,7,opt,name=parent_revision,json=parentRevision,proto3" json:"parent_revision,omitempty"`
+	// A JSON object of replacements, disjoint from unset.
+	Set           []byte   `protobuf:"bytes,8,opt,name=set,proto3" json:"set,omitempty"`
+	Unset         []string `protobuf:"bytes,9,rep,name=unset,proto3" json:"unset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfigurePlugin) Reset() {
+	*x = ConfigurePlugin{}
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigurePlugin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigurePlugin) ProtoMessage() {}
+
+func (x *ConfigurePlugin) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigurePlugin.ProtoReflect.Descriptor instead.
+func (*ConfigurePlugin) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ConfigurePlugin) GetInstance() string {
+	if x != nil {
+		return x.Instance
+	}
+	return ""
+}
+
+func (x *ConfigurePlugin) GetGeneration() string {
+	if x != nil {
+		return x.Generation
+	}
+	return ""
+}
+
+func (x *ConfigurePlugin) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *ConfigurePlugin) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ConfigurePlugin) GetSchemaRevision() string {
+	if x != nil {
+		return x.SchemaRevision
+	}
+	return ""
+}
+
+func (x *ConfigurePlugin) GetExpectedRevision() string {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return ""
+}
+
+func (x *ConfigurePlugin) GetParentRevision() string {
+	if x != nil {
+		return x.ParentRevision
+	}
+	return ""
+}
+
+func (x *ConfigurePlugin) GetSet() []byte {
+	if x != nil {
+		return x.Set
+	}
+	return nil
+}
+
+func (x *ConfigurePlugin) GetUnset() []string {
+	if x != nil {
+		return x.Unset
+	}
+	return nil
+}
+
+type ConfiguredPlugin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A conflict records a completed comparison without applying any edits.
+	Conflict       bool          `protobuf:"varint,1,opt,name=conflict,proto3" json:"conflict,omitempty"`
+	Revision       string        `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	ParentRevision string        `protobuf:"bytes,3,opt,name=parent_revision,json=parentRevision,proto3" json:"parent_revision,omitempty"`
+	Current        *PluginConfig `protobuf:"bytes,4,opt,name=current,proto3" json:"current,omitempty"`
+	SessionId      string        `protobuf:"bytes,5,opt,name=session_id,json=session,proto3" json:"session_id,omitempty"`
+	Instance       string        `protobuf:"bytes,6,opt,name=instance,proto3" json:"instance,omitempty"`
+	Generation     string        `protobuf:"bytes,7,opt,name=generation,proto3" json:"generation,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ConfiguredPlugin) Reset() {
+	*x = ConfiguredPlugin{}
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfiguredPlugin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfiguredPlugin) ProtoMessage() {}
+
+func (x *ConfiguredPlugin) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfiguredPlugin.ProtoReflect.Descriptor instead.
+func (*ConfiguredPlugin) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ConfiguredPlugin) GetConflict() bool {
+	if x != nil {
+		return x.Conflict
+	}
+	return false
+}
+
+func (x *ConfiguredPlugin) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *ConfiguredPlugin) GetParentRevision() string {
+	if x != nil {
+		return x.ParentRevision
+	}
+	return ""
+}
+
+func (x *ConfiguredPlugin) GetCurrent() *PluginConfig {
+	if x != nil {
+		return x.Current
+	}
+	return nil
+}
+
+func (x *ConfiguredPlugin) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ConfiguredPlugin) GetInstance() string {
+	if x != nil {
+		return x.Instance
+	}
+	return ""
+}
+
+func (x *ConfiguredPlugin) GetGeneration() string {
+	if x != nil {
+		return x.Generation
+	}
+	return ""
+}
+
 // PluginStats is how an instance has run on this Node since it started.
 type PluginStats struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -459,7 +991,7 @@ type PluginStats struct {
 
 func (x *PluginStats) Reset() {
 	*x = PluginStats{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -471,7 +1003,7 @@ func (x *PluginStats) String() string {
 func (*PluginStats) ProtoMessage() {}
 
 func (x *PluginStats) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[6]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -484,7 +1016,7 @@ func (x *PluginStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginStats.ProtoReflect.Descriptor instead.
 func (*PluginStats) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{6}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PluginStats) GetInstance() string {
@@ -584,7 +1116,7 @@ type PluginLatency struct {
 
 func (x *PluginLatency) Reset() {
 	*x = PluginLatency{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -596,7 +1128,7 @@ func (x *PluginLatency) String() string {
 func (*PluginLatency) ProtoMessage() {}
 
 func (x *PluginLatency) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[7]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -609,7 +1141,7 @@ func (x *PluginLatency) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginLatency.ProtoReflect.Descriptor instead.
 func (*PluginLatency) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{7}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PluginLatency) GetMethod() string {
@@ -656,7 +1188,7 @@ type EnablePlugin struct {
 
 func (x *EnablePlugin) Reset() {
 	*x = EnablePlugin{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -668,7 +1200,7 @@ func (x *EnablePlugin) String() string {
 func (*EnablePlugin) ProtoMessage() {}
 
 func (x *EnablePlugin) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[8]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -681,7 +1213,7 @@ func (x *EnablePlugin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnablePlugin.ProtoReflect.Descriptor instead.
 func (*EnablePlugin) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{8}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *EnablePlugin) GetInstance() string {
@@ -703,7 +1235,7 @@ type DisablePlugin struct {
 
 func (x *DisablePlugin) Reset() {
 	*x = DisablePlugin{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -715,7 +1247,7 @@ func (x *DisablePlugin) String() string {
 func (*DisablePlugin) ProtoMessage() {}
 
 func (x *DisablePlugin) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[9]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -728,7 +1260,7 @@ func (x *DisablePlugin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisablePlugin.ProtoReflect.Descriptor instead.
 func (*DisablePlugin) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{9}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DisablePlugin) GetInstance() string {
@@ -756,7 +1288,7 @@ type Disabled struct {
 
 func (x *Disabled) Reset() {
 	*x = Disabled{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -768,7 +1300,7 @@ func (x *Disabled) String() string {
 func (*Disabled) ProtoMessage() {}
 
 func (x *Disabled) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[10]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -781,7 +1313,7 @@ func (x *Disabled) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Disabled.ProtoReflect.Descriptor instead.
 func (*Disabled) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{10}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Disabled) GetNotWritten() string {
@@ -823,7 +1355,7 @@ type GrantPlugin struct {
 
 func (x *GrantPlugin) Reset() {
 	*x = GrantPlugin{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -835,7 +1367,7 @@ func (x *GrantPlugin) String() string {
 func (*GrantPlugin) ProtoMessage() {}
 
 func (x *GrantPlugin) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[11]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -848,7 +1380,7 @@ func (x *GrantPlugin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantPlugin.ProtoReflect.Descriptor instead.
 func (*GrantPlugin) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{11}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GrantPlugin) GetInstance() string {
@@ -943,7 +1475,7 @@ type GrantedPlugin struct {
 
 func (x *GrantedPlugin) Reset() {
 	*x = GrantedPlugin{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -955,7 +1487,7 @@ func (x *GrantedPlugin) String() string {
 func (*GrantedPlugin) ProtoMessage() {}
 
 func (x *GrantedPlugin) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[12]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -968,7 +1500,7 @@ func (x *GrantedPlugin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantedPlugin.ProtoReflect.Descriptor instead.
 func (*GrantedPlugin) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{12}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GrantedPlugin) GetProposal() string {
@@ -1013,7 +1545,7 @@ type RevokePlugin struct {
 
 func (x *RevokePlugin) Reset() {
 	*x = RevokePlugin{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1025,7 +1557,7 @@ func (x *RevokePlugin) String() string {
 func (*RevokePlugin) ProtoMessage() {}
 
 func (x *RevokePlugin) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[13]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1038,7 +1570,7 @@ func (x *RevokePlugin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokePlugin.ProtoReflect.Descriptor instead.
 func (*RevokePlugin) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{13}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RevokePlugin) GetInstance() string {
@@ -1083,7 +1615,7 @@ type RevokedPlugin struct {
 
 func (x *RevokedPlugin) Reset() {
 	*x = RevokedPlugin{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1095,7 +1627,7 @@ func (x *RevokedPlugin) String() string {
 func (*RevokedPlugin) ProtoMessage() {}
 
 func (x *RevokedPlugin) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[14]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1108,7 +1640,7 @@ func (x *RevokedPlugin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokedPlugin.ProtoReflect.Descriptor instead.
 func (*RevokedPlugin) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{14}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RevokedPlugin) GetN() uint64 {
@@ -1141,7 +1673,7 @@ type RestartPlugin struct {
 
 func (x *RestartPlugin) Reset() {
 	*x = RestartPlugin{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1685,7 @@ func (x *RestartPlugin) String() string {
 func (*RestartPlugin) ProtoMessage() {}
 
 func (x *RestartPlugin) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[15]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1698,7 @@ func (x *RestartPlugin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartPlugin.ProtoReflect.Descriptor instead.
 func (*RestartPlugin) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{15}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RestartPlugin) GetInstance() string {
@@ -1177,18 +1709,21 @@ func (x *RestartPlugin) GetInstance() string {
 }
 
 type ReadPluginOp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Op            string                 `protobuf:"bytes,1,opt,name=op,proto3" json:"op,omitempty"`
-	Node          string                 `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
-	Principal     string                 `protobuf:"bytes,3,opt,name=principal,proto3" json:"principal,omitempty"`
-	Ack           bool                   `protobuf:"varint,4,opt,name=ack,proto3" json:"ack,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Op        string                 `protobuf:"bytes,1,opt,name=op,proto3" json:"op,omitempty"`
+	Node      string                 `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
+	Principal string                 `protobuf:"bytes,3,opt,name=principal,proto3" json:"principal,omitempty"`
+	Ack       bool                   `protobuf:"varint,4,opt,name=ack,proto3" json:"ack,omitempty"`
+	// For local configuration commands sent with a native 16-byte id.
+	// Mutually exclusive with op, principal and ack.
+	CommandId     []byte `protobuf:"bytes,5,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReadPluginOp) Reset() {
 	*x = ReadPluginOp{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1200,7 +1735,7 @@ func (x *ReadPluginOp) String() string {
 func (*ReadPluginOp) ProtoMessage() {}
 
 func (x *ReadPluginOp) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[16]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1213,7 +1748,7 @@ func (x *ReadPluginOp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadPluginOp.ProtoReflect.Descriptor instead.
 func (*ReadPluginOp) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{16}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ReadPluginOp) GetOp() string {
@@ -1244,6 +1779,13 @@ func (x *ReadPluginOp) GetAck() bool {
 	return false
 }
 
+func (x *ReadPluginOp) GetCommandId() []byte {
+	if x != nil {
+		return x.CommandId
+	}
+	return nil
+}
+
 type ForwardPluginOp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Device        []byte                 `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
@@ -1254,7 +1796,7 @@ type ForwardPluginOp struct {
 
 func (x *ForwardPluginOp) Reset() {
 	*x = ForwardPluginOp{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1266,7 +1808,7 @@ func (x *ForwardPluginOp) String() string {
 func (*ForwardPluginOp) ProtoMessage() {}
 
 func (x *ForwardPluginOp) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[17]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1279,7 +1821,7 @@ func (x *ForwardPluginOp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardPluginOp.ProtoReflect.Descriptor instead.
 func (*ForwardPluginOp) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{17}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ForwardPluginOp) GetDevice() []byte {
@@ -1310,7 +1852,7 @@ type PluginOutcome struct {
 
 func (x *PluginOutcome) Reset() {
 	*x = PluginOutcome{}
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[18]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1322,7 +1864,7 @@ func (x *PluginOutcome) String() string {
 func (*PluginOutcome) ProtoMessage() {}
 
 func (x *PluginOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_plugin_proto_msgTypes[18]
+	mi := &file_vandra_app_v1_plugin_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1335,7 +1877,7 @@ func (x *PluginOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginOutcome.ProtoReflect.Descriptor instead.
 func (*PluginOutcome) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{18}
+	return file_vandra_app_v1_plugin_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PluginOutcome) GetOp() string {
@@ -1384,7 +1926,7 @@ var File_vandra_app_v1_plugin_proto protoreflect.FileDescriptor
 
 const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\n" +
-	"\x1avandra/app/v1/plugin.proto\x12\rvandra.app.v1\"\x85\x02\n" +
+	"\x1avandra/app/v1/plugin.proto\x12\rvandra.app.v1\"\xc1\x02\n" +
 	"\x0ePluginInstance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -1398,7 +1940,8 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\rdisabled_here\x18\b \x01(\bR\fdisabledHere\x12\x16\n" +
 	"\x06hosted\x18\t \x01(\bR\x06hosted\x12\x12\n" +
 	"\x04asks\x18\n" +
-	" \x03(\tR\x04asks\"\xf0\x01\n" +
+	" \x03(\tR\x04asks\x12:\n" +
+	"\x06config\x18\v \x01(\v2\".vandra.app.v1.PluginConfigSummaryR\x06config\"\xf0\x01\n" +
 	"\vPluginGrant\x12\x1e\n" +
 	"\n" +
 	"permission\x18\x01 \x01(\tR\n" +
@@ -1412,17 +1955,77 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\tpermanent\x18\x06 \x01(\bR\tpermanent\x12\x1c\n" +
 	"\n" +
 	"max_age_ms\x18\a \x01(\x03R\bmaxAgeMs\x12\x18\n" +
-	"\arevoked\x18\b \x01(\bR\arevoked\"\r\n" +
-	"\vListPlugins\"H\n" +
+	"\arevoked\x18\b \x01(\bR\arevoked\"@\n" +
+	"\vListPlugins\x12\x14\n" +
+	"\x05scope\x18\x01 \x01(\tR\x05scope\x12\x1b\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\asession\"H\n" +
 	"\rListedPlugins\x127\n" +
-	"\aplugins\x18\x01 \x03(\v2\x1d.vandra.app.v1.PluginInstanceR\aplugins\"(\n" +
+	"\aplugins\x18\x01 \x03(\v2\x1d.vandra.app.v1.PluginInstanceR\aplugins\"[\n" +
 	"\n" +
 	"ReadPlugin\x12\x1a\n" +
-	"\binstance\x18\x01 \x01(\tR\binstance\"\x8f\x01\n" +
+	"\binstance\x18\x01 \x01(\tR\binstance\x12\x14\n" +
+	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x1b\n" +
+	"\n" +
+	"session_id\x18\x03 \x01(\tR\asession\"\xc4\x01\n" +
 	"\fPluginDetail\x125\n" +
 	"\x06plugin\x18\x01 \x01(\v2\x1d.vandra.app.v1.PluginInstanceR\x06plugin\x122\n" +
 	"\x06grants\x18\x02 \x03(\v2\x1a.vandra.app.v1.PluginGrantR\x06grants\x12\x14\n" +
-	"\x05fresh\x18\x03 \x01(\bR\x05fresh\"\x93\x03\n" +
+	"\x05fresh\x18\x03 \x01(\bR\x05fresh\x123\n" +
+	"\x06config\x18\x04 \x01(\v2\x1b.vandra.app.v1.PluginConfigR\x06config\"\xa4\x01\n" +
+	"\x13PluginConfigSummary\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x12\x16\n" +
+	"\x06fields\x18\x02 \x01(\rR\x06fields\x12\x1a\n" +
+	"\beditable\x18\x03 \x01(\bR\beditable\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12'\n" +
+	"\x0fschema_revision\x18\x05 \x01(\tR\x0eschemaRevision\"\x8a\x02\n" +
+	"\fPluginConfig\x12\x14\n" +
+	"\x05scope\x18\x01 \x01(\tR\x05scope\x12\x1b\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\asession\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\tR\brevision\x12'\n" +
+	"\x0fparent_revision\x18\x04 \x01(\tR\x0eparentRevision\x12'\n" +
+	"\x0fschema_revision\x18\x05 \x01(\tR\x0eschemaRevision\x12\x1f\n" +
+	"\vschema_json\x18\x06 \x01(\fR\n" +
+	"schemaJson\x128\n" +
+	"\x06fields\x18\a \x03(\v2 .vandra.app.v1.PluginConfigFieldR\x06fields\"\xa9\x02\n" +
+	"\x11PluginConfigField\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"local_json\x18\x02 \x01(\fR\tlocalJson\x12%\n" +
+	"\x0eeffective_json\x18\x03 \x01(\fR\reffectiveJson\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\x12!\n" +
+	"\frestore_json\x18\x05 \x01(\fR\vrestoreJson\x12\x1a\n" +
+	"\beditable\x18\x06 \x01(\bR\beditable\x12\x16\n" +
+	"\x06reason\x18\a \x01(\tR\x06reason\x12\"\n" +
+	"\n" +
+	"secret_set\x18\b \x01(\bH\x00R\tsecretSet\x88\x01\x01\x12\x18\n" +
+	"\avisible\x18\t \x01(\bR\avisibleB\r\n" +
+	"\v_secret_set\"\xa7\x02\n" +
+	"\x0fConfigurePlugin\x12\x1a\n" +
+	"\binstance\x18\x01 \x01(\tR\binstance\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x02 \x01(\tR\n" +
+	"generation\x12\x14\n" +
+	"\x05scope\x18\x03 \x01(\tR\x05scope\x12\x1b\n" +
+	"\n" +
+	"session_id\x18\x04 \x01(\tR\asession\x12'\n" +
+	"\x0fschema_revision\x18\x05 \x01(\tR\x0eschemaRevision\x12+\n" +
+	"\x11expected_revision\x18\x06 \x01(\tR\x10expectedRevision\x12'\n" +
+	"\x0fparent_revision\x18\a \x01(\tR\x0eparentRevision\x12\x10\n" +
+	"\x03set\x18\b \x01(\fR\x03set\x12\x14\n" +
+	"\x05unset\x18\t \x03(\tR\x05unset\"\x83\x02\n" +
+	"\x10ConfiguredPlugin\x12\x1a\n" +
+	"\bconflict\x18\x01 \x01(\bR\bconflict\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\x12'\n" +
+	"\x0fparent_revision\x18\x03 \x01(\tR\x0eparentRevision\x125\n" +
+	"\acurrent\x18\x04 \x01(\v2\x1b.vandra.app.v1.PluginConfigR\acurrent\x12\x1b\n" +
+	"\n" +
+	"session_id\x18\x05 \x01(\tR\asession\x12\x1a\n" +
+	"\binstance\x18\x06 \x01(\tR\binstance\x12\x1e\n" +
+	"\n" +
+	"generation\x18\a \x01(\tR\n" +
+	"generation\"\x93\x03\n" +
 	"\vPluginStats\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\tR\binstance\x12\x14\n" +
 	"\x05calls\x18\x02 \x01(\x04R\x05calls\x12\x1a\n" +
@@ -1502,12 +2105,14 @@ const file_vandra_app_v1_plugin_proto_rawDesc = "" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x14\n" +
 	"\x05ended\x18\x03 \x01(\bR\x05ended\"+\n" +
 	"\rRestartPlugin\x12\x1a\n" +
-	"\binstance\x18\x01 \x01(\tR\binstance\"b\n" +
+	"\binstance\x18\x01 \x01(\tR\binstance\"\x81\x01\n" +
 	"\fReadPluginOp\x12\x0e\n" +
 	"\x02op\x18\x01 \x01(\tR\x02op\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x1c\n" +
 	"\tprincipal\x18\x03 \x01(\tR\tprincipal\x12\x10\n" +
-	"\x03ack\x18\x04 \x01(\bR\x03ack\"`\n" +
+	"\x03ack\x18\x04 \x01(\bR\x03ack\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x05 \x01(\fR\tcommandId\"`\n" +
 	"\x0fForwardPluginOp\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\fR\x06device\x125\n" +
 	"\arequest\x18\x02 \x01(\v2\x1b.vandra.app.v1.ReadPluginOpR\arequest\"\x8f\x01\n" +
@@ -1531,43 +2136,52 @@ func file_vandra_app_v1_plugin_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_plugin_proto_rawDescData
 }
 
-var file_vandra_app_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_vandra_app_v1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_vandra_app_v1_plugin_proto_goTypes = []any{
-	(*PluginInstance)(nil),  // 0: vandra.app.v1.PluginInstance
-	(*PluginGrant)(nil),     // 1: vandra.app.v1.PluginGrant
-	(*ListPlugins)(nil),     // 2: vandra.app.v1.ListPlugins
-	(*ListedPlugins)(nil),   // 3: vandra.app.v1.ListedPlugins
-	(*ReadPlugin)(nil),      // 4: vandra.app.v1.ReadPlugin
-	(*PluginDetail)(nil),    // 5: vandra.app.v1.PluginDetail
-	(*PluginStats)(nil),     // 6: vandra.app.v1.PluginStats
-	(*PluginLatency)(nil),   // 7: vandra.app.v1.PluginLatency
-	(*EnablePlugin)(nil),    // 8: vandra.app.v1.EnablePlugin
-	(*DisablePlugin)(nil),   // 9: vandra.app.v1.DisablePlugin
-	(*Disabled)(nil),        // 10: vandra.app.v1.Disabled
-	(*GrantPlugin)(nil),     // 11: vandra.app.v1.GrantPlugin
-	(*GrantedPlugin)(nil),   // 12: vandra.app.v1.GrantedPlugin
-	(*RevokePlugin)(nil),    // 13: vandra.app.v1.RevokePlugin
-	(*RevokedPlugin)(nil),   // 14: vandra.app.v1.RevokedPlugin
-	(*RestartPlugin)(nil),   // 15: vandra.app.v1.RestartPlugin
-	(*ReadPluginOp)(nil),    // 16: vandra.app.v1.ReadPluginOp
-	(*ForwardPluginOp)(nil), // 17: vandra.app.v1.ForwardPluginOp
-	(*PluginOutcome)(nil),   // 18: vandra.app.v1.PluginOutcome
-	nil,                     // 19: vandra.app.v1.PluginLatency.OutcomesEntry
-	nil,                     // 20: vandra.app.v1.GrantPlugin.AfterEntry
+	(*PluginInstance)(nil),      // 0: vandra.app.v1.PluginInstance
+	(*PluginGrant)(nil),         // 1: vandra.app.v1.PluginGrant
+	(*ListPlugins)(nil),         // 2: vandra.app.v1.ListPlugins
+	(*ListedPlugins)(nil),       // 3: vandra.app.v1.ListedPlugins
+	(*ReadPlugin)(nil),          // 4: vandra.app.v1.ReadPlugin
+	(*PluginDetail)(nil),        // 5: vandra.app.v1.PluginDetail
+	(*PluginConfigSummary)(nil), // 6: vandra.app.v1.PluginConfigSummary
+	(*PluginConfig)(nil),        // 7: vandra.app.v1.PluginConfig
+	(*PluginConfigField)(nil),   // 8: vandra.app.v1.PluginConfigField
+	(*ConfigurePlugin)(nil),     // 9: vandra.app.v1.ConfigurePlugin
+	(*ConfiguredPlugin)(nil),    // 10: vandra.app.v1.ConfiguredPlugin
+	(*PluginStats)(nil),         // 11: vandra.app.v1.PluginStats
+	(*PluginLatency)(nil),       // 12: vandra.app.v1.PluginLatency
+	(*EnablePlugin)(nil),        // 13: vandra.app.v1.EnablePlugin
+	(*DisablePlugin)(nil),       // 14: vandra.app.v1.DisablePlugin
+	(*Disabled)(nil),            // 15: vandra.app.v1.Disabled
+	(*GrantPlugin)(nil),         // 16: vandra.app.v1.GrantPlugin
+	(*GrantedPlugin)(nil),       // 17: vandra.app.v1.GrantedPlugin
+	(*RevokePlugin)(nil),        // 18: vandra.app.v1.RevokePlugin
+	(*RevokedPlugin)(nil),       // 19: vandra.app.v1.RevokedPlugin
+	(*RestartPlugin)(nil),       // 20: vandra.app.v1.RestartPlugin
+	(*ReadPluginOp)(nil),        // 21: vandra.app.v1.ReadPluginOp
+	(*ForwardPluginOp)(nil),     // 22: vandra.app.v1.ForwardPluginOp
+	(*PluginOutcome)(nil),       // 23: vandra.app.v1.PluginOutcome
+	nil,                         // 24: vandra.app.v1.PluginLatency.OutcomesEntry
+	nil,                         // 25: vandra.app.v1.GrantPlugin.AfterEntry
 }
 var file_vandra_app_v1_plugin_proto_depIdxs = []int32{
-	0,  // 0: vandra.app.v1.ListedPlugins.plugins:type_name -> vandra.app.v1.PluginInstance
-	0,  // 1: vandra.app.v1.PluginDetail.plugin:type_name -> vandra.app.v1.PluginInstance
-	1,  // 2: vandra.app.v1.PluginDetail.grants:type_name -> vandra.app.v1.PluginGrant
-	7,  // 3: vandra.app.v1.PluginStats.latency:type_name -> vandra.app.v1.PluginLatency
-	19, // 4: vandra.app.v1.PluginLatency.outcomes:type_name -> vandra.app.v1.PluginLatency.OutcomesEntry
-	20, // 5: vandra.app.v1.GrantPlugin.after:type_name -> vandra.app.v1.GrantPlugin.AfterEntry
-	16, // 6: vandra.app.v1.ForwardPluginOp.request:type_name -> vandra.app.v1.ReadPluginOp
-	7,  // [7:7] is the sub-list for method output_type
-	7,  // [7:7] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	6,  // 0: vandra.app.v1.PluginInstance.config:type_name -> vandra.app.v1.PluginConfigSummary
+	0,  // 1: vandra.app.v1.ListedPlugins.plugins:type_name -> vandra.app.v1.PluginInstance
+	0,  // 2: vandra.app.v1.PluginDetail.plugin:type_name -> vandra.app.v1.PluginInstance
+	1,  // 3: vandra.app.v1.PluginDetail.grants:type_name -> vandra.app.v1.PluginGrant
+	7,  // 4: vandra.app.v1.PluginDetail.config:type_name -> vandra.app.v1.PluginConfig
+	8,  // 5: vandra.app.v1.PluginConfig.fields:type_name -> vandra.app.v1.PluginConfigField
+	7,  // 6: vandra.app.v1.ConfiguredPlugin.current:type_name -> vandra.app.v1.PluginConfig
+	12, // 7: vandra.app.v1.PluginStats.latency:type_name -> vandra.app.v1.PluginLatency
+	24, // 8: vandra.app.v1.PluginLatency.outcomes:type_name -> vandra.app.v1.PluginLatency.OutcomesEntry
+	25, // 9: vandra.app.v1.GrantPlugin.after:type_name -> vandra.app.v1.GrantPlugin.AfterEntry
+	21, // 10: vandra.app.v1.ForwardPluginOp.request:type_name -> vandra.app.v1.ReadPluginOp
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_vandra_app_v1_plugin_proto_init() }
@@ -1575,14 +2189,15 @@ func file_vandra_app_v1_plugin_proto_init() {
 	if File_vandra_app_v1_plugin_proto != nil {
 		return
 	}
-	file_vandra_app_v1_plugin_proto_msgTypes[11].OneofWrappers = []any{}
+	file_vandra_app_v1_plugin_proto_msgTypes[8].OneofWrappers = []any{}
+	file_vandra_app_v1_plugin_proto_msgTypes[16].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_plugin_proto_rawDesc), len(file_vandra_app_v1_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
