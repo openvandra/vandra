@@ -17,7 +17,11 @@ import (
 func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 	for _, provider := range []string{"", uri.NewID().String()} {
 		t.Run("account="+provider, func(t *testing.T) {
-			f, g := newLocalAccountFixture(t)
+			f, g := newLocalAccountFixture(t, func(_ *App, g *localAccountGate) {
+				if provider != "" {
+					g.probeFn = readyLocalAccountProbe("a@example.com", "Extra")
+				}
+			})
 			waitModels(t, f)
 			g.bind = true
 			if provider != "" {
@@ -28,9 +32,7 @@ func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 					seedReadyLocalAccount(t, f, provider, "a@example.com", "Extra", nil, list)
 					return
 				}
-				f.app.mu.Lock()
-				f.app.models["gate"] = list
-				f.app.mu.Unlock()
+				setDefaultModels(t, f, g, list)
 			}
 			offer(&apppb.Model{Name: "Default"})
 			f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: provider, Cwd: t.TempDir(), Model: "big"})
@@ -135,6 +137,9 @@ func TestQueuedCompactionAfterChatModelRemoval(t *testing.T) {
 			f := newFixtureWith(t, func(base *gate) Agent {
 				base.bind = true
 				g.localAccountGate = newLocalAccountGate(base)
+				if tc.provider != "" {
+					g.probeFn = readyLocalAccountProbe("a@example.com", "Extra")
+				}
 				if tc.usesChatModel {
 					return g.localAccountGate
 				}
@@ -150,12 +155,13 @@ func TestQueuedCompactionAfterChatModelRemoval(t *testing.T) {
 					seedReadyLocalAccount(t, f, tc.provider, "a@example.com", "Extra", nil, list)
 					return
 				}
-				f.app.mu.Lock()
-				f.app.models["gate"] = list
-				f.app.mu.Unlock()
+				setDefaultModels(t, f, g.localAccountGate, list)
 			}
 			offer("old")
 			f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: tc.provider, Cwd: t.TempDir(), Model: "old"})
+			if f.session(sid).GetCustomModel() {
+				t.Fatal("listed model was recorded as custom")
+			}
 			f.send(sid, "first")
 			f.started("first")
 			offer("other")
