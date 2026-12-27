@@ -102,7 +102,7 @@ mount(() => {
     if (release && id === "second" && client.snapshot.selected === id) {
       release();
       release = undefined;
-    } else if (release) {
+    } else if (!id || client.snapshot.sessions.some((session) => session.id === id)) {
       client.snapshot = { ...client.snapshot, selected: id };
       publish();
     }
@@ -113,8 +113,6 @@ mount(() => {
   let account: string | null = null;
   let prepared = 0;
   void Storage.getItem("checkout-mode").then(async (mode) => {
-    // Seed an already open conversation before NativeApp takes its first snapshot.
-    if ((await Storage.getItem("open-second")) === "yes") client.snapshot.selected = "second";
     account = (await Storage.getItem("draft-account")) ?? null;
     if (account) {
       client.snapshot.agents[0]!.agentAccounts = true;

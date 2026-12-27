@@ -1,5 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
+const second = "id:sidebar-row:second >> role:button >> nth=0";
+// Until the selection reaches the next frame, the home editor has the same ID.
+const conversationEditor = "id:agent-app-dock >> id:message:editor";
+
 test("retrying after creation fails preserves a pasted image and text", async () => {
   const app = await open("./DraftProbe.tsx", {
     width: 1000,
@@ -62,7 +66,6 @@ test("a delayed creation sends to its original session without replacing another
   await app.type(editor, "First draft");
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.storage().defer === "waiting");
-  const second = "id:sidebar-row:second >> role:button >> nth=0";
   await app.press(second);
   await app.waitUntil(() => app.storage()["opened-session"] === "second");
   await app.wait(200);
@@ -103,11 +106,11 @@ test("a message refused while the Node is away can be put back in the box with i
     platform: "macos",
     width: 1000,
     height: 800,
-    storage: { "open-second": "yes", "refuse-once": "yes" },
+    storage: { "refuse-once": "yes" },
   });
-  const editor = "id:message:editor";
+  await app.press(second);
+  const editor = conversationEditor;
   await app.waitFor(editor);
-  await app.wait(300);
   await app.type(editor, "Synthetic refusal");
   await app.paste(editor, { files: ["bench/pixel.png"] });
   await app.wait(300);
@@ -157,17 +160,17 @@ test("oversized pasted text is rejected before conversation creation", async () 
   expect(app.storage().creations ?? "0").toBe("0");
 });
 
-for (const [place, storage] of [
-  ["a new conversation", {}],
-  ["a conversation", { "open-second": "yes" }],
+for (const [place, row] of [
+  ["a new conversation", undefined],
+  ["a conversation", second],
 ] as const) {
   test(`why files were not attached to ${place} goes when it is closed or typed past`, async () => {
-    const app = await open("./DraftProbe.tsx", { width: 1000, height: 800, storage });
-    const editor = "id:message:editor";
+    const app = await open("./DraftProbe.tsx", { width: 1000, height: 800 });
+    if (row) await app.press(row);
+    const editor = row ? conversationEditor : "id:message:editor";
     const said = "Attach at most 16 files.";
     const many = { files: Array.from({ length: 17 }, () => "bench/pixel.png") };
     await app.waitFor(editor);
-    await app.wait(300);
     await app.type(editor, "Synthetic draft");
     await app.paste(editor, many);
     await app.waitFor(said);

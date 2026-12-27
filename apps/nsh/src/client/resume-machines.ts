@@ -164,6 +164,7 @@ export function install(machines: Machine[]) {
   const connections: Connection[] = [];
   let failing: "open" | "roster" | undefined;
   let rosterChanged = () => {};
+  let standingChanged = (_: { standing: string }) => {};
   const device = {
     node: machines[0]!.key,
     network: new Uint8Array(32).fill(95),
@@ -188,6 +189,12 @@ export function install(machines: Machine[]) {
       rosterChanged = fn;
       return () => {
         rosterChanged = () => {};
+      };
+    },
+    watch: (fn: typeof standingChanged) => {
+      standingChanged = fn;
+      return () => {
+        standingChanged = () => {};
       };
     },
     client: () => ({ watch: () => () => {}, connect: async () => {}, close: () => {} }),
@@ -220,6 +227,8 @@ export function install(machines: Machine[]) {
     },
     /** Tells that machines changed. */
     roster: () => rosterChanged(),
+    /** Tells that this device lost its access. */
+    revoke: () => standingChanged({ standing: "revoked" }),
     /** Holds what opens the pairing until the function returned is called. */
     hold() {
       let go = () => {};

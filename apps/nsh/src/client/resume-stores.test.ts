@@ -473,19 +473,61 @@ for (const fails of [true, false])
     },
   );
 
-removalTest("forgetting also discards the text of a machine already removed", async (f) => {
-  const { client, storage, key } = f;
-  let forgetting!: Promise<void>;
-  storage.faults.read = (k) => {
-    if (k !== key) return;
-    storage.faults.read = undefined;
-    forgetting = client.forget();
-  };
-  await f.remove();
-  await forgetting;
-  expect(client.snapshot.phase).toBe("unpaired");
-  f.check();
-});
+for (const ending of ["forget", "revoke"] as const)
+  for (const stage of ["storing", "reading"] as const)
+    test(`${ending} discards the text of a removed machine still ${stage}`, async () => {
+      const kept = machine(2, { other: "Elsewhere" });
+      const gone = machine(1, { s1: "One" });
+      const machines = [kept, gone];
+      const storage = slowStorage();
+      const cluster = install(machines);
+      const client = await openStored(cluster);
+      try {
+        const node = hex(gone.key);
+        const key = outboxStorageKey(client.snapshot.ownKey, node);
+        const draft = `${client.snapshot.networkId}/new`;
+        await client.selectNode(node);
+        await client.sendTo("s1", "text", [], false, node);
+        await client.network!.node(node)!.outbox!.drain();
+        let release!: () => void;
+        if (stage === "storing") {
+          storage.hold();
+          release = storage.go;
+          void outcome(client.sendTo("s1", "late", [], false, node));
+        } else {
+          const read = Storage.getItem;
+          const blocked = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          Storage.getItem = async (k: string) => {
+            if (k === key) await blocked;
+            return read(k);
+          };
+        }
+        await toldOn();
+        // Removal must reach a machine that is not the one on screen.
+        await client.selectNode(hex(kept.key));
+        machines.pop();
+        cluster.roster();
+        await toldOn();
+        let ended: Promise<void> | undefined;
+        if (ending === "forget") ended = client.forget();
+        else cluster.revoke();
+        // Enough turns for either to finish if it does not wait for this machine.
+        for (let turn = 0; turn < 20; turn++) await toldOn();
+        release();
+        await ended;
+        await beingStored(key);
+        expect(client.snapshot.phase).toBe("unpaired");
+        expect(client.drafts.take(draft)).toBe(undefined);
+        expect(storage.kept.has(key)).toBe(false);
+        expect(storage.kept.has(`removed:${key}`)).toBe(false);
+      } finally {
+        await client.close();
+        storage.restore();
+        cluster.restore();
+      }
+    });
 
 removalTest("another removal waits for an unreadable discard marker", async (f) => {
   const { storage, key } = f;

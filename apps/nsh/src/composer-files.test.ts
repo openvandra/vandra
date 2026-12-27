@@ -61,9 +61,9 @@ test("a localhost paste uses the original file grant", async () => {
 });
 
 test("a single slash file drop works in an existing conversation", async () => {
-  const app = await open("../DraftProbe.tsx", { ...desktop, storage: { "open-second": "yes" } });
-  await app.waitFor(editor);
-  await app.wait(300);
+  const app = await open("../DraftProbe.tsx", desktop);
+  await app.press("id:sidebar-row:second >> role:button >> nth=0");
+  await app.waitFor(`id:agent-app-dock >> ${editor}`);
   await app.type(editor, "Local");
   await app.dropFiles(editor, [`file:${sample}`]);
   await app.wait(500);

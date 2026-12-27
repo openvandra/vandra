@@ -135,6 +135,8 @@ export async function clearOutboxStorage(
 ): Promise<void> {
   if (!ownKey || !nodeKey) return;
   const key = outboxStorageKey(ownKey, nodeKey);
+  // Listed before waiting for the old writer, or forgetting meanwhile would miss it.
+  if (!removals.has(key)) removals.set(key, recover ? new Map() : "discard");
   const remove = async () => {
     const last = await beingStored(key);
     const pending = removals.get(key) ?? new Map<string, string>();
