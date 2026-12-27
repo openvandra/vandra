@@ -623,28 +623,34 @@ func TestShortAliasSupportsPluginHoldsAndHostedExit(t *testing.T) {
 	}
 }
 
-func TestDirLockRelativeDirBecomesAbsolute(t *testing.T) {
-	base := shortDir(t)
-	sub := filepath.Join(base, "relstate")
-	if err := os.Mkdir(sub, 0o700); err != nil {
+func TestRelativeDirStartsUnderADeepWorkingDirectory(t *testing.T) {
+	deep := filepath.Join(shortDir(t), strings.Repeat("w", 90))
+	if err := os.MkdirAll(filepath.Join(deep, "state"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
+	t.Chdir(deep)
+	if len(filepath.Join(deep, "state", controlName)) <= maxSocketPath {
+		t.Fatal("setup: the absolute path should not fit a socket")
 	}
-	if err := os.Chdir(base); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(wd) })
 
-	lock, err := lockDir("relstate")
+	ln, err := listenControl("state")
 	if err != nil {
+		t.Fatalf("a relative directory that fits was refused: %v", err)
+	}
+	if second, err := lockDir(filepath.Join(deep, "state")); err == nil {
+		_ = second.Close()
+		t.Fatal("the absolute path got past the lock")
+	} else if !errors.Is(err, ErrDirLocked) {
 		t.Fatal(err)
 	}
-	defer func() { _ = lock.Close() }()
-	if !filepath.IsAbs(lock.Dir()) {
-		t.Fatalf("lock.Dir() = %q, want absolute path", lock.Dir())
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := Join(ctx, JoinConfig{Dir: "state"}, "https://example.invalid"); err == nil || strings.Contains(err.Error(), "too long") {
+		t.Fatalf("Join = %v, want it to get past the control socket", err)
 	}
 }
 

@@ -380,10 +380,6 @@ func runNode(args []string) error {
 			return err
 		}
 		dir, witness := *o.dir, *o.witness
-		if abs, err := filepath.Abs(filepath.Clean(dir)); err == nil {
-			dir = abs
-			*o.dir = abs
-		}
 		if guard != nil {
 			guard.updateMeta(dir, *o.listen)
 		}

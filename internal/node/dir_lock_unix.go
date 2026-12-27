@@ -70,14 +70,11 @@ func openSecureDirFD(dir string) (int, unix.Stat_t, error) {
 }
 
 // lockDir acquires an exclusive, non-blocking flock on owner.lock inside dir
-// and records the directory's device and inode while preserving the caller's
-// absolute path (so short symlink aliases stay within AF_UNIX path bounds).
+// and records the directory's device and inode while keeping the path
+// as given: a relative path or a short alias may be all that fits a socket.
 func lockDir(dir string) (*dirLock, error) {
-	absDir, err := filepath.Abs(filepath.Clean(dir))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
-	}
-	dirfd, dirSt, err := openSecureDirFD(absDir)
+	dir = filepath.Clean(dir)
+	dirfd, dirSt, err := openSecureDirFD(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -111,9 +108,9 @@ func lockDir(dir string) (*dirLock, error) {
 	if err := unix.Flock(lockfd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = unix.Close(lockfd)
 		if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EAGAIN) {
-			return nil, fmt.Errorf("%w in %s", ErrDirLocked, absDir)
+			return nil, fmt.Errorf("%w in %s", ErrDirLocked, dir)
 		}
-		return nil, fmt.Errorf("node: lock %s: %w", absDir, err)
+		return nil, fmt.Errorf("node: lock %s: %w", dir, err)
 	}
 	// Verify the directory entry still refers to the same inode we locked.
 	var cur unix.Stat_t
@@ -126,7 +123,7 @@ func lockDir(dir string) (*dirLock, error) {
 	}
 	return &dirLock{
 		fd:  lockfd,
-		dir: absDir,
+		dir: dir,
 		dev: uint64(dirSt.Dev),
 		ino: uint64(dirSt.Ino),
 	}, nil

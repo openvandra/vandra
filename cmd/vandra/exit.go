@@ -67,11 +67,7 @@ func runExit(args []string) error {
 	if err != nil {
 		return err
 	}
-	exitDir, err := filepath.Abs(*opts.dir)
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(exitDir, 0o700); err != nil {
+	if err = os.MkdirAll(*opts.dir, 0o700); err != nil {
 		return err
 	}
 	ctx, stop := stopContext()
@@ -79,8 +75,8 @@ func runExit(args []string) error {
 	if *tethered {
 		go func() { stop(tether(os.Stdin, nil)) }()
 	}
-	return node.RunExit(ctx, node.ExitConfig{Dir: exitDir, Name: *name, HideEngineErrors: *hideErrors, Listen: *opts.listen, LAN: *opts.lan, NodeHosted: *personal, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
-		engines, err := openExitEngines(ctx, exitDir, *providers, *personal, signIn, home, *ramDir, *legacy)
+	return node.RunExit(ctx, node.ExitConfig{Dir: *opts.dir, Name: *name, HideEngineErrors: *hideErrors, Listen: *opts.listen, LAN: *opts.lan, NodeHosted: *personal, HTTPS: https, Relays: relays, Log: slog.Default(), Start: func(ctx context.Context) (node.ExitServices, error) {
+		engines, err := openExitEngines(ctx, *opts.dir, *providers, *personal, signIn, home, *ramDir, *legacy)
 		if err != nil {
 			return node.ExitServices{}, err
 		}
