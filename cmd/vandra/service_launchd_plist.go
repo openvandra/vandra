@@ -121,21 +121,12 @@ func parseLaunchdPlist(data []byte) (launchdPlist, error) {
 	if out.Label == "" || len(out.Args) == 0 {
 		return launchdPlist{}, errors.New("missing Label or ProgramArguments")
 	}
-	for i := 0; i < len(out.Args); i++ {
-		arg := out.Args[i]
-		switch {
-		case arg == "--dir" && i+1 < len(out.Args):
-			out.Dir = out.Args[i+1]
-			i++
-		case strings.HasPrefix(arg, "--dir="):
-			out.Dir = strings.TrimPrefix(arg, "--dir=")
-		case arg == "--listen" && i+1 < len(out.Args):
-			out.Listen = out.Args[i+1]
-			i++
-		case strings.HasPrefix(arg, "--listen="):
-			out.Listen = strings.TrimPrefix(arg, "--listen=")
-		}
+	args := out.Args[1:]
+	if len(args) > 0 && args[0] == "node" {
+		args = args[1:]
 	}
+	flags := scanNodeFlags(args)
+	out.Dir, out.Listen = flags.dir, flags.listen
 	return out, nil
 }
 

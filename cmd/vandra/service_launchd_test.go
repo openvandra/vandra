@@ -811,3 +811,13 @@ func TestDetectLaunchdServiceLegacyPlist(t *testing.T) {
 		t.Fatal("mismatched dir falsely detected as launchd service")
 	}
 }
+
+func TestLaunchdPlistReadsFlagsNotTheirValues(t *testing.T) {
+	raw := `<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>x</string><key>ProgramArguments</key><array>` +
+		`<string>/bin/vandra</string><string>node</string><string>--dir</string><string>/data</string>` +
+		`<string>--network-name</string><string>--dir=other</string><string>--lan</string><string>--listen=127.0.0.1:1</string></array></dict></plist>`
+	got, err := parseLaunchdPlist([]byte(raw))
+	if err != nil || got.Dir != "/data" || got.Listen != "127.0.0.1:1" {
+		t.Fatalf("parseLaunchdPlist = %+v, %v", got, err)
+	}
+}

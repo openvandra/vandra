@@ -672,3 +672,38 @@ func TestJoinThroughShortAliasDoesNotFailSocketPathLength(t *testing.T) {
 		t.Fatalf("Join via short alias failed with socket path length error: %v", err)
 	}
 }
+
+func TestStateDBOpensInADirectoryWithAPercentSign(t *testing.T) {
+	base := t.TempDir()
+	dir, other := filepath.Join(base, "p%20q"), filepath.Join(base, "p q")
+	for _, d := range []string{dir, other} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := openStateDB(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec("CREATE TABLE t (x)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "node.db")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(other, "node.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the database opened in the other directory: %v", err)
+	}
+}
+
+func TestHostedExitWritesNothingOnceItsDirectoryMoved(t *testing.T) {
+	dir := t.TempDir()
+	h := &hostedExit{dir: dir, verifyDir: func() error { return ErrDirMoved }}
+	if err := h.writeProviders(nil); !errors.Is(err, ErrDirMoved) {
+		t.Fatalf("writeProviders = %v, want ErrDirMoved", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("directory has %v, %v; want nothing written", entries, err)
+	}
+}

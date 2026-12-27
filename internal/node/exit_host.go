@@ -94,7 +94,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 	for ctx.Err() == nil {
 		if h.verifyDir != nil {
 			if err := h.verifyDir(); err != nil {
-				h.log.Error("hosted Exit stopped: state directory changed", "err", err)
+				h.logger().Error("hosted Exit stopped: state directory changed", "err", err)
 				return
 			}
 		}
@@ -127,7 +127,7 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 func (h *hostedExit) start(run context.Context, stop context.CancelCauseFunc) {
 	if h.verifyDir != nil {
 		if err := h.verifyDir(); err != nil {
-			h.log.Error("hosted Exit stopped: state directory changed", "err", err)
+			h.logger().Error("hosted Exit stopped: state directory changed", "err", err)
 			return
 		}
 	}
@@ -449,6 +449,11 @@ func (h *hostedExit) unrefreshedExpired(child *context.CancelCauseFunc, since ti
 func (h *hostedExit) writeProviders(providers []app.ExitProvider) error {
 	h.configure.Lock()
 	defer h.configure.Unlock()
+	if h.verifyDir != nil {
+		if err := h.verifyDir(); err != nil {
+			return err
+		}
+	}
 	if len(providers) > 32 {
 		return errors.New("too many lent providers")
 	}

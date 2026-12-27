@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -191,8 +192,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if err := sqlitedb.PrivateFile(filepath.Join(cfg.Dir, "node.db")); err != nil {
 		return err
 	}
-	// sqlitestore needs WAL mode and synchronous=FULL on every connection.
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.Dir, "node.db")+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
+	db, err := openStateDB(cfg.Dir)
 	if err != nil {
 		return err
 	}
@@ -861,4 +861,12 @@ func resolved(path string) string {
 		}
 		rest = filepath.Join(filepath.Base(dir), rest)
 	}
+}
+
+// openStateDB opens the main database in dir. The path is escaped: SQLite
+// decodes it as a URI, and would otherwise open another directory's file
+// when dir has a percent sign. sqlitestore needs WAL mode and
+// synchronous=FULL on every connection.
+func openStateDB(dir string) (*sql.DB, error) {
+	return sql.Open("sqlite", "file:"+url.PathEscape(filepath.Join(dir, "node.db"))+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
 }
