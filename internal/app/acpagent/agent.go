@@ -145,9 +145,10 @@ type effortProbe struct {
 
 // proc is the agent's program running and what it opened.
 type proc struct {
-	p    *acp.Process
-	init acp.InitializeResponse
-	open *openSessions
+	tagMu sync.Mutex
+	p     *acp.Process
+	init  acp.InitializeResponse
+	open  *openSessions
 }
 
 func (c Config) transcriptRoot() string {

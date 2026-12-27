@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -78,6 +79,36 @@ func TestCompactionUsesLatestModelChoices(t *testing.T) {
 				t.Fatalf("listed=%v: native turns=%d, want %d", listed, n, want)
 			}
 		})
+	}
+}
+
+func TestPendingModelLimit(t *testing.T) {
+	values := make(acp.ConfigValues, app.MaxOfferedModels+1)
+	for i := range values {
+		values[i].Value = strconv.Itoa(i)
+	}
+	models := func(values acp.ConfigValues) acp.ConfigOption {
+		return acp.ConfigOption{ID: "choice", Category: "model", Options: values}
+	}
+	open := newOpenSessions()
+	full := []acp.ConfigOption{models(values[:app.MaxOfferedModels])}
+	open.add("full", acp.SessionSetup{ConfigOptions: full}, nil, "model", true)
+	if !open.rejectResumedModel("full", "absent", false) {
+		t.Fatal("complete list at the limit did not reject an absent choice")
+	}
+
+	// Later options in the same update cannot turn a partial list into a complete one.
+	oversized := []acp.ConfigOption{models(values), {ID: "model", Options: acp.ConfigValues{{Value: "other"}}}}
+	open.add("large", acp.SessionSetup{ConfigOptions: oversized}, nil, "model", true)
+	if open.rejectResumedModel("large", "absent", false) {
+		t.Fatal("incomplete list rejected a saved choice")
+	}
+	open.add("pending", acp.SessionSetup{ConfigOptions: full}, nil, "model", true)
+	if !open.setConfig("pending", oversized, "model") {
+		t.Fatal("oversized update lost the pending check")
+	}
+	if !open.setConfig("pending", full, "model") || !open.rejectResumedModel("pending", "absent", false) {
+		t.Fatal("complete update did not restore validation")
 	}
 }
 

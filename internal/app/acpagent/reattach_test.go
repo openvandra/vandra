@@ -70,6 +70,17 @@ func TestCompactionAcrossDetachStillChecksResumedModel(t *testing.T) {
 	runAcrossDetach(t, "", true)
 }
 
+func TestRestoreOversizedPendingModels(t *testing.T) {
+	open := newOpenSessions()
+	open.restore("s", keptSession{NamedModels: true, PendingModels: make([]string, app.MaxOfferedModels+1)})
+	if got := open.snapshot()["s"].PendingModels; got == nil || len(got) != 0 {
+		t.Fatalf("restored pending choices = %d, want a non-nil empty list", len(got))
+	}
+	if open.rejectResumedModel("s", "absent", false) {
+		t.Fatal("rejected a saved model using an oversized holder list")
+	}
+}
+
 func runAcrossDetach(t *testing.T, effort string, compact bool) {
 	pluginDir := t.TempDir()
 	holdsDir := shortTempDir(t)
@@ -546,6 +557,69 @@ func TestHoldKeySeparatesAccountsAndRejectsMismatchedAccountTag(t *testing.T) {
 	}
 }
 
+func TestCompactionUpdateCannotOverwritePromptID(t *testing.T) {
+	runSessionTakenOver(t, takeoverCase{
+		model: "saved", effort: "high", models: []string{"saved", "other"}, compact: true,
+	})
+}
+
+type pausedSubmission struct {
+	*output
+	ready, resume chan struct{}
+	ctx           context.Context
+}
+
+func (o *pausedSubmission) Submitted() {
+	close(o.ready)
+	select {
+	case <-o.resume:
+	case <-o.ctx.Done():
+	}
+}
+
+// Hold the compaction's config snapshot at the write boundary while the
+// other session obtains its prompt ID. Neither turn needs to race a timer.
+func saveDuringSubmission(t *testing.T, a *Agent, idle, long app.SessionRef, out *pausedSubmission) {
+	t.Helper()
+	p := a.cur.Load()
+	opts := []acp.ConfigOption{{ID: "model", CurrentValue: []byte(`"saved"`), Options: acp.ConfigValues{{Value: "other"}}}}
+	if !p.open.setConfig(idle.Native, opts, a.ModelOption) {
+		t.Fatal("compacted session no longer pending validation")
+	}
+	a.writeTag(p, func(b []byte) error {
+		var tag heldTag
+		if err := json.Unmarshal(b, &tag); err != nil {
+			t.Fatal(err)
+		}
+		if kt := tag.Turns[long.ID]; kt.Native != long.Native || kt.PromptID != 0 {
+			t.Fatalf("expected a prepared turn without a prompt ID, got %+v", kt)
+		}
+		canOvertake := p.tagMu.TryLock()
+		if canOvertake {
+			p.tagMu.Unlock()
+		}
+		close(out.resume)
+		waitUntil(t, func() bool {
+			if !a.mu.TryLock() {
+				return false
+			}
+			defer a.mu.Unlock()
+			return a.held.active[long.ID].PromptID != 0
+		}, "the prompt ID to be assigned during the holder write")
+		if canOvertake {
+			// Let an unprotected prompt write finish first, so the stale
+			// snapshot deterministically overwrites its ID on regression.
+			waitUntil(t, func() bool {
+				return strings.Contains(summary(liveOf(out.output)), "agent:Before")
+			}, "the prompt overtaking the stalled write")
+		}
+		if err := p.p.Held().SetTag(b); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	})
+}
+
 func TestSessionTakenOverConfirmsItsModel(t *testing.T) {
 	models := []string{"saved", "other"}
 	for _, tc := range []takeoverCase{
@@ -568,6 +642,7 @@ type takeoverCase struct {
 	name                                  string
 	models                                []string
 	model, effort                         string
+	compact                               bool
 	failBeforeSnapshot, failAfterSnapshot bool
 	nextModel, nextEffort                 string
 	wantEffort                            string
@@ -609,7 +684,11 @@ func runSessionTakenOver(t *testing.T, tc takeoverCase) {
 		return a
 	}
 	a1 := start()
-	if err := a1.Turn(ctx(t), idle, app.Prompt{Text: "one"}, &output{}); err != nil {
+	if tc.compact {
+		if err := a1.CompactWith(ctx(t), idle, &output{}, "/compact"); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := a1.Turn(ctx(t), idle, app.Prompt{Text: "one"}, &output{}); err != nil {
 		t.Fatal(err)
 	}
 	failSwitch := func() {
@@ -629,8 +708,22 @@ func runSessionTakenOver(t *testing.T, tc takeoverCase) {
 	// Starting the long turn writes a snapshot of both sessions.
 	out1 := &output{}
 	turnCtx, detach := context.WithCancelCause(ctx(t))
+	var sink app.Output = out1
+	if tc.compact {
+		sink = &pausedSubmission{output: out1, ready: make(chan struct{}), resume: make(chan struct{}), ctx: turnCtx}
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- a1.Turn(turnCtx, long, app.Prompt{Text: "gate " + gate}, out1) }()
+	go func() { errc <- a1.Turn(turnCtx, long, app.Prompt{Text: "gate " + gate}, sink) }()
+	if paused, ok := sink.(*pausedSubmission); ok {
+		select {
+		case <-paused.ready:
+			saveDuringSubmission(t, a1, idle, long, paused)
+		case err := <-errc:
+			t.Fatalf("turn ended before submission: %v", err)
+		case <-turnCtx.Done():
+			t.Fatal(turnCtx.Err())
+		}
+	}
 	waitUntil(t, func() bool {
 		return strings.Contains(summary(liveOf(out1)), "agent:Before")
 	}, "the long turn's output")
@@ -650,6 +743,15 @@ func runSessionTakenOver(t *testing.T, tc takeoverCase) {
 	}
 	if err := a2.Reattach(ctx(t), long, &output{}); err != nil {
 		t.Fatal(err)
+	}
+	if tc.compact {
+		if got := summary(items(t, a2, long)); !strings.Contains(got, "agent:Before After") {
+			t.Fatalf("missing reply after takeover: %q", got)
+		}
+		if err := a2.Turn(ctx(t), idle, app.Prompt{Text: "two"}, &output{}); !errors.Is(err, app.ErrModelUnavailable) {
+			t.Fatalf("expected the latest choices to exclude the compacted session's model, got %v", err)
+		}
+		return
 	}
 	idle.Model, idle.Effort = tc.nextModel, tc.nextEffort
 	if err := a2.Turn(ctx(t), idle, app.Prompt{Text: "two"}, &output{}); err != nil {

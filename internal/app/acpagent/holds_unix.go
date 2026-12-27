@@ -244,6 +244,14 @@ func (a *Agent) syncTag(p *proc) {
 	if p == nil || p.p.Held() == nil {
 		return
 	}
+	a.writeTag(p, p.p.Held().SetTag)
+}
+
+func (a *Agent) writeTag(p *proc, setTag func([]byte) error) {
+	// Serialize capture through write. Serializing only the frames would
+	// let an older snapshot overwrite a prompt ID saved in the meantime.
+	p.tagMu.Lock()
+	defer p.tagMu.Unlock()
 	a.mu.Lock()
 	if a.proc != p {
 		a.mu.Unlock()
@@ -265,7 +273,7 @@ func (a *Agent) syncTag(p *proc) {
 		Turns:   turns,
 	}
 	if b, err := json.Marshal(tag); err == nil {
-		_ = p.p.Held().SetTag(b)
+		_ = setTag(b)
 	}
 }
 
@@ -438,6 +446,10 @@ func (o *openSessions) restore(id string, ks keptSession) {
 	cats := make(map[string]string, len(ks.Categories))
 	for k, v := range ks.Categories {
 		cats[k] = v
+	}
+	// Earlier holders could save lists of any length.
+	if len(ks.PendingModels) > app.MaxOfferedModels {
+		ks.PendingModels = []string{}
 	}
 	o.m[id] = &openSession{
 		mode: ks.Mode, fallback: ks.Fallback, requested: ks.Requested,

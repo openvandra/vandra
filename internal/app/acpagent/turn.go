@@ -317,11 +317,15 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		if a.EffortOption == "" {
 			return nil
 		}
+		// A cached default does not imply this session offers the option.
+		configID, cur, offered := p.open.option(id, a.EffortOption)
+		if !offered {
+			return nil
+		}
 		curModel := ""
 		if a.ModelOption != "" {
 			_, curModel = p.open.optionID(id, a.ModelOption)
 		}
-		configID, cur := p.open.optionID(id, a.EffortOption)
 		noChoices := a.CheckResumedModel && (s.Model != "" || s.ResetEffort) && p.open.currentWithoutChoices(id, a.ModelOption, s.Model)
 		if noChoices && sameModel && !s.ResetEffort && cur != "" {
 			return nil
@@ -332,7 +336,7 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		}
 		// A confirmed model with no named choices keeps the reported
 		// effort. A requested reset waits until its default is known.
-		if (!ok || def == "") && (noChoices || !p.open.offers(id, a.EffortOption)) {
+		if noChoices && (!ok || def == "") {
 			return nil
 		}
 		if !ok {

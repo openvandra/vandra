@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openvandra/vandra/internal/app"
 	"github.com/openvandra/vandra/internal/app/acp"
 	"github.com/openvandra/vandra/internal/apppb"
 )
@@ -29,8 +30,8 @@ type openSession struct {
 	namedModels bool
 	used        uint64
 	stopped     time.Time
-	// Non-nil until the first chat after resume, even if the agent
-	// has not yet supplied any named choices.
+	// Non-nil until the first chat after resume. An empty slice means
+	// there is no complete named list to check against yet.
 	pendingModels []string
 }
 
@@ -274,7 +275,8 @@ func (o *openSessions) rejectResumedModel(id, model string, custom bool) bool {
 // the same category, and the old ID must not linger.
 func (s *openSession) replaceConfig(opts []acp.ConfigOption, modelOpt string) {
 	s.namedModels = false
-	if s.pendingModels != nil {
+	collect := s.pendingModels != nil
+	if collect {
 		s.pendingModels = []string{}
 	}
 	clear(s.config)
@@ -292,7 +294,13 @@ func (s *openSession) replaceConfig(opts []acp.ConfigOption, modelOpt string) {
 				continue
 			}
 			s.namedModels = true
-			if s.pendingModels == nil {
+			if !collect {
+				break
+			}
+			if len(s.pendingModels) == app.MaxOfferedModels {
+				// A partial list cannot rule out any saved choice.
+				s.pendingModels = []string{}
+				collect = false
 				break
 			}
 			s.pendingModels = append(s.pendingModels, v.Value)
@@ -353,7 +361,7 @@ func (o *openSessions) currentWithoutChoices(id, name, model string) bool {
 	if s == nil || s.namedModels || s.modelUncertain {
 		return false
 	}
-	_, current := s.optionID(name)
+	_, current, _ := s.option(name)
 	return model == "" || current == model
 }
 
@@ -368,39 +376,35 @@ func (o *openSessions) defaultEffort(id, model string) (string, bool) {
 	return "", false
 }
 
-// offers says the session has the config option name (an option ID or
-// category), as the agent last said.
+// option resolves an ID or category against one configuration. A failed
+// write clears the value but leaves the option available for a retry.
+func (o *openSessions) option(id, name string) (configID, cur string, offered bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.m[id].option(name)
+}
+
 func (o *openSessions) offers(id, name string) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	s := o.m[id]
-	if s == nil {
-		return false
-	}
-	_, byID := s.config[name]
-	_, byCategory := s.categories[name]
-	return byID || byCategory
+	_, _, offered := o.option(id, name)
+	return offered
 }
 
-// optionID resolves name (an option ID or category) to the session's
-// config ID and its current value.
 func (o *openSessions) optionID(id, name string) (string, string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.m[id].optionID(name)
+	configID, cur, _ := o.option(id, name)
+	return configID, cur
 }
 
-func (s *openSession) optionID(name string) (string, string) {
+func (s *openSession) option(name string) (string, string, bool) {
 	if s == nil {
-		return name, ""
+		return name, "", false
 	}
 	if cur, ok := s.config[name]; ok {
-		return name, cur
+		return name, cur, true
 	}
 	if cid, ok := s.categories[name]; ok {
-		return cid, s.config[cid]
+		return cid, s.config[cid], true
 	}
-	return name, ""
+	return name, "", false
 }
 
 // closeLater closes a session pushed out of those open, if the agent can.
