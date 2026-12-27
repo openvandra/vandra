@@ -30,6 +30,9 @@ func (f *fixture) doAs(peer keywire.Peer, name string, m proto.Message) error {
 			_, err := f.app.saveRouter(f.ctx, peer, payload)
 			return err
 		}
+		if name == "session.update" {
+			return f.app.updateCommandUnlocked(f.ctx, state.UnlockedCall{Name: name, Peer: peer, Payload: payload})
+		}
 		return f.srv.Update(f.ctx, func(tx state.Tx) error {
 			return f.app.commands()[name](f.ctx, state.Call{Peer: peer, Payload: payload, Tx: tx})
 		})

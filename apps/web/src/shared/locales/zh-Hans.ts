@@ -1100,6 +1100,7 @@ export const zhHans = {
   "model.providersOne": "1 个提供商",
   "model.providers": "{count} 个提供商",
   "model.bridgeFailed": "无法桥接到该 Agent",
+  "account.switching": "正在切换到 {account}…",
   "network.title": "网络",
   "network.summary": "{machines} 台机器，{devices} 个设备 · {relays} 个中继",
   "network.map": "网络连接方式",

@@ -46,6 +46,22 @@ type AgentAccounts interface {
 	AccountDelete(ctx context.Context, providerID string) error
 }
 
+// AccountSwitcher is an AgentAccounts plugin that can transfer an idle started
+// session between local accounts on this Node.
+type AccountSwitcher interface {
+	AgentAccounts
+	// AccountSwitchSupported reports whether switching started sessions is supported on this host.
+	AccountSwitchSupported() bool
+	// AccountTransfer quiesces native on both accounts, copies whitelisted
+	// per-session files atomically from fromProvider to toProvider (empty means
+	// the default login), and authorizes toProvider as a pending target while
+	// keeping fromProvider authorized until AccountTransferFinish.
+	AccountTransfer(ctx context.Context, native, fromProvider, toProvider string) error
+	// AccountTransferFinish promotes toProvider as sole owner when commit is
+	// true, or clears the pending transfer when commit is false.
+	AccountTransferFinish(ctx context.Context, native, fromProvider, toProvider string, commit bool) error
+}
+
 // isLocalAgentAccount reports whether kind is a Node-local agent account.
 // Local agent accounts are never moved, synced, pooled, bridged, or offered on Exits.
 func isLocalAgentAccount(k apppb.ProviderKind) bool {
@@ -55,6 +71,11 @@ func isLocalAgentAccount(k apppb.ProviderKind) bool {
 func (a *App) supportsAgentAccounts(agent string) bool {
 	aa, ok := as[AgentAccounts](a.agent(agent))
 	return ok && aa.AgentAccounts()
+}
+
+func (a *App) supportsAgentAccountSwitch(agent string) bool {
+	asw, ok := as[AccountSwitcher](a.agent(agent))
+	return ok && asw.AgentAccounts() && asw.AccountSwitchSupported()
 }
 
 // nonAccountProviderCount counts provider rows excluding Node-local agent
@@ -81,10 +102,11 @@ func (a *App) nonAccountProviderCount() (int, error) {
 const maxAccountOpWaiters = 1024
 
 type accountOpState struct {
-	starting int
-	signing  bool
-	deleting bool
-	waiters  map[string]struct{}
+	starting  int
+	switching int
+	signing   bool
+	deleting  bool
+	waiters   map[string]struct{}
 }
 
 func (a *App) accountOpLocked(id string) *accountOpState {
@@ -97,7 +119,7 @@ func (a *App) accountOpLocked(id string) *accountOpState {
 }
 
 func (a *App) pruneAccountOpLocked(id string) {
-	if st := a.accountOps[id]; st != nil && st.starting == 0 && !st.signing && !st.deleting && len(st.waiters) == 0 {
+	if st := a.accountOps[id]; st != nil && st.starting == 0 && st.switching == 0 && !st.signing && !st.deleting && len(st.waiters) == 0 {
 		delete(a.accountOps, id)
 	}
 }
@@ -213,6 +235,9 @@ func (a *App) beginAccountSignIn(id string) error {
 		if st.starting > 0 {
 			return &state.Rejection{Code: "busy", Message: "account has a turn starting; wait for it to finish before signing in"}
 		}
+		if st.switching > 0 {
+			return &state.Rejection{Code: "busy", Message: "a session is switching accounts; wait for it to finish before signing in"}
+		}
 	}
 	if a.providerHasActiveTurnLocked(id) {
 		return &state.Rejection{Code: "busy", Message: "account has a running turn; wait for it to finish before signing in"}
@@ -247,6 +272,9 @@ func (a *App) beginAccountDelete(id string) error {
 		}
 		if st.starting > 0 {
 			return &state.Rejection{Code: "busy", Message: "account has a turn starting; stop it before removing the account"}
+		}
+		if st.switching > 0 {
+			return &state.Rejection{Code: "busy", Message: "a session is switching accounts; wait for it to finish before removing the account"}
 		}
 	}
 	if a.providerHasActiveTurnLocked(id) {

@@ -19,6 +19,45 @@ export class LatestGuard {
   }
 }
 
+// AccountSwitchGuard tracks an in-flight local-account switch with its own
+// independent sequence id so concurrent model, effort, or custom-model
+// submissions are blocked during the switch and cleanup never leaks across
+// unrelated LatestGuard ticks or session transitions.
+export class AccountSwitchGuard {
+  private seq = 0;
+  private activeId: number | undefined;
+  private activeLabel: string | undefined;
+
+  get switching(): boolean {
+    return this.activeId !== undefined;
+  }
+
+  get label(): string | undefined {
+    return this.activeLabel;
+  }
+
+  begin(label: string): number | undefined {
+    if (this.activeId !== undefined) return undefined;
+    this.seq += 1;
+    this.activeId = this.seq;
+    this.activeLabel = label;
+    return this.activeId;
+  }
+
+  finish(id: number): boolean {
+    if (this.activeId !== id) return false;
+    this.activeId = undefined;
+    this.activeLabel = undefined;
+    return true;
+  }
+
+  reset(): void {
+    this.seq += 1;
+    this.activeId = undefined;
+    this.activeLabel = undefined;
+  }
+}
+
 export type PermissionSend = (level: string, revision: bigint) => Promise<CommandOutcome>;
 
 export type PermissionResult =

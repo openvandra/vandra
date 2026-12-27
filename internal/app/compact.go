@@ -57,6 +57,9 @@ func (a *App) compactAs(tx state.Tx, m *apppb.CompactSession, entry *apppb.Queue
 	if err != nil {
 		return nil, err
 	}
+	if a.isSwitching(s.GetId()) {
+		return nil, &state.Rejection{Code: "busy", Message: "session is switching accounts; retry in a moment"}
+	}
 	if entry.Guest != nil || entry.ViaToken != nil {
 		if err := refuseArchived(s); err != nil {
 			return nil, err

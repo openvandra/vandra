@@ -90,6 +90,7 @@ func (m meter) Line(b []byte) []app.Usage {
 		ID:       "acp:" + l.ID,
 		At:       time.UnixMilli(l.At),
 		Provider: provider,
+		Through:  l.Account,
 		Model:    model,
 		Cwd:      l.Cwd,
 		Tokens: app.Tokens{

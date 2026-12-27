@@ -99,6 +99,8 @@ const usage = `usage:
                                      rename a local agent account
   vandra providers remove [--dir DIR] <id|name>
                                      remove a local agent account from this Node
+  vandra providers use [--dir DIR] [--model ID] [--effort ID] (--default <session> | <session> <id|name|default>)
+                                     switch a session to another local agent account or default sign-in
   vandra session list|new|send|read|cancel|archive [--dir DIR] ...
                                      work with conversations on this machine's Node;
                                      vandra session --help shows flags and exit codes

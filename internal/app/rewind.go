@@ -38,7 +38,11 @@ func (a *App) rewind(tx state.Tx, m *apppb.RewindSession) error {
 	a.mu.Lock()
 	_, stopping := a.stopping[s.GetId()]
 	_, asked := a.stopAsks[s.GetId()]
+	switching := a.switching[s.GetId()]
 	a.mu.Unlock()
+	if switching {
+		return &state.Rejection{Code: "busy", Message: "session is switching accounts; retry in a moment"}
+	}
 	if stopping || asked {
 		return &state.Rejection{Code: "busy", Message: "the session's process is being stopped or started"}
 	}

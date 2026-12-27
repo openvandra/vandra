@@ -168,6 +168,59 @@ func spawnHolder(command []string, spec Spec, ready chan<- error) error {
 	return nil
 }
 
+// HeldInfo is a read-only snapshot of a holder's state obtained without
+// attaching to or disrupting any active Node connection.
+type HeldInfo struct {
+	Version  int             `json:"v"`
+	Pid      int             `json:"pid"`
+	Attached bool            `json:"attached,omitempty"`
+	Exited   bool            `json:"exited,omitempty"`
+	Lost     bool            `json:"lost,omitempty"`
+	Input    int             `json:"in,omitempty"`
+	Tag      json.RawMessage `json:"tag,omitempty"`
+	InputLog []byte          `json:"-"`
+}
+
+// Inspect reads a holder's tag and attachment state via its companion read-only
+// inspectSocket without disrupting any attached Node. Returns ErrNotHeld if no
+// holder serves socket.
+func Inspect(ctx context.Context, socket, inspectSock string) (*HeldInfo, error) {
+	if _, err := os.Stat(socket); errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotHeld
+	}
+	if inspectSock == "" {
+		return nil, errors.New("hold: holder does not support read-only inspect")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*sendTimeout)
+	defer cancel()
+	return reachInspect(ctx, inspectSock, func(c net.Conn) (*HeldInfo, error) {
+		by := time.Now().Add(sendTimeout)
+		if d, ok := ctx.Deadline(); ok && d.Before(by) {
+			by = d
+		}
+		_ = c.SetReadDeadline(by)
+		kind, b, err := readFrame(c)
+		if err != nil {
+			return nil, fmt.Errorf("hold: %w", err)
+		}
+		var info HeldInfo
+		if kind != frameHello || json.Unmarshal(b, &info) != nil {
+			return nil, errors.New("hold: bad inspect greeting")
+		}
+		if info.Version != holdVersion {
+			return nil, fmt.Errorf("hold: holder speaks version %d, not %d", info.Version, holdVersion)
+		}
+		for len(info.InputLog) < info.Input {
+			kind, b, err := readFrame(c)
+			if err != nil || kind != frameInput || len(info.InputLog)+len(b) > info.Input {
+				return nil, errors.New("hold: bad inspect input log")
+			}
+			info.InputLog = append(info.InputLog, b...)
+		}
+		return &info, nil
+	})
+}
+
 // Attach serves as the Node of the holder on socket, which then lets go
 // of any Node before.
 func Attach(ctx context.Context, socket string) (*Held, error) {

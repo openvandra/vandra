@@ -1120,6 +1120,7 @@ export const ko = {
   "model.providersOne": "제공업체 1개",
   "model.providers": "제공업체 {count}개",
   "model.bridgeFailed": "해당 에이전트에 브리지할 수 없습니다",
+  "account.switching": "{account} 계정으로 전환하는 중…",
   "network.title": "네트워크",
   "network.summary": "머신 {machines}대, 기기 {devices}대 · 릴레이 {relays}개",
   "network.map": "네트워크 연결 구성",

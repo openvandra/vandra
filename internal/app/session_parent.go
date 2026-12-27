@@ -1,25 +1,9 @@
 package app
 
 import (
-	"context"
-
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
-	"google.golang.org/protobuf/proto"
 )
-
-func (a *App) updateCmd(ctx context.Context, c state.Call) error {
-	var m apppb.UpdateSession
-	if proto.Unmarshal(c.Payload, &m) != nil {
-		return invalid("malformed payload")
-	}
-	t, _ := tokenFrom(ctx, c.Peer)
-	var reaches func(*apppb.Session) bool
-	if t != nil {
-		reaches = func(s *apppb.Session) bool { return a.scopeReaches(t.GetScope(), s) }
-	}
-	return a.updateSessionCmd(c.Tx, c.Peer, &m, reaches)
-}
 
 // reparent validates the proposed edge against the final permission of s.
 // The caller saves s in the same transaction as the descendant depths.

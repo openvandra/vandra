@@ -62,8 +62,11 @@ type Spec struct {
 	// the caller's context and waits for it to exit on release.
 	ExtraFiles    []*os.File `json:"-"`
 	DiscardStderr bool
-	Terminal      bool            `json:"terminal,omitempty"`
-	Socket        string          `json:"socket"`
+	Terminal      bool   `json:"terminal,omitempty"`
+	Socket        string `json:"socket"`
+	// InspectSocket, when set, serves a read-only holder state snapshot without
+	// disrupting an attached Node. Failure to bind it never blocks starting.
+	InspectSocket string          `json:"inspectSocket,omitempty"`
 	Name          string          `json:"name"`
 	Args          []string        `json:"args"`
 	Env           []string        `json:"env"`
@@ -185,18 +188,37 @@ func serve(s Spec, ready func(error), stop <-chan struct{}) error {
 		ready(err)
 		return err
 	}
+	var qln net.Listener
+	if s.InspectSocket != "" {
+		if l, qerr := listen(s.InspectSocket); qerr == nil {
+			qln = l
+		}
+	}
 	// Closing the listener unlinks the socket before it stops serving;
 	// removing it again could take away the socket of a holder started
 	// for the same session since.
 	h, out, err := startHeld(s)
 	if err != nil {
+		if qln != nil {
+			_ = qln.Close()
+		}
 		_ = ln.Close()
 		ready(err)
 		return err
 	}
-	defer func() { _ = ln.Close() }()
+	defer func() {
+		if qln != nil {
+			_ = qln.Close()
+		}
+		_ = ln.Close()
+	}()
 	// Nothing the agent started outlives its holder.
-	h.unlisten = sync.OnceFunc(func() { _ = ln.Close() })
+	h.unlisten = sync.OnceFunc(func() {
+		if qln != nil {
+			_ = qln.Close()
+		}
+		_ = ln.Close()
+	})
 	ready(nil)
 	if h.terminal != nil {
 		go h.terminalReplies()
@@ -218,6 +240,9 @@ func serve(s Spec, ready func(error), stop <-chan struct{}) error {
 	writerDone := make(chan struct{})
 	defer close(writerDone)
 	go h.write(writerDone)
+	if qln != nil {
+		go h.acceptInspect(qln)
+	}
 	go h.accept(ln)
 	var deadline <-chan time.Time
 	if !s.Deadline.IsZero() {
@@ -508,6 +533,45 @@ func (h *holder) accept(ln net.Listener) {
 			return
 		}
 		h.attach(c)
+	}
+}
+
+func (h *holder) acceptInspect(ln net.Listener) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go h.serveInspect(c)
+	}
+}
+
+// serveInspect answers a read-only snapshot of the holder's tag and attachment
+// state without touching or disrupting any active Node connection.
+func (h *holder) serveInspect(c net.Conn) {
+	defer func() { _ = c.Close() }()
+	h.mu.Lock()
+	info := HeldInfo{
+		Version:  holdVersion,
+		Pid:      h.pid,
+		Attached: h.node != nil,
+		Exited:   h.exit != nil,
+		Lost:     h.lost,
+		Input:    len(h.in),
+		Tag:      bytes.Clone(h.tag),
+	}
+	in := bytes.Clone(h.in)
+	h.mu.Unlock()
+	b, err := json.Marshal(info)
+	if err != nil {
+		return
+	}
+	_ = c.SetWriteDeadline(time.Now().Add(sendTimeout))
+	if err := writeChunks(c, frameHello, b); err != nil {
+		return
+	}
+	if len(in) > 0 {
+		_ = writeChunks(c, frameInput, in)
 	}
 }
 

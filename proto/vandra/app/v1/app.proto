@@ -549,6 +549,9 @@ message Agent {
   // agent_accounts says its sessions can use local agent accounts
   // (PROVIDER_KIND_AGENT_ACCOUNT) managed on this Node alone.
   bool agent_accounts = 31;
+  // agent_account_switch says an idle started session can switch between
+  // local accounts of this agent on this Node.
+  bool agent_account_switch = 32;
 }
 
 // AgentOwnProvider associates an opaque provider id and display name with

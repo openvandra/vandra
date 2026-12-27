@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1779,6 +1780,77 @@ func TestPeerSignInRetiresIdleACP(t *testing.T) {
 	turn("after")
 	if readStartCounts(t, starts)[acctHome] != 2 {
 		t.Fatal("reused the previous login's ACP process")
+	}
+}
+
+func TestPeerSignInAndDeleteRetireProbeOnlyACP(t *testing.T) {
+	dir, home, id := t.TempDir(), t.TempDir(), uri.NewID().String()
+	const email = "probe-only@example.com"
+	acctHome := filepath.Join(dir, "accounts", id, "home")
+	writeSyntheticToken(t, acctHome, email, "old")
+	starts := filepath.Join(t.TempDir(), "starts")
+	holds := testHoldsDir(t)
+
+	a, _ := newTestAgent(t, dir, home, fakeOptions(t, googleTier), fakeCLIConfig{LoginEmail: email}, fakeStartLogEnv+"="+starts)
+	peer, _ := newTestAgent(t, dir, home, fakeOptions(t, googleTier), fakeCLIConfig{LoginEmail: email})
+	a.cfg.Holds, peer.cfg.Holds = holds, holds
+
+	// Start ACP ONLY via model discovery (AccountProbe with discover=true), never sending a turn.
+	if res, err := a.AccountProbe(ctx(t), id, true); err != nil || res.GetSignedOut() {
+		t.Fatalf("AccountProbe: %+v, %v", res, err)
+	}
+	if readStartCounts(t, starts)[acctHome] != 1 {
+		t.Fatalf("expected 1 ACP start after probe, got %d", readStartCounts(t, starts)[acctHome])
+	}
+
+	// Peer sign-in must recognize the startup tag and retire the probe-only process.
+	if res, err := peer.AccountSignIn(ctx(t), id, email, fakeCode); err != nil || !res.GetSignedIn() {
+		t.Fatalf("peer sign-in: %v, %s", err, res.GetProblem())
+	}
+	ref := app.SessionRef{ID: "after-probe-signin", Cwd: dir, Provider: accountProvider(id)}
+	if err := a.Turn(ctx(t), ref, app.Prompt{Text: "hello"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if readStartCounts(t, starts)[acctHome] != 2 {
+		t.Fatal("reused the probe-only ACP process after peer sign-in")
+	}
+
+	// Peer delete must also retire a probe-only process on another account.
+	id2 := uri.NewID().String()
+	acctHome2 := filepath.Join(dir, "accounts", id2, "home")
+	writeSyntheticToken(t, acctHome2, "probe-del@example.com", "old-2")
+	a2, _ := newTestAgent(t, dir, home, fakeOptions(t, googleTier), fakeCLIConfig{LoginEmail: "probe-del@example.com"}, fakeStartLogEnv+"="+starts)
+	a2.cfg.Holds = holds
+	if res, err := a2.AccountProbe(ctx(t), id2, true); err != nil || res.GetSignedOut() {
+		t.Fatalf("AccountProbe(id2): %+v, %v", res, err)
+	}
+	a2.mu.Lock()
+	rt2 := a2.accounts[id2]
+	a2.mu.Unlock()
+	if rt2 == nil {
+		t.Fatal("expected probe runtime for id2")
+	}
+	p2, err := rt2.acp.Process(ctx(t))
+	if err != nil || p2.Held() == nil || p2.Held().Pid <= 0 {
+		t.Fatalf("expected live held probe process for id2: p=%v err=%v", p2, err)
+	}
+	probePID := p2.Held().Pid
+	if err := syscall.Kill(probePID, 0); err != nil {
+		t.Fatalf("probe process %d not alive before delete: %v", probePID, err)
+	}
+	if err := peer.AccountDelete(ctx(t), id2); err != nil {
+		t.Fatalf("peer AccountDelete(id2): %v", err)
+	}
+	select {
+	case <-p2.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe process handle did not close after peer AccountDelete")
+	}
+	if err := syscall.Kill(probePID, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("probe process %d still alive after peer AccountDelete: %v", probePID, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "accounts", id2)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("id2 directory remained after peer delete: %v", err)
 	}
 }
 
