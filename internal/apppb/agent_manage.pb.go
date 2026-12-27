@@ -2360,10 +2360,12 @@ type AgentSignInDone struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// signed_in says the agent now reports an account; otherwise problem
 	// says why not.
-	SignedIn      bool   `protobuf:"varint,1,opt,name=signed_in,json=signedIn,proto3" json:"signed_in,omitempty"`
-	Problem       string `protobuf:"bytes,2,opt,name=problem,proto3" json:"problem,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SignedIn bool   `protobuf:"varint,1,opt,name=signed_in,json=signedIn,proto3" json:"signed_in,omitempty"`
+	Problem  string `protobuf:"bytes,2,opt,name=problem,proto3" json:"problem,omitempty"`
+	// A private link to verify a local account before retrying sign-in.
+	VerificationUrl string `protobuf:"bytes,3,opt,name=verification_url,json=verificationUrl,proto3" json:"verification_url,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AgentSignInDone) Reset() {
@@ -2406,6 +2408,13 @@ func (x *AgentSignInDone) GetSignedIn() bool {
 func (x *AgentSignInDone) GetProblem() string {
 	if x != nil {
 		return x.Problem
+	}
+	return ""
+}
+
+func (x *AgentSignInDone) GetVerificationUrl() string {
+	if x != nil {
+		return x.VerificationUrl
 	}
 	return ""
 }
@@ -2578,10 +2587,11 @@ const file_vandra_app_v1_agent_manage_proto_rawDesc = "" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x12\x1d\n" +
 	"\n" +
-	"expires_ms\x18\x03 \x01(\x03R\texpiresMs\"H\n" +
+	"expires_ms\x18\x03 \x01(\x03R\texpiresMs\"s\n" +
 	"\x0fAgentSignInDone\x12\x1b\n" +
 	"\tsigned_in\x18\x01 \x01(\bR\bsignedIn\x12\x18\n" +
-	"\aproblem\x18\x02 \x01(\tR\aproblem*\xb1\x01\n" +
+	"\aproblem\x18\x02 \x01(\tR\aproblem\x12)\n" +
+	"\x10verification_url\x18\x03 \x01(\tR\x0fverificationUrl*\xb1\x01\n" +
 	"\rInstallMethod\x12\x1e\n" +
 	"\x1aINSTALL_METHOD_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15INSTALL_METHOD_NATIVE\x10\x01\x12\x16\n" +

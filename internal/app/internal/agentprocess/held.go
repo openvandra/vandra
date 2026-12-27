@@ -28,7 +28,8 @@ const readyTimeout = 30 * time.Second
 // Held is the Node's side of a holder: the agent it runs, and what it kept
 // from before this Node attached.
 type Held struct {
-	conn net.Conn
+	conn   net.Conn
+	finish func() // waits for a temporary holder and its child
 	// Pid is the agent's process id.
 	Pid int
 	// Tag is what the Node last left with the holder.
@@ -59,6 +60,17 @@ type Held struct {
 // Hold starts a holder for spec and attaches to it. With no command the
 // holder runs within this process, and ends with it.
 func Hold(ctx context.Context, command []string, spec Spec) (*Held, error) {
+	if len(spec.ExtraFiles) != 0 {
+		if len(command) != 0 {
+			return nil, fmt.Errorf("%w: extra files require an in-process holder", ErrNotStarted)
+		}
+		h, finish, err := HoldTemporary(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		h.finish = finish
+		return h, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
 	defer cancel()
 	ready := make(chan error, 1)
@@ -292,11 +304,13 @@ func (h *Held) Forget() {
 	h.Release()
 }
 
-// Release lets go of the holder, leaving the agent running for the next
-// Node to attach.
+// Release lets go of the holder. Only a temporary child ends with it.
 func (h *Held) Release() {
 	letGo(h.conn)
 	_ = h.out.Close()
+	if h.finish != nil {
+		h.finish()
+	}
 }
 
 // WriteContext sends browser input within the caller's deadline.

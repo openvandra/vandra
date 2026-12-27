@@ -5498,14 +5498,17 @@ func (x *PluginSignInCode) GetCode() string {
 }
 
 type PluginAccountSignInResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SignedIn      bool                   `protobuf:"varint,1,opt,name=signed_in,json=signedIn,proto3" json:"signed_in,omitempty"`
-	Problem       string                 `protobuf:"bytes,2,opt,name=problem,proto3" json:"problem,omitempty"`
-	Account       *AgentAccount          `protobuf:"bytes,3,opt,name=account,proto3" json:"account,omitempty"`
-	Restrictions  *AgentRestrictions     `protobuf:"bytes,4,opt,name=restrictions,proto3" json:"restrictions,omitempty"`
-	Models        []*Model               `protobuf:"bytes,5,rep,name=models,proto3" json:"models,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	SignedIn     bool                   `protobuf:"varint,1,opt,name=signed_in,json=signedIn,proto3" json:"signed_in,omitempty"`
+	Problem      string                 `protobuf:"bytes,2,opt,name=problem,proto3" json:"problem,omitempty"`
+	Account      *AgentAccount          `protobuf:"bytes,3,opt,name=account,proto3" json:"account,omitempty"`
+	Restrictions *AgentRestrictions     `protobuf:"bytes,4,opt,name=restrictions,proto3" json:"restrictions,omitempty"`
+	Models       []*Model               `protobuf:"bytes,5,rep,name=models,proto3" json:"models,omitempty"`
+	// For account verification failures only. Relay to the requesting device
+	// on the sign-in channel, never in problem text or logs.
+	VerificationUrl string `protobuf:"bytes,6,opt,name=verification_url,json=verificationUrl,proto3" json:"verification_url,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PluginAccountSignInResult) Reset() {
@@ -5571,6 +5574,13 @@ func (x *PluginAccountSignInResult) GetModels() []*Model {
 		return x.Models
 	}
 	return nil
+}
+
+func (x *PluginAccountSignInResult) GetVerificationUrl() string {
+	if x != nil {
+		return x.VerificationUrl
+	}
+	return ""
 }
 
 // An empty reply from an older plugin leaves a requested reset pending.
@@ -6008,13 +6018,14 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12%\n" +
 	"\x0eexpected_email\x18\x03 \x01(\tR\rexpectedEmail\"&\n" +
 	"\x10PluginSignInCode\x12\x12\n" +
-	"\x04code\x18\x01 \x01(\tR\x04code\"\xfd\x01\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\"\xa8\x02\n" +
 	"\x19PluginAccountSignInResult\x12\x1b\n" +
 	"\tsigned_in\x18\x01 \x01(\bR\bsignedIn\x12\x18\n" +
 	"\aproblem\x18\x02 \x01(\tR\aproblem\x125\n" +
 	"\aaccount\x18\x03 \x01(\v2\x1b.vandra.app.v1.AgentAccountR\aaccount\x12D\n" +
 	"\frestrictions\x18\x04 \x01(\v2 .vandra.app.v1.AgentRestrictionsR\frestrictions\x12,\n" +
-	"\x06models\x18\x05 \x03(\v2\x14.vandra.app.v1.ModelR\x06models\"5\n" +
+	"\x06models\x18\x05 \x03(\v2\x14.vandra.app.v1.ModelR\x06models\x12)\n" +
+	"\x10verification_url\x18\x06 \x01(\tR\x0fverificationUrl\"5\n" +
 	"\x10PluginTurnResult\x12!\n" +
 	"\feffort_reset\x18\x01 \x01(\bR\veffortResetB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
