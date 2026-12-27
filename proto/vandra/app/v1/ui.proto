@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package vandra.app.v1;
+
+import "vandra/app/v1/api_fields.proto";
+
+option go_package = "github.com/openvandra/vandra/internal/apppb";
+
+// ShowUI is ui_show's arguments: an A2UI v1.0 message payload describing a
+// lightweight interactive card (choices, checkboxes, short text inputs, and
+// action buttons) or an urn:agentui:data:1 report. The Node produces
+// complete plain text for reports regardless of fallback.
+message ShowUI {
+  // messages is a JSON string holding a single A2UI v1.0 envelope object, a
+  // JSON array of envelopes, or newline-delimited JSON envelopes
+  // (createSurface, updateComponents, updateDataModel, deleteSurface).
+  string messages = 1 [(required) = true];
+  // fallback is an optional plain-text summary of the question and choices for
+  // clients that do not render A2UI (CLI, bridges, older apps). If omitted, the
+  // Node derives one from the surface components and data model.
+  string fallback = 2;
+}
+
+// ShownUI is ui_show's validated result returned to the agent and saved in the
+// conversation transcript.
+message ShownUI {
+  string surface_id = 1;
+  string text = 2;
+}

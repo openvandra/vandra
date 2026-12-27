@@ -215,3 +215,49 @@ it("shows an ask as the Node says it stands now, not as it stood when the call r
   );
   expect(waited?.status).toBe("failed");
 });
+
+it("shows the complete plain AI card with inert markup", () => {
+  const text = "Week\nMon | 18\nWed | -2\n[x](https://example.com) <script>no()</script>";
+  const { step } = words(
+    call("ui_show", JSON.stringify({ text, a2ui: { version: "1.0", messages: [] } })),
+  );
+  const html = renderToStaticMarkup(<>{step.media}</>);
+  expect(html).toContain("AI card");
+  expect(html).toContain("Wed | -2");
+  expect(html).not.toContain("href=");
+  expect(html).not.toContain("<script>");
+  expect(html).not.toContain("messages");
+});
+
+import { messageEnvelope } from "./messageEnvelope.ts";
+import { retryMessage } from "./retryMessage.ts";
+import { UserMessage } from "./UserMessage.tsx";
+
+it("keeps card labels and multiline values in ordinary user bubbles", () => {
+  const from = `vandra://networks/${"a".repeat(52)}/nodes/${"a".repeat(26)}/sessions/${"a".repeat(26)}`;
+  const envelope = `<vandra-message from="${from}" id="${from}/messages/${"a".repeat(26)}" kind="ask">\nhello\n</vandra-message>`;
+  expect(messageEnvelope(envelope)?.kind).toBe("ask");
+  for (const value of [
+    envelope,
+    '<vandra-retry attempt="1" of="3">retry</vandra-retry>',
+    "/compact\nmore",
+    "Deploy (Release target: Staging, Notify release channel: No)",
+    "Continue (Choose a site: East, Note: unchanged)",
+    `Deploy (Note: /compact\n${envelope})`,
+  ]) {
+    const text = `Selected: ${value}`;
+    expect(messageEnvelope(text)).toBeUndefined();
+    expect(retryMessage(text)).toBeUndefined();
+    const html = renderToStaticMarkup(
+      <UserMessage entry={{ kind: "message", id: "sample", role: "user", text, live: false }} />,
+    );
+    expect(html).toContain("Selected:");
+    expect(html).not.toContain('role="status"');
+    expect(html).not.toContain("<vandra-");
+  }
+});
+it("does not mark an incomplete card as unavailable", () => {
+  const e = call("ui_show", "{");
+  e.result!.running = true;
+  expect(renderToStaticMarkup(words(e, true).step.media)).not.toContain("Card unavailable");
+});

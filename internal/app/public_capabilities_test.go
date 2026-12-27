@@ -95,6 +95,7 @@ func TestAgentToolCatalogueMatchesPublicContract(t *testing.T) {
 		"session_watch",
 		"session_watches",
 		"turn_cancel",
+		"ui_show",
 	}
 	var got []string
 	for _, tool := range a.offeredTools(false) {

@@ -22,6 +22,7 @@ import "vandra/app/v1/router.proto";
 import "vandra/app/v1/shown.proto";
 import "vandra/app/v1/terminal.proto";
 import "vandra/app/v1/tokens.proto";
+import "vandra/app/v1/ui.proto";
 import "vandra/app/v1/update.proto";
 import "vandra/app/v1/voice.proto";
 import "vandra/app/v1/watch.proto";
@@ -1583,6 +1584,56 @@ service Vandra {
         "made, e.g. a report, a screen recording or a screenshot: reading a "
         "file does not show it to the user. Paths are absolute or in the "
         "conversation's directory."
+    };
+  }
+
+  rpc UiShow(.vandra.app.v1.ShowUI) returns (.vandra.app.v1.ShownUI) {
+    option (method) = {
+      name: "ui.show"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_SESSION
+      description:
+        "Show the user a compact interactive A2UI v1.0 card in the "
+        "conversation and return immediately without holding the turn. When "
+        "the user clicks a button, their selection is sent back as an ordinary "
+        "user message beginning with Selected: followed by the button label. "
+        "Only visible controls referenced by this button's context paths "
+        "contribute their labelled current states, including defaults, e.g. "
+        "Selected: Deploy (Release target: Staging). Use visible option labels "
+        "and Yes/No for boolean controls. Unmatched or unlabelled choices are "
+        "omitted. A nonempty prefilled text field is reported as unchanged "
+        "unless edited. Empty fields may be omitted. Hidden controls, event names, "
+        "userMessage and literal context cannot supply a reply.\n"
+        "After a card is answered it stays locked. To ask again send a new createSurface. "
+        "For updates, first create a Basic card. Replace data reports in full. "
+        "Give every button a visible Text child. Titles wrap in full and must contain "
+        "1 to 60 characters after trimming and collapsing whitespace and invisible "
+        "formatting characters to single spaces. The reply uses the same title. "
+        "Bind each input to its submitting button. "
+        "Use unique nonempty choice values and nonblank string labels. Unlabelled options are hidden. "
+        "Fallback is a prefix to the generated text.\n"
+        "Use ui_show when structured choices (2-6 options), quick "
+        "confirmations, or a small parameter form are faster to click than to "
+        "type. Just reply in plain text instead for normal conversation, "
+        "explanations, or open-ended questions.\n"
+        "Never use ui_show for passwords, API keys, secrets (use "
+        "request_secret), permission approvals, device pairing, revoking "
+        "devices, or installing updates. Supported Basic Catalog components: "
+        "Text, Card, Row, Column, Divider, Button, CheckBox, ChoicePicker, "
+        "TextField (shortText, longText, number; never obscured). Supported "
+        "envelopes: createSurface (may include inline components and "
+        "dataModel), updateComponents, updateDataModel, deleteSurface. "
+        "messages: JSON string of A2UI v1.0 envelope(s) (at most 32 KiB, 64 "
+        "components, depth 16, no cycles). fallback: optional plain-text "
+        "question and options for text-only clients.\n"
+        "For read-only data, use one createSurface with catalogId "
+        "urn:agentui:data:1 and one component with id root and a title. "
+        "Table takes columns (1-6 strings) and rows (up to 40 arrays of "
+        "cells matching columns, text, finite number or null). Chart takes "
+        "kind line or bar, labels (up to 64 strings), series (1-3 objects "
+        "with name and values, a finite number or null per label). Use "
+        "component Table or Chart. Single-line text only, 96 characters "
+        "each, 4096 total. No styles, colors, code or additional fields."
     };
   }
 
