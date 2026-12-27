@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
@@ -334,8 +333,8 @@ func TestMessageSettledCoversPlainSendsAndAsks(t *testing.T) {
 // Pairing, device, agent and node lifecycle events use subject URIs and do not
 // repeat unchanged publications.
 func TestNodeDevicePairingAndAgentEvents(t *testing.T) {
-	f, _, _ := newInstalling(t, "true")
-	d := f.app.Devices.(*fakeDevices)
+	d := newFakeDevices()
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Devices = d })
 	key := strings.Repeat("a", 64)
 	if err := f.app.SetDevices(f.ctx, []DeviceInfo{{Key: key, Name: "Phone"}}); err != nil {
 		t.Fatal(err)
@@ -346,12 +345,19 @@ func TestNodeDevicePairingAndAgentEvents(t *testing.T) {
 	if err := f.app.SetPairings(f.ctx, []PairingInfo{{ID: "p1"}}); err != nil {
 		t.Fatal(err)
 	}
+	// The fake signals d.answers before the answer is published.
+	published := make(chan error, 1)
 	d.answer = func(string, bool) bool {
-		return f.app.SetPairings(f.ctx, nil) == nil
+		err := f.app.SetPairings(f.ctx, nil)
+		published <- err
+		return err == nil
 	}
 	f.must("pairing.answer", &apppb.AnswerPairing{Id: "p1", Allow: true})
 	select {
-	case <-d.answers:
+	case err := <-published:
+		if err != nil {
+			t.Fatal(err)
+		}
 	case <-f.ctx.Done():
 		t.Fatal("pairing answer never ran")
 	}
@@ -373,17 +379,18 @@ func TestNodeDevicePairingAndAgentEvents(t *testing.T) {
 	}
 
 	// Agent version available (once per version), sign-in changed, and operation canceled.
-	f.app.mgr.newer = func(installed, latest string) *bool { b := installed < latest; return &b }
-	f.app.mgr.mu.Lock()
-	f.app.mgr.latest["alpha"] = map[string]*apppb.AgentLatest{"inst1": {Version: "2.0.0"}}
-	f.app.mgr.mu.Unlock()
+	// Drive discovery directly. A running manager's startup scan could
+	// publish an empty installation list between our two observations.
+	m := newManager(f.app, testCatalog, nil, nil, nil)
+	m.newer = func(installed, latest string) *bool { return proto.Bool(installed < latest) }
+	m.latest["alpha"] = map[string]*apppb.AgentLatest{"inst1": {Version: "2.0.0"}}
 	obs := map[string][]agentfind.Observation{
 		"alpha": {{Installation: &apppb.AgentInstallation{Id: "inst1", Version: "1.0.0", Availability: apppb.AgentAvailability_AGENT_AVAILABILITY_AVAILABLE}}},
 	}
-	if err := f.app.mgr.publishFound(f.ctx, obs, nil); err != nil {
+	if err := m.publishFound(f.ctx, obs, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.app.mgr.publishFound(f.ctx, obs, nil); err != nil {
+	if err := m.publishFound(f.ctx, obs, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
@@ -396,22 +403,12 @@ func TestNodeDevicePairingAndAgentEvents(t *testing.T) {
 		if err := saveOperation(tx, op); err != nil {
 			return err
 		}
-		return f.app.mgr.Cancel(tx, Origin{}, &apppb.CancelAgentOperation{Id: "op1"})
+		return m.Cancel(tx, Origin{}, &apppb.CancelAgentOperation{Id: "op1"})
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Wait briefly for pairing.answered if devicesLoop ran asynchronously.
-	deadline := time.Now().Add(time.Second)
-	var events []*apppb.Event
-	for time.Now().Before(deadline) {
-		events, _ = f.feed(&at.Cursor)
-		if slices.Contains(types(events), "pairing.answered") {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
+	events, _ := f.feed(&at.Cursor)
 	wantTypes := []string{
 		"pairing.requested", "pairing.answered",
 		"device.renamed", "device.revoked",
@@ -419,10 +416,8 @@ func TestNodeDevicePairingAndAgentEvents(t *testing.T) {
 		"agent.updated", "agent.updated", "agent.updated",
 	}
 	gotTypes := types(events)
-	for _, want := range wantTypes {
-		if !slices.Contains(gotTypes, want) {
-			t.Fatalf("missing %q in %v", want, gotTypes)
-		}
+	if !slices.Equal(gotTypes, wantTypes) {
+		t.Fatalf("events %v, want %v", gotTypes, wantTypes)
 	}
 	var nodeUpdates, agentVersions, agentSignIns, agentOps int
 	for _, e := range events {
@@ -439,6 +434,9 @@ func TestNodeDevicePairingAndAgentEvents(t *testing.T) {
 			switch p.AgentUpdated.GetKind() {
 			case apppb.AgentUpdateKind_AGENT_UPDATE_KIND_VERSION:
 				agentVersions++
+				if p.AgentUpdated.GetAgent() != "alpha" || p.AgentUpdated.GetVersion() != "2.0.0" {
+					t.Fatalf("agent version = %v", p.AgentUpdated)
+				}
 			case apppb.AgentUpdateKind_AGENT_UPDATE_KIND_SIGN_IN:
 				agentSignIns++
 			case apppb.AgentUpdateKind_AGENT_UPDATE_KIND_OPERATION:
