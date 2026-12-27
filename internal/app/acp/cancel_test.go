@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -33,7 +34,7 @@ func rawConnect(t *testing.T, h Handler) (*Conn, *rawAgent) {
 func (a *rawAgent) send(t *testing.T, format string, args ...any) {
 	t.Helper()
 	if _, err := fmt.Fprintf(a.out, format+"\n", args...); err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
 }
 
@@ -41,7 +42,7 @@ func (a *rawAgent) read(t *testing.T) string {
 	t.Helper()
 	b, err := a.in.ReadBytes('\n')
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
 	return string(b)
 }
@@ -122,6 +123,76 @@ func TestCancellingATurnCancelsItsRequestsNotYetHandled(t *testing.T) {
 	agent.send(t, `{"jsonrpc":"2.0","id":1,"result":{"stopReason":"cancelled"}}`)
 	if err := <-done; err == nil {
 		t.Fatal("the cancelled prompt ended well")
+	}
+}
+
+// pausedWriter pauses the first Write after writing through to w until
+// released, reproducing a turn cancellation that lands after the peer
+// read session/prompt but before Conn.write unregisters its AfterFunc.
+type pausedWriter struct {
+	w       io.WriteCloser
+	wrote   chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (p *pausedWriter) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	p.once.Do(func() {
+		close(p.wrote)
+		<-p.release
+	})
+	return n, err
+}
+
+func (p *pausedWriter) Close() error { return p.w.Close() }
+
+// Cancelling a turn after the agent has read session/prompt, while the
+// prompt write is still returning, must keep the connection open, send
+// session/cancel, and cancel queued permission requests.
+func TestCancellingATurnJustAfterPromptWriteKeepsConnAlive(t *testing.T) {
+	g := newGated()
+	toAgent, fromClient := io.Pipe()
+	toClient, fromAgent := io.Pipe()
+	pw := &pausedWriter{
+		w:       fromClient,
+		wrote:   make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	c := NewConn(toClient, pw, g)
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(pw.release) }) }
+	t.Cleanup(func() {
+		release()
+		c.Close(nil)
+		_ = fromAgent.Close()
+		_ = toAgent.Close()
+	})
+	agent := &rawAgent{in: bufio.NewReader(toAgent), out: fromAgent}
+
+	turn, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Prompt(turn, PromptRequest{SessionID: "s1"})
+		done <- err
+	}()
+	agent.read(t) // the prompt
+	<-pw.wrote
+	agent.send(t, anUpdate)
+	<-g.entered
+	agent.send(t, aRequest)
+	stop()
+	release()
+	if got := agent.read(t); !strings.Contains(got, `"session/cancel"`) {
+		t.Fatalf("expected session/cancel, got %s", got)
+	}
+	close(g.open)
+	if err := <-g.ended; err == nil {
+		t.Fatal("the request was not cancelled")
+	}
+	agent.send(t, `{"jsonrpc":"2.0","id":1,"result":{"stopReason":"cancelled"}}`)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the cancelled prompt ended with %v", err)
 	}
 }
 
