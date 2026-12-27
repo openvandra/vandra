@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -154,6 +155,7 @@ var errFollowed = errors.New("exit: followed")
 func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answers *Answers, a *answer, peer keywire.Peer,
 	open *apppb.EngineOpen, e bridge.Engine, engine *bridge.Provider, turn *apppb.BridgeTurn, record *turnRecord, began, receivedAt time.Time) {
 	defer clear(turn.SealKey)
+	run, hosted := ctx.(runContext)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	answers.mu.Lock()
@@ -176,7 +178,49 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 	if open.RequireProtection != 0 {
 		caller.Attest = a.attest
 	}
+	// A non-cooperative engine may report events or return after shutdown.
+	// Freeze the last accepted usage and settle exactly once in either case.
+	var mu sync.Mutex
+	settled := false
+	end := func(err error) {
+		mu.Lock()
+		if settled {
+			mu.Unlock()
+			return
+		}
+		settled = true
+		mu.Unlock()
+		if err != nil {
+			slog.Info("exit turn failed", append(exitCause(err).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
+		}
+		if hosted && record != nil {
+			// Count the database write before releasing the grant. A busy
+			// SQLite writer must not also prevent saving grants.json.
+			run.host.runs.Add(1)
+			defer run.host.runs.Done()
+		}
+		finish(usage)
+		if record != nil {
+			h.Database.finish(record, err)
+		}
+		told := err
+		if err != nil && peer.Role == keywire.RoleGuest {
+			told = &state.Rejection{Code: "failed", Message: "the Exit engine could not answer this turn"}
+		}
+		if told != nil {
+			told = followedError{told}
+		}
+		answers.end(a, told, whole && err == nil)
+	}
+	if hosted {
+		defer context.AfterFunc(run.host.cutoff, func() { end(context.Canceled) })()
+	}
 	err := e.Serve(ctx, caller, engine, turn, func(ev *apppb.BridgeEvent) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if settled {
+			return context.Canceled
+		}
 		if record != nil {
 			record.event(ev)
 		}
@@ -207,25 +251,7 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		whole = ev.GetStop() != nil
 		return nil
 	})
-	if err != nil {
-		slog.Info("exit turn failed", append(exitCause(err).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
-	}
-	if record != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			record.outcome = "cancelled"
-		}
-		h.Database.finish(record, err)
-	}
-	// Release the host's turn only after the last write to its database.
-	finish(usage)
-	told := err
-	if err != nil && peer.Role == keywire.RoleGuest {
-		told = &state.Rejection{Code: "failed", Message: "the Exit engine could not answer this turn"}
-	}
-	if told != nil {
-		told = followedError{told}
-	}
-	answers.end(a, told, whole && err == nil)
+	end(err)
 }
 
 // followedError is a run's failure as its requesters are told it: logged

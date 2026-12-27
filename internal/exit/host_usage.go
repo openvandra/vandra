@@ -5,11 +5,24 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"math"
+	"time"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
 )
+
+// TurnStopLimit covers plugin cancellation and a final chance to return
+// after forced termination. Accounting has its own budget after this.
+const TurnStopLimit = PluginGrace + 250*time.Millisecond
+const PluginGrace = 500 * time.Millisecond
+
+// A hosted run can be cancelled before shutdown (for example, by revocation).
+// The separate cutoff still ends its accounting if the engine never returns.
+type runContext struct {
+	context.Context
+	host *Host
+}
 
 func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (context.Context, func(*apppb.BridgeUsage), error) {
 	h.mu.Lock()
@@ -53,11 +66,14 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 	}
 	turns[turn] = struct{}{}
 	h.runs.Add(1)
-	return ctx, func(usage *apppb.BridgeUsage) {
-		defer h.runs.Done()
+	return runContext{ctx, h}, func(usage *apppb.BridgeUsage) {
 		cancel()
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		if _, live := turns[turn]; !live {
+			return
+		}
+		defer h.runs.Done()
 		delete(turns, turn)
 		if len(turns) == 0 {
 			delete(h.turns, id)
@@ -76,18 +92,28 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 }
 func saturate(total, used int64) int64 { return total + min(max(0, used), math.MaxInt64-total) }
 
-// StopTurns permanently stops admission and waits for the last usage writes.
-// Closing the transport alone leaves runs alive for reconnecting borrowers.
-func (h *Host) StopTurns() {
+// CancelTurns permanently stops admission before closing the transport.
+// Disconnect alone leaves runs alive for reconnecting borrowers.
+func (h *Host) CancelTurns() {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return
+	}
 	h.stopped = true
+	if len(h.turns) > 0 {
+		time.AfterFunc(TurnStopLimit, h.force)
+	}
 	for _, live := range h.turns {
 		for turn := range live {
 			turn.cancel()
 		}
 	}
-	h.mu.Unlock()
-	// Begin registers under mu. Finishing needs the same lock to save usage.
+}
+
+// StopTurns waits for both usage writes outside the lock needed to finish.
+func (h *Host) StopTurns() {
+	h.CancelTurns()
 	h.runs.Wait()
 }
 

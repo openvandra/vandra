@@ -230,10 +230,11 @@ func connectionLost(err error) bool {
 // BeginShutdown bounds outstanding calls before the Node waits for turns.
 // Allow a native start (30s) and durable turn binding (5s) on detach.
 func (p *Plugin) BeginShutdown() func() {
-	return p.beginShutdown(40 * time.Second)
+	return p.BeginShutdownWithin(40 * time.Second)
 }
 
-func (p *Plugin) beginShutdown(wait time.Duration) func() {
+// BeginShutdownWithin lets an Exit bound shutdown without a detach window.
+func (p *Plugin) BeginShutdownWithin(wait time.Duration) func() {
 	timer := time.AfterFunc(wait, func() {
 		p.mu.Lock()
 		p.closed = true

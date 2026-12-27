@@ -150,7 +150,7 @@ func (h *hostedExit) start(run context.Context, stop context.CancelCauseFunc) {
 	cmd.Dir = h.dir
 	cmd.Stdin = read
 	cmd.Cancel = func() error { return write.Close() }
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = exitChildWait
 	h.mu.Lock()
 	h.failure = ""
 	h.mu.Unlock()

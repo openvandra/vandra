@@ -671,7 +671,12 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if err := t.saveRecord(tx, id); err != nil {
 			return err
 		}
-		if err := a.settleCarried(tx, id, carried, status, said, msg); err != nil {
+		// The detailed error is local. A reply may go to another Node.
+		why := msg
+		if folderUnavailable {
+			why = folderUnavailableNotice
+		}
+		if err := a.settleCarried(tx, id, carried, status, said, why); err != nil {
 			return err
 		}
 		// The agent's own configuration turned out not to sign in: what

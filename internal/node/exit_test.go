@@ -104,6 +104,12 @@ func runStandaloneExit(t *testing.T, ctx context.Context, e standaloneEngine) *s
 		}
 	})
 	t.Cleanup(stop)
+	dial, cl := connectExitOffer(t, ctx, code)
+	return &standaloneExit{dir: dir, stop: stop, ask: ask, dial: dial, cl: cl}
+}
+
+func connectExitOffer(t *testing.T, ctx context.Context, code string) (func(keywire.Keypair, []byte) *keywire.Conn, *state.Client) {
+	t.Helper()
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(code, "vandra-exit:"))
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +139,7 @@ func runStandaloneExit(t *testing.T, ctx context.Context, e standaloneEngine) *s
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &standaloneExit{dir: dir, stop: stop, ask: ask, dial: dial, cl: cl}
+	return dial, cl
 }
 
 func TestStandaloneExitShutdownFinishesUsage(t *testing.T) {
