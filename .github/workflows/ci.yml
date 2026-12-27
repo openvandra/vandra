@@ -78,6 +78,11 @@ jobs:
     if: needs.changes.outputs.conpty == 'true'
     uses: ./.github/workflows/terminal.yml
 
+  native:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs'
+    uses: ./.github/workflows/platforms.yml
+
   go:
     needs: changes
     if: needs.changes.outputs.scope != 'docs'
@@ -277,7 +282,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [changes, policy, conpty, go, tests, typescript, docs_biome, binary, protocol]
+    needs: [changes, policy, conpty, native, go, tests, typescript, docs_biome, binary, protocol]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -297,7 +302,7 @@ jobs:
           expected = {"changes": "success", "policy": "success"}
           expected["conpty"] = "success" if conpty == "true" else "skipped"
           expected["docs_biome"] = "success" if scope == "docs" else "skipped"
-          for job in ("go", "tests", "typescript", "binary", "protocol"):
+          for job in ("native", "go", "tests", "typescript", "binary", "protocol"):
               expected[job] = "skipped" if scope == "docs" else "success"
           actual = {job: result["result"] for job, result in results.items()}
           print(actual)

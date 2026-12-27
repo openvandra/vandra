@@ -1,0 +1,50 @@
+name: Native platforms
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm:
+    name: Linux arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go build ./...
+      - name: Process handling, storage and protocol tests on native ARM
+        run: go test -count=1 ./internal/app/internal/agentprocess ./internal/node/transcriptcache ./test/pair-dial
+
+  darwin:
+    name: Darwin Go
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - run: go build ./...
+      - name: File identity, memory, RAM volumes and local network hints
+        run: |
+          go test -count=1 ./internal/app -run '^TestPathGuard(DarwinAliases|FileNumber)$'
+          go test -count=1 ./internal/app/internal/agentprocess -run '^TestDarwinFootprint$'
+          go test -count=1 ./cmd/vandra -run '^Test(ExitRAMOwnership|JoinLocalNetworkHintKeepsExitStatus|OnLocalNetwork)$'
+          go test -count=1 ./internal/apiclient -run '^Test(MCPHintsOnlyForBlockedLocalConnections|LocalNetworkHintUsesTheDialAddress)$'
+
+  swift:
+    name: macOS shell
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - run: swift test --package-path apps/macos
