@@ -149,19 +149,36 @@ func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool 
 	socket, inspectSock := holdSockets(holdsDir, holdKey)
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	info, err := agentprocess.Inspect(pctx, socket, inspectSock)
-	if errors.Is(err, agentprocess.ErrNotHeld) {
-		return false
+	// A turn that just ended may not have reached the holder's tag yet, and an
+	// inspection does not queue behind it, so look again before calling it busy.
+	settled := time.After(500 * time.Millisecond)
+	for {
+		info, err := agentprocess.Inspect(pctx, socket, inspectSock)
+		if errors.Is(err, agentprocess.ErrNotHeld) {
+			return false
+		}
+		if err != nil {
+			// Fail closed if the socket exists and could not be cleanly probed.
+			return true
+		}
+		if info.Exited {
+			return false
+		}
+		same, active := heldTagActive(info.Tag, info.InputLog, info.Lost, accountID)
+		if !same {
+			return true
+		}
+		if !active {
+			return false
+		}
+		select {
+		case <-settled:
+			return true
+		case <-pctx.Done():
+			return true
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
-	if err != nil {
-		// Fail closed if the socket exists and could not be cleanly probed.
-		return true
-	}
-	if info.Exited {
-		return false
-	}
-	same, active := heldTagActive(info.Tag, info.InputLog, info.Lost, accountID)
-	return !same || active
 }
 
 // RetireIdleHeld stops an idle held process belonging to accountID on
