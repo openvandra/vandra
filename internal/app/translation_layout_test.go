@@ -76,7 +76,7 @@ func TestTranslationTableSlash(t *testing.T) {
 
 func TestTranslationOutgoingCrossLinePath(t *testing.T) {
 	source := "请检查下面的\n/src/app.go 文件"
-	masked, _, restore := maskText(source, nil)
+	masked, restore := protectText(source, nil)
 	if masked != "请检查下面的\n⟦0⟧ 文件" {
 		t.Fatalf("unexpected mask %q", masked)
 	}

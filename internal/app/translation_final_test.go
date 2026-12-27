@@ -72,7 +72,7 @@ func TestTranslationMessagePrefix(t *testing.T) {
 }
 
 func TestTranslationDeferredOriginal(t *testing.T) {
-	for _, mode := range []string{"busy", "compacting", "edit during compaction"} {
+	for _, mode := range []string{"busy", "compacting", "same language during compaction"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			f := newFixtureWith(t, func(g *gate) Agent {
@@ -98,7 +98,7 @@ func TestTranslationDeferredOriginal(t *testing.T) {
 			f.must("provider.save", p)
 			f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: "zh", Provider: pid, Model: "small"}})
 			f.must("session.send", send("保留这条"))
-			if mode == "edit during compaction" {
+			if mode == "same language during compaction" {
 				f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: "en-US", Ai: "en", Provider: pid, Model: "small"}})
 			} else {
 				f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Disable: true})
@@ -114,22 +114,7 @@ func TestTranslationDeferredOriginal(t *testing.T) {
 				t.Fatal("accepted Send original but lost the decision when reading the queue again")
 			}
 			f.reject("conflict", "queue.remove", run)
-			if mode == "edit during compaction" {
-				edit := &apppb.EditQueued{SessionId: sid, Id: entry.Id, Attempt: after[0].Translation.Attempt, Text: "另一个版本"}
-				f.must("queue.edit", edit)
-				updated := f.queue(sid)[0]
-				if !stoppedDraft(updated) || updated.Translation.Result != "" || updated.Translation.Attempt == edit.Attempt {
-					t.Fatal("the original choice survived an edit")
-				}
-				run.OriginalAttempt = edit.Attempt
-				f.reject("conflict", "queue.remove", run)
-				f.agent.release <- nil
-				f.waitIdle(sid)
-				if queueOf(f.queue(sid)) != edit.Text || !f.queueIndex(sid).Paused || f.session(sid).Turns != 1 {
-					t.Fatal("compaction released the edited original")
-				}
-				return
-			}
+			f.reject("invalid", "queue.edit", &apppb.EditQueued{SessionId: sid, Id: entry.Id, Text: "另一个版本"})
 			f.agent.release <- nil
 			f.started(entry.Text)
 			f.agent.release <- nil

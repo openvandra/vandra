@@ -22,22 +22,6 @@ func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) er
 	if err != nil {
 		return err
 	}
-	entry := queue.translating(m.Id)
-	if m.Attempt != "" || entry.GetTranslation().GetFailed() {
-		if entry == nil {
-			entry, err = queue.queued(m.Id)
-			if err != nil {
-				return err
-			}
-		}
-		if entry.GetTranslation().GetAttempt() != m.Attempt {
-			return &state.Rejection{Code: "conflict", Message: "the translation draft changed"}
-		}
-	}
-	queue, err = a.editableQueue(queue, s, m.Id)
-	if err != nil {
-		return err
-	}
 	q, err := queue.queued(m.GetId())
 	if err != nil {
 		return err
@@ -56,6 +40,9 @@ func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) er
 	if q.GetCommand() != nil {
 		return invalid("a queued command has no text")
 	}
+	if q.Translation != nil {
+		return invalid("move the translation draft to the composer to edit it")
+	}
 	if q.GetWatch() != nil {
 		return invalid("a watch wake cannot be edited")
 	}
@@ -68,10 +55,7 @@ func (a *App) editQueued(tx state.Tx, peer keywire.Peer, m *apppb.EditQueued) er
 	}
 	queue.index.Bytes += grow
 	q.Text = m.GetText()
-	if q.Translation != nil {
-		q.Translation = heldDraft(queue.index.Translation)
-		queue.index.Paused = true
-	} else if !q.FlowStep && q.ViaToken == nil && len(q.Messages) == 0 {
+	if queue.index.Translation != nil && !q.FlowStep && q.ViaToken == nil && len(q.Messages) == 0 {
 		q.Translation, err = queue.newDraft(s, q.Text)
 		if err != nil {
 			return err

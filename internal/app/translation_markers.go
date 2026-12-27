@@ -246,17 +246,8 @@ func protectSpans(s string, files []*apppb.Attachment, spans []textSpan, keepLin
 // Exclude only original verbatim material from the second language check.
 // Mentions and identifiers are deliberately checked after unmasking.
 func visibleProse(s string, files []*apppb.Attachment) string {
-	var b strings.Builder
-	at := 0
 	parts, _ := verbatimSpans(s, files)
-	parts = append(parts, unicodePaths(s)...)
-	for _, part := range sortedSpans(parts) {
-		b.WriteString(s[at:part.start])
-		b.WriteByte(' ')
-		at = part.end
-	}
-	b.WriteString(s[at:])
-	return b.String()
+	return withoutSpans(s, sortedSpans(append(parts, unicodePaths(s)...)))
 }
 
 // Punctuation-separated identifiers (including Markdown reference

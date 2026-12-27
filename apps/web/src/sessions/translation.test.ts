@@ -1,7 +1,9 @@
 import { create } from "@bufbuild/protobuf";
-import { TranslationCopySchema } from "@vandra/app";
+import { GuestSchema, QueuedMessageSchema, TranslationCopySchema } from "@vandra/app";
 import { expect, test } from "vitest";
+import { ownsGuest } from "./guestModel.ts";
 import {
+  canSendOriginal,
   originalWebLink,
   outgoingCopy,
   passiveMarkdown,
@@ -127,4 +129,17 @@ test("a pending steer cannot stand in for a confirmed prompt", () => {
   });
   expect(outgoingCopy([pending], "Wait", "a")).toBeUndefined();
   expect(outgoingCopy([pending], "Wait", "a", { index: 0, total: 1 })).toBeUndefined();
+});
+
+test("offers an original choice to the author and owner devices only", () => {
+  const entry = create(QueuedMessageSchema, { translation: { held: true } });
+  const share = Uint8Array.of(1);
+  const device = Uint8Array.of(2);
+  const own = (guest: typeof entry.guest) => ownsGuest(guest, share, undefined, device);
+  expect(canSendOriginal(entry, own)).toBe(false);
+  entry.guest = create(GuestSchema, { share, device, anonymous: true });
+  expect(canSendOriginal(entry, own)).toBe(true);
+  entry.guest.device = Uint8Array.of(3);
+  expect(canSendOriginal(entry, own)).toBe(false);
+  expect(canSendOriginal(entry)).toBe(true);
 });

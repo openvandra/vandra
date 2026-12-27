@@ -19,12 +19,33 @@ var literal = regexp.MustCompile(`[A-Za-z][\w+.-]*://[!-~]+|[\w.+-]*@[\w./-]+|(?
 
 var shortAcronym = regexp.MustCompile(`^[A-Z]{2,5}$`)
 var numberedID = regexp.MustCompile(`#?(?:[a-zA-Z]+[0-9]|` + digits.String() + `[a-zA-Z])[a-zA-Z0-9]*`)
-var ordinal = regexp.MustCompile(`(?i)^(?:[0-9]*1[123]th|(?:[0-9]*[02-9])?(?:1st|2nd|3rd)|[0-9]*[04-9]th)$`)
+var ordinal = regexp.MustCompile(`^(?:[0-9]*1[123]th|(?:[0-9]*[02-9])?(?:1st|2nd|3rd)|[0-9]*[04-9]th)$`)
 
 var pathToken = regexp.MustCompile(`(?:[\pL\pM\pN_.~:+@%-]*[/\\])+[\pL\pM\pN_.~+@%-]*`)
 var pathExtension = regexp.MustCompile(`\.[a-zA-Z0-9]+`)
 
 func nonASCII(r rune) bool { return r > unicode.MaxASCII }
+
+const pathSeparators = "_.~:+@%-"
+
+// A path mask must not absorb an instruction. Check the first component
+// only, so /项目/配置.json and ./资料/app.go remain unambiguous.
+func ambiguousPath(text string) bool {
+	for _, path := range pathToken.FindAllString(text, -1) {
+		first := strings.IndexAny(path, `/\`)
+		prefix, tail := path[:first], path[first+1:]
+		prefix = prefix[strings.LastIndexAny(prefix, pathSeparators)+1:]
+		if !strings.ContainsFunc(prefix, nonASCII) {
+			continue
+		}
+		// A single slash between words can mean "or" (启用/禁用).
+		if tail != "" && strings.TrimLeftFunc(tail, nonLatinLetter) == "" {
+			continue
+		}
+		return true
+	}
+	return false
+}
 
 func unicodePaths(text string) []textSpan {
 	var paths []textSpan
@@ -37,14 +58,14 @@ func unicodePaths(text string) []textSpan {
 		first, last := strings.IndexAny(path, `/\`), strings.LastIndexAny(path, `/\`)
 		// Only an explicit prefix separates a path from adjacent prose.
 		// A single slash between words can also mean "or".
-		if prefix := path[:first]; strings.ContainsFunc(prefix, nonLatinLetter) {
+		if prefix := path[:first]; strings.ContainsFunc(prefix, nonASCII) {
 			switch {
 			case strings.HasSuffix(prefix, "."):
 				start += len(strings.TrimRight(prefix, "."))
 			case strings.HasSuffix(prefix, ":") && first >= 2 && prefix[first-2] < 0x80:
 				start += first - 2
-			case strings.Contains(prefix, ":"):
-				start += strings.LastIndexByte(prefix, ':') + 1
+			case strings.ContainsAny(prefix, pathSeparators):
+				start += strings.LastIndexAny(prefix, pathSeparators) + 1
 			case first == last && !pathExtension.MatchString(path[last+1:]):
 				continue
 			}
@@ -185,12 +206,12 @@ func sortedSpans(spans []textSpan) []textSpan {
 	return out
 }
 
-func literalSpans(s string, files []*apppb.Attachment) []textSpan {
-	parts, open := verbatimSpans(s, files)
+func literalSpans(s, language string, parts []textSpan) []textSpan {
+	english := baseLanguage(language) == "en"
 	parts = append(parts, unicodePaths(s)...)
 	for _, match := range numberedID.FindAllStringIndex(s, -1) {
 		body := s[match[0]:match[1]]
-		if numericUnit.MatchString(body) || !strings.HasPrefix(body, "0") && ordinal.MatchString(body) {
+		if numericUnit.MatchString(body) || english && !strings.HasPrefix(body, "0") && ordinal.MatchString(body) {
 			continue
 		}
 		parts = append(parts, textSpan{match[0], match[1]})
@@ -202,10 +223,6 @@ func literalSpans(s string, files []*apppb.Attachment) []textSpan {
 		} else if s[start] == '0' && end-start > 1 && !strings.ContainsAny(s[start:end], ".,") {
 			parts = append(parts, textSpan{start, end})
 		}
-	}
-	if open != "" {
-		// Never send an unfinished code block to the processor.
-		parts = append(parts, textSpan{len(s) - len(open), len(s)})
 	}
 	for _, m := range literal.FindAllStringIndex(s, -1) {
 		body := s[m[0]:m[1]]
@@ -230,10 +247,6 @@ func literalSpans(s string, files []*apppb.Attachment) []textSpan {
 		}
 	}
 	return sortedSpans(parts)
-}
-
-func maskText(s string, files []*apppb.Attachment) (string, []string, func(string) (string, error)) {
-	return protectSpans(s, files, literalSpans(s, files), false, nil)
 }
 
 func baseLanguage(s string) string { base, _, _ := strings.Cut(s, "-"); return strings.ToLower(base) }

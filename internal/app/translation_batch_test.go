@@ -79,30 +79,29 @@ func TestTranslationBatchStreamBudget(t *testing.T) {
 
 }
 
-func TestTranslationBatchFailedEditOrRemove(t *testing.T) {
-	for _, edit := range []bool{true, false} {
-		f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "", errTranslation })
+func TestTranslationWithdrawBeforeHandoff(t *testing.T) {
+	for _, fail := range []bool{true, false} {
+		started := make(chan struct{})
+		f := translating(t, func(ctx context.Context, _ *apppb.TextRequest) (string, error) {
+			close(started)
+			if fail {
+				return "", errTranslation
+			}
+			<-ctx.Done()
+			return "Late", nil
+		})
 		f.must("session.send", send("继续"))
-		q := awaitTranslation(t, f, func(q *translationView) bool { return q.GetStarting().GetTranslation().GetFailed() })
-		id := q.Starting.Id
-		if edit {
-			change := &apppb.EditQueued{SessionId: sid, Id: id, Text: "改过"}
-			f.reject("conflict", "queue.edit", change)
-			change.Attempt = "stale"
-			f.reject("conflict", "queue.edit", change)
-			if f.starting(sid).GetText() != "继续" {
-				t.Fatal("a stale edit removed the failed draft")
-			}
-			change.Attempt = q.Starting.Translation.Attempt
-			f.must("queue.edit", change)
-			f.reject("conflict", "queue.edit", change)
-			if queueOf(f.queue(sid)) != "改过" || !f.queueIndex(sid).Paused {
-				t.Fatal("edit sent without consent")
-			}
+		select {
+		case <-started:
+		case <-f.ctx.Done():
+			t.Fatal("translation did not start")
 		}
+		q := awaitTranslation(t, f, func(q *translationView) bool { return q.Starting.GetTranslation().GetFailed() == fail })
+		id := q.Starting.Id
+		f.reject("not_found", "queue.edit", &apppb.EditQueued{SessionId: sid, Id: id, Text: "改过"})
 		f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: id})
 		if f.queueIndex(sid).Starting != nil || len(f.queue(sid)) != 0 || f.session(sid).Turns != 0 {
-			t.Fatal("failed entry was delivered or left behind")
+			t.Fatal("withdrawn entry was delivered or left behind")
 		}
 	}
 }
@@ -110,19 +109,19 @@ func TestTranslationBatchFailedEditOrRemove(t *testing.T) {
 func TestTranslationBatchDisabledChoice(t *testing.T) {
 	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "", errTranslation })
 	f.must("session.send", send("继续"))
-	awaitTranslation(t, f, func(q *translationView) bool { return q.GetStarting().GetTranslation().GetFailed() })
+	failed := awaitTranslation(t, f, func(q *translationView) bool { return q.GetStarting().GetTranslation().GetFailed() })
 	f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Disable: true})
 	e := f.queue(sid)[0]
 	if e.GetTranslation().GetAttempt() == "" {
 		t.Fatal("disabled entry has no explicit original decision")
 	}
 	f.reject("invalid", "queue.remove", &apppb.Unqueue{SessionId: sid, Id: e.Id, Run: true})
-	decision := &apppb.Unqueue{SessionId: sid, Id: e.Id, Run: true, OriginalAttempt: e.Translation.Attempt}
-	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: e.Id, Text: "已编辑"})
+	decision := &apppb.Unqueue{SessionId: sid, Id: e.Id, Run: true, OriginalAttempt: failed.Starting.Translation.Attempt}
+	f.reject("invalid", "queue.edit", &apppb.EditQueued{SessionId: sid, Id: e.Id, Text: "已编辑"})
 	f.reject("conflict", "queue.remove", decision)
 	decision.OriginalAttempt = f.queue(sid)[0].Translation.Attempt
 	f.must("queue.remove", decision)
-	f.started("已编辑")
+	f.started("继续")
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	if f.session(sid).Turns != 1 {

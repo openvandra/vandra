@@ -49,7 +49,7 @@ func (a *App) ViewRows(ctx context.Context, peer keywire.Peer, name string, afte
 				return err
 			}
 			// A failed steer has not reached the agent. Its author can
-			// edit or discard it just like a waiting queue entry.
+			// withdraw it just like a waiting queue entry.
 			for _, m := range queue.index.Steering {
 				if m.GetTranslation().GetFailed() && ownsGuest(m.Guest, peer) {
 					entries = append(entries, m)

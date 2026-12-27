@@ -19,9 +19,12 @@ func corpusAnswer(source, want, direction string) string {
 	if direction == "bad" {
 		return want
 	}
-	spans := literalSpans(source, nil)
+	var spans []textSpan
 	if direction == "in" {
-		spans = markdownParts(source).fixed
+		spans = markdownParts(source, "en").fixed
+	} else {
+		parts, _ := verbatimSpans(source, nil)
+		spans = literalSpans(source, "zh", parts)
 	}
 	for i, span := range spans {
 		literal := source[span.start:span.end]

@@ -3,7 +3,6 @@ import type { NodeClient } from "../node/nodes.ts";
 import { type SharedMirror as Mirror, streamsOf } from "../node/streams.ts";
 import type { GuestConnections } from "./guestConnection.ts";
 import { shareId } from "./guestModel.ts";
-import { forgetSharedEdits } from "./translationEdits.ts";
 
 export interface SharedRow {
   id: string;
@@ -45,7 +44,7 @@ export class SharedRows {
       if (!this.#mirrors.has(entry.key))
         this.#mirrors.set(
           entry.key,
-          streamsOf(client).mirror(SHARED, ({ removed }) => this.#emit(this.guests, removed)),
+          streamsOf(client).mirror(SHARED, () => this.#emit(this.guests)),
         );
     this.#emit(this.guests);
   }
@@ -55,7 +54,7 @@ export class SharedRows {
     this.#mirrors.clear();
     this.#listeners.clear();
   }
-  #emit(guests: GuestConnections, removed?: readonly string[]) {
+  #emit(guests: GuestConnections) {
     const rows = new Map<string, SharedRow>();
     for (const [node, mirror] of this.#mirrors)
       for (const row of mirror.rows()) {
@@ -84,12 +83,6 @@ export class SharedRows {
                   : "unknown",
         });
       }
-    // A missing mirror can be temporary. Only explicit removals end a share.
-    if (removed?.length) {
-      for (const row of this.#snapshot) {
-        if (removed.includes(row.id) && !rows.has(row.id)) forgetSharedEdits(row.shared);
-      }
-    }
     this.#snapshot = [...rows.values()].sort(
       (a, b) => Number(b.shared.addedMs - a.shared.addedMs) || a.id.localeCompare(b.id),
     );

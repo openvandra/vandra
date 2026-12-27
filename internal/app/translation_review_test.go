@@ -151,7 +151,6 @@ func TestTranslationReviewStopRestoresDraft(t *testing.T) {
 			t.Fatal("stopped draft or its file was lost")
 		}
 		f.reject("conflict", "queue.translate", &apppb.ResolveTranslation{SessionId: sid, Id: old.Id, Attempt: old.Translation.Attempt, Original: true})
-		f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: old.Id, Text: "Updated"})
 		f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: old.Id})
 		if len(f.queue(sid)) != 0 || f.session(sid).Turns != 0 {
 			t.Fatal("cancelled prompt dispatched")
@@ -248,9 +247,10 @@ func TestTranslationReviewRejectPartialAndRepeatedDigits(t *testing.T) {
 }
 
 func TestTranslationReviewStopStaysParked(t *testing.T) {
+	var attempted atomic.Bool
 	f := translating(t, func(_ context.Context, r *apppb.TextRequest) (string, error) {
-		if r.Text == "修改" {
-			return "Edited", nil
+		if r.Text == "未发送" && attempted.Swap(true) {
+			return "Unsent", nil
 		}
 		return "", errTranslation
 	})
@@ -259,9 +259,8 @@ func TestTranslationReviewStopStaysParked(t *testing.T) {
 	f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
 	q := f.queue(sid)
 	if len(q) != 1 {
-		t.Fatal("nothing to edit")
+		t.Fatal("nothing held")
 	}
-	f.must("queue.edit", &apppb.EditQueued{SessionId: sid, Id: q[0].Id, Text: "修改"})
 	f.must("session.send", send("Other"))
 	f.started("Other")
 	f.agent.release <- nil
@@ -270,7 +269,7 @@ func TestTranslationReviewStopStaysParked(t *testing.T) {
 		t.Fatal("a later turn released the stopped draft")
 	}
 	f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: q[0].Id, Run: true})
-	f.started("Edited")
+	f.started("Unsent")
 	f.agent.release <- nil
 	f.waitIdle(sid)
 	if f.session(sid).Turns != 2 || len(f.queue(sid)) != 0 {

@@ -39,6 +39,7 @@ func TestTranslationGuestOwnsOnlyTheirFailure(t *testing.T) {
 	if draft.GetAttempt() == "" {
 		t.Fatal("guest send skipped translation")
 	}
+	refused(t, "forbidden", f.command(other, "queue.remove", &apppb.Unqueue{Id: q.Starting.Id}))
 	draft.Failed = true
 	putCopy := func(v *apppb.TranslationCopy) {
 		must(t, f.Put(f.ctx, "translations/"+sessionID, "translation:test", v))

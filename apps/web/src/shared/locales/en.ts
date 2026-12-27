@@ -24,11 +24,8 @@ export const en = {
   "translation.by": "Translated by {provider} ({model})",
   "translation.delivering": "Sending to the agent…",
   "translation.hold":
-    "Changing settings updates unsent translations. Turning translation off holds these drafts for editing or sending as written.",
-  "translation.unsent": "Not sent",
+    "Changing settings updates unsent translations. If you turn translation off, you can move drafts to the composer or send the originals.",
   "translation.unsentAt": "Message {position} not sent",
-  "translation.updated":
-    "The draft changed. Review the current version below before saving your edits.",
   "translation.originalChoice": "Choose Send original to send this draft without translation.",
   "translation.unknown": "Could not confirm delivery. Check the conversation before sending again.",
   "translation.rejected": "Could not apply this choice. Check translation settings or refresh.",
@@ -1566,7 +1563,6 @@ export const en = {
   "queue.less": "Show less",
   "queue.manage": "Manage queue",
   "queue.move": "Move message {position}",
-  "queue.editLimit": "Save or cancel an edit before opening another.",
   "queue.moveToComposer": "Move to composer",
   "queue.edit": "Edit",
   "queue.sendNow": "Send now",

@@ -1,16 +1,18 @@
 import { GlobeIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type CommandOutcome, Failure, type Remote } from "@openvandra/keywire/state";
+import { Failure, type Remote } from "@openvandra/keywire/state";
 import {
   API,
+  type AppCommands,
   command,
   type Provider,
   ProviderKind,
   type QueuedMessage,
+  type SentFile,
   type TranslationCopy,
   type TranslationSettings,
 } from "@vandra/app";
-import { createContext, type ReactNode, use, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, use, useState } from "react";
 import { FieldDialog } from "@/components/field-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -22,23 +24,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { Masked } from "../shared/Masked.tsx";
 import { getMessageLocale } from "../shared/messages.ts";
 import { PrivateError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
+import { unqueueForEdit } from "./QueuedMessages.tsx";
 import { outgoingCopy, replyCopy, type SteerOccurrence, translatedBody } from "./translation.ts";
-import {
-  beginEdit,
-  currentEdits,
-  editKey,
-  editLimitReached,
-  submitEdit,
-  subscribeEdits,
-  type TranslationEdit,
-  updateEdit,
-} from "./translationEdits.ts";
 import {
   languageChoice,
   languageCode,
@@ -49,27 +41,20 @@ import {
 
 export const TranslationCopies = createContext<readonly TranslationCopy[]>([]);
 const TranslatingReplies = createContext(false);
-const EditScope = createContext({ node: "", expiresMs: 0n });
 const chat = "openai.chat_completions";
 
 export function TranslationView({
-  node,
-  expiresMs = 0n,
   settings,
   copies,
   children,
 }: {
-  node: string;
-  expiresMs?: bigint;
   settings: TranslationSettings | undefined;
   copies: readonly TranslationCopy[];
   children: ReactNode;
 }) {
   return (
     <TranslatingReplies.Provider value={settings?.mine !== settings?.ai}>
-      <TranslationCopies value={copies}>
-        <EditScope value={{ node, expiresMs }}>{children}</EditScope>
-      </TranslationCopies>
+      <TranslationCopies value={copies}>{children}</TranslationCopies>
     </TranslatingReplies.Provider>
   );
 }
@@ -293,196 +278,111 @@ function TranslationDialog({
   );
 }
 
-export function useTranslationEdits(session: string) {
-  const { node, expiresMs } = use(EditScope);
-  const [full, setFull] = useState(false);
-  const edits = useSyncExternalStore(subscribeEdits, currentEdits);
-  return {
-    get: (id: bigint) => edits.get(editKey(node, session, id)),
-    full: full && editLimitReached(edits),
-    open: (entry: QueuedMessage) =>
-      setFull(!beginEdit(editKey(node, session, entry.id), entry, expiresMs)),
-  };
-}
-
-export function QueueEditor({
-  client,
-  session,
-  entry,
-  edit,
-  plain,
-}: {
-  client: Remote;
-  session: string;
-  entry: QueuedMessage;
-  edit: TranslationEdit;
-  plain?:
-    | {
-        save: (text: string) => Promise<CommandOutcome>;
-        move: (text: string) => Promise<CommandOutcome>;
-      }
-    | undefined;
-}) {
-  const t = useMessages();
-  const { text, waiting, error } = edit;
-  const disabled = waiting || (!text.trim() && !entry.attachments.length);
-  function save() {
-    if (disabled) return;
-    if (plain) return void submitEdit(edit, plain.save);
-    const attempt = entry.translation?.attempt;
-    if (!attempt) return;
-    void submitEdit(edit, async (text) => {
-      await command(client, API.queueEdit, { sessionId: session, id: entry.id, attempt, text });
-    });
-  }
-  return (
-    <div className="grid gap-2">
-      {edit.attempt !== entry.translation?.attempt && (
-        <div role="status">
-          <p>{t("translation.updated")}</p>
-          <p className="whitespace-pre-wrap wrap-anywhere">
-            <Masked value={entry.text} />
-          </p>
-        </div>
-      )}
-      <Textarea
-        aria-label={t("queue.edit")}
-        value={text}
-        disabled={waiting}
-        onChange={(event) => updateEdit(edit, { text: event.target.value })}
-        onKeyDown={(event) => {
-          if (!plain || event.nativeEvent.isComposing) return;
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            save();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            updateEdit(edit, "cancel");
-          }
-        }}
-      />
-      {error && <PrivateError role="alert">{error}</PrivateError>}
-      <div className="flex gap-2">
-        <Button type="button" size="sm" disabled={disabled} onClick={save}>
-          {t("dialog.save")}
-        </Button>
-        {plain && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            onClick={() => void submitEdit(edit, plain.move)}
-          >
-            {t("queue.moveToComposer")}
-          </Button>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={waiting}
-          onClick={() => updateEdit(edit, "cancel")}
-        >
-          {t("dialog.cancel")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 export function TranslationState({
   client,
+  commands,
   session,
-  id,
-  attempt,
-  failed,
   entry,
-  text,
+  showText = false,
+  onLoad,
 }: {
   client: Remote;
+  commands: AppCommands;
   session: string;
-  id: bigint;
-  attempt: string;
-  failed: boolean;
-  entry?: QueuedMessage | undefined;
-  text?: string;
+  entry: QueuedMessage;
+  showText?: boolean;
+  onLoad: (text: string, attachments: SentFile[]) => void;
 }) {
   const t = useMessages();
   const [waiting, setWaiting] = useState(false);
-  const [unknown, setUnknown] = useState(false);
-  const [rejected, setRejected] = useState(false);
-  const edits = useTranslationEdits(session);
-  const editing = edits.get(id);
-  async function resolve(original: boolean, action?: "remove") {
+  const [error, setError] = useState("");
+  const draft = entry.translation;
+  if (!draft) return null;
+  const { attempt, failed } = draft;
+  async function resolve(action: "move" | "remove" | "retry" | "original") {
     if (waiting) return;
     setWaiting(true);
     try {
-      if (action && entry) {
-        await command(client, API.queueRemove, { sessionId: session, id, run: false });
-      } else
-        await command(client, API.queueTranslate, { sessionId: session, id, attempt, original });
+      if (action === "move" || action === "remove") {
+        const out =
+          action === "move"
+            ? await unqueueForEdit(commands, session, entry, onLoad)
+            : await commands.unqueue(session, entry.id, false);
+        if (!out.accepted) setError(t("command.rejected", { message: out.message }));
+      } else {
+        await command(client, API.queueTranslate, {
+          sessionId: session,
+          id: entry.id,
+          attempt,
+          original: action === "original",
+        });
+      }
     } catch (error) {
-      if (error instanceof Failure) setRejected(true);
-      else setUnknown(true);
+      setError(t(error instanceof Failure ? "translation.rejected" : "translation.unknown"));
     } finally {
       setWaiting(false);
     }
   }
-  if (editing && entry && failed) {
-    return <QueueEditor client={client} session={session} entry={entry} edit={editing} />;
-  }
   return (
     <div className="grid gap-1 text-sm" role="status">
-      {text && (
+      {showText && (
         <span className="whitespace-pre-wrap wrap-anywhere">
-          <Masked value={text} />
+          <Masked value={entry.text} />
         </span>
       )}
-      {edits.full && <PrivateError role="alert">{t("queue.editLimit")}</PrivateError>}
-      {unknown ? (
-        <span>{t("translation.unknown")}</span>
-      ) : failed ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-destructive">
-            {t(
-              rejected
-                ? "translation.rejected"
-                : entry?.translation?.unclosedFence
-                  ? "translation.unclosedFence"
-                  : "translation.failed",
-            )}
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={waiting}
-            onClick={() => void resolve(false)}
-          >
-            {t("translation.retry")}
-          </Button>
-          <Button size="sm" variant="ghost" disabled={waiting} onClick={() => void resolve(true)}>
-            {t("translation.sendOriginal")}
-          </Button>
-          {entry && (
-            <Button size="sm" variant="ghost" disabled={waiting} onClick={() => edits.open(entry)}>
-              {t("queue.edit")}
+      {draft.result && draft.result !== entry.text && (
+        <span className="whitespace-pre-wrap wrap-anywhere">
+          <Masked value={draft.result} />
+        </span>
+      )}
+      {error && <PrivateError role="alert">{error}</PrivateError>}
+      <div className="flex flex-wrap items-center gap-2">
+        {failed ? (
+          <>
+            <span className="text-destructive">
+              {t(draft.unclosedFence ? "translation.unclosedFence" : "translation.failed")}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={waiting}
+              onClick={() => void resolve("retry")}
+            >
+              {t("translation.retry")}
             </Button>
-          )}
-          {entry && (
             <Button
               size="sm"
               variant="ghost"
               disabled={waiting}
-              onClick={() => void resolve(false, "remove")}
+              onClick={() => void resolve("original")}
+            >
+              {t("translation.sendOriginal")}
+            </Button>
+          </>
+        ) : (
+          <span className="text-muted-foreground">{t("translation.sending")}</span>
+        )}
+        {!draft.result && (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={waiting}
+              onClick={() => void resolve("move")}
+            >
+              {t("queue.moveToComposer")}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={waiting}
+              onClick={() => void resolve("remove")}
             >
               {t("queue.remove")}
             </Button>
-          )}
-        </div>
-      ) : (
-        <span className="text-muted-foreground">{t("translation.sending")}</span>
-      )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -131,8 +131,8 @@ func (a *App) resolveTranslation(tx state.Tx, peer keywire.Peer, m *apppb.Resolv
 	return nil
 }
 
-// Keep the selected text as a ready result until handoff. An edit replaces
-// the entire draft, and a steer still needs its delivery receipt.
+// Keep the selected text as a ready result until handoff. A steer
+// still needs its delivery receipt.
 func (q *sessionQueue) acceptOriginal(e *apppb.QueuedMessage) {
 	e.Translation = &apppb.TranslationDraft{Settings: q.index.Translation, Attempt: uri.NewID().String(), Result: e.Text}
 }
@@ -161,22 +161,21 @@ func (a *App) translate(ctx context.Context, id string, s *apppb.TranslationSett
 	var restore func(string) (string, error)
 	var prose string
 	if direction == "in" {
-		masked, req.MarkerTypes, restore = markdownParts(text).mask(text, &prose)
+		masked, req.MarkerTypes, restore = markdownParts(text, source).mask(text, &prose)
 	} else {
-		// An incomplete paste cannot safely hide source-language prose,
-		// even when the entire message would become a single marker.
-		if strings.Contains(text, "```") || strings.Contains(text, "~~~") {
-			_, open := verbatimSpans(text, nil)
-			if open != "" {
-				return "", errUnclosedFence
-			}
+		parts, open := verbatimSpans(text, files)
+		if open != "" {
+			return "", errUnclosedFence
 		}
-		masked, req.MarkerTypes, restore = maskText(text, files)
+		parts = sortedSpans(parts)
+		prose = withoutSpans(text, parts)
+		if ambiguousPath(prose) {
+			return "", errTranslation
+		}
+		masked, req.MarkerTypes, restore = protectSpans(text, files, literalSpans(text, source, parts), false, nil)
 	}
 	if !needsTranslation(masked, source, target) {
-		// A path or identifier may have swallowed the entire instruction.
-		// Check the original before allowing a draft through untranslated.
-		if direction == "out" && maskedSource(text, source, target) {
+		if direction == "out" && maskedSource(withoutSpans(prose, unicodePaths(prose)), source, target) {
 			return "", errTranslation
 		}
 		return text, nil

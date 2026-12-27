@@ -17,7 +17,6 @@ import { SharedByMe, SharedWithMe } from "./SharingLists.tsx";
 import { PersonStats } from "./SharingPersonStats.tsx";
 import type { SharedRow } from "./sharedRows.ts";
 import { shareHex, sharePersonKey } from "./sharing.ts";
-import { forgetSharedEdits } from "./translationEdits.ts";
 
 const SharingOverview = lazy(() =>
   import("./SharingOverview.tsx").then(({ SharingOverview }) => ({ default: SharingOverview })),
@@ -103,10 +102,7 @@ export function SharingPage({
           void act(async () => {
             for (const node of s.nodes) {
               const model = models.get(node);
-              if (model) {
-                await removeShared(model.client, s.shared.id);
-                forgetSharedEdits(s.shared);
-              }
+              if (model) await removeShared(model.client, s.shared.id);
             }
           })
         }

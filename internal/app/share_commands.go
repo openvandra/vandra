@@ -130,9 +130,9 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			if err != nil {
 				return err
 			}
-			if q == nil && !unqueue.GetRun() {
-				if failed := queue.translating(id); failed.GetTranslation().GetFailed() {
-					q = failed
+			if q == nil && name == "queue.remove" && !unqueue.GetRun() {
+				if entry := queue.translating(id); entry.GetTranslation() != nil && entry.Translation.Result == "" {
+					q = entry
 				}
 			}
 			manage := g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE

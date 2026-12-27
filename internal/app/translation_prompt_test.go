@@ -10,12 +10,13 @@ import (
 )
 
 func protectText(s string, files []*apppb.Attachment) (string, func(string) (string, error)) {
-	masked, _, restore := maskText(s, files)
+	parts, _ := verbatimSpans(s, files)
+	masked, _, restore := protectSpans(s, files, literalSpans(s, "zh", parts), false, nil)
 	return masked, restore
 }
 
 func maskMarkdown(s string) (string, []string, func(string) (string, error)) {
-	return markdownParts(s).mask(s, new(string))
+	return markdownParts(s, "en").mask(s, new(string))
 }
 
 func protectMarkdown(s string) (string, func(string) (string, error)) {

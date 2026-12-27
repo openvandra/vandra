@@ -23,11 +23,8 @@ export const ja = {
   "translation.by": "翻訳元は {provider}（{model}）です",
   "translation.delivering": "エージェントに送信中…",
   "translation.hold":
-    "設定の変更は未送信の翻訳にも適用されます。翻訳をオフにすると下書きが残り、編集や原文の送信ができます。",
-  "translation.unsent": "未送信",
+    "設定の変更は未送信の翻訳にも適用されます。翻訳をオフにすると下書きが残り、入力欄に移すか原文を送信できます。",
   "translation.unsentAt": "{position} 件目は未送信です",
-  "translation.updated":
-    "下書きが更新されました。変更を保存する前に、以下の最新版を確認してください。",
   "translation.originalChoice": "翻訳せずに送信するには原文の送信を選んでください。",
   "translation.unknown": "送信を確認できません。再送する前に会話を確認してください。",
   "translation.rejected": "操作を適用できません。翻訳設定を確認するか再読み込みしてください。",
@@ -1585,8 +1582,6 @@ export const ja = {
   "queue.less": "表示を縮小",
   "queue.manage": "キューの管理",
   "queue.move": "メッセージ {position} を移動",
-  "queue.editLimit":
-    "別のメッセージを編集するには、編集中のものを1件保存またはキャンセルしてください。",
   "queue.moveToComposer": "入力欄に移す",
   "queue.edit": "編集",
   "queue.sendNow": "今すぐ送信",

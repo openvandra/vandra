@@ -132,7 +132,7 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 		return err
 	}
 	if !m.Run {
-		q, err = a.editableQueue(q, s, m.Id)
+		q, err = a.restoreForRemoval(q, s, m.Id)
 		if err != nil {
 			return err
 		}

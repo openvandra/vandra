@@ -26,7 +26,6 @@ import {
 import { APP } from "../node/network.ts";
 import { type GuestIdentity, guestIdentityOptions } from "./guestIdentity.ts";
 import { guestPaths, sameKey, shareId } from "./guestModel.ts";
-import { forgetSharedEdits } from "./translationEdits.ts";
 
 export async function dialShare(
   identity: GuestIdentity,
@@ -187,7 +186,6 @@ export class GuestConnection {
     void this.#state?.close();
   }
   #end() {
-    forgetSharedEdits(this.shared);
     this.#set({ ...this.#snapshot, state: "ended" });
     this.close();
   }

@@ -1,11 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import { dialGuest, dialGuestRelay, KeywireError, Roster } from "@openvandra/keywire";
-import { DOMAIN, QueuedMessageSchema, SharedSchema } from "@vandra/app";
+import { DOMAIN, SharedSchema } from "@vandra/app";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Device } from "../node/device.ts";
 import { dialShare, GuestConnection, GuestConnections } from "./guestConnection.ts";
 import { bytes, genesis, inviteFixture, network, now, shareFixture } from "./guestTestFixture.ts";
-import { beginEdit, currentEdits, editKey, sharedEditNode } from "./translationEdits.ts";
 
 vi.mock("@openvandra/keywire", async (original) => ({
   ...(await original<typeof import("@openvandra/keywire")>()),
@@ -132,20 +131,16 @@ test("a share ends on the Node's answer or a token refused before dialing; a fai
   });
   vi.mocked(dialGuest).mockRejectedValue(new Error("offline"));
   vi.mocked(dialGuestRelay).mockRejectedValue(new Error("offline"));
-  const key = editKey(sharedEditNode(shared), "synthetic-session", 2n);
-  beginEdit(key, create(QueuedMessageSchema, { id: 2n, translation: { attempt: "first" } }));
   const offline = new GuestConnection(shared, identity);
   await vi.waitFor(() => expect(dialGuestRelay).toHaveBeenCalled());
   expect(offline.snapshot().state).not.toBe("ended");
   offline.close();
-  expect(currentEdits().has(key)).toBe(true);
 
   vi.mocked(dialGuest).mockRejectedValue(new KeywireError("share-ended"));
   vi.mocked(dialGuestRelay).mockClear();
   const ended = new GuestConnection(shared, identity);
   await vi.waitFor(() => expect(ended.snapshot().state).toBe("ended"));
   expect(ended.client?.state).toBe("closed");
-  expect(currentEdits().has(key)).toBe(false);
   // The Node's answer on the direct path is final: no relay is tried.
   expect(dialGuestRelay).not.toHaveBeenCalled();
 

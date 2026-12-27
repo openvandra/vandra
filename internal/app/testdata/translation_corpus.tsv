@@ -335,3 +335,11 @@ in	| Step | Command |\n| :--- | ---: |\n| Pull | `git pull` |\n| Open | /login |
 bad	检查工单0012	Check ticket 12
 bad	检查编号 0012B	Check the ID
 out	检查 #A1/config.json	Check #A1/config.json
+out	检查工单编号为 21ST	Check ticket ID 21ST
+out	检查工单编号为 21st	Check ticket ID 21st
+bad	检查工单编号为 21ST	Check ticket ID 21
+bad	检查工单编号为 21st	Check ticket ID 21
+in	the 1st item	第 1 项
+in	Check the 1st, 2nd, 3rd, 11th, 14th and 21st	检查第 1、2、3、11、14 和 21 项
+in	Check ticket 21ST	检查工单 21ST
+out	检查：/src/app.go	Check: /src/app.go

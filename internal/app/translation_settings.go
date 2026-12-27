@@ -82,18 +82,19 @@ func (a *App) changeTranslation(q *sessionQueue, s *apppb.Session, settings *app
 }
 
 // Give a held draft a fresh revision even when translation is off. A stale
-// "Send original" from another device cannot release an edited message.
+// "Send original" from another device cannot release a later revision.
 func heldDraft(s *apppb.TranslationSettings) *apppb.TranslationDraft {
 	return &apppb.TranslationDraft{Settings: s, Held: true, Attempt: uri.NewID().String()}
 }
 
-// Editing or discarding a failed entry works in the same transaction as
-// returning it from starting or steering. Never take back an active send.
-func (a *App) editableQueue(q *sessionQueue, s *apppb.Session, id int64) (*sessionQueue, error) {
+// Restore an unsent draft and remove it in the same transaction. A ready
+// result may already be on its way to the agent.
+func (a *App) restoreForRemoval(q *sessionQueue, s *apppb.Session, id int64) (*sessionQueue, error) {
 	m := q.translating(id)
-	if !m.GetTranslation().GetFailed() {
+	if m.GetTranslation() == nil || m.Translation.Result != "" {
 		return q, nil
 	}
+	a.cancelTranslation(m)
 	m.Translation = heldDraft(q.index.Translation)
 	q.index.Paused = true
 	if err := a.changeTranslation(q, s, q.index.Translation); err != nil {

@@ -59,7 +59,7 @@ func opaqueRange(n ast.Node, s string) textSpan {
 	return p
 }
 
-func withoutBlocks(s string, blocks []textSpan) string {
+func withoutSpans(s string, blocks []textSpan) string {
 	if len(blocks) == 0 {
 		return s
 	}
@@ -213,7 +213,7 @@ func (plan *markdownTemplate) references(s string, start, end int) {
 	}
 }
 
-func markdownParts(s string) markdownTemplate {
+func markdownParts(s, language string) markdownTemplate {
 	source := []byte(s)
 	doc := replyMarkdown.Parse(text.NewReader(source))
 	var plan markdownTemplate
@@ -276,7 +276,11 @@ func markdownParts(s string) markdownTemplate {
 			continue
 		}
 		leaf := s[start:end]
-		for _, part := range literalSpans(leaf, nil) {
+		parts, open := verbatimSpans(leaf, nil)
+		if open != "" {
+			parts = append(parts, textSpan{len(leaf) - len(open), len(leaf)})
+		}
+		for _, part := range literalSpans(leaf, language, parts) {
 			plan.fixed = append(plan.fixed, textSpan{start + part.start, start + part.end})
 		}
 		for _, m := range markdownPunctuation.FindAllStringIndex(leaf, -1) {
@@ -308,10 +312,10 @@ func (src markdownTemplate) mask(s string, prose *string) (string, []string, fun
 		if strings.HasPrefix(strings.TrimSpace(reply), "/") && !strings.HasPrefix(strings.TrimSpace(masked), "/") {
 			return "", errChangedMarkdown
 		}
-		dst := markdownParts(result)
+		dst := markdownParts(result, "")
 		// Match only restored source placeholders so translated prose like "3 次/天" does not add a cell literal.
 		dst.indexCells(result, placed)
-		*prose = withoutBlocks(result, dst.opaque)
+		*prose = withoutSpans(result, dst.opaque)
 		return src.reconcile(s, result, dst)
 	}
 }

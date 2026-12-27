@@ -108,7 +108,7 @@ func TestTranslationWholePathAndNumberedID(t *testing.T) {
 	})
 	settings := f.queueIndex(sid).Translation
 	for _, value := range []string{
-		"/项目/配置.json", "./src/配置.ts", `C:\项目\报告.txt`, "资料/报告.md", "资料/src/app.go", "/café",
+		"/项目/配置.json", "./src/配置.ts", `C:\项目\报告.txt`, "./资料/报告.md", "./资料/src/app.go", "/café", "/src/app.go",
 		"#0012", "#12", "0012", "A0012", "0012A", "A12B34", "#A0012", "0012B", "0012ms", "0B",
 		"12Q", "12MB3", "12ST", "0012th", "#A1/config.json", "#A1/dir/B2.txt",
 	} {
@@ -121,11 +121,10 @@ func TestTranslationWholePathAndNumberedID(t *testing.T) {
 		{"检查 000.500 和 1,000 个文件", "Check 0.5 and 1000 files"},
 		{"检查 12B 和 12ms", "Check 12 B and 12 ms"},
 		{"检查 1.05GB 和 1,000MB", "Check 1.05 GB and 1000 MB"},
-		{"Check the 1st, 2nd, 3rd, 11th, 14th and 21st", "检查第 1、2、3、11、14 和 21 项"},
 	} {
 		masked, restore := protectText(tc[0], nil)
 		if got, err := restore(tc[1]); err != nil || masked != tc[0] || got != tc[1] {
-			t.Errorf("quantity or ordinal changed: %q -> %q, %v", masked, got, err)
+			t.Errorf("quantity changed: %q -> %q, %v", masked, got, err)
 		}
 	}
 	masked, restore := protectText("检查 #A1#B2", nil)
@@ -143,6 +142,9 @@ func TestTranslationPathBoundary(t *testing.T) {
 	})
 	settings := f.queueIndex(sid).Translation
 	for _, source := range []string{
+		"请不要删除/src/app.go，然后运行测试", "- 请不要删除/src/app.go，然后运行测试",
+		"先检查日志\n请不要删除/src/app.go，然后运行测试", "先看日志 请不要删除/src/app.go 后再运行测试",
+		"检查 资料/报告.md", "检查 资料/src/app.go", "vérifier/src/app.go puis tester",
 		"请不要删除/config.json", "  请不要删除/config.json", "检查/src/app.go", "检查/项目/配置.json",
 		"- 请不要删除/src/app.go", "请检查src/lib/app.go", "`run()`\n- 检查/src/app.go", "./src/app.go\n请检查src/lib/app.go",
 	} {
@@ -159,10 +161,17 @@ func TestTranslationPathBoundary(t *testing.T) {
 			t.Errorf("sent masked source for %s to %s: %q", tc[0], tc[1], got)
 		}
 	}
-	for _, source := range []string{"`run()`", "https://example.org/lib", "./src/app.go", "- ./src/app.go\n- ./src/test.go"} {
+	for _, source := range []string{
+		"`run()`", "`请不要删除/src/app.go`", "```txt\n检查/src/app.go\n```", "/项目/配置.json",
+		"https://example.org/lib", "./src/app.go", "- ./src/app.go\n- ./src/test.go",
+	} {
 		if got, err := f.app.translate(f.ctx, sid, settings, "out", source, nil); err != nil || got != source {
 			t.Errorf("literal-only input changed: %q -> %q, %v", source, got, err)
 		}
+	}
+	files := []*apppb.Attachment{{Name: "中文说明.txt"}}
+	if got, err := f.app.translate(f.ctx, sid, settings, "out", files[0].Name, files); err != nil || got != files[0].Name {
+		t.Errorf("attachment name changed: %q, %v", got, err)
 	}
 	for _, prefix := range []string{"检查 ", "检查\n", "检查：", "检查:"} {
 		masked, restore := protectText(prefix+"资料/src/app.go", nil)

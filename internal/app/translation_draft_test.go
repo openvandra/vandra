@@ -75,28 +75,6 @@ func TestTranslationCancelStartsUrgentCompact(t *testing.T) {
 	}
 }
 
-func TestTranslationEditedCarriedDraft(t *testing.T) {
-	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "", errTranslation })
-	f.stop()
-	f.must("session.send", send("first"))
-	f.must("session.send", send("旧稿"))
-	entry := f.queue(sid)[0]
-	entry.Messages = []string{"ask"}
-	entry.Translation.Result = "Old"
-	entry.Translation.Positions = []uint32{2}
-	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
-		return putMessage(tx, queueCollection(sid), turnID(entry.Id), entry)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	edit := &apppb.EditQueued{SessionId: sid, Id: entry.Id, Text: "新稿", Attempt: entry.Translation.Attempt}
-	f.must("queue.edit", edit)
-	updated := f.queue(sid)[0]
-	if !stoppedDraft(updated) || !f.queueIndex(sid).Paused || updated.Translation.Result != "" || len(updated.Translation.Positions) != 0 || updated.Translation.Attempt == edit.Attempt || len(updated.Messages) != 1 {
-		t.Fatal("edit retained the old translation or dropped the carried ask")
-	}
-}
-
 func TestTranslationSameLanguageRequiresConsent(t *testing.T) {
 	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return "", errTranslation })
 	f.stop()

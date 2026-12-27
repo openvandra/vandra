@@ -12904,7 +12904,6 @@ type EditQueued struct {
 	// text may be empty if the message has attachments. The same text and
 	// queue size limits apply as when sending.
 	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	Attempt       string `protobuf:"bytes,4,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12956,13 +12955,6 @@ func (x *EditQueued) GetId() int64 {
 func (x *EditQueued) GetText() string {
 	if x != nil {
 		return x.Text
-	}
-	return ""
-}
-
-func (x *EditQueued) GetAttempt() string {
-	if x != nil {
-		return x.Attempt
 	}
 	return ""
 }
@@ -30393,14 +30385,13 @@ const file_vandra_app_v1_app_proto_rawDesc = "" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x10\n" +
 	"\x03run\x18\x03 \x01(\bR\x03run\x127\n" +
 	"\bdecision\x18\x04 \x01(\v2\x1b.vandra.app.v1.FlowDecisionR\bdecision\x12)\n" +
-	"\x10original_attempt\x18\x05 \x01(\tR\x0foriginalAttempt\"q\n" +
+	"\x10original_attempt\x18\x05 \x01(\tR\x0foriginalAttempt\"W\n" +
 	"\n" +
 	"EditQueued\x12%\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\x03R\x02id\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\x12\x18\n" +
-	"\aattempt\x18\x04 \x01(\tR\aattempt\"G\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"G\n" +
 	"\fReorderQueue\x12%\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\b\xc0\xf3\x18\x01\xc8\xf3\x18\x01R\asession\x12\x10\n" +

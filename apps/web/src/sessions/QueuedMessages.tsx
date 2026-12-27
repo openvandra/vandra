@@ -24,13 +24,7 @@ import { MessagePartyTitle } from "./MessageParties.tsx";
 import { messageEnvelope } from "./messageEnvelope.ts";
 import { queuedImages, queueThumbs } from "./queuedAttachments.ts";
 import { queuedRefs } from "./queuedRefs.ts";
-import { QueueEditor, useTranslationEdits } from "./Translation.tsx";
-import { canSendOriginal, needsOriginalChoice } from "./translationEdits.ts";
-
-// Queue actions refer to the revision displayed in the dialog.
-function rowId(entry: QueuedMessage) {
-  return entry.translation ? `${entry.id}:${entry.translation.attempt}` : String(entry.id);
-}
+import { canSendOriginal, needsOriginalChoice } from "./translation.ts";
 
 // QueuedMessages shows what was sent during a turn and waits for it to end,
 // to edit in place or back in the composer, reorder, drop, or send now:
@@ -60,10 +54,8 @@ export function QueuedMessages({
   onLoad: (text: string, attachments: SentFile[]) => void;
 }) {
   const [error, setError] = useState("");
-  const edits = useTranslationEdits(session.id);
   const srcs = useImageSources(queuedImages(queue.flatMap((q) => q.attachments)));
   if (queue.length === 0) return null;
-  const byId = new Map(queue.map((entry) => [rowId(entry), entry]));
   const idle = session.state === SessionState.IDLE;
   const sendOriginal = async (entry: QueuedMessage) => {
     if (!entry.translation || !canSendOriginal(entry, own)) return;
@@ -80,13 +72,11 @@ export function QueuedMessages({
     }
   };
   const act = async (id: string, run: boolean) => {
-    const entry = byId.get(id);
-    if (!entry) return;
-    if (run && needsOriginalChoice(entry)) {
+    if (run && queue.some((q) => String(q.id) === id && needsOriginalChoice(q))) {
       setError(t("translation.originalChoice"));
       return;
     }
-    const out = await commands.unqueue(session.id, entry.id, run);
+    const out = await commands.unqueue(session.id, BigInt(id), run);
     if (out.accepted && out.result) {
       const result = decodeUnqueueResult(out.result);
       if (result.deferred) {
@@ -96,10 +86,20 @@ export function QueuedMessages({
     }
     setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
   };
+  const save = async (id: string, text: string) => {
+    // The row showed its mentions by name: the edit gets their tags back.
+    const was = queue.find((q) => String(q.id) === id)?.text ?? "";
+    const out = await commands.editQueued(session.id, BigInt(id), queuedRefs(was).restore(text));
+    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
+  const edit = async (id: string) => {
+    const message = queue.find((q) => String(q.id) === id);
+    if (!message) return;
+    const out = await unqueueForEdit(commands, session.id, message, onLoad);
+    setError(out.accepted ? "" : t("command.rejected", { message: out.message }));
+  };
   const reorder = async (ids: string[]) => {
-    const order = ids.flatMap((id) => byId.get(id)?.id ?? []);
-    if (order.length !== ids.length) return;
-    const out = await commands.reorderQueue(session.id, order);
+    const out = await commands.reorderQueue(session.id, ids.map(BigInt));
     if (out.accepted && out.result) {
       const result = decodeUnqueueResult(out.result);
       if (result.deferred) {
@@ -112,30 +112,6 @@ export function QueuedMessages({
   return (
     <div className="grid grid-cols-1 gap-2">
       {error && <PrivateError>{error}</PrivateError>}
-      {edits.full && <PrivateError role="alert">{t("queue.editLimit")}</PrivateError>}
-      {queue.map((entry) => {
-        const edit = edits.get(entry.id);
-        return (
-          edit && (
-            <QueueEditor
-              key={edit.key}
-              client={client}
-              session={session.id}
-              entry={entry}
-              edit={edit}
-              plain={
-                entry.translation
-                  ? undefined
-                  : {
-                      save: (text) => commands.editQueued(session.id, entry.id, text),
-                      move: (text) =>
-                        unqueueForEdit(commands, session.id, { ...entry, text }, onLoad),
-                    }
-              }
-            />
-          )
-        );
-      })}
       {queue.map(
         (entry, index) =>
           entry.translation &&
@@ -154,11 +130,9 @@ export function QueuedMessages({
             </div>
           ),
       )}
-      {/* The built-in manager clears its editor before saving. Both entry points
-          delegate to the row editor so a rejection keeps the input. */}
       <ComposerQueue
         items={queue.map((q) => ({
-          id: rowId(q),
+          id: String(q.id),
           ...(q.command?.kind.case === "compact"
             ? {
                 text: t("queue.compact"),
@@ -168,8 +142,22 @@ export function QueuedMessages({
             : q.watch
               ? { text: q.watch.name, editable: false }
               : queuedText(q.text)),
-          ...(q.translation?.held || q.translation?.failed
-            ? { from: t("translation.unsent") }
+          ...(q.translation
+            ? {
+                editable: false,
+                from: (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="max-w-full"
+                    title={t("queue.moveToComposer")}
+                    onClick={() => void edit(String(q.id))}
+                  >
+                    <span className="truncate">{t("queue.moveToComposer")}</span>
+                  </Button>
+                ),
+              }
             : {}),
           ...(q.guest
             ? { time: `${q.guest.name}${q.guest.anonymous ? ` · ${t("guest.anonymous")}` : ""}` }
@@ -182,10 +170,8 @@ export function QueuedMessages({
         onRemove={(ids) => {
           for (const id of ids) void act(id, false);
         }}
-        onEdit={(id) => {
-          const entry = byId.get(id);
-          if (entry) edits.open(entry);
-        }}
+        onEdit={(id) => void edit(id)}
+        onSaveEdit={(id, text) => void save(id, text)}
         {...(canReorder ? { onReorder: (ids: string[]) => void reorder(ids) } : {})}
         labels={queueLabels()}
       />

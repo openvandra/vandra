@@ -24,7 +24,7 @@ type translationPool struct {
 	users int
 }
 
-// A stopped draft remains editable in the queue. It has no active
+// A stopped draft remains in the queue. It has no active
 // attempt until a person explicitly runs that entry again.
 func stoppedDraft(e *apppb.QueuedMessage) bool {
 	return e.GetTranslation().GetHeld()
@@ -43,7 +43,7 @@ func (q *sessionQueue) translating(id int64) *apppb.QueuedMessage {
 }
 
 // Await only the selected entry. Its durable id survives restoration of
-// rejected steers, while an edit or explicit retry gets a new attempt.
+// rejected steers, while an explicit retry gets a new attempt.
 func (a *App) awaitText(ctx context.Context, q *sessionQueue, e *apppb.QueuedMessage) bool {
 	d := e.GetTranslation()
 	if d == nil || e.Text == "" || d.Result != "" && proto.Equal(q.index.Translation, d.Settings) {

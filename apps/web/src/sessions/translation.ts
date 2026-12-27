@@ -1,4 +1,4 @@
-import type { TranslationCopy } from "@vandra/app";
+import type { Guest, QueuedMessage, TranslationCopy } from "@vandra/app";
 import type { Entry } from "./model.ts";
 import type { MdNode } from "./refMarkdown.ts";
 
@@ -92,3 +92,14 @@ export function passiveMarkdown(tree: MdNode) {
   }
 }
 export const remarkPassiveMarkdown = () => passiveMarkdown;
+
+export function needsOriginalChoice(entry: QueuedMessage) {
+  if (!entry.translation?.held) return false;
+  const settings = entry.translation.settings;
+  const base = (language: string) => language.toLowerCase().split("-")[0];
+  return !settings || base(settings.mine) === base(settings.ai);
+}
+
+export function canSendOriginal(entry: QueuedMessage, own?: (guest: Guest | undefined) => boolean) {
+  return needsOriginalChoice(entry) && (!own || own(entry.guest));
+}
