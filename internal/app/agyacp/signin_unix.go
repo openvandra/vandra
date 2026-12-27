@@ -35,7 +35,7 @@ var (
 
 // agy can echo the authorization code and tokens in diagnostics. Only a
 // verified link following the verification prompt may leave this process.
-func loginFailure(stderr *cappedBuffer, fallback string) *apppb.PluginAccountSignInResult {
+func loginFailure(stderr *cappedBuffer, fallback, submitted string) *apppb.PluginAccountSignInResult {
 	res := &apppb.PluginAccountSignInResult{Problem: fallback}
 	if stderr.over {
 		return res
@@ -43,8 +43,11 @@ func loginFailure(stderr *cappedBuffer, fallback string) *apppb.PluginAccountSig
 	message := ansiPattern.ReplaceAllString(stderr.buf.String(), "")
 	if loc := verificationRequired.FindStringIndex(message); loc != nil {
 		res.Problem = errSignInVerification
-		if candidate := extractURLCandidate(message[loc[1]:]); app.ValidProviderSignInURL(candidate) {
-			res.VerificationUrl = strings.Clone(candidate)
+		for field := range strings.FieldsSeq(message[loc[1]:]) {
+			if candidate := trimURLField(field); app.ValidProviderVerificationURL(candidate, submitted) {
+				res.VerificationUrl = strings.Clone(candidate)
+				break
+			}
 		}
 	} else if rejectedCode.MatchString(message) {
 		res.Problem = errSignInRejectedCode
@@ -107,8 +110,8 @@ func (a *Agent) runSignInProcess(
 	stop := context.AfterFunc(lctx, tree.Kill)
 	defer stop()
 
-	waitCh := make(chan error, 1)
-	go func() { waitCh <- cmd.Wait() }()
+	waitCh := make(chan bool, 1)
+	go func() { waitCh <- cmd.Wait() == nil }()
 
 	type urlEvent struct {
 		url     string
@@ -134,6 +137,7 @@ func (a *Agent) runSignInProcess(
 		_ = pr.Close()
 	}
 
+	var code string
 	// Wait has joined the stderr writer when finish returns.
 	failed := func(fallback string) *apppb.PluginAccountSignInResult {
 		if lctx.Err() != nil {
@@ -142,7 +146,7 @@ func (a *Agent) runSignInProcess(
 		if fallback == errSignInInvalidURL {
 			return &apppb.PluginAccountSignInResult{Problem: fallback}
 		}
-		return loginFailure(stderr, fallback)
+		return loginFailure(stderr, fallback, code)
 	}
 
 	var authURL string
@@ -211,9 +215,9 @@ func (a *Agent) runSignInProcess(
 	}
 	_ = stdin.Close()
 
-	waitErr := <-waitCh
+	succeeded := <-waitCh
 	finish(true)
-	if !stop() || waitErr != nil {
+	if !stop() || !succeeded {
 		return failed(errSignInExchange)
 	}
 	return nil
@@ -226,8 +230,12 @@ func readSignInURL(r io.Reader) (authURL, problem string) {
 	br := bufio.NewReader(io.LimitReader(r, maxSignInOutput))
 	for {
 		line, err := br.ReadString('\n')
-		cleaned := strings.TrimSpace(ansiPattern.ReplaceAllString(line, ""))
-		if candidate := extractURLCandidate(cleaned); candidate != "" {
+		for field := range strings.FieldsSeq(ansiPattern.ReplaceAllString(line, "")) {
+			candidate := trimURLField(field)
+			lower := strings.ToLower(candidate)
+			if !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") {
+				continue
+			}
 			if !app.ValidProviderSignInURL(candidate) {
 				return "", errSignInInvalidURL
 			}
@@ -239,16 +247,8 @@ func readSignInURL(r io.Reader) (authURL, problem string) {
 	}
 }
 
-func extractURLCandidate(line string) string {
-	for _, field := range strings.Fields(line) {
-		trimmed := strings.TrimLeft(field, `(<[{"'`)
-		trimmed = strings.TrimRight(trimmed, `.,;:!?)]}>"'`)
-		lower := strings.ToLower(trimmed)
-		if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
-			return trimmed
-		}
-	}
-	return ""
+func trimURLField(field string) string {
+	return strings.TrimRight(strings.TrimLeft(field, `(<[{"'`), `.,;:!?)]}>"'`)
 }
 
 func sanitizeSignInCode(raw string) (string, bool) {

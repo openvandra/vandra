@@ -3,9 +3,13 @@
 package agyacp
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"syscall"
+	"time"
 )
 
 const (
@@ -15,10 +19,73 @@ const (
 	movingTokens         = ".login-moving"
 	previousTokens       = ".login-prev"
 	discardedTokens      = ".login-discard"
-	tokenLink            = ".login-link"
 )
 
 var tokenNames = [...]string{unifiedTokenFile, oauthTokenFile}
+
+// Plugin generations overlap during an upgrade. Lock the account directory
+// itself so no lock file can be moved with a credential or staging HOME.
+func tryAccountLock(dir string, mode int) (*os.File, error) {
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), mode|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errAccountBusy
+		}
+		return nil, err
+	}
+	// A concurrent deletion can leave a waiter on an unlinked inode.
+	held, statErr := f.Stat()
+	current, pathErr := os.Lstat(dir)
+	if statErr != nil || pathErr != nil || !os.SameFile(held, current) {
+		_ = f.Close()
+		return nil, errAccountBusy
+	}
+	return f, nil
+}
+
+func lockAccountDir(ctx context.Context, dir string, mode int) (*os.File, error) {
+	limit, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	for limit.Err() == nil {
+		lock, err := tryAccountLock(dir, mode)
+		if err == nil && mode == syscall.LOCK_SH {
+			err = checkAccountRead(lock)
+			if err == nil {
+				return lock, nil
+			}
+			_ = lock.Close()
+			if !errors.Is(err, errRecoveryNeeded) {
+				return nil, err
+			}
+			// Never wait for a writer while holding a shared lock. If a
+			// different reader wins recovery, retry as a reader too.
+			lock, err = tryAccountLock(dir, syscall.LOCK_EX)
+			if err == nil {
+				_, err = recoverLogin(lock)
+				_ = lock.Close()
+				if err != nil {
+					return nil, err
+				}
+				continue
+			}
+		}
+		if !errors.Is(err, errAccountBusy) {
+			return lock, err
+		}
+		select {
+		case <-limit.Done():
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, errAccountBusy
+}
 
 // The empty unified-session sidecar is not a credential. Check both real
 // names even if agy would ignore one of them in this version.
@@ -40,49 +107,36 @@ func tokenFiles(dir string) ([]os.FileInfo, error) {
 	return files, nil
 }
 
-// A refresh may replace either file by rename. Prefer the most recently
-// modified nonempty file, with unified first on a tie. Where both names
-// already exist, make them refer to the same inode so even an older agy
-// reads the renewal. Never copy the contents or invent a second name.
+func hasToken(files []os.FileInfo) bool {
+	return slices.ContainsFunc(files, func(file os.FileInfo) bool { return file.Size() > 0 })
+}
+
+// Only agy knows which of two existing names to use. An atomic refresh
+// can split a hard link, and neither timestamps nor inodes tell us why.
 func prepareTokens(dir string) (bool, error) {
 	files, err := tokenFiles(dir)
-	if err != nil || len(files) == 0 {
+	if err != nil || !hasToken(files) {
 		return false, err
 	}
-	best := files[0]
-	if len(files) == 2 && !os.SameFile(best, files[1]) {
-		other := files[1]
-		if best.Size() == 0 || other.Size() > 0 && other.ModTime().After(best.ModTime()) {
-			best, other = other, best
-		}
-		if best.Size() == 0 {
-			return false, nil
-		}
-		root, err := os.OpenRoot(dir)
-		if err != nil {
-			return false, err
-		}
-		defer func() { _ = root.Close() }()
-		if err := root.Link(best.Name(), tokenLink); err != nil {
-			return false, err
-		}
-		defer func() { _ = root.Remove(tokenLink) }()
-		linked, err := root.Lstat(tokenLink)
-		if err != nil {
-			return false, err
-		}
-		current, err := root.Lstat(other.Name())
-		if err != nil {
-			return false, err
-		}
-		if !os.SameFile(linked, best) || !os.SameFile(current, other) || !current.ModTime().Equal(other.ModTime()) {
-			return false, errors.New("agy-acp: credential changed during refresh")
-		}
-		if err := root.Rename(tokenLink, other.Name()); err != nil {
+	if len(files) == 1 {
+		if err := linkToken(dir, files[0].Name()); err != nil {
 			return false, err
 		}
 	}
-	return best.Size() > 0, nil
+	return true, nil
+}
+
+func linkToken(dir, source string) error {
+	missing := unifiedTokenFile
+	if source == unifiedTokenFile {
+		missing = oauthTokenFile
+	}
+	err := os.Link(filepath.Join(dir, source), filepath.Join(dir, missing))
+	if errors.Is(err, os.ErrExist) {
+		// A running agy published its renewal first.
+		return nil
+	}
+	return err
 }
 
 // A directory rename publishes the complete backup (even an empty one for
@@ -124,7 +178,7 @@ func restoreTokens(dir string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	if err := root.Remove(tokenLink); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := root.RemoveAll(discardedTokens); err != nil {
 		return err
 	}
 	complete, err := verifyRealDirChain(dir, previousTokens)
@@ -186,20 +240,4 @@ func restoreTokens(dir string) error {
 		}
 	}
 	return root.Remove(movingTokens)
-}
-
-// Concurrent probes and cached runtime users must not race each other to
-// reconcile a pair, or recover the backup while sign-in is verifying it.
-func (a *Agent) prepareAccountTokens(id string, verifying bool) (bool, error) {
-	exists, err := verifyRealDirChain(a.dir, "accounts", id, "home", ".gemini", "antigravity-cli")
-	if err != nil || !exists {
-		return false, err
-	}
-	dir := filepath.Join(a.dir, "accounts", id, "home", ".gemini", "antigravity-cli")
-	if !verifying {
-		if err := restoreTokens(dir); err != nil {
-			return false, err
-		}
-	}
-	return prepareTokens(dir)
 }

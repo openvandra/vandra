@@ -11,6 +11,14 @@ import (
 	"github.com/openvandra/vandra/internal/apppb"
 )
 
+func loginReady(dir string) bool {
+	if ok, err := verifyRealDirChain(dir, "home", ".gemini", "antigravity-cli"); err != nil || !ok {
+		return false
+	}
+	ok, err := prepareTokens(filepath.Join(dir, "home", ".gemini", "antigravity-cli"))
+	return err == nil && ok
+}
+
 func (a *Agent) installLogin(ctx context.Context, id, dir, staging, email string) (*apppb.PluginAccountProbeResult, string) {
 	a.dropRuntime(id)
 	target, err := ensureDirChain(dir, "home", ".gemini", "antigravity-cli")
@@ -30,7 +38,7 @@ func (a *Agent) installLogin(ctx context.Context, id, dir, staging, email string
 		return nil, errSignInFailed
 	}
 	next, err := tokenFiles(filepath.Join(dir, from))
-	if err != nil || len(next) == 0 {
+	if err != nil || !hasToken(next) {
 		return nil, errSignInNoCredFile
 	}
 
@@ -61,10 +69,7 @@ func (a *Agent) installLogin(ctx context.Context, id, dir, staging, email string
 		if restoreTokens(target) != nil {
 			return nil, errSignInRollbackFailed
 		}
-		if ctx.Err() != nil {
-			return nil, errSignInCanceled
-		}
-		return nil, errSignInFailed
+		return nil, signInProblem(ctx, nil).GetProblem()
 	}
 	for _, file := range next {
 		src := filepath.Join(from, file.Name())
@@ -75,10 +80,10 @@ func (a *Agent) installLogin(ctx context.Context, id, dir, staging, email string
 	if hook := a.onAfterTokenSwap; hook != nil && hook(ctx, id) != nil {
 		return rollback()
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || !loginReady(dir) {
 		return rollback()
 	}
-	result, err := a.accountProbe(ctx, id, false, true)
+	result, err := a.probeLocked(ctx, id, false)
 	if err != nil || result.GetSignedOut() || !strings.EqualFold(email, result.GetAccount().GetEmail()) || ctx.Err() != nil {
 		return rollback()
 	}

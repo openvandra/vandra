@@ -84,13 +84,12 @@ type Agent struct {
 	onBeforeInit         func(id string)
 	onBeforeDeleteRemove func(id string)
 	onAfterTokenSwap     func(ctx context.Context, id string) error
-	onBeforeProbeRead    func(id string)
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
 	signing  map[string]context.CancelFunc // provider IDs currently in AccountSignIn
 	deleting map[string]bool               // provider IDs currently being deleted
-	initWait map[string]chan struct{}      // per-account initialization and status barrier
+	initWait map[string]chan struct{}      // runtime construction in progress
 	signInWG sync.WaitGroup                // active AccountSignIn calls
 	closed   bool
 }

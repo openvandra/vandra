@@ -245,6 +245,7 @@ func TestProviderVerificationLinkOnlyOnStdout(t *testing.T) {
 		show      bool
 	}{
 		{"verification", link, true},
+		{"credential", link + "#refresh_token=synthetic", false},
 		{"wrong host", "https://accounts.google.com.example.org/?state=synthetic", false},
 		{"terminal escape", link + "\x1b[31m", false},
 	} {
@@ -356,8 +357,11 @@ func TestProviderVerificationWhileWaitingForInput(t *testing.T) {
 	defer func() { _ = writer.Close() }()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	var out bytes.Buffer
-	err := runProviderSignIn(ctx, t.TempDir(), "acct-1", reader, &out, io.Discard, cli)
+	var out, prompt bytes.Buffer
+	err := runProviderSignIn(ctx, t.TempDir(), "acct-1", reader, &out, &prompt, cli)
+	if !strings.HasSuffix(prompt.String(), "\n") {
+		t.Fatal("early completion left the terminal prompt open")
+	}
 	if err == nil || err.Error() != "account verification required" || !strings.Contains(out.String(), link) {
 		t.Fatal("verification failure should reach the terminal without waiting for a reply")
 	}

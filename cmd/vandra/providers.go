@@ -380,10 +380,13 @@ loop:
 		case *apppb.ProviderSignInEvent_Done:
 			doneSeen = true
 			_ = inW.Close()
+			if lineCh != nil {
+				_, _ = fmt.Fprintln(stderr)
+			}
 			if kind.Done.GetSignedIn() {
 				_, _ = fmt.Fprintln(stdout, "Signed in.")
 			} else {
-				if url := kind.Done.GetVerificationUrl(); app.ValidProviderSignInURL(url) {
+				if url := kind.Done.GetVerificationUrl(); app.ValidProviderVerificationURL(url, "") {
 					_, _ = fmt.Fprintf(stdout, "Verify your account, then sign in again:\n  %s\n", url)
 				}
 				return errors.New(plain(cmp.Or(kind.Done.GetProblem(), "sign-in failed")))

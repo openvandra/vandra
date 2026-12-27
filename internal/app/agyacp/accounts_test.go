@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openvandra/vandra/internal/app"
@@ -491,8 +492,7 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 	}
 }
 
-// signInDeadline lets a test expire the caller's deadline at the challenge,
-// independent of how long the login process takes to print its URL.
+// signInDeadline expires at a chosen point independent of subprocess timing.
 type signInDeadline struct {
 	context.Context
 	done chan struct{}
@@ -1328,13 +1328,43 @@ func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
 	}
 }
 
+func TestConcurrentReadersShareOneRuntime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, _ := newTestAgent(t, t.TempDir(), t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{})
+		p := accountProvider(uri.NewID().String())
+		release := make(chan struct{})
+		var starts atomic.Int32
+		a.onBeforeInit = func(string) {
+			starts.Add(1)
+			<-release
+		}
+		caller := ctx(t)
+		results := make(chan *accountRuntime, 2)
+		for range 2 {
+			go func() {
+				rt, err := a.runtimeFor(caller, p)
+				if err != nil {
+					t.Errorf("runtime lookup failed: %v", err)
+				}
+				results <- rt
+			}()
+		}
+		synctest.Wait()
+		close(release)
+		first, second := <-results, <-results
+		if first == nil || first != second || starts.Load() != 1 {
+			t.Fatalf("concurrent readers did not share one runtime, got %d initializations", starts.Load())
+		}
+	})
+}
+
 func TestDeleteInterleavedWithRuntimeInitAndDetachWithSignIn(t *testing.T) {
 	realHome := t.TempDir()
 	pluginDir := t.TempDir()
 	id := uri.NewID().String()
 	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
 
-	// Interleave runtimeForID with AccountDelete using channels (zero sleeps).
+	// Interleave runtimeFor with AccountDelete using channels (zero sleeps).
 	initEntered := make(chan struct{})
 	releaseInit := make(chan struct{})
 	a.onBeforeInit = func(got string) {
@@ -1346,13 +1376,13 @@ func TestDeleteInterleavedWithRuntimeInitAndDetachWithSignIn(t *testing.T) {
 
 	initErrCh := make(chan error, 1)
 	go func() {
-		_, err := a.runtimeForID(ctx(t), id, false)
+		_, err := a.runtimeFor(ctx(t), accountProvider(id))
 		initErrCh <- err
 	}()
 	<-initEntered
 
 	// Start AccountDelete while init is in progress; it sets deleting[id]=true
-	// and waits on initWait[id] before removing the directory.
+	// and waits for the directory lock before removing the directory.
 	delEnteredRemove := make(chan struct{})
 	releaseDelete := make(chan struct{})
 	a.onBeforeDeleteRemove = func(got string) {
@@ -1385,10 +1415,10 @@ func TestDeleteInterleavedWithRuntimeInitAndDetachWithSignIn(t *testing.T) {
 	if err := <-initErrCh; !errors.Is(err, errAccountBusy) {
 		t.Fatalf("init racing with delete returned %v, want errAccountBusy", err)
 	}
-	// While delete is mid-removal, a new runtimeForID must be rejected busy.
+	// While delete is mid-removal, a new runtimeFor must be rejected busy.
 	<-delEnteredRemove
-	if _, err := a.runtimeForID(ctx(t), id, false); !errors.Is(err, errAccountBusy) {
-		t.Fatalf("runtimeForID during delete removal = %v, want errAccountBusy", err)
+	if _, err := a.runtimeFor(ctx(t), accountProvider(id)); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("runtimeFor during delete removal = %v, want errAccountBusy", err)
 	}
 	close(releaseDelete)
 	if err := <-delErrCh; err != nil {
@@ -1431,49 +1461,78 @@ func TestDeleteInterleavedWithRuntimeInitAndDetachWithSignIn(t *testing.T) {
 	}
 	<-siDone
 	<-turnDone
-	if _, err := a2.runtimeForID(ctx(t), uri.NewID().String(), false); err == nil {
-		t.Fatal("runtimeForID succeeded after Detach")
+	if _, err := a2.runtimeFor(ctx(t), accountProvider(uri.NewID().String())); err == nil {
+		t.Fatal("runtimeFor succeeded after Detach")
 	}
 }
 
-func TestStopRestingDoesNotKillInFlightDiscovery(t *testing.T) {
+func TestAccountDiscoverySurvivesStopRestingAndAllowsTurns(t *testing.T) {
 	realHome := t.TempDir()
 	pluginDir := t.TempDir()
 	gateFile := filepath.Join(t.TempDir(), "discover-gate")
 	o := fakeOptions(t, googleTier)
-	o.Models = []string{"gemini-a", "gemini-b"}
 	o.GateModel = map[string]string{"gemini-b": gateFile}
 
-	a, _ := newTestAgent(t, pluginDir, realHome, o, fakeCLIConfig{})
 	id := uri.NewID().String()
-	rt, err := a.runtimeForID(ctx(t), id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	const email = "probe@example.com"
+	writeSyntheticToken(t, filepath.Join(pluginDir, "accounts", id, "home"), email, "synthetic")
+	a, _ := newTestAgent(t, pluginDir, realHome, o, fakeCLIConfig{})
 
+	probeCtx, cancel := context.WithCancel(ctx(t))
+	defer cancel()
 	discDone := make(chan error, 1)
 	go func() {
-		discDone <- rt.discoverModels(ctx(t), true)
+		probe, err := a.AccountProbe(probeCtx, id, true)
+		if err == nil && (probe.GetAccount().GetEmail() != email || len(probe.GetModels()) == 0) {
+			err = errors.New("probe did not return the signed-in account and its models")
+		}
+		discDone <- err
 	}()
 
-	// Wait until discovery enters activity and starts the ACP process.
-	deadline := time.Now().Add(5 * time.Second)
-	for !rt.acp.Busy() {
-		if time.Now().After(deadline) {
-			t.Fatal("discovery never marked runtime busy")
+	// fakeacp saves the chosen model before it waits on the gate. Busy
+	// alone could still mean the process is starting.
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+waitForGate:
+	for {
+		select {
+		case err := <-discDone:
+			t.Fatalf("probe finished before reaching the model gate: %v", err)
+		case <-probeCtx.Done():
+			t.Fatal("probe never reached the model gate")
+		case <-tick.C:
+			var kept struct {
+				Sessions map[string]struct{ Model string }
+			}
+			b, err := os.ReadFile(filepath.Join(o.Dir, "sessions.json"))
+			if err == nil && json.Unmarshal(b, &kept) == nil {
+				for _, session := range kept.Sessions {
+					if session.Model == "gemini-b" {
+						break waitForGate
+					}
+				}
+			}
 		}
-		time.Sleep(time.Millisecond)
 	}
 
-	// StopResting must NOT kill the in-flight discovery process.
 	if err := a.StopResting(ctx(t)); err != nil {
 		t.Fatal(err)
+	}
+	ref := app.SessionRef{ID: "turn", Cwd: t.TempDir(), Model: "gemini-a", Provider: accountProvider(id)}
+	out := &output{}
+	if err := a.Turn(ctx(t), ref, app.Prompt{Text: "hello"}, out); err != nil || out.account.GetEmail() != email {
+		t.Fatalf("turn on the probing account failed: %v", err)
+	}
+	select {
+	case err := <-discDone:
+		t.Fatalf("probe finished before releasing the model gate: %v", err)
+	default:
 	}
 	if err := os.WriteFile(gateFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-discDone; err != nil {
-		t.Fatalf("StopResting broke in-flight discoverModels: %v", err)
+		t.Fatalf("account discovery failed: %v", err)
 	}
 }
 
@@ -1565,8 +1624,10 @@ func TestSignInURLANSIPunctuationStatusParsingAndClearEmailOnSignOut(t *testing.
 	if err != nil || res1.GetSignedOut() || res1.GetAccount().GetEmail() != "alice@example.com" {
 		t.Fatalf("initial probe = %+v, %v", res1, err)
 	}
-	if err := os.Remove(tokPath); err != nil {
-		t.Fatal(err)
+	for _, name := range tokenNames {
+		if err := os.Remove(filepath.Join(filepath.Dir(tokPath), name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	res2, err := a.AccountProbe(ctx(t), id, false)
 	if err != nil || !res2.GetSignedOut() {
@@ -1583,119 +1644,82 @@ func TestSignInURLANSIPunctuationStatusParsingAndClearEmailOnSignOut(t *testing.
 	}
 }
 
-func TestReLoginPostSwapFailureAndCancelRollback(t *testing.T) {
-	realHome := t.TempDir()
-	pluginDir := t.TempDir()
-	writeSyntheticToken(t, realHome, "default@example.com", "default-tok")
-
-	id := uri.NewID().String()
-	acctHome := filepath.Join(pluginDir, "accounts", id, "home")
-	tokPath := writeSyntheticToken(t, acctHome, "same@example.com", "old-token-sentinel")
-	oldBytes, err := os.ReadFile(tokPath)
+func TestReLoginPostSwapRollback(t *testing.T) {
+	dir, id := t.TempDir(), uri.NewID().String()
+	home := filepath.Join(dir, "accounts", id, "home")
+	const email = "same@example.com"
+	path := writeSyntheticToken(t, home, email, "previous")
+	backup := filepath.Join(filepath.Dir(path), previousTokens, oauthTokenFile)
+	old, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Simulate post-swap probe failure ONLY on acctHome with the new token payload.
-	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
-		AuthURL:              "https://accounts.google.com/o/oauth2/v2/auth?state=rollback",
-		LoginEmail:           "same@example.com",
-		TokenPayload:         "new-token-v2",
-		FailStatusForHome:    acctHome,
-		FailStatusForPayload: "new-token-v2",
+	a, _ := newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{
+		LoginEmail:           email,
+		TokenPayload:         "replacement",
+		FailStatusForHome:    home,
+		FailStatusForPayload: "replacement",
 	})
+	checkRollback := func(caller context.Context, want string) {
+		t.Helper()
+		res, err := a.AccountSignIn(caller, id, email, fakeCode)
+		if err != nil || res.GetSignedIn() || res.GetProblem() != want {
+			t.Fatalf("post-swap failure = %+v, %v, want %q", res, err, want)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != string(old) {
+			t.Fatal("rollback lost the previous credential")
+		}
+		requireAbsent(t, filepath.Dir(backup))
+		if probe, err := a.AccountProbe(ctx(t), id, false); err != nil || probe.GetAccount().GetEmail() != email {
+			t.Fatalf("previous login unusable after rollback: %+v, %v", probe, err)
+		}
+	}
+	checkRollback(ctx(t), errSignInFailed)
 
-	res, err := a.AccountSignIn(ctx(t), id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
-		return "synthetic-code-1", nil
-	})
-	if err != nil {
-		t.Fatalf("unexpected transport err: %v", err)
-	}
-	if res.GetSignedIn() {
-		t.Fatal("expected re-login to fail when post-swap probe fails")
-	}
-	gotBytes, err := os.ReadFile(tokPath)
-	if err != nil {
-		t.Fatalf("token missing after failed re-login: %v", err)
-	}
-	if string(gotBytes) != string(oldBytes) {
-		t.Fatalf("old token was lost! got %q, want %q", string(gotBytes), string(oldBytes))
-	}
-	// Verify old login is still usable via AccountProbe and backup was cleaned up.
-	probe, err := a.AccountProbe(ctx(t), id, false)
-	if err != nil || probe.GetSignedOut() || probe.GetAccount().GetEmail() != "same@example.com" {
-		t.Fatalf("old login unusable after rollback: probe=%+v err=%v", probe, err)
-	}
-	prevPath := filepath.Join(filepath.Dir(tokPath), previousTokens, oauthTokenFile)
-	if _, err := os.Lstat(prevPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("backup file still exists after rollback: %v", err)
-	}
-
-	// Case 2: Post-swap cancel must roll back old login and preserve 0600 backup mode during swap.
-	a2, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
-		AuthURL:      "https://accounts.google.com/o/oauth2/v2/auth?state=rollback-cancel",
-		LoginEmail:   "same@example.com",
-		TokenPayload: "new-token-cancel",
-	})
 	cancelCtx, cancel := context.WithCancel(ctx(t))
 	defer cancel()
-	var prevMode os.FileMode
-	a2.onAfterTokenSwap = func(_ context.Context, _ string) error {
-		fi, lerr := os.Lstat(prevPath)
-		if lerr != nil {
-			t.Errorf("expected backup file %s right after swap: %v", prevPath, lerr)
-		} else {
-			prevMode = fi.Mode().Perm()
+	a.onAfterTokenSwap = func(context.Context, string) error {
+		if tokenInfo(t, backup).Mode().Perm() != 0o600 {
+			t.Fatal("backup credentials must be private")
 		}
 		cancel()
 		return context.Canceled
 	}
-	res2, err := a2.AccountSignIn(cancelCtx, id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
-		return "synthetic-code-2", nil
-	})
-	if err != nil {
-		t.Fatalf("unexpected transport err on cancel: %v", err)
-	}
-	if res2.GetSignedIn() || res2.GetProblem() != errSignInCanceled {
-		t.Fatalf("post-swap cancel result = %+v, want problem %q", res2, errSignInCanceled)
-	}
-	if prevMode != 0o600 {
-		t.Fatalf("backup file mode = %o, want 0600", prevMode)
-	}
-	gotBytes, err = os.ReadFile(tokPath)
-	if err != nil || string(gotBytes) != string(oldBytes) {
-		t.Fatalf("old token not restored after post-swap cancel: got %q (%v)", string(gotBytes), err)
-	}
-	probe2, err := a2.AccountProbe(ctx(t), id, false)
-	if err != nil || probe2.GetSignedOut() || probe2.GetAccount().GetEmail() != "same@example.com" {
-		t.Fatalf("old login unusable after post-swap cancel rollback: probe=%+v err=%v", probe2, err)
-	}
+	checkRollback(cancelCtx, errSignInCanceled)
 
-	// Case 3: If rollback itself fails, return explicit rollback-failed problem.
-	a2.onAfterTokenSwap = func(_ context.Context, _ string) error {
-		_ = os.Remove(prevPath)
+	deadline := signInDeadline{ctx(t), make(chan struct{})}
+	a.onAfterTokenSwap = func(ctx context.Context, _ string) error {
+		close(deadline.done)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	checkRollback(deadline, errSignInTimeout)
+
+	a.onAfterTokenSwap = func(context.Context, string) error {
+		if err := os.Remove(backup); err != nil {
+			t.Fatal(err)
+		}
 		return errors.New("simulated post-swap failure")
 	}
-	res3, err := a2.AccountSignIn(ctx(t), id, "same@example.com", func(context.Context, app.SignInChallenge) (string, error) {
-		return "synthetic-code-3", nil
-	})
-	if err != nil {
-		t.Fatalf("unexpected transport err on rollback failure: %v", err)
+	res, err := a.AccountSignIn(ctx(t), id, email, fakeCode)
+	if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInRollbackFailed {
+		t.Fatalf("missing backup = %+v, %v", res, err)
 	}
-	if res3.GetSignedIn() || res3.GetProblem() != errSignInRollbackFailed {
-		t.Fatalf("rollback failure result = %+v, want problem %q", res3, errSignInRollbackFailed)
-	}
+}
 
-	// Startup must also recover an interrupted login from an older plugin.
-	prevPath = filepath.Join(filepath.Dir(tokPath), oauthTokenBackupFile)
-	if err := os.WriteFile(prevPath, oldBytes, 0o600); err != nil {
+func TestRecoverLegacyLogin(t *testing.T) {
+	pluginDir, id, realHome := t.TempDir(), uri.NewID().String(), t.TempDir()
+	tokPath := writeSyntheticToken(t, filepath.Join(pluginDir, "accounts", id, "home"), "same@example.com", "previous")
+	prevPath := tokPath + ".prev"
+	if err := os.Rename(tokPath, prevPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(tokPath); err != nil {
+	oldBytes, err := os.ReadFile(prevPath)
+	if err != nil {
 		t.Fatal(err)
 	}
-	a3, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
-	gotBytes, err = os.ReadFile(tokPath)
+	newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+	gotBytes, err := os.ReadFile(tokPath)
 	if err != nil || string(gotBytes) != string(oldBytes) {
 		t.Fatalf("startup recovery (missing token) got %q (%v), want %q", string(gotBytes), err, string(oldBytes))
 	}
@@ -1706,18 +1730,17 @@ func TestReLoginPostSwapFailureAndCancelRollback(t *testing.T) {
 	if err := os.WriteFile(tokPath, []byte(`{"email":"same@example.com","payload":"uncommitted"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a4, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
 	gotBytes, err = os.ReadFile(tokPath)
 	if err != nil || string(gotBytes) != string(oldBytes) {
 		t.Fatalf("startup recovery (uncommitted swap) got %q (%v), want %q", string(gotBytes), err, string(oldBytes))
 	}
-	_ = a3
 
-	// Case 5: AccountDelete removes leftover .prev along with the account directory.
+	// AccountDelete removes leftover .prev along with the account directory.
 	if err := os.WriteFile(prevPath, oldBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a4.AccountDelete(ctx(t), id); err != nil {
+	if err := a.AccountDelete(ctx(t), id); err != nil {
 		t.Fatalf("AccountDelete failed: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(pluginDir, "accounts", id)); !errors.Is(err, os.ErrNotExist) {
@@ -1725,7 +1748,7 @@ func TestReLoginPostSwapFailureAndCancelRollback(t *testing.T) {
 	}
 }
 
-func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.T) {
+func TestAccountSignInAcrossPluginGenerations(t *testing.T) {
 	realHome := t.TempDir()
 	pluginDir := t.TempDir()
 	id := uri.NewID().String()
@@ -1739,41 +1762,24 @@ func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.
 		TokenPayload: "new-token",
 	})
 
-	// Hold a probe just before it accesses the account and release it
-	// right after AccountSignIn swaps the new token into place (before post-swap
-	// verification and commit).
-	probePastLock := make(chan struct{})
-	releaseProbe := make(chan struct{})
-	probeDone := make(chan error, 1)
-
-	a.onBeforeProbeRead = func(gotID string) {
-		if gotID != id {
-			return
+	// A new generation starts while the old one still needs its backup.
+	var other *Agent
+	a.onAfterTokenSwap = func(ctx context.Context, _ string) error {
+		other, _ = newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+		if dirs, err := filepath.Glob(filepath.Join(filepath.Dir(acctHome), ".login-*")); err != nil || len(dirs) != 1 {
+			t.Fatal("startup removed the active staging HOME")
 		}
-		close(probePastLock)
-		<-releaseProbe
-	}
-
-	go func() {
-		_, err := a.AccountProbe(ctx(t), id, false)
-		probeDone <- err
-	}()
-	<-probePastLock
-
-	var (
-		probeErr error
-		rtErr    error
-	)
-	a.onAfterTokenSwap = func(_ context.Context, gotID string) error {
-		if gotID != id {
-			return nil
+		if probe, err := other.AccountProbe(ctx, id, false); !errors.Is(err, errAccountBusy) || probe != nil {
+			t.Fatalf("probe during install = %+v, %v, want busy", probe, err)
 		}
-		// Release the concurrent AccountProbe in the exact post-swap, pre-verify window.
-		close(releaseProbe)
-		probeErr = <-probeDone
-		// Concurrently attempt to start runtime for the same account; must see busy
-		// and never restore the backup.
-		_, rtErr = a.runtimeForID(ctx(t), id, false)
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, err := other.runtimeFor(canceled, accountProvider(id)); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled runtime wait = %v", err)
+		}
+		if err := other.AccountDelete(ctx, id); !errors.Is(err, errAccountBusy) {
+			t.Fatalf("delete during install = %v, want busy", err)
+		}
 		return nil
 	}
 
@@ -1786,11 +1792,8 @@ func TestAccountSignInConcurrentProbeAndRuntimeDoesNotRevertNewToken(t *testing.
 	if !res.GetSignedIn() {
 		t.Fatalf("AccountSignIn failed: %+v", res)
 	}
-	if !errors.Is(probeErr, errAccountBusy) {
-		t.Fatalf("concurrent AccountProbe during post-swap window = %v, want errAccountBusy", probeErr)
-	}
-	if !errors.Is(rtErr, errAccountBusy) {
-		t.Fatalf("concurrent runtimeForID during post-swap window = %v, want errAccountBusy", rtErr)
+	if probe, err := other.AccountProbe(ctx(t), id, false); err != nil || probe.GetAccount().GetEmail() != "same@example.com" {
+		t.Fatalf("probe after commit = %+v, %v", probe, err)
 	}
 	got, err := os.ReadFile(tokPath)
 	if err != nil || !strings.Contains(string(got), "new-token") {

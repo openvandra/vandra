@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/openvandra/vandra/internal/app"
@@ -80,103 +81,101 @@ func (a *Agent) AccountPlanLimits(ctx context.Context, p *app.Provider, afterTur
 }
 
 func (a *Agent) runtimeFor(ctx context.Context, p *app.Provider) (*accountRuntime, error) {
-	id, err := accountIDOf(p)
-	if err != nil {
-		return nil, err
-	}
-	if id == "" {
-		return a.defaultRT, nil
-	}
-	return a.runtimeForID(ctx, id, false)
+	return a.providerRuntime(ctx, p, true)
 }
 
 func (a *Agent) runtimeForReattach(ctx context.Context, p *app.Provider) (*accountRuntime, error) {
+	// Do not recreate a deleted account directory on reattach.
+	return a.providerRuntime(ctx, p, false)
+}
+
+func (a *Agent) providerRuntime(ctx context.Context, p *app.Provider, create bool) (*accountRuntime, error) {
 	id, err := accountIDOf(p)
 	if err != nil {
 		return nil, err
 	}
 	if id == "" {
 		return a.defaultRT, nil
+	}
+	lock, _, err := a.beginAccountRead(ctx, id, create)
+	if err != nil {
+		return nil, err
+	}
+	if lock == nil {
+		return nil, app.ErrNoTurn
+	}
+	defer func() { _ = lock.Close() }()
+	return a.runtimeLocked(ctx, id)
+}
+
+// Status can refresh credentials too. A probe must lock even when no
+// credential is visible yet, since a login may be between renames.
+func (a *Agent) beginAccountRead(ctx context.Context, id string, create bool) (*os.File, bool, error) {
+	if !uri.ValidID(id) || a.dir == "" {
+		return nil, false, errors.New("agy-acp: invalid account directory")
 	}
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
-		return nil, errors.New("agy-acp: agent is closed")
+		return nil, false, errors.New("agy-acp: agent is closed")
 	}
 	if a.deleting[id] || a.signing[id] != nil {
 		a.mu.Unlock()
-		return nil, errAccountBusy
+		return nil, false, errAccountBusy
 	}
-	rt := a.accounts[id]
+	// Finish creating the directory before deletion can start waiting on it.
+	var err error
+	exists := true
+	if create {
+		_, err = ensureDirChain(a.dir, "accounts", id)
+	} else {
+		exists, err = verifyRealDirChain(a.dir, "accounts", id)
+	}
 	a.mu.Unlock()
-	if rt != nil {
-		return rt, nil
+	if err != nil || !exists {
+		return nil, false, err
 	}
-	// Do not recreate a deleted account directory on reattach.
-	exists, err := verifyRealDirChain(a.dir, "accounts", id)
+	dir := filepath.Join(a.dir, "accounts", id)
+	lock, err := lockAccountDir(ctx, dir, syscall.LOCK_SH)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if !exists {
-		return nil, app.ErrNoTurn
+	ready, err := prepareTokens(filepath.Join(dir, "home", ".gemini", "antigravity-cli"))
+	if err != nil {
+		_ = lock.Close()
+		return nil, false, err
 	}
-	return a.runtimeForID(ctx, id, false)
+	return lock, ready, nil
 }
 
-// Status can refresh credentials too. Share the initialization barrier so
-// neither re-login nor deletion can move files out from under that process.
-func (a *Agent) beginAccountRead(ctx context.Context, id string, verifying bool) (func(), error) {
-	if !uri.ValidID(id) {
-		return nil, errors.New("agy-acp: invalid account id")
-	}
-	if a.dir == "" {
-		return nil, errors.New("agy-acp: plugin directory not configured")
-	}
+func (a *Agent) runtimeLocked(ctx context.Context, id string) (*accountRuntime, error) {
+	// Shared directory locks let probes and turns overlap. Only the first
+	// construction of this account's runtime needs an in-process barrier.
 	for {
 		a.mu.Lock()
-		if a.closed {
+		if rt := a.accounts[id]; rt != nil {
 			a.mu.Unlock()
-			return nil, errors.New("agy-acp: agent is closed")
+			return rt, nil
 		}
-		if a.deleting[id] || (!verifying && a.signing[id] != nil) {
-			a.mu.Unlock()
-			return nil, errAccountBusy
-		}
-		if wait := a.initWait[id]; wait != nil {
+		if done := a.initWait[id]; done != nil {
 			a.mu.Unlock()
 			select {
-			case <-wait:
-				continue
 			case <-ctx.Done():
 				return nil, ctx.Err()
+			case <-done:
+				continue
 			}
 		}
 		done := make(chan struct{})
 		a.initWait[id] = done
 		a.mu.Unlock()
-		return func() {
+		defer func() {
 			a.mu.Lock()
 			delete(a.initWait, id)
 			close(done)
 			a.mu.Unlock()
-		}, nil
-	}
-}
-
-func (a *Agent) runtimeForID(ctx context.Context, id string, verifying bool) (*accountRuntime, error) {
-	end, err := a.beginAccountRead(ctx, id, verifying)
-	if err != nil {
-		return nil, err
-	}
-	defer end()
-	a.mu.Lock()
-	rt := a.accounts[id]
-	a.mu.Unlock()
-	if _, err := a.prepareAccountTokens(id, verifying); err != nil {
-		return nil, err
-	}
-	if rt != nil {
-		return rt, nil
+		}()
+		break
 	}
 	if hook := a.onBeforeInit; hook != nil {
 		hook(id)
@@ -185,7 +184,7 @@ func (a *Agent) runtimeForID(ctx context.Context, id string, verifying bool) (*a
 	if err != nil {
 		return nil, err
 	}
-	rt, err = a.newRuntime(
+	rt, err := a.newRuntime(
 		context.Background(), id, acctDir, acctHome, settingsDir,
 		a.accountEnv(acctHome, wrapperBin), a.accountEnv(acctHome, ""),
 		filepath.Join(acctDir, accountKeptFile), a.holdKey(id), true,
@@ -208,51 +207,45 @@ func (a *Agent) runtimeForID(ctx context.Context, id string, verifying bool) (*a
 	return rt, nil
 }
 
-func (a *Agent) accountStatus(ctx context.Context, id string, verifying bool) (string, bool, error) {
-	if !verifying && a.onBeforeProbeRead != nil {
-		a.onBeforeProbeRead(id)
+func (a *Agent) signedOut(id string) *apppb.PluginAccountProbeResult {
+	a.mu.Lock()
+	rt := a.accounts[id]
+	a.mu.Unlock()
+	if rt != nil {
+		rt.mu.Lock()
+		rt.email = ""
+		rt.tier = Tier{}
+		rt.mu.Unlock()
 	}
-	end, err := a.beginAccountRead(ctx, id, verifying)
-	if err != nil {
-		return "", false, err
-	}
-	defer end()
-	if ok, err := a.prepareAccountTokens(id, verifying); err != nil || !ok {
-		return "", false, err
-	}
-	dir := filepath.Join(a.dir, "accounts", id)
-	return a.runStatus(ctx, dir, a.accountEnv(filepath.Join(dir, "home"), ""))
+	return &apppb.PluginAccountProbeResult{SignedOut: true}
 }
 
 // AccountProbe checks whether the isolated account is signed in, updates its
 // email, and when discover is true learns its tier and model catalog.
-func (a *Agent) AccountProbe(ctx context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error) {
-	return a.accountProbe(ctx, providerID, discover, false)
+func (a *Agent) AccountProbe(ctx context.Context, id string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+	lock, ready, err := a.beginAccountRead(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if lock != nil {
+		defer func() { _ = lock.Close() }()
+	}
+	if !ready {
+		return a.signedOut(id), nil
+	}
+	return a.probeLocked(ctx, id, discover)
 }
 
-func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, allowDuringSignIn bool) (*apppb.PluginAccountProbeResult, error) {
-	clearCachedEmail := func() {
-		a.mu.Lock()
-		rt := a.accounts[providerID]
-		a.mu.Unlock()
-		if rt != nil {
-			rt.mu.Lock()
-			rt.email = ""
-			rt.tier = Tier{}
-			rt.mu.Unlock()
-		}
-	}
-
-	email, signedIn, err := a.accountStatus(ctx, providerID, allowDuringSignIn)
+func (a *Agent) probeLocked(ctx context.Context, id string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+	dir := filepath.Join(a.dir, "accounts", id)
+	email, signedIn, err := a.runStatus(ctx, dir, a.accountEnv(filepath.Join(dir, "home"), ""))
 	if err != nil {
 		return nil, err
 	}
 	if !signedIn {
-		clearCachedEmail()
-		return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
+		return a.signedOut(id), nil
 	}
-
-	rt, err := a.runtimeForID(ctx, providerID, allowDuringSignIn)
+	rt, err := a.runtimeLocked(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -263,8 +256,7 @@ func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, a
 	if discover {
 		if err := rt.discoverModels(ctx, true); err != nil {
 			if errors.Is(err, app.ErrOAuthExpired) {
-				clearCachedEmail()
-				return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
+				return a.signedOut(id), nil
 			}
 			return nil, err
 		}
@@ -304,37 +296,20 @@ func (a *Agent) AccountSignIn(
 		return nil, errors.New("agy-acp: sign-in challenge handler required")
 	}
 
-	var signCtx context.Context
-	var signCancel context.CancelFunc
-	for {
-		a.mu.Lock()
-		if a.closed {
-			a.mu.Unlock()
-			return nil, errors.New("agy-acp: agent is closed")
-		}
-		if a.signing[providerID] != nil || a.deleting[providerID] {
-			a.mu.Unlock()
-			return nil, errAccountBusy
-		}
-		if waitCh := a.initWait[providerID]; waitCh != nil {
-			a.mu.Unlock()
-			select {
-			case <-waitCh:
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
-		if rt := a.accounts[providerID]; rt != nil && rt.acp.Busy() {
-			a.mu.Unlock()
-			return nil, errAccountBusy
-		}
-		signCtx, signCancel = context.WithCancel(ctx)
-		a.signing[providerID] = signCancel
-		a.signInWG.Add(1)
+	a.mu.Lock()
+	if a.closed {
 		a.mu.Unlock()
-		break
+		return nil, errors.New("agy-acp: agent is closed")
 	}
+	rt := a.accounts[providerID]
+	if a.signing[providerID] != nil || a.deleting[providerID] || rt != nil && rt.acp.Busy() {
+		a.mu.Unlock()
+		return nil, errAccountBusy
+	}
+	signCtx, signCancel := context.WithCancel(ctx)
+	a.signing[providerID] = signCancel
+	a.signInWG.Add(1)
+	a.mu.Unlock()
 	defer func() {
 		signCancel()
 		a.mu.Lock()
@@ -348,30 +323,32 @@ func (a *Agent) AccountSignIn(
 		return nil, errAccountBusy
 	}
 
-	// Re-login guard: recover any leftover backup from an interrupted re-login,
-	// then refuse to overwrite an existing credential file without expectedEmail.
-	if err := a.recoverAccountToken(providerID); err != nil {
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-	}
-	wantEmail := strings.TrimSpace(expectedEmail)
-	targetExists, err := verifyRealDirChain(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
-	if err != nil {
-		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-	}
-	if targetExists {
-		targetSettings := filepath.Join(a.dir, "accounts", providerID, "home", ".gemini", "antigravity-cli")
-		existing, err := tokenFiles(targetSettings)
-		if err != nil {
-			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
-		}
-		if len(existing) > 0 && wantEmail == "" {
-			return &apppb.PluginAccountSignInResult{Problem: errSignInMissingEmail}, nil
-		}
-	}
-
 	acctDir, err := ensureDirChain(a.dir, "accounts", providerID)
 	if err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+	}
+	// Keep staging, verification, rollback and deferred cleanup under one lock.
+	lock, err := lockAccountDir(signCtx, acctDir, syscall.LOCK_EX)
+	if errors.Is(err, errAccountBusy) {
+		return nil, err
+	}
+	if err != nil {
+		return signInProblem(signCtx, err), nil
+	}
+	defer func() { _ = lock.Close() }()
+	settings, err := recoverLogin(lock)
+	if err != nil {
+		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+	}
+	wantEmail := strings.TrimSpace(expectedEmail)
+	if settings != "" {
+		existing, err := tokenFiles(settings)
+		if err != nil {
+			return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
+		}
+		if hasToken(existing) && wantEmail == "" {
+			return &apppb.PluginAccountSignInResult{Problem: errSignInMissingEmail}, nil
+		}
 	}
 
 	var rnd [16]byte
@@ -419,14 +396,7 @@ func (a *Agent) AccountSignIn(
 	}
 
 	// Post-check 1: staging directory chain and regular credential file must exist.
-	stagingReady := func() bool {
-		if ok, err := verifyRealDirChain(stagingDir, "home", ".gemini", "antigravity-cli"); err != nil || !ok {
-			return false
-		}
-		ok, err := prepareTokens(stagingSettings)
-		return err == nil && ok
-	}
-	if !stagingReady() {
+	if !loginReady(stagingDir) {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInNoCredFile}, nil
 	}
 
@@ -456,7 +426,7 @@ func (a *Agent) AccountSignIn(
 	// Post-check 5 (BEFORE swapping): probe tier, restrictions, and models
 	// inside the staging HOME so any discovery failure or cancellation leaves
 	// the existing login completely untouched.
-	if !stagingReady() {
+	if !loginReady(stagingDir) {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInNoCredFile}, nil
 	}
 	stagedAcct, stagedRestrictions, stagedModels, stageProblem := a.probeStaging(signCtx, stagingDir, stagingHome, stagingSettings, stagingEnv, newEmail)
@@ -540,25 +510,19 @@ func (a *Agent) probeStaging(
 	rt.mu.Unlock()
 
 	if err := rt.discoverModels(ctx, true); err != nil {
-		if ctx.Err() != nil {
-			return nil, nil, nil, errSignInCanceled
-		}
-		if errors.Is(err, app.ErrOAuthExpired) {
-			return nil, nil, nil, errSignInFailed
+		if ctx.Err() != nil || errors.Is(err, app.ErrOAuthExpired) {
+			return nil, nil, nil, signInProblem(ctx, err).GetProblem()
 		}
 		// Transient model-discovery error: keep status-confirmed sign-in with
 		// whatever account info is available.
 	}
 	acct, restrictions, err := rt.accountInfo()
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, nil, nil, errSignInCanceled
-		}
-		return nil, nil, nil, errSignInFailed
+		return nil, nil, nil, signInProblem(ctx, err).GetProblem()
 	}
 	models, err := rt.keptModels.Models(ctx)
 	if err != nil && ctx.Err() != nil {
-		return nil, nil, nil, errSignInCanceled
+		return nil, nil, nil, signInProblem(ctx, err).GetProblem()
 	}
 	return acct, restrictions, models, ""
 }
@@ -579,53 +543,59 @@ func (a *Agent) recoverAllAccountTokens() {
 		if !entry.IsDir() || !uri.ValidID(entry.Name()) {
 			continue
 		}
-		_ = a.recoverAccountToken(entry.Name())
+		dir := filepath.Join(accountsDir, entry.Name())
+		// A busy account belongs to a live generation. Its next reader
+		// will retry recovery if that generation exits unexpectedly.
+		lock, err := tryAccountLock(dir, syscall.LOCK_EX)
+		if err == nil {
+			_, _ = recoverLogin(lock)
+			_ = lock.Close()
+		}
 	}
 }
 
-func (a *Agent) recoverAccountToken(providerID string) error {
-	if a.dir == "" || !uri.ValidID(providerID) {
-		return nil
-	}
-	exists, err := verifyRealDirChain(a.dir, "accounts", providerID)
-	if err != nil || !exists {
+var errRecoveryNeeded = errors.New("agy-acp: interrupted account login")
+
+func checkAccountRead(lock *os.File) error {
+	if err := visitStaging(lock, func(string) error { return errRecoveryNeeded }); err != nil {
 		return err
 	}
-	accountDir := filepath.Join(a.dir, "accounts", providerID)
-	if err := removeAbandonedLogins(accountDir); err != nil {
+	settings, err := accountSettings(lock.Name())
+	if err != nil || settings == "" {
 		return err
 	}
-	exists, err = verifyRealDirChain(accountDir, "home", ".gemini", "antigravity-cli")
-	if err != nil || !exists {
-		return err
+	for _, name := range []string{movingTokens, previousTokens, discardedTokens, oauthTokenBackupFile} {
+		if _, err := os.Lstat(filepath.Join(settings, name)); err == nil {
+			return errRecoveryNeeded
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
-	dir := filepath.Join(accountDir, "home", ".gemini", "antigravity-cli")
-	if err := restoreTokens(dir); err != nil {
-		return err
+	return nil
+}
+
+func recoverLogin(lock *os.File) (string, error) {
+	if err := visitStaging(lock, os.RemoveAll); err != nil {
+		return "", err
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
+	settings, err := accountSettings(lock.Name())
+	if err != nil || settings == "" {
+		return "", err
 	}
-	defer func() { _ = root.Close() }()
-	return root.RemoveAll(discardedTokens)
+	return settings, restoreTokens(settings)
+}
+
+func accountSettings(dir string) (string, error) {
+	if ok, err := verifyRealDirChain(dir, "home", ".gemini", "antigravity-cli"); err != nil || !ok {
+		return "", err
+	}
+	return filepath.Join(dir, "home", ".gemini", "antigravity-cli"), nil
 }
 
 // A crash before installation can leave credentials in a staging HOME.
-// Only startup and the exclusive sign-in path know no login is using it.
-func removeAbandonedLogins(dir string) error {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	f, err := root.Open(".")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
+func visitStaging(lock *os.File, visit func(string) error) error {
 	for {
-		entries, err := f.ReadDir(16)
+		entries, err := lock.ReadDir(16)
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -640,7 +610,7 @@ func removeAbandonedLogins(dir string) error {
 			if _, err := hex.DecodeString(suffix); err != nil {
 				continue
 			}
-			if err := root.RemoveAll(entry.Name()); err != nil {
+			if err := visit(filepath.Join(lock.Name(), entry.Name())); err != nil {
 				return err
 			}
 		}
@@ -676,27 +646,18 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 		a.mu.Unlock()
 	}()
 
-	// Wait for any in-flight initialization of this account to finish before checking/removing.
-	for {
-		a.mu.Lock()
-		waitCh := a.initWait[providerID]
-		a.mu.Unlock()
-		if waitCh == nil {
-			break
-		}
-		select {
-		case <-waitCh:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	accountsDir := filepath.Join(a.dir, "accounts")
+	exists, err := verifyRealDirChain(a.dir, "accounts", providerID)
+	if err != nil {
+		return err
 	}
-
-	a.mu.Lock()
-	if rt := a.accounts[providerID]; rt != nil && rt.acp.Busy() {
-		a.mu.Unlock()
-		return errAccountBusy
+	if exists {
+		lock, err := lockAccountDir(ctx, filepath.Join(accountsDir, providerID), syscall.LOCK_EX)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = lock.Close() }()
 	}
-	a.mu.Unlock()
 
 	if acpagent.HasHeldTurn(ctx, a.cfg.Holds, a.holdKey(providerID), providerID) {
 		return errAccountBusy
@@ -714,33 +675,12 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 	if rt != nil {
 		rt.close()
 	}
+	if !exists {
+		return nil
+	}
 
 	if hook := a.onBeforeDeleteRemove; hook != nil {
 		hook(providerID)
-	}
-
-	accountsDir := filepath.Join(a.dir, "accounts")
-	fi, err := os.Lstat(accountsDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return errors.New("agy-acp: accounts path is not a real directory")
-	}
-
-	acctDir := filepath.Join(accountsDir, providerID)
-	fi, err = os.Lstat(acctDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return errors.New("agy-acp: account path is not a real directory")
 	}
 
 	root, err := os.OpenRoot(accountsDir)

@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
-	"time"
 
 	"github.com/openvandra/vandra/internal/app"
 	"github.com/openvandra/vandra/internal/app/internal/uri"
@@ -25,6 +25,15 @@ func requireAbsent(t *testing.T, path string) {
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected %s to be absent, got %v", filepath.Base(path), err)
 	}
+}
+
+func tokenInfo(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("expected a regular file at %s: %v", filepath.Base(path), err)
+	}
+	return fi
 }
 
 func TestMacFileStorage(t *testing.T) {
@@ -50,10 +59,10 @@ func TestMacFileStorage(t *testing.T) {
 	acctHome := filepath.Join(acctDir, "home")
 	settings := filepath.Join(acctHome, ".gemini", "antigravity-cli")
 	file := filepath.Join(settings, unifiedTokenFile)
-	if fi, err := os.Lstat(file); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
-		t.Fatal("expected a private unified credential")
+	legacy := filepath.Join(settings, oauthTokenFile)
+	if fi := tokenInfo(t, file); fi.Mode().Perm() != 0o600 || !os.SameFile(fi, tokenInfo(t, legacy)) {
+		t.Fatal("expected both names to share one private credential")
 	}
-	requireAbsent(t, filepath.Join(settings, oauthTokenFile))
 	requireAbsent(t, filepath.Join(settings, unifiedTokenFile+"-session"))
 	if !slices.Equal(initial, a.defaultStatusEnv()) {
 		t.Fatal("default login environment changed")
@@ -63,9 +72,19 @@ func TestMacFileStorage(t *testing.T) {
 	}
 
 	// Without the switch, the same agy cannot see a unified-only login.
+	if err := os.Remove(legacy); err != nil {
+		t.Fatal(err)
+	}
 	unforced := append(slices.Clone(initial), "HOME="+acctHome)
 	if _, ok, err := a.runStatus(ctx(t), acctDir, unforced); err != nil || ok {
 		t.Fatalf("unforced status = %v, %v", ok, err)
+	}
+	if got, ok, err := a.runStatus(ctx(t), acctDir, a.accountEnv(acctHome, "")); err != nil || !ok || got != "added@example.com" {
+		t.Fatal("forced status missed the unified credential")
+	}
+	// A working legacy alias would mask a missing switch on usage or ACP.
+	if err := os.WriteFile(legacy, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if probe, err := a.AccountProbe(ctx(t), id, true); err != nil || probe.GetSignedOut() || len(probe.GetModels()) == 0 {
 		t.Fatalf("probe did not discover isolated models: %v", err)
@@ -83,69 +102,72 @@ func TestMacFileStorage(t *testing.T) {
 	}
 }
 
-func TestDualFileRenewal(t *testing.T) {
+func TestSingleCredentialAfterVersionChange(t *testing.T) {
+	for _, source := range tokenNames {
+		t.Run(source, func(t *testing.T) {
+			dir, id := t.TempDir(), uri.NewID().String()
+			home := filepath.Join(dir, "accounts", id, "home")
+			legacy := writeSyntheticToken(t, home, "added@example.com", "initial")
+			unified := legacy + "-unified"
+			before := tokenInfo(t, legacy)
+			if source == unifiedTokenFile {
+				if err := os.Rename(legacy, unified); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, _ := newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{UnifiedStorage: source == oauthTokenFile})
+			probe, err := a.AccountProbe(ctx(t), id, true)
+			if err != nil || probe.GetAccount().GetEmail() != "added@example.com" || len(probe.GetModels()) == 0 {
+				t.Fatalf("new reader missed the existing login: %v", err)
+			}
+			if !os.SameFile(before, tokenInfo(t, legacy)) || !os.SameFile(before, tokenInfo(t, unified)) {
+				t.Fatal("expected both names to refer to the original credential")
+			}
+		})
+	}
+}
+
+func TestPreserveIndependentCredentials(t *testing.T) {
 	dir, id := t.TempDir(), uri.NewID().String()
 	acctDir := filepath.Join(dir, "accounts", id)
 	home := filepath.Join(acctDir, "home")
-	legacy := writeSyntheticToken(t, home, "added@example.com", "initial")
+	legacy := writeSyntheticToken(t, home, "legacy@example.com", "initial")
 	unified := legacy + "-unified"
+	old := tokenInfo(t, legacy)
 	initial, err := os.ReadFile(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(unified, initial, 0o600); err != nil {
+	requireAbsent(t, unified)
+	// agy wins the race between observing a missing name and linking it.
+	const renewal = `{"email":"unified@example.com"}`
+	if err := os.WriteFile(unified, []byte(renewal), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := tokenInfo(t, unified)
+	if err := linkToken(filepath.Dir(legacy), oauthTokenFile); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{UnifiedStorage: true})
-	unforced := append(slices.Clone(a.cfg.Env), "HOME="+home)
-	check := func(want string) {
-		t.Helper()
-		probe, err := a.AccountProbe(ctx(t), id, true)
-		if err != nil || probe.GetAccount().GetEmail() != want || len(probe.GetModels()) == 0 {
-			t.Fatalf("forced status or discovery failed: %v", err)
-		}
-		if got, ok, err := a.runStatus(ctx(t), acctDir, unforced); err != nil || !ok || got != want {
-			t.Fatalf("legacy reader saw %q, want %q", got, want)
-		}
+	probe, err := a.AccountProbe(ctx(t), id, true)
+	if err != nil || probe.GetAccount().GetEmail() != "unified@example.com" || len(probe.GetModels()) == 0 {
+		t.Fatalf("forced status or discovery failed: %v", err)
 	}
-	check("added@example.com")
 	if err := a.Turn(ctx(t), app.SessionRef{ID: "dual", Cwd: t.TempDir(), Provider: accountProvider(id)}, app.Prompt{Text: "hello"}, &output{}); err != nil {
 		t.Fatal(err)
 	}
-
-	// Distinguishable synthetic identities let status reveal which file
-	// was read, without depending on how the reader stores its tokens.
-	for i, renewal := range []struct{ path, email string }{
-		{legacy, "first@example.com"},
-		{unified, "second@example.com"},
-		{legacy, "third@example.com"},
-	} {
-		replacement := renewal.path + ".new"
-		if err := os.WriteFile(replacement, []byte(`{"email":"`+renewal.email+`"}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		stamp := time.Now().Add(time.Duration(i+1) * time.Minute)
-		if err := os.Chtimes(replacement, stamp, stamp); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(replacement, renewal.path); err != nil {
-			t.Fatal(err)
-		}
-		check(renewal.email)
+	unforced := append(slices.Clone(a.cfg.Env), "HOME="+home)
+	if got, ok, err := a.runStatus(ctx(t), acctDir, unforced); err != nil || !ok || got != "legacy@example.com" {
+		t.Fatal("legacy reader lost its credential")
 	}
-	if err := os.Remove(unified); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(unified, []byte(`{"email":"tie@example.com"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stamp := time.Unix(1700000000, 0)
-	for _, path := range []string{legacy, unified} {
-		if err := os.Chtimes(path, stamp, stamp); err != nil {
-			t.Fatal(err)
+	unchanged := func(path string, info os.FileInfo, want string) {
+		t.Helper()
+		if b, err := os.ReadFile(path); err != nil || string(b) != want || !os.SameFile(info, tokenInfo(t, path)) {
+			t.Fatalf("existing credential %s changed", info.Name())
 		}
 	}
-	check("tie@example.com")
+	unchanged(legacy, old, string(initial))
+	unchanged(unified, fresh, renewal)
 	if err := a.AccountDelete(ctx(t), id); err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +184,7 @@ func TestReLoginAcrossFileNames(t *testing.T) {
 		{"legacy to unified", []string{oauthTokenFile}, true, false},
 		{"unified to legacy", []string{unifiedTokenFile}, false, false},
 		{"both to unified", []string{oauthTokenFile, unifiedTokenFile}, true, false},
+		{"restore legacy", []string{oauthTokenFile}, true, true},
 		{"restore unified", []string{unifiedTokenFile}, false, true},
 		{"restore both", []string{oauthTokenFile, unifiedTokenFile}, true, true},
 	} {
@@ -172,14 +195,18 @@ func TestReLoginAcrossFileNames(t *testing.T) {
 			if err := os.MkdirAll(settings, 0o700); err != nil {
 				t.Fatal(err)
 			}
+			previous := func(name string) string {
+				return `{"email":"same@example.com","payload":"previous-` + name + `"}`
+			}
 			for _, name := range tc.old {
-				if err := os.WriteFile(filepath.Join(settings, name), []byte("previous-"+name), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(settings, name), []byte(previous(name)), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
 			cfg := fakeCLIConfig{UnifiedStorage: tc.unified, LoginEmail: "same@example.com", TokenPayload: "renewed"}
 			if tc.fail {
 				cfg.FailStatusForHome = home
+				cfg.FailStatusForPayload = cfg.TokenPayload
 			}
 			a, _ := newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), cfg)
 			if res, err := a.AccountSignIn(ctx(t), id, "", fakeCode); err != nil || res.GetProblem() != errSignInMissingEmail {
@@ -198,10 +225,10 @@ func TestReLoginAcrossFileNames(t *testing.T) {
 				path := filepath.Join(settings, name)
 				switch {
 				case tc.fail && slices.Contains(tc.old, name):
-					if b, err := os.ReadFile(path); err != nil || string(b) != "previous-"+name {
+					if b, err := os.ReadFile(path); err != nil || string(b) != previous(name) {
 						t.Fatalf("did not restore %s", name)
 					}
-				case !tc.fail && (name == unifiedTokenFile) == tc.unified:
+				case !tc.fail:
 					if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), "renewed") {
 						t.Fatalf("did not install %s", name)
 					}
@@ -212,6 +239,11 @@ func TestReLoginAcrossFileNames(t *testing.T) {
 			requireAbsent(t, filepath.Join(settings, previousTokens))
 			requireAbsent(t, filepath.Join(settings, discardedTokens))
 			checkNoLoginStaging(t, dir, id)
+			if tc.fail {
+				if probe, err := a.AccountProbe(ctx(t), id, false); err != nil || probe.GetAccount().GetEmail() != cfg.LoginEmail {
+					t.Fatalf("restored login unreadable after rollback: %v", err)
+				}
+			}
 		})
 	}
 }
@@ -270,11 +302,45 @@ func TestRecoverInterruptedLogin(t *testing.T) {
 	}
 }
 
+func TestReaderRecoversInterruptedLogin(t *testing.T) {
+	dir, id := t.TempDir(), uri.NewID().String()
+	a, _ := newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{UnifiedStorage: true})
+
+	// The writer crashed after this reader's startup scan.
+	base := filepath.Join(dir, "accounts", id)
+	home := filepath.Join(base, "home")
+	path := writeSyntheticToken(t, home, "previous@example.com", "previous")
+	backup := filepath.Join(filepath.Dir(path), previousTokens)
+	if err := os.Mkdir(backup, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, filepath.Join(backup, oauthTokenFile)); err != nil {
+		t.Fatal(err)
+	}
+	writeSyntheticToken(t, home, "uncommitted@example.com", "uncommitted")
+
+	peer, err := tryAccountLock(base, syscall.LOCK_SH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.AccountProbe(ctx(t), id, false)
+	_ = peer.Close()
+	if !errors.Is(err, errAccountBusy) {
+		t.Fatalf("recovery with another reader present = %v, want busy", err)
+	}
+	tokenInfo(t, filepath.Join(backup, oauthTokenFile))
+	probe, err := a.AccountProbe(ctx(t), id, false)
+	if err != nil || probe.GetAccount().GetEmail() != "previous@example.com" {
+		t.Fatalf("reader missed the restored login: %+v, %v", probe, err)
+	}
+	requireAbsent(t, backup)
+}
+
 func TestProbeRejectsUnsafeOrEmptyCredentials(t *testing.T) {
 	dir, id := t.TempDir(), uri.NewID().String()
 	home := filepath.Join(dir, "accounts", id, "home")
 	legacy := writeSyntheticToken(t, home, "added@example.com", "initial")
-	a, _ := newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{})
+	a, _ := newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{ForceSignedInEmail: "added@example.com"})
 	unified := legacy + "-unified"
 	if err := os.Symlink(legacy, unified); err != nil {
 		t.Fatal(err)
@@ -290,11 +356,13 @@ func TestProbeRejectsUnsafeOrEmptyCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(unified+"-session", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if probe, err := a.AccountProbe(ctx(t), id, false); err != nil || !probe.GetSignedOut() {
-		t.Fatal("empty session sidecar counted as a login")
+	for _, path := range []string{unified + "-session", unified, legacy} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if probe, err := a.AccountProbe(ctx(t), id, false); err != nil || !probe.GetSignedOut() {
+			t.Fatalf("empty %s counted as a login", filepath.Base(path))
+		}
 	}
 }
 
@@ -307,7 +375,12 @@ func TestRecoverStagingBeforeInstall(t *testing.T) {
 	if err := os.Mkdir(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{})
+	a, _ := newTestAgent(t, dir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{})
+	requireAbsent(t, abandoned)
+	writeSyntheticToken(t, filepath.Join(abandoned, "home"), "added@example.com", "unused")
+	if probe, err := a.AccountProbe(ctx(t), id, false); err != nil || !probe.GetSignedOut() {
+		t.Fatalf("probe after abandoned staging = %+v, %v", probe, err)
+	}
 	requireAbsent(t, abandoned)
 	if _, err := os.Stat(other); err != nil {
 		t.Fatal("removed an unrelated directory")

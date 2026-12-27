@@ -5,7 +5,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -323,6 +325,7 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 		return &state.Rejection{Code: "unsupported", Message: "agent " + agentID + " does not support local accounts"}
 	}
 
+	var submitted atomic.Value
 	res, err := aa.AccountSignIn(ctx, id, expectedEmail, func(chCtx context.Context, c SignInChallenge) (string, error) {
 		if !ValidProviderSignInURL(c.URL) {
 			return "", errors.New("invalid sign-in URL")
@@ -352,6 +355,7 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 		if code == "" || len(code) > maxAccountSignInCode || strings.ContainsFunc(code, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 			return "", errors.New("invalid authorization code")
 		}
+		submitted.Store(code)
 		return code, nil
 	})
 	if ctx.Err() != nil {
@@ -365,7 +369,8 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 	} else if res != nil {
 		signedIn = res.GetSignedIn()
 		problem = sanitizeSignInProblem(res.GetProblem())
-		if !signedIn && problem == "account verification required" && ValidProviderSignInURL(res.GetVerificationUrl()) {
+		code, _ := submitted.Load().(string)
+		if !signedIn && problem == "account verification required" && ValidProviderVerificationURL(res.GetVerificationUrl(), code) {
 			verificationURL = res.GetVerificationUrl()
 		}
 	}
@@ -429,6 +434,45 @@ func ValidProviderSignInURL(raw string) bool {
 	}
 	_, err := url.Parse(raw)
 	return err == nil
+}
+
+var (
+	credentialField = regexp.MustCompile(`(?i)[?#&;](?:code|(?:auth|authorization|device|user)[_-]?code|` +
+		`token|(?:access|refresh|id|oauth|auth|bearer|session)[_-]?token|code_verifier|client_secret|api_key)(?:[=&#;]|$)`)
+	callbackCode = regexp.MustCompile(`(?i)[?#&]code=([^&#]*)`)
+	escapedOctet = regexp.MustCompile(`%[[:xdigit:]]{2}`)
+)
+
+// ValidProviderVerificationURL also excludes credentials echoed by the
+// login process. The reply may be a code or a complete callback URL.
+func ValidProviderVerificationURL(raw, submitted string) bool {
+	if !ValidProviderSignInURL(raw) {
+		return false
+	}
+	if match := callbackCode.FindStringSubmatch(submitted); match != nil {
+		submitted = match[1]
+	} else if strings.Contains(submitted, "://") {
+		return false
+	}
+	code, err := url.PathUnescape(submitted)
+	if err != nil {
+		return false
+	}
+	// A continuation parameter can itself contain an escaped callback.
+	// Reject deeper nesting instead of repeatedly decoding untrusted input.
+	for range 4 {
+		if credentialField.MatchString(raw) || code != "" && (strings.Contains(raw, code) || strings.Contains(raw, submitted)) {
+			return false
+		}
+		if !escapedOctet.MatchString(raw) {
+			return true
+		}
+		raw, err = url.PathUnescape(raw)
+		if err != nil {
+			return false
+		}
+	}
+	return false
 }
 
 // sanitizeSignInProblem maps plugin problem text to an allowlisted fixed
