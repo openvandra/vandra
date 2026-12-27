@@ -27,7 +27,7 @@ const pathBody = `^(?:\p{Han}+(?:[A-Za-z([{<"'*]|\.\.?[/\\]))?[!-~]*`
 const pathSuffix = `[` + pathScripts + `][` + pathScripts + `A-Za-z0-9]*[.,;:!?\])}>"'*]*`
 
 var asciiPathWithProse = regexp.MustCompile(pathBody + `(?:(?:[A-Za-z0-9\])}>"'*]|/\.\.\.)` + pathSuffix + `)?$`)
-var urlWithOpenTail = regexp.MustCompile(`://.*(?:[?#].*|:)[^!-~]`)
+var openTail = regexp.MustCompile(`\?.*[^!-~]|(?i:://|www\.)(?:.*#.*|[^/]*/.*:.*|[^/]*:)[^!-~]`)
 var pathWithSeparator = regexp.MustCompile(pathBody + `[,;:!]` + pathSuffix + `$`)
 
 func nonASCIILetter(r rune) bool { return r > unicode.MaxASCII && unicode.IsLetter(r) }
@@ -36,9 +36,9 @@ func nonASCIILetter(r rune) bool { return r > unicode.MaxASCII && unicode.IsLett
 // the same ASCII run. Except for alternatives like 启用/禁用, prose can only
 // surround one ASCII path. Han can precede a letter, ./, ../ or opening bracket;
 // kana or Hangul there is more likely a directory such as サーバーA/config.json.
-// CJK can follow a letter, digit, /... or closing bracket, but not a URL's query,
-// fragment or colon, whose value it could be. Quotes and * work on
-// either side. A comma, semicolon, colon or ! can introduce prose only without ?.
+// CJK can follow a letter, digit, /... or closing bracket, quotes and * can stand
+// on either side, and a comma, semicolon, colon or ! can introduce prose. Nothing
+// can follow a query, or a URL's fragment or a colon in it, whose value it could be.
 // Trailing prose can include ASCII letters and digits, with punctuation, closing
 // brackets, quotes or * at the end.
 func ambiguousPath(text string) bool {
@@ -49,13 +49,10 @@ func ambiguousPath(text string) bool {
 		if !strings.ContainsAny(word, `/\`) {
 			continue
 		}
-		if urlWithOpenTail.MatchString(word) {
+		if openTail.MatchString(word) {
 			return true
 		}
-		if asciiPathWithProse.MatchString(word) {
-			continue
-		}
-		if !strings.Contains(word, "?") && pathWithSeparator.MatchString(word) {
+		if asciiPathWithProse.MatchString(word) || pathWithSeparator.MatchString(word) {
 			continue
 		}
 		left, right, _ := strings.Cut(word, "/")
