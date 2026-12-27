@@ -36,6 +36,9 @@ func (a *App) updateTool(ctx context.Context, session string, ask asker, args js
 	if err := toolRequest("session_update", args, &q); err != nil {
 		return "", err
 	}
+	if q.CompactThreshold != nil {
+		return "", errors.New("a session's agent cannot change compactThreshold")
+	}
 	if q.CompactPriority != nil {
 		return "", errors.New("a session's agent cannot change compactPriority")
 	}

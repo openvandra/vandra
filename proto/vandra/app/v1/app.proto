@@ -167,6 +167,9 @@ message Session {
   // showing prior conversation history locally after starting a fresh native
   // thread on another provider without sending that history to it.
   repeated PriorNative prior_natives = 61;
+  optional int32 compact_threshold = 62;
+  bool compact_blocked = 63;
+  int64 compact_window = 64;
 }
 
 // PriorNative is a native session from an earlier provider handoff, read
@@ -398,6 +401,8 @@ message QueuedMessage {
   repeated int64 steer_after = 18;
   // A follow-up prompt that the Node runs automatically in a flow.
   bool flow_step = 19;
+  optional int64 compact_threshold = 20;
+  optional int64 compact_context = 21;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -1154,6 +1159,12 @@ message Turn {
   // agent that gives none. A turn is followed again after a restart only
   // on the same receipt.
   string receipt = 46;
+  optional int64 compact_threshold = 47;
+  repeated CompactRecord compact_records = 48;
+  // Bytes in the growing segment under epoch. A compaction boundary
+  // can occupy no projected items at all.
+  optional int64 compact_start_byte = 49;
+  optional int64 compact_end_byte = 50;
 }
 
 // TokenSender is the token a message was sent with, as it was named when
@@ -1880,6 +1891,8 @@ message UpdateSession {
   // parent is a session URI on the same Node. An empty string detaches the subtree.
   optional string parent = 11;
   optional string exit_privacy = 12 [(token_omit) = true];
+  // Idle compaction in tokens. Zero disables, -1 restores inheritance.
+  optional int32 compact_threshold = 13;
 }
 
 message ArchiveReviewed {
@@ -4703,14 +4716,42 @@ message CompactStatus {
   optional bool compacted_before = 3;
   string mode = 4;
   optional bool enabled = 5;
+  optional int32 compact_threshold = 6;
+  optional int32 session_threshold = 7;
+  optional int64 effective_threshold = 8;
+  bool blocked = 9;
+  repeated CompactRecord recent = 10;
+  // Request this history page for older records. Zero means no more.
+  uint32 previous_page = 11;
+}
+
+// Agent-reported metadata, separate from the displayed summary.
+message CompactBoundary {
+  string trigger = 1;
+  optional int64 before_tokens = 2;
+  optional int64 after_tokens = 3;
+}
+
+message CompactRecord {
+  string turn = 1;
+  int64 at_ms = 2;
+  string source = 3;
+  string outcome = 4;
+  optional int64 threshold = 5;
+  optional int64 before_tokens = 6;
+  optional int64 after_tokens = 7;
 }
 
 message CompactPolicy {
   // Omit to read the Node default. Only a device or a whole-Node manager can change it.
   optional bool enabled = 1;
+  // Idle compaction in tokens. Zero disables idle attempts.
+  optional int32 compact_threshold = 2;
 }
 
 message GetCompactPolicy {
+  // Zero reads the latest page of up to 32 records.
+  uint32 page = 2;
   string session_id = 1 [json_name = "session", (session) = true, (required) = true];
 }
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openvandra/vandra/internal/app"
+	"github.com/openvandra/vandra/internal/apppb"
 )
 
 // Ledger lists every session's transcript in Projects and the transcripts
@@ -91,6 +92,11 @@ func (meter) Resume(_ []byte) error { return nil }
 // Each block of a message is an entry of its own, all with the message's
 // usage.
 type usageEntry struct {
+	Compact struct {
+		Trigger string `json:"trigger"`
+		Before  *int64 `json:"preTokens"`
+		After   *int64 `json:"postTokens"`
+	} `json:"compactMetadata"`
 	Subtype   string    `json:"subtype"`
 	Summary   bool      `json:"isCompactSummary"`
 	Type      string    `json:"type"`
@@ -132,7 +138,21 @@ func (meter) Line(b []byte) []app.Usage {
 		return nil
 	}
 	if !e.Sidechain && (e.Type == "system" && e.Subtype == "compact_boundary" || e.Type == "user" && e.Summary) {
-		return []app.Usage{{At: e.Timestamp, Compacted: true}}
+		u := app.Usage{At: e.Timestamp, Compacted: true}
+		if e.Type == "system" {
+			b := &apppb.CompactBoundary{}
+			if e.Compact.Trigger == "auto" || e.Compact.Trigger == "manual" {
+				b.Trigger = e.Compact.Trigger
+			}
+			if n := e.Compact.Before; n != nil && *n >= 0 {
+				b.BeforeTokens = n
+			}
+			if n := e.Compact.After; n != nil && *n >= 0 {
+				b.AfterTokens = n
+			}
+			u.Boundary = b
+		}
+		return []app.Usage{u}
 	}
 	if e.Type != "assistant" || e.Message.Usage == nil || e.Message.Model == synthetic {
 		return nil

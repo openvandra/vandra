@@ -67,6 +67,19 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 			return err
 		}
 	}
+	if m.CompactThreshold != nil {
+		if m.GetCompactThreshold() == -1 {
+			s.CompactThreshold = nil
+		} else {
+			if err := validateThreshold(m.GetCompactThreshold()); err != nil {
+				return err
+			}
+			if _, ok := as[IdleCompactor](a.agent(s.GetAgent())); !ok || s.GetNativeTerminal() {
+				return invalid("this session does not support idle compaction")
+			}
+			s.CompactThreshold = m.CompactThreshold
+		}
+	}
 	if m.CompactPriority != nil {
 		switch m.GetCompactPriority() {
 		case "inherit", "on", "off":

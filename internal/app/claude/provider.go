@@ -3,6 +3,7 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -111,11 +112,20 @@ func memoryEnv(env []string, memory string) []string {
 // sessionSettings are the settings that point a process at p, above the
 // user's own: an endpoint's URL, and its key read by a command on its file
 // so that the key is in neither arguments nor environment.
-func sessionSettings(p *app.Provider, memory string) ([]string, error) {
+func sessionSettings(p *app.Provider, memory string, fallback map[string]string) ([]string, error) {
 	settings := providerSettings(p)
+	if fallback != nil {
+		settings["autoCompactEnabled"] = true
+		settings["idleCompaction"] = false
+		if p == nil {
+			settings["env"] = fallback
+		} else {
+			maps.Copy(settings["env"].(map[string]string), fallback)
+		}
+	}
 	switch memory {
 	case "", "default":
-		if p == nil {
+		if len(settings) == 0 {
 			return nil, nil
 		}
 	case "on", "off":

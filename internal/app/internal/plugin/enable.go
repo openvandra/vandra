@@ -62,23 +62,36 @@ func SeedShipped(ctx context.Context, r registrar.Registrar) error {
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		e, err := r.Get(ctx, instancePrefix+id)
-		if err != nil {
+		if err := SeedInstance(ctx, r, id); err != nil {
 			return err
 		}
-		if e.Revision != (registrar.Revision{}) {
-			continue
-		}
-		in := Instance{ID: id, Generation: NewGeneration(), Permissions: ms[id].Permissions}
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		_, err = r.Commit(ctx, registrar.Command{Kind: registrar.KindInstance, Key: instancePrefix + id, Value: b,
-			Instance: id, Generation: in.Generation.String()})
-		if err != nil && !errors.Is(err, registrar.ErrConflict) {
-			return err
-		}
+	}
+	return nil
+}
+
+// SeedInstance adds a newly shipped plugin without replacing an existing
+// generation, including a disabled or removed one.
+func SeedInstance(ctx context.Context, r registrar.Registrar, id string) error {
+	ms, err := Shipped()
+	if err != nil {
+		return err
+	}
+	e, err := r.Get(ctx, instancePrefix+id)
+	if err != nil {
+		return err
+	}
+	if e.Revision != (registrar.Revision{}) {
+		return nil
+	}
+	in := Instance{ID: id, Generation: NewGeneration(), Permissions: ms[id].Permissions}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	_, err = r.Commit(ctx, registrar.Command{Kind: registrar.KindInstance, Key: instancePrefix + id, Value: b,
+		Instance: id, Generation: in.Generation.String()})
+	if err != nil && !errors.Is(err, registrar.ErrConflict) {
+		return err
 	}
 	return nil
 }
@@ -263,7 +276,7 @@ func (in Instance) Kind() Kind {
 	if err != nil || m == nil {
 		return ""
 	}
-	for _, k := range []Kind{KindAgent, KindRouter, KindAdmission, KindApprovals, KindNoticePolicy, KindConsensus} {
+	for _, k := range []Kind{KindAgent, KindRouter, KindCompactPolicy, KindAdmission, KindApprovals, KindNoticePolicy, KindConsensus} {
 		if _, ok := m.Contributes[k]; ok {
 			return k
 		}

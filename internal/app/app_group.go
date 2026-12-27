@@ -16,6 +16,8 @@ import (
 	"github.com/openvandra/vandra/internal/app/internal/consensus/raft"
 	consgroup "github.com/openvandra/vandra/internal/app/internal/group"
 	"github.com/openvandra/vandra/internal/app/internal/groupnet"
+	"github.com/openvandra/vandra/internal/app/internal/idlecompact"
+	"github.com/openvandra/vandra/internal/app/internal/plugin"
 	"github.com/openvandra/vandra/internal/app/internal/registrar"
 )
 
@@ -133,6 +135,8 @@ func (a *App) groupLoop(ctx context.Context, g *consgroup.Node) {
 	t := time.NewTicker(consgroup.Tick)
 	defer t.Stop()
 	var last []byte
+	var seeded atomic.Bool
+	var nextSeed time.Time
 	for i := 0; ; i++ {
 		select {
 		case <-ctx.Done():
@@ -142,6 +146,19 @@ func (a *App) groupLoop(ctx context.Context, g *consgroup.Node) {
 		g.Tick()
 		if i%statusEvery != 0 {
 			continue
+		}
+		// A bound Network no longer seeds its document at Node startup.
+		// Only its ready leader can introduce a new shipped policy. Keep
+		// ticking while the proposal commits.
+		if !seeded.Load() && !a.Witness && time.Now().After(nextSeed) && g.Bound() && g.Ready() {
+			seeded.Store(true)
+			nextSeed = time.Now().Add(30 * time.Second)
+			a.turns.Go(func() {
+				if err := plugin.SeedInstance(ctx, g, idlecompact.ID); err != nil && ctx.Err() == nil {
+					seeded.Store(false)
+					slog.Warn("seeding idle compaction policy failed", "err", err)
+				}
+			})
 		}
 		b := mustMarshal(groupStatus(g))
 		if string(b) == string(last) {

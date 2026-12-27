@@ -34,7 +34,7 @@ func sessionOut(s app.SessionRef) *apppb.PluginSessionRef {
 	out := &apppb.PluginSessionRef{
 		Id: s.ID, Cwd: s.Cwd, Native: s.Native, ForkFrom: s.ForkFrom, ForkAt: s.ForkAt, Rewinds: s.Rewinds,
 		Permission: s.Permission, Model: s.Model, Effort: s.Effort, ClaudeAutoMemory: s.ClaudeAutoMemory, Turn: s.Turn, NativeTurn: s.NativeTurn,
-		Receipt: s.Receipt, Provider: providerOut(s.Provider),
+		IdleCompact: s.IdleCompact, Receipt: s.Receipt, Provider: providerOut(s.Provider),
 	}
 	for _, t := range s.Tools {
 		out.Tools = append(out.Tools, &apppb.PluginTool{Name: t.Name, Description: t.Description, Schema: string(t.Schema)})
@@ -46,7 +46,7 @@ func sessionIn(s *apppb.PluginSessionRef) app.SessionRef {
 	out := app.SessionRef{
 		ID: s.GetId(), Cwd: s.GetCwd(), Native: s.GetNative(), ForkFrom: s.GetForkFrom(), ForkAt: s.GetForkAt(), Rewinds: s.GetRewinds(),
 		Permission: s.GetPermission(), Model: s.GetModel(), Effort: s.GetEffort(), ClaudeAutoMemory: s.GetClaudeAutoMemory(), Turn: s.GetTurn(), NativeTurn: s.GetNativeTurn(),
-		Receipt: s.GetReceipt(),
+		IdleCompact: s.GetIdleCompact(), Receipt: s.GetReceipt(),
 	}
 	out.Provider = providerIn(s.GetProvider())
 	for _, t := range s.GetTools() {
@@ -115,7 +115,7 @@ func usageOut(u app.Usage) *apppb.PluginUsage {
 			Input: t.Input, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite,
 			CacheWriteHour: t.CacheWriteHour, CacheWriteUnstated: t.CacheWriteUnstated, Output: t.Output,
 		},
-		Unpriced: u.Unpriced, Subagent: u.Subagent, Window: u.Window, Context: u.Context, Compacted: u.Compacted,
+		Unpriced: u.Unpriced, Subagent: u.Subagent, Window: u.Window, Context: u.Context, Compacted: u.Compacted, Boundary: u.Boundary,
 	}
 }
 
@@ -131,7 +131,7 @@ func usageIn(u *apppb.PluginUsage) app.Usage {
 			Input: t.GetInput(), CacheRead: t.GetCacheRead(), CacheWrite: t.GetCacheWrite(),
 			CacheWriteHour: t.GetCacheWriteHour(), CacheWriteUnstated: t.GetCacheWriteUnstated(), Output: t.GetOutput(),
 		},
-		Unpriced: u.GetUnpriced(), Subagent: u.GetSubagent(), Window: u.GetWindow(), Context: u.GetContext(), Compacted: u.GetCompacted(),
+		Unpriced: u.GetUnpriced(), Subagent: u.GetSubagent(), Window: u.GetWindow(), Context: u.GetContext(), Compacted: u.GetCompacted(), Boundary: u.GetBoundary(),
 	}
 }
 

@@ -16,7 +16,6 @@ import (
 type discoveryKey struct{}
 type delayedNodes struct {
 	Nodes
-	onList      atomic.Pointer[func()]
 	listBlocked atomic.Pointer[chan struct{}]
 }
 
@@ -27,9 +26,6 @@ func (n *delayedNodes) Others() []NodeInfo {
 		case <-*release:
 		case <-time.After(2 * time.Second):
 		}
-	}
-	if f := n.onList.Swap(nil); f != nil {
-		(*f)()
 	}
 	return n.Nodes.Others()
 }

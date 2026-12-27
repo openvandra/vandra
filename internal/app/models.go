@@ -255,6 +255,9 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 			return invalid("model " + model + " has no effort " + effort)
 		}
 	}
+	if s.Provider != provider || s.Model != model {
+		s.CompactWindow = 0
+	}
 	s.Provider, s.Model, s.Effort = provider, model, effort
 	s.CustomModel = known && model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })
 	if !isAgentAccount {
