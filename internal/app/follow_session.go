@@ -171,7 +171,7 @@ func (a *App) followOnce(ctx context.Context, id string, from followPlace, deadl
 	}
 	waiting, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	turned := a.turnChanges(waiting, id, events)
+	turned := a.turnChanges(waiting, id, events, !untilIdle)
 	select {
 	case <-changed:
 		return nil, false, nil
@@ -193,8 +193,9 @@ func (a *App) followOnce(ctx context.Context, id string, from followPlace, deadl
 }
 
 // turnChanges is closed once a turn of session id starts or ends after
-// at, the events feed's head, until ctx ends.
-func (a *App) turnChanges(ctx context.Context, id string, at state.FeedCursor) <-chan struct{} {
+// at, the events feed's head, until ctx ends. When wakeOnRequest is true,
+// an opened request for session id also wakes the wait.
+func (a *App) turnChanges(ctx context.Context, id string, at state.FeedCursor, wakeOnRequest bool) <-chan struct{} {
 	ch := make(chan struct{})
 	sub, err := a.srv.SubscribeFeed(ctx, eventsFeed, &at)
 	if err != nil {
@@ -208,7 +209,7 @@ func (a *App) turnChanges(ctx context.Context, id string, at state.FeedCursor) <
 			if err != nil {
 				return
 			}
-			if runningChangedIn(b, id) {
+			if turnEventIn(b, id, wakeOnRequest) {
 				close(ch)
 				return
 			}
@@ -217,9 +218,10 @@ func (a *App) turnChanges(ctx context.Context, id string, at state.FeedCursor) <
 	return ch
 }
 
-// runningChangedIn says whether b may hold a turn of session id starting
-// or ending: an event saying so, or a reset or loss that leaves it unknown.
-func runningChangedIn(b state.FeedBatch, id string) bool {
+// turnEventIn says whether b may hold a turn of session id starting or
+// ending (or opening a request when wakeOnRequest is true), or a reset
+// or loss that leaves it unknown.
+func turnEventIn(b state.FeedBatch, id string, wakeOnRequest bool) bool {
 	if b.Reset || b.Missed > 0 {
 		return true
 	}
@@ -228,7 +230,13 @@ func runningChangedIn(b state.FeedBatch, id string) bool {
 		if err != nil {
 			return true
 		}
-		if e.GetSession() == id && slices.Contains(e.GetSessionStatus().GetChanged(), "running") {
+		if e.GetSession() != id {
+			continue
+		}
+		if slices.Contains(e.GetSessionStatus().GetChanged(), "running") {
+			return true
+		}
+		if wakeOnRequest && e.GetRequestOpened() != nil {
 			return true
 		}
 	}
