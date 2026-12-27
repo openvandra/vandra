@@ -334,9 +334,6 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
-	if a.CheckResumedModel && s.Model != "" {
-		p.open.doubtKept(id)
-	}
 	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
 		return err
 	}
@@ -414,10 +411,9 @@ func (a *Agent) applyModel(ctx context.Context, p *proc, id, cwd, model string) 
 		}
 		return nil
 	}
-	modelUncertain := p.open.isModelUncertain(id)
 	if model == "" {
 		// A session offering no choice of model runs the one it has.
-		if a.DefaultModel == nil || (!p.open.offers(id, a.ModelOption) && !modelUncertain) {
+		if a.DefaultModel == nil || (!p.open.offers(id, a.ModelOption) && !p.open.isModelUncertain(id)) {
 			return nil
 		}
 		model = a.DefaultModel()
@@ -433,8 +429,11 @@ func (a *Agent) applyModel(ctx context.Context, p *proc, id, cwd, model string) 
 			return fmt.Errorf("%s does not say which model is its default, so the session cannot be returned to it; choose a model", a.cfg.Name)
 		}
 	}
+	if a.CheckResumedModel {
+		p.open.doubtKept(id)
+	}
 	configID, cur := p.open.optionID(id, a.ModelOption)
-	if cur == model && !modelUncertain {
+	if cur == model && !p.open.isModelUncertain(id) {
 		return nil
 	}
 	opts, err := a.setConfig(ctx, p, id, "model", configID, a.ModelOption, model, "")

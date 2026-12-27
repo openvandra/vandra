@@ -518,34 +518,87 @@ func TestHoldKeySeparatesAccountsAndRejectsMismatchedAccountTag(t *testing.T) {
 	}
 }
 
-// A switch can fail after the last time the process wrote its sessions down.
-// The next process confirms the model before sending to one of them.
 func TestSessionTakenOverConfirmsItsModel(t *testing.T) {
+	models := []string{"saved", "other"}
+	for _, tc := range []takeoverCase{
+		// With no named choices, keep the saved model's effort.
+		{name: "named_model", model: "saved", effort: "low", failAfterSnapshot: true,
+			nextModel: "saved", wantEffort: "low"},
+		// The snapshot still says saved, even though the agent already switched.
+		{name: "default_model", models: models, model: "saved", effort: "high", failBeforeSnapshot: true,
+			nextEffort: "high", wantEffort: "high"},
+		// Confirming the model can echo the previous turn's explicit effort.
+		{name: "default_effort", models: models, model: "saved", effort: "low",
+			nextModel: "saved", wantEffort: "high"},
+		{name: "no_model_option"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { runSessionTakenOver(t, tc) })
+	}
+}
+
+type takeoverCase struct {
+	name                                  string
+	models                                []string
+	model, effort                         string
+	failBeforeSnapshot, failAfterSnapshot bool
+	nextModel, nextEffort                 string
+	wantEffort                            string
+}
+
+func runSessionTakenOver(t *testing.T, tc takeoverCase) {
 	pluginDir, holdsDir, agentDir := t.TempDir(), shortTempDir(t), t.TempDir()
 	gate := filepath.Join(t.TempDir(), "go")
-	seed := fake(t, fakeacp.Options{Dir: agentDir, Models: []string{"saved"}})
+	var seedModels []string
+	if tc.model != "" {
+		seedModels = []string{tc.model}
+	}
+	seed := fake(t, fakeacp.Options{Dir: agentDir, Models: seedModels})
 	seed.ModelOption, seed.EffortOption = "model", "thought_level"
 	refs := make([]app.SessionRef, 2)
 	for i, id := range []string{"v1", "v2"} {
-		refs[i] = app.SessionRef{ID: id, Cwd: t.TempDir(), Model: "saved", Effort: "low"}
+		refs[i] = app.SessionRef{ID: id, Cwd: t.TempDir(), Model: tc.model, Effort: tc.effort}
 		out := &output{}
 		if err := seed.Turn(ctx(t), refs[i], app.Prompt{Text: "seed"}, out); err != nil {
 			t.Fatal(err)
 		}
-		refs[i].Native, refs[i].Effort = out.bound, ""
+		refs[i].Native = out.bound
+		if len(tc.models) == 0 {
+			refs[i].Effort = ""
+		}
 	}
 	seed.Close()
 	long, idle := refs[0], refs[1]
 
 	start := func() *Agent {
-		a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir, OmitModelOnce: true})
+		a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{
+			Dir: agentDir, Models: tc.models, Modes: []string{"default"},
+			OmitModelOnce: tc.failBeforeSnapshot || tc.failAfterSnapshot,
+		})
 		a.ModelOption, a.EffortOption, a.CheckResumedModel = "model", "thought_level", true
+		kept := NewKeptModels(filepath.Join(pluginDir, "models.json"), a.ModelOption, a.EffortOption)
+		a.Setup, a.Config, a.DefaultModel = kept.Keep, kept.KeepConfig, kept.DefaultModel
+		a.DefaultEffort, a.KeepDefaultEffort = kept.DefaultEffort, kept.KeepDefaultEffort
 		return a
 	}
 	a1 := start()
 	if err := a1.Turn(ctx(t), idle, app.Prompt{Text: "one"}, &output{}); err != nil {
 		t.Fatal(err)
 	}
+	failSwitch := func() {
+		t.Helper()
+		other := idle
+		other.Model = "other"
+		if err := a1.Turn(ctx(t), other, app.Prompt{Text: "refused"}, &output{}); err == nil || !strings.Contains(err.Error(), "did not confirm model") {
+			t.Fatalf("want unconfirmed model switch, got %v", err)
+		}
+		if model, _, n := readFakeSession(t, agentDir, idle.Native); model != "other" || n != 2 {
+			t.Fatalf("after unconfirmed switch: model=%q turns=%d, want other/2", model, n)
+		}
+	}
+	if tc.failBeforeSnapshot {
+		failSwitch()
+	}
+	// Starting the long turn writes a snapshot of both sessions.
 	out1 := &output{}
 	turnCtx, detach := context.WithCancelCause(ctx(t))
 	errc := make(chan error, 1)
@@ -553,13 +606,8 @@ func TestSessionTakenOverConfirmsItsModel(t *testing.T) {
 	waitUntil(t, func() bool {
 		return strings.Contains(summary(liveOf(out1)), "agent:Before")
 	}, "the long turn's output")
-	other := idle
-	other.Model = "other"
-	if err := a1.Turn(ctx(t), other, app.Prompt{Text: "refused"}, &output{}); err == nil {
-		t.Fatal("an unconfirmed switch was accepted")
-	}
-	if model, _, _ := readFakeSession(t, agentDir, idle.Native); model != "other" {
-		t.Fatalf("the agent runs %q, want the switch it did not confirm", model)
+	if tc.failAfterSnapshot {
+		failSwitch()
 	}
 	detach(app.ErrDetached)
 	if err := <-errc; !errors.Is(err, app.ErrDetached) {
@@ -575,10 +623,27 @@ func TestSessionTakenOverConfirmsItsModel(t *testing.T) {
 	if err := a2.Reattach(ctx(t), long, &output{}); err != nil {
 		t.Fatal(err)
 	}
+	idle.Model, idle.Effort = tc.nextModel, tc.nextEffort
 	if err := a2.Turn(ctx(t), idle, app.Prompt{Text: "two"}, &output{}); err != nil {
 		t.Fatal(err)
 	}
-	if model, effort, n := readFakeSession(t, agentDir, idle.Native); model != "saved" || effort != "low" || n != 3 {
-		t.Fatalf("native model=%q effort=%q turns=%d, want saved/low/3", model, effort, n)
+	if idle.Model == "" && a2.DefaultModel() != tc.model {
+		t.Errorf("learned default model = %q, want %q", a2.DefaultModel(), tc.model)
+	}
+	if got := summary(items(t, a2, idle)); !strings.Contains(got, "Heard: two [ "+tc.model+"]") {
+		t.Errorf("reply = %q, want model %q", got, tc.model)
+	}
+	if model, effort, n := readFakeSession(t, agentDir, idle.Native); model != tc.model || effort != tc.wantEffort || n != 3 {
+		t.Errorf("native model=%q effort=%q turns=%d, want %q/%q/3", model, effort, n, tc.model, tc.wantEffort)
+	}
+	if len(tc.models) > 0 && idle.Effort == "" {
+		if got, ok := a2.DefaultEffort(tc.model); !ok || got != tc.wantEffort {
+			t.Errorf("shared default effort = %q, known=%v, want %q", got, ok, tc.wantEffort)
+		}
+	}
+	if tc.model == "" {
+		if list, err := a2.History(ctx(t), 100); err != nil || len(list) != 2 {
+			t.Errorf("without a model option: sessions=%d err=%v, want two sessions and no probe", len(list), err)
+		}
 	}
 }
