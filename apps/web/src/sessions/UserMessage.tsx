@@ -48,16 +48,20 @@ import { retryMessage } from "./retryMessage.ts";
 import { SentMention } from "./SentMention.tsx";
 import { SelectionMessage, ShareSelectionContext } from "./ShareSelection.tsx";
 import { textIndex } from "./said.ts";
+import { SentTranslation, TranslationCopies } from "./Translation.tsx";
+import { outgoingCopy } from "./translation.ts";
 import { WatchOutput } from "./WatchOutput.tsx";
 import { watchResultLabel } from "./watchMessage.ts";
 
 export const UserMessage = memo(function UserMessage({
   entry: e,
+  turn,
   footer,
   footerShown = false,
   onEdit,
 }: {
   entry: Entry & { kind: "message" };
+  turn?: string | undefined;
   // footer says something of the message under it, e.g. what it waits for;
   // footerShown shows it always, not only while the message is pointed at.
   footer?: ReactNode;
@@ -68,11 +72,14 @@ export const UserMessage = memo(function UserMessage({
 }) {
   useMessages();
   const [open, setOpen] = useFold(`${e.id}:clamp`, false);
+  const translated = outgoingCopy(use(TranslationCopies), e.text, turn);
   const envelope =
-    e.text && !e.images?.length && !e.files?.length ? messageEnvelope(e.text) : undefined;
+    !translated && e.text && !e.images?.length && !e.files?.length
+      ? messageEnvelope(e.text)
+      : undefined;
   // The Node's own message resuming a failed turn is not the user's: a
   // mark of the attempt, as why it failed shows with the failure above.
-  const retry = e.text ? retryMessage(e.text) : undefined;
+  const retry = !translated && e.text ? retryMessage(e.text) : undefined;
   if (retry)
     return (
       <SelectionMessage id={e.id} user>
@@ -103,7 +110,7 @@ export const UserMessage = memo(function UserMessage({
       </SelectionMessage>
     );
   // Images placed in the text show there; the rest above it.
-  const inText = e.text ? (e.images ?? []).filter((im) => im.at !== undefined) : [];
+  const inText = !translated && e.text ? (e.images ?? []).filter((im) => im.at !== undefined) : [];
   const above = (e.images ?? []).filter((im) => !inText.includes(im));
   if (envelope)
     return (
@@ -138,7 +145,7 @@ export const UserMessage = memo(function UserMessage({
               </AttachmentContent>
             </Attachment>
           ))}
-        {e.text && !e.images?.length && !e.files?.length && isCommand(e.text) ? (
+        {e.text && !e.images?.length && !e.files?.length && !translated && isCommand(e.text) ? (
           <UserMessageCommand>{e.text}</UserMessageCommand>
         ) : (
           e.text && (
@@ -156,7 +163,9 @@ export const UserMessage = memo(function UserMessage({
                 } satisfies UserMessageTextLabels
               }
             >
-              <SentText text={e.text} images={inText} all={e.images ?? []} />
+              <SentTranslation source={e.text} turn={turn}>
+                <SentText text={e.text} images={inText} all={e.images ?? []} />
+              </SentTranslation>
             </UserMessageText>
           )
         )}

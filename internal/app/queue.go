@@ -129,6 +129,12 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 	if err != nil {
 		return err
 	}
+	if !m.Run {
+		q, err = a.editableQueue(q, s, m.Id)
+		if err != nil {
+			return err
+		}
+	}
 	e, err := q.queued(m.GetId())
 	if err != nil {
 		return err
@@ -187,6 +193,28 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 			return err
 		}
 		return q.remove(e)
+	}
+	held := stoppedDraft(e)
+	if m.OriginalAttempt != "" {
+		if !held || q.index.Translation != nil || e.Translation.Attempt != m.OriginalAttempt {
+			return &state.Rejection{Code: "conflict", Message: "the untranslated draft changed"}
+		}
+		e.Translation = nil
+	} else if held {
+		if q.index.Translation == nil {
+			return invalid("choose Send original for this draft")
+		}
+		e.Translation, err = q.newDraft(s, e.Text)
+		if err != nil {
+			return err
+		}
+	}
+	// The entry lives outside the index. Save its release even if a busy
+	// turn or compaction defers dispatch without changing the queue order.
+	if held {
+		if err := q.put(e); err != nil {
+			return err
+		}
 	}
 	idle := s.GetState() == apppb.SessionState_SESSION_STATE_IDLE
 	c, err := q.choose(s, e)

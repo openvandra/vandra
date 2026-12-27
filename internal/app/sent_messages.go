@@ -16,6 +16,12 @@ const (
 	maxSentSenders  = 16
 )
 
+func (q *sessionQueue) hasReceipt(sender, id string) bool {
+	return id != "" && slices.ContainsFunc(q.index.Sent, func(v *apppb.SentMessage) bool {
+		return v.Sender == sender && v.SentId == id
+	})
+}
+
 func (q *sessionQueue) sent(sender, id string, status apppb.SentMessage_State, turn string) {
 	if id == "" {
 		return

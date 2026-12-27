@@ -20,6 +20,7 @@ import (
 const endTimeout = 5 * time.Second
 
 type turn struct {
+	replies       *replyTranslations
 	pool          *poolAttempt
 	followingPool bool
 	// Guarded by App.mu. Finish restoring rejected steering before dispatch.
@@ -171,6 +172,12 @@ func (a *App) step(ctx context.Context, id string) error {
 				return err
 			}
 			q = queue.starting()
+			if staleDraft(queue, q) {
+				return a.changeTranslation(queue, s, queue.index.Translation)
+			}
+			if a.awaitText(ctx, queue, q) {
+				return nil
+			}
 			if q != nil {
 				if waitingForMemory, err = a.holdForMemory(queue); err != nil || waitingForMemory {
 					return err
@@ -252,6 +259,11 @@ func (a *App) step(ctx context.Context, id string) error {
 					held.release()
 					held = nil
 				}
+				return err
+			}
+			orig := q
+			q, err = queue.handOver(q, turnID(s.GetTurns()+1), false)
+			if err != nil {
 				return err
 			}
 			if err := queue.clearStarting(turnID(s.GetTurns() + 1)); err != nil {
@@ -338,10 +350,11 @@ func (a *App) step(ctx context.Context, id string) error {
 				r.Tools = nil
 			}
 			level := runAt(agent, &r)
-			start = &turn{entry: q, level: level, managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+			start = &turn{entry: orig, level: level, managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), DecisionId: q.GetDecisionId(), Priority: q.GetPriority(), TriggerSource: q.GetTriggerSource(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
+			start.replies = newReplies(a, ctx, id, start.record.Id, queue.index.Translation)
 			start.pool = pool
 			if pool != nil {
 				if err := markPoolTurn(tx, id, start.record.GetId(), provider); err != nil {
@@ -387,10 +400,24 @@ func (a *App) step(ctx context.Context, id string) error {
 			return saveSession(tx, s)
 		case s.GetState() == apppb.SessionState_SESSION_STATE_IDLE:
 			start, err = a.woken(tx, s, agent, procs, &startingAccount)
+			if err == nil && start != nil {
+				q, loadErr := loadQueue(tx, id)
+				if loadErr != nil {
+					return loadErr
+				}
+				start.replies = newReplies(a, ctx, id, start.record.Id, q.index.Translation)
+			}
 			return err
 		}
 		if t, ok, err := a.reattaching(tx, s, agent); err != nil || ok {
 			start = t
+			if err == nil && start != nil {
+				q, err := loadQueue(tx, id)
+				if err != nil {
+					return err
+				}
+				start.replies = newReplies(a, ctx, id, start.record.Id, q.index.Translation)
+			}
 			if err == nil && start != nil && start.ref.Provider != nil && isLocalAgentAccount(start.ref.Provider.Kind) {
 				a.beginAccountTurnStartForce(start.ref.Provider.ID)
 				startingAccount = start.ref.Provider.ID
@@ -682,6 +709,11 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		s.QuietSinceMs, s.StopAtMs = 0, 0
 		ended(t.record, s.GetLastTurn(), epoch, head)
+		if t.record.End != nil {
+			if err := t.replies.remember(tx); err != nil {
+				return err
+			}
+		}
 		t.record.Usage, t.record.Unrecorded = used, t.record.GetUnrecorded() && !recorded
 		if idleCapable {
 			if t.record.CompactStartByte != nil && t.record.End != nil {
@@ -760,6 +792,8 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 					step.Turn = ""
 				}
 			}
+			// Keep the user's draft and re-check settings if earlier work restored it.
+			a.rebindDraft(q, t.entry)
 			if err := q.restore([]*apppb.QueuedMessage{t.entry}); err != nil {
 				return err
 			}
@@ -788,6 +822,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		return saveSession(tx, s)
 	})
+	if committed && t.record.End != nil {
+		t.replies.recorded(t.record, t.record.Epoch, t.record.GetEnd(), true)
+	}
 	if cancelExpiredPlan {
 		a.plans.cancel(t.ref.Provider.ID)
 	}
@@ -860,6 +897,10 @@ func (a *App) publish(ctx context.Context, id string, t *turn) error {
 	landed, err := a.transcripts.refresh(ctx, id)
 	if err != nil || len(landed) == 0 {
 		return err
+	}
+	if t.replies != nil && t.record.GetStartedMs() != 0 {
+		epoch, head := a.transcripts.head(id)
+		t.replies.recorded(t.record, epoch, head, false)
 	}
 	a.transcriptChanged(id)
 	a.pokeLedger()

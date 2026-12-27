@@ -775,6 +775,7 @@ export function Workspace({
         session={session}
         limits={limits}
         agent={agents.find((a) => a.id === session.agent)}
+        translationProviders={providers}
         providers={providersFor(
           providers,
           agents.find((a) => a.id === session.agent),

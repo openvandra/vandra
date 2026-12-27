@@ -394,8 +394,11 @@ type Missing struct {
 }
 
 type App struct {
-	localChannels map[string]state.ChannelHandler
-	SessionLimits SessionLimits
+	ProcessText     TextProcessor
+	translationWork translationWork
+	replySlots      chan struct{}
+	localChannels   map[string]state.ChannelHandler
+	SessionLimits   SessionLimits
 	// Consensus is the directory of this Node's consensus log, set before
 	// Run; empty runs no consensus group.
 	Consensus string
@@ -799,6 +802,7 @@ type App struct {
 
 func New(offered ...Offered) *App {
 	a := &App{
+		replySlots: make(chan struct{}, 8),
 		VerifyShareToken: func(b []byte, network keywire.NetworkID, now time.Time) (keywire.Token, error) {
 			return keywire.VerifyToken(b, network, now, Domain)
 		},
@@ -1268,6 +1272,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	a.turns.Go(func() { a.accountsLoop(ctx) })
 	a.turns.Go(func() { a.probeLocalAccounts(ctx, "", false) })
+	a.recoverReplies(ctx)
 	if err := a.recoverTurns(ctx); err != nil {
 		return err
 	}

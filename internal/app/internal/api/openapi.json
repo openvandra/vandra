@@ -2919,6 +2919,10 @@
                     "description": "id is the queued message's, as the session's queue names it.",
                     "type": "integer"
                   },
+                  "originalAttempt": {
+                    "description": "Explicit consent for this revision of a held, untranslated draft.",
+                    "type": "string"
+                  },
                   "run": {
                     "description": "run sends it now instead of dropping it.",
                     "type": "boolean"

@@ -4,6 +4,8 @@ import {
   QueuedMessageSchema,
   QueueIndexSchema,
   SentMessage_State,
+  TranslationCacheSchema,
+  TranslationCopySchema,
 } from "./gen/vandra/app/v1/app_pb.ts";
 import { decodeQueue, emptyQueue } from "./queue.ts";
 
@@ -76,4 +78,72 @@ test("a pending start only waits for memory when the Node reports a hold", () =>
   expect(q.starting?.text).toBe("held");
   expect(q.waitingForMemory).toBe(true);
   expect(decodeQueue([index([], "ready")]).waitingForMemory).toBe(false);
+});
+
+test("mirrors translation failure and display copies without rewriting queued text", () => {
+  const data = toBinary(
+    QueueIndexSchema,
+    create(QueueIndexSchema, {
+      starting: {
+        id: 3n,
+        text: "你好",
+        translation: { failed: true, attempt: "one", unclosedFence: true },
+      },
+      translation: { mine: "zh", ai: "en" },
+    }),
+  );
+  const copy = toBinary(
+    TranslationCopySchema,
+    create(TranslationCopySchema, { source: "Hello", text: "你好" }),
+  );
+  const rows = [
+    { id: "index", data },
+    {
+      id: "translations",
+      data: toBinary(
+        TranslationCacheSchema,
+        create(TranslationCacheSchema, { slots: [{ key: "translation:1" }] }),
+      ),
+    },
+  ];
+  expect(decodeQueue(rows).translations).toEqual([]);
+  const q = decodeQueue([
+    ...rows,
+    { id: "translation:1", data: copy },
+    { id: "translation:old", data: copy },
+  ]);
+  expect(q.translations).toHaveLength(1);
+  expect(q.starting?.text).toBe("你好");
+  expect(q.starting?.translation?.failed).toBe(true);
+  expect(q.starting?.translation?.unclosedFence).toBe(true);
+  expect(q.translation?.ai).toBe("en");
+  expect(q.translations?.[0]?.text).toBe("你好");
+});
+
+test("assembles only contiguous reply blocks and keeps a marked original tail", () => {
+  const key = "translation:in:a";
+  const root = [
+    index([]),
+    {
+      id: "translations",
+      data: toBinary(TranslationCacheSchema, create(TranslationCacheSchema, { slots: [{ key }] })),
+    },
+  ];
+  const block = (id: string, source: string, text: string, failed = false) => ({
+    id,
+    data: toBinary(
+      TranslationCopySchema,
+      create(TranslationCopySchema, { turn: "1", item: "x", source, text, failed }),
+    ),
+  });
+  const first = block(key, "Hi🙂\n\n", "你好！\n\n");
+  const second = block(`${key}:part:8`, "OK", "好");
+  const marker = block(`${key}:part:10`, "", "", true);
+  expect(decodeQueue([...root, marker, first]).translations[0]?.failed).toBe(false);
+  expect(decodeQueue([...root, second]).translations).toHaveLength(0);
+  expect(decodeQueue([...root, marker, second, first]).translations[0]).toMatchObject({
+    source: "Hi🙂\n\nOK",
+    text: "你好！\n\n好",
+    failed: true,
+  });
 });

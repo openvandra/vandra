@@ -98,6 +98,7 @@ const usage = `usage:
   vandra providers remove [--dir DIR] <id|name>
                                      remove a local agent account from this Node
   vandra session-parent [--node URL] SESSION PARENT_URI|root
+  vandra translate [--dir DIR] [--provider ID --model ID --mine LANG --ai LANG] on|off|show SESSION
   vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
   vandra compact-policy [--session SESSION] [on|off|inherit | --threshold TOKENS|off|inherit | --page N]
   vandra call [--dir DIR] [--op OP] <method or collection> ['<json>' | -]
@@ -152,6 +153,10 @@ func main() {
 	dropCredentials(os.Args[1])
 	var err error
 	switch os.Args[1] {
+	case "text-plugin":
+		err = serveTranslator()
+	case "translate":
+		err = runTranslation(os.Args[2:], os.Stdout)
 	case "session-parent":
 		err = runSessionParent(os.Args[2:], os.Stdout)
 	case "compact", "compact-policy":
@@ -383,6 +388,11 @@ func runNode(args []string) error {
 		go func() { stop(tether(os.Stdin, relaunching)) }()
 	}
 	cfg := node.Config{Exit: o.exit.value, NetworkName: *o.networkName, Relays: o.relayURLs, Dir: dir, Scratch: *o.scratch, Listen: *o.listen, HTTPS: o.https, LAN: *o.lan, LANAPI: *o.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	if exe, e := os.Executable(); e == nil && !witness {
+		processor := bundledTranslator(exe)
+		defer processor.Close()
+		cfg.ProcessText = processor.Process
+	}
 	cfg.ExitEnv = exitEnv
 	if witness {
 		off := false

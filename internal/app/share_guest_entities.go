@@ -42,16 +42,25 @@ func (a *App) ViewRows(ctx context.Context, peer keywire.Peer, name string, afte
 			if err != nil {
 				return err
 			}
+			view.Translation = guestTranslationSettings(queue.index.Translation)
+			view.TranslationFailures = queue.translationFailures(&peer)
 			entries, err := queue.entries()
 			if err != nil {
 				return err
+			}
+			// A failed steer has not reached the agent. Its author can
+			// edit or discard it just like a waiting queue entry.
+			for _, m := range queue.index.Steering {
+				if m.GetTranslation().GetFailed() && ownsGuest(m.Guest, peer) {
+					entries = append(entries, m)
+				}
 			}
 			for _, q := range entries {
 				if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE || ownsGuest(q.GetGuest(), peer) {
 					view.Queued = append(view.Queued, withoutToken(q))
 				}
 			}
-			if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE {
+			if g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE || ownsGuest(queue.starting().GetGuest(), peer) {
 				view.Starting = withoutToken(queue.starting())
 			}
 			list, err := ids(tx, reviews)
@@ -81,15 +90,21 @@ func (a *App) ViewRows(ctx context.Context, peer keywire.Peer, name string, afte
 			if err := a.manageView(ctx, view); err != nil {
 				return state.Page{}, err
 			}
-			for _, at := range view.GetStarting().GetAttachments() {
-				at.Blob = sharePrefix(peer) + at.GetBlob()
-			}
+		}
+		view.Translations, err = a.guestDisplayCopies(ctx, g.GetSession())
+		if err != nil {
+			return state.Page{}, err
+		}
+		a.guestTranslations(ctx, peer, g, view)
+		for _, at := range view.GetStarting().GetAttachments() {
+			at.Blob = sharePrefix(peer) + at.GetBlob()
 		}
 		for _, q := range view.GetQueued() {
 			for _, at := range q.GetAttachments() {
 				at.Blob = sharePrefix(peer) + at.GetBlob()
 			}
 		}
+		view.Translations = fitTranslations(view, view.Translations)
 		b, err := proto.Marshal(view)
 		if err != nil {
 			return state.Page{}, err
@@ -187,10 +202,13 @@ func guestSessionCopy(s *apppb.Session) *apppb.Session {
 // withoutToken is q without the token its owner sent it with: a guest is
 // not told the owner's tokens.
 func withoutToken(q *apppb.QueuedMessage) *apppb.QueuedMessage {
-	if q.GetViaToken() == nil {
+	if q.GetViaToken() == nil && q.GetTranslation() == nil {
 		return q
 	}
 	q = proto.CloneOf(q)
 	q.ViaToken = nil
+	if q.Translation != nil {
+		q.Translation.Settings = guestTranslationSettings(q.Translation.Settings)
+	}
 	return q
 }

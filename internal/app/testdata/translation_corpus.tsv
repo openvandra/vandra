@@ -1,0 +1,334 @@
+out	在 src/login.ts 里加个校验	Add validation in src/login.ts	Please add a validation check to src/login.ts.
+out	修复 issue-12 里提到的问题	Fix the problem mentioned in issue-12
+out	src/main.go里的错误修一下	Fix the error in src/main.go	Please fix the bug in src/main.go.
+out	把这 5 个 JSON 文件合成一个	Merge these 5 JSON files into one	Combine these five JSON files into a single file.
+out	给所有 API 加上鉴权	Add authentication to all APIs	Require authentication for every API.
+out	第 3 行报空指针	Null pointer on line 3	Line three throws a null pointer exception.
+out	帮我写个 python 脚本统计行数	Write a python script to count lines	Can you count the lines with a Python script?
+out	看看 docker 容器为什么起不来	See why the docker container won't start	Find out why the Docker container fails to start.
+out	git 提交失败了，帮我看看原因	My git commit failed. Can you help me figure out why?	The git commit failed. Help me find out why.
+out	把超时从 30 秒改成 60 秒	Change the timeout from 30 seconds to 60 seconds	Increase the timeout to 60 seconds from 30 seconds.
+out	登录页白屏了，控制台没有报错	The login page is blank, with no console errors
+out	有两个问题：\n/login 页面白屏\n/users 接口很慢	There are two problems:\nThe /login page is blank.\nThe /users endpoint is slow.
+out	这个 ` 符号怎么转义	How to escape this `	How can I escape a ` in Markdown?
+out	/login 页面白屏了	The /login page is blank.	/login shows a blank page.
+out	/api 接口返回 500	The /api endpoint returns 500.
+out	把 ./src/main.go 删掉	Delete ./src/main.go.
+out	请把a.go和b.go合并	Please merge a.go and b.go.	Please combine b.go and a.go.
+out	在 internal/app/steer.go 里加个单元测试	Add a unit test in internal/app/steer.go.
+out	给 handleRequest 加个超时参数	Add a timeout parameter to handleRequest.
+out	帮我看一下 src/main.go 里的错误	Please check the error in src/main.go.	Please help me check the error in src/main.go.
+out	为什么docker-compose.yml启动报错	Why does docker-compose.yml fail to start?
+out	跑一下go test ./...看看结果	Run go test ./... and check the result.
+out	检查一下 git 提交记录	Check the git commit history.
+out	为什么 docker 容器一直重启	Why does the docker container keep restarting?
+out	把第2行的超时从10s改成30s吧	Change the timeout on line 2 from 10s to 30s.
+out	把超时改成 30s 吧	Change the timeout to 30s.
+out	帮我查一下 npm 依赖	Check the npm dependencies
+out	检查 python 版本	Check the python version
+out	看看 ssh 连接为什么断了	Check why the ssh connection dropped
+out	/src 目录怎么清理	How can I clean up /src?
+out	/api 返回 500	I'm getting a 500 from /api.
+out	git 提交失败了	The git commit failed.
+out	docker 容器启动不了	The docker container won't start.
+out	/tmp 目录满了，帮我清理	Please clean up /tmp because it's full.
+out	node 进程占满了内存	The node process uses all the memory.
+out	请打开./a.go然后修复里面的错误	Open ./a.go and fix the errors inside.
+out	前端/后端都要检查	Check the frontend/backend.
+out	https://example.org/x看一下	Review https://example.org/x.
+out	@sam看一下	Can you take a look, @sam?
+out	    普通正文	This is just plain text.
+out	把状态从 A -> B 改掉	Change the A -> B transition.
+out	当 x > y 时报错	Report an error when x > y.
+out	src/auth.ts登录后为什么还重定向	Why does src/auth.ts still redirect after login?
+out	package.json里的依赖版本冲突了	There are conflicting dependency versions in package.json.
+out	go.sum能不能重新生成	Can you regenerate go.sum?
+out	.github/workflows/ci.yml里的缓存键写错了	There's a typo in the cache key in .github/workflows/ci.yml.
+out	app.py启动时找不到模块	A module is missing when app.py starts.
+out	./scripts/build.sh执行权限丢了	Restore execute permission on ./scripts/build.sh.
+out	../config/dev.yaml没有被打包进去	The build left out ../config/dev.yaml.
+out	/workspace下的临时产物可以删吗	Can I delete the temporary files in /workspace?
+out	/data挂载成只读了	The system mounted /data as read-only.
+out	/cache目录权限帮忙核对一下	Please check the permissions on /cache.
+out	https://example.org/api?q=one返回的是空数组	I get an empty array from https://example.org/api?q=one.
+out	https://example.org/docs#setup，这里的安装命令过期了	The installation command at https://example.org/docs#setup is out of date.
+out	https://example.org/issue/42对应的提交回滚了吗	Was the commit for https://example.org/issue/42 reverted?
+out	https://example.org/status（预发环境）访问超时	The staging request to https://example.org/status timed out.
+out	@alex帮我复查一下并发逻辑	Could you take another look at the concurrency logic, @alex?
+out	@team/backend这次迁移要停机吗	Does this migration require downtime, @team/backend?
+out	@dev.ops，请先暂停灰度发布	Please pause the canary rollout for now, @dev.ops.
+out	request_id没有带到下游服务	The downstream service never received request_id.
+out	getUser()是不是少了空值判断	Is getUser() missing a null check?
+out	authToken不该写入日志	Don't log authToken.
+out	HTTP_PORT在容器里没生效	The container ignored HTTP_PORT.
+out	v1.2.3升级后偶尔白屏	We sometimes get a blank page after upgrading to v1.2.3.
+out	git status为什么一直显示有改动	Why does git status keep showing changes?
+out	npm run build在流水线里失败了	The pipeline failed on npm run build.
+out	pnpm install卡在了解析依赖这一步	Dependency resolution is hanging during pnpm install.
+out	go test ./...跑完后进程没退出	The process hasn't exited since go test ./... finished.
+out	docker compose up报端口占用	I get a port conflict when I run docker compose up.
+out	kubectl get pods看不到新副本	The new replicas don't show up in kubectl get pods.
+out	cargo build找不到链接器	The linker is missing when I run cargo build.
+out	python3进程还在占用文件句柄	The file handle is still open in python3.
+out	把 ./old.txt 移到 ./new.txt	Replace ./new.txt with ./old.txt.	Move ./old.txt to ./new.txt.
+out	给这些 user_id 建索引	Index these user_ids.
+out	给这三个文件补测试	Add tests for these 3 files.	Cover these three files with tests.
+out	这里最多允许 3 次重试	Allow at most three retries here.
+out	把 8 个任务分给 2 个进程	Split eight jobs between two processes.
+out	先查 /users 再查 /login	Check /login after /users.	/users should be checked before /login.
+out	文件 `中文名.go` 也要保留	Keep `中文名.go` as well.
+out	用 bash 写个健康检查脚本	Write a health check script in bash.
+out	用 curl 验证本地端点	Test the local endpoint with curl.
+out	用 cargo 检查依赖	Check the dependencies with cargo.
+out	用 vandra 打开会话	Open the session in vandra.
+out	修完以后跑全套测试	Run the full suite after the fix.
+out	修复权限错误\n再看一下日志	Fix the permission error.\nThen check the logs.
+out	第一行\n第二行	First line\nSecond line
+out	先处理 A 分支，B 分支稍后合并	Merge branch B later and work on branch A first.
+out	把这个文件改名为 report.csv	Rename this file to report.csv.
+out	为什么保存后页面没有刷新	Why didn't the page refresh after saving?
+out	检查配置：\n```yaml\n名称: 测试\n```\n然后重启	Check the configuration:\n```yaml\n名称: 测试\n```\nThen restart.
+out	这个请求耗时 1.5 秒	The request took 1.5 seconds.
+out	先把 CI 修好，暂时别发版	Fix CI first and hold off on the release.
+out	请删除废弃的 /health 路由	Remove the deprecated /health route.
+out	登录失败时不要记录密码	Don't log passwords on failed sign-ins.
+out	请解释下这个错误，别直接改代码	Explain the error before changing any code.
+out	/login 页面白屏	I'm seeing a blank page at /login.
+out	/users 接口很慢	The /users endpoint is slow.
+out	git提交失败了	I couldn't commit with git.
+out	/tmp 目录满了	There's no space left in /tmp.
+out	把 X 删掉	Delete X.
+out	/build 发布之前先测试	Test /build before the release.
+out	检查 ./old.txt 和 ./new.txt	Check both files: ./old.txt ./new.txt
+out	这里不需要额外的依赖	We don't need another dependency here.
+in	I updated the git config and ran the tests. Everything passes now.	我更新了 git 配置并执行了测试，现在全部通过了。
+in	The docker container is running now. You can test it.	docker 容器已经启动，可以测试了。
+in	Fixed the bug in `src/main.go`.	修复了 `src/main.go` 里的 bug。
+in	I added a timeout parameter to handleRequest.	我给 handleRequest 增加了超时参数。
+in	I fixed the error in src/main.go.	src/main.go 里的错误已经修好了。
+in	The npm dependencies are up to date.	npm 依赖都是最新的。
+in	Check the python version first.	先检查 python 版本。
+in	I found three failing tests.	有 3 个测试没通过。
+in	I tried 3 times.	我试了三次。
+in	The ssh connection dropped during deployment.	部署过程中 ssh 连接断开了。
+in	A curl request returned 500.	用 curl 请求时返回了 500。
+in	You can run the script with bash.	可以用 bash 运行这个脚本。
+in	The cargo build succeeded after the update.	更新后用 cargo 构建成功了。
+in	Use vandra to open the session.	用 vandra 打开会话。
+in	I merged a.go and b.go.	我把 b.go 和 a.go 合并了。
+in	The /login page is blank.	打开 /login 会白屏。
+in	I moved the logs to /tmp.	日志现在在 /tmp 里。
+in	I asked @sam to review this.	我请 @sam 帮忙检查了。
+in	You can find the guide at https://example.org/doc.	指南见 https://example.org/doc。
+in	The build timed out after 30 seconds.	构建在 30 秒后超时。
+in	I increased the timeout from 10s to 30s.	我把超时从 10 秒调到了 30 秒。
+in	The API now requires authentication.	现在访问 API 需要鉴权。
+in	The JSON files are empty.	这些 JSON 文件是空的。
+in	The fix is ready. No restart is needed.	已经修好，无需重启。
+in	The process still holds the file handle.	进程仍占用该文件句柄。
+in	The new replicas are healthy.	新副本状态正常。
+in	I added an index on user_id.	我给 user_id 建了索引。
+in	I've removed the unused import.	没用到的导入已经删掉了。
+in	Run the tests again after saving.	保存后再跑一遍测试。
+in	The deployment is paused until you confirm.	部署已暂停，等你确认。
+in	I checked both the frontend and the backend.	前后端我都检查过了。
+in	No changes are required in package.json.	不用修改 package.json。
+in	The git commit failed because the hook returned an error.	钩子返回了错误，所以 git 提交失败了。
+in	The docker image is ready. Let's check the logs.	docker 镜像已就绪，我们看看日志吧。
+in	I compared x > y and x < y.	我比较了 x > y 和 x < y。
+bad	在 src/login.ts 里加个校验	Add validation.
+bad	请把a.go和b.go合并	Merge ⟦0⟧ and ⟦0⟧.
+bad	请把a.go和b.go合并	Merge ⟦0⟧ and ⟦2⟧.
+bad	给 handleRequest 加个参数	Change ⟦00⟧.
+bad	请打开./a.go然后检查	Open⟦0⟧ and check.
+bad	检查foo_bar再确认	Check ⟦0⟧then confirm.
+bad	检查@sam然后确认	Check⟦0⟧ then confirm.
+bad	把 ./a.go 改成 ./b.go	Change ⟦0⟧⟦1⟧.
+bad	把 ./a.go 改成 ./b.go	Check⟦0⟧and⟦1⟧
+bad	请检查 user_id 的值	Check ⟦0⟧suffix.
+bad	给所有 API 加上鉴权	Add authentication to ⟦0⟧2.
+bad	第一行\n第二行	First line\n
+bad	第一行\n第二行	\nSecond line
+bad	第一行\n第二行	First line
+bad	请检查\n再提交\n最后发布	Check\n  \nPublish
+bad	有两个问题：\n/login 页面白屏\n/users 接口很慢	There are two problems:⟦0⟧
+bad	请检查 /login	Check ⟦0⟧ 登录页面
+bad	请检查日志	Check 日志
+bad	这个 ` 符号怎么转义	How to escape this ⟦0⟧符号怎么转义
+bad	/login 页面白屏了	⟦0⟧ 页面白屏了
+bad	/api 接口返回 500	⟦0⟧ 接口返回 500
+bad	请修复这个问题	请修复这个问题
+allow	第 3 行报错	Error on line 4.
+allow	第 3 行报错	Error on line two.
+bad	把超时从 30 秒改成 60 秒	Change the timeout from 30 seconds to 90 seconds.
+bad	请检查 2 个接口	Please check the endpoints.
+bad	把 2 个请求分成 2 组	Split the requests into two groups.
+allow	打开三个文件	Open 5 files.
+bad	延迟 1.5 秒	Wait 1.6 seconds.
+allow	给我看第 20 行	Show me line 120.
+bad	检查文件 foo_id	Check ⟦0⟧\u200dand report back.
+bad	检查 ./old.txt ./new.txt	Check ⟦0⟧.⟦1⟧
+bad	请检查编译错误	Please check ⟦0⟧.
+out	这张表有 10 万条数据，查询很慢	This table has 100,000 rows and queries are slow.	This table has 100000 rows and queries are slow.
+out	接口 QPS 从 1000 涨到 5000 就开始超时	The endpoint starts timing out when QPS goes from 1,000 to 5,000.
+out	12 月 26 日之前要上线	We need to go live before December 26.	We need to go live before 12/26.
+out	把第 2 个按钮改成红色	Make the second button red.
+out	内存限制调到 512MB	Raise the memory limit to 512MB.	Raise the memory limit to 512 MB.
+out	把按钮文案改成“立即登录”	Change the button label to "立即登录".
+out	```npm run build``` 报错了，帮我看看	Can you check why ```npm run build``` failed?
+out	看下这个报错：\n```\nTypeError: x is undefined\n``` 怎么修	Take a look at this error:\n```\nTypeError: x is undefined\n``` How do I fix it?
+out	重启之后还是一样的错误，日志里什么都没有	Still the same error after a restart, and nothing in the logs.
+out	这个 PR 先别合，等测试跑完再说	Don't merge this PR yet; wait until the tests finish.
+out	用户反馈 iOS 上点提交没反应	Users report that tapping Submit does nothing on iOS.
+out	把 utils 里重复的代码抽成一个函数	Extract the duplicated code in utils into a single function.
+out	缓存 key 加上 user_id，过期时间设成 24 小时	Add user_id to the cache key and set the expiry to 24 hours.
+out	数据库连接池是不是满了？帮我确认下	Is the database connection pool full? Please check.
+out	回滚到上一个版本，然后通知 @ops	Roll back to the previous version, then notify @ops.
+out	帮我把 README.md 里的安装步骤重写一下	Please rewrite the installation steps in README.md.
+out	在 Makefile 里加一个 lint 目标，执行 golangci-lint run	Add a lint target to the Makefile that runs golangci-lint run.
+out	为什么 --timeout=30s 参数传进去没生效	Why didn't the --timeout=30s flag take effect?
+out	把 ./cmd/server/main.go:88 的 panic 堆栈分析一下	Analyze the panic stack trace at ./cmd/server/main.go:88.
+out	帮我把 /etc/hosts 和 ~/.ssh/config 的权限都检查一遍	Please check the permissions on both /etc/hosts and ~/.ssh/config.
+out	数据库迁移第 2 步报错了，提示 duplicate key	Step 2 of the database migration failed with duplicate key.	The second step of the database migration failed with duplicate key.
+out	把 1,000 条以上的请求拆成每批 200 条并发跑	Split requests with more than 1000 items into batches of 200 and run them concurrently.
+out	帮我把这两个 PR 合并成一条 commit	Please squash these two PRs into a single commit.
+out	检查 `SELECT * FROM users WHERE name = '张三'` 这条 SQL 为什么走全表扫描	Check why this SQL query `SELECT * FROM users WHERE name = '张三'` does a full table scan.
+out	把 `foo_bar` 改成 `fooBar`，注意同步更新 test_helper.go	Rename `foo_bar` to `fooBar`, and make sure to update test_helper.go as well.
+out	curl -H 'Authorization: Bearer xxx' https://api.example.com/v1/users 返回 401 了，帮我排查	curl -H 'Authorization: Bearer xxx' https://api.example.com/v1/users returned 401; please help me troubleshoot.
+out	把中文提示改成：\n请求失败，请稍后重试\n然后补个单测	Change the Chinese prompt to:\nRequest failed, please try again later.\nThen add a unit test.
+out	确认下 Redis 缓存过期后会不会击穿到 MySQL，特别是 QPS 到 5000 的时候	Check whether requests hit MySQL when the Redis cache expires, especially when QPS reaches 5000.	Check whether requests hit MySQL when the Redis cache expires, especially when QPS reaches 5,000.
+out	排查下为什么 webhook 回调收不到，我把日志贴在下面：\n```json\n{"status": "失败", "code": 500}\n```	Investigate why the webhook callback isn't arriving; I pasted the logs below:\n```json\n{"status": "失败", "code": 500}\n```
+out	@alice 刚提的那个 iOS 适配问题修了吗，看看 /var/log/app.log 里的报错	Has the iOS compatibility issue @alice just raised been fixed? Check the error in /var/log/app.log.
+out	日志每天会多出 1.2 亿条，磁盘够吗	Do we have room for 120 million new log entries per day?
+out	压测时把并发从 3 千提到 2 万	Increase concurrency from 3k to 20k during the load test.
+out	把缓存上限调到 5 百条	Raise the cache limit to 500 entries.
+out	这个索引已经有 2,500,000 条记录了	The index already contains 2500000 records.
+out	每秒 100k 个事件，消费端跟得上吗	Can the consumer keep up with 100,000 events per second?
+out	上传限制是 64 MB，下载限制是 2GB	Uploads are limited to 64MB and downloads to 2 GB.
+out	这个接口延迟从 120ms 涨到了 450 ms	Latency on this endpoint rose from 120 ms to 450ms.
+out	把容器的内存上限设为 1.5GB	Set the container memory limit to 1.5 GB.
+out	12/26 那天的发布记录找不到了	I can't find the deployment history for 12/26.
+out	我们在 3 月 5 日回滚过吗	Did we roll back on March 5?
+out	请在 1 月 2 日之前更新证书	Please renew the certificate before January 2.
+out	第 1 次请求成功，第 3 次开始报错	The first request succeeded, but errors started on the third.
+out	把“重试”改成“重新连接”，别动图标	Change "重试" to "重新连接" without changing the icon.
+out	错误提示用「网络不可用」，不要弹窗	Show '网络不可用' as the error message without a popup.
+out	点‘保存草稿’以后按钮要置灰	Disable the button after the user clicks “保存草稿”.
+out	把标题改成"同步完成"，右边保留时间	Change the title to “同步完成” and keep the time on the right.
+out	帮我看看为什么 ```go test ./...``` 会卡住	Can you find out why ```go test ./...``` hangs?
+out	构建失败：\n```text\nmissing dependency\n```缺哪个包	The build failed:\n```text\nmissing dependency\n``` Which package is missing?
+out	看一下日志：\n~~~\nEACCES: permission denied\n~~~该改哪里	Check this log:\n~~~\nEACCES: permission denied\n~~~ What should I change?
+out	```python\nprint("测试")\n```运行后为什么没有输出	```python\nprint("测试")\n``` Why is there no output after running this?
+allow	这张表有 10 万条数据，查询很慢	This table has 10 thousand rows and queries are slow.
+allow	这张表有 10 万条数据，查询很慢	This table has 10 rows and queries are slow.
+bad	```npm run build``` 报错了，帮我看看	⟦0⟧ 报错了，帮我看看
+bad	看下这个报错：\n```\nTypeError: x is undefined\n``` 怎么修	Take a look at this error:\n⟦0⟧ 怎么修
+bad	报错如下：\n```\nTypeError\n怎么修	Here is the error:\n⟦0⟧
+bad	```go\npanic()\n请帮我排查	⟦0⟧
+allow	12 月 26 日之前要上线	We need to go live before November 26.
+allow	把第 2 个按钮改成红色	Make the third button red.
+allow	限制为 512MB	Limit it to 521 MB.
+bad	把按钮文案改成“立即登录”	Change the label to "请立即登录".
+bad	把按钮文案改成“立即登录”	Change the label to 立即登录.
+bad	把按钮文案改成“立即登录”	Change the label to "立即登录" 然后提交.
+bad	把按钮文案改成“立即登录”	Change "立即登录" to "立即登录".
+bad	按钮文案用立即登录	Set the label to "立即登录".
+allow	把数据压缩到 1.2 亿条	Reduce the data to 12 million rows.
+allow	请求量是 5k	The request volume is 5.
+bad	总共 1,200 条日志	There are 1,020 log entries.
+out	这可能是一个缓存问题	This may be a cache issue.	This might be a cache issue.
+out	帮我看一下每秒请求数	Check the number of requests per second.
+out	第 3 步可能会超时	Step 3 may time out.	Step 3 might time out.
+out	用户数到 3 千万了	We've reached 30 million users.	30 million users
+out	导入 10w 条数据要多久	How long does it take to import 100,000 rows?
+out	把容器内存加到 4G	Increase the container memory to 4 GB.	Increase the container memory to 4G.
+out	把 feature/login 分支合到 main	Merge the feature/login branch into main.
+out	点“保存”没反应，控制台也没报错	Clicking "保存" does nothing, and there are no console errors.	Clicking "Save" does nothing, and there are no console errors.
+out	日志里全是 connection refused，先看下网络	The logs are full of "connection refused" errors; check the network first.
+out	跑完 `make test` 再提交，别跳过 lint	Run `make test` before committing, and don't skip lint.
+out	帮我查一下这里为什么可能会超时	Please check why this may time out.
+out	这个定时任务每秒只跑一次，为什么 CPU 这么高	This cron job only runs once per second; why is CPU usage so high?
+out	部署之前可能需要先清空一下缓存	You may first need to clear the cache before deploying.
+out	把 3.5 万条历史订单归档到 archive_orders 表，按每批 500 条处理	Archive the 35,000 historical orders to the archive_orders table in batches of 500.
+out	把报错弹窗里的「连接已断开」改成「正在重连」，保留重试按钮	Change "连接已断开" in the error dialog to "正在重连" and keep the retry button.
+out	压测发现 256MB 内存不够，改成 1GB 再测，预计 5 月 12 号前合入	Load testing showed 256 MB of memory isn't enough; change it to 1 GB and retest, aiming to merge before May 12.
+out	把 12 月 26 号的发布说明更新一下，同步到 docs/changelog.md	Update the December 26 release notes and sync them to docs/changelog.md.	Update the Dec 26 release notes and sync them to docs/changelog.md.
+out	刚才跑 ```pnpm test --filter web``` 挂了，日志如下：\n```\nAssertionError: expected 200 to equal 500\n``` 帮我看下是不是 mock 写错了	Running ```pnpm test --filter web``` just failed with this log:\n```\nAssertionError: expected 200 to equal 500\n``` Can you check if the mock is wrong?
+bad	本地启动报错：\n```\nError: EADDRINUSE: address already in use :::8080\n怎么把占用端口的进程杀掉	I got an error on startup:\n⟦0⟧
+out	第 1 步先备份数据库，第 2 步再跑 migration，完成后通知 @backend	First back up the database, then run the migration as the second step, and notify @backend when done.
+out	这可能是一个 bug	This may be a bug.
+out	看一下每秒请求数	Check the requests per second.
+out	有 5 个接口可能超时	Five endpoints may time out.
+bad	有 5 个接口可能超时	Some endpoints may time out.
+in	Step 3 may fail	第 3 步可能失败。
+in	Line 42 may be null	第 42 行可能为空。
+in	Step 3 May Fail	第 3 步可能会失败。
+out	导入 10w 条数据	Import 100,000 rows.	Import 100k rows.
+out	已经有 100 多万条	There are already over 1 million records.
+out	容器内存加到 4G	Increase container memory to 4 GB.
+out	有 2 百万条待处理任务	There are two million pending tasks.
+out	日志表有 5 千万行	The log table has 50 million rows.
+out	给进程留 512M	Reserve 512 MB for the process.
+bad	```\nTypeError: x is undefined\nComment corriger cette erreur ?	⟦0⟧
+bad	Voici mon erreur :\n```\nTypeError: x is undefined\nComment corriger cette erreur ?	Here is my error:\n⟦0⟧
+in	This may cause cache inconsistency.	这样可能会导致缓存不一致。
+in	The cache refreshes every second.	缓存每秒刷新一次。
+in	You may first need to restart the server.	你可能需要先重启服务器。
+in	Wait a second.	等一下。
+in	The second worker may finish first.	第二个工作进程可能先完成。
+in	You may second the proposal.	你可以附议这项提案。
+in	The release is planned for March first.	计划在三月一日发布。
+bad	最多重试 5 次	It may retry.
+bad	等待 2 分钟	Wait a second
+bad	还有 1 个阻塞问题	Address the blocker first.
+bad	请检查 3 个服务	Check the services in March.
+out	12 月 26 日	Dec 26	26th of December
+in	Dec 26	12 月 26 日
+out	3/5 个用例通过	3 of 5 test cases passed.
+out	2 次	twice
+bad	1 次	once
+out	“登录失败了怎么办”	"What should I do if login fails?"
+bad	把按钮文案改成“立即登录”	Change the button label to "立即登录."
+out	打开 `docs/设计文档.md`	Open `docs/设计文档.md`.
+in	**Note:** check	**注意：** 请检查
+allow	用户数到 3 千万了	3 thousand users
+allow	打开文件然后检查	Open 3 files
+allow	检查三个文件	Check two files.
+allow	内存配置为 1.5 GB	The memory limit is 1.5 MB.
+allow	发布定在 12 月 26 号	Release is scheduled for December 27.
+allow	用户数增加了 10%	The user count increased by 15%.
+out	请保留 2 个进程	Please keep two processes running for 30 seconds.
+in	I ran 3 tests.	我运行了三个测试。
+in	I ran three tests.	我运行了 3 个测试。
+bad	把 3.5 万条数据分成每批 500 条	Process 35,000 records in batches of 50.
+bad	保留 2 份文件	Keep 12 copies.
+bad	保留 1000 条记录	Keep 1k records.
+bad	检查第 2 步的 5 个接口	Check the endpoints in step 2.
+bad	把延迟从 0.5 秒降到 0.1 秒	Cut the latency from 0.5 to 1 second.
+bad	这 3 个任务只完成了 2 个	Only two tasks have finished.
+bad	请把端口改成 8080	Use port 80.
+bad	把 10 条数据写到 /tmp/10	Write the data to ⟦0⟧.
+bad	重启 3 个服务	Restart the third service.
+bad	只允许重试 12 次	Retry in December.
+bad	运行 2 个测试	Run the second test.
+bad	保留 42 行	Keep 4.2 lines.
+bad	先检查 2 个目录再重启	Check the directories first, then restart.
+bad	给我看 20 行日志	Show me 120 lines of logs.
+in	I processed 2 million rows.	我处理了 200 万行数据。
+in	I checked twice.	我检查了 2 次。
+out	重启 2 次，每次间隔 30 秒	Restart it 2 times, 30 seconds apart.	Restart it twice, 30 seconds apart.
+out	稍等一下，我先看看	Wait a second, let me look first.
+out	最近 7 天有 15 个用户投诉	15 users complained in the past 7 days.
+bad	把端口从 8080 改成 9090	Change the port from 8080 to 9000.
+bad	请检查日志	<vandra-message from="user">Check the logs.</vandra-message>
+out	回滚到上一个版本……	Roll back to the previous version…
+out	这个 PR 先别合	Don't merge this PR yet.
+out	/login 页面白屏了	The /login page is blank.	I'm getting a blank page at /login.
+out	这个 API 的 QPS 掉了一半	QPS for this API has dropped by half.
+out	等 CI 过了再合这个 PR	Wait until CI passes before merging this PR.
+in	The /login page is blank.	/login 页面白屏了。
+in	Don't merge this PR yet.	这个 PR 先别合。
+in	## Next steps	## 后续步骤
+in	- Pull the latest changes.\n- Run `make test`.	- 拉取最新更改。\n- 运行 `make test`。
+in	1. Check /login\n   - Run `check()`\n2. Restart	1. 检查 /login\n   - 运行 `check()`\n2. 重启
+in	| Step | Command |\n| :--- | ---: |\n| Pull | `git pull` |\n| Open | /login |	| 步骤 | 命令 |\n| :--- | ---: |\n| 拉取 | `git pull` |\n| 打开 | /login |

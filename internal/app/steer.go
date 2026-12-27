@@ -67,6 +67,16 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 	if err != nil || len(q.index.GetSteering()) == 0 {
 		return nil, err
 	}
+	if staleDraft(q, q.index.Steering[0]) {
+		s, err := loadSession(tx, id)
+		if err != nil {
+			return nil, err
+		}
+		return nil, a.changeTranslation(q, s, q.index.Translation)
+	}
+	if a.awaitText(t.ctx, q, q.index.Steering[0]) {
+		return nil, nil
+	}
 	a.mu.Lock()
 	if t.steeringClosed || t.steeringDone != nil {
 		t.steeringPending = true
@@ -95,6 +105,11 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 		}
 	}
 	m := q.index.Steering[0]
+	sent, err := q.handOver(m, t.record.Id, true)
+	if err != nil {
+		finish()
+		return nil, err
+	}
 	q.index.Steering = q.index.Steering[1:]
 	q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_UNCONFIRMED, t.record.Id)
 	if err := q.save(); err != nil {
@@ -114,7 +129,7 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 			return
 		}
 		a.turns.Go(func() {
-			a.giveSteering(delivery, id, t, m)
+			a.giveSteering(delivery, id, t, m, sent)
 			finish()
 		})
 	}
@@ -135,10 +150,10 @@ func (a *App) finishSteering(t *turn) {
 // maxTokenSteers bounds the token-sent messages a turn's record keeps.
 const maxTokenSteers = 64
 
-func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.QueuedMessage) {
-	files, err := a.up().files(m.GetText(), m.GetAttachments())
+func (a *App) giveSteering(ctx context.Context, id string, t *turn, m, sent *apppb.QueuedMessage) {
+	files, err := a.up().files(sent.GetText(), sent.GetAttachments())
 	if err == nil {
-		err = a.steerInto(ctx, t, Prompt{Text: m.Text, Files: placed(t.agent, files)})
+		err = a.steerInto(ctx, t, Prompt{Text: sent.Text, Files: placed(t.agent, files)})
 		if err != nil && err != ErrNoTurn {
 			t.cancel(ErrSteerUnconfirmed)
 			t.failSteering()
@@ -157,6 +172,13 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.Que
 		if err := t.saveRecord(tx, id); err != nil {
 			return err
 		}
+		status := apppb.SentMessage_STATE_STEERED
+		if !accepted {
+			status = apppb.SentMessage_STATE_QUEUED
+		}
+		if err := q.settleTranslation(m.Id, status); err != nil {
+			return err
+		}
 		if !accepted {
 			a.mu.Lock()
 			// Once delivery has failed, later steers must wait behind this
@@ -165,6 +187,8 @@ func (a *App) giveSteering(ctx context.Context, id string, t *turn, m *apppb.Que
 			t.steeringClosed = true
 			t.steeringPending = false
 			a.mu.Unlock()
+			// The settings may have changed while the agent was deciding.
+			a.rebindDraft(q, m)
 			q.index.Steering = append([]*apppb.QueuedMessage{m}, q.index.Steering...)
 			q.sent(m.Sender, m.SentId, apppb.SentMessage_STATE_QUEUED, "")
 			return q.save()

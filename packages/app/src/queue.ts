@@ -6,6 +6,10 @@ import {
   QueuedMessageSchema,
   QueueIndexSchema,
   type SentMessage,
+  TranslationCacheSchema,
+  type TranslationCopy,
+  TranslationCopySchema,
+  type TranslationSettings,
 } from "./gen/vandra/app/v1/app_pb.ts";
 
 // queueCollection holds a session's queue: its entries, by id, and their
@@ -15,6 +19,8 @@ export const queueCollection = (session: string) => `queue/${session}`;
 // SessionQueue is what a session was sent and has not handed to its agent:
 // the queue in order, and the entry about to start.
 export interface SessionQueue {
+  translation: TranslationSettings | undefined;
+  translations: TranslationCopy[];
   entries: QueuedMessage[];
   starting: QueuedMessage | undefined;
   waitingForMemory: boolean;
@@ -29,6 +35,8 @@ export interface SessionQueue {
 }
 
 export const emptyQueue: SessionQueue = {
+  translation: undefined,
+  translations: [],
   entries: [],
   starting: undefined,
   waitingForMemory: false,
@@ -46,13 +54,41 @@ export function decodeQueue(rows: readonly Pick<Row, "id" | "data">[]): SessionQ
   if (!index) return emptyQueue;
   const order = fromBinary(QueueIndexSchema, index.data);
   const byId = new Map<bigint, QueuedMessage>();
+  const copies = new Map<string, TranslationCopy>();
+  let keys: string[] = [];
   for (const r of rows) {
-    if (r.id !== "index") {
+    if (r.id === "translations") {
+      keys = fromBinary(TranslationCacheSchema, r.data).slots.map((s) => s.key);
+    } else if (r.id.startsWith("translation:")) {
+      copies.set(r.id, fromBinary(TranslationCopySchema, r.data));
+    } else if (r.id !== "index") {
       const m = fromBinary(QueuedMessageSchema, r.data);
       byId.set(m.id, m);
     }
   }
+  // Only complete prefixes are visible. Mirror rows may arrive out of
+  // order and offsets count UTF-8 bytes, not JavaScript code units.
+  const translations: TranslationCopy[] = [];
+  const encoder = new TextEncoder();
+  for (const key of keys) {
+    const root = copies.get(key);
+    if (!root) continue;
+    translations.push(root);
+    if (root.outgoing || !root.source) continue;
+    let at = encoder.encode(root.source).length;
+    for (;;) {
+      const part = copies.get(`${key}:part:${at}`);
+      if (!part) break;
+      root.failed ||= part.failed;
+      if (!part.source) break;
+      root.source += part.source;
+      root.text += part.text;
+      at += encoder.encode(part.source).length;
+    }
+  }
   return {
+    translation: order.translation,
+    translations,
     entries: order.order.flatMap((id) => byId.get(id) ?? []),
     starting: order.starting,
     waitingForMemory: order.waitingForMemory,

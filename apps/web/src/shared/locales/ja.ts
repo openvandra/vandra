@@ -1,6 +1,47 @@
 import type { MessageKey } from "../messages.ts";
 
 export const ja = {
+  "translation.title": "会話の翻訳",
+  "translation.intro":
+    "自分の言語で質問し、翻訳された回答を読めます。エージェントには翻訳後のメッセージが届きます。",
+  "translation.enable": "翻訳をオンにする",
+  "translation.disable": "翻訳をオフにする",
+  "translation.mine": "自分の言語",
+  "translation.ai": "エージェントの言語",
+  "translation.other": "その他の言語…",
+  "translation.custom": "言語名またはタグを入力",
+  "translation.invalid": "言語を認識できません。現地の言語名または言語タグを試してください。",
+  "translation.shared": "この設定は会話の参加者全員に適用されます。",
+  "translation.provider": "翻訳プロバイダー",
+  "translation.choose": "プロバイダーを選択",
+  "translation.model": "モデルを選択",
+  "translation.cost":
+    "メッセージと回答は {provider}（{model}）に送信されます。リクエストごとに約 2～3 秒かかり、入出力に加えてプロンプトに約 150 トークンを使います。回答はブロックごとにリクエストします。",
+  "translation.setup":
+    "まずプロバイダーに Chat Completions エンドポイントを追加してください。ローカルサーバーではキーを省略できます。",
+  "translation.error": "変更を確認できません。接続、言語、プロバイダーを確認してください。",
+  "translation.by": "翻訳元は {provider}（{model}）です",
+  "translation.delivering": "エージェントに送信中…",
+  "translation.hold":
+    "設定の変更は未送信の翻訳にも適用されます。翻訳をオフにすると下書きが残り、編集や原文の送信ができます。",
+  "translation.unsent": "未送信",
+  "translation.unsentAt": "{position} 件目は未送信です",
+  "translation.originalChoice": "翻訳せずに送信するには原文の送信を選んでください。",
+  "translation.unknown": "送信を確認できません。再送する前に会話を確認してください。",
+  "translation.rejected": "操作を適用できません。翻訳設定を確認するか再読み込みしてください。",
+  "translation.failed": "翻訳に失敗しました。メッセージは未送信です。",
+  "translation.unclosedFence":
+    "コードブロックの終わりを示す記号がありません。追加してから再送してください。",
+  "translation.retry": "再試行",
+  "translation.sendOriginal": "原文を送信",
+  "translation.sending": "送信前に翻訳しています…",
+  "translation.hideSent": "送信した訳文を隠す",
+  "translation.showSent": "送信した訳文を表示",
+  "translation.fallback": "翻訳できなかった箇所は原文を表示しています。",
+  "translation.original": "原文",
+  "translation.translated": "訳文",
+  "translation.showTranslation": "訳文を表示",
+  "translation.showOriginal": "原文を表示",
   "lending.title": "貸し出し",
   "lending.label": "利用者",
   "lending.labelPlaceholder": "Alice",

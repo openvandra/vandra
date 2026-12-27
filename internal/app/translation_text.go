@@ -1,0 +1,226 @@
+package app
+
+import (
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/openvandra/vandra/internal/apppb"
+)
+
+var errTranslation = errors.New("translation failed")
+var errUnclosedFence = errors.New("unclosed code fence")
+
+// Bare literals stop at a change of script. Neither tool names nor
+// ordinary numbers are special. An alphanumeric filename needs a letter.
+var literal = regexp.MustCompile(`[A-Za-z][\w+.-]*://[!-~]+|[\w.+-]*@[\w./-]+|(?:[\w.~:-]*[/\\])[!-~]*|[\w-]+(?:\.[\w-]+)+|[a-zA-Z]\w*\(\)|[a-zA-Z]+[A-Z][a-zA-Z]*\w*|[a-zA-Z]\w*(?:-\w+)+|\w*_\w*|[⟦⟧]`)
+
+var shortAcronym = regexp.MustCompile(`^[A-Z]{2,5}$`)
+
+// A numeric pair is prose, not a path. Keep units next to their
+// digits instead of turning e.g. MB into an identifier placeholder.
+var numericPair = regexp.MustCompile(`^[0-9]+/[0-9]+$`)
+var numericUnit = regexp.MustCompile(`(?i)^(?:[0-9]+(?:\.[0-9]+)?)?(?:[kmgtpe]i?b|(?:kilo|mega|giga|tera|peta|exa)bytes?|[kmgt]?hz|ns|us|ms|[swkmgtb]|million|thousand|billion|hundred)$`)
+
+type textSpan struct{ start, end int }
+
+func nonLatinLetter(r rune) bool { return unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r) }
+
+// Never guess the language of an incomplete paste. Accept only a
+// simple fence header and unambiguous statements on every nonblank line.
+// Closing the fence explicitly permits arbitrary code and comments.
+var fenceTag = regexp.MustCompile(`^[A-Za-z0-9_+.#-]*$`)
+var simpleStatement = regexp.MustCompile(`^(?:(?:return\s+|[A-Za-z_]\w*\s*:?=\s*)(?:nil|null|true|false|[0-9]+)|[A-Za-z_]\w*(?:\.\w+)*\([0-9]*\));?$`)
+
+func obviousCode(open string) bool {
+	header, body, _ := strings.Cut(open, "\n")
+	tag := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(header), "`~"))
+	if !fenceTag.MatchString(tag) || strings.TrimSpace(body) == "" {
+		return false
+	}
+	for line := range strings.SplitSeq(body, "\n") {
+		if line = strings.TrimSpace(line); line != "" && !simpleStatement.MatchString(line) {
+			return false
+		}
+	}
+	return true
+}
+
+// Only code and original file names can contain opaque source prose.
+// An unpaired inline delimiter never consumes the rest of the line.
+func verbatimSpans(s string, files []*apppb.Attachment) ([]textSpan, string) {
+	var parts []textSpan
+	fence := ""
+	begin := 0
+	for pos, line := 0, ""; pos < len(s); pos += len(line) {
+		line = s[pos:]
+		if i := strings.IndexByte(line, '\n'); i >= 0 {
+			line = line[:i+1]
+		}
+		trim := strings.TrimLeftFunc(line, unicode.IsSpace)
+		i := 0
+		if fence != "" {
+			if !strings.HasPrefix(trim, fence) {
+				continue
+			}
+			// A pasted error often ends with a question on the closing line.
+			i = len(line) - len(strings.TrimLeft(trim, fence[:1]))
+			parts = append(parts, textSpan{begin, pos + i})
+			fence = ""
+		} else if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
+			run := trim[:len(trim)-len(strings.TrimLeft(trim, trim[:1]))]
+			// A matching run on this line is an inline code delimiter.
+			if run[0] != '`' || !strings.Contains(trim[len(run):], run) {
+				fence, begin = run, pos
+				continue
+			}
+		}
+		for i < len(line) {
+			j := strings.IndexByte(line[i:], '`')
+			if j < 0 {
+				break
+			}
+			j += i
+			i = len(line) - len(strings.TrimLeft(line[j:], "`"))
+			ticks := line[j:i]
+			if k := strings.Index(line[i:], ticks); k >= 0 {
+				i += k + len(ticks)
+			}
+			parts = append(parts, textSpan{pos + j, pos + i})
+		}
+	}
+	for _, f := range files {
+		if f.Name == "" {
+			continue
+		}
+		for at := 0; at < len(s); {
+			i := strings.Index(s[at:], f.Name)
+			if i < 0 {
+				break
+			}
+			i += at
+			at = i + len(f.Name)
+			parts = append(parts, textSpan{i, at})
+		}
+	}
+	if fence != "" {
+		if !obviousCode(s[begin:]) {
+			return parts, s[begin:]
+		}
+		parts = append(parts, textSpan{begin, len(s)})
+	}
+	return parts, ""
+}
+
+// Prefer the longest literal at an offset. Do not join neighbours:
+// adjacent placeholders need independent identities when the order changes.
+func sortedSpans(spans []textSpan) []textSpan {
+	slices.SortFunc(spans, func(a, b textSpan) int {
+		if a.start == b.start {
+			return b.end - a.end
+		}
+		return a.start - b.start
+	})
+	out := spans[:0]
+	for _, p := range spans {
+		if len(out) == 0 || p.start >= out[len(out)-1].end {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func literalSpans(s string, files []*apppb.Attachment) []textSpan {
+	parts, open := verbatimSpans(s, files)
+	if open != "" {
+		// Never send an unfinished code block to the processor.
+		parts = append(parts, textSpan{len(s) - len(open), len(s)})
+	}
+	for _, m := range literal.FindAllStringIndex(s, -1) {
+		body := s[m[0]:m[1]]
+		if strings.Trim(body, "0123456789.") == "" {
+			continue
+		}
+		// A prose sentence can end in a URL, a mention or a path.
+		if !strings.HasSuffix(body, "/...") && !strings.HasSuffix(body, "()") {
+			body = strings.TrimRight(body, ".,;:!?)>]\"'`")
+		}
+		if numericPair.MatchString(body) || shortAcronym.MatchString(body) {
+			continue
+		}
+		if numericUnit.MatchString(body) {
+			prefix := strings.TrimRight(s[:m[0]], " \t")
+			if body[0] >= '0' && body[0] <= '9' || len(prefix) > 0 && prefix[len(prefix)-1] >= '0' && prefix[len(prefix)-1] <= '9' {
+				continue
+			}
+		}
+		if body != "" {
+			parts = append(parts, textSpan{m[0], m[0] + len(body)})
+		}
+	}
+	return sortedSpans(parts)
+}
+
+func maskText(s string, files []*apppb.Attachment) (string, []string, func(string) (string, error)) {
+	return protectSpans(s, files, literalSpans(s, files), false, nil)
+}
+
+func baseLanguage(s string) string { base, _, _ := strings.Cut(s, "-"); return strings.ToLower(base) }
+
+// Check only prose outside placeholders. Japanese uses Han as well as
+// kana, so a Han phrase alone cannot distinguish those two languages.
+func sourceScriptRemains(prose, source, target string) bool {
+	src, dst := baseLanguage(source), baseLanguage(target)
+	if src == dst {
+		return false
+	}
+	switch src {
+	case "zh":
+		return dst != "ja" && strings.ContainsFunc(prose, func(r rune) bool { return unicode.Is(unicode.Han, r) })
+	case "ja":
+		return strings.ContainsFunc(prose, func(r rune) bool { return unicode.In(r, unicode.Hiragana, unicode.Katakana) })
+	case "ko":
+		return strings.ContainsFunc(prose, func(r rune) bool { return unicode.Is(unicode.Hangul, r) })
+	}
+	return false
+}
+
+var acronymWord = regexp.MustCompile(`\b[A-Z]{2,5}\b`)
+var checkedItem = regexp.MustCompile(`(?m)^[ \t>]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]+\[[xX]\](?:[ \t]+|$)`)
+
+func needsTranslation(text, source, target string) bool {
+	src, dst := baseLanguage(source), baseLanguage(target)
+	if src == dst {
+		return false
+	}
+	prose := markers.ReplaceAllString(text, " ")
+	prose = acronymWord.ReplaceAllString(checkedItem.ReplaceAllString(prose, " "), " ")
+	if !strings.ContainsFunc(prose, unicode.IsLetter) {
+		return false
+	}
+	has := func(table *unicode.RangeTable) bool {
+		return strings.ContainsFunc(prose, func(r rune) bool { return unicode.Is(table, r) })
+	}
+	switch dst {
+	case "en":
+		if has(unicode.Latin) && !strings.ContainsFunc(prose, nonLatinLetter) {
+			switch src {
+			case "zh", "ja", "ko", "ru", "ar", "hi", "el", "he", "th":
+				return false
+			}
+		}
+	case "zh":
+		return !has(unicode.Han) || has(unicode.Hiragana) || has(unicode.Katakana) || has(unicode.Latin)
+	case "ja":
+		return !has(unicode.Hiragana) && !has(unicode.Katakana) || has(unicode.Latin)
+	case "ko":
+		return !has(unicode.Hangul) || has(unicode.Latin)
+	case "ru":
+		return !has(unicode.Cyrillic) || has(unicode.Latin)
+	case "ar":
+		return !has(unicode.Arabic) || has(unicode.Latin)
+	}
+	return true
+}

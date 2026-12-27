@@ -1,5 +1,6 @@
 import {
   type ComponentProps,
+  createContext,
   isValidElement,
   memo,
   type ReactNode,
@@ -24,6 +25,7 @@ import {
   remarkRefs,
 } from "./refMarkdown.ts";
 import { SentMention } from "./SentMention.tsx";
+import { originalWebLink, remarkPassiveMarkdown } from "./translation.ts";
 import { remarkUriLinks } from "./uriLinks.ts";
 import { codePage } from "./viewers.tsx";
 
@@ -68,6 +70,28 @@ function PreviewLink(props: ComponentProps<typeof Link>) {
 
 const components: Components = { a: PreviewLink };
 
+const Original = createContext("");
+
+// Keep the same sanitizer, block renderer and code formatting. A cached
+// translation cannot request media, open a local path or create app links.
+function OriginalLink(props: ComponentProps<typeof Link>) {
+  const source = useContext(Original);
+  return typeof props.href === "string" && originalWebLink(props.href, source) ? (
+    <Link {...props} target="_blank" rel="noopener noreferrer" />
+  ) : (
+    props.children
+  );
+}
+
+const translatedComponents: Components = {
+  a: OriginalLink,
+  img: ({ alt }) => alt ?? null,
+  video: () => null,
+  audio: () => null,
+  source: () => null,
+  iframe: () => null,
+};
+
 // Vandra's own addresses are links too: to conversations and agents, and
 // the tags of a text.
 const appLinks = ["vandra", refLinkProtocol];
@@ -89,48 +113,59 @@ export const Markdown = memo(function Markdown({
   text,
   streaming,
   showPaths = false,
+  source,
 }: {
+  source?: string | undefined;
   text: string;
   streaming: boolean;
   /** Its local paths show in Finder on a press, where the workspace allows. */
   showPaths?: boolean;
 }) {
   useMessages();
+  const translated = source !== undefined;
   const local = useContext(LocalPathShowing);
   const show = useShow();
   // The nonce is this text's for as long as it shows, so a streaming text
   // keeps one parser.
   const nonce = useMemo(newNonce, []);
-  const masked = useMemo(() => maskRefs(text, nonce, streaming), [text, nonce, streaming]);
+  const masked = useMemo(
+    () => (translated ? { text, spans: [] } : maskRefs(text, nonce, streaming)),
+    [text, nonce, streaming, translated],
+  );
   if (masked.spans.length) refsByNonce.set(nonce, masked);
   else refsByNonce.delete(nonce);
   useEffect(() => () => void refsByNonce.delete(nonce), [nonce]);
   const remarkPlugins = useMemo(
-    (): NonNullable<ComponentProps<typeof Rendered>["remarkPlugins"]> => [
-      ...Object.values(defaultRemarkPlugins),
-      // Before tags are put back, so a tag's own words stay as written.
-      remarkUriLinks,
-      remarkFileLinks,
-      [remarkRefs, { nonce }],
-    ],
-    [nonce],
+    (): NonNullable<ComponentProps<typeof Rendered>["remarkPlugins"]> =>
+      translated
+        ? [...Object.values(defaultRemarkPlugins), remarkPassiveMarkdown]
+        : [
+            ...Object.values(defaultRemarkPlugins),
+            // Before tags are put back, so a tag's own words stay as written.
+            remarkUriLinks,
+            remarkFileLinks,
+            [remarkRefs, { nonce }],
+          ],
+    [nonce, translated],
   );
   return (
-    <LocalPathShowing.Provider value={local && showPaths}>
-      <Rendered
-        mode={streaming ? "streaming" : "static"}
-        isAnimating={streaming}
-        components={components}
-        linkSafety={noLinkCheck}
-        linkProtocols={appLinks}
-        remarkPlugins={remarkPlugins}
-        {...markdownProps()}
-        {...(show
-          ? { onOpenCode: ({ code, language, title }) => show(codePage(code, language, title)) }
-          : {})}
-      >
-        {masked.text}
-      </Rendered>
-    </LocalPathShowing.Provider>
+    <Original value={source ?? ""}>
+      <LocalPathShowing.Provider value={local && showPaths && !translated}>
+        <Rendered
+          mode={streaming ? "streaming" : "static"}
+          isAnimating={streaming}
+          components={translated ? translatedComponents : components}
+          linkSafety={noLinkCheck}
+          linkProtocols={translated ? undefined : appLinks}
+          remarkPlugins={remarkPlugins}
+          {...markdownProps()}
+          {...(show && !translated
+            ? { onOpenCode: ({ code, language, title }) => show(codePage(code, language, title)) }
+            : {})}
+        >
+          {masked.text}
+        </Rendered>
+      </LocalPathShowing.Provider>
+    </Original>
   );
 });

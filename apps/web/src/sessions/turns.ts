@@ -31,6 +31,7 @@ export type Row =
   | {
       kind: "turn";
       id: string;
+      recordId?: string;
       state: TurnState;
       // byYou: a stopped turn was stopped by its user, not by the Node
       // going away.
@@ -276,6 +277,7 @@ export function rows(
     turn ??= {
       kind: "turn",
       id: e.id,
+      ...(record ? { recordId: record.id } : {}),
       state: "done",
       ...(record?.guest ? { guest: record.guest } : {}),
       entries: [],

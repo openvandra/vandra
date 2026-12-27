@@ -28,7 +28,10 @@ func (a *App) turnUsage(ctx context.Context, session string, r *apppb.Turn, epoc
 		if err != nil || !bytes.Equal(page.Epoch[:], epoch) || len(page.Entries) == 0 {
 			return nil
 		}
-		for _, b := range page.Entries {
+		for i, b := range page.Entries {
+			if from+uint64(i) >= head {
+				break
+			}
 			var it apppb.Item
 			if proto.Unmarshal(b, &it) != nil || it.GetUsage() == nil {
 				continue

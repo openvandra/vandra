@@ -32,7 +32,6 @@ import { privateText } from "../shared/masking.ts";
 import { t } from "../shared/messages.ts";
 import { PrivateCopy as CopyButton } from "../shared/PrivateCopy.tsx";
 import { useMessages } from "../shared/useMessages.ts";
-import { Answer } from "./Answer.tsx";
 import { callState, type Tasks, TasksContext } from "./backgroundTasks.ts";
 import { useOpenCommand } from "./CommandPages.tsx";
 import { unifiedDiff } from "./diff.ts";
@@ -54,9 +53,11 @@ import { ShownFiles } from "./ShownFiles.tsx";
 import { SubagentSteps } from "./Subagent.tsx";
 import { type Source, sources } from "./sources.ts";
 import { timedSteers } from "./steerTimes.ts";
+import { SentTranslation, TranslatedReply } from "./Translation.tsx";
 import { TurnFailure } from "./TurnFailure.tsx";
 import { TurnRoute } from "./TurnRoute.tsx";
 import { toolMedia } from "./toolMedia.ts";
+import { steerOccurrences } from "./translation.ts";
 import { turnLabels } from "./turnLabels.ts";
 import { callName, clock, duration, forkPoint, type Row, type TurnUsage, tokens } from "./turns.ts";
 import type { ViaName } from "./turnVia.ts";
@@ -292,7 +293,9 @@ export function parts(
   ended: boolean,
   asking: ReadonlySet<string>,
   tasks: Tasks = noTasks,
+  turn?: string,
 ): AgentTurnPart[] {
+  let occurrences: ReturnType<typeof steerOccurrences> | undefined;
   // The plan shows once, as it stands at the last change in the turn.
   const lastPlan = entries.findLast((e) => e.kind === "plan")?.id;
   const out: AgentTurnPart[] = [];
@@ -304,6 +307,7 @@ export function parts(
             ? messageEnvelope(e.text)
             : undefined;
         const steer = e.steer && !envelope;
+        if (steer) occurrences ??= steerOccurrences(entries);
         const content = (
           <SelectionMessage id={e.id} user={e.role === "user"}>
             {envelope ? (
@@ -321,7 +325,9 @@ export function parts(
                     </AttachmentContent>
                   </Attachment>
                 ))}
-                <span className="wrap-anywhere whitespace-pre-wrap">{e.text}</span>
+                <span className="wrap-anywhere whitespace-pre-wrap">
+                  <SentTranslation source={e.text} turn={turn} steer={occurrences?.get(e.id)} />
+                </span>
                 {e.viaToken !== undefined && (
                   <span className="block text-muted-foreground text-xs">
                     {t("message.viaToken", { name: e.viaToken })}
@@ -329,7 +335,7 @@ export function parts(
                 )}
               </>
             ) : (
-              <Answer text={e.text} live={e.live} />
+              <TranslatedReply item={e.id} text={e.text} live={e.live} />
             )}
             {e.role === "user" && !steer && <ShareMessageMenu id={e.id} live={e.live} />}
           </SelectionMessage>
@@ -516,7 +522,14 @@ export const TurnView = memo(function TurnView({
           id={row.id}
           status={row.state}
           parts={timedSteers(
-            parts(row.entries, running, stopped || row.state === "error", asking, tasks),
+            parts(
+              row.entries,
+              running,
+              stopped || row.state === "error",
+              asking,
+              tasks,
+              row.recordId,
+            ),
             new Map(
               row.entries.flatMap((e) =>
                 e.kind === "message" && e.steer && e.timeMs !== undefined ? [[e.id, e.timeMs]] : [],

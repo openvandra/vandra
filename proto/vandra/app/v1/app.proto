@@ -348,6 +348,8 @@ message QueueIndex {
   repeated FlowStep flow = 11;
   // The Node is holding the starting entry until memory recovers.
   bool waiting_for_memory = 12;
+  TranslationSettings translation = 13;
+  reserved 14;
 }
 
 message SentMessage {
@@ -405,6 +407,7 @@ message QueuedMessage {
   bool flow_step = 19;
   optional int64 compact_threshold = 20;
   optional int64 compact_context = 21;
+  TranslationDraft translation = 22;
 }
 
 // Retry is how the Node will resume a session's failed turn.
@@ -2162,6 +2165,8 @@ message Unqueue {
   bool run = 3;
   // When running a paused flow step, include a decision in its prompt.
   FlowDecision decision = 4;
+  // Explicit consent for this revision of a held, untranslated draft.
+  string original_attempt = 5;
 }
 
 // Command "queue.edit" changes a queued message's text, keeping
@@ -4016,6 +4021,9 @@ message SharedSession {
   // background_calls are the tool calls whose background tasks still run,
   // as Session.background has them, for a scope that goes on.
   repeated string background_calls = 14;
+  TranslationSettings translation = 15;
+  repeated TranslationCopy translations = 16;
+  repeated ResolveTranslation translation_failures = 17;
 }
 
 // ProviderLimits, in collection "limits", holds the latest observed plan
@@ -4869,4 +4877,113 @@ message MemorySample {
 // rapid swap growth. Missing readings alone never prevent a start.
 message MemoryPolicy {
   bool hold_turns = 1;
+}
+
+// text/1 uses the agent plugin transport, with initialize and process only.
+message TextProtocol {
+  string protocol = 1;
+}
+
+message TextRequest {
+  // Category of each numbered literal, in index order. No literal values.
+  repeated string marker_types = 9;
+  // A fixed validation hint on the one allowed retry. Never includes model output.
+  string feedback = 8;
+  string text = 1;
+  string direction = 2;
+  string source = 3;
+  string target = 4;
+  string model = 5;
+  string base_url = 6;
+  string secret_file = 7;
+}
+
+message TextResult {
+  string text = 1;
+}
+
+message TranslationSettings {
+  string mine = 1;
+  string ai = 2;
+  string provider = 3;
+  string model = 4;
+  // Set by the Node. Changes to the endpoint require renewed consent.
+  string name = 5;
+  int64 revision = 6;
+}
+
+message SetTranslation {
+  string session_id = 1 [json_name = "session", (session) = true];
+  // Omit both fields to inspect the current settings.
+  TranslationSettings settings = 2;
+  bool disable = 3;
+}
+
+message TranslationStatus {
+  TranslationSettings settings = 1;
+  repeated ResolveTranslation failed = 2;
+  repeated TranslationCopy recent = 3;
+}
+
+message ResolveTranslation {
+  string session_id = 1 [json_name = "session", (session) = true];
+  int64 id = 2;
+  string attempt = 3;
+  bool original = 4;
+}
+
+// A queue entry cannot be handed over until this has a result.
+message TranslationDraft {
+  TranslationSettings settings = 1;
+  string attempt = 2;
+  bool failed = 3;
+  string result = 4;
+  repeated uint32 positions = 5;
+  bool held = 6;
+  // A local input failure. The client can offer a specific correction.
+  bool unclosed_fence = 7;
+}
+
+// Private counters for the per-session rolling display budget.
+message TranslationUsage {
+  uint32 bytes = 1;
+  uint32 rows = 2;
+}
+
+// Row "translations" lists the roots. A reply appends separate block
+// rows by source byte offset without modifying this directory.
+message TranslationCache {
+  repeated TranslationSlot slots = 1;
+}
+
+message TranslationSlot {
+  string key = 1;
+  uint32 size = 2;
+  string turn = 3;
+}
+
+// Display only. Source is the agent's text in either direction.
+message TranslationCopy {
+  string turn = 1;
+  string item = 2;
+  string source = 3;
+  string text = 4;
+  bool failed = 5;
+  bool outgoing = 6;
+  int64 entry = 7;
+  bool uncertain = 8;
+  // Original UTF-8 attachment offsets for editing a translated prompt.
+  repeated uint32 positions = 9;
+  // Waiting for a steer acknowledgement is distinct from losing it.
+  bool delivering = 10;
+  bool steer = 11;
+  // Only used to authorize an outstanding notice. Never sent to guests.
+  Guest guest = 12;
+}
+
+// Local recovery marker. The transcript owns the text.
+message PendingReplyTranslation {
+  string session_id = 1;
+  string turn = 2;
+  TranslationSettings settings = 3;
 }

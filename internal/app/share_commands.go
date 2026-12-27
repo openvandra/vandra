@@ -92,6 +92,16 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			} else if err := a.sendGuest(c.Tx, m, guest); err != nil {
 				return err
 			}
+		case "queue.translate":
+			var m apppb.ResolveTranslation
+			if proto.Unmarshal(c.Payload, &m) != nil {
+				return invalid("malformed translation choice")
+			}
+			m.SessionId = g.Session
+			if err := a.resolveTranslation(c.Tx, c.Peer, &m); err != nil {
+				return err
+			}
+			kind = apppb.AuditKind_AUDIT_KIND_GUEST_CHANGED
 		case "queue.remove", "queue.edit":
 			session, err := loadSession(c.Tx, g.GetSession())
 			if err != nil {
@@ -119,6 +129,11 @@ func (a *App) guestCommand(name string) state.CommandHandler {
 			q, err := queue.queued(id)
 			if err != nil {
 				return err
+			}
+			if q == nil && !unqueue.GetRun() {
+				if failed := queue.translating(id); failed.GetTranslation().GetFailed() {
+					q = failed
+				}
 			}
 			manage := g.GetLevel() == apppb.ShareLevel_SHARE_LEVEL_MANAGE
 			if !manage && (q == nil || !ownsGuest(q.GetGuest(), c.Peer)) || q == nil && !unqueue.GetRun() {

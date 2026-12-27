@@ -104,6 +104,7 @@ import {
 } from "./SessionComposer.tsx";
 import { SessionTools } from "./SessionTools.tsx";
 import { ShareEnded } from "./ShareEnded.tsx";
+import { DeliveryNotice, TranslationState, TranslationView } from "./Translation.tsx";
 import { noAsks, PendingTurn, TurnView } from "./TurnView.tsx";
 import { turnRecords } from "./turns.ts";
 import { keyedFiles, UserMessage } from "./UserMessage.tsx";
@@ -247,10 +248,19 @@ function GuestContent({
   );
   const composerHistory = useMemo(
     () =>
-      sentMessageHistory(shown, (guest) =>
-        ownsGuest(guest, shared.id, guests.identity.network, guests.identity.keypair.publicKey),
+      sentMessageHistory(
+        shown,
+        (guest) =>
+          ownsGuest(guest, shared.id, guests.identity.network, guests.identity.keypair.publicKey),
+        view.translations,
       ),
-    [shown, shared.id, guests.identity.network, guests.identity.keypair.publicKey],
+    [
+      shown,
+      shared.id,
+      guests.identity.network,
+      guests.identity.keypair.publicKey,
+      view.translations,
+    ],
   );
   const taskIndex = useTasks(shown, view.backgroundCalls, view.session?.asks ?? noAsksSent);
   const [notice, setNotice] = useState("");
@@ -508,179 +518,218 @@ function GuestContent({
       </>
     );
   return (
-    <ImagesContext value={cache}>
-      <TasksContext value={taskIndex}>
-        <AgentAppHeader
-          title={<MaskedText value={view.title} />}
-          actions={
-            <>
-              <GuestLabels sharer={view.sharer} level={view.level} expiresMs={view.expiresMs} />
-              {snapshot.state !== "connected" && (
-                <Badge variant="outline" role="status">
-                  {t("connection.disconnected")}
-                </Badge>
-              )}
-              {actions.manage && view.session && <AgentAppPanelTrigger />}
-              <GuestMenu onRemove={onRemove} onError={setNotice}>
-                {actions.manage && view.session && (
-                  <>
-                    {openChanges && (
-                      <DropdownMenuItem onClick={openChanges}>
-                        <HugeiconsIcon icon={GitCompareIcon} strokeWidth={2} />
-                        {t("changes.title")}
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onClick={() => setRenaming(true)}>
-                      <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
-                      {t("session.rename")}
-                    </DropdownMenuItem>
-                    {!session.elsewhere && (
-                      <DropdownMenuItem
-                        disabled={!view.agent?.compact}
-                        onClick={() => void act(commands.compact(session.id))}
-                      >
-                        <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />
-                        {t("usage.compact")}
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onClick={() => void archive()}>
-                      <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
-                      {t("session.archive")}
-                    </DropdownMenuItem>
-                  </>
+    <TranslationView settings={view.translation} copies={view.translations}>
+      <ImagesContext value={cache}>
+        <TasksContext value={taskIndex}>
+          <AgentAppHeader
+            title={<MaskedText value={view.title} />}
+            actions={
+              <>
+                <GuestLabels sharer={view.sharer} level={view.level} expiresMs={view.expiresMs} />
+                {snapshot.state !== "connected" && (
+                  <Badge variant="outline" role="status">
+                    {t("connection.disconnected")}
+                  </Badge>
                 )}
-              </GuestMenu>
-            </>
-          }
-        />
-        <ImageOverlay rows={shown} {...(actions.send ? { dock: composerBox(false) } : {})}>
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <MessageScrollerProvider autoScroll>
-              <MessageScroller className="min-h-0 flex-1">
-                <MessageScrollerViewport
-                  aria-label={t("session.conversation")}
-                  lang={contentLang}
-                  className="overflow-x-hidden"
-                >
-                  <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
-                    {epoch.length === 0 && (
-                      <MessageScrollerItem>
-                        <ConversationSkeleton label={t("session.loading")} />
-                      </MessageScrollerItem>
-                    )}
-                    {shared.grant!.scope?.kind.case !== "whole" && (
-                      <MessageScrollerItem>
-                        <Marker variant="separator">
-                          <MarkerContent>{t("guest.start")}</MarkerContent>
-                        </Marker>
-                      </MessageScrollerItem>
-                    )}
-                    {shown.map((row) => {
-                      const id = row.kind === "turn" ? row.id : row.entry.id;
-                      return (
-                        <MessageScrollerItem key={id} messageId={id}>
-                          {row.kind === "user" ? (
-                            <UserMessage entry={row.entry} />
-                          ) : row.kind === "compaction" ? (
-                            <Compaction entry={row.entry} />
-                          ) : (
-                            <TurnView
-                              row={row}
-                              asking={row === last ? asking : noAsks}
-                              last={row === last}
-                              connection={
-                                row === last
-                                  ? linkLoss(snapshot.state, snapshot.retries)
-                                  : undefined
-                              }
-                            />
-                          )}
-                        </MessageScrollerItem>
-                      );
-                    })}
-                    {current && (
-                      <MessageScrollerItem messageId={current.id}>
-                        <RequestWaiting request={current} />
-                      </MessageScrollerItem>
-                    )}
-                    {view.running &&
-                      !current &&
-                      !(last?.kind === "turn" && last.state === "running") && (
+                {actions.manage && view.session && <AgentAppPanelTrigger />}
+                <GuestMenu onRemove={onRemove} onError={setNotice}>
+                  {actions.manage && view.session && (
+                    <>
+                      {openChanges && (
+                        <DropdownMenuItem onClick={openChanges}>
+                          <HugeiconsIcon icon={GitCompareIcon} strokeWidth={2} />
+                          {t("changes.title")}
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem onClick={() => setRenaming(true)}>
+                        <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} />
+                        {t("session.rename")}
+                      </DropdownMenuItem>
+                      {!session.elsewhere && (
+                        <DropdownMenuItem
+                          disabled={!view.agent?.compact}
+                          onClick={() => void act(commands.compact(session.id))}
+                        >
+                          <HugeiconsIcon icon={ArrowShrink02Icon} strokeWidth={2} />
+                          {t("usage.compact")}
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem onClick={() => void archive()}>
+                        <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} />
+                        {t("session.archive")}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </GuestMenu>
+              </>
+            }
+          />
+          <ImageOverlay rows={shown} {...(actions.send ? { dock: composerBox(false) } : {})}>
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <MessageScrollerProvider autoScroll>
+                <MessageScroller className="min-h-0 flex-1">
+                  <MessageScrollerViewport
+                    aria-label={t("session.conversation")}
+                    lang={contentLang}
+                    className="overflow-x-hidden"
+                  >
+                    <AgentAppColumn render={<MessageScrollerContent />} className="py-4">
+                      {epoch.length === 0 && (
                         <MessageScrollerItem>
-                          <PendingTurn since={undefined} />
+                          <ConversationSkeleton label={t("session.loading")} />
                         </MessageScrollerItem>
                       )}
-                    {keyedFiles(view.waiting).map(({ name: text, key }) => (
-                      <MessageScrollerItem key={key}>
-                        <UserMessage
-                          entry={{
-                            kind: "message",
-                            id: `waiting:${key}`,
-                            role: "user",
-                            text,
-                            live: false,
-                          }}
-                          footer={
-                            <span role="status">{t("guest.waiting", { name: view.sharer })}</span>
-                          }
-                        />
-                      </MessageScrollerItem>
+                      {shared.grant!.scope?.kind.case !== "whole" && (
+                        <MessageScrollerItem>
+                          <Marker variant="separator">
+                            <MarkerContent>{t("guest.start")}</MarkerContent>
+                          </Marker>
+                        </MessageScrollerItem>
+                      )}
+                      {shown.map((row) => {
+                        const id = row.kind === "turn" ? row.id : row.entry.id;
+                        return (
+                          <MessageScrollerItem key={id} messageId={id}>
+                            {row.kind === "user" ? (
+                              <UserMessage entry={row.entry} turn={row.turn} />
+                            ) : row.kind === "compaction" ? (
+                              <Compaction entry={row.entry} />
+                            ) : (
+                              <TurnView
+                                row={row}
+                                asking={row === last ? asking : noAsks}
+                                last={row === last}
+                                connection={
+                                  row === last
+                                    ? linkLoss(snapshot.state, snapshot.retries)
+                                    : undefined
+                                }
+                              />
+                            )}
+                          </MessageScrollerItem>
+                        );
+                      })}
+                      {current && (
+                        <MessageScrollerItem messageId={current.id}>
+                          <RequestWaiting request={current} />
+                        </MessageScrollerItem>
+                      )}
+                      {view.running &&
+                        !current &&
+                        !(last?.kind === "turn" && last.state === "running") && (
+                          <MessageScrollerItem>
+                            <PendingTurn since={undefined} />
+                          </MessageScrollerItem>
+                        )}
+                      {keyedFiles(view.waiting).map(({ name: text, key }) => (
+                        <MessageScrollerItem key={key}>
+                          <UserMessage
+                            entry={{
+                              kind: "message",
+                              id: `waiting:${key}`,
+                              role: "user",
+                              text,
+                              live: false,
+                            }}
+                            footer={
+                              <span role="status">{t("guest.waiting", { name: view.sharer })}</span>
+                            }
+                          />
+                        </MessageScrollerItem>
+                      ))}
+                      {frozen && (
+                        <MessageScrollerItem>
+                          <Marker variant="separator">
+                            <MarkerContent>{t("guest.end", { name: view.sharer })}</MarkerContent>
+                          </Marker>
+                        </MessageScrollerItem>
+                      )}
+                    </AgentAppColumn>
+                  </MessageScrollerViewport>
+                  {base > 0n && entries.length < guestTranscriptLimit && (
+                    <MessageScrollerLoadEarlier
+                      loading={loading}
+                      loadingLabel={t("session.loadingEarlier")}
+                      onClick={loadEarlier}
+                    >
+                      {t("session.earlier")}
+                    </MessageScrollerLoadEarlier>
+                  )}
+                  <MessageScrollerButton
+                    direction="end"
+                    labels={{ scrollToEnd: t("scroller.end"), scrollToStart: t("scroller.start") }}
+                  />
+                </MessageScroller>
+              </MessageScrollerProvider>
+              {actions.send && (
+                <AgentAppDock>
+                  {view.translation && (
+                    <p className="text-xs text-muted-foreground">
+                      {t("translation.by", {
+                        provider: view.translation.name,
+                        model: view.translation.model,
+                      })}
+                    </p>
+                  )}
+                  {view.translations
+                    .filter((v) => v.uncertain || v.delivering)
+                    .map((v) => (
+                      <DeliveryNotice key={v.entry.toString()} copy={v} />
                     ))}
-                    {frozen && (
-                      <MessageScrollerItem>
-                        <Marker variant="separator">
-                          <MarkerContent>{t("guest.end", { name: view.sharer })}</MarkerContent>
-                        </Marker>
-                      </MessageScrollerItem>
+                  {view.translationFailures.map((v) => (
+                    <TranslationState
+                      key={v.attempt}
+                      client={client}
+                      session={session.id}
+                      id={v.id}
+                      attempt={v.attempt}
+                      entry={
+                        view.starting?.id === v.id
+                          ? view.starting
+                          : view.queued.find((m) => m.id === v.id)
+                      }
+                      onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+                      failed
+                    />
+                  ))}
+                  {view.starting?.translation && !view.starting.translation.failed && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {t("translation.sending")}
+                    </p>
+                  )}
+                  <QueuedMessages
+                    client={client}
+                    session={session}
+                    queue={view.queued.filter(
+                      (entry) => !view.translationFailures.some((v) => v.id === entry.id),
                     )}
-                  </AgentAppColumn>
-                </MessageScrollerViewport>
-                {base > 0n && entries.length < guestTranscriptLimit && (
-                  <MessageScrollerLoadEarlier
-                    loading={loading}
-                    loadingLabel={t("session.loadingEarlier")}
-                    onClick={loadEarlier}
-                  >
-                    {t("session.earlier")}
-                  </MessageScrollerLoadEarlier>
-                )}
-                <MessageScrollerButton
-                  direction="end"
-                  labels={{ scrollToEnd: t("scroller.end"), scrollToStart: t("scroller.start") }}
-                />
-              </MessageScroller>
-            </MessageScrollerProvider>
-            {actions.send && (
-              <AgentAppDock>
-                <QueuedMessages
-                  session={session}
-                  queue={view.queued}
-                  commands={commands}
-                  canReorder={false}
-                  canSteer={stoppable}
-                  onLoad={(text, attachments) => composer.current?.load(text, attachments)}
-                />
-                {composerBox(true)}
-              </AgentAppDock>
-            )}
-            {!actions.send && notice && <PrivateError>{notice}</PrivateError>}
-          </div>
-        </ImageOverlay>
-        <ArchiveDialog
-          open={archiving}
-          onClose={() => setArchiving(false)}
-          onConfirm={() => {
-            setArchiving(false);
-            void archive(true);
-          }}
-        />
-        <RenameDialog
-          session={renaming ? session : undefined}
-          commands={commands}
-          onClose={() => setRenaming(false)}
-        />
-      </TasksContext>
-    </ImagesContext>
+                    commands={commands}
+                    canReorder={false}
+                    canSteer={stoppable}
+                    onLoad={(text, attachments) => composer.current?.load(text, attachments)}
+                  />
+                  {composerBox(true)}
+                </AgentAppDock>
+              )}
+              {!actions.send && notice && <PrivateError>{notice}</PrivateError>}
+            </div>
+          </ImageOverlay>
+          <ArchiveDialog
+            open={archiving}
+            onClose={() => setArchiving(false)}
+            onConfirm={() => {
+              setArchiving(false);
+              void archive(true);
+            }}
+          />
+          <RenameDialog
+            session={renaming ? session : undefined}
+            commands={commands}
+            onClose={() => setRenaming(false)}
+          />
+        </TasksContext>
+      </ImagesContext>
+    </TranslationView>
   );
 }
 
