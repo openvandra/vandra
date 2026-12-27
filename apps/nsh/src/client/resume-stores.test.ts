@@ -473,6 +473,20 @@ for (const fails of [true, false])
     },
   );
 
+removalTest("forgetting also discards the text of a machine already removed", async (f) => {
+  const { client, storage, key } = f;
+  let forgetting!: Promise<void>;
+  storage.faults.read = (k) => {
+    if (k !== key) return;
+    storage.faults.read = undefined;
+    forgetting = client.forget();
+  };
+  await f.remove();
+  await forgetting;
+  expect(client.snapshot.phase).toBe("unpaired");
+  f.check();
+});
+
 removalTest("another removal waits for an unreadable discard marker", async (f) => {
   const { storage, key } = f;
   const marker = `removed:${key}`;

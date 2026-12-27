@@ -120,6 +120,14 @@ async function readOutbox(key: string, save?: RecoverRemoved) {
   return null;
 }
 
+/** Nodes already gone from the roster whose messages are still being recovered. */
+export const unclearedNodes = (ownKey: string) => {
+  const prefix = outboxStorageKey(ownKey, "");
+  return [...removals.keys()]
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => key.slice(prefix.length));
+};
+
 export async function clearOutboxStorage(
   ownKey: string,
   nodeKey: string,

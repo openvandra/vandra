@@ -110,7 +110,12 @@ import { type NearbyNode, nearbyTarget } from "./nearby.ts";
 import { NetworkSettingsClient } from "./network-settings.ts";
 import { NetworkStore, type PeerLinkInfo, type RosterOwnerEntry } from "./network-store.ts";
 import { NEW_DRAFT, NewStarts } from "./new-start.ts";
-import { clearOutboxStorage, type NodeStore, providerLimits } from "./node-store.ts";
+import {
+  clearOutboxStorage,
+  type NodeStore,
+  providerLimits,
+  unclearedNodes,
+} from "./node-store.ts";
 import type { OpenSharedInvite } from "./open-shared.ts";
 import { hex, type Outbox, type Unsent } from "./outbox.ts";
 import { ownModelUnavailable } from "./own-model.ts";
@@ -1576,7 +1581,8 @@ export class NativeClient {
       });
       const nodes = network.nodeKeys;
       void this.#release().catch(() => {});
-      for (const key of nodes) void clearOutboxStorage(ownKey, key);
+      for (const key of new Set([...nodes, ...unclearedNodes(ownKey)]))
+        void clearOutboxStorage(ownKey, key);
       this.#clearPairing({ error: "Access to this Network has ended." });
     });
     awaitingRoster = false;
@@ -1905,6 +1911,7 @@ export class NativeClient {
         await box.drain();
       }
       if (ownKey) {
+        for (const nodeKey of unclearedNodes(ownKey)) knownNodes.add(nodeKey);
         for (const nodeKey of knownNodes) {
           await clearOutboxStorage(ownKey, nodeKey);
         }
