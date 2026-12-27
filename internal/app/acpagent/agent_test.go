@@ -723,3 +723,42 @@ func TestBusyEnterActivityAndRecordingAccount(t *testing.T) {
 		t.Fatalf("legacy RecordingAccount = (%q, %v), want ('', true)", owner, exists)
 	}
 }
+
+// A turn that arrives while the idle program is still ending waits for it,
+// rather than attaching to a program on its way out.
+func TestATurnWaitsForAnEndingProgram(t *testing.T) {
+	a := fake(t, fakeacp.Options{Dir: t.TempDir()})
+	stopped := make(chan struct{})
+	a.mu.Lock()
+	a.closing = stopped
+	a.mu.Unlock()
+
+	gone, cancel := context.WithCancel(ctx(t))
+	cancel()
+	if _, err := a.process(gone); !errors.Is(err, context.Canceled) {
+		t.Fatalf("process while the last program ends = %v, want canceled", err)
+	}
+
+	errc := make(chan error, 1)
+	go func() {
+		errc <- a.Turn(ctx(t), app.SessionRef{ID: "v1", Cwd: t.TempDir()}, app.Prompt{Text: "hello"}, &output{})
+	}()
+	select {
+	case err := <-errc:
+		t.Fatalf("turn did not wait for the ending program: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	a.mu.Lock()
+	a.closing = nil
+	a.mu.Unlock()
+	close(stopped)
+	if err := <-errc; err != nil {
+		t.Fatalf("turn after the program ended: %v", err)
+	}
+	if !a.StopIfIdle() {
+		t.Fatal("StopIfIdle returned false after the turn")
+	}
+	if err := a.Turn(ctx(t), app.SessionRef{ID: "v2", Cwd: t.TempDir()}, app.Prompt{Text: "again"}, &output{}); err != nil {
+		t.Fatalf("turn after StopIfIdle: %v", err)
+	}
+}

@@ -251,8 +251,8 @@ func (a *Agent) probeLocked(ctx context.Context, id string, lock *os.File, disco
 	if discover {
 		hadProc := rt.acp.Running()
 		err := rt.discoverModels(ctx)
-		if !hadProc && rt.acp.StopIfIdle() {
-			rt.cancelIdleReap()
+		if !hadProc {
+			rt.acp.StopIfIdle()
 		}
 		if err != nil {
 			if errors.Is(err, app.ErrOAuthExpired) {

@@ -122,6 +122,9 @@ type Agent struct {
 	mu       sync.Mutex
 	proc     *proc
 	inFlight int
+	// closing, if set, is closed once the program StopIfIdle is ending has
+	// ended.
+	closing chan struct{}
 	// cur is proc, read without waiting for a program starting.
 	cur  atomic.Pointer[proc]
 	held holdsState
@@ -198,7 +201,9 @@ func (a *Agent) Process(ctx context.Context) (*acp.Process, error) {
 }
 
 func (a *Agent) process(ctx context.Context) (*proc, error) {
-	a.mu.Lock()
+	if err := a.lockStopped(ctx); err != nil {
+		return nil, err
+	}
 	defer a.mu.Unlock()
 	if a.proc != nil {
 		select {
@@ -292,14 +297,43 @@ func (a *Agent) StopIfIdle() bool {
 		return false
 	}
 	p := a.proc
+	if p == nil {
+		a.mu.Unlock()
+		return true
+	}
+	stopped := make(chan struct{})
+	a.closing = stopped
 	a.proc = nil
 	a.cur.Store(nil)
 	a.mu.Unlock()
-	if p != nil {
-		p.open.closeMCP()
-		p.p.Close()
-	}
+	defer func() {
+		a.mu.Lock()
+		a.closing = nil
+		a.mu.Unlock()
+		close(stopped)
+	}()
+	p.open.closeMCP()
+	p.p.Close()
 	return true
+}
+
+// lockStopped locks a.mu once no program is being ended by StopIfIdle, so a
+// new turn neither attaches to a program on its way out nor starts a second
+// one beside it. The caller unlocks a.mu unless an error is returned.
+func (a *Agent) lockStopped(ctx context.Context) error {
+	for {
+		a.mu.Lock()
+		stopped := a.closing
+		if stopped == nil {
+			return nil
+		}
+		a.mu.Unlock()
+		select {
+		case <-stopped:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (a *Agent) enterTurn() func() {

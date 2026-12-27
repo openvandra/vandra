@@ -155,7 +155,9 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 }
 
 func (a *Agent) claimDetached(ctx context.Context, s app.SessionRef) (*proc, *detachedTurn, error) {
-	a.mu.Lock()
+	if err := a.lockStopped(ctx); err != nil {
+		return nil, nil, err
+	}
 	if dt, key := a.findDetachedLocked(s); dt != nil {
 		delete(a.held.detached, key)
 		if a.held.active == nil {
