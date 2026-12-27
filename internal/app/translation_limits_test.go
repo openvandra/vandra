@@ -119,6 +119,11 @@ func TestTranslationWholePathAndNumberedID(t *testing.T) {
 			t.Errorf("lost literal %q: %q, %v", value, got, err)
 		}
 	}
+	files := []*apppb.Attachment{{Name: "中文说明.txt", At: uint32(len("检查 docs/"))}}
+	got, err := f.app.translate(f.ctx, sid, settings, "out", "检查 docs/中文说明.txt", files)
+	if err != nil || got != "Check docs/中文说明.txt" || int(files[0].At) != len("Check docs/") {
+		t.Errorf("split attachment path: %q at %d, %v", got, files[0].At, err)
+	}
 	for _, tc := range [][2]string{
 		{"检查 000.500 和 1,000 个文件", "Check 0.5 and 1000 files"},
 		{"检查 12B 和 12ms", "Check 12 B and 12 ms"},
@@ -142,6 +147,11 @@ func TestTranslationPathBoundary(t *testing.T) {
 		return "", errTranslation
 	})
 	for _, source := range []string{
+		"./data/2025-备份.csv", "./src/app_测试.go", "docs/api-说明.md", `C:\work\report-中文.txt`,
+		"./src/a.中文", "./src/v2配置.ts", "/tmp/test中文.txt", "docs/README中文版.md", "备份2025/data.csv",
+		"https://example.org/docs/guide-中文", "https://example.org/docs/page#中文",
+		"https://example.org/search?q=中文", "https://sub-中文.example.org", "https://example.org/wiki/Go语言.html",
+		"https://example.org/search?q=one&中文", "https://example.org/docs/guide%中文",
 		"请不要删除/src/app.go，然后运行测试", "- 请不要删除/src/app.go，然后运行测试",
 		"先检查日志\n请不要删除/src/app.go，然后运行测试", "先看日志 请不要删除/src/app.go 后再运行测试",
 		"检查 资料/报告.md", "检查 资料/src/app.go", "`run()`\n- 检查/src/app.go",

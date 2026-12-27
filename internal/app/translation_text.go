@@ -22,27 +22,25 @@ var shortAcronym = regexp.MustCompile(`^[A-Z]{2,5}$`)
 var numberedID = regexp.MustCompile(`#?(?:[a-zA-Z]+[0-9]|` + digits.String() + `[a-zA-Z])[a-zA-Z0-9]*`)
 var ordinal = regexp.MustCompile(`^(?:[0-9]*1[123]th|(?:[0-9]*[02-9])?(?:1st|2nd|3rd)|[0-9]*[04-9]th)$`)
 
-var pathWord = regexp.MustCompile(`(?:[\pL\pM\pN_.~+@%#-]*:?[/\\])+[\pL\pM\pN_.~+@%#-]*`)
-var pathStart = regexp.MustCompile(`^(?:[-_.][\w.~+@%#-]+:?)?[/\\]`)
+var pathWord = regexp.MustCompile(`[\pL\pM\pN_.~:+@%#?=&/\\-]+`)
+var asciiPathWithProse = regexp.MustCompile(`^(?:\p{Han}+(?:[A-Za-z]|\.\.?[/\\]))?` +
+	`[!-~]*` +
+	`(?:(?:[A-Za-z0-9]|/\.\.\.)\p{Han}[\p{Han}A-Za-z0-9]*)?$`)
 
 func nonASCIILetter(r rune) bool { return r > unicode.MaxASCII && unicode.IsLetter(r) }
 
+// Check the whole slash word, including URL queries and fragments. Apart from
+// alternatives like 启用/禁用, allow Han prose only at the edges of an ASCII
+// path. A leading directory must start with a letter or ./ or ../, and trailing
+// prose must follow a complete name or /... and contain no path punctuation.
 func ambiguousPath(text string) bool {
 	for _, word := range pathWord.FindAllString(text, -1) {
-		// A single slash can separate alternatives such as 启用/禁用.
-		left, right, _ := strings.Cut(word, "/")
-		if left != "" && right != "" &&
-			strings.TrimFunc(left, nonASCIILetter) == "" && strings.TrimFunc(right, nonASCIILetter) == "" {
+		if !strings.ContainsAny(word, `/\`) || asciiPathWithProse.MatchString(word) {
 			continue
 		}
-		for i, r := range word {
-			if !nonASCIILetter(r) {
-				continue
-			}
-			afterSlash := i > 0 && (word[i-1] == '/' || word[i-1] == '\\')
-			if afterSlash || pathStart.MatchString(word[i+utf8.RuneLen(r):]) {
-				return true
-			}
+		left, right, _ := strings.Cut(word, "/")
+		if left == "" || right == "" || strings.TrimFunc(left, nonASCIILetter) != "" || strings.TrimFunc(right, nonASCIILetter) != "" {
+			return true
 		}
 	}
 	return false
@@ -165,6 +163,12 @@ func sortedSpans(spans []textSpan) []textSpan {
 }
 
 func literalSpans(s, language string, parts []textSpan) []textSpan {
+	// Overlap the directory mask so an attached file name cannot move separately.
+	for i, part := range parts {
+		if part.start > 0 && (s[part.start-1] == '/' || s[part.start-1] == '\\') {
+			parts[i].start--
+		}
+	}
 	english := baseLanguage(language) == "en"
 	for _, match := range numberedID.FindAllStringIndex(s, -1) {
 		body := s[match[0]:match[1]]

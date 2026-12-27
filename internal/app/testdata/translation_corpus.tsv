@@ -351,3 +351,6 @@ out	TCP/IP协议	The TCP/IP protocol
 out	A/B测试	A/B testing
 out	检查https://example.org/src/app.go里的链接	Check the link in https://example.org/src/app.go.
 in	Check ./项目/src before editing.	编辑前检查 ./项目/src。
+out	请看./src/app.go	Please see ./src/app.go.
+out	请启用/禁用这个选项	Please enable or disable this option.
+out	请看src/app.go第12行	Please see line 12 of src/app.go.
