@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  go:
+    name: Go / ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [build, vet, lint, layers, windows]
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - if: matrix.check == 'build'
+        run: go build ./...
+      - if: matrix.check == 'vet'
+        run: go vet ./...
+      - if: matrix.check == 'lint'
+        run: |
+          GOBIN="$RUNNER_TEMP" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          "$RUNNER_TEMP/golangci-lint" run
+      - if: matrix.check == 'layers'
+        run: make layers
+      - if: matrix.check == 'windows'
+        run: make windows
+
+  tests:
+    name: Go / ${{ matrix.mode }} / ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [test, race]
+        shard: [app, components, rest]
+    steps:
+      - *checkout
+      - *go
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - if: matrix.shard == 'app'
+        run: |
+          npm install --global pnpm@11.7.0
+          pnpm install --frozen-lockfile
+      - name: Test packages
+        env:
+          MODE: ${{ matrix.mode }}
+          SHARD: ${{ matrix.shard }}
+          VANDRA_TEST_REMOTE: "1"
+        run: bash scripts/ci-go-test.sh
+      - name: Require all three handshake cases to pass
+        if: matrix.shard == 'app' && matrix.mode == 'race'
+        run: make test-handshake
+
+  typescript:
+    name: TypeScript / ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [typecheck, lint, test]
+    steps:
+      - *checkout
+      - *node
+      - &install
+        run: |
+          npm install --global pnpm@11.7.0
+          pnpm install --frozen-lockfile
+      - if: matrix.check == 'typecheck'
+        run: pnpm typecheck
+      - if: matrix.check == 'lint'
+        run: |
+          pnpm exec biome check .
+          pnpm --filter @vandra/web check:grid
+          node apps/web/scripts/check-private-errors.mjs
+      - if: matrix.check == 'test'
+        run: pnpm test
+
+  binary:
+    name: Node with web client and relay Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - *node
+      - *install
+      - run: make vandra
+
+  protocol:
+    name: Protocol
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *go
+      - *node
+      - *install
+      - run: npm install --global @bufbuild/buf@1.75.0
+      - run: buf lint
+      - name: Check compatibility with the base tree
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            echo "First push to main has no previous schema."
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$BASE" buf.yaml proto | tar -x -C "$RUNNER_TEMP/base"
+          buf breaking --against "$RUNNER_TEMP/base"
+      - run: make generated
