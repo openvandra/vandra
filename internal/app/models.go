@@ -207,7 +207,7 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 			}
 		case isLocalAgentAccount(p.GetKind()):
 			isAgentAccount = true
-			if dropIncompatibleModel && model != "" && len(list) > 0 && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model }) {
+			if dropIncompatibleModel && model != "" && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model }) {
 				model = ""
 			}
 		default:

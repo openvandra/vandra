@@ -12,8 +12,13 @@ type holdsState struct{}
 
 func (a *Agent) heldBusyLocked() bool { return false }
 
+func (a *Agent) heldBusyNativeLocked(string) bool { return false }
+
 // HasHeldTurn reports false on Windows, where detached holders are unused.
 func HasHeldTurn(context.Context, string, string, string) bool { return false }
+
+// HasHeldSession reports false on Windows, where detached holders are unused.
+func HasHeldSession(context.Context, string, string, string, string) bool { return false }
 
 func (a *Agent) mcpSocket() (string, error) { return "", nil }
 

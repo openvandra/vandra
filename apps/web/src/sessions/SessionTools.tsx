@@ -42,9 +42,13 @@ export function SessionTools({
   context,
   modelOpen,
   onModelOpenChange,
+  canSwitchAccount = true,
+  switching = false,
 }: {
   modelOpen?: boolean;
   onModelOpenChange?: (open: boolean) => void;
+  canSwitchAccount?: boolean;
+  switching?: boolean;
   // node is the key of the Node the session is on, to bridge from.
   node?: string | undefined;
   agent: Agent | undefined;
@@ -110,10 +114,11 @@ export function SessionTools({
   ].filter(Boolean);
   // With nothing to fold, nothing is.
   const Fold = rows.length > 0 ? ComposerOptionsFold : Fragment;
+  const started = Boolean(
+    context?.session && (context.session.native !== "" || context.session.turns > 0n),
+  );
   const accountLocked = Boolean(
-    agent?.agentAccounts &&
-      context?.session &&
-      (context.session.native !== "" || context.session.turns > 0n),
+    agent?.agentAccounts && (!canSwitchAccount || (started && !agent.agentAccountSwitch)),
   );
   return (
     <>
@@ -127,6 +132,7 @@ export function SessionTools({
           onValueChange={onChoiceChange}
           onEffortOnly={onChoiceChange}
           accountLocked={accountLocked}
+          switching={switching}
           {...opener("model")}
           {...(modelOpen !== undefined ? { open: modelOpen, onOpenChange: onModelOpenChange } : {})}
         />

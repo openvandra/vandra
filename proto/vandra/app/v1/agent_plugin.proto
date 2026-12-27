@@ -69,6 +69,9 @@ import "vandra/app/v1/bridge.proto";
 //   account-sign-in PluginAccountSignIn,                 capability "agent_accounts"
 //                     PluginAccountSignInResult
 //   account-delete  PluginAccountRef, PluginEmpty        capability "agent_accounts"
+//   account-transfer PluginAccountTransfer, PluginEmpty  capability "agent_account_switch"
+//   account-transfer-finish PluginAccountTransferFinish, capability "agent_account_switch"
+//                     PluginEmpty
 //
 // A plugin answers "initialize", "turn", "transcript", "read", "stream",
 // "history" and "detach" whatever it declares. examples/agent-plugin is one
@@ -311,6 +314,9 @@ message PluginInfo {
   // agent_accounts says this plugin supports isolated local accounts
   // (PROVIDER_KIND_AGENT_ACCOUNT) managed on this Node alone.
   bool agent_accounts = 15;
+  // agent_account_switch says this plugin can transfer a started session
+  // between local accounts on this Node.
+  bool agent_account_switch = 16;
 }
 
 message PluginEmpty {}
@@ -1021,6 +1027,21 @@ message PluginAccountSignInResult {
   // For account verification failures only. Relay to the requesting device
   // on the sign-in channel, never in problem text or logs.
   string verification_url = 6;
+}
+
+message PluginAccountTransfer {
+  string native = 1;
+  // Empty means the agent's default login; otherwise a local agent account id.
+  string from_provider = 2;
+  string to_provider = 3;
+}
+
+message PluginAccountTransferFinish {
+  string native = 1;
+  string from_provider = 2;
+  string to_provider = 3;
+  // commit is true after the Node persisted the switch, false if aborted.
+  bool commit = 4;
 }
 
 // An empty reply from an older plugin leaves a requested reset pending.

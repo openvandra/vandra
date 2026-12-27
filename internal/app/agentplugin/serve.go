@@ -30,52 +30,53 @@ type Open func(ctx context.Context, init Init) (app.Agent, error)
 // The capabilities a plugin declares, by the optional interface its
 // agent has.
 const (
-	capTerminalTitle  = "terminal_title"
-	capModels         = "models"
-	capDiscoverModels = "discoverModels"
-	capSessionModels  = "session_models"
-	capOwnProviders   = "own_providers"
-	capCommands       = "commands"
-	capAccount        = "account"
-	capSteer          = "steer"
-	capCompact        = "compact"
-	capCompactNoModel = "compact-without-chat-model"
-	capIdleCompact    = "idle-compact"
-	capCompactGuide   = "compactInstructions"
-	capUsage          = "usage"
-	capContextWindows = "context-windows"
-	capLinewise       = "usage-linewise"
-	capTitles         = "titles"
-	capReattach       = "reattach"
-	capReceipts       = "receipts"
-	capSubagent       = "subagent"
-	capSubagentState  = "subagent-state"
-	capSubagentModel  = "subagent-model"
-	capEngine         = "engine"
-	capPermit         = "permission"
-	capInstall        = "installed"
-	capShared         = "shared"
-	capTasking        = "tasking"
-	capWaker          = "waker"
-	capDormant        = "dormant"
-	capArchiveStop    = "stop-for-archive"
-	capCheckWakes     = "check-wakes"
-	capPrune          = "prune"
-	capRecord         = "command-output"
-	capCommandStop    = "command-stop"
-	capCommandPorts   = "command-ports"
-	capSignIn         = "sign_in"
-	capResting        = "resting"
-	capRestrict       = "restricts"
-	capRunning        = "processes"
-	capStops          = "stops"
-	capSettles        = "settles"
-	capHolds          = "holds"
-	capClaudeMemory   = "claude_auto_memory"
-	capFork           = "fork"
-	capPlanLimits     = "plan_limits"
-	capForkPoints     = "fork_points"
-	capAgentAccounts  = "agent_accounts"
+	capTerminalTitle      = "terminal_title"
+	capModels             = "models"
+	capDiscoverModels     = "discoverModels"
+	capSessionModels      = "session_models"
+	capOwnProviders       = "own_providers"
+	capCommands           = "commands"
+	capAccount            = "account"
+	capSteer              = "steer"
+	capCompact            = "compact"
+	capCompactNoModel     = "compact-without-chat-model"
+	capIdleCompact        = "idle-compact"
+	capCompactGuide       = "compactInstructions"
+	capUsage              = "usage"
+	capContextWindows     = "context-windows"
+	capLinewise           = "usage-linewise"
+	capTitles             = "titles"
+	capReattach           = "reattach"
+	capReceipts           = "receipts"
+	capSubagent           = "subagent"
+	capSubagentState      = "subagent-state"
+	capSubagentModel      = "subagent-model"
+	capEngine             = "engine"
+	capPermit             = "permission"
+	capInstall            = "installed"
+	capShared             = "shared"
+	capTasking            = "tasking"
+	capWaker              = "waker"
+	capDormant            = "dormant"
+	capArchiveStop        = "stop-for-archive"
+	capCheckWakes         = "check-wakes"
+	capPrune              = "prune"
+	capRecord             = "command-output"
+	capCommandStop        = "command-stop"
+	capCommandPorts       = "command-ports"
+	capSignIn             = "sign_in"
+	capResting            = "resting"
+	capRestrict           = "restricts"
+	capRunning            = "processes"
+	capStops              = "stops"
+	capSettles            = "settles"
+	capHolds              = "holds"
+	capClaudeMemory       = "claude_auto_memory"
+	capFork               = "fork"
+	capPlanLimits         = "plan_limits"
+	capForkPoints         = "fork_points"
+	capAgentAccounts      = "agent_accounts"
+	capAgentAccountSwitch = "agent_account_switch"
 )
 
 // capabilities are all of the above: the ones a Node knows.
@@ -85,7 +86,7 @@ var capabilities = []string{
 	capSubagentState, capSubagentModel, capEngine, capPermit, capInstall, capShared, capTasking, capWaker, capDormant,
 	capArchiveStop, capCheckWakes, capPrune, capRecord, capCommandStop, capCommandPorts, capSignIn, capResting,
 	capRestrict, capRunning, capStops, capSettles, capHolds, capClaudeMemory, capFork, capPlanLimits, capForkPoints,
-	capAgentAccounts, capSessionModels,
+	capAgentAccounts, capSessionModels, capAgentAccountSwitch,
 }
 
 // Serve runs agent, made by open, as a plugin speaking on r and w, the
@@ -254,6 +255,22 @@ func (s *server) handle(ctx context.Context, method string, params json.RawMessa
 				return nil, err
 			}
 			return &apppb.PluginEmpty{}, aa.AccountDelete(ctx, in.GetProvider())
+		}
+	case "account-transfer":
+		if asw, ok := a.(app.AccountSwitcher); ok && asw.AgentAccounts() && asw.AccountSwitchSupported() {
+			var in apppb.PluginAccountTransfer
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return &apppb.PluginEmpty{}, asw.AccountTransfer(ctx, in.GetNative(), in.GetFromProvider(), in.GetToProvider())
+		}
+	case "account-transfer-finish":
+		if asw, ok := a.(app.AccountSwitcher); ok && asw.AgentAccounts() && asw.AccountSwitchSupported() {
+			var in apppb.PluginAccountTransferFinish
+			if err := decode(params, &in); err != nil {
+				return nil, err
+			}
+			return &apppb.PluginEmpty{}, asw.AccountTransferFinish(ctx, in.GetNative(), in.GetFromProvider(), in.GetToProvider(), in.GetCommit())
 		}
 	case "account-models":
 		if source, ok := a.(app.SessionModelSource); ok {
@@ -735,6 +752,10 @@ func info(a app.Agent) *apppb.PluginInfo {
 	if aa, ok := a.(app.AgentAccounts); ok && aa.AgentAccounts() {
 		has(true, capAgentAccounts)
 		out.AgentAccounts = true
+	}
+	if asw, ok := a.(app.AccountSwitcher); ok && asw.AgentAccounts() && asw.AccountSwitchSupported() {
+		has(true, capAgentAccountSwitch)
+		out.AgentAccountSwitch = true
 	}
 	return out
 }

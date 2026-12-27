@@ -52,6 +52,61 @@ func (a *Agent) heldBusyLocked() bool {
 	return len(a.held.active) > 0 || len(a.held.detached) > 0
 }
 
+func (a *Agent) heldBusyNativeLocked(native string) bool {
+	for _, kt := range a.held.active {
+		if kt.Native == native {
+			return true
+		}
+	}
+	for _, dt := range a.held.detached {
+		if dt.kept.Native == native {
+			return true
+		}
+	}
+	return false
+}
+
+// HasHeldSession reports whether an earlier Node left an unclaimed running
+// turn for native on (holdsDir, holdKey, accountID).
+func HasHeldSession(ctx context.Context, holdsDir, holdKey, accountID, native string) bool {
+	if holdsDir == "" || holdKey == "" || native == "" {
+		return false
+	}
+	sum := sha256.Sum256([]byte(holdKey))
+	socket := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
+	if _, err := os.Stat(socket); err != nil {
+		return false
+	}
+	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	h, err := agentprocess.Attach(pctx, socket)
+	if errors.Is(err, agentprocess.ErrNotHeld) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	defer h.Release()
+	var tag heldTag
+	if json.Unmarshal(h.Tag, &tag) != nil {
+		return false
+	}
+	if tag.Account != accountID {
+		return false
+	}
+	_, sentPrompts, _ := sentBefore(h.Input)
+	for _, kt := range tag.Turns {
+		if kt.Native != native || kt.PromptID <= 0 {
+			continue
+		}
+		if !h.Lost && sentPrompts[kt.PromptID] != kt.Native {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // HasHeldTurn probes the holder socket for (holdsDir, holdKey, accountID)
 // without disrupting it, reporting whether an earlier Node left an unclaimed
 // running turn on that account.

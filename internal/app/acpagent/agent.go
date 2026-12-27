@@ -287,6 +287,66 @@ func (a *Agent) StopIfIdle() bool {
 	return true
 }
 
+// CloseSession closes native on the resident process so it cannot continue
+// holding or writing the session's files. If the process is idle, it is also
+// stopped to release any open SQLite handles. Returns an error if native is
+// currently busy or cannot be closed while another turn runs on the process.
+func (a *Agent) CloseSession(ctx context.Context, native string) error {
+	if native == "" {
+		return nil
+	}
+	if a.sinks.get(native) != nil {
+		return errors.New("acpagent: the session is busy")
+	}
+	if _, left := a.left.Load(native); left {
+		return errors.New("acpagent: the session is busy")
+	}
+	a.mu.Lock()
+	if a.heldBusyNativeLocked(native) {
+		a.mu.Unlock()
+		return errors.New("acpagent: the session is busy")
+	}
+	p := a.proc
+	a.mu.Unlock()
+	if p != nil {
+		select {
+		case <-p.p.Done():
+			p = nil
+		default:
+		}
+	}
+	if p != nil && p.open.get(native) != nil {
+		if p.init.AgentCapabilities.CanClose() {
+			cctx, cancel := context.WithTimeout(ctx, callTimeout)
+			err := p.p.CloseSession(cctx, native)
+			cancel()
+			if err != nil {
+				select {
+				case <-p.p.Done():
+				default:
+					if !a.StopIfIdle() {
+						return fmt.Errorf("%s: closing session: %w", a.cfg.Name, err)
+					}
+					return nil
+				}
+			}
+			p.open.forget(native)
+			a.mu.Lock()
+			if a.proc == p {
+				a.syncTag(p)
+			}
+			a.mu.Unlock()
+		} else if !a.StopIfIdle() {
+			return errors.New("acpagent: cannot close session while another turn is running on this account")
+		} else {
+			return nil
+		}
+	}
+	// Release any lingering SQLite/presence handles when no other turn uses the process.
+	a.StopIfIdle()
+	return nil
+}
+
 func (a *Agent) enterTurn() func() {
 	a.mu.Lock()
 	a.inFlight++

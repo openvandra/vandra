@@ -467,6 +467,7 @@ function GuestContent({
               <SessionTools
                 agent={view.agent}
                 providers={view.providers}
+                canSwitchAccount={false}
                 choice={{
                   provider: session.provider,
                   model: session.model,

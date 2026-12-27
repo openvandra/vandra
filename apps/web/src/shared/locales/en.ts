@@ -1119,6 +1119,7 @@ export const en = {
   "model.providersOne": "1 provider",
   "model.providers": "{count} providers",
   "model.bridgeFailed": "Could not bridge to that agent",
+  "account.switching": "Switching to {account}…",
   "network.title": "Network",
   "network.summary": "{machines} machines, {devices} devices · {relays} relays",
   "network.map": "How the Network is connected",

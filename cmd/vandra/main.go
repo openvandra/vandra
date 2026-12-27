@@ -97,6 +97,8 @@ const usage = `usage:
                                      rename a local agent account
   vandra providers remove [--dir DIR] <id|name>
                                      remove a local agent account from this Node
+  vandra providers use [--dir DIR] [--model ID] [--effort ID] <session> <id|name|default>
+                                     switch a session to another local agent account or default sign-in
   vandra session-parent [--node URL] SESSION PARENT_URI|root
   vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
   vandra compact-policy [--session SESSION] [on|off|inherit | --threshold TOKENS|off|inherit | --page N]

@@ -50,6 +50,8 @@ func runProvidersIO(ctx context.Context, args []string, stdin io.Reader, stdout,
 			return runProvidersRename(args[1:], stderr, cli)
 		case "remove":
 			return runProvidersRemove(args[1:], stderr, cli)
+		case "use":
+			return runProvidersUse(args[1:], stdout, stderr, cli)
 		}
 	}
 	add := len(args) > 0 && args[0] == "add"
@@ -84,7 +86,7 @@ func runProvidersIO(ctx context.Context, args []string, stdin io.Reader, stdout,
 	}
 	if !add {
 		if fl.NArg() != 0 {
-			return errors.New("usage: vandra providers [add|login|rename|remove ...] [--dir DIR]")
+			return errors.New("usage: vandra providers [add|login|rename|remove|use ...] [--dir DIR]")
 		}
 		list, err := listProvidersInfo(*dir, cli)
 		if err != nil {
@@ -246,6 +248,61 @@ func runProvidersRemove(args []string, stderr io.Writer, cli providerClient) err
 	}
 	_, err = cli.call(*dir, "provider.delete", body)
 	return err
+}
+
+func runProvidersUse(args []string, stdout, stderr io.Writer, cli providerClient) error {
+	fl := flag.NewFlagSet("providers use", flag.ContinueOnError)
+	fl.SetOutput(stderr)
+	dir := fl.String("dir", defaultDir(), "directory of the running Node")
+	var modelFlag, effortFlag string
+	var modelSet, effortSet bool
+	fl.Func("model", "model id on the target account (empty for default)", func(v string) error {
+		modelFlag = v
+		modelSet = true
+		return nil
+	})
+	fl.Func("effort", "effort level for the model (empty for default)", func(v string) error {
+		effortFlag = v
+		effortSet = true
+		return nil
+	})
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() != 2 || strings.TrimSpace(fl.Arg(0)) == "" || strings.TrimSpace(fl.Arg(1)) == "" {
+		return errors.New("usage: vandra providers use [--dir DIR] [--model ID] [--effort ID] <session> <id|name|default>")
+	}
+	sessionID := strings.TrimSpace(fl.Arg(0))
+	target := strings.TrimSpace(fl.Arg(1))
+	providerID := ""
+	label := "default sign-in"
+	if target != "default" && target != "own" {
+		p, err := resolveLocalAgentAccount(*dir, target, cli)
+		if err != nil {
+			return err
+		}
+		providerID = p.ID
+		label = plain(cmp.Or(p.Name, p.ID))
+	}
+	req := &apppb.UpdateSession{
+		SessionId: sessionID,
+		Provider:  &providerID,
+	}
+	if modelSet {
+		req.Model = &modelFlag
+	}
+	if effortSet {
+		req.Effort = &effortFlag
+	}
+	body, err := protojson.Marshal(req)
+	if err != nil {
+		return err
+	}
+	if _, err := cli.call(*dir, "session.update", body); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(stdout, "Switched session %s to %s.\n", plain(sessionID), label)
+	return nil
 }
 
 func listProvidersInfo(dir string, cli providerClient) ([]app.ProviderInfo, error) {

@@ -111,6 +111,9 @@ func (n *RealNode) Do(name string, m proto.Message) error {
 	if isArchiveCommand(name) {
 		return n.App.archiveCommand(n.ctx, state.UnlockedCall{Name: name, Payload: payload, Peer: keywire.Peer{Role: keywire.RoleMember}})
 	}
+	if name == "session.update" {
+		return n.App.updateCommandUnlocked(n.ctx, state.UnlockedCall{Name: name, Payload: payload, Peer: keywire.Peer{Role: keywire.RoleMember}})
+	}
 	h := n.App.commands()[name]
 	return n.srv.Update(n.ctx, func(tx state.Tx) error {
 		return h(n.ctx, state.Call{Payload: payload, Tx: tx, Peer: keywire.Peer{Role: keywire.RoleMember}})

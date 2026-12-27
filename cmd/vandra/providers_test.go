@@ -413,3 +413,46 @@ func TestProviderVerificationWhileWaitingForInput(t *testing.T) {
 		t.Fatal("verification failure should reach the terminal without waiting for a reply")
 	}
 }
+
+func TestProvidersUseSwitchesSessionAccount(t *testing.T) {
+	rowsJSON, _ := json.Marshal([]app.ProviderInfo{
+		{ID: "acct-work-id", Name: "Work", Kind: "agent_account", Local: true, Agent: "agy-acp"},
+	})
+	var calls []*apppb.UpdateSession
+	cli := providerClient{
+		ask: func(_, _ string) (string, error) { return string(rowsJSON), nil },
+		call: func(_, method string, req []byte) ([]byte, error) {
+			if method != "session.update" {
+				t.Fatalf("unexpected method %q", method)
+			}
+			var u apppb.UpdateSession
+			if err := protojson.Unmarshal(req, &u); err != nil {
+				t.Fatal(err)
+			}
+			calls = append(calls, &u)
+			return []byte("{}"), nil
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := runProvidersIO(t.Context(), []string{"use", "--dir", t.TempDir(), "--model", "gemini-2.5-pro", "sess-123", "Work"}, strings.NewReader(""), &stdout, &stderr, cli); err != nil {
+		t.Fatalf("providers use Work: %v", err)
+	}
+	if len(calls) != 1 || calls[0].GetSessionId() != "sess-123" || calls[0].GetProvider() != "acct-work-id" || calls[0].GetModel() != "gemini-2.5-pro" || calls[0].Effort != nil {
+		t.Fatalf("call 0 = %+v", calls[0])
+	}
+	if !strings.Contains(stdout.String(), "Switched session sess-123 to Work.") {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+
+	stdout.Reset()
+	if err := runProvidersIO(t.Context(), []string{"use", "--dir", t.TempDir(), "sess-123", "default"}, strings.NewReader(""), &stdout, &stderr, cli); err != nil {
+		t.Fatalf("providers use default: %v", err)
+	}
+	if len(calls) != 2 || calls[1].GetSessionId() != "sess-123" || calls[1].Provider == nil || calls[1].GetProvider() != "" || calls[1].Model != nil {
+		t.Fatalf("call 1 = %+v", calls[1])
+	}
+	if !strings.Contains(stdout.String(), "default sign-in") {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+}

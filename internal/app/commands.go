@@ -47,7 +47,6 @@ func (a *App) commands() map[string]state.CommandHandler {
 		promptAnswerCommand:        a.answerPrompt,
 		"session.takeOver":         handler(a.takeOver),
 		"project.refreshHistory":   handler(a.refreshHistory),
-		"session.update":           a.updateCmd,
 		"queue.remove":             a.unqueueCmd,
 		"queue.edit":               peerHandler(a.editQueued),
 		"queue.reorder":            a.reorderCmd,
@@ -282,7 +281,7 @@ func (a *App) createChild(tx state.Tx, m *apppb.CreateSession, parent string, ex
 	switch {
 	case m.GetCopy() != "":
 		var err error
-		if copiedProvider, err = copySession(tx, s, m); err != nil {
+		if copiedProvider, err = a.copySession(tx, s, m); err != nil {
 			return err
 		}
 	case m.GetFrom() != "":
@@ -491,13 +490,16 @@ func continuePast(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) error {
 
 // copySession points s at a copy of the session m names, on this Node,
 // made by its first turn, and returns the original session's provider id.
-func copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) (string, error) {
+func (a *App) copySession(tx state.Tx, s *apppb.Session, m *apppb.CreateSession) (string, error) {
 	if m.GetFrom() != "" || m.GetAgent() != "" || m.GetCwd() != "" {
 		return "", invalid("copy takes its agent and cwd from the session")
 	}
 	o, err := loadSession(tx, m.GetCopy())
 	if err != nil {
 		return "", err
+	}
+	if a.isSwitching(o.GetId()) {
+		return "", &state.Rejection{Code: "busy", Message: "session is switching accounts; retry in a moment"}
 	}
 	if o.GetNative() == "" {
 		return "", &state.Rejection{Code: "invalid", Message: "the session has no transcript to copy yet"}
@@ -616,6 +618,9 @@ func (a *App) sendAs(tx state.Tx, m *apppb.SendMessage, guest *apppb.Guest, send
 	if err != nil {
 		return err
 	}
+	if a.isSwitching(s.GetId()) {
+		return &state.Rejection{Code: "busy", Message: "session is switching accounts; retry in a moment"}
+	}
 	if guest != nil || via != nil {
 		if err := refuseArchived(s); err != nil {
 			return err
@@ -690,6 +695,9 @@ func (a *App) cancel(tx state.Tx, m *apppb.CancelTurn) error {
 	s, err := loadSession(tx, m.GetSessionId())
 	if err != nil {
 		return err
+	}
+	if a.isSwitching(s.GetId()) {
+		return &state.Rejection{Code: "busy", Message: "session is switching accounts; retry in a moment"}
 	}
 	if s.GetRetry() != nil {
 		if err := a.dropRetry(tx, s); err != nil {

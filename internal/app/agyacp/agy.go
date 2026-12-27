@@ -81,9 +81,12 @@ type Agent struct {
 	wrapOS        string
 
 	// Test hooks for deterministic concurrency ordering without sleeps.
-	onBeforeInit         func(id string)
-	onBeforeDeleteRemove func(id string)
-	onAfterTokenSwap     func(ctx context.Context, id string) error
+	onBeforeInit          func(id string)
+	onBeforeDeleteRemove  func(id string)
+	onAfterTokenSwap      func(ctx context.Context, id string) error
+	onBeforeTransferStage func(native, fromID, toID string) error
+	onBeforeTransferSwap  func(native, fromID, toID string) error
+	onMidTransferSwap     func(native string) error
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
@@ -145,6 +148,7 @@ var (
 	_ app.Restricting        = (*Agent)(nil)
 	_ app.PlanReader         = (*Agent)(nil)
 	_ app.Resting            = (*Agent)(nil)
+	_ app.AccountSwitcher    = (*Agent)(nil)
 )
 
 // New prepares the plugin without starting agy.

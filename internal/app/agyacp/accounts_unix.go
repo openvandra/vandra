@@ -518,6 +518,9 @@ func (a *Agent) probeStaging(
 }
 
 func (a *Agent) recoverAllAccountTokens() {
+	if a.cfg.Home != "" {
+		_ = recoverTransfers(a.cfg.Home)
+	}
 	if a.dir == "" {
 		return
 	}
@@ -561,6 +564,11 @@ func checkAccountRead(lock *os.File) error {
 			return err
 		}
 	}
+	if pending, err := hasPendingTransferDirs(settings); err != nil {
+		return err
+	} else if pending {
+		return errRecoveryNeeded
+	}
 	return nil
 }
 
@@ -570,6 +578,9 @@ func recoverLogin(lock *os.File) (string, error) {
 	}
 	settings, err := accountSettings(lock.Name())
 	if err != nil || settings == "" {
+		return "", err
+	}
+	if err := recoverTransfers(settings); err != nil {
 		return "", err
 	}
 	return settings, restoreTokens(settings)

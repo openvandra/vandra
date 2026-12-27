@@ -388,9 +388,24 @@ export function SessionView({
   const masked = useMasking();
   const [modelOpen, setModelOpen] = useState(false);
   const [modelError, setModelError] = useState<string>();
+  const [switchingAccount, setSwitchingAccount] = useState<string>();
   const setModel = useCallback(
     async (choice: ModelChange) => {
       const seq = modelGuard.current.next();
+      const targetProvider = choice.provider;
+      const isAccountSwitch =
+        targetProvider !== undefined &&
+        targetProvider !== session.provider &&
+        Boolean(agent?.agentAccounts) &&
+        (session.native !== "" || session.turns > 0n);
+      if (isAccountSwitch) {
+        const label =
+          targetProvider === ""
+            ? t("model.own", { agent: agent?.name ?? session.agent })
+            : providers.find((p) => p.id === targetProvider)?.name || t("model.unknownProvider");
+        setSwitchingAccount(label);
+        setModelError(undefined);
+      }
       try {
         const out = await commands.updateSession(session.id, choice);
         if (!modelGuard.current.isCurrent(seq)) return;
@@ -398,9 +413,13 @@ export function SessionView({
       } catch (error) {
         if (!modelGuard.current.isCurrent(seq)) return;
         setModelError(error instanceof Error ? error.message : String(error));
+      } finally {
+        if (isAccountSwitch && modelGuard.current.isCurrent(seq)) {
+          setSwitchingAccount(undefined);
+        }
       }
     },
-    [commands, session.id],
+    [agent?.agentAccounts, agent?.name, commands, providers, session.agent, session.id, session.native, session.provider, session.turns],
   );
   const [forkError, setForkError] = useState<string>();
   // fork starts a copy of the conversation through the item at, with its
@@ -791,6 +810,15 @@ export function SessionView({
       </Alert>,
     );
   }
+  if (switchingAccount) {
+    aboveNodes.push(
+      <Alert key="switching-account" variant="info">
+        <AlertDescription>
+          {t("account.switching", { account: switchingAccount })}
+        </AlertDescription>
+      </Alert>,
+    );
+  }
   if (midTurnText) {
     aboveNodes.push(
       <Alert key="mid-turn" variant="info">
@@ -841,7 +869,9 @@ export function SessionView({
         </>
       }
       status={composerStatus(session)}
-      canSend={(text, files) => !ownModelUnavailable && canSend(session, text, files)}
+      canSend={(text, files) =>
+        !switchingAccount && !ownModelUnavailable && canSend(session, text, files)
+      }
       onSend={async (text, attachments, steer) => {
         const refused = await rewound();
         if (refused) return refused;
@@ -874,6 +904,7 @@ export function SessionView({
           <SessionTools
             modelOpen={modelOpen}
             onModelOpenChange={setModelOpen}
+            switching={Boolean(switchingAccount)}
             node={nodeKey}
             agent={agent}
             providers={providers}
