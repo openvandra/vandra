@@ -2,6 +2,7 @@ import { ArrowDataTransferHorizontalIcon, RefreshIcon } from "@hugeicons/core-fr
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type Agent,
+  type AgentAccount,
   AgentState,
   type Model,
   openBridge,
@@ -220,6 +221,22 @@ export function pickerGroups(
   });
 }
 
+function planLabels(
+  limits: PlanLimits,
+  providers: Provider[],
+  agent: string,
+  provider: string,
+  account?: AgentAccount,
+) {
+  const choice = { agent, provider, account };
+  const window = accountWindow(limits, choice, providers);
+  if (window === undefined) return {};
+  return {
+    labelEnd: window ? <LimitPercentage window={window} compact /> : <LimitUnknown short />,
+    header: <PlanLimitsHeader row={limitsFor(limits, choice, providers)} />,
+  };
+}
+
 // agentGroups are an agent's groups in the picker, its ids in their
 // models'. Among other agents' (marked), its groups are under its name,
 // its own models are too, and each group shows its mark. Its sources are the providers it can use
@@ -242,18 +259,10 @@ export function agentGroups(
   return pickerGroups(agent, sources, value, own, accountLocked)
     .filter((g) => g.models.length > 0 || g.id !== "own" || keepOwn)
     .map((g) => {
-      const choice = { agent: agent.id, provider: g.id === "own" ? "" : g.id };
-      const row = limitsFor(limits, choice, providers);
-      const window = accountWindow(limits, choice, providers);
       return {
         ...g,
         id: `${agent.id}${AGENT}${g.id}`,
-        ...(window === null
-          ? { labelEnd: <LimitUnknown /> }
-          : window
-            ? { labelEnd: <LimitPercentage window={window} /> }
-            : {}),
-        ...(row ? { header: <PlanLimitsHeader row={row} /> } : {}),
+        ...planLabels(limits, providers, agent.id, g.id === "own" ? "" : g.id, agent.account),
         ...(marked
           ? {
               icon: agentIcon(agent.id),
@@ -373,6 +382,15 @@ export function chosenBridgeGroup(
     section: source.agent || agent?.name || bridge.engine,
     sectionIcon: agentIcon(bridge.engine),
     place: bridge.node,
+    ...(bridge.node.startsWith("exit:")
+      ? planLabels(
+          noPlanLimits,
+          machine?.providers ?? [],
+          bridge.engine,
+          bridge.engineProvider,
+          machine?.agents?.find((a) => a.id === bridge.engine)?.account,
+        )
+      : {}),
     models: [
       {
         id,
@@ -938,7 +956,10 @@ export function ModelPicker({
         sectionOpen={sectionOpen}
         onSectionOpenChange={(section, next) => setFolded((now) => ({ ...now, [section]: next }))}
         {...(lead ? { triggerLead: lead } : {})}
-        triggerEnd={window && <LimitBar window={window} />}
+        // A new plan must not animate from the previous plan's percentage.
+        triggerEnd={
+          window && <LimitBar key={`${node ?? ""}:${value.provider || agent.id}`} window={window} />
+        }
         // Providers are tabs, each with its own plan usage, however few models.
         {...(groups.length > 1 || bridging ? { searchFrom: 0 } : {})}
         // A field takes its row. Otherwise the first to give way on a

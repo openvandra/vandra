@@ -1,4 +1,5 @@
 import {
+  type AgentAccount,
   LimitKind,
   LimitStatus,
   type LimitWindow,
@@ -62,13 +63,21 @@ export function limitsFor(
 // never another account's, nor the agent's own sign-in's.
 export function accountWindow(
   limits: PlanLimits,
-  choice: { provider: string; agent: string },
+  choice: { provider: string; agent: string; account?: AgentAccount | undefined },
   providers: Provider[],
   now: number = Date.now(),
 ): LimitWindow | null | undefined {
   const window = tightestWindow(limitsFor(limits, choice, providers), now);
   if (window) return window;
-  return choice.provider && planLimitsKey(choice, providers) !== undefined ? null : undefined;
+  // An own sign-in is not necessarily a subscription. Only show a missing
+  // reading for agents that report plans, and never for a key-based login.
+  if (!choice.provider && !["claude", "codex", "agy", "agy-acp"].includes(choice.agent))
+    return undefined;
+  const account = choice.provider
+    ? providers.find((p) => p.id === choice.provider)?.account
+    : choice.account;
+  if (/API key|Amazon Bedrock|Google Vertex AI/i.test(account?.label ?? "")) return undefined;
+  return planLimitsKey(choice, providers) !== undefined ? null : undefined;
 }
 
 // accountLimits is what was seen of an account provider's plan.
@@ -88,6 +97,11 @@ export function windowPassed(window: LimitWindow, now: number): boolean {
   return window.resetsAtMs !== 0n && Number(window.resetsAtMs) <= now;
 }
 
+// Exhaustion is useful even when the agent did not report a percentage.
+export function displayableWindow(window: LimitWindow, now: number): boolean {
+  return !windowPassed(window, now) && (window.usedFraction !== undefined || windowReached(window));
+}
+
 // A window used up takes priority, its share known or not; within either
 // set, highest usage wins. A window that has reset since it was seen says
 // nothing.
@@ -97,9 +111,8 @@ export function tightestWindow(
 ): LimitWindow | undefined {
   let best: LimitWindow | undefined;
   for (const window of row?.windows ?? []) {
+    if (!displayableWindow(window, now)) continue;
     const reached = windowReached(window);
-    // A share unknown says nothing, unless the window is used up.
-    if ((window.usedFraction === undefined && !reached) || windowPassed(window, now)) continue;
     const bestReached = best !== undefined && windowReached(best);
     if (
       !best ||
@@ -132,13 +145,13 @@ export function limitSummary(window: LimitWindow, now: number): string {
     return window.resetsAtMs === 0n
       ? t("limits.full", { window: name })
       : t("limits.fullUntil", { window: name, time: limitReset(window.resetsAtMs, now) });
-  return `${name} ${window.usedFraction === undefined ? t("limits.unknown") : limitPercent(window.usedFraction)}`;
+  return `${name} ${window.usedFraction === undefined ? t("limits.placeholder") : limitPercent(window.usedFraction)}`;
 }
 
 export const limitPercent = formatPercent;
 
 export function limitFreshness(observedMs: bigint, now: number): string {
-  if (observedMs === 0n) return t("limits.unknown");
+  if (observedMs === 0n) return t("limits.placeholder");
   const minutes = Math.floor(Math.max(0, now - Number(observedMs)) / 60_000);
   if (minutes === 0) return t("limits.now");
   if (minutes < 60) return t("limits.minutesAgo", { n: minutes });
@@ -154,7 +167,7 @@ export const staleAfterMs = 15 * 60_000;
 // until it is observed again.
 export function limitResetIn(ms: bigint, now: number): string {
   const minutes = Math.ceil((Number(ms) - now) / 60_000);
-  if (ms === 0n || minutes <= 0) return t("limits.unknown");
+  if (ms === 0n || minutes <= 0) return t("limits.placeholder");
   const unit = (key: "limits.minutes" | "limits.hours" | "limits.days", n: number) => t(key, { n });
   if (minutes < 60) return unit("limits.minutes", minutes);
   const [major, minor] =
@@ -173,7 +186,7 @@ export function limitResetIn(ms: bigint, now: number): string {
 // limitReset is when a window resets, in the browser's zone: the time
 // alone on the day it is seen, with the day otherwise.
 export function limitReset(ms: bigint, now: number, locale: string = getMessageLocale()): string {
-  if (ms === 0n) return t("limits.unknown");
+  if (ms === 0n) return t("limits.placeholder");
   const sameDay = new Date(Number(ms)).toDateString() === new Date(now).toDateString();
   return new Intl.DateTimeFormat(locale, {
     ...(sameDay ? {} : { month: "numeric", day: "numeric", weekday: "short" }),
