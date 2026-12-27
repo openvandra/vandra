@@ -155,9 +155,11 @@ func (w *Windows) save() bool {
 	return w.database == nil || w.database.saveWindows(w.m, w.accounts) == nil
 }
 
+// reportWindowSave does not wait for the log: its callers may be inside a
+// turn's events or hold the account's lock, which a stop needs.
 func reportWindowSave(saved bool) {
 	if !saved {
-		slog.Error("Exit model windows not kept")
+		go slog.Error("Exit model windows not kept")
 	}
 }
 
