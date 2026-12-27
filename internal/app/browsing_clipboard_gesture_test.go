@@ -25,7 +25,6 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
 	if _, ok := browser.Find(dir); !ok {
 		t.Skip("no Chromium-based browser")
 	}
-	startsBrowsers(t)
 	copyStarted, resumeCopy := make(chan struct{}, 1), make(chan struct{})
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/hold-copy" {
@@ -50,13 +49,13 @@ func TestBrowserClipboardOnlyPublishesForTheRequestingViewerGesture(t *testing.T
  </script>`))
 	}))
 	defer site.Close()
-	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	row, err := f.app.browse.open(ctx, site.URL)
+	f := newBrowserPageFixture(t, dir)
+	row, err := f.app.browse.open(f.ctx, site.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
+	defer cancel()
 	tab, err := f.app.browse.tab(row.GetId())
 	if err != nil {
 		t.Fatal(err)

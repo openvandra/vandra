@@ -128,8 +128,8 @@ jobs:
         mode: [test, race]
         shard: [app-1, app-2, components, rest]
         include:
-          - {mode: race, shard: claude-1}
-          - {mode: race, shard: claude-2}
+          - { mode: race, shard: claude-1 }
+          - { mode: race, shard: claude-2 }
     env:
       GO_VARIANT: ${{ matrix.mode }}
       WORKSPACE_INSTALL: ${{ startsWith(matrix.shard, 'app-') }}

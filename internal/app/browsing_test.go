@@ -33,6 +33,15 @@ func TestOnlyWebAddressesOpen(t *testing.T) {
 	}
 }
 
+// newBrowserPageFixture lets the first open use the full browserCall
+// for a cold launch. The page actions get their own clock once open returns.
+func newBrowserPageFixture(t *testing.T, dir string) *fixture {
+	t.Helper()
+	startsBrowsers(t)
+	fixtureLife = browserCall + 20*time.Second
+	return newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
+}
+
 // A device opens a page, sees it, and types into it; the page goes when
 // closed, and the browser with its last page.
 func TestADeviceSeesAndUsesAPage(t *testing.T) {
@@ -45,19 +54,18 @@ func TestADeviceSeesAndUsesAPage(t *testing.T) {
 	if _, ok := browser.Find(dir); !ok {
 		t.Skip("no Chromium-based browser on this machine")
 	}
-	startsBrowsers(t)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `<title>Form</title><input id=i style="position:absolute;left:0;top:0;width:300px;height:40px">`)
 	}))
 	defer site.Close()
-	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	f := newBrowserPageFixture(t, dir)
 	args, _ := proto.Marshal(&apppb.BrowserOpen{Url: site.URL})
-	b, err := browserOpener{f.app.browse}.Query(ctx, member, args)
+	b, err := browserOpener{f.app.browse}.Query(f.ctx, member, args)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
+	defer cancel()
 	var tb apppb.BrowserTab
 	if err := proto.Unmarshal(b, &tb); err != nil {
 		t.Fatal(err)
@@ -205,7 +213,6 @@ func TestALinkToANewWindowIsListedUnderItsOpener(t *testing.T) {
 	if _, ok := browser.Find(dir); !ok {
 		t.Skip("no Chromium-based browser on this machine")
 	}
-	startsBrowsers(t)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/two" {
 			_, _ = io.WriteString(w, `<title>Two</title>`)
@@ -214,13 +221,13 @@ func TestALinkToANewWindowIsListedUnderItsOpener(t *testing.T) {
 		_, _ = io.WriteString(w, `<a href=/two target=_blank style="position:absolute;inset:0">two</a>`)
 	}))
 	defer site.Close()
-	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Browser = dir })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	tb, err := f.app.browse.open(ctx, site.URL)
+	f := newBrowserPageFixture(t, dir)
+	tb, err := f.app.browse.open(f.ctx, site.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
+	defer cancel()
 	tab, _ := f.app.browse.tab(tb.GetId())
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		var ready string

@@ -491,6 +491,36 @@ func TestDarwinWrappersRestoreHomeAndPreserveIsolation(t *testing.T) {
 	}
 }
 
+// signInDeadline lets a test expire the caller's deadline at the challenge,
+// independent of how long the login process takes to print its URL.
+type signInDeadline struct {
+	context.Context
+	done chan struct{}
+}
+
+func (d signInDeadline) Done() <-chan struct{} { return d.done }
+func (d signInDeadline) Err() error {
+	select {
+	case <-d.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func checkNoLoginStaging(t *testing.T, pluginDir, id string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(pluginDir, "accounts", id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".login-") {
+			t.Fatalf("leftover staging dir: %s", e.Name())
+		}
+	}
+}
+
 func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 	t.Run("happy path and probe", func(t *testing.T) {
 		realHome := t.TempDir()
@@ -616,16 +646,38 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		}
 	})
 
+	t.Run("timeout before the login URL", func(t *testing.T) {
+		pluginDir := t.TempDir()
+		id := uri.NewID().String()
+		a, _ := newTestAgent(t, pluginDir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{HangBeforeURL: true})
+		a.signInTimeout = 200 * time.Millisecond
+		res, err := a.AccountSignIn(ctx(t), id, "", func(context.Context, app.SignInChallenge) (string, error) {
+			t.Error("challenge started without a login URL")
+			return "", context.Canceled
+		})
+		if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInTimeout {
+			t.Fatalf("timeout before URL got %+v, %v", res, err)
+		}
+		checkNoLoginStaging(t, pluginDir, id)
+	})
+
 	t.Run("cancel and timeout clean staging and leak nothing", func(t *testing.T) {
 		realHome := t.TempDir()
 		pluginDir := t.TempDir()
 		id := uri.NewID().String()
 		a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{HangBeforeCode: true})
-		a.signInTimeout = 200 * time.Millisecond
 
+		deadline := signInDeadline{ctx(t), make(chan struct{})}
+		expire := sync.OnceFunc(func() { close(deadline.done) })
+		stop := context.AfterFunc(deadline.Context, expire)
+		defer stop()
 		var challengeCanceled, challengeReturned atomic.Bool
-		res, err := a.AccountSignIn(ctx(t), id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
+		res, err := a.AccountSignIn(deadline, id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
 			defer challengeReturned.Store(true)
+			if chCtx.Err() != nil {
+				t.Error("challenge already canceled on entry")
+			}
+			expire()
 			<-chCtx.Done()
 			challengeCanceled.Store(true)
 			return "", chCtx.Err()
@@ -636,16 +688,13 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		if !challengeCanceled.Load() || !challengeReturned.Load() {
 			t.Fatalf("challenge did not observe cancel and return before AccountSignIn exited: canceled=%v returned=%v", challengeCanceled.Load(), challengeReturned.Load())
 		}
-		entries, _ := os.ReadDir(filepath.Join(pluginDir, "accounts", id))
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), ".login-") {
-				t.Fatalf("staging dir not cleaned after timeout: %s", e.Name())
-			}
-		}
+		checkNoLoginStaging(t, pluginDir, id)
 
 		// Canceled context while waiting for challenge.
 		cctx, cancel := context.WithCancel(ctx(t))
-		a2, _ := newTestAgent(t, t.TempDir(), realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
+		defer cancel()
+		cancelDir := t.TempDir()
+		a2, _ := newTestAgent(t, cancelDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
 		var cancelObserved, cancelReturned atomic.Bool
 		res2, err := a2.AccountSignIn(cctx, id, "", func(chCtx context.Context, _ app.SignInChallenge) (string, error) {
 			defer cancelReturned.Store(true)
@@ -660,6 +709,7 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		if !cancelObserved.Load() || !cancelReturned.Load() {
 			t.Fatalf("challenge did not observe cancel and return on ctx cancel")
 		}
+		checkNoLoginStaging(t, cancelDir, id)
 	})
 
 	t.Run("failed login leaks no raw output or code", func(t *testing.T) {
