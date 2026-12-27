@@ -63,7 +63,7 @@ func (l sessionLister) Query(ctx context.Context, peer keywire.Peer, args []byte
 		if err := proto.Unmarshal(row.Data, &policy); err != nil {
 			return nil, err
 		}
-		enabled = policy.GetEnabled()
+		enabled = policy.Enabled == nil || policy.GetEnabled()
 	}
 	makeRow := func(s *apppb.Session, active int64) changedSession {
 		mode := s.GetCompactPriority()

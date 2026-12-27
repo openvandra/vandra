@@ -22,6 +22,23 @@ func (a *App) pluginOp(ctx context.Context, peer keywire.Peer, args []byte) ([]b
 	if err != nil {
 		return nil, err
 	}
+	t, token := tokenFrom(ctx, peer)
+	narrow := token && !a.wholeNode(t.GetScope())
+	if len(m.CommandId) > 0 || narrow {
+		if m.Ack || m.Principal != "" || m.Node != "" && m.Node != a.selfID() {
+			return nil, forbidden()
+		}
+		key := state.CommandKey{Peer: peer.Key}
+		switch {
+		case len(m.CommandId) == 16 && m.Op == "":
+			key.ID = [16]byte(m.CommandId)
+		case len(m.CommandId) == 0 && ValidOp(m.Op):
+			key.ID = tokenCommandID(t.GetId(), m.Op)
+		default:
+			return nil, invalid("specify one valid operation or command id")
+		}
+		return a.localPluginOutcome(ctx, m, key, true)
+	}
 	if !ValidOp(m.Op) {
 		return nil, invalid("invalid op")
 	}
@@ -131,6 +148,10 @@ func (a *App) readOperation(ctx context.Context, peer keywire.Peer, m *apppb.Rea
 	if m.Ack || other {
 		return nil, &state.Rejection{Code: "not_found", Message: "no retained operation"}
 	}
+	return a.localPluginOutcome(ctx, m, key, false)
+}
+
+func (a *App) localPluginOutcome(ctx context.Context, m *apppb.ReadPluginOp, key state.CommandKey, configOnly bool) ([]byte, error) {
 	if a.CommandResult == nil {
 		return nil, &state.Rejection{Code: "unavailable", Message: "command results unavailable"}
 	}
@@ -138,8 +159,19 @@ func (a *App) readOperation(ctx context.Context, peer keywire.Peer, m *apppb.Rea
 	if err != nil {
 		return nil, err
 	}
-	if !ok || !strings.HasPrefix(o.Name, "plugin.") || m.Node != "" && o.Name != pluginRestart && o.Name != pluginRetry {
+	if !ok || !strings.HasPrefix(o.Name, "plugin.") || configOnly && o.Name != pluginConfigure ||
+		m.Node != "" && o.Name != pluginRestart && o.Name != pluginRetry && o.Name != pluginConfigure {
 		return nil, &state.Rejection{Code: "not_found", Message: "no retained local plugin outcome for this op"}
+	}
+	if o.Name == pluginConfigure && !o.Rejected {
+		var result apppb.ConfiguredPlugin
+		if err := proto.Unmarshal(b, &result); err != nil {
+			return nil, err
+		}
+		// This is a receipt, not a replay of old settings. Fetch values
+		// again through plugin.info under the current access checks.
+		result.Current = nil
+		b = mustMarshal(&result)
 	}
 	if len(b) > 1024 {
 		b = nil

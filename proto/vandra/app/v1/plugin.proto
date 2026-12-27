@@ -23,6 +23,8 @@ message PluginInstance {
   bool hosted = 9;
   // asks are the permissions its manifest asks for.
   repeated string asks = 10;
+  // Absent on older Nodes and for plugins without settings at this scope.
+  PluginConfigSummary config = 11;
 }
 
 // PluginGrant is a permission granted to an instance.
@@ -40,17 +42,88 @@ message PluginGrant {
   bool revoked = 8;
 }
 
-message ListPlugins {}
+message ListPlugins {
+  // Empty selects the Node. "session" requires a local session id.
+  string scope = 1;
+  string session_id = 2 [json_name = "session"];
+}
 
 message ListedPlugins { repeated PluginInstance plugins = 1; }
 
-message ReadPlugin { string instance = 1; }
+message ReadPlugin {
+  string instance = 1;
+  string scope = 2;
+  string session_id = 3 [json_name = "session"];
+}
 
 message PluginDetail {
   PluginInstance plugin = 1;
   repeated PluginGrant grants = 2;
   // fresh says this Node may make widening writes now: enable and grant.
   bool fresh = 3;
+  PluginConfig config = 4;
+}
+
+message PluginConfigSummary {
+  uint32 version = 1;
+  uint32 fields = 2;
+  bool editable = 3;
+  string reason = 4;
+  string schema_revision = 5;
+}
+
+message PluginConfig {
+  string scope = 1;
+  string session_id = 2 [json_name = "session"];
+  string revision = 3;
+  string parent_revision = 4;
+  string schema_revision = 5;
+  bytes schema_json = 6;
+  repeated PluginConfigField fields = 7;
+}
+
+message PluginConfigField {
+  string name = 1;
+  // Absent JSON means unset. Zero, false and the empty string are values.
+  bytes local_json = 2;
+  bytes effective_json = 3;
+  string source = 4;
+  bytes restore_json = 5;
+  bool editable = 6;
+  string reason = 7;
+  // Secret fields return only this bit in place of values and source.
+  optional bool secret_set = 8;
+  bool visible = 9;
+}
+
+message ConfigurePlugin {
+  string instance = 1;
+  string generation = 2;
+  // Only "node" and "session" are accepted.
+  string scope = 3;
+  string session_id = 4 [json_name = "session"];
+  string schema_revision = 5;
+  // Compared against the current scope revision before applying edits.
+  // Legacy dedicated commands without a revision (such as node.compactPolicy
+  // and session.update) remain last-write-wins for older clients, and advance
+  // this same revision so a subsequent stale plugin.configure reports conflict.
+  string expected_revision = 6;
+  // Required at session scope. Omit at Node scope.
+  string parent_revision = 7;
+  // A JSON object of replacements, disjoint from unset.
+  bytes set = 8;
+  repeated string unset = 9;
+}
+
+message ConfiguredPlugin {
+  // A conflict records a completed comparison without applying any edits.
+  bool conflict = 1;
+  string revision = 2;
+  string parent_revision = 3;
+  PluginConfig current = 4;
+  string session_id = 5 [json_name = "session"];
+  string instance = 6;
+  string generation = 7;
 }
 
 // PluginStats is how an instance has run on this Node since it started.
@@ -154,6 +227,9 @@ message ReadPluginOp {
   string node = 2;
   string principal = 3;
   bool ack = 4;
+  // For local configuration commands sent with a native 16-byte id.
+  // Mutually exclusive with op, principal and ack.
+  bytes command_id = 5;
 }
 
 message ForwardPluginOp {
