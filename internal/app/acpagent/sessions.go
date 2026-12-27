@@ -19,14 +19,16 @@ const maxUncertainModels = 64
 
 // openSession is a session open on the agent's program, as it last said.
 type openSession struct {
-	mcp                *mcpServer
-	mode               string
-	fallback           map[string]string
-	requested          string
-	config             map[string]string
-	categories         map[string]string
-	defaultEfforts     map[string]string
-	modelUncertain     bool
+	mcp            *mcpServer
+	mode           string
+	fallback       map[string]string
+	requested      string
+	config         map[string]string
+	categories     map[string]string
+	defaultEfforts map[string]string
+	modelUncertain bool
+	// kept says the config is what the process before this one last wrote down.
+	kept               bool
 	effortUncertain    map[string]bool
 	effortUncertainAll bool
 	effortDirty        bool
@@ -206,6 +208,16 @@ func (o *openSessions) markModelUncertain(id string) {
 	defer o.mu.Unlock()
 	if s := o.m[id]; s != nil {
 		s.modelUncertain = true
+	}
+}
+
+// doubtKept makes a session taken over confirm its model once: what was
+// written down may be older than its last switch.
+func (o *openSessions) doubtKept(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if s := o.m[id]; s != nil && s.kept {
+		s.kept, s.modelUncertain = false, true
 	}
 }
 

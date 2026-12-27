@@ -334,6 +334,9 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
+	if a.CheckResumedModel && s.Model != "" {
+		p.open.doubtKept(id)
+	}
 	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
 		return err
 	}

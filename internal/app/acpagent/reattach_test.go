@@ -518,25 +518,67 @@ func TestHoldKeySeparatesAccountsAndRejectsMismatchedAccountTag(t *testing.T) {
 	}
 }
 
-// A model left unconfirmed by a failed switch stays so for the next process,
-// which must not take the kept name for the model running.
-func TestKeptSessionRemembersAnUnconfirmedModel(t *testing.T) {
-	was := openSessions{m: map[string]*openSession{"s": {config: map[string]string{"model": "b"}, modelUncertain: true}}}
-	b, err := json.Marshal(was.snapshot())
-	if err != nil {
+// A switch can fail after the last time the process wrote its sessions down.
+// The next process confirms the model before sending to one of them.
+func TestSessionTakenOverConfirmsItsModel(t *testing.T) {
+	pluginDir, holdsDir, agentDir := t.TempDir(), shortTempDir(t), t.TempDir()
+	gate := filepath.Join(t.TempDir(), "go")
+	seed := fake(t, fakeacp.Options{Dir: agentDir, Models: []string{"saved"}})
+	seed.ModelOption, seed.EffortOption = "model", "thought_level"
+	refs := make([]app.SessionRef, 2)
+	for i, id := range []string{"v1", "v2"} {
+		refs[i] = app.SessionRef{ID: id, Cwd: t.TempDir(), Model: "saved", Effort: "low"}
+		out := &output{}
+		if err := seed.Turn(ctx(t), refs[i], app.Prompt{Text: "seed"}, out); err != nil {
+			t.Fatal(err)
+		}
+		refs[i].Native, refs[i].Effort = out.bound, ""
+	}
+	seed.Close()
+	long, idle := refs[0], refs[1]
+
+	start := func() *Agent {
+		a := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir, OmitModelOnce: true})
+		a.ModelOption, a.EffortOption, a.CheckResumedModel = "model", "thought_level", true
+		return a
+	}
+	a1 := start()
+	if err := a1.Turn(ctx(t), idle, app.Prompt{Text: "one"}, &output{}); err != nil {
 		t.Fatal(err)
 	}
-	var kept map[string]keptSession
-	if err := json.Unmarshal(b, &kept); err != nil {
+	out1 := &output{}
+	turnCtx, detach := context.WithCancelCause(ctx(t))
+	errc := make(chan error, 1)
+	go func() { errc <- a1.Turn(turnCtx, long, app.Prompt{Text: "gate " + gate}, out1) }()
+	waitUntil(t, func() bool {
+		return strings.Contains(summary(liveOf(out1)), "agent:Before")
+	}, "the long turn's output")
+	other := idle
+	other.Model = "other"
+	if err := a1.Turn(ctx(t), other, app.Prompt{Text: "refused"}, &output{}); err == nil {
+		t.Fatal("an unconfirmed switch was accepted")
+	}
+	if model, _, _ := readFakeSession(t, agentDir, idle.Native); model != "other" {
+		t.Fatalf("the agent runs %q, want the switch it did not confirm", model)
+	}
+	detach(app.ErrDetached)
+	if err := <-errc; !errors.Is(err, app.ErrDetached) {
 		t.Fatal(err)
 	}
-	next := openSessions{m: map[string]*openSession{}}
-	next.restore("s", kept["s"])
-	if !next.isModelUncertain("s") || next.currentWithoutChoices("s", "model", "b") {
-		t.Fatal("the unconfirmed model was taken as running")
+	a1.Detach()
+
+	a2 := start()
+	defer a2.Close()
+	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	next.clearModelUncertain("s")
-	if !next.currentWithoutChoices("s", "model", "b") {
-		t.Fatal("a confirmed model was not recognised")
+	if err := a2.Reattach(ctx(t), long, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a2.Turn(ctx(t), idle, app.Prompt{Text: "two"}, &output{}); err != nil {
+		t.Fatal(err)
+	}
+	if model, effort, n := readFakeSession(t, agentDir, idle.Native); model != "saved" || effort != "low" || n != 3 {
+		t.Fatalf("native model=%q effort=%q turns=%d, want saved/low/3", model, effort, n)
 	}
 }
