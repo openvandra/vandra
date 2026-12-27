@@ -14,8 +14,28 @@ func TestClipboardCopyReadsTheFocusedCrossOriginFrame(t *testing.T) {
 	b := launched(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	events := make(chan string, 3)
 	child := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`<body style="margin:0"><input value="embedded selection" style="width:250px;height:40px" onfocus="this.select()"><script>
+		if event := r.URL.Query().Get("event"); event != "" {
+			select {
+			case events <- r.URL.Path + ":" + event:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		_, _ = w.Write([]byte(`<body style="margin:0"><input value="embedded selection" style="width:250px;height:40px"><script>
+ const input = document.querySelector('input');
+ const notify = event => fetch('?event=' + event);
+ addEventListener('load', () => requestAnimationFrame(() => requestAnimationFrame(() => notify('painted'))));
+ input.onclick = () => {
+   if (document.activeElement === input) notify('focused');
+ };
+ input.onselect = () => {
+   if (document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length) {
+     input.onselect = null;
+     notify('selected');
+   }
+ };
  if(location.pathname==='/custom')document.addEventListener('copy',e=>{e.preventDefault();e.clipboardData.setData('text/plain','embedded custom');e.stopPropagation()});
  </script>`))
 	}))
@@ -33,7 +53,22 @@ func TestClipboardCopyReadsTheFocusedCrossOriginFrame(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = p.Close(ctx) }()
-			p.Settle(ctx, time.Second)
+			// The parent loading does not tell us when the child can receive
+			// input or when it has applied selectAll. Observe the child itself.
+			await := func(event string) {
+				t.Helper()
+				select {
+				case got := <-events:
+					if got != path+":"+event {
+						t.Fatalf("got %q waiting for %s", got, event)
+					}
+				case <-ctx.Done():
+					t.Fatalf("waiting for child %s: %v", event, ctx.Err())
+				case <-time.After(time.Second):
+					t.Fatalf("child did not report %s", event)
+				}
+			}
+			await("painted")
 			if err := p.Evaluate(ctx, `navigator.clipboard.writeText('parent private')`, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -42,9 +77,11 @@ func TestClipboardCopyReadsTheFocusedCrossOriginFrame(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			await("focused")
 			if err := p.Key(ctx, Key{Type: "rawKeyDown", Key: "a", Code: "KeyA", KeyCode: 65, Commands: []string{"selectAll"}}); err != nil {
 				t.Fatal(err)
 			}
+			await("selected")
 			other, err := b.NewPage(ctx, "about:blank", nil, nil)
 			if err != nil {
 				t.Fatal(err)

@@ -148,6 +148,13 @@ func (g switchingGate) Account(context.Context) (*apppb.AgentAccount, *apppb.Age
 func TestAnAccountChangedAfterATurnReportedOneRestrictsTheAgent(t *testing.T) {
 	current := &atomic.Pointer[apppb.AgentRestrictions]{}
 	f := newFixtureWith(t, func(g *gate) Agent { return switchingGate{g, current} })
+	// The fixture's probe and turn deliberately report different accounts.
+	// Finish the startup probe before the turn can replace its account.
+	select {
+	case <-f.app.queueAccountProbe("gate"):
+	case <-f.ctx.Done():
+		t.Fatal("initial account probe did not finish")
+	}
 	create(f)
 	f.must("session.send", send("hello"))
 	f.started("hello")
