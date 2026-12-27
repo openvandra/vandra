@@ -37,6 +37,8 @@ type localAccountGate struct {
 	signInFn        func(ctx context.Context, providerID, expectedEmail string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error)
 	turnHook        func(ctx context.Context, s SessionRef, p Prompt, out Output) (handled bool, err error)
 
+	modelReads    []string
+	modelReadHook func(context.Context) ([]*apppb.Model, error)
 	turnProviders []string // "" for default, provider.ID for added account
 	permProviders []string
 	deleted       []string
@@ -65,7 +67,7 @@ func (a *localAccountGate) AgentAccounts() bool { return a.supported }
 func (a *localAccountGate) Models(context.Context) ([]*apppb.Model, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return slices.Clone(a.defaultModels), nil
+	return proto.CloneOf(&apppb.PluginModels{Models: a.defaultModels}).GetModels(), nil
 }
 
 func (a *localAccountGate) Account(context.Context) (*apppb.AgentAccount, *apppb.AgentRestrictions, error) {
@@ -270,6 +272,29 @@ func seedReadyLocalAccount(t *testing.T, f *fixture, id, email, label string, re
 		t.Fatal(err)
 	}
 	return out
+}
+
+// setDefaultModels updates the agent's own catalog through offerLoop so an
+// asynchronous startup account probe refresh cannot overwrite a test's list.
+func setDefaultModels(t *testing.T, f *fixture, g *localAccountGate, list []*apppb.Model) {
+	t.Helper()
+	cloned := proto.CloneOf(&apppb.PluginModels{Models: list}).GetModels()
+	g.mu.Lock()
+	g.defaultModels = cloned
+	g.mu.Unlock()
+	f.app.gens.refresh("gate")
+	want := f.app.withFamilies(bounded(proto.CloneOf(&apppb.PluginModels{Models: list}).GetModels()))
+	f.eventually("default models", func() bool {
+		return modelsEqual(f.agentRow("gate").GetModels(), want)
+	})
+}
+
+// readyLocalAccountProbe keeps an asynchronous startup probeLocalAccounts from
+// marking a freshly saved test account signed out without touching its models.
+func readyLocalAccountProbe(email, label string) func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
+	return func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
+		return &apppb.PluginAccountProbeResult{Account: &apppb.AgentAccount{Email: email, Label: label}}, nil
+	}
 }
 
 func loadProviderRow(t *testing.T, f *fixture, id string) *apppb.Provider {
@@ -938,10 +963,18 @@ func TestLocalAccountModelsRestrictionsPermissionAndRefresh(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	checkTurn := &turn{ref: SessionRef{ID: sA, Model: "default-only-model", Provider: &Provider{ID: acctA, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}}}
-	if err := f.app.checkTurnChoice(f.ctx, sA, checkTurn); !errors.Is(err, errModelUnavailable) {
-		t.Fatalf("checkTurnChoice borrowed default model: %v, want errModelUnavailable", err)
+	checkTurn := &turn{agent: lg, ref: SessionRef{ID: sA, Model: "default-only-model", Provider: &Provider{ID: acctA, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}}}
+	if err := f.app.checkTurnChoice(f.ctx, sA, checkTurn); !errors.Is(err, ErrModelUnavailable) {
+		t.Fatalf("checkTurnChoice borrowed default model: %v, want ErrModelUnavailable", err)
 	}
+
+	// A placeholder from a passive probe does not revoke a saved choice.
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Gemini Enterprise", nil, []*apppb.Model{{Name: "Default"}})
+	checkTurn.ref.Model = "acct-only-model"
+	if err := f.app.checkTurnChoice(f.ctx, sA, checkTurn); err != nil || checkTurn.ref.Provider.ID != acctA {
+		t.Fatalf("cold local account rejected or rerouted: %v", err)
+	}
+	seedReadyLocalAccount(t, f, acctA, "a@example.com", "Gemini Enterprise", nil, []*apppb.Model{{Id: "acct-only-model"}})
 
 	// Output.Account on acctA updates providers/<acctA> and NEVER overwrites agents/gate.
 	// Also test SetPermission mid-turn carries s.Provider.ID == acctA.
@@ -962,19 +995,11 @@ func TestLocalAccountModelsRestrictionsPermissionAndRefresh(t *testing.T) {
 		Permission:         proto.String("full"),
 		PermissionRevision: proto.Int64(f.session(sA).GetPermissionRevision()),
 	})
-	deadline := time.Now().Add(4 * time.Second)
-	for {
+	f.eventually("SetPermission called", func() bool {
 		lg.mu.Lock()
-		n := len(lg.permProviders)
-		lg.mu.Unlock()
-		if n > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("SetPermission was not called")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer lg.mu.Unlock()
+		return len(lg.permProviders) > 0
+	})
 	lg.release <- nil
 	f.waitIdle(sA)
 
@@ -994,6 +1019,7 @@ func TestLocalAccountModelsRestrictionsPermissionAndRefresh(t *testing.T) {
 	// queueLocalAccountProbe (used by agent.refresh) discovers and updates the account.
 	probedCh := make(chan bool, 1)
 	lg.mu.Lock()
+	lg.modelReadHook = func(context.Context) ([]*apppb.Model, error) { return []*apppb.Model{{Id: "refreshed-model"}}, nil }
 	lg.probeFn = func(_ context.Context, providerID string, discover bool) (*apppb.PluginAccountProbeResult, error) {
 		if providerID == acctA {
 			select {
@@ -1017,16 +1043,10 @@ func TestLocalAccountModelsRestrictionsPermissionAndRefresh(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("queueLocalAccountProbe did not run")
 	}
-	deadline = time.Now().Add(4 * time.Second)
-	for {
-		if row := loadProviderRow(t, f, acctA); row.GetAccount().GetLabel() == "Refreshed Tier" && len(row.GetAccountModels()) == 1 && row.GetAccountModels()[0].GetId() == "refreshed-model" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("refreshed row not persisted: %+v", loadProviderRow(t, f, acctA))
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	f.eventually("refreshed account and models", func() bool {
+		row := loadProviderRow(t, f, acctA)
+		return row.GetAccount().GetLabel() == "Refreshed Tier" && len(row.GetAccountModels()) == 1 && row.GetAccountModels()[0].GetId() == "refreshed-model"
+	})
 }
 
 func TestPerAccountLimitsConcurrentAndStaleWriteDropped(t *testing.T) {
@@ -1698,5 +1718,159 @@ func TestWokenNilStartingAccountLeavesNoStartingCount(t *testing.T) {
 	}
 	if s := f.session(sid); s.GetState() != apppb.SessionState_SESSION_STATE_IDLE || s.GetTurns() != 0 {
 		t.Fatalf("woken with nil startingAccount mutated session: state=%v turns=%d", s.GetState(), s.GetTurns())
+	}
+}
+
+func TestProviderSignInVerificationChannel(t *testing.T) {
+	const required = "account verification required"
+	const link = "https://accounts.google.com/v3/signin/continue?state=synthetic"
+	const callback = "http://localhost/callback?code=sample%2Freply&scope=test"
+	f, lg := newLocalAccountFixture(t)
+	id := uri.NewID().String()
+	saveLocalAccount(t, f, id, "Account", "gate")
+	before := loadProviderRow(t, f, id)
+	for _, tc := range []struct {
+		name, problem, url, wantProblem, wantURL string
+	}{
+		{"verification", required, link, required, link},
+		{"ordinary parameters", required, link + "&next=100%25&response_type=code", required, link + "&next=100%25&response_type=code"},
+		{"encoded key", required, link + "&c%6Fde=other", required, ""},
+		{"client secret", required, link + "&clientSecret=test", required, ""},
+		{"API key", required, link + "#apiKey=test", required, ""},
+		{"password", required, link + "&pass-word=test", required, ""},
+		{"abbreviated password", required, link + "&PassWd=test", required, ""},
+		{"mixed separators", required, link + "&code%2D_verifier=test", required, ""},
+		{"fragment", required, link + "#access_token=other", required, ""},
+		{"fragment with state", required, link + "#state=ok&ID_TOKEN=test", required, ""},
+		{"nested callback", required, link + "&next=%3Frefresh_token%3Dtest", required, ""},
+		{"callback code", required, link + "&next=sample%2Freply", required, ""},
+		{"spoofed host", required, "https://accounts.google.com.example.org/", required, ""},
+		{"user info", required, "https://user@accounts.google.com/", required, ""},
+		{"explicit port", required, "https://accounts.google.com:443/", required, ""},
+		{"insecure", required, "http://accounts.google.com/", required, ""},
+		{"terminal control", required, link + "\x1b", required, ""},
+		{"oversized", required, link + strings.Repeat("x", maxSignInURL), required, ""},
+		{"untrusted problem", "code=synthetic " + link, link, "sign-in failed", ""},
+		{"code error", "authorization code is invalid or expired", link, "authorization code is invalid or expired", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lg.mu.Lock()
+			lg.signInFn = func(ctx context.Context, _, _ string, challenge func(context.Context, SignInChallenge) (string, error)) (*apppb.PluginAccountSignInResult, error) {
+				if _, err := challenge(ctx, SignInChallenge{URL: "https://accounts.google.com/auth"}); err != nil {
+					return nil, err
+				}
+				return &apppb.PluginAccountSignInResult{Problem: tc.problem, VerificationUrl: tc.url}, nil
+			}
+			lg.mu.Unlock()
+			ch := newFakeSignInChannel()
+			ch.recvd <- mustMarshal(&apppb.ProviderSignInReply{Code: callback})
+			if err := f.app.providerSignIn(f.ctx, keywire.Peer{Role: keywire.RoleMember}, mustMarshal(&apppb.ProviderSignIn{Provider: id}), ch); err != nil {
+				t.Fatal(err)
+			}
+			if ch.nextEvent(t).GetChallenge() == nil {
+				t.Fatal("missing challenge")
+			}
+			done := ch.nextEvent(t).GetDone()
+			if done.GetSignedIn() || done.GetProblem() != tc.wantProblem || done.GetVerificationUrl() != tc.wantURL {
+				t.Fatal("unexpected failure details on sign-in channel")
+			}
+			if !proto.Equal(before, loadProviderRow(t, f, id)) {
+				t.Fatal("failed sign-in changed the provider")
+			}
+		})
+	}
+}
+
+func (a *localAccountGate) DiscoverModels(context.Context) error { return nil }
+
+func (a *localAccountGate) AccountModels(ctx context.Context, id string) ([]*apppb.Model, error) {
+	a.mu.Lock()
+	a.modelReads = append(a.modelReads, id)
+	hook := a.modelReadHook
+	a.mu.Unlock()
+	if hook != nil {
+		return hook(ctx)
+	}
+	return []*apppb.Model{{Id: id}}, nil
+}
+
+func TestEffortResetKeepsListedModel(t *testing.T) {
+	for _, provider := range []string{"", uri.NewID().String()} {
+		for _, cold := range [][]*apppb.Model{nil, {{Name: "Default"}}} {
+			t.Run("account="+provider, func(t *testing.T) {
+				f, lg := newLocalAccountFixture(t, func(_ *App, g *localAccountGate) {
+					if provider != "" {
+						g.probeFn = readyLocalAccountProbe("a@example.com", "Extra")
+					}
+				})
+				waitModels(t, f)
+				if provider != "" {
+					saveLocalAccount(t, f, provider, "Extra", "gate")
+				}
+				set := func(list []*apppb.Model) {
+					if provider != "" {
+						seedReadyLocalAccount(t, f, provider, "a@example.com", "Extra", nil, list)
+						return
+					}
+					setDefaultModels(t, f, lg, list)
+				}
+				set([]*apppb.Model{{Id: "big", Efforts: []*apppb.Effort{{Id: "low"}}}})
+				f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: provider, Cwd: t.TempDir(), Model: "big", Effort: "low"})
+				set(cold)
+				f.must("session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("")})
+				s := f.session(sid)
+				if !s.ResetEffort || s.CustomModel || s.Model != "big" || s.Provider != provider || s.Effort != "" {
+					t.Errorf("effort reset changed the choice: %v", s)
+				}
+				set([]*apppb.Model{{Id: "other"}})
+				tr := &turn{agent: lg, ref: SessionRef{ID: sid, Model: s.Model, CustomModel: s.CustomModel}}
+				if provider != "" {
+					tr.ref.Provider = &Provider{ID: provider, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}
+				}
+				if err := f.app.checkTurnChoice(f.ctx, sid, tr); !errors.Is(err, ErrModelUnavailable) {
+					t.Fatalf("removed model after reset: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestTurnReadsOnlyItsLocalAccountModels(t *testing.T) {
+	f, lg := newLocalAccountFixture(t)
+	id := uri.NewID().String()
+	saveLocalAccount(t, f, id, "Extra", "gate")
+	seedReadyLocalAccount(t, f, id, "a@example.com", "Extra", nil, []*apppb.Model{{Name: "Default"}})
+	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: id, Cwd: t.TempDir()})
+	lg.mu.Lock()
+	lg.modelReadHook = func(context.Context) ([]*apppb.Model, error) { return []*apppb.Model{{Id: "old"}}, nil }
+	lg.mu.Unlock()
+	lg.release <- nil
+	f.send(sid, "one")
+	f.waitIdle(sid)
+	if s := f.session(sid); s.GetLastTurn().GetStatus() != apppb.TurnStatus_TURN_STATUS_COMPLETED {
+		t.Fatal(s.LastTurn)
+	}
+	f.eventually("local catalog", func() bool {
+		models := loadProviderRow(t, f, id).GetAccountModels()
+		return len(models) == 1 && models[0].GetId() == "old"
+	})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("old")})
+	lg.mu.Lock()
+	lg.modelReadHook = nil
+	lg.turnHook = func(context.Context, SessionRef, Prompt, Output) (bool, error) { return true, ErrModelUnavailable }
+	lg.mu.Unlock()
+	f.send(sid, "two")
+	f.waitIdle(sid)
+	if s := f.session(sid); s.GetLastTurn().GetCode() != "model_unavailable" {
+		t.Fatal(s.LastTurn)
+	}
+	f.eventually("account models after rejection", func() bool {
+		models := loadProviderRow(t, f, id).GetAccountModels()
+		return len(models) == 1 && models[0].GetId() == id
+	})
+	lg.mu.Lock()
+	defer lg.mu.Unlock()
+	if !slices.Equal(lg.modelReads, []string{id, id}) {
+		t.Fatal(lg.modelReads)
 	}
 }

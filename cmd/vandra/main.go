@@ -97,6 +97,11 @@ const usage = `usage:
                                      rename a local agent account
   vandra providers remove [--dir DIR] <id|name>
                                      remove a local agent account from this Node
+  vandra session list|new|send|read|cancel|archive [--dir DIR] ...
+                                     work with conversations on this machine's Node;
+                                     vandra session --help shows flags and exit codes
+  vandra requests [list|show|answer] [--dir DIR] ...
+                                     inspect and answer pending approvals and questions
   vandra session-parent [--node URL] SESSION PARENT_URI|root
   vandra compact [--priority normal|urgent] [--instructions TEXT] SESSION
   vandra compact-policy [--session SESSION] [on|off|inherit | --threshold TOKENS|off|inherit | --page N]
@@ -152,6 +157,10 @@ func main() {
 	dropCredentials(os.Args[1])
 	var err error
 	switch os.Args[1] {
+	case "session":
+		err = runSession(os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
+	case "requests":
+		err = runRequests(os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
 	case "session-parent":
 		err = runSessionParent(os.Args[2:], os.Stdout)
 	case "compact", "compact-policy":

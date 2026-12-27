@@ -6,6 +6,7 @@ import { modelId } from "./modelId.ts";
 import {
   agentNames,
   modelsWith,
+  providerAccountLink,
   providerAddress,
   providerLabel,
   providerReach,
@@ -50,6 +51,34 @@ const other = create(ProviderSchema, {
   dialects: ["openai.responses"],
 });
 const account = create(ProviderSchema, { id: "a", name: "Max", kind: ProviderKind.ACCOUNT });
+
+it("allows other HTTPS providers for challenges but only Google for verification", () => {
+  const challenge = "https://LOGIN.example.org/authorize?response_type=code";
+  expect(providerAccountLink(challenge, "challenge")?.href).toBe(
+    "https://login.example.org/authorize?response_type=code",
+  );
+  expect(providerAccountLink(challenge, "verification")).toBeUndefined();
+  expect(providerAccountLink("javascript:alert(1)", "challenge")).toBeUndefined();
+  const url =
+    "https://accounts.google.com/v3/signin/continue?state=synthetic&response_type=code&code_challenge=example&client_id=test&next=100%25";
+  expect(providerAccountLink(url, "verification")?.href).toBe(url);
+  for (const unsafe of [
+    "http://accounts.google.com/",
+    "https://accounts.google.com.example.org/",
+    "https://accounts.google.com@example.org/",
+    "https://accounts.google.com:443/",
+    "https://example.org@accounts.google.com/",
+    "https://accounts.google.com\\@example.org/",
+    `${url}&clientSecret=test`,
+    `${url}#state=ok&ID_TOKEN=test`,
+    `${url};code%2D_verifier=test`,
+    "https://accounts.google.com/?next=%253Frefresh_token%253Dtest",
+    `${url}\n`,
+    url + "é".repeat(1024),
+  ]) {
+    expect(providerAccountLink(unsafe, "verification")).toBeUndefined();
+  }
+});
 
 describe("providers", () => {
   it("serve every agent that speaks one of their dialects, by name", () => {

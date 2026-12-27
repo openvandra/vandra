@@ -47,6 +47,13 @@ type generation struct {
 	stop    func()
 	// A model picker can request models without starting the agent's commands again.
 	modelPoke, commandPoke *waker
+	// Capture capabilities before registration. A plugin restarting under its
+	// startup lock must not block a refresh command's state transaction.
+	sessionModels SessionModelSource
+	// Under App.mu, an accountReads entry means a read is running.
+	// Its value says whether another read was requested meanwhile.
+	accountReads  map[accountProbeKey]bool
+	accountProbes map[accountProbeKey]accountProbe
 	// reported says its account has said, once, the uses it permits.
 	reported bool
 
@@ -84,10 +91,12 @@ func (g *generations) register(o Offered, installation string) (now, replaced *g
 func (g *generations) registerLive(o Offered, installation string, owned bool) (now, replaced *generation) {
 	// Query plugin capabilities outside the registry lock.
 	_, canWake := as[Waker](o.Agent)
+	source, _ := as[SessionModelSource](o.Agent)
 	now = &generation{
-		Offered: o, Installation: installation, N: 1, owned: owned, canWake: canWake,
+		Offered: o, Installation: installation, N: 1, owned: owned, canWake: canWake, sessionModels: source,
 		retiring: make(chan struct{}), done: make(chan struct{}),
 		modelPoke: newWaker(), commandPoke: newWaker(),
+		accountReads: make(map[accountProbeKey]bool), accountProbes: make(map[accountProbeKey]accountProbe),
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

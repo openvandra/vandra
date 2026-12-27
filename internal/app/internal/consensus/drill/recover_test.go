@@ -533,6 +533,7 @@ func TestTwoNodeRecommendation(t *testing.T) {
 // fetch, before raft sees it, and nothing of it is kept.
 func TestFetchValidatesBeforeStaging(t *testing.T) {
 	c := threeMembers(t, true)
+	c.lead(nodeA)
 	ld, lp := c.leader(), c.nodes[laptop]
 	c.mustPut(ld.ID, "k", "v")
 	p, err := ld.cons.Propose(Command{Op: nextOp("put"), Kind: KindPut, Key: "j", Value: "w"}.encode())

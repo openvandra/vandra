@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openvandra/vandra/internal/app"
@@ -237,6 +238,91 @@ func TestProvidersLoginFailureReturnsSanitizedProblem(t *testing.T) {
 	}
 }
 
+func TestProviderVerificationLinkOnlyOnStdout(t *testing.T) {
+	const problem = "account verification required"
+	const link = "https://accounts.google.com/v3/signin/continue?state=synthetic&step=2"
+	for _, tc := range []struct {
+		name, url string
+		show      bool
+	}{
+		{"verification", link, true},
+		{"credential", link + "#refresh_token=synthetic", false},
+		{"wrong host", "https://accounts.google.com.example.org/?state=synthetic", false},
+		{"terminal escape", link + "\x1b[31m", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cli := providerClient{
+				stream: func(_ context.Context, _, _ string, _ []byte, _ io.Reader, output io.Writer) error {
+					ev, err := protojson.Marshal(&apppb.ProviderSignInEvent{
+						Event: &apppb.ProviderSignInEvent_Done{Done: &apppb.AgentSignInDone{
+							Problem: problem, VerificationUrl: tc.url,
+						}},
+					})
+					if err != nil {
+						return err
+					}
+					_, err = output.Write(append(ev, '\n'))
+					return err
+				},
+			}
+			var stdout, stderr bytes.Buffer
+			err := runProviderSignIn(t.Context(), t.TempDir(), "acct-1", strings.NewReader(""), &stdout, &stderr, cli)
+			if err == nil || err.Error() != problem || stderr.Len() != 0 {
+				t.Fatal("expected only the fixed problem in the returned error and no diagnostics")
+			}
+			if tc.show && !strings.Contains(stdout.String(), link) || !tc.show && stdout.Len() != 0 {
+				t.Fatal("expected only the trusted verification URL on stdout")
+			}
+		})
+	}
+}
+
+func TestProviderSignInKeepsTheResultWhenThePromptEndsLater(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+	}{{"end of input", ""}, {"empty line", "\n"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				inR, inW := io.Pipe()
+				cli := providerClient{
+					stream: func(_ context.Context, _, _ string, _ []byte, _ io.Reader, output io.Writer) error {
+						for _, ev := range []*apppb.ProviderSignInEvent{
+							{Event: &apppb.ProviderSignInEvent_Challenge{Challenge: &apppb.AgentSignInChallenge{
+								Url: "https://accounts.google.com/o/oauth2/v2/auth?state=synthetic",
+							}}},
+							{Event: &apppb.ProviderSignInEvent_Done{Done: &apppb.AgentSignInDone{SignedIn: true}}},
+						} {
+							frame, err := protojson.Marshal(ev)
+							if err != nil {
+								return err
+							}
+							if _, err := output.Write(append(frame, '\n')); err != nil {
+								return err
+							}
+						}
+						// The prompt ends after the result is read, while
+						// the stream is still open.
+						synctest.Wait()
+						if tc.reply != "" {
+							_, _ = io.WriteString(inW, tc.reply)
+						}
+						_ = inW.Close()
+						time.Sleep(time.Second)
+						return nil
+					},
+				}
+				var stdout, stderr bytes.Buffer
+				if err := runProviderSignIn(t.Context(), "", "acct-1", inR, &stdout, &stderr, cli); err != nil {
+					t.Fatalf("signed in, but reported %v", err)
+				}
+				if !strings.Contains(stdout.String(), "Signed in.") {
+					t.Fatalf("stdout = %q", stdout.String())
+				}
+			})
+		})
+	}
+}
+
 func TestProvidersRenameAndRemoveWriteFlagErrorsToStderr(t *testing.T) {
 	for _, sub := range []string{"rename", "remove"} {
 		var stdout, stderr bytes.Buffer
@@ -301,5 +387,29 @@ func TestProvidersLoginCancelWhileWaitingForCode(t *testing.T) {
 	case <-streamClosed:
 	case <-time.After(2 * time.Second):
 		t.Fatal("sign-in stream was not torn down after cancel")
+	}
+}
+
+func TestProviderVerificationWhileWaitingForInput(t *testing.T) {
+	const link = "https://accounts.google.com/v3/signin/continue?state=synthetic"
+	cli := providerClient{
+		stream: func(_ context.Context, _, _ string, _ []byte, _ io.Reader, output io.Writer) error {
+			_, err := io.WriteString(output, `{"challenge":{"url":"https://accounts.google.com/login"}}
+{"done":{"problem":"account verification required","verificationUrl":"`+link+`"}}
+`)
+			return err
+		},
+	}
+	reader, writer := io.Pipe()
+	defer func() { _ = writer.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var out, prompt bytes.Buffer
+	err := runProviderSignIn(ctx, t.TempDir(), "acct-1", reader, &out, &prompt, cli)
+	if !strings.HasSuffix(prompt.String(), "\n") {
+		t.Fatal("early completion left the terminal prompt open")
+	}
+	if err == nil || err.Error() != "account verification required" || !strings.Contains(out.String(), link) {
+		t.Fatal("verification failure should reach the terminal without waiting for a reply")
 	}
 }

@@ -170,6 +170,8 @@ message Session {
   optional int32 compact_threshold = 62;
   bool compact_blocked = 63;
   int64 compact_window = 64;
+  // The next prompt should restore the known default for this model.
+  bool reset_effort = 65;
 }
 
 // PriorNative is a native session from an earlier provider handoff, read

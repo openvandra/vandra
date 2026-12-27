@@ -7,6 +7,7 @@ capability command-ports
 capability command-stop
 capability commands
 capability compact
+capability compact-without-chat-model
 capability compactInstructions
 capability context-windows
 capability discoverModels
@@ -27,6 +28,7 @@ capability reattach
 capability receipts
 capability resting
 capability restricts
+capability session_models
 capability settles
 capability shared
 capability sign_in
@@ -140,6 +142,7 @@ error-kind canceled
 error-kind earlier_work
 error-kind fork_point
 error-kind lost_track
+error-kind model_unavailable
 error-kind no_turn
 error-kind oauth_expired
 error-kind oauth_revoked
@@ -395,6 +398,7 @@ message PluginAccountSignInResult.models = 5 repeated Model
 message PluginAccountSignInResult.problem = 2 optional string
 message PluginAccountSignInResult.restrictions = 4 optional AgentRestrictions
 message PluginAccountSignInResult.signedIn = 1 optional bool
+message PluginAccountSignInResult.verificationUrl = 6 optional string
 message PluginAnswer
 message PluginAnswer.answers = 3 repeated QuestionAnswer
 message PluginAnswer.message = 2 optional string
@@ -626,6 +630,7 @@ message PluginServe.session = 5 optional string
 message PluginServe.turn = 4 optional BridgeTurn
 message PluginSessionRef
 message PluginSessionRef.claudeAutoMemory = 14 optional string
+message PluginSessionRef.customModel = 18 optional bool
 message PluginSessionRef.cwd = 2 optional string
 message PluginSessionRef.effort = 8 optional string
 message PluginSessionRef.forkAt = 5 optional string
@@ -639,6 +644,7 @@ message PluginSessionRef.nativeTurn = 13 optional string
 message PluginSessionRef.permission = 6 optional string
 message PluginSessionRef.provider = 9 optional PluginProvider
 message PluginSessionRef.receipt = 15 optional string
+message PluginSessionRef.resetEffort = 19 optional bool
 message PluginSessionRef.rewinds = 12 optional uint32
 message PluginSessionRef.tools = 11 repeated PluginTool
 message PluginSessionRef.turn = 10 optional string
@@ -711,6 +717,8 @@ message PluginTurn
 message PluginTurn.out = 1 optional string
 message PluginTurn.prompt = 3 optional PluginPrompt
 message PluginTurn.session = 2 optional PluginSessionRef
+message PluginTurnResult
+message PluginTurnResult.effortReset = 1 optional bool
 message PluginUsage
 message PluginUsage.atMs = 2 optional int64
 message PluginUsage.boundary = 13 optional CompactBoundary
@@ -833,6 +841,7 @@ node-calls $/cancel detached id
 node-calls $/cancel id
 node-calls account
 node-calls account-delete provider
+node-calls account-models provider
 node-calls account-probe discover provider
 node-calls account-sign-in expectedEmail out provider
 node-calls awake id

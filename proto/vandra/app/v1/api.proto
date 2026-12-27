@@ -2515,7 +2515,7 @@ service Vandra {
       permanent: true
       token_level: TOKEN_LEVEL_READ
       description:
-        "Lists the Network's plugins as this Node knows them. Tokens "
+        "Lists plugins on this Node. Except for scoped session views, tokens "
         "require Network or Node scope."
     };
   }
@@ -2529,8 +2529,25 @@ service Vandra {
       permanent: true
       token_level: TOKEN_LEVEL_READ
       description:
-        "Reads one plugin and the permissions granted to it. Tokens require "
+        "Reads a plugin and its grants. Except for scoped session views, tokens require "
         "Network or Node scope."
+    };
+  }
+
+  rpc PluginConfigure(.vandra.app.v1.ConfigurePlugin) returns (.vandra.app.v1.ConfiguredPlugin) {
+    option (method) = {
+      name: "plugin.configure"
+      kind: METHOD_KIND_COMMAND
+      callers: CALLER_KIND_DEVICE
+      callers: CALLER_KIND_TOKEN
+      permanent: true
+      token_level: TOKEN_LEVEL_CONTROL
+      description:
+        "Patch settings from plugin.info on this Node. Node defaults require "
+        "MANAGE over the Node. Session overrides require CONTROL of that session. "
+        "Supply the revisions read, including the parent for a session. A conflict "
+        "returns current settings without changing them. Use the original operation "
+        "with plugin.op after a timeout."
     };
   }
 

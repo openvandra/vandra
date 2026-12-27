@@ -313,6 +313,7 @@ func (m *manager) Refresh(tx state.Tx, _ Origin, r *apppb.RefreshAgents) error {
 	// What an agent offers and how it signs in are asked again every time:
 	// a person asked, and both can change without its program changing.
 	m.a.gens.refresh(id)
+	m.a.refreshSessionModels(tx, id)
 	m.a.queueAccountProbe(id)
 	m.a.queueLocalAccountProbe(id)
 	m.mu.Lock()

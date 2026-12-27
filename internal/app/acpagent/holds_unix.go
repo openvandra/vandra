@@ -96,13 +96,15 @@ func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool 
 }
 
 type keptSession struct {
-	Mode       string            `json:"mode,omitempty"`
-	Fallback   map[string]string `json:"fallback,omitempty"`
-	Requested  string            `json:"requested,omitempty"`
-	Config     map[string]string `json:"config,omitempty"`
-	Categories map[string]string `json:"categories,omitempty"`
-	MCPSocket  string            `json:"mcpSocket,omitempty"`
-	MCPToken   string            `json:"mcpToken,omitempty"`
+	Mode          string            `json:"mode,omitempty"`
+	Fallback      map[string]string `json:"fallback,omitempty"`
+	Requested     string            `json:"requested,omitempty"`
+	Config        map[string]string `json:"config,omitempty"`
+	NamedModels   bool              `json:"namedModels,omitempty"`
+	PendingModels []string          `json:"pendingModels"` // [] still needs validation, null does not
+	Categories    map[string]string `json:"categories,omitempty"`
+	MCPSocket     string            `json:"mcpSocket,omitempty"`
+	MCPToken      string            `json:"mcpToken,omitempty"`
 }
 
 type keptTurn struct {
@@ -190,11 +192,12 @@ func (a *Agent) startProc(ctx context.Context) (*acp.Process, error) {
 		env = os.Environ()
 	}
 	spec := agentprocess.Spec{
-		Socket: socket,
-		Name:   a.cfg.Command.Path,
-		Args:   a.cfg.Command.Args,
-		Env:    env,
-		Dir:    a.cfg.Command.Dir,
+		Socket:     socket,
+		Name:       a.cfg.Command.Path,
+		Args:       a.cfg.Command.Args,
+		Env:        env,
+		Dir:        a.cfg.Command.Dir,
+		ExtraFiles: a.cfg.ExtraFiles,
 	}
 	return acp.StartHeld(ctx, a.cfg.Holder, spec, a, acp.ConnOptions{DetachErr: app.ErrDetached})
 }
@@ -242,7 +245,19 @@ func (a *Agent) syncTag(p *proc) {
 	if p == nil || p.p.Held() == nil {
 		return
 	}
+	a.writeTag(p, p.p.Held().SetTag)
+}
+
+func (a *Agent) writeTag(p *proc, setTag func([]byte) error) {
+	// Serialize capture through write. Serializing only the frames would
+	// let an older snapshot overwrite a prompt ID saved in the meantime.
+	p.tagMu.Lock()
+	defer p.tagMu.Unlock()
 	a.mu.Lock()
+	if a.proc != p {
+		a.mu.Unlock()
+		return
+	}
 	turns := make(map[string]keptTurn, len(a.held.active)+len(a.held.detached))
 	for id, kt := range a.held.active {
 		turns[id] = kt
@@ -259,7 +274,7 @@ func (a *Agent) syncTag(p *proc) {
 		Turns:   turns,
 	}
 	if b, err := json.Marshal(tag); err == nil {
-		_ = p.p.Held().SetTag(b)
+		_ = setTag(b)
 	}
 }
 
@@ -396,7 +411,10 @@ func (o *openSessions) snapshot() map[string]keptSession {
 	defer o.mu.Unlock()
 	out := make(map[string]keptSession, len(o.m))
 	for id, s := range o.m {
-		ks := keptSession{Mode: s.mode, Fallback: s.fallback, Requested: s.requested}
+		ks := keptSession{
+			Mode: s.mode, Fallback: s.fallback, Requested: s.requested,
+			NamedModels: s.namedModels, PendingModels: s.pendingModels,
+		}
 		if len(s.config) > 0 {
 			ks.Config = make(map[string]string, len(s.config))
 			for k, v := range s.config {
@@ -430,7 +448,15 @@ func (o *openSessions) restore(id string, ks keptSession) {
 	for k, v := range ks.Categories {
 		cats[k] = v
 	}
-	o.m[id] = &openSession{mode: ks.Mode, fallback: ks.Fallback, requested: ks.Requested, config: cfg, categories: cats, used: o.clock}
+	// Earlier holders could save lists of any length.
+	if len(ks.PendingModels) > app.MaxOfferedModels {
+		ks.PendingModels = []string{}
+	}
+	o.m[id] = &openSession{
+		mode: ks.Mode, fallback: ks.Fallback, requested: ks.Requested,
+		config: cfg, categories: cats, namedModels: ks.NamedModels, pendingModels: ks.PendingModels,
+		kept: true, used: o.clock,
+	}
 }
 
 func (o *openSessions) detachMCP() {
