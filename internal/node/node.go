@@ -160,11 +160,14 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer func() { _ = lock.Close() }()
 	cfg.Dir = lock.Dir()
-	control, err := listenControlLocked(cfg.Dir, lock)
+	control, err := listenControlLocked(lock)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = control.Close() }()
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	id, err := loadIdentity(cfg.Dir)
 	if err != nil {
 		return err
@@ -180,6 +183,9 @@ func Run(ctx context.Context, cfg Config) error {
 	endpoints.setRelays(relays.URLs())
 	devs, err := loadDevices(cfg.Dir, id, endpoints)
 	if err != nil {
+		return err
+	}
+	if err := lock.verify(); err != nil {
 		return err
 	}
 	if err := sqlitedb.PrivateFile(filepath.Join(cfg.Dir, "node.db")); err != nil {
@@ -200,13 +206,23 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer func() { _ = durable.Close() }()
 	application := app.New(cfg.Agents...)
-	application.DataDir = cfg.Dir
 	if cfg.Updates != nil {
 		application.Version = cfg.Updates.Version
 	}
 	application.CommandResult = durable.OutcomeResult
 	application.SessionLimits = cfg.SessionLimits
-	application.ManageAgents = cfg.ManageAgents
+	if cfg.ManageAgents != nil {
+		managed := *cfg.ManageAgents
+		if launch := managed.Launch; launch != nil {
+			managed.Launch = func(ctx context.Context, l app.AgentLaunch) (app.Agent, error) {
+				if err := lock.verify(); err != nil {
+					return nil, err
+				}
+				return launch(ctx, l)
+			}
+		}
+		application.ManageAgents = &managed
+	}
 	srv, err := state.Open(ctx, state.Options{
 		Store:        durable,
 		Collections:  application.Collections(),
@@ -505,6 +521,9 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	application.Relays = relays
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	hostDir := filepath.Join(cfg.Dir, "exit")
 	if err := os.MkdirAll(filepath.Join(hostDir, "keys"), 0o700); err != nil {
 		return err
@@ -522,7 +541,7 @@ func Run(ctx context.Context, cfg Config) error {
 	nodes.mu.Lock()
 	nodes.net = network
 	nodes.mu.Unlock()
-	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), relaysMoved: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
+	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, verifyDir: lock.verify, relays: relays.URLs, restart: make(chan struct{}, 1), relaysMoved: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
 	relays.changed = func(urls []string) {
 		endpoints.setRelays(urls)
 		network.NetworkChanged()

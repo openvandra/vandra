@@ -55,9 +55,9 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 				return
 			}
 			if strings.HasPrefix(request, "endpoints add ") || strings.HasPrefix(request, "endpoints remove ") {
-				dir := controlListenerDir(ln)
-				if dir == "" {
-					_, _ = fmt.Fprintln(c, "error: endpoints directory unavailable")
+				dir, err := controlListenerDir(ln)
+				if err != nil {
+					_, _ = fmt.Fprintln(c, "error: "+err.Error())
 					return
 				}
 				endpoint, remove := strings.TrimPrefix(request, "endpoints add "), false

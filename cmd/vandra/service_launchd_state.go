@@ -75,8 +75,56 @@ func newLaunchdGuard(path, version, dir, listen string) *launchdGuard {
 	}
 }
 
+type scannedNodeFlags struct {
+	dir      string
+	listen   string
+	log      string
+	tethered bool
+}
+
+// scanNodeFlags parses raw `vandra node` arguments without failing on unknown
+// flags, skipping values of value-taking flags so an argument value like
+// `--network-name --stdin-tether` is not misread as a boolean switch.
+func scanNodeFlags(args []string) scannedNodeFlags {
+	var out scannedNodeFlags
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			continue
+		}
+		trimmed := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
+		name, val, hasEq := strings.Cut(trimmed, "=")
+		switch name {
+		case "lan", "lan-api", "exit", "invite", "witness", "stdin-tether":
+			if name == "stdin-tether" {
+				out.tethered = !hasEq || val == "true" || val == "1" || val == "t" || val == "T" || val == "TRUE" || val == "True"
+			}
+			continue
+		}
+		if !hasEq {
+			if i+1 >= len(args) {
+				break
+			}
+			i++
+			val = args[i]
+		}
+		switch name {
+		case "dir":
+			out.dir = val
+		case "listen":
+			out.listen = val
+		case "log":
+			out.log = val
+		}
+	}
+	return out
+}
+
 func launchdStatePath(args []string) string {
-	if logPath := extractFlagValue(args, "log"); logPath != "" {
+	if logPath := scanNodeFlags(args).log; logPath != "" {
 		return filepath.Join(filepath.Dir(logPath), launchdStateFile)
 	}
 	home, err := os.UserHomeDir()
@@ -102,7 +150,8 @@ func detectLaunchdService(args []string, getenv func(string) string, plistPath s
 	if getenv(serviceMarker) == "launchd" {
 		return true
 	}
-	if getenv("XPC_SERVICE_NAME") != serviceLabel || hasBoolFlag(args, "stdin-tether") || plistPath == "" {
+	scanned := scanNodeFlags(args)
+	if getenv("XPC_SERVICE_NAME") != serviceLabel || scanned.tethered || plistPath == "" {
 		return false
 	}
 	data, err := os.ReadFile(plistPath)
@@ -113,25 +162,11 @@ func detectLaunchdService(args []string, getenv func(string) string, plistPath s
 	if err != nil || plist.Label != serviceLabel || plist.Dir == "" {
 		return false
 	}
-	dir := extractFlagValue(args, "dir")
+	dir := scanned.dir
 	if dir == "" {
 		dir = defaultDir()
 	}
 	return sameResolvedPath(plist.Dir, dir)
-}
-
-func hasBoolFlag(args []string, name string) bool {
-	single := "-" + name
-	double := "--" + name
-	for _, arg := range args {
-		if arg == "--" {
-			break
-		}
-		if arg == single || arg == double || arg == double+"=true" || arg == single+"=true" {
-			return true
-		}
-	}
-	return false
 }
 
 // runWithLaunchdGuard accounts for a launchd startup attempt before fn runs and
@@ -168,27 +203,6 @@ func runWithLaunchdGuard(guard *launchdGuard, report func(string, error), fn fun
 	retErr = fn()
 	returned = true
 	return retErr
-}
-
-func extractFlagValue(args []string, name string) string {
-	single := "-" + name
-	double := "--" + name
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			break
-		}
-		if (arg == single || arg == double) && i+1 < len(args) {
-			return args[i+1]
-		}
-		if v, ok := strings.CutPrefix(arg, double+"="); ok {
-			return v
-		}
-		if v, ok := strings.CutPrefix(arg, single+"="); ok {
-			return v
-		}
-	}
-	return ""
 }
 
 func (g *launchdGuard) limit() int {

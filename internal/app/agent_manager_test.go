@@ -274,16 +274,3 @@ func TestManagerPassesNativePatternsToFinder(t *testing.T) {
 		t.Fatalf("configured query native = %+v", cfgQueries)
 	}
 }
-
-func TestManagerPassesDataDirToAgentLaunch(t *testing.T) {
-	f, machine := newManagedWith(t, func(m *manager, machine *fakeMachine) {
-		m.a.DataDir = "/pinned/state/dir"
-		machine.install("alpha", "inst-1", "fp-1")
-	})
-	f.app.mgr.reconcile(f.ctx)
-	machine.mu.Lock()
-	defer machine.mu.Unlock()
-	if len(machine.launches) != 1 || machine.launches[0].Dir != "/pinned/state/dir" {
-		t.Fatalf("launches = %+v, want Dir=/pinned/state/dir", machine.launches)
-	}
-}

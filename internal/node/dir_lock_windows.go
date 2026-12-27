@@ -13,10 +13,10 @@ import (
 )
 
 type dirLock struct {
-	handle       windows.Handle
-	dir          string
-	requestedDir string
-	once         sync.Once
+	handle  windows.Handle
+	dir     string
+	dirInfo os.FileInfo
+	once    sync.Once
 }
 
 func (l *dirLock) Dir() string {
@@ -26,38 +26,33 @@ func (l *dirLock) Dir() string {
 	return l.dir
 }
 
-func (l *dirLock) controlSocketPath() (string, error) {
-	realPath := filepath.Join(l.dir, controlName)
-	if len(realPath) <= maxSocketPath {
-		return realPath, nil
+func (l *dirLock) verify() error {
+	if l == nil {
+		return nil
 	}
-	if l.requestedDir != "" {
-		aliasPath := filepath.Join(l.requestedDir, controlName)
-		if len(aliasPath) <= maxSocketPath {
-			a, err1 := os.Stat(l.requestedDir)
-			b, err2 := os.Stat(l.dir)
-			if err1 == nil && err2 == nil && os.SameFile(a, b) {
-				return aliasPath, nil
-			}
-		}
+	info, err := os.Lstat(l.dir)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrDirMoved, err)
 	}
-	return "", fmt.Errorf("node: %s is too long a path for the control socket: use a directory under %d bytes", realPath, maxSocketPath-len(controlName)-1)
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !os.SameFile(l.dirInfo, info) {
+		return fmt.Errorf("%w: %s no longer refers to the locked directory", ErrDirMoved, l.dir)
+	}
+	return nil
 }
 
 func lockDir(dir string) (*dirLock, error) {
-	requested := filepath.Clean(dir)
-	absDir, err := filepath.Abs(requested)
+	absDir, err := filepath.Abs(filepath.Clean(dir))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
 	}
-	realDir := absDir
-	if r, err := filepath.EvalSymlinks(absDir); err == nil {
-		realDir = r
-	}
-	if err := secureControlDir(realDir); err != nil {
+	if err := secureControlDir(absDir); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
 	}
-	path := filepath.Join(realDir, ownerLockName)
+	dirInfo, err := os.Lstat(absDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
+	}
+	path := filepath.Join(absDir, ownerLockName)
 	utf16Path, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
@@ -95,11 +90,11 @@ func lockDir(dir string) (*dirLock, error) {
 	if err := windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov); err != nil {
 		_ = windows.CloseHandle(h)
 		if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-			return nil, fmt.Errorf("%w in %s", ErrDirLocked, realDir)
+			return nil, fmt.Errorf("%w in %s", ErrDirLocked, absDir)
 		}
-		return nil, fmt.Errorf("node: lock %s: %w", realDir, err)
+		return nil, fmt.Errorf("node: lock %s: %w", absDir, err)
 	}
-	return &dirLock{handle: h, dir: realDir, requestedDir: requested}, nil
+	return &dirLock{handle: h, dir: absDir, dirInfo: dirInfo}, nil
 }
 
 func (l *dirLock) Close() error {

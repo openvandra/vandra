@@ -700,8 +700,8 @@ func TestLaunchdStatusLegacyPlistPreMainCrashAndFreedPort(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &st); err != nil {
 			t.Fatal(err)
 		}
-		if st.State != "crash loop" {
-			t.Fatalf("pre-main crash loop status = %+v, want state=crash loop", st)
+		if st.State != "crash loop" || st.Failures != 0 || !strings.Contains(st.Detail, "4 total runs") || !strings.Contains(st.Detail, "6: Abort trap: 6") {
+			t.Fatalf("pre-main crash loop status = %+v, want state=crash loop with observed runs and exit code", st)
 		}
 	})
 
@@ -797,6 +797,9 @@ func TestDetectLaunchdServiceLegacyPlist(t *testing.T) {
 	}
 	if !detectLaunchdService(args, env{"XPC_SERVICE_NAME": serviceLabel}.get, l.plist) {
 		t.Fatal("legacy launchd plist with matching XPC_SERVICE_NAME and dir not detected")
+	}
+	if !detectLaunchdService(append([]string{"--network-name", "--stdin-tether"}, args...), env{"XPC_SERVICE_NAME": serviceLabel}.get, l.plist) {
+		t.Fatal("value of --network-name was misread as --stdin-tether")
 	}
 	if detectLaunchdService(append(args, "--stdin-tether"), env{"XPC_SERVICE_NAME": serviceLabel}.get, l.plist) {
 		t.Fatal("tethered app falsely detected as launchd service")

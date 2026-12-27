@@ -316,7 +316,7 @@ func (m *manager) run(ctx context.Context, c *apppb.AgentConfig, found []agentfi
 		}
 		return ""
 	}
-	l := AgentLaunch{ID: id, Name: c.GetName(), Program: pick.Installation.GetPath(), Version: pick.Installation.GetVersion(), Dir: m.a.DataDir}
+	l := AgentLaunch{ID: id, Name: c.GetName(), Program: pick.Installation.GetPath(), Version: pick.Installation.GetVersion()}
 	if rt := pick.Installation.GetRuntime(); rt != "" {
 		l.Path = []string{filepath.Dir(rt)}
 	}

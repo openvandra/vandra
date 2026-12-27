@@ -16,4 +16,7 @@ var (
 	// ErrInvalidDir reports that the state directory or its lock file failed
 	// ownership, type, or link checks.
 	ErrInvalidDir = errors.New("node: invalid state directory")
+	// ErrDirMoved reports that the user-supplied directory path no longer
+	// resolves to the directory held by this lock.
+	ErrDirMoved = errors.New("node: state directory path changed")
 )

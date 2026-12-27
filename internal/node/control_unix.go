@@ -66,15 +66,15 @@ func bindControl(path string) (net.Listener, error) {
 	ln.SetUnlinkOnClose(false)
 	_ = os.Remove(tmp)
 	info, _ := os.Lstat(path)
-	return &controlListener{UnixListener: ln, dir: filepath.Dir(path), path: path, info: info}, nil
+	return &controlListener{UnixListener: ln, path: path, info: info}, nil
 }
 
 type controlListener struct {
 	*net.UnixListener
-	dir       string
 	path      string
 	info      os.FileInfo
 	lock      *dirLock
+	ownsLock  bool
 	closeOnce sync.Once
 }
 
@@ -82,14 +82,14 @@ func (l *controlListener) Close() error {
 	var err error
 	l.closeOnce.Do(func() {
 		err = l.UnixListener.Close()
-		if err == nil {
+		if err == nil && (l.lock == nil || l.lock.verify() == nil) {
 			if l.info != nil {
 				_ = removeSameFile(l.path, l.info)
 			} else {
 				_ = os.Remove(l.path)
 			}
 		}
-		if l.lock != nil {
+		if l.ownsLock && l.lock != nil {
 			_ = l.lock.Close()
 		}
 	})

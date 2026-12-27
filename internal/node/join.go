@@ -46,11 +46,14 @@ func Join(ctx context.Context, cfg JoinConfig, link string) error {
 	}
 	defer func() { _ = lock.Close() }()
 	cfg.Dir = lock.Dir()
-	control, err := listenControlLocked(cfg.Dir, lock)
+	control, err := listenControlLocked(lock)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = control.Close() }()
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	if err := guardJoin(cfg); err != nil {
 		return err
 	}

@@ -383,11 +383,10 @@ func (s *launchdService) inspectStatus() launchdStatus {
 	}
 	if !hasRunState && loaded && info.hasExit && info.lastExit != 0 && info.runs >= 2 {
 		return launchdStatus{
-			State:    "crash loop",
-			Dir:      plist.Dir,
-			Listen:   listen,
-			Failures: info.runs,
-			Detail:   fmt.Sprintf("exited with status %s across %d runs", cmp.Or(info.lastExitRaw, strconv.Itoa(info.lastExit)), info.runs),
+			State:  "crash loop",
+			Dir:    plist.Dir,
+			Listen: listen,
+			Detail: fmt.Sprintf("no failure state recorded; launchd observed %d total runs, last exit code %s", info.runs, cmp.Or(info.lastExitRaw, strconv.Itoa(info.lastExit))),
 		}
 	}
 

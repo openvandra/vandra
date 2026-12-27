@@ -32,8 +32,6 @@ type AgentLaunch struct {
 	// ACP says the custom agent Argv runs speaks the Agent Client
 	// Protocol, to be run through Vandra's ACP plugin.
 	ACP bool
-	// Dir is the Node's locked state directory; plugins store their files under it.
-	Dir string
 }
 
 // GivenAgent is an agent the Node was told to run when it started: a

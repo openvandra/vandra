@@ -3,8 +3,6 @@ package node
 import (
 	"errors"
 	"net"
-	"os"
-	"path/filepath"
 	"sync"
 	"unsafe"
 
@@ -81,10 +79,9 @@ func checkControlDir(dir string) error {
 
 type controlListener struct {
 	net.Listener
-	dir       string
 	path      string
-	info      os.FileInfo
 	lock      *dirLock
+	ownsLock  bool
 	closeOnce sync.Once
 }
 
@@ -92,7 +89,7 @@ func (l *controlListener) Close() error {
 	var err error
 	l.closeOnce.Do(func() {
 		err = l.Listener.Close()
-		if l.lock != nil {
+		if l.ownsLock && l.lock != nil {
 			_ = l.lock.Close()
 		}
 	})
@@ -104,7 +101,7 @@ func bindControl(path string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &controlListener{Listener: ln, dir: filepath.Dir(path), path: path}, nil
+	return &controlListener{Listener: ln, path: path}, nil
 }
 
 func checkControlUID(net.Conn, int) error { return nil }

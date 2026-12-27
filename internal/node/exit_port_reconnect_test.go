@@ -35,7 +35,7 @@ func TestExitPortReplacementKeepsGrantAndWarnsDirectCallers(t *testing.T) {
 		done := make(chan error, 1)
 		e := standaloneEngine{}
 		go func() {
-			done <- RunExit(runCtx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context, string) (ExitServices, error) {
+			done <- RunExit(runCtx, ExitConfig{Dir: dir, Listen: "127.0.0.1:0", Relays: &[]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Start: func(context.Context) (ExitServices, error) {
 				return ExitServices{Server: exit.Server{Engines: e, Providers: e, Catalog: e, Limits: e}, Status: func(context.Context) (string, error) { return `[]`, nil }, Close: func() {}}, nil
 			}})
 		}()

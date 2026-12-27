@@ -38,7 +38,7 @@ type ExitConfig struct {
 	NodeHosted bool
 	HTTPS      *HTTPSConfig
 	Relays     *[]string
-	Start      func(ctx context.Context, dir string) (ExitServices, error)
+	Start      func(context.Context) (ExitServices, error)
 	Log        *slog.Logger
 }
 
@@ -108,16 +108,22 @@ func runExit(ctx context.Context, cancel context.CancelFunc, cfg ExitConfig) err
 	}
 	defer func() { _ = lock.Close() }()
 	cfg.Dir = lock.Dir()
-	control, err := listenControlLocked(cfg.Dir, lock)
+	control, err := listenControlLocked(lock)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = control.Close() }()
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	id, err := loadIdentityFor(cfg.Dir, nodekit.Self{Name: "Exit"})
 	if err != nil {
 		return err
 	}
-	services, err := cfg.Start(ctx, cfg.Dir)
+	if err := lock.verify(); err != nil {
+		return err
+	}
+	services, err := cfg.Start(ctx)
 	if err != nil {
 		return err
 	}
