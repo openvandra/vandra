@@ -27,7 +27,7 @@ const pathBody = `^(?:\p{Han}+(?:[A-Za-z([{<"'*]|\.\.?[/\\]))?[!-~]*`
 const pathSuffix = `[` + pathScripts + `][` + pathScripts + `A-Za-z0-9]*[.,;:!?\])}>"'*]*`
 
 var asciiPathWithProse = regexp.MustCompile(pathBody + `(?:(?:[A-Za-z0-9\])}>"'*]|/\.\.\.)` + pathSuffix + `)?$`)
-var pathLike = regexp.MustCompile(`[/\\]|(?i:www\.)|\.[A-Za-z]{2,}(?::[0-9]+)?\?[!-~]*=`)
+var pathLike = regexp.MustCompile(`[/\\]|(?i:www\.)|\.[A-Za-z]{2,}(?::[0-9]+)?\?.*=`)
 var openTail = regexp.MustCompile(`\?.*[^!-~]|(?i:://|www\.)(?:.*#.*|[^/]*/.*:.*|[^/]*:)[^!-~]`)
 var pathWithSeparator = regexp.MustCompile(pathBody + `[,;:!]` + pathSuffix + `$`)
 

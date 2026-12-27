@@ -151,7 +151,7 @@ func TestTranslationPathBoundary(t *testing.T) {
 		"https://example.org/search?tags=go,web&q=中文", "https://example.org/search?tags=go,中文",
 		"请检查 https://example.org/wiki/Category:物理学", "https://example.org/docs#usage说明",
 		"https://example.org/wiki/Category:Go语言", "www.example.org/docs#usage说明", "example.org/search?q=Go语言",
-		"请检查 www.example.org?q=中文", "https://example.org/api?q=one返回的是空数组", "example.org?q=中文", "请打开 www.example.org#安装", "example.org:8080?q=Go语言",
+		"请检查 www.example.org?q=中文", "https://example.org/api?q=one返回的是空数组", "example.org?q=中文", "请检查 example.org?城市=上海", "请打开 www.example.org#安装", "example.org:8080?q=Go语言",
 		"请对比src/a.go和src/b.go", "src/app.go里的foo_bar", "src/app.go里的foo-bar", "src/app.go里的foo.bar",
 		"./data/2025-备份.csv", "./src/app_测试.go", "docs/api-说明.md", `C:\work\report-中文.txt`,
 		"./src/a.中文", "./src/v2配置.ts", "/tmp/test中文.txt", "docs/README中文版.md", "备份2025/data.csv",
