@@ -51,12 +51,17 @@ func (a *rawAgent) read(t *testing.T) string {
 // each permission request it is asked ends.
 type gated struct {
 	entered, open chan struct{}
+	once          sync.Once
 	ended         chan error
 }
 
-func newGated() *gated {
-	return &gated{entered: make(chan struct{}, 1), open: make(chan struct{}), ended: make(chan error, 1)}
+func newGated(t *testing.T) *gated {
+	g := &gated{entered: make(chan struct{}, 1), open: make(chan struct{}), ended: make(chan error, 1)}
+	t.Cleanup(g.release)
+	return g
 }
+
+func (g *gated) release() { g.once.Do(func() { close(g.open) }) }
 
 func (g *gated) Update(SessionNotification) {
 	select {
@@ -84,13 +89,13 @@ const (
 // A permission request the agent cancels right after asking it is
 // cancelled, however soon the cancel follows it, and answered cancelled.
 func TestAPermissionRequestCancelledAtOnceIsCancelled(t *testing.T) {
-	g := newGated()
+	g := newGated(t)
 	_, agent := rawConnect(t, g)
 	agent.send(t, anUpdate)
 	<-g.entered
 	agent.send(t, aRequest)
 	agent.send(t, `{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":"p1"}}`)
-	close(g.open)
+	g.release()
 	if err := <-g.ended; err == nil {
 		t.Fatal("the request was not cancelled")
 	}
@@ -102,7 +107,7 @@ func TestAPermissionRequestCancelledAtOnceIsCancelled(t *testing.T) {
 // A permission request of a turn read before the turn is cancelled, but
 // not yet handled, is cancelled with it.
 func TestCancellingATurnCancelsItsRequestsNotYetHandled(t *testing.T) {
-	g := newGated()
+	g := newGated(t)
 	c, agent := rawConnect(t, g)
 	turn, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -116,7 +121,7 @@ func TestCancellingATurnCancelsItsRequestsNotYetHandled(t *testing.T) {
 	agent.send(t, aRequest)
 	stop()
 	agent.read(t) // the cancel
-	close(g.open)
+	g.release()
 	if err := <-g.ended; err == nil {
 		t.Fatal("the request was not cancelled")
 	}
@@ -151,7 +156,7 @@ func (p *pausedWriter) Close() error { return p.w.Close() }
 // prompt write is still returning, must keep the connection open, send
 // session/cancel, and cancel queued permission requests.
 func TestCancellingATurnJustAfterPromptWriteKeepsConnAlive(t *testing.T) {
-	g := newGated()
+	g := newGated(t)
 	toAgent, fromClient := io.Pipe()
 	toClient, fromAgent := io.Pipe()
 	pw := &pausedWriter{
@@ -186,7 +191,7 @@ func TestCancellingATurnJustAfterPromptWriteKeepsConnAlive(t *testing.T) {
 	if got := agent.read(t); !strings.Contains(got, `"session/cancel"`) {
 		t.Fatalf("expected session/cancel, got %s", got)
 	}
-	close(g.open)
+	g.release()
 	if err := <-g.ended; err == nil {
 		t.Fatal("the request was not cancelled")
 	}

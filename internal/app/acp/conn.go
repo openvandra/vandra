@@ -13,6 +13,7 @@ import (
 	"io"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -608,21 +609,35 @@ func (c *Conn) write(ctx context.Context, m any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Exactly one of the write and its time limit settles it, and either
+	// closes the connection before wsem lets another message follow.
+	var settled atomic.Bool
 	written := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		select {
 		case <-written:
 		case <-time.After(writeGrace):
-			c.Close(fmt.Errorf("acp: a message was left half written: %w", ctx.Err()))
+			if settled.CompareAndSwap(false, true) {
+				c.Close(fmt.Errorf("acp: a message was left half written: %w", ctx.Err()))
+			}
 		}
 	})
 	defer stop()
 	_, err = c.w.Write(b)
+	inTime := settled.CompareAndSwap(false, true)
 	close(written)
-	if err != nil && ctx.Err() != nil {
-		c.Close(fmt.Errorf("acp: a message was left half written: %w", ctx.Err()))
+	if !inTime {
+		<-c.done
 		return c.Err()
 	}
+	if err == nil {
+		return nil
+	}
+	if ended := ctx.Err(); ended != nil {
+		c.Close(fmt.Errorf("acp: a message was left half written: %w", ended))
+		return c.Err()
+	}
+	c.Close(err)
 	return err
 }
 
