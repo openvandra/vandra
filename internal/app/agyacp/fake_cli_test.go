@@ -56,9 +56,8 @@ func maybeRunFakeHelpers() bool {
 	}
 	if dir := os.Getenv(fakeLockDirEnv); dir != "" {
 		home := os.Getenv("HOME")
-		status := os.Args[1] == "login" && len(os.Args) > 2 && os.Args[2] == "--status"
 		discovery := os.Args[1] == "acp" && filepath.Dir(home) != dir
-		if strings.HasPrefix(home, dir+string(os.PathSeparator)) && (status || discovery || os.Args[1] == "usage") {
+		if strings.HasPrefix(home, dir+string(os.PathSeparator)) && (os.Args[1] == "login" || discovery || os.Args[1] == "usage") {
 			// ExtraFiles starts at descriptor 3 in the child.
 			lock := os.NewFile(3, "account")
 			got, err := lock.Stat()

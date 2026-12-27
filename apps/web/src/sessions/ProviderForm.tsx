@@ -668,7 +668,7 @@ function SignInLink({
   if (!link) return null;
   return (
     <a
-      href={url}
+      href={link.href}
       target="_blank"
       rel="noopener noreferrer"
       className="inline-flex min-w-0 items-center gap-1 text-foreground text-sm underline underline-offset-4"

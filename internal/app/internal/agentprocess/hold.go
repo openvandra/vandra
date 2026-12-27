@@ -58,7 +58,9 @@ var (
 
 // Spec is what a holder runs, and where it serves.
 type Spec struct {
-	ExtraFiles    []*os.File `json:"-"` // In-process holders only.
+	// ExtraFiles require an in-process holder. Hold ties its lifetime to
+	// the caller's context and waits for it to exit on release.
+	ExtraFiles    []*os.File `json:"-"`
 	DiscardStderr bool
 	Terminal      bool            `json:"terminal,omitempty"`
 	Socket        string          `json:"socket"`

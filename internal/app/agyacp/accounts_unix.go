@@ -387,7 +387,7 @@ func (a *Agent) AccountSignIn(
 	}
 
 	// Run headless `agy login --no-browser` in stagingDir.
-	if failure := a.runSignInProcess(signCtx, stagingDir, stagingEnv, challenge); failure != nil {
+	if failure := a.runSignInProcess(signCtx, stagingDir, stagingEnv, challenge, lock); failure != nil {
 		return failure, nil
 	}
 
@@ -640,13 +640,14 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 		return err
 	}
 	accountsDir := filepath.Join(a.dir, "accounts")
-	exists, err := verifyRealDirChain(a.dir, "accounts", providerID)
+	exists, err := verifyRealDirChain(a.dir, "accounts")
 	if err != nil {
 		return err
 	}
+	var lock *os.File
 	if exists {
-		lock, err := tryAccountLock(filepath.Join(accountsDir, providerID), syscall.LOCK_EX)
-		if err != nil {
+		lock, err = tryAccountLock(filepath.Join(accountsDir, providerID), syscall.LOCK_EX)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		defer releaseAccount(lock)
@@ -656,7 +657,7 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 		return errAccountBusy
 	}
 	a.dropRuntime(providerID)
-	if !exists {
+	if lock == nil {
 		return nil
 	}
 

@@ -31,6 +31,17 @@ func accountProvider(id string) *app.Provider {
 	return &app.Provider{ID: id, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}
 }
 
+func testHoldsDir(t *testing.T) string {
+	t.Helper()
+	// t.TempDir can exceed the Unix socket path limit.
+	dir, err := os.MkdirTemp("", "vh-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func writeFakeCLIConfig(t *testing.T, cfg fakeCLIConfig) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "fake-cli.json")
@@ -300,6 +311,12 @@ func TestSymlinkAllowlistReadlinkAndSafeDelete(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(realHome, ".ssh", "sentinel")); err != nil || string(b) != "keep-me" {
 		t.Fatalf("sentinel damaged by AccountDelete: %q, %v", b, err)
+	}
+	if err := os.Symlink(realHome, filepath.Join(pluginDir, "accounts", id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.AccountDelete(ctx(t), id); err == nil {
+		t.Fatal("AccountDelete accepted a symlink in place of the account directory")
 	}
 
 	// Invalid / traversal IDs are rejected everywhere.
@@ -973,11 +990,7 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 	}
 
 	// Detach & Reattach on an added account using a real holder.
-	holds, err := os.MkdirTemp("", "vh-acct-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(holds) })
+	holds := testHoldsDir(t)
 
 	gate := filepath.Join(t.TempDir(), "gate")
 	o := fakeOptions(t, googleTier)
@@ -1214,7 +1227,11 @@ func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
 		}
 		signInDone <- err
 	}()
-	<-inChallenge
+	select {
+	case <-inChallenge:
+	case err := <-signInDone:
+		t.Fatalf("sign-in ended before the challenge: %v", err)
+	}
 
 	if err := a.Turn(ctx(t), app.SessionRef{ID: "s1", Cwd: t.TempDir(), Provider: accountProvider(id)}, app.Prompt{Text: "hi"}, &output{}); !errors.Is(err, errAccountBusy) {
 		t.Fatalf("Turn during sign-in = %v, want errAccountBusy", err)
@@ -1300,14 +1317,16 @@ func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
 	if err := peer.AccountDelete(ctx(t), id); err != nil {
 		t.Fatalf("delete after account operations = %v", err)
 	}
+	if err := a.AccountDelete(ctx(t), id); err != nil {
+		t.Fatalf("delete after another plugin removed the account = %v", err)
+	}
+	if rt, err := a.existingRuntime(ref.Provider); err != nil || rt != nil {
+		t.Fatal("kept a runtime for the deleted account")
+	}
 
 	// 3) Detached holder left after restart (BEFORE Reattach): AccountDelete and
 	// AccountSignIn must see HasHeldTurn, return errAccountBusy, and NOT kill it.
-	holds, err := os.MkdirTemp("", "vh-busy-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(holds) })
+	holds := testHoldsDir(t)
 
 	holdGate := filepath.Join(t.TempDir(), "hold-gate")
 	oJSON, _ := json.Marshal(fakeOptions(t, googleTier))
@@ -1732,6 +1751,34 @@ func TestRecoverLegacyLogin(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(pluginDir, "accounts", id)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("account directory still exists after delete: %v", err)
+	}
+}
+
+func TestPeerSignInRetiresIdleACP(t *testing.T) {
+	dir, home, id := t.TempDir(), t.TempDir(), uri.NewID().String()
+	const email = "same@example.com"
+	acctHome := filepath.Join(dir, "accounts", id, "home")
+	writeSyntheticToken(t, acctHome, email, "old")
+	starts := filepath.Join(t.TempDir(), "starts")
+	holds := testHoldsDir(t)
+	a, _ := newTestAgent(t, dir, home, fakeOptions(t, googleTier), fakeCLIConfig{}, fakeStartLogEnv+"="+starts)
+	peer, _ := newTestAgent(t, dir, home, fakeOptions(t, googleTier), fakeCLIConfig{LoginEmail: email})
+	// Shipped plugin generations share the same per-account holder socket.
+	a.cfg.Holds, peer.cfg.Holds = holds, holds
+	turn := func(session string) {
+		t.Helper()
+		ref := app.SessionRef{ID: session, Cwd: dir, Provider: accountProvider(id)}
+		if err := a.Turn(ctx(t), ref, app.Prompt{Text: "hello"}, &output{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn("before")
+	if res, err := peer.AccountSignIn(ctx(t), id, email, fakeCode); err != nil || !res.GetSignedIn() {
+		t.Fatalf("peer sign-in: %v, %s", err, res.GetProblem())
+	}
+	turn("after")
+	if readStartCounts(t, starts)[acctHome] != 2 {
+		t.Fatal("reused the previous login's ACP process")
 	}
 }
 

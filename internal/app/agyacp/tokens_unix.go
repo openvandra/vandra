@@ -40,7 +40,11 @@ func tryAccountLock(dir string, mode int) (*os.File, error) {
 	// A concurrent deletion can leave a waiter on an unlinked inode.
 	held, statErr := f.Stat()
 	current, pathErr := os.Lstat(dir)
-	if statErr != nil || pathErr != nil || !os.SameFile(held, current) {
+	if pathErr != nil {
+		_ = f.Close()
+		return nil, pathErr
+	}
+	if statErr != nil || !os.SameFile(held, current) {
 		_ = f.Close()
 		return nil, errAccountBusy
 	}

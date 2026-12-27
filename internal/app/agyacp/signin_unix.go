@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"regexp"
 	"runtime"
 	"strings"
@@ -71,6 +72,7 @@ func (a *Agent) runSignInProcess(
 	stagingDir string,
 	stagingEnv []string,
 	challenge func(context.Context, app.SignInChallenge) (string, error),
+	extraFiles ...*os.File,
 ) *apppb.PluginAccountSignInResult {
 	timeout := a.signInTimeout
 	if timeout <= 0 {
@@ -85,6 +87,7 @@ func (a *Agent) runSignInProcess(
 	}
 	cmd.Dir = stagingDir
 	cmd.Env = stagingEnv
+	cmd.ExtraFiles = extraFiles
 	stderr := &cappedBuffer{max: maxSignInOutput}
 	cmd.Stderr = stderr
 	cmd.WaitDelay = time.Second
