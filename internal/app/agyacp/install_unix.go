@@ -20,7 +20,6 @@ func loginReady(dir string) bool {
 }
 
 func (a *Agent) installLogin(ctx context.Context, id string, lock *os.File, staging, email string) (*apppb.PluginAccountProbeResult, string) {
-	a.dropRuntime(ctx, id)
 	dir := lock.Name()
 	target, err := ensureDirChain(dir, "home", ".gemini", "antigravity-cli")
 	if err != nil {
@@ -60,7 +59,7 @@ func (a *Agent) installLogin(ctx context.Context, id string, lock *os.File, stag
 		return nil, errSignInFailed
 	}
 	rollback := func() (*apppb.PluginAccountProbeResult, string) {
-		a.dropRuntime(ctx, id)
+		_ = a.dropRuntime(ctx, id)
 		if checkBackup(live, old) != nil {
 			// If the backup was moved back externally, recovery must
 			// not interpret the empty directory as a first sign-in.

@@ -1219,6 +1219,280 @@ func TestAccountTransferQuiesceFailsClosedOnUninspectableHolder(t *testing.T) {
 	}
 }
 
+// Regression test: an edit saved to target after the conflict-check scan must
+// NOT be recorded as an approved BeforeHash or overwritten during install.
+func TestAccountTransferRejectsEditAfterTargetScan(t *testing.T) {
+	a, pluginDir, defaultCLI := newTransferTestAgent(t)
+	idA := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	native := "edit-after-target-scan"
+	seedTranscript(t, pluginDir, native, "")
+	seedSessionSQLite(t, filepath.Join(defaultCLI, "conversations", native+".db"), []string{"v1"}, false)
+	notesDef := filepath.Join(defaultCLI, "brain", native, "notes.md")
+	if err := os.MkdirAll(filepath.Dir(notesDef), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(notesDef, []byte("v1-notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default -> A seeds A with v1; default keeps v1.
+	mustCompleteTransfer(t, a, native, "", idA)
+
+	// Advance A to v2.
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+	if err := os.WriteFile(filepath.Join(cliA, "brain", native, "notes.md"), []byte("v2-notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate user editing default's notes.md to v3 right after conflict-check scan.
+	a.onAfterTargetScan = func(string) error {
+		return os.WriteFile(notesDef, []byte("v3-user-edit"), 0o600)
+	}
+	err := a.AccountTransfer(t.Context(), native, idA, "")
+	a.onAfterTargetScan = nil
+	if err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("AccountTransfer with post-scan user edit = %v, want conflict error", err)
+	}
+
+	// Neither notes.md nor the main DB may be overwritten; staged v2 is kept.
+	if b, rerr := os.ReadFile(notesDef); rerr != nil || string(b) != "v3-user-edit" {
+		t.Fatalf("user edit lost: %q, %v", b, rerr)
+	}
+	if got := readSessionSQLiteRows(t, filepath.Join(defaultCLI, "conversations", native+".db")); !slices.Equal(got, []string{"v1"}) {
+		t.Fatalf("target DB overwritten despite notes conflict: %v", got)
+	}
+	rec, ok, rerr := readTransferRecord(filepath.Join(pluginDir, transfersDirName, native+".json"))
+	if rerr != nil || !ok || rec.Active == nil {
+		t.Fatalf("expected active record preserved: %+v, %v", rec, rerr)
+	}
+	if b, rerr := os.ReadFile(filepath.Join(defaultCLI, rec.Active.StageDir, "brain", native, "notes.md")); rerr != nil || string(b) != "v2-notes" {
+		t.Fatalf("staged copy not preserved: %q, %v", b, rerr)
+	}
+
+	// Restart recovery must also see v3 != v1 and keep both copies intact.
+	a2, _ := newTransferTestAgentAt(t, pluginDir, a.realHome, "")
+	if err := a2.AccountTransfer(t.Context(), native, idA, ""); err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("post-restart recovery = %v, want conflict", err)
+	}
+	if b, rerr := os.ReadFile(notesDef); rerr != nil || string(b) != "v3-user-edit" {
+		t.Fatalf("user edit lost on restart: %q, %v", b, rerr)
+	}
+}
+
+// Regression test: SQLite main DB and -wal/-shm are verified as a unit before
+// any mutation (including sidecars that did not exist at prepare time), and
+// interrupting after removing old -wal resumes cleanly.
+func TestAccountTransferWALConflictPreservesDBAndResumesAfterWALRemoval(t *testing.T) {
+	openWAL := func(t *testing.T, dbPath string) *sql.DB {
+		t.Helper()
+		u := url.URL{Scheme: "file", Path: dbPath, RawQuery: "_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)"}
+		db, err := sql.Open("sqlite", u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)`); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+		return db
+	}
+
+	t.Run("new_wal_created_after_prepare_when_absent_before", func(t *testing.T) {
+		a, pluginDir, defaultCLI := newTransferTestAgent(t)
+		idA := uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		native := "wal-absent-conflict"
+		seedTranscript(t, pluginDir, native, "")
+		defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+		seedSessionSQLite(t, defDB, []string{"v1"}, false)
+		if _, err := os.Lstat(defDB + "-wal"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected no -wal before transfer: %v", err)
+		}
+
+		mustCompleteTransfer(t, a, native, "", idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+		// Stop right after statePrepared is persisted, before moving any file.
+		a.onTransferPhase = func(phase, _ string) error {
+			if phase == string(statePrepared) {
+				return errors.New("stop at prepared")
+			}
+			return nil
+		}
+		if err := a.AccountTransfer(t.Context(), native, idA, ""); err == nil {
+			t.Fatal("expected stop at prepared")
+		}
+		a.onTransferPhase = nil
+
+		// Resume target DB in WAL mode so new history lands only in -wal while
+		// main .db bytes remain identical to BeforeHash.
+		beforeRaw, err := hashPath(nil, defDB, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		liveDef := openWAL(t, defDB)
+		defer func() { _ = liveDef.Close() }()
+		if _, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v2-on-default-wal')`); err != nil {
+			t.Fatal(err)
+		}
+		afterRaw, err := hashPath(nil, defDB, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if beforeRaw != afterRaw {
+			t.Fatalf("expected main .db bytes unchanged during WAL append")
+		}
+
+		// Recovery must detect the new -wal BEFORE touching .db and preserve both.
+		a2, _ := newTransferTestAgentAt(t, pluginDir, a.realHome, "")
+		if err := a2.AccountTransfer(t.Context(), native, idA, ""); err == nil || !strings.Contains(err.Error(), "conflict") {
+			t.Fatalf("recovery with unexpected new -wal = %v, want conflict", err)
+		}
+		if got := readSessionSQLiteRows(t, defDB); !slices.Equal(got, []string{"v1", "v2-on-default-wal"}) {
+			t.Fatalf("default DB+WAL history corrupted: %v", got)
+		}
+		rec, ok, rerr := readTransferRecord(filepath.Join(pluginDir, transfersDirName, native+".json"))
+		if rerr != nil || !ok || rec.Active == nil {
+			t.Fatalf("expected active record preserved: %+v, %v", rec, rerr)
+		}
+		stagedDB := filepath.Join(defaultCLI, rec.Active.StageDir, "conversations", native+".db")
+		if got := readSessionSQLiteRows(t, stagedDB); !slices.Equal(got, []string{"v1", "v2-from-A"}) {
+			t.Fatalf("staged DB not preserved: %v", got)
+		}
+	})
+
+	t.Run("existing_wal_modified_after_prepare_preserves_main_db", func(t *testing.T) {
+		a, pluginDir, defaultCLI := newTransferTestAgent(t)
+		idA := uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		native := "wal-modified-conflict"
+		seedTranscript(t, pluginDir, native, "")
+		defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+		if err := os.MkdirAll(filepath.Dir(defDB), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		liveDef := openWAL(t, defDB)
+		defer func() { _ = liveDef.Close() }()
+		if _, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v1-in-wal')`); err != nil {
+			t.Fatal(err)
+		}
+
+		mustCompleteTransfer(t, a, native, "", idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+		a.onTransferPhase = func(phase, _ string) error {
+			if phase == string(statePrepared) {
+				return errors.New("stop at prepared")
+			}
+			return nil
+		}
+		if err := a.AccountTransfer(t.Context(), native, idA, ""); err == nil {
+			t.Fatal("expected stop at prepared")
+		}
+		a.onTransferPhase = nil
+
+		// Append new history to existing -wal while main .db stays unchanged.
+		if _, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v2-wal-update')`); err != nil {
+			t.Fatal(err)
+		}
+
+		a2, _ := newTransferTestAgentAt(t, pluginDir, a.realHome, "")
+		if err := a2.AccountTransfer(t.Context(), native, idA, ""); err == nil || !strings.Contains(err.Error(), "conflict") {
+			t.Fatalf("recovery with modified -wal = %v, want conflict", err)
+		}
+		if got := readSessionSQLiteRows(t, defDB); !slices.Equal(got, []string{"v1-in-wal", "v2-wal-update"}) {
+			t.Fatalf("default DB overwritten before WAL check: %v", got)
+		}
+	})
+
+	t.Run("interrupt_after_wal_removal_resumes_cleanly", func(t *testing.T) {
+		a, pluginDir, defaultCLI := newTransferTestAgent(t)
+		idA := uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		native := "wal-remove-resume"
+		seedTranscript(t, pluginDir, native, "")
+		defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+		if err := os.MkdirAll(filepath.Dir(defDB), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// Materialize a quiesced database + uncheckpointed -wal with no open writer.
+		liveDef := openWAL(t, defDB)
+		if _, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v1-in-wal')`); err != nil {
+			_ = liveDef.Close()
+			t.Fatal(err)
+		}
+		rawDB, err := os.ReadFile(defDB)
+		if err != nil {
+			_ = liveDef.Close()
+			t.Fatal(err)
+		}
+		rawWAL, err := os.ReadFile(defDB + "-wal")
+		if err != nil {
+			_ = liveDef.Close()
+			t.Fatal(err)
+		}
+		if err := liveDef.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(defDB, rawDB, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(defDB+"-wal", rawWAL, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		mustCompleteTransfer(t, a, native, "", idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+		// Interrupt right after removing old -wal, BEFORE renaming .db.
+		a.onAfterInstallFile = func(rel string) error {
+			if strings.HasSuffix(rel, "-wal") {
+				return errors.New("interrupted after wal removal")
+			}
+			return nil
+		}
+		err = a.AccountTransfer(t.Context(), native, idA, "")
+		a.onAfterInstallFile = nil
+		if err == nil || !strings.Contains(err.Error(), "interrupted after wal removal") {
+			t.Fatalf("expected interruption after -wal removal, got %v", err)
+		}
+		if _, statErr := os.Lstat(defDB + "-wal"); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("expected old -wal removed before interruption: %v", statErr)
+		}
+
+		// Recovery sees -wal absent (skip) and installs staged .db cleanly.
+		_, _ = newTransferTestAgentAt(t, pluginDir, a.realHome, "")
+		if got := readSessionSQLiteRows(t, defDB); !slices.Equal(got, []string{"v1-in-wal", "v2-from-A"}) {
+			t.Fatalf("DB rows after WAL-removal resume = %v, want [v1-in-wal v2-from-A]", got)
+		}
+	})
+}
+
+// Regression test: uninspectable/legacy holder fails closed in dropRuntime and
+// AccountDelete without touching credentials or removing the account directory.
+func TestAccountDeleteFailsClosedOnUninspectableHolder(t *testing.T) {
+	pluginDir, realHome, holdsDir := t.TempDir(), t.TempDir(), t.TempDir()
+	a, _ := newTransferTestAgentAt(t, pluginDir, realHome, holdsDir)
+	idA := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+
+	sum := sha256.Sum256([]byte(a.holdKey(idA)))
+	sock := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.dropRuntime(t.Context(), idA); err == nil {
+		t.Fatal("dropRuntime succeeded despite uninspectable legacy holder")
+	}
+	if err := a.AccountDelete(t.Context(), idA); !errors.Is(err, errAccountBusy) {
+		t.Fatalf("AccountDelete with legacy holder = %v, want errAccountBusy", err)
+	}
+	if _, err := os.Stat(filepath.Join(cliA, oauthTokenFile)); err != nil {
+		t.Fatalf("token removed despite busy rejection: %v", err)
+	}
+}
+
 func TestACPUsageMeterAttributesThroughAccount(t *testing.T) {
 	a, _, _ := newTransferTestAgent(t)
 	m := a.Meter()

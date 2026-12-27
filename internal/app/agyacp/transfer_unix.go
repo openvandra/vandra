@@ -628,10 +628,15 @@ func (a *Agent) transferSessionLocked(ctx context.Context, native, fromID, toID,
 	}
 
 	installedSnap := sessionSnapshot{DBHash: srcSnap.DBHash, AnnHash: srcSnap.AnnHash, BrainFiles: maps.Clone(srcSnap.BrainFiles)}
-	hasDst, dstSnap, _, err := scanSession(ctx, dstRoot, dstDir, native, "", filepath.Join(stageAbs, ".inspect"))
+	hasDst, dstSnap, dstRawHashes, err := scanSession(ctx, dstRoot, dstDir, native, "", filepath.Join(stageAbs, ".inspect"))
 	_ = os.RemoveAll(filepath.Join(stageAbs, ".inspect"))
 	if err != nil {
 		return err
+	}
+	if a.onAfterTargetScan != nil {
+		if err := a.onAfterTargetScan(native); err != nil {
+			return err
+		}
 	}
 	if hasDst && (!targetMatchesRecorded(dstSnap, srcSnap) || len(dstSnap.BrainFiles) != len(srcSnap.BrainFiles)) {
 		prev, known := rec.Accounts[toID]
@@ -654,7 +659,7 @@ func (a *Agent) transferSessionLocked(ctx context.Context, native, fromID, toID,
 		}
 	}
 
-	files, err := buildTransferFiles(dstRoot, native, stagedHashes)
+	files, err := buildTransferFiles(native, stagedHashes, dstRawHashes)
 	if err != nil {
 		return err
 	}
@@ -678,18 +683,21 @@ func (a *Agent) transferSessionLocked(ctx context.Context, native, fromID, toID,
 }
 
 // scanSession walks the whitelisted per-session files under root. When stageAbs
-// is non-empty, files are copied into stageAbs and raw hashes are returned in
-// staged; otherwise the directory is hashed read-only for conflict checks.
-func scanSession(ctx context.Context, root *os.Root, cliDir, native, stageAbs, scratchDir string) (exists bool, snap sessionSnapshot, staged map[string]string, err error) {
-	if stageAbs != "" {
-		staged = map[string]string{}
-	}
+// is non-empty, files are copied into stageAbs and rawHashes holds the staged
+// file digests; otherwise root is scanned read-only and rawHashes holds the
+// live file digests (including SQLite sidecars) from that exact scan.
+func scanSession(ctx context.Context, root *os.Root, cliDir, native, stageAbs, scratchDir string) (exists bool, snap sessionSnapshot, rawHashes map[string]string, err error) {
+	rawHashes = map[string]string{}
 	dbRel := "conversations/" + native + ".db"
 	if _, err := statRealRegular(root, filepath.FromSlash(dbRel)); err == nil {
 		exists = true
 		dstDB := filepath.Join(scratchDir, "dst.db")
 		if stageAbs != "" {
 			dstDB = filepath.Join(stageAbs, "conversations", native+".db")
+		} else {
+			if rawHashes[dbRel], err = hashPath(root, filepath.FromSlash(dbRel), 0, false); err != nil {
+				return false, snap, nil, err
+			}
 		}
 		if err := os.MkdirAll(filepath.Dir(dstDB), 0o700); err != nil {
 			return false, snap, nil, err
@@ -701,12 +709,25 @@ func scanSession(ctx context.Context, root *os.Root, cliDir, native, stageAbs, s
 			return false, snap, nil, err
 		}
 		if stageAbs != "" {
-			if staged[dbRel], err = hashPath(nil, dstDB, 0, false); err != nil {
+			if rawHashes[dbRel], err = hashPath(nil, dstDB, 0, false); err != nil {
 				return false, snap, nil, err
 			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, snap, nil, err
+	}
+	if stageAbs == "" {
+		for _, suf := range []string{"-wal", "-shm"} {
+			sideRel := dbRel + suf
+			if _, err := statRealRegular(root, filepath.FromSlash(sideRel)); err == nil {
+				exists = true
+				if rawHashes[sideRel], err = hashPath(root, filepath.FromSlash(sideRel), 0, false); err != nil {
+					return false, snap, nil, err
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return false, snap, nil, err
+			}
+		}
 	}
 
 	brainRel := filepath.Join("brain", native)
@@ -725,10 +746,8 @@ func scanSession(ctx context.Context, root *os.Root, cliDir, native, stageAbs, s
 		if snap.BrainFiles, err = walkBrainTree(root, native, brainRel, stageBrain); err != nil {
 			return false, snap, nil, err
 		}
-		if stageAbs != "" {
-			for sub, h := range snap.BrainFiles {
-				staged["brain/"+native+"/"+sub] = h
-			}
+		for sub, h := range snap.BrainFiles {
+			rawHashes["brain/"+native+"/"+sub] = h
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, snap, nil, err
@@ -747,17 +766,21 @@ func scanSession(ctx context.Context, root *os.Root, cliDir, native, stageAbs, s
 			if snap.AnnHash, err = copyFileTo(root, filepath.FromSlash(annRel), filepath.Join(stageAbs, filepath.FromSlash(annRel)), maxAnnotationBytes); err != nil {
 				return false, snap, nil, err
 			}
-			staged[annRel] = snap.AnnHash
 		} else if snap.AnnHash, err = hashPath(root, filepath.FromSlash(annRel), maxAnnotationBytes, false); err != nil {
 			return false, snap, nil, err
 		}
+		rawHashes[annRel] = snap.AnnHash
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, snap, nil, err
 	}
-	return exists, snap, staged, nil
+	return exists, snap, rawHashes, nil
 }
 
-func buildTransferFiles(dstRoot *os.Root, native string, stagedHashes map[string]string) ([]transferFile, error) {
+// buildTransferFiles constructs the manifest purely from the conflict-checked
+// target scan (no second disk read). SQLite sidecars are always recorded and
+// ordered before the main database so stale WAL/SHM files are verified even
+// when originally absent and removed before replacing the main DB.
+func buildTransferFiles(native string, stagedHashes, dstRawHashes map[string]string) ([]transferFile, error) {
 	keys := slices.Collect(maps.Keys(stagedHashes))
 	rank := func(rel string) int {
 		if strings.HasPrefix(rel, "conversations/") {
@@ -776,45 +799,44 @@ func buildTransferFiles(dstRoot *os.Root, native string, stagedHashes map[string
 		if !validTransferRel(native, rel) {
 			return fmt.Errorf("agy-acp: invalid transfer path %q", rel)
 		}
-		fsRel := filepath.FromSlash(rel)
 		tf := transferFile{Rel: rel, AfterHash: afterHash}
-		if _, err := statRealRegular(dstRoot, fsRel); err == nil {
-			h, herr := hashPath(dstRoot, fsRel, maxBytesForRel(rel), false)
-			if herr != nil {
-				return herr
-			}
+		if h, ok := dstRawHashes[rel]; ok {
 			tf.ExistedBefore, tf.BeforeHash = true, h
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		} else if afterHash == "" {
-			return nil
 		}
 		files = append(files, tf)
 		return nil
-	}
-	for _, rel := range keys {
-		if err := add(rel, stagedHashes[rel]); err != nil {
-			return nil, err
-		}
 	}
 	for _, suf := range []string{"-wal", "-shm"} {
 		if err := add("conversations/"+native+".db"+suf, ""); err != nil {
 			return nil, err
 		}
 	}
+	for _, rel := range keys {
+		if err := add(rel, stagedHashes[rel]); err != nil {
+			return nil, err
+		}
+	}
 	return files, nil
 }
 
-// applyPreparedLocked rolls forward each manifest entry (already new -> skip;
-// expected old or absent -> rename in; third version -> stop and preserve both),
-// then atomically commits the target snapshot and stateCleaning in one write.
+// applyPreparedLocked verifies every manifest entry against the live target
+// before mutating anything (treating the SQLite DB and its sidecars as a unit).
+// Only when every entry matches either its expected old or new state does it
+// remove old sidecars, rename staged files in, and atomically commit the target
+// snapshot and stateCleaning in one write.
 func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath string, rec *transferRecord) error {
 	op := rec.Active
 	if op == nil || op.State != statePrepared || op.ToSnap == nil {
 		return errors.New("agy-acp: transfer record is missing prepared manifest")
 	}
-	touched := map[string]bool{}
-	for _, f := range op.Files {
+	type fileAction uint8
+	const (
+		actionSkip fileAction = iota
+		actionRemove
+		actionInstall
+	)
+	actions := make([]fileAction, len(op.Files))
+	for i, f := range op.Files {
 		if !validTransferRel(native, f.Rel) {
 			return fmt.Errorf("agy-acp: invalid transfer file %q in session %s", f.Rel, native)
 		}
@@ -831,31 +853,46 @@ func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath st
 		}
 		if f.AfterHash == "" {
 			if !exists {
+				actions[i] = actionSkip
 				continue
 			}
 			if !f.ExistedBefore || curHash != f.BeforeHash {
 				return fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", f.Rel)
 			}
-			if err := dstRoot.Remove(fsRel); err != nil {
-				return err
-			}
-			touched[filepath.Dir(fsRel)] = true
+			actions[i] = actionRemove
 			continue
 		}
 		if exists && curHash == f.AfterHash {
+			actions[i] = actionSkip
 			continue
 		}
 		if (!f.ExistedBefore && exists) || (f.ExistedBefore && (!exists || curHash != f.BeforeHash)) {
 			return fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", f.Rel)
 		}
-		parent := filepath.Dir(fsRel)
-		if err := ensureRootDirChain(dstRoot, parent); err != nil {
-			return err
+		actions[i] = actionInstall
+	}
+
+	touched := map[string]bool{}
+	for i, f := range op.Files {
+		fsRel := filepath.FromSlash(f.Rel)
+		switch actions[i] {
+		case actionSkip:
+			continue
+		case actionRemove:
+			if err := dstRoot.Remove(fsRel); err != nil {
+				return err
+			}
+			touched[filepath.Dir(fsRel)] = true
+		case actionInstall:
+			parent := filepath.Dir(fsRel)
+			if err := ensureRootDirChain(dstRoot, parent); err != nil {
+				return err
+			}
+			if err := dstRoot.Rename(filepath.Join(op.StageDir, fsRel), fsRel); err != nil {
+				return fmt.Errorf("agy-acp: installing %s: %w", f.Rel, err)
+			}
+			touched[parent] = true
 		}
-		if err := dstRoot.Rename(filepath.Join(op.StageDir, fsRel), fsRel); err != nil {
-			return fmt.Errorf("agy-acp: installing %s: %w", f.Rel, err)
-		}
-		touched[parent] = true
 		if a.onAfterInstallFile != nil {
 			if err := a.onAfterInstallFile(f.Rel); err != nil {
 				return err

@@ -18,7 +18,7 @@ func (a *Agent) heldBusyNativeLocked(string) bool { return false }
 func HasHeldTurn(context.Context, string, string, string) bool { return false }
 
 // RetireIdleHeld is a no-op on Windows, where detached holders are unused.
-func RetireIdleHeld(context.Context, string, string, string) {}
+func RetireIdleHeld(context.Context, string, string, string) error { return nil }
 
 // CheckHeldSessionIdle returns nil on Windows, where detached holders are unused.
 func CheckHeldSessionIdle(context.Context, string, string, string, string) error { return nil }

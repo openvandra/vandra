@@ -85,6 +85,7 @@ type Agent struct {
 	onBeforeDeleteRemove func(id string)
 	onAfterTokenSwap     func(ctx context.Context, id string) error
 	onTransferPhase      func(phase string, op string) error
+	onAfterTargetScan    func(native string) error
 	onAfterInstallFile   func(rel string) error
 	onBeforeCommitRecord func(native string) error
 

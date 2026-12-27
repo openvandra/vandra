@@ -141,7 +141,7 @@ func heldTagActive(rawTag, inputLog []byte, lost bool, accountID string) (sameAc
 
 // HasHeldTurn probes the holder socket for (holdsDir, holdKey, accountID)
 // without disrupting it, reporting whether an earlier Node left an unclaimed
-// running turn on that account.
+// running turn (or an uninspectable/unrecognized live holder) on that account.
 func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool {
 	if holdsDir == "" || holdKey == "" {
 		return false
@@ -160,42 +160,58 @@ func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool 
 	if info.Exited {
 		return false
 	}
-	_, active := heldTagActive(info.Tag, info.InputLog, info.Lost, accountID)
-	return active
+	same, active := heldTagActive(info.Tag, info.InputLog, info.Lost, accountID)
+	return !same || active
 }
 
 // RetireIdleHeld stops an idle held process belonging to accountID on
 // (holdsDir, holdKey) so another plugin generation cannot reuse an ACP process
-// started under previous credentials. Active turns are left untouched.
-func RetireIdleHeld(ctx context.Context, holdsDir, holdKey, accountID string) {
+// started under previous credentials. It fails closed without calling Attach
+// whenever the holder cannot be inspected, identified, or confirmed idle, and
+// returns an error if process exit cannot be confirmed.
+func RetireIdleHeld(ctx context.Context, holdsDir, holdKey, accountID string) error {
 	if holdsDir == "" || holdKey == "" {
-		return
+		return nil
 	}
 	socket, inspectSock := holdSockets(holdsDir, holdKey)
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	info, err := agentprocess.Inspect(pctx, socket, inspectSock)
-	if errors.Is(err, agentprocess.ErrNotHeld) || (err == nil && info.Exited) {
-		return
+	if errors.Is(err, agentprocess.ErrNotHeld) {
+		return nil
 	}
-	if err == nil {
-		if same, active := heldTagActive(info.Tag, info.InputLog, info.Lost, accountID); !same || active {
-			return
-		}
+	if err != nil {
+		return fmt.Errorf("acpagent: cannot inspect held process: %w", err)
+	}
+	if info.Exited {
+		return nil
+	}
+	same, active := heldTagActive(info.Tag, info.InputLog, info.Lost, accountID)
+	if !same {
+		return errors.New("acpagent: cannot confirm held process identity")
+	}
+	if active {
+		return errors.New("acpagent: held process has an active turn")
 	}
 	actx, acancel := context.WithTimeout(ctx, 5*time.Second)
 	defer acancel()
 	h, err := agentprocess.Attach(actx, socket)
+	if errors.Is(err, agentprocess.ErrNotHeld) {
+		return nil
+	}
 	if err != nil {
-		return
+		return fmt.Errorf("acpagent: cannot attach to idle held process: %w", err)
 	}
 	if same, active := heldTagActive(h.Tag, h.Input, h.Lost, accountID); !same || active {
 		h.Release()
-		return
+		return errors.New("acpagent: held process is busy or unrecognized")
 	}
 	ectx, ecancel := context.WithTimeout(ctx, leftoverTimeout)
 	defer ecancel()
-	endHeld(ectx, h)
+	if !retireHeld(ectx, h) {
+		return errors.New("acpagent: could not confirm idle held process exited")
+	}
+	return nil
 }
 
 type keptSession struct {
@@ -299,12 +315,14 @@ func (a *Agent) startProc(ctx context.Context) (*acp.Process, error) {
 	if env == nil {
 		env = os.Environ()
 	}
+	tag, _ := json.Marshal(heldTag{Account: a.cfg.AccountID})
 	spec := agentprocess.Spec{
 		Socket:     socket,
 		Name:       a.cfg.Command.Path,
 		Args:       a.cfg.Command.Args,
 		Env:        env,
 		Dir:        a.cfg.Command.Dir,
+		Tag:        tag,
 		ExtraFiles: a.cfg.ExtraFiles,
 	}
 	if a.cfg.Inspectable {
@@ -348,6 +366,42 @@ func endHeld(ctx context.Context, h *agentprocess.Held) {
 		}
 	}
 	h.Forget()
+}
+
+// retireHeld terminates h and returns true only when the held agent process
+// has demonstrably exited (not merely disconnected from the holder).
+func retireHeld(ctx context.Context, h *agentprocess.Held) bool {
+	go func() { _, _ = io.Copy(io.Discard, h.Output()) }()
+	h.CloseInput()
+	h.Terminate()
+	waitExit := func(d time.Duration) (done, confirmed bool) {
+		select {
+		case <-h.Done():
+			_, lost := h.Exit()
+			return true, lost == nil
+		case <-time.After(d):
+			return false, false
+		case <-ctx.Done():
+			return true, false
+		}
+	}
+	for _, escalate := range []func(){h.Kill, func() { _ = h.KillAgent() }} {
+		if done, ok := waitExit(forceAfter); done {
+			if ok {
+				h.Forget()
+				return true
+			}
+			h.Release()
+			return false
+		}
+		escalate()
+	}
+	if done, ok := waitExit(time.Second); done && ok {
+		h.Forget()
+		return true
+	}
+	h.Release()
+	return false
 }
 
 // syncTag writes the current initialized, open-session, and active-turn state

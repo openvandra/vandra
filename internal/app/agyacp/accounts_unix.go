@@ -440,6 +440,9 @@ func (a *Agent) AccountSignIn(
 	if a.accountInUse(signCtx, providerID) {
 		return nil, errAccountBusy
 	}
+	if err := a.dropRuntime(signCtx, providerID); err != nil {
+		return nil, errAccountBusy
+	}
 
 	postRes, problem := a.installLogin(signCtx, providerID, lock, stagingName, newEmail)
 	if problem != "" {
@@ -657,7 +660,9 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 	if a.accountInUse(ctx, providerID) {
 		return errAccountBusy
 	}
-	a.dropRuntime(ctx, providerID)
+	if err := a.dropRuntime(ctx, providerID); err != nil {
+		return errAccountBusy
+	}
 	if lock == nil {
 		return nil
 	}
@@ -691,7 +696,7 @@ func (a *Agent) accountInUse(ctx context.Context, id string) bool {
 	return rt != nil && rt.acp.Busy() || acpagent.HasHeldTurn(ctx, a.cfg.Holds, a.holdKey(id), id)
 }
 
-func (a *Agent) dropRuntime(ctx context.Context, providerID string) {
+func (a *Agent) dropRuntime(ctx context.Context, providerID string) error {
 	a.mu.Lock()
 	rt := a.accounts[providerID]
 	delete(a.accounts, providerID)
@@ -699,7 +704,7 @@ func (a *Agent) dropRuntime(ctx context.Context, providerID string) {
 	if rt != nil {
 		rt.close()
 	}
-	acpagent.RetireIdleHeld(ctx, a.cfg.Holds, a.holdKey(providerID), providerID)
+	return acpagent.RetireIdleHeld(ctx, a.cfg.Holds, a.holdKey(providerID), providerID)
 }
 
 func (a *Agent) defaultStatusEnv() []string {

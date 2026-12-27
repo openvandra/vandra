@@ -967,6 +967,32 @@ func TestHeldTagActiveClassification(t *testing.T) {
 	if same, active := heldTagActive(activeTag, nil, true, "acct-a"); !same || !active {
 		t.Fatalf("lost input log with turn tag = (%v, %v), want (true, true)", same, active)
 	}
-	// Missing socket must be a quick no-op.
-	RetireIdleHeld(ctx(t), t.TempDir(), "missing-key", "acct-a")
+	// Startup-only tag (probe-only process before any turn) must identify the account as idle.
+	startupTag, err := json.Marshal(heldTag{Account: "acct-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, active := heldTagActive(startupTag, nil, false, "acct-a"); !same || active {
+		t.Fatalf("startup tag = (%v, %v), want (true, false)", same, active)
+	}
+	if same, active := heldTagActive(nil, nil, false, "acct-a"); same || active {
+		t.Fatalf("empty tag = (%v, %v), want (false, false)", same, active)
+	}
+
+	// Missing socket must return nil; legacy main socket without inspect socket
+	// must fail closed in both HasHeldTurn and RetireIdleHeld without Attach.
+	holdsDir := t.TempDir()
+	if err := RetireIdleHeld(ctx(t), holdsDir, "missing-key", "acct-a"); err != nil {
+		t.Fatalf("RetireIdleHeld on missing socket = %v, want nil", err)
+	}
+	mainSock, _ := holdSockets(holdsDir, "legacy-key")
+	if err := os.WriteFile(mainSock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !HasHeldTurn(ctx(t), holdsDir, "legacy-key", "acct-a") {
+		t.Fatal("HasHeldTurn did not fail closed on legacy holder without inspect socket")
+	}
+	if err := RetireIdleHeld(ctx(t), holdsDir, "legacy-key", "acct-a"); err == nil {
+		t.Fatal("RetireIdleHeld did not fail closed on legacy holder without inspect socket")
+	}
 }
