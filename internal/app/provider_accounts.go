@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -529,6 +530,18 @@ func (a *App) probeTarget(tx state.Tx, gen *generation, key accountProbeKey) (*a
 	return p, nil
 }
 
+func (a *App) accountForProbe(ctx context.Context, gen *generation, key accountProbeKey) *apppb.Provider {
+	var p *apppb.Provider
+	if err := a.srv.Update(ctx, func(tx state.Tx) error {
+		var err error
+		p, err = a.probeTarget(tx, gen, key)
+		return err
+	}); err != nil {
+		return nil
+	}
+	return p
+}
+
 func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, versionBefore string, discover bool) {
 	gen := a.gens.currentOf(agentID)
 	if gen == nil {
@@ -542,9 +555,6 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 	if prev.done != nil && (prev.discover || !discover) {
 		a.mu.Unlock()
 		return
-	}
-	if gen.accountProbes == nil {
-		gen.accountProbes = make(map[accountProbeKey]accountProbe)
 	}
 	done := make(chan struct{})
 	gen.accountProbes[key] = accountProbe{done, discover}
@@ -567,15 +577,7 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 		return
 	}
 	defer held.release()
-	if held.generation != gen {
-		return
-	}
-	var target *apppb.Provider
-	if err := a.srv.Update(probeCtx, func(tx state.Tx) error {
-		var err error
-		target, err = a.probeTarget(tx, gen, key)
-		return err
-	}); err != nil || target == nil {
+	if held.generation != gen || a.accountForProbe(probeCtx, gen, key) == nil {
 		return
 	}
 	aa, ok := as[AgentAccounts](held.Agent)
@@ -592,7 +594,7 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 	if ctx.Err() != nil || res == nil {
 		return
 	}
-	var cancelPlan bool
+	var cancelPlan, refresh bool
 	if err := a.srv.Update(ctx, func(tx state.Tx) error {
 		p, err := a.probeTarget(tx, gen, key)
 		if err != nil || p == nil {
@@ -609,11 +611,7 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 			if err := tx.Delete(limits, providerID); err != nil {
 				return err
 			}
-			b, err := proto.Marshal(p)
-			if err != nil {
-				return err
-			}
-			return tx.Put(providers, providerID, b)
+			return putMessage(tx, providers, providerID, p)
 		}
 		prevAccount, prevState := p.GetAccount(), p.GetState()
 		prevRestrictions := p.GetRestrictions()
@@ -624,24 +622,29 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 		p.Account = acct
 		p.Restrictions = boundRestrictions(res.GetRestrictions())
 		p.State = apppb.AgentState_AGENT_STATE_READY
-		modelsChanged := false
-		// A turn may have learned a newer catalog during the probe.
-		if len(res.GetModels()) > 0 && modelsEqual(p.GetAccountModels(), target.GetAccountModels()) {
-			nextModels := a.withFamilies(bounded(res.GetModels()))
-			modelsChanged = !modelsEqual(p.GetAccountModels(), nextModels)
-			p.AccountModels = nextModels
+		// A probe's snapshot can be older or newer than a turn's. Let the
+		// same reader fetch the plugin's current catalog in either case.
+		models := a.withFamilies(bounded(res.GetModels()))
+		changed := prevState != p.State || !proto.Equal(prevAccount, p.Account) || !proto.Equal(prevRestrictions, p.Restrictions)
+		if len(models) > 0 && !modelsEqual(p.AccountModels, models) {
+			if gen.sessionModels != nil {
+				refresh = true
+			} else {
+				// Agents without a cache reader can only report models here.
+				p.AccountModels, changed = models, true
+			}
 		}
-		if prevState == p.GetState() && proto.Equal(prevAccount, p.GetAccount()) && proto.Equal(prevRestrictions, p.GetRestrictions()) && !modelsChanged {
+		if !changed {
 			return nil
 		}
 		p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
-		b, err := proto.Marshal(p)
-		if err != nil {
-			return err
+		return putMessage(tx, providers, providerID, p)
+	}); err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("local agent account state not saved", "agent", agentID, "provider", providerID)
 		}
-		return tx.Put(providers, providerID, b)
-	}); err != nil && ctx.Err() == nil {
-		slog.Warn("local agent account state not saved", "agent", agentID, "provider", providerID)
+	} else if refresh {
+		a.refreshAccountCatalog(gen, key)
 	}
 	if cancelPlan {
 		a.plans.cancel(providerID)
@@ -649,15 +652,7 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 }
 
 func modelsEqual(a, b []*apppb.Model) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if !proto.Equal(a[i], b[i]) {
-			return false
-		}
-	}
-	return true
+	return slices.EqualFunc(a, b, func(x, y *apppb.Model) bool { return proto.Equal(x, y) })
 }
 
 func queueAccountCleanup(tx state.Tx, agent, providerID string) error {
@@ -848,80 +843,57 @@ func (a *App) triggerAccountPlanRead(agentID, providerID, version string) {
 	}
 }
 
-type accountCatalogRead struct {
-	cancel context.CancelFunc
+// Coalesce overlapping requests into one more read after writeback.
+func (a *App) refreshAccountCatalog(gen *generation, key accountProbeKey) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	run := a.runCtx
+	if run == nil {
+		return
+	}
+	if _, running := gen.accountReads[key]; running {
+		gen.accountReads[key] = true
+		return
+	}
+	gen.accountReads[key] = false
+	a.turns.Go(func() {
+		for {
+			a.readAccountCatalog(run, gen, key)
+			a.mu.Lock()
+			if !gen.accountReads[key] {
+				delete(gen.accountReads, key)
+				a.mu.Unlock()
+				return
+			}
+			gen.accountReads[key] = false
+			a.mu.Unlock()
+		}
+	})
 }
 
-// A named catalog is its own cache. Coalesce reads only while in flight:
-// a failed or default-only response must leave the next cold turn free to try.
-func (a *App) refreshAccountCatalog(gen *generation, id, version string, before []*apppb.Model, rejected bool) {
-	if gen.sessionModels == nil || (!rejected && hasNamedModels(before)) {
+func (a *App) readAccountCatalog(run context.Context, gen *generation, key accountProbeKey) {
+	ctx, cancel := context.WithTimeout(run, 5*time.Second)
+	defer cancel()
+	held, err := a.gens.acquire(ctx, gen.ID)
+	if err != nil {
 		return
 	}
-	key := accountProbeKey{id, version}
-	a.mu.Lock()
-	prev := gen.accountReads[key]
-	if a.runCtx == nil || (prev != nil && !rejected) {
-		a.mu.Unlock()
+	defer held.release()
+	if held.generation != gen || a.accountForProbe(ctx, gen, key).GetState() != apppb.AgentState_AGENT_STATE_READY {
 		return
 	}
-	if prev != nil {
-		// A rejection can disprove even the result still on its way back.
-		prev.cancel()
+	list, err := gen.sessionModels.AccountModels(ctx, key.id)
+	if err != nil || len(list) == 0 {
+		return
 	}
-	if gen.accountReads == nil {
-		gen.accountReads = make(map[accountProbeKey]*accountCatalogRead)
-	}
-	ctx, cancel := context.WithTimeout(a.runCtx, 5*time.Second)
-	read := &accountCatalogRead{cancel}
-	gen.accountReads[key] = read
-	a.mu.Unlock()
-
-	target := func(tx state.Tx) (*apppb.Provider, error) {
+	list = a.withFamilies(bounded(list))
+	_ = a.srv.Update(ctx, func(tx state.Tx) error {
 		p, err := a.probeTarget(tx, gen, key)
-		if err != nil || p == nil || p.GetState() != apppb.AgentState_AGENT_STATE_READY || !modelsEqual(p.GetAccountModels(), before) {
-			return nil, err
-		}
-		return p, nil
-	}
-	a.turns.Go(func() {
-		defer func() {
-			cancel()
-			a.mu.Lock()
-			if gen.accountReads[key] == read {
-				delete(gen.accountReads, key)
-			}
-			a.mu.Unlock()
-		}()
-		held, err := a.gens.acquire(ctx, gen.ID)
-		if err != nil {
-			return
-		}
-		defer held.release()
-		if held.generation != gen {
-			return
-		}
-		var p *apppb.Provider
-		if err := a.srv.Update(ctx, func(tx state.Tx) error {
-			var err error
-			p, err = target(tx)
+		if err != nil || p.GetState() != apppb.AgentState_AGENT_STATE_READY || modelsEqual(p.AccountModels, list) {
 			return err
-		}); err != nil || p == nil {
-			return
 		}
-		list, err := gen.sessionModels.AccountModels(ctx, id)
-		if err != nil || !hasNamedModels(list) {
-			return
-		}
-		list = a.withFamilies(bounded(list))
-		_ = a.srv.Update(ctx, func(tx state.Tx) error {
-			p, err := target(tx)
-			if err != nil || p == nil {
-				return err
-			}
-			p.AccountModels = list
-			p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
-			return putMessage(tx, providers, id, p)
-		})
+		p.AccountModels = list
+		p.UpdatedMs = max(time.Now().UnixMilli(), p.GetUpdatedMs()+1)
+		return putMessage(tx, providers, key.id, p)
 	})
 }

@@ -77,22 +77,31 @@ func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 	}
 }
 
+func catalogAccount(t *testing.T) (*fixture, *localAccountGate, accountProbeKey) {
+	t.Helper()
+	g := newLocalAccountGate(&gate{})
+	a := New(Offered{ID: "gate", Agent: g})
+	a.runCtx = t.Context()
+	f := &fixture{t: t, app: a, ctx: t.Context(), srv: openState(a, memStore())}
+	t.Cleanup(func() { _ = f.srv.Close() })
+	key := accountProbeKey{uri.NewID().String(), newKeyVersion()}
+	row := &apppb.Provider{Id: key.id, Agent: "gate", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+		Local: true, KeyVersion: key.version, State: apppb.AgentState_AGENT_STATE_READY, AccountModels: []*apppb.Model{{Name: "Default"}}}
+	if err := f.srv.Update(f.ctx, func(tx state.Tx) error {
+		if err := putMessage(tx, providers, key.id, row); err != nil {
+			return err
+		}
+		return putMessage(tx, sessions, sid, &apppb.Session{Id: sid, Agent: "gate", Provider: key.id, Model: "b"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return f, g, key
+}
+
 func TestLocalAccountRefreshWaitsForStartupWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx := t.Context()
-		g := newLocalAccountGate(&gate{})
-		a := New(Offered{ID: "gate", Agent: g})
-		srv := openState(a, memStore())
-		defer func() { _ = srv.Close() }()
-		a.runCtx = ctx
-		id := uri.NewID().String()
-		row := &apppb.Provider{Id: id, Agent: "gate", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, KeyVersion: newKeyVersion()}
-		if err := srv.Update(ctx, func(tx state.Tx) error {
-			return putMessage(tx, providers, id, row)
-		}); err != nil {
-			t.Fatal(err)
-		}
-
+		f, g, key := catalogAccount(t)
+		a := f.app
 		release := make(chan struct{})
 		g.probeFn = func(_ context.Context, _ string, discover bool) (*apppb.PluginAccountProbeResult, error) {
 			model := "fresh"
@@ -100,9 +109,12 @@ func TestLocalAccountRefreshWaitsForStartupWrite(t *testing.T) {
 				model = "stale"
 				<-release
 			}
+			g.mu.Lock()
+			g.modelReadHook = func(context.Context) ([]*apppb.Model, error) { return []*apppb.Model{{Id: model}}, nil }
+			g.mu.Unlock()
 			return &apppb.PluginAccountProbeResult{Account: g.defaultAccount, Models: []*apppb.Model{{Id: model}}}, nil
 		}
-		go a.probeLocalAccounts(ctx, "", false)
+		go a.probeLocalAccounts(f.ctx, "", false)
 		synctest.Wait()
 		a.queueLocalAccountProbe("gate")
 		a.queueLocalAccountProbe("")
@@ -112,13 +124,7 @@ func TestLocalAccountRefreshWaitsForStartupWrite(t *testing.T) {
 		}
 		close(release)
 		synctest.Wait()
-		if err := srv.Update(ctx, func(tx state.Tx) error {
-			var err error
-			row, err = loadProvider(tx, id)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		row := loadProviderRow(t, f, key.id)
 		if models := row.GetAccountModels(); len(g.probed) != 2 || len(models) != 1 || models[0].GetId() != "fresh" {
 			t.Fatalf("probes %v, models %v", g.probed, models)
 		}
@@ -236,40 +242,6 @@ func TestRejectedModelReadsLearnedCatalog(t *testing.T) {
 	}
 }
 
-func TestRejectedLocalAccountModelReadsLearnedCatalog(t *testing.T) {
-	f, g := newLocalAccountFixture(t)
-	id := uri.NewID().String()
-	saveLocalAccount(t, f, id, "Extra", "gate")
-	seedReadyLocalAccount(t, f, id, "a@example.com", "Extra", nil, nil)
-	g.mu.Lock()
-	g.modelReadHook = func() ([]*apppb.Model, error) { return []*apppb.Model{{Id: "old"}}, nil }
-	g.mu.Unlock()
-	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: id, Cwd: t.TempDir()})
-	g.release <- nil
-	f.send(sid, "warm up")
-	f.waitIdle(sid)
-	f.eventually("first account read", func() bool {
-		list := loadProviderRow(t, f, id).GetAccountModels()
-		return len(list) == 1 && list[0].GetId() == "old"
-	})
-	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("old")})
-	g.mu.Lock()
-	g.modelReadHook = nil
-	g.turnHook = func(context.Context, SessionRef, Prompt, Output) (bool, error) {
-		return true, ErrModelUnavailable
-	}
-	g.mu.Unlock()
-	f.send(sid, "one")
-	f.waitIdle(sid)
-	if s := f.session(sid); s.GetLastTurn().GetCode() != "model_unavailable" {
-		t.Fatal(s.LastTurn)
-	}
-	f.eventually("account models after rejection", func() bool {
-		list := loadProviderRow(t, f, id).GetAccountModels()
-		return len(list) == 1 && list[0].GetId() == id
-	})
-}
-
 func TestCancelledTurnReadsLearnedCatalog(t *testing.T) {
 	for _, provider := range []string{"", uri.NewID().String()} {
 		t.Run("account="+provider, func(t *testing.T) {
@@ -307,67 +279,154 @@ func TestCancelledTurnReadsLearnedCatalog(t *testing.T) {
 	}
 }
 
-func TestTurnCatalogReadRetriesAndSurvivesOlderProbe(t *testing.T) {
-	for _, scenario := range []string{"read error", "default only", "late probe", "rejection during read"} {
+func TestAccountCatalogFollowsPluginAfterProbe(t *testing.T) {
+	for _, scenario := range []string{"late startup", "fresh discovery"} {
 		t.Run(scenario, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				ctx := t.Context()
-				g := newLocalAccountGate(&gate{})
-				a := New(Offered{ID: "gate", Agent: g})
-				srv := openState(a, memStore())
-				defer func() { _ = srv.Close() }()
-				a.runCtx = ctx
-				id := uri.NewID().String()
-				row := &apppb.Provider{Id: id, Agent: "gate", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
-					Local: true, State: apppb.AgentState_AGENT_STATE_READY, KeyVersion: newKeyVersion()}
-				if err := srv.Update(ctx, func(tx state.Tx) error {
-					return putMessage(tx, providers, id, row)
-				}); err != nil {
-					t.Fatal(err)
+				f, g, key := catalogAccount(t)
+				a, gen := f.app, f.app.gens.currentOf("gate")
+				read, probe := make(chan struct{}), make(chan struct{})
+				latest := []*apppb.Model{{Id: "a"}, {Id: "b"}}
+				current := latest
+				fresh := scenario == "fresh discovery"
+				g.modelReadHook = func(context.Context) ([]*apppb.Model, error) {
+					<-read
+					return current, nil
 				}
-				read := func(rejected bool) {
-					a.refreshAccountCatalog(a.gens.currentOf("gate"), id, row.KeyVersion, nil, rejected)
-					synctest.Wait()
-				}
-				release := make(chan struct{})
-				if scenario == "late probe" {
-					g.probeFn = func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
-						<-release
-						return &apppb.PluginAccountProbeResult{Account: g.defaultAccount, Models: []*apppb.Model{{Name: "Default"}}}, nil
+				g.probeFn = func(_ context.Context, _ string, discover bool) (*apppb.PluginAccountProbeResult, error) {
+					<-probe
+					if discover {
+						return &apppb.PluginAccountProbeResult{Models: current}, nil
 					}
-					go a.probeLocalAccounts(ctx, "gate", false)
-					synctest.Wait()
-				} else {
-					g.modelReadHook = func() ([]*apppb.Model, error) {
-						switch scenario {
-						case "read error":
-							return nil, context.DeadlineExceeded
-						case "rejection during read":
-							<-release
-							return []*apppb.Model{{Id: "stale"}}, nil
-						}
-						return []*apppb.Model{{Name: "Default"}}, nil
-					}
-					read(false)
-					g.modelReadHook = nil
+					return &apppb.PluginAccountProbeResult{Account: g.defaultAccount, Models: []*apppb.Model{{Name: "Default"}}}, nil
 				}
-				read(scenario == "rejection during read")
-				close(release)
+				if fresh {
+					current = latest[:1]
+				}
+				a.refreshAccountCatalog(gen, key)
 				synctest.Wait()
-				if err := srv.Update(ctx, func(tx state.Tx) error {
-					var err error
-					row, err = loadProvider(tx, id)
-					return err
-				}); err != nil {
-					t.Fatal(err)
+				go a.probeLocalAccounts(f.ctx, "gate", fresh)
+				synctest.Wait()
+				close(read)
+				synctest.Wait()
+				if got := loadProviderRow(t, f, key.id).AccountModels; len(got) != len(current) || got[0].Id != "a" {
+					t.Fatalf("first read did not commit: %v", got)
 				}
-				if list := row.GetAccountModels(); len(list) != 1 || list[0].GetId() != id {
-					t.Fatalf("catalog = %v after %d reads", list, len(g.modelReads))
+				current = latest
+				close(probe)
+				synctest.Wait()
+				row := loadProviderRow(t, f, key.id)
+				if !fresh && row.GetAccount().GetEmail() != g.defaultAccount.Email {
+					t.Error("late startup lost the account update")
 				}
-				if scenario == "late probe" && row.GetAccount().GetEmail() != g.defaultAccount.GetEmail() {
-					t.Error("the stale catalog also prevented an account status update")
+				if got := row.GetAccountModels(); len(g.modelReads) != 2 || len(got) != 2 || got[0].Id != "a" || got[1].Id != "b" {
+					t.Errorf("after probe: reads=%d row=%v", len(g.modelReads), row)
+				}
+				s := f.session(sid)
+				tr := &turn{agent: g, ref: SessionRef{Model: s.Model, CustomModel: s.CustomModel, Provider: &Provider{ID: s.Provider}}}
+				if err := a.checkTurnChoice(f.ctx, sid, tr); err != nil {
+					t.Fatalf("saved model rejected: %v", err)
 				}
 			})
 		})
 	}
+}
+
+func TestAccountCatalogCoalescesLateRejections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, g, key := catalogAccount(t)
+		a := f.app
+		gen := a.gens.currentOf("gate")
+		dispatch := func(model string) *turn {
+			t.Helper()
+			seedReadyLocalAccount(t, f, key.id, "a@example.com", "Extra", nil, []*apppb.Model{{Id: model}})
+			tr := &turn{agent: g, lease: &lease{generation: gen}, homeVersion: key.version,
+				ref: SessionRef{Model: model, Provider: &Provider{ID: key.id, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}}}
+			if err := a.checkTurnChoice(f.ctx, sid, tr); err != nil {
+				t.Fatal(err)
+			}
+			return tr
+		}
+		// The rejection of A is delayed until the read for C is underway.
+		older, newer := dispatch("a"), dispatch("c")
+		release := make(chan struct{})
+		g.modelReadHook = func(ctx context.Context) ([]*apppb.Model, error) {
+			<-release
+			if ctx.Err() != nil {
+				t.Error("late rejection cancelled an active read")
+			}
+			return []*apppb.Model{{Id: "b"}}, nil
+		}
+		a.refreshSessionCatalog(newer, ErrModelUnavailable)
+		synctest.Wait()
+		for range 2 {
+			a.refreshSessionCatalog(older, ErrModelUnavailable)
+		}
+		synctest.Wait()
+		if len(g.modelReads) != 1 {
+			t.Errorf("overlapping reads: %v", g.modelReads)
+		}
+		close(release)
+		synctest.Wait()
+		if list := loadProviderRow(t, f, key.id).AccountModels; len(g.modelReads) != 2 || len(list) != 1 || list[0].Id != "b" {
+			t.Fatalf("reads=%d models=%v", len(g.modelReads), list)
+		}
+	})
+}
+
+func TestAccountCatalogRechecksLoginBeforeRereading(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, g, key := catalogAccount(t)
+		gen, lift, err := f.app.gens.gate("gate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		g.modelReadHook = func(context.Context) ([]*apppb.Model, error) {
+			<-release
+			return []*apppb.Model{{Id: "stale"}}, nil
+		}
+		f.app.refreshAccountCatalog(gen, key)
+		synctest.Wait()
+		if len(g.modelReads) != 0 {
+			t.Error("read without a lease")
+		}
+		lift()
+		synctest.Wait()
+		f.app.refreshAccountCatalog(gen, key)
+		row := loadProviderRow(t, f, key.id)
+		row.KeyVersion, row.AccountModels = newKeyVersion(), nil
+		if err := f.srv.Update(f.ctx, func(tx state.Tx) error { return putMessage(tx, providers, key.id, row) }); err != nil {
+			t.Fatal(err)
+		}
+		close(release)
+		synctest.Wait()
+		if list := loadProviderRow(t, f, key.id).AccountModels; len(g.modelReads) != 1 || len(list) != 0 {
+			t.Fatalf("reads=%d models=%v", len(g.modelReads), list)
+		}
+	})
+}
+
+func TestAccountCatalogRetriesColdReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, g, key := catalogAccount(t)
+		gen := f.app.gens.currentOf("gate")
+		release := make(chan struct{})
+		g.modelReadHook = func(context.Context) ([]*apppb.Model, error) {
+			<-release
+			return nil, context.DeadlineExceeded
+		}
+		f.app.refreshAccountCatalog(gen, key)
+		synctest.Wait()
+		g.modelReadHook = func(context.Context) ([]*apppb.Model, error) { return []*apppb.Model{{Name: "Default"}}, nil }
+		f.app.refreshAccountCatalog(gen, key)
+		close(release)
+		synctest.Wait()
+		g.modelReadHook = nil
+		f.app.refreshAccountCatalog(gen, key)
+		synctest.Wait()
+		if list := loadProviderRow(t, f, key.id).AccountModels; len(g.modelReads) != 3 || len(list) != 1 || list[0].Id != key.id {
+			t.Fatalf("reads=%d models=%v", len(g.modelReads), list)
+		}
+	})
 }

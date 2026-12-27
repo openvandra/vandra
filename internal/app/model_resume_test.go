@@ -157,34 +157,26 @@ func TestRefreshDiscoversSessionModels(t *testing.T) {
 	})
 }
 
-func TestColdModelReadIsOptInAndOncePerGeneration(t *testing.T) {
-	for _, plain := range []Agent{modeledGate{&gate{}}, &discoveringCatalog{gate: &gate{}}} {
-		a := New(Offered{ID: "gate", Agent: plain})
+func TestColdModelReadRetriesUntilNamedChoicesArrive(t *testing.T) {
+	for _, agent := range []Agent{modeledGate{&gate{}}, &discoveringCatalog{gate: &gate{}}, &coldModelsGate{}} {
+		a := New(Offered{ID: "gate", Agent: agent})
 		gen := a.gens.currentOf("gate")
-		wait := gen.modelPoke.wait()
-		a.refreshSessionCatalog(gen, nil)
-		if wait != gen.modelPoke.wait() {
-			t.Errorf("woke %T after turn", plain)
+		tr := &turn{lease: &lease{generation: gen}, coldModels: true}
+		check := func(err error, want bool) {
+			t.Helper()
+			before := gen.modelPoke.wait()
+			a.refreshSessionCatalog(tr, err)
+			if woke := before != gen.modelPoke.wait(); woke != want {
+				t.Errorf("%T cold=%v result=%v: wake=%v", agent, tr.coldModels, err, woke)
+			}
 		}
-	}
-	a := New(Offered{ID: "gate", Agent: &coldModelsGate{}})
-	for range 2 {
-		gen := a.gens.currentOf("gate")
-		a.refreshSessionCatalog(gen, context.Canceled)
-		before := gen.modelPoke.wait()
-		a.refreshSessionCatalog(gen, nil)
-		after := gen.modelPoke.wait()
-		a.refreshSessionCatalog(gen, nil)
-		if before == after || after != gen.modelPoke.wait() {
-			t.Error("expected one wake even when the catalog stays cold")
-		}
-		a.models["gate"] = []*apppb.Model{{Id: "old"}}
-		a.refreshSessionCatalog(gen, ErrModelUnavailable)
-		if after == gen.modelPoke.wait() {
-			t.Error("rejection did not refresh the previously read catalog")
-		}
-		delete(a.models, "gate")
-		a.gens.register(Offered{ID: "gate", Agent: &coldModelsGate{}}, "")
+		_, learns := agent.(*coldModelsGate)
+		check(context.Canceled, learns)
+		check(nil, learns)
+		check(nil, learns)
+		tr.coldModels = false
+		check(nil, false)
+		check(ErrModelUnavailable, learns)
 	}
 }
 

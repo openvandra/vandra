@@ -1003,6 +1003,7 @@ func TestResumedEffortWithoutNamedModels(t *testing.T) {
 		{name: "reset", model: "saved", reset: true, want: "high"},
 		{name: "unknown default", model: "saved", reset: true, unknown: true, want: "low"},
 		{name: "ignored reset", model: "saved", reset: true, ignore: true, want: "low"},
+		{name: "ignored after switch", model: "other", ignore: true, want: "low"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -1031,6 +1032,10 @@ func TestResumedEffortWithoutNamedModels(t *testing.T) {
 				wantTurns = 1
 				if err == nil || !strings.Contains(err.Error(), "did not switch to effort") {
 					t.Fatalf("unconfirmed reset: %v", err)
+				}
+				// The model is now current, but its effort is still unconfirmed.
+				if err := next.Turn(ctx(t), s, app.Prompt{Text: "retry"}, &output{}); err == nil || !strings.Contains(err.Error(), "did not switch to effort") {
+					t.Fatalf("retry skipped the failed effort change: %v", err)
 				}
 			} else if err != nil {
 				t.Fatal(err)

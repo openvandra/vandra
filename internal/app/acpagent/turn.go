@@ -344,10 +344,6 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
 		return err
 	}
-	keepEffort := sameModel && p.open.currentWithoutChoices(id, a.ModelOption, s.Model)
-	if keepEffort && !s.ResetEffort {
-		return nil
-	}
 	if s.Effort == "" {
 		if a.EffortOption == "" {
 			return nil
@@ -357,6 +353,10 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 			_, curModel = p.open.optionID(id, a.ModelOption)
 		}
 		effortUncertain := p.open.isEffortUncertain(id, curModel)
+		keepEffort := sameModel && p.open.currentWithoutChoices(id, a.ModelOption, s.Model)
+		if keepEffort && !s.ResetEffort && !effortUncertain {
+			return nil
+		}
 		if !p.open.offers(id, a.EffortOption) && !effortUncertain {
 			return nil
 		}

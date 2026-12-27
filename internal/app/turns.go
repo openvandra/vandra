@@ -39,8 +39,7 @@ type turn struct {
 	limitReset  atomic.Int64
 	homeVersion string
 	agent       Agent
-	// The account catalog at dispatch, to avoid replacing a later refresh.
-	accountModels []*apppb.Model
+	coldModels  bool // no named choices at dispatch
 	// lease holds the generation agent belongs to while the turn runs.
 	lease *lease
 	ref   SessionRef

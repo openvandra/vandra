@@ -49,7 +49,7 @@ func TestFinalReplyClosesStreamBeforeLateChunk(t *testing.T) {
 }
 
 func TestSilentReadForgetsLateReplies(t *testing.T) {
-	for _, method := range []string{"transcript", "read", "account-models", "queued account-models", "stream", "stalled stream"} {
+	for _, method := range []string{"transcript", "read", "models", "account-models", "queued account-models", "stream", "stalled stream"} {
 		t.Run(method, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				c := newConn(nil, io.Discard, nil)
@@ -67,7 +67,7 @@ func TestSilentReadForgetsLateReplies(t *testing.T) {
 						done <- err
 						return
 					}
-					if method == "read" || method == "transcript" {
+					if method == "read" || method == "transcript" || method == "models" {
 						done <- c.call(ctx, method, in, nil)
 						return
 					}
@@ -84,15 +84,30 @@ func TestSilentReadForgetsLateReplies(t *testing.T) {
 				id := c.next.Load()
 				time.Sleep(2 * time.Second)
 				synctest.Wait()
-				if len(c.pending) != 0 || len(c.inbound) != 0 {
-					t.Error("expired read still registered")
+				if len(c.pending) != 0 || len(c.inbound) != 0 || len(done) == 0 {
+					t.Error("expired read still pending")
 				}
 				if method == "queued account-models" {
 					<-c.writing
 					synctest.Wait()
 				}
 				c.chunk([]byte(`{"stream":"1"}`))
-				c.dispatch(&message{ID: &id, Result: []byte("{}")})
+				if method == "models" {
+					// The old reply arrives while the next read is pending on the same connection.
+					var list []*apppb.Model
+					var err error
+					go func() { list, err = (&Plugin{c: c}).Models(t.Context()) }()
+					synctest.Wait()
+					next := c.next.Load()
+					c.dispatch(&message{ID: &id, Result: []byte(`{"models":[{"id":"a"}]}`)})
+					c.dispatch(&message{ID: &next, Result: []byte(`{"models":[{"id":"b"}]}`)})
+					synctest.Wait()
+					if err != nil || len(list) != 1 || list[0].Id != "b" {
+						t.Fatalf("second read: %v, %v", list, err)
+					}
+				} else {
+					c.dispatch(&message{ID: &id, Result: []byte("{}")})
+				}
 				want := context.DeadlineExceeded
 				if method == "stalled stream" {
 					want = errStalled

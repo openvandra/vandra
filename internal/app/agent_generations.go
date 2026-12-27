@@ -50,10 +50,9 @@ type generation struct {
 	// Capture capabilities before registration. A plugin restarting under its
 	// startup lock must not block a refresh command's state transaction.
 	sessionModels SessionModelSource
-	// Coalesce turn reads separately from status and discovery probes.
-	// All three fields below are protected by App.mu.
-	readDefault   bool
-	accountReads  map[accountProbeKey]*accountCatalogRead
+	// Under App.mu, an accountReads entry means a read is running.
+	// Its value says whether another read was requested meanwhile.
+	accountReads  map[accountProbeKey]bool
 	accountProbes map[accountProbeKey]accountProbe
 	// reported says its account has said, once, the uses it permits.
 	reported bool
@@ -97,6 +96,7 @@ func (g *generations) registerLive(o Offered, installation string, owned bool) (
 		Offered: o, Installation: installation, N: 1, owned: owned, canWake: canWake, sessionModels: source,
 		retiring: make(chan struct{}), done: make(chan struct{}),
 		modelPoke: newWaker(), commandPoke: newWaker(),
+		accountReads: make(map[accountProbeKey]bool), accountProbes: make(map[accountProbeKey]accountProbe),
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

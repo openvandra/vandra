@@ -139,19 +139,18 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 }
 
 // Opening a session can fill an empty catalog or disprove a cached choice.
-func (a *App) refreshSessionCatalog(gen *generation, result error) {
-	if gen.sessionModels == nil {
+func (a *App) refreshSessionCatalog(t *turn, result error) {
+	if t.lease == nil || t.pool != nil || t.lease.sessionModels == nil {
 		return
 	}
-	a.mu.Lock()
-	read := errors.Is(result, ErrModelUnavailable) || (!gen.readDefault && !hasNamedModels(a.models[gen.ID]))
-	// A cancelled turn may have stopped before it learned anything.
-	if read && result == nil {
-		gen.readDefault = true
+	cold := t.coldModels && (result == nil || errors.Is(result, context.Canceled))
+	if !cold && !errors.Is(result, ErrModelUnavailable) {
+		return
 	}
-	a.mu.Unlock()
-	if read {
-		gen.modelPoke.wake()
+	if p := t.ref.Provider; p == nil {
+		t.lease.modelPoke.wake()
+	} else if isLocalAgentAccount(p.Kind) {
+		a.refreshAccountCatalog(t.lease.generation, accountProbeKey{p.ID, t.homeVersion})
 	}
 }
 
