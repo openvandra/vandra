@@ -1,12 +1,24 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/openvandra/keywire/go/state"
 )
+
+// readableWorktree is worktreeDirectory for one asked about: of a private
+// one, neither what it holds nor whether it is there is told.
+func (a *App) readableWorktree(ctx context.Context, path string) error {
+	if cleanAbs(path) {
+		if _, err := resolveReadablePath(newPathFilter(ctx, a), path); rejectionCode(err) == "forbidden" {
+			return err
+		}
+	}
+	return worktreeDirectory(path)
+}
 
 func worktreeDirectory(path string) error {
 	if !cleanAbs(path) {

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -64,30 +65,82 @@ func (f filer) queryMember(ctx context.Context, args []byte) ([]byte, error) {
 		dir = s.Cwd
 	}
 	if err := validDir(dir); err != nil {
+		if cleanAbs(dir) && newPathFilter(ctx, f.a).hides(dir) {
+			return nil, pathForbidden()
+		}
 		return nil, err
 	}
+	filter, checked, err := f.a.readableDir(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	d, err := checked.openDir(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	found := newFoundPaths(d.filter, checked.real)
+	found.root = d.root
 	limit := q.GetLimit()
 	if limit == 0 || limit > maxFound {
 		limit = maxFound
 	}
 	rank := newFileRank(q.GetText(), int(limit))
-	partial, err := gitFiles(ctx, dir, filesLimits, rank.add)
+	rank.keep = found.listed
+	partial, err := gitFiles(ctx, checked.real, filesLimits, rank.add)
 	if err != nil && ctx.Err() == nil {
 		rank = newFileRank(q.GetText(), int(limit))
-		partial, err = walkFiles(ctx, dir, filesLimits, rank.add)
+		rank.keep = found.listed
+		partial, err = walkFiles(ctx, d.root.FS(), checked.real, filesLimits, rank.add)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return proto.Marshal(&apppb.FoundFiles{Files: rank.files(), Partial: partial})
+	// The directory, a link in it or a rule can have changed meanwhile.
+	filter, now, err := f.a.readableDir(ctx, checked.path)
+	if err != nil || !checked.same(now) {
+		return nil, pathForbidden()
+	}
+	found = newFoundPaths(filter, checked.real)
+	found.root = d.root
+	files := slices.DeleteFunc(rank.files(), func(file *apppb.FoundFile) bool { return !found.listed(file.GetPath()) })
+	return proto.Marshal(&apppb.FoundFiles{Files: files, Partial: partial})
+}
+
+var errOtherWorkTree = errors.New("the repository keeps its files elsewhere")
+
+// containsDir says whether dir is top or in it.
+func containsDir(top, dir string) bool {
+	want, err := os.Stat(top)
+	if err != nil {
+		return false
+	}
+	for {
+		if st, err := os.Stat(dir); err != nil || os.SameFile(st, want) {
+			return err == nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
 }
 
 // gitFiles lists what git tracks or would track in dir, relative to dir.
-// It fails when dir is not in a work tree or git is missing.
+// It fails when dir is not in a work tree, as when the repository's own
+// configuration puts that elsewhere, or git is missing.
 func gitFiles(ctx context.Context, dir string, limits fileLimits, add func(string)) (bool, error) {
 	r, err := safegit.Open(ctx, dir)
 	if err != nil {
 		return false, err
+	}
+	top, _, err := runGit(ctx, r, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false, err
+	}
+	if !containsDir(filepath.FromSlash(strings.TrimSuffix(string(top), "\n")), dir) {
+		return false, errOtherWorkTree
 	}
 	cmd := r.Command(ctx, "ls-files", "-co", "--exclude-standard", "-z")
 	stdout, err := cmd.StdoutPipe()
@@ -152,15 +205,16 @@ func readGitFiles(ctx context.Context, src io.Reader, limits fileLimits, add fun
 	}
 }
 
-// walkFiles lists the files under dir without git, skipping dependency and
-// build directories and never following a symlinked directory.
-func walkFiles(ctx context.Context, dir string, limits fileLimits, add func(string)) (bool, error) {
+// walkFiles lists the files in tree, which is dir, without git, skipping
+// dependency and build directories and never following a symlinked
+// directory.
+func walkFiles(ctx context.Context, tree fs.FS, dir string, limits fileLimits, add func(string)) (bool, error) {
 	partial, visited := false, 0
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(tree, ".", func(rel string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if path == dir {
+		if rel == "." {
 			return err
 		}
 		if visited >= limits.paths {
@@ -171,11 +225,6 @@ func walkFiles(ctx context.Context, dir string, limits fileLimits, add func(stri
 		if err != nil {
 			return nil
 		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			switch d.Name() {
 			case ".git", "node_modules", ".hg", ".svn", "vendor", "dist", "build", ".venv", "target", "__pycache__":
@@ -188,7 +237,7 @@ func walkFiles(ctx context.Context, dir string, limits fileLimits, add func(stri
 			return nil
 		}
 		if d.Type()&os.ModeSymlink != 0 {
-			if st, err := os.Stat(path); err != nil || st.IsDir() {
+			if st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err != nil || st.IsDir() {
 				return nil
 			}
 		}

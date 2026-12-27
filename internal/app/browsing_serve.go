@@ -445,22 +445,26 @@ func (h browserConsoler) Query(ctx context.Context, peer keywire.Peer, args []by
 	return proto.Marshal(res)
 }
 
-func mediaPage(t *tab, microphone, camera string) (bool, error) {
-	audio, err := readMediaFile(microphone)
-	if err != nil {
-		return false, invalid(err.Error())
+func mediaPage(ctx context.Context, t *tab, microphone, camera string) (bool, error) {
+	var files [2]*mediaFile
+	for i, path := range []string{microphone, camera} {
+		f, err := t.bs.a.readMediaFile(ctx, path)
+		if rejectionCode(err) == "forbidden" {
+			return false, err
+		}
+		if err != nil {
+			return false, invalid(errorText(err))
+		}
+		files[i] = f
 	}
-	video, err := readMediaFile(camera)
-	if err != nil {
-		return false, invalid(err.Error())
-	}
+	audio, video := files[0], files[1]
 	t.setMediaFiles(audio, video)
 	return audio == nil && video == nil, nil
 }
 
 type browserMediar struct{ bs *browsing }
 
-func (h browserMediar) Query(_ context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
+func (h browserMediar) Query(ctx context.Context, peer keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.BrowserMediaRequest
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed browser.media")
@@ -470,7 +474,7 @@ func (h browserMediar) Query(_ context.Context, peer keywire.Peer, args []byte) 
 		return nil, err
 	}
 	h.bs.used()
-	if _, err := mediaPage(t, q.GetMicrophone(), q.GetCamera()); err != nil {
+	if _, err := mediaPage(ctx, t, q.GetMicrophone(), q.GetCamera()); err != nil {
 		return nil, err
 	}
 	return nil, nil

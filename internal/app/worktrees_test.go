@@ -45,7 +45,7 @@ func queryWorktrees(ctx context.Context, path string) (*apppb.Worktrees, error) 
 	if err != nil {
 		return nil, err
 	}
-	b, err := (worktreeLister{}).Query(ctx, keywire.Peer{}, args)
+	b, err := (worktreeLister{&App{Home: os.TempDir()}}).Query(ctx, keywire.Peer{}, args)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func TestWorktreesRejectsBadPaths(t *testing.T) {
 			t.Errorf("worktrees %q: got %v, want %s", path, err, code)
 		}
 	}
-	if _, err := (worktreeLister{}).Query(t.Context(), keywire.Peer{}, []byte{0xff}); err == nil {
+	if _, err := (worktreeLister{&App{Home: os.TempDir()}}).Query(t.Context(), keywire.Peer{}, []byte{0xff}); err == nil {
 		t.Fatal("malformed query accepted")
 	}
 }

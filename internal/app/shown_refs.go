@@ -57,15 +57,21 @@ func (r fileRef) is(f *os.File, info os.FileInfo) bool {
 	return now == r
 }
 
-// still says whether the file at the reference's path is still the file
-// as it was shown.
-func (r fileRef) still() bool {
-	f, info, err := openRegular(r.Path)
+// reopen opens the file a reference is to, if it is still the file as it was
+// shown and may still be read: what is private can change after it is shown.
+func (u uploads) reopen(ctx context.Context, r fileRef) (*os.File, os.FileInfo, error) {
+	_, f, info, err := u.app.openReadable(ctx, r.Path)
 	if err != nil {
-		return false
+		if rejectionCode(err) != "forbidden" {
+			err = gone()
+		}
+		return nil, nil, err
 	}
-	defer func() { _ = f.Close() }()
-	return r.is(f, info)
+	if !r.is(f, info) {
+		_ = f.Close()
+		return nil, nil, gone()
+	}
+	return f, info, nil
 }
 
 func (u uploads) refsDir() string { return filepath.Join(u.dir, "refs") }
@@ -212,18 +218,14 @@ func unprepared() error {
 // openRef opens the file reference id names, if it is prepared and still
 // as it was shown; each chunk is checked against its hash before it is
 // given out.
-func (u uploads) openRef(id string) (state.BlobReader, bool, error) {
+func (u uploads) openRef(ctx context.Context, id string) (state.BlobReader, bool, error) {
 	ref, ok, err := u.readRef(id)
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	f, info, err := openRegular(ref.Path)
+	f, _, err := u.reopen(ctx, ref)
 	if err != nil {
-		return nil, false, gone()
-	}
-	if !ref.is(f, info) {
-		_ = f.Close()
-		return nil, false, gone()
+		return nil, false, err
 	}
 	hashes := u.refHashes(id, blobChunks(uint64(ref.Size)))
 	if hashes == nil {
@@ -255,21 +257,23 @@ func (u uploads) prepareRef(ctx context.Context, id string, progress func(uint64
 	if u.prepared(id, uint64(ref.Size)) {
 		return nil
 	}
-	f, info, err := openRegular(ref.Path)
+	f, _, err := u.reopen(ctx, ref)
 	if err != nil {
-		return gone()
+		return err
 	}
 	defer func() { _ = f.Close() }()
-	if !ref.is(f, info) {
-		return gone()
-	}
 	digest, hashes, err := state.HashBlob(ctx, &countingReader{r: f, read: progress}, uint64(ref.Size), blobChunk)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if after, serr := f.Stat(); serr != nil || !ref.is(f, after) || !ref.still() {
+	if after, serr := f.Stat(); serr != nil || !ref.is(f, after) {
 		return gone()
 	}
+	still, _, serr := u.reopen(ctx, ref)
+	if serr != nil {
+		return serr
+	}
+	_ = still.Close()
 	if err != nil {
 		return err
 	}

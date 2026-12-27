@@ -18,15 +18,15 @@ const (
 	maxBranches    = 500
 )
 
-type worktreeLister struct{}
+type worktreeLister struct{ a *App }
 
-func (worktreeLister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h worktreeLister) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.ListWorktrees
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed worktrees query")
 	}
 	path := q.GetPath()
-	if err := worktreeDirectory(path); err != nil {
+	if err := h.a.readableWorktree(ctx, path); err != nil {
 		return nil, err
 	}
 	ok, err := gitRepository(ctx, path)

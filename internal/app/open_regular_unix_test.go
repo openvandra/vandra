@@ -37,7 +37,7 @@ func TestAPipeInAFilesPlaceIsRefusedWithoutWaiting(t *testing.T) {
 		t.Fatal(err)
 	}
 	notWaiting(t, func() {
-		if _, _, err := u.openRef(strings.TrimPrefix(blob, refPrefix)); rejected(err) != "gone" {
+		if _, _, err := u.openRef(t.Context(), strings.TrimPrefix(blob, refPrefix)); rejected(err) != "gone" {
 			t.Errorf("a pipe read as the file shown: %v", err)
 		}
 		if _, _, err := u.show(ctx, pipe); err == nil {

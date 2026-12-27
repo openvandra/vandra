@@ -45,21 +45,16 @@ var ordinaryQueryArgs = state.DefaultLimits().MaxQueryArgs
 // maxUnlockedCommands bounds the unlocked commands in flight at once.
 const maxUnlockedCommands = 128
 
-// show keeps the file at path for clients to read, returning the blob
-// name the upload is kept under and its size: a copy, if it takes no more
-// than a quarter of the store's budget; else a reference to the file
+// keepShown keeps the file f, opened at path, for clients to read, returning
+// the blob name the upload is kept under and its size: a copy, if it takes
+// no more than a quarter of the store's budget; else a reference to the file
 // where it is, which must stay there, unchanged, to be read: not read
 // until it is prepared where the system tells one file from another,
 // hashed at once where it does not.
-func (u uploads) show(ctx context.Context, path string) (string, int64, error) {
+func (u uploads) keepShown(ctx context.Context, path string, f *os.File, info os.FileInfo) (string, int64, error) {
 	if u.dir == "" {
 		return "", 0, errors.New("this Node keeps no files")
 	}
-	f, info, err := openRegular(path)
-	if err != nil {
-		return "", 0, err
-	}
-	defer func() { _ = f.Close() }()
 	if info.Size() > u.limit/4 {
 		id, err := u.refer(ctx, path, f, info)
 		return refPrefix + id, info.Size(), err

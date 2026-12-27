@@ -20,15 +20,15 @@ const (
 
 // branchReader answers which branch a checkout is on from its HEAD, so a
 // page listing many projects spawns no git for each.
-type branchReader struct{}
+type branchReader struct{ a *App }
 
-func (branchReader) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
+func (h branchReader) Query(ctx context.Context, _ keywire.Peer, args []byte) ([]byte, error) {
 	var q apppb.ReadBranch
 	if err := proto.Unmarshal(args, &q); err != nil {
 		return nil, invalid("malformed branch query")
 	}
 	path := q.GetPath()
-	if err := worktreeDirectory(path); err != nil {
+	if err := h.a.readableWorktree(ctx, path); err != nil {
 		return nil, err
 	}
 	name, err := checkedOut(ctx, path)

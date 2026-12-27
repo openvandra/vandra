@@ -16,7 +16,7 @@ func queryBranch(t *testing.T, path string) (string, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := (branchReader{}).Query(t.Context(), keywire.Peer{}, args)
+	b, err := (branchReader{&App{Home: t.TempDir()}}).Query(t.Context(), keywire.Peer{}, args)
 	if err != nil {
 		return "", err
 	}

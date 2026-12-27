@@ -142,7 +142,7 @@ func TestFilesWalkSkipsDirectoriesAndSymlinks(t *testing.T) {
 		}
 	}
 	var got []string
-	partial, err := walkFiles(t.Context(), dir, filesLimits, func(path string) { got = append(got, path) })
+	partial, err := walkFiles(t.Context(), os.DirFS(dir), dir, filesLimits, func(path string) { got = append(got, path) })
 	if err != nil || partial || !slices.Equal(got, []string{"a.txt", "linked-file", "src/b.txt"}) {
 		t.Fatalf("files = %v, partial = %v, error = %v", got, partial, err)
 	}
@@ -153,7 +153,7 @@ func TestFilesWalkLimits(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, "a/b/kept.txt", "a/b/c/hidden.txt")
 		var got []string
-		partial, err := walkFiles(t.Context(), dir, fileLimits{paths: 100, depth: 2}, func(path string) { got = append(got, path) })
+		partial, err := walkFiles(t.Context(), os.DirFS(dir), dir, fileLimits{paths: 100, depth: 2}, func(path string) { got = append(got, path) })
 		if err != nil || !partial || !slices.Equal(got, []string{"a/b/kept.txt"}) {
 			t.Fatalf("files = %v, partial = %v, error = %v", got, partial, err)
 		}
@@ -162,7 +162,7 @@ func TestFilesWalkLimits(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, "a.txt", "b.txt", "c.txt")
 		var got []string
-		partial, err := walkFiles(t.Context(), dir, fileLimits{paths: 2, depth: 12}, func(path string) { got = append(got, path) })
+		partial, err := walkFiles(t.Context(), os.DirFS(dir), dir, fileLimits{paths: 2, depth: 12}, func(path string) { got = append(got, path) })
 		if err != nil || !partial || !slices.Equal(got, []string{"a.txt", "b.txt"}) {
 			t.Fatalf("files = %v, partial = %v, error = %v", got, partial, err)
 		}
@@ -177,7 +177,7 @@ func TestFilesWalkCancellation(t *testing.T) {
 		if before {
 			cancel()
 		}
-		_, err := walkFiles(ctx, dir, filesLimits, func(string) { cancel() })
+		_, err := walkFiles(ctx, os.DirFS(dir), dir, filesLimits, func(string) { cancel() })
 		cancel()
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled before = %v: %v", before, err)
@@ -197,7 +197,7 @@ func TestFilesWalkSkipsUnreadableDirectory(t *testing.T) {
 		t.Skip("directory permissions are not enforced")
 	}
 	var got []string
-	partial, err := walkFiles(t.Context(), dir, filesLimits, func(path string) { got = append(got, path) })
+	partial, err := walkFiles(t.Context(), os.DirFS(dir), dir, filesLimits, func(path string) { got = append(got, path) })
 	if err != nil || partial || !slices.Equal(got, []string{"visible.txt"}) {
 		t.Fatalf("files = %v, partial = %v, error = %v", got, partial, err)
 	}
