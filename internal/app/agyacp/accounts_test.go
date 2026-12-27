@@ -1188,9 +1188,9 @@ func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
 	realHome := t.TempDir()
 	pluginDir := t.TempDir()
 	id := uri.NewID().String()
-	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{
-		LoginEmail: "alice@example.com",
-	})
+	const email = "alice@example.com"
+	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{LoginEmail: email},
+		fakeLockDirEnv+"="+filepath.Join(pluginDir, "accounts", id))
 
 	// 1) During sign-in: Turn, Compact, AccountDelete, AccountPlanLimits,
 	// external AccountProbe, and a second AccountSignIn all return errAccountBusy.
@@ -1209,6 +1209,8 @@ func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
 		})
 		if err == nil && !res.GetSignedIn() {
 			err = errors.New(res.GetProblem())
+		} else if err == nil && len(res.GetModels()) == 0 {
+			err = errors.New("staging discovery returned no models")
 		}
 		signInDone <- err
 	}()
@@ -1252,12 +1254,21 @@ func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
 	native := <-out.boundCh
 	<-out.liveCh
 
-	if err := a.AccountDelete(ctx(t), id); !errors.Is(err, errAccountBusy) {
-		t.Fatalf("AccountDelete during running turn = %v, want errAccountBusy", err)
+	peer, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{LoginEmail: email})
+	wantBusy := func(writer *Agent) {
+		t.Helper()
+		// Shorter than the read lock timeout. Writers must fail immediately.
+		caller, cancel := context.WithTimeout(ctx(t), 500*time.Millisecond)
+		defer cancel()
+		if _, err := writer.AccountSignIn(caller, id, email, fakeCode); !errors.Is(err, errAccountBusy) {
+			t.Fatalf("sign-in during an account operation = %v, want busy", err)
+		}
+		if err := writer.AccountDelete(caller, id); !errors.Is(err, errAccountBusy) {
+			t.Fatalf("delete during an account operation = %v, want busy", err)
+		}
 	}
-	if _, err := a.AccountSignIn(ctx(t), id, "alice@example.com", func(context.Context, app.SignInChallenge) (string, error) { return "", nil }); !errors.Is(err, errAccountBusy) {
-		t.Fatalf("AccountSignIn during running turn = %v, want errAccountBusy", err)
-	}
+	wantBusy(a)
+	wantBusy(peer)
 	// Active added account SetPermission succeeds on itself (not default).
 	if err := a.SetPermission(ctx(t), app.SessionRef{ID: "busy-turn", Native: native, Permission: "plan", Provider: accountProvider(id)}); err != nil {
 		t.Fatalf("SetPermission on active added account failed: %v", err)
@@ -1268,6 +1279,26 @@ func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
 	}
 	if err := <-turnDone; err != nil {
 		t.Fatalf("running turn was disturbed: %v", err)
+	}
+
+	// Check contention inside the plan read, before the usage child starts.
+	rt, err := a.existingRuntime(ref.Provider)
+	if err != nil || rt == nil {
+		t.Fatalf("missing runtime after turn: %v", err)
+	}
+	rt.plan.Skip = func() bool {
+		wantBusy(peer)
+		return false
+	}
+	if windows, err := a.AccountPlanLimits(ctx(t), ref.Provider, false); err != nil || len(windows) == 0 {
+		t.Fatalf("usage failed: %v", err)
+	}
+	// The idle ACP process must not keep the account locked.
+	if res, err := peer.AccountSignIn(ctx(t), id, email, fakeCode); err != nil || !res.GetSignedIn() {
+		t.Fatalf("sign-in after account operations = %v, %s", err, res.GetProblem())
+	}
+	if err := peer.AccountDelete(ctx(t), id); err != nil {
+		t.Fatalf("delete after account operations = %v", err)
 	}
 
 	// 3) Detached holder left after restart (BEFORE Reattach): AccountDelete and
@@ -1331,7 +1362,7 @@ func TestAccountOperationMutualExclusionAndHeldBusy(t *testing.T) {
 func TestConcurrentReadersShareOneRuntime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, _ := newTestAgent(t, t.TempDir(), t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{})
-		p := accountProvider(uri.NewID().String())
+		id := uri.NewID().String()
 		release := make(chan struct{})
 		var starts atomic.Int32
 		a.onBeforeInit = func(string) {
@@ -1342,7 +1373,8 @@ func TestConcurrentReadersShareOneRuntime(t *testing.T) {
 		results := make(chan *accountRuntime, 2)
 		for range 2 {
 			go func() {
-				rt, err := a.runtimeFor(caller, p)
+				rt, lock, err := a.runtimeFor(caller, id, true)
+				defer releaseAccount(lock)
 				if err != nil {
 					t.Errorf("runtime lookup failed: %v", err)
 				}
@@ -1364,70 +1396,25 @@ func TestDeleteInterleavedWithRuntimeInitAndDetachWithSignIn(t *testing.T) {
 	id := uri.NewID().String()
 	a, _ := newTestAgent(t, pluginDir, realHome, fakeOptions(t, googleTier), fakeCLIConfig{})
 
-	// Interleave runtimeFor with AccountDelete using channels (zero sleeps).
-	initEntered := make(chan struct{})
-	releaseInit := make(chan struct{})
-	a.onBeforeInit = func(got string) {
-		if got == id {
-			close(initEntered)
-			<-releaseInit
+	a.onBeforeInit = func(id string) {
+		if err := a.AccountDelete(ctx(t), id); !errors.Is(err, errAccountBusy) {
+			t.Fatalf("delete during initialization = %v, want busy", err)
 		}
 	}
-
-	initErrCh := make(chan error, 1)
-	go func() {
-		_, err := a.runtimeFor(ctx(t), accountProvider(id))
-		initErrCh <- err
-	}()
-	<-initEntered
-
-	// Start AccountDelete while init is in progress; it sets deleting[id]=true
-	// and waits for the directory lock before removing the directory.
-	delEnteredRemove := make(chan struct{})
-	releaseDelete := make(chan struct{})
-	a.onBeforeDeleteRemove = func(got string) {
-		if got == id {
-			close(delEnteredRemove)
-			<-releaseDelete
+	_, lock, err := a.runtimeFor(ctx(t), id, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseAccount(lock)
+	a.onBeforeDeleteRemove = func(id string) {
+		if _, _, err := a.runtimeFor(ctx(t), id, true); !errors.Is(err, errAccountBusy) {
+			t.Fatalf("runtime lookup during removal = %v, want busy", err)
 		}
 	}
-	delErrCh := make(chan error, 1)
-	go func() {
-		delErrCh <- a.AccountDelete(ctx(t), id)
-	}()
-
-	// Wait until AccountDelete sets deleting[id]=true so init observes it.
-	deadline := time.Now().Add(4 * time.Second)
-	for {
-		a.mu.Lock()
-		del := a.deleting[id]
-		a.mu.Unlock()
-		if del {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("AccountDelete never set deleting flag")
-		}
-		time.Sleep(time.Millisecond)
+	if err := a.AccountDelete(ctx(t), id); err != nil {
+		t.Fatal(err)
 	}
-	close(releaseInit)
-
-	if err := <-initErrCh; !errors.Is(err, errAccountBusy) {
-		t.Fatalf("init racing with delete returned %v, want errAccountBusy", err)
-	}
-	// While delete is mid-removal, a new runtimeFor must be rejected busy.
-	<-delEnteredRemove
-	if _, err := a.runtimeFor(ctx(t), accountProvider(id)); !errors.Is(err, errAccountBusy) {
-		t.Fatalf("runtimeFor during delete removal = %v, want errAccountBusy", err)
-	}
-	close(releaseDelete)
-	if err := <-delErrCh; err != nil {
-		t.Fatalf("AccountDelete failed: %v", err)
-	}
-	a.mu.Lock()
-	_, reinserted := a.accounts[id]
-	a.mu.Unlock()
-	if reinserted {
+	if rt, err := a.existingRuntime(accountProvider(id)); err != nil || rt != nil {
 		t.Fatal("runtime was reinserted into a deleted account")
 	}
 
@@ -1461,7 +1448,7 @@ func TestDeleteInterleavedWithRuntimeInitAndDetachWithSignIn(t *testing.T) {
 	}
 	<-siDone
 	<-turnDone
-	if _, err := a2.runtimeFor(ctx(t), accountProvider(uri.NewID().String())); err == nil {
+	if _, _, err := a2.runtimeFor(ctx(t), uri.NewID().String(), true); err == nil {
 		t.Fatal("runtimeFor succeeded after Detach")
 	}
 }
@@ -1774,7 +1761,7 @@ func TestAccountSignInAcrossPluginGenerations(t *testing.T) {
 		}
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		if _, err := other.runtimeFor(canceled, accountProvider(id)); !errors.Is(err, context.Canceled) {
+		if _, _, err := other.runtimeFor(canceled, id, true); !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled runtime wait = %v", err)
 		}
 		if err := other.AccountDelete(ctx, id); !errors.Is(err, errAccountBusy) {

@@ -424,6 +424,18 @@ func (a *App) providerSignIn(ctx context.Context, _ keywire.Peer, payload []byte
 // ValidProviderSignInURL restricts local account links to Google's HTTPS
 // origin, including when opened by a browser or printed in a terminal.
 func ValidProviderSignInURL(raw string) bool {
+	return ValidProviderVerificationURL(raw, "")
+}
+
+var (
+	fieldSeparators = strings.NewReplacer("_", "", "-", "")
+	callbackCode    = regexp.MustCompile(`(?i)[?#&]code=([^&#]*)`)
+	escapedOctet    = regexp.MustCompile(`%[[:xdigit:]]{2}`)
+)
+
+// ValidProviderVerificationURL also excludes credentials echoed by the
+// login process. The reply may be a code or a complete callback URL.
+func ValidProviderVerificationURL(raw, submitted string) bool {
 	if len(raw) > maxSignInURL || !strings.HasPrefix(raw, "https://accounts.google.com/") || !utf8.ValidString(raw) {
 		return false
 	}
@@ -432,21 +444,7 @@ func ValidProviderSignInURL(raw string) bool {
 			return false
 		}
 	}
-	_, err := url.Parse(raw)
-	return err == nil
-}
-
-var (
-	credentialField = regexp.MustCompile(`(?i)[?#&;](?:code|(?:auth|authorization|device|user)[_-]?code|` +
-		`token|(?:access|refresh|id|oauth|auth|bearer|session)[_-]?token|code_verifier|client_secret|api_key)(?:[=&#;]|$)`)
-	callbackCode = regexp.MustCompile(`(?i)[?#&]code=([^&#]*)`)
-	escapedOctet = regexp.MustCompile(`%[[:xdigit:]]{2}`)
-)
-
-// ValidProviderVerificationURL also excludes credentials echoed by the
-// login process. The reply may be a code or a complete callback URL.
-func ValidProviderVerificationURL(raw, submitted string) bool {
-	if !ValidProviderSignInURL(raw) {
+	if _, err := url.Parse(raw); err != nil {
 		return false
 	}
 	if match := callbackCode.FindStringSubmatch(submitted); match != nil {
@@ -461,8 +459,17 @@ func ValidProviderVerificationURL(raw, submitted string) bool {
 	// A continuation parameter can itself contain an escaped callback.
 	// Reject deeper nesting instead of repeatedly decoding untrusted input.
 	for range 4 {
-		if credentialField.MatchString(raw) || code != "" && (strings.Contains(raw, code) || strings.Contains(raw, submitted)) {
+		if code != "" && (strings.Contains(raw, code) || strings.Contains(raw, submitted)) {
 			return false
+		}
+		for field := range strings.FieldsFuncSeq(raw, func(r rune) bool { return strings.ContainsRune("?#&;", r) }) {
+			name, _, _ := strings.Cut(field, "=")
+			switch fieldSeparators.Replace(strings.ToLower(name)) {
+			case "code", "authcode", "authorizationcode", "devicecode", "usercode", "codeverifier",
+				"token", "accesstoken", "refreshtoken", "idtoken", "oauthtoken", "authtoken",
+				"bearertoken", "sessiontoken", "clientsecret", "apikey", "password", "passwd":
+				return false
+			}
 		}
 		if !escapedOctet.MatchString(raw) {
 			return true

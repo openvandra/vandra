@@ -39,10 +39,11 @@ func (a *Agent) Turn(ctx context.Context, s app.SessionRef, p app.Prompt, out ap
 			return errors.New("agy-acp: session does not belong to this account")
 		}
 	}
-	rt, err := a.runtimeFor(ctx, s.Provider)
+	rt, lock, err := a.runtimeFor(ctx, id, true)
 	if err != nil {
 		return err
 	}
+	defer releaseAccount(lock)
 	rt.cancelIdleReap()
 	return classifyTurnError(rt.id, rt.acp.Turn(ctx, s, p, out))
 }

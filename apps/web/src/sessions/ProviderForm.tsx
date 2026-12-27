@@ -507,7 +507,7 @@ export function ProviderForm({
                         ? t("agents.signInFailed", { problem: signIn.state.problem })
                         : t("providers.signInFailedGeneric")}
                     </PrivateError>
-                    <SignInLink url={signIn.state.verificationUrl} />
+                    <SignInLink kind="verification" url={signIn.state.verificationUrl} />
                     <div>
                       <Button type="button" size="sm" variant="ghost" onClick={signIn.cancel}>
                         {t("dialog.cancel")}
@@ -526,7 +526,7 @@ export function ProviderForm({
                 ) : (
                   <>
                     <p className="text-muted-foreground text-xs">{t("providers.signInStepOpen")}</p>
-                    <SignInLink url={signIn.state.challenge?.url} />
+                    <SignInLink kind="challenge" url={signIn.state.challenge?.url} />
                     <div className="flex flex-wrap items-center gap-2">
                       <Input
                         id="provider-signin-code"
@@ -656,9 +656,15 @@ export function ProviderForm({
   );
 }
 
-function SignInLink({ url }: { url: string | undefined }) {
+function SignInLink({
+  url,
+  kind,
+}: {
+  url: string | undefined;
+  kind: "challenge" | "verification";
+}) {
   if (useMasking() || !url) return null;
-  const link = providerAccountLink(url);
+  const link = providerAccountLink(url, kind);
   if (!link) return null;
   return (
     <a

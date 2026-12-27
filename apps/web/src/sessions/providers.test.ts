@@ -52,9 +52,13 @@ const other = create(ProviderSchema, {
 });
 const account = create(ProviderSchema, { id: "a", name: "Max", kind: ProviderKind.ACCOUNT });
 
-it("accepts only bounded Google account links for sign-in and verification", () => {
+it("allows other HTTPS providers for challenges but only Google for verification", () => {
+  const challenge = "https://login.example.org/authorize?response_type=code";
+  expect(providerAccountLink(challenge, "challenge")?.href).toBe(challenge);
+  expect(providerAccountLink(challenge, "verification")).toBeUndefined();
+  expect(providerAccountLink("javascript:alert(1)", "challenge")).toBeUndefined();
   const url = "https://accounts.google.com/v3/signin/continue?state=synthetic&step=2";
-  expect(providerAccountLink(url)?.href).toBe(url);
+  expect(providerAccountLink(url, "verification")?.href).toBe(url);
   for (const unsafe of [
     "http://accounts.google.com/",
     "https://accounts.google.com.example.org/",
@@ -62,10 +66,10 @@ it("accepts only bounded Google account links for sign-in and verification", () 
     "https://accounts.google.com:443/",
     "https://example.org@accounts.google.com/",
     "https://accounts.google.com\\@example.org/",
-    url + "\n",
+    `${url}\n`,
     url + "é".repeat(1024),
   ]) {
-    expect(providerAccountLink(unsafe)).toBeUndefined();
+    expect(providerAccountLink(unsafe, "verification")).toBeUndefined();
   }
 });
 

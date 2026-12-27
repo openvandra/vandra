@@ -190,11 +190,12 @@ func (a *Agent) startProc(ctx context.Context) (*acp.Process, error) {
 		env = os.Environ()
 	}
 	spec := agentprocess.Spec{
-		Socket: socket,
-		Name:   a.cfg.Command.Path,
-		Args:   a.cfg.Command.Args,
-		Env:    env,
-		Dir:    a.cfg.Command.Dir,
+		Socket:     socket,
+		Name:       a.cfg.Command.Path,
+		Args:       a.cfg.Command.Args,
+		Env:        env,
+		Dir:        a.cfg.Command.Dir,
+		ExtraFiles: a.cfg.ExtraFiles,
 	}
 	return acp.StartHeld(ctx, a.cfg.Holder, spec, a, acp.ConnOptions{DetachErr: app.ErrDetached})
 }

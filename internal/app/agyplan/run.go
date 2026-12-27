@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"runtime"
 	"time"
 
@@ -34,16 +35,17 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-// run runs path with args, never through a shell, in dir with env (nil
+// run asks agy for usage, never through a shell, in dir with env (nil
 // the plugin's), and returns its standard output; it and what it started
 // are killed when ctx ends. Its standard error is discarded.
-func run(ctx context.Context, path, dir string, env []string, args ...string) ([]byte, error) {
-	cmd, err := agentprocess.Command(path, args...)
+func run(ctx context.Context, path, dir string, env []string, extraFiles []*os.File) ([]byte, error) {
+	cmd, err := agentprocess.Command(path, "usage", "--json")
 	if err != nil {
 		return nil, errMissing
 	}
 	out := &capped{}
 	cmd.Dir, cmd.Env, cmd.Stdout = dir, env, out
+	cmd.ExtraFiles = extraFiles
 	// Something it started that keeps its output open does not hold the run.
 	cmd.WaitDelay = time.Second
 	// Linux ties agy to the thread that starts it: held to this goroutine

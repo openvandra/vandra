@@ -58,6 +58,7 @@ var (
 
 // Spec is what a holder runs, and where it serves.
 type Spec struct {
+	ExtraFiles    []*os.File `json:"-"` // In-process holders only.
 	DiscardStderr bool
 	Terminal      bool            `json:"terminal,omitempty"`
 	Socket        string          `json:"socket"`
@@ -279,6 +280,7 @@ func startHeld(s Spec) (*holder, io.ReadCloser, error) {
 		return nil, nil, err
 	}
 	cmd.Dir, cmd.Env = s.Dir, s.Env
+	cmd.ExtraFiles = s.ExtraFiles
 	if !s.DiscardStderr {
 		cmd.Stderr = stderr
 	}

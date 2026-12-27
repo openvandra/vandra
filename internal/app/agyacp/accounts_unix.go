@@ -73,39 +73,40 @@ func (a *Agent) AgentAccounts() bool { return true }
 // AccountPlanLimits reads the plan usage of the account named by p (or the
 // default login when p is nil).
 func (a *Agent) AccountPlanLimits(ctx context.Context, p *app.Provider, afterTurn bool) ([]*apppb.LimitWindow, error) {
-	rt, err := a.runtimeFor(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	return rt.plan.PlanLimits(ctx, afterTurn)
-}
-
-func (a *Agent) runtimeFor(ctx context.Context, p *app.Provider) (*accountRuntime, error) {
-	return a.providerRuntime(ctx, p, true)
-}
-
-func (a *Agent) runtimeForReattach(ctx context.Context, p *app.Provider) (*accountRuntime, error) {
-	// Do not recreate a deleted account directory on reattach.
-	return a.providerRuntime(ctx, p, false)
-}
-
-func (a *Agent) providerRuntime(ctx context.Context, p *app.Provider, create bool) (*accountRuntime, error) {
 	id, err := accountIDOf(p)
 	if err != nil {
 		return nil, err
 	}
 	if id == "" {
-		return a.defaultRT, nil
+		return a.PlanLimits(ctx, afterTurn)
 	}
-	lock, _, err := a.beginAccountRead(ctx, id, create)
+	rt, lock, err := a.runtimeFor(ctx, id, true)
 	if err != nil {
 		return nil, err
 	}
-	if lock == nil {
-		return nil, app.ErrNoTurn
+	defer releaseAccount(lock)
+	return rt.plan.PlanLimits(ctx, afterTurn, lock)
+}
+
+// The caller holds the shared lock through the operation, including when
+// the runtime was cached. Reattachment must not recreate a deleted account.
+func (a *Agent) runtimeFor(ctx context.Context, id string, create bool) (*accountRuntime, *os.File, error) {
+	if id == "" {
+		return a.defaultRT, nil, nil
 	}
-	defer func() { _ = lock.Close() }()
-	return a.runtimeLocked(ctx, id)
+	lock, _, err := a.beginAccountRead(ctx, id, create)
+	if err != nil {
+		return nil, nil, err
+	}
+	if lock == nil {
+		return nil, nil, app.ErrNoTurn
+	}
+	rt, err := a.runtimeLocked(ctx, id)
+	if err != nil {
+		releaseAccount(lock)
+		return nil, nil, err
+	}
+	return rt, lock, nil
 }
 
 // Status can refresh credentials too. A probe must lock even when no
@@ -123,7 +124,7 @@ func (a *Agent) beginAccountRead(ctx context.Context, id string, create bool) (*
 		a.mu.Unlock()
 		return nil, false, errAccountBusy
 	}
-	// Finish creating the directory before deletion can start waiting on it.
+	// Finish creating the directory before deletion can try to lock it.
 	var err error
 	exists := true
 	if create {
@@ -136,7 +137,7 @@ func (a *Agent) beginAccountRead(ctx context.Context, id string, create bool) (*
 		return nil, false, err
 	}
 	dir := filepath.Join(a.dir, "accounts", id)
-	lock, err := lockAccountDir(ctx, dir, syscall.LOCK_SH)
+	lock, err := lockAccountRead(ctx, dir)
 	if err != nil {
 		return nil, false, err
 	}
@@ -193,14 +194,10 @@ func (a *Agent) runtimeLocked(ctx context.Context, id string) (*accountRuntime, 
 		return nil, err
 	}
 	a.mu.Lock()
-	if a.closed || a.deleting[id] {
-		closed := a.closed
+	if a.closed {
 		a.mu.Unlock()
 		rt.close()
-		if closed {
-			return nil, errors.New("agy-acp: agent is closed")
-		}
-		return nil, errAccountBusy
+		return nil, errors.New("agy-acp: agent is closed")
 	}
 	a.accounts[id] = rt
 	a.mu.Unlock()
@@ -227,18 +224,16 @@ func (a *Agent) AccountProbe(ctx context.Context, id string, discover bool) (*ap
 	if err != nil {
 		return nil, err
 	}
-	if lock != nil {
-		defer func() { _ = lock.Close() }()
-	}
+	defer releaseAccount(lock)
 	if !ready {
 		return a.signedOut(id), nil
 	}
-	return a.probeLocked(ctx, id, discover)
+	return a.probeLocked(ctx, id, lock, discover)
 }
 
-func (a *Agent) probeLocked(ctx context.Context, id string, discover bool) (*apppb.PluginAccountProbeResult, error) {
-	dir := filepath.Join(a.dir, "accounts", id)
-	email, signedIn, err := a.runStatus(ctx, dir, a.accountEnv(filepath.Join(dir, "home"), ""))
+func (a *Agent) probeLocked(ctx context.Context, id string, lock *os.File, discover bool) (*apppb.PluginAccountProbeResult, error) {
+	dir := lock.Name()
+	email, signedIn, err := a.runStatus(ctx, dir, a.accountEnv(filepath.Join(dir, "home"), ""), lock)
 	if err != nil {
 		return nil, err
 	}
@@ -301,8 +296,7 @@ func (a *Agent) AccountSignIn(
 		a.mu.Unlock()
 		return nil, errors.New("agy-acp: agent is closed")
 	}
-	rt := a.accounts[providerID]
-	if a.signing[providerID] != nil || a.deleting[providerID] || rt != nil && rt.acp.Busy() {
+	if a.signing[providerID] != nil || a.deleting[providerID] {
 		a.mu.Unlock()
 		return nil, errAccountBusy
 	}
@@ -318,24 +312,26 @@ func (a *Agent) AccountSignIn(
 		a.signInWG.Done()
 	}()
 
-	// Refuse sign-in if an earlier Node left an unclaimed running turn on this account.
-	if acpagent.HasHeldTurn(signCtx, a.cfg.Holds, a.holdKey(providerID), providerID) {
-		return nil, errAccountBusy
+	if signCtx.Err() != nil {
+		return signInProblem(signCtx, nil), nil
 	}
-
 	acctDir, err := ensureDirChain(a.dir, "accounts", providerID)
 	if err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
 	}
 	// Keep staging, verification, rollback and deferred cleanup under one lock.
-	lock, err := lockAccountDir(signCtx, acctDir, syscall.LOCK_EX)
+	lock, err := tryAccountLock(acctDir, syscall.LOCK_EX)
 	if errors.Is(err, errAccountBusy) {
 		return nil, err
 	}
 	if err != nil {
 		return signInProblem(signCtx, err), nil
 	}
-	defer func() { _ = lock.Close() }()
+	defer releaseAccount(lock)
+	if a.accountInUse(signCtx, providerID) {
+		return nil, errAccountBusy
+	}
+
 	settings, err := recoverLogin(lock)
 	if err != nil {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInFailed}, nil
@@ -382,7 +378,7 @@ func (a *Agent) AccountSignIn(
 	}
 
 	// Pre-check 2: fresh isolated HOME must not report signed in.
-	_, isoSignedIn, err := a.runStatus(signCtx, stagingDir, stagingEnv)
+	_, isoSignedIn, err := a.runStatus(signCtx, stagingDir, stagingEnv, lock)
 	if err != nil {
 		return signInProblem(signCtx, err), nil
 	}
@@ -401,7 +397,7 @@ func (a *Agent) AccountSignIn(
 	}
 
 	// Post-check 2: staging HOME must now report signed in.
-	newEmail, stagingSignedIn, err := a.runStatus(signCtx, stagingDir, stagingEnv)
+	newEmail, stagingSignedIn, err := a.runStatus(signCtx, stagingDir, stagingEnv, lock)
 	if err != nil {
 		return signInProblem(signCtx, err), nil
 	}
@@ -429,7 +425,7 @@ func (a *Agent) AccountSignIn(
 	if !loginReady(stagingDir) {
 		return &apppb.PluginAccountSignInResult{Problem: errSignInNoCredFile}, nil
 	}
-	stagedAcct, stagedRestrictions, stagedModels, stageProblem := a.probeStaging(signCtx, stagingDir, stagingHome, stagingSettings, stagingEnv, newEmail)
+	stagedAcct, stagedRestrictions, stagedModels, stageProblem := a.probeStaging(signCtx, lock, stagingDir, stagingHome, stagingSettings, stagingEnv, newEmail)
 	if stageProblem != "" {
 		return &apppb.PluginAccountSignInResult{Problem: stageProblem}, nil
 	}
@@ -440,20 +436,12 @@ func (a *Agent) AccountSignIn(
 		a.mu.Unlock()
 		return &apppb.PluginAccountSignInResult{Problem: errSignInCanceled}, nil
 	}
-	if a.deleting[providerID] {
-		a.mu.Unlock()
-		return nil, errAccountBusy
-	}
-	if rt := a.accounts[providerID]; rt != nil && rt.acp.Busy() {
-		a.mu.Unlock()
-		return nil, errAccountBusy
-	}
 	a.mu.Unlock()
-	if acpagent.HasHeldTurn(signCtx, a.cfg.Holds, a.holdKey(providerID), providerID) {
+	if a.accountInUse(signCtx, providerID) {
 		return nil, errAccountBusy
 	}
 
-	postRes, problem := a.installLogin(signCtx, providerID, acctDir, stagingName, newEmail)
+	postRes, problem := a.installLogin(signCtx, providerID, lock, stagingName, newEmail)
 	if problem != "" {
 		return &apppb.PluginAccountSignInResult{Problem: problem}, nil
 	}
@@ -485,6 +473,7 @@ func (a *Agent) AccountSignIn(
 // models before committing the new token.
 func (a *Agent) probeStaging(
 	ctx context.Context,
+	lock *os.File,
 	stagingDir, stagingHome, stagingSettings string,
 	stagingEnv []string,
 	email string,
@@ -500,6 +489,7 @@ func (a *Agent) probeStaging(
 		filepath.Join(stagingDir, accountKeptFile),
 		"",
 		false,
+		lock,
 	)
 	if err != nil {
 		return nil, nil, nil, errSignInFailed
@@ -646,35 +636,26 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 		a.mu.Unlock()
 	}()
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	accountsDir := filepath.Join(a.dir, "accounts")
 	exists, err := verifyRealDirChain(a.dir, "accounts", providerID)
 	if err != nil {
 		return err
 	}
 	if exists {
-		lock, err := lockAccountDir(ctx, filepath.Join(accountsDir, providerID), syscall.LOCK_EX)
+		lock, err := tryAccountLock(filepath.Join(accountsDir, providerID), syscall.LOCK_EX)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = lock.Close() }()
+		defer releaseAccount(lock)
 	}
 
-	if acpagent.HasHeldTurn(ctx, a.cfg.Holds, a.holdKey(providerID), providerID) {
+	if a.accountInUse(ctx, providerID) {
 		return errAccountBusy
 	}
-
-	a.mu.Lock()
-	rt := a.accounts[providerID]
-	if rt != nil && rt.acp.Busy() {
-		a.mu.Unlock()
-		return errAccountBusy
-	}
-	delete(a.accounts, providerID)
-	a.mu.Unlock()
-
-	if rt != nil {
-		rt.close()
-	}
+	a.dropRuntime(providerID)
 	if !exists {
 		return nil
 	}
@@ -689,6 +670,15 @@ func (a *Agent) AccountDelete(ctx context.Context, providerID string) error {
 	}
 	defer func() { _ = root.Close() }()
 	return root.RemoveAll(providerID)
+}
+
+// Check after trying the exclusive lock so a writer never waits for an
+// active ACP startup. A detached turn can outlive its plugin's lock.
+func (a *Agent) accountInUse(ctx context.Context, id string) bool {
+	a.mu.Lock()
+	rt := a.accounts[id]
+	a.mu.Unlock()
+	return rt != nil && rt.acp.Busy() || acpagent.HasHeldTurn(ctx, a.cfg.Holds, a.holdKey(id), id)
 }
 
 func (a *Agent) dropRuntime(providerID string) {
@@ -708,7 +698,7 @@ func (a *Agent) defaultStatusEnv() []string {
 	return os.Environ()
 }
 
-func (a *Agent) runStatus(ctx context.Context, dir string, env []string) (email string, signedIn bool, err error) {
+func (a *Agent) runStatus(ctx context.Context, dir string, env []string, extraFiles ...*os.File) (email string, signedIn bool, err error) {
 	timeout := a.statusTimeout
 	if timeout <= 0 {
 		timeout = 10 * time.Second
@@ -724,6 +714,7 @@ func (a *Agent) runStatus(ctx context.Context, dir string, env []string) (email 
 	out.max = maxStatusOutput
 	cmd.Dir = dir
 	cmd.Env = env
+	cmd.ExtraFiles = extraFiles
 	cmd.Stdout = &out
 	cmd.Stderr = io.Discard
 	cmd.WaitDelay = time.Second

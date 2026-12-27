@@ -19,8 +19,9 @@ func loginReady(dir string) bool {
 	return err == nil && ok
 }
 
-func (a *Agent) installLogin(ctx context.Context, id, dir, staging, email string) (*apppb.PluginAccountProbeResult, string) {
+func (a *Agent) installLogin(ctx context.Context, id string, lock *os.File, staging, email string) (*apppb.PluginAccountProbeResult, string) {
 	a.dropRuntime(id)
+	dir := lock.Name()
 	target, err := ensureDirChain(dir, "home", ".gemini", "antigravity-cli")
 	if err != nil {
 		return nil, errSignInFailed
@@ -83,7 +84,7 @@ func (a *Agent) installLogin(ctx context.Context, id, dir, staging, email string
 	if ctx.Err() != nil || !loginReady(dir) {
 		return rollback()
 	}
-	result, err := a.probeLocked(ctx, id, false)
+	result, err := a.probeLocked(ctx, id, lock, false)
 	if err != nil || result.GetSignedOut() || !strings.EqualFold(email, result.GetAccount().GetEmail()) || ctx.Err() != nil {
 		return rollback()
 	}

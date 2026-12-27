@@ -152,10 +152,19 @@ export const providerReach = (node: string | undefined, masked = false): string 
 export const providerLabel = (name: string, machine: boolean, masked: boolean) =>
   masked ? (machine ? placeholder : maskText(name)) : name;
 
-export function providerAccountLink(raw: string): URL | undefined {
-  if (!raw.startsWith("https://accounts.google.com/") || /[\s\\\p{Cc}\p{Cf}]/u.test(raw)) return;
+export function providerAccountLink(
+  raw: string,
+  kind: "challenge" | "verification",
+): URL | undefined {
+  if (kind === "verification" && !raw.startsWith("https://accounts.google.com/")) return;
+  if (!/^https:\/\//i.test(raw) || /[\s\\\p{Cc}\p{Cf}]/u.test(raw)) return;
   if (raw.length > 2048 || new TextEncoder().encode(raw).length > 2048) return;
-  return new URL(raw);
+  try {
+    const link = new URL(raw);
+    return link.username || link.password ? undefined : link;
+  } catch {
+    return undefined;
+  }
 }
 
 // everyAgent is each agent the Network's machines run, once: the

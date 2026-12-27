@@ -47,12 +47,12 @@ func tryAccountLock(dir string, mode int) (*os.File, error) {
 	return f, nil
 }
 
-func lockAccountDir(ctx context.Context, dir string, mode int) (*os.File, error) {
+func lockAccountRead(ctx context.Context, dir string) (*os.File, error) {
 	limit, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	for limit.Err() == nil {
-		lock, err := tryAccountLock(dir, mode)
-		if err == nil && mode == syscall.LOCK_SH {
+		lock, err := tryAccountLock(dir, syscall.LOCK_SH)
+		if err == nil {
 			err = checkAccountRead(lock)
 			if err == nil {
 				return lock, nil

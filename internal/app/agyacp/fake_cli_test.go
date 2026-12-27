@@ -13,6 +13,7 @@ import (
 
 const (
 	fakeCLIEnv      = "VANDRA_FAKE_AGY_CLI"
+	fakeLockDirEnv  = "VANDRA_FAKE_ACCOUNT_LOCK"
 	fakeStartLogEnv = "VANDRA_FAKE_START_LOG"
 	fakeDBusDialEnv = "VANDRA_FAKE_DBUS_DIAL"
 )
@@ -52,6 +53,20 @@ func maybeRunFakeHelpers() bool {
 	}
 	if len(os.Args) < 2 {
 		return false
+	}
+	if dir := os.Getenv(fakeLockDirEnv); dir != "" {
+		home := os.Getenv("HOME")
+		status := os.Args[1] == "login" && len(os.Args) > 2 && os.Args[2] == "--status"
+		discovery := os.Args[1] == "acp" && filepath.Dir(home) != dir
+		if strings.HasPrefix(home, dir+string(os.PathSeparator)) && (status || discovery || os.Args[1] == "usage") {
+			// ExtraFiles starts at descriptor 3 in the child.
+			lock := os.NewFile(3, "account")
+			got, err := lock.Stat()
+			want, statErr := os.Stat(dir)
+			if err != nil || statErr != nil || !os.SameFile(got, want) {
+				os.Exit(1)
+			}
+		}
 	}
 	switch os.Args[1] {
 	case "login":
