@@ -573,6 +573,11 @@ func (a *Agent) transferSessionLocked(ctx context.Context, native, fromID, toID,
 		}
 		return err
 	}
+	if _, err := srcRoot.Lstat(filepath.FromSlash(dbRel + "-journal")); err == nil {
+		return errors.New("agy-acp: session database has an active rollback journal; refusing transfer")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	for _, suf := range []string{"-wal", "-shm"} {
 		if _, err := statRealRegular(srcRoot, filepath.FromSlash(dbRel+suf)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -621,14 +626,14 @@ func (a *Agent) transferSessionLocked(ctx context.Context, native, fromID, toID,
 		return err
 	}
 
-	_, srcSnap, stagedHashes, err := a.scanSession(ctx, srcRoot, srcDir, native, stageAbs, filepath.Join(stageAbs, ".scratch"))
+	_, srcSnap, stagedHashes, err := a.scanSession(ctx, srcRoot, native, stageAbs, filepath.Join(stageAbs, ".scratch"))
 	_ = os.RemoveAll(filepath.Join(stageAbs, ".scratch"))
 	if err != nil {
 		return err
 	}
 
 	installedSnap := sessionSnapshot{DBHash: srcSnap.DBHash, AnnHash: srcSnap.AnnHash, BrainFiles: maps.Clone(srcSnap.BrainFiles)}
-	hasDst, dstSnap, dstRawHashes, err := a.scanSession(ctx, dstRoot, dstDir, native, "", filepath.Join(stageAbs, ".inspect"))
+	hasDst, dstSnap, dstRawHashes, err := a.scanSession(ctx, dstRoot, native, "", filepath.Join(stageAbs, ".inspect"))
 	_ = os.RemoveAll(filepath.Join(stageAbs, ".inspect"))
 	if err != nil {
 		return err
@@ -699,85 +704,44 @@ func statAndHashOptional(root *os.Root, rel string) (bool, string, error) {
 
 // scanSession walks the whitelisted per-session files under root. When stageAbs
 // is non-empty, files are copied into stageAbs and rawHashes holds the staged
-// file digests; otherwise root is scanned read-only and rawHashes holds the
-// live file digests (including SQLite sidecars) from that exact scan.
-func (a *Agent) scanSession(ctx context.Context, root *os.Root, cliDir, native, stageAbs, scratchDir string) (exists bool, snap sessionSnapshot, rawHashes map[string]string, err error) {
+// file digests; otherwise root is scanned read-only (never opening the live DB
+// directly) and rawHashes holds the live file digests from that exact scan.
+func (a *Agent) scanSession(ctx context.Context, root *os.Root, native, stageAbs, scratchDir string) (exists bool, snap sessionSnapshot, rawHashes map[string]string, err error) {
 	rawHashes = map[string]string{}
 	dbRel := "conversations/" + native + ".db"
+	dstDB := filepath.Join(scratchDir, "dst.db")
 	if stageAbs != "" {
-		if _, err := statRealRegular(root, filepath.FromSlash(dbRel)); err == nil {
-			exists = true
-			dstDB := filepath.Join(stageAbs, "conversations", native+".db")
-			if err := os.MkdirAll(filepath.Dir(dstDB), 0o700); err != nil {
-				return false, snap, nil, err
-			}
-			if err := snapshotSQLite(ctx, filepath.Join(cliDir, filepath.FromSlash(dbRel)), dstDB, filepath.Join(scratchDir, "wal")); err != nil {
-				return false, snap, nil, err
-			}
-			if snap.DBHash, err = hashPath(nil, dstDB, 0, true); err != nil {
-				return false, snap, nil, err
-			}
+		dstDB = filepath.Join(stageAbs, "conversations", native+".db")
+	}
+	dbExists, dbBefore, walExists, walBefore, err := a.snapshotSessionDB(ctx, root, native, dstDB, filepath.Join(scratchDir, "wal"), stageAbs == "")
+	if err != nil {
+		return false, snap, nil, err
+	}
+	if dbExists {
+		exists = true
+		if snap.DBHash, err = hashPath(nil, dstDB, 0, true); err != nil {
+			return false, snap, nil, err
+		}
+		if stageAbs != "" {
 			if rawHashes[dbRel], err = hashPath(nil, dstDB, 0, false); err != nil {
 				return false, snap, nil, err
 			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return false, snap, nil, err
-		}
-	} else {
-		// Record pre-snapshot state of the main DB and -wal before opening SQLite.
-		dbExists, dbBefore, err := statAndHashOptional(root, dbRel)
-		if err != nil {
-			return false, snap, nil, err
-		}
-		walRel := dbRel + "-wal"
-		walExists, walBefore, err := statAndHashOptional(root, walRel)
-		if err != nil {
-			return false, snap, nil, err
-		}
-		if dbExists {
-			exists = true
+		} else {
 			rawHashes[dbRel] = dbBefore
-			dstDB := filepath.Join(scratchDir, "dst.db")
-			if err := os.MkdirAll(filepath.Dir(dstDB), 0o700); err != nil {
-				return false, snap, nil, err
-			}
-			if err := snapshotSQLite(ctx, filepath.Join(cliDir, filepath.FromSlash(dbRel)), dstDB, filepath.Join(scratchDir, "wal")); err != nil {
-				return false, snap, nil, err
-			}
-			if snap.DBHash, err = hashPath(nil, dstDB, 0, true); err != nil {
-				return false, snap, nil, err
-			}
-			if a.onAfterTargetDBSnapshot != nil {
-				if err := a.onAfterTargetDBSnapshot(native); err != nil {
-					return false, snap, nil, err
-				}
-			}
-			dbAfterExists, dbAfter, err := statAndHashOptional(root, dbRel)
-			if err != nil {
-				return false, snap, nil, err
-			}
-			walAfterExists, walAfter, err := statAndHashOptional(root, walRel)
-			if err != nil {
-				return false, snap, nil, err
-			}
-			if dbAfterExists != dbExists || dbAfter != dbBefore || walAfterExists != walExists || walAfter != walBefore {
-				return false, snap, nil, errors.New("agy-acp: target session database changed during transfer; conversation may still be active")
-			}
 		}
+	}
+	if stageAbs == "" {
 		if walExists {
 			exists = true
-			rawHashes[walRel] = walBefore
+			rawHashes[dbRel+"-wal"] = walBefore
 		}
-		// -shm is a derived WAL index that read-only SQLite access may refresh,
-		// so it is excluded from the stability check above and recorded afterward.
-		shmRel := dbRel + "-shm"
-		shmExists, shmHash, err := statAndHashOptional(root, shmRel)
+		shmExists, shmHash, err := statAndHashOptional(root, dbRel+"-shm")
 		if err != nil {
 			return false, snap, nil, err
 		}
 		if shmExists {
 			exists = true
-			rawHashes[shmRel] = shmHash
+			rawHashes[dbRel+"-shm"] = shmHash
 		}
 	}
 
@@ -911,23 +875,36 @@ func checkFileAction(dstRoot *os.Root, native string, f transferFile) (transferA
 	return actionInstall, nil
 }
 
+func dbRecheckRank(rel string) int {
+	switch {
+	case strings.HasSuffix(rel, ".db"):
+		return 0
+	case strings.HasSuffix(rel, "-shm"):
+		return 1
+	default:
+		return 2
+	}
+}
+
 // applyPreparedLocked verifies every manifest entry against the live target
-// before mutating anything, then re-verifies the SQLite group as a unit before
-// its first mutation and each regular file right before its rename. Only once
-// all entries are in place does it atomically commit the target snapshot and
-// stateCleaning in one write.
+// before mutating anything, then re-verifies the SQLite group as a unit
+// (main DB, -shm, then -wal) right before its first mutation and each regular
+// file right before its rename. Skipped entries are re-confirmed before the
+// target snapshot and stateCleaning are atomically committed.
 func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath string, rec *transferRecord) error {
 	op := rec.Active
 	if op == nil || op.State != statePrepared || op.ToSnap == nil {
 		return errors.New("agy-acp: transfer record is missing prepared manifest")
 	}
 	actions := make([]transferAction, len(op.Files))
+	preSkipped := make([]bool, len(op.Files))
 	for i, f := range op.Files {
 		act, err := checkFileAction(dstRoot, native, f)
 		if err != nil {
 			return err
 		}
 		actions[i] = act
+		preSkipped[i] = act == actionSkip
 	}
 	if a.onAfterPrecheck != nil {
 		if err := a.onAfterPrecheck(native); err != nil {
@@ -943,15 +920,31 @@ func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath st
 		}
 		if strings.HasPrefix(f.Rel, "conversations/") {
 			if !dbGroupRechecked {
+				var dbIdx []int
 				for j, g := range op.Files {
-					if !strings.HasPrefix(g.Rel, "conversations/") {
-						continue
+					if strings.HasPrefix(g.Rel, "conversations/") {
+						dbIdx = append(dbIdx, j)
 					}
+				}
+				// Hash the slow main DB first, then -shm, then -wal last so a
+				// WAL write during the DB hash is caught immediately before removal.
+				slices.SortFunc(dbIdx, func(x, y int) int {
+					return cmp.Compare(dbRecheckRank(op.Files[x].Rel), dbRecheckRank(op.Files[y].Rel))
+				})
+				for _, j := range dbIdx {
+					g := op.Files[j]
 					act, err := checkFileAction(dstRoot, native, g)
 					if err != nil {
 						return err
 					}
-					actions[j] = act
+					if act != actions[j] {
+						return fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", g.Rel)
+					}
+					if a.onAfterDBGroupCheckFile != nil {
+						if err := a.onAfterDBGroupCheckFile(g.Rel); err != nil {
+							return err
+						}
+					}
 				}
 				dbGroupRechecked = true
 			}
@@ -960,12 +953,12 @@ func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath st
 			if err != nil {
 				return err
 			}
-			actions[i] = act
+			if act != actions[i] {
+				return fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", f.Rel)
+			}
 		}
 		fsRel := filepath.FromSlash(f.Rel)
 		switch actions[i] {
-		case actionSkip:
-			continue
 		case actionRemove:
 			if err := dstRoot.Remove(fsRel); err != nil {
 				return err
@@ -989,6 +982,20 @@ func (a *Agent) applyPreparedLocked(dstRoot *os.Root, dstDir, native, recPath st
 	}
 	for dir := range touched {
 		_ = fsyncDir(filepath.Join(dstDir, dir))
+	}
+	// Re-confirm entries skipped during pre-check are still in their expected
+	// final state before recording the new target snapshot.
+	for i, f := range op.Files {
+		if !preSkipped[i] {
+			continue
+		}
+		act, err := checkFileAction(dstRoot, native, f)
+		if err != nil {
+			return err
+		}
+		if act != actionSkip {
+			return fmt.Errorf("agy-acp: recovery conflict on %s: target file changed externally; both copies preserved", f.Rel)
+		}
 	}
 	if a.onBeforeCommitRecord != nil {
 		if err := a.onBeforeCommitRecord(native); err != nil {
@@ -1100,80 +1107,121 @@ func openSQLite(path, rawQuery string) (*sql.DB, error) {
 	return sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: rawQuery}).String())
 }
 
-func snapshotSQLite(ctx context.Context, srcPath, dstPath, scratchDir string) error {
+// snapshotSessionDB snapshots conversations/<native>.db from root into dstPath
+// strictly via a private copy in scratchDir, never opening the live database.
+// Both source staging and target conflict inspection share this single path.
+func (a *Agent) snapshotSessionDB(ctx context.Context, root *os.Root, native, dstPath, scratchDir string, target bool) (dbExists bool, dbHash string, walExists bool, walHash string, err error) {
+	dbRel := "conversations/" + native + ".db"
+	walRel := dbRel + "-wal"
+	journalRel := dbRel + "-journal"
+
+	if _, err := root.Lstat(filepath.FromSlash(journalRel)); err == nil {
+		return false, "", false, "", errors.New("agy-acp: session database has an active rollback journal; refusing transfer")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, "", false, "", err
+	}
+
+	dbExists, dbHash, err = statAndHashOptional(root, dbRel)
+	if err != nil {
+		return false, "", false, "", err
+	}
+	walExists, walHash, err = statAndHashOptional(root, walRel)
+	if err != nil {
+		return false, "", false, "", err
+	}
+	if !dbExists {
+		return false, "", walExists, walHash, nil
+	}
+
+	if err := os.MkdirAll(scratchDir, 0o700); err != nil {
+		return false, "", false, "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o700); err != nil {
+		return false, "", false, "", err
+	}
+	scratchDB := filepath.Join(scratchDir, "session.db")
+	copyDBHash, err := copyFileTo(root, filepath.FromSlash(dbRel), scratchDB, 0)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, "", false, "", errors.New("agy-acp: session database changed during transfer; conversation may still be active")
+		}
+		return false, "", false, "", err
+	}
+	if a.onAfterDBCopy != nil {
+		if err := a.onAfterDBCopy(native, target); err != nil {
+			return false, "", false, "", err
+		}
+	}
+	var copyWALHash string
+	if walExists {
+		if copyWALHash, err = copyFileTo(root, filepath.FromSlash(walRel), scratchDB+"-wal", 0); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return false, "", false, "", errors.New("agy-acp: session database changed during transfer; conversation may still be active")
+			}
+			return false, "", false, "", err
+		}
+	}
+
+	if _, err := root.Lstat(filepath.FromSlash(journalRel)); err == nil {
+		return false, "", false, "", errors.New("agy-acp: session database changed during transfer; conversation may still be active")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, "", false, "", err
+	}
+	dbAfterExists, dbAfterHash, err := statAndHashOptional(root, dbRel)
+	if err != nil {
+		return false, "", false, "", err
+	}
+	walAfterExists, walAfterHash, err := statAndHashOptional(root, walRel)
+	if err != nil {
+		return false, "", false, "", err
+	}
+	if dbAfterExists != dbExists || dbAfterHash != dbHash || copyDBHash != dbHash ||
+		walAfterExists != walExists || walAfterHash != walHash || (walExists && copyWALHash != walHash) {
+		return false, "", false, "", errors.New("agy-acp: session database changed during transfer; conversation may still be active")
+	}
+
 	tctx, cancel := context.WithTimeout(ctx, sqliteCopyTimeout)
 	defer cancel()
-	openPath, openQuery := srcPath, "mode=ro&_pragma=busy_timeout(1500)"
-	_, walErr := os.Lstat(srcPath + "-wal")
-	_, shmErr := os.Lstat(srcPath + "-shm")
-	if errors.Is(walErr, os.ErrNotExist) {
-		// Opening a WAL-mode DB read-only without immutable=1 creates an empty
-		// -wal/-shm pair even when no WAL exists.
-		openQuery = "mode=ro&immutable=1&_pragma=busy_timeout(1500)"
-	} else if walErr == nil && errors.Is(shmErr, os.ErrNotExist) {
-		walPath := srcPath + "-wal"
-		bDB, e1 := os.Lstat(srcPath)
-		bWAL, e2 := os.Lstat(walPath)
-		if e1 != nil || !bDB.Mode().IsRegular() || e2 != nil || !bWAL.Mode().IsRegular() {
-			return errors.New("agy-acp: source session database or WAL is not a regular file")
-		}
-		if err := os.MkdirAll(scratchDir, 0o700); err != nil {
-			return err
-		}
-		openPath, openQuery = filepath.Join(scratchDir, "session.db"), "_pragma=busy_timeout(1500)"
-		if _, err := copyFileTo(nil, srcPath, openPath, 0); err != nil {
-			return err
-		}
-		if _, err := copyFileTo(nil, walPath, openPath+"-wal", 0); err != nil {
-			return err
-		}
-		aDB, e1 := os.Lstat(srcPath)
-		aWAL, e2 := os.Lstat(walPath)
-		if e1 != nil || e2 != nil || aDB.Size() != bDB.Size() || !aDB.ModTime().Equal(bDB.ModTime()) ||
-			aWAL.Size() != bWAL.Size() || !aWAL.ModTime().Equal(bWAL.ModTime()) {
-			return errors.New("agy-acp: source session database changed during transfer")
-		}
-	}
 	_ = os.Remove(dstPath)
-	db, err := openSQLite(openPath, openQuery)
+	db, err := openSQLite(scratchDB, "_pragma=busy_timeout(1500)")
 	if err != nil {
-		return err
+		return false, "", false, "", err
 	}
-	if openPath != srcPath {
+	if walExists {
 		if _, err := db.ExecContext(tctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 			_ = db.Close()
-			return fmt.Errorf("agy-acp: replaying session WAL: %w", err)
+			return false, "", false, "", fmt.Errorf("agy-acp: replaying session WAL: %w", err)
 		}
 	}
 	_, err = db.ExecContext(tctx, "VACUUM INTO ?", dstPath)
 	_ = db.Close()
 	if err != nil {
 		_ = os.Remove(dstPath)
-		return fmt.Errorf("agy-acp: copying session database: %w", err)
+		return false, "", false, "", fmt.Errorf("agy-acp: copying session database: %w", err)
 	}
 	vdb, err := openSQLite(dstPath, "mode=ro&_pragma=busy_timeout(1500)")
 	if err != nil {
-		return err
+		return false, "", false, "", err
 	}
 	var check string
 	err = vdb.QueryRowContext(tctx, "PRAGMA quick_check").Scan(&check)
 	_ = vdb.Close()
 	if err != nil {
-		return fmt.Errorf("agy-acp: verifying session database: %w", err)
+		return false, "", false, "", fmt.Errorf("agy-acp: verifying session database: %w", err)
 	}
 	if check != "ok" {
-		return fmt.Errorf("agy-acp: copied session database failed integrity check: %s", check)
+		return false, "", false, "", fmt.Errorf("agy-acp: copied session database failed integrity check: %s", check)
 	}
 	if err := os.Chmod(dstPath, 0o600); err != nil {
-		return err
+		return false, "", false, "", err
 	}
 	f, err := os.OpenFile(dstPath, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return err
+		return false, "", false, "", err
 	}
 	err = f.Sync()
 	_ = f.Close()
-	return err
+	return dbExists, dbHash, walExists, walHash, err
 }
 
 func targetMatchesRecorded(cur, recorded sessionSnapshot) bool {

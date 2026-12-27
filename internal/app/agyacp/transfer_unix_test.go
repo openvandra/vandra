@@ -1522,12 +1522,15 @@ func TestAccountTransferRejectsWALWriteDuringTargetSnapshot(t *testing.T) {
 	mustCompleteTransfer(t, a, native, "", idA)
 	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
 
-	a.onAfterTargetDBSnapshot = func(string) error {
+	a.onAfterDBCopy = func(_ string, target bool) error {
+		if !target {
+			return nil
+		}
 		_, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v2-concurrent-wal')`)
 		return err
 	}
 	err = a.AccountTransfer(t.Context(), native, idA, "")
-	a.onAfterTargetDBSnapshot = nil
+	a.onAfterDBCopy = nil
 	if err == nil || !strings.Contains(err.Error(), "changed during transfer") {
 		t.Fatalf("AccountTransfer with concurrent WAL write = %v, want changed-during-transfer rejection", err)
 	}
@@ -1643,6 +1646,263 @@ func TestAccountTransferRejectsEditAfterPrecheck(t *testing.T) {
 			t.Fatalf("target DB overwritten despite post-precheck WAL write: %v", got)
 		}
 	})
+}
+
+// Regression test: if another connection commits and checkpoints the source DB
+// while source DB files are being copied, transfer must refuse.
+func TestAccountTransferRejectsSourceCommitAndCheckpointDuringCopy(t *testing.T) {
+	a, pluginDir, _ := newTransferTestAgent(t)
+	idA, idB := uri.NewID().String(), uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+	native := "src-checkpoint-during-copy"
+	seedTranscript(t, pluginDir, native, idA)
+
+	dbA := filepath.Join(cliA, "conversations", native+".db")
+	if err := os.MkdirAll(filepath.Dir(dbA), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	u := url.URL{Scheme: "file", Path: dbA, RawQuery: "_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)"}
+	liveA, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			_ = liveA.Close()
+		}
+	}()
+	if _, err := liveA.Exec(`CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := liveA.Exec(`INSERT INTO messages(body) VALUES ('v1-in-wal')`); err != nil {
+		t.Fatal(err)
+	}
+
+	a.onAfterDBCopy = func(_ string, target bool) error {
+		if target {
+			return nil
+		}
+		if _, err := liveA.Exec(`INSERT INTO messages(body) VALUES ('v2-committed')`); err != nil {
+			return err
+		}
+		if _, err := liveA.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+			return err
+		}
+		closed = true
+		return liveA.Close()
+	}
+	err = a.AccountTransfer(t.Context(), native, idA, idB)
+	a.onAfterDBCopy = nil
+	if err == nil || !strings.Contains(err.Error(), "changed during transfer") {
+		t.Fatalf("AccountTransfer with concurrent source commit+checkpoint = %v, want changed-during-transfer rejection", err)
+	}
+	if _, statErr := os.Lstat(filepath.Join(cliB, "conversations", native+".db")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("target DB should not exist after rejected copy: %v", statErr)
+	}
+	if got := readSessionSQLiteRows(t, dbA); !slices.Equal(got, []string{"v1-in-wal", "v2-committed"}) {
+		t.Fatalf("source DB rows = %v, want [v1-in-wal v2-committed]", got)
+	}
+}
+
+// Regression test: presence of a SQLite rollback journal (-journal) on source
+// or target refuses the transfer without modifying either side.
+func TestAccountTransferRejectsRollbackJournalOnSourceOrTarget(t *testing.T) {
+	t.Run("source_journal", func(t *testing.T) {
+		a, pluginDir, _ := newTransferTestAgent(t)
+		idA, idB := uri.NewID().String(), uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+		native := "src-journal-reject"
+		seedTranscript(t, pluginDir, native, idA)
+		dbA := filepath.Join(cliA, "conversations", native+".db")
+		seedSessionSQLite(t, dbA, []string{"v1"}, false)
+		journalA := dbA + "-journal"
+		if err := os.WriteFile(journalA, []byte("rollback-journal"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.AccountTransfer(t.Context(), native, idA, idB); err == nil || !strings.Contains(err.Error(), "rollback journal") {
+			t.Fatalf("AccountTransfer with source -journal = %v, want rollback journal refusal", err)
+		}
+		if b, err := os.ReadFile(journalA); err != nil || string(b) != "rollback-journal" {
+			t.Fatalf("source -journal modified: %q, %v", b, err)
+		}
+		if _, err := os.Lstat(filepath.Join(cliB, "conversations", native+".db")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("target DB created despite source -journal: %v", err)
+		}
+	})
+
+	t.Run("target_journal", func(t *testing.T) {
+		a, pluginDir, _ := newTransferTestAgent(t)
+		idA, idB := uri.NewID().String(), uri.NewID().String()
+		cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+		cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+		native := "dst-journal-reject"
+		seedTranscript(t, pluginDir, native, idA)
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
+		mustCompleteTransfer(t, a, native, idA, idB)
+		mustCompleteTransfer(t, a, native, idB, idA)
+
+		seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2"}, false)
+		dbB := filepath.Join(cliB, "conversations", native+".db")
+		dbBBefore, err := os.ReadFile(dbB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		journalB := dbB + "-journal"
+		if err := os.WriteFile(journalB, []byte("target-journal"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.AccountTransfer(t.Context(), native, idA, idB); err == nil || !strings.Contains(err.Error(), "rollback journal") {
+			t.Fatalf("AccountTransfer with target -journal = %v, want rollback journal refusal", err)
+		}
+		if b, err := os.ReadFile(journalB); err != nil || string(b) != "target-journal" {
+			t.Fatalf("target -journal modified: %q, %v", b, err)
+		}
+		if dbBAfter, err := os.ReadFile(dbB); err != nil || !slices.Equal(dbBAfter, dbBBefore) {
+			t.Fatalf("target DB modified despite target -journal: err=%v", err)
+		}
+		if got := readSessionSQLiteRows(t, filepath.Join(cliA, "conversations", native+".db")); !slices.Equal(got, []string{"v1", "v2"}) {
+			t.Fatalf("source DB modified despite target -journal: %v", got)
+		}
+	})
+}
+
+// Regression test: during DB-group re-check, hashing the main DB happens before
+// checking -shm and -wal, so a WAL-only append landing during the DB hash is
+// caught as a conflict without touching the target DB.
+func TestAccountTransferRejectsWALAppendDuringDBGroupRecheck(t *testing.T) {
+	a, pluginDir, defaultCLI := newTransferTestAgent(t)
+	idA := uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	native := "wal-append-during-db-recheck"
+	seedTranscript(t, pluginDir, native, "")
+	defDB := filepath.Join(defaultCLI, "conversations", native+".db")
+	if err := os.MkdirAll(filepath.Dir(defDB), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	u := url.URL{Scheme: "file", Path: defDB, RawQuery: "_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)"}
+	liveDef, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = liveDef.Close() }()
+	if _, err := liveDef.Exec(`CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v1-in-wal')`); err != nil {
+		t.Fatal(err)
+	}
+
+	mustCompleteTransfer(t, a, native, "", idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2-from-A"}, false)
+
+	var checkedOrder []string
+	a.onAfterDBGroupCheckFile = func(rel string) error {
+		checkedOrder = append(checkedOrder, filepath.Base(rel))
+		if strings.HasSuffix(rel, ".db") {
+			_, err := liveDef.Exec(`INSERT INTO messages(body) VALUES ('v2-wal-during-recheck')`)
+			return err
+		}
+		return nil
+	}
+	err = a.AccountTransfer(t.Context(), native, idA, "")
+	a.onAfterDBGroupCheckFile = nil
+	if err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("AccountTransfer with WAL append during DB recheck = %v, want conflict", err)
+	}
+	if len(checkedOrder) < 1 || checkedOrder[0] != native+".db" {
+		t.Fatalf("DB group re-check order = %v, want %s first", checkedOrder, native+".db")
+	}
+	if got := readSessionSQLiteRows(t, defDB); !slices.Equal(got, []string{"v1-in-wal", "v2-wal-during-recheck"}) {
+		t.Fatalf("target DB overwritten or WAL message lost: %v", got)
+	}
+}
+
+// Regression test: transferring a WAL-mode database that has no -wal/-shm files
+// must never create new sidecar files in the source or target live directories.
+func TestAccountTransferWALModeDBWithoutWALLeavesNoNewSidecars(t *testing.T) {
+	a, pluginDir, _ := newTransferTestAgent(t)
+	idA, idB := uri.NewID().String(), uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+	native := "wal-mode-no-sidecars"
+	seedTranscript(t, pluginDir, native, idA)
+
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
+	convNames := func(cliDir string) []string {
+		entries, err := os.ReadDir(filepath.Join(cliDir, "conversations"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		slices.Sort(names)
+		return names
+	}
+	wantOnly := []string{native + ".db"}
+	if got := convNames(cliA); !slices.Equal(got, wantOnly) {
+		t.Fatalf("initial cliA conversations = %v, want %v", got, wantOnly)
+	}
+
+	mustCompleteTransfer(t, a, native, idA, idB)
+	if got := convNames(cliA); !slices.Equal(got, wantOnly) {
+		t.Fatalf("cliA gained sidecars after A->B: %v", got)
+	}
+	if got := convNames(cliB); !slices.Equal(got, wantOnly) {
+		t.Fatalf("cliB gained sidecars after A->B: %v", got)
+	}
+
+	seedSessionSQLite(t, filepath.Join(cliB, "conversations", native+".db"), []string{"v2"}, false)
+	mustCompleteTransfer(t, a, native, idB, idA)
+	if got := convNames(cliA); !slices.Equal(got, wantOnly) {
+		t.Fatalf("cliA gained sidecars after B->A: %v", got)
+	}
+	if got := convNames(cliB); !slices.Equal(got, wantOnly) {
+		t.Fatalf("cliB gained sidecars after B->A: %v", got)
+	}
+}
+
+// Regression test: an item skipped during Pass 1 (already matching AfterHash)
+// must be re-confirmed before committing the new target snapshot.
+func TestAccountTransferRechecksSkippedItemBeforeCommit(t *testing.T) {
+	a, pluginDir, _ := newTransferTestAgent(t)
+	idA, idB := uri.NewID().String(), uri.NewID().String()
+	cliA := prepareSignedInAccount(t, pluginDir, idA, "a@example.com")
+	cliB := prepareSignedInAccount(t, pluginDir, idB, "b@example.com")
+	native := "skipped-recheck-before-commit"
+	seedTranscript(t, pluginDir, native, idA)
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v1"}, false)
+	noteA := filepath.Join(cliA, "brain", native, "note.md")
+	if err := os.MkdirAll(filepath.Dir(noteA), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(noteA, []byte("same-note"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustCompleteTransfer(t, a, native, idA, idB)
+	mustCompleteTransfer(t, a, native, idB, idA)
+
+	// Advance only the DB on A; note.md is identical on A and B so Pass 1 skips note.md.
+	seedSessionSQLite(t, filepath.Join(cliA, "conversations", native+".db"), []string{"v2"}, false)
+	noteB := filepath.Join(cliB, "brain", native, "note.md")
+	a.onAfterInstallFile = func(rel string) error {
+		if strings.HasSuffix(rel, ".db") {
+			return os.WriteFile(noteB, []byte("user-edit-during-install"), 0o600)
+		}
+		return nil
+	}
+	err := a.AccountTransfer(t.Context(), native, idA, idB)
+	a.onAfterInstallFile = nil
+	if err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("AccountTransfer when Pass-1 skipped file changed before commit = %v, want conflict", err)
+	}
+	if b, rerr := os.ReadFile(noteB); rerr != nil || string(b) != "user-edit-during-install" {
+		t.Fatalf("noteB overwritten: %q, %v", b, rerr)
+	}
 }
 
 func TestACPUsageMeterAttributesThroughAccount(t *testing.T) {
