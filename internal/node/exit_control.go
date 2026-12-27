@@ -12,6 +12,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openvandra/vandra/internal/exit"
@@ -21,6 +22,8 @@ import (
 const maxExitControlLine = 320 << 10
 
 func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, status func(context.Context) (string, error), reload func() error, policy func([]exit.LendingPolicy) error, endpointsChanged func(), relays func([]string) error) {
+	var handlers sync.WaitGroup
+	defer handlers.Wait()
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -33,15 +36,38 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			_ = c.Close()
 			continue
 		}
+		handlers.Add(1)
 		go func() {
+			defer handlers.Done()
 			defer func() { <-busy }()
 			defer func() { _ = c.Close() }()
 			_ = c.SetDeadline(time.Now().Add(controlTimeout))
+			stopRead := context.AfterFunc(ctx, func() { _ = c.SetReadDeadline(time.Now()) })
 			line, err := bufio.NewReader(io.LimitReader(c, maxExitControlLine)).ReadString('\n')
+			stopRead()
 			if err != nil {
 				return
 			}
-			if strings.TrimSpace(line) == "endpoints changed" {
+			request := strings.TrimSpace(line)
+			if request == "endpoints changed" {
+				endpointsChanged()
+				_, _ = fmt.Fprintln(c, "ok")
+				return
+			}
+			if strings.HasPrefix(request, "endpoints add ") || strings.HasPrefix(request, "endpoints remove ") {
+				dir, err := controlListenerDir(ln)
+				if err != nil {
+					_, _ = fmt.Fprintln(c, "error: "+err.Error())
+					return
+				}
+				endpoint, remove := strings.TrimPrefix(request, "endpoints add "), false
+				if ep, ok := strings.CutPrefix(request, "endpoints remove "); ok {
+					endpoint, remove = ep, true
+				}
+				if err := applyEndpointChange(dir, endpoint, remove); err != nil {
+					_, _ = fmt.Fprintln(c, "error: "+err.Error())
+					return
+				}
 				endpointsChanged()
 				_, _ = fmt.Fprintln(c, "ok")
 				return

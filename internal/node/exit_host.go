@@ -35,6 +35,7 @@ type hostedExit struct {
 	policyTurn chan struct{}
 	failure    string
 	dir, exe   string
+	verifyDir  func() error
 	env        []string
 	relays     func() []string
 	cancel     context.CancelCauseFunc
@@ -91,6 +92,12 @@ func (h *hostedExit) SetEnabled(ctx context.Context, enabled bool) error {
 func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	for ctx.Err() == nil {
+		if h.verifyDir != nil {
+			if err := h.verifyDir(); err != nil {
+				h.logger().Error("hosted Exit stopped: state directory changed", "err", err)
+				return
+			}
+		}
 		// Each start is a child from before it reads its snapshot, so a
 		// refresh failing meanwhile stops it before it can lend that.
 		run, stop := context.WithCancelCause(ctx)
@@ -118,6 +125,12 @@ func (h *hostedExit) run(ctx context.Context, done chan struct{}) {
 
 // start runs one child until it exits or run ends.
 func (h *hostedExit) start(run context.Context, stop context.CancelCauseFunc) {
+	if h.verifyDir != nil {
+		if err := h.verifyDir(); err != nil {
+			h.logger().Error("hosted Exit stopped: state directory changed", "err", err)
+			return
+		}
+	}
 	if h.providers != nil {
 		current, err := h.providers(run)
 		if run.Err() != nil {
@@ -147,7 +160,10 @@ func (h *hostedExit) start(run context.Context, stop context.CancelCauseFunc) {
 	diagnostics := &exitHostErrors{}
 	cmd.Stderr = diagnostics
 	cmd.Env = hostedExitEnv(os.Environ(), h.env)
-	cmd.Dir = h.dir
+	// A relative dir is resolved from this process's directory, by the child too.
+	if filepath.IsAbs(h.dir) {
+		cmd.Dir = h.dir
+	}
 	cmd.Stdin = read
 	cmd.Cancel = func() error { return write.Close() }
 	cmd.WaitDelay = exitChildWait
@@ -436,6 +452,11 @@ func (h *hostedExit) unrefreshedExpired(child *context.CancelCauseFunc, since ti
 func (h *hostedExit) writeProviders(providers []app.ExitProvider) error {
 	h.configure.Lock()
 	defer h.configure.Unlock()
+	if h.verifyDir != nil {
+		if err := h.verifyDir(); err != nil {
+			return err
+		}
+	}
 	if len(providers) > 32 {
 		return errors.New("too many lent providers")
 	}

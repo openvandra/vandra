@@ -40,11 +40,20 @@ func Join(ctx context.Context, cfg JoinConfig, link string) error {
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return err
 	}
-	control, err := listenControl(cfg.Dir)
+	lock, err := lockDir(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	cfg.Dir = lock.Dir()
+	control, err := listenControlLocked(lock)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = control.Close() }()
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	if err := guardJoin(cfg); err != nil {
 		return err
 	}

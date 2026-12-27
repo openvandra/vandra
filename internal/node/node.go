@@ -6,6 +6,7 @@ package node
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,6 +115,16 @@ type Config struct {
 	// Updates, when set, has the Node look for signed releases of itself
 	// and install one when a client asks.
 	Updates *UpdateConfig
+	// Version is the build version reported by health checks; when empty,
+	// Updates.Version is used if set.
+	Version string
+	// Runner names what started the Node ("app", "service", or "manual").
+	Runner string
+	// Service names the service manager ("launchd", "systemd", "schtasks")
+	// when Runner is "service".
+	Service string
+	// OnReady, when set, runs once the Node is serving and answering health checks.
+	OnReady func()
 
 	disablePeerDialer bool
 	// isolated keeps the Node from mapping ports, asking STUN servers and
@@ -142,13 +154,22 @@ func Run(ctx context.Context, cfg Config) error {
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return err
 	}
-	// First, so that a second Node in the directory stops before it
-	// touches the first one's state.
-	control, err := listenControl(cfg.Dir)
+	// Hold the directory lock across the full lifecycle so no second writer
+	// can enter during startup, serving, or deferred database shutdown.
+	lock, err := lockDir(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	cfg.Dir = lock.Dir()
+	control, err := listenControlLocked(lock)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = control.Close() }()
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	id, err := loadIdentity(cfg.Dir)
 	if err != nil {
 		return err
@@ -166,11 +187,13 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	if err := sqlitedb.PrivateFile(filepath.Join(cfg.Dir, "node.db")); err != nil {
 		return err
 	}
-	// sqlitestore needs WAL mode and synchronous=FULL on every connection.
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.Dir, "node.db")+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
+	db, err := openStateDB(cfg.Dir)
 	if err != nil {
 		return err
 	}
@@ -190,7 +213,18 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	application.CommandResult = durable.OutcomeResult
 	application.SessionLimits = cfg.SessionLimits
-	application.ManageAgents = cfg.ManageAgents
+	if cfg.ManageAgents != nil {
+		managed := *cfg.ManageAgents
+		if launch := managed.Launch; launch != nil {
+			managed.Launch = func(ctx context.Context, l app.AgentLaunch) (app.Agent, error) {
+				if err := lock.verify(); err != nil {
+					return nil, err
+				}
+				return launch(ctx, l)
+			}
+		}
+		application.ManageAgents = &managed
+	}
 	srv, err := state.Open(ctx, state.Options{
 		Store:        durable,
 		Collections:  application.Collections(),
@@ -489,6 +523,9 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	application.Relays = relays
+	if err := lock.verify(); err != nil {
+		return err
+	}
 	hostDir := filepath.Join(cfg.Dir, "exit")
 	if err := os.MkdirAll(filepath.Join(hostDir, "keys"), 0o700); err != nil {
 		return err
@@ -506,7 +543,7 @@ func Run(ctx context.Context, cfg Config) error {
 	nodes.mu.Lock()
 	nodes.net = network
 	nodes.mu.Unlock()
-	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, relays: relays.URLs, restart: make(chan struct{}, 1), relaysMoved: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
+	host := &hostedExit{env: cfg.ExitEnv, dir: hostDir, exe: exe, verifyDir: lock.verify, relays: relays.URLs, restart: make(chan struct{}, 1), relaysMoved: make(chan struct{}, 1), providers: application.ExitProviders, policy: application.ExitPolicy, name: nodes.SelfName, hideErrors: application.ExitHidesEngineErrors, log: cfg.Log}
 	relays.changed = func(urls []string) {
 		endpoints.setRelays(urls)
 		network.NetworkChanged()
@@ -725,9 +762,31 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	cli := newCLIDevice(cfg.Dir, devs)
+	runner := cfg.Runner
+	if runner == "" {
+		runner = RunnerManual
+	}
+	version := cfg.Version
+	if version == "" && cfg.Updates != nil {
+		version = cfg.Updates.Version
+	}
+	health := func() HealthInfo {
+		return HealthInfo{
+			Status:  "ok",
+			Runner:  runner,
+			Service: cfg.Service,
+			PID:     os.Getpid(),
+			Version: version,
+			Built:   cfg.Built,
+			Dir:     resolved(cfg.Dir),
+			Listen:  ln.Addr().String(),
+			Node:    id.Keypair.Public.String(),
+			Network: hex.EncodeToString(id.Network[:]),
+		}
+	}
 	errs := make(chan error, 4)
 	wg.Go(func() {
-		serveControl(ctx, control, func() string {
+		serveControlWithHealth(ctx, control, func() string {
 			links, reach, _, _ := openPairing(true)
 			if reach != "" {
 				links = append(links, "code:"+reach)
@@ -758,8 +817,11 @@ func Run(ctx context.Context, cfg Config) error {
 				blob, err := application.UploadAsDevice(ctx, key, size, digest, r)
 				cfg.Log.Info("control socket upload", "device", key.String()[:12], "bytes", size, "ok", err == nil)
 				return blob, err
-			}})
+			}}, health)
 	})
+	if cfg.OnReady != nil {
+		cfg.OnReady()
+	}
 	wg.Go(func() {
 		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			errs <- err
@@ -809,4 +871,12 @@ func resolved(path string) string {
 		}
 		rest = filepath.Join(filepath.Base(dir), rest)
 	}
+}
+
+// openStateDB opens the main database in dir. The path is escaped: SQLite
+// decodes it as a URI, and would otherwise open another directory's file
+// when dir has a percent sign. sqlitestore needs WAL mode and
+// synchronous=FULL on every connection.
+func openStateDB(dir string) (*sql.DB, error) {
+	return sql.Open("sqlite", "file:"+url.PathEscape(filepath.Join(dir, "node.db"))+"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
 }

@@ -265,11 +265,28 @@ func parsePlugin(spec string) (externalPlugin, error) {
 	return externalPlugin{id: id, argv: argv}, nil
 }
 
+func validateAgentsFlag(names string) error {
+	if names == "auto" {
+		return nil
+	}
+	for _, name := range strings.Split(names, ",") {
+		switch name {
+		case "claude", "codex", "pi", "agy", "agy-acp", "omp", "fake":
+		default:
+			return fmt.Errorf("unknown agent %q", name)
+		}
+	}
+	return nil
+}
+
 // agentManagement is how the Node manages its agents, as its --agents and
 // --plugin flags say: "auto" adds the catalog's agents found installed;
 // a list adds those named alone. Each is added once: one removed since
 // stays removed.
 func agentManagement(names string, plugins, acps []string, dir string, signIn app.NativeSignIn) (*app.AgentManagement, error) {
+	if err := validateAgentsFlag(names); err != nil {
+		return nil, err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -282,8 +299,6 @@ func agentManagement(names string, plugins, acps []string, dir string, signIn ap
 				m.Given = append(m.Given, app.GivenAgent{ID: name, Recipe: name})
 			case "fake":
 				m.Given = append(m.Given, app.GivenAgent{ID: name, Name: "Fake agent", Argv: []string{exe, pluginCommand, name}})
-			default:
-				return nil, fmt.Errorf("unknown agent %q", name)
 			}
 		}
 	}
