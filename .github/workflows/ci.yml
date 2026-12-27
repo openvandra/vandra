@@ -14,9 +14,67 @@ concurrency:
 
 env:
   WRANGLER_SEND_METRICS: "false"
+  GO_VARIANT: test
+  WORKSPACE_INSTALL: "true"
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+    steps:
+      - &history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: classify
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TIP: ${{ github.event.pull_request.head.sha }}
+        run: python3 -I scripts/ci-scope.py >> "$GITHUB_OUTPUT"
+
+  # The other workflows also protect non-main pushes. Run the same policies
+  # here so the required check needs no API access to other workflow runs.
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *history
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check workflow syntax
+        run: |
+          GOBIN="$RUNNER_TEMP" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+      - name: Check private paths, commit messages and secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          range="$BASE..$TIP"
+          if [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            range="$TIP"
+          fi
+          git rev-list "$range" >/dev/null
+          scripts/check-private.sh tree "$range"
+          GOBIN="$RUNNER_TEMP" go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          export PATH="$RUNNER_TEMP:$PATH"
+          python3 -I scripts/test-secret-range.py
+          python3 -I scripts/test-secret-scan.py
+          range=$(sh scripts/secret-range.sh 1b9dfb396990c4513a0b27597661c0744c38f794)
+          if [ -n "$range" ]; then
+            python3 -I scripts/check-secrets.py "$range"
+          fi
+
   go:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs'
     name: Go / ${{ matrix.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -24,16 +82,22 @@ jobs:
       fail-fast: false
       matrix:
         check: [build, vet, lint, layers, windows]
+    env:
+      GO_VARIANT: ${{ matrix.check == 'windows' && 'windows' || 'test' }}
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - &go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - *go
+      - &restore-go
+        id: go_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          go-version-file: go.mod
-          cache: false
+          path: &go-paths |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VARIANT }}-${{ hashFiles('go.mod', 'go.sum') }}
       - if: matrix.check == 'build'
         run: go build ./...
       - if: matrix.check == 'vet'
@@ -46,8 +110,15 @@ jobs:
         run: make layers
       - if: matrix.check == 'windows'
         run: make windows
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.check == 'windows' && steps.go_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: &save-go
+          path: *go-paths
+          key: ${{ steps.go_cache.outputs.cache-primary-key }}
 
   tests:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs'
     name: Go / ${{ matrix.mode }} / ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -55,19 +126,42 @@ jobs:
       fail-fast: false
       matrix:
         mode: [test, race]
-        shard: [app, components, rest]
+        shard: [app-1, app-2, components, rest]
+        include:
+          - {mode: race, shard: claude-1}
+          - {mode: race, shard: claude-2}
+    env:
+      GO_VARIANT: ${{ matrix.mode }}
+      WORKSPACE_INSTALL: ${{ startsWith(matrix.shard, 'app-') }}
     steps:
       - *checkout
       - *go
+      - *restore-go
       - &node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
           package-manager-cache: false
-      - if: matrix.shard == 'app'
+      - &pnpm
+        if: env.WORKSPACE_INSTALL == 'true'
+        id: pnpm
         run: |
           npm install --global pnpm@11.7.0
-          pnpm install --frozen-lockfile
+          store=$(pnpm store path)
+          echo "store=$store" >> "$GITHUB_OUTPUT"
+      - &restore-pnpm
+        if: env.WORKSPACE_INSTALL == 'true'
+        id: pnpm_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: pnpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+      - &install
+        if: env.WORKSPACE_INSTALL == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Require Chrome for browser tests
+        if: matrix.shard == 'components' || startsWith(matrix.shard, 'app-')
+        run: google-chrome --version
       - name: Test packages
         env:
           MODE: ${{ matrix.mode }}
@@ -75,10 +169,16 @@ jobs:
           VANDRA_TEST_REMOTE: "1"
         run: bash scripts/ci-go-test.sh
       - name: Require all three handshake cases to pass
-        if: matrix.shard == 'app' && matrix.mode == 'race'
+        if: matrix.shard == 'app-1' && matrix.mode == 'race'
         run: make test-handshake
+      # One writer per build mode. The CLI and Node import most shared code.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 'rest' && steps.go_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *save-go
 
   typescript:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs'
     name: TypeScript / ${{ matrix.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -89,10 +189,9 @@ jobs:
     steps:
       - *checkout
       - *node
-      - &install
-        run: |
-          npm install --global pnpm@11.7.0
-          pnpm install --frozen-lockfile
+      - *pnpm
+      - *restore-pnpm
+      - *install
       - if: matrix.check == 'typecheck'
         run: pnpm typecheck
       - if: matrix.check == 'lint'
@@ -104,27 +203,39 @@ jobs:
         run: pnpm test
 
   binary:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs'
     name: Node with web client and relay Worker
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - *checkout
       - *go
+      - *restore-go
       - *node
+      - *pnpm
+      - *restore-pnpm
       - *install
       - run: make vandra
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pnpm_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: ${{ steps.pnpm_cache.outputs.cache-primary-key }}
 
   protocol:
+    needs: changes
+    if: needs.changes.outputs.scope != 'docs'
     name: Protocol
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *history
       - *go
+      - *restore-go
       - *node
+      - *pnpm
+      - *restore-pnpm
       - *install
       - run: npm install --global @bufbuild/buf@1.75.0
       - run: buf lint
@@ -141,3 +252,30 @@ jobs:
           git archive "$BASE" buf.yaml proto | tar -x -C "$RUNNER_TEMP/base"
           buf breaking --against "$RUNNER_TEMP/base"
       - run: make generated
+
+  required:
+    name: CI required
+    if: always()
+    needs: [changes, policy, go, tests, typescript, binary, protocol]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every expected job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json
+          import os
+
+          results = json.loads(os.environ["RESULTS"])
+          scope = results["changes"]["outputs"]["scope"]
+          if scope not in ("docs", "full"):
+              raise SystemExit("Unknown scope")
+          expected = {"changes": "success", "policy": "success"}
+          for job in ("go", "tests", "typescript", "binary", "protocol"):
+              expected[job] = "skipped" if scope == "docs" else "success"
+          actual = {job: result["result"] for job, result in results.items()}
+          print(actual)
+          if actual != expected:
+              raise SystemExit("Unexpected CI results")
