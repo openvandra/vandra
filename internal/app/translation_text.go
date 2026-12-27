@@ -22,20 +22,31 @@ var shortAcronym = regexp.MustCompile(`^[A-Z]{2,5}$`)
 var numberedID = regexp.MustCompile(`#?(?:[a-zA-Z]+[0-9]|` + digits.String() + `[a-zA-Z])[a-zA-Z0-9]*`)
 var ordinal = regexp.MustCompile(`^(?:[0-9]*1[123]th|(?:[0-9]*[02-9])?(?:1st|2nd|3rd)|[0-9]*[04-9]th)$`)
 
-var pathWord = regexp.MustCompile(`[\pL\pM\pN_.~:+@%#?=&/\\-]+`)
-var asciiPathWithProse = regexp.MustCompile(`^(?:\p{Han}+(?:[A-Za-z]|\.\.?[/\\]))?` +
-	`[!-~]*` +
-	`(?:(?:[A-Za-z0-9]|/\.\.\.)\p{Han}[\p{Han}A-Za-z0-9]*)?$`)
+const pathScripts = `\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー`
+const pathBody = `^(?:[` + pathScripts + `]+(?:[A-Za-z([{<"'*]|\.\.?[/\\]))?[!-~]*`
+const pathSuffix = `[` + pathScripts + `][` + pathScripts + `A-Za-z0-9]*[.,;:!?\])}>"'*]*`
+
+var asciiPathWithProse = regexp.MustCompile(pathBody + `(?:(?:[A-Za-z0-9\])}>"'*]|/\.\.\.)` + pathSuffix + `)?$`)
+var pathWithSeparator = regexp.MustCompile(pathBody + `[,;:!]` + pathSuffix + `$`)
 
 func nonASCIILetter(r rune) bool { return r > unicode.MaxASCII && unicode.IsLetter(r) }
 
-// Check the whole slash word, including URL queries and fragments. Apart from
-// alternatives like 启用/禁用, allow Han prose only at the edges of an ASCII
-// path. A leading directory must start with a letter or ./ or ../, and trailing
-// prose must follow a complete name or /... and contain no path punctuation.
+// Split only at whitespace or non-ASCII punctuation so the mask and guard see
+// the same ASCII run. Except for alternatives like 启用/禁用, CJK prose can only
+// surround one ASCII path. It can precede a letter, ./, ../ or opening bracket,
+// and follow a letter, digit, /... or closing bracket. Quotes and * work on
+// either side. A comma, semicolon, colon or ! can introduce prose only without ?.
+// Trailing prose can include ASCII letters and digits, with punctuation, closing
+// brackets, quotes or * at the end.
 func ambiguousPath(text string) bool {
-	for _, word := range pathWord.FindAllString(text, -1) {
+	words := strings.FieldsFunc(text, func(r rune) bool {
+		return unicode.IsSpace(r) || r > unicode.MaxASCII && unicode.IsPunct(r)
+	})
+	for _, word := range words {
 		if !strings.ContainsAny(word, `/\`) || asciiPathWithProse.MatchString(word) {
+			continue
+		}
+		if !strings.Contains(word, "?") && pathWithSeparator.MatchString(word) {
 			continue
 		}
 		left, right, _ := strings.Cut(word, "/")

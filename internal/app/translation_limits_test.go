@@ -146,7 +146,10 @@ func TestTranslationPathBoundary(t *testing.T) {
 		calls.Add(1)
 		return "", errTranslation
 	})
-	for _, source := range []string{
+	chinese := []string{
+		"docs/report(1)-中文.pdf", "docs/report(1)中文.pdf", "./資料/app.go",
+		"https://example.org/search?tags=go,web&q=中文", "https://example.org/search?tags=go,中文",
+		"请对比src/a.go和src/b.go", "src/app.go里的foo_bar", "src/app.go里的foo-bar", "src/app.go里的foo.bar",
 		"./data/2025-备份.csv", "./src/app_测试.go", "docs/api-说明.md", `C:\work\report-中文.txt`,
 		"./src/a.中文", "./src/v2配置.ts", "/tmp/test中文.txt", "docs/README中文版.md", "备份2025/data.csv",
 		"https://example.org/docs/guide-中文", "https://example.org/docs/page#中文",
@@ -159,15 +162,26 @@ func TestTranslationPathBoundary(t *testing.T) {
 		`C:\项目\报告.txt`, `检查\src`, `启用\禁用`, "./资料/报告.md", "./资料/src/app.go",
 		"备份-2025/data.csv", "检查 备份-2025/data.csv", "备份_2025/data.csv", `备份.2025\data.csv`, "./备份-2025/data.csv",
 		`备份-C:\data.csv`, "café/src", "src/é", "A启用/禁用", "启用/禁用B", "启用/禁用/自动",
+	}
+	for _, group := range []struct {
+		language string
+		sources  []string
+	}{
+		{"ja", []string{"./資料/app.go", "./プロジェクト/app.go", "docs/api-テスト.md", "docs/サーバー.md"}},
+		{"ko", []string{"./문서/app.go", "docs/api-설명.md"}},
+		{"zh", chinese},
 	} {
-		f.must("session.send", send(source))
-		q := awaitTranslation(t, f, func(q *translationView) bool {
-			return q.Starting.GetTranslation().GetFailed() || len(f.agent.started) != 0
-		})
-		if calls.Load() != 0 || q.Starting.GetText() != source || f.session(sid).Turns != 0 || len(f.agent.started) != 0 {
-			t.Fatalf("expected an unsent draft for %q, calls=%d, draft=%v", source, calls.Load(), q.Starting)
+		f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: group.language, Provider: pid, Model: "small"}})
+		for _, source := range group.sources {
+			f.must("session.send", send(source))
+			q := awaitTranslation(t, f, func(q *translationView) bool {
+				return q.Starting.GetTranslation().GetFailed() || len(f.agent.started) != 0
+			})
+			if calls.Load() != 0 || q.Starting.GetText() != source || f.session(sid).Turns != 0 || len(f.agent.started) != 0 {
+				t.Fatalf("expected an unsent draft for %q, calls=%d, draft=%v", source, calls.Load(), q.Starting)
+			}
+			f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: q.Starting.Id})
 		}
-		f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: q.Starting.Id})
 	}
 	settings := f.queueIndex(sid).Translation
 	for _, tc := range [][3]string{
@@ -191,6 +205,38 @@ func TestTranslationPathBoundary(t *testing.T) {
 	path := "./" + files[0].Name
 	if got, err := f.app.translate(f.ctx, sid, settings, "out", path, files); err != nil || got != path {
 		t.Errorf("attachment name changed: %q, %v", got, err)
+	}
+}
+
+func TestTranslationPathProse(t *testing.T) {
+	var reply string
+	f := translating(t, func(context.Context, *apppb.TextRequest) (string, error) { return reply, nil })
+	settings := f.queueIndex(sid).Translation
+	for _, tc := range []struct{ language, source, answer, want string }{
+		{"zh", "检查(src/app.go)的问题", "Check the issue in (⟦0⟧).", "Check the issue in (src/app.go)."},
+		{"zh", "检查src/app.go,然后运行测试", "Check ⟦0⟧, then run the tests.", "Check src/app.go, then run the tests."},
+		{"zh", "src/app.go在哪里?", "Where is ⟦0⟧?", "Where is src/app.go?"},
+		{"ja", "日本語/英語", "Japanese/English", "Japanese/English"},
+		{"ja", "src/app.goを確認して", "Check ⟦0⟧.", "Check src/app.go."},
+		{"ja", "src/app.goのバグを修正して", "Fix the bug in ⟦0⟧.", "Fix the bug in src/app.go."},
+		{"ja", "./src/app.goを修正", "Fix ⟦0⟧.", "Fix ./src/app.go."},
+		{"ja", "https://example.org/docsを見て", "See ⟦0⟧.", "See https://example.org/docs."},
+		{"ja", "A/Bテスト", "⟦0⟧ testing", "A/B testing"},
+		{"ja", "TCP/IPプロトコル", "The ⟦0⟧ protocol", "The TCP/IP protocol"},
+		{"ja", "src/app.goのサーバーを確認", "Check the server in ⟦0⟧.", "Check the server in src/app.go."},
+		{"ko", "src/app.go를 확인해줘", "Check ⟦0⟧.", "Check src/app.go."},
+		{"ko", "./src/app.go에서 오류가 발생합니다", "An error occurs in ⟦0⟧.", "An error occurs in ./src/app.go."},
+		{"ko", "https://example.org/docs를 참고해줘", "Refer to ⟦0⟧.", "Refer to https://example.org/docs."},
+		{"ko", "A/B테스트", "⟦0⟧ testing", "A/B testing"},
+	} {
+		if settings.Mine != tc.language {
+			f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: tc.language, Provider: pid, Model: "small"}})
+			settings = f.queueIndex(sid).Translation
+		}
+		reply = tc.answer
+		if got, err := f.app.translate(f.ctx, sid, settings, "out", tc.source, nil); err != nil || got != tc.want {
+			t.Errorf("%s %q: got %q, %v, want %q", tc.language, tc.source, got, err, tc.want)
+		}
 	}
 }
 
