@@ -625,7 +625,8 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 		p.Restrictions = boundRestrictions(res.GetRestrictions())
 		p.State = apppb.AgentState_AGENT_STATE_READY
 		modelsChanged := false
-		if len(res.GetModels()) > 0 {
+		// A turn may have learned a newer catalog during the probe.
+		if len(res.GetModels()) > 0 && modelsEqual(p.GetAccountModels(), target.GetAccountModels()) {
 			nextModels := a.withFamilies(bounded(res.GetModels()))
 			modelsChanged = !modelsEqual(p.GetAccountModels(), nextModels)
 			p.AccountModels = nextModels
@@ -847,17 +848,35 @@ func (a *App) triggerAccountPlanRead(agentID, providerID, version string) {
 	}
 }
 
-// refreshAccountCatalog copies what the turn learned without a status
-// probe or a new process. Only spend the read after acquiring the lease.
-func (a *App) refreshAccountCatalog(gen *generation, id, version string, before []*apppb.Model) {
-	a.mu.Lock()
-	run := a.runCtx
-	seen, already := gen.readAccounts[id]
-	a.mu.Unlock()
-	if run == nil || gen.sessionModels == nil || (already && seen == version) {
+type accountCatalogRead struct {
+	cancel context.CancelFunc
+}
+
+// A named catalog is its own cache. Coalesce reads only while in flight:
+// a failed or default-only response must leave the next cold turn free to try.
+func (a *App) refreshAccountCatalog(gen *generation, id, version string, before []*apppb.Model, rejected bool) {
+	if gen.sessionModels == nil || (!rejected && hasNamedModels(before)) {
 		return
 	}
 	key := accountProbeKey{id, version}
+	a.mu.Lock()
+	prev := gen.accountReads[key]
+	if a.runCtx == nil || (prev != nil && !rejected) {
+		a.mu.Unlock()
+		return
+	}
+	if prev != nil {
+		// A rejection can disprove even the result still on its way back.
+		prev.cancel()
+	}
+	if gen.accountReads == nil {
+		gen.accountReads = make(map[accountProbeKey]*accountCatalogRead)
+	}
+	ctx, cancel := context.WithTimeout(a.runCtx, 5*time.Second)
+	read := &accountCatalogRead{cancel}
+	gen.accountReads[key] = read
+	a.mu.Unlock()
+
 	target := func(tx state.Tx) (*apppb.Provider, error) {
 		p, err := a.probeTarget(tx, gen, key)
 		if err != nil || p == nil || p.GetState() != apppb.AgentState_AGENT_STATE_READY || !modelsEqual(p.GetAccountModels(), before) {
@@ -866,8 +885,14 @@ func (a *App) refreshAccountCatalog(gen *generation, id, version string, before 
 		return p, nil
 	}
 	a.turns.Go(func() {
-		ctx, cancel := context.WithTimeout(run, 5*time.Second)
-		defer cancel()
+		defer func() {
+			cancel()
+			a.mu.Lock()
+			if gen.accountReads[key] == read {
+				delete(gen.accountReads, key)
+			}
+			a.mu.Unlock()
+		}()
 		held, err := a.gens.acquire(ctx, gen.ID)
 		if err != nil {
 			return
@@ -876,23 +901,12 @@ func (a *App) refreshAccountCatalog(gen *generation, id, version string, before 
 		if held.generation != gen {
 			return
 		}
-		var read bool
+		var p *apppb.Provider
 		if err := a.srv.Update(ctx, func(tx state.Tx) error {
-			if p, err := target(tx); err != nil || p == nil {
-				return err
-			}
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if seen, ok := gen.readAccounts[id]; ok && seen == version {
-				return nil
-			}
-			if gen.readAccounts == nil {
-				gen.readAccounts = make(map[string]string)
-			}
-			gen.readAccounts[id] = version
-			read = true
-			return nil
-		}); err != nil || !read {
+			var err error
+			p, err = target(tx)
+			return err
+		}); err != nil || p == nil {
 			return
 		}
 		list, err := gen.sessionModels.AccountModels(ctx, id)

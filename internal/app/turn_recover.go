@@ -63,11 +63,11 @@ func (a *App) runRecovering(id string, t *turn) error {
 		default:
 			err = t.agent.Turn(t.ctx, t.ref, t.prompt, out)
 			rejected := errors.Is(err, ErrModelUnavailable)
-			if (err == nil || rejected) && t.lease != nil && t.pool == nil && t.lease.sessionModels != nil {
+			if (err == nil || rejected || errors.Is(err, context.Canceled)) && t.lease != nil && t.pool == nil && t.lease.sessionModels != nil {
 				if p := t.ref.Provider; p == nil {
-					a.refreshSessionCatalog(t.lease.generation, rejected)
-				} else if isLocalAgentAccount(p.Kind) && (rejected || !hasNamedModels(t.accountModels)) {
-					a.refreshAccountCatalog(t.lease.generation, p.ID, t.homeVersion, t.accountModels)
+					a.refreshSessionCatalog(t.lease.generation, err)
+				} else if isLocalAgentAccount(p.Kind) {
+					a.refreshAccountCatalog(t.lease.generation, p.ID, t.homeVersion, t.accountModels, rejected)
 				}
 			}
 		}
@@ -234,7 +234,7 @@ func (a *App) checkTurnChoice(ctx context.Context, id string, t *turn) error {
 				}
 			}
 		}
-		if t.ref.Model != "" && !t.customModel && known && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == t.ref.Model }) {
+		if t.ref.Model != "" && !t.ref.CustomModel && known && !slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == t.ref.Model }) {
 			return ErrModelUnavailable
 		}
 		return nil

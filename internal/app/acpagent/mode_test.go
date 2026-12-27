@@ -990,3 +990,57 @@ func TestPersistentPermissionIsNeverOfferedAsAllowOnce(t *testing.T) {
 		t.Fatalf("options %v", opts)
 	}
 }
+
+// With no named choices, a model switch or an explicit reset can require
+// a different effort even if the agent still reports the old one.
+func TestResumedEffortWithoutNamedModels(t *testing.T) {
+	for _, tc := range []struct {
+		name, model, want      string
+		reset, unknown, ignore bool
+	}{
+		{name: "unchanged", model: "saved", want: "low"},
+		{name: "switch", model: "other", want: "high"},
+		{name: "reset", model: "saved", reset: true, want: "high"},
+		{name: "unknown default", model: "saved", reset: true, unknown: true, want: "low"},
+		{name: "ignored reset", model: "saved", reset: true, ignore: true, want: "low"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			first := fake(t, fakeacp.Options{Dir: dir, Models: []string{"saved"}})
+			first.ModelOption, first.EffortOption = "model", "thought_level"
+			s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "saved", Effort: "low"}
+			out := &output{}
+			if err := first.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+				t.Fatal(err)
+			}
+			first.Close()
+
+			opts := fakeacp.Options{Dir: dir}
+			if tc.ignore {
+				opts.IgnoreEffort = "high"
+			}
+			next := fake(t, opts)
+			next.ModelOption, next.EffortOption, next.CheckResumedModel = "model", "thought_level", true
+			next.DefaultEffort = func(model string) (string, bool) {
+				return "high", !tc.unknown && model == tc.model
+			}
+			s.Native, s.Model, s.Effort, s.ResetEffort = out.bound, tc.model, "", tc.reset
+			err := next.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{})
+			wantTurns := 2
+			if tc.ignore {
+				wantTurns = 1
+				if err == nil || !strings.Contains(err.Error(), "did not switch to effort") {
+					t.Fatalf("unconfirmed reset: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if model, effort, n := readFakeSession(t, dir, s.Native); model != tc.model || effort != tc.want || n != wantTurns {
+				t.Fatalf("native model=%q effort=%q turns=%d, want %s/%s/%d", model, effort, n, tc.model, tc.want, wantTurns)
+			}
+			if list, err := next.History(ctx(t), 10); err != nil || len(list) != 1 {
+				t.Fatalf("unexpected probe: sessions=%d err=%v", len(list), err)
+			}
+		})
+	}
+}

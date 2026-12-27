@@ -341,6 +341,10 @@ message PluginSessionRef {
   bool idle_compact = 16;
   // Effective idle threshold in tokens. Zero if unmanaged or from an older Node.
   int64 idle_compact_threshold = 17;
+  // The user entered this model outside the catalog.
+  bool custom_model = 18;
+  // The user cleared an explicit effort on the same model.
+  bool reset_effort = 19;
 }
 
 // PluginProvider is where a turn's model runs, other than where the

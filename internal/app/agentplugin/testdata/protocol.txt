@@ -628,6 +628,7 @@ message PluginServe.session = 5 optional string
 message PluginServe.turn = 4 optional BridgeTurn
 message PluginSessionRef
 message PluginSessionRef.claudeAutoMemory = 14 optional string
+message PluginSessionRef.customModel = 18 optional bool
 message PluginSessionRef.cwd = 2 optional string
 message PluginSessionRef.effort = 8 optional string
 message PluginSessionRef.forkAt = 5 optional string
@@ -641,6 +642,7 @@ message PluginSessionRef.nativeTurn = 13 optional string
 message PluginSessionRef.permission = 6 optional string
 message PluginSessionRef.provider = 9 optional PluginProvider
 message PluginSessionRef.receipt = 15 optional string
+message PluginSessionRef.resetEffort = 19 optional bool
 message PluginSessionRef.rewinds = 12 optional uint32
 message PluginSessionRef.tools = 11 repeated PluginTool
 message PluginSessionRef.turn = 10 optional string

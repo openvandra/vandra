@@ -3,6 +3,7 @@ package agentplugin
 import (
 	"testing"
 
+	"github.com/openvandra/vandra/internal/app"
 	"github.com/openvandra/vandra/internal/apppb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -70,5 +71,16 @@ func TestAnEarlierPluginListsNoWakeups(t *testing.T) {
 	overTheWire(t, plugin, got)
 	if p := got.GetProcesses()[0]; p.GetWakes() == "" || len(p.GetWakeups()) != 0 || p.GetMoreWakeups() != 0 {
 		t.Fatalf("read as %v", p)
+	}
+}
+
+func TestSessionModelChoiceOverTheWire(t *testing.T) {
+	for _, ref := range []app.SessionRef{{CustomModel: true}, {ResetEffort: true}, {}} {
+		wire := &apppb.PluginSessionRef{}
+		overTheWire(t, sessionOut(ref), wire)
+		got := sessionIn(wire)
+		if got.CustomModel != ref.CustomModel || got.ResetEffort != ref.ResetEffort {
+			t.Errorf("custom=%v reset=%v, want %v/%v", got.CustomModel, got.ResetEffort, ref.CustomModel, ref.ResetEffort)
+		}
 	}
 }

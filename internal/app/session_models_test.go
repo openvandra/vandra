@@ -38,20 +38,39 @@ func TestReselectListedModelRevokesCustomFlag(t *testing.T) {
 			if !f.session(sid).CustomModel {
 				t.Fatal("cold effort change lost the typed choice")
 			}
+			offer(&apppb.Model{Id: "other"})
+			g.mu.Lock()
+			g.turnHook = func(_ context.Context, s SessionRef, p Prompt, _ Output) (bool, error) {
+				if s.CustomModel != (p.Text == "typed") || s.ResetEffort != (p.Text == "reset") {
+					t.Errorf("%s: custom=%v reset=%v", p.Text, s.CustomModel, s.ResetEffort)
+				}
+				return false, nil
+			}
+			g.mu.Unlock()
+			run := func(text string) {
+				t.Helper()
+				g.release <- nil
+				f.send(sid, text)
+				f.started(text)
+				f.waitIdle(sid)
+			}
+			run("typed")
 			offer(&apppb.Model{Id: "other"}, &apppb.Model{Id: "big", Efforts: []*apppb.Effort{{Id: "low"}}})
 			f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("big"), Effort: proto.String("low")})
-			g.release <- nil
-			f.send(sid, "first")
-			f.started("first")
-			f.waitIdle(sid)
+			run("first")
 			if s := f.session(sid); s.CustomModel || s.Native == "" || s.Effort != "low" {
 				t.Errorf("listed choice was not applied: %v", s)
+			}
+			f.must("session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("")})
+			run("reset")
+			if f.session(sid).GetResetEffort() {
+				t.Error("the next turn will repeat an already completed reset")
 			}
 			offer(&apppb.Model{Id: "other"})
 			g.release <- nil
 			f.send(sid, "second")
 			f.waitIdle(sid)
-			if s := f.session(sid); s.GetLastTurn().GetCode() != "model_unavailable" || g.replies.Load() != 1 {
+			if s := f.session(sid); s.GetLastTurn().GetCode() != "model_unavailable" || g.replies.Load() != 3 {
 				t.Fatalf("removed model reached the agent: %v", s.GetLastTurn())
 			}
 		})
@@ -221,9 +240,21 @@ func TestRejectedLocalAccountModelReadsLearnedCatalog(t *testing.T) {
 	f, g := newLocalAccountFixture(t)
 	id := uri.NewID().String()
 	saveLocalAccount(t, f, id, "Extra", "gate")
-	seedReadyLocalAccount(t, f, id, "a@example.com", "Extra", nil, []*apppb.Model{{Id: "old"}})
-	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: id, Cwd: t.TempDir(), Model: "old"})
+	seedReadyLocalAccount(t, f, id, "a@example.com", "Extra", nil, nil)
 	g.mu.Lock()
+	g.modelReadHook = func() ([]*apppb.Model, error) { return []*apppb.Model{{Id: "old"}}, nil }
+	g.mu.Unlock()
+	f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: id, Cwd: t.TempDir()})
+	g.release <- nil
+	f.send(sid, "warm up")
+	f.waitIdle(sid)
+	f.eventually("first account read", func() bool {
+		list := loadProviderRow(t, f, id).GetAccountModels()
+		return len(list) == 1 && list[0].GetId() == "old"
+	})
+	f.must("session.update", &apppb.UpdateSession{SessionId: sid, Model: proto.String("old")})
+	g.mu.Lock()
+	g.modelReadHook = nil
 	g.turnHook = func(context.Context, SessionRef, Prompt, Output) (bool, error) {
 		return true, ErrModelUnavailable
 	}
@@ -237,4 +268,106 @@ func TestRejectedLocalAccountModelReadsLearnedCatalog(t *testing.T) {
 		list := loadProviderRow(t, f, id).GetAccountModels()
 		return len(list) == 1 && list[0].GetId() == id
 	})
+}
+
+func TestCancelledTurnReadsLearnedCatalog(t *testing.T) {
+	for _, provider := range []string{"", uri.NewID().String()} {
+		t.Run("account="+provider, func(t *testing.T) {
+			cold := []*apppb.Model{{Name: "Default"}}
+			f, g := newLocalAccountFixture(t, func(_ *App, g *localAccountGate) {
+				g.defaultModels = cold
+			})
+			f.eventually("cold catalog", func() bool {
+				return len(f.agentRow("gate").GetModels()) == 1
+			})
+			if provider != "" {
+				saveLocalAccount(t, f, provider, "Extra", "gate")
+				seedReadyLocalAccount(t, f, provider, "a@example.com", "Extra", nil, cold)
+			}
+			f.must("session.create", &apppb.CreateSession{Id: sid, Agent: "gate", Provider: provider, Cwd: t.TempDir()})
+			f.send(sid, "first")
+			f.started("first")
+			g.mu.Lock()
+			g.defaultModels = []*apppb.Model{{Id: "learned"}}
+			g.mu.Unlock()
+			f.must("turn.cancel", &apppb.CancelTurn{SessionId: sid})
+			f.waitIdle(sid)
+			if status := f.session(sid).GetLastTurn().GetStatus(); status != apppb.TurnStatus_TURN_STATUS_CANCELLED {
+				t.Fatalf("turn status = %v", status)
+			}
+			f.eventually("catalog learned before cancellation", func() bool {
+				if provider != "" {
+					list := loadProviderRow(t, f, provider).GetAccountModels()
+					return len(list) == 1 && list[0].GetId() == provider
+				}
+				list := f.agentRow("gate").GetModels()
+				return len(list) == 1 && list[0].GetId() == "learned"
+			})
+		})
+	}
+}
+
+func TestTurnCatalogReadRetriesAndSurvivesOlderProbe(t *testing.T) {
+	for _, scenario := range []string{"read error", "default only", "late probe", "rejection during read"} {
+		t.Run(scenario, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				g := newLocalAccountGate(&gate{})
+				a := New(Offered{ID: "gate", Agent: g})
+				srv := openState(a, memStore())
+				defer func() { _ = srv.Close() }()
+				a.runCtx = ctx
+				id := uri.NewID().String()
+				row := &apppb.Provider{Id: id, Agent: "gate", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+					Local: true, State: apppb.AgentState_AGENT_STATE_READY, KeyVersion: newKeyVersion()}
+				if err := srv.Update(ctx, func(tx state.Tx) error {
+					return putMessage(tx, providers, id, row)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				read := func(rejected bool) {
+					a.refreshAccountCatalog(a.gens.currentOf("gate"), id, row.KeyVersion, nil, rejected)
+					synctest.Wait()
+				}
+				release := make(chan struct{})
+				if scenario == "late probe" {
+					g.probeFn = func(context.Context, string, bool) (*apppb.PluginAccountProbeResult, error) {
+						<-release
+						return &apppb.PluginAccountProbeResult{Account: g.defaultAccount, Models: []*apppb.Model{{Name: "Default"}}}, nil
+					}
+					go a.probeLocalAccounts(ctx, "gate", false)
+					synctest.Wait()
+				} else {
+					g.modelReadHook = func() ([]*apppb.Model, error) {
+						switch scenario {
+						case "read error":
+							return nil, context.DeadlineExceeded
+						case "rejection during read":
+							<-release
+							return []*apppb.Model{{Id: "stale"}}, nil
+						}
+						return []*apppb.Model{{Name: "Default"}}, nil
+					}
+					read(false)
+					g.modelReadHook = nil
+				}
+				read(scenario == "rejection during read")
+				close(release)
+				synctest.Wait()
+				if err := srv.Update(ctx, func(tx state.Tx) error {
+					var err error
+					row, err = loadProvider(tx, id)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if list := row.GetAccountModels(); len(list) != 1 || list[0].GetId() != id {
+					t.Fatalf("catalog = %v after %d reads", list, len(g.modelReads))
+				}
+				if scenario == "late probe" && row.GetAccount().GetEmail() != g.defaultAccount.GetEmail() {
+					t.Error("the stale catalog also prevented an account status update")
+				}
+			})
+		})
+	}
 }

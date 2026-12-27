@@ -50,10 +50,10 @@ type generation struct {
 	// Capture capabilities before registration. A plugin restarting under its
 	// startup lock must not block a refresh command's state transaction.
 	sessionModels SessionModelSource
-	// Read back once per login. Active probes cover status and discovery.
+	// Coalesce turn reads separately from status and discovery probes.
 	// All three fields below are protected by App.mu.
 	readDefault   bool
-	readAccounts  map[string]string
+	accountReads  map[accountProbeKey]*accountCatalogRead
 	accountProbes map[accountProbeKey]accountProbe
 	// reported says its account has said, once, the uses it permits.
 	reported bool

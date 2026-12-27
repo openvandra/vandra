@@ -38,7 +38,6 @@ type turn struct {
 	// in Unix milliseconds; 0 while it has reached none.
 	limitReset  atomic.Int64
 	homeVersion string
-	customModel bool
 	agent       Agent
 	// The account catalog at dispatch, to avoid replacing a later refresh.
 	accountModels []*apppb.Model
@@ -320,6 +319,8 @@ func (a *App) step(ctx context.Context, id string) error {
 			s.Turns++
 			r := ref(s)
 			r.Provider = provider
+			r.CustomModel = s.GetCustomModel()
+			r.ResetEffort = s.GetResetEffort() && !compact
 			a.bridgeEffort(s.GetAgent(), &r)
 			r.Turn = turnName(s.GetId(), turnID(s.GetTurns()))
 			r.Tools = a.offeredTools(guest != nil)
@@ -337,7 +338,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				r.Tools = nil
 			}
 			level := runAt(agent, &r)
-			start = &turn{entry: q, level: level, customModel: s.GetCustomModel(), managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+			start = &turn{entry: q, level: level, managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), DecisionId: q.GetDecisionId(), Priority: q.GetPriority(), TriggerSource: q.GetTriggerSource(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
@@ -673,6 +674,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		paused := unconfirmed || t.record.GetKeepQueuePaused()
 		stopped(s)
 		s.LastTurn = outcome(status, msg)
+		if t.ref.ResetEffort && status == apppb.TurnStatus_TURN_STATUS_COMPLETED && s.GetModel() == t.ref.Model {
+			s.ResetEffort = false
+		}
 		if status == apppb.TurnStatus_TURN_STATUS_FAILED {
 			s.LastTurn.Code = code
 		}

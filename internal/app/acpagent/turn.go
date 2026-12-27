@@ -225,7 +225,7 @@ func (a *Agent) open(ctx context.Context, p *proc, s app.SessionRef, out app.Out
 		return "", err
 	}
 	a.opened(p, s.Native, setup, false)
-	if !a.CheckResumedModel || s.Model == "" {
+	if !a.CheckResumedModel || s.Model == "" || s.CustomModel {
 		return s.Native, nil
 	}
 	named, listed := modelChoices(setup.ConfigOptions, a.ModelOption, s.Model)
@@ -334,12 +334,18 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
+	// A model switch may echo the previous model's effort in its reply.
+	// Only an unchanged model can keep that effort.
+	sameModel := false
+	if a.CheckResumedModel && s.Native != "" && s.Model != "" && s.Effort == "" {
+		_, current := p.open.optionID(id, a.ModelOption)
+		sameModel = current == s.Model
+	}
 	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
 		return err
 	}
-	// With no named choices, keep the old session's effort on its current
-	// model. A default learned on another session is not a reason to change it.
-	if a.CheckResumedModel && s.Native != "" && s.Model != "" && s.Effort == "" && p.open.currentWithoutChoices(id, a.ModelOption, s.Model) {
+	keepEffort := sameModel && p.open.currentWithoutChoices(id, a.ModelOption, s.Model)
+	if keepEffort && !s.ResetEffort {
 		return nil
 	}
 	if s.Effort == "" {
@@ -358,6 +364,11 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 		def, ok := p.open.defaultEffort(id, curModel)
 		if !ok {
 			def, ok = a.defaultEffortFor(curModel)
+		}
+		// Without named choices, only a known default can reset the
+		// effort. Do not open a probe session to find one.
+		if keepEffort && (!ok || def == "") {
+			return nil
 		}
 		if !ok {
 			var err error

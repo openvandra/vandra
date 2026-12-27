@@ -268,6 +268,9 @@ func (a *App) chooseModelWith(tx state.Tx, s *apppb.Session, provider, model, ef
 	if s.Provider != provider || s.Model != model {
 		s.CompactWindow = 0
 	}
+	// Keep a deliberate reset across retries, but never carry it to a
+	// different model or login. An unchanged empty effort is not a reset.
+	s.ResetEffort = keepChoice && effort == "" && (s.GetResetEffort() || s.GetEffort() != "")
 	s.Provider, s.Model, s.Effort = provider, model, effort
 	// Reselecting a now-listed ID makes it subject to later removals.
 	listed := slices.ContainsFunc(list, func(m *apppb.Model) bool { return m.GetId() == model })

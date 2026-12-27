@@ -49,7 +49,7 @@ func TestFinalReplyClosesStreamBeforeLateChunk(t *testing.T) {
 }
 
 func TestSilentReadForgetsLateReplies(t *testing.T) {
-	for _, method := range []string{"transcript", "read", "stream", "stalled stream"} {
+	for _, method := range []string{"transcript", "read", "account-models", "queued account-models", "stream", "stalled stream"} {
 		t.Run(method, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				c := newConn(nil, io.Discard, nil)
@@ -57,7 +57,16 @@ func TestSilentReadForgetsLateReplies(t *testing.T) {
 				defer cancel()
 				done := make(chan error, 1)
 				in := &apppb.PluginEmpty{}
+				if method == "queued account-models" {
+					c.writing <- struct{}{}
+				}
 				go func() {
+					if method == "account-models" || method == "queued account-models" {
+						p := &Plugin{c: c}
+						_, err := p.AccountModels(ctx, "account")
+						done <- err
+						return
+					}
 					if method == "read" || method == "transcript" {
 						done <- c.call(ctx, method, in, nil)
 						return
@@ -77,6 +86,10 @@ func TestSilentReadForgetsLateReplies(t *testing.T) {
 				synctest.Wait()
 				if len(c.pending) != 0 || len(c.inbound) != 0 {
 					t.Error("expired read still registered")
+				}
+				if method == "queued account-models" {
+					<-c.writing
+					synctest.Wait()
 				}
 				c.chunk([]byte(`{"stream":"1"}`))
 				c.dispatch(&message{ID: &id, Result: []byte("{}")})

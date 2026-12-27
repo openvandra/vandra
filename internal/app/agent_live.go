@@ -139,13 +139,14 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 }
 
 // Opening a session can fill an empty catalog or disprove a cached choice.
-func (a *App) refreshSessionCatalog(gen *generation, rejected bool) {
+func (a *App) refreshSessionCatalog(gen *generation, result error) {
 	if gen.sessionModels == nil {
 		return
 	}
 	a.mu.Lock()
-	read := !gen.readDefault && (rejected || !hasNamedModels(a.models[gen.ID]))
-	if read {
+	read := errors.Is(result, ErrModelUnavailable) || (!gen.readDefault && !hasNamedModels(a.models[gen.ID]))
+	// A cancelled turn may have stopped before it learned anything.
+	if read && result == nil {
 		gen.readDefault = true
 	}
 	a.mu.Unlock()

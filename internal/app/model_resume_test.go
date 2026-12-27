@@ -162,7 +162,7 @@ func TestColdModelReadIsOptInAndOncePerGeneration(t *testing.T) {
 		a := New(Offered{ID: "gate", Agent: plain})
 		gen := a.gens.currentOf("gate")
 		wait := gen.modelPoke.wait()
-		a.refreshSessionCatalog(gen, false)
+		a.refreshSessionCatalog(gen, nil)
 		if wait != gen.modelPoke.wait() {
 			t.Errorf("woke %T after turn", plain)
 		}
@@ -170,13 +170,20 @@ func TestColdModelReadIsOptInAndOncePerGeneration(t *testing.T) {
 	a := New(Offered{ID: "gate", Agent: &coldModelsGate{}})
 	for range 2 {
 		gen := a.gens.currentOf("gate")
+		a.refreshSessionCatalog(gen, context.Canceled)
 		before := gen.modelPoke.wait()
-		a.refreshSessionCatalog(gen, false)
+		a.refreshSessionCatalog(gen, nil)
 		after := gen.modelPoke.wait()
-		a.refreshSessionCatalog(gen, false)
+		a.refreshSessionCatalog(gen, nil)
 		if before == after || after != gen.modelPoke.wait() {
 			t.Error("expected one wake even when the catalog stays cold")
 		}
+		a.models["gate"] = []*apppb.Model{{Id: "old"}}
+		a.refreshSessionCatalog(gen, ErrModelUnavailable)
+		if after == gen.modelPoke.wait() {
+			t.Error("rejection did not refresh the previously read catalog")
+		}
+		delete(a.models, "gate")
 		a.gens.register(Offered{ID: "gate", Agent: &coldModelsGate{}}, "")
 	}
 }

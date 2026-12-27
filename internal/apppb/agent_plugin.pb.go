@@ -349,8 +349,12 @@ type PluginSessionRef struct {
 	IdleCompact bool `protobuf:"varint,16,opt,name=idle_compact,json=idleCompact,proto3" json:"idle_compact,omitempty"`
 	// Effective idle threshold in tokens. Zero if unmanaged or from an older Node.
 	IdleCompactThreshold int64 `protobuf:"varint,17,opt,name=idle_compact_threshold,json=idleCompactThreshold,proto3" json:"idle_compact_threshold,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The user entered this model outside the catalog.
+	CustomModel bool `protobuf:"varint,18,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
+	// The user cleared an explicit effort on the same model.
+	ResetEffort   bool `protobuf:"varint,19,opt,name=reset_effort,json=resetEffort,proto3" json:"reset_effort,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PluginSessionRef) Reset() {
@@ -500,6 +504,20 @@ func (x *PluginSessionRef) GetIdleCompactThreshold() int64 {
 		return x.IdleCompactThreshold
 	}
 	return 0
+}
+
+func (x *PluginSessionRef) GetCustomModel() bool {
+	if x != nil {
+		return x.CustomModel
+	}
+	return false
+}
+
+func (x *PluginSessionRef) GetResetEffort() bool {
+	if x != nil {
+		return x.ResetEffort
+	}
+	return false
 }
 
 // PluginProvider is where a turn's model runs, other than where the
@@ -5587,7 +5605,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\vengine_root\x18\x0e \x01(\tR\n" +
 	"engineRoot\x12%\n" +
 	"\x0eagent_accounts\x18\x0f \x01(\bR\ragentAccountsJ\x04\b\x05\x10\x06\"\r\n" +
-	"\vPluginEmpty\"\xac\x04\n" +
+	"\vPluginEmpty\"\xf2\x04\n" +
 	"\x10PluginSessionRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03cwd\x18\x02 \x01(\tR\x03cwd\x12\x16\n" +
@@ -5609,7 +5627,9 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x12claude_auto_memory\x18\x0e \x01(\tR\x10claudeAutoMemory\x12\x18\n" +
 	"\areceipt\x18\x0f \x01(\tR\areceipt\x12!\n" +
 	"\fidle_compact\x18\x10 \x01(\bR\vidleCompact\x124\n" +
-	"\x16idle_compact_threshold\x18\x11 \x01(\x03R\x14idleCompactThreshold\"\x9a\x02\n" +
+	"\x16idle_compact_threshold\x18\x11 \x01(\x03R\x14idleCompactThreshold\x12!\n" +
+	"\fcustom_model\x18\x12 \x01(\bR\vcustomModel\x12!\n" +
+	"\freset_effort\x18\x13 \x01(\bR\vresetEffort\"\x9a\x02\n" +
 	"\x0ePluginProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +

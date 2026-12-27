@@ -437,8 +437,8 @@ func followsTurn(method string) bool {
 }
 
 // call calls method with in, filling out with its result. Cancelling ctx
-// tells the other side to give the call up. Except for steering, its
-// failed turn and detach, the call waits for the answer. A compaction can still
+// tells the other side to give the call up. Except for cancellable reads, steering,
+// its failed turn and detach, the call waits for the answer. A compaction can still
 // bind its native turn id on the way out, before its reply releases out.
 func (c *conn) call(ctx context.Context, method string, in, out proto.Message) error {
 	params, err := protojson.Marshal(in)
@@ -460,7 +460,7 @@ func (c *conn) call(ctx context.Context, method string, in, out proto.Message) e
 	c.pending[id] = ch
 	c.mu.Unlock()
 	writeCtx := context.Background()
-	read := method == "transcript" || method == "read"
+	read := method == "transcript" || method == "read" || method == "account-models"
 	if method == "compact" {
 		// Already submitted, compaction must still bind its native turn
 		// during shutdown. Only an uncertain steer can abandon this write.

@@ -74,6 +74,9 @@ type SessionRef struct {
 	// Model and Effort are the ids of the model and effort the session's
 	// turn is to use; empty means the agent's default.
 	Model, Effort string
+	// CustomModel was typed outside the catalog. ResetEffort distinguishes
+	// clearing an explicit level from continuing with an unchanged default.
+	CustomModel, ResetEffort bool
 	// ClaudeAutoMemory is empty to inherit, or "on" or "off".
 	ClaudeAutoMemory string
 	IdleCompact      bool

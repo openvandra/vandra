@@ -38,7 +38,7 @@ type localAccountGate struct {
 	turnHook        func(ctx context.Context, s SessionRef, p Prompt, out Output) (handled bool, err error)
 
 	modelReads    []string
-	modelReadHook func()
+	modelReadHook func() ([]*apppb.Model, error)
 	turnProviders []string // "" for default, provider.ID for added account
 	permProviders []string
 	deleted       []string
@@ -1719,7 +1719,7 @@ func (a *localAccountGate) AccountModels(_ context.Context, id string) ([]*apppb
 	hook := a.modelReadHook
 	a.mu.Unlock()
 	if hook != nil {
-		hook()
+		return hook()
 	}
 	return []*apppb.Model{{Id: id}}, nil
 }
@@ -1747,11 +1747,11 @@ func TestEffortResetKeepsListedModel(t *testing.T) {
 				set(cold)
 				f.must("session.update", &apppb.UpdateSession{SessionId: sid, Effort: proto.String("")})
 				s := f.session(sid)
-				if s.CustomModel || s.Model != "big" || s.Provider != provider || s.Effort != "" {
+				if !s.ResetEffort || s.CustomModel || s.Model != "big" || s.Provider != provider || s.Effort != "" {
 					t.Errorf("effort reset changed the choice: %v", s)
 				}
 				set([]*apppb.Model{{Id: "other"}})
-				tr := &turn{agent: lg, ref: SessionRef{ID: sid, Model: s.Model}, customModel: s.CustomModel}
+				tr := &turn{agent: lg, ref: SessionRef{ID: sid, Model: s.Model, CustomModel: s.CustomModel}}
 				if provider != "" {
 					tr.ref.Provider = &Provider{ID: provider, Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT}
 				}
@@ -1797,12 +1797,13 @@ func TestTurnReadsOnlyItsLocalAccountModels(t *testing.T) {
 	version := changeLogin()
 	started, release := make(chan struct{}, 2), make(chan struct{})
 	lg.mu.Lock()
-	lg.modelReadHook = func() {
+	lg.modelReadHook = func() ([]*apppb.Model, error) {
 		started <- struct{}{}
 		select {
 		case <-release:
 		case <-f.ctx.Done():
 		}
+		return []*apppb.Model{{Id: id}}, nil
 	}
 	lg.mu.Unlock()
 	gen, lift, err := f.app.gens.gate("gate")
@@ -1811,7 +1812,7 @@ func TestTurnReadsOnlyItsLocalAccountModels(t *testing.T) {
 	}
 	defer lift()
 	for range 2 {
-		f.app.refreshAccountCatalog(gen, id, version, nil)
+		f.app.refreshAccountCatalog(gen, id, version, nil, false)
 	}
 	lift()
 	select {

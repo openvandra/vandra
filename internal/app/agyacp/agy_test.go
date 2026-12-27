@@ -729,6 +729,7 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 			reject       bool
 		}{
 			{"removed", []string{"gemini-a"}, "low", "low", true},
+			{"custom", []string{"gemini-a"}, "low", "low", false},
 			{"listed", []string{"gemini-a", "gemini-b"}, "", "high", false},
 			{"empty", nil, "", "low", false},
 			{"unnamed", []string{""}, "", "low", false},
@@ -755,6 +756,8 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 
 				s.Effort, o.Models = tc.effort, tc.models
 				switch tc.name {
+				case "custom":
+					s.CustomModel = true
 				case "ignored":
 					o.IgnoreEffort = s.Effort
 				case "unsupported", "no-effort-option":
