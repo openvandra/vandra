@@ -2,20 +2,36 @@ name: guard
 on:
   push:
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   local-docs:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Reject docs/ and the private marker
+          persist-credentials: false
+      - name: Reject private paths, content and commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
-          elif [ "${{ github.event.before }}" != 0000000000000000000000000000000000000000 ]; then
-            range="${{ github.event.before }}..${{ github.sha }}"
+          if [ "$BASE" != 0000000000000000000000000000000000000000 ]; then
+            range="$BASE..$TIP"
+          elif [ "$GITHUB_REF_TYPE" = branch ] && [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            # A new branch has no previous tip. Check every commit it adds.
+            range="refs/remotes/origin/$DEFAULT_BRANCH..$TIP"
           else
-            range="${{ github.sha }}"
+            range="$TIP"
           fi
+          git rev-list "$range" >/dev/null
           scripts/check-private.sh tree "$range"
