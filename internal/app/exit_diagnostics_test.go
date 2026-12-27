@@ -10,6 +10,7 @@ import (
 
 	"github.com/openvandra/keywire/go/state"
 	"github.com/openvandra/vandra/internal/apppb"
+	"github.com/openvandra/vandra/internal/exit"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
@@ -79,11 +80,22 @@ func TestExitDiagnosticSecretsStayOffWireAndLogs(t *testing.T) {
 				}
 				return nil
 			}, func(err error) error { return err })
+			// The terminal event can reach the borrower before accounting finishes.
+			f.host.current.Load().StopTurns()
 			if err != nil && strings.Contains(err.Error(), exitDiagnosticSecret) {
 				t.Fatal("engine error secret crossed wire")
 			}
-			if mode == "usage" && !usageSeen {
-				t.Fatal("usage allowance untested")
+			if mode == "usage" {
+				if !usageSeen {
+					t.Fatal("usage allowance untested")
+				}
+				disk, err := exit.OpenHost(f.hostDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if g := disk.Grants(); len(g) != 1 || g[0].Turns != 1 || g[0].InputTokens != 5 || g[0].OutputTokens != 7 {
+					t.Fatal("reported usage was not persisted on shutdown")
+				}
 			}
 			if logs.leaked(exitDiagnosticSecret) {
 				t.Fatal("diagnostic secret logged")

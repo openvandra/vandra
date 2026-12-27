@@ -47,4 +47,10 @@ func TestDrainingExitRefusesNewRunsAndCountsRunning(t *testing.T) {
 		t.Fatal("a run of a grant with no expiry has a deadline")
 	}
 	finish(nil)
+	// A late resume of a cancelled update cannot reopen a stopping host.
+	h.StopTurns()
+	h.Resume()
+	if _, _, err := h.Begin(t.Context(), peer, open); !errors.As(err, &busy) || busy.Code != "busy" {
+		t.Fatalf("a new run after shutdown: %v", err)
+	}
 }

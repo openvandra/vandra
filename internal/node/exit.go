@@ -103,6 +103,15 @@ func RunExit(ctx context.Context, cfg ExitConfig) error {
 	host.Server = services.Server
 	host.Server.Grants = host
 	host.Server.HideEngineErrors = host.HidesEngineErrors
+	defer func() {
+		// As in App.Run, bound shutdown of plugins that ignore cancellation.
+		for _, offered := range host.Server.Engines.Offered() {
+			if p, ok := host.Server.Engines.Engine(offered.ID).(interface{ BeginShutdown() func() }); ok {
+				defer p.BeginShutdown()()
+			}
+		}
+		host.StopTurns()
+	}()
 	memory, err := state.NewMemStore(state.MemLimits{Rows: 1, Bytes: 4096, Collections: 1})
 	if err != nil {
 		return err

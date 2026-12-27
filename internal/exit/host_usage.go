@@ -18,7 +18,7 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 	if err != nil {
 		return nil, nil, err
 	}
-	if h.draining {
+	if h.draining || h.stopped {
 		// Busy, not refused: the borrower tries again, and finds the
 		// restarted Exit.
 		return nil, nil, Restarting()
@@ -52,7 +52,9 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 		h.turns[id] = turns
 	}
 	turns[turn] = struct{}{}
+	h.runs.Add(1)
 	return ctx, func(usage *apppb.BridgeUsage) {
+		defer h.runs.Done()
 		cancel()
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -73,6 +75,21 @@ func (h *Host) Begin(ctx context.Context, p keywire.Peer, o *apppb.EngineOpen) (
 	}, nil
 }
 func saturate(total, used int64) int64 { return total + min(max(0, used), math.MaxInt64-total) }
+
+// StopTurns permanently stops admission and waits for the last usage writes.
+// Closing the transport alone leaves runs alive for reconnecting borrowers.
+func (h *Host) StopTurns() {
+	h.mu.Lock()
+	h.stopped = true
+	for _, live := range h.turns {
+		for turn := range live {
+			turn.cancel()
+		}
+	}
+	h.mu.Unlock()
+	// Begin registers under mu. Finishing needs the same lock to save usage.
+	h.runs.Wait()
+}
 
 // Drain refuses new runs from now, as busy, and says how many are still
 // running; Resume takes runs again.

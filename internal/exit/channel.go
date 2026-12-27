@@ -207,7 +207,6 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		whole = ev.GetStop() != nil
 		return nil
 	})
-	finish(usage)
 	if err != nil {
 		slog.Info("exit turn failed", append(exitCause(err).Attrs(), "took", time.Since(began).Round(time.Millisecond).String())...)
 	}
@@ -217,6 +216,8 @@ func (h Server) run(ctx context.Context, finish func(*apppb.BridgeUsage), answer
 		}
 		h.Database.finish(record, err)
 	}
+	// Release the host's turn only after the last write to its database.
+	finish(usage)
 	told := err
 	if err != nil && peer.Role == keywire.RoleGuest {
 		told = &state.Rejection{Code: "failed", Message: "the Exit engine could not answer this turn"}

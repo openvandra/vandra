@@ -24,6 +24,8 @@ type Host struct {
 	// draining refuses new runs, as busy, while those running finish
 	// before the process restarts for an update.
 	draining bool
+	stopped  bool
+	runs     sync.WaitGroup
 	// name is what borrowers call this Exit: the lending machine's name.
 	name string
 	// hideErrors keeps the engine's own words of a failure from borrowers.

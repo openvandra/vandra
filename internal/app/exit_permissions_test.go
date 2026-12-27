@@ -141,7 +141,12 @@ func exitHostWithRelays(t *testing.T, extra []string, entries ...*apppb.ExitEntr
 		}
 		net.ServeHTTP(w, r)
 	}))
-	t.Cleanup(func() { f.stop(); _ = net.Close(); web.Close() })
+	t.Cleanup(func() {
+		host.current.Load().StopTurns()
+		f.stop()
+		_ = net.Close()
+		web.Close()
+	})
 	active.Bind(net)
 	active.Reach = func() (*apppb.ExitOffer, error) {
 		return &apppb.ExitOffer{Network: pair.network[:], HostKey: pair.k1.Public[:], Endpoints: []string{web.URL}, Name: "Exit"}, nil
@@ -208,6 +213,7 @@ func (f *exitFixture) change(t *testing.T, peer keywire.Peer, change func(*apppb
 			}
 			return
 		}
+		current.StopTurns()
 		path := filepath.Join(f.hostDir, "grants.json")
 		b, err := os.ReadFile(path)
 		if err != nil {
