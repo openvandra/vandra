@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -27,6 +28,12 @@ func TestDirLockPreventsInterleavedStarts(t *testing.T) {
 	}
 	stale.(*net.UnixListener).SetUnlinkOnClose(false)
 	_ = stale.Close()
+
+	origDial := dialControlSocket
+	dialControlSocket = func(string, time.Duration) (net.Conn, error) {
+		return nil, syscall.ECONNREFUSED
+	}
+	t.Cleanup(func() { dialControlSocket = origDial })
 
 	var secondErr error
 	beforeStaleControlRemove = func() {
@@ -48,6 +55,52 @@ func TestDirLockPreventsInterleavedStarts(t *testing.T) {
 
 	if !errors.Is(secondErr, ErrDirLocked) {
 		t.Fatalf("second listenControl err = %v, want ErrDirLocked", secondErr)
+	}
+}
+
+func TestDirLockPreservesSocketOnUncertainProbeError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"timeout", context.DeadlineExceeded},
+		{"eagain", syscall.EAGAIN},
+		{"eperm", syscall.EPERM},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := shortDir(t)
+			sockPath := filepath.Join(dir, controlName)
+			ln, err := net.Listen("unix", sockPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ln.(*net.UnixListener).SetUnlinkOnClose(false)
+			_ = ln.Close()
+			beforeInfo, err := os.Lstat(sockPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			origDial := dialControlSocket
+			dialControlSocket = func(string, time.Duration) (net.Conn, error) {
+				return nil, tc.err
+			}
+			t.Cleanup(func() { dialControlSocket = origDial })
+
+			if gotLn, err := listenControl(dir); !errors.Is(err, ErrLegacyOwner) {
+				if gotLn != nil {
+					_ = gotLn.Close()
+				}
+				t.Fatalf("listenControl with %s = %v, want ErrLegacyOwner", tc.name, err)
+			}
+			if err := AddEndpoint(dir, "https://node.test/"); !errors.Is(err, ErrLegacyOwner) {
+				t.Fatalf("AddEndpoint with %s = %v, want ErrLegacyOwner", tc.name, err)
+			}
+			afterInfo, err := os.Lstat(sockPath)
+			if err != nil || !os.SameFile(beforeInfo, afterInfo) {
+				t.Fatalf("control socket was removed or replaced on %s: %v", tc.name, err)
+			}
+		})
 	}
 }
 
@@ -289,5 +342,157 @@ func TestHealthDetectsOlderNodeWithoutHealthRequest(t *testing.T) {
 	}
 	if info.Status != "ok" || info.Runner != "unknown" {
 		t.Fatalf("unexpected legacy health info: %+v", info)
+	}
+}
+
+func TestDirLockPinsDirectoryAcrossParentSymlinkFlip(t *testing.T) {
+	root := shortDir(t)
+	dirA := filepath.Join(root, "a", "state")
+	dirB := filepath.Join(root, "b", "state")
+	if err := os.MkdirAll(dirA, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dirB, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "current")
+	if err := os.Symlink(filepath.Join(root, "a"), link); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := listenControl(filepath.Join(link, "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	// Flip parent symlink from a -> b while listener is live.
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "b"), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyEndpointChange(controlListenerDir(ln), "https://only-a.test/", false); err != nil {
+		t.Fatal(err)
+	}
+	epA, err := Endpoints(dirA)
+	if err != nil || len(epA) != 1 {
+		t.Fatalf("dirA endpoints = %v, %v; want 1 entry", epA, err)
+	}
+	epB, err := Endpoints(dirB)
+	if err != nil || len(epB) != 0 {
+		t.Fatalf("dirB endpoints = %v, %v; want empty (must not bleed into B)", epB, err)
+	}
+}
+
+type fakePipeListener struct {
+	ch     chan net.Conn
+	closed chan struct{}
+}
+
+func newFakePipeListener() *fakePipeListener {
+	return &fakePipeListener{ch: make(chan net.Conn, 4), closed: make(chan struct{})}
+}
+
+func (l *fakePipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.ch:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *fakePipeListener) Close() error {
+	select {
+	case <-l.closed:
+	default:
+		close(l.closed)
+	}
+	return nil
+}
+
+func (l *fakePipeListener) Addr() net.Addr { return &net.UnixAddr{Name: "pipe", Net: "unix"} }
+
+func TestShutdownWaitsForInFlightControlWriteBeforeUnlock(t *testing.T) {
+	ln := newFakePipeListener()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		serveControl(ctx, ln, nil, nil, nil, nil, nil, nil, func() {
+			close(started)
+			<-release
+		}, nil, nil)
+		close(done)
+	}()
+
+	client, server := net.Pipe()
+	defer func() { _ = client.Close() }()
+	ln.ch <- server
+	if _, err := fmt.Fprintln(client, "endpoints changed"); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	// Stop accepting new connections while the write handler is still in flight.
+	_ = ln.Close()
+	select {
+	case <-done:
+		close(release)
+		t.Fatal("serveControl returned before in-flight handler finished")
+	case <-time.After(80 * time.Millisecond):
+	}
+	close(release)
+	reply, err := bufio.NewReader(client).ReadString('\n')
+	if err != nil || strings.TrimSpace(reply) != "ok" {
+		t.Fatalf("reply = %q, %v", reply, err)
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("serveControl did not finish after handler completed")
+	}
+}
+
+func TestExitShutdownWaitsForInFlightControlWriteBeforeUnlock(t *testing.T) {
+	ln := newFakePipeListener()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		serveExitControl(ctx, ln, nil, nil, nil, nil, func() {
+			close(started)
+			<-release
+		}, nil)
+		close(done)
+	}()
+
+	client, server := net.Pipe()
+	defer func() { _ = client.Close() }()
+	ln.ch <- server
+	if _, err := fmt.Fprintln(client, "endpoints changed"); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	_ = ln.Close()
+	select {
+	case <-done:
+		close(release)
+		t.Fatal("serveExitControl returned before in-flight handler finished")
+	case <-time.After(80 * time.Millisecond):
+	}
+	close(release)
+	reply, err := bufio.NewReader(client).ReadString('\n')
+	if err != nil || strings.TrimSpace(reply) != "ok" {
+		t.Fatalf("reply = %q, %v", reply, err)
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("serveExitControl did not finish after handler completed")
 	}
 }

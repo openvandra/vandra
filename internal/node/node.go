@@ -159,6 +159,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer func() { _ = lock.Close() }()
+	cfg.Dir = lock.Dir()
 	control, err := listenControlLocked(cfg.Dir, lock)
 	if err != nil {
 		return err

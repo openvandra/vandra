@@ -172,7 +172,11 @@ final class Node {
         let delay = backoff
         backoff = min(backoff * 2, 30)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, self.launchID == launch, self.process == nil, !self.serviceManaged() else { return }
+            guard let self, self.launchID == launch, self.process == nil else { return }
+            if self.serviceManaged() {
+                self.start()
+                return
+            }
             self.spawn(for: launch)
         }
     }

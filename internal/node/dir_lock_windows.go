@@ -14,11 +14,24 @@ import (
 
 type dirLock struct {
 	handle windows.Handle
+	dir    string
 	once   sync.Once
+}
+
+func (l *dirLock) Dir() string {
+	if l == nil {
+		return ""
+	}
+	return l.dir
 }
 
 func lockDir(dir string) (*dirLock, error) {
 	dir = filepath.Clean(dir)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	} else if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
 	if err := secureControlDir(dir); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
 	}
@@ -64,7 +77,7 @@ func lockDir(dir string) (*dirLock, error) {
 		}
 		return nil, fmt.Errorf("node: lock %s: %w", dir, err)
 	}
-	return &dirLock{handle: h}, nil
+	return &dirLock{handle: h, dir: dir}, nil
 }
 
 func (l *dirLock) Close() error {
@@ -78,6 +91,10 @@ func (l *dirLock) Close() error {
 		err = windows.CloseHandle(l.handle)
 	})
 	return err
+}
+
+func isDeadSocketErr(err error) bool {
+	return errors.Is(err, windows.WSAECONNREFUSED) || errors.Is(err, os.ErrNotExist)
 }
 
 func removeSameFile(path string, _ os.FileInfo) error {

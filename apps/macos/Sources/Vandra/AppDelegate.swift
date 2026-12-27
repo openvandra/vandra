@@ -97,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if node.isManagedByService {
             let alert = NSAlert()
             alert.messageText = "Managed by the Vandra background service"
-            alert.informativeText = "This directory is managed by the background service. Stop or uninstall the service before joining a different Network."
+            alert.informativeText = "This directory is managed by the background service. Uninstall the service with \"vandra service uninstall\" before joining a different Network."
             alert.runModal()
             return
         }

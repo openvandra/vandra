@@ -8,13 +8,22 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
 
 type dirLock struct {
 	fd   int
+	dir  string
 	once sync.Once
+}
+
+func (l *dirLock) Dir() string {
+	if l == nil {
+		return ""
+	}
+	return l.dir
 }
 
 func openSecureDirFD(dir string) (int, unix.Stat_t, error) {
@@ -39,16 +48,29 @@ func openSecureDirFD(dir string) (int, unix.Stat_t, error) {
 	return fd, st, nil
 }
 
-// lockDir acquires an exclusive, non-blocking flock on owner.lock inside dir.
-// Opening via dirfd with O_NOFOLLOW and O_CLOEXEC prevents symlink substitution
-// and keeps child processes from inheriting the lock.
+// lockDir acquires an exclusive, non-blocking flock on owner.lock inside dir
+// and pins the directory's canonical path so parent symlink changes during
+// execution cannot redirect later control, database, or file writes.
 func lockDir(dir string) (*dirLock, error) {
 	dir = filepath.Clean(dir)
-	dirfd, _, err := openSecureDirFD(dir)
+	dirfd, dirSt, err := openSecureDirFD(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = unix.Close(dirfd) }()
+
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
+	}
+	realInfo, err := os.Lstat(realDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDir, err)
+	}
+	realSt, ok := realInfo.Sys().(*syscall.Stat_t)
+	if !ok || uint64(realSt.Dev) != uint64(dirSt.Dev) || uint64(realSt.Ino) != uint64(dirSt.Ino) {
+		return nil, fmt.Errorf("%w: state directory changed during lock", ErrInvalidDir)
+	}
 
 	lockfd, err := unix.Openat(dirfd, ownerLockName, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
@@ -78,9 +100,9 @@ func lockDir(dir string) (*dirLock, error) {
 	if err := unix.Flock(lockfd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = unix.Close(lockfd)
 		if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EAGAIN) {
-			return nil, fmt.Errorf("%w in %s", ErrDirLocked, dir)
+			return nil, fmt.Errorf("%w in %s", ErrDirLocked, realDir)
 		}
-		return nil, fmt.Errorf("node: lock %s: %w", dir, err)
+		return nil, fmt.Errorf("node: lock %s: %w", realDir, err)
 	}
 	// Verify the directory entry still refers to the same inode we locked.
 	var cur unix.Stat_t
@@ -91,7 +113,7 @@ func lockDir(dir string) (*dirLock, error) {
 		}
 		return nil, fmt.Errorf("%w: %s changed during lock", ErrInvalidDir, ownerLockName)
 	}
-	return &dirLock{fd: lockfd}, nil
+	return &dirLock{fd: lockfd, dir: realDir}, nil
 }
 
 func (l *dirLock) Close() error {
@@ -103,6 +125,10 @@ func (l *dirLock) Close() error {
 		err = unix.Close(l.fd)
 	})
 	return err
+}
+
+func isDeadSocketErr(err error) bool {
+	return errors.Is(err, unix.ECONNREFUSED) || errors.Is(err, os.ErrNotExist)
 }
 
 func removeSameFile(path string, want os.FileInfo) error {

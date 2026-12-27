@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -36,10 +38,12 @@ type launchdRunState struct {
 	StoppedForFailures  bool      `json:"stopped_for_failures,omitempty"`
 }
 
-// launchdGuard tracks rapid startup failures when the Node runs under launchd
-// so repeated failures record diagnostics and exit 0 once the limit is reached,
-// halting KeepAlive.SuccessfulExit=false restart loops.
+// launchdGuard records each launchd startup attempt before initialization
+// begins and clears the counter once the Node has been ready for healthyWindow.
+// Early errors, panics, signal kills, and unwritable state files all bound
+// restarts by exiting 0 so KeepAlive.SuccessfulExit=false stops relaunching.
 type launchdGuard struct {
+	mu            sync.Mutex
 	path          string
 	version       string
 	dir           string
@@ -47,11 +51,15 @@ type launchdGuard struct {
 	maxFailures   int
 	healthyWindow time.Duration
 	now           func() time.Time
-	startedAt     time.Time
+	afterFunc     func(time.Duration, func()) func()
+
+	attempts  int
+	readyAt   time.Time
+	healthy   bool
+	stopTimer func()
 }
 
 func newLaunchdGuard(path, version, dir, listen string) *launchdGuard {
-	now := time.Now
 	return &launchdGuard{
 		path:          path,
 		version:       version,
@@ -59,42 +67,187 @@ func newLaunchdGuard(path, version, dir, listen string) *launchdGuard {
 		listen:        listen,
 		maxFailures:   launchdMaxFailures,
 		healthyWindow: launchdHealthyWindow,
-		now:           now,
-		startedAt:     now(),
+		now:           time.Now,
+		afterFunc: func(d time.Duration, fn func()) func() {
+			t := time.AfterFunc(d, fn)
+			return func() { t.Stop() }
+		},
 	}
+}
+
+func launchdStatePath(args []string) string {
+	if logPath := extractFlagValue(args, "log"); logPath != "" {
+		return filepath.Join(filepath.Dir(logPath), launchdStateFile)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "Library", "Logs", "Vandra", launchdStateFile)
+}
+
+func extractFlagValue(args []string, name string) string {
+	single := "-" + name
+	double := "--" + name
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if (arg == single || arg == double) && i+1 < len(args) {
+			return args[i+1]
+		}
+		if v, ok := strings.CutPrefix(arg, double+"="); ok {
+			return v
+		}
+		if v, ok := strings.CutPrefix(arg, single+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+func (g *launchdGuard) limit() int {
+	if g.maxFailures > 0 {
+		return g.maxFailures
+	}
+	return launchdMaxFailures
+}
+
+func (g *launchdGuard) window() time.Duration {
+	if g.healthyWindow > 0 {
+		return g.healthyWindow
+	}
+	return launchdHealthyWindow
+}
+
+func (g *launchdGuard) clock() time.Time {
+	if g.now != nil {
+		return g.now()
+	}
+	return time.Now()
+}
+
+func (g *launchdGuard) updateMeta(dir, listen string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if dir != "" {
+		g.dir = dir
+	}
+	if listen != "" {
+		g.listen = listen
+	}
+}
+
+// begin accounts for this startup attempt on disk before Node initialization.
+// If previous attempts already reached the limit or the state file cannot be
+// read/written, it signals the caller to exit 0 and stop automatic restarts.
+func (g *launchdGuard) begin() (stopRestart bool, st launchdRunState, err error) {
+	if g == nil || g.path == "" {
+		return true, launchdRunState{}, errors.New("launchd state path unavailable")
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	prev, readErr := readLaunchdRunStateStrict(g.path)
+	if readErr != nil {
+		return true, launchdRunState{}, fmt.Errorf("cannot read launchd state %s: %w", g.path, readErr)
+	}
+	limit := g.limit()
+	if prev.ConsecutiveFailures >= limit {
+		prev.StoppedForFailures = true
+		_ = writeLaunchdRunState(g.path, prev)
+		return true, prev, nil
+	}
+	attempts := prev.ConsecutiveFailures + 1
+	st = launchdRunState{
+		Version:             g.version,
+		Dir:                 g.dir,
+		Listen:              g.listen,
+		ConsecutiveFailures: attempts,
+		LastFailureAt:       g.clock().UTC(),
+		LastFailureKind:     failureCrashed,
+		LastFailureError:    "process exited before becoming ready",
+	}
+	if writeErr := writeLaunchdRunState(g.path, st); writeErr != nil {
+		return true, st, fmt.Errorf("cannot persist launchd failure count at %s: %w", g.path, writeErr)
+	}
+	g.attempts = attempts
+	return false, st, nil
 }
 
 func (g *launchdGuard) onReady() {
 	if g == nil || g.path == "" {
 		return
 	}
-	st, ok := readLaunchdRunState(g.path)
-	if !ok {
-		return
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.readyAt = g.clock()
+	if g.attempts > 0 {
+		_ = writeLaunchdRunState(g.path, launchdRunState{
+			Version:             g.version,
+			Dir:                 g.dir,
+			Listen:              g.listen,
+			ConsecutiveFailures: g.attempts,
+		})
 	}
-	st.LastFailureKind = ""
-	st.LastFailureError = ""
-	st.StoppedForFailures = false
-	_ = writeLaunchdRunState(g.path, st)
+	if g.stopTimer != nil {
+		g.stopTimer()
+		g.stopTimer = nil
+	}
+	after := g.afterFunc
+	if after == nil {
+		after = func(d time.Duration, fn func()) func() {
+			t := time.AfterFunc(d, fn)
+			return func() { t.Stop() }
+		}
+	}
+	g.stopTimer = after(g.window(), g.markHealthy)
 }
 
-func (g *launchdGuard) finish(err error) (stopRestart bool, st launchdRunState) {
+func (g *launchdGuard) markHealthy() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stopTimer == nil {
+		return
+	}
+	g.stopTimer = nil
+	g.healthy = true
+	g.attempts = 0
+	_ = os.Remove(g.path)
+}
+
+func (g *launchdGuard) finish(err error) (stopRestart bool, st launchdRunState, persistErr error) {
 	if g == nil || g.path == "" {
-		return false, launchdRunState{}
+		return false, launchdRunState{}, nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.stopTimer != nil {
+		g.stopTimer()
+		g.stopTimer = nil
 	}
 	if err == nil {
 		_ = os.Remove(g.path)
-		return false, launchdRunState{}
+		return false, launchdRunState{}, nil
 	}
-	prev, _ := readLaunchdRunState(g.path)
-	now := g.now()
-	failures := prev.ConsecutiveFailures + 1
-	if now.Sub(g.startedAt) >= g.healthyWindow {
+	now := g.clock()
+	var failures int
+	switch {
+	case g.healthy || (!g.readyAt.IsZero() && now.Sub(g.readyAt) >= g.window()):
 		failures = 1
-	}
-	limit := g.maxFailures
-	if limit <= 0 {
-		limit = launchdMaxFailures
+	case g.attempts > 0:
+		failures = g.attempts
+	default:
+		prev, readErr := readLaunchdRunStateStrict(g.path)
+		if readErr != nil {
+			return true, launchdRunState{}, fmt.Errorf("cannot read launchd state %s: %w", g.path, readErr)
+		}
+		failures = prev.ConsecutiveFailures + 1
 	}
 	st = launchdRunState{
 		Version:             g.version,
@@ -104,10 +257,12 @@ func (g *launchdGuard) finish(err error) (stopRestart bool, st launchdRunState) 
 		LastFailureAt:       now.UTC(),
 		LastFailureKind:     classifyNodeFailure(err),
 		LastFailureError:    err.Error(),
-		StoppedForFailures:  failures >= limit,
+		StoppedForFailures:  failures >= g.limit(),
 	}
-	_ = writeLaunchdRunState(g.path, st)
-	return st.StoppedForFailures, st
+	if writeErr := writeLaunchdRunState(g.path, st); writeErr != nil {
+		return true, st, fmt.Errorf("cannot persist launchd failure count at %s: %w", g.path, writeErr)
+	}
+	return st.StoppedForFailures, st, nil
 }
 
 func classifyNodeFailure(err error) string {
@@ -128,6 +283,21 @@ func classifyNodeFailure(err error) string {
 	default:
 		return failureCrashed
 	}
+}
+
+func readLaunchdRunStateStrict(path string) (launchdRunState, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return launchdRunState{}, nil
+		}
+		return launchdRunState{}, err
+	}
+	var st launchdRunState
+	if err := json.Unmarshal(b, &st); err != nil {
+		return launchdRunState{}, err
+	}
+	return st, nil
 }
 
 func readLaunchdRunState(path string) (launchdRunState, bool) {

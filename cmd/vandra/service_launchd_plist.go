@@ -110,11 +110,12 @@ func parseLaunchdPlist(data []byte) (launchdPlist, error) {
 }
 
 type launchdPrintInfo struct {
-	state    string
-	pid      int
-	runs     int
-	lastExit int
-	hasExit  bool
+	state       string
+	pid         int
+	runs        int
+	lastExit    int
+	lastExitRaw string
+	hasExit     bool
 }
 
 func parseLaunchdPrint(out []byte) launchdPrintInfo {
@@ -135,8 +136,12 @@ func parseLaunchdPrint(out []byte) launchdPrintInfo {
 			}
 		}
 		if v, ok := strings.CutPrefix(l, "last exit code = "); ok && !info.hasExit {
-			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			raw := strings.TrimSpace(v)
+			// launchd prints signal exits as "<num>: <Signal description>".
+			num, _, _ := strings.Cut(raw, ":")
+			if n, err := strconv.Atoi(strings.TrimSpace(num)); err == nil {
 				info.lastExit = n
+				info.lastExitRaw = raw
 				info.hasExit = true
 			}
 		}

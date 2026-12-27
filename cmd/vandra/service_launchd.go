@@ -75,12 +75,14 @@ func (s *launchdService) install() error {
 	if prevErr != nil && !errors.Is(prevErr, os.ErrNotExist) {
 		return prevErr
 	}
-	rollback := func() {
+	restorePlist := func() error {
 		if hadPrev {
-			_ = writeFileAtomic(s.plist, prev, 0o644)
-		} else {
-			_ = os.Remove(s.plist)
+			return writeFileAtomic(s.plist, prev, 0o644)
 		}
+		if err := os.Remove(s.plist); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
 	}
 	if err := writeFileAtomic(s.plist, b, 0o644); err != nil {
 		return err
@@ -89,16 +91,32 @@ func (s *launchdService) install() error {
 	// starts with a clean slate.
 	_ = os.Remove(filepath.Join(s.logs, launchdStateFile))
 	// A job already loaded is replaced; ignore only "not loaded" errors.
-	if out, err := s.command("launchctl", "bootout", s.domain+"/"+serviceLabel); err != nil && !isLaunchdNotLoaded(out) {
-		rollback()
+	wasLoaded := false
+	if out, err := s.command("launchctl", "bootout", s.domain+"/"+serviceLabel); err == nil {
+		wasLoaded = true
+	} else if !isLaunchdNotLoaded(out) {
+		if rErr := restorePlist(); rErr != nil {
+			return fmt.Errorf("launchctl bootout: %w: %s (rollback failed: %v)", err, bytes.TrimSpace(out), rErr)
+		}
 		return fmt.Errorf("launchctl bootout: %w: %s", err, bytes.TrimSpace(out))
 	}
 	if out, err := s.command("launchctl", "bootstrap", s.domain, s.plist); err != nil {
-		rollback()
-		if isLaunchdDisabledError(out) {
-			return fmt.Errorf("launchctl bootstrap: service is disabled in System Settings > Login Items: %w: %s", err, bytes.TrimSpace(out))
+		var notes []string
+		if rErr := restorePlist(); rErr != nil {
+			notes = append(notes, fmt.Sprintf("rollback failed to restore plist: %v", rErr))
+		} else if hadPrev && wasLoaded && !isLaunchdDisabledError(out) {
+			if rOut, reloadErr := s.command("launchctl", "bootstrap", s.domain, s.plist); reloadErr != nil {
+				notes = append(notes, fmt.Sprintf("restored previous plist, but failed to reload previous service: %v: %s", reloadErr, bytes.TrimSpace(rOut)))
+			}
 		}
-		return fmt.Errorf("launchctl bootstrap: %w: %s", err, bytes.TrimSpace(out))
+		suffix := ""
+		if len(notes) > 0 {
+			suffix = " (" + strings.Join(notes, "; ") + ")"
+		}
+		if isLaunchdDisabledError(out) {
+			return fmt.Errorf("launchctl bootstrap: service is disabled in System Settings > Login Items: %w: %s%s", err, bytes.TrimSpace(out), suffix)
+		}
+		return fmt.Errorf("launchctl bootstrap: %w: %s%s", err, bytes.TrimSpace(out), suffix)
 	}
 	return nil
 }
@@ -204,9 +222,20 @@ func (s *launchdService) inspectStatus() launchdStatus {
 						Detail:  fmt.Sprintf("configured for %s, running Node uses %s", plist.Dir, health.Dir),
 					}
 				}
+				if (health.PID > 0 && health.PID != info.pid) || (health.Runner != "" && health.Runner != node.RunnerService) {
+					return launchdStatus{
+						State:   "wrong directory",
+						PID:     info.pid,
+						Version: health.Version,
+						Dir:     plist.Dir,
+						Listen:  cmp.Or(health.Listen, plist.Listen),
+						Runner:  health.Runner,
+						Detail:  fmt.Sprintf("launchd pid %d does not match Node answering in %s (%s, pid %d)", info.pid, plist.Dir, cmp.Or(health.Runner, "unknown"), health.PID),
+					}
+				}
 				return launchdStatus{
 					State:   "running",
-					PID:     cmp.Or(health.PID, info.pid),
+					PID:     info.pid,
 					Version: health.Version,
 					Dir:     cmp.Or(health.Dir, plist.Dir),
 					Listen:  cmp.Or(health.Listen, plist.Listen),
@@ -230,7 +259,7 @@ func (s *launchdService) inspectStatus() launchdStatus {
 					PID:    info.pid,
 					Dir:    plist.Dir,
 					Listen: plist.Listen,
-					Detail: "health check unavailable",
+					Detail: "process is alive, but health check did not confirm configured directory",
 				}
 			}
 		}
@@ -259,9 +288,47 @@ func (s *launchdService) inspectStatus() launchdStatus {
 	}
 
 	listen := cmp.Or(plist.Listen, runState.Listen)
-	if hasRunState && runState.LastFailureKind == failurePortConflict {
-		detail := fmt.Sprintf("address %s is already in use", cmp.Or(listen, "configured port"))
-		if runState.StoppedForFailures {
+
+	// Check whether another Vandra process (including an older build without
+	// health support) owns the configured directory before port/crash checks,
+	// since an active app or manual Node also occupies the default port.
+	if plist.Dir != "" {
+		health, err := probeHealth(plist.Dir)
+		switch {
+		case err == nil:
+			return launchdStatus{
+				State:   "stopped",
+				Dir:     plist.Dir,
+				Listen:  listen,
+				PID:     health.PID,
+				Version: health.Version,
+				Runner:  health.Runner,
+				Detail:  fmt.Sprintf("directory is currently used by %s (pid %d)", cmp.Or(health.Runner, "another Node"), health.PID),
+			}
+		case errors.Is(err, node.ErrHealthUnsupported):
+			return launchdStatus{
+				State:  "stopped",
+				Dir:    plist.Dir,
+				Listen: listen,
+				Runner: "unknown",
+				Detail: "directory is currently used by an older Node without health check support",
+			}
+		}
+	}
+	if hasRunState && runState.LastFailureKind == failureDirBusy {
+		return launchdStatus{
+			State:    "stopped",
+			Dir:      cmp.Or(plist.Dir, runState.Dir),
+			Listen:   listen,
+			Failures: runState.ConsecutiveFailures,
+			Detail:   cmp.Or(runState.LastFailureError, "directory is locked by another Node"),
+		}
+	}
+
+	portBusy := listen != "" && s.probePort != nil && s.probePort(listen)
+	if portBusy {
+		detail := fmt.Sprintf("address %s is already in use", listen)
+		if hasRunState && runState.StoppedForFailures && runState.LastFailureKind == failurePortConflict {
 			detail += fmt.Sprintf(" (automatic restarts stopped after %d failures)", runState.ConsecutiveFailures)
 		}
 		return launchdStatus{
@@ -272,12 +339,17 @@ func (s *launchdService) inspectStatus() launchdStatus {
 			Detail:   detail,
 		}
 	}
-	if listen != "" && s.probePort != nil && s.probePort(listen) {
+	if hasRunState && runState.LastFailureKind == failurePortConflict {
+		detail := fmt.Sprintf("last startup hit a port conflict on %s (port is now free)", cmp.Or(listen, "configured port"))
+		if runState.StoppedForFailures {
+			detail = fmt.Sprintf("automatic restarts stopped after %d failures due to port conflict on %s (port is now free)", runState.ConsecutiveFailures, cmp.Or(listen, "configured port"))
+		}
 		return launchdStatus{
-			State:  "port conflict",
-			Dir:    plist.Dir,
-			Listen: listen,
-			Detail: fmt.Sprintf("address %s is already in use", listen),
+			State:    "port conflict",
+			Dir:      cmp.Or(plist.Dir, runState.Dir),
+			Listen:   listen,
+			Failures: runState.ConsecutiveFailures,
+			Detail:   detail,
 		}
 	}
 
@@ -297,43 +369,15 @@ func (s *launchdService) inspectStatus() launchdStatus {
 			Detail:   detail,
 		}
 	}
-	if loaded && info.hasExit && info.lastExit != 0 && info.runs >= 2 {
-		return launchdStatus{
-			State:    "crash loop",
-			Dir:      plist.Dir,
-			Listen:   listen,
-			Failures: info.runs,
-			Detail:   fmt.Sprintf("exited with status %d across %d runs", info.lastExit, info.runs),
-		}
-	}
-
-	if plist.Dir != "" {
-		if health, err := probeHealth(plist.Dir); err == nil {
-			return launchdStatus{
-				State:   "stopped",
-				Dir:     plist.Dir,
-				Listen:  listen,
-				PID:     health.PID,
-				Version: health.Version,
-				Runner:  health.Runner,
-				Detail:  fmt.Sprintf("directory is currently used by %s (pid %d)", cmp.Or(health.Runner, "another Node"), health.PID),
-			}
-		}
-	}
-	if hasRunState && runState.LastFailureKind == failureDirBusy {
-		return launchdStatus{
-			State:    "stopped",
-			Dir:      cmp.Or(plist.Dir, runState.Dir),
-			Listen:   listen,
-			Failures: runState.ConsecutiveFailures,
-			Detail:   cmp.Or(runState.LastFailureError, "directory is locked by another Node"),
-		}
-	}
 
 	if !loaded {
 		return launchdStatus{State: "stopped", Dir: plist.Dir, Listen: listen, Detail: "installed but not loaded"}
 	}
-	return launchdStatus{State: cmp.Or(info.state, "installed"), Dir: plist.Dir, Listen: listen}
+	detail := cmp.Or(info.state, "not running")
+	if info.hasExit && info.lastExit != 0 {
+		detail += fmt.Sprintf(" (last exit code %s)", cmp.Or(info.lastExitRaw, strconv.Itoa(info.lastExit)))
+	}
+	return launchdStatus{State: "stopped", Dir: plist.Dir, Listen: listen, Detail: detail}
 }
 
 func formatLaunchdStatus(st launchdStatus) string {

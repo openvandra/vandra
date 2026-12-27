@@ -81,3 +81,51 @@ import Testing
     #expect(linked == "svc")
     #expect(!fm.fileExists(atPath: spawnedMarker.path))
 }
+
+@Test @MainActor func delayedRestartAfterServiceHandoffConnectsInsteadOfSpawning() async throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+
+    let spawnsFile = dir.appendingPathComponent("spawns")
+    let binary = dir.appendingPathComponent("helper")
+    try Data("""
+        #!/bin/sh
+        if [ "$1" = "node" ]; then
+            echo spawn >> "\(spawnsFile.path)"
+            exit 1
+        fi
+        if [ "$1" = "app-key" ] && [ -f "\(dir.appendingPathComponent("handoff").path)" ]; then
+            echo '{"pkcs8":"","public":"","network":"","node":"svc-after-handoff","url":"http://127.0.0.1:7878","records":[]}'
+            exit 0
+        fi
+        exit 1
+        """.utf8).write(to: binary)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+
+    var managed = false
+    let node = Node(
+        binary: binary, dir: dir, scratch: nil, logs: dir, listen: "127.0.0.1:7878", agents: "auto",
+        serviceManaged: { managed }
+    )
+    var linked: String?
+    node.onLink = { linked = $0.node }
+
+    // Initial start spawns once (unmanaged) and exits; switch to service-managed
+    // before the 1s backoff retry fires.
+    node.start()
+    for _ in 0..<200 where !fm.fileExists(atPath: spawnsFile.path) {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    try #require(fm.fileExists(atPath: spawnsFile.path))
+    managed = true
+    try Data().write(to: dir.appendingPathComponent("handoff"))
+
+    for _ in 0..<200 where linked == nil {
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(linked == "svc-after-handoff")
+    let spawns = try String(contentsOf: spawnsFile, encoding: .utf8).split(separator: "\n")
+    #expect(spawns.count == 1)
+}

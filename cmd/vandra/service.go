@@ -103,11 +103,11 @@ func runService(args []string) error {
 	case "uninstall":
 		return s.backend.uninstall()
 	case "status":
-		fl := flag.NewFlagSet("service status", flag.ExitOnError)
-		dir := fl.String("dir", "", "expected directory of the Node service")
-		asJSON := fl.Bool("json", false, "print status as JSON")
-		_ = fl.Parse(args[1:])
 		if l, ok := s.backend.(*launchdService); ok {
+			fl := flag.NewFlagSet("service status", flag.ExitOnError)
+			dir := fl.String("dir", "", "expected directory of the Node service")
+			asJSON := fl.Bool("json", false, "print status as JSON")
+			_ = fl.Parse(args[1:])
 			if *dir != "" {
 				abs, err := filepath.Abs(*dir)
 				if err != nil {
@@ -133,6 +133,9 @@ func (s *service) installMessage(opts nodeOptions) string {
 }
 
 func (s *service) configureNode(opts nodeOptions) error {
+	if err := validateAgentsFlag(*opts.agents); err != nil {
+		return err
+	}
 	https, err := opts.httpsConfig()
 	if err != nil {
 		return err
@@ -141,20 +144,20 @@ func (s *service) configureNode(opts nodeOptions) error {
 	if err != nil {
 		return err
 	}
-	s.args = []string{"node", "--dir", dir, "--listen", *opts.listen, "--agents", *opts.agents,
+	args := []string{"node", "--dir", dir, "--listen", *opts.listen, "--agents", *opts.agents,
 		"--invite=false", "--log", filepath.Join(s.logs, "node.log")}
 	if *opts.scratch != "" {
 		scratch, err := filepath.Abs(*opts.scratch)
 		if err != nil {
 			return err
 		}
-		s.args = append(s.args, "--scratch", scratch)
+		args = append(args, "--scratch", scratch)
 	}
 	if *opts.networkName != "" {
-		s.args = append(s.args, "--network-name", *opts.networkName)
+		args = append(args, "--network-name", *opts.networkName)
 	}
 	if https != nil {
-		s.args = append(s.args, "--https-listen", https.Listen, "--tls-cert", https.CertFile, "--tls-key", https.KeyFile)
+		args = append(args, "--https-listen", https.Listen, "--tls-cert", https.CertFile, "--tls-key", https.KeyFile)
 	}
 	relays, err := opts.relayConfig()
 	if err != nil {
@@ -162,17 +165,21 @@ func (s *service) configureNode(opts nodeOptions) error {
 	}
 	if relays != nil {
 		for _, url := range *relays {
-			s.args = append(s.args, "--relay", url)
+			args = append(args, "--relay", url)
 		}
 	}
 	if opts.exit != nil && opts.exit.value != nil {
-		s.args = append(s.args, "--exit="+strconv.FormatBool(*opts.exit.value))
+		args = append(args, "--exit="+strconv.FormatBool(*opts.exit.value))
 	}
 	if *opts.lan {
-		s.args = append(s.args, "--lan")
+		args = append(args, "--lan")
 	}
 	if opts.lanAPI != nil && *opts.lanAPI {
-		s.args = append(s.args, "--lan-api")
+		args = append(args, "--lan-api")
 	}
+	if _, err := parseNode(args[1:], flag.ContinueOnError); err != nil {
+		return err
+	}
+	s.args = args
 	return nil
 }

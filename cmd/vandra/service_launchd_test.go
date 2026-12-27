@@ -1,8 +1,11 @@
+//go:build !windows
+
 package main
 
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -291,10 +294,17 @@ func TestLaunchdGuardStopsCrashLoop(t *testing.T) {
 		g := &launchdGuard{
 			path: statePath, version: "0.9.0", dir: "/fake/dir", listen: "127.0.0.1:7878",
 			maxFailures: launchdMaxFailures, healthyWindow: launchdHealthyWindow,
-			now: func() time.Time { return now }, startedAt: now,
+			now: func() time.Time { return now },
+		}
+		stopBegin, _, err := g.begin()
+		if stopBegin || err != nil {
+			t.Fatalf("attempt %d begin: stop=%v err=%v", i, stopBegin, err)
 		}
 		now = now.Add(2 * time.Second)
-		stop, st := g.finish(syscall.EADDRINUSE)
+		stop, st, err := g.finish(syscall.EADDRINUSE)
+		if err != nil {
+			t.Fatalf("attempt %d finish err: %v", i, err)
+		}
 		if st.LastFailureKind != failurePortConflict {
 			t.Fatalf("attempt %d: kind = %q, want %q", i, st.LastFailureKind, failurePortConflict)
 		}
@@ -306,23 +316,275 @@ func TestLaunchdGuardStopsCrashLoop(t *testing.T) {
 		}
 	}
 
-	// A long healthy run resets the streak to 1 instead of halting.
+	// Clearing the state simulates reinstall; a run that becomes ready and
+	// stays up past healthyWindow resets the counter to 0 on disk.
+	_ = os.Remove(statePath)
+	var healthyFire func()
 	g := &launchdGuard{
 		path: statePath, version: "0.9.0", dir: "/fake/dir", listen: "127.0.0.1:7878",
 		maxFailures: launchdMaxFailures, healthyWindow: launchdHealthyWindow,
-		now: func() time.Time { return now.Add(2 * time.Minute) }, startedAt: now,
+		now: func() time.Time { return now },
+		afterFunc: func(_ time.Duration, fn func()) func() {
+			healthyFire = fn
+			return func() {}
+		},
 	}
-	stop, st := g.finish(errors.New("transient failure"))
-	if stop || st.ConsecutiveFailures != 1 || st.StoppedForFailures {
-		t.Fatalf("healthy run did not reset streak: stop=%v st=%+v", stop, st)
+	if stop, _, err := g.begin(); stop || err != nil {
+		t.Fatalf("begin after reset: stop=%v err=%v", stop, err)
+	}
+	g.onReady()
+	if healthyFire == nil {
+		t.Fatal("onReady did not schedule healthy window timer")
+	}
+	healthyFire()
+	if _, err := os.Stat(statePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("healthy timer did not clear state file: %v", err)
+	}
+	stop, st, err := g.finish(errors.New("transient failure"))
+	if err != nil || stop || st.ConsecutiveFailures != 1 || st.StoppedForFailures {
+		t.Fatalf("post-healthy crash did not start at 1: stop=%v st=%+v err=%v", stop, st, err)
 	}
 
 	// Clean shutdown clears the state file.
-	stop, _ = g.finish(nil)
-	if stop {
-		t.Fatal("clean shutdown reported stopRestart")
+	stop, _, err = g.finish(nil)
+	if err != nil || stop {
+		t.Fatalf("clean shutdown: stop=%v err=%v", stop, err)
 	}
 	if _, err := os.Stat(statePath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("clean shutdown left state file: %v", err)
+	}
+}
+
+func TestServiceConfigureNodeRejectsInvalidAgents(t *testing.T) {
+	l := makeLaunchdTestService(t, "/fake/state")
+	fl := flag.NewFlagSet("service install", flag.ContinueOnError)
+	opts := nodeFlags(fl)
+	if err := fl.Parse([]string{"--agents", "typo-agent"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.configureNode(opts); err == nil || !strings.Contains(err.Error(), "unknown agent") {
+		t.Fatalf("configureNode accepted invalid --agents: %v", err)
+	}
+}
+
+func TestLaunchdInstallRollbackReloadsPreviousService(t *testing.T) {
+	l := makeLaunchdTestService(t, "/fake/state")
+	installFakePlist(t, l)
+	origPlist, err := os.ReadFile(l.plist)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var calls []string
+	failFirstBootstrap := true
+	l.command = func(name string, args ...string) ([]byte, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		if args[0] == "bootstrap" && failFirstBootstrap {
+			failFirstBootstrap = false
+			return []byte("Bootstrap failed: 5: Input/output error"), errors.New("exit 5")
+		}
+		return nil, nil
+	}
+	l.args = []string{"node", "--dir", "/fake/state", "--listen", "127.0.0.1:7999", "--invite=false"}
+	if err := l.install(); err == nil {
+		t.Fatal("expected bootstrap failure")
+	}
+	gotPlist, err := os.ReadFile(l.plist)
+	if err != nil || string(gotPlist) != string(origPlist) {
+		t.Fatalf("plist was not restored on rollback")
+	}
+	bootstraps := 0
+	for _, c := range calls {
+		if strings.HasPrefix(c, "launchctl bootstrap ") {
+			bootstraps++
+		}
+	}
+	if bootstraps != 2 {
+		t.Fatalf("expected rollback to reload previous service (2 bootstrap calls), got %d: %v", bootstraps, calls)
+	}
+
+	// If reloading the previous service also fails, error must say so.
+	l.command = func(name string, args ...string) ([]byte, error) {
+		if args[0] == "bootstrap" {
+			return []byte("Bootstrap failed: 5: Input/output error"), errors.New("exit 5")
+		}
+		return nil, nil
+	}
+	err = l.install()
+	if err == nil || !strings.Contains(err.Error(), "reload") {
+		t.Fatalf("rollback reload failure not reported: %v", err)
+	}
+}
+
+func TestLaunchdStatusPriorityPIDMismatchAndUnifiedStopped(t *testing.T) {
+	shortBase, err := os.MkdirTemp("/tmp", "vs2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(shortBase) })
+	dataDir := filepath.Join(shortBase, "data")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("dir occupied by app beats port conflict and crash loop", func(t *testing.T) {
+		l := makeLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("state = waiting\nruns = 3\nlast exit code = 1\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		l.probePort = func(string) bool { return true }
+		l.probeHealth = func(dir string) (node.HealthInfo, error) {
+			return node.HealthInfo{Status: "ok", Runner: node.RunnerApp, PID: 777, Version: "0.9.0", Dir: dir}, nil
+		}
+		if err := writeLaunchdRunState(filepath.Join(l.logs, launchdStateFile), launchdRunState{
+			Dir: dataDir, Listen: "127.0.0.1:7878",
+			ConsecutiveFailures: 3, LastFailureKind: failureDirBusy,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		l.asJSON = true
+		raw, err := l.status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st launchdStatus
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.State != "stopped" || st.Runner != node.RunnerApp {
+			t.Fatalf("occupied dir status = %+v, want state=stopped runner=app", st)
+		}
+	})
+
+	t.Run("dir occupied by legacy node is recognized", func(t *testing.T) {
+		l := makeLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("state = not running\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		l.probePort = func(string) bool { return true }
+		l.probeHealth = func(dir string) (node.HealthInfo, error) {
+			return node.HealthInfo{Status: "ok", Runner: "unknown", Dir: dir}, node.ErrHealthUnsupported
+		}
+		l.asJSON = true
+		raw, err := l.status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st launchdStatus
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.State != "stopped" || !strings.Contains(st.Detail, "older Node") {
+			t.Fatalf("legacy occupied dir status = %+v", st)
+		}
+	})
+
+	t.Run("running PID mismatch is flagged", func(t *testing.T) {
+		l := makeLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("state = running\npid = 100\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		l.probeHealth = func(dir string) (node.HealthInfo, error) {
+			return node.HealthInfo{Status: "ok", Runner: node.RunnerManual, PID: 200, Dir: dir}, nil
+		}
+		got, err := l.status()
+		if err != nil || !strings.HasPrefix(got, "wrong directory:") {
+			t.Fatalf("PID mismatch status = %q, %v; want wrong directory", got, err)
+		}
+	})
+
+	t.Run("loaded not running is unified as stopped", func(t *testing.T) {
+		l := makeLaunchdTestService(t, dataDir)
+		installFakePlist(t, l)
+		l.command = func(name string, args ...string) ([]byte, error) {
+			if args[0] == "print" {
+				return []byte("state = not running\nlast exit code = 0\n"), nil
+			}
+			return []byte("disabled services = {\n}\n"), nil
+		}
+		l.asJSON = true
+		raw, err := l.status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st launchdStatus
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.State != "stopped" {
+			t.Fatalf("loaded stopped state = %+v, want state=stopped", st)
+		}
+	})
+
+	t.Run("signal exit code is parsed", func(t *testing.T) {
+		info := parseLaunchdPrint([]byte("state = not running\nlast exit code = 6: Abort trap: 6\n"))
+		if !info.hasExit || info.lastExit != 6 {
+			t.Fatalf("parsed signal exit = %+v, want hasExit=true lastExit=6", info)
+		}
+	})
+}
+
+func TestLaunchdGuardSlowPreReadyFailureAndUnwritableState(t *testing.T) {
+	// Slow startup failing after 75s BEFORE onReady must NOT reset failures to 1.
+	statePath := filepath.Join(t.TempDir(), launchdStateFile)
+	now := time.Date(2026, 12, 28, 2, 0, 0, 0, time.UTC)
+	for i := 1; i <= launchdMaxFailures; i++ {
+		cur := now
+		g := &launchdGuard{
+			path: statePath, version: "0.9.0", dir: "/fake/dir", listen: "127.0.0.1:7878",
+			maxFailures: launchdMaxFailures, healthyWindow: launchdHealthyWindow,
+			now: func() time.Time { return cur },
+		}
+		stopBegin, _, err := g.begin()
+		if stopBegin || err != nil {
+			t.Fatalf("slow attempt %d begin: stop=%v err=%v", i, stopBegin, err)
+		}
+		cur = cur.Add(75 * time.Second)
+		stop, st, err := g.finish(errors.New("slow init timeout"))
+		if err != nil {
+			t.Fatalf("slow attempt %d finish err: %v", i, err)
+		}
+		if i == launchdMaxFailures && (!stop || !st.StoppedForFailures) {
+			t.Fatalf("slow pre-ready failure %d did not stop restarts: stop=%v st=%+v", i, stop, st)
+		}
+		now = now.Add(80 * time.Second)
+	}
+
+	// Unrecovered crashes/panics/SIGKILL (where finish never runs) still count via begin.
+	crashPath := filepath.Join(t.TempDir(), launchdStateFile)
+	for i := 1; i <= launchdMaxFailures; i++ {
+		g := newLaunchdGuard(crashPath, "0.9.0", "/fake/dir", "127.0.0.1:7878")
+		stop, _, err := g.begin()
+		if stop || err != nil {
+			t.Fatalf("crash attempt %d begin stopped early: stop=%v err=%v", i, stop, err)
+		}
+	}
+	gOver := newLaunchdGuard(crashPath, "0.9.0", "/fake/dir", "127.0.0.1:7878")
+	stop, st, err := gOver.begin()
+	if err != nil || !stop || !st.StoppedForFailures {
+		t.Fatalf("begin after %d unrecovered crashes did not halt: stop=%v st=%+v err=%v", launchdMaxFailures, stop, st, err)
+	}
+
+	// Unwritable state path (occupied by a directory) must stop restarts with an error.
+	dirAsFile := filepath.Join(t.TempDir(), launchdStateFile)
+	if err := os.Mkdir(dirAsFile, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gBad := newLaunchdGuard(dirAsFile, "0.9.0", "/fake/dir", "127.0.0.1:7878")
+	stop, _, err = gBad.begin()
+	if !stop || err == nil {
+		t.Fatalf("unwritable state path did not stop restarts with reason: stop=%v err=%v", stop, err)
 	}
 }

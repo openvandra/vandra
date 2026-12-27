@@ -335,16 +335,59 @@ func sessionLimitFlags(fl *flag.FlagSet) func() app.SessionLimits {
 	}
 }
 
-func runNode(args []string) error {
+func runNode(args []string) (retErr error) {
+	var guard *launchdGuard
+	flagHandling := flag.ExitOnError
+	if os.Getenv(serviceMarker) == "launchd" {
+		flagHandling = flag.ContinueOnError
+		guard = newLaunchdGuard(
+			launchdStatePath(args),
+			buildVersion(),
+			extractFlagValue(args, "dir"),
+			extractFlagValue(args, "listen"),
+		)
+		if stopRestart, st, err := guard.begin(); stopRestart {
+			if err != nil {
+				_, _ = fmt.Fprintf(os.Stderr, "vandra: stopping automatic launchd restarts: %v\n", err)
+			} else {
+				_, _ = fmt.Fprintf(os.Stderr, "vandra: stopping automatic launchd restarts after %d consecutive failures\n", st.ConsecutiveFailures)
+			}
+			return nil
+		}
+	}
+	var log *slog.Logger
+	if guard != nil {
+		defer func() {
+			stopRestart, st, persistErr := guard.finish(retErr)
+			if !stopRestart {
+				return
+			}
+			if log != nil {
+				if persistErr != nil {
+					log.Error("stopping automatic launchd restarts because failure count could not be persisted", "err", persistErr, "cause", retErr)
+				} else {
+					log.Error("stopping automatic launchd restarts after repeated startup failures", "failures", st.ConsecutiveFailures, "kind", st.LastFailureKind, "err", retErr)
+				}
+			} else if persistErr != nil {
+				_, _ = fmt.Fprintf(os.Stderr, "vandra: stopping automatic launchd restarts: %v\n", persistErr)
+			} else {
+				_, _ = fmt.Fprintf(os.Stderr, "vandra: stopping automatic launchd restarts after %d consecutive failures (%s): %v\n", st.ConsecutiveFailures, st.LastFailureKind, retErr)
+			}
+			retErr = nil
+		}()
+	}
 	if err := privateServiceLogs(); err != nil {
 		return err
 	}
 	signIn := app.ClearAgentEnv()
-	o, err := parseNode(args, flag.ExitOnError)
+	o, err := parseNode(args, flagHandling)
 	if err != nil {
 		return err
 	}
 	dir, witness := *o.dir, *o.witness
+	if guard != nil {
+		guard.updateMeta(dir, *o.listen)
+	}
 	var logOut io.Writer = os.Stderr
 	if *o.log != "" {
 		f, err := openLog(*o.log, maxLog)
@@ -353,7 +396,7 @@ func runNode(args []string) error {
 		}
 		logOut = f
 	}
-	log := slog.New(slog.NewTextHandler(logOut, nil))
+	log = slog.New(slog.NewTextHandler(logOut, nil))
 	// The layers log through the default logger: it goes to the same place.
 	slog.SetDefault(log)
 	// Pin git before any agent can put another on PATH.
@@ -387,9 +430,7 @@ func runNode(args []string) error {
 	}
 	runner, serviceName := nodeRunner(*o.tethered, os.Getenv(serviceMarker))
 	cfg := node.Config{Exit: o.exit.value, NetworkName: *o.networkName, Relays: o.relayURLs, Dir: dir, Scratch: *o.scratch, Listen: *o.listen, HTTPS: o.https, LAN: *o.lan, LANAPI: *o.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Version: buildVersion(), Runner: runner, Service: serviceName, Updates: updates}
-	var guard *launchdGuard
-	if serviceName == "launchd" && *o.log != "" {
-		guard = newLaunchdGuard(filepath.Join(filepath.Dir(*o.log), launchdStateFile), cfg.Version, dir, *o.listen)
+	if guard != nil {
 		cfg.OnReady = guard.onReady
 	}
 	cfg.ExitEnv = exitEnv
@@ -409,12 +450,5 @@ func runNode(args []string) error {
 		return err
 	}
 	cfg.RouterPlugins, cfg.AdmissionPlugins = o.routerPlugins, o.admissionPlugins
-	err = updatedExit(ctx, node.Run(ctx, cfg))
-	if guard != nil {
-		if stopRestart, st := guard.finish(err); stopRestart {
-			log.Error("stopping automatic launchd restarts after repeated startup failures", "failures", st.ConsecutiveFailures, "kind", st.LastFailureKind, "err", err)
-			return nil
-		}
-	}
-	return err
+	return updatedExit(ctx, node.Run(ctx, cfg))
 }

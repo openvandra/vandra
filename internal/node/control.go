@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,9 +36,14 @@ const (
 	maxSocketPath = 103
 )
 
-// beforeStaleControlRemove is a test hook called after probing a stale control
-// socket and before unlinking it, while the directory lock is held.
+// beforeStaleControlRemove is a test hook called after confirming a stale
+// control socket is dead and before unlinking it, while the directory lock is held.
 var beforeStaleControlRemove func()
+
+// dialControlSocket probes an existing control socket; overridden only in tests.
+var dialControlSocket = func(path string, timeout time.Duration) (net.Conn, error) {
+	return net.DialTimeout("unix", path, timeout)
+}
 
 func listenControl(dir string) (net.Listener, error) {
 	path := filepath.Join(dir, controlName)
@@ -48,7 +54,7 @@ func listenControl(dir string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	ln, err := listenControlLocked(dir, lock)
+	ln, err := listenControlLocked(lock.Dir(), lock)
 	if err != nil {
 		_ = lock.Close()
 		return nil, err
@@ -61,6 +67,9 @@ func listenControlLocked(dir string, lock *dirLock) (net.Listener, error) {
 	if lock == nil {
 		return nil, errors.New("node: directory lock required before listening on control socket")
 	}
+	if pinned := lock.Dir(); pinned != "" {
+		dir = pinned
+	}
 	path := filepath.Join(dir, controlName)
 	if len(path) > maxSocketPath {
 		return nil, fmt.Errorf("node: %s is too long a path for the control socket: use a directory under %d bytes", path, maxSocketPath-len(controlName)-1)
@@ -70,9 +79,13 @@ func listenControlLocked(dir string, lock *dirLock) (net.Listener, error) {
 			return nil, err
 		}
 		// An older build without owner.lock may still be serving this directory.
-		if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+		// Only unlink when the dial definitively reports no listener (ECONNREFUSED
+		// or ENOENT); timeouts and uncertain errors preserve the socket and refuse.
+		if c, err := dialControlSocket(path, time.Second); err == nil {
 			_ = c.Close()
 			return nil, fmt.Errorf("%w in %s: stop the older process before starting", ErrLegacyOwner, dir)
+		} else if !isDeadSocketErr(err) {
+			return nil, fmt.Errorf("%w in %s: could not confirm existing control socket is inactive (%w)", ErrLegacyOwner, dir, err)
 		}
 		if beforeStaleControlRemove != nil {
 			beforeStaleControlRemove()
@@ -97,9 +110,11 @@ func checkLegacyControlOwner(dir string) error {
 	if err := checkControlPeer(path); err != nil {
 		return err
 	}
-	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+	if c, err := dialControlSocket(path, time.Second); err == nil {
 		_ = c.Close()
 		return fmt.Errorf("%w in %s: stop the older process before continuing", ErrLegacyOwner, dir)
+	} else if !isDeadSocketErr(err) {
+		return fmt.Errorf("%w in %s: could not confirm existing control socket is inactive (%w)", ErrLegacyOwner, dir, err)
 	}
 	return nil
 }
@@ -123,6 +138,8 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 }
 
 func serveControlWithHealth(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error), local *localAPI, health func() HealthInfo) {
+	var handlers sync.WaitGroup
+	defer handlers.Wait()
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -135,13 +152,17 @@ func serveControlWithHealth(ctx context.Context, ln net.Listener, pair func() st
 			_ = c.Close()
 			continue
 		}
+		handlers.Add(1)
 		go func() {
+			defer handlers.Done()
 			defer func() { <-busy }()
 			defer func() { _ = c.Close() }()
 			_ = c.SetDeadline(time.Now().Add(controlTimeout))
 			limit := &io.LimitedReader{R: c, N: int64(maxCallLine)}
 			reader := bufio.NewReader(limit)
+			stopRead := context.AfterFunc(ctx, func() { _ = c.SetReadDeadline(time.Now()) })
 			line, err := reader.ReadString('\n')
+			stopRead()
 			if err != nil || ctx.Err() != nil || len(line) > maxControlLine && !strings.HasPrefix(line, "call ") && !strings.HasPrefix(line, "stream ") {
 				return
 			}
