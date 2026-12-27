@@ -66,6 +66,15 @@ func (a *Agent) heldBusyNativeLocked(native string) bool {
 	return false
 }
 
+// holdSockets returns the main holder socket and its equal-length companion
+// read-only inspect socket ("q" + 15 hex chars, never longer than main and
+// disjoint from 16-hex main sockets and "m"-prefixed MCP sockets).
+func holdSockets(holdsDir, key string) (mainSock, inspectSock string) {
+	sum := sha256.Sum256([]byte(key))
+	name := hex.EncodeToString(sum[:8])
+	return filepath.Join(holdsDir, name), filepath.Join(holdsDir, "q"+name[:15])
+}
+
 // CheckHeldSessionIdle verifies via a non-disruptive read-only query that no
 // leftover holder on (holdsDir, holdKey, accountID) is running or holding open
 // native. Fails closed whenever the holder state cannot be cleanly confirmed.
@@ -73,11 +82,10 @@ func CheckHeldSessionIdle(ctx context.Context, holdsDir, holdKey, accountID, nat
 	if holdsDir == "" || holdKey == "" || native == "" {
 		return nil
 	}
-	sum := sha256.Sum256([]byte(holdKey))
-	socket := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
+	socket, inspectSock := holdSockets(holdsDir, holdKey)
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	info, err := agentprocess.Inspect(pctx, socket)
+	info, err := agentprocess.Inspect(pctx, socket, inspectSock)
 	if errors.Is(err, agentprocess.ErrNotHeld) {
 		return nil
 	}
@@ -113,6 +121,24 @@ func CheckHeldSessionIdle(ctx context.Context, holdsDir, holdKey, accountID, nat
 	return nil
 }
 
+func heldTagActive(rawTag, inputLog []byte, lost bool, accountID string) (sameAccount, active bool) {
+	var tag heldTag
+	if json.Unmarshal(rawTag, &tag) != nil || tag.Account != accountID {
+		return false, false
+	}
+	_, sentPrompts, _ := sentBefore(inputLog)
+	for _, kt := range tag.Turns {
+		if kt.Native == "" || kt.PromptID <= 0 {
+			continue
+		}
+		if !lost && sentPrompts[kt.PromptID] != kt.Native {
+			continue
+		}
+		return true, true
+	}
+	return true, false
+}
+
 // HasHeldTurn probes the holder socket for (holdsDir, holdKey, accountID)
 // without disrupting it, reporting whether an earlier Node left an unclaimed
 // running turn on that account.
@@ -120,11 +146,10 @@ func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool 
 	if holdsDir == "" || holdKey == "" {
 		return false
 	}
-	sum := sha256.Sum256([]byte(holdKey))
-	socket := filepath.Join(holdsDir, hex.EncodeToString(sum[:8]))
+	socket, inspectSock := holdSockets(holdsDir, holdKey)
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	info, err := agentprocess.Inspect(pctx, socket)
+	info, err := agentprocess.Inspect(pctx, socket, inspectSock)
 	if errors.Is(err, agentprocess.ErrNotHeld) {
 		return false
 	}
@@ -135,24 +160,42 @@ func HasHeldTurn(ctx context.Context, holdsDir, holdKey, accountID string) bool 
 	if info.Exited {
 		return false
 	}
-	var tag heldTag
-	if json.Unmarshal(info.Tag, &tag) != nil {
-		return false
+	_, active := heldTagActive(info.Tag, info.InputLog, info.Lost, accountID)
+	return active
+}
+
+// RetireIdleHeld stops an idle held process belonging to accountID on
+// (holdsDir, holdKey) so another plugin generation cannot reuse an ACP process
+// started under previous credentials. Active turns are left untouched.
+func RetireIdleHeld(ctx context.Context, holdsDir, holdKey, accountID string) {
+	if holdsDir == "" || holdKey == "" {
+		return
 	}
-	if tag.Account != accountID {
-		return false
+	socket, inspectSock := holdSockets(holdsDir, holdKey)
+	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	info, err := agentprocess.Inspect(pctx, socket, inspectSock)
+	if errors.Is(err, agentprocess.ErrNotHeld) || (err == nil && info.Exited) {
+		return
 	}
-	_, sentPrompts, _ := sentBefore(info.InputLog)
-	for _, kt := range tag.Turns {
-		if kt.Native == "" || kt.PromptID <= 0 {
-			continue
+	if err == nil {
+		if same, active := heldTagActive(info.Tag, info.InputLog, info.Lost, accountID); !same || active {
+			return
 		}
-		if !info.Lost && sentPrompts[kt.PromptID] != kt.Native {
-			continue
-		}
-		return true
 	}
-	return false
+	actx, acancel := context.WithTimeout(ctx, 5*time.Second)
+	defer acancel()
+	h, err := agentprocess.Attach(actx, socket)
+	if err != nil {
+		return
+	}
+	if same, active := heldTagActive(h.Tag, h.Input, h.Lost, accountID); !same || active {
+		h.Release()
+		return
+	}
+	ectx, ecancel := context.WithTimeout(ctx, leftoverTimeout)
+	defer ecancel()
+	endHeld(ectx, h)
 }
 
 type keptSession struct {
@@ -214,16 +257,21 @@ func (a *Agent) cleanupHolds() {
 // socket is where this agent's holder serves: one deterministic name per
 // plugin directory (or HoldKey when set), so the next plugin finds it.
 func (a *Agent) socket() (string, error) {
+	mainSock, _, err := a.sockets()
+	return mainSock, err
+}
+
+func (a *Agent) sockets() (mainSock, inspectSock string, err error) {
 	dir, err := a.holds()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	key := a.cfg.HoldKey
 	if key == "" {
 		key = a.cfg.Dir
 	}
-	sum := sha256.Sum256([]byte(key))
-	return filepath.Join(dir, hex.EncodeToString(sum[:8])), nil
+	mainSock, inspectSock = holdSockets(dir, key)
+	return mainSock, inspectSock, nil
 }
 
 // mcpSocket is a per-session Unix socket path inside the holds directory.
@@ -240,7 +288,7 @@ func (a *Agent) mcpSocket() (string, error) {
 }
 
 func (a *Agent) startProc(ctx context.Context) (*acp.Process, error) {
-	socket, err := a.socket()
+	socket, inspectSock, err := a.sockets()
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +306,9 @@ func (a *Agent) startProc(ctx context.Context) (*acp.Process, error) {
 		Env:        env,
 		Dir:        a.cfg.Command.Dir,
 		ExtraFiles: a.cfg.ExtraFiles,
+	}
+	if a.cfg.Inspectable {
+		spec.InspectSocket = inspectSock
 	}
 	return acp.StartHeld(ctx, a.cfg.Holder, spec, a, acp.ConnOptions{DetachErr: app.ErrDetached})
 }

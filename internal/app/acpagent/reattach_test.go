@@ -866,12 +866,29 @@ func TestCloseSessionWhileAnotherSessionStreamsOnSameHeldAccount(t *testing.T) {
 	}
 }
 
+func TestHoldSocketsLengthAndPrefixDisjoint(t *testing.T) {
+	dir := "/tmp/h"
+	for _, key := range []string{"", "default-dir", "plugin\x00acct-1", strings.Repeat("k", 120)} {
+		mainSock, inspectSock := holdSockets(dir, key)
+		if len(inspectSock) > len(mainSock) {
+			t.Fatalf("key %q: inspectSock %q (%d) longer than mainSock %q (%d)", key, inspectSock, len(inspectSock), mainSock, len(mainSock))
+		}
+		if inspectSock == mainSock {
+			t.Fatalf("key %q: inspectSock collides with mainSock %q", key, mainSock)
+		}
+		if !strings.HasPrefix(filepath.Base(inspectSock), "q") {
+			t.Fatalf("key %q: inspectSock base %q missing q prefix", key, filepath.Base(inspectSock))
+		}
+	}
+}
+
 func TestCheckHeldSessionIdleNonDisruptiveAndFailClosed(t *testing.T) {
 	pluginDir := t.TempDir()
 	holdsDir := shortTempDir(t)
 	agentDir := t.TempDir()
 	gate := filepath.Join(t.TempDir(), "go")
 	a1 := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir})
+	a1.cfg.Inspectable = true
 
 	cwd := t.TempDir()
 	s1 := app.SessionRef{ID: "held-1", Cwd: cwd}
@@ -914,6 +931,7 @@ func TestCheckHeldSessionIdleNonDisruptiveAndFailClosed(t *testing.T) {
 
 	// Clean up by reattaching and releasing gate.
 	a2 := heldAgent(t, pluginDir, holdsDir, fakeacp.Options{Dir: agentDir})
+	a2.cfg.Inspectable = true
 	defer a2.Close()
 	if err := os.WriteFile(gate, []byte("go"), 0o600); err != nil {
 		t.Fatal(err)
@@ -921,4 +939,34 @@ func TestCheckHeldSessionIdleNonDisruptiveAndFailClosed(t *testing.T) {
 	if err := a2.Reattach(ctx(t), s1, &output{}); err != nil {
 		t.Fatalf("reattach after CheckHeldSessionIdle: %v", err)
 	}
+}
+
+func TestHeldTagActiveClassification(t *testing.T) {
+	idleTag := []byte(`{"account":"acct-a","open":{"s1":{}}}`)
+	if same, active := heldTagActive(idleTag, nil, false, "acct-a"); !same || active {
+		t.Fatalf("idle tag = (%v, %v), want (true, false)", same, active)
+	}
+	if same, active := heldTagActive(idleTag, nil, false, "acct-b"); same || active {
+		t.Fatalf("other account = (%v, %v), want (false, false)", same, active)
+	}
+
+	activeTag := []byte(`{"account":"acct-a","turns":{"t1":{"native":"s1","promptId":7}}}`)
+	sentLog, err := json.Marshal(map[string]any{
+		"id": 7, "method": "session/prompt", "params": acp.PromptRequest{SessionID: "s1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sentLog = append(sentLog, '\n')
+	if same, active := heldTagActive(activeTag, sentLog, false, "acct-a"); !same || !active {
+		t.Fatalf("sent active turn = (%v, %v), want (true, true)", same, active)
+	}
+	if same, active := heldTagActive(activeTag, nil, false, "acct-a"); !same || active {
+		t.Fatalf("unsent prompt with intact log = (%v, %v), want (true, false)", same, active)
+	}
+	if same, active := heldTagActive(activeTag, nil, true, "acct-a"); !same || !active {
+		t.Fatalf("lost input log with turn tag = (%v, %v), want (true, true)", same, active)
+	}
+	// Missing socket must be a quick no-op.
+	RetireIdleHeld(ctx(t), t.TempDir(), "missing-key", "acct-a")
 }

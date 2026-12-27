@@ -397,7 +397,7 @@ export function SessionView({
   const setModel = useCallback(
     async (choice: ModelChange) => {
       if (switchGuard.current.switching) return;
-      const targetProvider = choice.provider;
+      const targetProvider = "provider" in choice ? choice.provider : undefined;
       const isAccountSwitch =
         targetProvider !== undefined &&
         targetProvider !== session.provider &&

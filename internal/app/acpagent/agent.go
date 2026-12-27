@@ -68,6 +68,9 @@ type Config struct {
 	// Holder runs a detached holder process; empty runs the holder within
 	// this process. Unused on Windows.
 	Holder []string
+	// Inspectable enables a read-only holder inspect socket so callers can
+	// check leftover holders without attaching. Unused on Windows.
+	Inspectable bool
 	// ExtraFiles are inherited by a short-lived agent run by the in-process Unix holder.
 	ExtraFiles []*os.File
 }

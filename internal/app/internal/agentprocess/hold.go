@@ -62,8 +62,11 @@ type Spec struct {
 	// the caller's context and waits for it to exit on release.
 	ExtraFiles    []*os.File `json:"-"`
 	DiscardStderr bool
-	Terminal      bool            `json:"terminal,omitempty"`
-	Socket        string          `json:"socket"`
+	Terminal      bool   `json:"terminal,omitempty"`
+	Socket        string `json:"socket"`
+	// InspectSocket, when set, serves a read-only holder state snapshot without
+	// disrupting an attached Node. Failure to bind it never blocks starting.
+	InspectSocket string          `json:"inspectSocket,omitempty"`
 	Name          string          `json:"name"`
 	Args          []string        `json:"args"`
 	Env           []string        `json:"env"`
@@ -179,37 +182,41 @@ func Serve(s Spec, ready func(error)) error {
 	return serve(s, ready, nil)
 }
 
-func inspectSocket(socket string) string { return socket + ".q" }
-
 func serve(s Spec, ready func(error), stop <-chan struct{}) error {
 	ln, err := listen(s.Socket)
 	if err != nil {
 		ready(err)
 		return err
 	}
-	qln, err := listen(inspectSocket(s.Socket))
-	if err != nil {
-		_ = ln.Close()
-		ready(err)
-		return err
+	var qln net.Listener
+	if s.InspectSocket != "" {
+		if l, qerr := listen(s.InspectSocket); qerr == nil {
+			qln = l
+		}
 	}
-	// Closing the listeners unlinks the sockets before they stop serving;
-	// removing them again could take away the sockets of a holder started
+	// Closing the listener unlinks the socket before it stops serving;
+	// removing it again could take away the socket of a holder started
 	// for the same session since.
 	h, out, err := startHeld(s)
 	if err != nil {
-		_ = qln.Close()
+		if qln != nil {
+			_ = qln.Close()
+		}
 		_ = ln.Close()
 		ready(err)
 		return err
 	}
 	defer func() {
-		_ = qln.Close()
+		if qln != nil {
+			_ = qln.Close()
+		}
 		_ = ln.Close()
 	}()
 	// Nothing the agent started outlives its holder.
 	h.unlisten = sync.OnceFunc(func() {
-		_ = qln.Close()
+		if qln != nil {
+			_ = qln.Close()
+		}
 		_ = ln.Close()
 	})
 	ready(nil)
@@ -233,7 +240,9 @@ func serve(s Spec, ready func(error), stop <-chan struct{}) error {
 	writerDone := make(chan struct{})
 	defer close(writerDone)
 	go h.write(writerDone)
-	go h.acceptInspect(qln)
+	if qln != nil {
+		go h.acceptInspect(qln)
+	}
 	go h.accept(ln)
 	var deadline <-chan time.Time
 	if !s.Deadline.IsZero() {

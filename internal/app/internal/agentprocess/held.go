@@ -181,16 +181,19 @@ type HeldInfo struct {
 	InputLog []byte          `json:"-"`
 }
 
-// Inspect reads a holder's tag and attachment state via its read-only inspect
-// socket without disrupting any attached Node. Returns ErrNotHeld if no holder
-// serves socket.
-func Inspect(ctx context.Context, socket string) (*HeldInfo, error) {
+// Inspect reads a holder's tag and attachment state via its companion read-only
+// inspectSocket without disrupting any attached Node. Returns ErrNotHeld if no
+// holder serves socket.
+func Inspect(ctx context.Context, socket, inspectSock string) (*HeldInfo, error) {
 	if _, err := os.Stat(socket); errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotHeld
 	}
+	if inspectSock == "" {
+		return nil, errors.New("hold: holder does not support read-only inspect")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*sendTimeout)
 	defer cancel()
-	return reachInspect(ctx, inspectSocket(socket), func(c net.Conn) (*HeldInfo, error) {
+	return reachInspect(ctx, inspectSock, func(c net.Conn) (*HeldInfo, error) {
 		by := time.Now().Add(sendTimeout)
 		if d, ok := ctx.Deadline(); ok && d.Before(by) {
 			by = d

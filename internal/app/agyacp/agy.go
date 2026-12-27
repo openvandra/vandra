@@ -86,6 +86,7 @@ type Agent struct {
 	onAfterTokenSwap     func(ctx context.Context, id string) error
 	onTransferPhase      func(phase string, op string) error
 	onAfterInstallFile   func(rel string) error
+	onBeforeCommitRecord func(native string) error
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
@@ -232,6 +233,7 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 		Version:       a.cfg.Version,
 		Holds:         holds,
 		Holder:        holder,
+		Inspectable:   id != "staging",
 		ExtraFiles:    stagingLock,
 	})
 	if err != nil {
