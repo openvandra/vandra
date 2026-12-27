@@ -385,6 +385,48 @@ func TestReopenedNonDefaultModelResetsEffortWithoutRepeatNewSession(t *testing.T
 	}
 }
 
+func TestDefaultEffortWaitsForSessionOption(t *testing.T) {
+	for _, id := range []string{"thought_level", "thinking"} {
+		t.Run(id, func(t *testing.T) {
+			dir := t.TempDir()
+			a := fake(t, fakeacp.Options{Dir: dir, Models: []string{"fast"}, EffortID: id})
+			a.ModelOption, a.EffortOption = "model", "thought_level"
+			s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
+			out := &output{}
+			if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+				t.Fatal(err)
+			}
+			s.Native, s.Effort = out.bound, ""
+			model := acp.ConfigOption{ID: "model", CurrentValue: []byte(`"fast"`), Options: acp.ConfigValues{{Value: "fast"}}}
+			update := func(opts ...acp.ConfigOption) {
+				a.Update(acp.SessionNotification{SessionID: s.Native, Update: acp.SessionUpdate{
+					SessionUpdate: acp.UpdateConfig, ConfigOptions: opts,
+				}})
+			}
+			// The default is still high, but the session no longer offers a selector.
+			update(model)
+			for i, text := range []string{"continue", "clear"} {
+				s.ResetEffort = text == "clear"
+				result := &resetOutput{}
+				if err := a.Turn(ctx(t), s, app.Prompt{Text: text}, result); err != nil || result.confirmed {
+					t.Fatalf("%s without option: confirmed=%v err=%v", text, result.confirmed, err)
+				}
+				if _, effort, n := readFakeSession(t, dir, s.Native); effort != "low" || n != i+2 {
+					t.Fatalf("%s without option: effort=%q turns=%d", text, effort, n)
+				}
+			}
+			update(model, acp.ConfigOption{ID: id, Category: "thought_level", CurrentValue: []byte(`"low"`)})
+			result := &resetOutput{}
+			if err := a.Turn(ctx(t), s, app.Prompt{Text: "later"}, result); err != nil || !result.confirmed {
+				t.Fatalf("reset when option returned: confirmed=%v err=%v", result.confirmed, err)
+			}
+			if _, effort, n := readFakeSession(t, dir, s.Native); effort != "high" || n != 4 {
+				t.Fatalf("after reset: effort=%q turns=%d", effort, n)
+			}
+		})
+	}
+}
+
 // If the agent ignores an effort reset request, the turn fails explicitly.
 func TestEffortResetVerifiesReceipt(t *testing.T) {
 	a := fake(t, fakeacp.Options{
@@ -408,7 +450,7 @@ func TestEffortResetVerifiesReceipt(t *testing.T) {
 }
 
 // If the agent's set_config_option reply omits the effort option, both setting
-// and resetting effort fail before updating open.config or sending a prompt.
+// and resetting effort fail before sending a prompt.
 func TestEffortSetMissingOptionFailsWithoutPrompt(t *testing.T) {
 	a := fake(t, fakeacp.Options{
 		Models:          []string{"fast"},
@@ -425,9 +467,9 @@ func TestEffortSetMissingOptionFailsWithoutPrompt(t *testing.T) {
 	if _, statErr := os.Stat(a.transcriptPath(out.bound)); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("expected no transcript/prompt written after missing effort receipt, stat err=%v", statErr)
 	}
-	// Open session config must still retain its pre-call effort option.
-	if _, cur := a.cur.Load().open.optionID(out.bound, "thought_level"); cur != "high" {
-		t.Fatalf("open.config clobbered on invalid reply: effort=%q, want high", cur)
+	open := a.cur.Load().open
+	if _, cur := open.optionID(out.bound, "thought_level"); cur != "" || !open.offers(out.bound, "thought_level") {
+		t.Fatalf("failed effort write should invalidate only the cached value, got %q", cur)
 	}
 }
 
@@ -589,7 +631,7 @@ func readFakeSession(t *testing.T, dir, id string) (model, effort string, turns 
 
 // If setting effort fails after the agent may have mutated server-side effort,
 // subsequent turns must not short-circuit on the stale cached effort value.
-func TestUncertainEffortBlocksShortCircuitAndRecovers(t *testing.T) {
+func TestFailedEffortWriteRequiresFreshConfirmation(t *testing.T) {
 	t.Run("explicit high recovers", func(t *testing.T) {
 		dir := t.TempDir()
 		a := fake(t, fakeacp.Options{
@@ -608,7 +650,7 @@ func TestUncertainEffortBlocksShortCircuitAndRecovers(t *testing.T) {
 			t.Fatalf("after failed turn 1: effort=%q turns=%d, want low/0", effort, turns)
 		}
 
-		// Cached effort is still "high", but effort is uncertain so turn 2 must re-apply "high".
+		// The old high value cannot establish that high is still in force.
 		s.Native, s.Effort = out.bound, "high"
 		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
 			t.Fatalf("turn 2 recovery failed: %v", err)
@@ -624,6 +666,7 @@ func TestUncertainEffortBlocksShortCircuitAndRecovers(t *testing.T) {
 			Dir:            dir,
 			Models:         []string{"fast"},
 			ModelEfforts:   map[string][]string{"fast": {"low", "high"}},
+			EffortID:       "thinking",
 			OmitEffortOnce: true,
 		})
 		a.ModelOption, a.EffortOption = "model", "thought_level"
@@ -671,12 +714,8 @@ func TestUncertainEffortBlocksShortCircuitAndRecovers(t *testing.T) {
 	})
 }
 
-// Effort uncertainty is scoped to the model where setting effort failed:
-// switching to an effortless model succeeds, while returning to the original
-// model still requires re-verifying effort without short-circuiting or treating
-// a missing effort reply as unsupported.
-func TestUncertainEffortCrossModelRecovery(t *testing.T) {
-	t.Run("switch to effortless planner succeeds and returning to fast re-verifies", func(t *testing.T) {
+func TestModelSwitchAfterFailedEffortWrite(t *testing.T) {
+	t.Run("switch to effortless planner and return to fast", func(t *testing.T) {
 		dir := t.TempDir()
 		a := fake(t, fakeacp.Options{
 			Dir:            dir,
@@ -689,7 +728,6 @@ func TestUncertainEffortCrossModelRecovery(t *testing.T) {
 		kept := NewKeptModels(filepath.Join(t.TempDir(), "models.json"), "model", "thought_level")
 		a.Setup, a.Config, a.DefaultModel, a.DefaultEffort, a.KeepDefaultEffort = kept.Keep, kept.KeepConfig, kept.DefaultModel, kept.DefaultEffort, kept.KeepDefaultEffort
 
-		// Turn 1: fast sets low, reply omits effort -> blocked, 0 prompts, fast marked uncertain.
 		s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "fast", Effort: "low"}
 		out := &output{}
 		if err := a.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err == nil {
@@ -698,13 +736,7 @@ func TestUncertainEffortCrossModelRecovery(t *testing.T) {
 		if model, effort, turns := readFakeSession(t, dir, out.bound); model != "fast" || effort != "low" || turns != 0 {
 			t.Fatalf("after turn 1: model=%q effort=%q turns=%d, want fast/low/0", model, effort, turns)
 		}
-		open := a.cur.Load().open
-		if !open.isEffortUncertain(out.bound, "fast") {
-			t.Fatal("expected fast effort to be marked uncertain after turn 1")
-		}
 
-		// Turn 2: switch same session to planner (no effort), Effort="" -> must succeed,
-		// while preserving fast's uncertain effort obligation.
 		s.Native, s.Model, s.Effort = out.bound, "planner", ""
 		if err := a.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{}); err != nil {
 			t.Fatalf("turn 2 on effortless planner failed: %v", err)
@@ -715,25 +747,17 @@ func TestUncertainEffortCrossModelRecovery(t *testing.T) {
 		if got := summary(items(t, a, s)); !strings.Contains(got, "Heard: two [default planner]") {
 			t.Fatalf("turn 2 did not run on planner: %s", got)
 		}
-		if !open.isEffortUncertain(out.bound, "fast") {
-			t.Fatal("switching to planner must not clear fast's uncertain effort flag")
-		}
 
-		// Turn 3: return to fast choosing "low" (same value reported by model switch reply) ->
-		// must NOT short-circuit; must call setConfig(effort, low) to confirm and clear uncertain flag.
 		s.Model, s.Effort = "fast", "low"
 		if err := a.Turn(ctx(t), s, app.Prompt{Text: "three"}, &output{}); err != nil {
 			t.Fatalf("turn 3 back on fast failed: %v", err)
-		}
-		if open.isEffortUncertain(out.bound, "fast") {
-			t.Fatal("expected fast uncertain effort flag to clear only after confirmed setConfig")
 		}
 		if model, effort, turns := readFakeSession(t, dir, out.bound); model != "fast" || effort != "low" || turns != 2 {
 			t.Fatalf("after turn 3: model=%q effort=%q turns=%d, want fast/low/2", model, effort, turns)
 		}
 	})
 
-	t.Run("returning to fast with missing effort reply stays blocked", func(t *testing.T) {
+	t.Run("returning to fast without an effort option keeps the reported level", func(t *testing.T) {
 		dir := t.TempDir()
 		a := fake(t, fakeacp.Options{
 			Dir:             dir,
@@ -761,14 +785,12 @@ func TestUncertainEffortCrossModelRecovery(t *testing.T) {
 			t.Fatalf("after turn 2: turns=%d, want 1", turns)
 		}
 
-		// Turn 3: back to fast with Effort="" where reply still omits effort ->
-		// must NOT treat fast as unsupported; must stay blocked with 0 new prompts.
 		s.Model, s.Effort = "fast", ""
-		if err := a.Turn(ctx(t), s, app.Prompt{Text: "three"}, &output{}); err == nil {
-			t.Fatal("expected turn 3 back on fast to stay blocked when effort reply is omitted")
+		if err := a.Turn(ctx(t), s, app.Prompt{Text: "three"}, &output{}); err != nil {
+			t.Fatalf("return to fast without an effort option: %v", err)
 		}
-		if _, _, turns := readFakeSession(t, dir, out.bound); turns != 1 {
-			t.Fatalf("prompt sent on fast despite omitted effort receipt: turns=%d, want 1", turns)
+		if model, effort, turns := readFakeSession(t, dir, out.bound); model != "fast" || effort != "low" || turns != 2 {
+			t.Fatalf("after return: model=%q effort=%q turns=%d, want fast/low/2", model, effort, turns)
 		}
 	})
 }
@@ -962,7 +984,7 @@ func TestFallbackEchoDoesNotChangeTheRequestedLevel(t *testing.T) {
 	opened := newOpenSessions()
 	opened.add("s", acp.SessionSetup{Modes: &acp.SessionModeState{
 		CurrentModeID: "default", AvailableModes: []acp.SessionMode{{ID: "default"}, {ID: "edit"}},
-	}}, map[string]string{"auto": "edit"})
+	}}, map[string]string{"auto": "edit"}, "", false)
 	if got := opened.targetMode("s", "auto"); got != "edit" {
 		t.Fatalf("fallback %q", got)
 	}
@@ -988,5 +1010,105 @@ func TestPersistentPermissionIsNeverOfferedAsAllowOnce(t *testing.T) {
 	opts := (<-out.asked).GetPermission().GetOptions()
 	if len(opts) != 2 || opts[0].GetKind() == apppb.OptionKind_OPTION_KIND_ALLOW_ONCE || opts[1].GetKind() != apppb.OptionKind_OPTION_KIND_ALLOW_ONCE {
 		t.Fatalf("options %v", opts)
+	}
+}
+
+type resetOutput struct {
+	output
+	confirmed bool
+}
+
+func (o *resetOutput) EffortReset() { o.confirmed = true }
+
+// With no named choices, a model switch or an explicit reset can require
+// a different effort even if the agent still reports the old one.
+func TestResumedEffortWithoutNamedModels(t *testing.T) {
+	for _, tc := range []struct {
+		name, model, want      string
+		reset, unknown, ignore bool
+		unconfirmed            bool
+	}{
+		{name: "unchanged", model: "saved", want: "low"},
+		{name: "return after unconfirmed switch", model: "saved", unconfirmed: true, want: "high"},
+		{name: "unconfirmed switch without default", model: "saved", unconfirmed: true, unknown: true, want: "low"},
+		{name: "switch", model: "other", want: "high"},
+		{name: "switch without default", model: "other", unknown: true, want: "low"},
+		{name: "reset", model: "saved", reset: true, want: "high"},
+		{name: "unknown default", model: "saved", reset: true, unknown: true, want: "low"},
+		{name: "clear on default model", reset: true, unknown: true, want: "low"},
+		{name: "ignored reset", model: "saved", reset: true, ignore: true, want: "low"},
+		{name: "ignored after switch", model: "other", ignore: true, want: "low"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			first := fake(t, fakeacp.Options{Dir: dir, Models: []string{"saved"}})
+			first.ModelOption, first.EffortOption = "model", "thought_level"
+			s := app.SessionRef{ID: "v1", Cwd: t.TempDir(), Model: "saved", Effort: "low"}
+			out := &output{}
+			if err := first.Turn(ctx(t), s, app.Prompt{Text: "one"}, out); err != nil {
+				t.Fatal(err)
+			}
+			first.Close()
+
+			opts := fakeacp.Options{Dir: dir, OmitModelOnce: tc.unconfirmed}
+			if tc.ignore {
+				opts.IgnoreEffort = "high"
+			}
+			next := fake(t, opts)
+			next.ModelOption, next.EffortOption, next.CheckResumedModel = "model", "thought_level", true
+			wantModel := tc.model
+			if wantModel == "" {
+				wantModel = "saved"
+				next.DefaultModel = func() string { return wantModel }
+			}
+			next.DefaultEffort = func(model string) (string, bool) {
+				return "high", !tc.unknown && model == wantModel
+			}
+			s.Native, s.Model, s.Effort, s.ResetEffort = out.bound, tc.model, "", tc.reset
+			if tc.unconfirmed {
+				other := s
+				other.Model = "other"
+				if err := next.Turn(ctx(t), other, app.Prompt{Text: "switch"}, &output{}); err == nil || !strings.Contains(err.Error(), "did not confirm model") {
+					t.Fatalf("expected unconfirmed switch, got %v", err)
+				}
+				if model, _, n := readFakeSession(t, dir, s.Native); model != other.Model || n != 1 {
+					t.Fatalf("after unconfirmed switch: model=%q turns=%d", model, n)
+				}
+			}
+			result := &resetOutput{}
+			err := next.Turn(ctx(t), s, app.Prompt{Text: "two"}, result)
+			if result.confirmed != (tc.reset && !tc.unknown && !tc.ignore) {
+				t.Errorf("reset confirmed=%v", result.confirmed)
+			}
+			wantTurns := 2
+			if tc.ignore {
+				wantTurns = 1
+				if err == nil || !strings.Contains(err.Error(), "did not switch to effort") {
+					t.Fatalf("unconfirmed reset: %v", err)
+				}
+				// The model is now current, but its effort is still unconfirmed.
+				if err := next.Turn(ctx(t), s, app.Prompt{Text: "retry"}, &output{}); err == nil || !strings.Contains(err.Error(), "did not switch to effort") {
+					t.Fatalf("retry skipped the failed effort change: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if model, effort, n := readFakeSession(t, dir, s.Native); model != wantModel || effort != tc.want || n != wantTurns {
+				t.Fatalf("native model=%q effort=%q turns=%d, want %s/%s/%d", model, effort, n, wantModel, tc.want, wantTurns)
+			}
+			if tc.reset && tc.unknown {
+				next.DefaultEffort = func(string) (string, bool) { return "high", true }
+				later := &resetOutput{}
+				if err := next.Turn(ctx(t), s, app.Prompt{Text: "later"}, later); err != nil || !later.confirmed {
+					t.Fatalf("reset after learning default: confirmed=%v err=%v", later.confirmed, err)
+				}
+				if _, effort, n := readFakeSession(t, dir, s.Native); effort != "high" || n != 3 {
+					t.Fatalf("pending reset: effort=%q turns=%d", effort, n)
+				}
+			}
+			if list, err := next.History(ctx(t), 10); err != nil || len(list) != 1 {
+				t.Fatalf("unexpected probe: sessions=%d err=%v", len(list), err)
+			}
+		})
 	}
 }

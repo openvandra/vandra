@@ -310,7 +310,7 @@ func (a *Agent) accountProbe(ctx context.Context, providerID string, discover, a
 	rt.mu.Unlock()
 
 	if discover {
-		if err := rt.discoverModels(ctx, true); err != nil {
+		if err := rt.discoverModels(ctx); err != nil {
 			if errors.Is(err, app.ErrOAuthExpired) {
 				clearCachedEmail()
 				return &apppb.PluginAccountProbeResult{SignedOut: true}, nil
@@ -704,7 +704,7 @@ func (a *Agent) probeStaging(
 	rt.email = email
 	rt.mu.Unlock()
 
-	if err := rt.discoverModels(ctx, true); err != nil {
+	if err := rt.discoverModels(ctx); err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, nil, errSignInCanceled
 		}

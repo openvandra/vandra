@@ -25,6 +25,16 @@ type output struct {
 	t  *turn
 }
 
+// ConfirmEffortReset reports that the requested default is in force.
+// Completing a prompt alone does not establish this.
+func ConfirmEffortReset(out Output) {
+	if o, ok := out.(interface{ EffortReset() }); ok {
+		o.EffortReset()
+	}
+}
+
+func (o *output) EffortReset() { o.t.effortReset.Store(true) }
+
 // NativeTurnBinder records a turn that cannot be found by a client
 // message id, as when the agent started it without a user message.
 type NativeTurnBinder interface {

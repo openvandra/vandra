@@ -17,7 +17,7 @@ import "vandra/app/v1/bridge.proto";
 //
 // The Node calls first "initialize" (PluginInitialize, PluginInfo). Then:
 //
-//   turn            PluginTurn, PluginEmpty
+//   turn            PluginTurn, PluginTurnResult
 //   transcript      PluginSessionRef, PluginTranscript
 //   read            PluginRead, PluginReadResult
 //   stream          PluginStream, PluginEmpty, streamed as PluginChunk
@@ -26,6 +26,7 @@ import "vandra/app/v1/bridge.proto";
 //   models          PluginEmpty, PluginModels            capability "models"
 //                     with own_providers where declared
 //   discoverModels  PluginEmpty, PluginEmpty             capability "discoverModels"
+//   account-models  PluginAccountRef, PluginModels       capability "session_models"
 //   commands        PluginEmpty, PluginCommands          capability "commands"
 //   account         PluginEmpty, PluginAccount           capability "account"
 //   steer           PluginSteer, PluginEmpty             capability "steer"
@@ -81,7 +82,10 @@ import "vandra/app/v1/bridge.proto";
 // otherwise or when the agent has none to say.
 //
 // "discoverModels" explicitly learns the agent's models when a person opens
-// a picker. "models" only reads the catalog; it must not perform that discovery.
+// a picker or requests a refresh. "models" only reads the catalog.
+// "session_models" says a session can teach the plugin its catalog. For
+// added accounts "account-models" reads only that account's cached models,
+// without starting a process or running a sign-in check.
 //
 // "stop-resting" ends the processes the plugin keeps between turns for
 // its sessions, with their holders, as the Node needs before it replaces
@@ -138,6 +142,9 @@ import "vandra/app/v1/bridge.proto";
 // "dormant" with it. "check-wakes" says, also while a turn runs, whether
 // "stop-for-archive" would refuse for the session's wakeups, with the same
 // kinds, and ends nothing; one that declares it lists its processes too.
+//
+// "compact-without-chat-model" says "compact" does not use the session's
+// chat model, so the Node can dispatch it even if that model was removed.
 //
 // Some capabilities add no method but change one. "own_providers" has
 // "models" answer own_providers, "compactInstructions" lets "compact" be
@@ -234,6 +241,8 @@ import "vandra/app/v1/bridge.proto";
 //                      run the turn, which is then followed again
 //   no_turn            reattach found no such turn running
 //   steer_refused      steer did not reach the turn, and may be sent again
+//   model_unavailable  the restored session no longer offers the chosen model,
+//                      refused before submission
 //   earlier_work       a process an earlier Node left still carries work,
 //                      with other settings
 //   before_no_balance  the turn was refused before the model ran, for want
@@ -335,6 +344,10 @@ message PluginSessionRef {
   bool idle_compact = 16;
   // Effective idle threshold in tokens. Zero if unmanaged or from an older Node.
   int64 idle_compact_threshold = 17;
+  // The user entered this model outside the catalog.
+  bool custom_model = 18;
+  // The user cleared an explicit effort on the same model.
+  bool reset_effort = 19;
 }
 
 // PluginProvider is where a turn's model runs, other than where the
@@ -1005,4 +1018,10 @@ message PluginAccountSignInResult {
   AgentAccount account = 3;
   AgentRestrictions restrictions = 4;
   repeated Model models = 5;
+}
+
+// An empty reply from an older plugin leaves a requested reset pending.
+message PluginTurnResult {
+  // True only after the agent confirms the model's default effort.
+  bool effort_reset = 1;
 }

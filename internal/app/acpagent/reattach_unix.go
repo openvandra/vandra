@@ -253,6 +253,10 @@ func (a *Agent) adoptHeldLocked(ctx context.Context) (*proc, error) {
 	open := newOpenSessions()
 	for native, ks := range tag.Open {
 		open.restore(native, ks)
+		if a.CheckResumedModel {
+			// Confirming the model may echo the old session's explicit effort.
+			open.markEffortDirty(native)
+		}
 		if ks.MCPSocket != "" && ks.MCPToken != "" {
 			if m, merr := newMCPAt(ks.MCPSocket, ks.MCPToken, toolsByNative[native]); merr == nil {
 				if _, active := toolsByNative[native]; active {

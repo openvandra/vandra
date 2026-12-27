@@ -90,6 +90,10 @@ func Start(ctx context.Context, name string, argv []string, init Init) (*Plugin,
 func (p *Plugin) conn(ctx context.Context) (*conn, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.connLocked(ctx)
+}
+
+func (p *Plugin) connLocked(ctx context.Context) (*conn, error) {
 	if p.closed {
 		return nil, ErrStopped
 	}
@@ -333,13 +337,18 @@ func (p *Plugin) UnknownCapabilities() []string {
 
 // Declares says whether the plugin has the optional interface c.
 func (p *Plugin) Declares(c reflect.Type) bool {
-	info := p.about()
+	return declares(p.about(), c)
+}
+
+func declares(info *apppb.PluginInfo, c reflect.Type) bool {
 	has := func(name string) bool { return slices.Contains(info.GetCapabilities(), name) }
 	switch c {
 	case reflect.TypeFor[app.TerminalNamer]():
 		return has(capTerminalTitle)
 	case reflect.TypeFor[app.TerminalAgent]():
 		return info.GetTerminalProgram() != ""
+	case reflect.TypeFor[app.SessionModelSource]():
+		return has(capSessionModels) && has(capModels) && has(capDiscoverModels)
 	case reflect.TypeFor[app.ModelDiscoverer]():
 		return has(capDiscoverModels)
 	case reflect.TypeFor[app.PlanReader]():
@@ -358,6 +367,8 @@ func (p *Plugin) Declares(c reflect.Type) bool {
 		return has(capSteer)
 	case reflect.TypeFor[app.Compactor]():
 		return has(capCompact)
+	case reflect.TypeFor[app.ModelIndependentCompactor]():
+		return has(capCompact) && has(capCompactNoModel)
 	case reflect.TypeFor[app.IdleCompactor]():
 		return has(capCompact) && has(capIdleCompact) && has(capUsage) && has(capLinewise)
 	case reflect.TypeFor[app.InstructedCompactor]():
@@ -488,9 +499,17 @@ func (p *Plugin) Turn(ctx context.Context, s app.SessionRef, prompt app.Prompt, 
 	if err != nil {
 		return errors.Join(app.ErrTransient, err)
 	}
-	err = c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, nil)
+	var result apppb.PluginTurnResult
+	var reply proto.Message
+	if s.ResetEffort {
+		reply = &result
+	}
+	err = c.call(ctx, "turn", &apppb.PluginTurn{Out: id, Session: sessionOut(s), Prompt: promptOut(prompt)}, reply)
+	if err == nil && result.GetEffortReset() {
+		app.ConfirmEffortReset(out)
+	}
 	// A lost RPC reply is still an uncertain submission.
-	if !app.RejectedBeforeExecution(err) && !errors.Is(err, app.ErrEarlierWork) {
+	if !refusedBeforeSubmission(err) {
 		out.Submitted()
 	}
 	return err
@@ -555,11 +574,15 @@ func (p *Plugin) Models(ctx context.Context) ([]*apppb.Model, error) {
 }
 
 func (p *Plugin) ModelCatalog(ctx context.Context) (*apppb.PluginModels, error) {
-	var got apppb.PluginModels
-	if err := p.call(ctx, "models", &apppb.PluginEmpty{}, &got); err != nil {
+	c, info, err := p.catalogConn(ctx, false)
+	if err != nil {
 		return nil, err
 	}
-	if !p.Declares(reflect.TypeFor[app.ModelCataloger]()) {
+	var got apppb.PluginModels
+	if err := c.call(ctx, "models", &apppb.PluginEmpty{}, &got); err != nil {
+		return nil, err
+	}
+	if !declares(info, reflect.TypeFor[app.ModelCataloger]()) {
 		got.OwnProviders = nil
 	}
 	return &got, nil
@@ -628,6 +651,8 @@ func (p *Plugin) Steer(ctx context.Context, s app.SessionRef, prompt app.Prompt)
 	}
 	return err
 }
+
+func (*Plugin) CompactsWithoutChatModel() {}
 
 func (p *Plugin) Compact(ctx context.Context, s app.SessionRef, out app.Output) error {
 	return p.CompactWithInstructions(ctx, s, out, "")
@@ -1074,6 +1099,41 @@ func (p *Plugin) PlanLimits(ctx context.Context, afterTurn bool) ([]*apppb.Limit
 
 func (p *Plugin) DiscoverModels(ctx context.Context) error {
 	return p.call(ctx, "discoverModels", &apppb.PluginEmpty{}, &apppb.PluginEmpty{})
+}
+
+// Initialization holds mu across RPCs. A catalog read may expire before
+// it can even look up the connection and its capabilities.
+func (p *Plugin) catalogConn(ctx context.Context, account bool) (*conn, *apppb.PluginInfo, error) {
+	for !p.mu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return nil, nil, context.Cause(ctx)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	defer p.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, nil, context.Cause(ctx)
+	}
+	// Passive reads must not restart a stopped plugin.
+	if account || declares(p.info, reflect.TypeFor[app.SessionModelSource]()) {
+		if p.closed || p.c == nil || p.c.stopped() {
+			return nil, nil, ErrStopped
+		}
+		return p.c, p.info, nil
+	}
+	c, err := p.connLocked(ctx)
+	return c, p.info, err
+}
+
+func (p *Plugin) AccountModels(ctx context.Context, providerID string) ([]*apppb.Model, error) {
+	c, _, err := p.catalogConn(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	var got apppb.PluginModels
+	err = c.call(ctx, "account-models", &apppb.PluginAccountRef{Provider: providerID}, &got)
+	return got.GetModels(), err
 }
 
 func (p *Plugin) AgentAccounts() bool {

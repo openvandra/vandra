@@ -16,14 +16,16 @@ var ErrTurnStopped = errors.New("the user stopped the turn")
 
 var ErrTransient = errors.New("agent process ended unexpectedly")
 var errProviderUnavailable = errors.New("the chosen provider is unavailable")
-var errModelUnavailable = errors.New("the chosen model is no longer available")
 var errBridgeUnavailable = errors.New("the bridge machine is offline")
+
+// ErrModelUnavailable refuses an unlisted model before prompt submission.
+var ErrModelUnavailable = errors.New("the chosen model is no longer available")
 
 func failureCode(err error) string {
 	if errors.Is(err, errProviderUnavailable) {
 		return "provider_unavailable"
 	}
-	if errors.Is(err, errModelUnavailable) {
+	if errors.Is(err, ErrModelUnavailable) {
 		return "model_unavailable"
 	}
 	if errors.Is(err, errBridgeUnavailable) {
@@ -33,6 +35,25 @@ func failureCode(err error) string {
 		return "earlier_work"
 	}
 	return ""
+}
+
+// Only report reasons the Node can name without quoting a prompt, path,
+// credential or arbitrary error from the agent. Also used in the Node log.
+func unrecordedNotice(code string) string {
+	switch code {
+	case "model_unavailable":
+		return "The selected model is no longer listed. Refresh the model list or choose another model, then resend your message."
+	case "provider_unavailable":
+		return "The selected provider is unavailable. Check the provider before resending your message."
+	case "bridge_unavailable":
+		return "The bridge machine is offline. Reconnect it or choose another provider."
+	case "earlier_work":
+		return "Earlier work is still using different settings. Wait for it to finish or stop it before resending your message."
+	case "folder_unavailable":
+		return folderUnavailableNotice
+	default:
+		return "The latest turn failed without recording a message in the transcript."
+	}
 }
 
 func providerFailure(tx state.Tx, s *apppb.Session) (*apppb.TurnOutcome, error) {

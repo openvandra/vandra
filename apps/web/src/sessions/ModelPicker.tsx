@@ -600,7 +600,13 @@ export function ModelPicker({
       candidates.some(canDiscoverModels),
   );
   const discoveryAgent = preview.agent ?? selectedAgent;
-  const probing = candidates.find((a) => a.id === discoveryAgent && canDiscoverModels(a));
+  // A session locked to an added account must not probe the default login.
+  const probing = candidates.find(
+    (a) =>
+      a.id === discoveryAgent &&
+      canDiscoverModels(a) &&
+      !(accountLocked && a.agentAccounts && value.provider),
+  );
   const discovery = useModelDiscovery(isOpen ? bridging?.client : undefined, probing?.id);
   if (!agent) return null;
   const tell = (part: Told) => {

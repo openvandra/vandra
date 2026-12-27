@@ -138,6 +138,21 @@ func (a *App) startGeneration(ctx context.Context, gen *generation) {
 	a.pokeLedger()
 }
 
+// Opening a session can fill an empty catalog or disprove a cached choice.
+func (a *App) refreshSessionCatalog(t *turn, result error) {
+	if t.lease == nil || t.pool != nil || t.lease.sessionModels == nil {
+		return
+	}
+	if !t.coldModels && !errors.Is(result, ErrModelUnavailable) {
+		return
+	}
+	if p := t.ref.Provider; p == nil {
+		t.lease.modelPoke.wake()
+	} else if isLocalAgentAccount(p.Kind) {
+		a.refreshAccountCatalog(t.lease.generation, accountProbeKey{p.ID, t.homeVersion})
+	}
+}
+
 // agentIDs are the ids of the agents registered now, sorted.
 func (a *App) agentIDs() []string {
 	var ids []string

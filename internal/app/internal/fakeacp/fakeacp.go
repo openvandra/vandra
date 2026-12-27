@@ -445,8 +445,9 @@ func (a *agent) setup(s *session) map[string]any {
 		}
 		res["modes"] = map[string]any{"currentModeId": s.mode, "availableModes": modes}
 	}
-	if len(a.o.Models) > 0 {
-		var opts []any
+	// A saved current value can outlive the last offered option.
+	if len(a.o.Models) > 0 || s.Model != "" {
+		opts := []any{}
 		for _, id := range a.o.Models {
 			opts = append(opts, map[string]any{"value": id, "name": strings.ToUpper(id)})
 		}
