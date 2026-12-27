@@ -249,7 +249,12 @@ func (a *Agent) probeLocked(ctx context.Context, id string, lock *os.File, disco
 	rt.mu.Unlock()
 
 	if discover {
-		if err := rt.discoverModels(ctx); err != nil {
+		hadProc := rt.acp.Running()
+		err := rt.discoverModels(ctx)
+		if !hadProc {
+			rt.acp.StopIfIdle()
+		}
+		if err != nil {
 			if errors.Is(err, app.ErrOAuthExpired) {
 				return a.signedOut(id), nil
 			}
