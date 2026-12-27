@@ -169,9 +169,21 @@ func (a *Agent) claimDetached(ctx context.Context, s app.SessionRef) (*proc, *de
 		return dt.proc, dt, nil
 	}
 	if a.proc == nil {
-		if _, err := a.adoptHeldLocked(ctx); err != nil {
+		for a.proc == nil && a.closing != nil {
+			ch := a.closing
 			a.mu.Unlock()
-			return nil, nil, err
+			select {
+			case <-ch:
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+			a.mu.Lock()
+		}
+		if a.proc == nil {
+			if _, err := a.adoptHeldLocked(ctx); err != nil {
+				a.mu.Unlock()
+				return nil, nil, err
+			}
 		}
 	}
 	if dt, key := a.findDetachedLocked(s); dt != nil {

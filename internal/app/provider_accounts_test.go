@@ -7,9 +7,12 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	keywire "github.com/openvandra/keywire/go"
@@ -380,16 +383,15 @@ func TestLocalAccountCRUDRenamePreservesStateAndEnforcesCaps(t *testing.T) {
 		Id: epID, Name: "TurnIntoAcct", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate",
 	})
 
-	// Per-agent cap of 8: acct1 already exists, add 7 more -> 8 total succeed, 9th rejected.
-	for i := 2; i <= maxAgentAccounts; i++ {
-		saveLocalAccount(t, f, uri.NewID().String(), "Acct-"+string(rune('0'+i)), "gate")
+	// Adding a 9th local account succeeds (no per-agent account cap).
+	for i := 2; i <= 9; i++ {
+		saveLocalAccount(t, f, uri.NewID().String(), "Acct-"+strconv.Itoa(i), "gate")
 	}
-	f.reject("invalid", "provider.save", &apppb.SaveProvider{
-		Id: uri.NewID().String(), Name: "Ninth", Kind: apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT, Local: true, Agent: "gate",
-	})
 
-	// Global maxProviders (32) counts local agent accounts too (currently 8 accounts + 1 endpoint = 9).
-	for i := 10; i <= maxProviders; i++ {
+	// Global maxProviders (32) excludes local agent accounts: 1 endpoint already
+	// exists, so 31 more endpoints succeed alongside the 9 local accounts, while
+	// a 33rd endpoint is still rejected.
+	for i := 2; i <= maxProviders; i++ {
 		f.must("provider.save", &apppb.SaveProvider{
 			Id: uri.NewID().String(), Name: "EP", Kind: apppb.ProviderKind_PROVIDER_KIND_ENDPOINT,
 			Target:   manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT),
@@ -401,6 +403,8 @@ func TestLocalAccountCRUDRenamePreservesStateAndEnforcesCaps(t *testing.T) {
 		Target:   manualTarget("https://relay.example/", apppb.BaseMode_BASE_MODE_ROOT),
 		Dialects: []string{"anthropic.messages"}, Secret: "sk-test-0000000000000000", Local: true,
 	})
+	// Local agent accounts can still be added when maxProviders endpoints exist.
+	saveLocalAccount(t, f, uri.NewID().String(), "Acct-10", "gate")
 }
 
 func TestLocalAccountRefusedByMoveSyncPoolBridgeExit(t *testing.T) {
@@ -1848,4 +1852,142 @@ func TestTurnReadsOnlyItsLocalAccountModels(t *testing.T) {
 	if !slices.Equal(lg.modelReads, []string{id, id}) {
 		t.Fatal(lg.modelReads)
 	}
+}
+
+func TestLocalAccountPlanReadsAndProbesAreSequential(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newLocalAccountGate(&gate{})
+		a := New(Offered{ID: "gate", Agent: g})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		a.runCtx = ctx
+		srv := openState(a, memStore())
+		defer func() { _ = srv.Close() }()
+
+		ids := []string{uri.NewID().String(), uri.NewID().String(), uri.NewID().String()}
+		if err := srv.Update(ctx, func(tx state.Tx) error {
+			for i, id := range ids {
+				row := &apppb.Provider{
+					Id:         id,
+					Name:       "Acct-" + strconv.Itoa(i+1),
+					Agent:      "gate",
+					Kind:       apppb.ProviderKind_PROVIDER_KIND_AGENT_ACCOUNT,
+					Local:      true,
+					KeyVersion: newKeyVersion(),
+					State:      apppb.AgentState_AGENT_STATE_READY,
+				}
+				if err := putMessage(tx, providers, id, row); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 1) limits.read must read local accounts one at a time, never launching all concurrently.
+		var planInFlight, planMax, planEntered atomic.Int32
+		releasePlan := make(chan struct{})
+		g.mu.Lock()
+		g.accountPlanFn = func(ctx context.Context, p *Provider, _ bool) ([]*apppb.LimitWindow, error) {
+			cur := planInFlight.Add(1)
+			for {
+				prev := planMax.Load()
+				if cur <= prev || planMax.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			defer planInFlight.Add(-1)
+			if planEntered.Add(1) == 1 {
+				select {
+				case <-releasePlan:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			used := 0.25
+			return []*apppb.LimitWindow{{
+				Id:           "w-" + p.ID,
+				Label:        "5h",
+				Kind:         apppb.LimitKind_LIMIT_KIND_FIVE_HOUR,
+				UsedFraction: &used,
+			}}, nil
+		}
+		g.mu.Unlock()
+
+		if _, err := (limitsReader{a}).Query(ctx, keywire.Peer{Role: keywire.RoleMember}, nil); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := planEntered.Load(); got != 1 {
+			t.Fatalf("concurrent local account plan reads entered = %d, want 1", got)
+		}
+		if got := planMax.Load(); got != 1 {
+			t.Fatalf("max concurrent local account plan reads = %d, want 1", got)
+		}
+		close(releasePlan)
+		synctest.Wait()
+		if got := planEntered.Load(); got != 3 || planMax.Load() != 1 {
+			t.Fatalf("after release: entered=%d max=%d, want 3 and 1", got, planMax.Load())
+		}
+		for _, id := range ids {
+			if _, ok, err := srv.Get(ctx, limits, id); err != nil || !ok {
+				t.Fatalf("limits row missing for %s: ok=%v err=%v", id, ok, err)
+			}
+		}
+
+		// 2) Overlapping startup (discover=false) and refresh (discover=true) probes
+		// must run one local account at a time across the agent generation.
+		var probeInFlight, probeMax, probeTotal atomic.Int32
+		releaseFirst := make(chan struct{})
+		releaseSecond := make(chan struct{})
+		g.mu.Lock()
+		g.probeFn = func(ctx context.Context, _ string, _ bool) (*apppb.PluginAccountProbeResult, error) {
+			cur := probeInFlight.Add(1)
+			for {
+				prev := probeMax.Load()
+				if cur <= prev || probeMax.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			defer probeInFlight.Add(-1)
+			switch probeTotal.Add(1) {
+			case 1:
+				select {
+				case <-releaseFirst:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			case 2:
+				select {
+				case <-releaseSecond:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return &apppb.PluginAccountProbeResult{Account: g.defaultAccount}, nil
+		}
+		g.mu.Unlock()
+
+		go a.probeLocalAccounts(ctx, "", false)
+		synctest.Wait()
+		a.queueLocalAccountProbe("gate")
+		synctest.Wait()
+		if got := probeMax.Load(); got != 1 {
+			t.Fatalf("max concurrent probes while first blocked = %d, want 1", got)
+		}
+		close(releaseFirst)
+		synctest.Wait()
+		if got := probeMax.Load(); got != 1 || probeTotal.Load() != 2 {
+			t.Fatalf("while second probe blocked: total=%d max=%d, want 2 and 1", probeTotal.Load(), got)
+		}
+		close(releaseSecond)
+		synctest.Wait()
+		if got := probeMax.Load(); got != 1 || probeTotal.Load() != 6 {
+			t.Fatalf("probes finished: total=%d max=%d, want 6 and 1", probeTotal.Load(), got)
+		}
+		cancel()
+		a.turns.Wait()
+		synctest.Wait()
+	})
 }

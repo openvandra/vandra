@@ -121,10 +121,14 @@ type Agent struct {
 
 	mu       sync.Mutex
 	proc     *proc
+	closing  chan struct{}
 	inFlight int
 	// cur is proc, read without waiting for a program starting.
 	cur  atomic.Pointer[proc]
 	held holdsState
+
+	// Test hook invoked right before process waits on an in-flight idle close.
+	onWaitClosing func()
 	// left are the sessions whose turns this plugin left running for the
 	// next, by the agent's id: what they say until it lets go is theirs.
 	left sync.Map
@@ -199,6 +203,20 @@ func (a *Agent) Process(ctx context.Context) (*acp.Process, error) {
 
 func (a *Agent) process(ctx context.Context) (*proc, error) {
 	a.mu.Lock()
+	for a.closing != nil {
+		ch := a.closing
+		hook := a.onWaitClosing
+		a.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		a.mu.Lock()
+	}
 	defer a.mu.Unlock()
 	if a.proc != nil {
 		select {
@@ -206,6 +224,7 @@ func (a *Agent) process(ctx context.Context) (*proc, error) {
 			a.proc.open.closeMCP()
 			a.proc.p.Close()
 			a.proc = nil
+			a.cur.Store(nil)
 		default:
 			return a.proc, nil
 		}
@@ -242,6 +261,7 @@ func (a *Agent) process(ctx context.Context) (*proc, error) {
 func (a *Agent) Close() {
 	a.mu.Lock()
 	p := a.proc
+	closing := a.closing
 	a.proc = nil
 	a.cur.Store(nil)
 	a.clearDetachedLocked()
@@ -250,7 +270,17 @@ func (a *Agent) Close() {
 		p.open.closeMCP()
 		p.p.Close()
 	}
+	if closing != nil {
+		<-closing
+	}
 	a.cleanupHolds()
+}
+
+// Running reports whether the agent currently has a program attached.
+func (a *Agent) Running() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.proc != nil
 }
 
 // Busy reports whether the agent has any in-flight turn or activity,
@@ -268,23 +298,55 @@ func (a *Agent) EnterActivity() func() {
 	return a.enterTurn()
 }
 
-// StopIfIdle ends the agent's program when no turn is in flight or held,
-// keeping the agent usable for future turns. It returns false if work is active.
-func (a *Agent) StopIfIdle() bool {
+// DetachIdle detaches an idle program without doing I/O under locks, returning
+// a closer the caller must run outside locks. Any concurrent start waits until
+// that closer finishes so holder sockets never collide.
+func (a *Agent) DetachIdle() (closeFn func(), ok bool) {
+	closeFn, _, ok = a.detachIdle()
+	return closeFn, ok
+}
+
+func (a *Agent) detachIdle() (closeFn func(), closing <-chan struct{}, ok bool) {
 	a.mu.Lock()
 	if a.inFlight > 0 || a.heldBusyLocked() || !a.sinks.empty() {
 		a.mu.Unlock()
-		return false
+		return nil, nil, false
 	}
 	p := a.proc
+	if p == nil {
+		ch := a.closing
+		a.mu.Unlock()
+		return nil, ch, true
+	}
 	a.proc = nil
 	a.cur.Store(nil)
+	done := make(chan struct{})
+	a.closing = done
 	a.mu.Unlock()
-	if p != nil {
+	return func() {
+		defer func() {
+			a.mu.Lock()
+			if a.closing == done {
+				a.closing = nil
+			}
+			a.mu.Unlock()
+			close(done)
+		}()
 		p.open.closeMCP()
 		p.p.Close()
+	}, nil, true
+}
+
+// StopIfIdle ends the agent's program when no turn is in flight or held,
+// keeping the agent usable for future turns. It returns false if work is active.
+func (a *Agent) StopIfIdle() bool {
+	closeFn, closing, ok := a.detachIdle()
+	if closeFn != nil {
+		closeFn()
+	} else if closing != nil {
+		<-closing
 	}
-	return true
+	return ok
 }
 
 func (a *Agent) enterTurn() func() {

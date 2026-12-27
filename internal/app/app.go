@@ -461,8 +461,9 @@ type App struct {
 	// generation; runCtx is Run's, set while it runs, under mu.
 	gens *generations
 	// plans are the agents whose plan is being read now.
-	plans  planReads
-	runCtx context.Context
+	plans        planReads
+	accountPlans accountPlanQueue
+	runCtx       context.Context
 	// accountsPoke wakes the serialized account-probe loop to drain the
 	// coalesced per-agent pending set. accountProbesAhead names the agents
 	// whose queued probe is asked before the others, in order.

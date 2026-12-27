@@ -52,8 +52,9 @@ type generation struct {
 	sessionModels SessionModelSource
 	// Under App.mu, an accountReads entry means a read is running.
 	// Its value says whether another read was requested meanwhile.
-	accountReads  map[accountProbeKey]bool
-	accountProbes map[accountProbeKey]accountProbe
+	accountReads     map[accountProbeKey]bool
+	accountProbes    map[accountProbeKey]accountProbe
+	accountProbeSlot chan struct{}
 	// reported says its account has said, once, the uses it permits.
 	reported bool
 
@@ -97,6 +98,7 @@ func (g *generations) registerLive(o Offered, installation string, owned bool) (
 		retiring: make(chan struct{}), done: make(chan struct{}),
 		modelPoke: newWaker(), commandPoke: newWaker(),
 		accountReads: make(map[accountProbeKey]bool), accountProbes: make(map[accountProbeKey]accountProbe),
+		accountProbeSlot: make(chan struct{}, 1),
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

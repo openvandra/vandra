@@ -77,8 +77,7 @@ func (rt *accountRuntime) discoverModels(ctx context.Context) error {
 // thinking levels whose backoff has expired need a per-model probe.
 func (rt *accountRuntime) queryModels(ctx context.Context) error {
 	now := rt.agent.now()
-	rt.cancelIdleReap()
-	done := rt.acp.EnterActivity()
+	done := rt.beginACP()
 	defer done()
 	p, err := rt.acp.Process(ctx)
 	if err != nil {

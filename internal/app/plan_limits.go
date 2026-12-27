@@ -46,6 +46,87 @@ type planReads struct {
 	plans map[string]*planRead
 }
 
+type accountPlanJob struct {
+	agent    string
+	provider string
+}
+
+// accountPlanQueue runs local agent account plan reads one at a time so
+// refreshing quotas never launches every account's CLI process at once.
+type accountPlanQueue struct {
+	mu      sync.Mutex
+	running bool
+	queued  []accountPlanJob
+	slot    chan struct{}
+}
+
+func (q *accountPlanQueue) acquire(ctx context.Context) (func(), bool) {
+	q.mu.Lock()
+	if q.slot == nil {
+		q.slot = make(chan struct{}, 1)
+	}
+	slot := q.slot
+	q.mu.Unlock()
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
+
+func (a *App) enqueueAccountPlanReads(ctx context.Context, jobs ...accountPlanJob) {
+	if len(jobs) == 0 {
+		return
+	}
+	a.accountPlans.mu.Lock()
+	a.accountPlans.queued = append(a.accountPlans.queued, jobs...)
+	start := !a.accountPlans.running
+	if start {
+		a.accountPlans.running = true
+	}
+	a.accountPlans.mu.Unlock()
+	if start {
+		go a.runAccountPlanQueue(ctx)
+	}
+}
+
+func (a *App) runAccountPlanQueue(ctx context.Context) {
+	for {
+		a.accountPlans.mu.Lock()
+		if len(a.accountPlans.queued) == 0 {
+			a.accountPlans.running = false
+			a.accountPlans.mu.Unlock()
+			return
+		}
+		job := a.accountPlans.queued[0]
+		a.accountPlans.queued[0] = accountPlanJob{}
+		a.accountPlans.queued = a.accountPlans.queued[1:]
+		if len(a.accountPlans.queued) == 0 {
+			a.accountPlans.queued = nil
+		}
+		a.accountPlans.mu.Unlock()
+
+		for {
+			read, version, afterTurn := a.plans.next(ctx, job.provider)
+			if read == nil {
+				break
+			}
+			if afterTurn {
+				// Hand off after-turn reads so a PlanLater wait does not stall
+				// queued manual reads; accountPlans.acquire still serializes
+				// the plugin call itself.
+				go func(read context.Context, version string, job accountPlanJob) {
+					a.readAccountPlan(read, job.agent, job.provider, version, true)
+					a.readAccountPlansAsked(ctx, job.agent, job.provider)
+				}(read, version, job)
+				break
+			}
+			a.readAccountPlan(read, job.agent, job.provider, version, false)
+		}
+	}
+}
+
 type planRead struct {
 	version string
 	manual  bool
@@ -147,7 +228,9 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 		return nil, err
 	}
 	mode := &apppb.Antigravity{}
+	var accountPlans []accountPlanJob
 	if err := q.a.update(ctx, func(tx state.Tx) error {
+		accountPlans = nil
 		b, ok, err := tx.Get(antigravity, antigravityID)
 		if err != nil {
 			return err
@@ -197,13 +280,14 @@ func (q limitsReader) Query(ctx context.Context, peer keywire.Peer, args []byte)
 				continue
 			}
 			if q.a.plans.start(pid, p.GetKeyVersion(), "") {
-				go q.a.readAccountPlansAsked(run, p.GetAgent(), pid)
+				accountPlans = append(accountPlans, accountPlanJob{agent: p.GetAgent(), provider: pid})
 			}
 		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
+	q.a.enqueueAccountPlanReads(run, accountPlans...)
 	return nil, nil
 }
 
@@ -305,10 +389,15 @@ func (a *App) readAccountPlan(ctx context.Context, agentID, providerID, version 
 	var before map[string]*apppb.LimitWindow
 	var windows []*apppb.LimitWindow
 	for {
+		releaseSlot, ok := a.accountPlans.acquire(ctx)
+		if !ok {
+			return
+		}
 		read, cancel := context.WithTimeout(ctx, planReadTimeout)
 		held, errAcquire := a.gens.acquire(read, agentID)
 		if errAcquire != nil {
 			cancel()
+			releaseSlot()
 			return
 		}
 		aa, ok := as[AgentAccounts](held.Agent)
@@ -323,17 +412,20 @@ func (a *App) readAccountPlan(ctx context.Context, agentID, providerID, version 
 		if !valid {
 			held.release()
 			cancel()
+			releaseSlot()
 			return
 		}
 		before, err = planWindows(read, a.srv, providerID)
 		if err != nil {
 			held.release()
 			cancel()
+			releaseSlot()
 			return
 		}
 		windows, err = aa.AccountPlanLimits(read, ref, afterTurn)
 		held.release()
 		cancel()
+		releaseSlot()
 		var later *PlanLater
 		if !afterTurn || !errors.As(err, &later) {
 			break

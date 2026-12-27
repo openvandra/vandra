@@ -20,8 +20,6 @@ import (
 )
 
 const (
-	// maxAgentAccounts bounds local isolated accounts per agent on one Node.
-	maxAgentAccounts = 8
 	// accountCleanupPrefix keys crash-safe deletion markers in sharePrivate.
 	accountCleanupPrefix = "account-cleanup/"
 	// maxAccountSignInCode bounds the authorization code or callback URL frame.
@@ -58,22 +56,21 @@ func (a *App) supportsAgentAccounts(agent string) bool {
 	return ok && aa.AgentAccounts()
 }
 
-// providerRowCounts counts all provider rows and local accounts for agent.
-func (a *App) providerRowCounts(agent string) (total, agentAccounts int, err error) {
+// nonAccountProviderCount counts provider rows excluding Node-local agent
+// accounts, which do not enter sync, pools, bridges, Exits, or key files.
+func (a *App) nonAccountProviderCount() (int, error) {
 	if a.srv == nil {
-		return 0, 0, nil
+		return 0, nil
 	}
-	err = a.eachEntity(context.Background(), providers, func(b []byte) {
+	var total int
+	err := a.eachEntity(context.Background(), providers, func(b []byte) {
 		p := &apppb.Provider{}
-		if proto.Unmarshal(b, p) != nil {
+		if proto.Unmarshal(b, p) != nil || isLocalAgentAccount(p.GetKind()) {
 			return
 		}
 		total++
-		if isLocalAgentAccount(p.GetKind()) && p.GetAgent() == agent {
-			agentAccounts++
-		}
 	})
-	return total, agentAccounts, err
+	return total, err
 }
 
 // accountOpState tracks exclusive Node-side operations on one local agent
@@ -631,6 +628,14 @@ func (a *App) probeOneLocalAccount(ctx context.Context, agentID, providerID, ver
 	if prev.done != nil {
 		<-prev.done
 	}
+	// Run one local account probe at a time per agent generation so startup
+	// and refresh checks never launch all accounts' processes concurrently.
+	select {
+	case gen.accountProbeSlot <- struct{}{}:
+		defer func() { <-gen.accountProbeSlot }()
+	case <-ctx.Done():
+		return
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, offerTimeout)
 	defer cancel()
 	held, err := a.gens.acquire(probeCtx, agentID)
@@ -901,7 +906,7 @@ func (a *App) triggerAccountPlanRead(agentID, providerID, version string) {
 		return
 	}
 	if a.plans.start(providerID, version, "") {
-		go a.readAccountPlansAsked(run, agentID, providerID)
+		a.enqueueAccountPlanReads(run, accountPlanJob{agent: agentID, provider: providerID})
 	}
 }
 

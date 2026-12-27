@@ -18,11 +18,11 @@ func (a *Agent) AgentAccounts() bool { return false }
 
 func (a *Agent) recoverAllAccountTokens() {}
 
-func (a *Agent) runtimeFor(_ context.Context, id string, _ bool) (*accountRuntime, *os.File, error) {
+func (a *Agent) enterRuntime(_ context.Context, id string, _ bool, _ func(*accountRuntime) func()) (*accountRuntime, *os.File, func(), error) {
 	if id == "" {
-		return a.defaultRT, nil, nil
+		return a.defaultRT, nil, func() {}, nil
 	}
-	return nil, nil, errAccountsUnsupported
+	return nil, nil, nil, errAccountsUnsupported
 }
 
 // AccountPlanLimits reads the plan of the default login; added accounts are unsupported.
