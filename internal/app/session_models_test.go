@@ -147,7 +147,9 @@ func TestModelRefreshDoesNotWaitForPluginInitialization(t *testing.T) {
 				}
 			case <-time.After(time.Second):
 				close(g.release)
-				_ = <-done
+				if err := <-done; err != nil {
+					t.Log(err)
+				}
 				t.Fatal("refresh waited for capability lookup during plugin initialization")
 			}
 		})

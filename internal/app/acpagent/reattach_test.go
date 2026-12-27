@@ -517,3 +517,26 @@ func TestHoldKeySeparatesAccountsAndRejectsMismatchedAccountTag(t *testing.T) {
 		t.Fatalf("transcript = %q", got)
 	}
 }
+
+// A model left unconfirmed by a failed switch stays so for the next process,
+// which must not take the kept name for the model running.
+func TestKeptSessionRemembersAnUnconfirmedModel(t *testing.T) {
+	was := openSessions{m: map[string]*openSession{"s": {config: map[string]string{"model": "b"}, modelUncertain: true}}}
+	b, err := json.Marshal(was.snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept map[string]keptSession
+	if err := json.Unmarshal(b, &kept); err != nil {
+		t.Fatal(err)
+	}
+	next := openSessions{m: map[string]*openSession{}}
+	next.restore("s", kept["s"])
+	if !next.isModelUncertain("s") || next.currentWithoutChoices("s", "model", "b") {
+		t.Fatal("the unconfirmed model was taken as running")
+	}
+	next.clearModelUncertain("s")
+	if !next.currentWithoutChoices("s", "model", "b") {
+		t.Fatal("a confirmed model was not recognised")
+	}
+}

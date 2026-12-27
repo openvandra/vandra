@@ -101,9 +101,11 @@ type keptSession struct {
 	Requested   string            `json:"requested,omitempty"`
 	Config      map[string]string `json:"config,omitempty"`
 	NamedModels bool              `json:"namedModels,omitempty"`
-	Categories  map[string]string `json:"categories,omitempty"`
-	MCPSocket   string            `json:"mcpSocket,omitempty"`
-	MCPToken    string            `json:"mcpToken,omitempty"`
+	// A switch left unconfirmed: the config may name a model not running.
+	ModelUncertain bool              `json:"modelUncertain,omitempty"`
+	Categories     map[string]string `json:"categories,omitempty"`
+	MCPSocket      string            `json:"mcpSocket,omitempty"`
+	MCPToken       string            `json:"mcpToken,omitempty"`
 }
 
 type keptTurn struct {
@@ -397,7 +399,7 @@ func (o *openSessions) snapshot() map[string]keptSession {
 	defer o.mu.Unlock()
 	out := make(map[string]keptSession, len(o.m))
 	for id, s := range o.m {
-		ks := keptSession{Mode: s.mode, Fallback: s.fallback, Requested: s.requested, NamedModels: s.namedModels}
+		ks := keptSession{Mode: s.mode, Fallback: s.fallback, Requested: s.requested, NamedModels: s.namedModels, ModelUncertain: s.modelUncertain}
 		if len(s.config) > 0 {
 			ks.Config = make(map[string]string, len(s.config))
 			for k, v := range s.config {
@@ -431,7 +433,7 @@ func (o *openSessions) restore(id string, ks keptSession) {
 	for k, v := range ks.Categories {
 		cats[k] = v
 	}
-	o.m[id] = &openSession{mode: ks.Mode, fallback: ks.Fallback, requested: ks.Requested, config: cfg, categories: cats, namedModels: ks.NamedModels, used: o.clock}
+	o.m[id] = &openSession{mode: ks.Mode, fallback: ks.Fallback, requested: ks.Requested, config: cfg, categories: cats, namedModels: ks.NamedModels, modelUncertain: ks.ModelUncertain, used: o.clock}
 }
 
 func (o *openSessions) detachMCP() {

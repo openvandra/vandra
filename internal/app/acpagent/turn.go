@@ -334,13 +334,13 @@ func (a *Agent) apply(ctx context.Context, p *proc, id string, s app.SessionRef,
 	if err := out.Applied(); err != nil {
 		return err
 	}
+	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
+		return err
+	}
 	// With no named choices, keep the old session's effort on its current
 	// model. A default learned on another session is not a reason to change it.
 	if a.CheckResumedModel && s.Native != "" && s.Model != "" && s.Effort == "" && p.open.currentWithoutChoices(id, a.ModelOption, s.Model) {
 		return nil
-	}
-	if err := a.applyModel(ctx, p, id, s.Cwd, s.Model); err != nil {
-		return err
 	}
 	if s.Effort == "" {
 		if a.EffortOption == "" {

@@ -737,6 +737,7 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 			{"different", nil, "high", "high", false},
 			{"ignored", nil, "high", "low", true},
 			{"unsupported", nil, "high", "low", true},
+			{"switch-failed", nil, "", "low", false},
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				dir := t.TempDir()
@@ -759,6 +760,8 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 				case "unsupported", "no-effort-option":
 					o.ModelEfforts = map[string][]string{s.Model: {}}
 					o.IgnoreEffort = s.Effort
+				case "switch-failed":
+					o.FailModel = map[string]int{"gemini-a": 1}
 				}
 				b, _ := json.Marshal(o)
 				t.Setenv(fakeEnv, string(b))
@@ -768,6 +771,13 @@ func TestRestoredModelCheckedBeforeSubmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer p.Close()
+				if tc.name == "switch-failed" {
+					other := s
+					other.Model = "gemini-a"
+					if err := p.Turn(ctx(t), other, app.Prompt{Text: "refused"}, &output{}); err == nil {
+						t.Fatal("the refused model ran")
+					}
+				}
 				for _, text := range []string{"second-prompt", "third-prompt"} {
 					next := &trackingOutput{}
 					err := p.Turn(ctx(t), s, app.Prompt{Text: text}, next)
