@@ -962,7 +962,11 @@ export function SessionView({
     );
   }
   return (
-    <TranslationView settings={queue.translation} copies={queue.translations}>
+    <TranslationView
+      node={nodeKey ?? reach.nodeKey.join(".")}
+      settings={queue.translation}
+      copies={queue.translations}
+    >
       <NameVia value={nameVia}>
         <MentionHere value={nodeKey}>
           <AgentAppHeader

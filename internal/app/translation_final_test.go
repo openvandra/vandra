@@ -72,11 +72,11 @@ func TestTranslationMessagePrefix(t *testing.T) {
 }
 
 func TestTranslationDeferredOriginal(t *testing.T) {
-	for _, mode := range []string{"busy", "compacting"} {
+	for _, mode := range []string{"busy", "compacting", "edit during compaction"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			f := newFixtureWith(t, func(g *gate) Agent {
-				if mode == "compacting" {
+				if mode != "busy" {
 					return &compactGate{gate: g}
 				}
 				return struct{ Agent }{g}
@@ -85,7 +85,7 @@ func TestTranslationDeferredOriginal(t *testing.T) {
 				a.ProcessText = func(context.Context, *apppb.TextRequest) (string, error) { return "", errTranslation }
 			})
 			create(f)
-			if mode == "compacting" {
+			if mode != "busy" {
 				setCompactSession(f, func(s *apppb.Session) { s.Native = "native" })
 				f.must("session.compact", compactNow())
 				f.started("compact")
@@ -98,7 +98,11 @@ func TestTranslationDeferredOriginal(t *testing.T) {
 			f.must("provider.save", p)
 			f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: "zh", Provider: pid, Model: "small"}})
 			f.must("session.send", send("保留这条"))
-			f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Disable: true})
+			if mode == "edit during compaction" {
+				f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: "en-US", Ai: "en", Provider: pid, Model: "small"}})
+			} else {
+				f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Disable: true})
+			}
 			entry := f.queue(sid)[0]
 			if !stoppedDraft(entry) {
 				t.Fatal("missing held draft")
@@ -106,10 +110,26 @@ func TestTranslationDeferredOriginal(t *testing.T) {
 			run := &apppb.Unqueue{SessionId: sid, Id: entry.Id, Run: true, OriginalAttempt: entry.Translation.Attempt}
 			f.must("queue.remove", run)
 			after := f.queue(sid)
-			if len(after) != 1 || after[0].Id != entry.Id || after[0].Text != entry.Text || after[0].Translation != nil {
+			if len(after) != 1 || after[0].Id != entry.Id || after[0].Text != entry.Text || after[0].GetTranslation().GetResult() != entry.Text || stoppedDraft(after[0]) {
 				t.Fatal("accepted Send original but lost the decision when reading the queue again")
 			}
 			f.reject("conflict", "queue.remove", run)
+			if mode == "edit during compaction" {
+				edit := &apppb.EditQueued{SessionId: sid, Id: entry.Id, Attempt: after[0].Translation.Attempt, Text: "另一个版本"}
+				f.must("queue.edit", edit)
+				updated := f.queue(sid)[0]
+				if !stoppedDraft(updated) || updated.Translation.Result != "" || updated.Translation.Attempt == edit.Attempt {
+					t.Fatal("the original choice survived an edit")
+				}
+				run.OriginalAttempt = edit.Attempt
+				f.reject("conflict", "queue.remove", run)
+				f.agent.release <- nil
+				f.waitIdle(sid)
+				if queueOf(f.queue(sid)) != edit.Text || !f.queueIndex(sid).Paused || f.session(sid).Turns != 1 {
+					t.Fatal("compaction released the edited original")
+				}
+				return
+			}
 			f.agent.release <- nil
 			f.started(entry.Text)
 			f.agent.release <- nil

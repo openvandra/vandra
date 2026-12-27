@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/openvandra/vandra/internal/apppb"
 )
@@ -18,11 +19,38 @@ var errUnclosedFence = errors.New("unclosed code fence")
 var literal = regexp.MustCompile(`[A-Za-z][\w+.-]*://[!-~]+|[\w.+-]*@[\w./-]+|(?:[\w.~:-]*[/\\])[!-~]*|[\w-]+(?:\.[\w-]+)+|[a-zA-Z]\w*\(\)|[a-zA-Z]+[A-Z][a-zA-Z]*\w*|[a-zA-Z]\w*(?:-\w+)+|\w*_\w*|[⟦⟧]`)
 
 var shortAcronym = regexp.MustCompile(`^[A-Z]{2,5}$`)
+var numberedID = regexp.MustCompile(`#?(?:[a-zA-Z]+[0-9]|[0-9]+[a-zA-Z])[a-zA-Z0-9]*`)
 
 var pathToken = regexp.MustCompile(`(?:[\pL\pM\pN_.~:+@%-]*[/\\])+[\pL\pM\pN_.~+@%-]*`)
 var pathExtension = regexp.MustCompile(`\.[a-zA-Z0-9]+`)
 
 func nonASCII(r rune) bool { return r > unicode.MaxASCII }
+
+// At the beginning of a request the first component can itself be the
+// instruction touching an absolute path. Require a separator in that case.
+func ambiguousLeadingPath(text string, files []*apppb.Attachment) bool {
+	text = strings.TrimLeftFunc(text, unicode.IsSpace)
+	first, _ := utf8.DecodeRuneInString(text)
+	if !unicode.Is(unicode.Han, first) {
+		return false
+	}
+	path := pathToken.FindString(text)
+	if path == "" || !strings.HasPrefix(text, path) {
+		return false
+	}
+	slash := strings.IndexAny(path, `/\`)
+	left, _ := utf8.DecodeLastRuneInString(path[:slash])
+	if !unicode.Is(unicode.Han, left) || strings.Contains(path[:slash], ":") {
+		return false
+	}
+	for _, f := range files {
+		if f.Name == path {
+			return false
+		}
+	}
+	name := path[slash+1:]
+	return strings.ContainsAny(name, `/\`) || pathExtension.MatchString(name) || len(name) > 0 && name[0] < 0x80
+}
 
 func unicodePaths(text string) []textSpan {
 	var paths []textSpan
@@ -33,16 +61,16 @@ func unicodePaths(text string) []textSpan {
 			continue
 		}
 		first, last := strings.IndexAny(path, `/\`), strings.LastIndexAny(path, `/\`)
-		// Keep prose touching a relative prefix or an absolute path outside
-		// the literal. A single slash between words can also mean "or".
+		// Only an explicit prefix separates a path from adjacent prose.
+		// A single slash between words can also mean "or".
 		if prefix := path[:first]; strings.ContainsFunc(prefix, nonLatinLetter) {
 			switch {
 			case strings.HasSuffix(prefix, "."):
 				start += len(strings.TrimRight(prefix, "."))
 			case strings.HasSuffix(prefix, ":") && first >= 2 && prefix[first-2] < 0x80:
 				start += first - 2
-			case first != last && (start == 0 || !strings.ContainsFunc(path[first:], nonASCII)):
-				start += first
+			case strings.Contains(prefix, ":"):
+				start += strings.LastIndexByte(prefix, ':') + 1
 			case first == last && !pathExtension.MatchString(path[last+1:]):
 				continue
 			}
@@ -183,12 +211,21 @@ func sortedSpans(spans []textSpan) []textSpan {
 func literalSpans(s string, files []*apppb.Attachment) []textSpan {
 	parts, open := verbatimSpans(s, files)
 	parts = append(parts, unicodePaths(s)...)
+	for _, match := range numberedID.FindAllStringIndex(s, -1) {
+		if !numericUnit.MatchString(s[match[0]:match[1]]) {
+			parts = append(parts, textSpan{match[0], match[1]})
+		}
+	}
 	for _, match := range digits.FindAllStringIndex(s, -1) {
 		start, end := match[0], match[1]
 		if start > 0 && s[start-1] == '#' {
 			parts = append(parts, textSpan{start - 1, end})
 		} else if s[start] == '0' && end-start > 1 && !strings.ContainsAny(s[start:end], ".,") {
-			parts = append(parts, textSpan{start, end})
+			left, _ := utf8.DecodeLastRuneInString(s[:start])
+			right, _ := utf8.DecodeRuneInString(s[end:])
+			if !unicode.IsLetter(left) && !unicode.IsDigit(left) && !unicode.IsLetter(right) && !unicode.IsDigit(right) {
+				parts = append(parts, textSpan{start, end})
+			}
 		}
 	}
 	if open != "" {

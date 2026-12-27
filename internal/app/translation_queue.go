@@ -46,7 +46,7 @@ func (q *sessionQueue) translating(id int64) *apppb.QueuedMessage {
 // rejected steers, while an edit or explicit retry gets a new attempt.
 func (a *App) awaitText(ctx context.Context, q *sessionQueue, e *apppb.QueuedMessage) bool {
 	d := e.GetTranslation()
-	if d == nil || d.Result != "" && proto.Equal(q.index.Translation, d.Settings) {
+	if d == nil || e.Text == "" || d.Result != "" && proto.Equal(q.index.Translation, d.Settings) {
 		return false
 	}
 	if d.Failed {

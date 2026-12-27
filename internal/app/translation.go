@@ -117,7 +117,7 @@ func (a *App) resolveTranslation(tx state.Tx, peer keywire.Peer, m *apppb.Resolv
 		return forbidden()
 	}
 	if m.Original {
-		e.Translation = nil
+		q.acceptOriginal(e)
 	} else {
 		if q.index.Translation == nil {
 			return invalid("enable translation to retry")
@@ -129,6 +129,12 @@ func (a *App) resolveTranslation(tx state.Tx, peer keywire.Peer, m *apppb.Resolv
 	}
 	a.touch(q.session)
 	return nil
+}
+
+// Keep the selected text as a ready result until handoff. An edit replaces
+// the entire draft, and a steer still needs its delivery receipt.
+func (q *sessionQueue) acceptOriginal(e *apppb.QueuedMessage) {
+	e.Translation = &apppb.TranslationDraft{Settings: q.index.Translation, Attempt: uri.NewID().String(), Result: e.Text}
 }
 
 func draftTranslation(s *apppb.TranslationSettings, text string) *apppb.TranslationDraft {
@@ -164,6 +170,9 @@ func (a *App) translate(ctx context.Context, id string, s *apppb.TranslationSett
 			if open != "" {
 				return "", errUnclosedFence
 			}
+		}
+		if ambiguousLeadingPath(text, files) {
+			return "", errTranslation
 		}
 		masked, req.MarkerTypes, restore = maskText(text, files)
 	}

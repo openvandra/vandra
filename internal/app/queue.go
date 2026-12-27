@@ -204,7 +204,7 @@ func (a *App) unqueue(tx state.Tx, m *apppb.Unqueue, result *apppb.UnqueueResult
 		if !held || !originalOnly(q.index.Translation) || e.Translation.Attempt != m.OriginalAttempt {
 			return &state.Rejection{Code: "conflict", Message: "the untranslated draft changed"}
 		}
-		e.Translation = nil
+		q.acceptOriginal(e)
 	} else if held {
 		if originalOnly(q.index.Translation) {
 			return invalid("choose Send original for this draft")

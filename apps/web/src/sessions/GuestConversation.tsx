@@ -518,7 +518,11 @@ function GuestContent({
       </>
     );
   return (
-    <TranslationView settings={view.translation} copies={view.translations}>
+    <TranslationView
+      node={`${shareId(shared.reach!.nodeKey)}/${namespace}`}
+      settings={view.translation}
+      copies={view.translations}
+    >
       <ImagesContext value={cache}>
         <TasksContext value={taskIndex}>
           <AgentAppHeader
@@ -703,6 +707,7 @@ function GuestContent({
                   )}
                   <QueuedMessages
                     client={client}
+                    own={own}
                     session={session}
                     queue={view.queued.filter(
                       (entry) => !view.translationFailures.some((v) => v.id === entry.id),

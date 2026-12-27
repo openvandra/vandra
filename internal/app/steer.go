@@ -77,8 +77,10 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 	if a.awaitText(t.ctx, q, q.index.Steering[0]) {
 		return nil, nil
 	}
+	room := true
 	if entry := q.index.Steering[0]; entry.Translation != nil {
-		if room, err := q.pendingRoom(a.queueRoom(), entry); err != nil || !room {
+		room, err = q.pendingRoom(a.queueRoom(), entry)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -88,7 +90,9 @@ func (a *App) takeSteering(tx state.Tx, id string, t *turn) (func(bool), error) 
 		a.mu.Unlock()
 		return nil, nil
 	}
-	if t.record.GetUnconfirmedSteer() != 0 {
+	// An in-flight acknowledgement may free the last slot. Register its
+	// waiter above even when this entry does not fit yet.
+	if !room || t.record.GetUnconfirmedSteer() != 0 {
 		a.mu.Unlock()
 		return nil, nil
 	}

@@ -15,12 +15,16 @@ import (
 func translating(t *testing.T, process TextProcessor) *fixture {
 	dir := t.TempDir()
 	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) { a.Secrets = dir; a.ProcessText = process })
+	enableTestTranslation(f)
+	return f
+}
+
+func enableTestTranslation(f *fixture) {
 	create(f)
 	p := keyless()
 	p.Dialects = []string{"openai.chat_completions"}
 	f.must("provider.save", p)
 	f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: "zh", Provider: pid, Model: "small"}})
-	return f
 }
 
 type translationView struct {
@@ -342,11 +346,7 @@ func TestTranslationUnconfirmedSteerNeverRequeues(t *testing.T) {
 		a.Secrets = dir
 		a.ProcessText = func(context.Context, *apppb.TextRequest) (string, error) { return "Continue", nil }
 	})
-	create(f)
-	p := keyless()
-	p.Dialects = []string{translationDialect}
-	f.must("provider.save", p)
-	f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: "zh", Model: "small", Provider: pid}})
+	enableTestTranslation(f)
 	f.must("session.send", send("First"))
 	f.started("First")
 	f.must("session.send", send("Later"))
@@ -361,4 +361,77 @@ func TestTranslationUnconfirmedSteerNeverRequeues(t *testing.T) {
 	if len(q.Translations) != 1 || !q.Translations[0].Uncertain || q.Translations[0].Text != "继续" || q.Starting != nil || queueOf(f.queue(sid)) != "Later" || len(q.Steering) != 0 || !q.Paused || f.turnRecord(sid).UnconfirmedSteer == 0 {
 		t.Fatal("lost uncertainty or automatically retried")
 	}
+}
+
+func TestTranslationOriginalSteerLostReceipt(t *testing.T) {
+	for _, choice := range []string{"held", "failed"} {
+		t.Run(choice, func(t *testing.T) {
+			f := newFixtureWith(t, func(g *gate) Agent { return uncertainTranslationGate{g} }, func(a *App) {
+				a.Secrets = t.TempDir()
+				a.ProcessText = func(context.Context, *apppb.TextRequest) (string, error) { return "", errTranslation }
+			})
+			enableTestTranslation(f)
+			f.must("session.send", send("First"))
+			f.started("First")
+			m := send("保留原稿")
+			m.Steer = choice == "failed"
+			f.must("session.send", m)
+			var entry *apppb.QueuedMessage
+			if m.Steer {
+				q := awaitTranslation(t, f, func(q *translationView) bool {
+					return len(q.Steering) == 1 && q.Steering[0].GetTranslation().GetFailed()
+				})
+				entry = q.Steering[0]
+				f.must("queue.translate", &apppb.ResolveTranslation{SessionId: sid, Id: entry.Id, Attempt: entry.Translation.Attempt, Original: true})
+			} else {
+				f.must("session.translation", &apppb.SetTranslation{SessionId: sid, Settings: &apppb.TranslationSettings{Mine: "en-US", Ai: "en", Provider: pid, Model: "small"}})
+				entry = f.queue(sid)[0]
+				f.must("queue.remove", &apppb.Unqueue{SessionId: sid, Id: entry.Id, Run: true, OriginalAttempt: entry.Translation.Attempt})
+			}
+			f.steered(m.Text)
+			f.waitIdle(sid)
+			f.stop()
+			f.restart()
+			copies := f.translationView().Translations
+			if len(copies) != 1 || !copies[0].Uncertain || copies[0].Text != m.Text || copies[0].Entry != entry.Id || len(f.queue(sid)) != 0 {
+				t.Fatal("lost or replayed an unconfirmed original")
+			}
+			f.must("queue.translate", &apppb.ResolveTranslation{SessionId: sid, Id: entry.Id, Dismiss: true})
+			if len(f.translationView().Translations) != 0 {
+				t.Fatal("the original could not be dismissed")
+			}
+		})
+	}
+}
+
+func TestTranslationSteerWakesWhenReceiptFreesSlot(t *testing.T) {
+	f := newFixtureWith(t, func(g *gate) Agent { return acknowledgedSteer{g} }, func(a *App) {
+		a.queueLimit = queueRoom{entries: 1, bytes: minQueueBytes}
+		a.Secrets = t.TempDir()
+		a.ProcessText = func(context.Context, *apppb.TextRequest) (string, error) { return "", errTranslation }
+	})
+	enableTestTranslation(f)
+	f.must("session.send", send("Working"))
+	f.started("Working")
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "First", Steer: true})
+	f.steered("First")
+	f.must("session.send", &apppb.SendMessage{SessionId: sid, Text: "Second", Steer: true})
+	awaitTranslation(t, f, func(q *translationView) bool {
+		return len(q.Steering) == 1 && q.Steering[0].GetTranslation().GetResult() == "Second"
+	})
+	// Force the capacity check before releasing the only receipt slot.
+	if err := f.app.step(f.ctx, sid); err != nil {
+		t.Fatal(err)
+	}
+	f.app.mu.Lock()
+	active := f.app.active[sid]
+	waiting, acknowledge := active.steeringPending, active.steeringCancel
+	f.app.mu.Unlock()
+	acknowledge()
+	if !waiting {
+		t.Fatal("the second steer missed the pending acknowledgement")
+	}
+	f.steered("Second")
+	f.agent.release <- nil
+	f.waitIdle(sid)
 }

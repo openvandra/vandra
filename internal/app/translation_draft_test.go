@@ -114,7 +114,7 @@ func TestTranslationSameLanguageRequiresConsent(t *testing.T) {
 	f.reject("conflict", "queue.remove", run)
 	run.OriginalAttempt = entries[1].Translation.Attempt
 	f.must("queue.remove", run)
-	if start := f.starting(sid); start.GetText() != "排队" || start.Translation != nil {
+	if start := f.starting(sid); start.GetText() != "排队" || stoppedDraft(start) || start.GetTranslation().GetResult() != start.Text {
 		t.Fatal("the selected original was not released")
 	}
 }

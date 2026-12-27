@@ -26,6 +26,8 @@ export const ko = {
     "설정을 변경하면 보내지 않은 메시지에 새 설정이 적용됩니다. 번역을 끄면 초안을 편집하거나 원문을 보낼 수 있습니다.",
   "translation.unsent": "미전송",
   "translation.unsentAt": "{position}번째 메시지를 보내지 않았습니다",
+  "translation.updated":
+    "초안이 변경되었습니다. 수정 사항을 저장하기 전에 아래의 최신 내용을 확인하세요.",
   "translation.originalChoice": "번역하지 않고 보내려면 원문 보내기를 선택하세요.",
   "translation.unknown": "전송 여부를 확인할 수 없습니다. 다시 보내기 전에 대화를 확인하세요.",
   "translation.rejected": "선택을 적용할 수 없습니다. 번역 설정을 확인하거나 새로고침하세요.",

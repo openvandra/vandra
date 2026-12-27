@@ -17,6 +17,7 @@ import {
 
 import { validDraftValue } from "./draftValue.ts";
 import { said } from "./said.ts";
+import { forgetTranslationEdits } from "./translationEdits.ts";
 import { type Failed, uploadFailure } from "./uploadFailure.ts";
 
 export const draftGeneration = (key?: string): Owner => draftOwner(key);
@@ -135,6 +136,7 @@ export function takeDraft(key: string): KeptDraft | undefined {
 
 // forgetDrafts lets go of every draft, as when this device is forgotten.
 export function forgetDrafts(): void {
+  forgetTranslationEdits();
   forgetStoredDrafts();
   held.clear();
   for (const timer of unstored.values()) clearTimeout(timer);

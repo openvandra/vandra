@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"testing"
+	"time"
 
 	keywire "github.com/openvandra/keywire/go"
 	"github.com/openvandra/vandra/internal/apppb"
@@ -10,7 +11,9 @@ import (
 
 func TestTranslationManagerCannotReleaseOwnerOriginal(t *testing.T) {
 	f := sharing(t)
-	_, peer := f.invite(t, whole(apppb.ShareLevel_SHARE_LEVEL_MANAGE))
+	invite := whole(apppb.ShareLevel_SHARE_LEVEL_MANAGE)
+	invite.ExpiresMs = time.Now().Add(time.Hour).UnixMilli()
+	_, peer := f.invite(t, invite)
 	collection := "queue/" + sessionID
 	entry := &apppb.QueuedMessage{Id: 1, Text: "原稿", Translation: &apppb.TranslationDraft{Attempt: "revision", Held: true}}
 	must(t, f.Put(f.ctx, collection, "index", &apppb.QueueIndex{Order: []int64{1}, Last: 1, Paused: true, Bytes: int64(len(entry.Text))}))
@@ -65,7 +68,7 @@ func TestTranslationGuestOwnsOnlyTheirFailure(t *testing.T) {
 	refused(t, "forbidden", f.command(other, "queue.translate", resolution))
 	must(t, f.command(peer, "queue.translate", resolution))
 	refused(t, "conflict", f.command(peer, "queue.translate", resolution))
-	if f.starting(t).Translation != nil {
+	if d := f.starting(t).GetTranslation(); d.GetResult() != "你好" || d.Failed || d.Attempt == resolution.Attempt {
 		t.Fatal("original choice was not applied")
 	}
 	const key = "translation:pending:0000000000000002"

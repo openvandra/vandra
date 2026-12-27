@@ -27,6 +27,8 @@ export const en = {
     "Changing settings updates unsent translations. Turning translation off holds these drafts for editing or sending as written.",
   "translation.unsent": "Not sent",
   "translation.unsentAt": "Message {position} not sent",
+  "translation.updated":
+    "The draft changed. Review the current version below before saving your edits.",
   "translation.originalChoice": "Choose Send original to send this draft without translation.",
   "translation.unknown": "Could not confirm delivery. Check the conversation before sending again.",
   "translation.rejected": "Could not apply this choice. Check translation settings or refresh.",

@@ -10,7 +10,7 @@ import {
   type TranslationCopy,
   type TranslationSettings,
 } from "@vandra/app";
-import { createContext, type ReactNode, use, useState } from "react";
+import { createContext, type ReactNode, use, useState, useSyncExternalStore } from "react";
 import { FieldDialog } from "@/components/field-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -25,10 +25,18 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Masked } from "../shared/Masked.tsx";
 import { getMessageLocale } from "../shared/messages.ts";
+import { PrivateError } from "../shared/PrivateError.tsx";
 import { useMessages } from "../shared/useMessages.ts";
 import { Answer } from "./Answer.tsx";
-import { queuedRefs } from "./queuedRefs.ts";
 import { outgoingCopy, replyCopy, type SteerOccurrence, translatedBody } from "./translation.ts";
+import {
+  beginEdit,
+  currentEdits,
+  editKey,
+  subscribeEdits,
+  type TranslationEdit,
+  updateEdit,
+} from "./translationEdits.ts";
 import {
   languageChoice,
   languageCode,
@@ -39,20 +47,25 @@ import {
 
 export const TranslationCopies = createContext<readonly TranslationCopy[]>([]);
 const TranslatingReplies = createContext(false);
+const TranslationNode = createContext("");
 const chat = "openai.chat_completions";
 
 export function TranslationView({
+  node,
   settings,
   copies,
   children,
 }: {
+  node: string;
   settings: TranslationSettings | undefined;
   copies: readonly TranslationCopy[];
   children: ReactNode;
 }) {
   return (
     <TranslatingReplies.Provider value={settings?.mine !== settings?.ai}>
-      <TranslationCopies value={copies}>{children}</TranslationCopies>
+      <TranslationCopies value={copies}>
+        <TranslationNode value={node}>{children}</TranslationNode>
+      </TranslationCopies>
     </TranslatingReplies.Provider>
   );
 }
@@ -276,25 +289,32 @@ function TranslationDialog({
   );
 }
 
+export function useTranslationEdits(session: string) {
+  const node = use(TranslationNode);
+  const edits = useSyncExternalStore(subscribeEdits, currentEdits);
+  return {
+    get: (id: bigint) => edits.get(editKey(node, session, id)),
+    open: (entry: QueuedMessage) => beginEdit(editKey(node, session, entry.id), entry),
+  };
+}
+
 export function TranslationEditor({
   client,
   session,
   entry,
-  close,
+  edit,
 }: {
   client: Remote;
   session: string;
   entry: QueuedMessage;
-  close: () => void;
+  edit: TranslationEdit;
 }) {
   const t = useMessages();
-  const [refs] = useState(() => queuedRefs(entry.text));
-  const [text, setText] = useState(refs.shown);
-  const [waiting, setWaiting] = useState(false);
-  const [error, setError] = useState("");
+  const { refs, text, waiting, error } = edit;
   async function save() {
     if (waiting || !entry.translation) return;
-    setWaiting(true);
+    const pending = updateEdit(edit, { waiting: true, error: "" });
+    if (!pending) return;
     try {
       await command(client, API.queueEdit, {
         sessionId: session,
@@ -302,22 +322,31 @@ export function TranslationEditor({
         attempt: entry.translation.attempt,
         text: refs.restore(text),
       });
-      close();
+      updateEdit(pending, "saved");
     } catch (error) {
-      setError(t(error instanceof Failure ? "translation.rejected" : "translation.unknown"));
-    } finally {
-      setWaiting(false);
+      updateEdit(pending, {
+        waiting: false,
+        error: t(error instanceof Failure ? "translation.rejected" : "translation.unknown"),
+      });
     }
   }
   return (
     <div className="grid gap-2">
+      {edit.attempt !== entry.translation?.attempt && (
+        <div role="status">
+          <p>{t("translation.updated")}</p>
+          <p className="whitespace-pre-wrap wrap-anywhere">
+            <Masked value={entry.text} />
+          </p>
+        </div>
+      )}
       <Textarea
         aria-label={t("queue.edit")}
         value={text}
         disabled={waiting}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => updateEdit(edit, { text: event.target.value })}
       />
-      {error && <span role="alert">{error}</span>}
+      {error && <PrivateError role="alert">{error}</PrivateError>}
       <div className="flex gap-2">
         <Button
           type="button"
@@ -327,7 +356,13 @@ export function TranslationEditor({
         >
           {t("dialog.save")}
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={close}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={waiting}
+          onClick={() => updateEdit(edit, "cancel")}
+        >
           {t("dialog.cancel")}
         </Button>
       </div>
@@ -356,7 +391,8 @@ export function TranslationState({
   const [waiting, setWaiting] = useState(false);
   const [unknown, setUnknown] = useState(false);
   const [rejected, setRejected] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const edits = useTranslationEdits(session);
+  const editing = edits.get(id);
   async function resolve(original: boolean, action?: "remove") {
     if (waiting) return;
     setWaiting(true);
@@ -372,15 +408,8 @@ export function TranslationState({
       setWaiting(false);
     }
   }
-  if (editing && entry) {
-    return (
-      <TranslationEditor
-        client={client}
-        session={session}
-        entry={entry}
-        close={() => setEditing(false)}
-      />
-    );
+  if (editing && entry && failed) {
+    return <TranslationEditor client={client} session={session} entry={entry} edit={editing} />;
   }
   return (
     <div className="grid gap-1 text-sm" role="status">
@@ -414,7 +443,7 @@ export function TranslationState({
             {t("translation.sendOriginal")}
           </Button>
           {entry && (
-            <Button size="sm" variant="ghost" disabled={waiting} onClick={() => setEditing(true)}>
+            <Button size="sm" variant="ghost" disabled={waiting} onClick={() => edits.open(entry)}>
               {t("queue.edit")}
             </Button>
           )}
@@ -470,7 +499,7 @@ export function DeliveryNotice({
       <p className="whitespace-pre-wrap wrap-anywhere" dir="auto">
         <Masked value={copy.text} />
       </p>
-      {error && <span role="alert">{error}</span>}
+      {error && <PrivateError role="alert">{error}</PrivateError>}
       {copy.uncertain && (
         <Button
           size="xs"

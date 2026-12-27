@@ -24,6 +24,7 @@ export const zhHans = {
     "更改设置后，未发出的消息会按新设置翻译。关闭翻译会保留草稿，可编辑或直接发原文。",
   "translation.unsent": "未发送",
   "translation.unsentAt": "第 {position} 条未发送",
+  "translation.updated": "草稿已更新。请核对下方的当前版本，再决定是否保存你的修改。",
   "translation.originalChoice": "请选择“直接发原文”来发送这条草稿。",
   "translation.unknown": "无法确认是否已发送，请先查看会话再决定是否重发。",
   "translation.rejected": "操作未生效，请检查翻译设置或刷新页面。",

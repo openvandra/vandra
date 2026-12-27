@@ -105,7 +105,7 @@ func TestTranslationWholePathAndNumberedID(t *testing.T) {
 		return "Check ⟦0⟧", nil
 	})
 	settings := f.queueIndex(sid).Translation
-	for _, value := range []string{"/项目/配置.json", "./src/配置.ts", `C:\项目\报告.txt`, "资料/报告.md", "/café", "#0012", "#12", "0012"} {
+	for _, value := range []string{"/项目/配置.json", "./src/配置.ts", `C:\项目\报告.txt`, "资料/报告.md", "资料/src/app.go", "/café", "#0012", "#12", "0012", "A0012", "0012A", "A12B34", "#A0012"} {
 		got, err := f.app.translate(f.ctx, sid, settings, "out", "检查 "+value, nil)
 		if err != nil || got != "Check "+value {
 			t.Errorf("lost literal %q: %q, %v", value, got, err)
@@ -114,6 +114,42 @@ func TestTranslationWholePathAndNumberedID(t *testing.T) {
 	masked, restore := protectText("检查 000.500 和 1,000 个文件", nil)
 	if _, err := restore("Check 0.5 and 1000 files"); err != nil || masked != "检查 000.500 和 1,000 个文件" {
 		t.Fatalf("ordinary quantities masked as IDs: %q, %v", masked, err)
+	}
+}
+
+func TestTranslationPathBoundary(t *testing.T) {
+	f := translating(t, func(_ context.Context, req *apppb.TextRequest) (string, error) {
+		if !strings.Contains(req.Text, "启用") || !strings.Contains(req.Text, "禁用") {
+			t.Fatalf("sent an ambiguous instruction: %q", req.Text)
+		}
+		return strings.NewReplacer("启用", "Enable", "禁用", "Disable").Replace(req.Text), nil
+	})
+	settings := f.queueIndex(sid).Translation
+	for _, source := range []string{"请不要删除/config.json", "  请不要删除/config.json", "检查/src/app.go", "检查/项目/配置.json"} {
+		if got, err := f.app.translate(f.ctx, sid, settings, "out", source, nil); err != errTranslation || got != "" {
+			t.Errorf("accepted an ambiguous path in %q", source)
+		}
+	}
+	for _, prefix := range []string{"检查 ", "检查\n", "检查：", "检查:"} {
+		masked, restore := protectText(prefix+"资料/src/app.go", nil)
+		if masked != prefix+"⟦0⟧" {
+			t.Errorf("split a relative path: %q", masked)
+		}
+		answer := strings.Replace(prefix, "检查", "Check", 1)
+		if got, err := restore(answer + "⟦0⟧"); err != nil || got != answer+"资料/src/app.go" {
+			t.Errorf("lost the first component: %q, %v", got, err)
+		}
+	}
+	if got, err := f.app.translate(f.ctx, sid, settings, "out", "启用/禁用", nil); err != nil || got != "Enable/Disable" {
+		t.Errorf("ordinary alternatives failed: %q, %v", got, err)
+	}
+}
+
+func TestTranslationPaddedIntegerBoundaries(t *testing.T) {
+	for _, source := range []string{"第0012条", "0012个", "é0012", "0012β", "0012ms"} {
+		if masked, _ := protectText(source, nil); masked != source {
+			t.Errorf("split digits from an adjoining word or unit: %q", masked)
+		}
 	}
 }
 

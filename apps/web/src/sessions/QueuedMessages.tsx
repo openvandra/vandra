@@ -6,6 +6,7 @@ import {
   type AppCommands,
   command,
   decodeUnqueueResult,
+  type Guest,
   type QueuedMessage,
   type SentFile,
   type Session,
@@ -23,14 +24,8 @@ import { MessagePartyTitle } from "./MessageParties.tsx";
 import { messageEnvelope } from "./messageEnvelope.ts";
 import { queuedImages, queueThumbs } from "./queuedAttachments.ts";
 import { queuedRefs } from "./queuedRefs.ts";
-import { TranslationEditor } from "./Translation.tsx";
-
-function needsOriginalChoice(entry: QueuedMessage) {
-  if (!entry.translation?.held) return false;
-  const settings = entry.translation.settings;
-  const base = (language: string) => language.toLowerCase().split("-")[0];
-  return !settings || base(settings.mine) === base(settings.ai);
-}
+import { TranslationEditor, useTranslationEdits } from "./Translation.tsx";
+import { canSendOriginal, needsOriginalChoice } from "./translationEdits.ts";
 
 // The queue dialog keeps an item's id while its editor is open.
 function rowId(entry: QueuedMessage) {
@@ -47,11 +42,13 @@ export function QueuedMessages({
   queue,
   commands,
   onLoad,
+  own,
   canReorder = true,
   canSteer = true,
   waitingFor,
 }: {
   client: Remote;
+  own?: (guest: Guest | undefined) => boolean;
   canReorder?: boolean;
   canSteer?: boolean;
   // waitingFor says why the queue waits while the session is idle, where
@@ -63,14 +60,16 @@ export function QueuedMessages({
   onLoad: (text: string, attachments: SentFile[]) => void;
 }) {
   const [error, setError] = useState("");
-  const [editingId, setEditingId] = useState<string>();
+  const edits = useTranslationEdits(session.id);
   const srcs = useImageSources(queuedImages(queue.flatMap((q) => q.attachments)));
   if (queue.length === 0) return null;
   const byId = new Map(queue.map((entry) => [rowId(entry), entry]));
-  const editing = editingId && byId.get(editingId);
+  // The manager's built-in editor owns its text until save. Route queues
+  // with drafts through the same edit action as the compact rows.
+  const hasDrafts = queue.some((entry) => entry.translation);
   const idle = session.state === SessionState.IDLE;
   const sendOriginal = async (entry: QueuedMessage) => {
-    if (!entry.translation || !needsOriginalChoice(entry)) return;
+    if (!entry.translation || !canSendOriginal(entry, own)) return;
     try {
       await command(client, API.queueRemove, {
         sessionId: session.id,
@@ -119,7 +118,7 @@ export function QueuedMessages({
     const message = byId.get(id);
     if (!message) return;
     if (message.translation) {
-      setEditingId(id);
+      edits.open(message);
       return;
     }
     const out = await unqueueForEdit(commands, session.id, message, onLoad);
@@ -141,19 +140,25 @@ export function QueuedMessages({
   return (
     <div className="grid grid-cols-1 gap-2">
       {error && <PrivateError>{error}</PrivateError>}
-      {editing && (
-        <TranslationEditor
-          key={editing.translation?.attempt}
-          client={client}
-          session={session.id}
-          entry={editing}
-          close={() => setEditingId(undefined)}
-        />
-      )}
+      {queue.map((entry) => {
+        const edit = edits.get(entry.id);
+        return (
+          edit &&
+          entry.translation && (
+            <TranslationEditor
+              key={edit.key}
+              client={client}
+              session={session.id}
+              entry={entry}
+              edit={edit}
+            />
+          )
+        );
+      })}
       {queue.map(
         (entry, index) =>
           entry.translation &&
-          needsOriginalChoice(entry) &&
+          canSendOriginal(entry, own) &&
           (idle || canSteer) && (
             <div className="flex items-center gap-2 text-sm" key={entry.translation.attempt}>
               <span role="status">{t("translation.unsentAt", { position: index + 1 })}</span>
@@ -195,7 +200,7 @@ export function QueuedMessages({
           for (const id of ids) void act(id, false);
         }}
         onEdit={(id) => void edit(id)}
-        onSaveEdit={(id, text) => void save(id, text)}
+        {...(!hasDrafts ? { onSaveEdit: save } : {})}
         {...(canReorder ? { onReorder: (ids: string[]) => void reorder(ids) } : {})}
         labels={queueLabels()}
       />
