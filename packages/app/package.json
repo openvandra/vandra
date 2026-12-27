@@ -12,10 +12,10 @@
   "dependencies": {
     "@openvandra/keywire": "0.10.1",
     "@bufbuild/protobuf": "^2.17.0",
-    "@noble/curves": "^2.5.0"
+    "@noble/curves": "^2.5.2"
   },
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "^2.17.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }

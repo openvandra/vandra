@@ -9,7 +9,7 @@
   "dependencies": {
     "@openvandra/keywire": "0.10.1",
     "@bufbuild/protobuf": "^2.17.0",
-    "@hugeicons/core-free-icons": "^4.5.0",
+    "@hugeicons/core-free-icons": "^4.5.1",
     "@vandra/app": "workspace:*"
   }
 }
