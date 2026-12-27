@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- Describe what changed and why. -->
+<!-- Describe what changed and why. Keep each PR focused on one change. -->
 
 ## Related issue
 
@@ -8,8 +8,10 @@
 
 ## Validation
 
-<!-- List the checks you ran and their results. -->
+<!-- List the checks and tests you ran (for example, make check) and their results. -->
+<!-- If you changed proto or API definitions, confirm you ran make gen and committed the generated files. -->
 <!-- For changes to user steps or the API, update the affected manuals in apps/web/src/manuals and verify their examples and version. -->
+<!-- Remove tokens, keys, invitation links, credentials, local paths, and personal information before pasting logs. -->
 
 ## Screenshots
 
