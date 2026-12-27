@@ -59,6 +59,7 @@ const usage = `usage:
   vandra pair allow|deny [--dir DIR] <code>
                                      answer a waiting device
   vandra app-key [--dir DIR]          print the device key used by the macOS app
+  vandra health [--dir DIR] [--json]  check whether a Node is running and who started it
   vandra devices [--dir DIR]          list paired devices
   vandra devices revoke [--dir DIR] <key prefix>
                                      revoke a paired device and close its connections
@@ -194,6 +195,8 @@ func main() {
 		err = runPair(os.Args[2:])
 	case "app-key":
 		err = runAppKey(os.Args[2:])
+	case "health":
+		err = runHealth(os.Args[2:])
 	case "devices":
 		err = runDevices(os.Args[2:])
 	case "endpoint":
@@ -382,7 +385,13 @@ func runNode(args []string) error {
 		updates.Relaunching = relaunching
 		go func() { stop(tether(os.Stdin, relaunching)) }()
 	}
-	cfg := node.Config{Exit: o.exit.value, NetworkName: *o.networkName, Relays: o.relayURLs, Dir: dir, Scratch: *o.scratch, Listen: *o.listen, HTTPS: o.https, LAN: *o.lan, LANAPI: *o.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Updates: updates}
+	runner, serviceName := nodeRunner(*o.tethered, os.Getenv(serviceMarker))
+	cfg := node.Config{Exit: o.exit.value, NetworkName: *o.networkName, Relays: o.relayURLs, Dir: dir, Scratch: *o.scratch, Listen: *o.listen, HTTPS: o.https, LAN: *o.lan, LANAPI: *o.lanAPI, LANByDefault: true, ManageAgents: manage, Prices: true, ListModels: true, Web: webFS, Log: log, Built: buildStamp(), Version: buildVersion(), Runner: runner, Service: serviceName, Updates: updates}
+	var guard *launchdGuard
+	if serviceName == "launchd" && *o.log != "" {
+		guard = newLaunchdGuard(filepath.Join(filepath.Dir(*o.log), launchdStateFile), cfg.Version, dir, *o.listen)
+		cfg.OnReady = guard.onReady
+	}
 	cfg.ExitEnv = exitEnv
 	if witness {
 		off := false
@@ -400,5 +409,12 @@ func runNode(args []string) error {
 		return err
 	}
 	cfg.RouterPlugins, cfg.AdmissionPlugins = o.routerPlugins, o.admissionPlugins
-	return updatedExit(ctx, node.Run(ctx, cfg))
+	err = updatedExit(ctx, node.Run(ctx, cfg))
+	if guard != nil {
+		if stopRestart, st := guard.finish(err); stopRestart {
+			log.Error("stopping automatic launchd restarts after repeated startup failures", "failures", st.ConsecutiveFailures, "kind", st.LastFailureKind, "err", err)
+			return nil
+		}
+	}
+	return err
 }

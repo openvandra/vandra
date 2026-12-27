@@ -41,7 +41,26 @@ func serveExitControl(ctx context.Context, ln net.Listener, host *exit.Host, sta
 			if err != nil {
 				return
 			}
-			if strings.TrimSpace(line) == "endpoints changed" {
+			request := strings.TrimSpace(line)
+			if request == "endpoints changed" {
+				endpointsChanged()
+				_, _ = fmt.Fprintln(c, "ok")
+				return
+			}
+			if strings.HasPrefix(request, "endpoints add ") || strings.HasPrefix(request, "endpoints remove ") {
+				dir := controlListenerDir(ln)
+				if dir == "" {
+					_, _ = fmt.Fprintln(c, "error: endpoints directory unavailable")
+					return
+				}
+				endpoint, remove := strings.TrimPrefix(request, "endpoints add "), false
+				if ep, ok := strings.CutPrefix(request, "endpoints remove "); ok {
+					endpoint, remove = ep, true
+				}
+				if err := applyEndpointChange(dir, endpoint, remove); err != nil {
+					_, _ = fmt.Fprintln(c, "error: "+err.Error())
+					return
+				}
 				endpointsChanged()
 				_, _ = fmt.Fprintln(c, "ok")
 				return

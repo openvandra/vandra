@@ -3,6 +3,7 @@ package node
 import (
 	"errors"
 	"net"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -76,8 +77,33 @@ func checkControlDir(dir string) error {
 	return nil
 }
 
-func bindControl(path string) (net.Listener, error) { return net.Listen("unix", path) }
-func checkControlUID(net.Conn, int) error           { return nil }
+type controlListener struct {
+	net.Listener
+	path      string
+	lock      *dirLock
+	closeOnce sync.Once
+}
+
+func (l *controlListener) Close() error {
+	var err error
+	l.closeOnce.Do(func() {
+		err = l.Listener.Close()
+		if l.lock != nil {
+			_ = l.lock.Close()
+		}
+	})
+	return err
+}
+
+func bindControl(path string) (net.Listener, error) {
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	return &controlListener{Listener: ln, path: path}, nil
+}
+
+func checkControlUID(net.Conn, int) error { return nil }
 
 func checkControlPeer(path string) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()

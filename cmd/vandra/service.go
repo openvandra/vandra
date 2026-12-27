@@ -103,6 +103,20 @@ func runService(args []string) error {
 	case "uninstall":
 		return s.backend.uninstall()
 	case "status":
+		fl := flag.NewFlagSet("service status", flag.ExitOnError)
+		dir := fl.String("dir", "", "expected directory of the Node service")
+		asJSON := fl.Bool("json", false, "print status as JSON")
+		_ = fl.Parse(args[1:])
+		if l, ok := s.backend.(*launchdService); ok {
+			if *dir != "" {
+				abs, err := filepath.Abs(*dir)
+				if err != nil {
+					return err
+				}
+				l.expectedDir = abs
+			}
+			l.asJSON = *asJSON
+		}
 		out, err := s.backend.status()
 		fmt.Println(out)
 		return err

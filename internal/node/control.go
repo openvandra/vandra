@@ -35,31 +35,94 @@ const (
 	maxSocketPath = 103
 )
 
+// beforeStaleControlRemove is a test hook called after probing a stale control
+// socket and before unlinking it, while the directory lock is held.
+var beforeStaleControlRemove func()
+
 func listenControl(dir string) (net.Listener, error) {
 	path := filepath.Join(dir, controlName)
 	if len(path) > maxSocketPath {
 		return nil, fmt.Errorf("node: %s is too long a path for the control socket: use a directory under %d bytes", path, maxSocketPath-len(controlName)-1)
 	}
-	if err := secureControlDir(dir); err != nil {
+	lock, err := lockDir(dir)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Lstat(path); err == nil {
+	ln, err := listenControlLocked(dir, lock)
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	attachControlLock(ln, lock)
+	return ln, nil
+}
+
+func listenControlLocked(dir string, lock *dirLock) (net.Listener, error) {
+	if lock == nil {
+		return nil, errors.New("node: directory lock required before listening on control socket")
+	}
+	path := filepath.Join(dir, controlName)
+	if len(path) > maxSocketPath {
+		return nil, fmt.Errorf("node: %s is too long a path for the control socket: use a directory under %d bytes", path, maxSocketPath-len(controlName)-1)
+	}
+	if info, err := os.Lstat(path); err == nil {
 		if err := checkControlPeer(path); err != nil {
 			return nil, err
 		}
+		// An older build without owner.lock may still be serving this directory.
+		if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("%w in %s: stop the older process before starting", ErrLegacyOwner, dir)
+		}
+		if beforeStaleControlRemove != nil {
+			beforeStaleControlRemove()
+		}
+		if err := removeSameFile(path, info); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
-	// A socket left by a Node that did not stop cleanly; one still serving
-	// answers, and is not taken over.
+	return bindControl(path)
+}
+
+func checkLegacyControlOwner(dir string) error {
+	path := filepath.Join(dir, controlName)
+	if _, err := os.Lstat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if err := checkControlPeer(path); err != nil {
+		return err
+	}
 	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
 		_ = c.Close()
-		return nil, errors.New("node: another Node is running in " + dir)
+		return fmt.Errorf("%w in %s: stop the older process before continuing", ErrLegacyOwner, dir)
 	}
-	_ = os.Remove(path)
-	return bindControl(path)
+	return nil
+}
+
+func attachControlLock(ln net.Listener, lock *dirLock) {
+	if cl, ok := ln.(*controlListener); ok {
+		cl.lock = lock
+	}
+}
+
+func controlListenerDir(ln net.Listener) string {
+	if cl, ok := ln.(*controlListener); ok {
+		return filepath.Dir(cl.path)
+	}
+	return ""
 }
 
 // serveControl answers requests from local commands until ln closes.
 func serveControl(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error), local *localAPI) {
+	serveControlWithHealth(ctx, ln, pair, appKey, devs, waiting, owners, log, endpointsChanged, control, local, nil)
+}
+
+func serveControlWithHealth(ctx context.Context, ln net.Listener, pair func() string, appKey func() (string, error), devs *devices, waiting *pairings, owners *nodeOwners, log *slog.Logger, endpointsChanged func(), control func(context.Context, string) (string, error), local *localAPI, health func() HealthInfo) {
 	busy := make(chan struct{}, maxControlConns)
 	for {
 		c, err := ln.Accept()
@@ -91,7 +154,30 @@ func serveControl(ctx context.Context, ln net.Listener, pair func() string, appK
 				serveStream(ctx, c, reader, strings.TrimPrefix(request, "stream "), local.stream)
 			case strings.HasPrefix(request, "call ") && local != nil:
 				serveLocalCall(ctx, c, strings.TrimPrefix(request, "call "), local.call)
+			case request == "health" && health != nil:
+				b, err := json.Marshal(health())
+				if err != nil {
+					_, _ = fmt.Fprintln(c, "error: "+err.Error())
+					return
+				}
+				_, _ = fmt.Fprintln(c, string(b))
 			case request == "endpoints changed" && endpointsChanged != nil:
+				endpointsChanged()
+				_, _ = fmt.Fprintln(c, "ok")
+			case (strings.HasPrefix(request, "endpoints add ") || strings.HasPrefix(request, "endpoints remove ")) && endpointsChanged != nil:
+				dir := controlListenerDir(ln)
+				if dir == "" {
+					_, _ = fmt.Fprintln(c, "error: endpoints directory unavailable")
+					return
+				}
+				endpoint, remove := strings.TrimPrefix(request, "endpoints add "), false
+				if ep, ok := strings.CutPrefix(request, "endpoints remove "); ok {
+					endpoint, remove = ep, true
+				}
+				if err := applyEndpointChange(dir, endpoint, remove); err != nil {
+					_, _ = fmt.Fprintln(c, "error: "+err.Error())
+					return
+				}
 				endpointsChanged()
 				_, _ = fmt.Fprintln(c, "ok")
 			case request == "app key":

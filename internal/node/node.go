@@ -6,6 +6,7 @@ package node
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -112,6 +113,16 @@ type Config struct {
 	// Updates, when set, has the Node look for signed releases of itself
 	// and install one when a client asks.
 	Updates *UpdateConfig
+	// Version is the build version reported by health checks; when empty,
+	// Updates.Version is used if set.
+	Version string
+	// Runner names what started the Node ("app", "service", or "manual").
+	Runner string
+	// Service names the service manager ("launchd", "systemd", "schtasks")
+	// when Runner is "service".
+	Service string
+	// OnReady, when set, runs once the Node is serving and answering health checks.
+	OnReady func()
 
 	disablePeerDialer bool
 	// isolated keeps the Node from mapping ports, asking STUN servers and
@@ -141,9 +152,14 @@ func Run(ctx context.Context, cfg Config) error {
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return err
 	}
-	// First, so that a second Node in the directory stops before it
-	// touches the first one's state.
-	control, err := listenControl(cfg.Dir)
+	// Hold the directory lock across the full lifecycle so no second writer
+	// can enter during startup, serving, or deferred database shutdown.
+	lock, err := lockDir(cfg.Dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	control, err := listenControlLocked(cfg.Dir, lock)
 	if err != nil {
 		return err
 	}
@@ -723,9 +739,31 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	cli := newCLIDevice(cfg.Dir, devs)
+	runner := cfg.Runner
+	if runner == "" {
+		runner = RunnerManual
+	}
+	version := cfg.Version
+	if version == "" && cfg.Updates != nil {
+		version = cfg.Updates.Version
+	}
+	health := func() HealthInfo {
+		return HealthInfo{
+			Status:  "ok",
+			Runner:  runner,
+			Service: cfg.Service,
+			PID:     os.Getpid(),
+			Version: version,
+			Built:   cfg.Built,
+			Dir:     resolved(cfg.Dir),
+			Listen:  ln.Addr().String(),
+			Node:    id.Keypair.Public.String(),
+			Network: hex.EncodeToString(id.Network[:]),
+		}
+	}
 	errs := make(chan error, 4)
 	wg.Go(func() {
-		serveControl(ctx, control, func() string {
+		serveControlWithHealth(ctx, control, func() string {
 			links, reach, _, _ := openPairing(true)
 			if reach != "" {
 				links = append(links, "code:"+reach)
@@ -748,8 +786,11 @@ func Run(ctx context.Context, cfg Config) error {
 					return err
 				}
 				return application.StreamAsDevice(ctx, key, name, request, ch)
-			}})
+			}}, health)
 	})
+	if cfg.OnReady != nil {
+		cfg.OnReady()
+	}
 	wg.Go(func() {
 		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			errs <- err

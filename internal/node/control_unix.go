@@ -7,26 +7,16 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
-
-	"golang.org/x/sys/unix"
 )
 
 func secureControlDir(dir string) error {
-	dir = filepath.Clean(dir)
-	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, _, err := openSecureDirFD(dir)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = unix.Close(fd) }()
-	var st unix.Stat_t
-	if err := unix.Fstat(fd, &st); err != nil {
-		return err
-	}
-	if int(st.Uid) != os.Geteuid() {
-		return errors.New("node: state directory must be owned by the current user")
-	}
-	return unix.Fchmod(fd, 0700)
+	return syscall.Close(fd)
 }
 
 func checkControlDir(dir string) error {
@@ -75,19 +65,33 @@ func bindControl(path string) (net.Listener, error) {
 	}
 	ln.SetUnlinkOnClose(false)
 	_ = os.Remove(tmp)
-	return &controlListener{ln, path}, nil
+	info, _ := os.Lstat(path)
+	return &controlListener{UnixListener: ln, path: path, info: info}, nil
 }
 
 type controlListener struct {
 	*net.UnixListener
-	path string
+	path      string
+	info      os.FileInfo
+	lock      *dirLock
+	closeOnce sync.Once
 }
 
 func (l *controlListener) Close() error {
-	err := l.UnixListener.Close()
-	if err == nil {
-		_ = os.Remove(l.path)
-	}
+	var err error
+	l.closeOnce.Do(func() {
+		err = l.UnixListener.Close()
+		if err == nil {
+			if l.info != nil {
+				_ = removeSameFile(l.path, l.info)
+			} else {
+				_ = os.Remove(l.path)
+			}
+		}
+		if l.lock != nil {
+			_ = l.lock.Close()
+		}
+	})
 	return err
 }
 

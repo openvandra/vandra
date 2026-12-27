@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 )
 
 const maxEndpointsFile = 2048
@@ -66,7 +67,11 @@ func AddEndpoint(dir, endpoint string) error { return changeEndpoint(dir, endpoi
 // RemoveEndpoint removes an endpoint and notifies the running Node, if any.
 func RemoveEndpoint(dir, endpoint string) error { return changeEndpoint(dir, endpoint, true) }
 
-func changeEndpoint(dir, endpoint string, remove bool) error {
+var endpointsFileMu sync.Mutex
+
+func applyEndpointChange(dir, endpoint string, remove bool) error {
+	endpointsFileMu.Lock()
+	defer endpointsFileMu.Unlock()
 	endpoint, err := NormalizeEndpoint(endpoint)
 	if err != nil {
 		return err
@@ -98,14 +103,32 @@ func changeEndpoint(dir, endpoint string, remove bool) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(dir, "endpoints.json"), b); err != nil {
+	return writeFile(filepath.Join(dir, "endpoints.json"), b)
+}
+
+func changeEndpoint(dir, endpoint string, remove bool) error {
+	endpoint, err := NormalizeEndpoint(endpoint)
+	if err != nil {
 		return err
 	}
-	// The CLI writes atomically, then wakes the publisher through the control
-	// socket. The change is saved either way: a Node that is not running, or
-	// left a stale socket, reads the file when it next starts.
-	if _, err := os.Stat(filepath.Join(dir, controlName)); err == nil {
-		_, _ = Ask(dir, "endpoints changed")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
 	}
-	return nil
+	lock, err := lockDir(dir)
+	if err != nil {
+		if errors.Is(err, ErrDirLocked) {
+			verb := "endpoints add "
+			if remove {
+				verb = "endpoints remove "
+			}
+			_, askErr := Ask(dir, verb+endpoint)
+			return askErr
+		}
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if err := checkLegacyControlOwner(dir); err != nil {
+		return err
+	}
+	return applyEndpointChange(dir, endpoint, remove)
 }
