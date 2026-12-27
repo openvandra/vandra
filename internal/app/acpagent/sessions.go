@@ -35,6 +35,8 @@ type openSession struct {
 	namedModels        bool
 	used               uint64
 	stopped            time.Time
+	// Compaction can reopen a session before the first chat needs its model choices.
+	resumedOptions []acp.ConfigOption
 }
 
 // openSessions are those open on one program, the least recently used

@@ -997,8 +997,10 @@ func TestResumedEffortWithoutNamedModels(t *testing.T) {
 	for _, tc := range []struct {
 		name, model, want      string
 		reset, unknown, ignore bool
+		unconfirmed            bool
 	}{
 		{name: "unchanged", model: "saved", want: "low"},
+		{name: "return after unconfirmed switch", model: "saved", unconfirmed: true, want: "high"},
 		{name: "switch", model: "other", want: "high"},
 		{name: "reset", model: "saved", reset: true, want: "high"},
 		{name: "unknown default", model: "saved", reset: true, unknown: true, want: "low"},
@@ -1016,7 +1018,7 @@ func TestResumedEffortWithoutNamedModels(t *testing.T) {
 			}
 			first.Close()
 
-			opts := fakeacp.Options{Dir: dir}
+			opts := fakeacp.Options{Dir: dir, OmitModelOnce: tc.unconfirmed}
 			if tc.ignore {
 				opts.IgnoreEffort = "high"
 			}
@@ -1026,6 +1028,16 @@ func TestResumedEffortWithoutNamedModels(t *testing.T) {
 				return "high", !tc.unknown && model == tc.model
 			}
 			s.Native, s.Model, s.Effort, s.ResetEffort = out.bound, tc.model, "", tc.reset
+			if tc.unconfirmed {
+				other := s
+				other.Model = "other"
+				if err := next.Turn(ctx(t), other, app.Prompt{Text: "switch"}, &output{}); err == nil || !strings.Contains(err.Error(), "did not confirm model") {
+					t.Fatalf("expected unconfirmed switch, got %v", err)
+				}
+				if model, _, n := readFakeSession(t, dir, s.Native); model != other.Model || n != 1 {
+					t.Fatalf("after unconfirmed switch: model=%q turns=%d", model, n)
+				}
+			}
 			err := next.Turn(ctx(t), s, app.Prompt{Text: "two"}, &output{})
 			wantTurns := 2
 			if tc.ignore {
