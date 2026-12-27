@@ -1,21 +1,9 @@
 name: Workspace terminal
 on:
-  pull_request:
-    paths:
-      - "internal/app/*terminal*.go"
-      - "internal/app/internal/agentprocess/**"
-      - "internal/app/app.go"
-      - "internal/app/manage.go"
-      - "go.mod"
-      - "go.sum"
-      - ".github/workflows/terminal.yml"
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   conpty:

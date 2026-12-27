@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
+      conpty: ${{ steps.classify.outputs.conpty }}
     steps:
       - &history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,8 +32,8 @@ jobs:
           persist-credentials: false
       - id: classify
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          TIP: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 -I scripts/ci-scope.py >> "$GITHUB_OUTPUT"
 
   # The other workflows also protect non-main pushes. Run the same policies
@@ -71,6 +72,11 @@ jobs:
           if [ -n "$range" ]; then
             python3 -I scripts/check-secrets.py "$range"
           fi
+
+  conpty:
+    needs: changes
+    if: needs.changes.outputs.conpty == 'true'
+    uses: ./.github/workflows/terminal.yml
 
   go:
     needs: changes
@@ -195,12 +201,27 @@ jobs:
       - if: matrix.check == 'typecheck'
         run: pnpm typecheck
       - if: matrix.check == 'lint'
+        run: &biome pnpm exec biome check .
+      - if: matrix.check == 'lint'
         run: |
-          pnpm exec biome check .
           pnpm --filter @vandra/web check:grid
           node apps/web/scripts/check-private-errors.mjs
       - if: matrix.check == 'test'
         run: pnpm test
+
+  docs_biome:
+    needs: changes
+    if: needs.changes.outputs.scope == 'docs'
+    name: Biome / docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *restore-pnpm
+      - *install
+      - run: *biome
 
   binary:
     needs: changes
@@ -256,23 +277,26 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [changes, policy, go, tests, typescript, binary, protocol]
+    needs: [changes, policy, conpty, go, tests, typescript, docs_biome, binary, protocol]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every expected job
         env:
           RESULTS: ${{ toJSON(needs) }}
-        shell: python
+        shell: python3 -I {0}
         run: |
           import json
           import os
 
           results = json.loads(os.environ["RESULTS"])
-          scope = results["changes"]["outputs"]["scope"]
-          if scope not in ("docs", "full"):
-              raise SystemExit("Unknown scope")
+          outputs = results["changes"]["outputs"]
+          scope, conpty = outputs["scope"], outputs["conpty"]
+          if scope not in ("docs", "full") or conpty not in ("true", "false"):
+              raise SystemExit("Unknown CI scope")
           expected = {"changes": "success", "policy": "success"}
+          expected["conpty"] = "success" if conpty == "true" else "skipped"
+          expected["docs_biome"] = "success" if scope == "docs" else "skipped"
           for job in ("go", "tests", "typescript", "binary", "protocol"):
               expected[job] = "skipped" if scope == "docs" else "success"
           actual = {job: result["result"] for job, result in results.items()}

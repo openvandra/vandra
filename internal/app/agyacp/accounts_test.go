@@ -651,12 +651,51 @@ func TestAccountSignInFlowsAndSelfChecks(t *testing.T) {
 		id := uri.NewID().String()
 		a, _ := newTestAgent(t, pluginDir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{HangBeforeURL: true})
 		a.signInTimeout = 200 * time.Millisecond
-		res, err := a.AccountSignIn(ctx(t), id, "", func(context.Context, app.SignInChallenge) (string, error) {
+		caller := ctx(t)
+		res, err := a.AccountSignIn(caller, id, "", func(context.Context, app.SignInChallenge) (string, error) {
 			t.Error("challenge started without a login URL")
 			return "", context.Canceled
 		})
 		if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInTimeout {
 			t.Fatalf("timeout before URL got %+v, %v", res, err)
+		}
+		if err := caller.Err(); err != nil {
+			t.Fatalf("caller expired before login timed out: %v", err)
+		}
+		checkNoLoginStaging(t, pluginDir, id)
+	})
+
+	t.Run("login timeout during the challenge", func(t *testing.T) {
+		pluginDir := t.TempDir()
+		id := uri.NewID().String()
+		a, _ := newTestAgent(t, pluginDir, t.TempDir(), fakeOptions(t, googleTier), fakeCLIConfig{})
+		// Login includes starting the subprocess. Give it room under -race
+		// while keeping its deadline well inside the caller's 20 seconds.
+		a.signInTimeout = 5 * time.Second
+		caller := ctx(t)
+		outer, _ := caller.Deadline()
+		returned := make(chan struct{})
+		res, err := a.AccountSignIn(caller, id, "", func(chCtx context.Context, ch app.SignInChallenge) (string, error) {
+			defer close(returned)
+			if chCtx.Err() != nil || !ch.Expires.Before(outer) || !time.Now().Before(ch.Expires) {
+				t.Errorf("expected a live challenge with its own deadline, got %v, %v", ch.Expires, chCtx.Err())
+			}
+			<-chCtx.Done()
+			if time.Now().Before(ch.Expires) {
+				t.Error("challenge canceled before the login deadline")
+			}
+			return "", chCtx.Err()
+		})
+		if err != nil || res.GetSignedIn() || res.GetProblem() != errSignInTimeout {
+			t.Fatalf("timeout during challenge got %+v, %v", res, err)
+		}
+		if err := caller.Err(); err != nil {
+			t.Fatalf("caller expired during the challenge: %v", err)
+		}
+		select {
+		case <-returned:
+		default:
+			t.Fatal("login returned without waiting for the challenge to finish")
 		}
 		checkNoLoginStaging(t, pluginDir, id)
 	})
@@ -904,6 +943,7 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 	// has dropped the added accounts' processes without starting new ones.
 	reap := ctx(t)
 	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
 	for _, rt := range a.allRuntimes() {
 		if rt.id == "" {
 			continue
@@ -916,7 +956,6 @@ func TestMultiAccountConcurrencyIdleReapReattachAndPlan(t *testing.T) {
 			}
 		}
 	}
-	tick.Stop()
 
 	// Trigger another turn on default and acctA: default keeps its existing process,
 	// while acctA spawns a fresh process.
