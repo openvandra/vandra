@@ -221,8 +221,7 @@ func TestUploadAsDeviceRevokedDuringAbortCheckpointDiscardsPartial(t *testing.T)
 	d.stand(member.String(), "member")
 	uploadsDir := filepath.Join(t.TempDir(), "uploads")
 	var revokedWhileOwned bool
-	var f *fixture
-	f = newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
+	f := newFixtureWith(t, func(g *gate) Agent { return g }, func(a *App) {
 		a.Devices = d
 		a.Uploads = uploadsDir
 		a.uploadUse.afterCheckpoint = func() {
