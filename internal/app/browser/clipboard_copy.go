@@ -33,7 +33,7 @@ func (p *Page) ClipboardKey(ctx context.Context, k Key) (clip Clip, copied bool,
 	if p.Call(gesture, "Page.bringToFront", nil, nil) != nil {
 		return Clip{}, false, ctx.Err()
 	}
-	target, cleanup := p.clipboardTarget(gesture, true)
+	target, cleanup := p.resolveClipboardTarget(gesture, true, true)
 	defer func() {
 		cleanup()
 		if gesture.Err() != nil {
