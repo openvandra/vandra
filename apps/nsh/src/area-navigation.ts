@@ -1,0 +1,142 @@
+import type { AppAreaItem, AppAreaSection } from "agentui/native";
+import type { JSX } from "nsh";
+import type { NetworkPage } from "./client/network-settings.ts";
+import type { Page } from "./client/page-history.ts";
+
+export type AreaSection = {
+  label?: string;
+  items: (Omit<AppAreaItem, "icon" | "count"> & {
+    icon?: AppAreaItem["icon"];
+    mark?: JSX.Element;
+    count?: number;
+    disabled?: boolean;
+    onSelect: () => void;
+  })[];
+};
+
+export function areaRows(sections: AreaSection[]): AppAreaSection[] {
+  return sections.map((section) => ({
+    id: section.label ?? section.items[0].id,
+    label: section.label,
+    items: section.items.map(({ id, label, current, icon, count, mark }) => ({
+      id,
+      label,
+      current,
+      count: count?.toString(),
+      icon,
+      drawnIcon: !!mark,
+    })),
+  }));
+}
+
+export function areaNavigation(props: {
+  page: Page;
+  networkPage: NetworkPage;
+  nodeName: string;
+  nodeOS?: string;
+  onPage: (page: Exclude<Page, "new">) => void;
+  onNetwork: (page: NetworkPage) => void;
+}): { title: string; sections: AreaSection[] } | undefined {
+  const settings = ["settings", "voice", "defaults", "exits"].includes(props.page);
+  if (settings)
+    return {
+      title: "Settings",
+      sections: [
+        {
+          label: "App",
+          items: [
+            {
+              id: "general",
+              label: "General",
+              icon: "SlidersHorizontal",
+              current: props.page === "settings",
+              onSelect: () => props.onPage("settings"),
+            },
+          ],
+        },
+        {
+          label: "Network",
+          items: [
+            {
+              id: "exits",
+              label: "Exits",
+              icon: "CloudServer",
+              current: props.page === "exits",
+              onSelect: () => props.onPage("exits"),
+            },
+            {
+              id: "speech",
+              label: "Speech recognition",
+              icon: "Mic01",
+              current: props.page === "voice",
+              onSelect: () => props.onPage("voice"),
+            },
+            {
+              id: "defaults",
+              label: "Agent-started sessions",
+              icon: "Robot01",
+              current: props.page === "defaults",
+              onSelect: () => props.onPage("defaults"),
+            },
+          ],
+        },
+      ],
+    };
+  if (
+    ["machines", "machine", "network", "devices", "pair-device", "network-settings"].includes(
+      props.page,
+    )
+  )
+    return {
+      title: "Network",
+      sections: [
+        {
+          items: [
+            {
+              id: "all",
+              label: "All machines",
+              current: props.page === "machines",
+              onSelect: () => props.onPage("machines"),
+            },
+          ],
+        },
+        {
+          label: "Machines",
+          items: [
+            {
+              id: "machine",
+              label: props.nodeName,
+              icon: props.nodeOS === "macos" || props.nodeOS === "ios" ? "Apple" : "Computer",
+              current:
+                props.page === "machine" ||
+                (props.page === "network-settings" &&
+                  ["lan", "https", "password"].includes(props.networkPage)),
+              onSelect: () => props.onPage("machine"),
+            },
+            {
+              id: "add",
+              label: "Add a machine",
+              icon: "PlusSign",
+              current: props.page === "network-settings" && props.networkPage === "add",
+              onSelect: () => props.onNetwork("add"),
+            },
+          ],
+        },
+        {
+          items: [
+            {
+              id: "network",
+              label: "Devices & relays",
+              icon: "CloudServer",
+              current:
+                ["network", "devices", "pair-device"].includes(props.page) ||
+                (props.page === "network-settings" &&
+                  ["pair", "relays", "name"].includes(props.networkPage)),
+              onSelect: () => props.onPage("network"),
+            },
+          ],
+        },
+      ],
+    };
+  return undefined;
+}

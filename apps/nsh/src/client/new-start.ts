@@ -1,0 +1,140 @@
+import { signal } from "nsh";
+import type { WorktreeAttempt } from "./worktrees.ts";
+
+// NEW_DRAFT is the box of the one message written for a new conversation,
+// wherever it is then started.
+export const NEW_DRAFT = "new";
+
+// Checkout is where in a project a conversation starts: its own checkout, or a
+// new worktree. fresh is absent until the user says which.
+export type Checkout = {
+  node: string;
+  project: string;
+  fresh?: boolean;
+  branch: string;
+  from: string;
+};
+// Created is a conversation made for a message, at a place and in a directory
+// of a Node; worktree names the attempt that made the directory for it.
+export type Created = {
+  place: string;
+  id: string;
+  node: string;
+  path: string;
+  worktree?: string;
+};
+const MAX_CHOICES = 8;
+const MAX_STARTS = 16;
+
+// worktreeKey names the attempt for a new worktree chosen at checkout.
+export const worktreeKey = ({ node, project, branch, from }: Checkout) =>
+  JSON.stringify([node, project, branch, from]);
+
+// placeOf names where a message starts: target is what else the page lets the
+// user choose there.
+export const placeOf = (node: string, project = "", target = "") =>
+  JSON.stringify([node, project, target]);
+
+// NewStart is what was chosen and already made for a message that has not gone
+// out: kept as long as its draft, the page that shows it coming and going.
+export class NewStart {
+  // One send at a time, whichever page began it.
+  readonly sending = signal(false);
+  // switching is while the machine it starts on is being changed.
+  readonly switching = signal(false);
+  readonly choices = signal<readonly Checkout[]>([]);
+  readonly created = signal<readonly Created[]>([]);
+  // The conversation whose creation has no known outcome yet.
+  pending?: Created;
+  // The project last chosen on each machine, for coming back to it.
+  readonly projects = new Map<string, string>();
+  readonly #attempts = new Map<string, WorktreeAttempt>();
+  readonly #dropped = signal(0);
+
+  // attempt is the worktree for target, named once: what was asked for before
+  // is found again under its name.
+  attempt(target: string, name: () => string): WorktreeAttempt {
+    this.#dropped();
+    let attempt = this.#attempts.get(target);
+    if (attempt) return attempt;
+    attempt = { branch: name() };
+    if (this.#attempts.size >= MAX_CHOICES) {
+      const rows = [...this.#attempts];
+      // One never asked for made nothing.
+      this.#attempts.delete((rows.find(([, old]) => !old.before) ?? rows[0])[0]);
+    }
+    this.#attempts.set(target, attempt);
+    return attempt;
+  }
+  choose(next: Checkout) {
+    const others = this.choices().filter(
+      (entry) => entry.node !== next.node || entry.project !== next.project,
+    );
+    this.choices.set([...others, next].slice(-MAX_CHOICES));
+  }
+  // made is the conversation there already is for the message at place.
+  made(place: string) {
+    return this.created().find((entry) => entry.place === place);
+  }
+  keep(made: Created) {
+    const others = this.created().filter((entry) => entry.place !== made.place);
+    this.created.set([...others, made].slice(-MAX_CHOICES));
+  }
+  // forget lets go of a worktree and of the conversations in it.
+  forget(target: string) {
+    this.#attempts.delete(target);
+    this.created.set(this.created().filter((entry) => entry.worktree !== target));
+    this.#dropped.set(this.#dropped() + 1);
+  }
+  // leave lets go of a conversation that is no longer this message's, and of
+  // its worktree. A name the user gave that is spent: the next has its own.
+  leave(made: Created) {
+    this.created.set(this.created().filter((entry) => entry.id !== made.id));
+    if (made.worktree) this.#leaveWorktree(made.worktree);
+  }
+  #leaveWorktree(target: string) {
+    this.forget(target);
+    this.choices.set(
+      this.choices().map((entry) =>
+        worktreeKey(entry) === target ? { ...entry, branch: "" } : entry,
+      ),
+    );
+  }
+  // asked says whether a worktree was asked for.
+  asked() {
+    return [...this.#attempts.values()].some((attempt) => attempt.before);
+  }
+  // abandon is for a message that was given up: what was made for it is not for
+  // the next one, which still starts where the user chose.
+  abandon() {
+    for (const made of this.created()) this.leave(made);
+    for (const [target, attempt] of [...this.#attempts])
+      if (attempt.before) this.#leaveWorktree(target);
+    this.pending = undefined;
+  }
+  // reset is for a message that went out.
+  reset() {
+    this.choices.set([]);
+    this.created.set([]);
+    this.pending = undefined;
+    this.projects.clear();
+    this.#attempts.clear();
+  }
+}
+
+export class NewStarts {
+  #starts = new Map<string, NewStart>();
+  of(network: string, box: string): NewStart {
+    const draft = `${network}/${box}`;
+    const start = this.#starts.get(draft) ?? new NewStart();
+    this.#starts.delete(draft);
+    this.#starts.set(draft, start);
+    for (const [key, old] of this.#starts)
+      if (this.#starts.size > MAX_STARTS && old !== start && !old.sending())
+        this.#starts.delete(key);
+    return start;
+  }
+  clear() {
+    this.#starts.clear();
+  }
+}

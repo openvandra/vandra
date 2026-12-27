@@ -1,0 +1,7 @@
+# nsh builds under `.nsh`, below this directory, so cargo reads this file.
+# Not there? Run `python3 prepare-nsh-base.py`. For how long:
+# see patches/VANDRA.md.
+[patch.crates-io]
+nsh-base = { path = ".nsh/run-prepare-nsh-base.py-first/nsh-base" }
+nsh-core = { path = ".nsh/run-prepare-nsh-base.py-first/nsh-core" }
+nsh-platform-macos = { path = ".nsh/run-prepare-nsh-base.py-first/nsh-platform-macos" }

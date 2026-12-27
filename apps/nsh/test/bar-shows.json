@@ -1,0 +1,27 @@
+{
+  "turn": 1,
+  "area": "projects",
+  "projects": false,
+  "panel": "none",
+  "back": false,
+  "forward": false,
+  "scheme": "system",
+  "names": {
+    "more": "More",
+    "settings": "Settings",
+    "usage": "Usage",
+    "network": "Network",
+    "panel": "Side panel",
+    "back": "Back",
+    "forward": "Forward",
+    "projects": "Projects"
+  },
+  "menu": [
+    { "id": "providers", "label": "Providers" },
+    { "id": "sharing", "label": "Sharing" },
+    { "id": "scheme.system", "group": "scheme", "checked": true, "label": "System" },
+    { "id": "scheme.light", "group": "scheme", "checked": false, "label": "Light" },
+    { "id": "scheme.dark", "group": "scheme", "checked": false, "label": "Dark" },
+    { "id": "enterSends", "checked": true, "label": "Enter sends" }
+  ]
+}

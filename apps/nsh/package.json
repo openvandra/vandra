@@ -1,0 +1,15 @@
+{
+  "name": "@vandra/nsh",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "python3 prepare-nsh-base.py && cargo test --locked --target-dir target --manifest-path ext/nsh-base-test/Cargo.toml && nsh test",
+    "typecheck": "python3 prepare-nsh-base.py && nsh check"
+  },
+  "dependencies": {
+    "@openvandra/keywire": "0.10.1",
+    "@bufbuild/protobuf": "^2.17.0",
+    "@hugeicons/core-free-icons": "^4.5.0",
+    "@vandra/app": "workspace:*"
+  }
+}

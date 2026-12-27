@@ -8,9 +8,26 @@ export const liveLog = (session: string) => `live-log/${session}`;
 // being written: each whole entry adds or replaces one, each append grows
 // one's text, each drop removes one.
 export class LiveItems {
-  #items = new Map<string, { item: Item; bytes: number }>();
+  #items = new Map<
+    string,
+    { item: Item; bytes: number; append?: ((delta: string) => void) | undefined }
+  >();
+  #revision = 0;
+
+  // A native renderer can own an append-only text buffer. By default readers
+  // keep immutable snapshots, including for each appended piece.
+  constructor(private readonly buffer?: (item: Item) => ((delta: string) => void) | undefined) {}
+
+  get revision() {
+    return this.#revision;
+  }
+
+  get size() {
+    return this.#items.size;
+  }
 
   reset(): void {
+    this.#revision++;
     this.#items.clear();
   }
 
@@ -22,18 +39,28 @@ export class LiveItems {
       switch (change.case) {
         case "whole": {
           const item = change.value;
-          this.#items.set(item.id, { item, bytes: utf8Length(textOf(item)) });
+          this.#revision++;
+          const bytes = utf8Length(textOf(item));
+          this.#items.set(item.id, { item, bytes, append: this.buffer?.(item) });
           break;
         }
         case "append": {
           const { id, from, text } = change.value;
           const held = this.#items.get(id);
-          const grown = held && BigInt(held.bytes) === from ? withText(held.item, text) : undefined;
-          if (!held || !grown) return false;
+          if (!held || BigInt(held.bytes) !== from) return false;
+          if (held.append) {
+            held.append(text);
+            held.bytes += utf8Length(text);
+            break;
+          }
+          const grown = withText(held.item, text);
+          if (!grown) return false;
+          this.#revision++;
           this.#items.set(id, { item: grown, bytes: held.bytes + utf8Length(text) });
           break;
         }
         case "drop":
+          this.#revision++;
           this.#items.delete(change.value);
           break;
       }

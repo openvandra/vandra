@@ -26,6 +26,9 @@ bin/vandra node --agents fake
 
 Use `--agents auto` to offer the agents installed on your machine.
 
+The [native client preview](apps/nsh/README.md) runs on macOS, iPhone and
+Android. See the guide to build it from source and pair with a Node.
+
 ## Adding your own agent
 
 An agent Vandra does not ship joins as a plugin, a program of its own in any
