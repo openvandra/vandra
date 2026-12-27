@@ -467,6 +467,15 @@ func (o *openSessions) setMCP(id string, m *mcpServer) {
 	}
 }
 
+// forget drops one open session, saying whether it was open.
+func (o *openSessions) forget(id string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	_, ok := o.m[id]
+	o.remove(id)
+	return ok
+}
+
 func (o *openSessions) closeMCP() {
 	o.mu.Lock()
 	defer o.mu.Unlock()

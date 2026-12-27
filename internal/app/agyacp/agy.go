@@ -81,9 +81,17 @@ type Agent struct {
 	wrapOS        string
 
 	// Test hooks for deterministic concurrency ordering without sleeps.
-	onBeforeInit         func(id string)
-	onBeforeDeleteRemove func(id string)
-	onAfterTokenSwap     func(ctx context.Context, id string) error
+	onBeforeInit            func(id string)
+	onBeforeDeleteRemove    func(id string)
+	onAfterTokenSwap        func(ctx context.Context, id string) error
+	onTransferPhase         func(phase string, op string) error
+	onAfterDBCopy           func(native string, target bool) error
+	onAfterTargetScan       func(native string) error
+	onAfterPrecheck         func(native string) error
+	onAfterDBGroupCheckFile func(rel string) error
+	onWALHashRead           func(readBytes int64) error
+	onAfterInstallFile      func(rel string) error
+	onBeforeCommitRecord    func(native string) error
 
 	mu       sync.Mutex
 	accounts map[string]*accountRuntime    // valid provider ID -> runtime
@@ -145,6 +153,7 @@ var (
 	_ app.Restricting        = (*Agent)(nil)
 	_ app.PlanReader         = (*Agent)(nil)
 	_ app.Resting            = (*Agent)(nil)
+	_ app.AccountSwitcher    = (*Agent)(nil)
 )
 
 // New prepares the plugin without starting agy.
@@ -229,6 +238,7 @@ func (a *Agent) newRuntime(ctx context.Context, id, rtDir, home, settingsDir str
 		Version:       a.cfg.Version,
 		Holds:         holds,
 		Holder:        holder,
+		Inspectable:   id != "staging",
 		ExtraFiles:    stagingLock,
 	})
 	if err != nil {

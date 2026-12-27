@@ -272,6 +272,17 @@ describe("picker groups", () => {
       true,
     );
     expect(lockedOwn.map((g) => g.id)).toEqual(["own"]);
+
+    // Started with agentAccountSwitch enabled (unlocked): lists own and ready same-agent accounts.
+    const switchable = create(AgentSchema, { ...agy, agentAccountSwitch: true });
+    const unlockedStarted = pickerGroups(
+      switchable,
+      [acctA, acctB, signedOut],
+      { provider: "acct-a", model: "m-a1", effort: "" },
+      undefined,
+      false,
+    );
+    expect(unlockedStarted.map((g) => g.id)).toEqual(["own", "acct-a", "acct-b"]);
   });
 });
 

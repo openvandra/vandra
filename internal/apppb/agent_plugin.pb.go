@@ -151,8 +151,11 @@ type PluginInfo struct {
 	// agent_accounts says this plugin supports isolated local accounts
 	// (PROVIDER_KIND_AGENT_ACCOUNT) managed on this Node alone.
 	AgentAccounts bool `protobuf:"varint,15,opt,name=agent_accounts,json=agentAccounts,proto3" json:"agent_accounts,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// agent_account_switch says this plugin can transfer a started session
+	// between local accounts on this Node.
+	AgentAccountSwitch bool `protobuf:"varint,16,opt,name=agent_account_switch,json=agentAccountSwitch,proto3" json:"agent_account_switch,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *PluginInfo) Reset() {
@@ -279,6 +282,13 @@ func (x *PluginInfo) GetEngineRoot() string {
 func (x *PluginInfo) GetAgentAccounts() bool {
 	if x != nil {
 		return x.AgentAccounts
+	}
+	return false
+}
+
+func (x *PluginInfo) GetAgentAccountSwitch() bool {
+	if x != nil {
+		return x.AgentAccountSwitch
 	}
 	return false
 }
@@ -5583,6 +5593,136 @@ func (x *PluginAccountSignInResult) GetVerificationUrl() string {
 	return ""
 }
 
+type PluginAccountTransfer struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Native string                 `protobuf:"bytes,1,opt,name=native,proto3" json:"native,omitempty"`
+	// Empty means the agent's default login; otherwise a local agent account id.
+	FromProvider  string `protobuf:"bytes,2,opt,name=from_provider,json=fromProvider,proto3" json:"from_provider,omitempty"`
+	ToProvider    string `protobuf:"bytes,3,opt,name=to_provider,json=toProvider,proto3" json:"to_provider,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginAccountTransfer) Reset() {
+	*x = PluginAccountTransfer{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[87]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginAccountTransfer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginAccountTransfer) ProtoMessage() {}
+
+func (x *PluginAccountTransfer) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[87]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginAccountTransfer.ProtoReflect.Descriptor instead.
+func (*PluginAccountTransfer) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{87}
+}
+
+func (x *PluginAccountTransfer) GetNative() string {
+	if x != nil {
+		return x.Native
+	}
+	return ""
+}
+
+func (x *PluginAccountTransfer) GetFromProvider() string {
+	if x != nil {
+		return x.FromProvider
+	}
+	return ""
+}
+
+func (x *PluginAccountTransfer) GetToProvider() string {
+	if x != nil {
+		return x.ToProvider
+	}
+	return ""
+}
+
+type PluginAccountTransferFinish struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Native       string                 `protobuf:"bytes,1,opt,name=native,proto3" json:"native,omitempty"`
+	FromProvider string                 `protobuf:"bytes,2,opt,name=from_provider,json=fromProvider,proto3" json:"from_provider,omitempty"`
+	ToProvider   string                 `protobuf:"bytes,3,opt,name=to_provider,json=toProvider,proto3" json:"to_provider,omitempty"`
+	// commit is true after the Node persisted the switch, false if aborted.
+	Commit        bool `protobuf:"varint,4,opt,name=commit,proto3" json:"commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginAccountTransferFinish) Reset() {
+	*x = PluginAccountTransferFinish{}
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[88]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginAccountTransferFinish) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginAccountTransferFinish) ProtoMessage() {}
+
+func (x *PluginAccountTransferFinish) ProtoReflect() protoreflect.Message {
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[88]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginAccountTransferFinish.ProtoReflect.Descriptor instead.
+func (*PluginAccountTransferFinish) Descriptor() ([]byte, []int) {
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{88}
+}
+
+func (x *PluginAccountTransferFinish) GetNative() string {
+	if x != nil {
+		return x.Native
+	}
+	return ""
+}
+
+func (x *PluginAccountTransferFinish) GetFromProvider() string {
+	if x != nil {
+		return x.FromProvider
+	}
+	return ""
+}
+
+func (x *PluginAccountTransferFinish) GetToProvider() string {
+	if x != nil {
+		return x.ToProvider
+	}
+	return ""
+}
+
+func (x *PluginAccountTransferFinish) GetCommit() bool {
+	if x != nil {
+		return x.Commit
+	}
+	return false
+}
+
 // An empty reply from an older plugin leaves a requested reset pending.
 type PluginTurnResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -5594,7 +5734,7 @@ type PluginTurnResult struct {
 
 func (x *PluginTurnResult) Reset() {
 	*x = PluginTurnResult{}
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[87]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5606,7 +5746,7 @@ func (x *PluginTurnResult) String() string {
 func (*PluginTurnResult) ProtoMessage() {}
 
 func (x *PluginTurnResult) ProtoReflect() protoreflect.Message {
-	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[87]
+	mi := &file_vandra_app_v1_agent_plugin_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5619,7 +5759,7 @@ func (x *PluginTurnResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginTurnResult.ProtoReflect.Descriptor instead.
 func (*PluginTurnResult) Descriptor() ([]byte, []int) {
-	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{87}
+	return file_vandra_app_v1_agent_plugin_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *PluginTurnResult) GetEffortReset() bool {
@@ -5641,7 +5781,7 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\x04path\x18\x04 \x03(\tR\x04path\x12\x18\n" +
 	"\aversion\x18\x05 \x01(\tR\aversion\x12\x1d\n" +
 	"\n" +
-	"legacy_ids\x18\x06 \x03(\tR\tlegacyIds\"\xd7\x04\n" +
+	"legacy_ids\x18\x06 \x03(\tR\tlegacyIds\"\x89\x05\n" +
 	"\n" +
 	"PluginInfo\x12\x1a\n" +
 	"\bprotocol\x18\x01 \x01(\rR\bprotocol\x12\"\n" +
@@ -5660,7 +5800,8 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"plugin_gen\x18\r \x01(\fR\tpluginGen\x12\x1f\n" +
 	"\vengine_root\x18\x0e \x01(\tR\n" +
 	"engineRoot\x12%\n" +
-	"\x0eagent_accounts\x18\x0f \x01(\bR\ragentAccountsJ\x04\b\x05\x10\x06\"\r\n" +
+	"\x0eagent_accounts\x18\x0f \x01(\bR\ragentAccounts\x120\n" +
+	"\x14agent_account_switch\x18\x10 \x01(\bR\x12agentAccountSwitchJ\x04\b\x05\x10\x06\"\r\n" +
 	"\vPluginEmpty\"\xf2\x04\n" +
 	"\x10PluginSessionRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
@@ -6025,7 +6166,18 @@ const file_vandra_app_v1_agent_plugin_proto_rawDesc = "" +
 	"\aaccount\x18\x03 \x01(\v2\x1b.vandra.app.v1.AgentAccountR\aaccount\x12D\n" +
 	"\frestrictions\x18\x04 \x01(\v2 .vandra.app.v1.AgentRestrictionsR\frestrictions\x12,\n" +
 	"\x06models\x18\x05 \x03(\v2\x14.vandra.app.v1.ModelR\x06models\x12)\n" +
-	"\x10verification_url\x18\x06 \x01(\tR\x0fverificationUrl\"5\n" +
+	"\x10verification_url\x18\x06 \x01(\tR\x0fverificationUrl\"u\n" +
+	"\x15PluginAccountTransfer\x12\x16\n" +
+	"\x06native\x18\x01 \x01(\tR\x06native\x12#\n" +
+	"\rfrom_provider\x18\x02 \x01(\tR\ffromProvider\x12\x1f\n" +
+	"\vto_provider\x18\x03 \x01(\tR\n" +
+	"toProvider\"\x93\x01\n" +
+	"\x1bPluginAccountTransferFinish\x12\x16\n" +
+	"\x06native\x18\x01 \x01(\tR\x06native\x12#\n" +
+	"\rfrom_provider\x18\x02 \x01(\tR\ffromProvider\x12\x1f\n" +
+	"\vto_provider\x18\x03 \x01(\tR\n" +
+	"toProvider\x12\x16\n" +
+	"\x06commit\x18\x04 \x01(\bR\x06commit\"5\n" +
 	"\x10PluginTurnResult\x12!\n" +
 	"\feffort_reset\x18\x01 \x01(\bR\veffortResetB-Z+github.com/openvandra/vandra/internal/apppbb\x06proto3"
 
@@ -6041,120 +6193,122 @@ func file_vandra_app_v1_agent_plugin_proto_rawDescGZIP() []byte {
 	return file_vandra_app_v1_agent_plugin_proto_rawDescData
 }
 
-var file_vandra_app_v1_agent_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 88)
+var file_vandra_app_v1_agent_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 90)
 var file_vandra_app_v1_agent_plugin_proto_goTypes = []any{
-	(*PluginInitialize)(nil),           // 0: vandra.app.v1.PluginInitialize
-	(*PluginInfo)(nil),                 // 1: vandra.app.v1.PluginInfo
-	(*PluginEmpty)(nil),                // 2: vandra.app.v1.PluginEmpty
-	(*PluginSessionRef)(nil),           // 3: vandra.app.v1.PluginSessionRef
-	(*PluginProvider)(nil),             // 4: vandra.app.v1.PluginProvider
-	(*PluginTool)(nil),                 // 5: vandra.app.v1.PluginTool
-	(*PluginFile)(nil),                 // 6: vandra.app.v1.PluginFile
-	(*PluginPrompt)(nil),               // 7: vandra.app.v1.PluginPrompt
-	(*PluginTurn)(nil),                 // 8: vandra.app.v1.PluginTurn
-	(*PluginTranscriptPart)(nil),       // 9: vandra.app.v1.PluginTranscriptPart
-	(*PluginTranscript)(nil),           // 10: vandra.app.v1.PluginTranscript
-	(*PluginRead)(nil),                 // 11: vandra.app.v1.PluginRead
-	(*PluginRange)(nil),                // 12: vandra.app.v1.PluginRange
-	(*PluginLines)(nil),                // 13: vandra.app.v1.PluginLines
-	(*PluginMeterState)(nil),           // 14: vandra.app.v1.PluginMeterState
-	(*PluginReadResult)(nil),           // 15: vandra.app.v1.PluginReadResult
-	(*PluginStream)(nil),               // 16: vandra.app.v1.PluginStream
-	(*PluginChunk)(nil),                // 17: vandra.app.v1.PluginChunk
-	(*PluginCredit)(nil),               // 18: vandra.app.v1.PluginCredit
-	(*PluginLinesRead)(nil),            // 19: vandra.app.v1.PluginLinesRead
-	(*PluginLineRead)(nil),             // 20: vandra.app.v1.PluginLineRead
-	(*PluginHistoryRequest)(nil),       // 21: vandra.app.v1.PluginHistoryRequest
-	(*PluginPast)(nil),                 // 22: vandra.app.v1.PluginPast
-	(*PluginHistory)(nil),              // 23: vandra.app.v1.PluginHistory
-	(*PluginModels)(nil),               // 24: vandra.app.v1.PluginModels
-	(*PluginCommands)(nil),             // 25: vandra.app.v1.PluginCommands
-	(*PluginAccount)(nil),              // 26: vandra.app.v1.PluginAccount
-	(*PluginSteer)(nil),                // 27: vandra.app.v1.PluginSteer
-	(*PluginCompact)(nil),              // 28: vandra.app.v1.PluginCompact
-	(*PluginLedgerFile)(nil),           // 29: vandra.app.v1.PluginLedgerFile
-	(*PluginLedger)(nil),               // 30: vandra.app.v1.PluginLedger
-	(*PluginTokens)(nil),               // 31: vandra.app.v1.PluginTokens
-	(*PluginUsage)(nil),                // 32: vandra.app.v1.PluginUsage
-	(*PluginOut)(nil),                  // 33: vandra.app.v1.PluginOut
-	(*PluginLive)(nil),                 // 34: vandra.app.v1.PluginLive
-	(*PluginAsk)(nil),                  // 35: vandra.app.v1.PluginAsk
-	(*PluginAnswer)(nil),               // 36: vandra.app.v1.PluginAnswer
-	(*PluginBind)(nil),                 // 37: vandra.app.v1.PluginBind
-	(*PluginReceipt)(nil),              // 38: vandra.app.v1.PluginReceipt
-	(*PluginMoved)(nil),                // 39: vandra.app.v1.PluginMoved
-	(*PluginOutCommands)(nil),          // 40: vandra.app.v1.PluginOutCommands
-	(*PluginOutAccount)(nil),           // 41: vandra.app.v1.PluginOutAccount
-	(*PluginPlanRead)(nil),             // 42: vandra.app.v1.PluginPlanRead
-	(*PluginLimits)(nil),               // 43: vandra.app.v1.PluginLimits
-	(*PluginCall)(nil),                 // 44: vandra.app.v1.PluginCall
-	(*PluginCallResult)(nil),           // 45: vandra.app.v1.PluginCallResult
-	(*PluginCancel)(nil),               // 46: vandra.app.v1.PluginCancel
-	(*PluginReattach)(nil),             // 47: vandra.app.v1.PluginReattach
-	(*PluginSubagentRequest)(nil),      // 48: vandra.app.v1.PluginSubagentRequest
-	(*PluginSubagentResult)(nil),       // 49: vandra.app.v1.PluginSubagentResult
-	(*PluginServe)(nil),                // 50: vandra.app.v1.PluginServe
-	(*PluginRelease)(nil),              // 51: vandra.app.v1.PluginRelease
-	(*PluginBridgeEvent)(nil),          // 52: vandra.app.v1.PluginBridgeEvent
-	(*PluginInstalled)(nil),            // 53: vandra.app.v1.PluginInstalled
-	(*PluginOutsideSession)(nil),       // 54: vandra.app.v1.PluginOutsideSession
-	(*PluginOutside)(nil),              // 55: vandra.app.v1.PluginOutside
-	(*PluginTakeOver)(nil),             // 56: vandra.app.v1.PluginTakeOver
-	(*PluginLiveSession)(nil),          // 57: vandra.app.v1.PluginLiveSession
-	(*PluginCommandOutputRequest)(nil), // 58: vandra.app.v1.PluginCommandOutputRequest
-	(*PluginCommandOutput)(nil),        // 59: vandra.app.v1.PluginCommandOutput
-	(*PluginLiveSessions)(nil),         // 60: vandra.app.v1.PluginLiveSessions
-	(*PluginProcess)(nil),              // 61: vandra.app.v1.PluginProcess
-	(*PluginSettled)(nil),              // 62: vandra.app.v1.PluginSettled
-	(*PluginHolds)(nil),                // 63: vandra.app.v1.PluginHolds
-	(*PluginProcesses)(nil),            // 64: vandra.app.v1.PluginProcesses
-	(*PluginAwake)(nil),                // 65: vandra.app.v1.PluginAwake
-	(*PluginDormant)(nil),              // 66: vandra.app.v1.PluginDormant
-	(*PluginFollowWoken)(nil),          // 67: vandra.app.v1.PluginFollowWoken
-	(*PluginWoke)(nil),                 // 68: vandra.app.v1.PluginWoke
-	(*PluginPruneQuery)(nil),           // 69: vandra.app.v1.PluginPruneQuery
-	(*PluginTasked)(nil),               // 70: vandra.app.v1.PluginTasked
-	(*PluginSignIn)(nil),               // 71: vandra.app.v1.PluginSignIn
-	(*PluginSignInChallenge)(nil),      // 72: vandra.app.v1.PluginSignInChallenge
-	(*PluginSignInResult)(nil),         // 73: vandra.app.v1.PluginSignInResult
-	(*PluginTerminalTitleRequest)(nil), // 74: vandra.app.v1.PluginTerminalTitleRequest
-	(*PluginTerminalTitle)(nil),        // 75: vandra.app.v1.PluginTerminalTitle
-	(*PluginContextWindows)(nil),       // 76: vandra.app.v1.PluginContextWindows
-	(*PluginContextWindow)(nil),        // 77: vandra.app.v1.PluginContextWindow
-	(*PluginStopCommand)(nil),          // 78: vandra.app.v1.PluginStopCommand
-	(*PluginCommandPortsRequest)(nil),  // 79: vandra.app.v1.PluginCommandPortsRequest
-	(*PluginCommandPorts)(nil),         // 80: vandra.app.v1.PluginCommandPorts
-	(*PluginAccountRef)(nil),           // 81: vandra.app.v1.PluginAccountRef
-	(*PluginAccountProbe)(nil),         // 82: vandra.app.v1.PluginAccountProbe
-	(*PluginAccountProbeResult)(nil),   // 83: vandra.app.v1.PluginAccountProbeResult
-	(*PluginAccountSignIn)(nil),        // 84: vandra.app.v1.PluginAccountSignIn
-	(*PluginSignInCode)(nil),           // 85: vandra.app.v1.PluginSignInCode
-	(*PluginAccountSignInResult)(nil),  // 86: vandra.app.v1.PluginAccountSignInResult
-	(*PluginTurnResult)(nil),           // 87: vandra.app.v1.PluginTurnResult
-	(*PermissionLevel)(nil),            // 88: vandra.app.v1.PermissionLevel
-	(ProviderKind)(0),                  // 89: vandra.app.v1.ProviderKind
-	(*Item)(nil),                       // 90: vandra.app.v1.Item
-	(*Model)(nil),                      // 91: vandra.app.v1.Model
-	(*AgentOwnProvider)(nil),           // 92: vandra.app.v1.AgentOwnProvider
-	(*Command)(nil),                    // 93: vandra.app.v1.Command
-	(*AgentAccount)(nil),               // 94: vandra.app.v1.AgentAccount
-	(*AgentRestrictions)(nil),          // 95: vandra.app.v1.AgentRestrictions
-	(*CompactBoundary)(nil),            // 96: vandra.app.v1.CompactBoundary
-	(*Request)(nil),                    // 97: vandra.app.v1.Request
-	(*QuestionAnswer)(nil),             // 98: vandra.app.v1.QuestionAnswer
-	(*LimitWindow)(nil),                // 99: vandra.app.v1.LimitWindow
-	(SubagentState)(0),                 // 100: vandra.app.v1.SubagentState
-	(*BridgeTurn)(nil),                 // 101: vandra.app.v1.BridgeTurn
-	(*ExitAttestation)(nil),            // 102: vandra.app.v1.ExitAttestation
-	(*BridgeEvent)(nil),                // 103: vandra.app.v1.BridgeEvent
-	(*ScheduledWakeup)(nil),            // 104: vandra.app.v1.ScheduledWakeup
-	(*CommandPort)(nil),                // 105: vandra.app.v1.CommandPort
+	(*PluginInitialize)(nil),            // 0: vandra.app.v1.PluginInitialize
+	(*PluginInfo)(nil),                  // 1: vandra.app.v1.PluginInfo
+	(*PluginEmpty)(nil),                 // 2: vandra.app.v1.PluginEmpty
+	(*PluginSessionRef)(nil),            // 3: vandra.app.v1.PluginSessionRef
+	(*PluginProvider)(nil),              // 4: vandra.app.v1.PluginProvider
+	(*PluginTool)(nil),                  // 5: vandra.app.v1.PluginTool
+	(*PluginFile)(nil),                  // 6: vandra.app.v1.PluginFile
+	(*PluginPrompt)(nil),                // 7: vandra.app.v1.PluginPrompt
+	(*PluginTurn)(nil),                  // 8: vandra.app.v1.PluginTurn
+	(*PluginTranscriptPart)(nil),        // 9: vandra.app.v1.PluginTranscriptPart
+	(*PluginTranscript)(nil),            // 10: vandra.app.v1.PluginTranscript
+	(*PluginRead)(nil),                  // 11: vandra.app.v1.PluginRead
+	(*PluginRange)(nil),                 // 12: vandra.app.v1.PluginRange
+	(*PluginLines)(nil),                 // 13: vandra.app.v1.PluginLines
+	(*PluginMeterState)(nil),            // 14: vandra.app.v1.PluginMeterState
+	(*PluginReadResult)(nil),            // 15: vandra.app.v1.PluginReadResult
+	(*PluginStream)(nil),                // 16: vandra.app.v1.PluginStream
+	(*PluginChunk)(nil),                 // 17: vandra.app.v1.PluginChunk
+	(*PluginCredit)(nil),                // 18: vandra.app.v1.PluginCredit
+	(*PluginLinesRead)(nil),             // 19: vandra.app.v1.PluginLinesRead
+	(*PluginLineRead)(nil),              // 20: vandra.app.v1.PluginLineRead
+	(*PluginHistoryRequest)(nil),        // 21: vandra.app.v1.PluginHistoryRequest
+	(*PluginPast)(nil),                  // 22: vandra.app.v1.PluginPast
+	(*PluginHistory)(nil),               // 23: vandra.app.v1.PluginHistory
+	(*PluginModels)(nil),                // 24: vandra.app.v1.PluginModels
+	(*PluginCommands)(nil),              // 25: vandra.app.v1.PluginCommands
+	(*PluginAccount)(nil),               // 26: vandra.app.v1.PluginAccount
+	(*PluginSteer)(nil),                 // 27: vandra.app.v1.PluginSteer
+	(*PluginCompact)(nil),               // 28: vandra.app.v1.PluginCompact
+	(*PluginLedgerFile)(nil),            // 29: vandra.app.v1.PluginLedgerFile
+	(*PluginLedger)(nil),                // 30: vandra.app.v1.PluginLedger
+	(*PluginTokens)(nil),                // 31: vandra.app.v1.PluginTokens
+	(*PluginUsage)(nil),                 // 32: vandra.app.v1.PluginUsage
+	(*PluginOut)(nil),                   // 33: vandra.app.v1.PluginOut
+	(*PluginLive)(nil),                  // 34: vandra.app.v1.PluginLive
+	(*PluginAsk)(nil),                   // 35: vandra.app.v1.PluginAsk
+	(*PluginAnswer)(nil),                // 36: vandra.app.v1.PluginAnswer
+	(*PluginBind)(nil),                  // 37: vandra.app.v1.PluginBind
+	(*PluginReceipt)(nil),               // 38: vandra.app.v1.PluginReceipt
+	(*PluginMoved)(nil),                 // 39: vandra.app.v1.PluginMoved
+	(*PluginOutCommands)(nil),           // 40: vandra.app.v1.PluginOutCommands
+	(*PluginOutAccount)(nil),            // 41: vandra.app.v1.PluginOutAccount
+	(*PluginPlanRead)(nil),              // 42: vandra.app.v1.PluginPlanRead
+	(*PluginLimits)(nil),                // 43: vandra.app.v1.PluginLimits
+	(*PluginCall)(nil),                  // 44: vandra.app.v1.PluginCall
+	(*PluginCallResult)(nil),            // 45: vandra.app.v1.PluginCallResult
+	(*PluginCancel)(nil),                // 46: vandra.app.v1.PluginCancel
+	(*PluginReattach)(nil),              // 47: vandra.app.v1.PluginReattach
+	(*PluginSubagentRequest)(nil),       // 48: vandra.app.v1.PluginSubagentRequest
+	(*PluginSubagentResult)(nil),        // 49: vandra.app.v1.PluginSubagentResult
+	(*PluginServe)(nil),                 // 50: vandra.app.v1.PluginServe
+	(*PluginRelease)(nil),               // 51: vandra.app.v1.PluginRelease
+	(*PluginBridgeEvent)(nil),           // 52: vandra.app.v1.PluginBridgeEvent
+	(*PluginInstalled)(nil),             // 53: vandra.app.v1.PluginInstalled
+	(*PluginOutsideSession)(nil),        // 54: vandra.app.v1.PluginOutsideSession
+	(*PluginOutside)(nil),               // 55: vandra.app.v1.PluginOutside
+	(*PluginTakeOver)(nil),              // 56: vandra.app.v1.PluginTakeOver
+	(*PluginLiveSession)(nil),           // 57: vandra.app.v1.PluginLiveSession
+	(*PluginCommandOutputRequest)(nil),  // 58: vandra.app.v1.PluginCommandOutputRequest
+	(*PluginCommandOutput)(nil),         // 59: vandra.app.v1.PluginCommandOutput
+	(*PluginLiveSessions)(nil),          // 60: vandra.app.v1.PluginLiveSessions
+	(*PluginProcess)(nil),               // 61: vandra.app.v1.PluginProcess
+	(*PluginSettled)(nil),               // 62: vandra.app.v1.PluginSettled
+	(*PluginHolds)(nil),                 // 63: vandra.app.v1.PluginHolds
+	(*PluginProcesses)(nil),             // 64: vandra.app.v1.PluginProcesses
+	(*PluginAwake)(nil),                 // 65: vandra.app.v1.PluginAwake
+	(*PluginDormant)(nil),               // 66: vandra.app.v1.PluginDormant
+	(*PluginFollowWoken)(nil),           // 67: vandra.app.v1.PluginFollowWoken
+	(*PluginWoke)(nil),                  // 68: vandra.app.v1.PluginWoke
+	(*PluginPruneQuery)(nil),            // 69: vandra.app.v1.PluginPruneQuery
+	(*PluginTasked)(nil),                // 70: vandra.app.v1.PluginTasked
+	(*PluginSignIn)(nil),                // 71: vandra.app.v1.PluginSignIn
+	(*PluginSignInChallenge)(nil),       // 72: vandra.app.v1.PluginSignInChallenge
+	(*PluginSignInResult)(nil),          // 73: vandra.app.v1.PluginSignInResult
+	(*PluginTerminalTitleRequest)(nil),  // 74: vandra.app.v1.PluginTerminalTitleRequest
+	(*PluginTerminalTitle)(nil),         // 75: vandra.app.v1.PluginTerminalTitle
+	(*PluginContextWindows)(nil),        // 76: vandra.app.v1.PluginContextWindows
+	(*PluginContextWindow)(nil),         // 77: vandra.app.v1.PluginContextWindow
+	(*PluginStopCommand)(nil),           // 78: vandra.app.v1.PluginStopCommand
+	(*PluginCommandPortsRequest)(nil),   // 79: vandra.app.v1.PluginCommandPortsRequest
+	(*PluginCommandPorts)(nil),          // 80: vandra.app.v1.PluginCommandPorts
+	(*PluginAccountRef)(nil),            // 81: vandra.app.v1.PluginAccountRef
+	(*PluginAccountProbe)(nil),          // 82: vandra.app.v1.PluginAccountProbe
+	(*PluginAccountProbeResult)(nil),    // 83: vandra.app.v1.PluginAccountProbeResult
+	(*PluginAccountSignIn)(nil),         // 84: vandra.app.v1.PluginAccountSignIn
+	(*PluginSignInCode)(nil),            // 85: vandra.app.v1.PluginSignInCode
+	(*PluginAccountSignInResult)(nil),   // 86: vandra.app.v1.PluginAccountSignInResult
+	(*PluginAccountTransfer)(nil),       // 87: vandra.app.v1.PluginAccountTransfer
+	(*PluginAccountTransferFinish)(nil), // 88: vandra.app.v1.PluginAccountTransferFinish
+	(*PluginTurnResult)(nil),            // 89: vandra.app.v1.PluginTurnResult
+	(*PermissionLevel)(nil),             // 90: vandra.app.v1.PermissionLevel
+	(ProviderKind)(0),                   // 91: vandra.app.v1.ProviderKind
+	(*Item)(nil),                        // 92: vandra.app.v1.Item
+	(*Model)(nil),                       // 93: vandra.app.v1.Model
+	(*AgentOwnProvider)(nil),            // 94: vandra.app.v1.AgentOwnProvider
+	(*Command)(nil),                     // 95: vandra.app.v1.Command
+	(*AgentAccount)(nil),                // 96: vandra.app.v1.AgentAccount
+	(*AgentRestrictions)(nil),           // 97: vandra.app.v1.AgentRestrictions
+	(*CompactBoundary)(nil),             // 98: vandra.app.v1.CompactBoundary
+	(*Request)(nil),                     // 99: vandra.app.v1.Request
+	(*QuestionAnswer)(nil),              // 100: vandra.app.v1.QuestionAnswer
+	(*LimitWindow)(nil),                 // 101: vandra.app.v1.LimitWindow
+	(SubagentState)(0),                  // 102: vandra.app.v1.SubagentState
+	(*BridgeTurn)(nil),                  // 103: vandra.app.v1.BridgeTurn
+	(*ExitAttestation)(nil),             // 104: vandra.app.v1.ExitAttestation
+	(*BridgeEvent)(nil),                 // 105: vandra.app.v1.BridgeEvent
+	(*ScheduledWakeup)(nil),             // 106: vandra.app.v1.ScheduledWakeup
+	(*CommandPort)(nil),                 // 107: vandra.app.v1.CommandPort
 }
 var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
-	88,  // 0: vandra.app.v1.PluginInfo.permissions:type_name -> vandra.app.v1.PermissionLevel
+	90,  // 0: vandra.app.v1.PluginInfo.permissions:type_name -> vandra.app.v1.PermissionLevel
 	4,   // 1: vandra.app.v1.PluginSessionRef.provider:type_name -> vandra.app.v1.PluginProvider
 	5,   // 2: vandra.app.v1.PluginSessionRef.tools:type_name -> vandra.app.v1.PluginTool
-	89,  // 3: vandra.app.v1.PluginProvider.kind:type_name -> vandra.app.v1.ProviderKind
+	91,  // 3: vandra.app.v1.PluginProvider.kind:type_name -> vandra.app.v1.ProviderKind
 	6,   // 4: vandra.app.v1.PluginPrompt.files:type_name -> vandra.app.v1.PluginFile
 	3,   // 5: vandra.app.v1.PluginTurn.session:type_name -> vandra.app.v1.PluginSessionRef
 	7,   // 6: vandra.app.v1.PluginTurn.prompt:type_name -> vandra.app.v1.PluginPrompt
@@ -6165,52 +6319,52 @@ var file_vandra_app_v1_agent_plugin_proto_depIdxs = []int32{
 	12,  // 11: vandra.app.v1.PluginStream.range:type_name -> vandra.app.v1.PluginRange
 	14,  // 12: vandra.app.v1.PluginStream.meter:type_name -> vandra.app.v1.PluginMeterState
 	20,  // 13: vandra.app.v1.PluginLinesRead.lines:type_name -> vandra.app.v1.PluginLineRead
-	90,  // 14: vandra.app.v1.PluginLineRead.items:type_name -> vandra.app.v1.Item
+	92,  // 14: vandra.app.v1.PluginLineRead.items:type_name -> vandra.app.v1.Item
 	32,  // 15: vandra.app.v1.PluginLineRead.usage:type_name -> vandra.app.v1.PluginUsage
 	22,  // 16: vandra.app.v1.PluginHistory.sessions:type_name -> vandra.app.v1.PluginPast
-	91,  // 17: vandra.app.v1.PluginModels.models:type_name -> vandra.app.v1.Model
-	92,  // 18: vandra.app.v1.PluginModels.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
-	93,  // 19: vandra.app.v1.PluginCommands.commands:type_name -> vandra.app.v1.Command
-	94,  // 20: vandra.app.v1.PluginAccount.account:type_name -> vandra.app.v1.AgentAccount
-	95,  // 21: vandra.app.v1.PluginAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	93,  // 17: vandra.app.v1.PluginModels.models:type_name -> vandra.app.v1.Model
+	94,  // 18: vandra.app.v1.PluginModels.own_providers:type_name -> vandra.app.v1.AgentOwnProvider
+	95,  // 19: vandra.app.v1.PluginCommands.commands:type_name -> vandra.app.v1.Command
+	96,  // 20: vandra.app.v1.PluginAccount.account:type_name -> vandra.app.v1.AgentAccount
+	97,  // 21: vandra.app.v1.PluginAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
 	3,   // 22: vandra.app.v1.PluginSteer.session:type_name -> vandra.app.v1.PluginSessionRef
 	7,   // 23: vandra.app.v1.PluginSteer.prompt:type_name -> vandra.app.v1.PluginPrompt
 	3,   // 24: vandra.app.v1.PluginCompact.session:type_name -> vandra.app.v1.PluginSessionRef
 	29,  // 25: vandra.app.v1.PluginLedger.files:type_name -> vandra.app.v1.PluginLedgerFile
 	31,  // 26: vandra.app.v1.PluginUsage.tokens:type_name -> vandra.app.v1.PluginTokens
-	96,  // 27: vandra.app.v1.PluginUsage.boundary:type_name -> vandra.app.v1.CompactBoundary
-	90,  // 28: vandra.app.v1.PluginLive.item:type_name -> vandra.app.v1.Item
-	97,  // 29: vandra.app.v1.PluginAsk.request:type_name -> vandra.app.v1.Request
-	98,  // 30: vandra.app.v1.PluginAnswer.answers:type_name -> vandra.app.v1.QuestionAnswer
-	93,  // 31: vandra.app.v1.PluginOutCommands.commands:type_name -> vandra.app.v1.Command
-	94,  // 32: vandra.app.v1.PluginOutAccount.account:type_name -> vandra.app.v1.AgentAccount
-	95,  // 33: vandra.app.v1.PluginOutAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	98,  // 27: vandra.app.v1.PluginUsage.boundary:type_name -> vandra.app.v1.CompactBoundary
+	92,  // 28: vandra.app.v1.PluginLive.item:type_name -> vandra.app.v1.Item
+	99,  // 29: vandra.app.v1.PluginAsk.request:type_name -> vandra.app.v1.Request
+	100, // 30: vandra.app.v1.PluginAnswer.answers:type_name -> vandra.app.v1.QuestionAnswer
+	95,  // 31: vandra.app.v1.PluginOutCommands.commands:type_name -> vandra.app.v1.Command
+	96,  // 32: vandra.app.v1.PluginOutAccount.account:type_name -> vandra.app.v1.AgentAccount
+	97,  // 33: vandra.app.v1.PluginOutAccount.restrictions:type_name -> vandra.app.v1.AgentRestrictions
 	4,   // 34: vandra.app.v1.PluginPlanRead.provider:type_name -> vandra.app.v1.PluginProvider
-	99,  // 35: vandra.app.v1.PluginLimits.windows:type_name -> vandra.app.v1.LimitWindow
+	101, // 35: vandra.app.v1.PluginLimits.windows:type_name -> vandra.app.v1.LimitWindow
 	3,   // 36: vandra.app.v1.PluginReattach.session:type_name -> vandra.app.v1.PluginSessionRef
 	3,   // 37: vandra.app.v1.PluginSubagentRequest.session:type_name -> vandra.app.v1.PluginSessionRef
-	90,  // 38: vandra.app.v1.PluginSubagentResult.items:type_name -> vandra.app.v1.Item
-	100, // 39: vandra.app.v1.PluginSubagentResult.state:type_name -> vandra.app.v1.SubagentState
+	92,  // 38: vandra.app.v1.PluginSubagentResult.items:type_name -> vandra.app.v1.Item
+	102, // 39: vandra.app.v1.PluginSubagentResult.state:type_name -> vandra.app.v1.SubagentState
 	4,   // 40: vandra.app.v1.PluginServe.provider:type_name -> vandra.app.v1.PluginProvider
-	101, // 41: vandra.app.v1.PluginServe.turn:type_name -> vandra.app.v1.BridgeTurn
-	102, // 42: vandra.app.v1.PluginServe.attest:type_name -> vandra.app.v1.ExitAttestation
-	103, // 43: vandra.app.v1.PluginBridgeEvent.event:type_name -> vandra.app.v1.BridgeEvent
+	103, // 41: vandra.app.v1.PluginServe.turn:type_name -> vandra.app.v1.BridgeTurn
+	104, // 42: vandra.app.v1.PluginServe.attest:type_name -> vandra.app.v1.ExitAttestation
+	105, // 43: vandra.app.v1.PluginBridgeEvent.event:type_name -> vandra.app.v1.BridgeEvent
 	54,  // 44: vandra.app.v1.PluginOutside.sessions:type_name -> vandra.app.v1.PluginOutsideSession
 	3,   // 45: vandra.app.v1.PluginCommandOutputRequest.session:type_name -> vandra.app.v1.PluginSessionRef
 	57,  // 46: vandra.app.v1.PluginLiveSessions.sessions:type_name -> vandra.app.v1.PluginLiveSession
-	104, // 47: vandra.app.v1.PluginProcess.wakeups:type_name -> vandra.app.v1.ScheduledWakeup
+	106, // 47: vandra.app.v1.PluginProcess.wakeups:type_name -> vandra.app.v1.ScheduledWakeup
 	61,  // 48: vandra.app.v1.PluginProcesses.processes:type_name -> vandra.app.v1.PluginProcess
 	3,   // 49: vandra.app.v1.PluginFollowWoken.session:type_name -> vandra.app.v1.PluginSessionRef
 	77,  // 50: vandra.app.v1.PluginContextWindows.entries:type_name -> vandra.app.v1.PluginContextWindow
 	3,   // 51: vandra.app.v1.PluginStopCommand.session:type_name -> vandra.app.v1.PluginSessionRef
 	3,   // 52: vandra.app.v1.PluginCommandPortsRequest.session:type_name -> vandra.app.v1.PluginSessionRef
-	105, // 53: vandra.app.v1.PluginCommandPorts.ports:type_name -> vandra.app.v1.CommandPort
-	94,  // 54: vandra.app.v1.PluginAccountProbeResult.account:type_name -> vandra.app.v1.AgentAccount
-	95,  // 55: vandra.app.v1.PluginAccountProbeResult.restrictions:type_name -> vandra.app.v1.AgentRestrictions
-	91,  // 56: vandra.app.v1.PluginAccountProbeResult.models:type_name -> vandra.app.v1.Model
-	94,  // 57: vandra.app.v1.PluginAccountSignInResult.account:type_name -> vandra.app.v1.AgentAccount
-	95,  // 58: vandra.app.v1.PluginAccountSignInResult.restrictions:type_name -> vandra.app.v1.AgentRestrictions
-	91,  // 59: vandra.app.v1.PluginAccountSignInResult.models:type_name -> vandra.app.v1.Model
+	107, // 53: vandra.app.v1.PluginCommandPorts.ports:type_name -> vandra.app.v1.CommandPort
+	96,  // 54: vandra.app.v1.PluginAccountProbeResult.account:type_name -> vandra.app.v1.AgentAccount
+	97,  // 55: vandra.app.v1.PluginAccountProbeResult.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	93,  // 56: vandra.app.v1.PluginAccountProbeResult.models:type_name -> vandra.app.v1.Model
+	96,  // 57: vandra.app.v1.PluginAccountSignInResult.account:type_name -> vandra.app.v1.AgentAccount
+	97,  // 58: vandra.app.v1.PluginAccountSignInResult.restrictions:type_name -> vandra.app.v1.AgentRestrictions
+	93,  // 59: vandra.app.v1.PluginAccountSignInResult.models:type_name -> vandra.app.v1.Model
 	60,  // [60:60] is the sub-list for method output_type
 	60,  // [60:60] is the sub-list for method input_type
 	60,  // [60:60] is the sub-list for extension type_name
@@ -6237,7 +6391,7 @@ func file_vandra_app_v1_agent_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vandra_app_v1_agent_plugin_proto_rawDesc), len(file_vandra_app_v1_agent_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   88,
+			NumMessages:   90,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

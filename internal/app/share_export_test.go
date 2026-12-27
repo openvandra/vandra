@@ -68,6 +68,8 @@ func (h ShareTest) Command(ctx context.Context, peer keywire.Peer, name string, 
 	}
 	if isArchiveCommand(name) {
 		err = h.App.archiveCommand(ctx, state.UnlockedCall{Name: name, Peer: peer, Payload: b})
+	} else if name == "session.update" {
+		err = h.App.updateCommandUnlocked(ctx, state.UnlockedCall{Name: name, Peer: peer, Payload: b})
 	} else {
 		err = h.Server.Update(ctx, func(tx state.Tx) error {
 			c := state.Call{Tx: tx, Peer: peer, Payload: b}

@@ -50,6 +50,8 @@ func runProvidersIO(ctx context.Context, args []string, stdin io.Reader, stdout,
 			return runProvidersRename(args[1:], stderr, cli)
 		case "remove":
 			return runProvidersRemove(args[1:], stderr, cli)
+		case "use":
+			return runProvidersUse(args[1:], stdout, stderr, cli)
 		}
 	}
 	add := len(args) > 0 && args[0] == "add"
@@ -84,7 +86,7 @@ func runProvidersIO(ctx context.Context, args []string, stdin io.Reader, stdout,
 	}
 	if !add {
 		if fl.NArg() != 0 {
-			return errors.New("usage: vandra providers [add|login|rename|remove ...] [--dir DIR]")
+			return errors.New("usage: vandra providers [add|login|rename|remove|use ...] [--dir DIR]")
 		}
 		list, err := listProvidersInfo(*dir, cli)
 		if err != nil {
@@ -246,6 +248,93 @@ func runProvidersRemove(args []string, stderr io.Writer, cli providerClient) err
 	}
 	_, err = cli.call(*dir, "provider.delete", body)
 	return err
+}
+
+func runProvidersUse(args []string, stdout, stderr io.Writer, cli providerClient) error {
+	fl := flag.NewFlagSet("providers use", flag.ContinueOnError)
+	fl.SetOutput(stderr)
+	dir := fl.String("dir", defaultDir(), "directory of the running Node")
+	defaultFlag := fl.Bool("default", false, "switch to the agent's default sign-in")
+	var modelFlag, effortFlag string
+	var modelSet, effortSet bool
+	fl.Func("model", "model id on the target account (empty for default)", func(v string) error {
+		modelFlag = v
+		modelSet = true
+		return nil
+	})
+	fl.Func("effort", "effort level for the model (empty for default)", func(v string) error {
+		effortFlag = v
+		effortSet = true
+		return nil
+	})
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	const usage = "usage: vandra providers use [--dir DIR] [--model ID] [--effort ID] (--default <session> | <session> <id|name|default>)"
+	var sessionID, providerID, label string
+	if *defaultFlag {
+		if fl.NArg() != 1 || strings.TrimSpace(fl.Arg(0)) == "" {
+			if fl.NArg() > 1 {
+				return errors.New("--default cannot be combined with a target account argument")
+			}
+			return errors.New(usage)
+		}
+		sessionID = strings.TrimSpace(fl.Arg(0))
+		providerID = ""
+		label = "default sign-in"
+	} else {
+		if fl.NArg() != 2 || strings.TrimSpace(fl.Arg(0)) == "" || strings.TrimSpace(fl.Arg(1)) == "" {
+			return errors.New(usage)
+		}
+		sessionID = strings.TrimSpace(fl.Arg(0))
+		target := strings.TrimSpace(fl.Arg(1))
+		if target == "default" {
+			list, err := listProvidersInfo(*dir, cli)
+			if err != nil {
+				return err
+			}
+			var named []app.ProviderInfo
+			for _, p := range list {
+				if p.Kind == "agent_account" && (p.ID == "default" || p.Name == "default") {
+					named = append(named, p)
+				}
+			}
+			if len(named) == 1 {
+				return fmt.Errorf("ambiguous target %q: a local agent account is named %q (id %s); pass --default for the default sign-in or use its id", "default", "default", plain(named[0].ID))
+			}
+			if len(named) > 1 {
+				return fmt.Errorf("ambiguous target %q: multiple local agent accounts are named %q; pass --default for the default sign-in or use an account id", "default", "default")
+			}
+			providerID = ""
+			label = "default sign-in"
+		} else {
+			p, err := resolveLocalAgentAccount(*dir, target, cli)
+			if err != nil {
+				return err
+			}
+			providerID = p.ID
+			label = plain(cmp.Or(p.Name, p.ID))
+		}
+	}
+	req := &apppb.UpdateSession{
+		SessionId: sessionID,
+		Provider:  &providerID,
+	}
+	if modelSet {
+		req.Model = &modelFlag
+	}
+	if effortSet {
+		req.Effort = &effortFlag
+	}
+	body, err := protojson.Marshal(req)
+	if err != nil {
+		return err
+	}
+	if _, err := cli.call(*dir, "session.update", body); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(stdout, "Switched session %s to %s.\n", plain(sessionID), label)
+	return nil
 }
 
 func listProvidersInfo(dir string, cli providerClient) ([]app.ProviderInfo, error) {

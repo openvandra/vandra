@@ -36,8 +36,10 @@ func (a *Agent) Reattach(ctx context.Context, s app.SessionRef, out app.Output) 
 	}
 	if s.Native != "" {
 		path := acpagent.SavedTranscript(a.dir, s.Native).Path
-		if owner, exists := acpagent.RecordingAccount(path); exists && owner != id {
-			return app.ErrNoTurn
+		if _, exists := acpagent.RecordingAccount(path); exists {
+			if authorized, _ := a.checkSessionOwner(s.Native, id); !authorized {
+				return app.ErrNoTurn
+			}
 		}
 	}
 	rt, lock, err := a.runtimeFor(ctx, id, false)

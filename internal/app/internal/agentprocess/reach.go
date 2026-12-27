@@ -183,3 +183,33 @@ func reach[T any](ctx context.Context, socket string, do func(net.Conn, identity
 	}
 	return got, err
 }
+
+// reachInspect dials a holder's companion read-only inspect socket. Unlike
+// reach, os.ErrNotExist is NOT treated as ErrNotHeld because an older holder
+// may still be serving the main socket without an inspect endpoint.
+func reachInspect[T any](ctx context.Context, qsock string, do func(net.Conn) (T, error)) (T, error) {
+	dialSocket, hangUp := dialSocket, hangUp
+	drop := func(c net.Conn) { go func() { _ = hangUp(c) }() }
+	got, err := aside(ctx, qsock, func() (T, error) {
+		var none T
+		c, err := dialSocket(ctx, qsock)
+		if err != nil {
+			if refused(err) {
+				return none, ErrNotHeld
+			}
+			if errors.Is(err, os.ErrNotExist) {
+				return none, errors.New("hold: holder does not support read-only inspect")
+			}
+			return none, fmt.Errorf("hold: %w", err)
+		}
+		defer drop(c)
+		if err := ctx.Err(); err != nil {
+			return none, err
+		}
+		return do(c)
+	}, func(T) {})
+	if err != nil && errors.Is(err, ctx.Err()) {
+		err = fmt.Errorf("hold: the holder was not reached in time: %w", err)
+	}
+	return got, err
+}

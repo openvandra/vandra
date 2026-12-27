@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -466,5 +468,162 @@ func TestDiscardAgentStderr(t *testing.T) {
 	h.Forget()
 	if err != nil || exit.Stderr != "" {
 		t.Fatal("engine stderr retained")
+	}
+}
+
+func TestInspectDoesNotDisruptActiveNodeAndFailsClosedWithoutInspectSocket(t *testing.T) {
+	h, spec := holdEcho(t, nil, func(s *Spec) {
+		s.InspectSocket = filepath.Join(filepath.Dir(s.Socket), "q")
+	})
+	wantTag := `{"account":"acct-a","open":{"s1":{}}}`
+	if err := h.SetTag([]byte(wantTag)); err != nil {
+		t.Fatal(err)
+	}
+	out := bufio.NewReader(h.Output())
+	if err := h.Write([]byte("before-inspect\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLine(t, out); got != "echo before-inspect\n" {
+		t.Fatalf("before inspect: %q", got)
+	}
+
+	// Repeated read-only Inspect calls must report state without dropping h.
+	for range 3 {
+		info, err := Inspect(context.Background(), spec.Socket, spec.InspectSocket)
+		if err != nil {
+			t.Fatalf("Inspect: %v", err)
+		}
+		if !info.Attached || info.Exited || string(info.Tag) != wantTag || info.Pid != h.Pid {
+			t.Fatalf("Inspect = %+v, want attached=true exited=false pid=%d tag=%s", info, h.Pid, wantTag)
+		}
+	}
+
+	// Active connection must still stream uninterrupted with zero EOF.
+	if err := h.Write([]byte("after-inspect\n")); err != nil {
+		t.Fatalf("Write after Inspect: %v", err)
+	}
+	if got := readLine(t, out); got != "echo after-inspect\n" {
+		t.Fatalf("after inspect: %q", got)
+	}
+
+	// Releasing h must make Attached false while preserving tag.
+	h.Release()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		info, err := Inspect(context.Background(), spec.Socket, spec.InspectSocket)
+		if err != nil {
+			t.Fatalf("Inspect after release: %v", err)
+		}
+		if !info.Attached {
+			if string(info.Tag) != wantTag {
+				t.Fatalf("tag after release = %s, want %s", info.Tag, wantTag)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Inspect still saw Attached=true after Release")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Clean up holder.
+	reattached, err := Attach(context.Background(), spec.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reattached.Kill()
+	reattached.Forget()
+
+	// Opt-out holder (empty InspectSocket, default for non-agy holders) must
+	// not bind any extra socket in the socket directory.
+	plain, plainSpec := holdEcho(t, nil)
+	entries, err := os.ReadDir(filepath.Dir(plainSpec.Socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(plainSpec.Socket) {
+		t.Fatalf("non-inspectable holder created unexpected files: %v", entries)
+	}
+	plain.Kill()
+	plain.Forget()
+
+	// Unbindable InspectSocket must NOT prevent the holder from starting and
+	// serving the agent; Inspect simply fails closed.
+	badInspect := filepath.Join(t.TempDir(), "no-such-dir", "q")
+	degraded, degradedSpec := holdEcho(t, nil, func(s *Spec) {
+		s.InspectSocket = badInspect
+	})
+	degradedOut := bufio.NewReader(degraded.Output())
+	if err := degraded.Write([]byte("still-alive\n")); err != nil {
+		t.Fatalf("Write on degraded holder: %v", err)
+	}
+	if got := readLine(t, degradedOut); got != "echo still-alive\n" {
+		t.Fatalf("degraded holder output = %q", got)
+	}
+	if _, err := Inspect(context.Background(), degradedSpec.Socket, badInspect); err == nil || errors.Is(err, ErrNotHeld) {
+		t.Fatalf("Inspect with unbindable inspect socket = %v, want non-ErrNotHeld error", err)
+	}
+	degraded.Kill()
+	degraded.Forget()
+}
+
+func TestInspectPipeRoundTripAndLegacyFailClosed(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "0123456789abcdef")
+	qsock := filepath.Join(dir, "q0123456789abcde")
+	if len(qsock) > len(sock) {
+		t.Fatalf("inspect socket longer than main socket: %d > %d", len(qsock), len(sock))
+	}
+
+	// 1. Missing socket -> ErrNotHeld.
+	if _, err := Inspect(context.Background(), sock, qsock); !errors.Is(err, ErrNotHeld) {
+		t.Fatalf("missing socket = %v, want ErrNotHeld", err)
+	}
+
+	// 2. Existing socket with empty inspectSock or missing inspect socket -> fail closed (non-ErrNotHeld).
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Inspect(context.Background(), sock, ""); err == nil || errors.Is(err, ErrNotHeld) {
+		t.Fatalf("empty inspectSock = %v, want fail-closed error", err)
+	}
+	if _, err := Inspect(context.Background(), sock, qsock); err == nil || errors.Is(err, ErrNotHeld) {
+		t.Fatalf("missing inspect socket = %v, want fail-closed error", err)
+	}
+
+	// 3. Full serveInspect <-> Inspect wire round-trip over net.Pipe without
+	//    disrupting h.node / h.conn.
+	dummyNode, dummyPeer := net.Pipe()
+	defer func() {
+		_ = dummyNode.Close()
+		_ = dummyPeer.Close()
+	}()
+	h := &holder{
+		pid:  4242,
+		node: dummyNode,
+		conn: dummyNode,
+		tag:  json.RawMessage(`{"account":"acct-a","open":{"s1":{}}}`),
+		in:   []byte("prompt-line\n"),
+	}
+	origDial := dialSocket
+	dialSocket = func(_ context.Context, got string) (net.Conn, error) {
+		if got != qsock {
+			return nil, fmt.Errorf("dialed %q, want %q", got, qsock)
+		}
+		client, server := net.Pipe()
+		go h.serveInspect(server)
+		return client, nil
+	}
+	t.Cleanup(func() { dialSocket = origDial })
+
+	info, err := Inspect(context.Background(), sock, qsock)
+	if err != nil {
+		t.Fatalf("Inspect over pipe: %v", err)
+	}
+	if !info.Attached || info.Exited || info.Pid != 4242 || string(info.Tag) != string(h.tag) || string(info.InputLog) != string(h.in) {
+		t.Fatalf("Inspect info = %+v, want pid=4242 attached=true tag=%s input=%q", info, h.tag, h.in)
+	}
+	if h.node != dummyNode || h.conn != dummyNode {
+		t.Fatal("serveInspect disturbed h.node/h.conn")
 	}
 }

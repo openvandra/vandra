@@ -47,6 +47,19 @@ func (a *App) manageCommand(_ context.Context, c state.Call, name string, g *app
 	forceSession(m, g.GetSession())
 	switch v := m.(type) {
 	case *apppb.UpdateSession:
+		if a.isSwitching(g.GetSession()) {
+			return &state.Rejection{Code: "busy", Message: "session is already switching accounts; retry in a moment"}
+		}
+		if v.Provider != nil {
+			s, err := loadSession(c.Tx, g.GetSession())
+			if err != nil {
+				return err
+			}
+			if a.supportsAgentAccounts(s.GetAgent()) && *v.Provider != s.GetProvider() {
+				// Only this Network's own devices switch local agent accounts.
+				return forbidden()
+			}
+		}
 		return a.updateSessionCmd(c.Tx, c.Peer, v, nil)
 	case *apppb.CompactSession:
 		return a.compactCall(c, v, &apppb.QueuedMessage{Guest: guest})

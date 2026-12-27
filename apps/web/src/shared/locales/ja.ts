@@ -1174,6 +1174,7 @@ export const ja = {
   "model.providersOne": "プロバイダー 1 件",
   "model.providers": "プロバイダー {count} 件",
   "model.bridgeFailed": "そのエージェントへのブリッジに失敗しました",
+  "account.switching": "{account} に切り替えています…",
   "network.title": "ネットワーク",
   "network.summary": "{machines} 台のマシン、{devices} 台のデバイス · {relays} 個のリレー",
   "network.map": "ネットワーク接続図",

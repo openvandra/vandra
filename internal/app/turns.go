@@ -90,6 +90,9 @@ type turn struct {
 	startRevision int64
 	revision      int64
 	changing      bool
+	// afterAccountSwitch marks the first turn after switching local accounts
+	// so a failure reports honestly without scheduling an automatic retry.
+	afterAccountSwitch bool
 	// handoff fields remember an in-flight provider handoff on this turn so
 	// an explicit pre-start rejection can roll both Native and PriorNatives back.
 	handoffMu      sync.Mutex
@@ -347,7 +350,7 @@ func (a *App) step(ctx context.Context, id string) error {
 				r.Tools = nil
 			}
 			level := runAt(agent, &r)
-			start = &turn{entry: orig, level: level, managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q),
+			start = &turn{entry: orig, level: level, managed: managed, agent: agent, ref: r, prompt: prompt, removed: s.GetRemoved(), startRevision: rev, revision: rev, retry: q.GetRetry(), use: useOf(q), afterAccountSwitch: a.isAccountSwitched(id),
 				// Unrecorded from the start, so clients show its prompt as it
 				// leaves the queue, not only once the turn has begun.
 				record: &apppb.Turn{Id: turnID(s.GetTurns()), StartReason: q.GetStartReason(), DecisionId: q.GetDecisionId(), Priority: q.GetPriority(), TriggerSource: q.GetTriggerSource(), Compaction: compact, CompactInstructions: cmd.GetInstructions(), Prompt: prompt.Text, Attachments: a.shown(s.GetId(), turnID(s.GetTurns()), sent), Messages: messages, Guest: guest, SentId: q.GetSentId(), Sender: q.GetSender(), ViaToken: q.GetViaToken(), Watch: q.GetWatch(), Unrecorded: true}}
@@ -734,7 +737,7 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		if restore && !cancelling {
 			carried = nil
 			paused = true
-		} else if t.pool == nil && !t.followingPool && status == apppb.TurnStatus_TURN_STATUS_FAILED && !folderUnavailable &&
+		} else if t.pool == nil && !t.followingPool && !t.afterAccountSwitch && status == apppb.TurnStatus_TURN_STATUS_FAILED && !folderUnavailable &&
 			!t.record.GetCompaction() && !cancelling && !t.woken && !t.submitted.Load() && !t.recoveredTransient &&
 			!errors.Is(err, ErrTransient) && a.retryLater(s, t.retry, msg, carried) {
 			s.LastTurn.Continued = true
@@ -795,6 +798,9 @@ func (a *App) run(ctx context.Context, id string, t *turn) {
 		}
 		// Cancellation may commit after the agent returned success.
 		completed := status == apppb.TurnStatus_TURN_STATUS_COMPLETED
+		if completed && t.afterAccountSwitch {
+			a.clearAccountSwitched(id)
+		}
 		if cancelling || paused || completed {
 			advance := !paused && ctx.Err() == nil && (completed || status == apppb.TurnStatus_TURN_STATUS_CANCELLED)
 			if err := a.finishQueue(tx, s, cancelling || paused, advance); err != nil {

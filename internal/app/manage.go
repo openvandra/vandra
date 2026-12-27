@@ -56,6 +56,10 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 	if err != nil {
 		return err
 	}
+	return a.updateSessionCmdWith(tx, peer, s, m, reaches, false)
+}
+
+func (a *App) updateSessionCmdWith(tx state.Tx, peer keywire.Peer, s *apppb.Session, m *apppb.UpdateSession, reaches func(*apppb.Session) bool, allowAccountSwitch bool) error {
 	if m.ExitPrivacy != nil {
 		if !device(peer) {
 			return forbidden()
@@ -105,8 +109,14 @@ func (a *App) updateSessionCmd(tx state.Tx, peer keywire.Peer, m *apppb.UpdateSe
 		if _, terminal := as[TerminalAgent](agent); terminal || s.GetNativeTerminal() {
 			return invalid("choose the model in the native terminal")
 		}
-		if err := a.updateModel(tx, s, m.Provider, m.Model, m.Effort); err != nil {
-			return err
+		var modelErr error
+		if allowAccountSwitch {
+			modelErr = a.updateModelAllowAccountSwitch(tx, s, m.Provider, m.Model, m.Effort)
+		} else {
+			modelErr = a.updateModel(tx, s, m.Provider, m.Model, m.Effort)
+		}
+		if modelErr != nil {
+			return modelErr
 		}
 		if s.GetLastTurn().GetCode() == "provider_unavailable" || s.GetLastTurn().GetCode() == "model_unavailable" || s.GetLastTurn().GetCode() == "bridge_unavailable" {
 			s.LastTurn = nil

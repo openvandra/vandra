@@ -20,6 +20,7 @@ import {
   ModelPicker as Picker,
 } from "@/components/model-picker";
 import { InputGroupSheetContext } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { Masked, useMasking } from "../shared/Masked.tsx";
 import { maskText, placeholder, privateText } from "../shared/masking.ts";
@@ -519,6 +520,7 @@ export function ModelPicker({
   unset,
   field = false,
   accountLocked = false,
+  switching = false,
 }: {
   agent: Agent | undefined;
   agents?: Agent[];
@@ -540,6 +542,8 @@ export function ModelPicker({
   field?: boolean;
   // accountLocked pins a started local-account session to its current account.
   accountLocked?: boolean;
+  // switching indicates an account transfer is currently in flight.
+  switching?: boolean;
 }) {
   const bridging = useBridging(node);
   const masked = useMasking();
@@ -610,6 +614,7 @@ export function ModelPicker({
   const discovery = useModelDiscovery(isOpen ? bridging?.client : undefined, probing?.id);
   if (!agent) return null;
   const tell = (part: Told) => {
+    if (switching) return;
     const first = Object.keys(told.current).length === 0;
     told.current = { ...told.current, ...part };
     if (first) queueMicrotask(sayTold);
@@ -879,6 +884,7 @@ export function ModelPicker({
     ? { bridge: current }
     : { agent: agent.id, provider: value.provider };
   const onCustomModel = (id: string, at: ModelCustomPlace) => {
+    if (switching) return;
     if (!modelId.test(id)) return;
     const runner = at.scope ?? agent.id;
     if (choosing.find((a) => a.id === runner)?.terminal) return;
@@ -964,7 +970,13 @@ export function ModelPicker({
         {...(lead ? { triggerLead: lead } : {})}
         // A new plan must not animate from the previous plan's percentage.
         triggerEnd={
-          window && <LimitBar key={`${node ?? ""}:${value.provider || agent.id}`} window={window} />
+          switching ? (
+            <Spinner />
+          ) : (
+            window && (
+              <LimitBar key={`${node ?? ""}:${value.provider || agent.id}`} window={window} />
+            )
+          )
         }
         // Providers are tabs, each with its own plan usage, however few models.
         {...(groups.length > 1 || bridging ? { searchFrom: 0 } : {})}
@@ -984,6 +996,7 @@ export function ModelPicker({
         showEffort={!!effort && effort.id !== (model?.defaultEffort ?? "")}
         value={pickerValue}
         onValueChange={(picked) => {
+          if (switching) return;
           if (!groups.some((g) => g.models.some((m) => m.id === picked && !m.disabled))) return;
           const { scope: runner = agent.id, id } = fromScoped(picked);
           const bridge = fromBridgeValue(id);
@@ -1010,7 +1023,10 @@ export function ModelPicker({
           ? {}
           : {
               effort: value.effort || null,
-              onEffortChange: (next: string) => tell({ effort: next }),
+              onEffortChange: (next: string) => {
+                if (switching) return;
+                tell({ effort: next });
+              },
             })}
         {...(canProvide ? { onManage: () => navigate({ kind: "providers" }) } : {})}
         open={isOpen}
